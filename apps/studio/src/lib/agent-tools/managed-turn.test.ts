@@ -1,7 +1,7 @@
 import { digest } from "./contract";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { managedTurn, type RemoteEvent } from "./managed-turn";
+import { managedTurn,turnReceipt, type RemoteEvent } from "./managed-turn";
 import { managedBeta, managedSettings, sessionSpec } from "./managed-transport";
 
 const first: RemoteEvent = { kind: "person", id: "start" };
@@ -40,6 +40,7 @@ test("each session pins a version with async tools and no overrides or fallback"
   assert.equal(managedBeta,"managed-agents-2026-04-01");
   assert.throws(()=>managedSettings("cliente",env));
   assert.throws(()=>managedSettings("alta",{...env,NOISIA_AGENT_CLIENTE_ID:"one"}));
+  assert.throws(()=>managedSettings("alta",{...env,NOISIA_AGENT_CLIENTE_ID:" one "}));
   const spec=sessionSpec(managedSettings("alta",env));
   assert.deepEqual(spec.agent,{type:"agent",id:"one",version:2});
   assert.deepEqual(spec.async_tools,{type:"enabled"});
@@ -211,4 +212,23 @@ test("a pending render never holds the following tool behind the idle event",asy
 test("a second writer thread cannot inherit another delegation",async()=>{
   const {args}=fixture([first,{...tool,thread:"a"},{...tool,id:"two",thread:"b"},idle]);
   await assert.rejects(managedTurn(args),/delegate_limit/u);
+});
+
+test("the receipt for each turn excludes prior usage and survives replay",async()=>{
+ const {args,calls}=fixture([first,output("propuesta"),idle]);
+ const amounts=["3","8"];
+ args.api.cost=async()=>amounts.shift()!;
+ args.api.send=async()=>{calls.send++;return first.id};
+ await managedTurn(args);
+ await managedTurn({...args,key:"next"});
+ await managedTurn(args);
+ assert.equal(calls.send,2);
+ const data=(await args.storage.read()).data as {attempts:Record<string,{openingCents:string}>;receipts:Record<string,string>};
+ for(const [key,receipt] of [["human",30000],["next",50000]] as const){
+   const id=digest(key);
+   assert.deepEqual(turnReceipt(data.attempts[id]?.openingCents,data.receipts[id]),{receipt});
+ }
+ assert.equal(turnReceipt(null,"7"),undefined);
+ assert.equal(turnReceipt("9","7"),undefined);
+ assert.equal(turnReceipt("7",null),undefined);
 });

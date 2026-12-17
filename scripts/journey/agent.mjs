@@ -69,7 +69,9 @@ export default class Agent {
         sessions.set(key, log);
         return { id: key };
       },
-      retrieve: async () => ({ usage: { list_cost: { amount: "1" } } }),
+      retrieve: async (key) => ({
+        usage: { list_cost: { amount: sessions.get(key)?.questions === 2 ? "3" : "1" } },
+      }),
       delete: async (key) => sessions.delete(key),
       threads: {
         async retrieve(thread, { session_id }) {
@@ -119,6 +121,7 @@ export default class Agent {
           if (event.type === "user.message") {
             const request = JSON.parse(event.content[0].text);
             if (request.skill === "questions") {
+              log.questions = (log.questions ?? 0) + 1;
               assert.equal(log.profile, request.role === "noisia_admin" ? "analista" : "cliente");
               log.study = undefined;
               log.push({

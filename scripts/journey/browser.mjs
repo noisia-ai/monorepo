@@ -331,6 +331,12 @@ export async function listening(actor, base, run, count) {
   await main.locator("#ask-noisia textarea").fill("How many mentions are in the current overview?");
   await press(button("Ask"));
   await main.getByText("Overview recorded " + count + " mentions.", { exact: true }).waitFor();
+  if(role==="team"){
+    await main.getByText("Cost of this question · USD 0.0100",{exact:true}).waitFor();
+    await main.locator("#ask-noisia textarea").fill("What is the current total?");
+    await press(button("Ask"));
+    await main.getByText("Cost of this question · USD 0.0200",{exact:true}).waitFor();
+  }else assert.equal(await main.getByText(/Cost of this question/).count(),0);
   await ready(overview, "Overview", "06-ask");
   await navigate(topics, "Topics", "06-topics");
   await metric();
