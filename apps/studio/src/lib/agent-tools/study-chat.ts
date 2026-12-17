@@ -1,3 +1,4 @@
+import { studyContinuation } from "./file-continuation";
 import {sessionTransport} from "./workspace-file";
 import {uploadLimit} from "./file-limits";
 import {protectedAction,reviewRequest,splitBudget} from "./study-intent";
@@ -36,6 +37,7 @@ const request = z
       .regex(/^[\w-]{43}$/u)
       .optional(),
     resume: z.boolean().optional(),
+    continuation: z.string().length(64).optional(),
     writing:z.string().length(64).optional(),
   })
   .strict();
@@ -44,7 +46,7 @@ export async function studyChatEnabled(s: PublicationScope) {
 }
 
 export type StudyReply =
-  | { paused: true; writing?:string }
+  | { paused: true; writing?:string; continuation?: string }
   | {
       text: string;
       prose?:string;
@@ -95,7 +97,6 @@ export async function studyChat(
   const thread = digest(["study", profile]);
   const storage = studyJournal(pool, { ...s, linkDigest }, thread);
   const session = managedClient();
-  const turn = digest(req.key);
   const state: Draft = {
     thread,
     organizationId: s.organization,
@@ -121,6 +122,7 @@ export async function studyChat(
   // Continue an already requested draft without sending a new message or
   // accepting any tool, study or section from the browser.
   if(req.writing){
+    const turn = digest(req.key);
     const m=before?.tools?.study;
     const pending=m?.writingPause;
     check(s.team && req.resume && before && !before.active && !before.paused && before.remote &&
@@ -150,6 +152,11 @@ export async function studyChat(
       preview:preview?.kind === "preview" ? preview : undefined,
       prose:answer.estado==="borrador"?(language==="es-MX"?"Retomé la redacción del estudio.":"I resumed writing the study."):undefined};
   }
+  const pausedAt = before?.paused ? before.pausedAt : undefined;
+  if (s.team && pausedAt && !req.resume)
+    return { paused: true, continuation: digest([thread, pausedAt]) };
+  const key = req.resume ? studyContinuation(thread, pausedAt, req) : req.key;
+  const turn = digest(key);
   if (before?.paused)
     check(
       before.pausedAt && (s.team ? req.resume : before.approvedPause === before.pausedAt),
@@ -164,7 +171,7 @@ export async function studyChat(
     reviewer: !s.team?undefined:{tranche,run:()=>reviewRequest(req.text,{
       offered:before?.tools?.study?.price?.action,shown:before?.tools?.study?.shown
     },body=>session.messages.create(body))},
-    key: req.key,
+    key,
     personMessage: req.text,
     continueStep: before?.paused ? "step-" + before.pausedAt : undefined,
     authorize: async () => {
@@ -186,8 +193,8 @@ export async function studyChat(
       const resume=!!req.resume || !!before?.paused || authority.continuation;
       if (store && (event.name === "memoria__anotar" || event.name === "archivo__incorporar")) {
         try {
-          if(resume)return refuse;
           if (event.name === "memoria__anotar") {
+            if(resume)return refuse;
             await storage.authorizeMutation();
             if((await authority.review())?.action!=="preferencia")return refuse;
             await storage.authorizeMutation();
@@ -204,7 +211,11 @@ export async function studyChat(
             return { data };
           }
           if (!req.csv) return refuse;
+          // Only a verified read of this session's mounted file can finish
+          // during a continuation. A file turn cannot invoke any other tool.
           const data = await importSummary(session, remote, event.input, req.csv);
+          await storage.authorize();
+          check((await teamStore(s)) === store, "sin_acceso");
           const m = (memory.study ??= {});
           m.result = {
             turn,
@@ -288,7 +299,7 @@ export async function studyChat(
       return { data: response.resultado };
     },
   });
-  if (result.estado === "pausa") return s.team ? { paused: true as const } : null;
+  if (result.estado === "pausa") return s.team ? { paused: true as const, continuation: digest([thread, turn]) } : null;
   // Provider prose is never a source of truth. Even a replay must pass the
   // current link and actor checks before a result can leave the server.
   const saved = (await storage.read()).data as { tools?: ToolMemory };
@@ -298,6 +309,8 @@ export async function studyChat(
     return {paused:true,writing:digest([thread,turn,m.writingPause.bound])};
   const prose=req.csv?(language==="es-MX"?"Comprobé el resultado con el archivo.":"I checked the result against the file."):
     s.team?teamProse(result.mensaje):undefined;
+  if (s.team && req.csv && pausedAt && outcome?.turn === pausedAt && outcome.answer.estado === "resumen")
+    return { text: outcome.answer.texto, prose, steps: [] };
   if (!outcome || outcome.turn !== turn || !m)
     return s.team && prose && result.estado==="pista" ? {text:prose,steps:[]} : null;
   const { answer, steps } = outcome;
