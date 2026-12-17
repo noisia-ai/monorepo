@@ -40,7 +40,15 @@ export default class Agent {
     },
     environments: {
       retrieve: async () => ({
-        config: { type: "cloud", networking: { type: "limited", allowed_hosts: [] } },
+        config: {
+          type: "cloud",
+          networking: {
+            type: "limited",
+            allowed_hosts: [],
+            allow_mcp_servers: false,
+            allow_package_managers: false,
+          },
+        },
       }),
     },
     sessions: {
@@ -126,6 +134,7 @@ export default class Agent {
               log.study = undefined;
               log.push({
                 type: "agent.custom_tool_use",
+                evaluated_permission: "allow",
                 id: id(),
                 name: "datos__consultar",
                 input: { intent: "summary", period: "screen", country: "", term: "", network: "" },
@@ -135,7 +144,13 @@ export default class Agent {
             if (request.skill === "connectors") {
               assert.equal(log.profile, "fuentes");
               assert.ok(request.revision > 0);
-              log.push({ type: "agent.custom_tool_use", id: id(), name: "fuentes__preparar", input: {} });
+              log.push({
+                type: "agent.custom_tool_use",
+                evaluated_permission: "allow",
+                id: id(),
+                name: "fuentes__preparar",
+                input: {},
+              });
               return { data: [message] };
             }
             assert.equal(
@@ -155,6 +170,7 @@ export default class Agent {
             log.push({
               id: id(),
               type: "agent.custom_tool_use",
+              evaluated_permission: "allow",
               name: "marca__buscar",
               input: { nombre: input.publicName },
             });

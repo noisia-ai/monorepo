@@ -4,7 +4,8 @@ import { readFileSync, existsSync, mkdtempSync, writeFileSync, rmSync } from "no
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
-import { profiles, managedSettings, sessionSpec } from "./managed-transport";
+import type Anthropic from "@anthropic-ai/sdk";
+import { profiles, managedSettings, sessionSpec, managedTransport } from "./managed-transport";
 import { onboardingTools, studyTools } from "./managed-catalog";
 import { evaluate, simulatedModel } from "./evaluation";
 
@@ -32,6 +33,8 @@ test("the deployed catalogs match the active contracts and isolate the recipient
     status: "active",
     organizationId: null,
   } as const;
+  const [packets] = await evaluate(simulatedModel());
+  assert.equal(packets.length, 144);
   for (const id of profiles) {
     const definition = profile(id);
     assert.equal(definition.model, id === "redactor" ? "claude-opus-5-5" : "claude-sonnet-5-5");
@@ -77,10 +80,32 @@ test("the deployed catalogs match the active contracts and isolate the recipient
       NOISIA_AGENT_ENVIRONMENT_ID: "sandbox",
       NOISIA_AGENT_BUDGET_CENTS: "5",
     });
-    assert.deepEqual(sessionSpec(cfg).agent, { type: "agent", id, version: 4 });
+    const spec = sessionSpec(cfg);
+    assert.deepEqual(spec.agent, { type: "agent", id, version: 4 });
+    // Replay the entire planning catalog against every deployed allowlist.
+    // Planned future tools are deliberately denied. No real tool is executed.
+    const names = new Set(custom.map(t => t.name));
+    const expected: string[] = [];
+    const events = packets.flatMap(packet => packet.calls.map((tool, index) => {
+      const name = tool.replace(".", "__");
+      const ref = packet.id + "/" + index;
+      if (names.has(name)) expected.push(ref);
+      return { id: ref, type: "agent.custom_tool_use", name, input: {},
+        evaluated_permission: names.has(name) ? "allow" : "deny" };
+    }));
+    const api = managedTransport({ beta: { sessions: {
+      events: { async *list() { yield* events; }, async *stream() {} }
+    } } } as unknown as Anthropic, spec);
+    const delivered: string[] = [];
+    for await (const event of api.events("simulation")) {
+      assert.ok(event.kind === "tool" && !event.native && names.has(event.name));
+      if (id === "cliente") assert.ok(["estudio__leer","datos__consultar"].includes(event.name));
+      if (id === "redactor") assert.ok(["estudio__leer","estudio__componer"].includes(event.name));
+      delivered.push(event.id);
+    }
+    assert.ok(delivered.length > 0 && delivered.length < events.length);
+    assert.deepEqual(delivered, expected);
   }
-  const [packets] = await evaluate(simulatedModel());
-  assert.equal(packets.length, 144);
 });
 test("apply names only reviewed resources and defaults to a plan with a fake ant", () => {
   const dir = mkdtempSync(join(tmpdir(), "ant-simulation-"));

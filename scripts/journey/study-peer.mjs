@@ -132,6 +132,7 @@ export function studyPeer(profile) {
         log.push(
           {
             type: "agent.custom_tool_use",
+            evaluated_permission: "allow",
             id: current.id,
             name: current.name,
             input: current.input,
@@ -146,7 +147,13 @@ export function studyPeer(profile) {
           },
         );
       } else
-        log.push({ type: "agent.custom_tool_use", id: current.id, name: current.name, input: current.input });
+        log.push({
+          type: "agent.custom_tool_use",
+          evaluated_permission: "allow",
+          id: current.id,
+          name: current.name,
+          input: current.input,
+        });
     } else {
       // No client may receive this untrusted closing prose.
       log.push(
