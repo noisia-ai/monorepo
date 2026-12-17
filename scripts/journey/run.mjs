@@ -15,6 +15,9 @@ assert.equal(new URL(process.env.DATABASE_URL).pathname, "/journey_ci");
 assert.match(dir.slice(resolve(".data").length), /^\/test-studio-[a-zA-Z0-9]{8}$/);
 const output = join(process.env.RUNNER_TEMP || resolve(".data"), "journey-screens");
 const db = connect();
+const {readFileSync} = await import("node:fs");
+assert.deepEqual((await db.query(readFileSync("scripts/release/verify-public-schema.sql","utf8"))).rows, [],
+  "public privileges after all migrations");
 const { server, origin } = await storage();
 process.env.SUPABASE_URL = origin;
 process.env.SUPABASE_SERVICE_ROLE_KEY = randomUUID();

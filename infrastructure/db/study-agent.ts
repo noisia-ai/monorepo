@@ -137,11 +137,12 @@ export async function expireStudySessions(pool: Database) {
     RETURNING remote_id,organization_id,updated_at,journal,feature),
     settled AS (
       INSERT INTO study_agent_receipts(session_digest,organization_id,cents,settled_at,feature)
-      SELECT sha256(convert_to(remote_id,'UTF8')),organization_id,charge.cents,updated_at,feature
+      SELECT sha256(convert_to(remote_id,'UTF8')),organization_id,
+        coalesce(charge.cents,0)+coalesce((journal->>'reviewSpent')::numeric,0)/10000,updated_at,feature
       FROM expired CROSS JOIN LATERAL (
         SELECT max(v::numeric) cents FROM jsonb_each_text(journal->'receipts') x(k,v)
         WHERE v ~ '^[0-9]+$'
-      ) charge WHERE remote_id IS NOT NULL AND charge.cents IS NOT NULL
+      ) charge WHERE remote_id IS NOT NULL AND (charge.cents IS NOT NULL OR (journal->>'reviewSpent')::numeric>0)
       ON CONFLICT DO NOTHING)
     INSERT INTO onboarding_agent_deletions(remote_id) SELECT remote_id FROM expired
       WHERE remote_id IS NOT NULL ON CONFLICT DO NOTHING`);

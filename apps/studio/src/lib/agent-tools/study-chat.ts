@@ -1,3 +1,4 @@
+import { currentStudyOffer } from "./study-guards";
 import { studyContinuation } from "./file-continuation";
 import {sessionTransport} from "./workspace-file";
 import {uploadLimit} from "./file-limits";
@@ -170,7 +171,7 @@ export async function studyChat(
     profile,
     meter:config,limitCents:conversation,
     reviewer: !s.team?undefined:{tranche,run:()=>reviewRequest(req.text,{
-      offered:before?.tools?.study?.price?.action,shown:before?.tools?.study?.shown
+      offered:currentStudyOffer(before?.tools?.study,before?.attempts),shown:before?.tools?.study?.shown
     },body=>session.messages.create(body))},
     key,
     personMessage: req.text,
@@ -313,7 +314,7 @@ export async function studyChat(
   if (s.team && req.csv && req.resume && outcome?.answer.estado === "resumen" && req.continuation === digest([thread, outcome.turn]))
     return { text: outcome.answer.texto, prose, steps: [] };
   if (!outcome || outcome.turn !== turn || !m)
-    return s.team && prose && result.estado==="pista" ? {text:prose,steps:[]} : null;
+    return s.team && !req.csv && prose ? {text:prose,steps:[]} : null;
   const { answer, steps } = outcome;
   if (!s.team) {
     check(answer.estado === "lectura" && answer.pagina, "sin_acceso");

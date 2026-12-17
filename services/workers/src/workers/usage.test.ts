@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
-import {usageEvent,flushUsage,deliverUsage} from "./usage";
+import {usageEvent,flushUsage,startUsageDelivery} from "./usage";
 const row={id:randomUUID(),observed_at:new Date(),actor_id:randomUUID(),organization_id:randomUUID(),
   brand_id:randomUUID(),workspace_id:randomUUID(),feature:"preguntas",profile:"analista",profile_version:2,
   model:"claude-sonnet-5-5",estimated_cents:"100",actual_cents:"3.7",paused:true,prompt:"private",email:"private"};
@@ -11,7 +11,8 @@ test("agent_spend includes only typed accounting attributes and internal IDs",as
       brand_id:row.brand_id,workspace_id:row.workspace_id,estimated_cents:100,actual_cents:3.7,paused:true,$process_person_profile:false}});
   assert.equal(usageEvent({...row,model:"private"}).properties.model,null);
   assert.throws(()=>usageEvent({...row,actor_id:"private"}));
-  await deliverUsage({NODE_ENV:"test"});
+  assert.equal(usageEvent({...row,actor_id:null}).distinctId,"system:motor");
+  assert.equal(startUsageDelivery({} as never,{NODE_ENV:"test"}),undefined);
 });
 test("unconfirmed uploads retain the same event id for retry",async()=>{
   const sent:string[]=[];
@@ -43,4 +44,22 @@ test("the real SDK reports delivery only on an acknowledged POST and retains its
   status=200;
   await sink.captureImmediate(usageEvent(row));
   assert.equal(sent,2);
+});
+
+test("the worker drains on startup, does not overlap batches and waits at shutdown",async()=>{
+  let leases=0;
+  let unblock!:()=>void;
+  const waiting=new Promise<void>(resolve=>{unblock=resolve;});
+  const db={async query(){leases++;await waiting;return {rows:[]};}};
+  const job=startUsageDelivery(db as never,{POSTHOG_KEY:"synthetic",POSTHOG_HOST:"https://example.invalid"},
+    ()=>({async captureImmediate(){throw Error("unexpected");}}),1)!;
+  await new Promise(resolve=>setTimeout(resolve,15));
+  assert.equal(leases,1);
+  let stopped=false;
+  const done=job.close().then(()=>{stopped=true;});
+  await Promise.resolve();
+  assert.equal(stopped,false);
+  unblock();
+  await done;
+  assert.equal(stopped,true);
 });

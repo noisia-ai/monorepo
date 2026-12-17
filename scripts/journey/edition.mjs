@@ -73,7 +73,11 @@ export async function publish(team,db,scope,study){
   const receipt={database:db,workspace_id:s.workspace,actor_user_id:s.actor,study_id:study.id,
     dispatch:"edition_xl:sent:3",receipt:"demo_reconciled",cost_micro_usd:140};
   await assert.rejects(reconcileStudyDispatch({...receipt,dispatch:"edition_xl:sent:2"}));
+  const charges=async()=>Number((await db.query(`SELECT coalesce(sum(actual_cents),0)*10000 total
+    FROM noisia_usage_events WHERE workspace_id=$1 AND feature IN ('redaccion','estudios')`,[s.workspace])).rows[0].total);
+  const chargedBefore=await charges();
   await reconcileStudyDispatch(receipt);
+  assert.equal((await charges())-chargedBefore,140,"one charge for the reconciled unknown delivery");
   await assert.rejects(reconcileStudyDispatch(receipt));
   const fourth=await reserveWriting(db,s,{study:study.id,language:"en-US",cut:draft.source.cut,estimate:200,
     previous:(await readStudyDraft(db,s,study.id)).job.job,pricing:{model:"claude-opus-5-5",cap:1},resume:true});

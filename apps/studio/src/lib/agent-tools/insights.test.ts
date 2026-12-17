@@ -225,3 +225,16 @@ test("attachments require a team session and a fresh grant after reading",async(
   assert.equal(result.aggregate,"A 10");
   assert.ok(!JSON.stringify(result).includes("group,count"));
 });
+
+test("a planless reply belongs only to the same freshly authorized internal reader",async()=>{
+  process.env.NOISIA_AGENT_TOOLS_ENABLED=process.env.NOISIA_AGENT_INSIGHTS_ENABLED="true";
+  for (const team of [true,false]){
+    const {deps}=fixture(team);
+    const managed=async()=>({state:"ready" as const,prose:"¿Qué periodo te interesa?"});
+    const result=await ask(request("Dime más"),{resolve:deps.resolve,managed});
+    assert.deepEqual(result,team?await managed():{state:"unavailable"});
+    let reads=0;
+    const revoked=await ask(request("Dime más"),{resolve:async()=>++reads===1?deps.resolve():null,managed});
+    assert.equal(revoked.state,"unavailable");
+  }
+});

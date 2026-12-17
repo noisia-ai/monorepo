@@ -111,7 +111,29 @@ export function managedClient() {
   return new Anthropic({ maxRetries: 0, timeout: 45000, logLevel: "off" });
 }
 
+// The session, never a model-supplied filename, selects the outputs.
+// Snapshot all pages before deleting so pagination cannot skip an extra copy.
+export async function clearOutputs(client: Anthropic, id: string) {
+  if (!id) throw Error("file_scope");
+  const outputs = new Set<string>();
+  try {
+    for await (const file of client.beta.files.list({ scope_id: id, betas: [managedBeta] })) {
+      if (file.downloadable) outputs.add(file.id);
+    }
+  } catch (error) {
+    if (!(error instanceof Anthropic.NotFoundError)) throw error;
+  }
+  let failed = false;
+  for (const file of outputs) {
+    try { await client.beta.files.delete(file); }
+    catch (error) { if ((error as {status?: number}).status !== 404) failed = true; }
+  }
+  // Keep the durable session deletion pending until all files are gone.
+  if (failed) throw Error("output_cleanup");
+}
+
 export async function deleteRemote(client: Anthropic, id: string) {
+  await clearOutputs(client, id);
   try {
     await client.beta.sessions.delete(id);
   } catch (error) {
@@ -177,15 +199,22 @@ export function managedTransport(
           ],
         });
       } catch (error) {
-        // Conflicts unrelated to an acknowledgement must not settle a call.
-        if (!(error instanceof Anthropic.APIError) ||
-            ![400,409].includes(error.status ?? 0) ||
-            !/\balready (?:been )?(?:answered|responded to|confirmed)\b/iu.test(error.message)) throw error;
+        // A translated error or an unrelated conflict cannot acknowledge a
+        // send. Match the provider's durable event, session and exact tool id.
+        if (!(error instanceof Anthropic.APIError) || ![400,409].includes(error.status ?? 0)) throw error;
+        for await (const event of sessions.events.list(id, { order: "desc" })) {
+          if (result.permission
+            ? event.type === "user.tool_confirmation" && event.tool_use_id === ref
+            : event.type === "user.custom_tool_result" && event.custom_tool_use_id === ref) return;
+        }
+        throw error;
       }
     },
-    async *events(id) {
+    async *events(id, signal) {
       // Subscribe first. The overlap with paginated history is deliberate.
       const controller = new AbortController();
+      const interrupt = () => controller.abort();
+      signal?.addEventListener("abort", interrupt, {once:true});
       const timer = setTimeout(() => controller.abort(), 180000);
       try {
         const validate = (event: BetaManagedAgentsStreamSessionEvents) => {
@@ -203,6 +232,7 @@ export function managedTransport(
           if (item) yield item;
         }
       } finally {
+        signal?.removeEventListener("abort", interrupt);
         clearTimeout(timer);
         controller.abort();
       }

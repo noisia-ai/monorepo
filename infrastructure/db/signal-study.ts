@@ -111,7 +111,7 @@ export type SignalStudyMotiveRowV1 = { study_id: string; motive_key: string; wor
  */
 export async function requestSignalStudyV1(args: { database: Database; workspace_id: string; actor_user_id: string; name: string; subject: unknown;
   /** Nobody types it: without one the study runs under its automatic ceiling, and goes on with one click if it reaches it. */
-  cap_micro_usd?: number; idempotency_key: string; period?: { start_at: string; end_at: string } | null; template?: unknown;
+  step_estimate?: number; cap_micro_usd?: number; idempotency_key: string; period?: { start_at: string; end_at: string } | null; template?: unknown;
   /** The study's own lexicon for its cut, when it is not about the category the brand listens to. */
   lexicon_terms?: unknown;
   /** Lines of direction raised for this study, with their blind evidence. */
@@ -172,9 +172,9 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
       configuration_digest, provenance: "human", note: "study settings synchronized before a study" });
     const id = randomUUID();
     await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,name,methodology,subject,cut,cap_micro_usd,requested_by_user_id,receipt)
-      VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,$10,$11,jsonb_build_object('idempotency_key',$12::text))`,
+      VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,$10,$11,jsonb_strip_nulls(jsonb_build_object('idempotency_key',$12::text,'step_estimate',$13::bigint,'step_baseline',0)))`,
       [id, args.workspace_id, target.map_id, revision.id, policy_revision, args.name.trim(), JSON.stringify(template), JSON.stringify(subject), JSON.stringify(cut),
-        cap_micro_usd, args.actor_user_id, args.idempotency_key]);
+        cap_micro_usd, args.actor_user_id, args.idempotency_key, args.step_estimate ?? null]);
     return { study_id: id, replayed: false };
   });
 }
@@ -386,7 +386,7 @@ export function signalStudyContinuableV1(status: string, error_code: string | nu
  * stopped at its ceiling comes back with a whole ceiling more. It is never set below what the study has spent. No
  * screen sends it.
  */
-export async function continueSignalStudyV1(args: { database: Database; workspace_id: string; actor_user_id: string; study_id: string; cap_micro_usd?: number }) {
+export async function continueSignalStudyV1(args: { database: Database; workspace_id: string; actor_user_id: string; study_id: string; cap_micro_usd?: number; step_estimate?: number }) {
   if (!uuid.test(args.study_id)) fail("study_request_invalid", 422);
   if (args.cap_micro_usd !== undefined && !isSignalSpendCeilingV1(args.cap_micro_usd)) fail("study_cap_invalid", 422);
   const goes = await shared.transaction(args.database, async client => {
@@ -401,6 +401,9 @@ export async function continueSignalStudyV1(args: { database: Database; workspac
       await client.query("UPDATE signal_studies SET cap_micro_usd=LEAST($2::bigint,spent_micro_usd+$3::bigint),updated_at=now() WHERE id=$1",
         [args.study_id, SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1, SIGNAL_STUDY_CEILING_MICRO_USD_V1]);
     }
+    if (reason !== null) await client.query(
+      "UPDATE signal_studies SET receipt=receipt||jsonb_build_object('step_estimate',$2::bigint,'step_baseline',spent_micro_usd) WHERE id=$1",
+      [args.study_id, args.step_estimate ?? null]);
     return reason !== null;
   });
   return { study_id: args.study_id, continued: goes ? await requeueSignalStudyV1(args.database, args.study_id) : false };
@@ -1469,7 +1472,7 @@ export async function readSignalStudiesV1(access: { database: Database; workspac
 
 /** Serialize competing editors, including a measurement request against a stale version. */
 export async function updateStudyBook(args:{database:Database;workspace_id:string;actor_user_id:string;study_id:string;
-  revision:number;motives:unknown;action:"save_plan"|"measure_plan";idempotency_key:string}) {
+  step_estimate?:number;revision:number;motives:unknown;action:"save_plan"|"measure_plan";idempotency_key:string}) {
   if(!uuid.test(args.study_id))fail("study_request_invalid",422);
   return shared.transaction(args.database,async client=>{
     await shared.lock(client,args.workspace_id);
@@ -1487,8 +1490,9 @@ export async function updateStudyBook(args:{database:Database;workspace_id:strin
     const next={...plan,actor:args.actor_user_id,request:args.idempotency_key,action:args.action};
     await client.query(`UPDATE signal_studies SET state=state||jsonb_build_object(
        'agent_plan',$3::jsonb,'book_history',COALESCE(state->'book_history','[]'::jsonb)||jsonb_build_array(state->'agent_plan')),
+       receipt=receipt||jsonb_build_object('step_estimate',$5::bigint,'step_baseline',spent_micro_usd),
        step=$4,updated_at=now(),lease_token=NULL,lease_until=NULL WHERE workspace_id=$1 AND id=$2`,
-      [args.workspace_id,args.study_id,json(next),args.action==="measure_plan"?"plan_approved":"plan_ready"]);
+      [args.workspace_id,args.study_id,json(next),args.action==="measure_plan"?"plan_approved":"plan_ready",args.step_estimate??null]);
     return {revision:plan.revision};
   });
 }

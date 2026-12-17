@@ -103,7 +103,7 @@ async function say(who, text, expected, label) {
   const history=await who.main.locator(".ui-message:not(.ui-message--person)").allTextContents();
   const spanish=text==="dale, arráncalo" || text==="¿qué concluyó?" || text.startsWith("ok publícalo");
   assert.ok(history.at(-2)?.includes(["sandbox","questions"].includes(label)?"I checked the result against the file.":label==="draft"?"I resumed writing":who.role==="team"?(spanish?"Verifiqué este paso":"I checked this step"):
-    spanish?"Te muestro la lectura publicada.":"Here is the published finding."));
+    spanish?"Te muestro el hallazgo publicado.":"Here is the published finding."));
   assert.doesNotMatch(history.join(" "),/Unverified stdout sentinel|Untrusted closing sentinel|97%|USD\s*\d/iu);
   assert.ok(await who.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   await message.scrollIntoViewIfNeeded();
@@ -173,7 +173,13 @@ export async function studyJourney(db, team, clients, scope, run, base) {
   await drain(db, id, "plan_ready");
   await say(team, "Study status", /Ready to measure/, "amount");
   await say(team, "Please measure that plan now", /Study resumed/, "measure");
+  const estimate=Number((await db.query(`SELECT journal#>>'{tools,study,charge,amount}' estimate
+    FROM study_agent_sessions WHERE workspace_id=$1 AND journal#>>'{tools,study,study}'=$2
+    AND journal#>>'{tools,study,charge,action}'='medir'`,[scope.workspace,id])).rows[0].estimate);
   const measured = await drain(db, id, "published");
+  assert.ok((await db.query(`SELECT 1 FROM noisia_usage_events
+    WHERE session_digest=sha256(convert_to('signal_studies:'||$1::text,'UTF8'))
+    AND estimated_cents*10000=$2::numeric`,[id,estimate])).rowCount,"measured step uses its own estimate");
   assert.equal(measured.status, "completed");
   await serve(db, scope, 40);
   await say(team, "Reuse Parcel delivery with the Journey brief", /Reuse the current study/, "reuse");
@@ -316,8 +322,18 @@ export async function studyJourney(db, team, clients, scope, run, base) {
     scope.workspace,
   ]);
   const dated = await spending();
+  const reviewed=(await db.query(`SELECT remote_id, (journal->>'reviewSpent')::numeric review,
+    (SELECT max(v::numeric) FROM jsonb_each_text(journal->'receipts') x(k,v)) total
+    FROM study_agent_sessions WHERE workspace_id=$1 AND feature='studies'
+    AND (journal->>'reviewSpent')::numeric>0`,[scope.workspace])).rows;
+  assert.ok(reviewed.length);
   await expireStudySessions(db);
   assert.deepEqual(await spending(), dated);
+  for (const r of reviewed) {
+    const paid=(await db.query(`SELECT cents*10000 total FROM study_agent_receipts
+      WHERE session_digest=sha256(convert_to($1::text,'UTF8'))`,[r.remote_id])).rows[0];
+    assert.equal(Number(paid.total),Number(r.total)*10000+Number(r.review),"interpreter survives expiry");
+  }
   assert.ok(
     (
       await db.query("SELECT FROM study_agent_receipts WHERE organization_id=$1 AND cents>0", [

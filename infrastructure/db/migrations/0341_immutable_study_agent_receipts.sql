@@ -14,4 +14,12 @@ $$;
 CREATE TRIGGER study_receipt_immutable BEFORE UPDATE OR DELETE ON study_agent_receipts
   FOR EACH ROW EXECUTE FUNCTION reject_study_receipt_change();
 
+REVOKE ALL ON FUNCTION reject_study_receipt_change() FROM PUBLIC;
+DO $$ DECLARE r text; BEGIN
+ FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
+  IF EXISTS (SELECT FROM pg_roles WHERE rolname=r) THEN
+   EXECUTE format('REVOKE ALL ON FUNCTION reject_study_receipt_change() FROM %I',r);
+  END IF;
+ END LOOP;
+END $$;
 RESET lock_timeout;

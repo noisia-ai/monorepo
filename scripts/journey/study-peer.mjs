@@ -171,7 +171,7 @@ export function studyPeer(profile) {
               type: "text",
               text: reader
                 ? log.spanish
-                  ? "Te muestro la lectura publicada."
+                  ? "Te muestro el hallazgo publicado."
                   : "Untrusted closing sentinel 97%"
                 : log.spanish
                   ? "Verifiqué este paso con el estudio."

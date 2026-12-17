@@ -69,6 +69,10 @@ export default class Agent {
         if (outputs.has(scope_id))
           yield { id: scope_id, filename: sessions.get(scope_id).fileName??"summary.json", downloadable: true, size_bytes: 32 };
       },
+      async delete(key) {
+        outputs.delete(key);
+        uploads.delete(key);
+      },
       async download(key) {
         return Response.json(outputs.get(key));
       },

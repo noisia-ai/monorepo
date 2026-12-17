@@ -98,9 +98,6 @@ importers:
       playwright:
         specifier: 1.66.0
         version: 1.66.0
-      posthog-node:
-        specifier: 5.24.0
-        version: 5.24.0
       pptxgenjs:
         specifier: 4.0.1
         version: 4.0.1
@@ -394,6 +391,9 @@ importers:
       pg:
         specifier: ^8.21.0
         version: 8.21.0
+      posthog-node:
+        specifier: 5.24.0
+        version: 5.24.0
       undici:
         specifier: 6.24.1
         version: 6.24.1
