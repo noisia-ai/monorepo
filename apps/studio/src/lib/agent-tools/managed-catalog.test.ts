@@ -135,3 +135,24 @@ test("research rejects contact details and hidden or oversized clues before esti
   }
   assert.deepEqual(calls,[]);
 });
+
+import {pausedHumanMessage} from "./managed-catalog";
+import {digest as turnHash} from "./contract";
+test("after two pauses only the original human clue can narrow research",async()=>{
+  const {ctx,run}=fixture();
+  const first=turnHash("original"),next=turnHash("continue:step-"+first);
+  const attempts={
+    [first]:{hash:turnHash("near the river"),final:{estado:"pausa"}},
+    [next]:{hash:turnHash("Continue the paused task."),final:{estado:"pausa"}},
+  };
+  const step="step-"+next;
+  const messages=["near the river","another tab"];
+  assert.equal(pausedHumanMessage(step,{attempts},["another tab"]),undefined);
+  ctx.personMessage=pausedHumanMessage(step,{attempts},messages);
+  assert.equal(ctx.personMessage,messages[0]);
+  assert.ok((await run("costo.cotizar_paso",{...web,pista:"another tab"})).error);
+  assert.ok(!(await run("costo.cotizar_paso",{...web,pista:"river"})).error);
+  assert.ok(!(await run("web.investigar",{marca:"Ejemplo",pista:"river"})).error);
+  attempts[first]!.final.estado="siguiente";
+  assert.equal(pausedHumanMessage(step,{attempts},messages),undefined);
+});
