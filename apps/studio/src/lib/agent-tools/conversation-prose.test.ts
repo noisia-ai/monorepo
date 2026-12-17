@@ -36,3 +36,12 @@ test("never display an amount paraphrased in a provider reply",()=>{
     assert.equal(teamProse(t),undefined);
   assert.equal(teamProse("El promedio es 0.03."),"El promedio es 0.03.");
 });
+
+test("price, cost and budget stay ordinary topics without an amount",()=>{
+  for(const line of ["El precio es el principal freno.","Las menciones sobre precio subieron 20 % en marzo.",
+    "El costo de la vida aparece en 3 de cada 10 menciones.","Price is the main barrier for families.",
+    "¿Quieres comparar el presupuesto familiar con la conversación de la competencia?","La tarifa del servicio genera quejas."])
+    assert.equal(teamProse(line),line);
+  for(const line of ["El tope es 0.30","Monto: 0,25","spend 1.20","0.0312 de costo","Presupuesto restante 2.5"])
+    assert.equal(teamProse(line),undefined);
+});
