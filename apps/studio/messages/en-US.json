@@ -87,6 +87,7 @@
     }
   },
   "ConnectorStatus": {
+    "planReady": "Source plan prepared.",
     "retry": "Retry",
     "overlap": "The query overlaps up to 48 hours to catch late arrivals. Each ID counts once.",
     "title": "Capture by space",
@@ -6916,6 +6917,8 @@
     "clientPause": "A client question is paused.",
     "sourceEmpty": "No sources were proposed for this brief.",
     "sourceRetry": "Try again",
+    "sourceChecking": "Checking the source plan…",
+    "sourceWaiting": "No new plan yet. Refresh to check again.",
     "sourcePause": "Preparing sources from the approved brief is paused.",
     "topicLink": "Explore topic",
     "title": "Ask about this brand",

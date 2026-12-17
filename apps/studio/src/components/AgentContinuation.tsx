@@ -12,7 +12,7 @@ import {
 } from "@/lib/agent-tools/approved-sources";
 import { managedSettings } from "@/lib/agent-tools/managed-transport";
 import { sourcePause } from "@/lib/agent-tools/brand-skills";
-import { ContinueAgentNotice } from "./ContinueAgentNotice";
+import { SourceProgress, ContinueAgentNotice } from "./ContinueAgentNotice";
 
 type Feature = "connectors" | "questions";
 
@@ -49,6 +49,7 @@ async function current(slug: string, feature: Feature) {
   const pending = await pendingSourceApproval(pool, scope.workspace, user.id);
   if (!pending || pending.brand_id !== scope.brand) return;
   const pause = await sourcePause(scope, pending.engagement_id, pending.revision);
+  if (pause === "prepared") return;
   if (pause)
     return {
       pause,
@@ -62,6 +63,9 @@ async function current(slug: string, feature: Feature) {
           proposeSources: (input) => proposeApprovedSources(input, String(cents), pause),
         }),
     };
+  // The page may win the race with after(). Poll only while this exact
+  // approval has no result. Never enqueue paid work from a read.
+  return { waiting: true as const, engagement: pending.engagement_id, revision: pending.revision };
 }
 
 // Only the exact pause shown on this page may be released. Resolve access
@@ -69,14 +73,23 @@ async function current(slug: string, feature: Feature) {
 export async function AgentContinuation({ slug, feature }: { slug: string; feature: Feature }) {
   const observed = await current(slug, feature).catch(() => undefined);
   if (!observed) return null;
+  if ("waiting" in observed) {
+    const { engagement, revision } = observed;
+    async function changed() {
+      "use server";
+      const next = await current(slug, "connectors");
+      return !next || !("waiting" in next) || next.engagement !== engagement || next.revision !== revision;
+    }
+    return <SourceProgress changed={changed} />;
+  }
   const { pause: expected, cents } = observed;
   async function resume() {
     "use server";
     const next = await current(slug, feature);
-    if (!next || next.cents !== cents || next.pause !== expected) return false;
+    if (!next || "waiting" in next || next.cents !== cents || next.pause !== expected) return false;
     await next.run();
     const remaining = await current(slug, feature);
-    if (remaining?.pause === expected) return false;
+    if (remaining && "pause" in remaining && remaining.pause === expected) return false;
     return true;
   }
   return <ContinueAgentNotice key={digest(expected)} retry={expected.startsWith("retry:")} feature={feature} cents={cents} resume={resume} />;

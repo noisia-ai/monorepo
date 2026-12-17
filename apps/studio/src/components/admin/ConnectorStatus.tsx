@@ -28,6 +28,7 @@ export function ConnectorStatus({workspace,children}:{workspace:string;
   useEffect(()=>{
     const controller=new AbortController();
     let timer:ReturnType<typeof setTimeout>;
+    let emptyReads=0;
     async function read() {
       try {
         const response=await fetch(url,{cache:"no-store",signal:controller.signal});
@@ -35,7 +36,7 @@ export function ConnectorStatus({workspace,children}:{workspace:string;
         const data=await response.json() as {slots:Slot[];prepared?:boolean};
         if(controller.signal.aborted) return;
         setSlots(data.slots);setPrepared(data.prepared===true);
-        timer=setTimeout(read,data.slots.some(s=>["queued","sending","importing"].includes(s.status))?5000:60000);
+        timer=setTimeout(read,(!data.slots.length && ++emptyReads<7) || data.slots.some(s=>["queued","sending","importing"].includes(s.status))?5000:60000);
       } catch {
         if(!controller.signal.aborted) {setSlots([]);setNotice("error");}
       }
@@ -87,6 +88,7 @@ export function ConnectorStatus({workspace,children}:{workspace:string;
     <UiSection title={t("title")} description={t("scope")} actions={
       <UiButton variant="secondary" disabled={busy} onClick={()=>{setNotice("");setRefresh(r=>r+1);}}>{t("refresh")}</UiButton>}>
       {notice?<UiNotice tone={notice==="error"?"error":"success"}>{t(notice)}</UiNotice>:null}
+      {prepared ? <UiNotice tone="success">{t("planReady")}</UiNotice> : null}
       {slots===null?<UiSkeleton/>:!slots.length?<UiNotice>{t("pending")}</UiNotice>:null}
       <UiStack>{slots?.map(s=><UiDisclosure key={s.id} title={s.label+" · "+t("state."+s.status)}>
         {details(s)}

@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { loadSignalWorkspaceContextForImport } from "@/app/api/data-os/_lib/load-import";
 import { validateWorkspaceManualImportSetupInputV1 } from "@/lib/data-os/workspace-manual-import-contract";
 import {
@@ -36,15 +37,18 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
     // Rights can arrive after approval. Check the current operator’s process grant again under lock.
     if (loaded.session.appUser.userType==="noisia_internal" && process.env.NOISIA_AGENT_SOURCES_ENABLED==="true") {
       const actor=loaded.session.appUser.id;
+      const displayed=request.headers.get("X-Noisia-Source-Estimate");
+      if (displayed) after(async () => {
       try {
         const {sourcesEnabled,prepareApprovedSources,proposeApprovedSources}=await import("@/lib/agent-tools/approved-sources");
         if(sourcesEnabled()){
           const {pool}=await import("@/lib/db");
           const {pendingSourceApproval,retryApprovedSourcesV1}=await import("@noisia/db");
           const pending=await pendingSourceApproval(pool,workspaceId,actor);
-          if(pending) await retryApprovedSourcesV1({...pending,database:pool,actor_user_id:actor,prepareSources:prepareApprovedSources,proposeSources:proposal=>proposeApprovedSources(proposal,request.headers.get("X-Noisia-Source-Estimate"))});
+          if(pending) await retryApprovedSourcesV1({...pending,database:pool,actor_user_id:actor,prepareSources:prepareApprovedSources,proposeSources:proposal=>proposeApprovedSources(proposal,displayed)});
         }
       } catch { console.warn("approved_source_preparation_pending"); }
+      });
     }
     return Response.json(setup,{headers});
   } catch (error) {

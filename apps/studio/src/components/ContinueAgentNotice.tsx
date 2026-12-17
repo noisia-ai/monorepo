@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { UiButton } from "./ui/UiButton";
 import { UiNotice } from "./ui/UiFeedback";
@@ -49,4 +50,27 @@ export function ContinueAgentNotice({
       </UiButton>
     </UiNotice>
   );
+}
+
+export function SourceProgress({ changed }: { changed: () => Promise<boolean> }) {
+  const t = useTranslations("BrandQuestions");
+  const router = useRouter();
+  const [pending, setPending] = useState(true);
+  useEffect(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let tries = 0;
+    async function poll() {
+      const ready = await changed().catch(() => false);
+      if (stopped) return;
+      if (ready) {
+        window.dispatchEvent(new Event("noisia:sources-prepared"));
+        router.refresh();
+      } else if (++tries < 15) timer = setTimeout(poll, 2000);
+      else setPending(false);
+    }
+    timer = setTimeout(poll, 750);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [changed, router]);
+  return <UiNotice>{t(pending ? "sourceChecking" : "sourceWaiting")}</UiNotice>;
 }
