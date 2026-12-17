@@ -1,5 +1,6 @@
 import {after} from "next/server";
 import {pool} from "@/lib/db";
+import {readyStudy} from "@noisia/db/agent-platform";
 import {clientPause} from "@noisia/db/study-agent";
 import {revalidatePath} from "next/cache";
 import {studyChat,studyChatEnabled,cleanStudyChats} from "@/lib/agent-tools/study-chat";
@@ -30,6 +31,11 @@ export default async function Page({params}:{params:Promise<{slug:string}>}){
     try{budget=managedSettings(team?"estudio":"cliente").cents;}catch{/* Missing configuration does not disable the reader. */}
   }
   const pause=budget && team?await clientPause(pool,s):null;
+  async function ready(){
+    "use server";
+    const {s:current}=await scope(slug);
+    return current.team && await studyChatEnabled(current) && await readyStudy(pool,current);
+  }
   async function release(){
     "use server";
     const {s:current}=await scope(slug);
@@ -56,5 +62,5 @@ export default async function Page({params}:{params:Promise<{slug:string}>}){
       return await deliverStudy(actor,input.data,await getLocale()==="es-MX"?"es-MX":"en-US");
     }catch(error){return reportStudyFailure(error,input.data.op,actor.team);}
   }
-  return <OnlineStudy release={pause?release:undefined} key={slug} team={team} act={act} ask={budget?ask:undefined} sessionCents={team?budget:undefined}/>;
+  return <OnlineStudy ready={team && budget?ready:undefined} release={pause?release:undefined} key={slug} team={team} act={act} ask={budget?ask:undefined} sessionCents={team?budget:undefined}/>;
 }

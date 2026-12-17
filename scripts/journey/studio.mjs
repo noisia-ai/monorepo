@@ -3,9 +3,10 @@ import { resolve, join, relative } from "node:path";
 import { cp, mkdir, writeFile, symlink } from "node:fs/promises";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomUUID,randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 
+export const signingBytes=randomBytes(32);
 const studio = resolve("apps/studio");
 const here = resolve("scripts/journey");
 const next = createRequire(join(studio, "package.json")).resolve("next/dist/bin/next");
@@ -31,6 +32,7 @@ function command(dir, port, args) {
     NOISIA_CONVERSATIONAL_ONBOARDING: "true",
     NOISIA_AGENT_TOOLS_ENABLED: "true",
     NOISIA_AGENT_STUDIES_ENABLED:"true",
+    ANTHROPIC_WEBHOOK_SIGNING_KEY:"whsec_"+signingBytes.toString("base64"),
     NOISIA_AGENT_ENABLED: "true",
     NOISIA_AGENT_INSIGHTS_ENABLED: "true",
     NOISIA_AGENT_BRIEF_ENABLED: "true",
@@ -83,7 +85,7 @@ export async function build(dir) {
             path,
           );
         if (path.endsWith("/route.ts"))
-          return /^api\/(?:onboarding\/|brands\/\[id\]\/engagements\/|data-os\/signal\/\[workspaceId\]\/(?:labeling\/settings|corpus|sources|releases|facets|triggers-barriers|admin-mentions|acquisition-plan|manual-import|workspace-imports|imports|topics-narratives|listening|engagements|studies|mentions|mention-attributes|brand-monitoring)\/)/.test(
+          return /^api\/(?:agents\/webhook\/|onboarding\/|brands\/\[id\]\/engagements\/|data-os\/signal\/\[workspaceId\]\/(?:labeling\/settings|corpus|sources|releases|facets|triggers-barriers|admin-mentions|acquisition-plan|manual-import|workspace-imports|imports|topics-narratives|listening|engagements|studies|mentions|mention-attributes|brand-monitoring)\/)/.test(
             path,
           );
         return true;

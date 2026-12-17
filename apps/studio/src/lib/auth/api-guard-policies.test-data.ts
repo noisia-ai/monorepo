@@ -334,6 +334,7 @@ export const apiGuardPolicies = {
     "POST brands/intake-suggestions",
   ],
   credential: [
+    "POST agents/webhook",
     "GET public/v1/reports",
     "GET public/v1/reports/[outputId]/[[...path]]",
     "GET public/v2/reports",

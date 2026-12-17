@@ -121,7 +121,31 @@ export function studyPeer(profile) {
           name: "bash",
           input: current.input,
         });
-      else
+      else if (current.name === "estudio__componer" && current.input.accion === "escribir") {
+        const thread = randomUUID();
+        log.writer = thread;
+        log.writing = current.id;
+        log.permission = randomUUID();
+        log.released = new Promise((resolve) => {
+          log.release = resolve;
+        });
+        log.push(
+          {
+            type: "agent.custom_tool_use",
+            id: current.id,
+            name: current.name,
+            input: current.input,
+            session_thread_id: thread,
+          },
+          {
+            type: "agent.tool_use",
+            id: log.permission,
+            name: "write",
+            input: { file_path: "/mnt/memory/direct" },
+            evaluated_permission: "ask",
+          },
+        );
+      } else
         log.push({ type: "agent.custom_tool_use", id: current.id, name: current.name, input: current.input });
     } else {
       // No client may receive this untrusted closing prose.
