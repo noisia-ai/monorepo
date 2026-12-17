@@ -1011,7 +1011,7 @@ export function SignalV2BrandMonitoring({
         method: "POST",
         cache: "no-store",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ budget_cap_usd: 2 })
+        body: JSON.stringify({})
       });
       const payload = await response.json() as {
         message?: string;
@@ -1042,7 +1042,7 @@ export function SignalV2BrandMonitoring({
           cache: "no-store"
         });
         const payload = await response.json() as {
-          run?: { status?: string; error_summary?: { message?: string } };
+          run?: { status?: string };
         };
         const status = payload.run?.status;
         if (status === "completed") {
@@ -1052,7 +1052,7 @@ export function SignalV2BrandMonitoring({
         } else if (status === "failed" || status === "dead_letter") {
           window.clearInterval(poll);
           setInsightRunError(
-            payload.run?.error_summary?.message ?? t("monthlyInsights.refresh.error")
+            t("monthlyInsights.refresh.error")
           );
           setInsightRunState("failed");
         } else if (status === "running") {
