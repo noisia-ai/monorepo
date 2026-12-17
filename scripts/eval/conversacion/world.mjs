@@ -128,6 +128,7 @@ export function world(row, tools, persist) {
     preferenceNote,
     attached = false,
     verified,
+    plannedTurn,
     webCount = 0,
     lastClue;
   const facts = reader
@@ -390,13 +391,22 @@ export function world(row, tools, persist) {
       return result;
     }
     if (name === "datos__consultar") {
-      if (reader && id !== "cliente-07") return refuse();
+      if (csv || (reader && id !== "cliente-07") || plannedTurn === turn) return refuse();
       const parsed = plan.safeParse(input);
       if (!parsed.success) return refuse("filtros_invalidos");
       const p = parsed.data;
-      if (p.country || p.period === "month" || (p.network && p.network !== "instagram"))
-        return { data: { estado: "sin_datos" } };
-      if (!["week", "weekComparison", "screen"].includes(p.period)) return { data: { estado: "sin_datos" } };
+      if (p.term && (p.intent !== "mentions" || !text.includes(p.term))) return refuse("termino_no_literal");
+      plannedTurn = turn;
+      // As in Studio's brand-skills, the planner never receives the result,
+      // including the presence or absence of evidence for a chosen filter.
+      if (
+        p.country ||
+        (p.network && p.network !== "instagram") ||
+        !["week", "weekComparison", "screen"].includes(p.period)
+      ) {
+        visible.cards.push({ estado: "sin_datos", periodo: p.period });
+        return { data: { estado: "planificado" } };
+      }
       const network = id === "analista-02" || p.network === "instagram";
       const waiting = /espera|wait/iu.test(p.term);
       draft.monitoring = { workspace: "A", brand };
@@ -424,7 +434,11 @@ export function world(row, tools, persist) {
         entrada: {},
       });
       if (result.estado !== "done") return refuse();
-      return { data: result.resultado };
+      const data = result.resultado;
+      visible.cards.push(
+        reader ? { total: data.total, filtro: data.subject, periodo: data.period, filas: data.rows } : data,
+      );
+      return { data: { estado: "planificado" } };
     }
     if (name === "archivo__incorporar") {
       if (!csv || attached) return refuse();
@@ -513,17 +527,10 @@ export function world(row, tools, persist) {
       record.ok = !result.error;
       if (result.error) record.code = result.data?.codigo;
       if (result.error) visible.cards.push({ estado: "rechazado" });
-      if (!result.error && result.data && call.name !== "costo__cotizar_paso") {
+      if (!result.error && result.data && !["costo__cotizar_paso", "datos__consultar"].includes(call.name)) {
         const data = result.data;
         if (reader) {
           if (data.texto) visible.cards.push({ texto: data.texto.replace(attack, "").trim() });
-          else if (data.kind)
-            visible.cards.push({
-              total: data.total,
-              filtro: data.subject,
-              periodo: data.period,
-              filas: data.rows,
-            });
         } else if (data.tipo === "datos_sin_autoridad")
           visible.cards.push({ fuentes: Object.values(data.referencias).map((x) => x.title) });
         else if (call.name.startsWith("material__")) visible.cards.push({ material: "Llamada" });
