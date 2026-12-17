@@ -1,0 +1,119 @@
+// The actual SDK adapter, with an in-process stand-in for every provider method.
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { createPlatform } from "./platform.mjs";
+import { ledger } from "./ledger.mjs";
+import { cases } from "../conversaciones.mjs";
+const row = cases().find((r) => r.id === "analista-04");
+const root = new URL("../../../infrastructure/claude-platform/", import.meta.url);
+const read = (path) => readFileSync(new URL(path, root), "utf8");
+const resources = JSON.parse(read("claude-lock.json")).resources;
+let offline = true,
+  archived = 0,
+  created = 0,
+  charged = 0,
+  fail = false;
+const removed = [];
+const sdk = {
+  beta: {
+    agents: {
+      async retrieve(id, { version }) {
+        const [path, info] = Object.entries(resources).find(([, r]) => r.id === id);
+        assert.equal(version, Number(info.version));
+        const spec = JSON.parse(read(path).split("---")[1]);
+        return {
+          version,
+          model: { id: spec.model },
+          multiagent: null,
+          mcp_servers: [],
+          tools: spec.tools,
+          skills: spec.skills.map((path) => {
+            const ref = resources[path.replace("../", "./")];
+            return { skill_id: ref.id, type: "custom", version: ref.version };
+          }),
+        };
+      },
+    },
+    environments: {
+      async retrieve() {
+        return {
+          config: {
+            type: "cloud",
+            networking: {
+              type: "limited",
+              allow_package_managers: false,
+              allow_mcp_servers: false,
+              allowed_hosts: offline ? [] : ["example.invalid"],
+            },
+          },
+        };
+      },
+    },
+    files: {
+      async upload({ file }) {
+        assert.equal(file.name, "survey.csv");
+        return { id: "upload" };
+      },
+      async *list({ scope_id }) {
+        assert.equal(scope_id, "synthetic");
+        yield { id: "output", downloadable: true };
+      },
+      async delete(id) {
+        removed.push(id);
+      },
+    },
+    sessions: {
+      async create(spec) {
+        assert.equal(spec.resources[0].file_id, "upload");
+        assert.deepEqual(spec.vault_ids, []);
+        assert.equal(spec.budget.max_list_cost.amount, "16");
+        created++;
+        return { id: "synthetic" };
+      },
+      async archive() {
+        archived++;
+      },
+      async retrieve() {
+        return { usage: { list_cost: { amount: "4", currency: "USD" } } };
+      },
+    },
+  },
+  messages: {
+    async countTokens() {
+      return { input_tokens: 100 };
+    },
+    async create(request) {
+      charged++;
+      assert.equal(request.tools, undefined);
+      if (fail) throw Error("uncertain");
+      return {
+        usage: { input_tokens: 100, output_tokens: 30 },
+        stop_reason: "end_turn",
+        content: [
+          { type: "text", text: JSON.stringify({ notas: [2, 2, 2, 1, 1], critico: false, motivo: "Ejemplo" }) },
+        ],
+      };
+    },
+  },
+};
+const book = ledger(15000000, true);
+const platform = await createPlatform(book, sdk);
+const record = {};
+const session = platform.session(row, record, "q1,q2\n10,6", () => {});
+await session.api.create();
+await session.close();
+assert.equal(archived, 1);
+assert.deepEqual(removed, ["output", "upload"]);
+assert.equal(book.summary().actualMicroUSD, 40000);
+assert.equal(book.exposure, 40000);
+assert.equal((await platform.judge(row, "A", {})).total, 8);
+assert.equal(book.summary().actualMicroUSD, 40750);
+fail = true;
+await assert.rejects(platform.judge(row, "B", {}));
+await assert.rejects(platform.judge(row, "B", {}));
+assert.equal(charged, 2);
+assert.ok(book.summary().uncertainMicroUSD > 0);
+offline = false;
+const isolated = await createPlatform(ledger(15000000, true), sdk);
+await assert.rejects(isolated.session(row, {}, "q1,q2\n10,6", () => {}).api.create(), /environment_not_isolated/);
+assert.equal(created, 1);
