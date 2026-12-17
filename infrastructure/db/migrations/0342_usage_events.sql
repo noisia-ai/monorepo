@@ -103,6 +103,11 @@ BEGIN
    IF NEW.kind='study' THEN RETURN NEW; END IF;
    f:='motor'; m:='jev';
   ELSE
+   -- settleWriting updates both the study balance and the job receipt.
+   -- Only the latter is a charge. Other study deltas remain independent.
+   IF EXISTS (SELECT 1 FROM jsonb_object_keys(NEW.state->'answers') AS added(k)
+     WHERE k ~ '^edition_xl:(billed|unused|unknown):[0-9]+$'
+       AND NOT coalesce(OLD.state->'answers','{}'::jsonb) ? k) THEN RETURN NEW; END IF;
    f:='estudios';
   END IF;
   stopped:=NEW.status='cap_reached' OR coalesce(NEW.error_code='study_cap_reached',false);

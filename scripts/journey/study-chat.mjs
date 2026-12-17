@@ -172,6 +172,10 @@ export async function studyJourney(db, team, clients, scope, run, base) {
   assert.equal(paid.length, 1);
   assert.equal(paid[0].status, "written");
   assert.ok(Number(paid[0].spent_micro_usd) > 0);
+  const totals=(await db.query(`SELECT feature,sum(actual_cents)*10000 AS micro FROM noisia_usage_events
+    WHERE workspace_id=$1 AND session_digest IN (sha256(convert_to('signal_studies:'||$2::text,'UTF8')),sha256(convert_to('study_writing_jobs:'||$2::text,'UTF8'))) GROUP BY feature`,[scope.workspace,id])).rows;
+  const studyBalance=(await db.query("SELECT spent_micro_usd AS micro FROM signal_studies WHERE workspace_id=$1 AND id=$2",[scope.workspace,id])).rows[0];
+  assert.equal(totals.reduce((sum,row)=>sum+Number(row.micro),0),Number(studyBalance.micro),"writing charged twice");
   const session = (
     await db.query(
       "SELECT remote_id FROM study_agent_sessions WHERE workspace_id=$1 AND actor_id=$2 AND journal#>>'{tools,study,study}'=$3",

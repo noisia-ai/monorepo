@@ -21,9 +21,9 @@ export default async function UsagePage({searchParams}:{searchParams:Promise<{pa
   return <UiPage title={t("usage")} actions={<UiLinkButton href="/settings/noisia">{t("title")}</UiLinkButton>}>
     <UiSheet>
       <UiSection title={t("byBrand")} description={t("usageBasis")}>
-        <UiTable label={t("byBrand")} columns={["month","organization","brand","function","estimated","total","paused","pending"].map((key,i)=>({label:t(key),numeric:i>=4}))}
+        <UiTable label={t("byBrand")} columns={["organization","brand","function","estimated","total","paused","pending"].map((key,i)=>({label:i?t(key):t("month")+" · "+t(key),numeric:i>=3}))}
           state={data.rows.length?undefined:t("empty")} rows={data.rows.map((row,i)=>({
-            key:String(i),cells:[row.month,row.organization??t("unassigned"),row.brand??t("unassigned"),t("areas."+row.feature),
+            key:String(i),cells:[row.month+" · "+(row.organization??t("unassigned")),row.brand??t("unassigned"),t("areas."+row.feature),
               money(row.estimated),money(row.actual),row.pauses,row.pending]
           }))}/>
         <UiChipRow>
