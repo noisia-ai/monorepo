@@ -27,7 +27,7 @@ export default async function Page({params}:{params:Promise<{slug:string}>}){
   const {team}=s;
   let budget:number|undefined;
   if(await studyChatEnabled(s)){
-    try{budget=managedSettings().cents;}catch{/* Missing configuration does not disable the reader. */}
+    try{budget=managedSettings(team?"estudio":"cliente").cents;}catch{/* Missing configuration does not disable the reader. */}
   }
   const pause=budget && team?await clientPause(pool,s):null;
   async function release(){

@@ -7,23 +7,26 @@ import type { ManagedTransport, RemoteEvent } from "./managed-turn";
 
 export const managedBeta = "managed-agents-2026-04-01";
 export type CustomTool = BetaManagedAgentsCustomToolParams;
-export function managedSettings(env: Record<string, string | undefined> = process.env) {
+export const profiles=["alta","fuentes","analista","estudio","redactor","cliente"] as const;
+export type Profile=typeof profiles[number];
+export function managedSettings(profile: Profile,env: Record<string, string | undefined> = process.env) {
+  const prefix="NOISIA_AGENT_"+profile.toUpperCase();
+  const id=env[prefix+"_ID"];
+  if(profiles.some(other=>other!==profile && id && id===env["NOISIA_AGENT_"+other.toUpperCase()+"_ID"]))
+    throw Error("agent_identity_collision");
   return z.object({
-    agent: z.string().min(1), environment: z.string().min(1),
-    version: z.coerce.number().int().positive(),
-    cents: z.coerce.number().int().min(1).max(10000),
-    model: z.literal("claude-sonnet-5-5")
-  }).parse({ agent: env.NOISIA_AGENT_ID, environment: env.NOISIA_AGENT_ENVIRONMENT_ID,
-    version: env.NOISIA_AGENT_VERSION, cents: env.NOISIA_AGENT_BUDGET_CENTS,
-    model: env.NOISIA_AGENT_MODEL || "claude-sonnet-5-5" });
+    profile:z.enum(profiles),agent: z.string().trim().min(1),environment:z.string().trim().min(1),
+    version:z.coerce.number().int().positive(),cents:z.coerce.number().int().min(1).max(10000)
+  }).parse({profile,agent:id,version:env[prefix+"_VERSION"],environment:env.NOISIA_AGENT_ENVIRONMENT_ID,cents:env.NOISIA_AGENT_BUDGET_CENTS});
 }
 
-export function sessionSpec(config: ReturnType<typeof managedSettings>, tools: CustomTool[], system: string): SessionCreateParams {
+export function sessionSpec(config: ReturnType<typeof managedSettings>,resources: NonNullable<SessionCreateParams["resources"]>=[]):SessionCreateParams{
+  if (resources.length && (config.profile==="cliente" || config.profile==="alta")) throw Error("isolated_session");
   return {
-    agent: { type: "agent_with_overrides", id: config.agent, version: config.version, system,
-      model: config.model, tools, skills: [], mcp_servers: [] },
-    betas: [managedBeta], environment_id: config.environment, resources: [], vault_ids: [],
-    budget: { type: "limit", max_list_cost: { currency: "USD", amount: String(config.cents) } }
+    agent:{type:"agent",id:config.agent,version:config.version},
+    async_tools:{type:"enabled"},
+    betas:[managedBeta],environment_id:config.environment,resources,vault_ids:[],
+    budget:{type:"limit",max_list_cost:{currency:"USD",amount:String(config.cents)}}
   };
 }
 

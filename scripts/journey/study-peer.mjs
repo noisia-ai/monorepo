@@ -3,11 +3,8 @@ import { randomUUID } from "node:crypto";
 
 // The browser speaks ordinary messages. Only this isolated peer knows the
 // script. Every proposed call goes through the real session and registry.
-export function studyPeer(spec) {
-  const names = spec.agent.tools.map((t) => t.name);
-  const reader = names.length === 1;
-  if (reader) assert.deepEqual(names, ["estudio__leer"]);
-  else assert.equal(names.length, 11);
+export function studyPeer(profile) {
+  const reader=profile==="cliente";
   const queue = [];
   let current,
     quoted = false,
@@ -102,7 +99,7 @@ export function studyPeer(spec) {
     }
     if (queue.length) {
       current = { ...queue.shift(), id: randomUUID() };
-      assert.ok(names.includes(current.name));
+      if(reader)assert.equal(current.name,"estudio__leer");
       log.push({ type: "agent.custom_tool_use", id: current.id, name: current.name, input: current.input });
     } else {
       // No client may receive this untrusted closing prose.

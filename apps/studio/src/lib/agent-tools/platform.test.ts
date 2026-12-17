@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFileSync, existsSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+import { profiles, managedSettings, sessionSpec } from "./managed-transport";
+import { onboardingTools, studyTools } from "./managed-catalog";
+import { evaluate, simulatedModel } from "./evaluation";
+
+const root = resolve("../../infrastructure/claude-platform");
+type Tool = { name: string; type: string; configs: { name: string; enabled: boolean }[] };
+const profile = (name: string) =>
+  JSON.parse(readFileSync(join(root, "agents", name + ".md"), "utf8").split("---\n")[1]!) as {
+    tools: Tool[];
+    skills: string[];
+    model: string;
+    multiagent?: unknown;
+    mcp_servers: string[];
+  };
+test("the deployed catalogs match the active contracts and isolate the recipient", async () => {
+  Object.assign(process.env, {
+    NOISIA_AGENT_ENABLED: "true",
+    NOISIA_AGENT_TOOLS_ENABLED: "true",
+    NOISIA_AGENT_BRIEF_ENABLED: "true",
+    NOISIA_AGENT_STUDIES_ENABLED: "true",
+  });
+  const actor = {
+    id: "synthetic",
+    userType: "noisia_internal",
+    primaryRole: "noisia_admin",
+    status: "active",
+    organizationId: null,
+  } as const;
+  for (const id of profiles) {
+    const definition = profile(id);
+    assert.equal(definition.model, id === "redactor" ? "claude-opus-5-5" : "claude-sonnet-5-5");
+    assert.deepEqual(definition.mcp_servers, []);
+    for (const path of definition.skills) assert.ok(existsSync(join(root, "agents", path, "SKILL.md")));
+    if (id !== "estudio") assert.equal(definition.multiagent, undefined);
+    const native = definition.tools.find((t) => t.type === "agent_toolset_20260401");
+    if (id === "cliente") {
+      assert.equal(native, undefined);
+      assert.deepEqual(definition.skills, []);
+      assert.deepEqual(
+        definition.tools.map((t) => t.name),
+        ["estudio__leer", "datos__consultar", "brief__proponer_cambio"],
+      );
+    } else {
+      assert.ok(native);
+      assert.deepEqual(
+        native.configs.filter((c) => c.enabled).map((t) => t.name),
+        ["read", "write", "edit", "glob", "grep", ...(["analista", "estudio"].includes(id) ? ["bash"] : [])],
+      );
+    }
+    const custom = definition.tools.filter((t) => t.type === "custom");
+    if (id === "alta") assert.deepEqual(custom, JSON.parse(JSON.stringify(onboardingTools(actor))));
+    if (id === "estudio") {
+      assert.deepEqual(
+        custom.filter((t) => t.name.startsWith("estudio__")),
+        JSON.parse(JSON.stringify(studyTools(actor))),
+      );
+      assert.deepEqual(definition.multiagent, {
+        type: "multiagent_20261001",
+        subagents: {
+          type: "enabled",
+          predefined_agents: ["./redactor.md"],
+          inline_agents: { type: "disabled" },
+        },
+        workflows: { type: "disabled" },
+      });
+    }
+    const prefix = "NOISIA_AGENT_" + id.toUpperCase();
+    const cfg = managedSettings(id, {
+      [prefix + "_ID"]: id,
+      [prefix + "_VERSION"]: "4",
+      NOISIA_AGENT_ENVIRONMENT_ID: "sandbox",
+      NOISIA_AGENT_BUDGET_CENTS: "5",
+    });
+    assert.deepEqual(sessionSpec(cfg).agent, { type: "agent", id, version: 4 });
+  }
+  const [packets] = await evaluate(simulatedModel());
+  assert.equal(packets.length, 144);
+});
+test("apply names only reviewed resources and defaults to a plan with a fake ant", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ant-simulation-"));
+  try {
+    writeFileSync(join(dir, "ant"), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o700 });
+    const run = (...args: string[]) =>
+      execFileSync("../../scripts/claude-platform/apply.sh", args, {
+        env: { NODE_ENV:"test", PATH: dir + ":/bin:/usr/bin" },
+        encoding: "utf8",
+        stdio: "pipe",
+      })
+        .trim()
+        .split("\n");
+    const plan = run();
+    assert.equal(plan[0], "apply");
+    assert.equal(plan[1], "--dry-run");
+    assert.equal(plan.length, 14);
+    assert.deepEqual(run("--yes"), ["apply", "--yes", ...plan.slice(2)]);
+    assert.throws(() => run("--yes", "--prune"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
