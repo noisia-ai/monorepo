@@ -27,10 +27,13 @@ const adapter = String.raw`
  ].join("\n");
  root.append(style);
  let grid=false,gap=0,step=1,cols=1,scrolling=false,touch;
+ let layoutWidth=0,layoutHeight=0;
  const jump=()=>{stage.scrollTop=Math.floor(deck.index/cols)*step};
  function layout(){
    const available=stage.clientWidth;
-   if(!available)return;
+   layoutWidth=available;
+   layoutHeight=stage.clientHeight;
+   if(!available || !layoutHeight)return;
    cols=grid?Math.max(2,Math.min(5,Math.floor(available/(width/8)))):1;
    const cell=Math.min((available-gap*(cols-1))/cols,stage.clientHeight*width/height);
    const scale=cell/width;
@@ -49,7 +52,10 @@ const adapter = String.raw`
  }
  deck.addEventListener("slidechange",()=>{if(!scrolling)jump()});
  stage.addEventListener("scroll",()=>{
-   if(grid || scrolling)return;
+   // A collapsed frame can restore its viewport and dispatch a clamped
+   // scroll before ResizeObserver has restored the slide geometry.
+   if(grid || scrolling || !layoutHeight || !layoutWidth ||
+     stage.clientHeight!==layoutHeight || stage.clientWidth!==layoutWidth)return;
    const n=Math.max(0,Math.min(slides.length-1,Math.round(stage.scrollTop/step)));
    if(n===deck.index)return;
    scrolling=true;

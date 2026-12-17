@@ -103,7 +103,13 @@ export function checkStudyPreview({browser,studio,output,css,origin}){
         writeText:async value=>{window.copied=value;}
       }}));
       await page.exposeFunction("action",cmd=>{
-        if(cmd.op==="read")return cmd.token && (!granted||cmd.token!==token)?null:edition?present({kind:"reader",edition}):{kind:"catalog",studies:[{id:"example",name:"Gallery edition"}]};
+        if(cmd.op==="read"){
+          if(cmd.token && (!granted||cmd.token!==token))return null;
+          if(!edition)return {kind:"catalog",studies:[{id:"example",name:"Gallery edition"}]};
+          const {readingCopy}=tsRequire(join(studio,"src/lib/study-preview/continuous.ts"),import.meta.url);
+          const reader=present({kind:"reader",edition});
+          return {...reader,html:readingCopy(reader.html)};
+        }
         if(cmd.op==="select")return {kind:"preview",number:1,revision:"gallery",study:"example",changes:{},reader:present({kind:"reader",edition:freezeExample(lang,"kit",studio)})};
         if(cmd.op==="publish")edition=freezeExample(lang,"kit",studio);
         if(cmd.op==="share"){granted=true;return {kind:"link",token};}
@@ -140,7 +146,21 @@ export function checkStudyPreview({browser,studio,output,css,origin}){
         for(let pageNo=1;pageNo<=4;pageNo++){
           await page.getByText(pageNo+(touch?" de 4":" of 4"),{exact:true}).waitFor();
           await page.waitForTimeout(550);
+          if(pageNo===2){
+            const deck=page.frameLocator("iframe").locator("deck-stage");
+            await click(button(touch?"Miniaturas":"Thumbnails"));
+            await page.frameLocator("iframe").locator("deck-stage[data-grid]").waitFor();
+            // The embedded reader can acknowledge the first command before
+            // WebKit has delivered the frame load event.
+            await page.locator("iframe").dispatchEvent("load");
+            await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+            assert.equal(await deck.getAttribute("data-grid"),"");
+            await page.getByText(touch?"2 de 4":"2 of 4",{exact:true}).waitFor();
+            await shot("late-load-grid");
+            await click(button(touch?"Leer láminas":"Read slides"));
+          }
           await shot("page-"+pageNo);
+          await page.getByText(pageNo+(touch?" de 4":" of 4"),{exact:true}).waitFor();
           assert.equal(await page.getByRole("textbox").count(),0);
           if(pageNo<4)await click(next);
         }
