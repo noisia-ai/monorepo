@@ -63,12 +63,12 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
   const settings=await import("../../infrastructure/db/noisia-features");
 
   const searchSwitch={organization:f.organization,feature:"search" as const};
-  check.equal(await settings.businessFeature(pool,"search",f.organization),false);
-  await settings.changeBusinessFeature(pool,f.actor,{...searchSwitch,enabled:true});
   check.equal(await settings.businessFeature(pool,"search",f.organization),true);
-  check.equal(await settings.businessFeature(pool,"search",null),false);
-  await settings.changeBusinessFeature(pool,f.actor,{...searchSwitch,enabled:null});
+  await settings.changeBusinessFeature(pool,f.actor,{...searchSwitch,enabled:false});
   check.equal(await settings.businessFeature(pool,"search",f.organization),false);
+  check.equal(await settings.businessFeature(pool,"search",null),true);
+  await settings.changeBusinessFeature(pool,f.actor,{...searchSwitch,enabled:null});
+  check.equal(await settings.businessFeature(pool,"search",f.organization),true);
   const scope={organization:f.organization,feature:"questions" as const};
   const setting=()=>settings.businessFeature(pool,"questions",f.organization);
   check.equal(await setting(),true);
