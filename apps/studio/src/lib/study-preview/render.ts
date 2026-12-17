@@ -1,3 +1,6 @@
+import {compileStudy,studyRecipe} from "./document";
+import type {Facts} from "./evidence";
+import {studyFragment} from "./slides";
 import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
@@ -57,7 +60,7 @@ export function fillFragment(template:string,values:Record<string,string>){
   });
 }
 
-function resources(studio:string){
+function resources(studio:string,xl=false){
   const root=join(studio,"study-kit");
   const file=(key:keyof typeof lock.files)=>checked(join(root,key),lock.files[key].sha256);
   const fonts=(Object.keys(lock.fonts) as (keyof typeof lock.fonts)[]).map((key,i)=>{
@@ -77,7 +80,7 @@ function resources(studio:string){
     return value;
   };
   const tokenSheet=file("engine/noisia-tokens.css").toString().replace(/^@import .*;$/mu,fonts);
-  const css=[tokenSheet,file("engine/deck.css"),file("engine/deck-components.css")];
+  const css=[tokenSheet,file("engine/deck.css"),file(xl?"engine/study-xl.css":"engine/deck-components.css")];
   const engine=file("engine/deck-stage.js").toString();
   return {fragments,css,glyph,engine,shell:file("engine/deck-template.html").toString(),
     cover:uri("image/png",file("assets/cover-illustration.png")),map:uri("image/png",file("assets/tb-map.png")),
@@ -132,15 +135,30 @@ export function renderTriggersAndBarriers(raw:unknown,layers:unknown[],studio=pr
     return fillFragment(template,{...page.fields,HEADER_RIGHT:"noisia.ai",PAGE_TITLE:page.title,
       FOOTER_NN:String(i+1).padStart(2,"0"),FOOTER_TOTAL:String(pages.length).padStart(2,"0")});
   });
+  return assemble(kit,htmlPages,theme,revision,language,pages[0]!.title,recipe,hash(JSON.stringify(pages)));
+}
+
+export function renderStudy(facts:Facts,revision:unknown,studio=process.cwd()){
+  const doc=compileStudy(facts,revision);
+  const kit=resources(studio,true);
+  const theme=resolveStudyTheme({revision:doc.revision,values:{accent:doc.accent}});
+  const htmlPages=doc.pages.map((page,i)=>studyFragment(page,i,doc.pages.length,kit));
+  const built=assemble(kit,htmlPages,theme,doc.revision,doc.language,doc.pages[0]!.title,studyRecipe,hash(JSON.stringify(doc)));
+  const pages=doc.pages.map(({title,text,tiles})=>({title,text,links:tiles.flatMap(t=>t.quote?[t.quote]:[])}));
+  return {...built,pages,manifest:{...built.manifest,version:2,xl:lock.studyXL.commit,resources:hash(JSON.stringify(lock))}};
+}
+
+function assemble(kit:ReturnType<typeof resources>,htmlPages:string[],theme:ReturnType<typeof resolveStudyTheme>,
+  revision:number,language:Language,title:string,order:readonly string[],documentHash:string){
   const script=kit.engine.replace(/<\/script/giu,"<\\/script")+"\n"+bridge;
   const digest=createHash("sha256").update(script).digest("base64");
   const policy=`default-src 'none'; frame-ancestors 'self'; sandbox allow-scripts; base-uri 'none'; form-action 'none'; script-src 'sha256-${digest}'; style-src 'unsafe-inline' data:; font-src data:; img-src data:`;
   let style=0;
   const shell=kit.shell.replace('lang="es"',`lang="${language}"`).replace("<deck-stage ","<deck-stage no-rail ")
     .replace(/<link rel="stylesheet" [^>]+>/gu,()=>`<link rel="stylesheet" href="${uri("text/css",kit.css[style++]!)}">`)
-    .replace("</style>",(theme.accent==="ink"?":root{--signal-dark:var(--ink)}":"")+"</style>")
+    .replace("</style>",(theme.accent==="ink"?":root{--signal-dark:var(--ink);--teal:var(--ink);--teal-soft:var(--surface-03)}":"")+"</style>")
     .replace(/<script type="application\/json"[\s\S]*?<\/script>/u,"")
     .replace("<!-- SLIDES -->",()=>htmlPages.join("\n")).replace(/<!--[\s\S]*?-->/gu,"");
-  const html=fillFragment(shell,{DECK_TITLE:pages[0]!.title}).replace('<script src="deck-stage.js"></script>',()=>"<script>"+script+"</script>");
-  return {html,policy,manifest:{version:1,revision,kit:lock.commit,theme,language,recipe,document:hash(JSON.stringify(pages)),html:hash(html)}};
+  const html=fillFragment(shell,{DECK_TITLE:title}).replace('<script src="deck-stage.js"></script>',()=>"<script>"+script+"</script>");
+  return {html,policy,manifest:{version:1,revision,kit:lock.commit,theme,language,recipe:order,document:documentHash,html:hash(html)}};
 }

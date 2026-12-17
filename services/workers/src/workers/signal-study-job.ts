@@ -1,3 +1,4 @@
+import {agentStep as dispatchStep} from "@noisia/db/study-agent-step";
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import {
@@ -50,31 +51,55 @@ export async function agentStep(args: { database: Database; study: SignalStudyV1
   const attempt=await beginSignalStudyAgentStepV1(database, study, key);
   const dispatch = sent.length + 1;
   if (attempt > MAX_AGENT_ATTEMPTS) throw new Error("study_agent_attempts_exhausted");
-  if (args.author) await recordSignalStudyAgentAnswerV1(database, study, key + ":sent:" + dispatch,
-    { model: args.author.model, attempt, status: "dispatch", reserve, price, cost_micro_usd: 0 }, 0);
+  const author=args.author;
+  if(author){
+    const record=(suffix:string,data:Record<string,unknown>,cost=0)=>recordSignalStudyAgentAnswerV1(
+      database,study,key+":"+suffix+":"+dispatch,{...data,cost_micro_usd:cost},cost);
+    const start=Date.now();
+    return dispatchStep({reserve,price,
+      dispatch:()=>record("sent",{model:author.model,attempt,status:"dispatch",reserve,price}),
+      async send(){
+        const answer=await args.agent({system:args.system,payload:args.payload,schema:args.schema,author});
+        return {kind:"written",value:answer.output,usage:answer.usage,model:answer.model};
+      },
+      interrupted(error){
+        if(error instanceof StudyStreamInterrupted)return {kind:"unknown",request:error.requestId};
+        if(error instanceof SonnetJsonAgentErrorV1 && error.usage)
+          return {kind:"billed",error:error.code,usage:error.usage,model:author.model};
+        const status=(error as {status?:number}|null)?.status;
+        return {kind:"unused",status:typeof status==="number"&&Number.isInteger(status)&&status>=100&&status<=599?status:"no_stream"};
+      },
+      async settle(_,result,charge){
+        if(result.kind==="unknown"){
+          await record("unknown",{attempt,message_id:result.request,reserve,status:"unknown"});
+          throw Error("study_author_delivery_unknown");
+        }
+        if(result.kind==="unused"){
+          await record("unused",{model:author.model,attempt,status:result.status,usage:{input_tokens:0,output_tokens:0}});
+          throw Object.assign(Error(result.status==="no_stream"?"study_review_unreachable":"study_review_http_"+result.status),
+            {retryBeforeStart:attempt<MAX_AGENT_ATTEMPTS});
+        }
+        const cost=charge!;
+        if(result.kind==="billed"){
+          await record("billed",{error:result.error,usage:result.usage,model:result.model},cost);
+          study.spent_micro_usd+=cost;
+          throw Error("study_"+result.error);
+        }
+        await recordSignalStudyAgentAnswerV1(database,study,key,{output:result.value,usage:result.usage,cost_micro_usd:cost,
+          model:result.model,duration_ms:Date.now()-start,payload_bytes:Buffer.byteLength(args.payload)},cost);
+        study.spent_micro_usd+=cost;
+        return result.value;
+      }
+    });
+  }
   const started = Date.now();
   let answer: Awaited<ReturnType<SonnetJsonAgentV1>>;
-  try { answer = await args.agent({ system: args.system, payload: args.payload, schema: args.schema, ...(args.author ? {author:args.author}: {}) }); }
+  try { answer = await args.agent({ system: args.system, payload: args.payload, schema: args.schema }); }
   catch (error) {
-    if (args.author && !(error instanceof SonnetJsonAgentErrorV1 && error.usage)) {
-      if (error instanceof StudyStreamInterrupted) {
-        await recordSignalStudyAgentAnswerV1(database, study, key + ":unknown:" + dispatch,
-          { attempt, message_id:error.requestId, reserve, status:"unknown" }, 0);
-        throw new Error("study_author_delivery_unknown");
-      }
-      const status = (error as { status?: number } | null)?.status;
-      const http = typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599;
-      await recordSignalStudyAgentAnswerV1(database, study, key + ":unused:" + dispatch,
-        { model: args.author.model, attempt, status:http ? status : "no_stream", cost_micro_usd: 0,
-          usage: {input_tokens:0,output_tokens:0} }, 0);
-      throw Object.assign(new Error(http ? "study_review_http_" + status : "study_review_unreachable"),
-        { retryBeforeStart:attempt < MAX_AGENT_ATTEMPTS });
-    }
     // An unusable answer was still billed: the study is charged before it stops.
     if (error instanceof SonnetJsonAgentErrorV1 && error.usage) {
       const cost=sonnetJsonCostMicroUsdV1(error.usage,price);
-      if(args.author) await recordSignalStudyAgentAnswerV1(database,study,key+":billed:"+dispatch,{error:error.code,usage:error.usage,model:args.author.model,cost_micro_usd:cost},cost);
-      else await chargeSignalStudyV1(database, study, cost);
+      await chargeSignalStudyV1(database, study, cost);
       study.spent_micro_usd+=cost;
     }
     throw error instanceof SonnetJsonAgentErrorV1 ? new Error(`study_${error.code}`) : error;
@@ -85,9 +110,7 @@ export async function agentStep(args: { database: Database; study: SignalStudyV1
       duration_ms: Date.now() - started, payload_bytes: Buffer.byteLength(args.payload) }, cost);
   } catch (error) {
     // The answer was paid even if it could not be kept.
-    // A guided dispatch already has a durable marker. A lost commit response
-    // must not charge it again. Resolve an unpaired marker before redispatch.
-    if (!args.author) await chargeSignalStudyV1(database, study, cost).catch(() => undefined);
+    await chargeSignalStudyV1(database, study, cost).catch(() => undefined);
     throw error;
   }
   study.spent_micro_usd += cost;
@@ -520,6 +543,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     }
     const posts: SignalStudyLayerPostV1[] = picked.flatMap((item, index) => texts.has(item.root_id)
       ? [{ id: `p${index + 1}`, motive_key: item.motive_key, text: cutSignalStudyTextV1(texts.get(item.root_id)!, 600) }] : []);
+    const layer_sources:Array<{motive:string;layer:string;proof:string;root_id:string}>=[];
     let stability: Record<string, unknown> = { unit: "posts", n: 0, kappa: null, agreement: null }, literal: ReturnType<typeof signalStudyMotiveLiteralV1> | null = null;
     if (posts.length) {
       const named = motives.map(motive => ({ motive_key: motive.motive_key, ...wordingOf(motive) }));
@@ -530,6 +554,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
         system: system("layers"), schema: signalStudyMentionLayersSchemaV1(template),
         payload: buildSignalStudyMentionLayersPayloadV1({ template, subject: study.subject, motives: named, posts, order: key }) }) });
       const first = await reading("layers_a"), second = await reading("layers_b");
+      const readings=[first,second];
       const agreement = signalStudyMentionKappaV1(first, second), both = decideSignalStudyMotiveLayersV1({ template, posts, readings: [first, second] });
       // A motive the two readings leave without a layer gets a third reading of its posts, and the three decide.
       const open = both.filter(item => item.layer === "unclear").map(item => item.motive_key);
@@ -539,6 +564,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
         const third = applySignalStudyMentionLayersV1({ posts: again, output: await agentStep({ database, study, agent: args.agent, key: "post_layers_c",
           system: system("layers"), schema: signalStudyMentionLayersSchemaV1(template),
           payload: buildSignalStudyMentionLayersPayloadV1({ template, subject: study.subject, motives: named.filter(motive => open.includes(motive.motive_key)), posts: again, order: "layers_c" }) }) });
+        readings.push(third);
         const settled = decideSignalStudyMotiveLayersV1({ template, posts: again, readings: [first, second, third], lead: rules.layer_tiebreak_margin });
         decided = both.map(item => settled.find(other => other.motive_key === item.motive_key) ?? item);
         tiebreak = { motives: open, settled: settled.filter(item => item.layer !== "unclear").map(item => item.motive_key) };
@@ -549,6 +575,17 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
           const choice=approved.find(m=>m.key===item.motive_key);
           return choice?{...item,layer:choice.layer,permission:signalStudyPermissionForLayerV1(template,choice.layer)}:item;
         });
+      }
+      // Keep the exact post selected by the reading in private state. A
+      // matching substring on a different post cannot substantiate a layer.
+      for(const item of decided){
+        for(const proof of item.proofs){
+          const post=posts.find(p=>p.motive_key===item.motive_key && readings.some(reading=>{
+            const vote=reading.get(p.id);
+            return vote?.layer===item.layer && vote.proof===proof;
+          }));
+          if(post)layer_sources.push({motive:item.motive_key,layer:item.layer,proof,root_id:picked[Number(post.id.slice(1))-1]!.root_id});
+        }
       }
       await setSignalStudyMotiveLayersV1(database, study, decided.map(item => ({ motive_key: item.motive_key, layer: item.layer, permission: item.permission,
         layer_record: { unit: "posts", posts: item.posts, votes: item.votes, share: item.share, proofs: item.proofs } })));
@@ -571,7 +608,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     // Counted here, not taken from an earlier step: a study counted again under new lines starts at this step.
     const directedNow = rows.filter(row => resolveSignalStudyAxesV1(study.subject, row, rules).direction !== "none").length;
     const dominant_layers = [...inLayer].filter(([, roots]) => roots.size / Math.max(1, directedNow) > rules.dominance_max).map(([layer]) => layer).sort();
-    const checked = { layer_stability: stability, checks: { ...(study.state.checks as Record<string, unknown> | undefined ?? {}), dominant_layers } };
+    const checked = { layer_sources, layer_stability: stability, checks: { ...(study.state.checks as Record<string, unknown> | undefined ?? {}), dominant_layers } };
     // The motives set aside leave in the same write that moves the study on, so a restart never reads the layers of other posts.
     if (literal) await setAsideSignalStudyMotivesV1(database, study, [...aside].sort(), "checked",
       { ...checked, literal_use: { min: rules.motive_literal_min, motives: describeSignalStudyMotiveLiteralV1(literal, wording) } });

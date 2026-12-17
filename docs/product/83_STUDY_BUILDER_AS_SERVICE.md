@@ -132,7 +132,7 @@ Cada trabajo recibe versión, formato, idioma y audiencia resueltos por el servi
 
 ## Base disponible para el ensayo del constructor · 15 de diciembre
 
-La galería del equipo enlaza a `/ui/study`. El ejemplo de entrega en bicicleta es ficticio, en español e inglés. Usa la portada de estudio, las cuatro capas de Triggers & Barriers, cuatro motivos y una página de acción. No hay estudios reales, citas, cifras ni marcas de clientes. La integración con estudios guiados queda para después de la prueba de aceptación de la semana del 22.
+La galería del equipo enlaza a `/ui/study`. El ejemplo de entrega en bicicleta es ficticio, en español e inglés. Usa la portada de estudio, las cuatro capas de Triggers & Barriers, cuatro motivos y una página de acción. No hay estudios reales, citas, cifras ni marcas de clientes. El ensayo sintético con estudios guiados se adelanta a la aceptación de la semana del 22. La galería conserva su ejemplo independiente.
 
 **Contrato.** `apps/studio/src/lib/study-preview/render.ts` recibe un documento de cuatro páginas con revisión, idioma, títulos, texto legible y campos del catálogo. Comprueba el orden de la receta y rechaza campos ausentes, inesperados o reservados. La compilación escapa el texto. La plantilla y el activo de las capas proceden de Pitch Kit. El gráfico conserva el rótulo interior en inglés del original. La receta breve de ensayo aún no pretende cubrir un estudio completo.
 
@@ -150,4 +150,12 @@ Desde la gestión de estudios del equipo se llega a `/brands/[slug]/studies/onli
 
 Para compartir se necesita el correo de una persona activa que ya tenga permiso de cliente en esa marca. El equipo copia el enlace para enviarlo. La parte secreta viaja en el fragmento y se entrega en el cuerpo de la acción de lectura con sesión. Sólo persiste su SHA-256. Si se pide iniciar sesión, abrir de nuevo la liga recibida al terminar el ingreso. La vista de cliente requiere enlace incluso con sesión. La concesión dura siete días, queda ligada al destinatario y a la fecha de alta del permiso y se reemplaza al crear otra para la misma persona. Para revocarla se usa el mismo correo. Retirar la edición revoca todos sus enlaces en la misma transacción. Publicar de nuevo no reutiliza enlaces. El retiro bloquea lecturas posteriores. No puede recuperar el documento que alguien ya recibió.
 
-La galería del equipo sigue independiente. La prueba del lector reproduce publicación, copia, cuatro páginas, revocación y retiro con transporte sintético. La suite PostgreSQL desechable cubre los permisos y la persistencia. La conexión con estudios reales queda pendiente de aceptación.
+La galería del equipo sigue independiente. La prueba del lector reproduce publicación, copia, cuatro páginas, revocación y retiro con transporte sintético. La suite PostgreSQL desechable cubre los permisos y la persistencia. La aceptación con datos reales queda a cargo del auditor.
+
+## Compilación del estudio guiado
+
+La secuencia study-xl de `d2e30e66` se fija en `kit.lock.json` con la hoja de componentes del mismo commit, sin comentarios. El visor conserva el motor fijado de la galería. Los fragmentos de datos de `slides.ts` usan las piezas del kit. Hay veintiuna páginas para los dos motivos con más respaldo que tengan evidencia verificable. Las fichas comparan motivos de la misma población. No atribuir ninguna de esas fichas a una marca competidora. Un solo mes se muestra como observación aislada. Se proponen pruebas, sin inventar precedentes.
+
+El servidor separa el material del autor de las medidas y de los originales. Cada página con proporciones conserva numerador, denominador, etiqueta, medida, corte y redondeo en el documento privado. Rechazar la edición si faltan dos motivos distintos con dos citas cada uno. Una capa sin prueba literal queda como `unclear`. El modelo sólo entrega prosa, vínculos con las preguntas y acciones. La validación estructural no demuestra por sí sola la calidad de una interpretación.
+
+La receta usa `NOISIA_STUDY_XL_MODEL` (por omisión Opus 5.5), `NOISIA_STUDY_XL_INPUT_USD_PER_MTOK` y `NOISIA_STUDY_XL_OUTPUT_USD_PER_MTOK` para las tarifas y `NOISIA_STUDY_XL_CAP_MICRO_USD` para el tope. Sin tarifas válidas se conserva la lectura y no se inicia la escritura. Ni la edición ni la publicación necesitan repetir la llamada.

@@ -31,7 +31,7 @@ export function UiPresentation({src,srcDoc,title,count,index,onPage,words}:{
   }
   return <UiStack>
     <iframe ref={frame} className="tw:block tw:w-full tw:aspect-video tw:border-0"
-      title={title} src={src} srcDoc={srcDoc} sandbox="allow-scripts" referrerPolicy="no-referrer"
+      title={title} src={src} srcDoc={srcDoc} sandbox={srcDoc?"allow-scripts allow-popups allow-popups-to-escape-sandbox":"allow-scripts"} referrerPolicy="no-referrer"
       onLoad={()=>go(initialPage.current)}/>
     {state==="failed"?<UiNotice tone="error">{words.error}</UiNotice>:null}
     <UiChipRow>

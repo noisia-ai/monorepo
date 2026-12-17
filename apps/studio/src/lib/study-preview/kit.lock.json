@@ -42,6 +42,9 @@
     },
     "slides/three-up/three-up.html": {
       "sha256": "5a69ca3f682eaffd17d172ff946b6ccc5c226f8fc51d094d3db92ed5a85ce742"
+    },
+    "engine/study-xl.css": {
+      "sha256": "3316db3d6f3820da668b467673e2b5a8e7f3f5b97ee1c7204f29051346d64faf"
     }
   },
   "fonts": {
@@ -54,5 +57,25 @@
     "GoogleSans-Bold.woff2": {
       "sha256": "2290338e777087141e822a9f49265f8958ef96c018cc222418659e275717d1a9"
     }
+  },
+  "studyXL": {
+    "commit": "d2e30e661284c37a931df29904542b1c5c2e58c8",
+    "sequence": [
+      "cover-study",
+      "index",
+      "subcover",
+      "chapter-dashboard",
+      "journey",
+      "three-readings",
+      "three-readings",
+      "campaign-panel",
+      "subcover",
+      "brand-cards",
+      "brand-heatmap",
+      "subcover",
+      "where-to-act",
+      "next-phase",
+      "closing-light"
+    ]
   }
 }
