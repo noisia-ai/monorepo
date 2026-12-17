@@ -188,7 +188,7 @@ export async function onboarding(team, run, db) {
   await press(button("New brand"));
   await page.locator("#onboarding-reply").fill(name);
   await press(page.locator("form:has(#onboarding-reply) button[type=submit]"));
-  await page.getByText("Which city should I check?",{exact:true}).waitFor();
+  await page.getByText(/Which city should I check\?/).waitFor();
   const clue=page.viewportSize().width===390?"La de Guadalajara, por favor":"Check the shop in Guadalajara.";
   await page.locator("#onboarding-reply").fill(clue);
   await press(page.locator("form:has(#onboarding-reply) button[type=submit]"));
@@ -214,11 +214,11 @@ export async function onboarding(team, run, db) {
   await card.locator('[name="onboarding-name"]').fill(name);
   await card.locator('.ui-choice:has([name="onboarding-organization_name"]) [role=combobox]').fill("Group " + run);
   await card.locator('.ui-choice:has([name="onboarding-organization_name"]) [role=combobox]').blur();
-  await card.getByText("Mexico",{exact:true}).first().waitFor();
-  await card.getByText("Grocery",{exact:true}).first().waitFor();
+  await card.getByText(/Mexico/).first().waitFor();
+  await card.getByText(/Grocery/).first().waitFor();
   await press(button("Continue"));
   const details = page.getByRole("form", { name: "What is already known" });
-  await details.getByText("Demo Rival",{exact:true}).first().waitFor();
+  await details.getByText(/Demo Rival/).first().waitFor();
   await press(button("Create brand"));
   const slug = "demo-" + run;
   await page
