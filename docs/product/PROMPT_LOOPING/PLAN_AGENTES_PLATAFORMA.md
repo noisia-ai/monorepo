@@ -37,3 +37,7 @@ La 0340 separa el cargo de preguntas y conectores del de estudios en el mismo di
 ### Lectura en línea
 
 El servidor verifica la publicación antes de agregar el adaptador de lectura en el marco opaco, con su propio hash CSP. El PDF, el PPTX y el original sellado siguen su recorrido anterior. UiPresentation integra miniaturas, desplazamiento continuo, teclado, pantalla completa y enlace personal. La galería se abre en /ui/study. La selección en WebKit móvil necesitó distinguir un toque de un gesto de desplazamiento. Prueba local con 21 láminas en Chromium y WebKit a 1440 y 390, con ratón o toque y gesto horizontal simulado. En CI se comprueban las 21 páginas y los enlaces desde la edición inmutable.
+
+### Recibos por pregunta
+
+El proveedor acumula el cargo en la sesión. Al reservar se guarda el saldo inicial para restarlo al terminar, también si hubo una pausa. Si el saldo inicial falta o el final retrocede, se omite la cifra en pantalla y se conserva el recibo de la sesión. El recorrido pide dos lecturas consecutivas y comprueba que el equipo ve uno y dos centavos con tres acumulados, y que el cliente no recibe esa línea.

@@ -3,7 +3,7 @@ import { pool } from "@/lib/db";
 import { z } from "zod";
 import { digest, check } from "./contract";
 import { managedClient, managedSettings, managedTransport, sessionSpec } from "./managed-transport";
-import { managedTurn } from "./managed-turn";
+import { managedTurn, turnReceipt } from "./managed-turn";
 import { teamStore, mountMemory, remember } from "./brand-memory";
 import { plan, type RequestData } from "./insights/plan";
 import type { Planning } from "./insights/planner";
@@ -16,6 +16,7 @@ type Snapshot = {
   paused?: boolean;
   approvedPause?: string;
   tools?: ToolMemory;
+  attempts?: Record<string, { openingCents?: string | null; final?: { estado: string } }>;
   receipts?: Record<string, string | null>;
 };
 async function runSkill(
@@ -52,7 +53,15 @@ async function runSkill(
   const before = (await storage.read()).data as Snapshot | undefined;
   const resume =
     before?.pausedAt && before.paused && (s.team ? input.resume : before.approvedPause === before.pausedAt);
-  const key = resume ? digest([input.key, before!.pausedAt]) : input.key;
+  let key = input.key;
+  // Follow the already reserved continuation on redelivery, even when the
+  // first turn still has its permanent "paused" outcome.
+  while (before?.attempts?.[digest(key)]?.final?.estado === "pausa") {
+    const next = digest([input.key, digest(key)]);
+    if (!before.attempts[digest(next)]) break;
+    key = next;
+  }
+  if (resume) key = digest([input.key, before!.pausedAt]);
   const turn = digest(key);
   const result = await managedTurn({
     key,
@@ -121,11 +130,13 @@ export async function planQuestion(scope: Scope, r: RequestData): Promise<Planni
   const answer = saved.tools?.readPlan;
   if (!answer || answer.turn !== turn) return { state: "unavailable" };
   const [start, length] = answer.plan.term.split(":").map(Number);
-  const values = Object.values(saved.receipts ?? {}).filter((v): v is string => !!v && /^\d+$/u.test(v));
+  const billing = s.team
+    ? turnReceipt(saved.attempts?.[digest(r.key)]?.openingCents, saved.receipts?.[turn])
+    : undefined;
   return {
     state: "ready",
     plan: plan.parse({ ...answer.plan, term: r.question.slice(start!, start! + length!) }),
-    ...(s.team && values.length ? { billing: { receipt: Math.max(...values.map(Number)) * 10000 } } : {}),
+    ...(billing ? { billing } : {}),
   };
 }
 

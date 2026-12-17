@@ -11,10 +11,10 @@ export const profiles = ["alta", "fuentes", "analista", "estudio", "redactor", "
 export type Profile = (typeof profiles)[number];
 export function managedSettings(profile: Profile, env: Record<string, string | undefined> = process.env) {
   const prefix = "NOISIA_AGENT_" + profile.toUpperCase();
-  const id = env[prefix + "_ID"];
+  const id = env[prefix + "_ID"]?.trim();
   if (
     profiles.some(
-      (other) => other !== profile && id && id === env["NOISIA_AGENT_" + other.toUpperCase() + "_ID"],
+      (other) => other !== profile && id && id === env["NOISIA_AGENT_" + other.toUpperCase() + "_ID"]?.trim(),
     )
   )
     throw Error("agent_identity_collision");
