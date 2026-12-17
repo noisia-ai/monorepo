@@ -19,6 +19,8 @@ import {
   studyBriefChoiceV1,
 } from "@/lib/data-os/signal-study-api";
 import { pool } from "@/lib/db";
+import { isSignalListeningEnabled } from "@/lib/data-os/signal-listening-api";
+import { isSignalWorkspaceApiEnabled } from "@/lib/data-os/serving";
 import { draft } from "../study-preview/delivery";
 import { measure, visibleProse, modelProse } from "../study-preview/evidence";
 import { editionSchema, editable, revise } from "../study-preview/author";
@@ -54,6 +56,8 @@ type Input = {
 const money = (micro: number) => "USD " + (Math.ceil(micro / 100) / 10000).toFixed(4);
 
 async function planFor(s: PublicationScope, request: Request) {
+  // The conversation and the guided screen obey the same operational switches.
+  check(isSignalWorkspaceApiEnabled() && isSignalListeningEnabled(), "sin_acceso");
   const scope = { database: pool, actor_user_id: s.actor, brand_id: s.brand };
   const briefs = (await listBrandEngagementsV1(scope)).filter(
     (b) => b.status !== "archived" && b.revision > 0 && (!request.brief || b.title === request.brief),
@@ -169,7 +173,12 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
           "iniciar",
           cost,
           bound,
-          t("Motive book estimate. Send Start study", "Estimación del libro. Envía Inicia estudio"),
+          "T&B · " +
+            plan.subject.name +
+            " · " +
+            t("current map, all dates", "mapa vigente, todo el periodo") +
+            " · " +
+            t("Motive book estimate. Send Start study", "Estimación del libro. Envía Inicia estudio"),
         );
       check(call.accion === "iniciar", "requiere_envio");
       consumeStudyQuote(m, turn, "iniciar", bound);
@@ -265,6 +274,14 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
           view.estimate,
           bound,
           (view.paused ? t("Paused · ", "En pausa · ") : "") +
+            (rewrite
+              ? t("Section ", "Sección ") +
+                rewrite.chapter +
+                " · " +
+                t("Revision ", "Revisión ") +
+                call.revision +
+                " · "
+              : "") +
             t("Writing estimate. Send Write draft", "Estimación de redacción. Envía Escribe borrador"),
         );
       consumeStudyQuote(m, turn, "escribir", bound);

@@ -122,6 +122,10 @@ test("the current human turn binds the revision, proposed title, spend and recip
   assert.ok(!studyIntent("Change the title of chapter 1 to Where help falls short", edit, 4));
   assert.ok(!studyIntent("Change the title of chapter 2 to Our service", edit, 4));
   assert.ok(!studyIntent("Only estimate it", { op: "componer", accion: "escribir" }));
+  const rewrite = { op: "componer", accion: "escribir", revision: 4, seccion: 1 } as const;
+  assert.ok(studyIntent("Escribe la sección 1", rewrite));
+  assert.ok(!studyIntent("Escribe la sección 2", rewrite));
+  assert.ok(!studyIntent("Write chapter 2", { op: "componer", accion: "escribir" }));
   assert.ok(
     !studyIntent(
       "Add the survey to chapter 2 and combine totals",

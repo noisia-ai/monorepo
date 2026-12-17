@@ -27,6 +27,8 @@ export function studyIntent(text: string, input: StudyCall, shown?: number) {
         medir: /^(?:measure|mide)(?: (?:the |el )?(?:plan|book|libro))?$/u,
       }[input.accion].test(line);
     case "componer":
+      if (input.accion === "escribir" && /\d$/u.test(line) && input.seccion !== Number(line.at(-1)))
+        return false;
       return (
         input.accion === "cotizar" ||
         /^(?:write|compose|redacta|escribe|compon|escribelo|redactalo|continua|continuar|continue)(?: (?:the |el |la )?(?:draft|borrador|study|estudio|section|seccion|chapter|capitulo|redaccion|writing)(?: [012])?)?$/u.test(
