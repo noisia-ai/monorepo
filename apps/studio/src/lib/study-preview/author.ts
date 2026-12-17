@@ -1,26 +1,37 @@
+import {agentStep,studyCharge,type StepResult} from "@noisia/db/study-agent-step";
 import {z} from "zod";
-import {copy,type Facts} from "./evidence";
+import {human,modelProse,visibleProse,type Facts} from "./evidence";
 
 // Authoring is a separate, bounded call. Never pass an output object, a raw
 // brief, a sender, a link or a provider receipt to the writer.
 const schema=z.object({
-  title:copy(92),summary:copy(165),
+  title:human(92),summary:human(165),
   chapters:z.array(z.object({
     motive:z.string(),question:z.number().int().nonnegative(),
     balance:z.enum(["trigger","barrier","even"]),
-    finding:copy(115),interpretation:copy(205),contrast:copy(160),limit:copy(170),
-    actions:z.array(z.object({test:copy(65),how:copy(150)}).strict()).length(3)
+    finding:human(115),interpretation:human(205),contrast:human(160),limit:human(170),
+    actions:z.array(z.object({test:human(65),how:human(150)}).strict()).length(3)
   }).strict()).length(2)
 }).strict();
 export type Story=z.infer<typeof schema>;
-export function validateStory(facts:Facts,raw:unknown){
+export function validateStory(facts:Facts,raw:unknown,origin:"author"|"editor"="author"){
   const story=schema.parse(raw);
+  const prose=(value:string)=>{
+    // Exact labels and questions can include units, numbers and words such as
+    // coverage. Ignore those spans only when checking model-generated copy.
+    for(const name of [facts.subject,...facts.chapters.map(c=>c.name),...facts.questions])
+      value=value.replaceAll(name," label ");
+    if(!visibleProse(value) || (origin==="author" && !modelProse(value)))throw Error("private_prose");
+  };
+  prose(story.title);prose(story.summary);
   const distinct=new Set<string>();
   for(const [i,ch] of story.chapters.entries()){
     const source=facts.chapters[i]!;
     if(source.key!==ch.motive || source.balance!==ch.balance || !facts.questions[ch.question] ||
-      !ch.finding.toLowerCase().includes(source.name.toLowerCase()))throw Error("unsupported_finding");
+      (origin==="author" && !ch.finding.toLowerCase().includes(source.name.toLowerCase())))throw Error("unsupported_finding");
+    for(const a of ch.actions)prose(a.how);
     for(const value of [ch.finding,ch.interpretation,ch.contrast,ch.limit,...ch.actions.map(a=>a.test)]){
+      prose(value);
       if(distinct.has(value.toLowerCase()))throw Error("duplicate_reading");
       distinct.add(value.toLowerCase());
     }
@@ -32,19 +43,19 @@ export const editionSchema=z.object({
   facts:z.string().regex(/^[0-9a-f]{64}$/u),story:schema
 }).strict();
 export type Revision=z.infer<typeof editionSchema>;
-export const editSchema=z.object({title:copy(92),summary:copy(165),accent:z.enum(["ink","teal"]),
-  chapters:z.array(z.object({interpretation:copy(205),contrast:copy(160),limit:copy(170),
-    actions:z.array(z.object({test:copy(65),how:copy(150)}).strict()).length(3)}).strict()).length(2)}).strict();
+export const editSchema=z.object({title:human(92),summary:human(165),accent:z.enum(["ink","teal"]),
+  chapters:z.array(z.object({question:z.number().int().nonnegative(),finding:human(115),interpretation:human(205),contrast:human(160),limit:human(170),
+    actions:z.array(z.object({test:human(65),how:human(150)}).strict()).length(3)}).strict()).length(2)}).strict();
 export type Edit=z.infer<typeof editSchema>;
 export function editable(version:Revision):Edit{
   const {title,summary,chapters}=version.story;
-  return {title,summary,accent:version.accent,chapters:chapters.map(({interpretation,contrast,limit,actions})=>({interpretation,contrast,limit,actions}))};
+  return {title,summary,accent:version.accent,chapters:chapters.map(({question,finding,interpretation,contrast,limit,actions})=>({question,finding,interpretation,contrast,limit,actions}))};
 }
 export function revise(facts:Facts,raw:unknown,changes:unknown):Revision{
   const parent=editionSchema.parse(raw);
   if(parent.facts!==facts.digest)throw Error("stale_edition");
   const {title,summary,accent,chapters}=editSchema.parse(changes);
-  const story=validateStory(facts,{title,summary,chapters:parent.story.chapters.map((ch,i)=>({...ch,...chapters[i]}))});
+  const story=validateStory(facts,{title,summary,chapters:parent.story.chapters.map((ch,i)=>({...ch,...chapters[i]}))},"editor");
   return {revision:parent.revision+1,accent,facts:facts.digest,story};
 }
 
@@ -62,7 +73,7 @@ Choose the zero-based index of the brief question you answer. State a finding in
 (115), interpret the measured pattern (205), contrast the opposing evidence (160), and name a limitation (170).
 Propose exactly three different tests per chapter, each grounded in that finding, each with test (65) and how (150).
 Do not infer causation, invent examples or claim results for tests. No repeated prose. No technical or internal
-language. No models, prices, samples or methodology. No quotes, digits, percentages, links or markup in prose.
+language. No models, prices, samples or methodology. No quotes, digits, percentages, links or markup in prose. Preserve exact motive names including any digits.
 Measures, links and exact quotes are inserted separately by the server.`;
 
 const recipe=z.object({model:z.enum(["claude-opus-5-5","claude-sonnet-5-5"]),
@@ -92,13 +103,10 @@ const usage=z.object({input_tokens:z.number().int().nonnegative(),output_tokens:
   cache_creation_input_tokens:z.number().int().nonnegative().nullish(),cache_read_input_tokens:z.number().int().nonnegative().nullish()});
 export function readWriting(facts:Facts,plan:ReturnType<typeof prepareWriting>,response:unknown){
   const result=z.object({id:z.string().min(1),usage,model:z.string(),stop_reason:z.string().nullable(),content:z.unknown()}).parse(response);
-  const {input_tokens,output_tokens,cache_creation_input_tokens,cache_read_input_tokens}=result.usage;
-  const charge=Math.ceil((input_tokens+1.25*(cache_creation_input_tokens??0)+0.1*(cache_read_input_tokens??0))*plan.pricing.input+
-    output_tokens*plan.pricing.output);
-  if(!Number.isSafeInteger(charge))throw Error("invalid_usage");
+  const charge=studyCharge(result.usage,{input_usd_per_mtok:plan.pricing.input,output_usd_per_mtok:plan.pricing.output});
   const receipt={request:result.id,model:result.model,usage:result.usage,charge,pricing:plan.pricing};
   let edition:Revision|null=null;
-  if(result.model===plan.pricing.model && result.stop_reason==="end_turn" && charge<=plan.estimate && !plan.paused){
+  if(result.model===plan.pricing.model && result.stop_reason==="end_turn"){
     try{
       const blocks=z.array(z.object({type:z.string(),text:z.string().optional()})).parse(result.content);
       const raw=JSON.parse(blocks.filter(b=>b.type==="text").map(b=>b.text).join(""));
@@ -106,4 +114,31 @@ export function readWriting(facts:Facts,plan:ReturnType<typeof prepareWriting>,r
     }catch{/* A malformed answer still has a receipt. */}
   }
   return {receipt,edition};
+}
+
+// No retries. An HTTP refusal is definitive. A truncated success or a lost
+// connection after the marker needs reconciliation before another dispatch.
+export function writeEdition<M,R>(facts:Facts,plan:ReturnType<typeof prepareWriting>,ops:{
+  dispatch:(reserve:number)=>Promise<M>;
+  send:()=>Promise<Response>;
+  settle:(marker:M,result:StepResult<Revision>,charge:number|null)=>Promise<R>;
+}){
+  return agentStep<M,Revision,R>({reserve:plan.estimate,price:{
+      input_usd_per_mtok:plan.pricing.input,output_usd_per_mtok:plan.pricing.output},
+    dispatch:ops.dispatch,settle:ops.settle,
+    async send(){
+      const response=await ops.send();
+      if(!response.ok)return {kind:"unused",status:response.status};
+      const {receipt,edition}=readWriting(facts,plan,await response.json());
+      const {request,usage,model}=receipt;
+      return edition?{kind:"written",value:edition,request,usage,model}
+        :{kind:"billed",error:"invalid_edition",request,usage,model};
+    },
+    interrupted(error){
+      const code=(error as {cause?:{code?:string}})?.cause?.code;
+      if(code && ["ENOTFOUND","ECONNREFUSED","EAI_AGAIN","UND_ERR_CONNECT_TIMEOUT"].includes(code))
+        return {kind:"unused",status:"no_stream"};
+      return {kind:"unknown"};
+    }
+  });
 }

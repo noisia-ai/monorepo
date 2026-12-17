@@ -13,7 +13,9 @@ function evidence(tile:Tile){
   return `<div class="qmini"><div class="qt">“${esc(q.text)}”</div><div class="mt"><a href="${esc(q.url)}" rel="noreferrer noopener" target="_blank">${esc(q.network)} · ${esc(q.date)} ↗</a></div></div>`;
 }
 function curve(points:NonNullable<Slide["curve"]>){
-  const coords=points.map((p,i)=>[points.length===1?490:80+820*i/(points.length-1),290-2.1*p.value] as const);
+  const month=(s:string)=>Number(s.slice(0,4))*12+Number(s.slice(5));
+  const first=month(points[0]!.period),span=month(points.at(-1)!.period)-first;
+  const coords=points.map(p=>[span?80+820*(month(p.period)-first)/span:490,290-2.1*p.value] as const);
   const line=coords.length===1?"":`<polyline points="${coords.map(x=>x.join(",")).join(" ")}" stroke="var(--teal)" stroke-width="5" fill="none"/>`;
   return `<svg viewBox="0 0 980 375" xmlns="http://www.w3.org/2000/svg">
     <path d="M60 290h860" stroke="var(--border-subtle)" stroke-width="3"/>${line}
@@ -68,7 +70,7 @@ function middle(page:Slide,cover:string){
     case "where-to-act":
       return heading+`<div class="dash-boxes">${tiles.map(t=>`<div class="card"><div class="eb">${esc(t.label)}</div>${number(t)}<p class="body">${esc(t.body)}</p></div>`).join("")}</div>`;
     case "next-phase":
-      return heading+`<table class="tbl"><tbody>${tiles.map(t=>`<tr><th>${esc(t.label)}</th><td>${esc(t.body)}</td><td><b>${value(t)}</b> ${esc(t.metric!.baseLabel)}</td></tr>`).join("")}</tbody></table>`;
+      return heading+`<table class="tbl"><tbody>${tiles.map(t=>`<tr><th>${esc(t.label)}</th><td>${esc(t.body)}</td></tr>`).join("")}</tbody></table>`;
     case "closing-light":
       return `<div class="closing-copy"><span class="eb">${esc(first.label)}</span><h2 class="title">${title}</h2><p class="sub">${esc(first.body)}</p></div>`;
     default:throw Error("unknown_study_fragment");

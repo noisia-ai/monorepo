@@ -11,7 +11,7 @@ export const studyRecipe=[...lock.studyXL.sequence.slice(0,8),...lock.studyXL.se
 export function compileStudy(facts:Facts,raw:unknown){
   const version=editionSchema.parse(raw);
   if(version.facts!==facts.digest)throw Error("stale_edition");
-  const story=validateStory(facts,version.story);
+  const story=validateStory(facts,version.story,version.revision===1?"author":"editor");
   const es=facts.language==="es-MX";
   const t=(en:string,mx:string)=>es?mx:en;
   const subject=facts.subject;
@@ -68,7 +68,7 @@ export function compileStudy(facts:Facts,raw:unknown){
       {label:direction,body:ch.contrast,quote:m.quotes[1]}
     ],link);
     add("campaign-panel",t("Tests suggested by ","Pruebas a partir de ")+m.name,[
-      support,...ch.actions.map((a,j)=>({label:a.test,body:a.how,metric:m.metrics[j]}))
+      support,...ch.actions.map(a=>({label:a.test,body:a.how}))
     ],link);
   }
   const pair=facts.chapters.map((m,i)=>({label:m.name,body:story.chapters[i]!.finding,metric:m.metrics[0]}));
@@ -78,9 +78,9 @@ export function compileStudy(facts:Facts,raw:unknown){
     facts.chapters.flatMap(m=>m.metrics.slice(1).map((metric,j)=>({label:m.name,body:labels[j+1]!,metric}))));
   add("subcover",action,[{label:subject,body:actionQuestion},...pair]);
   add("where-to-act",t("Testable changes for ","Cambios a probar para ")+subject,
-    facts.chapters.map((m,i)=>({label:layer(m)+" · "+m.name,body:story.chapters[i]!.actions[0]!.test,metric:m.metrics[0]})));
+    facts.chapters.map((m,i)=>({label:layer(m)+" · "+m.name,body:story.chapters[i]!.actions[0]!.test})));
   add("next-phase",t("Questions to test with ","Preguntas a validar con ")+subject,
-    story.chapters.flatMap((ch,i)=>ch.actions.slice(1).map(a=>({label:a.test,body:a.how,metric:facts.chapters[i]!.metrics[0]}))));
+    story.chapters.flatMap((ch,i)=>ch.actions.slice(1).map(a=>({label:a.test,body:a.how+" · "+facts.chapters[i]!.name}))));
   add("closing-light",story.summary,[{label:subject,body:story.chapters[0]!.actions[0]!.how}]);
   if(pages.length!==studyRecipe.length)throw Error("incomplete_recipe");
   return {pages,revision:version.revision,accent:version.accent,language:facts.language,

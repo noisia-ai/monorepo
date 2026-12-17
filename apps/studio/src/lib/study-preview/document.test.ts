@@ -89,3 +89,78 @@ test("only authoring uses the recipe model and even rejected responses retain us
     assert.equal(response.receipt.charge,3000);
   }
 });
+
+test("telecom facts, quoted wording and query links remain literal, with layer proof on its own post",()=>{
+  const phrase="esto muestra que aún hay señal en la estación";
+  const name="Cobertura";
+  const question="¿Dónde falla la cobertura de la red 5G?";
+  const verbatims=["https://www.youtube.com/watch?v=abc_2&t=100","https://m.facebook.com/permalink.php?story_fbid=2&id=3"]
+    .map((url,i)=>({url,platform:i?"facebook":"youtube",published_at:at,quote:i?"La cobertura se corta antes de llegar a casa":phrase}));
+  const proof="se corta";
+  const output={...data,subject:{name:"Red sintética 5G"},motives:[motives[0],{...motives[1],wording:{en:{name},es:{name}},
+    verbatims,layer_record:{proofs:[proof]}}]};
+  const input={...source,questions:[question],output,originals:[...source.originals,...verbatims.map(v=>({...v,text:v.quote}))],
+    layerPosts:[{motive:"support",layer:"personal",proof,text:"El servicio se corta al marcar"}]};
+  const observed=measure(input,"es-MX");
+  assert.equal(observed.chapters[1]!.layer,"personal");
+  assert.equal(observed.chapters[1]!.quotes[0]!.text,phrase);
+  assert.equal(observed.questions[0],question);
+  assert.equal(observed.subject,"Red sintética 5G");
+  assert.equal(measure({...input,layerPosts:[{...input.layerPosts[0]!,text:"Hay señal"}]},"es-MX").chapters[1]!.layer,"unclear");
+  for(const other of ["Costo de envío","Entrega en 24 horas","Free samples","Cobertura"]){
+    output.motives[1]!.wording.es.name=other;
+    const seen=measure(input,"es-MX");
+    assert.equal(seen.chapters[1]!.name,other);
+    validateStory(seen,{...story,chapters:[story.chapters[0],{...story.chapters[1],finding:other+" cambia la decisión"}]});
+  }
+});
+test("source host is unambiguous",async()=>{
+  const {sourceLink}=await import("./evidence");
+  assert.ok(sourceLink("https://example.invalid/view?a=1&b=2"));
+  for(const url of ["http://example.invalid","https://user@example.invalid","https://example.invalid/#a",
+    "https://youtube.com.example.invalid/watch?v=1","https://facebook.com%2eexample.invalid","https://www.yоutube.com/watch","https://youtube.com\\@other.invalid","https://@example.invalid"])
+    assert.equal(sourceLink(url),false);
+});
+test("human edits choose the question and finding, never attach spurious metrics to proposed tests",()=>{
+  const revised=measure({...source,questions:[...source.questions,"Where is the wait?"]},"en-US");
+  const changes=editable(edition);
+  changes.chapters[0]!.finding="Buyers expect a reply within 24 hours";
+  changes.chapters[0]!.question=1;
+  const save=()=>revise(revised,{...edition,facts:revised.digest},changes);
+  const doc=compileStudy(revised,save());
+  assert.equal(doc.pages[2]!.question,1);
+  assert.equal(doc.pages[6]!.title,changes.chapters[0]!.finding);
+  for(const page of doc.pages)if(["campaign-panel","next-phase","where-to-act"].includes(page.layout))
+    assert.ok(page.tiles.every(t=>!t.metric));
+  for(const summary of ["sample size 42","Costo interno de 2 USD","20 processed mentions","run_id=private","kappa 0.8","Muestra de 50"]){
+    changes.summary=summary;
+    assert.throws(save);
+  }
+});
+test("a valid billed response survives an overestimate of remaining room",()=>{
+  const plan=prepareWriting(facts,{NOISIA_STUDY_XL_INPUT_USD_PER_MTOK:"1",NOISIA_STUDY_XL_OUTPUT_USD_PER_MTOK:"1"});
+  const paid=readWriting(facts,plan,{id:"charged",usage:{input_tokens:plan.estimate+1,output_tokens:1},model:plan.body.model,
+    stop_reason:"end_turn",content:[{type:"text",text:JSON.stringify(story)}]});
+  assert.ok(paid.receipt.charge>plan.estimate && paid.edition);
+});
+
+test("the shared step persists dispatch first, separates HTTP refusals, lost connections and paid failures",async()=>{
+  const {writeEdition}=await import("./author");
+  const env={NOISIA_STUDY_XL_INPUT_USD_PER_MTOK:"1",NOISIA_STUDY_XL_OUTPUT_USD_PER_MTOK:"1"};
+  const plan=prepareWriting(facts,env);
+  const response={id:"synthetic",usage:{input_tokens:19,output_tokens:23},model:plan.body.model,stop_reason:"end_turn",content:[]};
+  for(const [send,expected,amount] of [
+    [async()=>new Response(null,{status:429}),"unused",0],
+    [async()=>new Response(null,{status:529}),"unused",0],
+    [async()=>{throw Object.assign(Error(),{cause:{code:"ENOTFOUND"}});},"unused",0],
+    [async()=>{throw Error("timeout");},"unknown",null],
+    [async()=>Response.json(response),"billed",42],
+    [async()=>Response.json({...response,content:[{type:"text",text:JSON.stringify(story)}]}),"written",42]
+  ] as const){
+    const events:string[]=[];
+    await writeEdition(facts,plan,{dispatch:async()=>{events.push("sent");return 14;},
+      send:async()=>{events.push("send");return send();},
+      settle:async(marker,result,charge)=>{assert.equal(marker,14);assert.equal(charge,amount);events.push(result.kind);}});
+    assert.deepEqual(events,["sent","send",expected]);
+  }
+});
