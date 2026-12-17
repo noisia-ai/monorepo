@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from "node:util";
 import {createHash,randomBytes} from "node:crypto";
 import type {Pool,PoolClient} from "pg";
-import {authorized,versionForDelivery} from "./study-revisions";
+import {authorized,versionForPublication} from "./study-revisions";
 
 export type Edition={manifest:Record<string,unknown>;snapshot:Buffer;fingerprint:string};
 export type PublicationScope={actor:string;workspace:string;brand:string;organization:string;team:boolean};
@@ -28,7 +28,7 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command):Promise<Publica
     const {manifest,snapshot,fingerprint}=cmd.edition;
     const version=cmd.version;
     if(version){
-      if(!isDeepStrictEqual(await versionForDelivery(db,s,version.id,true),manifest) ||
+      if(!isDeepStrictEqual(await versionForPublication(db,s,version.id),manifest) ||
          !version.pdf.subarray(0,5).equals(Buffer.from("%PDF-")) ||
          createHash("sha256").update(snapshot).digest("hex")!==fingerprint)return null;
     }else if(manifest.version===2)return null;
@@ -51,12 +51,12 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command):Promise<Publica
           AND l.revoked_at IS NULL AND l.expires_at>clock_timestamp()`,[id,s.actor,digest(cmd.token!),s.brand]);
       if(!link.rowCount)return null;
     }
-    const pinned=publication.revision_id?await versionForDelivery(db,s,publication.revision_id):null;
-    if(publication.revision_id && !pinned)return null;
+    // The locked publication is immutable. Neither a download nor a share
+    // depends on the existence of the transient serving projection.
     const edition=(await db.query<Edition>("SELECT manifest,snapshot,fingerprint FROM study_example_publications WHERE id=$1",[id])).rows[0];
-    if(!edition || (pinned && !isDeepStrictEqual(pinned,edition.manifest)))return null;
+    if(!edition)return null;
     if(cmd.download){
-      if(!pinned)return null;
+      if(!publication.revision_id)return null;
       const file=(await db.query<{pdf:Buffer}>(`SELECT pdf FROM study_example_publications WHERE id=$1
         AND withdrawn_at IS NULL AND encode(sha256(pdf),'hex')=pdf_sha256`,[id])).rows[0];
       return file?{kind:"reader",edition,pdf:file.pdf}:null;
@@ -64,11 +64,10 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command):Promise<Publica
     return {kind:"reader",edition};
   }
   if(cmd.op==="withdraw"){
-    await db.query("UPDATE study_example_publications SET withdrawn_at=now() WHERE id=$1",[id]);
+    await db.query("UPDATE study_example_publications SET withdrawn_at=now(),pdf=NULL WHERE id=$1",[id]);
     await db.query("UPDATE study_example_links SET revoked_at=now() WHERE publication_id=$1 AND revoked_at IS NULL",[id]);
     return {kind:"done"};
   }
-  if(cmd.op==="share" && publication.revision_id && !await versionForDelivery(db,s,publication.revision_id))return null;
   const person=await access(db,s,cmd.email);
   if(!person)return null;
   await db.query("UPDATE study_example_links SET revoked_at=now() WHERE publication_id=$1 AND recipient_id=$2 AND revoked_at IS NULL",[id,person.id]);

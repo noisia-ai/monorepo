@@ -3,6 +3,7 @@ import type {Pool,PoolClient} from "pg";
 import {loadSignalWorkspaceCapabilitiesStoreV1} from "./signal-workspace-capabilities";
 import {studioMap} from "./signal-workspace-topics-serving";
 import {businessFeature} from "./noisia-features";
+import {signalContinuedCeilingMicroUsdV1} from "./signal-spend-ceiling";
 import type {PublicationScope} from "./study-publication";
 
 type Database=Pick<Pool,"connect">;
@@ -21,7 +22,7 @@ export async function authorized(db:PoolClient,s:PublicationScope,paid=false){
 
 const hash=(data:unknown)=>createHash("sha256").update(JSON.stringify(data)).digest("hex");
 type Version={id:string;revision:number;document:unknown;manifest:Record<string,unknown>};
-type Job={job:string;language:Language;source_digest:string;status:string};
+type Job={job:string;attempt:number;language:Language;source_digest:string;status:string};
 type Original={url:string;text:string;platform:string;published_at:string};
 
 // The exact brief revision that fed the guided book. Never use the most
@@ -59,8 +60,20 @@ async function material(db:PoolClient,s:PublicationScope,study:string){
         AND m.canonical_mention_id=m.id AND i.text=m.text_clean
       ORDER BY m.id LIMIT 256 FOR SHARE OF m`,[s.workspace,study,row.base_map_id])).rows;
   if(!originals.length)return null;
-  const cut=hash([study,row,originals,collected.total]);
-  return {cut,questions:row.questions,output:row.output,originals,collected:collected.total};
+  // Only the worker can bind a reading to a root. Legacy studies without
+  // that binding remain readable but cannot establish a layer by substring.
+  const layerPosts=(await db.query<{motive:string;layer:string;proof:string;text:string}>(`
+    SELECT x.motive,x.layer,x.proof,m.text_clean AS text
+    FROM signal_studies s
+    CROSS JOIN LATERAL jsonb_to_recordset(s.state->'layer_sources') x(motive text,layer text,proof text,root_id uuid)
+    JOIN mentions m ON m.workspace_id=s.workspace_id AND m.id=x.root_id
+    JOIN signal_mass_labeling_items i ON i.workspace_id=s.workspace_id AND i.map_id=s.base_map_id AND i.root_id=x.root_id
+    JOIN signal_studio_roots r ON r.workspace_id=s.workspace_id AND r.root_id=x.root_id
+    WHERE s.workspace_id=$1 AND s.id=$2 AND r.metrics AND r.evidence AND r.llm AND r.text_valid
+      AND m.id=m.canonical_mention_id AND strpos(m.text_clean,x.proof)>0 AND strpos(i.text,x.proof)>0
+    ORDER BY x.motive,x.root_id,x.proof FOR SHARE OF m`,[s.workspace,study])).rows;
+  const cut=hash([study,row,originals,layerPosts,collected.total]);
+  return {cut,layerPosts,questions:row.questions,output:row.output,originals,collected:collected.total};
 }
 
 async function transaction<T>(pool:Database,s:PublicationScope,work:(db:PoolClient)=>Promise<T>){
@@ -88,12 +101,14 @@ export function availableStudies(pool:Database,s:PublicationScope){
 async function load(db:PoolClient,s:PublicationScope,study:string){
   const source=await material(db,s,study);
   if(!source)return null;
-  const job=(await db.query<Job>(`SELECT id job,language,source_digest,status FROM study_writing_jobs
-    WHERE workspace_id=$1 AND study_id=$2`,[s.workspace,study])).rows[0];
-  if(job && job.source_digest!==source.cut)return null;
+  const budget=(await db.query<Budget>(`SELECT spent_micro_usd::float8 spent,cap_micro_usd::float8 cap
+    FROM signal_studies WHERE workspace_id=$1 AND id=$2`,[s.workspace,study])).rows[0]!;
+  const job=(await db.query<Job>(`SELECT id job,attempt,language,source_digest,status FROM study_writing_jobs
+    WHERE workspace_id=$1 AND study_id=$2 ORDER BY attempt DESC LIMIT 1`,[s.workspace,study])).rows[0];
+  if(job && job.status!=="rejected" && job.source_digest!==source.cut)return null;
   const version=(await db.query<Version>(`SELECT id,revision,document,manifest FROM study_revisions
     WHERE workspace_id=$1 AND study_id=$2 ORDER BY revision DESC LIMIT 1`,[s.workspace,study])).rows[0];
-  return {source,job,version};
+  return {source,job,version,budget};
 }
 
 export function readStudyDraft(pool:Database,s:PublicationScope,study:string){
@@ -103,18 +118,42 @@ export function readStudyDraft(pool:Database,s:PublicationScope,study:string){
   });
 }
 
-type Reservation={study:string;language:Language;cut:string;estimate:number;pricing:{model:string;cap:number}};
-// Commit the reservation before sending. Losing the reply must never
-// authorize a second paid call, even from another tab or with a fresh key.
+type Budget={spent:number;cap:number};
+type Reservation={study:string;language:Language;cut:string;estimate:number;pricing:{model:string;cap:number};
+  previous?:string;resume?:boolean};
+
+// Neither ceiling is a browser field. Continuing grants one server-sized
+// tranche, bounded by the absolute study limit, in the same commit as :sent:.
+export function writingBudget(budget:Budget,estimate:number,recipeLimit:number){
+  const paused=estimate>recipeLimit || estimate>budget.cap-budget.spent;
+  const cap=paused?Math.max(budget.cap,signalContinuedCeilingMicroUsdV1({
+    spent_micro_usd:budget.spent,estimated_micro_usd:estimate,remaining_micro_usd:estimate
+  })):budget.cap;
+  return {paused,cap,possible:estimate<=cap-budget.spent};
+}
+
 export function reserveWriting(pool:Database,s:PublicationScope,args:Reservation){
   return transaction(pool,s,async db=>{
     if(!s.team || !await authorized(db,s,true) || !await businessFeature(db,"studies",s.organization))return null;
     const current=await load(db,s,args.study);
-    if(!current || current.job || current.source.cut!==args.cut || args.estimate>args.pricing.cap)return null;
-    return (await db.query<{id:string}>(`INSERT INTO study_writing_jobs
-      (workspace_id,study_id,actor_id,language,model,pricing,reserved_micro_usd,cap_micro_usd,source_digest)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING RETURNING id`,
-      [s.workspace,args.study,s.actor,args.language,args.pricing.model,args.pricing,args.estimate,args.pricing.cap,args.cut])).rows[0]?.id??null;
+    if(!current || current.version || current.job?.job!==args.previous || current.source.cut!==args.cut ||
+      (current.job && current.job.status!=="rejected"))return null;
+    const budget=writingBudget(current.budget,args.estimate,args.pricing.cap);
+    if(!budget.possible || budget.paused!==Boolean(args.resume))return null;
+    const attempt=(current.job?.attempt??0)+1;
+    const id=(await db.query<{id:string}>(`INSERT INTO study_writing_jobs
+      (workspace_id,study_id,actor_id,language,model,pricing,reserved_micro_usd,cap_micro_usd,source_digest,attempt)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING RETURNING id`,
+      [s.workspace,args.study,s.actor,args.language,args.pricing.model,args.pricing,args.estimate,budget.cap,args.cut,attempt])).rows[0]?.id;
+    if(!id)return null;
+    const marker={status:"dispatch",model:args.pricing.model,attempt,reserve:args.estimate,price:args.pricing,cost_micro_usd:0};
+    const saved=await db.query(`UPDATE signal_studies SET cap_micro_usd=$3,updated_at=now(),
+      state=jsonb_set(jsonb_set(state,'{answers}',COALESCE(state->'answers','{}'::jsonb)),ARRAY['answers',$4::text],$5::jsonb)
+      WHERE workspace_id=$1 AND id=$2 AND status='completed' AND spent_micro_usd+$6<=$3
+        AND NOT COALESCE(state->'answers','{}'::jsonb) ? $4::text`,
+      [s.workspace,args.study,budget.cap,"edition_xl:sent:"+attempt,marker,args.estimate]);
+    if(saved.rowCount!==1)throw Error("study_receipt_conflict");
+    return id;
   });
 }
 
@@ -128,17 +167,28 @@ async function append(db:PoolClient,s:PublicationScope,study:string,job:string,p
 // Settle even if rights were revoked in flight. Store no new content without
 // a second authority and provenance check. Unknown deliveries stay reserved.
 export function settleWriting(pool:Database,s:PublicationScope,study:string,job:string,
-  receipt:({charge:number;model:string}&Record<string,unknown>)|null,version:Saved|null){
+  receipt:({charge:number;model:string;unused?:boolean}&Record<string,unknown>)|null,version:Saved|null){
   return transaction(pool,s,async db=>{
-    const held=(await db.query<{source_digest:string;reserved:number;model:string}>(`SELECT source_digest,reserved_micro_usd::int reserved,model
+    const held=(await db.query<{source_digest:string;attempt:number;model:string}>(`SELECT source_digest,attempt,model
       FROM study_writing_jobs WHERE workspace_id=$1 AND study_id=$2 AND actor_id=$3 AND id=$4 AND status='dispatched' FOR UPDATE`,
       [s.workspace,study,s.actor,job])).rows[0];
     if(!held)return false;
-    const allowed=version && receipt && held.model===receipt.model && receipt.charge<=held.reserved &&
+    const allowed=version && receipt && !receipt.unused && held.model===receipt.model &&
       s.team && await authorized(db,s,true) && await businessFeature(db,"studies",s.organization) &&
       (await material(db,s,study))?.cut===held.source_digest;
-    await db.query(`UPDATE study_writing_jobs SET status=$2,spent_micro_usd=$3,receipt=$4,settled_at=clock_timestamp()
-      WHERE id=$1`,[job,allowed?"written":receipt?"rejected":"unknown",receipt?.charge??null,receipt]);
+    const status=allowed?"written":receipt?"rejected":"unknown";
+    const suffix=!receipt?"unknown":receipt.unused?"unused":"billed";
+    const key="edition_xl:"+suffix+":"+held.attempt;
+    const marker={...receipt,status,attempt:held.attempt,cost_micro_usd:receipt?.charge??null};
+    const charged=await db.query(`UPDATE signal_studies SET updated_at=now(),
+      state=jsonb_set(state,ARRAY['answers',$3::text],$4::jsonb),spent_micro_usd=spent_micro_usd+$5,
+      error_code=CASE WHEN $6 THEN 'study_author_delivery_unknown' ELSE NULL END
+      WHERE workspace_id=$1 AND id=$2 AND state->'answers' ? $7::text AND NOT (state->'answers' ? $3::text)`,
+      [s.workspace,study,key,marker,receipt?.charge??0,!receipt,"edition_xl:sent:"+held.attempt]);
+    if(charged.rowCount!==1)throw Error("study_receipt_conflict");
+    await db.query(`UPDATE study_writing_jobs SET status=$2,spent_micro_usd=$3,receipt=$4,
+      settled_at=CASE WHEN $2='unknown' THEN NULL ELSE clock_timestamp() END WHERE id=$1`,
+      [job,status,receipt?.charge??null,receipt]);
     if(!allowed || !version)return false;
     await append(db,s,study,job,0,version);
     return true;
@@ -155,15 +205,14 @@ export function editStudyDraft(pool:Database,s:PublicationScope,study:string,par
   });
 }
 
-// Called only after the recipient/grant check. A published parent stays
-// pinned if an editor later creates a private child.
-export async function versionForDelivery(db:PoolClient,s:PublicationScope,id:string,publishing=false){
+// Only publication checks material and whether the revision is still current.
+export async function versionForPublication(db:PoolClient,s:PublicationScope,id:string){
   const revision=(await db.query<{study_id:string;source_digest:string;manifest:Record<string,unknown>}>(`SELECT
     v.study_id,j.source_digest,v.manifest FROM study_revisions v
     JOIN study_writing_jobs j ON j.id=v.job_id AND j.status='written'
-    WHERE v.workspace_id=$1 AND v.id=$2 AND (NOT $3::boolean OR NOT EXISTS(
+    WHERE v.workspace_id=$1 AND v.id=$2 AND NOT EXISTS(
       SELECT FROM study_revisions child WHERE child.workspace_id=v.workspace_id
-        AND child.study_id=v.study_id AND child.revision>v.revision))`,[s.workspace,id,publishing])).rows[0];
+        AND child.study_id=v.study_id AND child.revision>v.revision)`,[s.workspace,id])).rows[0];
   if(!revision || (await material(db,s,revision.study_id))?.cut!==revision.source_digest)return null;
   return revision.manifest;
 }

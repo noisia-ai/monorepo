@@ -316,10 +316,33 @@ export async function reconcileStudyDispatch(args: {
   dispatch: string; receipt: string; cost_micro_usd: number;
 }) {
   const { dispatch, receipt, cost_micro_usd: cost } = args;
-  if (!uuid.test(args.study_id) || !/^(?:book|net)_[^:]{1,160}:sent:[1-9]\d*$/u.test(dispatch)
+  const edition=/^edition_xl:sent:([1-9]\d{0,8})$/u.exec(dispatch);
+  if (!uuid.test(args.study_id) || (!edition && !/^(?:book|net)_[^:]{1,160}:sent:[1-9]\d*$/u.test(dispatch))
     || !/^[\w.-]{1,128}$/u.test(receipt) || !Number.isSafeInteger(cost) || cost < 0) fail("study_receipt_invalid",422);
   return shared.transaction(args.database, async client => {
+    if(edition)await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["study-example:"+args.workspace_id]);
     await shared.authorize(client, args, "process");
+    if(edition){
+      // A crash may leave only :sent:. Never reconcile a request that can
+      // still return within the two-minute transport deadline.
+      const marker={receipt,cost_micro_usd:cost,actor:args.actor_user_id};
+      const job=await client.query(`UPDATE study_writing_jobs SET status='rejected',
+        spent_micro_usd=$4,receipt=$5,settled_at=clock_timestamp()
+        WHERE workspace_id=$1 AND study_id=$2 AND attempt=$3 AND
+          (status='unknown' OR (status='dispatched' AND dispatched_at<clock_timestamp()-interval '3 minutes'))
+          AND EXISTS(SELECT FROM users WHERE id=$6 AND user_type='noisia_internal' AND status='active')`,
+        [args.workspace_id,args.study_id,Number(edition[1]),cost,marker,args.actor_user_id]);
+      if(job.rowCount!==1)fail("study_receipt_conflict");
+      const settled=await client.query(`UPDATE signal_studies SET state=jsonb_set(state,ARRAY['answers',$4::text],$5::jsonb),
+        spent_micro_usd=spent_micro_usd+$6::bigint,error_code=NULL,updated_at=now()
+        WHERE id=$1 AND workspace_id=$2 AND status='completed' AND state->'answers' ? $3::text
+          AND NOT (state->'answers' ?| $7::text[])
+          AND NOT EXISTS(SELECT FROM jsonb_each(state->'answers') e WHERE e.value->>'receipt'=$8 OR e.value->>'request'=$8)`,
+        [args.study_id,args.workspace_id,dispatch,dispatch.replace(":sent:",":settled:"),marker,cost,
+          [":settled:",":billed:",":unused:"].map(part=>dispatch.replace(":sent:",part)),receipt]);
+      if(settled.rowCount!==1)fail("study_receipt_conflict");
+      return {reconciled:true};
+    }
     const result = await client.query(`UPDATE signal_studies
       SET state=jsonb_set(state,ARRAY['answers',$4::text],$5::jsonb),
         spent_micro_usd=spent_micro_usd+$6::bigint,error_code='study_review_unreachable',updated_at=now()
