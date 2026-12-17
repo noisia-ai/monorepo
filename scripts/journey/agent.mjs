@@ -149,6 +149,41 @@ export default class Agent {
           }
           const message = { ...event, id: id() };
           log.push(message);
+          if(log.profile==="alta"){
+            const finish=text=>log.push({type:"agent.message",id:id(),content:[{type:"text",text}]},
+              {type:"session.status_idle",id:id(),stop_reason:{type:"end_turn"}});
+            if(event.type==="user.message"){
+              const {message:clue,publicName,base}=JSON.parse(event.content[0].text);
+              if(!log.identity){
+                log.identity=publicName;
+                log.actions=[["marca__buscar",{nombre:publicName}],["marca__pedir_pista",{motivo:"identidad"}]];
+              }else{
+                assert.equal(publicName,log.identity);
+                const pista=clue.includes("La de")?"La de Guadalajara":"Guadalajara";
+                assert.ok(clue.includes(pista));
+                log.proposing=true;
+                const values={countries:["MX"],industry:"Retail",industry_sub:["Grocery"],competitors:["Demo Rival"],description:"Local grocery store in Guadalajara, Mexico."};
+                log.actions=[
+                  ["costo__cotizar_paso",{base,paso:"web.investigar",entradaPreparada:publicName,pais:"MX",pista}],
+                  ["web__investigar",{marca:publicName,pista}],
+                  ...Object.keys(values).map(campo=>["web__guardar_fuente",{base,campo,resultado:"fuente-1"}]),
+                  ["marca__proponer_valores",{base,cambios:Object.entries(values).map(([campo,valor])=>({campo,valor}))}]
+                ];
+              }
+            }else{
+              const result=JSON.parse(event.content[0].text);
+              assert.ok(!event.is_error,result.codigo);
+              if(log.last==="web__investigar")assert.equal(result.referencias["fuente-1"].url,"https://shop.example.test/about");
+              if(log.last==="marca__proponer_valores")assert.equal(result.propuestos.length,5);
+            }
+            const next=log.actions.shift();
+            if(next){
+              const [name,input]=next;
+              log.last=name;
+              log.push({type:"agent.custom_tool_use",evaluated_permission:"allow",id:id(),name,input});
+            } else finish(log.proposing?"Review the brand identity before creating it.":"Which city should I check?");
+            return {data:[message]};
+          }
           if(log.csv && !log.csv.startsWith("score")){
             const table=log.csv.startsWith("group,count");
             if(event.type==="user.message"){

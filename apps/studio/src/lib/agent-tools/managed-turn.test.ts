@@ -432,3 +432,15 @@ test("only a successful clue request stops the next onboarding card",async()=>{
     assert.equal(result.estado,clue?"pista":"siguiente");
   }
 });
+
+test("the onboarding estimate belongs to the step, never the remaining balance",async()=>{
+ const {args}=fixture([first,{...tool,name:"costo__cotizar_paso"},idle]);
+ args.meter={profile:"alta",version:3};
+ args.execute=async(_,memory)=>{
+   memory.quote={cap:12345,paso:"web.investigar",scope:"key",until:Date.now()+1};
+   return {data:{estado:"cotizado"}};
+ };
+ await managedTurn(args);
+ const journal=(await args.storage.read()).data as {usageReceipt:{estimate:number}};
+ assert.equal(journal.usageReceipt.estimate,1.2345);
+});

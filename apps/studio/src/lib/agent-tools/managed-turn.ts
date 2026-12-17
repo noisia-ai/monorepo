@@ -36,6 +36,7 @@ type Turn = {
   delegate?: string;
   openingCents?: string | null;
   reservedCents?:number;
+  stepEstimateMicro?:number;
   hash: string;
   start?: string;
   final?: Finish;
@@ -47,7 +48,7 @@ type Journal = {
   reviewSpent?: number;
   reviewCeiling?: number;
   recipient?: string;
-  usageReceipt?: {turn:string;profile:string;version:number;estimate:number;actual:number|null;paused:boolean};
+  usageReceipt?: {turn:string;profile:string;version:number;estimate:number|null;actual:number|null;paused:boolean};
   tools?: ToolMemory;
   profile: string;
   limitCents: number;
@@ -123,7 +124,10 @@ export async function managedTurn(args: Args): Promise<Finish> {
     journal.lastCents=journal.receipts[turn]=cumulative;
     if(!args.meter) return;
     const delta=turnReceipt(baseline,cumulative);
-    const estimated=journal.attempts[turn]?.reservedCents??journal.limitCents;
+    const attempt=journal.attempts[turn];
+    const estimated=args.meter.profile==="alta"
+      ? (attempt?.stepEstimateMicro===undefined ? null : attempt.stepEstimateMicro/10000)
+      : attempt?.reservedCents??journal.limitCents;
     journal.usageReceipt={turn:digest([turn,cumulative,paused]),profile:args.meter.profile,version:args.meter.version,
       estimate:estimated,actual:delta?delta.receipt/10000:null,paused};
   }
@@ -303,6 +307,9 @@ export async function managedTurn(args: Args): Promise<Finish> {
       entry.result = event.native
         ? { data: null, permission: args.allowNative?.(event.name, event.input) ? "allow" : "deny" }
         : await args.execute(event, (journal.tools ??= {}), id, authority);
+      // Quote metadata stays in the journal. Replaying a stored result cannot increment the estimate.
+      if(args.meter?.profile==="alta" && event.name==="costo__cotizar_paso" && !entry.result.error && journal.tools?.quote)
+        current.stepEstimateMicro=(current.stepEstimateMicro??0)+journal.tools.quote.cap;
       if (!entry.result.error && entry.result.clue) current.clue = true;
       if(!entry.result.error && event.name==="estudio__compartir" && current.review?.decision?.recipient==="current"){
         const list=recipients(args.personMessage??"");

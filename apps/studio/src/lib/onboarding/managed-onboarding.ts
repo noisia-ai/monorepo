@@ -60,7 +60,7 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string,
     storage, authorize, profile, meter: config, limitCents: config.cents, key: args.idempotency_key,
     personMessage: text, resumeOnly, continueStep,
     api: managedTransport(managedClient(), sessionSpec(config)),
-    text: JSON.stringify({ skill:"alta", role:initial.actor.primaryRole, brandFields:ONBOARDING_BRAND_FIELDS.filter(f=>!f.personOnly && f.key!=="organization_name").map(f=>[f.key,f.kind]),locale, publicName, brief, material,
+    text: JSON.stringify({ skill:"alta", role:initial.actor.primaryRole, brandFields:ONBOARDING_BRAND_FIELDS.filter(f=>!f.personOnly && f.key!=="organization_name").map(f=>[f.key,f.kind]),locale, publicName, brief, template:String(sheet["engagement.kind"]?.value??"brand_study"), material,
       fields: currentBriefTemplate(String(sheet["engagement.kind"]?.value??"brand_study"))?.sections.filter(s=>!s.internal).flatMap(s=>s.fields.map(f=>f.key)),
       base: now.conversation.last_seq, subject, message: text }),
     async execute(call, memory) {

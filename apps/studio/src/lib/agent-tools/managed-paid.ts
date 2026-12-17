@@ -15,7 +15,7 @@ export function onboardingPaid(actor_user_id: string, locale: "es-MX" | "en-US",
     return { scope: { limits, input }, deps: brandResearchDeps(limits.model) };
   }
   async function approved() {
-    check(link);
+    if(!link)throw new Error("brief_no_aprobado");
     const { brandOsProposalDeps } = await import("@/lib/engagements/brand-os-proposal-deps");
     return { scope: { actor_user_id, ...link }, deps: await brandOsProposalDeps() };
   }
