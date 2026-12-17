@@ -7,65 +7,40 @@ import { statusTone } from "../admin/AdminWorkspacePrimitives";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import type { SignalWorkspaceEmbeddingsQuoteV1, SignalWorkspaceEmbeddingsStatusV1 } from "@noisia/db";
+import type { EmbeddingQuoteView as CorpusEmbeddingsQuote, EmbeddingStatusView as CorpusEmbeddingsStatus } from "../../lib/data-os/preparation-view";
 import { formatAdminNumber } from "./AdminWorkspacePrimitives";
 import {
-  embeddingCapUsdInput,
   embeddingRequestStorageKey,
-  formatEmbeddingMicroUsd,
   latestCorpusEmbeddingSnapshot,
-  parseEmbeddingCapMicroUsd,
   parsePendingCorpusEmbeddingRequest,
   type PendingCorpusEmbeddingRequest,
 } from "../../lib/data-os/workspace-corpus-embeddings-ui";
 
-type Access = { can_execute: boolean; provider_available: boolean; max_run_cost_micro_usd: number | null; optional_strict_cap?: boolean; request_scope: string };
-export type CorpusEmbeddingsStatus = SignalWorkspaceEmbeddingsStatusV1 & Access;
-export type CorpusEmbeddingsQuote = SignalWorkspaceEmbeddingsQuoteV1 & Access;
 type ErrorKey = "load" | "quote" | "forbidden" | "storage" | "cap" | "stale" | "failed" | "rejected" | "permissions" | "provider";
 
-export function embeddingSelectedCap(quote: CorpusEmbeddingsQuote, capUsd: string): number | null | undefined {
-  if (capUsd.trim() === "" && quote.optional_strict_cap && quote.max_run_cost_micro_usd === null) return null;
-  const parsed = parseEmbeddingCapMicroUsd(capUsd);
-  return parsed !== null && BigInt(parsed) <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(parsed) : undefined;
-}
-function maximumCap(quote: Access, status: Access): number | null {
-  const caps = [quote.max_run_cost_micro_usd, status.max_run_cost_micro_usd].filter((v): v is number => v !== null);
-  return caps.length ? Math.min(...caps) : null;
-}
-function initialCap(quote: CorpusEmbeddingsQuote): string {
-  // Nobody types a limit. The quote is already the most the vectors can cost, counted by tokens: that is the ceiling.
-  const value = quote.resume_run_id ? quote.required_cap_micro_usd : embeddingQuoteIsCacheOnly(quote) ? 0 : quote.estimated_upper_micro_usd;
-  return value === null ? "" : embeddingCapUsdInput(String(value));
-}
 export function embeddingQuoteCanExecute(quote: CorpusEmbeddingsQuote | null, status: CorpusEmbeddingsStatus | null,
-  preparationRunId: string | null, capUsd: string) {
+  preparationRunId: string | null) {
   if (!quote || !validCorpusEmbeddingQuote(quote) || !status) return false;
-  const cap = embeddingSelectedCap(quote, capUsd), maximum = maximumCap(quote, status);
   const provider = quote.provider_available && status.provider_available;
-  const reuse = embeddingQuoteIsCacheOnly(quote) && cap === 0
-    && !status.latest_run?.reserved_micro_usd && !status.latest_run?.observed_exception_micro_usd;
+  const reuse = embeddingQuoteIsCacheOnly(quote)
+    && !status.latest_run?.has_reservation && !status.latest_run?.has_exception;
   return Boolean(quote.can_execute && status.can_execute && (provider || reuse)
     && quote.request_scope === status.request_scope && quote.preparation_run_id === preparationRunId
-    && !status.active_run && status.latest_run?.status !== "outcome_unknown" && !status.latest_run?.unknown_reserved_micro_usd
+    && !status.active_run && status.latest_run?.status !== "outcome_unknown" && !status.latest_run?.has_unknown
     && !(status.latest_run?.status === "failed" && !status.latest_run.retryable && status.latest_run.preparation_run_id === preparationRunId)
-    && cap !== undefined && (cap === null || cap >= quote.estimated_upper_micro_usd)
-    && (!quote.resume_run_id || cap === quote.required_cap_micro_usd)
-    && (maximum === null || cap !== null && cap <= maximum));
+    && quote.limit_reference && !quote.exceeds_limit);
 }
 
 export function embeddingQuoteIsCacheOnly(quote: CorpusEmbeddingsQuote) {
   return validCorpusEmbeddingQuote(quote) && quote.total_asset_chunks > 0
     && quote.missing_asset_chunks === 0 && quote.cached_asset_chunks === quote.total_asset_chunks
-    && quote.full_text_bytes === 0 && quote.tokens_upper === 0 && quote.estimated_upper_micro_usd === 0
-    && (quote.required_cap_micro_usd === null || quote.required_cap_micro_usd === 0);
+    && quote.full_text_bytes === 0 && quote.tokens_upper === 0 && quote.cache_only;
 }
 
-function validAccess(value: Access) {
+function validAccess(value: CorpusEmbeddingsStatus | CorpusEmbeddingsQuote) {
   return typeof value.request_scope === "string" && value.request_scope.length > 0
     && typeof value.can_execute === "boolean" && typeof value.provider_available === "boolean"
-    && (value.optional_strict_cap === undefined || typeof value.optional_strict_cap === "boolean")
-    && (value.max_run_cost_micro_usd === null ? value.optional_strict_cap === true : Number.isSafeInteger(value.max_run_cost_micro_usd) && value.max_run_cost_micro_usd >= 0);
+    && (value.optional_strict_cap === undefined || typeof value.optional_strict_cap === "boolean");
 }
 
 const safeCount = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -76,12 +51,12 @@ export function validCorpusEmbeddingQuote(value: unknown): value is CorpusEmbedd
   return quote.contract_version === "signal-workspace-embeddings-quote-v1" && validAccess(quote)
     && typeof quote.preparation_run_id === "string" && uuid.test(quote.preparation_run_id)
     && typeof quote.quote_digest === "string" && /^sha256:[0-9a-f]{64}$/u.test(quote.quote_digest)
-    && [quote.estimated_upper_micro_usd, quote.eligible_roots, quote.total_chunk_references,
+    && [quote.eligible_roots, quote.total_chunk_references,
       quote.total_asset_chunks, quote.cached_asset_chunks, quote.missing_asset_chunks, quote.full_text_bytes, quote.tokens_upper].every(safeCount)
     && quote.cached_asset_chunks + quote.missing_asset_chunks === quote.total_asset_chunks
-    && (quote.required_cap_micro_usd === null || safeCount(quote.required_cap_micro_usd))
+    && typeof quote.cache_only === "boolean" && typeof quote.exceeds_limit === "boolean"
     && (quote.resume_run_id === null || typeof quote.resume_run_id === "string" && uuid.test(quote.resume_run_id))
-    && (quote.resume_run_id === null ? quote.required_cap_micro_usd === null : quote.required_cap_micro_usd !== null || quote.optional_strict_cap === true);
+    && (quote.limit_reference === null || typeof quote.limit_reference === "string" && /^oq1\.[\w-]{48}$/u.test(quote.limit_reference));
 }
 
 function validStatus(value: unknown): value is CorpusEmbeddingsStatus {
@@ -95,9 +70,7 @@ function validStatus(value: unknown): value is CorpusEmbeddingsStatus {
         && typeof run.retryable === "boolean" && [run.counts.eligible_roots, run.counts.completed_roots, run.counts.partial_roots,
           run.counts.pending_roots, run.counts.total_chunk_references, run.counts.processed_chunk_references,
           run.counts.total_asset_chunks, run.counts.processed_asset_chunks, run.counts.cache_hits, run.counts.embedded_unique_chunks].every(safeCount)
-        && (run.hard_cap_micro_usd === null || safeCount(run.hard_cap_micro_usd))
-        && [run.estimated_upper_micro_usd, run.reserved_micro_usd, run.settled_micro_usd,
-          run.unknown_reserved_micro_usd, run.observed_exception_micro_usd].every(safeCount)));
+        && [run.has_unknown, run.has_exception, run.has_reservation].every(flag => typeof flag === "boolean")));
 }
 
 export function WorkspaceCorpusEmbeddingsControls({ workspaceId, preparationRunId, initialStatus = null, initialQuote = null }: {
@@ -111,7 +84,6 @@ export function WorkspaceCorpusEmbeddingsControls({ workspaceId, preparationRunI
   const [quoteSnapshot, setQuote] = useState(initialQuote);
   const quote = quoteSnapshot?.workspace_id === workspaceId && quoteSnapshot.request_scope === data?.request_scope
     && quoteSnapshot.preparation_run_id === preparationRunId ? quoteSnapshot : null;
-  const [cap, setCap] = useState(initialQuote ? initialCap(initialQuote) : "");
   const [pendingSnapshot, setPending] = useState<PendingCorpusEmbeddingRequest | null>(null);
   const pending = pendingSnapshot?.workspace_id === workspaceId && pendingSnapshot.request_scope === data?.request_scope ? pendingSnapshot : null;
   const [reading, setReading] = useState(!initialStatus);
@@ -141,7 +113,7 @@ export function WorkspaceCorpusEmbeddingsControls({ workspaceId, preparationRunI
   const clearAccess = useCallback(() => {
     generation.current += 1; reader.current?.abort(); quoter.current?.abort(); mutation.current?.abort();
     mutation.current = null; forgetPending(); requestScope.current = null;
-    setSnapshot(null); setQuote(null); setCap(""); setReading(false); setQuoting(false); setSubmitting(false); setError("forbidden");
+    setSnapshot(null); setQuote(null); setReading(false); setQuoting(false); setSubmitting(false); setError("forbidden");
   }, [forgetPending]);
 
   const accept = useCallback((next: CorpusEmbeddingsStatus) => {
@@ -149,7 +121,7 @@ export function WorkspaceCorpusEmbeddingsControls({ workspaceId, preparationRunI
       || !latestCorpusEmbeddingSnapshot(null, next, workspaceId)) throw new Error("embedding_status_invalid");
     if (requestScope.current && requestScope.current !== next.request_scope) {
       generation.current += 1; mutation.current?.abort(); mutation.current = null; quoter.current?.abort();
-      forgetPending(); setQuote(null); setCap(""); setSubmitting(false); setQuoting(false);
+      forgetPending(); setQuote(null); setSubmitting(false); setQuoting(false);
       setSnapshot(next);
     } else setSnapshot((previous) => latestCorpusEmbeddingSnapshot(previous, next, workspaceId));
     requestScope.current = next.request_scope;
@@ -201,7 +173,7 @@ export function WorkspaceCorpusEmbeddingsControls({ workspaceId, preparationRunI
 
   useEffect(() => { void read(); }, [read, preparationRunId]);
   useEffect(() => {
-    if (quoteSnapshot && (quoteSnapshot.workspace_id !== workspaceId || quoteSnapshot.preparation_run_id !== preparationRunId)) { setQuote(null); setCap(""); }
+    if (quoteSnapshot && (quoteSnapshot.workspace_id !== workspaceId || quoteSnapshot.preparation_run_id !== preparationRunId)) { setQuote(null); }
   }, [preparationRunId, quoteSnapshot, workspaceId]);
   const active = data?.active_run && ["queued", "running"].includes(data.active_run.status) ? data.active_run : null;
   const activeId = active?.id;
@@ -231,24 +203,24 @@ export function WorkspaceCorpusEmbeddingsControls({ workspaceId, preparationRunI
         || next.preparation_run_id !== expectedPreparation || currentPreparation.current !== expectedPreparation) {
         setError("stale"); return;
       }
-      setQuote(next); setCap(initialCap(next));
+      setQuote(next);
     } catch { if (!controller.signal.aborted && started === generation.current) setError("quote"); }
     finally { if (quoter.current === controller) quoter.current = null; if (!controller.signal.aborted) setQuoting(false); }
   }
 
   async function start(recover = false) {
     if (mutation.current || !data || !data.can_execute || active
-      || data.latest_run?.status === "outcome_unknown" || data.latest_run?.unknown_reserved_micro_usd) return;
+      || data.latest_run?.status === "outcome_unknown" || data.latest_run?.has_unknown) return;
     let retained = pendingRef.current;
     if (recover) { if (!retained || !pendingChecked.current || retained.request_scope !== data.request_scope
-      || !data.provider_available && (retained.body.hard_cap_micro_usd !== 0
-        || data.latest_run?.reserved_micro_usd || data.latest_run?.observed_exception_micro_usd)) return; }
+      || !data.provider_available && (!retained.body.cache_only
+        || data.latest_run?.has_reservation || data.latest_run?.has_exception)) return; }
     else {
       if (retained || !quote) return;
-      if (!embeddingQuoteCanExecute(quote, data, preparationRunId, cap)) { setError("cap"); return; }
+      if (!embeddingQuoteCanExecute(quote, data, preparationRunId)) { setError("cap"); return; }
       retained = { version: 1, workspace_id: workspaceId, request_scope: data.request_scope, key: crypto.randomUUID(),
         body: { preparation_run_id: quote.preparation_run_id, quote_digest: quote.quote_digest,
-          hard_cap_micro_usd: embeddingSelectedCap(quote, cap) ?? null } };
+          limit_reference: quote.limit_reference!, cache_only: quote.cache_only } };
     }
     if (!retained) return;
     try {
@@ -269,9 +241,9 @@ export function WorkspaceCorpusEmbeddingsControls({ workspaceId, preparationRunI
         if (controller.signal.aborted || started !== generation.current) return;
         if (failure?.error === "workspace_embedding_provider_unavailable") {
           if (!recover) forgetPending();
-          setQuote(null); setCap(""); setError("provider");
+          setQuote(null); setError("provider");
         } else if (response.status < 500) {
-          forgetPending(); setQuote(null); setCap(""); setError(response.status === 409 ? "stale" : "rejected");
+          forgetPending(); setQuote(null); setError(response.status === 409 ? "stale" : "rejected");
         }
         return;
       }
@@ -280,7 +252,7 @@ export function WorkspaceCorpusEmbeddingsControls({ workspaceId, preparationRunI
       if (next.request_scope !== retained.request_scope) { clearAccess(); return; }
       accept(next);
       // Only a response tied to this idempotency key establishes acceptance.
-      if (next.request_run) { forgetPending(); setQuote(null); setCap(""); }
+      if (next.request_run) { forgetPending(); setQuote(null); }
     } catch { /* Keep the exact persisted request; a lost response is not a rejected run. */ }
     finally {
       if (mutation.current === controller) mutation.current = null;
@@ -289,17 +261,13 @@ export function WorkspaceCorpusEmbeddingsControls({ workspaceId, preparationRunI
   }
 
   const run = active ?? data?.latest_run;
-  const unknown = run?.status === "outcome_unknown" || Boolean(run?.unknown_reserved_micro_usd);
+  const unknown = run?.status === "outcome_unknown" || Boolean(run?.has_unknown);
   const blockedFailure = run?.status === "failed" && !run.retryable && run.preparation_run_id === preparationRunId;
   const counts = run?.counts;
   const current = Boolean(data?.is_current && run?.status === "completed" && run.preparation_run_id === preparationRunId);
-  const money = (value: number) => formatEmbeddingMicroUsd(String(value), locale);
   const number = (value: number) => formatAdminNumber(value, locale);
-  const capMicro = parseEmbeddingCapMicroUsd(cap);
-  const availableCap = quote ? maximumCap(quote, data ?? quote) : 0;
-  const quoteExceedsLimit = Boolean(quote && availableCap !== null && (quote.required_cap_micro_usd ?? quote.estimated_upper_micro_usd) > availableCap);
   const canStart = !reading && !quoting && !submitting && !pending && !error && !unknown
-    && embeddingQuoteCanExecute(quote, data, preparationRunId, cap);
+    && embeddingQuoteCanExecute(quote, data, preparationRunId);
   const displayState = run?.status === "completed" && !current ? "stale" : run?.status;
   // The cost is worked out as soon as the text is ready: nobody asks for a quote before being shown one. Once per
   // preparation, so a failed quote is not asked again in a loop; the button asks for it again.
@@ -362,16 +330,13 @@ export function WorkspaceCorpusEmbeddingsControls({ workspaceId, preparationRunI
       ) : null}
       {run ? (
         <p>
-          {t("settled", { amount: money(run.settled_micro_usd) })}·{" "}
-          {t("reserved", { amount: money(run.reserved_micro_usd) })}
-          {run.unknown_reserved_micro_usd > 0 ? (
-            <> {t("unknownCost", { amount: money(run.unknown_reserved_micro_usd) })}</>
-          ) : null}
+          {t("settled")} · {t("reserved")}
+          {run.has_unknown ? <> {t("unknownCost")}</> : null}
         </p>
       ) : null}
-      {run?.observed_exception_micro_usd ? (
+      {run?.has_exception ? (
         <UiNotice tone="error">
-          {t("costException", { amount: money(run.observed_exception_micro_usd) })}
+          {t("costException")}
         </UiNotice>
       ) : null}
       {unknown ? <UiNotice tone="error">{t("unknown")}</UiNotice> : null}
@@ -399,25 +364,9 @@ export function WorkspaceCorpusEmbeddingsControls({ workspaceId, preparationRunI
               missing: number(quote.missing_asset_chunks),
             })}
           </p>
-          <p>
-            <strong>{t("estimate", { amount: money(quote.estimated_upper_micro_usd) })}</strong>
-            {capMicro !== null && BigInt(capMicro) <= BigInt(Number.MAX_SAFE_INTEGER) ? (
-              <> · {t("cap", { amount: money(Number(capMicro)) })}</>
-            ) : null}
-          </p>
-          {quoteExceedsLimit && availableCap !== null ? (
-            <p role="status">{t("quoteExceedsLimit", { amount: money(availableCap) })}</p>
-          ) : null}
-          {quote.resume_run_id !== null ? (
-            <p>{t(quote.required_cap_micro_usd === null ? "optionalCapHelp" : "resumeBudget")}</p>
-          ) : null}
-          {!quoteExceedsLimit &&
-          (embeddingSelectedCap(quote, cap) === undefined ||
-            (capMicro !== null &&
-              (BigInt(capMicro) < BigInt(quote.estimated_upper_micro_usd) ||
-                (availableCap !== null && BigInt(capMicro) > BigInt(availableCap))))) ? (
-            <UiNotice tone="error">{t("errors.cap")}</UiNotice>
-          ) : null}
+          <p><strong>{t("estimate")}</strong></p>
+          {quote.exceeds_limit ? <p role="status">{t("quoteExceedsLimit")}</p> : null}
+          {quote.resume_run_id ? <p>{t(quote.resume_without_limit ? "optionalCapHelp" : "resumeBudget")}</p> : null}
         </>
       ) : null}
       <UiChipRow>
@@ -437,21 +386,8 @@ export function WorkspaceCorpusEmbeddingsControls({ workspaceId, preparationRunI
               submitting
                 ? "actions.requesting"
                 : quote.resume_run_id
-                  ? quote.required_cap_micro_usd === null
-                    ? "actions.resumeUnlimited"
-                    : "actions.resume"
-                  : quote.missing_asset_chunks === 0 && quote.estimated_upper_micro_usd === 0
-                    ? "actions.reuse"
-                    : embeddingSelectedCap(quote, cap) === null
-                      ? "actions.prepareEstimated"
-                      : "actions.prepare",
-              {
-                amount: money(
-                  capMicro !== null && BigInt(capMicro) <= BigInt(Number.MAX_SAFE_INTEGER)
-                    ? Number(capMicro)
-                    : quote.estimated_upper_micro_usd,
-                ),
-              },
+                  ? quote.resume_without_limit ? "actions.resumeUnlimited" : "actions.resume"
+                  : quote.cache_only ? "actions.reuse" : "actions.prepare"
             )}
           </UiButton>
         ) : null}
@@ -465,9 +401,9 @@ export function WorkspaceCorpusEmbeddingsControls({ workspaceId, preparationRunI
               !pendingChecked.current ||
               !data?.can_execute ||
               (!data?.provider_available &&
-                (pending.body.hard_cap_micro_usd !== 0 ||
-                  Boolean(data?.latest_run?.reserved_micro_usd) ||
-                  Boolean(data?.latest_run?.observed_exception_micro_usd))) ||
+                (!pending.body.cache_only ||
+                  Boolean(data?.latest_run?.has_reservation) ||
+                  Boolean(data?.latest_run?.has_exception))) ||
               Boolean(active) ||
               unknown
             }

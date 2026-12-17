@@ -1,10 +1,16 @@
+import { operationResponse as topicResponse } from "@/lib/api/operation-view";
 import { readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
 import { continueMassLabelingV1, enableMassLabelingProductV2, loadMassLabelingProductStatusV2, requestMassLabelingProductV2,
   retryMassLabelingProductV2, signalAutomaticCeilingMicroUsdV1, signalContinuedCeilingMicroUsdV1, signalWorkspaceFeatureEnabledV1,
   SIGNAL_UNESTIMATED_CEILING_MICRO_USD_V1, enqueueMassLabelingExtensionV2 } from "@noisia/db";
 import { pool } from "@/lib/db";
 import { studyLabelingProviderAvailableV2, studyLabelingRequestSchemaV2 } from "@/lib/data-os/signal-study-labeling-request";
-import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../topics/_lib";
+import { loadSignalWorkspaceContextForTopics, topicError } from "../topics/_lib";
+
+function labelingView(status: Awaited<ReturnType<typeof loadMassLabelingProductStatusV2>>) {
+  return { ...status, estimate_available: status.estimated_micro_usd != null,
+    new_data: status.new_data && { ...status.new_data, estimate_available: status.new_data.estimated_micro_usd != null } };
+}
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,7 +26,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
       loadMassLabelingProductStatusV2({ database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id }),
       signalWorkspaceFeatureEnabledV1({ queryable: pool, workspace_id: workspaceId, feature: "mass_labeling" })
     ]);
-    return topicResponse({ ...status, enabled, provider_available: studyLabelingProviderAvailableV2() });
+    return topicResponse({ ...labelingView(status), enabled, provider_available: studyLabelingProviderAvailableV2() });
   } catch (error) { return topicError(error, "mass_labeling_status_unavailable"); }
 }
 
@@ -62,6 +68,6 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
       if (cap_micro_usd !== undefined) await enableMassLabelingProductV2({ ...access, cap_micro_usd });
       await retryMassLabelingProductV2({ ...access, run_id: body.run_id, ...(cap_micro_usd === undefined ? {} : { cap_micro_usd }) });
     }
-    return topicResponse(await loadMassLabelingProductStatusV2(access), 202);
+    return topicResponse(labelingView(await loadMassLabelingProductStatusV2(access)), 202);
   } catch (error) { return topicError(error, "mass_labeling_request_rejected"); }
 }

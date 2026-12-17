@@ -2691,9 +2691,6 @@ function generationBlockerLabel(t:ReturnType<typeof useTranslations<"AdminWorksp
   const known=["hard_cap_insufficient","connector_unavailable","primary_slot_required","category_slot_required","competitor_slot_drift","retired_competitor_slot_present","acquisition_brief_required","acquisition_brief_drift","acquisition_provider_contract_unavailable","knowledge_context_drift","provider_unavailable"];
   return known.includes(blocker)?t(`generation.blockers.${blocker}`):t("generation.blockers.unknown");
 }
-function formatCurrency(value:string,locale:string){
-  const amount=Number(value);return Number.isFinite(amount)?new Intl.NumberFormat(locale,{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:6}).format(amount):value;
-}
 function observedSummary(item:ImportItem,locale:string,
   t:ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>){
   if(!item.observed)return "";

@@ -35,7 +35,7 @@ export async function loadTopicRuleSuggestionProduct(args:Context&{runKey:string
         candidate:{title,description,revision,state_token,review_state},draft,trial},receipt:receiptProjection(receipt),
       citations:evidence?{receipt_id:evidence.receipt_id,items:evidence.citations,availability:evidence.availability}:null,
       prior_drafts:prior?[{draft_id:prior.draft_id,revision:prior.revision}]:[],
-      generation});
+      generation: {enabled:generation.enabled,reason:generation.reason}});
   });
 }
 export async function saveTopicRuleSuggestionProduct(args:Context&{request:TopicRuleSuggestionCommand;idempotencyKey:string}){

@@ -1,3 +1,5 @@
+import { openLimit, sealLimit } from "@/lib/api/operation-quote";
+import { operationView } from "@/lib/api/operation-view";
 import {
   createSignalTopicEvaluationRunV1,
   createSignalTopicEvaluationSuccessorRunV1,
@@ -29,15 +31,28 @@ export async function startSignalTopicEvaluationSuccessorProductV1(args:{workspa
     configuration:signalTopicEvaluationConfigurationFromEnvV1()});
 }
 
+function evaluationScope(workspace: string, actor: string, basis: unknown) {
+  return { workspace, actor, action: "topic_evaluation", basis };
+}
+export function evaluationRequest(input: Record<string, unknown>, workspace: string, actor: string) {
+  const { limit_reference, ...body } = input;
+  if ("hard_cap_micro_usd" in body) throw new Error("invalid_topic_evaluation_command");
+  const cap = openLimit(evaluationScope(workspace, actor, body.expected_envelope_digest), limit_reference);
+  return { ...body, hard_cap_micro_usd: String(cap) };
+}
+
 export async function loadSignalTopicEvaluationDryRunProductV1(args:{
   workspace:ResolvedSignalWorkspace;actor:SignalWorkspaceUser;cursor?:string|null;limit?:number}){
   const{pool}=await import("@/lib/db");
   const{preflight,management}=await loadSignalTopicEvaluationManagementPreflightV1({queryable:pool,
     workspace_id:args.workspace.id,actor:actor(args.actor),cursor:args.cursor,limit:args.limit,
     configuration:signalTopicEvaluationConfigurationFromEnvV1()});
-  if(!("envelope" in preflight))return{...preflight,input_authority:null,...management};
+  if(!("envelope" in preflight))return operationView({...preflight,input_authority:null,...management,limit_reference:null});
   const{envelope,...flightCard}=preflight;
-  return{...flightCard,input_authority:{corpus:envelope.corpus,
+  const cap = flightCard.hard_cap_micro_usd, estimate = flightCard.estimated_max_cost_micro_usd;
+  const limit_reference = cap && estimate && /^[1-9]\d*$/u.test(cap) && /^\d+$/u.test(estimate) && BigInt(estimate) <= BigInt(cap)
+    ? sealLimit(evaluationScope(args.workspace.id, args.actor.id, flightCard.envelope_digest), Number(cap)) : null;
+  return operationView({...flightCard,limit_reference,input_authority:{corpus:envelope.corpus,
     semantic_context:{generation_key:envelope.semantic_context.generation_key,
       generation_authority_digest:envelope.semantic_context.generation_authority_digest,
       brand_os_digest:envelope.semantic_context.brand_os_digest,
@@ -47,7 +62,7 @@ export async function loadSignalTopicEvaluationDryRunProductV1(args:{
       approved_count:envelope.semantic_context.approved_count},
     diagnostic_packet:{packet_digest:envelope.diagnostic_packet.packet_digest,
       proposal_count:envelope.diagnostic_packet.proposal_count,
-      evidence_count:envelope.diagnostic_packet.evidence_count}},...management};
+      evidence_count:envelope.diagnostic_packet.evidence_count}},...management});
 }
 
 export async function startSignalTopicEvaluationProductV1(args:{workspace:ResolvedSignalWorkspace;

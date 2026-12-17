@@ -1,3 +1,7 @@
+import ts from "typescript";
+import { randomUUID } from "node:crypto";
+import { openLimit, sealLimit } from "../api/operation-quote";
+import { operationView } from "../api/operation-view";
 import {pathToFileURL} from "node:url";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -257,12 +261,37 @@ test("an upload is never held beyond the size a call may have, whatever it decla
   await refuses(transcriptFileFromRequest(new Request("http://studio.test/upload", { method: "POST", body: "{}" })), "transcript_file_required", 400);
 });
 
-test("a paid reading needs its key and the cost that was shown", () => {
-  const run = readFileSync(path.join(ROUTES, "[transcriptId]/intake/route.ts"), "utf8");
-  assert.match(run, /if \(idempotency_key\.length < 8 \|\| idempotency_key\.length > 200\) return Response\.json\(\{ error: "idempotency_key_required" \}, \{ status: 400 \}\);/u);
-  assert.match(run, /if \(!Number\.isInteger\(body\.cap_micro_usd\)\) return Response\.json\(\{ error: "agent_estimate_required" \}, \{ status: 422 \}\);/u);
-  assert.match(run, /accepted_cap_micro_usd: body\.cap_micro_usd as number/u);
-  // The estimate spends nothing: it never reaches the function that makes the paid call.
-  const estimate = readFileSync(path.join(ROUTES, "[transcriptId]/intake/estimate/route.ts"), "utf8");
-  assert.equal(estimate.includes("runTranscriptIntake"), false);
+test("a paid reading requires an actor-bound preview, transcript, kind and key", async () => {
+  process.env.KINDE_CLIENT_SECRET = randomUUID();
+  let runs = 0;
+  const bindings = {
+    openLimit, sealLimit, operationView, transcriptIntakeDeps: async () => ({}),
+    transcriptActor: async () => ({ actor: { actor_user_id: "member" }, transcriptId: "call" }),
+    jsonBody: (request: Request) => request.json(), engagementResponse: async (work: () => Promise<unknown>) => Response.json(await work()),
+    estimateTranscriptIntake: async () => ({ allowed: true, cap_micro_usd: 18123 }),
+    runTranscriptIntake: async (args: { accepted_cap_micro_usd: number }) => {
+      runs++;
+      assert.equal(args.accepted_cap_micro_usd, 18123);
+      return { cost_micro_usd: 17821, replayed: false };
+    }
+  };
+  function route(name: string) {
+    const source = readFileSync(path.join(ROUTES, "[transcriptId]/intake", name, "route.ts"), "utf8");
+    const exports: Record<string, unknown> = {};
+    new Function("require", "exports", ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+    }).outputText)(() => bindings, exports);
+    return exports.POST as (request: Request, context: object) => Promise<Response>;
+  }
+  const send = (path: string, body: object, key = "original-key") => route(path)(new Request("https://studio.invalid",
+    { method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify(body) }), {});
+  const preview = await (await send("estimate", { kind: "one" })).json();
+  assert.ok(preview.reference);
+  assert.equal(preview.cap_micro_usd, undefined);
+  assert.equal((await send("", { kind: "one", reference: preview.reference }, "")).status, 400);
+  assert.equal((await send("", { kind: "one", cap_micro_usd: 10000 })).status, 422);
+  assert.equal((await send("", { kind: "two", reference: preview.reference })).status, 422);
+  assert.equal(runs, 0);
+  assert.deepEqual(await (await send("", { kind: "one", reference: preview.reference })).json(), { replayed: false });
+  assert.equal(runs, 1);
 });

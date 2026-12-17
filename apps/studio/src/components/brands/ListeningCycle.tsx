@@ -40,7 +40,6 @@ export function ListeningCycle({
   const state = resource.data?.workspace_id === workspaceId ? resource.data : null;
   // The feature being off, or a person who is not of the team, shows nothing.
   if (!state) return resource.loading ? <p role="status">{t("loading")}</p> : null;
-  const money = (micro: number) => new Intl.NumberFormat(locale, { style: "currency", currency: "USD" }).format(micro / 1e6);
   const latest = state.latest, key = latest ? listeningCycleStateKeyV1(latest) : null;
   const active = key === "queued" || key === "running";
   const send = (body: Record<string, unknown>) => void command.send(command.pending ? undefined : body).then(result => { if (result) void resource.read(); });
@@ -60,7 +59,7 @@ export function ListeningCycle({
             {latest && key ? (
               <p role="status">
                 {t(key === "failed" ? `stopped.${signalListeningStopReasonV1(latest.error_code)}` : `state.${key}`,
-        { rounds: latest.rounds, spent: money(latest.spent_micro_usd), ceiling: money(latest.cap_micro_usd), date: signalPublishedDayV1(latest.completed_at ?? latest.created_at, locale) ?? (latest.completed_at ?? latest.created_at).slice(0, 10) })}
+        { rounds: latest.rounds, date: signalPublishedDayV1(latest.completed_at ?? latest.created_at, locale) ?? (latest.completed_at ?? latest.created_at).slice(0, 10) })}
                 {key === "completed" ? (
                   <>
                     {" "}
@@ -101,7 +100,7 @@ export function ListeningCycle({
                     </UiButton>
                   )}
                 </UiChipRow>
-                {!active ? <p>{t("cost", { ceiling: money(state.ceiling_micro_usd) })}</p> : null}
+                {!active ? <p>{t("cost")}</p> : null}
               </>
             ) : null}
             {command.error ? (

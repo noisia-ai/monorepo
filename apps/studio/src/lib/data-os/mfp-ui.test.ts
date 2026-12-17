@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFileSync} from "node:fs";
-import {mfpQuoteParts,mfpSafeUrl,mfpMoney,mfpErrorKey} from "./mfp-ui";
+import {mfpQuoteParts,mfpSafeUrl,mfpErrorKey} from "./mfp-ui";
 
 test("citations highlight only literal original text and merge overlaps",()=>{
   const text="Antes. Compra con prueba de voz. Después.";
@@ -16,9 +16,9 @@ test("unicode citation text is preserved without interpreting chunk offsets",()=
   assert.equal(parts.map(p=>p.text).join(""),text);
   assert.equal(parts[1]?.text,"Café y té");
 });
-test("cost formatting preserves unavailable, zero and actual microdollars",()=>{
-  assert.equal(mfpMoney(null,"en-US"),"—");assert.equal(mfpMoney(undefined,"en-US"),"—");
-  assert.equal(mfpMoney(0,"en-US"),"$0.00");assert.equal(mfpMoney("118404","en-US"),"$0.1184");
+test("membership retains unresolved call counts without either exposure amount",async()=>{
+  const {operationView}=await import("../api/operation-view");
+  assert.deepEqual(operationView({unknown_calls:3,released_exposure_micro_usd:"0",reserved_exposure_micro_usd:"118404"}),{unknown_calls:3});
 });
 test("original links accept only web schemes",()=>{
   assert.equal(mfpSafeUrl("javascript:alert(1)"),null);assert.equal(mfpSafeUrl("//example.com"),null);

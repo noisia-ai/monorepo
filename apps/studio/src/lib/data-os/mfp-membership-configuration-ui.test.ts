@@ -8,7 +8,7 @@ import {MfpMembershipConfigurationView} from '../../components/brands/MfpMembers
 import {MfpEvidence} from '../../components/brands/MfpEvidence';
 import {parseMembershipConfiguration,membershipRouteNeedsConfirmation,type MembershipConfiguration} from './mfp-membership-configuration-ui';
 Object.assign(globalThis,{React});
-const value:MembershipConfiguration={route:'hybrid_h1',route_digest:'current',can_configure:true,unknown_calls:2,reserved_exposure_micro_usd:'124000'};
+const value:MembershipConfiguration={route:'hybrid_h1',route_digest:'current',can_configure:true,unknown_calls:2};
 test('uncertain exposure requires confirmation only when returning from H1 to standard',()=>{
  assert.equal(membershipRouteNeedsConfirmation(value,'standard'),true);
  assert.equal(membershipRouteNeedsConfirmation(value,'hybrid_h1'),false);

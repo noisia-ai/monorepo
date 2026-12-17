@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { parseScreenPending, validScreen } from "./workspace-analysis-screen";
+import { analysisView, analysisRequest } from "./workspace-analysis-view";
+process.env.KINDE_CLIENT_SECRET = randomUUID();
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -183,7 +187,7 @@ for (const locale of ["es-MX", "en-US"]) test(`${locale}: real controls distingu
   const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
   let submitted = 0;
   const html = renderToStaticMarkup(<NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
-    <WorkspaceIncrementalEditorialControls status={status} canSubmit canRevoke={false} submitting={false} canReplay={false}
+    <WorkspaceIncrementalEditorialControls status={analysisView(status,"actor")} canSubmit canRevoke={false} submitting={false} canReplay={false}
       onReplay={async () => { submitted++; }} onSubmit={async () => { submitted++; }} />
   </NextIntlClientProvider>);
   assert.equal(submitted, 0);
@@ -237,7 +241,7 @@ test("execution polling and unresolved money follow the editorial ledger, not nu
 for (const locale of ["es-MX", "en-US"]) test(`${locale}: execution keeps progress, money and unknown distinct from free preparation and catalog readiness`, async () => {
   const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
   const render = (value: WorkspaceAnalysisStatus) => renderToStaticMarkup(<NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
-    <WorkspaceIncrementalEditorialControls status={value} canSubmit canRevoke={false} submitting={false} canReplay={false}
+    <WorkspaceIncrementalEditorialControls status={analysisView(value,"actor")} canSubmit canRevoke={false} submitting={false} canReplay={false}
       onReplay={async () => {}} onSubmit={async () => {}} />
   </NextIntlClientProvider>);
   const html = render(withExecution());
@@ -300,7 +304,7 @@ for (const locale of ["es-MX", "en-US"]) test(`${locale}: renewal uses compact e
   const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
   let posts = 0;
   const render = (value: WorkspaceAnalysisStatus) => renderToStaticMarkup(<NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
-    <WorkspaceIncrementalEditorialControls status={value} canSubmit canRevoke={false} submitting={false} canReplay={false}
+    <WorkspaceIncrementalEditorialControls status={analysisView(value,"actor")} canSubmit canRevoke={false} submitting={false} canReplay={false}
       onReplay={async () => { posts++; }} onSubmit={async () => { posts++; }} />
   </NextIntlClientProvider>);
   const html = render(withRenewal());
@@ -323,7 +327,7 @@ for (const locale of ["es-MX", "en-US"]) test(`${locale}: renewal uses compact e
 for (const locale of ["es-MX", "en-US"]) test(`${locale}: unavailable renewal explains server reason without hiding paid recovery`, async () => {
   const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
   const render = (value: WorkspaceAnalysisStatus) => renderToStaticMarkup(<NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
-    <WorkspaceIncrementalEditorialControls status={value} canSubmit canRevoke={false} submitting={false} canReplay={false}
+    <WorkspaceIncrementalEditorialControls status={analysisView(value,"actor")} canSubmit canRevoke={false} submitting={false} canReplay={false}
       onReplay={async () => {}} onSubmit={async () => {}} />
   </NextIntlClientProvider>);
   const copy = messages.AdminWorkspace.topics.analysis.incrementalEditorial;
@@ -359,11 +363,28 @@ test("incremental paid requests validate quote and confirmation together; free p
 for (const locale of ["es-MX", "en-US"]) test(`${locale}: incremental payment remains disabled until its cost is on screen, and asks for no box to be ticked`, async () => {
   const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
   const markup = renderToStaticMarkup(<NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
-    <WorkspaceIncrementalEditorialControls status={withAdmission({ maximum_grant_micro_usd: null })} canSubmit canRevoke submitting={false}
+    <WorkspaceIncrementalEditorialControls status={analysisView(withAdmission({ maximum_grant_micro_usd: null }),"actor")} canSubmit canRevoke submitting={false}
       canReplay={false} onReplay={async () => { throw new Error("render must not replay"); }} onSubmit={async () => { throw new Error("render must not charge"); }} />
   </NextIntlClientProvider>);
   // The cost is being worked out on its own: there is no button to ask for it and nothing to tick.
   assert.doesNotMatch(markup, locale === "es-MX" ? /Ver estimación de temas nuevos/ : /View new-topic estimate/);
   assert.doesNotMatch(markup, /type="checkbox"/);
   assert.match(markup, /disabled=""[^>]*>[^<]*(?:Autorizar e interpretar temas nuevos|Authorize and interpret new topics)/);
+});
+
+test("the editorial grants bind their checkpoint and survive a same-key retry without revealing a price", () => {
+  for (const state of [status, withRenewal()]) {
+    const screen = analysisView(state, "actor");
+    assert.ok(validScreen(screen));
+    assert.doesNotMatch(JSON.stringify(screen), /micro_usd/);
+    const action = screen.decisions.editorial;
+    assert.ok(action);
+    const body = { ...action, quote_reference: "iq1.1234567890." + "1".repeat(64) + "." + "2".repeat(64), confirmed: true };
+    assert.ok(parseScreenPending({ ...intent(begin), body }, id, state.request_scope));
+    const original = analysisRequest(body, id, "actor") as Record<string,unknown>;
+    assert.equal(original.cap_micro_usd ?? original.grant_cap_micro_usd,
+      action.action === "begin_incremental_editorial" ? state.incremental_editorial?.admission?.maximum_grant_micro_usd : renewal.maximum_grant_micro_usd);
+    assert.throws(() => analysisRequest({ ...body, run_id: other }, id, "actor"));
+    assert.throws(() => analysisRequest({ ...body, grant_cap_micro_usd: 1 }, id, "actor"));
+  }
 });

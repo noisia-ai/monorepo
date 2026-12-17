@@ -20,8 +20,7 @@ export type SignalTopicEvaluationFlightCardV1 = {
   proposalCount: 115|null;
   oneCallMax: 1;
   retryAllowed: false;
-  hardCapMicroUsd: string | null;
-  estimatedMaxCostMicroUsd: string | null;
+  limitReference: string | null;
   successMinimumCandidates: 10;
   topicAdoption: false;
   publication: false;
@@ -38,7 +37,7 @@ export type SignalTopicEvaluationManagementV1={card:SignalTopicEvaluationFlightC
   runKey:string;status:"queued"|"in_flight"|"response_persisted"|"completed"|"failed"|"outcome_unknown";
   providerCallCount:number;providerOutcomeClass:"definitely_not_sent"|"known_response_invalid"|
     "ambiguous_after_send"|null;candidateCount:number|null;rubricMet:boolean|null;errorCode:string|null;
-  settledMicroUsd:string|null;queuedAt:string;completedAt:string|null;failedAt:string|null;updatedAt:string};
+  queuedAt:string;completedAt:string|null;failedAt:string|null;updatedAt:string};
   successor:SignalTopicEvaluationSuccessorAuthorityV1;
   results:{runKey:string|null;items:SignalTopicEvaluationCandidateV1[];total:number;pending:number;rejected:number;
     limit:number;nextCursor:string|null}};
@@ -59,8 +58,7 @@ export function projectSignalTopicEvaluationFlightCardV1(
   if (!isObject(value)) throw new Error("topic_evaluation_preflight_invalid");
   const model = nullableString(value.model);
   const pricingVersion = nullableString(value.pricing_version);
-  const hardCapMicroUsd = nullableString(value.hard_cap_micro_usd);
-  const estimatedMaxCostMicroUsd = nullableString(value.estimated_max_cost_micro_usd);
+  const limitReference = nullableString(value.limit_reference);
   const envelopeDigest = nullableString(value.envelope_digest);
   const ready=value.preflight_status==="ready";
   if (
@@ -78,8 +76,7 @@ export function projectSignalTopicEvaluationFlightCardV1(
     || !(value.proposal_count===115||value.proposal_count===null)
     || value.one_call_max !== 1
     || value.retry_allowed !== false
-    || hardCapMicroUsd === undefined
-    || estimatedMaxCostMicroUsd === undefined
+    || limitReference === undefined || (limitReference !== null && !/^oq1\.[\w-]{48}$/u.test(limitReference))
     || value.success_minimum_candidates !== 10
     || value.topic_adoption !== false
     || value.publication !== false
@@ -105,8 +102,7 @@ export function projectSignalTopicEvaluationFlightCardV1(
     proposalCount: value.proposal_count,
     oneCallMax: value.one_call_max,
     retryAllowed: value.retry_allowed,
-    hardCapMicroUsd,
-    estimatedMaxCostMicroUsd,
+    limitReference,
     successMinimumCandidates: value.success_minimum_candidates,
     topicAdoption: value.topic_adoption,
     publication: value.publication,
@@ -124,13 +120,13 @@ export function projectSignalTopicEvaluationManagementV1(value:unknown):SignalTo
       ||(value.run.provider_call_count as number)>1||!nullableInteger(value.run.candidate_count)
       ||!providerOutcomeClass(value.run.provider_outcome_class)
       ||!nullableBoolean(value.run.rubric_met)||!nullableStringValue(value.run.error_code)
-      ||!nullableDigitString(value.run.settled_micro_usd)||typeof value.run.queued_at!=="string"
+      ||typeof value.run.queued_at!=="string"
       ||!nullableStringValue(value.run.completed_at)||!nullableStringValue(value.run.failed_at)
       ||typeof value.run.updated_at!=="string")throw new Error("topic_evaluation_management_invalid");
     run={runKey:value.run.run_key,status:value.run.status,providerCallCount:value.run.provider_call_count as number,
       providerOutcomeClass:value.run.provider_outcome_class,
       candidateCount:value.run.candidate_count as number|null,rubricMet:value.run.rubric_met as boolean|null,
-      errorCode:value.run.error_code as string|null,settledMicroUsd:value.run.settled_micro_usd as string|null,
+      errorCode:value.run.error_code as string|null,
       queuedAt:value.run.queued_at,completedAt:value.run.completed_at as string|null,
       failedAt:value.run.failed_at as string|null,updatedAt:value.run.updated_at};
   }
@@ -185,7 +181,6 @@ function isRunStatus(value:unknown):value is NonNullable<SignalTopicEvaluationMa
 function nullableInteger(value:unknown):value is number|null{return value===null||Number.isInteger(value);}
 function nullableBoolean(value:unknown):value is boolean|null{return value===null||typeof value==="boolean";}
 function nullableStringValue(value:unknown):value is string|null{return value===null||typeof value==="string";}
-function nullableDigitString(value:unknown):value is string|null{return value===null||(typeof value==="string"&&/^\d+$/u.test(value));}
 function providerOutcomeClass(value:unknown):value is NonNullable<SignalTopicEvaluationManagementV1["run"]>["providerOutcomeClass"]{
   return value===null||value==="definitely_not_sent"||value==="known_response_invalid"||value==="ambiguous_after_send";}
 function nonnegativeInteger(value:unknown):value is number{return Number.isInteger(value)&&(value as number)>=0;}
@@ -205,11 +200,7 @@ export function canLaunchSignalTopicEvaluationV1(card: SignalTopicEvaluationFlig
     && Boolean(card.pricingVersion)
     && card.oneCallMax === 1
     && card.retryAllowed === false
-    && card.hardCapMicroUsd !== null
-    && /^[1-9][0-9]*$/u.test(card.hardCapMicroUsd)
-    && card.estimatedMaxCostMicroUsd !== null
-    && /^[0-9]+$/u.test(card.estimatedMaxCostMicroUsd)
-    && BigInt(card.estimatedMaxCostMicroUsd) <= BigInt(card.hardCapMicroUsd)
+    && card.limitReference !== null
     && card.topicAdoption === false
     && card.publication === false
     && card.serving === false;
@@ -255,7 +246,7 @@ export function buildSignalTopicEvaluationLaunchRequestV1(args: {
     body: {
       expected_envelope_digest: args.card.envelopeDigest!,
       confirmation: SIGNAL_TOPIC_EVALUATION_LAUNCH_CONFIRMATION,
-      hard_cap_micro_usd: args.card.hardCapMicroUsd!
+      limit_reference: args.card.limitReference!
     }
   } as const;
 }
@@ -281,7 +272,7 @@ export function buildSignalTopicEvaluationSuccessorRequestV1(args: {
     body:{predecessor_run_key:args.successor.predecessorRunKey,
       expected_envelope_digest:args.card.envelopeDigest!,
       confirmation:SIGNAL_TOPIC_EVALUATION_SUCCESSOR_CONFIRMATION,
-      hard_cap_micro_usd:args.card.hardCapMicroUsd!}
+      limit_reference: args.card.limitReference!}
   } as const;
 }
 

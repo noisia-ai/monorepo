@@ -167,7 +167,13 @@ type Row = Omit<BrandOnboardingConversationV1, "created_at" | "updated_at" | "cl
 const conversation = (row: Row): BrandOnboardingConversationV1 => ({ ...row, created_at: isoTimestampV1(row.created_at),
   updated_at: isoTimestampV1(row.updated_at), closed_at: row.closed_at === null ? null : isoTimestampV1(row.closed_at) });
 type EventRow = Omit<BrandOnboardingEventV1, "created_at"> & { created_at: Moment };
-const event = (row: EventRow): BrandOnboardingEventV1 => ({ ...row, created_at: isoTimestampV1(row.created_at) });
+// Preserve historical receipts in the append-only log, never in the conversation transport.
+const event = (row: EventRow): BrandOnboardingEventV1 => {
+  const payload = { ...row.payload };
+  delete payload.estimated_micro_usd;
+  delete payload.cost_micro_usd;
+  return { ...row, payload, created_at: isoTimestampV1(row.created_at) };
+};
 const EVENT_COLUMNS = "seq, author, kind, payload, created_at";
 
 /**

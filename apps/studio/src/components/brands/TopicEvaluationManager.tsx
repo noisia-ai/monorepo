@@ -17,9 +17,6 @@ async function requestJson(url:string,init?:RequestInit){const response=await fe
   const payload=await response.json().catch(()=>null) as Record<string,unknown>|null;
   if(!response.ok)throw new Error(typeof payload?.message==="string"?payload.message:
     typeof payload?.error==="string"?payload.error:"request_failed");return payload;}
-function microUsd(value:string|null,locale:string){if(!value||!/^\d+$/u.test(value))return"USD —";
-  return new Intl.NumberFormat(locale,{style:"currency",currency:"USD",currencyDisplay:"code",
-    minimumFractionDigits:2,maximumFractionDigits:6}).format(Number(BigInt(value))/1_000_000);}
 type LaunchMode="root"|"successor";
 type StoredAttempt={idempotencyKey:string;status:"queued"|null};
 function readStoredAttempt(value:string|null,mode:LaunchMode):StoredAttempt|null{if(!value)return null;try{const parsed=JSON.parse(value) as Partial<StoredAttempt>;
@@ -106,7 +103,7 @@ export function TopicEvaluationManager({workspaceId,readOnly=false}:{workspaceId
         <strong>{ready?t("boundary.title"):t("boundary.blockedTitle")}</strong><p>{ready?t("boundary.body",{minimum:card!.successMinimumCandidates}):
           card!.preflightErrorCode==="topic_evaluation_launch_authority_unavailable"?t("boundary.authorityUnavailableBody"):t("boundary.blockedBody")}</p></div>
         <AdminStatus state={ready?"good":"warning"}>{ready?t("states.ready"):t("states.blocked")}</AdminStatus></div>
-      {management.run?<RunNotice management={management} t={t} locale={locale}/>:<Empty title={t("results.noRunTitle")} body={t("results.noRunBody")}/>}
+      {management.run?<RunNotice management={management} t={t}/>:<Empty title={t("results.noRunTitle")} body={t("results.noRunBody")}/>}
       {management.results.runKey?<div className="topic-evaluation-manager__results" aria-label={t("results.title")}>
         <div className="topic-evaluation-manager__results-heading"><div><h3>{t("results.title")}</h3><p>{t("results.body")}</p></div>
           <AdminStatus state={management.results.total>=card!.successMinimumCandidates?"good":"warning"}>{management.results.total>=card!.successMinimumCandidates?t("results.rubricMet"):t("results.rubricMissed")}</AdminStatus></div>
@@ -152,7 +149,7 @@ export function TopicEvaluationManager({workspaceId,readOnly=false}:{workspaceId
   </WorkspaceDrawer>:null}</>;
 }
 
-function RunNotice({management,t,locale}:{management:SignalTopicEvaluationManagementV1;t:(key:string,values?:Record<string,string|number|Date>)=>string;locale:string}){
+function RunNotice({management,t}:{management:SignalTopicEvaluationManagementV1;t:(key:string,values?:Record<string,string|number|Date>)=>string}){
   const run=management.run!;const ambiguous=run.status==="outcome_unknown";
   const terminal=run.status==="completed"||run.status==="failed"||ambiguous;
   const terminalBody=run.providerOutcomeClass==="definitely_not_sent"?t("run.definitelyNotSentBody"):
@@ -161,7 +158,7 @@ function RunNotice({management,t,locale}:{management:SignalTopicEvaluationManage
     run.status==="failed"?t("run.failedBody"):t("run.progressBody");
   return<div className="semantic-context-pack__run" role={ambiguous?"alert":"status"}><div className="semantic-context-pack__run-copy"><span className="semantic-context-pack__run-icon">
     {!terminal?<CircleNotch aria-hidden className="icon--spin" size={16}/>:run.status==="failed"||ambiguous?<Warning aria-hidden size={16}/>:<ChartLineUp aria-hidden size={16}/>}</span>
-    <div><strong>{t(`run.states.${run.status}`)}</strong><p>{run.status==="completed"?t("run.completedBody",{count:run.candidateCount??0,cost:microUsd(run.settledMicroUsd,locale)}):
+    <div><strong>{t(`run.states.${run.status}`)}</strong><p>{run.status==="completed"?t("run.completedBody",{count:run.candidateCount??0}):
       terminalBody}</p></div></div><AdminStatus state={run.status==="completed"?"good":run.status==="failed"?"danger":"warning"}>{t(`run.states.${run.status}`)}</AdminStatus></div>;
 }
 function Empty({title,body}:{title:string;body:string}){return<div className="topic-evaluation-manager__empty"><strong>{title}</strong><p>{body}</p></div>;}

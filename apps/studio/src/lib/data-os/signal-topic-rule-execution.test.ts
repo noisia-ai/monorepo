@@ -1,3 +1,4 @@
+import * as view from "../api/operation-view";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFile} from "node:fs/promises";
@@ -10,7 +11,7 @@ const request={run_key:"run.test",candidate_key:"candidate.test",expected_candid
   expected_draft_revision:0,expected_draft_digest:null};
 const pending=topicRuleExecutionPendingSchema.parse({scope:"local-scope",key:"generation:test",body:request});
 const row={contract_version:"signal-topic-rule-suggestion-execution-v1",execution_id:id,workspace_id:id,...request,
-  idempotency_key:pending.key,status:"pending",receipt_id:null,budget_micro_usd:1000000,cost_micro_usd:null,
+  idempotency_key:pending.key,status:"pending",receipt_id:null,
   provider_calls:0,input_tokens:0,output_tokens:0,idempotent_replay:false};
 test("launch never accepts caller context, budget, identity or result authority",()=>{
   for(const field of["budget_micro_usd","actor","workspace_id","origin","context","output","evidence_refs","fixture","model"])
@@ -37,11 +38,12 @@ async function wrapper(status="pending",jobState:string|null=null,enabled=true){
     NOISIA_TOPIC_RULE_SUGGESTION_BUDGET_MICRO_USD:"1000000",NOISIA_TOPIC_RULE_SUGGESTION_WORKSPACE_ID:id,
     NOISIA_TOPIC_RULE_SUGGESTION_RUN_KEY:request.run_key,NOISIA_TOPIC_RULE_SUGGESTION_CANDIDATE_KEY:request.candidate_key};
   const source=await readFile(new URL("./signal-topic-rule-execution-product.ts",import.meta.url),"utf8"),exports:Record<string,unknown>={};
-  const db={launchSignalTopicRuleSuggestionExecutionV1:async()=>{events.push("launch");return{...row,status};},
+  const db={launchSignalTopicRuleSuggestionExecutionV1:async()=>{events.push("launch");return{...row,status,budget_micro_usd:1234,cost_micro_usd:null};},
     loadSignalTopicRuleSuggestionExecutionV1:async()=>null};
   new Function("require","exports","process",ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(
     (name:string)=>{
       if(name==="@noisia/db")return db;if(name==="@/lib/db")return{pool:{}};
+      if(name==="@/lib/api/operation-view")return view;
       if(name==="./signal-topic-rule-execution-management")return management;
       if(name==="./signal-topic-rule-draft-product")return{withTopicRuleTransaction:async(_p:unknown,_r:boolean,fn:(c:unknown)=>Promise<unknown>)=>{
         events.push("begin");const result=await fn({});events.push("commit");return result;}};

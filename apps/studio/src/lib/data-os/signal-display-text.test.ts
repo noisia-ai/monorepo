@@ -56,19 +56,11 @@ test("a quote of a study names its platform as it writes itself and its day as t
   assert.doesNotMatch(source, /published_at\?\.slice\(0, 10\)/u);
 });
 
-test("an amount of a run is read with two decimals, and a cost below one cent is never shown as nothing", async () => {
-  const { formatRunMicroUsd } = await import("./workspace-corpus-embeddings-ui");
-  assert.equal(formatRunMicroUsd(18_888_835, "en-US"), "$18.89");
-  assert.equal(formatRunMicroUsd("7961007", "en-US"), "$7.96");
-  assert.equal(formatRunMicroUsd(10_000, "en-US"), "$0.01");
-  assert.equal(formatRunMicroUsd(4_700, "en-US"), "$0.0047");
-  assert.equal(formatRunMicroUsd(0, "en-US"), "$0.00");
-  assert.equal(formatRunMicroUsd(null, "en-US"), "$0.00");
-  assert.match(formatRunMicroUsd(18_888_835, "es-MX"), /18\.89/u);
-  assert.throws(() => formatRunMicroUsd(-1, "en-US"));
-  assert.throws(() => formatRunMicroUsd("abc", "en-US"));
-  const controls = await readFile(new URL("../../components/brands/StudyLabelingControls.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(controls, /formatEmbeddingMicroUsd/u);
+test("completed, zero and unavailable charges have the same public run shape", async () => {
+  const { operationView } = await import("../api/operation-view");
+  for (const spent_micro_usd of [18_888_835, "7961007", 4700, 0, null]) {
+    assert.deepEqual(operationView({ status: "completed", spent_micro_usd }), { status: "completed" });
+  }
 });
 
 test("the labels a client reads in Spanish are in Spanish, and none names a version of the product", async () => {

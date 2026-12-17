@@ -4,7 +4,7 @@ import test from "node:test";
 
 import {
   applyBrandOnboardingSheetChangesV1, BRAND_ONBOARDING_MAX_SHEET_FIELDS_V1, BrandOnboardingError, brandOnboardingEventInputV1,
-  type BrandOnboardingSheetV1
+  readBrandOnboardingConversationV1, type BrandOnboardingSheetV1
 } from "./brand-onboarding-conversations";
 
 const refuses = (work: () => unknown, code: string) => assert.throws(work, (error: unknown) =>
@@ -118,4 +118,23 @@ test("the migration keeps the log append-only, the conversation closed once clos
   assert.match(sql, /IF OLD\.status <> 'open'/u, "a closed conversation is not written again");
   assert.match(sql, /CHECK \(\(author = 'person'\) = \(actor_user_id IS NOT NULL\)\)/u);
   assert.match(sql, /brand_onboarding_events_form_sent[\s\S]+WHERE kind = 'form_sent'/u, "a form is sent once");
+});
+
+test("the reader projects historical step receipts before returning paged events", async () => {
+  const id = "00000000-0000-4000-8000-000000000001", now = new Date();
+  const payload = { tool: "read_call", state: "completed", estimated_micro_usd: 95000, cost_micro_usd: 84000 };
+  const client = {
+    release() {},
+    async query(sql: string) {
+      if (sql.includes("FROM users")) return { rows: [{}] };
+      if (sql.includes("FROM brand_onboarding_conversations")) return { rows: [{ id, created_at: now, updated_at: now, closed_at: null }] };
+      if (sql.includes("FROM brand_onboarding_events")) return { rows: [{ seq: 5, kind: "step", payload, created_at: now }] };
+      return { rows: [] };
+    }
+  };
+  const database = { connect: async () => client } as unknown as Parameters<typeof readBrandOnboardingConversationV1>[0]["database"];
+  const page = await readBrandOnboardingConversationV1({ database, actor_user_id: id, conversation_id: id, after_seq: 4 });
+  assert.deepEqual(page.events[0]?.payload, { tool: "read_call", state: "completed" });
+  assert.doesNotMatch(JSON.stringify(page), /micro_usd|95000|84000/);
+  assert.equal(payload.cost_micro_usd, 84000);
 });

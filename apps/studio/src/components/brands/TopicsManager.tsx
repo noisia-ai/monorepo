@@ -298,21 +298,21 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
     if (!selected) return;
     await act(action, async () => {
       const startsSearch = action === "search" || (action === "retry" && data.execution?.intent !== "publish");
-      const embeddingCostCapMicroUsd = startsSearch && data.embedding_preflight.requires_paid_call
-        ? data.embedding_preflight.estimated_micro_usd : undefined;
+      const embeddingReference = startsSearch && data.embedding_preflight.requires_paid_call
+        ? data.embedding_reference : undefined;
       const idempotency = await deterministicKey(`command-${action}`, { workspaceId,
         profile: data.profile?.id ?? null, execution: data.execution?.id ?? null,
         execution_status: data.execution?.status ?? null, term_key: selected.term_key,
         revision: selected.definition_revision,
         definition_digest: selected.definition_digest,
-        embedding_cost_cap_micro_usd: embeddingCostCapMicroUsd ?? null });
+        embedding_reference: embeddingReference ?? null });
       await jsonRequest(`/api/data-os/signal/${workspaceId}/topics/${selected.term_key}/commands`, "POST",
         { action, idempotency_key: idempotency,
           ...(["archive", "restore"].includes(action) ? {
             expected_definition_revision: selected.definition_revision,
             expected_definition_digest: selected.definition_digest
           } : {}),
-          ...(embeddingCostCapMicroUsd ? { embedding_cost_cap_micro_usd: embeddingCostCapMicroUsd } : {}) }, null);
+          ...(embeddingReference ? { embedding_reference: embeddingReference } : {}) }, null);
       await refresh();
     }, action === "follow" ? t("feedback.following") : action === "archive"
       ? t("feedback.archived") : action === "restore" ? t("feedback.restored") : t("feedback.searching"));
@@ -1105,7 +1105,6 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
                       data.embedding_preflight.requires_paid_call ? (
                         <p>
                           {t("cost.notice", {
-                            amount: formatMicroUsd(data.embedding_preflight.estimated_micro_usd, locale),
                             count: data.embedding_preflight.missing_inputs,
                           })}
                         </p>
@@ -1432,10 +1431,6 @@ function stableClientJson(value: unknown): string {
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([name, item]) => `${JSON.stringify(name)}:${stableClientJson(item)}`).join(",")}}`;
   return JSON.stringify(value);
-}
-function formatMicroUsd(value: number, locale: string) {
-  return new Intl.NumberFormat(locale, { style: "currency", currency: "USD",
-    minimumFractionDigits: 6, maximumFractionDigits: 6 }).format(value / 1_000_000);
 }
 async function jsonRequest(url: string, method: string, body: unknown, idempotency: string | null,
   extraHeaders: Record<string, string> = {}) {

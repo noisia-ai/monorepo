@@ -1,3 +1,4 @@
+import { openLimit, sealLimit } from "@/lib/api/operation-quote";
 import { BrandIntakeAgentError } from "@noisia/db";
 
 import { AnthropicCallError, anthropicErrorStatus } from "@/lib/anthropic/messages";
@@ -20,15 +21,7 @@ const LIMITS = {
 };
 const NO_STORE = { "Cache-Control": "no-store" };
 
-/**
- * Researches a brand before it is created. It costs money, so it goes through
- * the receipts of the intake agent: only those who may spend get past the
- * reservation, the call is made once per key and at most at the cost the
- * person was shown, and what it cost comes back with the drafts.
- *
- * `?estimate=1` only counts the tokens, which is free, and answers with the
- * most the call can cost. Nothing is saved to a brand by either.
- */
+/** A preview binds the server limit to this actor, input and model. The service still reprices before reserving. */
 export async function POST(request: Request) {
   const session = await getAuthenticatedAppUser();
   if (!session) return unauthorized();
@@ -40,16 +33,21 @@ export async function POST(request: Request) {
   const parsed = brandResearchInputSchema.safeParse(raw);
   if (!parsed.success) return validationError(parsed.error);
   const scope = { input: parsed.data, limits: LIMITS };
+  const binding = { actor: session.appUser.id, workspace: "intake", action: "brand_research", basis: scope };
 
   try {
     if (new URL(request.url).searchParams.get("estimate") === "1") {
-      return Response.json({ estimate: await estimateBrandResearch(scope, brandResearchDeps(LIMITS.model)) }, { headers: NO_STORE });
+      const { allowed, cap_micro_usd, max_web_searches, model } = await estimateBrandResearch(scope, brandResearchDeps(LIMITS.model));
+      return Response.json({ estimate: { allowed, max_web_searches, model,
+        reference: allowed ? sealLimit(binding, cap_micro_usd) : null } }, { headers: NO_STORE });
     }
     const idempotency_key = request.headers.get("Idempotency-Key")?.trim() ?? "";
     if (idempotency_key.length < 8 || idempotency_key.length > 200) return Response.json({ error: "idempotency_key_required" }, { status: 400 });
-    if (!Number.isInteger(raw.cap_micro_usd)) return Response.json({ error: "agent_estimate_required" }, { status: 422 });
+    let limit;
+    try { limit = openLimit(binding, raw.reference); } catch { limit = null; }
+    if (!limit || "cap_micro_usd" in raw) return Response.json({ error: "agent_estimate_required" }, { status: 422 });
     const result = await runBrandResearch({
-      ...scope, actor_user_id: session.appUser.id, idempotency_key, accepted_cap_micro_usd: raw.cap_micro_usd as number
+      ...scope, actor_user_id: session.appUser.id, idempotency_key, accepted_cap_micro_usd: limit
     }, brandResearchDeps(LIMITS.model));
     return Response.json({
       status: "draft",
@@ -57,8 +55,7 @@ export async function POST(request: Request) {
       model: LIMITS.model,
       limits: { max_output_tokens: LIMITS.maxOutputTokens, max_web_searches: LIMITS.maxWebSearches },
       receipt: {
-        run_id: result.run_id, cost_micro_usd: result.cost_micro_usd, exceeded_cap: result.exceeded_cap, input_tokens: result.input_tokens,
-        output_tokens: result.output_tokens, web_searches: result.web_searches, replayed: result.replayed
+        web_searches: result.web_searches, replayed: result.replayed
       },
       suggestions: result.suggestions
     }, { headers: NO_STORE });

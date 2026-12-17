@@ -1,3 +1,4 @@
+import { operationResponse } from "../api/operation-view";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import test from "node:test";
@@ -75,7 +76,7 @@ test("a delegated client administrator cannot read an editorial quote", async ()
   const deps = {
     appSessionAudience,
     loadSignalWorkspaceContextForTopics: async () => ({ session: { appUser: { id: "reader", userType: "client", primaryRole: "client_admin" } } }),
-    topicResponse: (body: unknown, status = 200) => Response.json(body, { status }),
+    operationResponse,
     quoteWorkspaceIncrementalEditorialForActorV1: async () => ({ estimated_micro_usd: 12 })
   };
   new Function("require", "exports", ts.transpileModule(source, {

@@ -6,15 +6,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import { SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1 } from "@noisia/query-engine";
 import { embeddingQuoteCanExecute, validCorpusEmbeddingQuote, WorkspaceCorpusEmbeddingsControls,
-  type CorpusEmbeddingsQuote, type CorpusEmbeddingsStatus } from "../../components/admin/WorkspaceCorpusEmbeddingsControls";
-import { embeddingCapUsdInput, embeddingRequestStorageKey, formatEmbeddingMicroUsd,
+} from "../../components/admin/WorkspaceCorpusEmbeddingsControls";
+import { preparationRequest, preparationStatus, preparationQuote,
+  type RawCorpusQuote as CorpusEmbeddingsQuote, type RawCorpusStatus as CorpusEmbeddingsStatus } from "./preparation-view";
+import { randomUUID } from "node:crypto";
+process.env.KINDE_CLIENT_SECRET = randomUUID();
+import { embeddingCapUsdInput, embeddingRequestStorageKey,
   latestCorpusEmbeddingSnapshot, parseEmbeddingCapMicroUsd, parsePendingCorpusEmbeddingRequest,
   type PendingCorpusEmbeddingRequest } from "./workspace-corpus-embeddings-ui";
 
 const request: PendingCorpusEmbeddingRequest = {
   version: 1, workspace_id: "workspace-one", request_scope: "actor-workspace-scope", key: "request-key-one",
   body: { preparation_run_id: "00000000-0000-4000-8000-000000000001",
-    quote_digest: `sha256:${"a".repeat(64)}`, hard_cap_micro_usd: 4700 }
+    quote_digest: `sha256:${"a".repeat(64)}`, limit_reference: "oq1." + "a".repeat(48), cache_only: false }
 };
 
 test("embedding cap preserves micro-USD exactly, including positive subcent amounts", () => {
@@ -26,9 +30,6 @@ test("embedding cap preserves micro-USD exactly, including positive subcent amou
   for (const invalid of ["", "-1", "Infinity", "1e-3", "0.0000001", "1,000", "5.5.5", "05", "NaN"]) {
     assert.equal(parseEmbeddingCapMicroUsd(invalid), null);
   }
-  assert.equal(formatEmbeddingMicroUsd("4700", "en-US"), "$0.0047");
-  assert.match(formatEmbeddingMicroUsd("4700", "es-MX"), /0\.0047/u);
-  assert.throws(() => formatEmbeddingMicroUsd("-1", "en-US"));
 });
 
 test("paid request survives storage serialization without changing its key, quote or cap", () => {
@@ -85,15 +86,15 @@ const running: NonNullable<CorpusEmbeddingsStatus["latest_run"]> = {
 test("execution needs current quote, provider and DB capability, sufficient cap and no unresolved provider outcome", () => {
   const enabled = { ...status, provider_available: true };
   const readyQuote = { ...quote, provider_available: true };
-  const can = (next = enabled, nextQuote = readyQuote, cap = "0.0047", preparation = request.body.preparation_run_id) =>
-    embeddingQuoteCanExecute(nextQuote, next, preparation, cap);
+  const can = (next = enabled, nextQuote = readyQuote, preparation = request.body.preparation_run_id) =>
+    embeddingQuoteCanExecute(preparationQuote(nextQuote, "actor"), preparationStatus(next), preparation);
   assert.equal(can(), true);
   assert.equal(can(status), false);
   assert.equal(can(enabled, quote), false);
   assert.equal(can({ ...enabled, can_execute: false }), false);
-  assert.equal(can(enabled, readyQuote, "0.004699"), false);
-  assert.equal(can(enabled, readyQuote, "5.000001"), false);
-  assert.equal(can(enabled, readyQuote, "0.0047", "different-preparation"), false);
+  assert.equal(can(enabled, { ...readyQuote, max_run_cost_micro_usd: 4699 }), false);
+  assert.equal(can(enabled, { ...readyQuote, estimated_upper_micro_usd: 5000001 }), false);
+  assert.equal(can(enabled, readyQuote, "different-preparation"), false);
   assert.equal(can({ ...enabled, request_scope: "another-actor" }), false);
   assert.equal(can({ ...enabled, active_run: running }), false);
   assert.equal(can({ ...enabled, latest_run: { ...running, status: "outcome_unknown" } }), false);
@@ -103,25 +104,31 @@ test("execution needs current quote, provider and DB capability, sufficient cap 
   assert.equal(can({ ...enabled, latest_run: { ...running, status: "failed", retryable: true } }), true);
   const resumeQuote = { ...readyQuote, resume_run_id: running.id, required_cap_micro_usd: 4700, estimated_upper_micro_usd: 1000 };
   assert.equal(can(enabled, resumeQuote), true);
-  assert.equal(can(enabled, resumeQuote, "0.004701"), false, "resuming cannot silently increase the existing budget");
+  const { limit_reference, cache_only, preparation_run_id, quote_digest } = preparationQuote(resumeQuote, "actor");
+  const body = { limit_reference, cache_only, preparation_run_id, quote_digest };
+  assert.equal(preparationRequest(body, "actor", status.workspace_id, "embeddings").hard_cap_micro_usd, 4700);
+  assert.throws(() => preparationRequest({...body, hard_cap_micro_usd: 4701}, "actor", status.workspace_id, "embeddings"));
 });
 
 test("malformed recovery quote cannot reach BigInt or enable paid execution", () => {
-  assert.equal(validCorpusEmbeddingQuote(quote), true);
+  assert.equal(validCorpusEmbeddingQuote(preparationQuote(quote, "actor")), true);
   for (const change of [{ required_cap_micro_usd: undefined }, { required_cap_micro_usd: "4700" },
     { required_cap_micro_usd: -1 }, { resume_run_id: undefined }, { resume_run_id: "not-a-run", required_cap_micro_usd: 4700 },
     { resume_run_id: running.id, required_cap_micro_usd: null }, { estimated_upper_micro_usd: NaN },
     { cached_asset_chunks: null }]) {
-    assert.equal(validCorpusEmbeddingQuote({ ...quote, ...change }), false);
+    let projected;
+    try { projected = preparationQuote({ ...quote, ...change } as CorpusEmbeddingsQuote, "actor"); }
+    catch { continue; }
+    assert.equal(validCorpusEmbeddingQuote(projected), false);
   }
 });
 
 const cacheQuote: CorpusEmbeddingsQuote = { ...quote, cached_asset_chunks: quote.total_asset_chunks,
   missing_asset_chunks: 0, full_text_bytes: 0, tokens_upper: 0, estimated_upper_micro_usd: 0 };
 test('cache-only requires the complete zero-input plan and zero cap, not a displayed zero price', () => {
-  const can = (q = cacheQuote, s = status, cap = '0') => embeddingQuoteCanExecute(q, s, request.body.preparation_run_id, cap);
+  const can = (q = cacheQuote, s = status) => embeddingQuoteCanExecute(preparationQuote(q, "actor"), preparationStatus(s), request.body.preparation_run_id);
   assert.equal(can(), true);
-  assert.equal(can(cacheQuote, status, '0.000001'), false);
+  assert.equal(can({...cacheQuote,estimated_upper_micro_usd:1}), false);
   for (const change of [{missing_asset_chunks:1,cached_asset_chunks:7}, {full_text_bytes:1}, {tokens_upper:1},
     {total_asset_chunks:0,cached_asset_chunks:0}, {cached_asset_chunks:7}, {estimated_upper_micro_usd:1},
     {resume_run_id:running.id,required_cap_micro_usd:1}]) assert.equal(can({...cacheQuote,...change}), false);
@@ -139,7 +146,7 @@ for (const locale of ["es-MX", "en-US"]) {
   const render = (initialStatus = status, initialQuote: CorpusEmbeddingsQuote | null = null,
     preparationRunId = request.body.preparation_run_id) => renderToStaticMarkup(createElement(NextIntlClientProvider,
       { locale, messages, timeZone: "UTC" } as ComponentProps<typeof NextIntlClientProvider>,
-      createElement(WorkspaceCorpusEmbeddingsControls, { initialStatus, initialQuote, workspaceId: status.workspace_id, preparationRunId })));
+      createElement(WorkspaceCorpusEmbeddingsControls, { initialStatus: preparationStatus(initialStatus), initialQuote: initialQuote && preparationQuote(initialQuote, "actor"), workspaceId: status.workspace_id, preparationRunId })));
 
   test(`${locale}: disabled provider still shows honest quote and keeps execution disabled`, () => {
     const html = render(status, quote);
@@ -164,17 +171,17 @@ for (const locale of ["es-MX", "en-US"]) {
   test(`${locale}: classic quote above USD5 is executable without an invented maximum`,()=>{
     const unrestrictedStatus={...status,provider_available:true,optional_strict_cap:true,max_run_cost_micro_usd:null};
     const costly={...quote,provider_available:true,optional_strict_cap:true,max_run_cost_micro_usd:null,estimated_upper_micro_usd:33_232_724};
-    assert.equal(embeddingQuoteCanExecute(costly,unrestrictedStatus,request.body.preparation_run_id,""),true);
+    assert.equal(embeddingQuoteCanExecute(preparationQuote(costly,"actor"),preparationStatus(unrestrictedStatus),request.body.preparation_run_id),true);
     const html=render(unrestrictedStatus,costly);
-    assert.ok(!html.includes(formatEmbeddingMicroUsd("33232724",locale)));
+    assert.doesNotMatch(html, /33[.,]23|USD/u);
     assert.match(html, /ui-button--primary/u);
     assert.doesNotMatch(html,/<button\b(?=[^>]*\bui-button--primary\b)[^>]*\sdisabled=/u);
-    assert.ok(!html.includes(copy.quoteExceedsLimit.replace("{amount}",formatEmbeddingMicroUsd("5000000",locale))));
+    assert.ok(!html.includes(copy.quoteExceedsLimit));
   });
   test(`${locale}: a quote above the server limit explains the blocked action`, () => {
     const costly = { ...quote, estimated_upper_micro_usd: 8_328_543 };
     const html = render(status, costly);
-    assert.ok(html.includes(copy.quoteExceedsLimit.replace("{amount}", formatEmbeddingMicroUsd("5000000", locale))));
+    assert.ok(html.includes(copy.quoteExceedsLimit));
     assert.ok(!html.includes(copy.errors.cap), "An impossible estimate is not an input-format mistake.");
     assert.match(html, /<button\b(?=[^>]*\bui-button--primary\b)[^>]*\sdisabled=/u);
   });
@@ -221,11 +228,14 @@ for (const locale of ["es-MX", "en-US"]) {
 test("MFP unlimited quotes keep estimate separate from optional cap and survive recovery", () => {
   const mfpQuote = {...quote, provider_available: true, optional_strict_cap: true, max_run_cost_micro_usd: null};
   const mfpStatus = {...status, provider_available: true, optional_strict_cap: true, max_run_cost_micro_usd: null};
-  assert.equal(embeddingQuoteCanExecute(mfpQuote, mfpStatus, quote.preparation_run_id, ""), true);
-  assert.equal(embeddingQuoteCanExecute({...mfpQuote, max_run_cost_micro_usd: 5000}, mfpStatus, quote.preparation_run_id, ""), false);
-  assert.equal(embeddingQuoteCanExecute({...mfpQuote, resume_run_id: running.id}, mfpStatus, quote.preparation_run_id, ""), true);
-  assert.equal(embeddingQuoteCanExecute({...mfpQuote, resume_run_id: running.id}, mfpStatus, quote.preparation_run_id, "1"), false);
-  assert.equal(embeddingQuoteCanExecute({...mfpQuote, provider_available: false}, mfpStatus, quote.preparation_run_id, ""), false);
-  const pending = {...request, body: {...request.body, hard_cap_micro_usd: null}};
+  const can = (candidate: CorpusEmbeddingsQuote) => embeddingQuoteCanExecute(preparationQuote(candidate, "actor"),
+    preparationStatus(mfpStatus), quote.preparation_run_id);
+  assert.equal(can(mfpQuote), true);
+  assert.equal(can({...mfpQuote, max_run_cost_micro_usd: 4600}), false);
+  const resumed = {...mfpQuote, resume_run_id: running.id};
+  assert.equal(can(resumed), true);
+  assert.equal(can({...mfpQuote, provider_available: false}), false);
+  const pending = {...request, body: {...request.body, limit_reference: preparationQuote(resumed,"actor").limit_reference!}};
+  assert.equal(preparationRequest(pending.body, "actor", status.workspace_id, "embeddings").hard_cap_micro_usd, null);
   assert.deepEqual(parsePendingCorpusEmbeddingRequest(JSON.parse(JSON.stringify(pending)),request.workspace_id,request.request_scope),pending);
 });

@@ -1,0 +1,74 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { operationResponse } from "../api/operation-view";
+import { openLimit, sealLimit } from "../api/operation-quote";
+
+test("operational API strips nested prices and receipts without changing ledger objects", async () => {
+  const raw = {
+    status: "ready",
+    estimated_micro_usd: 81111,
+    run: [{ spent_micro_usd: 123, hardCapMicroUsd: 77, count: 20 }],
+  };
+  const response = operationResponse(raw, 202);
+  assert.equal(response.status, 202);
+  assert.deepEqual(await response.json(), { status: "ready", run: [{ count: 20 }] });
+  assert.equal(raw.estimated_micro_usd, 81111);
+});
+
+test("a reference restores only the original actor, operation, workspace and input", () => {
+  const previous = process.env.KINDE_CLIENT_SECRET;
+  process.env.KINDE_CLIENT_SECRET = randomUUID();
+  try {
+    const scope = { actor: "operator", workspace: "one", action: "prepare", basis: ["abc"] };
+    for (const amount of [0, 823431, null, Number.MAX_SAFE_INTEGER]) {
+      const reference = sealLimit(scope, amount);
+      assert.equal(openLimit(scope, reference), amount);
+      for (const replacement of [
+        { actor: "other" },
+        { workspace: "two" },
+        { action: "renew" },
+        { basis: ["new"] },
+      ]) {
+        assert.throws(() => openLimit({ ...scope, ...replacement }, reference));
+      }
+      for (const invalid of [
+        amount,
+        reference.slice(0, -1),
+        reference.replace(/^oq1\.(.)/u, (_, c) => "oq1." + (c === "z" ? "a" : "z")),
+      ]) {
+        assert.throws(() => openLimit(scope, invalid));
+      }
+    }
+  } finally {
+    if (previous === undefined) delete process.env.KINDE_CLIENT_SECRET;
+    else process.env.KINDE_CLIENT_SECRET = previous;
+  }
+});
+
+const marker =
+  /\{\s*(?:rest|cap|daily|maximum|remaining|estimate|confirmed|settled|reserved|[\w.-]*(?:amount|money|price|cost|usd|budget|spent|ceiling|charged|importe|monto|precio|gasto|saldo|tope|costo|payment|charge|fee|dollars|cents|credit|spend|exposure|dinero|pago)[\w.-]*|[\w.-]*_cap)\s*[,}]/iu;
+test("Studio translations cannot interpolate amounts outside the usage ledger", () => {
+  for (const text of [
+    "{amount}",
+    "{hard_cap}",
+    "{cost, number}",
+    "{estimatedMicroUsd}",
+    "{monto}",
+    "{costPerUnit}",
+    "{remaining}",
+    "{cap}",
+  ])
+    assert.match(text, marker);
+  const directory = new URL("../../../messages/", import.meta.url);
+  function visit(value: unknown, path: string) {
+    if (typeof value === "string") assert.doesNotMatch(value, marker, path);
+    else if (value && typeof value === "object") {
+      for (const [key, child] of Object.entries(value)) visit(child, path + "." + key);
+    }
+  }
+  for (const name of readdirSync(directory).filter((file) => file.endsWith(".json"))) {
+    visit(JSON.parse(readFileSync(new URL(name, directory), "utf8")), name);
+  }
+});

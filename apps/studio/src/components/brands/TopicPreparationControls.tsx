@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useLocale, useTranslations } from "next-intl";
-import { embeddingCapUsdInput, formatEmbeddingMicroUsd, parseEmbeddingCapMicroUsd } from "@/lib/data-os/workspace-corpus-embeddings-ui";
+import { useTranslations } from "next-intl";
 import { latestTopicPreparation, parsePendingTopicPreparation, topicPreparationCanExecute, topicPreparationCanReplay,
   topicPreparationStorageKey, topicPreparationUnknown, validTopicPreparationQuote, validTopicPreparationStatus,
   type PendingTopicPreparation, type TopicPreparationQuote, type TopicPreparationStatus } from "@/lib/data-os/signal-workspace-topic-preparation-ui";
@@ -13,10 +12,8 @@ export function TopicPreparationControls({ workspaceId, catalogVersion, disabled
   initialStatus?: TopicPreparationStatus | null; initialQuote?: TopicPreparationQuote | null;
 }) {
   const t = useTranslations("AdminWorkspace.topics.preparation");
-  const locale = useLocale();
   const [data, setData] = useState<TopicPreparationStatus | null>(initialStatus);
   const [quote, setQuote] = useState<TopicPreparationQuote | null>(initialQuote);
-  const [cap, setCap] = useState(() => embeddingCapUsdInput(String(initialQuote?.required_cap_micro_usd ?? initialQuote?.estimated_upper_micro_usd ?? 0)));
   const [pending, setPending] = useState<PendingTopicPreparation | null>(null);
   const [reading, setReading] = useState(false);
   const [quoting, setQuoting] = useState(false);
@@ -151,7 +148,6 @@ export function TopicPreparationControls({ workspaceId, catalogVersion, disabled
       if (!validTopicPreparationQuote(value) || value.workspace_id !== workspaceId || value.request_scope !== scope) throw new Error();
       // A quote can reveal a saved Brand OS change. Refresh status before allowing its request.
       quoteRef.current = value; setQuote(value);
-      if (!pendingRef.current) setCap(embeddingCapUsdInput(String(value.required_cap_micro_usd ?? value.estimated_upper_micro_usd)));
       await read();
     } catch { if (!controller.signal.aborted && ticket === epoch.current) setError("quote"); }
     finally { if (quoter.current === controller) quoter.current = null;
@@ -162,11 +158,11 @@ export function TopicPreparationControls({ workspaceId, catalogVersion, disabled
     if (!status || writer.current || disabled || verifiedVersion !== catalogVersion || error === "load") return;
     let request = pendingRef.current;
     if (request ? checkedKey.current !== request.key || !topicPreparationCanReplay(status, request, quoteRef.current)
-      : !topicPreparationCanExecute(status, quoteRef.current, cap)) return;
+      : !topicPreparationCanExecute(status, quoteRef.current)) return;
     if (!request) {
       request = { version: 1, workspace_id: workspaceId, request_scope: status.request_scope, key: crypto.randomUUID(),
         body: { plan_digest: quoteRef.current!.plan_digest, quote_digest: quoteRef.current!.quote_digest,
-          hard_cap_micro_usd: Number(parseEmbeddingCapMicroUsd(cap)) } };
+          limit_reference: quoteRef.current!.limit_reference!, cache_only: false } };
       try { sessionStorage.setItem(topicPreparationStorageKey(workspaceId, status.request_scope), JSON.stringify(request)); }
       catch { setError("storage"); return; }
       pendingRef.current = request; setPending(request);
@@ -198,10 +194,7 @@ export function TopicPreparationControls({ workspaceId, catalogVersion, disabled
   const unusable = quote?.blocking_error_code === "workspace_embedding_prior_response_unusable";
   const unresolved = quote?.blocking_error_code === "workspace_embedding_prior_run_unresolved";
   const canStart = !disabled && !reading && !submitting && !quoting && verifiedVersion === catalogVersion && error !== "load"
-    && (pending ? checkedKey.current === pending.key && topicPreparationCanReplay(status, pending, quote) : topicPreparationCanExecute(status, quote, cap));
-  const money = (amount: number) => formatEmbeddingMicroUsd(String(amount), locale);
-  const capValue = parseEmbeddingCapMicroUsd(cap);
-  const validCap = capValue !== null && BigInt(capValue) <= BigInt(Number.MAX_SAFE_INTEGER);
+    && (pending ? checkedKey.current === pending.key && topicPreparationCanReplay(status, pending, quote) : topicPreparationCanExecute(status, quote));
   const quoteCompleted = Boolean(quote && status?.latest_completed?.plan_digest === quote.plan_digest);
   const closedRequest = pending && status?.request_run && ["stale", "canceled"].includes(status.request_run.status) && !unknown;
   const contextBlocked = status?.availability === "context_required" || status?.availability === "context_stale";
@@ -217,18 +210,18 @@ export function TopicPreparationControls({ workspaceId, catalogVersion, disabled
     {status?.active_run ? <div className="topics-manager__progress" role="status"><span>{t("progress", {
       done: status.active_run.counts.processed_unique_inputs, total: status.active_run.counts.total_unique_inputs })}</span>
       <progress value={status.active_run.counts.processed_unique_inputs} max={Math.max(1, status.active_run.counts.total_unique_inputs)} /></div> : null}
-    {run ? <p>{t("receipt", { cap: money(run.hard_cap_micro_usd), settled: money(run.settled_micro_usd), reserved: money(run.reserved_micro_usd) })}
-      {run.unknown_reserved_micro_usd > 0 ? <> {t("unknownAmount", { amount: money(run.unknown_reserved_micro_usd) })}</> : null}
-      {run.observed_exception_micro_usd > 0 ? <> {t("exceptionAmount", { amount: money(run.observed_exception_micro_usd) })}</> : null}</p> : null}
+    {run ? <p>{t("receipt")}
+      {run.has_unknown ? <> {t("unknownAmount")}</> : null}
+      {run.has_exception ? <> {t("exceptionAmount")}</> : null}</p> : null}
     {unknown ? <p role="status">{t("unknown")}</p> : unusable ? <p role="status">{t("unusable")}</p>
       : unresolved ? <p role="status">{t("unresolved")}</p>
       : status?.blocking_run_kind === "corpus" || quote?.blocking_run_kind === "corpus" ? <p role="status">{t("corpusBusy")}</p>
         : run && ["failed", "stale", "canceled"].includes(run.status) ? <p role="status">{t(run.retryable ? "failedRetryable" : "failed")}</p> : null}
     {quote && !quoteCompleted ? <>
-      <p>{t("estimate", { amount: money(quote.estimated_upper_micro_usd), cached: quote.cached_unique_inputs, total: quote.total_unique_inputs })}</p>
+      <p>{t("estimate", { cached: quote.cached_unique_inputs, total: quote.total_unique_inputs })}</p>
       {quote.recoverable_receipt_inputs > 0 ? <p>{t("recoverableInputs", { count: quote.recoverable_receipt_inputs })}</p> : null}
       {quote.requires_provider && (!quote.provider_available || !status?.provider_available) ? <p>{t("providerDisabled")}</p> : null}
-      {quote.required_cap_micro_usd !== null ? <p>{t("sameCap", { amount: money(quote.required_cap_micro_usd) })}</p>
+      {quote.resume_run_id !== null ? <p>{t("sameCap")}</p>
         : null}
     </> : null}
     {pending && !status?.request_run ? <p role="status">{t("pending")}</p> : null}
@@ -243,7 +236,7 @@ export function TopicPreparationControls({ workspaceId, catalogVersion, disabled
         disabled={disabled || contextBlocked || !status?.can_execute || Boolean(status.active_run) || reading || quoting || submitting}
         onClick={() => void calculate()}>{t(quoting ? "quoting" : "quote")}</button> : null}
       {(quote && !quoteCompleted) || pending ? <button className="admin-button admin-button--primary" type="button" disabled={!canStart} onClick={() => void start()}>
-        {t(submitting ? "submitting" : pending ? "recover" : "prepare", { amount: money(pending?.body.hard_cap_micro_usd ?? (validCap ? Number(capValue) : 0)) })}</button> : null}
+        {t(submitting ? "submitting" : pending ? "recover" : "prepare")}</button> : null}
       <button className="admin-button" type="button" disabled={reading || submitting || quoting} onClick={() => void read()}>{t("refresh")}</button>
     </div>
   </div>;

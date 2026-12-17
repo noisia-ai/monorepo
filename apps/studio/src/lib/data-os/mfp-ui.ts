@@ -24,10 +24,6 @@ export type MfpMembershipStatus = {contract_version:"concept-membership-status-v
   estimated_micro_usd:string|number|null;preview_estimated_micro_usd:string|number|null;latest:MfpRun|null;items:MfpEvidence[];next_cursor:string|null};
 export type MfpPreview = {contract_version:"concept-membership-preview-v1";run:MfpRun;items:MfpEvidence[];sample_size:number};
 
-export function mfpMoney(value:string|number|null|undefined,locale:string) {
-  if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
-  return new Intl.NumberFormat(locale,{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:4}).format(Number(value)/1e6);
-}
 export function mfpSafeUrl(value:string|null|undefined) {
   if (!value) return null;
   try { const url = new URL(value); return ["https:","http:"].includes(url.protocol) ? url.href : null; } catch { return null; }

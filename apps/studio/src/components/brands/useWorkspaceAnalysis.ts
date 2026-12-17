@@ -1,30 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isWorkspaceAdmissionAction, workspaceAdmissionCanSubmit, workspaceAdmissionRequestConfirmed,
-  type WorkspaceInterpretationAdmissionRequest } from "@/lib/data-os/signal-workspace-interpretation-admission-ui";
-import { isWorkspaceIncrementalEditorialAction, workspaceIncrementalEditorialCanSubmit, workspaceIncrementalEditorialHasReceipt,
-  workspaceIncrementalEditorialPending, workspaceIncrementalEditorialRequestConfirmed,
-  type WorkspaceIncrementalEditorialRequest } from "@/lib/data-os/signal-workspace-incremental-editorial-ui";
 import { workspaceNumericAdmissionPoll } from "@/lib/data-os/signal-workspace-analysis-update-ui";
-import { parseEmbeddingCapMicroUsd } from "@/lib/data-os/workspace-corpus-embeddings-ui";
-import { latestWorkspaceAnalysis, parsePendingWorkspaceAnalysis, validWorkspaceAnalysisStatus, workspaceAnalysisUsesGovernedBudget,
-  workspaceAnalysisCanReleaseChangedRequest, workspaceAnalysisCanReplay, workspaceAnalysisCanRetry, workspaceAnalysisCanRetryProgress, workspaceAnalysisProgressRequestConfirmed, workspaceAnalysisCanRetryNumeric, workspaceAnalysisNumericRequestConfirmed, workspaceAnalysisCanRetryDelivery, workspaceAnalysisDeliveryRequestConfirmed, workspaceAnalysisCanStart, workspaceAnalysisDefaultCap, workspaceAnalysisStorageKey,
-  type PendingWorkspaceAnalysis, type WorkspaceAnalysisRequest, type WorkspaceAnalysisStatus } from "@/lib/data-os/signal-workspace-analysis-ui";
+import { workspaceAnalysisStorageKey } from "@/lib/data-os/signal-workspace-analysis-ui";
+import { isWorkspaceAdmissionAction, isWorkspaceIncrementalEditorialAction, validScreen, latestScreen, parseScreenPending,
+  type AnalysisScreen, type ScreenPending, type ScreenRequest, type ScreenAdmission, type ScreenEditorial } from "@/lib/data-os/workspace-analysis-screen";
 
 export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = false, initial = null }: {
-  workspaceId: string; catalogVersion: string; disabled?: boolean; initial?: WorkspaceAnalysisStatus | null;
+  workspaceId: string; catalogVersion: string; disabled?: boolean; initial?: AnalysisScreen | null;
 }) {
-  const [snapshot, setSnapshot] = useState<WorkspaceAnalysisStatus | null>(() => initial ? latestWorkspaceAnalysis(null, initial, workspaceId) : null);
+  const [snapshot, setSnapshot] = useState<AnalysisScreen | null>(() => initial ? latestScreen(null, initial, workspaceId) : null);
   const data = snapshot?.workspace_id === workspaceId ? snapshot : null;
   const current = useRef(data); current.current = data;
-  const [pending, setPending] = useState<PendingWorkspaceAnalysis | null>(null);
+  const [pending, setPending] = useState<ScreenPending | null>(null);
   const pendingRef = useRef(pending); pendingRef.current = pending;
   const [checkedKey, setCheckedKey] = useState<string | null>(null);
   const [reading, setReading] = useState(!data), [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [cap, setCap] = useState(() => workspaceAnalysisDefaultCap(data));
-  const capIdentity = useRef<string | null>(null);
   const version = useRef(catalogVersion); version.current = catalogVersion;
   const [verifiedVersion, setVerifiedVersion] = useState<string | null>(data ? catalogVersion : null);
   const epoch = useRef(0), rejectedKey = useRef<string | null>(null);
@@ -43,36 +35,22 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
     setReading(false); setSubmitting(false); setError("forbidden");
   }, [forget]);
   const accept = useCallback((value: unknown, expectedVersion: string, confirmedKey?: string) => {
-    if (!validWorkspaceAnalysisStatus(value) || value.workspace_id !== workspaceId) throw new Error("load");
+    if (!validScreen(value) || value.workspace_id !== workspaceId) throw new Error("load");
     if (current.current && current.current.request_scope !== value.request_scope) {
       epoch.current++; writer.current?.abort(); writer.current = null; forget(); setSubmitting(false);
     }
-    const next = latestWorkspaceAnalysis(current.current, value, workspaceId);
+    const next = latestScreen(current.current, value, workspaceId);
     if (!next || next !== value) return;
     current.current = next; setSnapshot(next); setVerifiedVersion(expectedVersion);
-    const identity = JSON.stringify([next.preflight.embedding_run_id, next.preflight.context_digest, next.preflight.catalog_digest,
-      next.preflight.cost.claude.estimated_upper_micro_usd, next.preflight.cost.claude.maximum_cap_micro_usd, next.request_scope]);
-    if (capIdentity.current !== identity) {
-      capIdentity.current = identity; setCap(workspaceAnalysisDefaultCap(next));
-    }
-    if (confirmedKey && confirmedKey === pendingRef.current?.key) {
+    if (confirmedKey && confirmedKey === pendingRef.current?.key && next.decisions.recovery?.key === confirmedKey) {
       setCheckedKey(confirmedKey);
-      const deliveryRequest = pendingRef.current.body.action === "retry_incremental_delivery";
-      const numericRequest = pendingRef.current.body.action === "retry_numeric";
-      const admissionRequest = isWorkspaceAdmissionAction(pendingRef.current.body);
-      const incrementalRequest = isWorkspaceIncrementalEditorialAction(pendingRef.current.body);
-      if ((incrementalRequest ? workspaceIncrementalEditorialRequestConfirmed(next, { ...pendingRef.current, body: pendingRef.current.body as WorkspaceIncrementalEditorialRequest })
-        : admissionRequest ? workspaceAdmissionRequestConfirmed(next, { ...pendingRef.current, body: pendingRef.current.body as WorkspaceInterpretationAdmissionRequest })
-        : deliveryRequest ? workspaceAnalysisDeliveryRequestConfirmed(next, pendingRef.current)
-        : numericRequest ? workspaceAnalysisNumericRequestConfirmed(next, pendingRef.current)
-        : pendingRef.current.body.action === "retry_progress" ? workspaceAnalysisProgressRequestConfirmed(next, pendingRef.current)
-        : next.request_run?.status === "ready" || workspaceAnalysisCanReleaseChangedRequest(next))
-        || (incrementalRequest ? !workspaceIncrementalEditorialHasReceipt(next, pendingRef.current.body as WorkspaceIncrementalEditorialRequest) : admissionRequest ? !next.admission?.request : deliveryRequest ? !next.update?.request_delivery : numericRequest ? !next.update?.request_numeric : !next.request_run) && rejectedKey.current === confirmedKey) forget();
+      const { confirmed, recorded } = next.decisions.recovery;
+      if (confirmed || !recorded && rejectedKey.current === confirmedKey) forget();
     }
     if (!pendingRef.current) {
       try {
         const saved = sessionStorage.getItem(workspaceAnalysisStorageKey(workspaceId, next.request_scope));
-        const restored = saved ? parsePendingWorkspaceAnalysis(JSON.parse(saved), workspaceId, next.request_scope) : null;
+        const restored = saved ? parseScreenPending(JSON.parse(saved), workspaceId, next.request_scope) : null;
         if (restored) { pendingRef.current = restored; setPending(restored); setCheckedKey(null); }
       } catch { /* Never create a replacement request when storage cannot be read. */ }
     }
@@ -84,7 +62,7 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
     setReading(true);
     try {
       const response = await fetch(endpoint + (request ? `?idempotency_key=${encodeURIComponent(request.key)}` : ""),
-        { cache: "no-store", signal: controller.signal });
+        { cache: "no-store", signal: controller.signal, headers: request ? { "X-Noisia-Pending-Action": JSON.stringify(request.body) } : {} });
       if (controller.signal.aborted || ticket !== epoch.current) return;
       if ([401, 403, 404].includes(response.status)) { revoke(); return; }
       if (!response.ok) throw new Error("load");
@@ -98,7 +76,7 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
   useEffect(() => {
     const lifecycleEpoch = epoch;
     epoch.current++; reader.current?.abort(); writer.current?.abort(); reader.current = null; writer.current = null;
-    pendingRef.current = null; setPending(null); setCheckedKey(null); rejectedKey.current = null; capIdentity.current = null;
+    pendingRef.current = null; setPending(null); setCheckedKey(null); rejectedKey.current = null;
     current.current = null; setSnapshot(null); setVerifiedVersion(null); setSubmitting(false); setError(null);
     return () => { lifecycleEpoch.current++; reader.current?.abort(); writer.current?.abort(); };
   }, [workspaceId]);
@@ -109,7 +87,7 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
   const active = data?.active_run?.execution_id
     ?? (data?.latest_run?.materialization_pending ? data.latest_run.execution_id : null)
     ?? (data?.update?.has_pending_work ? data.update.numeric.execution_id : null)
-    ?? workspaceIncrementalEditorialPending(data?.incremental_editorial);
+    ?? data?.decisions.pending_execution;
   const admission = workspaceNumericAdmissionPoll(data?.numeric_readiness);
   const admissionKey = admission?.key, admissionKind = admission?.kind;
   const admissionReads = useRef({ key: "", count: 0 });
@@ -135,12 +113,13 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
     return () => { stopped = true; clearTimeout(timer); document.removeEventListener("visibilitychange", visible); };
   }, [active, admissionKey, admissionKind, error, submitting, read]);
 
-  const submit = useCallback(async (body: WorkspaceAnalysisRequest, replay?: PendingWorkspaceAnalysis) => {
+  const submit = useCallback(async (body: ScreenRequest, replay?: ScreenPending) => {
     const status = current.current;
     if (!status || writer.current || (disabled || version.current !== verifiedVersion) && body.action !== "revoke_interpretation" && body.action !== "revoke_incremental_editorial"
       && !(replay && (isWorkspaceAdmissionAction(body) || isWorkspaceIncrementalEditorialAction(body))) || error === "load") return;
-    const request: PendingWorkspaceAnalysis = replay ?? { version: 1, workspace_id: workspaceId,
+    const request: ScreenPending = replay ?? { version: 1, workspace_id: workspaceId,
       request_scope: status.request_scope, key: crypto.randomUUID(), body };
+    if (!parseScreenPending(request, workspaceId, status.request_scope)) { setError("request"); return; }
     try { sessionStorage.setItem(workspaceAnalysisStorageKey(workspaceId, status.request_scope), JSON.stringify(request)); }
     catch { setError("storage"); return; }
     pendingRef.current = request; setPending(request); setCheckedKey(null); rejectedKey.current = null;
@@ -168,27 +147,24 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
   const confirmed = pending && checkedKey === pending.key;
   const retryRun = pending && (pending.body.action === "retry_incremental_delivery" || pending.body.action === "retry_numeric" || isWorkspaceAdmissionAction(pending.body) || isWorkspaceIncrementalEditorialAction(pending.body)) ? null : confirmed ? data?.request_run ?? null : !pending ? data?.latest_run ?? null : null;
   const canRetry = !disabled && !submitting && !reading && error !== "load" && verifiedVersion === catalogVersion
-    && workspaceAnalysisCanRetry(data, retryRun);
+    && Boolean(retryRun && (confirmed ? data?.decisions.retry_request : data?.decisions.retry_latest));
   const canRetryProgress = !disabled && !submitting && !reading && error !== "load" && verifiedVersion === catalogVersion
     && (!pending || Boolean(confirmed && pending.body.action !== "retry_numeric" && pending.body.action !== "retry_incremental_delivery" && !isWorkspaceAdmissionAction(pending.body) && !isWorkspaceIncrementalEditorialAction(pending.body) && data?.request_run))
-    && workspaceAnalysisCanRetryProgress(data, data?.latest_run ?? null);
+    && Boolean(data?.decisions.retry_progress);
   const canRetryNumeric = !disabled && !submitting && !reading && error !== "load" && verifiedVersion === catalogVersion
     && (!pending || Boolean(confirmed && pending.body.action !== "retry_numeric" && pending.body.action !== "retry_incremental_delivery" && !isWorkspaceAdmissionAction(pending.body) && !isWorkspaceIncrementalEditorialAction(pending.body) && data?.request_run))
-    && workspaceAnalysisCanRetryNumeric(data);
+    && Boolean(data?.decisions.retry_numeric);
   const canRetryDelivery = !disabled && !submitting && !reading && error !== "load" && verifiedVersion === catalogVersion
     && (!pending || Boolean(confirmed && pending.body.action !== "retry_numeric" && pending.body.action !== "retry_incremental_delivery"
       && !isWorkspaceAdmissionAction(pending.body) && !isWorkspaceIncrementalEditorialAction(pending.body) && data?.request_run))
-    && workspaceAnalysisCanRetryDelivery(data);
+    && Boolean(data?.decisions.retry_delivery);
   const canStart = !disabled && !submitting && !reading && !pending && error !== "load" && verifiedVersion === catalogVersion
-    && workspaceAnalysisCanStart(data, cap);
+    && Boolean(data?.decisions.start);
   const canReplay = (!disabled || pending && (isWorkspaceAdmissionAction(pending.body) || isWorkspaceIncrementalEditorialAction(pending.body))) && !submitting && !reading && Boolean(confirmed && data && pending && error !== "load"
-    && (verifiedVersion === catalogVersion || isWorkspaceAdmissionAction(pending.body) || isWorkspaceIncrementalEditorialAction(pending.body)) && workspaceAnalysisCanReplay(data, pending));
+    && (verifiedVersion === catalogVersion || isWorkspaceAdmissionAction(pending.body) || isWorkspaceIncrementalEditorialAction(pending.body)) && data.decisions.recovery?.key === pending.key && data.decisions.recovery.can_replay);
   const start = useCallback(async () => {
-    if (!canStart || !data) return;
-    const amount = workspaceAnalysisUsesGovernedBudget(data) && cap.trim() === "" ? null : Number(parseEmbeddingCapMicroUsd(cap));
-    await submit({ action: "start", embedding_run_id: data.preflight.embedding_run_id!,
-      expected_context_digest: data.preflight.context_digest!, expected_catalog_digest: data.preflight.catalog_digest!, claude_cap_micro_usd: amount });
-  }, [canStart, cap, data, submit]);
+    if (canStart && data?.decisions.start) await submit(data.decisions.start);
+  }, [canStart, data, submit]);
   const retry = useCallback(async () => {
     if (canRetry && retryRun) await submit({ action: data?.global_receipt_replay?.execution_id === retryRun.execution_id
       ? "replay_global_consolidation" : "retry", run_id: retryRun.execution_id });
@@ -210,19 +186,21 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
   const admissionAvailable = !submitting && !reading && error !== "load" && admissionIntentClear;
   const canAuthorizeAdmission = admissionAvailable && !disabled && verifiedVersion === catalogVersion;
   const canRevokeAdmission = admissionAvailable && Boolean(data?.admission?.can_revoke);
-  const submitAdmission = useCallback(async (body: WorkspaceInterpretationAdmissionRequest) => {
+  const submitAdmission = useCallback(async (body: ScreenAdmission) => {
     if (!data || !(body.action === "revoke_interpretation" ? canRevokeAdmission : canAuthorizeAdmission)
-      || !workspaceAdmissionCanSubmit(data, body)) return;
+      || body.action === "authorize_interpretation" && body.limit_reference !== data.decisions.grant?.limit_reference) return;
     await submit(body);
   }, [canAuthorizeAdmission, canRevokeAdmission, data, submit]);
   const canSubmitIncremental = admissionAvailable && !disabled && verifiedVersion === catalogVersion;
   const canRevokeIncremental = admissionAvailable && Boolean(data?.incremental_editorial?.admission?.operation?.can_revoke);
-  const submitIncremental = useCallback(async (body: WorkspaceIncrementalEditorialRequest) => {
+  const submitIncremental = useCallback(async (body: ScreenEditorial) => {
     if (!data || !(body.action === "revoke_incremental_editorial" ? canRevokeIncremental : canSubmitIncremental)
-      || !workspaceIncrementalEditorialCanSubmit(data, body)) return;
+      || (body.action === "begin_incremental_editorial" || body.action === "renew_incremental_editorial") && body.limit_reference !== data.decisions.editorial?.limit_reference
+      || body.action === "prepare_incremental_editorial" && !data.decisions.can_prepare
+      || body.action === "retry_incremental_editorial" && !data.decisions.retry_editorial) return;
     await submit(body);
   }, [canRevokeIncremental, canSubmitIncremental, data, submit]);
-  return { data, pending, reading, submitting, error, cap, setCap, canStart, canRetry, canRetryProgress, canRetryNumeric, canRetryDelivery, canReplay,
+  return { data, pending, reading, submitting, error, canStart, canRetry, canRetryProgress, canRetryNumeric, canRetryDelivery, canReplay,
     canAuthorizeAdmission, canRevokeAdmission, submitAdmission, canSubmitIncremental, canRevokeIncremental, submitIncremental,
     read, start, retry, retryProgress, retryNumeric, retryDelivery, replay, verified: verifiedVersion === catalogVersion };
 }

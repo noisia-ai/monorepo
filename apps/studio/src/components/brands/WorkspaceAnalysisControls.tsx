@@ -5,13 +5,11 @@ import { UiButton, UiLinkButton } from "../ui/UiButton";
 
 import { useEffect, useRef } from "react";
 
-import { useLocale, useTranslations } from "next-intl";
-import { formatEmbeddingMicroUsd, parseEmbeddingCapMicroUsd } from "@/lib/data-os/workspace-corpus-embeddings-ui";
-import { workspaceAnalysisUsesGovernedBudget, workspaceAnalysisCatalogReceiptKey, workspaceAnalysisErrorKey, workspaceAnalysisHasRecoverablePartialCatalog, workspaceAnalysisRecoveryFailure, workspaceAnalysisInterpretedComplete, workspaceAnalysisUnknown, workspaceAnalysisUsesIncremental, type WorkspaceAnalysisStatus } from "@/lib/data-os/signal-workspace-analysis-ui";
+import { useTranslations } from "next-intl";
+import { workspaceAnalysisErrorKey } from "@/lib/data-os/signal-workspace-analysis-ui";
+import { isWorkspaceAdmissionAction, isWorkspaceIncrementalEditorialAction, type AnalysisScreen as WorkspaceAnalysisStatus } from "@/lib/data-os/workspace-analysis-screen";
 import { workspaceAnalysisAssociationReceipt, workspaceAnalysisUpdateState, workspaceNumericReadinessMessage } from "@/lib/data-os/signal-workspace-analysis-update-ui";
-import { isWorkspaceAdmissionAction } from "@/lib/data-os/signal-workspace-interpretation-admission-ui";
 import { WorkspaceInterpretationAdmissionControls } from "./WorkspaceInterpretationAdmissionControls";
-import { isWorkspaceIncrementalEditorialAction, workspaceIncrementalEditorialHasReceipt } from "@/lib/data-os/signal-workspace-incremental-editorial-ui";
 import { WorkspaceIncrementalEditorialControls } from "./WorkspaceIncrementalEditorialControls";
 import { ClientBrandContextProcessingQuote } from "./ClientBrandContextProcessingQuote";
 import { useWorkspaceAnalysis } from "./useWorkspaceAnalysis";
@@ -41,7 +39,7 @@ export function WorkspaceAnalysisControls({
   onCatalogAvailable?: (signal: AbortSignal) => Promise<unknown>;
   facetsReceipt?: string | null;
 }) {
-  const t = useTranslations("AdminWorkspace.topics.analysis"), locale = useLocale();
+  const t = useTranslations("AdminWorkspace.topics.analysis");
   const analysis = useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled, initial });
   const refreshAnalysis=analysis.read;
   const refreshedFacets=useRef(facetsReceipt);
@@ -50,20 +48,12 @@ export function WorkspaceAnalysisControls({
     refreshedFacets.current=facetsReceipt;void refreshAnalysis();
   },[facetsReceipt,disabled,refreshAnalysis]);
   const status = analysis.data;
-  const governedBudget = workspaceAnalysisUsesGovernedBudget(status);
+  const governedBudget = status?.decisions.governed;
   const hideLegacyActions = suppressLegacyActions && !governedBudget;
-  const usesIncremental = workspaceAnalysisUsesIncremental(status);
+  const usesIncremental = status?.decisions.incremental;
   const run = status?.request_run ?? status?.active_run ?? status?.latest_run ?? null;
   const complete = status?.latest_complete ?? null;
-  // Deduplicate only identical receipts from the same execution; distinct or newer
-  // admission amounts must stay visible alongside the historical run receipt.
-  const admissionReceiptAlreadyVisible = Boolean(run && status?.admission
-    && run.execution_id.toLowerCase() === status.admission.execution_id.toLowerCase()
-    && run.claude_cost.settled_micro_usd === status.admission.confirmed_micro_usd
-    && run.claude_cost.reserved_micro_usd === status.admission.reserved_micro_usd
-    && run.claude_cost.terminal_reserved_micro_usd === status.admission.terminal_reserved_micro_usd
-    && ((run.claude_cost.hard_cap_micro_usd ?? 0) > 0 || run.claude_cost.settled_micro_usd > 0
-      || run.claude_cost.reserved_micro_usd > 0 || run.claude_cost.unknown_reserved_micro_usd > 0));
+  const admissionReceiptAlreadyVisible = status?.decisions.duplicate;
   const update = status?.update;
   const admission = status?.numeric_readiness;
   const admissionMessage = admission ? workspaceNumericReadinessMessage(admission) : null;
@@ -79,7 +69,7 @@ export function WorkspaceAnalysisControls({
     notifiedAssociations.current = associations;
     void onAssociations.current?.(associations);
   }, [associations, disabled, analysis.error, analysis.verified]);
-  const interpretedComplete = workspaceAnalysisInterpretedComplete(complete);
+  const interpretedComplete = status?.decisions.complete;
   const noGroups = interpretedComplete && complete?.expected_interpretation_units === 0;
   const onComplete = useRef(onCompleted);
   onComplete.current = onCompleted;
@@ -87,7 +77,7 @@ export function WorkspaceAnalysisControls({
   onCatalog.current = onCatalogAvailable;
   const currentRun = status?.active_run ?? status?.latest_run;
   const materialization = currentRun?.status === "ready" ? null : currentRun?.materialization_progress;
-  const recoverablePartialCatalog = workspaceAnalysisHasRecoverablePartialCatalog(currentRun);
+  const recoverablePartialCatalog = status?.decisions.partial;
   const currentComplete = currentRun?.status === "ready" && currentRun.execution_id === complete?.execution_id;
   const catalogCount =
     currentComplete && (currentRun.materialization_pending || currentRun.materialization_error_code)
@@ -95,16 +85,13 @@ export function WorkspaceAnalysisControls({
       : currentComplete && currentRun.materialization_progress?.interpretation_complete
         ? currentRun.materialization_progress.topic_count
         : (complete?.materialized_topics ?? null);
-  const catalogReceipt = workspaceAnalysisCatalogReceiptKey(status);
+  const catalogReceipt = status?.decisions.receipt_key;
   const refreshingCatalog = useRef<{ key: string; controller: AbortController } | null>(null);
   useEffect(() => () => { refreshingCatalog.current?.controller.abort(); refreshingCatalog.current = null; }, [workspaceId, status?.request_scope]);
   const notified = useRef<string | null>(null);
-  const money = (value: number) => formatEmbeddingMicroUsd(String(value), locale);
   const preflight = status?.preflight;
-  const unknown = workspaceAnalysisUnknown(status);
-  const recoveryFailure = workspaceAnalysisRecoveryFailure(status);
-  const selectedCap = parseEmbeddingCapMicroUsd(analysis.cap);
-  const capNumber = selectedCap !== null && BigInt(selectedCap) <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(selectedCap) : null;
+  const unknown = status?.decisions.unknown;
+  const recoveryFailure = status?.decisions.recovery_failure;
   useEffect(() => {
     if (!catalogReceipt || disabled || analysis.error || !analysis.verified
       || notified.current === catalogReceipt || refreshingCatalog.current?.key === catalogReceipt) return;
@@ -271,24 +258,24 @@ export function WorkspaceAnalysisControls({
             </p>
           ) : null}
           {analysis.error === "load" && status ? <p role="status">{t("unverified")}</p> : null}
-          {run && ((run.claude_cost.hard_cap_micro_usd ?? 0) > 0 || run.claude_cost.settled_micro_usd > 0 || run.claude_cost.reserved_micro_usd > 0 || run.claude_cost.unknown_reserved_micro_usd > 0) ? (
+          {run && status?.decisions.has_receipt ? (
             <div data-analysis-receipt>
-              {run.claude_cost.unknown_reserved_micro_usd > 0 ? (
-                <p>{t("unknownAmount", { amount: money(run.claude_cost.unknown_reserved_micro_usd) })}</p>
+              {status.decisions.unknown_reservation ? (
+                <p>{t("unknownAmount")}</p>
               ) : null}
-              {run.claude_cost.terminal_reserved_micro_usd > 0 ? (
-                <p>{t("terminalAmount", { amount: money(run.claude_cost.terminal_reserved_micro_usd) })}</p>
+              {status.decisions.terminal ? (
+                <p>{t("terminalAmount")}</p>
               ) : null}
             </div>
           ) : null}
-          {preflight?.state==="ready" && !preflight.cost.claude.provider_available ? <p>{t("noInterpretation")}</p> : null}
+          {preflight?.state==="ready" && !preflight.provider_available ? <p>{t("noInterpretation")}</p> : null}
           {unknown ? (
             <p role="status">{t("unknown")}</p>
           ) : run?.status === "failed" ? (
             <p role="alert">{t(`errors.${workspaceAnalysisErrorKey(run.error_code ?? "failed")}`)}</p>
           ) : null}
 
-          {status && analysis.pending && (isWorkspaceIncrementalEditorialAction(analysis.pending.body) ? !workspaceIncrementalEditorialHasReceipt(status, analysis.pending.body) : isWorkspaceAdmissionAction(analysis.pending.body) ? !status?.admission?.request : analysis.pending.body.action === "retry_incremental_delivery" ? !status?.update?.request_delivery : analysis.pending.body.action === "retry_numeric" ? !status?.update?.request_numeric : !status?.request_run) ? (
+          {status && analysis.pending && !status.decisions.recovery?.recorded ? (
             <p role="status">{t("pending")}</p>
           ) : null}
           {analysis.error ? (
@@ -330,7 +317,7 @@ export function WorkspaceAnalysisControls({
                 onClick={() => void analysis.start()}
               >
                 {analysis.submitting ? t("submitting")
-                : !unknown && !recoveryFailure && preflight?.state === "ready" && capNumber !== null && capNumber > 0 ? t("startWithCap", { amount: money(capNumber) }) : t("start")}
+                : !unknown && !recoveryFailure && preflight?.state === "ready" && status?.decisions.start && !governedBudget ? t("startWithCap") : t("start")}
               </UiButton>
             ) : null}
             <UiButton

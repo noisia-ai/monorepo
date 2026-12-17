@@ -1,3 +1,4 @@
+import { operationResponse } from "@/lib/api/operation-view";
 import { appSessionAudience } from "@/lib/navigation/app-navigation";
 import {z} from 'zod';
 import {loadSignalWorkspaceContextForTopics} from '../../topics/_lib';
@@ -16,7 +17,7 @@ export async function GET(_request:Request,context:Context){
  const loaded=await loadSignalWorkspaceContextForTopics((await context.params).workspaceId);
  if('response' in loaded)return loaded.response;
   if (appSessionAudience(loaded.session.appUser) !== "team") return Response.json({ error: "membership_forbidden" }, { status: 403, headers });
- try{return Response.json(await loadMembershipConfigurationForActorV1({workspace_id:loaded.workspace.id,actor_user_id:loaded.session.appUser.id}),{headers});}
+ try{return operationResponse(await loadMembershipConfigurationForActorV1({workspace_id:loaded.workspace.id,actor_user_id:loaded.session.appUser.id}));}
  catch(error){return errorResponse(error);}
 }
 export async function PATCH(request:Request,context:Context){
@@ -25,6 +26,6 @@ export async function PATCH(request:Request,context:Context){
   if (appSessionAudience(loaded.session.appUser) !== "team") return Response.json({ error: "membership_forbidden" }, { status: 403, headers });
  const body=schema.safeParse(await request.json().catch(()=>null));
  if(!body.success)return Response.json({error:'membership_configuration_invalid'},{status:400,headers});
- try{return Response.json(await configureMembershipForActorV1({workspace_id:loaded.workspace.id,actor_user_id:loaded.session.appUser.id,...body.data}),{headers});}
+ try{return operationResponse(await configureMembershipForActorV1({workspace_id:loaded.workspace.id,actor_user_id:loaded.session.appUser.id,...body.data}));}
  catch(error){return errorResponse(error);}
 }

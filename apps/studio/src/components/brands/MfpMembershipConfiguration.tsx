@@ -2,8 +2,7 @@
 import { UiSection, UiSheet, UiChipRow, UiButton, UiNotice, UiSkeleton } from "@/components/ui";
 import { UiSelectField } from "@/components/ui/primitives/inputs";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useLocale, useTranslations } from "next-intl";
-import { mfpMoney } from "@/lib/data-os/mfp-ui";
+import { useTranslations } from "next-intl";
 import {
   parseMembershipConfiguration,
   membershipRouteNeedsConfirmation,
@@ -27,8 +26,7 @@ export function MfpMembershipConfigurationView({
   onSave: () => void;
   onRefresh: () => void;
 }) {
-  const t = useTranslations("Mfp.configuration"),
-    locale = useLocale();
+  const t = useTranslations("Mfp.configuration");
   const confirmation=value&&membershipRouteNeedsConfirmation(value,route);
   return (
     <UiSheet>
@@ -51,14 +49,13 @@ export function MfpMembershipConfigurationView({
               options={(["standard", "hybrid_h1"] as const).map((value) => ({ value, label: t(value) }))}
             />
             <UiNotice>
-              {t("exposure", {count:value.unknown_calls,cost:mfpMoney(value.reserved_exposure_micro_usd,locale)})}
+              {t("exposure", {count:value.unknown_calls})}
             </UiNotice>
             {(value.released_calls??0)>0 ? (
               <UiNotice>
                 {t("released", {
                   count: value.released_calls!,
                   pairs: value.released_pairs??0,
-                  cost: mfpMoney(value.released_exposure_micro_usd ?? "0", locale),
                 })}
               </UiNotice>
             ) : null}
