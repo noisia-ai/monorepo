@@ -250,6 +250,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       enabled: mutation.row.status === "active"
     });
 
+    await reconcileMemory(mutation.row.status==="active"?current.id:undefined);
     return Response.json({ data: mutation.row, replayed: mutation.replayed, brand_context_preparation: preparation });
   } catch (err) {
     if (err instanceof ClientBrandContextAuthorityChanged) {
@@ -339,6 +340,7 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
       .where(and(eq(brands.id, current.id), ne(brands.status, "archived")))
       .returning({ id: brands.id, status: brands.status });
 
+    await reconcileMemory();
     return Response.json({
       data: updated ?? { id: current.id, status: "archived" },
       mode: "archived",
@@ -347,10 +349,16 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
   }
 
   await permanentlyDeleteBrand(current.id);
+  await reconcileMemory();
   return Response.json({
     data: { id: current.id, deleted: true },
     mode: permanent ? "permanent" : "deleted"
   });
+}
+
+async function reconcileMemory(brand?:string){
+  await import("@/lib/agent-tools/brand-memory").then(({reconcileBrand})=>reconcileBrand(brand))
+    .catch(()=>console.warn("brand_memory_pending"));
 }
 
 async function permanentlyDeleteBrand(brandId: string) {

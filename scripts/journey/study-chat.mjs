@@ -102,6 +102,30 @@ export async function studyJourney(db, team, clients, scope, run, base) {
   const path = base + "/studies/online";
   await prepare(db, scope, run);
   await team.visit(path, "Online study", "08-chat");
+  await say(team, "Remember short titles", /Preference saved/, "remember");
+  const upload = team.main.getByLabel(/Optional survey CSV/);
+  await upload.setInputFiles({
+    name: "survey.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("score\n" + "10\n6\n".repeat(2500)),
+  });
+  await say(team, "Analyze the survey", /Survey average · 8.00/, "sandbox");
+  await upload.setInputFiles([]);
+  const store = (
+    await db.query(
+      "SELECT remote_id FROM agent_brand_memory WHERE brand_id=$1 AND organization_id=$2 AND retired_at IS NULL",
+      [scope.brand, scope.organization],
+    )
+  ).rows;
+  assert.equal(store.length, 1);
+  const mounted = (
+    await db.query("SELECT remote_id FROM study_agent_sessions WHERE workspace_id=$1 AND actor_id=$2", [
+      scope.workspace,
+      scope.actor,
+    ])
+  ).rows;
+  assert.ok(mounted.length >= 2);
+  assert.ok(mounted.every((row) => row.remote_id.startsWith(store[0].remote_id + "-")));
   await say(
     team,
     "Build a study for Parcel delivery using the Journey brief",
@@ -196,6 +220,7 @@ export async function studyJourney(db, team, clients, scope, run, base) {
     await team.button("Recipient link copied").last().waitFor();
     const url = new URL(await team.page.evaluate(() => window.copied));
     await client.visit(url.pathname + url.hash, "Online study", "08-reader");
+    assert.equal(await client.main.getByLabel(/Optional survey CSV/).count(), 0);
     const reply = await say(client, "What did the study conclude?", /Early parcels/, "answer");
     inspectStudy(reply, client.denied);
     assert.equal(reply, [pages.at(-1).title, ...pages.at(-1).text].join(" · "));

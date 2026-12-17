@@ -2,11 +2,11 @@ import { z } from "zod";
 import type { onboardingJournal } from "@noisia/db";
 import { digest } from "./contract";
 
-type ToolEvent = { kind: "tool"; id: string; name: string; input: unknown };
+type ToolEvent = { kind: "tool"; native?:boolean; id: string; name: string; input: unknown };
 export type RemoteEvent = ToolEvent | { kind: "message"; id: string; text: string } |
   { kind: "person"; id: string } | { kind: "ack"; id: string; ref: string } |
   { kind: "idle"; id: string; reason: string; pending: string[] };
-export type Result = { data: unknown; error?: boolean };
+export type Result = { data: unknown; permission?:"allow"|"deny"; error?: boolean };
 export type ManagedTransport = {
   create(): Promise<string>;
   raise?(id: string, totalCents: number): Promise<void>;
@@ -38,7 +38,8 @@ type Args = {
   // immutable human message. A replay cannot start a new provider request.
   personMessage?: string; resumeOnly?: boolean; continueStep?: string;
   authorize(): Promise<void>;
-  execute(call: ToolEvent, memory: ToolMemory): Promise<Result>;
+  allowNative?(name:string,input:unknown):boolean;
+  execute(call: ToolEvent, memory: ToolMemory,session:string): Promise<Result>;
 };
 
 // Only journal CAS winners can cross a transport boundary. Unknown deliveries stay reserved.
@@ -155,13 +156,13 @@ export async function managedTurn(args: Args): Promise<Finish> {
         await args.authorize();
         if (event.kind === "message") text = event.text;
         if (event.kind === "tool") {
-          const ref = digest(event.id), fingerprint = digest([event.name, event.input]);
+          const ref = digest(event.id), fingerprint = digest([event.name, event.input,...(event.native?["native"]:[])]);
           let entry = journal.events[ref];
           if (!entry) {
             if (turn.repaired || ++turn.calls > 32) throw Error("tool_limit");
             entry = journal.events[ref] = { fingerprint };
             await save();
-            entry.result = await args.execute(event, journal.tools ??= {});
+            entry.result = event.native ? {data:null,permission:args.allowNative?.(event.name,event.input)?"allow":"deny"} : await args.execute(event, journal.tools ??= {},id);
             await save();
           }
           if (entry.fingerprint !== fingerprint || !entry.result) throw Error("delivery_unknown");

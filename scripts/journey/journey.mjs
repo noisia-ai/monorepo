@@ -22,6 +22,8 @@ export async function journey(db, browser, origin, width, dir, output) {
     const slug = await onboarding(team, run);
     const base = "/brands/" + slug;
     const scope = await grantClients(db, run, slug);
+    const memory=await db.query("SELECT FROM agent_brand_memory WHERE brand_id=$1 AND organization_id=$2 AND remote_id='brand-'||slot::text AND retired_at IS NULL",[scope.brand,scope.organization]);
+    assert.equal(memory.rowCount,1,"one isolated memory created at onboarding");
     for (const client of clients) await client.visit("/new/brand", "404", "01-denied");
     log("1 brand");
     const {links, engagement} = await brief(team, base, run);
@@ -71,6 +73,12 @@ export async function journey(db, browser, origin, width, dir, output) {
     await online(team, clients, base, run, db, scope, study);
     for (const who of actors) await who.verify();
     log("7 study and withdrawal");
+    const tx=await db.connect();
+    try{
+      await tx.query("BEGIN");
+      await tx.query("UPDATE brands SET status='archived' WHERE id=$1",[scope.brand]);
+      assert.equal((await tx.query("SELECT FROM agent_brand_memory WHERE brand_id=$1 AND retired_at IS NOT NULL",[scope.brand])).rowCount,1);
+    }finally{await tx.query("ROLLBACK");tx.release();}
   } catch (error) {
     for (const who of actors) {
       console.log(pair, who.role, new URL(who.page.url()).pathname, who.errors, [...who.pendingRequests.values()]);

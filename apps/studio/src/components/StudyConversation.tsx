@@ -12,6 +12,7 @@ import {
   UiField,
   UiDisclosure,
   UiTextInput,
+  UiLabeledInput,
   UiNotice,
 } from "@/components/ui";
 
@@ -35,6 +36,7 @@ export function StudyConversation({
   const [busy, sending] = useState(false);
   const locked = useRef(false);
   const [copied, copy] = useState("");
+  const attachment = useRef<HTMLInputElement>(null);
   const last = messages.at(-1)?.answer;
   const paused = last && "paused" in last;
   async function submit() {
@@ -46,8 +48,10 @@ export function StudyConversation({
     const fragment = window.location.hash;
     let answer: StudyReply = null;
     try {
+      const file = attachment.current?.files?.[0];
       answer = await ask({
         key,
+        ...(team && file ? { csv: file.size > 32000 ? "invalid" : await file.text() } : {}),
         text: question,
         resume: Boolean(paused),
         ...(team ? {} : { token: fragment.slice(1) }),
@@ -108,6 +112,15 @@ export function StudyConversation({
         <UiStack as="section" narrow label={t("title")}>
           <UiMessage author="agent">{t(team ? "team" : "client")}</UiMessage>
           {team && cents && <UiNotice>{t("budget", { amount: (cents / 100).toFixed(2) })}</UiNotice>}
+          {team && (
+            <UiLabeledInput
+              label={t("survey")}
+              type="file"
+              accept=".csv,text/csv"
+              disabled={busy || !!paused}
+              ref={attachment}
+            />
+          )}
           {history.length > 1 && <UiDisclosure title={t("earlier")}>{history.slice(0, -1)}</UiDisclosure>}
           {history.at(-1)}
           {copied === "failed" && <UiNotice tone="warning">{t("clipboard")}</UiNotice>}
