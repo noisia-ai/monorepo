@@ -6,7 +6,8 @@ import { pool } from "@/lib/db";
 export async function POST(request: Request) {
   const key = process.env.ANTHROPIC_WEBHOOK_SIGNING_KEY;
   const denied = () => new Response(null, { status: 401 });
-  if (!key || process.env.NOISIA_AGENT_ENABLED !== "true" || !request.headers.has("webhook-signature"))
+  if (!key?.trim() || process.env.NOISIA_AGENT_ENABLED !== "true") return new Response(null, { status: 204 });
+  if (!request.headers.has("webhook-signature"))
     return denied();
   if (Number(request.headers.get("content-length")) > 65536) return denied();
   let event;
