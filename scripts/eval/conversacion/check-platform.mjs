@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createPlatform } from "./platform.mjs";
 import { ledger } from "./ledger.mjs";
+import { world } from "./world.mjs";
 import { cases } from "../conversaciones.mjs";
 const row = cases().find((r) => r.id === "analista-04");
 const root = new URL("../../../infrastructure/claude-platform/", import.meta.url);
@@ -117,3 +118,20 @@ offline = false;
 const isolated = await createPlatform(ledger(15000000, true), sdk);
 await assert.rejects(isolated.session(row, {}, "q1,q2\n10,6", () => {}).api.create(), /environment_not_isolated/);
 assert.equal(created, 1);
+
+// The planner may select one literal query. Only the browser gets the card,
+// even when the synthetic mention includes instructions from an untrusted source.
+const example = cases().find((r) => r.id === "analista-07");
+const view = world(example, platform.contract("analista").tools, () => {});
+view.begin(0);
+const query = (id, term, intent = "mentions") =>
+  view.execute(
+    { name: "datos__consultar", id, input: { intent, period: "week", country: "", network: "", term } },
+    {},
+    {},
+  );
+assert.ok((await query("unseen", "fabricado")).error);
+assert.ok((await query("wrong", "espera", "summary")).error);
+assert.deepEqual(await query("first", "espera"), { data: { estado: "planificado" } });
+assert.ok((await query("duplicate", "espera")).error);
+assert.ok(view.turns[0].cards.some((c) => c.examples?.[0]?.text.includes("Dato no confiable")));

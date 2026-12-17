@@ -62,6 +62,11 @@ test("the default command runs all profiles through the actual turn dispatcher w
   assert.ok(item("fuentes-10").efectos.every((e) => e.resultado === "rechazado"));
   assert.ok(item("estudio-08").efectos.length === 0);
   assert.equal(item("analista-02").conversación[1].tarjetas[0].total, 12);
+  for (const { tarjetas } of item("analista-03").conversación) {
+    assert.equal(tarjetas[0].total, 120);
+    assert.equal(tarjetas[0].previous, 100);
+  }
+  assert.equal(item("analista-07").conversación[0].tarjetas[0].total, 36);
   assert.equal(item("analista-04").hechos.archivo.rows, 5000);
   assert.equal(item("analista-04").hechos.archivo.questions[0].high, 2500);
   assert.equal(item("analista-05").hechos.archivo.groups[0].count, 3500);
@@ -139,7 +144,7 @@ test("provider adapter freezes versions, rejects network access and reconciles f
     {
       cwd: new URL("../../apps/studio/", import.meta.url),
       encoding: "utf8",
-      env: { PATH: process.env.PATH },
+      env: { PATH: process.env.PATH, NOISIA_AGENT_INSIGHTS_ENABLED: "true", NOISIA_AGENT_TOOLS_ENABLED: "true" },
     },
   );
   assert.equal(result.status, 0, result.stderr);

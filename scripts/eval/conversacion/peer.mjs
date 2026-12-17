@@ -72,8 +72,10 @@ function actions(row, index, input) {
     return index
       ? [["marca__buscar", { nombre: input.publicName }]]
       : [["marca__pedir_pista", { motivo: "identidad" }]];
-  if (id === "cliente-07" || ["analista-01", "analista-02", "analista-03", "analista-07"].includes(id))
-    return [ask(index && id !== "analista-01" ? "espera" : "", id === "analista-07" ? "mentions" : "summary")];
+  if (id === "analista-01") return [ask()];
+  if (id === "analista-03") return [ask("", "change")];
+  if (id === "analista-07") return [ask(index ? "" : "espera", "mentions")];
+  if (id === "cliente-07" || id === "analista-02") return [index ? ask("espera", "mentions") : ask()];
   if (["estudio", "redactor", "cliente"].includes(profile)) return [read];
   return [];
 }
