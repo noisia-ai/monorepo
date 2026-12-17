@@ -3,7 +3,7 @@ import {resolve} from "node:path";
 import {readFile} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
-import {readStudyDraft} from "../../infrastructure/db/study-revisions.ts";
+import {availableStudies,readStudyDraft} from "../../infrastructure/db/study-revisions.ts";
 import {inspectStudy,inspectPayload} from "./privacy.mjs";
 
 const studio=resolve("apps/studio");
@@ -17,6 +17,14 @@ const cover="What makes a buyer order again?";
 export async function publish(team,db,scope,study){
   const {press,button,page,main,snap}=team;
   const s={...scope,team:true};
+  assert.ok((await availableStudies(db,s)).some(item=>item.id===study.id));
+  const {rows:[rights]}=await db.query(`SELECT count(*)::int total,
+    count(*) FILTER(WHERE r.metrics AND r.llm)::int allowed,
+    count(*) FILTER(WHERE r.evidence AND r.text_valid AND i.text=m.text_clean)::int originals
+    FROM signal_studio_roots r JOIN signal_mass_labeling_items i USING(workspace_id,root_id)
+    JOIN mentions m ON m.id=r.root_id AND m.workspace_id=r.workspace_id
+    WHERE r.workspace_id=$1 AND i.map_id=$2`,[s.workspace,study.base_map_id]);
+  assert.deepEqual(rights,{total:40,allowed:40,originals:40});
   const draft=await readStudyDraft(db,s,study.id);
   assert.ok(draft,"no eligible source for the finished study");
   assert.equal(draft.version,undefined);
@@ -33,7 +41,7 @@ export async function publish(team,db,scope,study){
   await snap("07-preview");
   await press(button("Edit text and color"));
   await main.getByLabel("Cover question").fill(cover);
-  await press(page.getByRole("switch",{name:"Use dark accents"}));
+  await press(page.getByText("Use dark accents",{exact:true}));
   await snap("07-edit");
   await press(button("Save revision"));
   await main.getByText("Preview · Revision 2",{exact:true}).waitFor();

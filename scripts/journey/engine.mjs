@@ -279,7 +279,7 @@ async function listen(database, scope, map_id, count) {
   assert.equal(state.cycle.status, "completed");
 }
 
-async function serve(database, scope, count) {
+export async function serve(database, scope, count) {
   await seedTopicRefresh(database);
   for (let i = 0; i < 30; i++) {
     const task = await nextTopicRefresh(database);

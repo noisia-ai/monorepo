@@ -1,3 +1,4 @@
+import {pathToFileURL} from "node:url";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
@@ -101,7 +102,8 @@ test("a PDF is refused, and nothing is kept, where no reader is given", async ()
   const wiring = readFileSync(path.resolve(import.meta.dirname, "transcript-intake-deps.ts"), "utf8");
   const upload = wiring.slice(wiring.indexOf("export function transcriptUploadDeps"), wiring.indexOf("export async function transcriptIntakeDeps"));
   assert.match(upload, /readPdf: \(bytes\) => readTranscriptPdf\(bytes\),/u);
-  assert.match(readFileSync(path.resolve(import.meta.dirname, "../../../next.config.mjs"), "utf8"), /serverExternalPackages: \["unpdf"\],/u);
+  const config = await import(pathToFileURL(path.resolve(import.meta.dirname, "../../../next.config.mjs")).href);
+  assert.ok(config.default.serverExternalPackages.includes("unpdf"));
   // The reader is one exact version, not a range.
   const manifest = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../../package.json"), "utf8"));
   assert.equal(manifest.dependencies.unpdf, "1.7.0");
