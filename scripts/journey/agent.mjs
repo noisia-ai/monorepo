@@ -174,7 +174,8 @@ export default class Agent {
               const groups=rows.map(([group,n])=>({group,count:Number(n)}));
               const questions=["q1","q2"].map((name,i)=>({name,total:rows.reduce((n,r)=>n+Number(r[i]),0),
                 high:rows.filter(r=>Number(r[i])>=9).length}));
-              outputs.set(key,table?{groups,rows:groups.reduce((n,g)=>n+g.count,0)}:{rows:rows.length,questions});
+              log.expectedAggregate=table?{groups,rows:groups.reduce((n,g)=>n+g.count,0)}:{rows:rows.length,questions};
+              outputs.set(key,log.expectedAggregate);
               if(!table){
                 assert.equal(log.profile,"estudio");
                 log.wasPaused=true;
@@ -186,7 +187,8 @@ export default class Agent {
             }else{
               assert.equal(event.type,"user.custom_tool_result");
               assert.ok(!event.is_error);
-              assert.deepEqual(JSON.parse(event.content[0].text),outputs.get(key));
+              assert.equal(outputs.has(key),false,"the remote output is gone before sending the tool result");
+              assert.deepEqual(JSON.parse(event.content[0].text),log.expectedAggregate);
               log.push({type:"agent.message",id:id(),content:[{type:"text",text:"Unverified stdout sentinel"}]},
                 {type:"session.status_idle",id:id(),stop_reason:{type:"end_turn"}});
             }
