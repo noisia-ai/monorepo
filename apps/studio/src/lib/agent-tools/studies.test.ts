@@ -153,7 +153,7 @@ test("all 144 simulated plans resolve and study calls exercise both projections 
   }
 });
 
-import { consumeStudyQuote, readPage } from "./study-guards";
+import { consumeStudyQuote, readPage, studyAttempt } from "./study-guards";
 import type { StudyMemory } from "./study-service";
 
 test("a writing send consumes exactly one displayed, live quote for this operation and revision", () => {
@@ -207,4 +207,19 @@ test("the reader returns the published excerpt without HTML, financial or diagno
     pages[1]!.text = [secret];
     assert.throws(read, secret);
   }
+});
+
+test("replacement studies get a fresh key after cancellation or discard, but retries never do", () => {
+  const cut = ["scope"];
+  const first = studyAttempt(cut, []);
+  const one = { id: "first", status: "canceled", discarded: false };
+  const two = { id: "second", status: "failed", discarded: true };
+  const retry = studyAttempt(cut, [one]);
+  assert.equal(retry.existing, undefined);
+  assert.notEqual(retry.key, first.key);
+  const replacement = studyAttempt(cut, [one, two]);
+  assert.notEqual(replacement.key, retry.key);
+  assert.equal(replacement.key, studyAttempt(cut, [two, one]).key);
+  const pending = { id: "current", status: "queued", discarded: false };
+  assert.deepEqual(studyAttempt(cut, [pending, one, two]), { ...replacement, existing: pending });
 });

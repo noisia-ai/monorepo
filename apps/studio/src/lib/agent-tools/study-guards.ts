@@ -1,6 +1,6 @@
 import type { Reader } from "../study-preview/publication";
 import { visibleProse } from "../study-preview/evidence";
-import { check } from "./contract";
+import { check, digest } from "./contract";
 import type { StudyAnswer, StudyCall } from "./studies";
 import type { StudyMemory } from "./study-service";
 
@@ -55,4 +55,21 @@ export function consumeStudyQuote(
     "requiere_envio",
   );
   delete m.price;
+}
+
+// Two starts against one quote have the same key. A canceled/discarded
+// predecessor changes the attempt even if the whole cut stays identical.
+export function studyAttempt<T extends { id: string; status: string; discarded: boolean }>(
+  scope: unknown[],
+  matches: T[],
+) {
+  const ended = (row: T) => row.status === "canceled" || row.discarded;
+  const previous = matches
+    .filter(ended)
+    .map((v) => v.id)
+    .sort();
+  return {
+    existing: matches.find((row) => !ended(row)),
+    key: digest(previous.length ? [...scope, previous] : scope),
+  };
 }

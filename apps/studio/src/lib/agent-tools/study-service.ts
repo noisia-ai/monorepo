@@ -29,7 +29,7 @@ import { renderStudy, resolveStudyTheme } from "../study-preview/render";
 import { present } from "../study-preview/publication";
 import type { Language } from "../study-preview/example";
 import { check, digest } from "./contract";
-import { readPage, consumeStudyQuote } from "./study-guards";
+import { readPage, consumeStudyQuote, studyAttempt } from "./study-guards";
 import { studyIntent } from "./study-intent";
 import type { StudyAnswer, StudyCall } from "./studies";
 
@@ -95,14 +95,17 @@ async function planFor(s: PublicationScope, request: Request) {
     String(answers.decision ?? "")
       .trim()
       .slice(0, 600) || questions[0]!;
-  const existing = context.studies.find(
+  const matches = context.studies.filter(
     (v) =>
       v.brief === chosen.id &&
       v.revision === revision &&
       v.subject.name.toLocaleLowerCase() === name.toLocaleLowerCase() &&
       isDeepStrictEqual({ ...v.subject, name }, subject),
   );
-  const key = digest([s.workspace, context.identity, chosen.id, revision, subject, recipe.version]);
+  const { existing, key } = studyAttempt(
+    [s.workspace, context.identity, chosen.id, revision, subject, recipe.version],
+    matches,
+  );
   return { subject, brief: chosen.id, revision, existing, key, map: context.map, objective, questions };
 }
 

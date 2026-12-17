@@ -146,18 +146,17 @@ export function studyAgentContext(pool: Database, s: PublicationScope) {
         brief: string;
         revision: number;
         status: string;
-        step: string;
+        discarded: boolean;
       }>(
         `
-      SELECT s.id,s.subject,e.id brief,l.brief_revision revision,s.status,s.step FROM signal_studies s
+      SELECT s.id,s.subject,e.id brief,l.brief_revision revision,s.status,s.receipt ? 'discarded' AS discarded FROM signal_studies s
       JOIN signal_listening_configurations c ON c.id=s.configuration_id AND c.workspace_id=s.workspace_id
       JOIN brand_engagement_studies l ON l.study_id=s.id
       JOIN brand_engagements e ON e.id=l.engagement_id AND e.brand_id=$2 AND e.status<>'archived'
       WHERE s.workspace_id=$1 AND s.base_map_id=$3 AND s.methodology ? 'author'
         AND s.cut=$4::jsonb AND s.lexicon_revision=$5 AND c.configuration_digest=$6
         AND s.methodology->>'version'=$7 AND s.methodology->>'key'=$8
-        AND NOT s.receipt ? 'discarded' AND s.status<>'canceled'
-      ORDER BY s.created_at DESC`,
+      ORDER BY s.created_at DESC,s.id`,
         [
           s.workspace,
           s.brand,
