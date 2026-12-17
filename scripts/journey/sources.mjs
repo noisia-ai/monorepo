@@ -11,7 +11,10 @@ function rows(run, source, day) {
     platform: manual ? "instagram" : "facebook",
     type: "post",
     published: day + "T12:" + String(i).padStart(2, "0") + ":00Z",
-    text: (manual ? "Rival " : "Demo ") + run + (i % 2 ? " delivery" : " service") + " observation " + i,
+    url: "https://posts.example.invalid/" + source + "/" + run + "/" + i,
+    text: (manual ? "Rival " : "Demo ") + run + (i % 2 ? " delivery" : " service") + " observation " + i +
+      (i % 2 ? (i < 14 ? " arrived early so I will order again" : " arrived late so I stopped ordering")
+       : (i < 6 ? " answered quickly so I will order again" : " left me waiting so I stopped ordering")),
   }));
 }
 
@@ -101,8 +104,8 @@ export async function sources(team, db, scope, base, run) {
   const dialog = page.getByRole("dialog");
   await dialog.getByText("Import into Rival " + run).waitFor();
   const csv = [
-    "id,Content of posts,Created,Platform",
-    ...rows(run, "file", day).map((r) => [r.id, r.text, r.published, r.platform].join(",")),
+    "id,Content of posts,Created,Platform,Link to the source",
+    ...rows(run, "file", day).map((r) => [r.id, r.text, r.published, r.platform, r.url].join(",")),
     "",
   ].join("\n");
   await dialog

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { actor, grantClients } from "./actors.mjs";
 import { session, onboarding, brief, readBrief, listening, online } from "./browser.mjs";
 import { size, sources } from "./sources.mjs";
+import { guided } from "./guided.mjs";
 import { classify } from "./engine.mjs";
 
 export async function journey(db, browser, origin, width, dir, output) {
@@ -21,7 +22,7 @@ export async function journey(db, browser, origin, width, dir, output) {
     const scope = await grantClients(db, run, slug);
     for (const client of clients) await client.visit("/new/brand", "404", "01-denied");
     log("1 brand");
-    const links = await brief(team, base, run);
+    const {links, engagement} = await brief(team, base, run);
     for (const client of clients) {
       await client.visit(base + "/briefs", "404", "02-private");
       await readBrief(client, links, run);
@@ -56,6 +57,9 @@ export async function journey(db, browser, origin, width, dir, output) {
       await listening(who, base, run, 2 * size);
       log("6 " + who.role);
     }
+    const study = await guided(db, team, base, engagement, run);
+    for (const client of clients) client.denied.push(study.id, ...Object.values(study.state.runs));
+    log("7 guided study");
     await online(team, clients, base, run);
     for (const who of actors) await who.verify();
     log("7 study and withdrawal");
