@@ -1,5 +1,4 @@
 import { revalidatePath } from "next/cache";
-import { getTranslations } from "next-intl/server";
 import { pendingSourceApproval, retryApprovedSourcesV1 } from "@noisia/db";
 import { clientPause } from "@noisia/db/study-agent";
 import { requireBrandSection } from "@/lib/auth/app-guards";
@@ -12,8 +11,7 @@ import {
   proposeApprovedSources,
 } from "@/lib/agent-tools/approved-sources";
 import { sourcePause } from "@/lib/agent-tools/brand-skills";
-import { UiButton } from "./ui/UiButton";
-import { UiNotice } from "./ui/UiFeedback";
+import { ContinueAgentNotice } from "./ContinueAgentNotice";
 
 type Feature = "connectors" | "questions";
 
@@ -68,7 +66,6 @@ async function current(slug: string, feature: Feature) {
 export async function AgentContinuation({ slug, feature }: { slug: string; feature: Feature }) {
   const expected = (await current(slug, feature).catch(() => undefined))?.pause;
   if (!expected) return null;
-  const t = await getTranslations("BrandQuestions");
   async function resume() {
     "use server";
     const next = await current(slug, feature);
@@ -77,10 +74,7 @@ export async function AgentContinuation({ slug, feature }: { slug: string; featu
   }
   return (
     <form action={resume}>
-      <UiNotice tone="warning">
-        {t(feature === "questions" ? "clientPause" : "sourcePause")}{" "}
-        <UiButton type="submit">{t("continue")}</UiButton>
-      </UiNotice>
+      <ContinueAgentNotice feature={feature} />
     </form>
   );
 }
