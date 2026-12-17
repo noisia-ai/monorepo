@@ -1,4 +1,4 @@
-import { memoryFor } from "@noisia/db/agent-platform";
+import { sourceThread, sourceTurn } from "./source-session";
 import { studyJournal } from "@noisia/db/study-agent";
 import { pool } from "@/lib/db";
 import { z } from "zod";
@@ -31,6 +31,7 @@ async function runSkill(
     language?: string;
     role: string;
     revision?: number;
+    engagement?: string;
   },
 ) {
   check(
@@ -42,25 +43,26 @@ async function runSkill(
   const config = managedSettings(!s.team ? "cliente" : sources ? "fuentes" : "analista");
   const store = s.team ? await teamStore(s) : null;
   const profile = sources
-    ? sourceProfile(config, s, store, input.key)
+    ? digest([config, feature, store, input.key])
     : digest([config, feature, s, input.role, store, input.language]);
-  const storage = studyJournal(pool, { ...s, skill: feature }, profile);
+  const storage = studyJournal(pool, {
+    ...s, skill: feature,
+    source: sources ? { engagement: input.engagement!, revision: input.revision! } : undefined,
+  }, sources ? input.key : profile);
   const client = managedClient();
   const before = (await storage.read()).data as Snapshot | undefined;
-  if (sources && input.sourcePause) {
-    check(before?.paused && before.pausedAt === input.sourcePause, "revision_cambio");
-  }
-  const resume =
+  const source = sources ? sourceTurn(input.key, before, input.sourcePause) : undefined;
+  const resume = source ? source.resume :
     before?.pausedAt && before.paused && (s.team ? input.resume : before.approvedPause === before.pausedAt);
-  let key = input.key;
+  let key = source?.key ?? input.key;
   // Follow the already reserved continuation on redelivery, even when the
   // first turn still has its permanent "paused" outcome.
-  while (before?.attempts?.[digest(key)]?.final?.estado === "pausa") {
+  while (!sources && before?.attempts?.[digest(key)]?.final?.estado === "pausa") {
     const next = digest([input.key, digest(key)]);
     if (!before.attempts[digest(next)]) break;
     key = next;
   }
-  if (resume) key = digest([input.key, before!.pausedAt]);
+  if (!sources && resume) key = digest([input.key, before!.pausedAt]);
   const turn = digest(key);
   const result = await managedTurn({
     key,
@@ -139,25 +141,11 @@ export async function planQuestion(scope: Scope, r: RequestData): Promise<Planni
   };
 }
 
-function sourceProfile(
-  config: ReturnType<typeof managedSettings>,
-  s: PublicationScope,
-  store: string | null,
-  key: string,
-) {
-  return digest([config, "connectors", s, "team", store, undefined, key]);
-}
-
 export async function sourcePause(s: PublicationScope, engagement: string, revision: number) {
   if (!s.team) return;
-  // Rendering the imports page must never allocate a memory or start a session.
-  const store = (await memoryFor(pool, s)).remote_id;
-  if (!store) return;
-  const profile = sourceProfile(managedSettings("fuentes"), s, store, digest([engagement, revision]));
-  const before = (await studyJournal(pool, { ...s, skill: "connectors" }, profile).read()).data as
-    | Snapshot
-    | undefined;
-  return before?.paused ? before.pausedAt : undefined;
+  const key = sourceThread(s.brand, engagement, revision);
+  const before = (await studyJournal(pool, { ...s, skill: "connectors", source: { engagement, revision } }, key).read()).data as Snapshot | undefined;
+  return sourceTurn(key, before).token;
 }
 
 export async function proposeSources(
@@ -167,7 +155,8 @@ export async function proposeSources(
   pause?: string,
 ) {
   const result = await runSkill(s, "connectors", {
-    key: digest([engagement, revision]),
+    key: sourceThread(s.brand, engagement, revision),
+    engagement,
     message: "Prepare approved sources",
     sourcePause: pause,
     resume: !!pause,

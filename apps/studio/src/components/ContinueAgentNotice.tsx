@@ -6,10 +6,12 @@ import { UiButton } from "./ui/UiButton";
 import { UiNotice } from "./ui/UiFeedback";
 
 export function ContinueAgentNotice({
+  retry,
   feature,
   cents,
   resume,
 }: {
+  retry?: boolean;
   resume: () => Promise<boolean>;
   cents: number;
   feature: "connectors" | "questions";
@@ -40,10 +42,10 @@ export function ContinueAgentNotice({
   if (done) return null;
   return (
     <UiNotice tone="warning">
-      {t(feature === "questions" ? "clientPause" : "sourcePause")}{" "}
+      {t(feature === "questions" ? "clientPause" : retry ? "sourceEmpty" : "sourcePause")}{" "}
       {t("stepEstimate", { amount: (cents / 100).toFixed(2) })} {failed ? t("resumeError") : null}{" "}
       <UiButton onClick={() => void send()} busy={pending}>
-        {t("continue")}
+        {t(retry ? "sourceRetry" : "continue")}
       </UiButton>
     </UiNotice>
   );

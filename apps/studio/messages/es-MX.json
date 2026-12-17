@@ -6914,6 +6914,8 @@
     "sourceEstimate": "Si hace falta preparar fuentes, el costo estimado es de hasta USD {amount}.",
     "stepEstimate": "El costo estimado de este paso es de hasta USD {amount}.",
     "clientPause": "Una pregunta del cliente está en pausa.",
+    "sourceEmpty": "El agente no propuso fuentes para este brief.",
+    "sourceRetry": "Volver a intentar",
     "sourcePause": "La preparación de fuentes del brief aprobado está en pausa.",
     "topicLink": "Explorar el tópico",
     "title": "Pregunta sobre esta marca",

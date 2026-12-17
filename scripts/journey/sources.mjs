@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID, randomBytes } from "node:crypto";
 import * as connector from "../../infrastructure/db/signal-connectors.ts";
 import { refreshStudioMap } from "../../infrastructure/db/signal-workspace-topics-serving.ts";
+import { actor } from "./actors.mjs";
+import { studyJournal } from "../../infrastructure/db/study-agent.ts";
 import { until } from "./browser.mjs";
 
 export const size = 20;
@@ -94,6 +96,12 @@ export async function sources(team, db, scope, base, run) {
   await visit(base + "/sources/imports", "Imports","03-paused");
   const paused=main.getByText(/Preparing sources from the approved brief is paused/);
   await paused.waitFor();
+  const other = await actor(db,run+"-second","team");
+  const source = (await db.query(`SELECT e.id engagement,e.approved_revision revision
+    FROM brand_engagements e WHERE e.brand_id=$1 AND e.status='approved'`,[scope.brand])).rows[0];
+  const contender = studyJournal(db, {...scope,actor:other,team:true,skill:"connectors",source}, "f".repeat(64));
+  assert.equal((await contender.read()).data, undefined);
+  await assert.rejects(contender.save("0", {}, null), /source_already_claimed/);
   await press(paused.getByRole("button",{name:"Continue",exact:true}));
   await until(async()=>{
     const result=await db.query(`SELECT FROM study_agent_sessions WHERE workspace_id=$1 AND feature='connectors' AND journal->>'paused' IS NULL AND journal->'tools' ? 'prepare'`,[scope.workspace]);
