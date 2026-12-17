@@ -129,6 +129,6 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string,
     await step(args.idempotency_key, "prepare", "paused");
     return true;
   }
-  await action("message", [{ author: "agent", kind: "message", payload: { text: answer.mensaje } }]);
+  if (answer.mensaje) await action("message", [{ author: "agent", kind: "message", payload: { text: answer.mensaje } }]);
   return answer.estado === "pista";
 }

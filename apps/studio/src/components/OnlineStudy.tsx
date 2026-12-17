@@ -76,13 +76,14 @@ export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boo
   const current=reader?.pages[index];
 
   async function submit(cmd:StudyCommand){
-    setBusy(true);say(null);setLink("");
+    setBusy(true);say(null);
     try{
       const result=await act(cmd);
       if(!result){say("error");return;}
       if(result.kind==="failure"){say(result.reason);return;}
       if(result.kind==="link")setLink(window.location.origin+window.location.pathname+"#"+result.token);
-      if(cmd.op==="revoke")say("revoked");
+      if(result.kind==="done" && (cmd.op==="withdraw" || cmd.op==="revoke" || cmd.op==="publish"))setLink("");
+      if(cmd.op==="revoke" && result.kind==="done")say("revoked");
       if(result.kind==="download"){
         const bytes=Uint8Array.from(atob(result.file),c=>c.charCodeAt(0));
         const type=result.format==="pptx"?"application/vnd.openxmlformats-officedocument.presentationml.presentation":"application/pdf";

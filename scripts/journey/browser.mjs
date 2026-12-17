@@ -189,7 +189,7 @@ export async function onboarding(team, run) {
   await page.locator("#onboarding-reply").fill(name);
   await press(page.locator("form:has(#onboarding-reply) button[type=submit]"));
   await page
-    .getByText(/Revisa la identidad de la marca/)
+    .getByText(/Review the brand identity/)
     .first()
     .waitFor();
   const card = page.getByRole("form", { name: "Who the brand is" });
@@ -460,6 +460,22 @@ export async function online(team, clients, base, run, db, scope, study) {
     const url = new URL(await page.evaluate(() => window.copied));
     assert.equal(url.origin + url.pathname, page.url());
     assert.ok(url.hash.length > 1);
+    // A failed revoke must leave the existing, still-valid link copyable.
+    const recipient = client.role + "-" + run + "@example.invalid";
+    const changed = await db.query("UPDATE users SET email=$2 WHERE email=$1 RETURNING id",
+      [recipient, "moved-" + recipient]);
+    assert.equal(changed.rowCount, 1);
+    try {
+      await press(button("Revoke link"));
+      await main.getByText("The study could not be opened.", { exact: true }).waitFor();
+    } finally {
+      await db.query("UPDATE users SET email=$2 WHERE id=$1", [changed.rows[0].id, recipient]);
+    }
+    await page.evaluate(() => { window.copied = null; });
+    await press(button("Copy link"));
+    await until(() => page.evaluate(() => !!window.copied), "lost recipient link");
+    assert.equal(await page.evaluate(() => window.copied), url.href);
+    await team.snap("07-revoke-failed-" + client.role);
     links.set(client, url.pathname + url.hash);
   }
   const open = async (client, link, allowed, label) => {

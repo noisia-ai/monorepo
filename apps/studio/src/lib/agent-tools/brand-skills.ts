@@ -1,3 +1,4 @@
+import {teamProse,readerProse} from "./conversation-prose";
 import { sourceThread, sourceTurn } from "./source-session";
 import { studyJournal } from "@noisia/db/study-agent";
 import { pool } from "@/lib/db";
@@ -17,7 +18,7 @@ type Snapshot = {
   paused?: boolean;
   approvedPause?: string;
   tools?: ToolMemory;
-  attempts?: Record<string, { openingCents?: string | null; final?: { estado: string } }>;
+  attempts?: Record<string, { openingCents?: string | null; final?: { estado: string; mensaje?:string } }>;
   receipts?: Record<string, string | null>;
 };
 async function runSkill(
@@ -114,13 +115,13 @@ async function runSkill(
     },
   });
   const saved = (await storage.read()).data as Snapshot;
-  return { paused: result.estado === "pausa", saved, turn };
+  return { paused: result.estado === "pausa", saved, turn, prose:result.estado==="pausa"?"":result.mensaje };
 }
 
 export async function planQuestion(scope: Scope, r: RequestData): Promise<Planning> {
   const { workspace, organization, brand, actor } = scope;
   const s = { workspace, organization, brand, actor: actor.id, team: actor.userType === "noisia_internal" };
-  const { paused, saved, turn } = await runSkill(s, "questions", {
+  const { paused, saved, turn, prose } = await runSkill(s, "questions", {
     key: r.key,
     message: r.question,
     language: r.language,
@@ -136,6 +137,7 @@ export async function planQuestion(scope: Scope, r: RequestData): Promise<Planni
     : undefined;
   return {
     state: "ready",
+    prose:s.team?teamProse(prose):readerProse(prose,r.language,"questions"),
     plan: plan.parse({ ...answer.plan, term: r.question.slice(start!, start! + length!) }),
     ...(billing ? { billing } : {}),
   };
@@ -146,7 +148,9 @@ export async function sourcePause(s: PublicationScope, engagement: string, revis
   const key = sourceThread(s.brand, engagement, revision);
   const before = (await studyJournal(pool, { ...s, skill: "connectors", source: { engagement, revision } }, key).read()).data as Snapshot | undefined;
   const latest = sourceTurn(key, before);
-  return latest.token ?? (before?.tools?.prepare === digest(latest.key) ? "prepared" : undefined);
+  const turn=digest(latest.key);
+  if(latest.token)return latest.token;
+  if(before?.tools?.prepare===turn)return {prose:teamProse(before.attempts?.[turn]?.final?.mensaje??"")};
 }
 
 export async function proposeSources(

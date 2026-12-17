@@ -30,7 +30,7 @@ export default async function Page({params}:{params:Promise<{slug:string}>}){
   if(await studyChatEnabled(s)){
     try{budget=managedSettings(team?"estudio":"cliente").cents;}catch{/* Missing configuration does not disable the reader. */}
   }
-  const pause=budget && team?await clientPause(pool,s):null;
+  const pause=budget && team?await clientPause(pool,s).catch(()=>null):null;
   async function ready(){
     "use server";
     const {s:current}=await scope(slug);
@@ -39,7 +39,7 @@ export default async function Page({params}:{params:Promise<{slug:string}>}){
   async function release(){
     "use server";
     const {s:current}=await scope(slug);
-    if(pause && current.team && await studyChatEnabled(current)){
+    if(pause && current.team && await studyChatEnabled(current) && managedSettings("cliente").cents===budget){
       await clientPause(pool,current,pause);
       revalidatePath(`/brands/${slug}/studies/online`);
     }

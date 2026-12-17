@@ -42,7 +42,7 @@ export type StudyMemory = {
   head?: string;
   price?: { amount?:number; action: Action; bound: string; turn: string; expires: number };
   verified?: string;
-  result?: { turn: string; answer: StudyAnswer; steps: string[] };
+  result?: { turn: string; answer: StudyAnswer; cards?:StudyAnswer[]; steps: string[] };
 };
 type Input = {
   scope: PublicationScope;

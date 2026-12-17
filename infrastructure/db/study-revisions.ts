@@ -10,9 +10,9 @@ import type {PublicationScope} from "./study-publication";
 
 type Database=Pick<Pool,"connect">;
 type Language="en-US"|"es-MX";
-export async function authorized(db:PoolClient,s:PublicationScope,paid=false){
+export async function authorized(db:PoolClient,s:PublicationScope,paid=false,lock=true){
   const rights=await loadSignalWorkspaceCapabilitiesStoreV1({queryable:db,workspace_id:s.workspace,
-    actor_user_id:s.actor,lock_authority:true});
+    actor_user_id:s.actor,lock_authority:lock});
   if(!rights.can_view || (paid && !rights.can_request_processing))return false;
   return !!(await db.query(`SELECT FROM signal_workspaces w
     JOIN brands b ON w.brand_id=b.id AND b.organization_id=w.organization_id

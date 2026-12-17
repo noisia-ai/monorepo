@@ -72,3 +72,4 @@ export function SourceProgress({ changed }: { changed: () => Promise<boolean> })
   }, [changed, router]);
   return <UiNotice>{t(pending ? "sourceChecking" : "sourceWaiting")}</UiNotice>;
 }
+export { UiMessage } from "./ui/UiFeedback";

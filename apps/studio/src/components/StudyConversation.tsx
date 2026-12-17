@@ -1,4 +1,5 @@
 "use client";
+import { UiQuote } from "./ui/UiQuote";
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { StudyReply } from "@/lib/agent-tools/study-chat";
@@ -81,6 +82,11 @@ export function StudyConversation({
           {answer.steps.map((step, i) => (
             <UiStep key={i} state="done" title={t("steps." + step)} />
           ))}
+          {answer.prose && <UiMessage author="agent">{answer.prose}</UiMessage>}
+          {answer.cards?.map((card,index)=>card.estado==="literal" ?
+            <UiStack key={index}>{card.texto.split("\n").map((line,i)=>
+              <UiQuote key={i} source={t("steps.verbatims")} href={card.referencias?.[i]}>{line}</UiQuote>)}</UiStack>
+            : <UiNotice key={index}>{card.texto}</UiNotice>)}
           <UiMessage author="agent">
             {answer.text + (answer.revision ? " · " + t("revision", { n: answer.revision }) : "")}
           </UiMessage>
