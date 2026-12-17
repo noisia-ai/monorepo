@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
   SIGNAL_STUDY_AGENT_TEMPLATE_V1 as recipe,
@@ -49,16 +50,25 @@ async function scoped<T>(pool: Database, s: Scope, run: (db: PoolClient) => Prom
 }
 
 export function studyJournal(pool: Database, s: Scope, thread: string) {
+  // Sources contain only a typed proposal. This is the sole shared skill.
+  // A caller-selected thread cannot grant access to another operator's chat.
+  const shared=s.skill==="connectors" && !!s.source && thread===createHash("sha256")
+    .update(JSON.stringify(["approved-sources",s.brand,s.source.engagement,s.source.revision])).digest("hex");
   const args = [s.workspace, s.organization, s.brand, s.actor, thread,s.skill??"studies"];
   return {
     authorize: () => scoped(pool, s, async () => {}),
     read: () =>
       scoped(pool, s, async (db) => {
+        if(shared && s.source){
+          const approval=await approvedSourceContext(db,{...s.source,brand:s.brand,actor:s.actor});
+          if(!approval || approval.workspace!==s.workspace || approval.organization!==s.organization)
+            throw Error("source_approval_changed");
+        }
         const row = (
           await db.query(
             `SELECT revision::text,journal FROM study_agent_sessions
-        WHERE workspace_id=$1 AND organization_id=$2 AND brand_id=$3 AND actor_id=$4 AND thread=$5 AND feature=$6`,
-            args,
+        WHERE workspace_id=$1 AND organization_id=$2 AND brand_id=$3 AND (actor_id=$4 OR $7::boolean) AND thread=$5 AND feature=$6`,
+            [...args,shared],
           )
         ).rows[0];
         return { revision: String(row?.revision ?? 0), data: row?.journal as unknown };
@@ -71,6 +81,17 @@ export function studyJournal(pool: Database, s: Scope, thread: string) {
           const approval = await approvedSourceContext(db, { ...s.source, brand:s.brand, actor:s.actor });
           if (!approval || approval.workspace !== s.workspace || approval.organization !== s.organization)
             throw Error("source_approval_changed");
+          if(shared && revision!=="0"){
+            // Keep the remote session and its original ceiling. Hand off the
+            // actor only if the exact previously observed revision still wins.
+            const updated=await db.query(`UPDATE study_agent_sessions SET actor_id=$4,
+              revision=revision+1,journal=$8::jsonb,remote_id=$9,updated_at=clock_timestamp()
+              WHERE workspace_id=$1 AND organization_id=$2 AND brand_id=$3 AND thread=$5 AND feature=$6
+              AND revision=$7 AND (remote_id IS NULL OR remote_id=$9) RETURNING revision::text`,
+              [...args,revision,JSON.stringify(data),remote]);
+            if(updated.rowCount!==1)throw Error("study_session_changed");
+            return String(updated.rows[0].revision);
+          }
           if (revision === "0") {
             const claim = await db.query(`UPDATE onboarding_agent_sessions
               SET journal=jsonb_set(journal,'{sourceClaim}',to_jsonb($2::int)), revision=revision+1

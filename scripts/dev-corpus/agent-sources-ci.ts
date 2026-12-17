@@ -2,7 +2,7 @@ import {randomUUID} from "node:crypto";
 import assert from "node:assert/strict";
 import {withBrandContextSyntheticRollbackV1} from "../../infrastructure/db/migrations/signal-brand-context.rollback.fixture";
 import {seed,processingBatch,sha} from "../../infrastructure/db/migrations/signal-import-finalization.synthetic.fixture";
-import {createBrandEngagementV1,approveBrandEngagementBriefV1,reviewManagedBrief} from "../../infrastructure/db/brand-engagements";
+import {createBrandEngagementV1,approveBrandEngagementBriefV1,retryApprovedSourcesV1,reviewManagedBrief} from "../../infrastructure/db/brand-engagements";
 import {openBrandOnboardingConversationV1,appendBrandOnboardingEventsV1,
   linkBrandOnboardingConversationWithClientV1} from "../../infrastructure/db/brand-onboarding-conversations";
 import {onboardingJournal} from "../../infrastructure/db/onboarding-agent";
@@ -55,10 +55,11 @@ async function main(){
         assert.equal(await review(engagement.id),brand);
         assert.equal((await db.query("SELECT engagement_id FROM brand_onboarding_conversations WHERE id=$1",[stale])).rows[0].engagement_id,null);
         await assert.rejects(review(second.id),/engagement_not_found/);
-        const approve=()=>approveBrandEngagementBriefV1({...request,database,engagement_id:engagement.id,
+        const approve=()=>retryApprovedSourcesV1({...request,database,engagement_id:engagement.id,
           revision:1,prepareSources:prepareApprovedSources});
+        await approveBrandEngagementBriefV1({...request,database,engagement_id:engagement.id,revision:1});
         let tries=0;
-        await approveBrandEngagementBriefV1({...request,database,engagement_id:engagement.id,revision:1,
+        await retryApprovedSourcesV1({...request,database,engagement_id:engagement.id,revision:1,
           prepareSources:async()=>{tries++;throw Error("temporary");}});
         assert.equal(tries,2);
         assert.equal((await db.query("SELECT status FROM brand_engagements WHERE id=$1",[engagement.id])).rows[0].status,"approved");
@@ -76,7 +77,7 @@ async function main(){
             rights:{storage_and_analysis:true,external_ai_processing:false,retention_until:null}}});
         await db.query("COMMIT");
         assert.ok(await approvedQueryTarget(db,workspace,authority.timezone));
-        await approveBrandEngagementBriefV1({...request,database,engagement_id:engagement.id,revision:1,
+        await retryApprovedSourcesV1({...request,database,engagement_id:engagement.id,revision:1,
           prepareSources:async(client,scope)=>{
             if(++tries===3)throw Error("retry");
             await prepareApprovedSources(client,scope).catch(error=>{

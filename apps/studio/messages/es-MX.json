@@ -87,6 +87,7 @@
     }
   },
   "ConnectorStatus": {
+    "planReady": "Plan de fuentes preparado.",
     "retry": "Reintentar",
     "overlap": "La consulta vuelve a cubrir hasta 48 horas para recuperar menciones tardías. Cada ID cuenta una sola vez.",
     "title": "Captura por espacio",
@@ -6916,6 +6917,8 @@
     "clientPause": "Una pregunta del cliente está en pausa.",
     "sourceEmpty": "El agente no propuso fuentes para este brief.",
     "sourceRetry": "Volver a intentar",
+    "sourceChecking": "Consultando el plan de fuentes…",
+    "sourceWaiting": "Aún no hay un plan nuevo. Actualiza para revisarlo.",
     "sourcePause": "La preparación de fuentes del brief aprobado está en pausa.",
     "topicLink": "Explorar el tópico",
     "title": "Pregunta sobre esta marca",

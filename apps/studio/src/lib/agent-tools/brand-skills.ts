@@ -145,7 +145,8 @@ export async function sourcePause(s: PublicationScope, engagement: string, revis
   if (!s.team) return;
   const key = sourceThread(s.brand, engagement, revision);
   const before = (await studyJournal(pool, { ...s, skill: "connectors", source: { engagement, revision } }, key).read()).data as Snapshot | undefined;
-  return sourceTurn(key, before).token;
+  const latest = sourceTurn(key, before);
+  return latest.token ?? (before?.tools?.prepare === digest(latest.key) ? "prepared" : undefined);
 }
 
 export async function proposeSources(
