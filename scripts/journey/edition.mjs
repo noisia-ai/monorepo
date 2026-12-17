@@ -215,9 +215,23 @@ export async function readEdition(client,edition){
   const at=i=>main.getByText(i+" of "+edition.pages.length,{exact:true}).waitFor();
   const phone=page.viewportSize().width===390;
   await at(1);
-  await page.locator(".ui-presentation").evaluate(el=>el.scrollIntoView({block:"center"}));
+  // The parent renders its page counter before the sandbox has laid out
+  // its slides. Wait for the first painted cover, including the fonts and
+  // the reader adapter, before switching an entire deck to grid layout.
+  await page.locator(".ui-presentation").evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  const stage = deck.locator(".stage");
+  await stage.evaluate(async el => {
+    await document.fonts.ready;
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    if (!el.clientHeight || !el.clientWidth || !el.querySelector(".canvas")?.style.getPropertyValue("--reader-scale"))
+      throw Error("reader_layout_missing");
+  });
+  assert.equal(await slides.count(),edition.pages.length);
+  const start = Date.now();
   await press(button("Thumbnails"));
+  await button("Read slides").waitFor();
   await deck.locator("deck-stage[data-grid]").waitFor();
+  console.log("Thumbnail grid visible",client.role,Date.now()-start,"ms");
   await snap("07-thumbnails");
   if(phone)await slides.nth(3).tap();else await slides.nth(3).click();
   await at(4);
