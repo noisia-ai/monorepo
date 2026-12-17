@@ -181,9 +181,9 @@ test("a purity answer is stored and charged once, before it is used", async () =
     { id: "c1", lease_token: "t1" }, { id: "r2" }, "purity_abc", { output: { verdicts: [] }, cost_micro_usd: 1200 }, 1200); };
   await charge();
   stored = 0; await charge();
-  const charges = db.sent.filter(item => item.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd"));
+  const charges = db.sent.filter(item => item.sql.includes("UPDATE signal_listening_cycles SET spent_micro_usd"));
   assert.equal(charges.length, 1, "a repeated record finds the answer stored and does not charge it again");
-  assert.deepEqual(charges[0]!.params, ["c1", 1200]);
+  assert.deepEqual(charges[0]!.params, ["c1", 1200, "purity:r2:purity_abc", null, null, 1200]);
   assert.match(db.sent.find(item => item.sql.includes("purity_answers"))!.sql, /NOT COALESCE\(review->'purity_answers','\{\}'::jsonb\) \? \$2::text/u);
 });
 
@@ -218,13 +218,13 @@ test("a purity call charges its reserve when it begins and settles it to its cos
   assert.equal(await begin(), 1);
   const update = db.sent.find(item => item.sql.includes("purity_attempts"))!;
   assert.match(update.sql, /COALESCE\(\(review->'purity_attempts'->>\$2::text\)::int,0\)<\$3::int AND NOT COALESCE\(review->'purity_answers','\{\}'::jsonb\) \? \$2::text/u);
-  assert.deepEqual(db.sent.filter(item => item.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")).map(item => item.params), [["c1", 250_000]]);
+  assert.deepEqual(db.sent.filter(item => item.sql.includes("UPDATE signal_listening_cycles SET spent_micro_usd")).map(item => item.params), [["c1", 250_000]]);
   attempts = null;
   assert.equal(await begin(), null, "out of attempts, or already answered");
-  assert.equal(db.sent.filter(item => item.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")).length, 1, "and nothing more is charged");
+  assert.equal(db.sent.filter(item => item.sql.includes("UPDATE signal_listening_cycles SET spent_micro_usd")).length, 1, "and nothing more is charged");
   // The answer settles the reserve to what the call cost.
   await recordSignalListeningPurityAnswerV1(db.database, { id: "c1", lease_token: "t1" }, { id: "r2" }, "purity_abc", { cost_micro_usd: 1200 }, 1200, 250_000);
-  assert.deepEqual(db.sent.filter(item => item.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")).at(-1)!.params, ["c1", 1200 - 250_000]);
+  assert.deepEqual(db.sent.filter(item => item.sql.includes("UPDATE signal_listening_cycles SET spent_micro_usd")).at(-1)!.params, ["c1", 1200 - 250_000, "purity:r2:purity_abc", null, 250_000, 1200]);
 });
 
 test("a round whose budget has no room to judge what it places asks no orphan to choose a topic", async () => {

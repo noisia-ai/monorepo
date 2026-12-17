@@ -40,7 +40,7 @@ test("received counts do not become analyzed or Signal-ready, and missing measur
   for (const locale of ["es-MX", "en-US"]) {
     const markup = await render(locale, <><AdminCorpusSummaryStrip corpus={corpusFixture} /><AdminCorpusProgress corpus={corpusFixture} analysis={analysisFixture} brandId="brand" workspaceSlug="example" /></>);
     assert.match(markup, /7,396/u); assert.match(markup, /9,131/u); assert.match(markup, /32.*357/u);
-    assert.match(markup, locale === "es-MX" ? /permiso de gasto.*venció/u : /Spending authorization.*expired/u);
+    assert.match(markup, locale === "es-MX" ? /El acceso venció/u : /Access expired/u);
     assert.doesNotMatch(markup, /Sin bloqueos|No blockers|Menciones gobernadas|Governed mentions/u);
     assert.match(markup, /\/go\/brand\/brand\/topics/u); assert.match(markup, /\/signal\/example\/topics-narratives/u);
     const unavailable = await render(locale, <AdminCorpusReceipt corpus={{ ...corpusFixture, received_unique_roots: null, measurement_state: "unavailable", accepted_files: 0, unmeasured_sources: 1 }} />);

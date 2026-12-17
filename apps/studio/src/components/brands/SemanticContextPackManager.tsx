@@ -67,15 +67,7 @@ type ReviewSummaryResponse = {
 
 type Preflight = {
   generation_key: string;
-  provider: {
-    key: string;
-    model: string;
-    model_version: string;
-    pricing_version: string;
-    pricing_unit: "usd_per_million_tokens";
-    input_usd_per_million_tokens: string;
-    output_usd_per_million_tokens: string;
-  };
+  provider: { model: string };
   maximum_provider_calls: 1;
   maximum_proposals: number;
   capacity: {
@@ -178,26 +170,6 @@ const terminalRunStates = new Set<ProposalRun["status"]>(["completed", "failed",
 
 function idempotencyKey(action: string) {
   return `semantic-context:${action}:${crypto.randomUUID()}`;
-}
-
-function microUsd(value: string | null | undefined) {
-  if (!value || !/^\d+$/u.test(value)) return "USD —";
-  const amount = BigInt(value);
-  const whole = amount / 1_000_000n;
-  const decimal = (amount % 1_000_000n).toString().padStart(6, "0").replace(/0+$/u, "");
-  return `USD ${whole.toString()}${decimal ? `.${decimal}` : ""}`;
-}
-
-export function formatSignalSemanticContextUsdPerMillionTokensV1(value: string, locale: string) {
-  const amount = Number(value);
-  if (!Number.isFinite(amount) || amount < 0) return "USD —";
-  return new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency: "USD",
-    currencyDisplay: "code",
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 6
-  }).format(amount);
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -789,28 +761,6 @@ export function SemanticContextPackManager({ workspaceId, allowProcessingAuthori
                     />
                   </>
                 ) : null}
-                <PreflightRow
-                  label={t("generation.pricingVersion")}
-                  value={preflight.provider.pricing_version}
-                />
-                <PreflightRow
-                  label={t("generation.inputRate")}
-                  value={t("generation.perMillionTokens", {
-                    rate: formatSignalSemanticContextUsdPerMillionTokensV1(
-                      preflight.provider.input_usd_per_million_tokens,
-                      locale,
-                    ),
-                  })}
-                />
-                <PreflightRow
-                  label={t("generation.outputRate")}
-                  value={t("generation.perMillionTokens", {
-                    rate: formatSignalSemanticContextUsdPerMillionTokensV1(
-                      preflight.provider.output_usd_per_million_tokens,
-                      locale,
-                    ),
-                  })}
-                />
                 <PreflightRow
                   label={t("generation.runtime")}
                   value={

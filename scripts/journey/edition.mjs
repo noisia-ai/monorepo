@@ -57,9 +57,11 @@ export async function publish(team,db,scope,study){
   await snap("07-author-estimate");
   const jobs=async()=> (await db.query(`SELECT status,spent_micro_usd::int spent FROM study_writing_jobs
     WHERE workspace_id=$1 AND study_id=$2 ORDER BY attempt`,[s.workspace,study.id])).rows;
-  for(const [i,message] of [/refused before billing/,/did not meet the study requirements/,/reconcile the receipt/].entries()){
+  for(const [i,message] of [/Writing could not start\. Reopen the study to try again\./,/did not meet the study requirements/,/reconcile the receipt/].entries()){
     await press(button("Continue"));
     await main.getByText(message).waitFor();
+    assert.doesNotMatch(await main.innerText(),/before billing|USD\s*\d|\$\d/u);
+    if(i===0)assert.deepEqual(await jobs(),[{status:"rejected",spent:0}]);
     await snap("07-attempt-"+(i+1));
     assert.equal((await jobs()).length,i+1);
     await press(button("Back to study list"));

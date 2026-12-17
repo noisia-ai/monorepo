@@ -4,7 +4,7 @@ import {readyStudy} from "@noisia/db/agent-platform";
 import {clientPause} from "@noisia/db/study-agent";
 import {revalidatePath} from "next/cache";
 import {studyChat,studyChatEnabled,cleanStudyChats} from "@/lib/agent-tools/study-chat";
-import {managedSettings} from "@/lib/agent-tools/managed-transport";
+import {studyAccess} from "@/lib/agent-tools/study-access";
 import {notFound} from "next/navigation";
 import {getLocale} from "next-intl/server";
 import {deliverStudy} from "@/lib/study-preview/delivery";
@@ -26,11 +26,9 @@ export default async function Page({params}:{params:Promise<{slug:string}>}){
   const {slug}=await params;
   const {s}=await scope(slug);
   const {team}=s;
-  let budget:number|undefined;
-  if(await studyChatEnabled(s)){
-    try{budget=managedSettings(team?"estudio":"cliente").cents;}catch{/* Missing configuration does not disable the reader. */}
-  }
-  const pause=budget && team?await clientPause(pool,s).catch(()=>null):null;
+  const access=await studyChatEnabled(s) ? studyAccess(team) : undefined;
+  const recipient=access?.release;
+  const pause=recipient ? await clientPause(pool,s).catch(()=>null) : null;
   async function ready(){
     "use server";
     const {s:current}=await scope(slug);
@@ -39,7 +37,7 @@ export default async function Page({params}:{params:Promise<{slug:string}>}){
   async function release(){
     "use server";
     const {s:current}=await scope(slug);
-    if(pause && current.team && await studyChatEnabled(current) && managedSettings("cliente").cents===budget){
+    if(pause && recipient && current.team && await studyChatEnabled(current) && studyAccess(true).release===recipient){
       await clientPause(pool,current,pause);
       revalidatePath(`/brands/${slug}/studies/online`);
     }
@@ -64,5 +62,5 @@ export default async function Page({params}:{params:Promise<{slug:string}>}){
       return view;
     }catch(error){return reportStudyFailure(error,input.data.op,actor.team);}
   }
-  return <OnlineStudy ready={team && budget?ready:undefined} release={pause?release:undefined} key={slug} team={team} act={act} ask={budget?ask:undefined}/>;
+  return <OnlineStudy ready={team && access?.ask?ready:undefined} release={pause?release:undefined} key={slug} team={team} act={act} ask={access?.ask?ask:undefined}/>;
 }
