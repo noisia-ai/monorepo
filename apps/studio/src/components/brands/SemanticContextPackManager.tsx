@@ -570,11 +570,6 @@ export function SemanticContextPackManager({ workspaceId, allowProcessingAuthori
                     </UiStack>
                   </div>
                 ) : null}
-                {estimate &&
-                estimate.workspace === workspaceId &&
-                estimate.generation === estimateGeneration ? (
-                  <PreflightRow label={t("generation.estimate")} value={microUsd(estimate.amount)} />
-                ) : null}
                 {!preparationPending &&
                 preparation?.state === "awaiting_authorization" &&
                 allowProcessingAuthorization ? (
@@ -815,16 +810,6 @@ export function SemanticContextPackManager({ workspaceId, allowProcessingAuthori
                       locale,
                     ),
                   })}
-                />
-                <PreflightRow
-                  label={t("generation.estimate")}
-                  value={microUsd(preflight.estimated_max_cost_micro_usd)}
-                />
-                <PreflightRow
-                  label={t("generation.hardCap")}
-                  value={microUsd(
-                    preflight.recommended_hard_cap_micro_usd ?? preflight.estimated_max_cost_micro_usd,
-                  )}
                 />
                 <PreflightRow
                   label={t("generation.runtime")}

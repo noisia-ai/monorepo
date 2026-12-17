@@ -40,7 +40,7 @@ export type StudyMemory = {
   study?: string;
   shown?: number;
   head?: string;
-  price?: { action: Action; bound: string; turn: string; expires: number };
+  price?: { amount?:number; action: Action; bound: string; turn: string; expires: number };
   verified?: string;
   result?: { turn: string; answer: StudyAnswer; steps: string[] };
 };
@@ -55,7 +55,6 @@ type Input = {
   memory: StudyMemory;
   link: (token: string) => void;
 };
-const money = (micro: number) => "USD " + (Math.ceil(micro / 100) / 10000).toFixed(4);
 
 async function planFor(s: PublicationScope, request: Request) {
   // The conversation and the guided screen obey the same operational switches.
@@ -123,8 +122,8 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
   });
   const offer = (action: Action, amount: number, bound: string, detail: string) => {
     check(s.team && Number.isSafeInteger(amount) && amount >= 0);
-    m.price = { action, bound, turn, expires: Date.now() + 300000 };
-    return answer("cotizado", detail + " · " + money(amount));
+    m.price = { action, amount, bound, turn, expires: Date.now() + 300000 };
+    return answer("cotizado", detail);
   };
   if (call.op === "leer") {
     const result = await studyPublication(pool, s, { op: "read", token: ctx.token });
@@ -183,7 +182,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
             " · " +
             t("current map, all dates", "mapa vigente, todo el periodo") +
             " · " +
-            t("Motive book estimate. Send Start study", "Estimación del libro. Envía Inicia estudio"),
+            t("Motive book ready to start.", "El libro de motivos está listo para empezar."),
         );
       check(call.accion === "iniciar", "requiere_envio");
       consumeStudyQuote(m, turn, "iniciar", bound, ctx.attempts);
@@ -244,7 +243,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
           "medir",
           cost,
           bound,
-          t("Measurement estimate. Send Measure plan", "Estimación de medición. Envía Mide el plan"),
+          t("Ready to measure the plan.", "Podemos medir el plan."),
         );
       check(call.accion === "medir");
       consumeStudyQuote(m, turn, "medir", bound, ctx.attempts);
@@ -258,7 +257,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
       });
     } else if (current.can_continue) {
       if (call.accion === "cotizar" || call.accion === "estado")
-        return offer("continuar", cost, bound, t("Paused. Send Continue", "En pausa. Envía Continuar"));
+        return offer("continuar", cost, bound, t("Paused. You can continue.", "En pausa. Puedes continuar."));
       check(call.accion === "continuar");
       consumeStudyQuote(m, turn, "continuar", bound, ctx.attempts);
       check((await continueSignalStudyV1({ ...access, study_id: m.study })).continued, "revision_cambio");
@@ -272,6 +271,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
     check(!rewrite || (m.head && call.revision === m.shown), "revision_cambio");
     let view = await draft(s, { op: "select", study }, language, rewrite);
     if (view?.kind === "offer") {
+      check(view.estimate !== undefined);
       const bound = digest([study, view.offer, view.estimate, rewrite]);
       if (call.accion === "cotizar")
         return offer(
@@ -287,7 +287,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
                 call.revision +
                 " · "
               : "") +
-            t("Writing estimate. Send Write draft", "Estimación de redacción. Envía Escribe borrador"),
+            t("Ready to write the draft.", "Podemos redactar el borrador."),
         );
       consumeStudyQuote(m, turn, "escribir", bound, ctx.attempts);
       view = await draft(

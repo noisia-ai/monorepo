@@ -17,7 +17,6 @@ export function ConnectorStatus({workspace,children}:{workspace:string;
   children?:(slots:Slot[],details:(s:Slot)=>React.ReactNode,prepared:boolean)=>React.ReactNode}) {
   const t=useTranslations("ConnectorStatus");
   const locale=useLocale();
-  const money=new Intl.NumberFormat(locale,{minimumFractionDigits:2,maximumFractionDigits:6});
   const date=new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"});
   const [slots,setSlots]=useState<Slot[]|null>(null);
   const [prepared,setPrepared]=useState(false);
@@ -71,12 +70,9 @@ export function ConnectorStatus({workspace,children}:{workspace:string;
               {s.query}
             </UiProperty>
             {s.status==="upload"?<UiProperty label={t("next")}>{s.coverage===false?t("project"):t("upload")}</UiProperty>:null}
-            {s.delivered!==null?<UiProperty label={t("receipt")}>{t("usage",{deliveries:s.delivered,
-              amount:money.format(Number(s.spent)/1_000_000)})}</UiProperty>:null}
+            {s.delivered!==null?<UiProperty label={t("receipt")}>{t("usage",{deliveries:s.delivered})}</UiProperty>:null}
             {s.records!==null?<UiProperty label={t("records")}>{t("result",{total:s.records,duplicates:s.duplicates??0})}</UiProperty>:null}
             {s.quote?<UiProperty label={t("period")}>{date.format(new Date(s.quote.from))+" – "+date.format(new Date(s.quote.until))+" UTC"}</UiProperty>:null}
-            {s.quote?<UiProperty label={t("estimate")}>{t("cost",{page:money.format(Number(s.quote.pageMicroUsd)/1_000_000),
-              cap:money.format(Number(s.quote.ceilingMicroUsd)/1_000_000)})}</UiProperty>:null}
           </UiProperties>
           {s.quote?.overlap?<UiNotice>{t("overlap")}</UiNotice>:null}
           {s.partial || s.quote?.partial?<UiNotice>{t("gap")}</UiNotice>:null}

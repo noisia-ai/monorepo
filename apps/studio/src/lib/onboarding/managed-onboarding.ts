@@ -57,7 +57,7 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string,
   const personMessage=continueStep?pausedHumanMessage(continueStep,(await storage.read()).data,
     now.events.flatMap(e=>e.kind==="message" && e.author==="person" && typeof e.payload.text==="string"?[e.payload.text]:[])):text;
   const answer = await managedTurn({
-    storage, authorize, profile, limitCents: config.cents, key: args.idempotency_key,
+    storage, authorize, profile, meter: config, limitCents: config.cents, key: args.idempotency_key,
     personMessage: text, resumeOnly, continueStep,
     api: managedTransport(managedClient(), sessionSpec(config)),
     text: JSON.stringify({ skill:"alta", role:initial.actor.primaryRole, brandFields:ONBOARDING_BRAND_FIELDS.filter(f=>!f.personOnly && f.key!=="organization_name").map(f=>[f.key,f.kind]),locale, publicName, brief, material,
@@ -114,7 +114,7 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string,
       });
       if (call.name === "costo__cotizar_paso" && !result.error && memory.quote) {
         await action(key+"estimate", [{author:"agent",kind:"step",payload:{
-          step_id:"step-"+key,tool:"estimate",state:"completed",estimated_micro_usd:memory.quote.cap
+          step_id:"step-"+key,tool:"estimate",state:"completed"
         }}]);
       }
       if (show) await step(key, tool, result.error ? "failed" : "completed");

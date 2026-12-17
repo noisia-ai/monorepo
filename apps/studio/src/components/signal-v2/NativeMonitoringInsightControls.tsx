@@ -20,7 +20,6 @@ export function NativeMonitoringInsightControls({ insights, mode = "all" }: {
       {unknown ? t("reconciliation") : running ? t("running") : t("action")}
     </button> : null}
     {mode !== "action" && quote ? <div className="signal-v2-card signal-v2-insight-quote" role="group" aria-label={t("quoteLabel")}>
-      <span>{t("quote", { amount: (quote.reserved_micro_usd / 1_000_000).toFixed(2), cap: (quote.budget_cap_micro_usd / 1_000_000).toFixed(2) })}</span>
       <button className="signal-v2-filter" disabled={busy || unknown || !canRequest} onClick={() => void insights.confirm()} type="button">
         {submitted ? t("retrySame") : t("confirm")}
       </button>

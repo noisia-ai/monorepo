@@ -1,14 +1,14 @@
 "use client";
 import {useEffect,useState} from "react";
-import {useLocale,useTranslations} from "next-intl";
+import {useTranslations} from "next-intl";
 import {useMfpResource,useMfpMutation} from "./useMfpResource";
 import {MfpEvidence} from "./MfpEvidence";
 import {mfpHumanMembershipCorrection} from "@/lib/data-os/mfp-ui-state";
-import {mfpErrorKey,mfpMoney,type MfpMembershipStatus,type MfpPreview,type MfpRun} from "@/lib/data-os/mfp-ui";
+import {mfpErrorKey,type MfpMembershipStatus,type MfpPreview,type MfpRun} from "@/lib/data-os/mfp-ui";
 type Concept={concept_key:string;label:string;scope:string;definition:string;inclusion:string[];exclusion:string[];positive_examples:string[];negative_examples:string[];definition_digest:string};
 export function MfpMembershipControls({workspaceId,concept,dirty,canEdit,mentionHref,signalHref,onAccessDenied,facetsReceipt}:{workspaceId:string;concept:Concept;dirty:boolean;canEdit:boolean;
   mentionHref:string;signalHref:string;onAccessDenied?:()=>void;facetsReceipt?:string|null}) {
-  const t=useTranslations("Mfp"),locale=useLocale();
+  const t=useTranslations("Mfp");
   const base=`/api/data-os/signal/${encodeURIComponent(workspaceId)}/memberships`;
   const [verdict,setVerdict]=useState("belongs"),[cursor,setCursor]=useState<string|null>(null),[selection,setSelection]=useState<string[]>([]);
   const [previewRun,setPreviewRun]=useState<string|null>(null),[previewDefinition,setPreviewDefinition]=useState<string|null>(null);
@@ -35,9 +35,7 @@ export function MfpMembershipControls({workspaceId,concept,dirty,canEdit,mention
     {resource.error?<p className="team-msg team-msg--error" role="alert">{t(`errors.${mfpErrorKey(resource.error)}`)}</p>:null}
     {resource.data?<>
       <dl className="admin-summary-strip admin-summary-strip--compact"><div><dt>{t("membership.relevant")}</dt><dd>{resource.data.population.relevant}</dd></div>
-        <div><dt>{t("membership.withoutConcept")}</dt><dd>{resource.data.population.without_concept}</dd></div>
-        <div><dt>{t("estimated")}</dt><dd>{mfpMoney(resource.data.estimated_micro_usd,locale)}</dd></div>
-        <div><dt>{t("previewEstimate")}</dt><dd>{mfpMoney(resource.data.preview_estimated_micro_usd,locale)}</dd></div></dl>
+        <div><dt>{t("membership.withoutConcept")}</dt><dd>{resource.data.population.without_concept}</dd></div></dl>
       <MfpRunReceipt run={resource.data.latest}/>
       <div className="admin-form-actions">
         <button className="admin-button" type="button" disabled={disabled||preview.busy||preview.pending||!concept.label.trim()||!concept.definition.trim()}
@@ -83,10 +81,8 @@ export function MfpMembershipControls({workspaceId,concept,dirty,canEdit,mention
   </section>;
 }
 export function MfpRunReceipt({run}:{run:MfpRun|null}) {
-  const t=useTranslations("Mfp"),locale=useLocale();if(!run)return null;
-  return <><p role="status">{t(`runStates.${run.status}`)}</p><dl className="admin-summary-strip admin-summary-strip--compact">
-    <div><dt>{t("actual")}</dt><dd>{mfpMoney(run.settled_micro_usd,locale)}</dd></div><div><dt>{t("reserved")}</dt><dd>{mfpMoney(run.reserved_micro_usd,locale)}</dd></div>
-    <div><dt>{t("strictMaximum")}</dt><dd>{run.cap_micro_usd==null?t("noMaximum"):mfpMoney(run.cap_micro_usd,locale)}</dd></div></dl>
+  const t=useTranslations("Mfp");if(!run)return null;
+  return <><p role="status">{t(`runStates.${run.status}`)}</p>
     {run.error_code?<p role="alert">{t(`errors.${mfpErrorKey(run.error_code)}`)}</p>:null}</>;
 }
 function MfpPreviewResults({endpoint,mentionHref,onAccessDenied}:{endpoint:string;mentionHref:string;onAccessDenied?:()=>void}) {

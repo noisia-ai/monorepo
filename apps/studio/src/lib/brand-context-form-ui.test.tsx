@@ -248,9 +248,9 @@ for (const locale of ["es-MX", "en-US"]) {
   const messages = JSON.parse(await readFile(new URL(`../../messages/${locale}.json`, import.meta.url), "utf8"));
   const render = (children: React.ReactNode) => renderToStaticMarkup(<NextIntlClientProvider locale={locale} timeZone="UTC"
     messages={messages} onError={error => { throw error; }}><AppRouterContext.Provider value={router}>{children}</AppRouterContext.Provider></NextIntlClientProvider>);
-  test(`${locale}: preparation shows exact server caps and UTC expiry, unavailable preserves save-only meaning`, () => {
+  test(`${locale}: preparation hides server caps and retains UTC expiry, unavailable preserves save-only meaning`, () => {
     const html=render(<BrandContextPreparationNotice quote={quote} loading={false}/>);
-    assert.match(html,/USD 0\.15/u);assert.match(html,/UTC/u);assert.match(html,/Claude Sonnet 4.6/u);
+    assert.doesNotMatch(html,/USD|0\.15|Claude Sonnet/u);assert.match(html,/UTC/u);
     const absent=render(<BrandContextPreparationNotice quote={null} loading={false}/>);
     assert.ok(absent.includes(messages.BrandContextPreparation.pendingBody));assert.doesNotMatch(absent,/USD 0/u);
   });

@@ -59,8 +59,10 @@ export default async function Page({params}:{params:Promise<{slug:string}>}){
     if(!input.success)return null;
     const {s:actor}=await scope(slug);
     try{
-      return await deliverStudy(actor,input.data,await getLocale()==="es-MX"?"es-MX":"en-US");
+      const view = await deliverStudy(actor,input.data,await getLocale()==="es-MX"?"es-MX":"en-US");
+      if(view?.kind==="offer") return {kind:view.kind,study:view.study,offer:view.offer,paused:view.paused};
+      return view;
     }catch(error){return reportStudyFailure(error,input.data.op,actor.team);}
   }
-  return <OnlineStudy ready={team && budget?ready:undefined} release={pause?release:undefined} key={slug} team={team} act={act} ask={budget?ask:undefined} sessionCents={team?budget:undefined}/>;
+  return <OnlineStudy ready={team && budget?ready:undefined} release={pause?release:undefined} key={slug} team={team} act={act} ask={budget?ask:undefined}/>;
 }

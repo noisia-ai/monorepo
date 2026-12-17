@@ -716,8 +716,7 @@ processChecks({browser,origin,studio,css,output},{
       assert.doesNotMatch(await main.innerHTML(),/USD|Archivar|approval|prompt|run_id|estimate|cost|sample_size|coverage/);
       return;
     }
-    assert.match(await main.innerText(),/2\.25/);
-    assert.match(await main.innerText(),/preparar fuentes.*USD 0\.25/);
+    assert.doesNotMatch(await main.innerText(),/USD|2\.25|0\.25/);
     if(width>=1280){
       assert.ok((await main.locator(".ui-review-body").boundingBox()).width<=720);
       assert.equal((await main.locator(".ui-review-side").boundingBox()).width,320);

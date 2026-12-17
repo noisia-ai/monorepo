@@ -1,3 +1,5 @@
+import {after} from "next/server";
+import {deliverUsage} from "@/lib/agent-tools/usage";
 import type { Metadata, Viewport } from "next";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale } from "next-intl/server";
@@ -20,6 +22,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { themeColor: "#0a0a0a" };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
+  if(process.env.POSTHOG_KEY && process.env.POSTHOG_HOST) after(() => deliverUsage());
   const locale = await getLocale();
 
   return (

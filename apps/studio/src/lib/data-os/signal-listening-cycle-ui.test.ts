@@ -60,7 +60,7 @@ test("a stop is said by its cause: no balance with the provider, access refused,
     "jev_rate_limiter_unavailable", "a_code_nobody_wrote_words_for", "", null, undefined]) assert.equal(signalListeningStopReasonV1(code), "system", String(code));
 });
 
-test("the listening button continues what a ceiling or an empty balance left pending, and retries what failed; both say the cost", () => {
+test("the listening button continues what a ceiling or an empty balance left pending, and retries what failed; both omit the cost", () => {
   const button = (change: Partial<Parameters<typeof listeningRunButtonKeyV1>[0]>) => listeningRunButtonKeyV1({ active: false, resend: false, status: null, error_code: null, pending: 10, ...change });
   assert.equal(button({ status: "cap_reached" }), "continue");
   assert.equal(button({ status: "failed", error_code: "jev_http_402" }), "continue");
@@ -72,7 +72,7 @@ test("the listening button continues what a ceiling or an empty balance left pen
   assert.equal(button({ status: "failed", error_code: "jev_http_402", pending: 0 }), "update");
   assert.equal(button({ status: "failed", active: true }), "running");
   assert.equal(button({ status: "failed", resend: true }), "retry");
-  for (const messages of [es, en]) for (const key of ["continue", "retryPending", "update"] as const) assert.match(messages.Listening[key], /\{cost\}/u);
+  for (const messages of [es, en]) for (const key of ["continue", "retryPending", "update"] as const) assert.doesNotMatch(messages.Listening[key], /\{cost\}/u);
 });
 
 test("the map review button retries a review that failed, and starts one otherwise", () => {
@@ -92,17 +92,17 @@ test("both languages have words for every cause, for the listening and for the m
     assert.equal("failed" in messages.Listening.run, false);
     assert.equal("failed" in messages.Listening.cycle.state, false);
     for (const reason of reasons) {
-      assert.match(messages.Listening.run.stopped[reason], /\{done\}.*\{cost\}/u);
-      assert.match(messages.Listening.cycle.stopped[reason], /\{rounds\}.*\{spent\}/u);
+      assert.match(messages.Listening.run.stopped[reason], /\{done\}/u);
+      assert.match(messages.Listening.cycle.stopped[reason], /\{rounds\}/u);
     }
   }
-  assert.match(es.Listening.run.stopped.provider_balance, /falta de saldo con el proveedor/u);
+  assert.match(es.Listening.run.stopped.provider_balance, /Proveedor no disponible/u);
   assert.match(es.Listening.cycle.stopped.system, /error del sistema/u);
   assert.match(es.Listening.cycle.stopped.provider_access, /el proveedor rechazó el acceso/u);
   assert.match(es.Listening.cycle.stopped.provider_error, /el proveedor no atendió el pedido.*reintenta en unos minutos/u);
   assert.match(es.Listening.cycle.stopped.database, /sin conexión a la base/u);
-  assert.match(es.Listening.run.cap_reached, /techo automático/u);
-  assert.match(es.Listening.cycle.state.paused, /techo automático/u);
+  assert.match(es.Listening.run.cap_reached, /Puedes continuar/u);
+  assert.match(es.Listening.cycle.state.paused, /Puedes continuar/u);
 });
 
 test("what is pending is worked out when the person asks, never by opening the screen, and a pause without it does not invent how much is left", () => {
@@ -113,7 +113,7 @@ test("what is pending is worked out when the person asks, never by opening the s
   assert.equal(/useMfpResource<Estimate>/u.test(screen), false);
   assert.match(hook, /const read=useCallback\(\(\)=>\{if\(key===null\)return;void reads\.request\(endpoint,key\);settled\(\);\}/u);
   assert.match(screen, /onClick=\{\(\) => void estimates\.read\(\)\}>\s*\{t\(estimates\.error \? "retry" : "estimate"\)\}/u);
-  // The paid button still appears only with the estimate, so the cost is in sight before anything is queued.
+  // The paid button still appears only with the estimate, so the server calculates before queuing.
   assert.match(screen, /state\.can_run && state\.population && estimate \? \(\s*<UiChipRow>\s*<UiButton\s+variant="primary"/u);
   // Starting the map review reads no estimate.
   assert.equal(/estimate/u.test(cycle), false);
@@ -123,7 +123,7 @@ test("what is pending is worked out when the person asks, never by opening the s
   assert.equal(listeningRunStatusKeyV1({ status: "completed", error_code: null, estimated: false }), "run.completed");
   for (const messages of [es, en]) {
     assert.equal(/\{rest\}/u.test(messages.Listening.run.cap_reached_unestimated), false);
-    assert.match(messages.Listening.run.cap_reached, /\{rest\}/u);
+    assert.doesNotMatch(messages.Listening.run.cap_reached, /\{rest\}/u);
     for (const key of ["estimate", "estimateOnDemand", "estimating", "estimateError"] as const) assert.equal(typeof messages.Listening[key], "string");
   }
 });
@@ -227,12 +227,9 @@ test("the listening section reads again instead of being mounted again, so it ne
 
 test("the study form gives no figure that is not of this study, and the answers of the brand say how long they take", () => {
   for (const messages of [es, en]) {
-    // "About USD 2" came from two small studies; a study of a large cut cost several times that.
     assert.equal(/USD 2(?!0)/u.test(messages.Studies.form.help), false);
-    assert.match(messages.Studies.form.help, /USD 20/u);
+    assert.doesNotMatch(messages.Studies.form.help, /USD/u);
   }
-  assert.match(es.Studies.form.help, /depende de cuántas menciones entran en su corte.*en su fila mientras corre/u);
-  assert.match(en.Studies.form.help, /depends on how many mentions fall in its cut.*in its row while it runs/u);
   assert.match(es.Listening.metrics.loading, /tarda cerca de un minuto/u);
   assert.match(en.Listening.metrics.loading, /takes about a minute/u);
   const metrics = readFileSync(path.resolve(import.meta.dirname, "../../components/signal-v2/SignalListeningMetrics.tsx"), "utf8");
@@ -244,7 +241,7 @@ test("the study form gives no figure that is not of this study, and the answers 
   assert.match(metrics, /setMetrics\(null\); answers\.current = new Map\(\);/u);
 });
 
-test("a click that was sent says so on its button, and a finished classification says what it cost", () => {
+test("a click that was sent says so on its button, and classification hides operational amounts", () => {
   // The answer to asking what is pending took most of half a minute, and the button only went grey.
   assert.equal(listeningRunButtonKeyV1({ active: false, resend: false, status: null, error_code: null, pending: 5, sending: true }), "asking");
   assert.equal(listeningRunButtonKeyV1({ active: true, resend: false, status: "running", error_code: null, pending: 5, sending: true }), "asking");
@@ -252,10 +249,7 @@ test("a click that was sent says so on its button, and a finished classification
   assert.equal(listeningRunButtonKeyV1({ active: false, resend: false, status: null, error_code: null, pending: 5 }), "update");
   const source = (file: string) => readFileSync(path.resolve(import.meta.dirname, "../../components/brands", file), "utf8");
   assert.match(source("ListeningQuestions.tsx"), /pending, sending: run\.busy \}\)/u);
-  // The estimate and the real cost of a classification can be far apart: the real one is said once it is finished.
-  assert.match(source("StudyLabelingControls.tsx"), /typeof data\.run!\.spent_micro_usd === "number" \? ` \$\{t\("completedSpent", \{ spent: money\(data\.run!\.spent_micro_usd\) \}\)\}` : ""/u);
   for (const messages of [es, en]) {
-    assert.match(messages.StudyLabeling.completedSpent, /\{spent\}/u);
     assert.equal(typeof messages.Listening.asking, "string");
     assert.notEqual(messages.Listening.asking, messages.Listening.running);
   }

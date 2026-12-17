@@ -118,7 +118,7 @@ export async function studyChat(
   const result = await managedTurn({
     storage,
     profile,
-    limitCents: config.cents,
+    meter: config, limitCents: config.cents,
     key: req.key,
     personMessage: req.text,
     continueStep: before?.paused ? "step-" + before.pausedAt : undefined,

@@ -86,7 +86,7 @@ export async function guided(db,team,base,engagement,run){
   await page.bringToFront();
   await page.goto(path+"?brief="+engagement,{waitUntil:"domcontentloaded"});
   const dialog=page.getByRole("dialog").last();
-  await dialog.getByText(/Motive book · Estimated up to USD/).waitFor();
+  assert.doesNotMatch(await dialog.innerText(),/USD/);
   await dialog.getByText(/The empty fields were filled/).waitFor();
   for(const [label,value] of [["Exact subject of the study","Delivery services"],["Category","Delivery services"],["Own brand","Demo "+run]]){
     await dialog.getByLabel(label,{exact:true}).fill(value);
@@ -97,7 +97,7 @@ export async function guided(db,team,base,engagement,run){
   const {study_id:id,engagement_linked}=await response.json();
   assert.equal(engagement_linked,true);
   const body=response.request().postDataJSON();
-  assert.ok(body.guided && body.book_estimate>0);
+  assert.ok(body.guided && !Object.hasOwn(body,"book_estimate"));
   await page.waitForURL("**/studies/runs");
   assert.ok(!Object.hasOwn(body,"cap_micro_usd"));
   const forged=await page.request.post(response.url(),{data:{...body,cap_micro_usd:200000000,idempotency_key:randomUUID()}});
@@ -107,7 +107,7 @@ export async function guided(db,team,base,engagement,run){
   assert.equal(paused.cap_micro_usd,1);
   assert.equal(paused.spent_micro_usd,0);
   await visit(path+"/runs","Runs","07-paused");
-  await page.getByText(/Paused: it reached/).first().waitFor();
+  await page.getByText(/Paused. You can continue/).first().waitFor();
   await snap("07-paused");
   const resume=await page.request.post(response.url()+"/"+id,{data:{action:"continue",idempotency_key:randomUUID()}});
   assert.equal(resume.status(),202);
@@ -115,7 +115,7 @@ export async function guided(db,team,base,engagement,run){
   const plan=await drain(db,id,"plan_ready");
   assert.equal(plan.state.agent_plan.motives.length,2);
   await visit(path+"/runs","Runs","07-plan");
-  await page.getByText(/Estimated before reusing answers/).waitFor();
+  await button("Measure plan").waitFor();
   await snap("07-measure-estimate");
   const [accepted]=await Promise.all([page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/"+id)),press(button("Measure plan"))]);
   assert.equal(accepted.status(),200);

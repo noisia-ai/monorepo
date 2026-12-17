@@ -1,3 +1,4 @@
+import {flushUsage} from "../../apps/studio/src/lib/agent-tools/usage.ts";
 import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -83,6 +84,22 @@ export async function journey(db, browser, origin, width, dir, output) {
     await online(team, clients, base, run, db, scope, study);
     for (const who of actors) await who.verify();
     log("7 study and withdrawal");
+    for(const client of clients)await client.visit("/settings/noisia/usage","404","08-denied");
+    await team.visit("/settings/noisia/usage","Usage","08-consumption");
+    assert.match(await team.main.innerText(),/\$[0-9]/u);
+    const measured=await db.query(`SELECT feature,profile,profile_version,actual_cents FROM noisia_usage_events WHERE brand_id=$1`,[scope.brand]);
+    assert.ok(measured.rows.some(row=>row.profile==="estudio" && row.profile_version>0 && row.actual_cents!==null));
+    assert.ok(measured.rows.some(row=>row.feature==="redaccion"));
+    const delivered=[];
+    for(let i=0;i<100;i++){
+      const previous=delivered.length;
+      await flushUsage(db,{captureImmediate:async record=>{delivered.push(record);}});
+      if(delivered.length===previous)break;
+    }
+    assert.ok(delivered.some(e=>e.event==="agent_spend" && e.properties.brand_id===scope.brand && e.properties.profile==="estudio"));
+    assert.equal(delivered.length,new Set(delivered.map(e=>e.uuid)).size);
+    assert.ok(!JSON.stringify(delivered).includes("@"));
+    log("8 private usage and simulated delivery");
     const tx=await db.connect();
     try{
       await tx.query("BEGIN");

@@ -1918,12 +1918,6 @@ function QueryGenerationFlightCard({
         <UiProperty label={t("generation.calls")}>
           {formatAdminNumber(preflight.maximum_provider_calls, locale)}
         </UiProperty>
-        <UiProperty label={t("generation.estimate")}>
-          {formatCurrency(preflight.budget.estimated_max_cost_usd, locale)}
-        </UiProperty>
-        <UiProperty label={t("generation.hardCap")}>
-          {formatCurrency(preflight.budget.hard_cap_usd, locale)}
-        </UiProperty>
       </UiProperties>
       <UiStack>
         {preflight.required_slots.map((slot) => (

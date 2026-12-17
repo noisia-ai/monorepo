@@ -14,7 +14,7 @@ import {UiButton,UiLinkButton} from "./ui/UiButton";
 import {UiSkeleton} from "./ui/UiEmpty";
 import {UiPresentation} from "./ui/UiPresentation";
 
-export function OnlineStudy({team,act,ask,sessionCents,release,ready}:{ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:AskStudy;sessionCents?:number;act:(cmd:StudyCommand)=>Promise<StudyView>}){
+export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:AskStudy;act:(cmd:StudyCommand)=>Promise<StudyView>}){
   const t=useTranslations("StudyExample");
   const [finished,notify]=useState(false);
   useEffect(()=>{
@@ -114,7 +114,7 @@ export function OnlineStudy({team,act,ask,sessionCents,release,ready}:{ready?:()
       {team && view?.kind==="failure" && <UiNotice tone="error">{t(view.reason)}</UiNotice>}
       {team && finished && <UiNotice>{t("chat.ready")}</UiNotice>}
       {team && release && <UiNotice tone="warning">{t("chat.clientPause")} <UiButton onClick={()=>void release()}>{t("chat.resume")}</UiButton></UiNotice>}
-      {ask && view && (team||view.kind==="reader") && <StudyConversation ask={ask} team={team} cents={sessionCents}
+      {ask && view && (team||view.kind==="reader") && <StudyConversation ask={ask} team={team}
         onResult={async result=>{
           if(result.published){setView(await act({op:"read"}));go(0);}
           if(result.preview){setView(result.preview);go(0);}
@@ -127,7 +127,6 @@ export function OnlineStudy({team,act,ask,sessionCents,release,ready}:{ready?:()
       {team && view?.kind==="unavailable" && <UiNotice tone="warning">{t(view.reason)}</UiNotice>}
       {team && view?.kind==="offer" && <UiSheet><UiSection title={t("writing")}>
         <UiStack>
-          <UiNotice>{t("price",{amount:(view.estimate/1e6).toFixed(3)})}</UiNotice>
           {view.paused?<UiNotice tone="warning">{t("paused")}</UiNotice>:null}
           <UiButton variant="primary" busy={busy} disabled={busy} onClick={()=>void submit({op:"write",study:view.study,offer:view.offer,resume:view.paused})}>{t(view.paused?"resume":"write")}</UiButton>
         </UiStack>

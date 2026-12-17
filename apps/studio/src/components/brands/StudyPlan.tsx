@@ -11,8 +11,8 @@ import {UiFieldset,UiStack,UiFormGrid} from "../ui/UiSheet";
 import {UiSelectField} from "../ui/primitives/inputs";
 import {useMfpMutation} from "./useMfpResource";
 
-export function StudyPlan({book,name,basis,endpoint,onDone,onDenied}:{
-  book:StudyBook;name:string;basis:{mentions:number;price:number;residual?:number};endpoint:string;onDone:()=>void;onDenied?:()=>void;
+export function StudyPlan({book,name,endpoint,onDone,onDenied}:{
+  book:StudyBook;name:string;endpoint:string;onDone:()=>void;onDenied?:()=>void;
 }){
   const t=useTranslations("Studies.plan");
   const [items,setItems]=useState(book.motives);
@@ -34,9 +34,6 @@ export function StudyPlan({book,name,basis,endpoint,onDone,onDenied}:{
   const valid=items.length>0 && items.every(m=>m.name.trim() && m.definition.trim() && m.rationale.trim()
     && m.definition.length<=700 && m.evidence.length<=50);
   const send=(action:string)=>void save.send({action,revision:book.revision,motives:items}).then(result=>{if(result)onDone();});
-  // Same approximate character/token ratio as the initial questions quote.
-  const tokens=items.reduce((total,m)=>total+(m.definition.length+m.name.length+600)/3.2,180);
-  const cost=(tokens*basis.price*basis.mentions/1e6).toFixed(2);
   return <UiFieldset title={t("title",{name,revision:book.revision})} disabled={save.busy}>
     <UiStack narrow>
       {item && <>
@@ -65,7 +62,6 @@ export function StudyPlan({book,name,basis,endpoint,onDone,onDenied}:{
         setItems([...items,{key,name:"",definition:"",direction:"trigger",layer:"personal",target:"category",rationale:"",evidence:[]}]);
         select(key);mergeWith("");
       }}>{t("add")}</UiButton>
-      <UiNotice>{t("estimate",{cost,residual:((basis.residual??0)/1e6).toFixed(2)})}</UiNotice>
       {save.error && <UiNotice tone="error">{t("error")}</UiNotice>}
       {save.pending ? <UiButton onClick={()=>void save.send().then(result=>{if(result)onDone();})}>{t("retry")}</UiButton> :
         <UiChipRow>

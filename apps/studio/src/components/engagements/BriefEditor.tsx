@@ -24,7 +24,6 @@ type FieldSource = { by: "human" } | { by: "agent"; quote?: string; run_id?: str
 
 export type BriefEditorProps = {
   related?: React.ReactNode;
-  sourceCents?:number;
   shareHref?: string;
   answers: BriefAnswers;
   approvedRevision: number | null;
@@ -54,7 +53,6 @@ const same = (left: BriefAnswers, right: BriefAnswers) => {
  * typed while a save is on its way stays on screen as an unsaved change.
  */
 export function BriefEditor(props: BriefEditorProps) {
-  const costs = useTranslations("BrandQuestions");
   const t = useTranslations("Engagements.editor");
   const brief = useTranslations("Briefs");
   const router = useRouter();
@@ -128,8 +126,7 @@ export function BriefEditor(props: BriefEditorProps) {
     try {
       const response = await fetch(`${base}/${action}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json",
-          ...(action==="approve" && props.sourceCents ? {"X-Noisia-Source-Estimate":String(props.sourceCents)}:{}) },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(action === "approve" ? { revision: saved.revision } : {})
       });
       if (response.status === 409) { setFeedback({ kind: "conflict" }); return; }
@@ -154,7 +151,6 @@ export function BriefEditor(props: BriefEditorProps) {
     <UiStack gap={2}>
       <UiTag tone={current?"positive":"neutral"}>{words(`status.${status==="approved"&&!current?"draft":status}`)} · {words("revision",{revision:saved.revision})}</UiTag>
       {(["client","internal"] as const).map(side=><UiProgress key={side} {...progress[side]} label={words(`progress.${side}`,progress[side])}/>)}
-      {!dirty && !current && !readOnly && props.sourceCents ? <UiNotice>{costs("sourceEstimate",{amount:(props.sourceCents/100).toFixed(2)})}</UiNotice>:null}
       {!readOnly&&<UiChipRow>
         {dirty?<UiButton variant="primary" disabled={busy!==null||!title.trim()} onClick={()=>void save()}>
           {busy==="save"?t("saving"):t("save")}

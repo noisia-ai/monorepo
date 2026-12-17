@@ -37,25 +37,13 @@ async function shown(locale: string, spent: number | null, run_status = "complet
   return text;
 }
 
-test("a finished classification says what it cost when the status brings it, beside what it was estimated at", async () => {
-  const es = await shown("es-MX", 7_961_007);
-  // The estimate kept when the run was queued is said in the past: beside the real cost, "estimated cost" read as a
-  // second amount still to be spent.
-  assert.match(es, /Se estimó en USD\s?18\.89/u);
-  assert.doesNotMatch(es, /Costo estimado de clasificación/u);
-  assert.match(es, /Clasificación completada\. Costó USD\s?7\.96\./u);
-  const en = await shown("en-US", 7_961_007);
-  assert.match(en, /It was estimated at \$18\.89/u);
-  assert.doesNotMatch(en, /Estimated classification cost/u);
-  assert.match(en, /It cost \$7\.96\./u);
-});
-
-test("a classification that has not finished still says its estimated cost", async () => {
-  const es = await shown("es-MX", null, "running");
-  assert.match(es, /Costo estimado de clasificación USD\s?18\.89/u);
-  assert.doesNotMatch(es, /Se estimó en/u);
-  assert.match(await shown("en-US", null, "running"), /Estimated classification cost \$18\.89/u);
-});
+for (const language of ["es-MX","en-US"]) for (const phase of ["completed","running"]) {
+  test(language + " hides classification receipts when " + phase, async () => {
+    const html = await shown(language, 7_961_007, phase);
+    assert.doesNotMatch(html, /USD|\$|18[.,]89|7[.,]96|estimad|estimat/iu);
+    assert.match(html,/completada|completed|en curso|in progress/iu);
+  });
+}
 
 test("a finished classification whose status brings no cost says only that it finished", async () => {
   const es = await shown("es-MX", null);

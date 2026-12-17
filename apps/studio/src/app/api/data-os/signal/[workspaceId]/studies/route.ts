@@ -36,7 +36,8 @@ export async function GET(_request: Request, context: Context) {
     if (result.can_run && guidedEnabled) {
       try { book_quote = studyBookEstimate(recipe,process.env); } catch { /* Keep existing studies readable. */ }
     }
-    return topicResponse({ ...result, guidedEnabled, book_quote, latest: result.studies.find(study => study.status === "queued" || (study.status === "running" && study.step!=="plan_ready")) ?? null });
+    const studies = result.studies.map(({quote,spent_micro_usd,cap_micro_usd,estimate_basis,...visible})=>visible);
+    return topicResponse({ ...result, studies, last_completed: result.last_completed ? {study_id:result.last_completed.study_id,completed_at:result.last_completed.completed_at,cut_mentions:result.last_completed.cut_mentions}:null, guidedEnabled, book_available: !!book_quote, latest: studies.find(study => study.status === "queued" || (study.status === "running" && study.step!=="plan_ready")) ?? null });
   }
   catch (error) { return topicError(error, "studies_unavailable"); }
 }
@@ -54,7 +55,7 @@ export async function POST(request: Request, context: Context) {
     if (brief && "response" in brief) return brief.response;
     const {guided,book_estimate,...options}=input;
     if (guided && !await featureEnabled("studies",resolved.organization)) return topicResponse({error:"study_unavailable"},404);
-    if (guided && book_estimate !== studyBookEstimate(recipe,process.env).total)
+    if (guided && (studyBookEstimate(recipe,process.env).total <= 0 || book_estimate !== undefined))
       return topicResponse({error:"study_quote_changed"},409);
     const ceiling=process.env.NOISIA_STUDY_CAP_MICRO_USD;
     const created = await requestSignalStudyV1({ ...resolved.access, ...options,

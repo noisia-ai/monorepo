@@ -216,6 +216,7 @@ test("a second writer thread cannot inherit another delegation",async()=>{
 
 test("the receipt for each turn excludes prior usage and survives replay",async()=>{
  const {args,calls}=fixture([first,output("propuesta"),idle]);
+ args.meter={profile:"estudio",version:2};
  const amounts=["3","8"];
  args.api.cost=async()=>amounts.shift()!;
  args.api.send=async()=>{calls.send++;return first.id};
@@ -228,6 +229,8 @@ test("the receipt for each turn excludes prior usage and survives replay",async(
    const id=digest(key);
    assert.deepEqual(turnReceipt(data.attempts[id]?.openingCents,data.receipts[id]),{receipt});
  }
+ const {usageReceipt:r}=data as unknown as {usageReceipt:Record<string,unknown>};
+ assert.deepEqual(r,{turn:digest([digest("next"),"8",false]),profile:"estudio",version:2,actual:5,estimate:args.limitCents-3,paused:false});
  assert.equal(turnReceipt(null,"7"),undefined);
  assert.equal(turnReceipt("9","7"),undefined);
  assert.equal(turnReceipt("7",null),undefined);

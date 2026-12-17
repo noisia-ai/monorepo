@@ -145,7 +145,7 @@ for (const locale of ["es-MX", "en-US"]) {
     const html = render(status, quote);
     assert.ok(html.includes(copy.disabled));
     assert.ok(html.includes(copy.freeQuote));
-    assert.match(html, /0\.0047/u);
+    assert.doesNotMatch(html, /0\.0047/u);
     assert.match(html, /<button\b(?=[^>]*\bui-button--primary\b)[^>]*\sdisabled=/u);
     assert.ok(html.includes(copy.actions.quote));
     assert.ok(!html.includes(copy.complete));
@@ -166,7 +166,7 @@ for (const locale of ["es-MX", "en-US"]) {
     const costly={...quote,provider_available:true,optional_strict_cap:true,max_run_cost_micro_usd:null,estimated_upper_micro_usd:33_232_724};
     assert.equal(embeddingQuoteCanExecute(costly,unrestrictedStatus,request.body.preparation_run_id,""),true);
     const html=render(unrestrictedStatus,costly);
-    assert.ok(html.includes(formatEmbeddingMicroUsd("33232724",locale)));
+    assert.ok(!html.includes(formatEmbeddingMicroUsd("33232724",locale)));
     assert.match(html, /ui-button--primary/u);
     assert.doesNotMatch(html,/<button\b(?=[^>]*\bui-button--primary\b)[^>]*\sdisabled=/u);
     assert.ok(!html.includes(copy.quoteExceedsLimit.replace("{amount}",formatEmbeddingMicroUsd("5000000",locale))));
@@ -192,7 +192,7 @@ for (const locale of ["es-MX", "en-US"]) {
     const unknown = { ...running, status: "outcome_unknown" as const, unknown_reserved_micro_usd: 1700 };
     const html = render({ ...status, latest_run: unknown });
     assert.ok(html.includes(copy.unknown));
-    assert.match(html, /0\.0017/u);
+    assert.doesNotMatch(html, /0\.0017/u);
     assert.ok(!html.includes(copy.actions.quote));
     assert.doesNotMatch(html, /ui-button--primary/u);
   });
@@ -201,7 +201,7 @@ for (const locale of ["es-MX", "en-US"]) {
     const resumeQuote = { ...quote, resume_run_id: running.id, required_cap_micro_usd: 4700, estimated_upper_micro_usd: 1000 };
     const html = render({ ...status, latest_run: { ...running, status: "failed", retryable: true } }, resumeQuote);
     assert.ok(html.includes(copy.resumeBudget));
-    assert.match(html, /0\.0047/u);
+    assert.doesNotMatch(html, /0\.0047/u);
     assert.ok(!html.includes(copy.changeCap));
     assert.doesNotMatch(html, /<input/u);
   });

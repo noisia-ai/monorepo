@@ -404,9 +404,6 @@ function StrategicPreflightCard({ preflight }: { preflight: StrategicPreflight }
         <UiProperty label={t("reports.launch.preflight.model")}>
           {preflight.provider?.model ?? "—"}
         </UiProperty>
-        <UiProperty label={t("reports.launch.preflight.estimate")}>
-          {preflight.budget ? `${preflight.budget.currency} ${preflight.budget.estimated_cost_usd.toFixed(2)}` : "—"}
-        </UiProperty>
         <UiProperty label={t("reports.launch.preflight.worker")}>
           {readiness?.worker_alive ? t("reports.launch.preflight.ready") : t("reports.launch.preflight.blocked")}
         </UiProperty>
@@ -445,9 +442,6 @@ function StrategicRunProgress({ onCancel, run }: { onCancel: () => Promise<void>
           <UiProperty label={t("reports.launch.progress.step")}>{run.current_step}</UiProperty>
           <UiProperty label={t("reports.launch.progress.completed")}>{run.steps?.completed ?? 0}</UiProperty>
           <UiProperty label={t("reports.launch.progress.pending")}>{run.steps?.pending ?? 0}</UiProperty>
-          <UiProperty label={t("reports.launch.progress.spent")}>
-            {run.budget ? `${run.budget.currency} ${run.budget.actual_cost_usd.toFixed(2)}` : "—"}
-          </UiProperty>
         </UiProperties>
         {run.latest_step?.error_code ? <p role="alert">{run.latest_step.error_code}</p> : null}
         {isStrategicRunActive(run.status) ? (

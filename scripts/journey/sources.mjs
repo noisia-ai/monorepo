@@ -123,7 +123,6 @@ export async function sources(team, db, scope, base, run) {
     await main.getByText(label).first().waitFor();
   const path = base + "/sources/imports";
   await visit(path, "Imports", "03-plan");
-  await main.getByText("If source preparation is needed, estimated cost up to USD 0.25.",{exact:true}).waitFor();
   await press(button("Continue to upload"));
   await button("Import").last().waitFor();
   const day = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);

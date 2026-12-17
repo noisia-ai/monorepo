@@ -40,8 +40,8 @@ export default async function NewBrandPage({
       actions={<UiLinkButton href="/brands">{tBrandOs("new.back")}</UiLinkButton>}
     >
       {opened ? (
-        <OnboardingConversation agent={managed} budgetCents={managed ? Number(process.env.NOISIA_AGENT_BUDGET_CENTS) || undefined : undefined} key={opened.conversation.id}
-            initial={{ conversation: opened.conversation, events: opened.events }}
+        <OnboardingConversation agent={managed} key={opened.conversation.id}
+            initial={{ conversation: opened.conversation, events: opened.events.map(event => { const payload={...event.payload}; delete payload.estimated_micro_usd; delete payload.cost_micro_usd; return {...event,payload}; }) }}
             organizationNames={(await listOrganizationsForPicker()).map(organization => organization.name ?? organization.legalName)} />
       ) : (
         <OnboardingEntry path={APP_NEW_BRAND_PATH} notice={query.c ? "not_found" : null}

@@ -4,7 +4,7 @@ import {useLocale,useTranslations} from "next-intl";
 import type {MentionFacetsV1} from "@noisia/query-engine";
 import {ClientCorpusPreparationStep} from "./ClientCorpusPreparationStep";
 import {useMfpMutation,useMfpResource} from "./useMfpResource";
-import {mfpMoney,mfpErrorKey,mfpSafeUrl,type MfpFacetPage,type MfpFacetStatus} from "@/lib/data-os/mfp-ui";
+import {mfpErrorKey,mfpSafeUrl,type MfpFacetPage,type MfpFacetStatus} from "@/lib/data-os/mfp-ui";
 import {mfpContextRecovery,mfpSelectionTransition,type MfpQuerySelection} from "@/lib/data-os/mfp-ui-state";
 import {mfpFacetTerminalReceipt,type MfpFacetRunObservation} from "@/lib/data-os/mfp-facet-receipt";
 const dimensions=["relevance","entities","salience","voice","act","spam_or_bot","language","asunto","status"];
@@ -90,13 +90,6 @@ export function MfpFacetWorkspace({workspaceId,dataHref,signalHref,onAccessDenie
       {browser.data?.labeler_status!=="approved"?<p className="mfp-notice" role="status">{t("experimental")}</p>:null}
       {status.data?<>
         <progress aria-label={t("journey.facets")} max={Math.max(1,count)} value={done}/>
-        <dl className="admin-summary-strip admin-summary-strip--compact">
-          <div><dt>{t("estimated")}</dt><dd>{mfpMoney(status.data.estimated_micro_usd,locale)}</dd></div>
-          <div><dt>{t("fullEstimate")}</dt><dd>{mfpMoney(status.data.estimated_full_micro_usd,locale)}</dd></div>
-          <div><dt>{t("actual")}</dt><dd>{mfpMoney(status.data.latest?.settled_micro_usd,locale)}</dd></div>
-          <div><dt>{t("reserved")}</dt><dd>{mfpMoney(status.data.latest?.reserved_micro_usd,locale)}</dd></div>
-          <div><dt>{t("strictMaximum")}</dt><dd>{status.data.latest?.cap_micro_usd==null?t("noMaximum"):mfpMoney(status.data.latest.cap_micro_usd,locale)}</dd></div>
-        </dl>
         {status.data.stale_count>0?<p role="status">{t("staleCount",{count:status.data.stale_count})}</p>:null}
         {status.data.latest?<p role="status">{t(`runStates.${status.data.latest.status}`)}</p>:null}
         {status.data.latest?.error_code?<p role="alert">{t(`errors.${mfpErrorKey(status.data.latest.error_code)}`)}</p>:null}

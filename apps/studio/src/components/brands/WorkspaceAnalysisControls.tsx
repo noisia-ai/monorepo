@@ -1,6 +1,6 @@
 "use client";
 import { UiChipRow } from "../ui/UiTag";
-import { UiSheet, UiSection, UiStack, UiProperties, UiProperty } from "../ui/UiSheet";
+import { UiSheet, UiSection, UiStack } from "../ui/UiSheet";
 import { UiButton, UiLinkButton } from "../ui/UiButton";
 
 import { useEffect, useRef } from "react";
@@ -273,19 +273,6 @@ export function WorkspaceAnalysisControls({
           {analysis.error === "load" && status ? <p role="status">{t("unverified")}</p> : null}
           {run && ((run.claude_cost.hard_cap_micro_usd ?? 0) > 0 || run.claude_cost.settled_micro_usd > 0 || run.claude_cost.reserved_micro_usd > 0 || run.claude_cost.unknown_reserved_micro_usd > 0) ? (
             <div data-analysis-receipt>
-              <UiProperties>
-                {run.claude_cost.hard_cap_micro_usd !== null ? (
-                  <UiProperty label={t("receiptLabels.cap")}>
-                    {money(run.claude_cost.hard_cap_micro_usd)}
-                  </UiProperty>
-                ) : null}
-                <UiProperty label={t("receiptLabels.confirmed")}>
-                  {money(run.claude_cost.settled_micro_usd)}
-                </UiProperty>
-                <UiProperty label={t("receiptLabels.reserved")}>
-                  {money(run.claude_cost.reserved_micro_usd)}
-                </UiProperty>
-              </UiProperties>
               {run.claude_cost.unknown_reserved_micro_usd > 0 ? (
                 <p>{t("unknownAmount", { amount: money(run.claude_cost.unknown_reserved_micro_usd) })}</p>
               ) : null}
@@ -294,35 +281,7 @@ export function WorkspaceAnalysisControls({
               ) : null}
             </div>
           ) : null}
-          {!hideLegacyActions && !usesIncremental && preflight?.state === "ready" && !analysis.pending && !status?.active_run && !unknown && !recoveryFailure && !update?.has_pending_work ? (
-            <>
-              <p>
-                {preflight.cost.claude.advisory_estimate ? (
-                  t("estimateAdvisory", { amount: money(preflight.cost.claude.advisory_estimate.estimated_micro_usd), roots: preflight.cost.claude.advisory_estimate.roots, groups: preflight.cost.claude.advisory_estimate.assumed_groups })
-                ) : preflight.cost.claude.estimated_upper_micro_usd === null ? (
-                  <>
-                    {t("estimateUnknown")}
-                    {capNumber !== null && capNumber > 0 ? (
-                      <> {t("spendingLimit", { amount: money(capNumber) })}</>
-                    ) : null}
-                  </>
-                ) : (
-                  t("estimate", { amount: money(preflight.cost.claude.estimated_upper_micro_usd) })
-                )}
-                {preflight.cost.claude.maximum_cap_micro_usd !== null ? (
-                  <> {t("spendingLimit", { amount: money(preflight.cost.claude.maximum_cap_micro_usd) })}</>
-                ) : null}
-                {!preflight.cost.claude.provider_available ? <> {t("noInterpretation")}</> : null}
-              </p>
-              {preflight.cost.voyage.estimated_upper_micro_usd > 0 ? (
-                <p>
-                  {t("voyageEstimate", {
-          amount: money(preflight.cost.voyage.estimated_upper_micro_usd)
-        })}
-                </p>
-              ) : null}
-            </>
-          ) : null}
+          {preflight?.state==="ready" && !preflight.cost.claude.provider_available ? <p>{t("noInterpretation")}</p> : null}
           {unknown ? (
             <p role="status">{t("unknown")}</p>
           ) : run?.status === "failed" ? (

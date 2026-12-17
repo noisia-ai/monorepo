@@ -21,12 +21,10 @@ type Answer = Extract<StudyReply, { text: string }>;
 type Exchange = { key: string; question: string; answer: StudyReply };
 export function StudyConversation({
   team,
-  cents,
   ask,
   onResult,
 }: {
   team: boolean;
-  cents?: number;
   ask: AskStudy;
   onResult: (reply: Answer) => Promise<void>;
 }) {
@@ -111,7 +109,6 @@ export function StudyConversation({
       <UiSection title={t("title")}>
         <UiStack as="section" narrow label={t("title")}>
           <UiMessage author="agent">{t(team ? "team" : "client")}</UiMessage>
-          {team && cents && <UiNotice>{t("budget", { amount: (cents / 100).toFixed(2) })}</UiNotice>}
           {team && (
             <UiLabeledInput
               label={t("survey")}

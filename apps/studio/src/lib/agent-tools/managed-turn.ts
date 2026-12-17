@@ -35,6 +35,7 @@ type Finish = z.infer<typeof closing> | { estado: "pausa" };
 type Turn = {
   delegate?: string;
   openingCents?: string | null;
+  reservedCents?:number;
   hash: string;
   start?: string;
   repaired?: boolean;
@@ -44,6 +45,7 @@ type Turn = {
 type Entry = { fingerprint: string; result?: Result; sending?: boolean; sent?: boolean };
 type ToolMemory = import("./managed-catalog").ToolMemory;
 type Journal = {
+  usageReceipt?: {turn:string;profile:string;version:number;estimate:number;actual:number|null;paused:boolean};
   tools?: ToolMemory;
   profile: string;
   limitCents: number;
@@ -74,6 +76,7 @@ export function turnReceipt(start?: string | null, end?: string | null) {
 }
 
 type Args = {
+  meter?: Pick<ReturnType<typeof import("./managed-transport").managedSettings>, "profile" | "version">;
   storage: ReturnType<typeof onboardingJournal>;
   api: ManagedTransport;
   profile: string;
@@ -104,6 +107,15 @@ export async function managedTurn(args: Args): Promise<Finish> {
     events: {},
     receipts: {},
   };
+  function settleUsage(turn:string, cumulative:string|null, paused=false) {
+    const baseline=journal.receipts[turn] ?? journal.attempts[turn]?.openingCents;
+    journal.lastCents=journal.receipts[turn]=cumulative;
+    if(!args.meter) return;
+    const delta=turnReceipt(baseline,cumulative);
+    const estimated=journal.attempts[turn]?.reservedCents??journal.limitCents;
+    journal.usageReceipt={turn:digest([turn,cumulative,paused]),profile:args.meter.profile,version:args.meter.version,
+      estimate:estimated,actual:delta?delta.receipt/10000:null,paused};
+  }
   let tail = Promise.resolve();
   const save = () => {
     const snapshot = structuredClone(journal);
@@ -152,9 +164,9 @@ export async function managedTurn(args: Args): Promise<Finish> {
   if (journal.active && journal.active !== key) {
     if (journal.activeSince && Date.now() - journal.activeSince < 600_000) throw Error("turn_in_progress");
     // An expired process cannot commit after this CAS. Do not resend its tools.
-    journal.lastCents = journal.receipts[journal.active] = journal.remote
+    settleUsage(journal.active,journal.remote
       ? await api.cost(journal.remote).catch(() => null)
-      : null;
+      : null);
     delete journal.active;
     delete journal.activeSince;
   }
@@ -188,7 +200,9 @@ export async function managedTurn(args: Args): Promise<Finish> {
     // Provider cost is cumulative. Store the baseline at reservation time so
     // a replay after later turns never bills the whole session as one read.
     const openingCents = Object.keys(journal.attempts).length === 0 ? "0" : (journal.lastCents ?? null);
-    turn = journal.attempts[key] = { hash, calls: 0, openingCents };
+    const reservedCents=Math.max(0,(journal.ceiling??journal.limitCents)-Number(openingCents??0));
+    if (!Number.isSafeInteger(reservedCents)) throw Error("budget_invalid");
+    turn = journal.attempts[key] = { hash, calls: 0, openingCents, reservedCents };
     journal.active = key;
     journal.activeSince = Date.now();
     await save();
@@ -199,7 +213,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
       // different message proceed instead of locking the conversation.
       delete journal.active;
       delete journal.activeSince;
-      journal.lastCents = journal.receipts[key] = await api.cost(id).catch(() => null);
+      settleUsage(key,await api.cost(id).catch(() => null));
       await save();
       throw Error("delivery_unknown");
     }
@@ -208,7 +222,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
   if (turn.hash !== hash || !turn.start) throw Error("delivery_unknown");
   if (turn.final) return turn.final;
   async function finish(answer: Finish) {
-    journal.lastCents = journal.receipts[key] = await api.cost(id).catch(() => null);
+    settleUsage(key,await api.cost(id).catch(() => null),answer.estado==="pausa");
     journal.attempts[key]!.final = answer;
     delete journal.active;
     delete journal.activeSince;
@@ -365,7 +379,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
   // message. Debit information can still be reconciled from the remote log.
   delete journal.active;
   delete journal.activeSince;
-  journal.lastCents = journal.receipts[key] = await api.cost(id).catch(() => null);
+  settleUsage(key,await api.cost(id).catch(() => null));
   await save();
   throw Error("agent_disconnected");
 }

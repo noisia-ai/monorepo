@@ -590,15 +590,15 @@ for (const locale of ["es-MX", "en-US"] as const) {
       workspaceId, variant, initial, authorize, ...extra
     })));
 
-  test(`${locale}: the active quote uses the same responsive amount rows and one named action`, () => {
+  test(`${locale}: the active quote shows one named action without internal amounts`, () => {
     const html = render("full", availableView, async () => operationView("queued","waiting"));
-    assert.match(html, /class="ui-properties"/u);
+    assert.doesNotMatch(html, /class="ui-properties"/u);
     assert.equal(html.match(/ui-button--primary/gu)?.length, 1);
     assert.match(html, /aria-describedby="client-brand-context-confirmation-help"/u);
   });
   test(`${locale}: absent strict maxima render without a fabricated zero`,()=>{
     const html=render("full",{...availableView,quote:{...availableView.quote!,maximum_micro_usd:null,available_today_micro_usd:null}});
-    assert.ok(html.includes(copy.noStrictMaximum));
+    assert.equal(html.includes(copy.noStrictMaximum),false);
     assert.doesNotMatch(html,/\$0(?:\.00)?/u);
   });
   test(`${locale}: the Brand Context quote is read-only, sanitized and distinct from corpus vectors`, () => {
@@ -689,9 +689,9 @@ for (const locale of ["es-MX", "en-US"] as const) {
     assert.doesNotMatch(retry, /qv1_|quote_reference/u);
   });
 
-  test(`${locale}: Brand OS offers a direct action with a visible ceiling and no extra confirmation`, () => {
+  test(`${locale}: Brand OS offers a direct action with a private ceiling and no extra confirmation`, () => {
     const html = render("compact", availableView, async () => operationView("queued", "waiting"), { allowCompactAuthorization: true });
-    assert.ok(html.includes(copy.maximum));
+    assert.equal(html.includes(copy.maximum),false);
     assert.equal(html.includes(locale === "es-MX" ? "Preparar contexto" : "Prepare context"), true);
     assert.doesNotMatch(html, /type="checkbox"|type="number"|Confirmar y|Confirm and|Autorizas|You authorize/iu);
     const paused = render("compact", renewalView, async () => operationView("queued", "waiting"), { allowCompactAuthorization: true });
