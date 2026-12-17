@@ -21,3 +21,11 @@ Studio lee las parejas `NOISIA_AGENT_<PERFIL>_ID` y `NOISIA_AGENT_<PERFIL>_VERSI
 La base conserva autoridad sobre marca, brief, revisiones, evidencia y publicaciones. Una memoria de equipo por marca conserva preferencias y vocabulario. Proteger sus escrituras también frente al acceso por archivos y bash. El contenedor sólo puede devolver agregados validados por el servidor. El cliente no recibe habilidades internas, memoria ni contenedor con herramientas. Archivar la memoria al dar de baja la marca.
 
 Persistir cada evento antes de ejecutar, y su resultado antes del acuse. Tratar los resultados inciertos como reservados y reconciliar desde el historial. Rechazar herramientas de hilos secundarios. El webhook firmado comunica cambios de estado. Un evento de inactividad por sí solo no demuestra que una publicación exista.
+
+## Prosa y tarjetas verificadas · 17 de diciembre
+
+El cierre del turno es texto. Un cierre antiguo durante la transición aporta como máximo su mensaje. El servidor descarta su estado y nunca gasta otro envío para reparar el formato. La pregunta final sólo determina si el alta sigue esperando una pista. Una respuesta no ejecuta operaciones.
+
+En el equipo se separan la prosa, los pasos y las tarjetas que genera el servidor. Una tarjeta válida sobrevive si se omite el texto por contener importes o identificadores. El estudio conserva hasta cinco tarjetas anteriores del turno. El fragmento del enlace se entrega fuera del texto.
+
+Para el cliente el riesgo incluye cifras en palabras, citas implícitas y paráfrasis falsas. Se admiten introducciones editoriales completas o una línea íntegra que el servidor coteja con la página recién leída. Si el agente agrega otra afirmación se sustituye toda la introducción. Los hechos vienen del lector tipado o de la página publicada autorizada en ese momento. Es deliberadamente más restrictivo con la voz del cliente. El modelo no recibe permiso para atribuir una cita por haber devuelto un número válido. No se hidrata el cierre original.

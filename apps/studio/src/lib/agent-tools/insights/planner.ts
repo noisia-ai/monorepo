@@ -36,7 +36,7 @@ export const ledger:Ledger = async (scope,transaction) => {
 };
 
 export type Billing={receipt:number};
-export type Planning={state:"paused"|"ready"|"unavailable";billing?:Billing;plan?:Plan};
+export type Planning={state:"paused"|"ready"|"unavailable";prose?:string;billing?:Billing;plan?:Plan};
 export async function choose(r:RequestData, identity:{actor:string;workspace:string;hash:string}, deps:{journal:Ledger;transport:Transport}):Promise<Planning>{
   const scope={...identity,hash:digest([model,identity.hash]),key:r.key,model};
   const {action,...input}=r;

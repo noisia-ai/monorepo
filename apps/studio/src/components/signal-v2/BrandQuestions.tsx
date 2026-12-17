@@ -71,6 +71,7 @@ function Conversation({ask,filters,initial}:{ask:AskBrand;filters:Filters;initia
     <UiMessage author="agent">{t("intro")}</UiMessage>
     {turn?<UiMessage author="person">{turn.question}</UiMessage>:null}
     {waiting?<UiStep state="working" title={t("reading")}/>:null}
+    {result?.prose?<UiMessage author="agent">{result.prose}</UiMessage>:null}
     {result?.answer?<AnswerCard value={result.answer}/>:null}
     {result?.state==="unavailable"?<UiNotice tone="error">{t("error")}</UiNotice>:null}
     {paused?<UiNotice>{t("pause")}</UiNotice>:null}

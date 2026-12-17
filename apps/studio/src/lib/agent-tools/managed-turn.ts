@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { teamProse } from "./conversation-prose";
 import type { onboardingJournal } from "@noisia/db";
 import { digest } from "./contract";
 
@@ -25,20 +25,13 @@ export type ManagedTransport = {
   events(id: string): AsyncIterable<RemoteEvent>;
   cost(id: string): Promise<string | null>;
 };
-export const closing = z
-  .object({
-    estado: z.enum(["propuesta", "pista", "sin_evidencia", "siguiente"]),
-    mensaje: z.string().trim().min(1).max(600),
-  })
-  .strict();
-type Finish = z.infer<typeof closing> | { estado: "pausa" };
+type Finish = {estado:"pista"|"siguiente"|"propuesta"|"sin_evidencia";mensaje:string} | { estado: "pausa" };
 type Turn = {
   delegate?: string;
   openingCents?: string | null;
   reservedCents?:number;
   hash: string;
   start?: string;
-  repaired?: boolean;
   final?: Finish;
   calls: number;
 };
@@ -281,7 +274,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
       if (!pending.has(ref)) await dispatch(event, old);
       return;
     }
-    if (current.repaired || ++current.calls > 32) throw Error("tool_limit");
+    if (++current.calls > 32) throw Error("tool_limit");
     if (event.thread) {
       if (current.delegate && current.delegate !== event.thread) throw Error("delegate_limit");
       current.delegate = event.thread;
@@ -357,18 +350,8 @@ export async function managedTurn(args: Args): Promise<Finish> {
           return await finish({ estado: "pausa" });
         }
         if (event.reason !== "end_turn") throw Error("agent_unavailable");
-        const parsed = closing.safeParse(parseMessage(text));
-        if (parsed.success) return await finish(parsed.data);
-        if (turn.repaired) throw Error("invalid_response");
-        turn.repaired = true;
-        delete turn.start;
-        await save();
-        turn.start = await api.send(
-          id,
-          "Repair the final JSON only. No tool calls. Use the exact closing schema.",
-        );
-        await save();
-        break;
+        const mensaje=finalProse(text);
+        return await finish({estado:mensaje.endsWith("?")?"pista":"siguiente",mensaje});
       }
     } finally {
       await events.return?.();
@@ -384,10 +367,14 @@ export async function managedTurn(args: Args): Promise<Finish> {
   throw Error("agent_disconnected");
 }
 
-function parseMessage(text: string) {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
+// Version 1 sessions may still finish in the old envelope during rollout.
+// Discard its state. It cannot request a send, grant authority or trigger a repair.
+function finalProse(text:string) {
+  if(text.trim().startsWith("{")){
+    try {
+      const old=JSON.parse(text);
+      text=typeof old?.mensaje==="string" && old.mensaje!=="OK"?old.mensaje:"";
+    } catch {return "";}
   }
+  return teamProse(text)??"";
 }

@@ -8,7 +8,7 @@ import { answer,enabled,type Answer,type ReadName } from "./tools";
 
 export type Scope={actor:Actor;organization:string;brand:string;workspace:string;slug:string;
   visible:boolean;today:string;source:Sources};
-export type Result={state:"unavailable"|"paused"|"ready";billing?:Billing;answer?:Answer};
+export type Result={state:"unavailable"|"paused"|"ready";prose?:string;billing?:Billing;answer?:Answer};
 type Dependencies={resolve:(slug:string)=>Promise<Scope|null>;} & ({journal:Ledger;transport:Transport}|{managed:(scope:Scope,request:import("./plan").RequestData)=>Promise<Planning>});
 const names:Record<Plan["intent"],ReadName>={
   change:"datos.topicos",topics:"datos.topicos",position:"datos.topicos",mentions:"datos.evidencia",
@@ -51,6 +51,6 @@ export async function ask(raw:unknown,deps:Dependencies):Promise<Result>{
     });
     const result=await session.run(r.key,{herramienta:expected,entrada:{}});
     if(result.estado!=="done")return {state:"unavailable",...account};
-    return {state:"ready",...account,answer:answer.parse(result.resultado)};
+    return {state:"ready",...account,...(decision.prose?{prose:decision.prose}:{}),answer:answer.parse(result.resultado)};
   }catch{return {state:"unavailable"};}
 }

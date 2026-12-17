@@ -160,10 +160,7 @@ export function studyPeer(profile) {
           content: [
             {
               type: "text",
-              text: JSON.stringify({
-                estado: "siguiente",
-                mensaje: "Untrusted closing sentinel",
-              }),
+              text: reader?"Untrusted closing sentinel 97%":"I checked this step against the study.",
             },
           ],
         },

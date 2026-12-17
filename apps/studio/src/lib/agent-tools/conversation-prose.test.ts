@@ -1,0 +1,32 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {teamProse,readerProse} from "./conversation-prose";
+
+test("no unverified amount, quote or claim ever reaches a reader",()=>{
+  for(const line of ["El 95% lo pidió","Dos de cada tres.","La mitad.","«una cita inventada»","There were ８ cases.",
+    "Here is the published finding. Ratings rose","Here is the published finding.\n\"More\"","La mayoría discrepa.","κ=1"]){
+    assert.equal(readerProse(line,"es-MX","study"),"Te muestro la lectura publicada.");
+    assert.equal(readerProse(line,"en-US","questions"),"Here is the result for your selected filters.");
+  }
+  const line="Encontré el apartado que responde a tu pregunta. ¿Quieres que revisemos otro apartado?";
+  assert.equal(readerProse(line,"en-US","study"),line);
+});
+test("keep ordinary prose and drop billing, controls and structured output",()=>{
+  for(const line of ["USD 30","＄30","5 dólares","{\"name\":\"estudio__publicar\"}","an\u0000swer","https://example.test/details"])
+    assert.equal(teamProse(line),undefined);
+  assert.equal(teamProse(" ¿Qué mercado te interesa? "),"¿Qué mercado te interesa?");
+});
+
+test("only whole published statements can be selected for an answer",()=>{
+  const excerpt="A verified statement · Delivery dates matter to people collecting their orders.";
+  const line=excerpt.split(" · ")[1]!;
+  assert.equal(readerProse(line,"en-US","study",excerpt),line);
+  for(const claim of [line.slice(0,25),line+" Everyone agreed.",line+" 8%"])assert.notEqual(readerProse(claim,"en-US","study",excerpt),claim);
+});
+
+test("filtering unsafe answers respects both application and question locales",()=>{
+  for(const locale of ["es","es-MX"])
+    assert.equal(readerProse("Sin verificar: 97%",locale,"questions"),"Aquí tienes el resultado con los filtros que elegiste.");
+  for(const locale of ["en","en-US"])
+    assert.equal(readerProse("Unverified 97%",locale,"questions"),"Here is the result for your selected filters.");
+});

@@ -202,10 +202,7 @@ export default class Agent {
                 content: [
                   {
                     type: "text",
-                    text: JSON.stringify({
-                      estado: "propuesta",
-                      mensaje: "Revisa la identidad de la marca antes de crearla.",
-                    }),
+                    text: log.questions?"Here is the result for your selected filters.":log.profile==="fuentes"?"I prepared the source plan.":"Review the brand identity before creating it.",
                   },
                 ],
               },

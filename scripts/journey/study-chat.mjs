@@ -93,6 +93,9 @@ async function say(who, text, expected, label) {
   const reply = await message.innerText();
   assert.match(reply, expected);
   assert.doesNotMatch(reply, /sentinel/i);
+  const history=await who.main.locator(".ui-message:not(.ui-message--person)").allTextContents();
+  assert.ok(history.at(-2)?.includes(who.role==="team"?"I checked this step":"Here is the published finding."));
+  assert.doesNotMatch(history.join(" "),/Untrusted closing sentinel|97%|USD\s*\d/iu);
   assert.ok(await who.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   await message.scrollIntoViewIfNeeded();
   await who.snap("08-" + label);

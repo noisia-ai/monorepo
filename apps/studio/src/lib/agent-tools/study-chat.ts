@@ -1,3 +1,4 @@
+import {teamProse,readerProse} from "./conversation-prose";
 import { removeUploads, trackUpload } from "@noisia/db/agent-platform";
 import { teamStore, mountMemory, remember, reconcileBrand } from "./brand-memory";
 import { surveyFile, mountSurvey, sandboxPermission, importSummary } from "./sandbox";
@@ -44,6 +45,8 @@ export type StudyReply =
   | { paused: true }
   | {
       text: string;
+      prose?:string;
+      cards?:StudyAnswer[];
       steps: string[];
       page?: number;
       link?: string;
@@ -246,10 +249,13 @@ export async function studyChat(
         // A rejected follow-up cannot erase a committed action or its link.
         return { error: true, data: { codigo: response.codigo } };
       }
-      const steps = m.result?.turn === turn ? m.result.steps : [];
+      const prior=m.result?.turn===turn?m.result:undefined;
+      const steps=prior?.steps??[];
+      const cards=prior?[...(prior.cards??[]),prior.answer].slice(-5):[];
       m.result = {
         turn,
         answer: response.resultado as StudyAnswer,
+        cards,
         steps: [...steps, herramienta.slice("estudio.".length)],
       };
       return { data: response.resultado };
@@ -261,11 +267,13 @@ export async function studyChat(
   const saved = (await storage.read()).data as { tools?: ToolMemory };
   const m = saved.tools?.study;
   const outcome = m?.result;
-  if (!outcome || outcome.turn !== turn || !m) return null;
+  const prose=s.team?teamProse(result.mensaje):undefined;
+  if (!outcome || outcome.turn !== turn || !m)
+    return s.team && prose && result.estado==="pista" ? {text:prose,steps:[]} : null;
   const { answer, steps } = outcome;
   if (!s.team) {
     check(answer.estado === "lectura" && answer.pagina, "sin_acceso");
-    return { text: answer.texto, page: answer.pagina, steps: ["leer"] };
+    return { text: answer.texto,prose:readerProse(result.mensaje,language,"study",answer.texto), page: answer.pagina, steps: ["leer"] };
   }
   const view =
     answer.estado === "vista" && m.study
@@ -274,11 +282,13 @@ export async function studyChat(
   if (view) check(view.kind === "preview" && view.revision === m.head, "revision_cambio");
   return {
     text: answer.texto,
+    prose,
+    cards:outcome.cards,
     steps,
     revision: answer.revision,
     page: answer.pagina,
     link,
-    published: ["publicado", "retirado"].includes(answer.estado),
+    published: [...(outcome.cards??[]),answer].some(c=>["publicado","retirado"].includes(c.estado)),
     preview: view?.kind === "preview" ? view : undefined,
   };
 }

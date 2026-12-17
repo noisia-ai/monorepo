@@ -189,7 +189,7 @@ export async function onboarding(team, run) {
   await page.locator("#onboarding-reply").fill(name);
   await press(page.locator("form:has(#onboarding-reply) button[type=submit]"));
   await page
-    .getByText(/Revisa la identidad de la marca/)
+    .getByText(/Review the brand identity/)
     .first()
     .waitFor();
   const card = page.getByRole("form", { name: "Who the brand is" });
