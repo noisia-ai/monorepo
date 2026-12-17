@@ -9,7 +9,7 @@ Una sola ejecución en PostgreSQL 17 con pgvector y Redis desechables, una marca
 - Corregidas la navegación de pestañas (#569), la configuración de arranque (#605), la habilitación de búsqueda (#603), los filtros (#610) y los textos de Fuentes (#611). Las revisiones posteriores cubren la búsqueda activa por omisión (#614), la terminología (#615) y el plazo para asociar el primer brief (#616).
 - Arranque local aislado. PostgreSQL 17.12 con las 313 migraciones numeradas del corte de #603 y Redis efímero.
 - La revisión compartida falló después del alta. El primer brief ahora se enlaza a la sesión gestionada del mismo actor y de la misma marca en #612.
-- Primer recorrido completo desde una base vacía y [primera ejecución verde del recorrido en CI](https://github.com/noisia-ai/monorepo/actions/runs/49931718239). Se incorporó la comprobación del panel de procesamiento. Tras la integración de #603 y #612, la prueba parte directamente de develop.
+- Primer recorrido completo desde una base vacía y [primera ejecución verde del recorrido en CI](https://github.com/noisia-ai/monorepo/actions/runs/49931718239). Se incorporó la comprobación del panel de procesamiento. Tras la integración de #603 y #612 se añadió la comprobación cruzada de destinatarios. El ensayo incluye el arreglo de navegación de #617.
 
 ## Ejecución
 
@@ -30,6 +30,8 @@ El flujo `Studio journey` se ejecuta en los PR que cambian la prueba, en cada in
 La prueba exige 404 en las páginas reservadas al equipo para ambos roles cliente. Revisa los campos del HTML, JSON y las respuestas de React, los identificadores reales de las corridas y el texto visible. Reconoce el diccionario estático, los marcadores nulos y el campo histórico `sample_size` del adaptador de gráficas sólo cuando duplica el conteo visible de la categoría o del día. Un tamaño distinto rompe la prueba.
 
 ## Sorpresas y descubrimientos
+
+En WebKit de Linux la creación devolvió 201 y el detalle 200. A los diez segundos seguía visible la lista sin peticiones pendientes. La prueba comprueba el identificador devuelto y el título de destino. #617 conserva la transición de Next y recupera el detalle por GET si la transición se atasca. En una ejecución local falló la confirmación del CSV. Quince repeticiones de los primeros cuatro pasos pasaron sin reproducirlo. Se exige la confirmación 202 y la finalización dentro de diez segundos.
 
 El ensayo anterior de historial sustituye los lectores del servidor. El ensayo de volumen arranca con el material clasificado. Por separado no detectan discrepancias entre la marca creada y el corte que se sirve.
 
