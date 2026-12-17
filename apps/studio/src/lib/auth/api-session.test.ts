@@ -50,6 +50,7 @@ test("API handlers reject inactive and inconsistent identities before any busine
     NOISIA_ENABLE_LOCAL_AUTH_OVERRIDE: "true", NOISIA_LOCAL_AUTH_EMAIL: "actor@example.invalid",
     NOISIA_CONVERSATIONAL_ONBOARDING: "true", NOISIA_SIGNAL_LISTENING_ENABLED: "true",
     NOISIA_DATA_OS_ENABLED: "true", NOISIA_DATA_OS_SERVING_ENABLED: "true", NOISIA_SIGNAL_WORKSPACE_API_ENABLED: "true",
+    NOISIA_AGENT_ENABLED: "true", ANTHROPIC_WEBHOOK_SIGNING_KEY: crypto.randomUUID(),
     README_WEBHOOK_SECRET: crypto.randomUUID(), DATABASE_URL: "postgresql://localhost/unused"
   });
   const { db, pool } = load("../db");
