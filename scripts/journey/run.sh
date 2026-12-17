@@ -2,6 +2,12 @@
 # Run from the root. Discard ambient provider, database and queue configuration.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+# The independent renderer is only a CI dependency. Studio itself runs Node
+# and its pinned Chromium. Do not install software on developer machines.
+if [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_OS:-} == Linux ]]; then
+  sudo apt-get -o Acquire::Retries=3 update -qq
+  sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libreoffice-impress poppler-utils fontconfig woff2
+fi
 exec env -i PATH="$PATH" HOME="$HOME" CI="${CI:-}" RUNNER_TEMP="${RUNNER_TEMP:-}" \
   DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}" DOCKER_HOST="${DOCKER_HOST:-unix:///var/run/docker.sock}" \
   bash -seu -o pipefail <<'JOURNEY'
@@ -16,6 +22,14 @@ cleanup() {
   node -e 'require("node:fs").rmSync(process.argv[1],{recursive:true})' "$scratch"
 }
 trap cleanup EXIT
+if [[ "$(uname -s)" == Linux ]]; then
+  mkdir -p "$scratch/fonts" "$scratch/font-cache"
+  cp apps/studio/public/fonts/GoogleSans-*.woff2 "$scratch/fonts/"
+  for font in "$scratch"/fonts/*.woff2; do woff2_decompress "$font"; done
+  export FONTCONFIG_FILE="$scratch/fonts.conf"
+  printf '<fontconfig><dir>%s/fonts</dir><cachedir>%s/font-cache</cachedir><include>/etc/fonts/fonts.conf</include></fontconfig>\n' "$scratch" "$scratch" >"$FONTCONFIG_FILE"
+  fc-match --format '%{family}' 'Google Sans' | grep -q 'Google Sans'
+fi
 pg=$(docker run --rm --label noisia.journey=disposable -d -p 127.0.0.1::5432 -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=journey_ci \
   mirror.gcr.io/pgvector/pgvector@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061)
 if ! docker image inspect redis:7.4.2 >/dev/null 2>&1; then

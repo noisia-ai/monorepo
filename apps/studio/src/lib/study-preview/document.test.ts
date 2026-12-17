@@ -170,7 +170,7 @@ test("the shared step persists dispatch first, separates HTTP refusals, lost con
   }
 });
 
-test("missing Chromium and database failures have actionable, redacted team-only diagnostics",async()=>{
+test("conversion, Chromium and database failures have actionable, redacted team-only diagnostics",async()=>{
   const {printStudy}=await import("./pdf");
   const {reportStudyFailure}=await import("./publication");
   const logs:unknown[]=[];
@@ -178,12 +178,21 @@ test("missing Chromium and database failures have actionable, redacted team-only
   try{
     console.error=(...args)=>{logs.push(args);};
     const unavailable=await printStudy({} as never,{launch:async()=>{throw Error("private secret");}}).catch(e=>e);
-    for(const [error,reason] of [[unavailable,"chromium"],[{code:"23505",detail:"private"},"conflict"],
+    for(const [error,reason] of [[unavailable,"chromium"],[Error("invalid_presentation"),"presentationError"],[{code:"23505",detail:"private"},"conflict"],
       [{code:"42P01",message:"private"},"database"],[Error("private"),"service"]] as const){
       assert.deepEqual(reportStudyFailure(error,"publish",true),{kind:"failure",reason});
       assert.equal(reportStudyFailure(error,"read",false),null);
     }
-    assert.equal(logs.length,8);
+    assert.equal(logs.length,10);
     assert.doesNotMatch(JSON.stringify(logs),/private|secret|42P01/u);
   }finally{console.error=log;}
+});
+
+test("download accepts only published formats and cannot change the recipient scope",async()=>{
+  const {command}=await import("./publication");
+  const download={op:"download",token:"z".repeat(43)};
+  assert.ok(command.safeParse(download).success);
+  for(const format of ["pdf","pptx"])assert.ok(command.safeParse({...download,format}).success);
+  for(const extra of [{format:"xml"},{format:"pptx",team:true},{revision:"other"},{file:"private"}])
+    assert.equal(command.safeParse({...download,...extra}).success,false);
 });

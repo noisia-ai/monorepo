@@ -6810,6 +6810,8 @@
     "conflict": "Otra solicitud cambió el estudio. Vuelve a abrirlo para ver su estado.",
     "database": "La base de estudios no completó la solicitud. Vuelve a abrir el estudio para consultar el estado.",
     "chromium": "Chromium no pudo iniciar. Habilita Chromium en el servidor y vuelve a publicar esta revisión. El borrador está guardado.",
+    "presentationError": "No se pudo crear la presentación editable. La revisión está guardada. Vuelve a publicar.",
+    "pptx": "Descargar PPTX",
     "printError": "No fue posible verificar el PDF. Revisa la versión guardada y vuelve a publicar.",
     "invalidEdit": "Revisa las preguntas de los capítulos y quita texto repetido o cifras internas.",
     "service": "Studio no pudo completar la acción del estudio. Revisa el registro del servidor y vuelve a abrir el estudio.",

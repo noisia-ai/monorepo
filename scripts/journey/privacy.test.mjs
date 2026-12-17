@@ -53,3 +53,21 @@ test("study privacy includes the publication, hydrated values and PDF text",asyn
   assert.throws(()=>inspectPayload('{"error":"claude-opus-5-5"}'));
   inspectStudy("Delivery · 40 collected mentions");
 });
+
+test("inspect presentation metadata, notes, encoded names and text split over runs", async () => {
+  const { createRequire } = await import("node:module");
+  const { DOMParser } = createRequire(new URL("../../apps/studio/package.json", import.meta.url))("@xmldom/xmldom");
+  const { inspectPresentationPart } = await import("./privacy.mjs");
+  const xml = s => new DOMParser().parseFromString("<doc>"+s+"</doc>", "application/xml");
+  inspectPresentationPart("docProps/core.xml", xml("<creator>Noisia</creator>"));
+  for (const [path, text] of [
+    ["docProps/core.xml", "<creator>Op&#117;s</creator>"],
+    ["ppt/notesSlides/notesSlide1.xml", "<t>pro</t><t>mpt</t>"],
+    ["ppt/notesSlides/notesSlide2.xml", "<t>private-token</t>"],
+    ["docProps/custom.xml", '<property name="analyzedCount"/>'],
+    ["ppt/media/internal%5Fcoverage.png", null],
+    ["ppt/slides/slide1.xml", '<shape descr="estimatedCost"/>'],
+    ["ppt/slides/slide1.xml", "<t>&#x3ba;</t>"],
+    ["ppt/slides/_rels/slide1.xml.rels", '<link Target="https://example.invalid/run_id"/>'],
+  ]) assert.throws(() => inspectPresentationPart(path, text && xml(text), ["private-token"]), /private/);
+});

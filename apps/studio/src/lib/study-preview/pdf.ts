@@ -1,5 +1,6 @@
 import {chromium} from "playwright";
 import {extractText} from "unpdf";
+import {editableStudy} from "./pptx";
 import type {Reader} from "./publication";
 
 // Only print a sealed, server-compiled document. No client HTML, URLs,
@@ -22,6 +23,10 @@ export async function printStudy(reader:Reader,engine:Pick<typeof chromium,"laun
     const normalize=(text:string)=>text.normalize("NFKC").replace(/\s+/gu,"").toLowerCase();
     if(pdf.totalPages!==count || reader.pages.some((p,i)=>!normalize(pdf.text[i]??"").includes(normalize(p.title))))
       throw Error("invalid_print");
-    return bytes;
-  }catch{throw Error("invalid_print");}finally{await browser.close();}
+    const pptx=await editableStudy(page,count).catch(()=>{throw Error("invalid_presentation");});
+    return {pdf:bytes,pptx};
+  }catch(error){
+    if(error instanceof Error && error.message==="invalid_presentation")throw error;
+    throw Error("invalid_print");
+  }finally{await browser.close();}
 }

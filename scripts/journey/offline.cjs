@@ -32,3 +32,24 @@ globalThis.fetch = async (input, init) => {
   if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) throw Error("nonlocal_fetch_forbidden");
   return local(input, init);
 };
+
+// Only the disposable Next server. Exercise both failure paths once before
+// the real publication, without adding test switches to Studio.
+if (process.argv[2] === "start") {
+  const studio = require("node:module").createRequire(require("node:path").resolve("package.json"));
+  const { chromium } = studio("playwright");
+  const launch = chromium.launch.bind(chromium);
+  let attempts = 0;
+  chromium.launch = async (options) => {
+    if (++attempts === 1) throw Error("synthetic_missing_browser");
+    chromium.launch = launch;
+    const browser = await launch(options);
+    const open = browser.newPage.bind(browser);
+    browser.newPage = async (settings) => {
+      const page = await open(settings);
+      page.screenshot = async () => { throw Error("synthetic_conversion_failure"); };
+      return page;
+    };
+    return browser;
+  };
+}

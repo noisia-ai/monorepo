@@ -21,3 +21,10 @@ Se compara una copia normalizada de las etiquetas y el texto, conservando la red
 ## Resultado y retrospectiva
 
 La comprobación definitiva se registra por revisión en el recorrido de GitHub y en la entrega al auditor.
+
+## Pruebas del 17 de diciembre
+
+- #621 corregido y rebasado en `3639e37d3`, siete comprobaciones verdes, incluido el recorrido de Studio.
+- Se incorporó la captura del DOM de impresión con Playwright y PptxGenJS. Los tramos se agrupan por renglón según la geometría del navegador. Una serie de un solo mes tiene un punto editable y un eje. En una serie larga la curva se dibuja detrás de las marcas.
+- La primera comparación local superaba el 2 % por la diferencia entre las líneas base de Chromium y DrawingML. Con Google Sans se ajustó el centro del renglón en 0,06 em. El peor caso local quedó en 1,467 % en la lámina 10 de 21. Dos exportaciones de la misma revisión dieron la misma huella.
+- La migración 0336 queda a cargo del auditor. Operación y umbral en el documento 83. El recorrido en CI debe comprobar fallos antes de publicar, reintento sin cargo, reproducción desde la versión, descargas reales y retirada en los cuatro contextos.
