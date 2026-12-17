@@ -112,6 +112,7 @@ export async function studyChat(
   const snapshot=await storage.read();
   const before = snapshot.data as {
     active?:string;
+    recoverable?:string;
     remote?:string;
     pausedAt?: string;
     approvedPause?: string;
@@ -155,7 +156,7 @@ export async function studyChat(
   const pausedAt = before?.paused ? before.pausedAt : undefined;
   if (s.team && pausedAt && !req.resume)
     return { paused: true, continuation: digest([thread, pausedAt]) };
-  const key = req.resume ? studyContinuation(thread, pausedAt, req, before?.attempts, before?.active) : req.key;
+  const key = req.resume ? studyContinuation(thread, pausedAt, req, before?.attempts, before?.active ?? before?.recoverable) : req.key;
   const turn = digest(key);
   if (before?.paused)
     check(

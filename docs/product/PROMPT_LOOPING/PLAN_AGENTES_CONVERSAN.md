@@ -47,3 +47,5 @@ En el lector, la carga tardía del marco podía deshacer el paso a miniaturas y 
 La reentrega tras una respuesta HTTP perdida recupera el intento reservado en el servidor aunque ya se haya liberado la pausa. Se exige la misma sesión y el mismo turno en curso o su resultado final. La prueba falló antes de la corrección con un cambio de revisión y ahora recupera la respuesta sin volver a elevar el límite.
 
 El auditor debe aplicar 0341 y 0342 en orden antes de desplegar los lectores de Consumo y el código que registra llamadas de escucha. Cada débito directo del ciclo genera su evento en la misma sentencia. Las reservas y los totales acumulados de corridas quedan fuera para evitar duplicados. El recorrido usa dos ciclos sintéticos para comprobar el aislamiento y el saldo.
+
+Una desconexión que agotó los reintentos deja un cursor recuperable, separado del bloqueo de un turno activo. La continuación debe reclamar ese cursor con la revisión vigente antes de procesar herramientas. Reservar otro mensaje invalida la recuperación para evitar mezclar efectos o consumo. El ensayo reproduce ambas salidas con un solo aumento del tope.

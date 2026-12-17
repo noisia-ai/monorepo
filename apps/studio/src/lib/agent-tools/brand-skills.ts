@@ -19,6 +19,7 @@ import type { ToolMemory } from "./managed-catalog";
 
 type Snapshot = {
   active?: string;
+  recoverable?: string;
   pausedAt?: string;
   paused?: boolean;
   approvedPause?: string;
@@ -80,7 +81,7 @@ async function runSkill(
   } else if (!sources && input.resume && !before?.paused) {
     // A redelivery can recover the in-flight continuation or its final result.
     const reserved = before?.attempts?.[digest(key)];
-    check(reserved?.final || (resumedFrom && reserved?.continuation && before?.active === digest(key)), "revision_cambio");
+    check(reserved?.final || (resumedFrom && reserved?.continuation && (before?.active ?? before?.recoverable) === digest(key)), "revision_cambio");
   }
   const turn = digest(key);
   const result = await managedTurn({

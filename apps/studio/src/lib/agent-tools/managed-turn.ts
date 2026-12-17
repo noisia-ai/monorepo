@@ -54,6 +54,7 @@ type Journal = {
   opening?: boolean;
   attempts: Record<string, Turn>;
   active?: string;
+  recoverable?: string;
   events: Record<string, Entry>;
   activeSince?: number;
   pausedAt?: string;
@@ -141,6 +142,15 @@ export async function managedTurn(args: Args): Promise<Finish> {
   const previous = journal.attempts[key];
   if (previous && previous.hash !== digest(args.personMessage ?? args.text)) throw Error("delivery_unknown");
   if (previous?.final) return previous.final;
+  if (previous?.start && journal.active !== key) {
+    // A disconnected cursor is not a reservation. Reclaim it before
+    // dispatching more tools, and never splice a later turn into its bill.
+    if (journal.active || journal.recoverable !== key) throw Error("turn_superseded");
+    delete journal.recoverable;
+    journal.active = key;
+    journal.activeSince = Date.now();
+    await save();
+  }
   if (journal.paused) {
     if (!args.continueStep) return { estado: "pausa" };
     const pausedAt =
@@ -212,6 +222,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
     const openingCents = Object.keys(journal.attempts).length === 0 ? "0" : (journal.lastCents ?? null);
     const reservedCents=Math.max(0,(journal.ceiling??journal.limitCents)-Number(openingCents??0));
     if (!Number.isSafeInteger(reservedCents)) throw Error("budget_invalid");
+    delete journal.recoverable;
     turn = journal.attempts[key] = { hash, calls: 0, openingCents, reservedCents,
       continuation:!!args.continueStep,previousRecipient:journal.recipient };
     journal.active = key;
@@ -417,6 +428,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
   }
   // Retain the cursor for an exact replay but free the session for a new
   // message. Debit information can still be reconciled from the remote log.
+  journal.recoverable = key;
   delete journal.active;
   delete journal.activeSince;
   settleUsage(key,await api.cost(id).catch(() => null));
