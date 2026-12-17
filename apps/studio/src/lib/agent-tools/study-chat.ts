@@ -116,7 +116,7 @@ export async function studyChat(
     pausedAt?: string;
     approvedPause?: string;
     paused?: boolean;
-    attempts?: Record<string, { final?: { estado: string } }>;
+    attempts?: Record<string, { continuation?: boolean; final?: { estado: string } }>;
     tools?: ToolMemory;
   } | null;
   // Continue an already requested draft without sending a new message or
@@ -155,7 +155,7 @@ export async function studyChat(
   const pausedAt = before?.paused ? before.pausedAt : undefined;
   if (s.team && pausedAt && !req.resume)
     return { paused: true, continuation: digest([thread, pausedAt]) };
-  const key = req.resume ? studyContinuation(thread, pausedAt, req) : req.key;
+  const key = req.resume ? studyContinuation(thread, pausedAt, req, before?.attempts, before?.active) : req.key;
   const turn = digest(key);
   if (before?.paused)
     check(
@@ -309,7 +309,7 @@ export async function studyChat(
     return {paused:true,writing:digest([thread,turn,m.writingPause.bound])};
   const prose=req.csv?(language==="es-MX"?"Comprobé el resultado con el archivo.":"I checked the result against the file."):
     s.team?teamProse(result.mensaje):undefined;
-  if (s.team && req.csv && pausedAt && outcome?.turn === pausedAt && outcome.answer.estado === "resumen")
+  if (s.team && req.csv && req.resume && outcome?.answer.estado === "resumen" && req.continuation === digest([thread, outcome.turn]))
     return { text: outcome.answer.texto, prose, steps: [] };
   if (!outcome || outcome.turn !== turn || !m)
     return s.team && prose && result.estado==="pista" ? {text:prose,steps:[]} : null;

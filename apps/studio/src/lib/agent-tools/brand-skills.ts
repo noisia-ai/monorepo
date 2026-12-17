@@ -18,11 +18,12 @@ import type { PublicationScope } from "@noisia/db/study-publication";
 import type { ToolMemory } from "./managed-catalog";
 
 type Snapshot = {
+  active?: string;
   pausedAt?: string;
   paused?: boolean;
   approvedPause?: string;
   tools?: ToolMemory;
-  attempts?: Record<string, { hash?:string; openingCents?: string | null; final?: { estado: string; mensaje?:string } }>;
+  attempts?: Record<string, { continuation?: boolean; hash?:string; openingCents?: string | null; final?: { estado: string; mensaje?:string } }>;
   receipts?: Record<string, string | null>;
 };
 async function runSkill(
@@ -63,19 +64,23 @@ async function runSkill(
   const resume = source ? source.resume :
     before?.pausedAt && before.paused && (s.team ? input.resume : before.approvedPause === before.pausedAt);
   let key = source?.key ?? input.key;
+  let resumedFrom: string | undefined;
   // Follow the already reserved continuation on redelivery, even when the
   // first turn still has its permanent "paused" outcome.
   while (!sources && before?.attempts?.[digest(key)]?.final?.estado === "pausa") {
     const next = digest([input.key, digest(key)]);
     if (!before.attempts[digest(next)]) break;
+    resumedFrom = digest(key);
     key = next;
   }
   if (!sources && resume) {
     questionContinuation(key, input.message, before?.pausedAt, before?.attempts);
-    key = digest([input.key, before!.pausedAt]);
+    resumedFrom = before!.pausedAt;
+    key = digest([input.key, resumedFrom]);
   } else if (!sources && input.resume && !before?.paused) {
-    // A redelivery can read a completed result, but cannot create a session.
-    check(before?.attempts?.[digest(key)]?.final, "revision_cambio");
+    // A redelivery can recover the in-flight continuation or its final result.
+    const reserved = before?.attempts?.[digest(key)];
+    check(reserved?.final || (resumedFrom && reserved?.continuation && before?.active === digest(key)), "revision_cambio");
   }
   const turn = digest(key);
   const result = await managedTurn({
@@ -145,7 +150,7 @@ async function runSkill(
     },
   });
   const saved = (await storage.read()).data as Snapshot;
-  return { paused: result.estado === "pausa", saved, turn, resumedFrom: resume ? before?.pausedAt : undefined, prose:result.estado==="pausa"?"":result.mensaje };
+  return { paused: result.estado === "pausa", saved, turn, resumedFrom, prose:result.estado==="pausa"?"":result.mensaje };
 }
 
 export async function planQuestion(scope: Scope, r: RequestData): Promise<Planning> {
