@@ -1,8 +1,10 @@
+import {sessionTransport} from "./workspace-file";
+import {uploadLimit} from "./file-limits";
 import {protectedAction,reviewRequest,splitBudget} from "./study-intent";
 import {teamProse,readerProse} from "./conversation-prose";
-import { removeUploads, trackUpload } from "@noisia/db/agent-platform";
-import { teamStore, mountMemory, remember, reconcileBrand } from "./brand-memory";
-import { surveyFile, mountSurvey, sandboxPermission, importSummary } from "./sandbox";
+import { removeUploads } from "@noisia/db/agent-platform";
+import { teamStore, remember, reconcileBrand } from "./brand-memory";
+import { surveyFile, aggregateText, sandboxPermission, importSummary } from "./sandbox";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { studyJournal, expireStudySessions } from "@noisia/db/study-agent";
@@ -17,9 +19,7 @@ import { managedTurn } from "./managed-turn";
 import { studyTools, type ToolMemory } from "./managed-catalog";
 import {
   managedClient,
-  managedTransport,
   managedSettings,
-  sessionSpec,
   deleteRemote,
 } from "./managed-transport";
 import { drainOnboardingDeletions } from "@noisia/db";
@@ -29,7 +29,7 @@ import { studyStep } from "./study-service";
 const request = z
   .object({
     key: z.string().uuid(),
-    csv: z.string().min(1).max(32000).optional(),
+    csv: z.string().min(1).max(uploadLimit).optional(),
     text: z.string().trim().min(1).max(1500),
     token: z
       .string()
@@ -88,7 +88,7 @@ export async function studyChat(
     linkDigest,
     language,
     tools,
-    config,conversation,
+    config,conversation,"read-only-v2",
     store,
     req.csv ? digest(req.csv) : null,
   ]);
@@ -156,7 +156,7 @@ export async function studyChat(
       "requiere_envio",
     );
   const shownBefore = before?.tools?.study?.head;
-  const api = managedTransport(session, sessionSpec(sessionConfig, store ? [mountMemory(store)] : []));
+  const api=sessionTransport(session,sessionConfig,store,storage.orphan,req.csv);
   const result = await managedTurn({
     storage,
     profile,
@@ -171,36 +171,7 @@ export async function studyChat(
       await storage.authorize();
       if (store) check((await teamStore(s)) === store, "sin_acceso");
     },
-    api: !req.csv
-      ? api
-      : {
-          ...api,
-          async create() {
-            let file: string | undefined;
-            const remote = await managedTransport(
-              session,
-              sessionSpec(sessionConfig, [mountMemory(store!)]),
-              async () => {
-                const resource = await mountSurvey(session, req.csv!);
-                file = resource.file_id;
-                try {
-                  await trackUpload(pool, file);
-                } catch {
-                  await session.beta.files.delete(file);
-                  throw Error("upload_unavailable");
-                }
-                return [resource];
-              },
-            ).create();
-            if (file)
-              await trackUpload(pool, file, remote).catch(() =>
-                storage.orphan(remote).then(() => {
-                  throw Error("upload_unavailable");
-                }),
-              );
-            return remote;
-          },
-        },
+    api,discardProse:!!req.csv,
     allowNative: (name, input) => s.team && sandboxPermission(name, input, !!req.csv),
     text: JSON.stringify({
       skill: "study",
@@ -211,7 +182,7 @@ export async function studyChat(
     }),
     async execute(event, memory, remote, authority) {
       const refuse = { error: true, data: { codigo: "no_disponible" } };
-      if(event.thread)return refuse;
+      if(event.thread || (req.csv && event.name!=="archivo__incorporar"))return refuse;
       const resume=!!req.resume || !!before?.paused || authority.continuation;
       if (store && (event.name === "memoria__anotar" || event.name === "archivo__incorporar")) {
         try {
@@ -240,10 +211,7 @@ export async function studyChat(
             steps: [],
             answer: {
               estado: "resumen",
-              texto:
-                (language === "es-MX" ? "Promedio de encuesta" : "Survey average") +
-                " · " +
-                (data.total / data.rows).toFixed(2),
+              texto:aggregateText(data,language==="es-MX"),
             },
           };
           return { data };
@@ -328,7 +296,8 @@ export async function studyChat(
   const outcome = m?.result;
   if(s.team && m?.writingPause?.turn===turn && outcome?.turn===turn && outcome.answer.estado==="pausa")
     return {paused:true,writing:digest([thread,turn,m.writingPause.bound])};
-  const prose=s.team?teamProse(result.mensaje):undefined;
+  const prose=req.csv?(language==="es-MX"?"Comprobé el resultado con el archivo.":"I checked the result against the file."):
+    s.team?teamProse(result.mensaje):undefined;
   if (!outcome || outcome.turn !== turn || !m)
     return s.team && prose && result.estado==="pista" ? {text:prose,steps:[]} : null;
   const { answer, steps } = outcome;

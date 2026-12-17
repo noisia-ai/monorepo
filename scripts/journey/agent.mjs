@@ -67,7 +67,7 @@ export default class Agent {
       async *list({ scope_id, betas }) {
         assert.deepEqual(betas, ["managed-agents-2026-04-01"]);
         if (outputs.has(scope_id))
-          yield { id: scope_id, filename: "summary.json", downloadable: true, size_bytes: 32 };
+          yield { id: scope_id, filename: sessions.get(scope_id).fileName??"summary.json", downloadable: true, size_bytes: 32 };
       },
       async download(key) {
         return Response.json(outputs.get(key));
@@ -97,15 +97,15 @@ export default class Agent {
         assert.ok(["alta", "estudio", "cliente", "analista", "fuentes"].includes(profile));
         if (profile === "cliente" || profile === "alta") assert.deepEqual(spec.resources, []);
         if (profile === "estudio" || profile === "analista" || profile === "fuentes") {
-          assert.equal(store.access, "read_write");
+          assert.equal(store.access, "read_only");
           assert.match(store.memory_store_id, /^brand-/);
         }
         const file = spec.resources.find((r) => r.type === "file");
         if (file) {
-          assert.equal(profile, "estudio");
+          assert.ok(["estudio","analista"].includes(profile));
           assert.equal(file.mount_path, "/survey.csv");
           log.csv = uploads.get(file.file_id);
-          assert.ok(log.csv.startsWith("score"));
+          assert.ok(/^(score|group,count|q1,q2)/u.test(log.csv));
         }
         log.profile = profile;
         log.budget = spec.budget;
@@ -144,6 +144,35 @@ export default class Agent {
           }
           const message = { ...event, id: id() };
           log.push(message);
+          if(log.csv && !log.csv.startsWith("score")){
+            const table=log.csv.startsWith("group,count");
+            if(event.type==="user.message"){
+              log.fileName=table?"table.json":"survey.json";
+              const script=table?
+                "groups=[dict(group=r['group'],count=int(r['count'])) for r in rows];result=dict(groups=groups,rows=sum(r['count'] for r in groups))":
+                "result=dict(rows=len(rows),questions=[dict(name=k,total=sum(int(r[k]) for r in rows),high=sum(int(r[k])>=9 for r in rows)) for k in rows[0]])";
+              log.push({type:"agent.tool_use",evaluated_permission:"ask",id:id(),name:"bash",input:{
+                command:`python3 -I -c "import csv,json; rows=list(csv.DictReader(open('/mnt/session/uploads/survey.csv'))); ${script}; json.dump(result,open('/mnt/session/outputs/${log.fileName}','w'))"`
+              }});
+            }else if(event.type==="user.tool_confirmation"){
+              assert.equal(event.result,"allow");
+              // Model the remote file service. Never run generated shell on a runner.
+              const rows=log.csv.trim().split("\n").slice(1).map(line=>line.split(","));
+              const groups=rows.map(([group,n])=>({group,count:Number(n)}));
+              const questions=["q1","q2"].map((name,i)=>({name,total:rows.reduce((n,r)=>n+Number(r[i]),0),
+                high:rows.filter(r=>Number(r[i])>=9).length}));
+              outputs.set(key,table?{groups,rows:groups.reduce((n,g)=>n+g.count,0)}:{rows:rows.length,questions});
+              log.push({type:"agent.custom_tool_use",evaluated_permission:"allow",id:id(),name:"archivo__incorporar",
+                input:{archivo:log.fileName}});
+            }else{
+              assert.equal(event.type,"user.custom_tool_result");
+              assert.ok(!event.is_error);
+              assert.deepEqual(JSON.parse(event.content[0].text),outputs.get(key));
+              log.push({type:"agent.message",id:id(),content:[{type:"text",text:"Unverified stdout sentinel"}]},
+                {type:"session.status_idle",id:id(),stop_reason:{type:"end_turn"}});
+            }
+            return {data:[message]};
+          }
           if (event.type === "user.tool_confirmation") {
             if (event.tool_use_id === log.permission) {
               assert.equal(event.result, "deny");

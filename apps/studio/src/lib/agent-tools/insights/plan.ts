@@ -1,3 +1,4 @@
+import {uploadLimit} from "../file-limits";
 import { z } from "zod";
 import { COUNTRY_CATALOG } from "@/lib/country-catalog";
 
@@ -11,6 +12,7 @@ export const plan = z.object({
 }).strict();
 export type Plan = z.infer<typeof plan>;
 export const request = z.object({
+  csv:z.string().min(1).max(uploadLimit).optional(),
   slug:z.string().trim().min(1).max(150), key:z.string().uuid(), question,
   language:z.enum(["es","en"]), start:z.string().date(), end:z.string().date(),
   country:z.string().regex(/^(?:[A-Z]{2,3}|none)?$/u),

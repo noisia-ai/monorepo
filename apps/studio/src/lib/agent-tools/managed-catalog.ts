@@ -66,6 +66,7 @@ export function studyTools(actor:Actor):CustomTool[]{
 }
 
 export type ToolMemory = {
+  fileResult?:{turn:string;data:import("./sandbox").Aggregate};
   readPlan?:{turn:string;plan:import("./insights/plan").Plan};
   prepare?:string;
   study?:import("./study-service").StudyMemory;

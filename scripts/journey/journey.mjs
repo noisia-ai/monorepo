@@ -70,7 +70,8 @@ export async function journey(db, browser, origin, width, dir, output) {
       JOIN users u ON u.id=j.actor_id JOIN agent_brand_memory m ON m.brand_id=j.brand_id AND m.retired_at IS NULL
       WHERE j.workspace_id=$1`,[scope.workspace])).rows;
     assert.ok(skills.some(v=>v.feature==="connectors"));
-    assert.equal(skills.filter(v=>v.feature==="questions").length,3);
+    assert.equal(skills.filter(v=>v.feature==="questions" && v.user_type==="client").length,2);
+    assert.equal(skills.filter(v=>v.feature==="questions" && v.user_type==="noisia_internal").length,2);
     for(const skill of skills)assert.ok(skill.remote_id.startsWith(skill.user_type==="client"?"none-":skill.store+"-"));
     const study = await guided(db, team, base, engagement, run);
     for (const client of clients) client.denied.push(study.id, ...Object.values(study.state.runs));

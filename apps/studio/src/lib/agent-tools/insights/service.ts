@@ -8,7 +8,7 @@ import { answer,enabled,type Answer,type ReadName } from "./tools";
 
 export type Scope={actor:Actor;organization:string;brand:string;workspace:string;slug:string;
   visible:boolean;today:string;source:Sources};
-export type Result={state:"unavailable"|"paused"|"ready";prose?:string;billing?:Billing;answer?:Answer};
+export type Result={aggregate?:string;state:"unavailable"|"paused"|"ready";prose?:string;billing?:Billing;answer?:Answer};
 type Dependencies={resolve:(slug:string)=>Promise<Scope|null>;} & ({journal:Ledger;transport:Transport}|{managed:(scope:Scope,request:import("./plan").RequestData)=>Promise<Planning>});
 const names:Record<Plan["intent"],ReadName>={
   change:"datos.topicos",topics:"datos.topicos",position:"datos.topicos",mentions:"datos.evidencia",
@@ -29,8 +29,16 @@ export async function ask(raw:unknown,deps:Dependencies):Promise<Result>{
     const {actor,organization,workspace,brand}=scope;
     const identity=(s:Scope)=>digest([s.actor.id,s.actor.primaryRole,s.organization,s.brand,s.workspace]);
     const team=appSessionAudience(actor)==="team";
+    if(r.csv)check(team && "managed" in deps,"sin_acceso");
     const decision="managed" in deps?await deps.managed(scope,r):await choose(r,{hash:identity(scope),actor:actor.id,workspace},deps);
     const account=team && decision.billing?{billing:decision.billing}:{};
+    if(r.csv){
+      const current=await deps.resolve(r.slug);
+      authorized(current,r.slug);
+      check(identity(current)===identity(scope) && current.actor.userType==="noisia_internal","sin_acceso");
+      return decision.state==="ready" && decision.aggregate?{state:"ready",aggregate:decision.aggregate,prose:decision.prose}:
+        {state:decision.state==="paused"?"paused":"unavailable"};
+    }
     if(!decision.plan)return {state:decision.state,...account};
     const p=decision.plan;
     const expected=names[p.intent];

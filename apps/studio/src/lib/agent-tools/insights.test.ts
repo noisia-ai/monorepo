@@ -206,3 +206,22 @@ test("I1–I3 exercise the registered tools with an isolated planner",async t=>{
     assert.deepEqual(f.seen,[]);
   });
 });
+
+test("attachments require a team session and a fresh grant after reading",async()=>{
+  process.env.NOISIA_AGENT_TOOLS_ENABLED=process.env.NOISIA_AGENT_INSIGHTS_ENABLED="true";
+  const data={...request("Review the attachment"),csv:"group,count\nA,10"};
+  let calls=0;
+  const managed=async()=>{calls++;return {state:"ready" as const,aggregate:"A 10"};};
+  const client=fixture();
+  assert.equal((await ask(data,{resolve:client.deps.resolve,managed})).state,"unavailable");
+  assert.equal(calls,0);
+  const team=fixture(true);
+  assert.equal((await ask(data,team.deps)).state,"unavailable");
+  assert.equal(team.calls(),0);
+  const original=team.scope;
+  let reads=0;
+  assert.equal((await ask(data,{resolve:async()=>reads++?{...original,brand:randomUUID()}:original,managed})).state,"unavailable");
+  const result=await ask(data,{resolve:team.deps.resolve,managed});
+  assert.equal(result.aggregate,"A 10");
+  assert.ok(!JSON.stringify(result).includes("group,count"));
+});
