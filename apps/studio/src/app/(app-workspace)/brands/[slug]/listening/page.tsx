@@ -1,4 +1,3 @@
-import { AgentContinuation } from "@/components/AgentContinuation";
 import { notFound } from "next/navigation";
 
 import { SignalV2WorkspacePage } from "@/components/signal-v2/SignalV2WorkspacePage";
@@ -19,14 +18,11 @@ export default async function BrandKnowledgePage({
   const { brand, navigation } = await requireBrandSection(slug, "knowledge");
   if (!brand.workspace) notFound();
   return (
-    <>
-    {navigation.questionsEnabled && navigation.audience==="team" ? <AgentContinuation slug={slug} feature="questions"/> : null}
     <SignalV2WorkspacePage
       activeModule="monitoring"
       app={{ brandSlug: brand.slug, navigation }}
       searchParams={searchParams}
       workspaceId={brand.workspace.id}
     />
-    </>
   );
 }
