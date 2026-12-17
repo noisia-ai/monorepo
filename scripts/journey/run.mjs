@@ -7,6 +7,7 @@ import { chromium, webkit } from "playwright";
 import { build, start } from "./studio.mjs";
 import { storage } from "./storage.mjs";
 import { imports } from "./imports.mjs";
+import { checkAcceptance } from "./acceptance.mjs";
 import { connect } from "./actors.mjs";
 
 const dir = resolve(process.argv[2]);
@@ -38,6 +39,7 @@ try {
       const browser = await engine.launch({ proxy });
       try {
         await journey(db, browser, "http://127.0.0.1:" + port, width, dir, output);
+        if (engine === chromium && width === 1440) await checkAcceptance(db);
       } finally {
         await browser.close();
       }
