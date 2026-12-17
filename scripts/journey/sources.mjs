@@ -117,6 +117,9 @@ export async function sources(team, db, scope, base, run) {
   await press(button("Continue to upload"));
   await button("Import").last().waitFor();
   const day = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+  // Manual setup responds before the optional plan transaction commits.
+  await until(async () => (await connector.connectorStatus(db, scope)).slots.length === 3,
+    "source preparation did not commit after setup", Date.now()+30000);
   await capture(db, scope, run, day);
   await visit(path, "Imports", "04-api");
   await upload(team,path,day,run,run);
