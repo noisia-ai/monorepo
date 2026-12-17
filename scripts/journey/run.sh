@@ -6,7 +6,7 @@ exec env -i PATH="$PATH" HOME="$HOME" CI="${CI:-}" RUNNER_TEMP="${RUNNER_TEMP:-}
   DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}" DOCKER_HOST="${DOCKER_HOST:-unix:///var/run/docker.sock}" \
   bash -seu -o pipefail <<'JOURNEY'
 [[ $DOCKER_HOST == unix://* ]] || { echo "Local Docker socket required" >&2; exit 1; }
-node --test scripts/journey/privacy.test.mjs
+node --test scripts/journey/privacy.test.mjs scripts/journey/acceptance/*.test.mjs
 mkdir -p .data
 scratch=$(mktemp -d "$PWD/.data/test-studio-XXXXXXXX")
 pg="" redis=""
