@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
+import { saveStudyTheme, expireStudySessions } from "../../infrastructure/db/study-agent.ts";
+import { readSpending } from "../../infrastructure/db/noisia-features.ts";
 import { surveyStore } from "../../infrastructure/db/agent-survey-batches.ts";
 import { claimSignalStudyV1 } from "../../infrastructure/db/signal-study.ts";
 import { studyPublication } from "../../infrastructure/db/study-publication.ts";
@@ -22,7 +24,9 @@ async function prepare(db, scope, run) {
     thread = "study-" + run;
   const bytes = Buffer.from(
     "answer,score\n" +
-      Array.from({ length: 5000 }, (_, i) => "Sentinel response," + (i < 3000 ? 10 : i < 4000 ? 7 : 2)).join("\n"),
+      Array.from({ length: 5000 }, (_, i) => "Sentinel response," + (i < 3000 ? 10 : i < 4000 ? 7 : 2)).join(
+        "\n",
+      ),
   );
   const actor = {
     id,
@@ -49,14 +53,30 @@ async function prepare(db, scope, run) {
   const mapeo = { texto: "answer", puntuacion: "score" };
   await surveys["datos.subir"].invoke(ctx, { lote, archivo: filename });
   assert.deepEqual((await surveys["datos.proponer_mapeo"].invoke(ctx, { lote })).short, mapeo);
-  survey.humanIntent = surveyIntent(actor, grant, lote, createHash("sha256").update(bytes).digest("hex"), mapeo);
-  assert.equal((await surveys["datos.confirmar_mapeo"].invoke(ctx, { lote, mapeo })).short.estado, "ready");
-  await db.query(
-    `INSERT INTO study_theme_layers(organization_id,brand_id,revision,settings)
-    VALUES ($1,NULL,2,'{"logo":"faro","accent":"teal"}'),($1,$2,3,'{"icons":"delivery","accent":"ink"}')
-    ON CONFLICT DO NOTHING`,
-    [organizationId, brand],
+  survey.humanIntent = surveyIntent(
+    actor,
+    grant,
+    lote,
+    createHash("sha256").update(bytes).digest("hex"),
+    mapeo,
   );
+  assert.equal((await surveys["datos.confirmar_mapeo"].invoke(ctx, { lote, mapeo })).short.estado, "ready");
+  const s = { ...scope, team: true };
+  await assert.rejects(saveStudyTheme(db, s, "brand", 0, { logo: "invalid" }));
+  await saveStudyTheme(db, s, "brand", 0, { accent: "teal" });
+  await saveStudyTheme(db, s, "brand", 1, { icons: "delivery" });
+  await saveStudyTheme(db, s, "brand", 2, { icons: "delivery", accent: "ink" });
+  await assert.rejects(saveStudyTheme(db, s, "brand", 2, { accent: "teal" }));
+  if (
+    !(
+      await db.query("SELECT FROM study_theme_layers WHERE organization_id=$1 AND brand_id IS NULL", [
+        organizationId,
+      ])
+    ).rowCount
+  ) {
+    await saveStudyTheme(db, s, "organization", 0, { accent: "teal" });
+    await saveStudyTheme(db, s, "organization", 1, { logo: "faro", accent: "teal" });
+  }
 }
 
 async function say(who, text, expected, label) {
@@ -128,7 +148,12 @@ export async function studyJourney(db, team, clients, scope, run, base) {
   assert.equal(paid[0].status, "written");
   assert.ok(Number(paid[0].spent_micro_usd) > 0);
   await say(team, "Check chapter 2", /Revision 1/, "excerpt");
-  await say(team, "Change the title of chapter 2 to What happens while waiting for help?", /Revision 2/, "title");
+  await say(
+    team,
+    "Change the title of chapter 2 to What happens while waiting for help?",
+    /Revision 2/,
+    "title",
+  );
   await say(team, "Use the brand theme", /Brand theme applied.*Revision 3/, "theme");
   await say(team, "Add the survey to chapter 2", /Separate comparison.*Revision 4/, "survey");
   await say(team, "Preview revision 4", /Revision 4/, "preview");
@@ -155,9 +180,11 @@ export async function studyJourney(db, team, clients, scope, run, base) {
   assert.doesNotMatch(pages[14].text.join(" "), /listening|mentions|5000|sentinel/i);
   assert.ok(pages[0].text.some((s) => s.startsWith("40 ")));
   assert.ok(pages.filter((_, i) => i !== 14).every((p) => !JSON.stringify(p).includes("rated survey")));
-  const originals = (await db.query("SELECT text_clean FROM mentions WHERE workspace_id=$1", [scope.workspace]))
-    .rows;
-  for (const q of pages.flatMap((p) => p.links)) assert.ok(originals.some((m) => m.text_clean.includes(q.text)));
+  const originals = (
+    await db.query("SELECT text_clean FROM mentions WHERE workspace_id=$1", [scope.workspace])
+  ).rows;
+  for (const q of pages.flatMap((p) => p.links))
+    assert.ok(originals.some((m) => m.text_clean.includes(q.text)));
   assert.equal(pages.flatMap((p) => p.links).length, 4);
   await comparePresentation(published.pptx, published.pdf, pages, [id]);
   assert.deepEqual(await jobs(), paid);
@@ -178,6 +205,13 @@ export async function studyJourney(db, team, clients, scope, run, base) {
     await say(client, "Compare the survey", /60% of rated survey responses/, "table");
     await client.main.getByText("15 of 22", { exact: true }).waitFor();
     await team.page.bringToFront();
+    if (client === clients.at(-1))
+      await say(
+        team,
+        "Change the title of chapter 2 to What changes after delivery?",
+        /Revision 5/,
+        "post-edit",
+      );
     await say(team, "Revoke revision 4 from " + email, /Access revoked/, "revoke-" + client.role);
     await client.page.bringToFront();
     await client.page.reload({ waitUntil: "domcontentloaded" });
@@ -185,5 +219,28 @@ export async function studyJourney(db, team, clients, scope, run, base) {
     assert.equal(await client.main.locator("#study-message").count(), 0);
   }
   assert.deepEqual(await jobs(), paid);
-  assert.deepEqual(await studyPublication(db, { ...scope, team: true }, { op: "withdraw" }), { kind: "done" });
+  await say(team, "Withdraw revision 4", /Study withdrawn/, "withdraw");
+  await say(team, "Publish revision 5", /Study published.*Revision 5/, "republish");
+  const spending = async () =>
+    (await readSpending(db, { page: 0 })).receipts.filter(
+      (r) => r.organization === scope.organization && r.feature === "studies",
+    );
+  const before = await spending();
+  assert.ok(before.length);
+  await db.query("UPDATE study_agent_sessions SET updated_at=now()-interval '8 days' WHERE workspace_id=$1", [
+    scope.workspace,
+  ]);
+  const dated = await spending();
+  await expireStudySessions(db);
+  assert.deepEqual(await spending(), dated);
+  assert.ok(
+    (
+      await db.query("SELECT FROM study_agent_receipts WHERE organization_id=$1 AND cents>0", [
+        scope.organization,
+      ])
+    ).rowCount,
+  );
+  assert.deepEqual(await studyPublication(db, { ...scope, team: true }, { op: "withdraw" }), {
+    kind: "done",
+  });
 }

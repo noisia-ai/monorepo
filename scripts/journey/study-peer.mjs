@@ -37,6 +37,12 @@ export function studyPeer(spec) {
       } else if (message === "Check chapter 2") {
         add("verbatims", { revision: 1, capitulo: 2, modo: "detallado" }, "literal");
         add("titular", { revision: 1, capitulo: 2, clase: "hallazgo" }, "propuesta");
+      } else if (message.endsWith("What changes after delivery?")) {
+        add(
+          "versionar",
+          { revision: 4, cambio: { tipo: "titulo", capitulo: 2, texto: "What changes after delivery?" } },
+          "guardado",
+        );
       } else if (message.startsWith("Change the title")) {
         add(
           "versionar",
@@ -52,7 +58,12 @@ export function studyPeer(spec) {
         add("versionar", { revision: 3, cambio: { tipo: "encuesta", capitulo: 2 } }, "guardado");
       else if (message === "Preview revision 4")
         add("renderizar", { revision: 4, modo: "detallado" }, "vista");
-      else if (message === "Publish revision 4") {
+      else if (message === "Withdraw revision 4")
+        add("publicar", { revision: 4, accion: "retirar" }, "retirado");
+      else if (message === "Publish revision 5") {
+        add("verificar", { revision: 5 }, "verificado");
+        add("publicar", { revision: 5 }, "publicado");
+      } else if (message === "Publish revision 4") {
         add("verificar", { revision: 4 }, "verificado");
         add("publicar", { revision: 4 }, "publicado");
       } else if (message.startsWith("Share revision 4 with "))
@@ -75,8 +86,8 @@ export function studyPeer(spec) {
         assert.equal(result.referencias.length, 2);
         assert.ok(result.texto.split("\n").every((q) => q.includes("service")));
       }
-      if (result.estado === "verificado") checked = result.revision === 4;
-      if (result.estado === "publicado") assert.ok(checked && result.revision === 4);
+      if (result.estado === "verificado") checked = result.revision;
+      if (result.estado === "publicado") assert.ok(checked === result.revision);
       if (reader) {
         assert.deepEqual(Object.keys(result).sort(), ["estado", "pagina", "texto"]);
         assert.doesNotMatch(

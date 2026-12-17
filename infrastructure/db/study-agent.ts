@@ -93,7 +93,15 @@ export async function expireStudySessions(pool: Database) {
   await pool.query(`WITH expired AS (
     DELETE FROM study_agent_sessions WHERE ctid IN (SELECT ctid FROM study_agent_sessions
       WHERE updated_at<now()-interval '7 days' ORDER BY updated_at LIMIT 32 FOR UPDATE SKIP LOCKED)
-    RETURNING remote_id)
+    RETURNING remote_id,organization_id,updated_at,journal),
+    settled AS (
+      INSERT INTO study_agent_receipts(session_digest,organization_id,cents,settled_at)
+      SELECT sha256(convert_to(remote_id,'UTF8')),organization_id,charge.cents,updated_at
+      FROM expired CROSS JOIN LATERAL (
+        SELECT max(v::numeric) cents FROM jsonb_each_text(journal->'receipts') x(k,v)
+        WHERE v ~ '^[0-9]+$'
+      ) charge WHERE remote_id IS NOT NULL AND charge.cents IS NOT NULL
+      ON CONFLICT DO NOTHING)
     INSERT INTO onboarding_agent_deletions(remote_id) SELECT remote_id FROM expired
       WHERE remote_id IS NOT NULL ON CONFLICT DO NOTHING`);
 }
@@ -196,5 +204,66 @@ export async function studySurvey(pool: Database, s: PublicationScope, batch?: s
     if (rows.length !== 1) throw Error("survey_ambiguous");
     const key = rows[0]!.batch_key;
     return surveyComparison(db, s, key);
+  });
+}
+
+// The reader never extends a budget. A team member releases just the pause
+// currently visible to them. The next ordinary question consumes that grant.
+export function clientPause(pool: Database, s: PublicationScope, release?: string) {
+  return scoped(pool, s, async (db) => {
+    if (!s.team || !(await authorized(db, s, true))) return null;
+    const row = (
+      await db.query<{ thread: string; pause: string }>(
+        `SELECT thread,journal->>'pausedAt' AS pause
+      FROM study_agent_sessions j JOIN users u ON u.id=j.actor_id AND u.user_type='client'
+      WHERE j.workspace_id=$1 AND j.brand_id=$2 AND j.organization_id=$3 AND journal->>'paused'='true'
+        AND journal->>'approvedPause' IS DISTINCT FROM journal->>'pausedAt'
+      ORDER BY j.updated_at LIMIT 1 FOR UPDATE OF j`,
+        [s.workspace, s.brand, s.organization],
+      )
+    ).rows[0];
+    if (!row) return null;
+    if (!release) return row.pause;
+    if (row.pause !== release) throw Error("pause_changed");
+    await db.query(
+      `UPDATE study_agent_sessions SET revision=revision+1,
+      journal=jsonb_set(journal,'{approvedPause}',journal->'pausedAt')
+      WHERE workspace_id=$1 AND brand_id=$2 AND organization_id=$3 AND thread=$4 AND journal->>'pausedAt'=$5`,
+      [s.workspace, s.brand, s.organization, row.thread, release],
+    );
+    return null;
+  });
+}
+
+// Operator entry point. Only the organization's administrator can change a
+// shared default. A stale layer cannot overwrite someone else's edit.
+export function saveStudyTheme(
+  pool: Database,
+  s: PublicationScope,
+  level: "organization" | "brand",
+  expected: number,
+  settings: unknown,
+) {
+  return scoped(pool, s, async (db) => {
+    if (
+      !s.team ||
+      !(await db.query("SELECT FROM users WHERE id=$1 AND primary_role='noisia_admin'", [s.actor])).rowCount
+    )
+      throw Error("study_forbidden");
+    const args = [s.organization, level === "organization" ? null : s.brand, JSON.stringify(settings)];
+    const row =
+      expected === 0
+        ? await db.query(
+            `INSERT INTO study_theme_layers(organization_id,brand_id,revision,settings)
+         VALUES($1,$2,1,$3) ON CONFLICT DO NOTHING RETURNING revision`,
+            args,
+          )
+        : await db.query(
+            `UPDATE study_theme_layers SET settings=$3,revision=revision+1
+         WHERE organization_id=$1 AND brand_id IS NOT DISTINCT FROM $2 AND revision=$4 RETURNING revision`,
+            [...args, expected],
+          );
+    if (!row.rowCount) throw Error("theme_changed");
+    return row.rows[0].revision as number;
   });
 }

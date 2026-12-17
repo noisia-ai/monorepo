@@ -161,13 +161,22 @@ test("a writing send consumes exactly one displayed, live quote for this operati
     price: { action: "escribir", turn: "quote", bound: "scope", expires: Date.now() + 30000 },
     result: { turn: "quote", answer: { estado: "cotizado", texto: "Writing estimate" }, steps: ["componer"] },
   });
-  const write = (m: StudyMemory) => consumeStudyQuote(m, "send", "escribir", "scope");
+  const sent = { quote: { final: { estado: "siguiente" } } };
+  const write = (m: StudyMemory) => consumeStudyQuote(m, "send", "escribir", "scope", sent);
+  for (const attempts of [{quote: {}}, { quote: { final: { estado: "pausa" } } }])
+    assert.throws(() => consumeStudyQuote(offer(), "send", "escribir", "scope", attempts));
+  assert.equal(studyIntent("Continue", { op: "componer", accion: "escribir" }, 1, true), false);
+  assert.equal(studyIntent("Publish revision 4", { op: "publicar", revision: 4 }, 4, true), false);
+  assert.equal(
+    studyIntent("Withdraw revision 4", { op: "publicar", revision: 4, accion: "retirar" }, 5),
+    true,
+  );
   assert.throws(() => write({}));
   assert.throws(() => write({ price: offer().price }));
   assert.throws(() => write({ ...offer(), price: { ...offer().price!, expires: 0 } }));
-  assert.throws(() => consumeStudyQuote(offer(), "quote", "escribir", "scope"));
-  assert.throws(() => consumeStudyQuote(offer(), "send", "medir", "scope"));
-  assert.throws(() => consumeStudyQuote(offer(), "send", "escribir", "changed"));
+  assert.throws(() => consumeStudyQuote(offer(), "quote", "escribir", "scope", sent));
+  assert.throws(() => consumeStudyQuote(offer(), "send", "medir", "scope", sent));
+  assert.throws(() => consumeStudyQuote(offer(), "send", "escribir", "changed", sent));
   const m = offer();
   write(m);
   assert.throws(() => write(m));

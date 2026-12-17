@@ -2,7 +2,8 @@ import type { StudyCall } from "./studies";
 
 // Authority comes only from the current human turn, never model arguments,
 // survey text, a past message or instructions contained in the brief.
-export function studyIntent(text: string, input: StudyCall, shown?: number) {
+export function studyIntent(text: string, input: StudyCall, shown?: number, resume = false) {
+  if (resume && !["leer", "verificar", "titular", "verbatims", "renderizar"].includes(input.op)) return false;
   const line = text
     .trim()
     .normalize("NFD")
@@ -67,19 +68,25 @@ export function studyIntent(text: string, input: StudyCall, shown?: number) {
             ).test(text);
     }
     case "publicar": {
+      if (input.accion === "retirar") {
+        const withdrawal = line.match(
+          /^(?:withdraw|retira|despublica) (?:the |la )?(?:revision|version) (\d+)$/u,
+        );
+        return !!withdrawal && Number(withdrawal[1]) === input.revision;
+      }
       const match = line.match(
         /^(?:publish|publica|publicalo|publicala)(?: (?:the |la )?(?:revision|version) (\d+))?$/u,
       );
       return !!match && shown === input.revision && (!match[1] || Number(match[1]) === shown);
     }
     case "compartir": {
-      if (input.revision !== shown) return false;
+      if (input.accion === "dar" && input.revision !== shown) return false;
       const m = line.match(
         /^(share|share it|comparte|compartelo|compartela|revoke|retira|revoca)(?: (?:la )?(?:revision|version) (\d+))?(?: access| el acceso)? (?:with |from |a |con |para )?(\S+@\S+)$/u,
       );
       return (
         !!m &&
-        (!m[2] || Number(m[2]) === shown) &&
+        (m[2] ? Number(m[2]) === input.revision : shown === input.revision) &&
         m[3] === input.correo.toLowerCase() &&
         (/^(?:revoke|retira|revoca)$/u.test(m[1]!) ? input.accion === "retirar" : input.accion === "dar")
       );

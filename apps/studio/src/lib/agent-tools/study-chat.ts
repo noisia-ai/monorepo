@@ -99,13 +99,19 @@ export async function studyChat(
     gaps: {},
   };
   let link: string | undefined;
-  await cleanStudyChats().catch(() => {});
+
   const before = (await storage.read()).data as {
     pausedAt?: string;
+    approvedPause?: string;
     paused?: boolean;
+    attempts?: Record<string, { final?: { estado: string } }>;
     tools?: ToolMemory;
   } | null;
-  if (before?.paused) check(s.team && req.resume && before.pausedAt, "requiere_envio");
+  if (before?.paused)
+    check(
+      before.pausedAt && (s.team ? req.resume : before.approvedPause === before.pausedAt),
+      "requiere_envio",
+    );
   const shownBefore = before?.tools?.study?.head;
   const result = await managedTurn({
     storage,
@@ -144,6 +150,8 @@ export async function studyChat(
                   language,
                   text: req.text,
                   turn,
+                  attempts: before?.attempts ?? {},
+                  resume: !!req.resume || !!before?.paused,
                   token: req.token,
                   link: (v) => {
                     link = v;
@@ -157,7 +165,7 @@ export async function studyChat(
       });
       const response = await runner.run(event.id, { herramienta, entrada: event.input });
       if (response.estado !== "done") {
-        if (m.result?.turn === turn) delete m.result;
+        // A rejected follow-up cannot erase a committed action or its link.
         return { error: true, data: { codigo: response.codigo } };
       }
       const steps = m.result?.turn === turn ? m.result.steps : [];
@@ -192,7 +200,7 @@ export async function studyChat(
     revision: answer.revision,
     page: answer.pagina,
     link,
-    published: answer.estado === "publicado",
+    published: ["publicado", "retirado"].includes(answer.estado),
     preview: view?.kind === "preview" ? view : undefined,
   };
 }

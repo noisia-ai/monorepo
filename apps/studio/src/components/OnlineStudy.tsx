@@ -14,7 +14,7 @@ import {UiButton,UiLinkButton} from "./ui/UiButton";
 import {UiSkeleton} from "./ui/UiEmpty";
 import {UiPresentation} from "./ui/UiPresentation";
 
-export function OnlineStudy({team,act,ask,sessionCents}:{team:boolean;ask?:AskStudy;sessionCents?:number;act:(cmd:StudyCommand)=>Promise<StudyView>}){
+export function OnlineStudy({team,act,ask,sessionCents,release}:{release?:()=>Promise<void>;team:boolean;ask?:AskStudy;sessionCents?:number;act:(cmd:StudyCommand)=>Promise<StudyView>}){
   const t=useTranslations("StudyExample");
   const [view,setView]=useState<StudyView>();
   const [jump,resetFrame]=useState(0);
@@ -98,6 +98,7 @@ export function OnlineStudy({team,act,ask,sessionCents}:{team:boolean;ask?:AskSt
     <UiStack>
       {view===undefined?<UiSkeleton label={t("loading")}/>:!view?<UiNotice tone="warning">{t("error")}</UiNotice>:null}
       {team && view?.kind==="failure" && <UiNotice tone="error">{t(view.reason)}</UiNotice>}
+      {team && release && <UiNotice tone="warning">{t("chat.clientPause")} <UiButton onClick={()=>void release()}>{t("chat.resume")}</UiButton></UiNotice>}
       {ask && view && (team||view.kind==="reader") && <StudyConversation ask={ask} team={team} cents={sessionCents}
         onResult={async result=>{
           if(result.published){setView(await act({op:"read"}));go(0);}

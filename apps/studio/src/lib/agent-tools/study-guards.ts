@@ -42,10 +42,13 @@ export function consumeStudyQuote(
   turn: string,
   action: NonNullable<StudyMemory["price"]>["action"],
   bound: string,
+  attempts: Record<string, { final?: { estado: string } }>,
 ) {
   const price = m.price;
   check(
     price &&
+      attempts[price.turn]?.final &&
+      attempts[price.turn]?.final?.estado !== "pausa" &&
       price.action === action &&
       price.bound === bound &&
       price.turn !== turn &&

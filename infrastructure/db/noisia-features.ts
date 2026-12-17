@@ -61,7 +61,9 @@ export type Spending={receipts:Receipt[];more:boolean};
 export async function readSpending(db:Reader,{page,detail}:SpendingRequest):Promise<Spending>{
   if(!Number.isSafeInteger(page)||page<0||page>1_000_000)throw Error("invalid_page");
   // Only settled amounts. A managed session reports cumulative cents, never sum its intermediate snapshots.
-  const {questions,search}=(await db.query(`SELECT
+  const {questions,search,chats,settled}=(await db.query(`SELECT
+    to_regclass('public.study_agent_sessions') IS NOT NULL AS chats,
+    to_regclass('public.study_agent_receipts') IS NOT NULL AS settled,
     to_regclass('public.brand_question_receipts') IS NOT NULL AS questions,
     to_regclass('public.mention_query_receipts') IS NOT NULL AS search`)).rows[0];
   const charges=`WITH charges AS (
@@ -78,6 +80,11 @@ export async function readSpending(db:Reader,{page,detail}:SpendingRequest):Prom
         LEFT JOIN brands b ON b.id=c.brand_id
         CROSS JOIN LATERAL (SELECT max(v::numeric) cents FROM jsonb_each_text(j.journal->'receipts') AS x(k,v)
           WHERE v ~ '^[0-9]+$') charge WHERE charge.cents IS NOT NULL
+      ${chats ? `UNION ALL SELECT j.organization_id,'studies',charge.cents*10000,j.updated_at
+        FROM study_agent_sessions j CROSS JOIN LATERAL (
+          SELECT max(v::numeric) cents FROM jsonb_each_text(j.journal->'receipts') AS x(k,v)
+          WHERE v ~ '^[0-9]+$') charge WHERE charge.cents IS NOT NULL` : ""}
+      ${settled ? `UNION ALL SELECT organization_id,'studies',cents*10000,settled_at FROM study_agent_receipts` : ""}
       ${search ? `UNION ALL SELECT w.organization_id,'search',r.micro_usd,r.created_at
         FROM public.mention_query_receipts r JOIN signal_workspaces w ON w.id=r.workspace_id
         WHERE r.state='done' AND r.micro_usd IS NOT NULL` : ""}

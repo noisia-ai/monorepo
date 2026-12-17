@@ -49,6 +49,8 @@ type Input = {
   token?: string;
   language: Language;
   text: string;
+  attempts: Record<string, { final?: { estado: string } }>;
+  resume: boolean;
   turn: string;
   memory: StudyMemory;
   link: (token: string) => void;
@@ -111,7 +113,7 @@ async function planFor(s: PublicationScope, request: Request) {
 
 export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswer> {
   const { scope: s, memory: m, turn, text, language } = ctx;
-  check(studyIntent(text, call, m.shown), "requiere_envio");
+  check(studyIntent(text, call, m.shown, ctx.resume), "requiere_envio");
   const t = (en: string, es: string) => (language === "es-MX" ? es : en);
   const access = { database: pool, workspace_id: s.workspace, actor_user_id: s.actor };
   const answer = (estado: string, texto: string, revision?: number): StudyAnswer => ({
@@ -184,7 +186,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
             t("Motive book estimate. Send Start study", "Estimación del libro. Envía Inicia estudio"),
         );
       check(call.accion === "iniciar", "requiere_envio");
-      consumeStudyQuote(m, turn, "iniciar", bound);
+      consumeStudyQuote(m, turn, "iniciar", bound, ctx.attempts);
       const ceiling = process.env.NOISIA_STUDY_CAP_MICRO_USD;
       const created = await requestSignalStudyV1({
         ...access,
@@ -245,7 +247,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
           t("Measurement estimate. Send Measure plan", "Estimación de medición. Envía Mide el plan"),
         );
       check(call.accion === "medir");
-      consumeStudyQuote(m, turn, "medir", bound);
+      consumeStudyQuote(m, turn, "medir", bound, ctx.attempts);
       await updateStudyBook({
         ...access,
         study_id: m.study,
@@ -258,7 +260,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
       if (call.accion === "cotizar" || call.accion === "estado")
         return offer("continuar", cost, bound, t("Paused. Send Continue", "En pausa. Envía Continuar"));
       check(call.accion === "continuar");
-      consumeStudyQuote(m, turn, "continuar", bound);
+      consumeStudyQuote(m, turn, "continuar", bound, ctx.attempts);
       check((await continueSignalStudyV1({ ...access, study_id: m.study })).continued, "revision_cambio");
     } else return answer("estado", current.status);
     return answer("en_cola", t("Study resumed.", "Se reanudó el estudio."));
@@ -287,7 +289,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
               : "") +
             t("Writing estimate. Send Write draft", "Estimación de redacción. Envía Escribe borrador"),
         );
-      consumeStudyQuote(m, turn, "escribir", bound);
+      consumeStudyQuote(m, turn, "escribir", bound, ctx.attempts);
       view = await draft(
         s,
         { op: "write", study, offer: view.offer, resume: view.paused },
@@ -309,12 +311,21 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
     delete m.verified;
     return answer("borrador", view.reader.pages[0]!.title, view.number);
   }
-  check(m.shown === call.revision && m.head, "revision_cambio");
+  if (call.op === "publicar" && call.accion === "retirar") {
+    const result = await studyPublication(pool, s, {
+      op: "withdraw",
+      published: { study, number: call.revision },
+    });
+    check(result?.kind === "done", "revision_cambio");
+    return answer("retirado", t("Study withdrawn.", "Estudio retirado."), call.revision);
+  }
+  if (call.op !== "compartir" || call.accion === "dar")
+    check(m.shown === call.revision && m.head, "revision_cambio");
   if (call.op === "compartir") {
     const result = await studyPublication(pool, s, {
       op: call.accion === "dar" ? "share" : "revoke",
       email: call.correo,
-      expectedRevision: m.head,
+      published: { study, number: call.revision },
     });
     check(result?.kind === "link" || result?.kind === "done", "sin_acceso");
     if (result.kind === "link") ctx.link(result.token);
@@ -327,7 +338,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
     );
   }
   const record = await readStudyDraft(pool, s, study);
-  check(record?.version?.id === m.head && record.job, "revision_cambio");
+  check(m.head && record?.version?.id === m.head && record.job, "revision_cambio");
   const facts = measure(record.source, record.job.language),
     parent = editionSchema.parse(record.version.document);
   check(parent.revision === call.revision, "revision_cambio");
