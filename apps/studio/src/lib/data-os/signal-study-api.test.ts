@@ -258,3 +258,13 @@ test("both study reads project client results and all study writes require team 
     assert.match(source.split("export async function POST")[1]!, /studies_forbidden/);
   }
 });
+
+import {teamStudies} from "./signal-study-api";
+test("list and detail keep the editable plan without residual, balances or pricing",()=>{
+  const hidden={spent_micro_usd:38,cap_micro_usd:45,quote:{price:28},estimate_basis:{residual:13}};
+  const result=teamStudies({last_completed:{study_id:"visible",...hidden},studies:[{
+    ...hidden,id:"visible",book:{revision:1,residual:13,motives:[{name:"Speed"}],...hidden}
+  }]} as unknown as Parameters<typeof teamStudies>[0]);
+  assert.equal(result.studies[0]?.book?.revision,1);
+  assert.doesNotMatch(JSON.stringify(result),/micro_usd|residual|estimate_basis|price|quote/u);
+});

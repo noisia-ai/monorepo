@@ -190,3 +190,20 @@ export function finishedStudiesForClient(rows: readonly (StudySummary & {
     return { id, ...studyCard(row), status, completed_at, output: motives ? { motives } : null };
   }) };
 }
+
+// The editor needs the book, never its internal forecast. Keep both GETs on
+// the same explicit projection so a newly added accounting field stays private.
+type StudyRead = Awaited<ReturnType<typeof import("@noisia/db").readSignalStudiesV1>>;
+export function teamStudies(result:StudyRead) {
+  const {contract_version,workspace_id,can_edit,can_run,promotions,last_completed:last}=result;
+  const studies=result.studies.map(row=>{
+    const {id,name,status,step,subject,cut,created_at,completed_at,error_code,output,discarded,methodology_key,
+      methodology_version,can_continue,can_cancel,can_discard,book}=row;
+    return {id,name,status,step,subject,cut,created_at,completed_at,error_code,output,discarded,methodology_key,
+      methodology_version,can_continue,can_cancel,can_discard,book:book?{
+        revision:book.revision,proposed:book.proposed,motives:book.motives,similarity:book.similarity
+      }:null};
+  });
+  return {contract_version,workspace_id,can_edit,can_run,promotions,studies,
+    last_completed:last?{study_id:last.study_id,completed_at:last.completed_at,cut_mentions:last.cut_mentions}:null};
+}

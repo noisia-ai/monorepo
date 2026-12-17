@@ -2,7 +2,7 @@ import { featureEnabled } from "@/lib/business-features";
 import { studyBookEstimate, SIGNAL_STUDY_AGENT_TEMPLATE_V1 as recipe } from "@noisia/query-engine";
 import { brandBriefRevisionForStudyV1, linkStudyToBrandEngagementV1, loadBrandEngagementV1, readSignalStudiesV1, requestSignalStudyV1 } from "@noisia/db";
 import { isSignalListeningEnabled, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
-import { finishedStudiesForClient, studyCreateInputSchemaV1 } from "@/lib/data-os/signal-study-api";
+import { teamStudies,finishedStudiesForClient, studyCreateInputSchemaV1 } from "@/lib/data-os/signal-study-api";
 import { pool } from "@/lib/db";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../topics/_lib";
 
@@ -36,8 +36,9 @@ export async function GET(_request: Request, context: Context) {
     if (result.can_run && guidedEnabled) {
       try { book_quote = studyBookEstimate(recipe,process.env); } catch { /* Keep existing studies readable. */ }
     }
-    const studies = result.studies.map(({quote,spent_micro_usd,cap_micro_usd,estimate_basis,...visible})=>visible);
-    return topicResponse({ ...result, studies, last_completed: result.last_completed ? {study_id:result.last_completed.study_id,completed_at:result.last_completed.completed_at,cut_mentions:result.last_completed.cut_mentions}:null, guidedEnabled, book_available: !!book_quote, latest: studies.find(study => study.status === "queued" || (study.status === "running" && study.step!=="plan_ready")) ?? null });
+    const visible=teamStudies(result);
+    return topicResponse({ ...visible, guidedEnabled, book_available: !!book_quote,
+      latest:visible.studies.find(study => study.status === "queued" || (study.status === "running" && study.step!=="plan_ready")) ?? null });
   }
   catch (error) { return topicError(error, "studies_unavailable"); }
 }

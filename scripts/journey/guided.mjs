@@ -114,6 +114,11 @@ export async function guided(db,team,base,engagement,run){
   assert.equal((await resume.json()).continued,true);
   const plan=await drain(db,id,"plan_ready");
   assert.equal(plan.state.agent_plan.motives.length,2);
+  for(const url of [response.url(),response.url()+"/"+id]){
+    const payload=await (await page.request.get(url)).json();
+    assert.equal(payload.studies.find(s=>s.id===id).book.motives.length,2);
+    assert.doesNotMatch(JSON.stringify(payload),/"(?:residual|estimate_basis|(?:cap|spent|estimated)_micro_usd)":/u);
+  }
   await visit(path+"/runs","Runs","07-plan");
   await button("Measure plan").waitFor();
   await snap("07-measure-estimate");
