@@ -47,3 +47,7 @@ El proveedor acumula el cargo en la sesión. Al reservar se guarda el saldo inic
 El SDK permite omitir la decisión en eventos antiguos. Las sesiones nuevas usan herramientas asíncronas y sólo ejecutan llamadas personalizadas con permiso explícito. Una solicitud de autorización recibe una denegación automática si no corresponde a una operación de archivo admitida. Si faltan las opciones de red de MCP o de gestores de paquetes, se rechaza la sesión antes de adjuntar archivos. Se retira la marca de codificación inicial del CSV para que Python vea el mismo encabezado que validó Studio.
 
 Se reprodujeron los tres fallos antes de corregirlos. Se recorrieron los 144 planes simulados de la ficha 82 contra los seis catálogos mediante el transporte. Los planes futuros siguen en el arnés y las herramientas ausentes se excluyen del despacho. El recorrido con PostgreSQL verifica por separado las herramientas reales, las concesiones y los efectos.
+
+### Recuperación de la memoria
+
+La siguiente sesión de equipo busca un vínculo incompleto por la reserva original. Revisa las páginas del proveedor, exige coincidencia de nombre y metadata.slot y rechaza almacenes ambiguos o archivados. Si el listado completo no encuentra nada, sólo un proceso puede renovar la reserva tras dos minutos. No hay conexión de base esperando al proveedor. El recorrido interrumpe el enlace después del alta y comprueba que se recupera exactamente el mismo almacén al preparar fuentes.

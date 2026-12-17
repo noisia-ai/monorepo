@@ -11,11 +11,30 @@ export async function reserveMemory(pool: DB, brand: string) {
    ON CONFLICT DO NOTHING RETURNING slot,remote_id,retired_at`,
     [brand],
   );
-  return inserted.rows[0];
+  if (inserted.rows[0]) return { ...inserted.rows[0], fresh: true };
+  const pending = await pool.query<Store>(
+    `SELECT m.slot FROM agent_brand_memory m
+    JOIN brands b ON b.id=m.brand_id AND b.organization_id=m.organization_id
+    WHERE m.brand_id=$1 AND b.status='active' AND m.remote_id IS NULL AND m.retired_at IS NULL`,
+    [brand],
+  );
+  return pending.rows[0] ? { ...pending.rows[0], fresh: false } : undefined;
+}
+
+// Allow time for the first create to finish or become visible. Only one
+// contender renews the lease. No DB transaction spans a remote call.
+export async function retryMemory(pool: DB, slot: string) {
+  const result = await pool.query(
+    `UPDATE agent_brand_memory SET claimed_at=clock_timestamp()
+    WHERE slot=$1 AND remote_id IS NULL AND retired_at IS NULL
+      AND claimed_at < clock_timestamp() - interval '2 minutes'`,
+    [slot],
+  );
+  return result.rowCount === 1;
 }
 export async function saveMemory(pool: DB, slot: string, id: string) {
   const result = await pool.query(
-    "UPDATE agent_brand_memory SET remote_id=$2 WHERE slot=$1 AND remote_id IS NULL RETURNING slot",
+    "UPDATE agent_brand_memory SET remote_id=$2 WHERE slot=$1 AND (remote_id IS NULL OR remote_id=$2) RETURNING slot",
     [slot, id],
   );
   if (!result.rowCount) throw Error("store_conflict");

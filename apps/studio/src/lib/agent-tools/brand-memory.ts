@@ -1,8 +1,9 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { PublicationScope } from "@noisia/db/study-publication";
-import { memoryFor, reserveMemory, saveMemory, retireStores } from "@noisia/db/agent-platform";
+import { recoverStore } from "./memory-recovery";
+import { memoryFor, reserveMemory, retryMemory, saveMemory, retireStores } from "@noisia/db/agent-platform";
 import { pool } from "@/lib/db";
-import {preference} from "./memory-catalog";
+import { preference } from "./memory-catalog";
 import { digest } from "./contract";
 import { managedClient } from "./managed-transport";
 
@@ -17,11 +18,11 @@ export async function reconcileBrand(brand?: string) {
   if (brand) {
     const slot = await reserveMemory(pool, brand);
     if (slot) {
-      const created = await client.beta.memoryStores.create({
-        name: "brand-" + slot.slot,
-        metadata: { slot: slot.slot },
-      });
-      await saveMemory(pool, slot.slot, created.id);
+      const stores = client.beta.memoryStores;
+      const remote = slot.fresh
+        ? (await stores.create({ name: "brand-" + slot.slot, metadata: { slot: slot.slot } })).id
+        : await recoverStore(stores, slot.slot, () => retryMemory(pool, slot.slot));
+      if (remote) await saveMemory(pool, slot.slot, remote);
     }
   }
   await retireStores(pool, async (id) => {
@@ -31,7 +32,7 @@ export async function reconcileBrand(brand?: string) {
 export async function teamStore(s: PublicationScope) {
   if (!s.team || !enabled()) throw Error("team_required");
   let row = await memoryFor(pool, s);
-  if (!row.slot) {
+  if (!row.remote_id) {
     await reconcileBrand(s.brand);
     row = await memoryFor(pool, s);
   }
