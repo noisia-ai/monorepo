@@ -226,3 +226,20 @@ test("an uncertain author dispatch needs an exact receipt before retry",async()=
   await assert.rejects(reconcileStudyDispatch({...request,database:fake(()=>[]).database}));
   await assert.rejects(reconcileStudyDispatch({...request,database,cost_micro_usd:-1}));
 });
+
+test("edition continuation grants enough room once but cannot exceed the study hard limit",async()=>{
+  const {writingBudget}=await import("./study-revisions");
+  const budget=writingBudget({spent:1000,cap:1100},300,200);
+  assert.ok(budget.paused && budget.possible && budget.cap>=1300);
+  assert.equal(writingBudget({spent:1000,cap:1300},300,300).paused,false);
+  assert.equal(writingBudget({spent:SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1-10,cap:SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1},300,200).possible,false);
+});
+
+test("an edition receipt reconciles a completed study without putting measurement back on the queue",async()=>{
+  const request={workspace_id,actor_user_id,study_id,dispatch:"edition_xl:sent:2",receipt:"synthetic_edition",cost_micro_usd:220};
+  const {database,calls}=fake(()=>undefined);
+  assert.deepEqual(await reconcileStudyDispatch({...request,database}),{reconciled:true});
+  assert.ok(calls.some(c=>c.params[3]==="edition_xl:settled:2" && c.params[5]===220));
+  await assert.rejects(reconcileStudyDispatch({...request,database:fake(()=>[]).database}));
+  await assert.rejects(reconcileStudyDispatch({...request,database,dispatch:"edition_xl:sent:0"}));
+});

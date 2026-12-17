@@ -1,24 +1,13 @@
+import {isDeepStrictEqual} from "node:util";
 import {createHash,randomBytes} from "node:crypto";
 import type {Pool,PoolClient} from "pg";
-import {loadSignalWorkspaceCapabilitiesStoreV1} from "./signal-workspace-capabilities";
+import {authorized,versionForPublication} from "./study-revisions";
 
 export type Edition={manifest:Record<string,unknown>;snapshot:Buffer;fingerprint:string};
 export type PublicationScope={actor:string;workspace:string;brand:string;organization:string;team:boolean};
-type Command={op:"publish";edition:Edition}|{op:"share"|"revoke";email:string}|{op:"withdraw"}|{op:"read";token?:string};
-export type PublicationResult={kind:"empty"|"done"}|{kind:"reader";edition:Edition}|{kind:"link";token:string};
+type Command={op:"publish";edition:Edition;version?:{id:string;pdf:Buffer}}|{op:"share"|"revoke";email:string}|{op:"withdraw"}|{op:"read";token?:string;download?:boolean};
+export type PublicationResult={kind:"empty"|"done"}|{kind:"reader";edition:Edition;pdf?:Buffer}|{kind:"link";token:string};
 const digest=(token:string)=>createHash("sha256").update(token).digest("hex");
-
-async function authorized(db:PoolClient,s:PublicationScope){
-  const rights=await loadSignalWorkspaceCapabilitiesStoreV1({queryable:db,workspace_id:s.workspace,
-    actor_user_id:s.actor,lock_authority:true});
-  if(!rights.can_view)return false;
-  return !!(await db.query(`SELECT FROM signal_workspaces w
-    JOIN brands b ON w.brand_id=b.id AND b.organization_id=w.organization_id
-    JOIN organizations o ON o.id=w.organization_id AND o.status='active'
-    JOIN users u ON u.id=$4 AND u.user_type=$5
-    WHERE w.id=$1 AND w.brand_id=$2 AND w.organization_id=$3`,
-    [s.workspace,s.brand,s.organization,s.actor,s.team?"noisia_internal":"client"])).rowCount;
-}
 
 // Re-evaluate the recipient and the original grant, including after a revoke/regrant.
 async function access(db:PoolClient,s:PublicationScope,email:string){
@@ -37,12 +26,19 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command):Promise<Publica
   const scope=[s.workspace,s.brand,s.organization];
   if(cmd.op==="publish"){
     const {manifest,snapshot,fingerprint}=cmd.edition;
+    const version=cmd.version;
+    if(version){
+      if(!isDeepStrictEqual(await versionForPublication(db,s,version.id),manifest) ||
+         !version.pdf.subarray(0,5).equals(Buffer.from("%PDF-")) ||
+         createHash("sha256").update(snapshot).digest("hex")!==fingerprint)return null;
+    }else if(manifest.version===2)return null;
     await db.query(`INSERT INTO study_example_publications
-      (workspace_id,brand_id,organization_id,published_by,manifest,snapshot,fingerprint)
-      VALUES($1,$2,$3,$4,$5,$6,$7)`,[...scope,s.actor,manifest,snapshot,fingerprint]);
+      (workspace_id,brand_id,organization_id,published_by,manifest,snapshot,fingerprint,revision_id,pdf,pdf_sha256)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,encode(sha256($9::bytea),'hex'))`,
+      [...scope,s.actor,manifest,snapshot,fingerprint,version?.id??null,version?.pdf??null]);
     return {kind:"done"};
   }
-  const publication=(await db.query<{id:string}>(`SELECT id FROM study_example_publications
+  const publication=(await db.query<{id:string;revision_id:string|null}>(`SELECT id,revision_id FROM study_example_publications
     WHERE workspace_id=$1 AND brand_id=$2 AND organization_id=$3 AND withdrawn_at IS NULL`,scope)).rows[0];
   if(!publication)return s.team && cmd.op==="read"?{kind:"empty"}:null;
   const id=publication.id;
@@ -55,11 +51,20 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command):Promise<Publica
           AND l.revoked_at IS NULL AND l.expires_at>clock_timestamp()`,[id,s.actor,digest(cmd.token!),s.brand]);
       if(!link.rowCount)return null;
     }
+    // The locked publication is immutable. Neither a download nor a share
+    // depends on the existence of the transient serving projection.
     const edition=(await db.query<Edition>("SELECT manifest,snapshot,fingerprint FROM study_example_publications WHERE id=$1",[id])).rows[0];
-    return edition?{kind:"reader",edition}:null;
+    if(!edition)return null;
+    if(cmd.download){
+      if(!publication.revision_id)return null;
+      const file=(await db.query<{pdf:Buffer}>(`SELECT pdf FROM study_example_publications WHERE id=$1
+        AND withdrawn_at IS NULL AND encode(sha256(pdf),'hex')=pdf_sha256`,[id])).rows[0];
+      return file?{kind:"reader",edition,pdf:file.pdf}:null;
+    }
+    return {kind:"reader",edition};
   }
   if(cmd.op==="withdraw"){
-    await db.query("UPDATE study_example_publications SET withdrawn_at=now() WHERE id=$1",[id]);
+    await db.query("UPDATE study_example_publications SET withdrawn_at=now(),pdf=NULL WHERE id=$1",[id]);
     await db.query("UPDATE study_example_links SET revoked_at=now() WHERE publication_id=$1 AND revoked_at IS NULL",[id]);
     return {kind:"done"};
   }

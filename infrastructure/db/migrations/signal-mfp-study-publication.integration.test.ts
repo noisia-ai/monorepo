@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Pool, PoolClient } from "pg";
 
+import { availableStudies, reserveWriting, readStudyDraft, editStudyDraft } from "../study-revisions";
 import { studyPublication } from "../study-publication";
 import { createProcessingPolicyIdentitiesV1 } from "./signal-processing-policy.fixture";
 
@@ -53,6 +54,18 @@ test("only the intended live grant reads the frozen edition", {
     assert.equal(await studyPublication(database,reader,{op:"withdraw"}),null);
     assert.equal(await studyPublication(database,team,{op:"share",email:ids.actors.foreignAdmin+"@processing-policy.example.test"}),null);
     const one=await share();
+    assert.equal(await studyPublication(database,reader,{...one,download:true}),null,"no file on historical examples");
+    const inaccessible={study:ids.second.brand_id,cut:"0".repeat(64),estimate:100,language:"en-US" as const,
+      pricing:{model:"synthetic",cap:150}};
+    for(const scope of [reader,{...reader,team:true},{...team,organization:ids.second.organization_id}]){
+      assert.deepEqual(await availableStudies(database,scope),[]);
+      assert.equal(await readStudyDraft(database,scope,inaccessible.study),null);
+      assert.equal(await reserveWriting(database,scope,inaccessible),null);
+      assert.equal(await editStudyDraft(database,scope,inaccessible.study,ids.first.brand_id,{document:{},manifest:{}}),false);
+    }
+    assert.equal(await readStudyDraft(database,team,inaccessible.study),null);
+    assert.equal(await reserveWriting(database,team,inaccessible),null);
+    assert.equal(await studyPublication(database,team,{op:"publish",edition,version:{id:ids.second.brand_id,pdf:Buffer.from("%PDF-")}}),null);
     assert.deepEqual(await studyPublication(database,reader,one),{kind:"reader",edition});
     assert.equal(await studyPublication(database,{...reader,actor:ids.actors.firstAdmin},one),null);
     assert.equal(await studyPublication(database,{...reader,brand:ids.second.brand_id},one),null);
