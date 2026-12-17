@@ -235,3 +235,21 @@ test("public loader owns one read-only snapshot and always releases; no admissio
     assert.deepEqual(f.statements.slice(-2), [fail ? "ROLLBACK" : "COMMIT", "release"]);
   }
 });
+
+test("synthetic admission takes a fresh read at a billing boundary without retrying a denial", async () => {
+  const { syntheticQuoteWindow } = await import("./migrations/synthetic-quote-window.fixture");
+  const first = { quote_status: "quoted", quoted_at: "2026-12-17T13:49:59.998Z",
+    quote_expires_at: "2026-12-17T13:50:00Z", quote_digest: "previous" };
+  const fresh = { ...first, quote_digest: "next", quoted_at: "2026-12-17T13:50:00.010Z",
+    quote_expires_at: "2026-12-17T13:55:00Z" };
+  const waits: number[] = [];
+  let reads = 0;
+  const result = await syntheticQuoteWindow(async () => ++reads === 1 ? first : fresh, async ms => { waits.push(ms); });
+  assert.equal(result, fresh);
+  assert.equal(reads, 2);
+  assert.deepEqual(waits, [12]);
+  for (const q of [fresh, { ...first, quote_status: "blocked" }, { ...first, quote_expires_at: null }]) {
+    assert.equal(await syntheticQuoteWindow(async () => q, async () => assert.fail("unexpected delay")), q);
+  }
+  await assert.rejects(syntheticQuoteWindow(async () => { throw Error("denied"); }), /denied/);
+});
