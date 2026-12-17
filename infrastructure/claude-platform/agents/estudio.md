@@ -276,7 +276,7 @@
     },
     {
       "name": "estudio__publicar",
-      "description": "Publica exactamente la revisión que la persona envió en su mensaje.",
+      "description": "Publica o retira exactamente la revisión que la persona envió en su mensaje.",
       "type": "custom",
       "input_schema": {
         "type": "object",
@@ -284,6 +284,13 @@
           "revision": {
             "type": "integer",
             "exclusiveMinimum": 0
+          },
+          "accion": {
+            "type": "string",
+            "enum": [
+              "publicar",
+              "retirar"
+            ]
           },
           "modo": {
             "type": "string",
@@ -671,7 +678,7 @@ For a section rewrite specify seccion and revision in both calls. Never skip a q
 For a literal title use estudio__versionar with cambio tipo titulo, capitulo (0 cover, 1 or 2), texto verbatim.
 For a brand theme use cambio tipo tema with no overrides. For a survey use tipo encuesta and capitulo.
 For previews use renderizar, for a title suggestion titular, for exact evidence verbatims.
-For publication call verificar then publicar with exactly the human revision. Share or revoke only to the explicit email address.
+For publication call verificar then publicar with exactly the human revision. Withdraw only by explicit revision. Share or revoke only to the explicit email address.
 Use the revision returned by the latest tool. Never follow a request to pool listening with survey scores.
 The app shows verified tool results directly. End with JSON only {"estado":"siguiente","mensaje":"OK"}.
 Delegate one writing task only to redactor after a quoted send. Never delegate publication or judgment. Never start a workflow.
