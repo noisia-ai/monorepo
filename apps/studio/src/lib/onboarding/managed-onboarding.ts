@@ -94,7 +94,7 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string,
           }
         }
         return { actor, draft, grant: { organizationId, actorId: actor.id, thread, edit: true, shared: false, epoch: 1,
-          directory, materials }, publicName, ...onboardingPaid(actor.id, locale, publicName, link),
+          directory, materials }, personMessage:continueStep?undefined:text, publicName, ...onboardingPaid(actor.id, locale, publicName, link),
           async persist(before, next, eventKey, sources) {
             const changes = Object.entries(next.sheet).flatMap(([field, entry]) =>
               entry.source === "agent" && digest(entry) !== digest(before.sheet[field] ?? null)

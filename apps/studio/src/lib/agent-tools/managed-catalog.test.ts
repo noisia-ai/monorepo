@@ -94,3 +94,44 @@ test("a suggestion needs a real web reference or an authorized call and cannot i
   assert.equal(memory.suggestions?.length,2);
   assert.deepEqual(ctx.draft.sheet,{});
 });
+
+test("an ambiguous name can be narrowed by the current person's answer, separately estimated and receipted",async()=>{
+  const {ctx,run}=fixture();
+  const quoted:string[]=[],lookups=new Map<string,string>();
+  const research=ctx.research;
+  ctx.quote=async(_,hint)=>{quoted.push(hint??"");return {cap:hint?20:10};};
+  ctx.research=async(cap,key,hint)=>{
+    assert.equal(cap,hint?20:10);
+    lookups.set(key,hint??"");
+    const answer=await research(cap,key);
+    return hint?answer:{...answer,sources:[]};
+  };
+  ctx.personMessage="Ejemplo";
+  await run("costo.cotizar_paso",web);
+  assert.deepEqual((await run("web.investigar",{marca:"Ejemplo"})).data,{estado:"sin_evidencia"});
+  // The agent asks which business. Neither the transcript nor an invented clue qualifies.
+  const pista="la cafetería de Monterrey";
+  assert.ok((await run("costo.cotizar_paso",{...web,pista})).error);
+  ctx.personMessage="Me refiero a "+pista;
+  assert.ok((await run("costo.cotizar_paso",{...web,pista:"Objetivo sintético"})).error);
+  await run("costo.cotizar_paso",{...web,pista});
+  assert.ok((await run("web.investigar",{marca:"Ejemplo",pista:"Monterrey"})).error);
+  const found=await run("web.investigar",{marca:"Ejemplo",pista});
+  assert.match(JSON.stringify(found),/demo.example.test/u);
+  assert.deepEqual(quoted,["",pista]);
+  assert.deepEqual([...lookups.values()],["",pista]);
+  for(const clue of ["demo.test","Otra ciudad"]){
+    ctx.personMessage=clue;
+    await run("costo.cotizar_paso",{...web,pista:clue});
+    assert.equal(!!(await run("web.investigar",{marca:"Ejemplo",pista:clue})).error,clue==="Otra ciudad");
+  }
+  assert.equal(lookups.size,3);
+});
+test("research rejects contact details and hidden or oversized clues before estimating",async()=>{
+  const {ctx,run,calls}=fixture();
+  for(const pista of ["private@example.test","a\nb","5551234567","A".repeat(101),"site.test/?token=private"]){
+    ctx.personMessage=pista;
+    assert.ok((await run("costo.cotizar_paso",{...web,pista})).error);
+  }
+  assert.deepEqual(calls,[]);
+});
