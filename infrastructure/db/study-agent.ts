@@ -1,4 +1,11 @@
 import type { Pool, PoolClient } from "pg";
+import {
+  SIGNAL_STUDY_AGENT_TEMPLATE_V1 as recipe,
+  signalStudyCutRulesV1,
+  signalStudyCutMarketOfRequestV1,
+  validateSignalStudyCountriesV1,
+} from "@noisia/query-engine";
+import { readSignalStudyStanceV1 } from "./signal-study-stance";
 import type { PublicationScope } from "./study-publication";
 import { authorized } from "./study-revisions";
 import { businessFeature } from "./noisia-features";
@@ -73,9 +80,10 @@ export function studyJournal(pool: Database, s: Scope, thread: string) {
         return String(row.revision);
       }),
     async orphan(remote: string) {
-      await pool.query("INSERT INTO onboarding_agent_deletions(remote_id) VALUES($1) ON CONFLICT DO NOTHING", [
-        remote,
-      ]);
+      await pool.query(
+        "INSERT INTO onboarding_agent_deletions(remote_id) VALUES($1) ON CONFLICT DO NOTHING",
+        [remote],
+      );
     },
   };
 }
@@ -96,7 +104,10 @@ export function studyAgentContext(pool: Database, s: PublicationScope) {
     const map = await listening.population(db, s.workspace);
     if (!map) throw Error("study_unavailable");
     const brand = (
-      await db.query("SELECT name FROM brands WHERE id=$1 AND organization_id=$2", [s.brand, s.organization])
+      await db.query("SELECT name, countries FROM brands WHERE id=$1 AND organization_id=$2", [
+        s.brand,
+        s.organization,
+      ])
     ).rows[0];
     const layers = (
       await db.query<{ revision: number; values: unknown }>(
@@ -106,6 +117,28 @@ export function studyAgentContext(pool: Database, s: PublicationScope) {
         [s.organization, s.brand],
       )
     ).rows;
+    // Reuse only a cut the guided study would actually freeze today.
+    // A changed lexicon, country set or stance changes both the search and quote.
+    const { configuration, configuration_digest, policy_revision } = await listening.compose(db, s.workspace);
+    const position =
+      recipe.position_direction &&
+      (await readSignalStudyStanceV1(db, s.workspace)).stance_kind === "position";
+    const rule = recipe.rules.cut.market;
+    const cut = {
+      ...signalStudyCutRulesV1(recipe.rules.cut, false),
+      start_at: null,
+      end_at: null,
+      ...(position ? { stance: "position" } : {}),
+      ...(rule
+        ? {
+            market: signalStudyCutMarketOfRequestV1(
+              rule,
+              null,
+              validateSignalStudyCountriesV1(brand.countries ?? []),
+            ),
+          }
+        : {}),
+    };
     const studies = (
       await db.query<{
         id: string;
@@ -117,16 +150,34 @@ export function studyAgentContext(pool: Database, s: PublicationScope) {
       }>(
         `
       SELECT s.id,s.subject,e.id brief,l.brief_revision revision,s.status,s.step FROM signal_studies s
+      JOIN signal_listening_configurations c ON c.id=s.configuration_id AND c.workspace_id=s.workspace_id
       JOIN brand_engagement_studies l ON l.study_id=s.id
       JOIN brand_engagements e ON e.id=l.engagement_id AND e.brand_id=$2 AND e.status<>'archived'
       WHERE s.workspace_id=$1 AND s.base_map_id=$3 AND s.methodology ? 'author'
-        AND s.cut->>'start_at' IS NULL AND s.cut->>'end_at' IS NULL
+        AND s.cut=$4::jsonb AND s.lexicon_revision=$5 AND c.configuration_digest=$6
+        AND s.methodology->>'version'=$7 AND s.methodology->>'key'=$8
         AND NOT s.receipt ? 'discarded' AND s.status<>'canceled'
       ORDER BY s.created_at DESC`,
-        [s.workspace, s.brand, map.map_id],
+        [
+          s.workspace,
+          s.brand,
+          map.map_id,
+          JSON.stringify(cut),
+          policy_revision,
+          configuration_digest,
+          recipe.version,
+          recipe.key,
+        ],
       )
     ).rows;
-    return { map: map.map_id, brand: String(brand.name), layers, studies };
+    return {
+      map: map.map_id,
+      brand: String(brand.name),
+      layers,
+      studies,
+      category: configuration.category,
+      identity: [map.map_id, cut, policy_revision, configuration_digest],
+    };
   });
 }
 

@@ -6803,6 +6803,7 @@
   },
   "StudyExample": {
     "chat": {
+      "earlier": "Mensajes anteriores",
       "title": "Pregúntale a Noisia sobre este estudio",
       "team": "Empieza con el brief de la marca o pídeme un estudio existente. Te mostraré la estimación antes de cada paso de pago.",
       "client": "Pregunta qué concluyó el estudio o abre un capítulo.",

@@ -7,14 +7,16 @@ const id = () => randomUUID();
 export default class Agent {
   beta = {
     environments: {
-      retrieve: async () => ({ config: { type: "cloud", networking: { type: "limited", allowed_hosts: [] } } }),
+      retrieve: async () => ({
+        config: { type: "cloud", networking: { type: "limited", allowed_hosts: [] } },
+      }),
     },
     sessions: {
       create: async (spec) => {
         const key = id();
-        const log=[];
-        if(spec.agent.tools.some(t=>t.name.startsWith("estudio__")))log.study=studyPeer(spec);
-        sessions.set(key,log);
+        const log = [];
+        if (spec.agent.tools.some((t) => t.name.startsWith("estudio__"))) log.study = studyPeer(spec);
+        sessions.set(key, log);
         return { id: key };
       },
       retrieve: async () => ({ usage: { list_cost: { amount: "1" } } }),
@@ -25,13 +27,13 @@ export default class Agent {
           const message = { ...event, id: id() };
           log.push(message);
           if (log.study) {
-            try { log.study(log, event); }
-            catch (error) {
+            try {
+              log.study(log, event);
+            } catch (error) {
               console.warn("Synthetic study session", error.name, error.message.slice(0, 140));
               throw error;
             }
-          }
-          else if (event.type === "user.message") {
+          } else if (event.type === "user.message") {
             const input = JSON.parse(event.content[0].text);
             log.push({
               id: id(),

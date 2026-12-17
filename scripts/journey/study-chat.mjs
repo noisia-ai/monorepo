@@ -8,6 +8,7 @@ import { claimSignalStudyV1 } from "../../infrastructure/db/signal-study.ts";
 import { studyPublication } from "../../infrastructure/db/study-publication.ts";
 import { serve } from "./engine.mjs";
 import { drain } from "./guided.mjs";
+import { comparePresentation } from "./presentation.mjs";
 import { inspectStudy } from "./privacy.mjs";
 import { until } from "./browser.mjs";
 
@@ -136,7 +137,7 @@ export async function studyJourney(db, team, clients, scope, run, base) {
   await team.button("Download PPTX").waitFor();
   const published = (
     await db.query(
-      `SELECT p.snapshot,p.manifest,v.document,v.revision FROM study_example_publications p
+      `SELECT p.snapshot,p.manifest,p.pdf,p.pptx,v.revision FROM study_example_publications p
     JOIN study_revisions v ON p.revision_id=v.id WHERE p.workspace_id=$1 AND p.withdrawn_at IS NULL`,
       [scope.workspace],
     )
@@ -158,6 +159,7 @@ export async function studyJourney(db, team, clients, scope, run, base) {
     .rows;
   for (const q of pages.flatMap((p) => p.links)) assert.ok(originals.some((m) => m.text_clean.includes(q.text)));
   assert.equal(pages.flatMap((p) => p.links).length, 4);
+  await comparePresentation(published.pptx, published.pdf, pages, [id]);
   assert.deepEqual(await jobs(), paid);
   for (const client of clients) {
     const email = client.role + "-" + run + "@example.invalid";

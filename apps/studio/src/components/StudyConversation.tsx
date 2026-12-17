@@ -10,6 +10,7 @@ import {
   UiSection,
   UiButton,
   UiField,
+  UiDisclosure,
   UiTextInput,
   UiNotice,
 } from "@/components/ui";
@@ -66,47 +67,49 @@ export function StudyConversation({
     }
     set((previous) => [...previous.slice(-11), { key, question, answer }]);
   }
+  const history = messages.map(({ key, question, answer }) => (
+    <UiStack key={key}>
+      <UiMessage author="person">{question}</UiMessage>
+      {!answer ? (
+        <UiNotice tone="warning">{t("unavailable")}</UiNotice>
+      ) : "paused" in answer ? (
+        <UiStep state="paused" title={t("paused")} />
+      ) : (
+        <>
+          {answer.steps.map((step, i) => (
+            <UiStep key={i} state="done" title={t("steps." + step)} />
+          ))}
+          <UiMessage author="agent">
+            {answer.text + (answer.revision ? " · " + t("revision", { n: answer.revision }) : "")}
+          </UiMessage>
+          {answer.link && (
+            <UiButton
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(
+                    window.location.origin + window.location.pathname + "#" + answer.link,
+                  );
+                  copy(key);
+                } catch {
+                  copy("failed");
+                }
+              }}
+            >
+              {t(copied === key ? "copied" : "copy")}
+            </UiButton>
+          )}
+        </>
+      )}
+    </UiStack>
+  ));
   return (
     <UiSheet>
       <UiSection title={t("title")}>
         <UiStack as="section" narrow label={t("title")}>
           <UiMessage author="agent">{t(team ? "team" : "client")}</UiMessage>
           {team && cents && <UiNotice>{t("budget", { amount: (cents / 100).toFixed(2) })}</UiNotice>}
-          {messages.map(({ key, question, answer }) => (
-            <UiStack key={key}>
-              <UiMessage author="person">{question}</UiMessage>
-              {!answer ? (
-                <UiNotice tone="warning">{t("unavailable")}</UiNotice>
-              ) : "paused" in answer ? (
-                <UiStep state="paused" title={t("paused")} />
-              ) : (
-                <>
-                  {answer.steps.map((step, i) => (
-                    <UiStep key={i} state="done" title={t("steps." + step)} />
-                  ))}
-                  <UiMessage author="agent">
-                    {answer.text + (answer.revision ? " · " + t("revision", { n: answer.revision }) : "")}
-                  </UiMessage>
-                  {answer.link && (
-                    <UiButton
-                      onClick={async () => {
-                        try {
-                          await navigator.clipboard.writeText(
-                            window.location.origin + window.location.pathname + "#" + answer.link,
-                          );
-                          copy(key);
-                        } catch {
-                          copy("failed");
-                        }
-                      }}
-                    >
-                      {t(copied === key ? "copied" : "copy")}
-                    </UiButton>
-                  )}
-                </>
-              )}
-            </UiStack>
-          ))}
+          {history.length > 1 && <UiDisclosure title={t("earlier")}>{history.slice(0, -1)}</UiDisclosure>}
+          {history.at(-1)}
           {copied === "failed" && <UiNotice tone="warning">{t("clipboard")}</UiNotice>}
           {busy && <UiStep state="working" title={t("busy")} />}
           {paused ? (
@@ -122,7 +125,13 @@ export function StudyConversation({
             >
               <UiStack>
                 <UiField label={t("label")} htmlFor="study-message">
-                  <UiTextInput id="study-message" value={text} onChange={write} maxLength={1500} disabled={busy} />
+                  <UiTextInput
+                    id="study-message"
+                    value={text}
+                    onChange={write}
+                    maxLength={1500}
+                    disabled={busy}
+                  />
                 </UiField>
                 <UiButton type="submit" variant="primary" busy={busy} disabled={busy || !text.trim()}>
                   {t("send")}

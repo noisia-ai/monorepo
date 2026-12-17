@@ -38,9 +38,11 @@ export function studyIntent(text: string, input: StudyCall, shown?: number) {
       if (shown !== input.revision) return false;
       if (c.tipo === "encuesta")
         return (
-          /^(?:add|compare|include|agrega|anade|incluye|compara|une)\b.*\b(?:survey|encuesta)\b/u.test(line) &&
+          /^(?:add|compare|include|agrega|anade|incluye|compara|une)\b.*\b(?:survey|encuesta)\b/u.test(
+            line,
+          ) &&
           !/\b(?:combine|merge|pool|mezcla|suma|combina|fusiona|total)\b/u.test(line) &&
-          line.includes(String(c.capitulo))
+          new RegExp("\\b(?:chapter|capitulo) " + c.capitulo + "\\b", "u").test(line)
         );
       if (c.tipo === "tema")
         return (

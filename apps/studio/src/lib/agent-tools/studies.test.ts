@@ -61,7 +61,10 @@ function session(person: Actor) {
       },
     },
   };
-  const tools = toolConversation(structuredClone(draft), { actor: async () => person, access: async () => grant });
+  const tools = toolConversation(structuredClone(draft), {
+    actor: async () => person,
+    access: async () => grant,
+  });
   return {
     count: () => calls,
     run: ({ op, ...entrada }: StudyCall, key: string = op, modo = "conciso") =>
@@ -79,9 +82,14 @@ test("only a current client grant can read and no client inherits an editor's to
       ["estudio__leer"],
     );
     const s = session(client);
-    for (const spec of mocks) assert.equal((await s.run(spec)).estado, spec.op === "leer" ? "done" : "failed");
+    for (const spec of mocks)
+      assert.equal((await s.run(spec)).estado, spec.op === "leer" ? "done" : "failed");
     assert.equal(s.count(), 1);
-    for (const changed of [{ status: "suspended" }, { organizationId: "other" }, { primaryRole: "noisia_admin" }])
+    for (const changed of [
+      { status: "suspended" },
+      { organizationId: "other" },
+      { primaryRole: "noisia_admin" },
+    ])
       assert.equal(
         (await session({ ...client, ...changed }).run({ op: "leer", parte: "conclusion" })).estado,
         "failed",
@@ -138,5 +146,61 @@ test("all 144 simulated plans resolve and study calls exercise both projections 
       assert.equal(result.estado, "done", name);
       assert.ok(result.eventos.some((e) => e.herramienta === name && e.estado === "done"));
     }
+  }
+});
+
+import { consumeStudyQuote, readPage } from "./study-guards";
+import type { StudyMemory } from "./study-service";
+
+test("a writing send consumes exactly one displayed, live quote for this operation and revision", () => {
+  const offer = (): StudyMemory => ({
+    price: { action: "escribir", turn: "quote", bound: "scope", expires: Date.now() + 30000 },
+    result: { turn: "quote", answer: { estado: "cotizado", texto: "Writing estimate" }, steps: ["componer"] },
+  });
+  const write = (m: StudyMemory) => consumeStudyQuote(m, "send", "escribir", "scope");
+  assert.throws(() => write({}));
+  assert.throws(() => write({ price: offer().price }));
+  assert.throws(() => write({ ...offer(), price: { ...offer().price!, expires: 0 } }));
+  assert.throws(() => consumeStudyQuote(offer(), "quote", "escribir", "scope"));
+  assert.throws(() => consumeStudyQuote(offer(), "send", "medir", "scope"));
+  assert.throws(() => consumeStudyQuote(offer(), "send", "escribir", "changed"));
+  const m = offer();
+  write(m);
+  assert.throws(() => write(m));
+});
+
+test("the reader returns the published excerpt without HTML, financial or diagnostic details", () => {
+  const pages = [
+    { title: "Opening", text: ["Delivery"] },
+    { title: "Findings", text: ["Arrival time affects repeat orders."] },
+  ];
+  const read = () =>
+    readPage({ kind: "reader", html: "private markup", pages }, ["cover-study", "closing-light"], {
+      op: "leer",
+      parte: "conclusion",
+    });
+  assert.deepEqual(read(), {
+    estado: "lectura",
+    texto: "Findings · Arrival time affects repeat orders.",
+    pagina: 2,
+  });
+  for (const secret of [
+    "κ",
+    "muestras",
+    "sample",
+    "prompt",
+    "embudo",
+    "coverage",
+    "total analizado",
+    "model",
+    "cost",
+    "estimación",
+    "estimate",
+    "tope",
+    "ID",
+    "9d950714-4ebf-4a4a-a3c9-7ae652fe4877",
+  ]) {
+    pages[1]!.text = [secret];
+    assert.throws(read, secret);
   }
 });

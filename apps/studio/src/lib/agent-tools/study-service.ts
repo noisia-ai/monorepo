@@ -13,16 +13,21 @@ import { studyBookEstimate, SIGNAL_STUDY_AGENT_TEMPLATE_V1 as recipe } from "@no
 import { studyAgentContext, studySurvey } from "@noisia/db/study-agent";
 import { studyPublication, type PublicationScope } from "@noisia/db/study-publication";
 import { readStudyDraft, editStudyDraft } from "@noisia/db/study-revisions";
-import { studyFormFromBriefV1, studyNamesFromTextV1 } from "@/lib/data-os/signal-study-api";
+import {
+  studyFormFromBriefV1,
+  studyNamesFromTextV1,
+  studyBriefChoiceV1,
+} from "@/lib/data-os/signal-study-api";
 import { pool } from "@/lib/db";
 import { draft } from "../study-preview/delivery";
 import { measure, visibleProse, modelProse } from "../study-preview/evidence";
 import { editionSchema, editable, revise } from "../study-preview/author";
 import { compileStudy } from "../study-preview/document";
 import { renderStudy, resolveStudyTheme } from "../study-preview/render";
-import { present, type Reader } from "../study-preview/publication";
+import { present } from "../study-preview/publication";
 import type { Language } from "../study-preview/example";
 import { check, digest } from "./contract";
+import { readPage, consumeStudyQuote } from "./study-guards";
 import { studyIntent } from "./study-intent";
 import type { StudyAnswer, StudyCall } from "./studies";
 
@@ -48,28 +53,6 @@ type Input = {
 };
 const money = (micro: number) => "USD " + (Math.ceil(micro / 100) / 10000).toFixed(4);
 
-// Return excerpts from the immutable share, never an answer invented by the
-// orchestrator. Page numbers are the only navigation handles it can supply.
-export function readPage(reader: Reader, recipe: unknown, call: Extract<StudyCall, { op: "leer" }>): StudyAnswer {
-  check(Array.isArray(recipe) && recipe.length === reader.pages.length, "sin_datos");
-  const chapters = recipe.flatMap((layout, i) => (layout === "subcover" ? [i] : []));
-  const page =
-    call.parte === "conclusion"
-      ? reader.pages.length - 1
-      : call.parte === "apertura"
-        ? 0
-        : call.parte === "encuesta"
-          ? reader.pages.findIndex((p) => /^(Survey ·|Encuesta ·)/u.test(p.title))
-          : call.parte === "acciones"
-            ? recipe.indexOf("where-to-act")
-            : chapters[(call.capitulo ?? 1) - 1];
-  check(page !== undefined && page >= 0 && reader.pages[page], "sin_datos");
-  const p = reader.pages[page]!;
-  const texto = [p.title, ...p.text].join(" · ");
-  check(texto.length <= 2000 && visibleProse(texto), "sin_acceso");
-  return { estado: "lectura", texto, pagina: page + 1 };
-}
-
 async function planFor(s: PublicationScope, request: Request) {
   const scope = { database: pool, actor_user_id: s.actor, brand_id: s.brand };
   const briefs = (await listBrandEngagementsV1(scope)).filter(
@@ -78,18 +61,22 @@ async function planFor(s: PublicationScope, request: Request) {
   check(briefs.length === 1, "sin_datos");
   const chosen = briefs[0]!;
   const brief = await loadBrandEngagementV1({ ...scope, engagement_id: chosen.id });
-  const revision = chosen.approved_revision ?? chosen.revision;
+  const revision = studyBriefChoiceV1(chosen)?.revision;
+  check(revision, "sin_datos");
   check(brandBriefRevisionForStudyV1(brief.engagement, revision) === "ok", "revision_cambio");
   const answers = brief.revisions.find((r) => r.revision === revision)?.answers;
   check(answers, "sin_datos");
-  const questions = [answers.business_question, answers.research_question, answers.recurring_questions].flatMap(
-    (v) => (typeof v === "string" && v.trim() ? [v.trim().slice(0, 400)] : []),
-  );
+  const questions = [
+    answers.business_question,
+    answers.research_question,
+    answers.recurring_questions,
+  ].flatMap((v) => (typeof v === "string" && v.trim() ? [v.trim().slice(0, 400)] : []));
   check(questions.length, "sin_datos");
   const context = await studyAgentContext(pool, s);
   const form = studyFormFromBriefV1(
     { name: "", subject: "", category: "", own_brand: "", competitors: "", kind: "category" as const },
     { title: chosen.title, answers },
+    context.category,
   );
   const name = request.sujeto || form.subject || context.brand;
   const subject = {
@@ -108,9 +95,10 @@ async function planFor(s: PublicationScope, request: Request) {
     (v) =>
       v.brief === chosen.id &&
       v.revision === revision &&
-      v.subject.name.toLocaleLowerCase() === name.toLocaleLowerCase(),
+      v.subject.name.toLocaleLowerCase() === name.toLocaleLowerCase() &&
+      isDeepStrictEqual({ ...v.subject, name }, subject),
   );
-  const key = digest([s.workspace, context.map, chosen.id, revision, subject, recipe.version]);
+  const key = digest([s.workspace, context.identity, chosen.id, revision, subject, recipe.version]);
   return { subject, brief: chosen.id, revision, existing, key, map: context.map, objective, questions };
 }
 
@@ -128,19 +116,6 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
     check(s.team && Number.isSafeInteger(amount) && amount >= 0);
     m.price = { action, bound, turn, expires: Date.now() + 300000 };
     return answer("cotizado", detail + " · " + money(amount));
-  };
-  const consume = (action: Action, bound: string) => {
-    const price = m.price;
-    check(
-      price &&
-        price.action === action &&
-        price.bound === bound &&
-        price.turn !== turn &&
-        m.result?.turn===price.turn && m.result.answer.estado==="cotizado" &&
-        price.expires > Date.now(),
-      "requiere_envio",
-    );
-    delete m.price;
   };
   if (call.op === "leer") {
     const result = await studyPublication(pool, s, { op: "read", token: ctx.token });
@@ -197,7 +172,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
           t("Motive book estimate. Send Start study", "Estimación del libro. Envía Inicia estudio"),
         );
       check(call.accion === "iniciar", "requiere_envio");
-      consume("iniciar", bound);
+      consumeStudyQuote(m, turn, "iniciar", bound);
       const ceiling = process.env.NOISIA_STUDY_CAP_MICRO_USD;
       const created = await requestSignalStudyV1({
         ...access,
@@ -225,7 +200,10 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
     const current = read.studies.find((row) => row.id === m.study);
     check(current, "sin_datos");
     if (current.status === "completed")
-      return answer("terminado", t("The study is ready for writing.", "El estudio está listo para redactar."));
+      return answer(
+        "terminado",
+        t("The study is ready for writing.", "El estudio está listo para redactar."),
+      );
     const book = current.book,
       basis = current.estimate_basis;
     const cost =
@@ -255,7 +233,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
           t("Measurement estimate. Send Measure plan", "Estimación de medición. Envía Mide el plan"),
         );
       check(call.accion === "medir");
-      consume("medir", bound);
+      consumeStudyQuote(m, turn, "medir", bound);
       await updateStudyBook({
         ...access,
         study_id: m.study,
@@ -268,7 +246,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
       if (call.accion === "cotizar" || call.accion === "estado")
         return offer("continuar", cost, bound, t("Paused. Send Continue", "En pausa. Envía Continuar"));
       check(call.accion === "continuar");
-      consume("continuar", bound);
+      consumeStudyQuote(m, turn, "continuar", bound);
       check((await continueSignalStudyV1({ ...access, study_id: m.study })).continued, "revision_cambio");
     } else return answer("estado", current.status);
     return answer("en_cola", t("Study resumed.", "Se reanudó el estudio."));
@@ -289,8 +267,13 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
           (view.paused ? t("Paused · ", "En pausa · ") : "") +
             t("Writing estimate. Send Write draft", "Estimación de redacción. Envía Escribe borrador"),
         );
-      consume("escribir", bound);
-      view = await draft(s, { op: "write", study, offer: view.offer, resume: view.paused }, language, rewrite);
+      consumeStudyQuote(m, turn, "escribir", bound);
+      view = await draft(
+        s,
+        { op: "write", study, offer: view.offer, resume: view.paused },
+        language,
+        rewrite,
+      );
     }
     if (view?.kind === "unavailable")
       return answer(
@@ -342,7 +325,10 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
       "propuesta",
       call.clase === "hallazgo"
         ? parent.story.chapters[i]!.finding
-        : t("Share and direction of ", "Peso y dirección de ") + facts.chapters[i]!.name + " · " + facts.subject,
+        : t("Share and direction of ", "Peso y dirección de ") +
+            facts.chapters[i]!.name +
+            " · " +
+            facts.subject,
       parent.revision,
     );
   }
@@ -366,7 +352,10 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
         ...(c.iconos ? { icons: c.iconos } : {}),
       };
       check(layers.length || Object.keys(overrides).length, "sin_datos");
-      const { accent, ...theme } = resolveStudyTheme(...layers, { revision: next.revision, values: overrides });
+      const { accent, ...theme } = resolveStudyTheme(...layers, {
+        revision: next.revision,
+        values: overrides,
+      });
       next.theme = theme;
       next.accent = accent;
     } else if (c.tipo === "encuesta") {

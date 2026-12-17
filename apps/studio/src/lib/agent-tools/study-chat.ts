@@ -10,7 +10,13 @@ import { check, digest, type Actor, type Draft } from "./contract";
 import { toolsEnabled, toolConversation } from "./index";
 import { managedTurn } from "./managed-turn";
 import { studyTools, type ToolMemory } from "./managed-catalog";
-import { managedClient, managedTransport, managedSettings, sessionSpec, deleteRemote } from "./managed-transport";
+import {
+  managedClient,
+  managedTransport,
+  managedSettings,
+  sessionSpec,
+  deleteRemote,
+} from "./managed-transport";
 import { drainOnboardingDeletions } from "@noisia/db";
 import { studyEnabled, type StudyAnswer } from "./studies";
 import { studyStep } from "./study-service";
@@ -94,9 +100,13 @@ export async function studyChat(
   };
   let link: string | undefined;
   await cleanStudyChats().catch(() => {});
-  const before = (await storage.read()).data as { pausedAt?: string; paused?: boolean; tools?:ToolMemory } | null;
+  const before = (await storage.read()).data as {
+    pausedAt?: string;
+    paused?: boolean;
+    tools?: ToolMemory;
+  } | null;
   if (before?.paused) check(s.team && req.resume && before.pausedAt, "requiere_envio");
-  const shownBefore=before?.tools?.study?.head;
+  const shownBefore = before?.tools?.study?.head;
   const result = await managedTurn({
     storage,
     profile,
@@ -125,8 +135,8 @@ export async function studyChat(
           directory: [],
           study: {
             run: async (input) => {
-              if(["publicar","compartir","versionar"].includes(input.op))
-                check(shownBefore && shownBefore===m.head,"revision_cambio");
+              if (["publicar", "compartir", "versionar"].includes(input.op))
+                check(shownBefore && shownBefore === m.head, "revision_cambio");
               return studyStep(
                 {
                   scope: s,
@@ -172,7 +182,9 @@ export async function studyChat(
     return { text: answer.texto, page: answer.pagina, steps: ["leer"] };
   }
   const view =
-    answer.estado === "vista" && m.study ? await draft(s, { op: "select", study: m.study }, language) : undefined;
+    answer.estado === "vista" && m.study
+      ? await draft(s, { op: "select", study: m.study }, language)
+      : undefined;
   if (view) check(view.kind === "preview" && view.revision === m.head, "revision_cambio");
   return {
     text: answer.texto,

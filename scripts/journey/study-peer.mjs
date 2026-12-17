@@ -40,14 +40,18 @@ export function studyPeer(spec) {
       } else if (message.startsWith("Change the title")) {
         add(
           "versionar",
-          { revision: 1, cambio: { tipo: "titulo", capitulo: 2, texto: "What happens while waiting for help?" } },
+          {
+            revision: 1,
+            cambio: { tipo: "titulo", capitulo: 2, texto: "What happens while waiting for help?" },
+          },
           "guardado",
         );
       } else if (message === "Use the brand theme")
         add("versionar", { revision: 2, cambio: { tipo: "tema" } }, "guardado");
       else if (message === "Add the survey to chapter 2")
         add("versionar", { revision: 3, cambio: { tipo: "encuesta", capitulo: 2 } }, "guardado");
-      else if (message === "Preview revision 4") add("renderizar", { revision: 4, modo: "detallado" }, "vista");
+      else if (message === "Preview revision 4")
+        add("renderizar", { revision: 4, modo: "detallado" }, "vista");
       else if (message === "Publish revision 4") {
         add("verificar", { revision: 4 }, "verificado");
         add("publicar", { revision: 4 }, "publicado");
@@ -59,7 +63,8 @@ export function studyPeer(spec) {
     } else {
       assert.equal(event.type, "user.custom_tool_result");
       assert.equal(event.custom_tool_use_id, current.id);
-      if (event.is_error) assert.fail("Refusal " + current.name + " " + JSON.parse(event.content[0].text).codigo);
+      if (event.is_error)
+        assert.fail("Refusal " + current.name + " " + JSON.parse(event.content[0].text).codigo);
       const result = JSON.parse(event.content[0].text);
       assert.equal(result.estado, current.expected);
       if (result.estado === "cotizado") {
