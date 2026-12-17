@@ -41,7 +41,8 @@ export async function session(browser, origin, width, role, run, output) {
     denied = [];
   context.on("response", (response) => {
       const path = new URL(response.url()).pathname;
-      if (role === "team" && !/^\/api\/(?:onboarding\/conversations|brands\/intake-suggestions|data-os\/signal\/[^/]+\/(?:listening(?:\/cycle)?|labeling|topics(?:\/analysis(?:\/incremental-quote)?|\/preparation(?:\/quote)?)?|corpus\/embeddings(?:\/quote)?|topic-evaluation|memberships\/configuration))(?:\/[^/]+)?$/u.test(path)) return;
+      const reviewed = /^\/api\/(?:brand-context\/preparation-quote|brands\/(?:call-transcripts\/[^/]+(?:\/intake(?:\/estimate)?)?|[^/]+\/engagements\/[^/]+\/brand-os-proposal(?:\/estimate)?)|data-os\/signal\/[^/]+\/(?:topics\/consolidation(?:\/editorial(?:\/renewal)?)?|semantic-context\/(?:preflight|proposals(?:\/[^/]+(?:\/retry|\/revalidate)?)?)|monitoring\/monthly-insights(?:\/quote)?|reports\/triggers-barriers\/runs(?:\/[^/]+)?|acquisition-plan\/query-generation))$/u.test(path);
+      if (role === "team" && !reviewed && !/^\/api\/(?:onboarding\/conversations|brands\/intake-suggestions|data-os\/signal\/[^/]+\/(?:listening(?:\/cycle)?|labeling|topics(?:\/analysis(?:\/incremental-quote)?|\/preparation(?:\/quote)?)?|corpus\/embeddings(?:\/quote)?|topic-evaluation|memberships\/configuration))(?:\/[^/]+)?$/u.test(path)) return;
       const type = response.headers()["content-type"] ?? "";
       if (
         !/text\/(?:html|x-component)|application\/json/i.test(type) ||
@@ -55,7 +56,14 @@ export async function session(browser, origin, width, role, run, output) {
           if (failure) return;
           const body = await response.text();
           if (role !== "team") inspectPayload(body, denied);
-          else assert.ok(!/micro_?usd|usd_per_million_tokens/iu.test(body), "operational response exposed pricing");
+          else {
+            assert.ok(!/micro_?usd|usd_per_million_tokens/iu.test(body), "operational response exposed pricing");
+            assert.doesNotMatch(
+              // Report the failing path only. The assertion must never print the payload.
+              body.match(/"(?:[\w-]*_usd|(?:[\w-]+_)?(?:price|cost|cents|tokens)|tokens_upper|resume_run_id|cap|output_token_budget)"\s*:/iu)?.[0] ?? "",
+              /./u, "operational response exposed a charge or recovery field"
+            );
+          }
         } catch (e) {
           errors.push(
             new URL(response.url()).pathname +
