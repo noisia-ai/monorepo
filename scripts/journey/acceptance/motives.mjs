@@ -52,9 +52,18 @@ function index(items, key, code) {
   return map;
 }
 
+function dominantTarget(counts) {
+  if (counts == null) return null;
+  check(typeof counts === "object" && !Array.isArray(counts), "measurement");
+  const ranked = Object.entries(counts).sort((a,b) => b[1] - a[1]);
+  check(ranked.every(([,n]) => count(n)), "measurement");
+  if (!ranked.length || ranked[0][1] === 0 || ranked[0][1] === ranked[1]?.[1]) return null;
+  return targets.includes(ranked[0][0]) ? ranked[0][0] : null;
+}
+
 function measured(m) {
   check(count(m.trigger) && count(m.barrier) && count(m.tension) && count(m.mentions)
-    && m.trigger + m.barrier + m.tension <= m.mentions && validText(m.layer), "measurement");
+    && m.trigger + m.barrier + m.tension === m.mentions && validText(m.layer), "measurement");
   if (!m.trigger && !m.barrier) return m.tension ? "mixed" : null;
   return m.trigger === m.barrier ? "mixed" : m.trigger > m.barrier ? "trigger" : "barrier";
 }
@@ -74,16 +83,18 @@ function uniqueBest(pairs, field) {
 export function compare(reference, book, measurement, overrides = []) {
   const refs = index(reference, "clave", "reference");
   const entries = index(book, "key", "book");
-  const metrics = index(measurement, "key", "measurement");
-  check(metrics.size === entries.size, "measurement");
+  // The worker can set approved motives aside after its support or literal
+  // check. Missing final rows must not turn a proposal into an observed hit.
+  const metrics = Array.isArray(measurement) && measurement.length === 0
+    ? new Map() : index(measurement, "key", "measurement");
+  for (const key of metrics.keys()) check(entries.has(key), "measurement");
   const engine = new Map();
   for (const [key, m] of entries) {
     check(validText(m.name) && directions.includes(m.direction) && layers.includes(m.layer)
       && targets.includes(m.target), "book");
     const row = metrics.get(key);
-    check(row, "measurement");
-    engine.set(key, { ...m, measured: measured(row), measuredLayer: row.layer,
-      trigger: row.trigger, barrier: row.barrier, tension: row.tension, words: concepts(m.name) });
+    engine.set(key, { ...m, measured: row ? measured(row) : undefined, measuredLayer: row?.layer,
+      dominant: dominantTarget(row?.byTarget), trigger: row?.trigger, barrier: row?.barrier, tension: row?.tension, words: concepts(m.name) });
   }
   const used = new Set(), assigned = new Map();
   check(Array.isArray(overrides), "matches");
@@ -127,9 +138,10 @@ export function compare(reference, book, measurement, overrides = []) {
       proposed: found.filter(r => r.match.direction === direction).length,
       pass: group.length ? hits * 5 >= group.length * 4 : null };
   });
-  return { rows, rates, found: matched.length,
+  return { rows, rates, found: matched.length, retained: matched.filter(r => r.match.measured !== undefined).length,
     newMotives: [...engine.values()].filter(m => !used.has(m.key)),
     proposedLayers: matched.filter(r => r.match.layer === r.capa).length,
     layers: matched.filter(r => r.match.measuredLayer === r.capa).length,
+    dominantTargets: matched.filter(r => r.match.dominant === r.objetivo).length,
     targets: matched.filter(r => r.match.target === r.objetivo).length };
 }

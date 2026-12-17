@@ -2,7 +2,7 @@ const cell = value => String(value ?? "—").replaceAll("&", "&amp;")
   .replaceAll("<", "&lt;").replaceAll(">", "&gt;").replace(/[\\|_*![\]`]/gu, "\\$&");
 const line = values => "| " + values.map(cell).join(" | ") + " |";
 const ratio = (hits, total) => total ? hits + "/" + total + " (" + (100 * hits / total).toFixed(1) + " %)" : "sin base";
-const direction = d => ({ trigger: "Impulso", barrier: "Freno", mixed: "Mixto" })[d] ?? "sin señal";
+const direction = d => d === undefined ? "sin medición" : ({ trigger: "Impulso", barrier: "Freno", mixed: "Mixto" })[d] ?? "sin señal";
 
 export function markdown(result) {
   const { rates, rows, found, newMotives } = result;
@@ -15,7 +15,8 @@ export function markdown(result) {
     "",
     "**" + verdict + "** · Umbral de 80 % en cada dirección medida, sin redondear.",
     "",
-    "Cobertura de la referencia manual · " + ratio(found, rows.length),
+    "Cobertura de la referencia manual · " + ratio(found, rows.length) + " en el libro y "
+      + ratio(result.retained, rows.length) + " en la medición final.",
     "",
     "| Dirección manual | Cobertura | Acierto del libro | Acierto medido | Medido entre pares | Umbral |",
     "| --- | --- | --- | --- | --- | --- |",
@@ -26,22 +27,23 @@ export function markdown(result) {
     "Cada motivo manual pesa uno. Los ausentes cuentan como fallos. Se compara la cantidad de impulsos y frenos del motivo. Un empate con señal se registra como mixto. Sin señal no hay acierto. El resultado exige ambas direcciones.",
     "",
     "En los pares encontrados, la capa propuesta coincide en " + ratio(result.proposedLayers, found)
-      + ", la medida en " + ratio(result.layers, found) + " y el objetivo del libro en " + ratio(result.targets, found) + ".",
+      + ", la publicada en " + ratio(result.layers, found) + ", el objetivo del libro en " + ratio(result.targets, found)
+      + " y el objetivo predominante en " + ratio(result.dominantTargets, found) + ".",
     "",
     "## Correspondencias",
     "",
-    "Las columnas con varias lecturas siguen el orden manual / libro / medición. El objetivo compara tipos del libro. Las señales cuentan impulso / freno / tensión.",
+    "Las columnas con varias lecturas siguen el orden manual / libro / medición. El objetivo predominante requiere un máximo único entre todas las menciones del motivo. Las direcciones usan las menciones sobre el sujeto. Las señales cuentan impulso / freno / tensión.",
     "",
     "| Clave | Motivo manual | Clave del motor | Motivo del motor | Regla | Dirección | Señales | Capa | Objetivo |",
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ...rows.map(({ clave, nombre, rule, match: m, direccion, capa, objetivo }) => line([clave, nombre, m?.key, m?.name, rule,
       m ? [direccion, m.direction, m.measured].map(direction).join(" / ") : direction(direccion),
-      m && [m.trigger, m.barrier, m.tension].join(" / "), m ? [capa, m.layer, m.measuredLayer].join(" / ") : capa,
-      m ? [objetivo, m.target].join(" / ") : objetivo])),
+      m?.measured !== undefined ? [m.trigger, m.barrier, m.tension].join(" / ") : "—", m ? [capa, m.layer, m.measuredLayer ?? "sin medición"].join(" / ") : capa,
+      m ? [objetivo, m.target, m.dominant ?? "—"].join(" / ") : objetivo])),
     "",
     "## Motivos nuevos del motor (" + newMotives.length + ")",
     "",
-    "| Clave | Nombre | Libro | Medición | Capa medida | Objetivo del libro |",
+    "| Clave | Nombre | Libro | Medición | Capa publicada | Objetivo del libro |",
     "| --- | --- | --- | --- | --- | --- |",
     ...newMotives.map(m => line([m.key, m.name, direction(m.direction), direction(m.measured), m.measuredLayer, m.target])),
     "",

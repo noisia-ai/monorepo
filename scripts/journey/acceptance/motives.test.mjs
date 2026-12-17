@@ -36,14 +36,16 @@ test("independent 80% boundaries include misses and never average the two direct
   assert.match(markdown(r),/No cumple/);
   assert.equal(r.newMotives[0].key,"uno");
   rows[5].trigger = 0;
+  rows[5].barrier = 9;
   assert.match(markdown(compare(refs,book,rows,matches)),/\*\*Cumple\*\*/);
   rows[2].trigger = 0;
+  rows[2].barrier = 9;
   assert.equal(compare(refs,book,rows,matches).rates[0].pass,false);
 });
 
 test("mixed and empty signals cannot inflate either direction", () => {
   for (const [trigger,barrier,tension,expected] of [[1,1,0,"mixed"],[0,0,2,"mixed"],[0,0,0,null]]) {
-    const r = compare([ref],[entry],[{...metric,trigger,barrier,tension}]);
+    const r = compare([ref],[entry],[{...metric,trigger,barrier,tension,mentions:trigger+barrier+tension}]);
     assert.equal(r.rows[0].match.measured,expected);
     assert.equal(r.rates[0].hits,0);
   }
@@ -102,4 +104,29 @@ test("CSV references support escaped quotes, accents, quoted commas and multilin
   assert.equal(rows.length,1);
   assert.equal(rows[0].nombre,'Envío, "rápido"');
   assert.equal(rows[0].nota,"uno\ndos");
+});
+
+test("an approved motive set aside by the worker has book coverage but no measured hit", () => {
+  const service = {...entry,key:"service",name:"Waiting for help",direction:"barrier"};
+  const refs = [ref,{...ref,clave:"B",nombre:"Espera de soporte",direccion:"barrier"}];
+  const report = compare(refs,[entry,service],[metric]);
+  assert.equal(report.found,2);
+  assert.equal(report.retained,1);
+  assert.equal(report.rates[1].proposed,1);
+  assert.equal(report.rates[1].hits,0);
+  assert.equal(report.rates[1].pass,false);
+  assert.match(markdown(report),/sin medición/);
+  assert.equal(compare([ref],[entry],[]).retained,0);
+  assert.throws(()=>compare([ref],[entry],null),/measurement/);
+});
+
+test("the stated target and the observed leader can differ or lack a unique winner", () => {
+  for(const [byTarget,expected] of [
+    [{category:3,own_brand:2},1], [{category:2,own_brand:2},0],
+    [{category:2,competitor_brand:3},0], [{category:0},0], [{},0]
+  ]){
+    const r = compare([ref],[entry],[{...metric,byTarget}]);
+    assert.equal(r.targets,1);
+    assert.equal(r.dominantTargets,expected);
+  }
 });

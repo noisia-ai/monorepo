@@ -24,11 +24,13 @@ async function guided(workspace, study) {
                 'key', b->'key', 'name', b->'name', 'direction', b->'direction',
                 'layer', b->'layer', 'target', b->'target') ORDER BY b->>'key')
               FROM jsonb_array_elements(s.state#>'{agent_plan,motives}') AS b) AS book,
-             (SELECT jsonb_agg(jsonb_build_object(
+             CASE WHEN s.output->'motives'='[]'::jsonb THEN '[]'::jsonb
+             ELSE (SELECT jsonb_agg(jsonb_build_object(
                 'key', m->'motive_key', 'layer', m->'layer', 'mentions', m->'mentions',
+                'byTarget', m->'by_target',
                 'trigger', m->'mentions_with_trigger_signal', 'barrier', m->'mentions_with_barrier_signal',
                 'tension', m->'mentions_with_tension'))
-              FROM jsonb_array_elements(s.output->'motives') AS m) AS measurement
+              FROM jsonb_array_elements(s.output->'motives') AS m) END AS measurement
         FROM public.signal_studies AS s
        WHERE s.workspace_id = $1 AND s.id = $2 AND s.methodology ? 'author'
          AND s.status = 'completed' AND s.step = 'published'`, [workspace, study]);
