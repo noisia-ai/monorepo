@@ -339,9 +339,30 @@ export async function readSignalListeningCycleConfigurationV1(database: Queryabl
   if (!row) throw new Error("listening_cycle_configuration_unavailable");
   return validateSignalListeningConfigurationV1(row.configuration);
 }
+// Only direct reviewer charges belong here. Run totals are already projected
+// on signal_listening_runs. Recording a reserve or the later balance adjustment
+// as usage would count the same call twice. Store the settlement atomically.
+async function settleCycleCall(database: Queryable, cycle: string, actual: number, reserved: number,
+  answer: {model?: unknown; unknown?: boolean}, operation: string) {
+  const cost = Math.ceil(actual), held = Math.ceil(reserved);
+  if (!cost && !held) return;
+  await database.query(`WITH settled AS (
+    UPDATE signal_listening_cycles SET spent_micro_usd=spent_micro_usd+$2,updated_at=now()
+    WHERE id=$1 RETURNING id, workspace_id, requested_by_user_id, cap_micro_usd, spent_micro_usd
+  )
+  INSERT INTO noisia_usage_events(source_digest, session_digest, feature, model, actor_id,
+    organization_id, brand_id, workspace_id, estimated_cents, actual_cents, paused)
+  SELECT sha256(convert_to('cycle:'||s.id::text||':'||$3::text,'UTF8')),
+    sha256(convert_to('cycle:'||s.id::text,'UTF8')), 'motor', $4::text, s.requested_by_user_id,
+    w.organization_id,w.brand_id,s.workspace_id,$5::numeric/10000,$6::numeric/10000,
+    s.spent_micro_usd>=s.cap_micro_usd
+  FROM settled s JOIN signal_workspaces w ON w.id=s.workspace_id`,
+    [cycle, cost-held, operation, typeof answer.model==="string" && /^claude-(?:haiku|sonnet|opus)-[0-9-]{3,16}$/u.test(answer.model)
+      ? answer.model : null, held || null, answer.unknown ? null : cost]);
+}
 /** Adds a cost that has no step to travel with, such as a review that was billed but could not be used. */
 export async function chargeSignalListeningCycleV1(database: Database, cycle: Pick<SignalListeningCycleV1, "id">, micro_usd: number) {
-  await database.query("UPDATE signal_listening_cycles SET spent_micro_usd=spent_micro_usd+$2,updated_at=now() WHERE id=$1", [cycle.id, Math.ceil(micro_usd)]);
+  await settleCycleCall(database, cycle.id, micro_usd, 0, {}, "unusable:" + randomUUID());
 }
 /** Answers of a round that count: this round's topics, for the text the map holds today. Where the classifier
  * was asked to choose between two topics for a post, that choice replaces the two separate answers. */
@@ -820,9 +841,8 @@ export async function recordSignalListeningReviewAnswerV1(database: Database, cy
       throw new Error("listening_cycle_lease_lost");
     }
     const stored = await client.query(`UPDATE signal_listening_rounds SET review=COALESCE(review,'{}'::jsonb)||jsonb_build_object('answer',$2::jsonb),updated_at=now()
-      WHERE id=$1 AND step='regrouped' AND NOT COALESCE(review,'{}'::jsonb) ? 'answer'`, [round.id, JSON.stringify(answer)]);
-    if (stored.rowCount === 1) await client.query("UPDATE signal_listening_cycles SET spent_micro_usd=spent_micro_usd+$2,updated_at=now() WHERE id=$1",
-      [cycle.id, Math.ceil(cost_micro_usd)]);
+      WHERE id=$1 AND cycle_id=$3 AND step='regrouped' AND NOT COALESCE(review,'{}'::jsonb) ? 'answer'`, [round.id, JSON.stringify(answer), cycle.id]);
+    if (stored.rowCount === 1) await settleCycleCall(client, cycle.id, cost_micro_usd, 0, {model:answer.model}, `review:${round.id}`);
   });
 }
 
@@ -1089,8 +1109,8 @@ export async function beginSignalListeningPurityCallV1(database: Database, cycle
     }
     const attempts = (await client.query<{ attempts: number }>(`UPDATE signal_listening_rounds SET review=COALESCE(review,'{}'::jsonb)||jsonb_build_object('purity_attempts',
         COALESCE(review->'purity_attempts','{}'::jsonb)||jsonb_build_object($2::text,COALESCE((review->'purity_attempts'->>$2::text)::int,0)+1)),updated_at=now()
-      WHERE id=$1 AND step='asked' AND COALESCE((review->'purity_attempts'->>$2::text)::int,0)<$3::int AND NOT COALESCE(review->'purity_answers','{}'::jsonb) ? $2::text
-      RETURNING (review->'purity_attempts'->>$2::text)::int attempts`, [round.id, batch_key, args.max_attempts])).rows[0]?.attempts;
+      WHERE id=$1 AND cycle_id=$4 AND step='asked' AND COALESCE((review->'purity_attempts'->>$2::text)::int,0)<$3::int AND NOT COALESCE(review->'purity_answers','{}'::jsonb) ? $2::text
+      RETURNING (review->'purity_attempts'->>$2::text)::int attempts`, [round.id, batch_key, args.max_attempts, cycle.id])).rows[0]?.attempts;
     if (attempts === undefined) return null;
     await client.query("UPDATE signal_listening_cycles SET spent_micro_usd=spent_micro_usd+$2,updated_at=now() WHERE id=$1", [cycle.id, Math.ceil(args.reserve_micro_usd)]);
     return attempts;
@@ -1107,9 +1127,9 @@ export async function recordSignalListeningPurityAnswerV1(database: Database, cy
     }
     const stored = await client.query(`UPDATE signal_listening_rounds SET review=COALESCE(review,'{}'::jsonb)||jsonb_build_object('purity_answers',
         COALESCE(review->'purity_answers','{}'::jsonb)||jsonb_build_object($2::text,$3::jsonb)),updated_at=now()
-      WHERE id=$1 AND step='asked' AND NOT COALESCE(review->'purity_answers','{}'::jsonb) ? $2::text`, [round.id, batch_key, JSON.stringify(answer)]);
-    if (stored.rowCount === 1) await client.query("UPDATE signal_listening_cycles SET spent_micro_usd=spent_micro_usd+$2,updated_at=now() WHERE id=$1",
-      [cycle.id, Math.ceil(cost_micro_usd) - Math.ceil(reserved_micro_usd)]);
+      WHERE id=$1 AND cycle_id=$4 AND step='asked' AND NOT COALESCE(review->'purity_answers','{}'::jsonb) ? $2::text`, [round.id, batch_key, JSON.stringify(answer), cycle.id]);
+    if (stored.rowCount === 1) await settleCycleCall(client, cycle.id, cost_micro_usd, reserved_micro_usd,
+      {model:answer.model, unknown:answer.outcome_unknown===true}, `purity:${round.id}:${batch_key}`);
   });
 }
 /**
@@ -1338,8 +1358,8 @@ export async function beginSignalListeningRewriteV1(database: Database, cycle: P
     }
     const attempts = (await client.query<{ attempts: number }>(`UPDATE signal_listening_rounds SET review=jsonb_set(jsonb_set(COALESCE(review,'{}'::jsonb),'{definitions}',
         COALESCE(review->'definitions','{}'::jsonb),true),'{definitions,rewrite_attempts}',to_jsonb(COALESCE((review#>>'{definitions,rewrite_attempts}')::int,0)+1),true),updated_at=now()
-      WHERE id=$1 AND step='regrouped' AND NOT COALESCE(review->'definitions','{}'::jsonb) ? 'rewrite' AND COALESCE((review#>>'{definitions,rewrite_attempts}')::int,0)<$2::int
-      RETURNING (review#>>'{definitions,rewrite_attempts}')::int attempts`, [round.id, args.max_attempts])).rows[0]?.attempts;
+      WHERE id=$1 AND cycle_id=$3 AND step='regrouped' AND NOT COALESCE(review->'definitions','{}'::jsonb) ? 'rewrite' AND COALESCE((review#>>'{definitions,rewrite_attempts}')::int,0)<$2::int
+      RETURNING (review#>>'{definitions,rewrite_attempts}')::int attempts`, [round.id, args.max_attempts, cycle.id])).rows[0]?.attempts;
     if (attempts === undefined) return null;
     await client.query("UPDATE signal_listening_cycles SET spent_micro_usd=spent_micro_usd+$2,updated_at=now() WHERE id=$1", [cycle.id, Math.ceil(args.reserve_micro_usd)]);
     return attempts;
@@ -1354,9 +1374,9 @@ export async function recordSignalListeningRewriteV1(database: Database, cycle: 
       throw new Error("listening_cycle_lease_lost");
     }
     const stored = await client.query(`UPDATE signal_listening_rounds SET review=jsonb_set(jsonb_set(COALESCE(review,'{}'::jsonb),'{definitions}',COALESCE(review->'definitions','{}'::jsonb),true),
-        '{definitions,rewrite}',$2::jsonb,true),updated_at=now() WHERE id=$1 AND step='regrouped' AND review#>'{definitions,rewrite}' IS NULL`, [round.id, JSON.stringify(rewrite)]);
-    if (stored.rowCount === 1) await client.query("UPDATE signal_listening_cycles SET spent_micro_usd=spent_micro_usd+$2,updated_at=now() WHERE id=$1",
-      [cycle.id, Math.ceil(rewrite.cost_micro_usd) - Math.ceil(reserved_micro_usd)]);
+        '{definitions,rewrite}',$2::jsonb,true),updated_at=now() WHERE id=$1 AND cycle_id=$3 AND step='regrouped' AND review#>'{definitions,rewrite}' IS NULL`, [round.id, JSON.stringify(rewrite), cycle.id]);
+    if (stored.rowCount === 1) await settleCycleCall(client, cycle.id, rewrite.cost_micro_usd, reserved_micro_usd,
+      {model:rewrite.model, unknown:!!rewrite.error && !rewrite.usage}, `rewrite:${round.id}`);
   });
 }
 /**

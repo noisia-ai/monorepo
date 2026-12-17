@@ -157,14 +157,14 @@ test("a rewrite charges its reserve with the mark of its attempt, and its storin
     };
     return { sent, database: { query, connect: async () => ({ query, release: () => undefined }) } as never };
   };
-  const charges = (sent: Call[]) => sent.filter(call => call.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")).map(call => call.params[1]);
+  const charges = (sent: Call[]) => sent.filter(call => call.sql.includes("UPDATE signal_listening_cycles SET spent_micro_usd")).map(call => call.params[1]);
   // The attempt and the reserve go in one transaction, before any provider is called.
   const begun = fake(1);
   assert.equal(await beginSignalListeningRewriteV1(begun.database, cycle, round, { max_attempts: 2, reserve_micro_usd: 500_000 }), 1);
   assert.deepEqual(charges(begun.sent), [500_000]);
   const mark = begun.sent.find(call => call.sql.includes("'{definitions,rewrite_attempts}'"))!;
   assert.match(mark.sql, /step='regrouped' AND NOT COALESCE\(review->'definitions','\{\}'::jsonb\) \? 'rewrite'/u, "never after a rewrite is stored");
-  assert.deepEqual(mark.params, ["r1", 2]);
+  assert.deepEqual(mark.params, ["r1", 2, "c1"]);
   // No attempt left, or a rewrite already stored: nothing is charged and no call may be made.
   const spent = fake(null);
   assert.equal(await beginSignalListeningRewriteV1(spent.database, cycle, round, { max_attempts: 2, reserve_micro_usd: 500_000 }), null);

@@ -1,3 +1,4 @@
+import { cycleUsage } from "./cycle-usage.mjs";
 import {flushUsage} from "../../apps/studio/src/lib/agent-tools/usage.ts";
 import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
@@ -104,6 +105,7 @@ export async function journey(db, browser, origin, width, dir, output) {
     assert.ok(delivered.some(e=>e.event==="agent_spend" && e.properties.brand_id===scope.brand && e.properties.profile==="estudio"));
     assert.equal(delivered.length,new Set(delivered.map(e=>e.uuid)).size);
     assert.ok(!JSON.stringify(delivered).includes("@"));
+    await cycleUsage(db,scope);
     log("8 private usage and simulated delivery");
     const tx=await db.connect();
     try{
