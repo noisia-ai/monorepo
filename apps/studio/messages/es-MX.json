@@ -714,7 +714,7 @@
     "crumb": "Nuevo estudio",
     "eyebrow": "Configuración del estudio",
     "title": "Nuevo estudio",
-    "subtitle": "Crea el contenedor del estudio y abre el Engine para generar queries, importar CSVs y aprobar el corpus.",
+    "subtitle": "Crea el estudio y abre el motor para preparar búsquedas, importar archivos CSV y aprobar el corpus.",
     "workspace": "Workspace",
     "newBrand": "Nueva marca"
   },
