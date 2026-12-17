@@ -44,7 +44,8 @@ export async function captureSlides() {
     },
   };
 
-  const slides: Mark[][] = [];
+  const slides: { marks: Mark[]; clip: { x:number; y:number; width:number; height:number } }[] = [];
+  const trailingSpace = new WeakSet<Mark>();
   for (const section of document.querySelectorAll<HTMLElement>("deck-stage > section.slide")) {
     const base = section.getBoundingClientRect();
     if (base.width !== 1920 || base.height !== 1080) throw Error("unexpected_print_size");
@@ -95,7 +96,8 @@ export async function captureSlides() {
               Math.abs(prev.y + prev.h / 2 - box.y - box.h / 2) < box.h * 0.25 &&
               box.x >= prev.x + prev.w - 1
             ) {
-              if (box.x > prev.x + prev.w + 1) piece.text = " " + piece.text;
+              if (trailingSpace.has(prev) || text.startsWith(" ") || box.x > prev.x + prev.w + 1)
+                piece.text = " " + piece.text;
               prev.runs.push(piece);
               prev.w = box.x + box.w - prev.x;
               prev.h = Math.max(prev.h, box.h);
@@ -104,6 +106,9 @@ export async function captureSlides() {
               marks.push(mark);
               lastLine.set(block, mark);
             }
+            const line = lastLine.get(block)!;
+            if (text.endsWith(" ")) trailingSpace.add(line);
+            else trailingSpace.delete(line);
           },
         };
         range.selectNodeContents(node);
@@ -270,7 +275,7 @@ export async function captureSlides() {
     };
     const frame = section.querySelector<HTMLElement>(":scope > .frame")!;
     await walk(frame, 1);
-    slides.push(marks);
+    slides.push({ marks, clip: { x: base.left + scrollX, y: base.top + scrollY, width: base.width, height: base.height } });
     // The only visible content on the plate is the atmosphere and any
     // full-bleed cover art. In particular no text is baked into the image.
     frame.style.visibility = "hidden";

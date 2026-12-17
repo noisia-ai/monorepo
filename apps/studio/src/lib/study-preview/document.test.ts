@@ -196,3 +196,11 @@ test("download accepts only published formats and cannot change the recipient sc
   for(const extra of [{format:"xml"},{format:"pptx",team:true},{revision:"other"},{file:"private"}])
     assert.equal(command.safeParse({...download,...extra}).success,false);
 });
+
+test("presentation diagnostics keep only fixed codes",async()=>{
+  const {presentationFailure}=await import("./pdf");
+  assert.equal(presentationFailure(Error("study_text_outside_slide")),"study_text_outside_slide");
+  assert.equal(presentationFailure(Error("page.evaluate: Error: missing_svg_matrix\nprivate")),"missing_svg_matrix");
+  for(const e of [Error("invalid_source_link private"),"private",new Error("secret")])
+    assert.equal(presentationFailure(e),"invalid_presentation");
+});

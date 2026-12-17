@@ -6810,6 +6810,7 @@
     "conflict": "Another request changed the study. Reopen the study to see its current state.",
     "database": "The study database could not complete the request. Reopen the study to check its status.",
     "chromium": "Chromium could not start. Enable Chromium on the server and publish this revision again. Your draft is saved.",
+    "presentationPending": "The web study and PDF are published. The editable presentation is pending.",
     "presentationError": "The editable presentation could not be created. Your draft is saved. Retry publication.",
     "pptx": "Download PPTX",
     "printError": "The PDF could not be verified. Review the saved revision and retry publication.",

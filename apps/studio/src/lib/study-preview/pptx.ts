@@ -87,12 +87,12 @@ export async function editableStudy(page: Page, count: number) {
   pptx.title = "Study";
   pptx.subject = "Study";
   pptx.theme = { headFontFace: "Google Sans", bodyFontFace: "Google Sans" };
-  for (const [i, marks] of slides.entries()) {
+  for (const { marks, clip } of slides) {
     if (!marks.some((mark) => mark.kind === "text")) throw Error("missing_editable_text");
     const background = await page.screenshot({
       type: "png",
       fullPage: true,
-      clip: { x: 0, y: i * 1080, width: 1920, height: 1080 },
+      clip,
     });
     const slide = pptx.addSlide();
     slide.background = { data: "data:image/png;base64," + background.toString("base64") };
