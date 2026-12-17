@@ -6910,6 +6910,8 @@
     "error": "No se pudo abrir el estudio."
   },
   "BrandQuestions": {
+    "clientPause": "Una pregunta del cliente está en pausa.",
+    "sourcePause": "La preparación de fuentes del brief aprobado está en pausa.",
     "topicLink": "Explorar el tópico",
     "title": "Pregunta sobre esta marca",
     "intro": "Pregunta por menciones o por los temas que crecieron. Usaré el periodo de Panorama si no indicas otro.",

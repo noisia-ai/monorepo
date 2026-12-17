@@ -62,7 +62,7 @@ export async function journey(db, browser, origin, width, dir, output) {
     for (const client of clients) await client.visit(base + "/sources/processing", "404", "05-denied");
     log("5 map");
     for (const who of actors) {
-      await listening(who, base, run, 2 * size);
+      await listening(who, base, run, 2 * size, team);
       log("6 " + who.role);
     }
     const skills=(await db.query(`SELECT j.feature,u.user_type,j.remote_id,m.remote_id AS store FROM study_agent_sessions j

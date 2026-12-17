@@ -51,3 +51,9 @@ Se reprodujeron los tres fallos antes de corregirlos. Se recorrieron los 144 pla
 ### Recuperación de la memoria
 
 La siguiente sesión de equipo busca un vínculo incompleto por la reserva original. Revisa las páginas del proveedor, exige coincidencia de nombre y metadata.slot y rechaza almacenes ambiguos o archivados. Si el listado completo no encuentra nada, sólo un proceso puede renovar la reserva tras dos minutos. No hay conexión de base esperando al proveedor. El recorrido interrumpe el enlace después del alta y comprueba que se recupera exactamente el mismo almacén al preparar fuentes.
+
+### Reanudar por función
+
+La aprobación de una pregunta del cliente se ofrece al equipo con permiso de proceso desde Resumen aunque Estudios esté apagado. La concesión queda ligada a la función, al hilo y a la pausa mostrada. El lector puede volver a pedir su pregunta, pero nunca ampliar el presupuesto por sí mismo. El aviso de Estudios sólo consulta sus propias sesiones.
+
+En Importaciones el operador puede continuar una preparación de fuentes pausada. Se comprueba otra vez el encargo vigente, la revisión, el actor y el permiso de procesamiento. Abrir la pantalla no crea sesiones ni memorias y un reintento automático no puede ampliar el tope. El recorrido simula ambos límites y sólo acepta una ampliación por sesión.
