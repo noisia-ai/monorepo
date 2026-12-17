@@ -84,3 +84,33 @@ export function inspectStudy(text,denied=[]){
   for(const id of denied) assert.ok(!text.includes(id),"private study identifier");
   assert.ok(!/(?:\b(?:claude|sonnet|opus|haiku|kappa|samples?|muestras?|funnel|embudo|prompts?|costs?|costos?|estimates?|estimated|ceilings?|topes?|presupuesto|processed|procesad[ao]s?|analy[sz]ed|analizad[ao]s?|coverage|cobertura|usd|model|modelo)\b|κ|run[_ ]id|micro_usd|\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b)/iu.test(text),"private study content");
 }
+
+// Compressed bytes hide XML entities and words split across formatted runs.
+export function inspectPresentationPart(path, document, denied = []) {
+  const check = value => {
+    const text = value.normalize("NFKC");
+    inspectStudy(text, denied);
+    const words = normalize(text).replaceAll("_", " ");
+    inspectStudy(words, denied);
+    assert.ok(!/(?:\b(?:caps?|budget|billing|estimad[oa]s?|token counts?|job id|execution id|prices?)\b|id de corrida)/iu.test(words), "private presentation field");
+  };
+  check(decodeURIComponent(path));
+  if (!document) return;
+  const content=[];
+  for (const node of Array.from(document.getElementsByTagName("*"))) {
+    for (const child of Array.from(node.childNodes)) {
+      if ([3,4,8].includes(child.nodeType) && child.data.trim()) {
+        check(child.data);
+        content.push(child.data);
+      }
+    }
+    // Numeric drawing IDs, namespace URIs and fixed Office GUIDs are
+    // structural. Inspect names, descriptions, links and custom properties.
+    for (const attr of Array.from(node.attributes)) {
+      if (/^(?:name|descr|title|tooltip|Target|author|initials|alt|label|subject)$/iu.test(attr.name)
+        || (path.startsWith("docProps/") && !attr.name.startsWith("xmlns"))) check(attr.value);
+    }
+  }
+  check(content.join(" "));
+  check(content.join(""));
+}

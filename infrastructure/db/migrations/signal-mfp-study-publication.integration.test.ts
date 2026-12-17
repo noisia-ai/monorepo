@@ -54,7 +54,8 @@ test("only the intended live grant reads the frozen edition", {
     assert.equal(await studyPublication(database,reader,{op:"withdraw"}),null);
     assert.equal(await studyPublication(database,team,{op:"share",email:ids.actors.foreignAdmin+"@processing-policy.example.test"}),null);
     const one=await share();
-    assert.equal(await studyPublication(database,reader,{...one,download:true}),null,"no file on historical examples");
+    assert.equal(await studyPublication(database,reader,{...one,download:"pptx"}),null);
+    assert.equal(await studyPublication(database,reader,{...one,download:"pdf"}),null,"no file on historical examples");
     const inaccessible={study:ids.second.brand_id,cut:"0".repeat(64),estimate:100,language:"en-US" as const,
       pricing:{model:"synthetic",cap:150}};
     for(const scope of [reader,{...reader,team:true},{...team,organization:ids.second.organization_id}]){
@@ -65,7 +66,7 @@ test("only the intended live grant reads the frozen edition", {
     }
     assert.equal(await readStudyDraft(database,team,inaccessible.study),null);
     assert.equal(await reserveWriting(database,team,inaccessible),null);
-    assert.equal(await studyPublication(database,team,{op:"publish",edition,version:{id:ids.second.brand_id,pdf:Buffer.from("%PDF-")}}),null);
+    assert.equal(await studyPublication(database,team,{op:"publish",edition,version:{id:ids.second.brand_id,pdf:Buffer.from("%PDF-"),pptx:Buffer.from([80,75,3,4]),source:edition.fingerprint}}),null);
     assert.deepEqual(await studyPublication(database,reader,one),{kind:"reader",edition});
     assert.equal(await studyPublication(database,{...reader,actor:ids.actors.firstAdmin},one),null);
     assert.equal(await studyPublication(database,{...reader,brand:ids.second.brand_id},one),null);

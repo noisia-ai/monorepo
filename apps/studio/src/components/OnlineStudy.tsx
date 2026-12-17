@@ -69,9 +69,10 @@ export function OnlineStudy({team,act}:{team:boolean;act:(cmd:StudyCommand)=>Pro
       if(cmd.op==="revoke")say("revoked");
       if(result.kind==="download"){
         const bytes=Uint8Array.from(atob(result.file),c=>c.charCodeAt(0));
-        const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
+        const type=result.format==="pptx"?"application/vnd.openxmlformats-officedocument.presentationml.presentation":"application/pdf";
+        const url=URL.createObjectURL(new Blob([bytes],{type}));
         const anchor=document.createElement("a");
-        anchor.href=url;anchor.download="study.pdf";
+        anchor.href=url;anchor.download="study."+result.format;
         document.body.append(anchor);anchor.click();anchor.remove();
         setTimeout(()=>URL.revokeObjectURL(url),30000);
       }
@@ -83,6 +84,9 @@ export function OnlineStudy({team,act}:{team:boolean;act:(cmd:StudyCommand)=>Pro
       }
     }catch{say("error");}
     finally{setBusy(false);}
+  }
+  function download(format:"pdf"|"pptx"){
+    return submit({op:"download",format,...(team?{}:{token:window.location.hash.slice(1)})});
   }
   async function copy(){
     try{await navigator.clipboard.writeText(link);say("copied");}
@@ -114,8 +118,10 @@ export function OnlineStudy({team,act}:{team:boolean;act:(cmd:StudyCommand)=>Pro
             {current.links?.map(link=><UiLinkButton external key={link.url} href={link.url}>{link.network} · {link.date} ↗</UiLinkButton>)}
           </UiStack>
         </UiSection>
-        {!preview && current.links && <UiSection><UiButton disabled={busy} busy={busy}
-          onClick={()=>void submit(team?{op:"download"}:{op:"download",token:window.location.hash.slice(1)})}>{t("pdf")}</UiButton></UiSection>}
+        {!preview && current.links && <UiSection><UiChipRow>
+          <UiButton disabled={busy} onClick={()=>void download("pdf")}>{t("pdf")}</UiButton>
+          {reader.hasPresentation && <UiButton disabled={busy} onClick={()=>void download("pptx")}>{t("pptx")}</UiButton>}
+        </UiChipRow></UiSection>}
       </UiSheet>}
       {team && preview && <Draft key={preview.revision} view={preview} busy={busy} submit={submit}/>}
       {team && view && ["offer","preview","unavailable"].includes(view.kind) &&

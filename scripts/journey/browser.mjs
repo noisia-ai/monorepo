@@ -447,9 +447,9 @@ export async function online(team, clients, base, run, db, scope, study) {
   await press(button("Withdraw study and links"));
   await main.getByText("Study withdrawn.").waitFor();
   await ready(path, title, "07-withdrawn");
-  const removed=await db.query(`SELECT pdf IS NULL AS cleared,pdf_sha256 AS digest FROM study_example_publications
+  const removed=await db.query(`SELECT pdf IS NULL AND pptx IS NULL AS cleared,pdf_sha256 AS digest,pptx_sha256 AS pptx FROM study_example_publications
     WHERE workspace_id=$1 AND withdrawn_at IS NOT NULL`,[scope.workspace]);
-  assert.deepEqual(removed.rows,[{cleared:true,digest:edition.digest}]);
+  assert.deepEqual(removed.rows,[{cleared:true,digest:edition.digest,pptx:edition.pptx}]);
   for(const replay of replays)await replay();
   for (const client of clients) {
     await client.page.reload({ waitUntil: "domcontentloaded" });

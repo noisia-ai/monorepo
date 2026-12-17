@@ -5,8 +5,8 @@ import {authorized,versionForPublication} from "./study-revisions";
 
 export type Edition={manifest:Record<string,unknown>;snapshot:Buffer;fingerprint:string};
 export type PublicationScope={actor:string;workspace:string;brand:string;organization:string;team:boolean};
-type Command={op:"publish";edition:Edition;version?:{id:string;pdf:Buffer}}|{op:"share"|"revoke";email:string}|{op:"withdraw"}|{op:"read";token?:string;download?:boolean};
-export type PublicationResult={kind:"empty"|"done"}|{kind:"reader";edition:Edition;pdf?:Buffer}|{kind:"link";token:string};
+type Command={op:"publish";edition:Edition;version?:{id:string;pdf:Buffer;pptx:Buffer;source:string}}|{op:"share"|"revoke";email:string}|{op:"withdraw"}|{op:"read";token?:string;download?:"pdf"|"pptx"};
+export type PublicationResult={kind:"empty"|"done"}|{kind:"reader";edition:Edition;hasPresentation?:true;file?:Buffer}|{kind:"link";token:string};
 const digest=(token:string)=>createHash("sha256").update(token).digest("hex");
 
 // Re-evaluate the recipient and the original grant, including after a revoke/regrant.
@@ -29,16 +29,17 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command):Promise<Publica
     const version=cmd.version;
     if(version){
       if(!isDeepStrictEqual(await versionForPublication(db,s,version.id),manifest) ||
+         version.source!==fingerprint || version.pptx.readUInt32LE(0)!==0x04034b50 ||
          !version.pdf.subarray(0,5).equals(Buffer.from("%PDF-")) ||
          createHash("sha256").update(snapshot).digest("hex")!==fingerprint)return null;
     }else if(manifest.version===2)return null;
     await db.query(`INSERT INTO study_example_publications
-      (workspace_id,brand_id,organization_id,published_by,manifest,snapshot,fingerprint,revision_id,pdf,pdf_sha256)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,encode(sha256($9::bytea),'hex'))`,
-      [...scope,s.actor,manifest,snapshot,fingerprint,version?.id??null,version?.pdf??null]);
+      (workspace_id,brand_id,organization_id,published_by,manifest,snapshot,fingerprint,revision_id,pdf,pdf_sha256,pptx,pptx_sha256,pptx_source)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,encode(sha256($9::bytea),'hex'),$10,encode(sha256($10::bytea),'hex'),$11)`,
+      [...scope,s.actor,manifest,snapshot,fingerprint,version?.id??null,version?.pdf??null,version?.pptx??null,version?.source??null]);
     return {kind:"done"};
   }
-  const publication=(await db.query<{id:string;revision_id:string|null}>(`SELECT id,revision_id FROM study_example_publications
+  const publication=(await db.query<{id:string;revision_id:string|null;has_pptx:boolean}>(`SELECT id,revision_id,pptx_sha256 IS NOT NULL has_pptx FROM study_example_publications
     WHERE workspace_id=$1 AND brand_id=$2 AND organization_id=$3 AND withdrawn_at IS NULL`,scope)).rows[0];
   if(!publication)return s.team && cmd.op==="read"?{kind:"empty"}:null;
   const id=publication.id;
@@ -57,14 +58,18 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command):Promise<Publica
     if(!edition)return null;
     if(cmd.download){
       if(!publication.revision_id)return null;
-      const file=(await db.query<{pdf:Buffer}>(`SELECT pdf FROM study_example_publications WHERE id=$1
-        AND withdrawn_at IS NULL AND encode(sha256(pdf),'hex')=pdf_sha256`,[id])).rows[0];
-      return file?{kind:"reader",edition,pdf:file.pdf}:null;
+      const sql=cmd.download==="pptx"
+        ? `SELECT pptx AS file FROM study_example_publications WHERE id=$1 AND withdrawn_at IS NULL
+             AND pptx_source=fingerprint AND encode(sha256(pptx),'hex')=pptx_sha256`
+        : `SELECT pdf AS file FROM study_example_publications WHERE id=$1 AND withdrawn_at IS NULL
+             AND encode(sha256(pdf),'hex')=pdf_sha256`;
+      const file=(await db.query<{file:Buffer}>(sql,[id])).rows[0]?.file;
+      return file?{kind:"reader",edition,file}:null;
     }
-    return {kind:"reader",edition};
+    return {kind:"reader",edition,...(publication.has_pptx?{hasPresentation:true as const}:{})};
   }
   if(cmd.op==="withdraw"){
-    await db.query("UPDATE study_example_publications SET withdrawn_at=now(),pdf=NULL WHERE id=$1",[id]);
+    await db.query("UPDATE study_example_publications SET withdrawn_at=now(),pdf=NULL,pptx=NULL WHERE id=$1",[id]);
     await db.query("UPDATE study_example_links SET revoked_at=now() WHERE publication_id=$1 AND revoked_at IS NULL",[id]);
     return {kind:"done"};
   }

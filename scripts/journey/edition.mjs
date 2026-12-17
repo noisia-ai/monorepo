@@ -5,6 +5,7 @@ import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import {reconcileStudyDispatch} from "../../infrastructure/db/signal-study.ts";
 import {availableStudies,readStudyDraft,reserveWriting,editStudyDraft} from "../../infrastructure/db/study-revisions.ts";
+import {comparePresentation} from "./presentation.mjs";
 import {inspectStudy,inspectPayload} from "./privacy.mjs";
 
 const studio=resolve("apps/studio");
@@ -14,6 +15,7 @@ const {compileStudy}=require("./src/lib/study-preview/document.ts");
 const {renderStudy}=require("./src/lib/study-preview/render.ts");
 const {extractText}=require("unpdf");
 
+let firstPublication=true;
 const cover="What makes a buyer order again?";
 // A finished analysis is insufficient while its evidence cannot be authorized.
 // Check the real screen before the isolated worker consumes the invalidation.
@@ -142,9 +144,21 @@ export async function publish(team,db,scope,study){
       throw Error("preview heading covered after save");
   });
   await snap("07-child");
+  if(firstPublication){
+    firstPublication=false;
+    const paid=await jobs();
+    for(const [i,message] of [/Chromium could not start/,/editable presentation could not be created/].entries()){
+      await press(button("Publish revision"));
+      await main.getByText(message).waitFor({timeout:45000});
+      await snap("07-print-retry-"+i);
+      assert.equal((await readStudyDraft(db,s,study.id)).version.id,revision.id);
+      assert.deepEqual(await jobs(),paid);
+      assert.equal((await db.query("SELECT 1 FROM study_example_publications WHERE workspace_id=$1 AND withdrawn_at IS NULL",[s.workspace])).rowCount,0);
+    }
+  }
   await press(button("Publish revision"));
   await button("Create link").waitFor({timeout:45000});
-  const {rows}=await db.query(`SELECT p.manifest,p.pdf_sha256,v.parent,v.revision,s.spent_micro_usd::int spent,
+  const {rows}=await db.query(`SELECT p.manifest,p.snapshot,p.pdf_sha256,p.pptx_sha256,p.pptx_source,p.fingerprint,v.parent,v.revision,s.spent_micro_usd::int spent,
     j.model,j.spent_micro_usd::int charge,j.reserved_micro_usd::int reserved,j.status
     FROM study_example_publications p JOIN study_revisions v ON p.revision_id=v.id
     JOIN study_writing_jobs j ON j.id=v.job_id JOIN signal_studies s ON s.id=v.study_id
@@ -153,6 +167,13 @@ export async function publish(team,db,scope,study){
   const [row]=rows;
   assert.equal(row.parent,1);
   assert.equal(row.revision,2);
+  assert.match(row.pptx_sha256,/^[a-f0-9]{64}$/u);
+  assert.equal(row.pptx_source,row.fingerprint);
+  // Reproduce from the sealed publication in a separate browser process.
+  const {present}=require("./src/lib/study-preview/publication.ts");
+  const {printStudy}=require("./src/lib/study-preview/pdf.ts");
+  const replay=await printStudy(present({kind:"reader",edition:row}));
+  assert.equal(createHash("sha256").update(replay.pptx).digest("hex"),row.pptx_sha256);
   assert.equal(row.spent,before+125+140+row.charge);
   assert.equal((await jobs()).length,5);
   const ledger=(await db.query("SELECT state->'answers' AS ledger FROM signal_studies WHERE id=$1",[study.id])).rows[0].ledger;
@@ -164,7 +185,7 @@ export async function publish(team,db,scope,study){
   assert.equal(row.model,"claude-opus-5-5");
   assert.ok(row.charge>0 && row.charge<=row.reserved);
   assert.deepEqual(row.manifest,built.manifest);
-  return {cover,pages:built.pages,digest:row.pdf_sha256,denied:[revision.id,record.job.job,draft.source.cut]};
+  return {cover,pages:built.pages,digest:row.pdf_sha256,pptx:row.pptx_sha256,denied:[row.fingerprint,row.pdf_sha256,row.pptx_sha256,revision.id,record.job.job,draft.source.cut]};
 }
 
 const compact=text=>text.normalize("NFKC").toLowerCase().replace(/\s+/gu,"");
@@ -191,13 +212,22 @@ export async function readEdition(client,edition){
     await snap("07-slide-"+String(i+1).padStart(2,"0"));
   }
   assert.ok(opened, "missing clickable source");
-  const [download,request]=await Promise.all([
-    page.waitForEvent("download",{timeout:30000}),
-    page.waitForRequest(r=>r.method()==="POST" && r.postData()?.includes("download")),
-    press(button("Download PDF"))
-  ]);
-  const bytes=await readFile(await download.path());
-  assert.equal(createHash("sha256").update(bytes).digest("hex"),edition.digest);
+  const requests=[];
+  async function downloadFile(format,digest){
+    const [download,request]=await Promise.all([
+      page.waitForEvent("download",{timeout:30000}),
+      page.waitForRequest(r=>r.method()==="POST" && r.postData()?.includes("download")),
+      press(button("Download "+format.toUpperCase()))
+    ]);
+    assert.equal(download.suggestedFilename(),"study."+format);
+    const file=await readFile(await download.path());
+    assert.equal(createHash("sha256").update(file).digest("hex"),digest);
+    requests.push(request);
+    return file;
+  }
+  const bytes=await downloadFile("pdf",edition.digest);
+  const pptx=await downloadFile("pptx",edition.pptx);
+  await comparePresentation(pptx,bytes,edition.pages,denied);
   const pdf=await extractText(new Uint8Array(bytes));
   assert.equal(pdf.totalPages,edition.pages.length);
   for(const [i,text] of pdf.text.entries()){
@@ -208,11 +238,13 @@ export async function readEdition(client,edition){
   return async()=>{
     // Replay exactly what downloaded successfully, after withdrawal. No
     // re-navigation, hidden button or expired browser state can fake a denial.
-    const response=await page.request.fetch(request);
-    assert.equal(response.status(),200);
-    const body=await response.text();
-    inspectPayload(body,denied);
-    assert.ok(body.length<16384 && !body.includes(edition.cover) && !body.includes("JVBER"));
-    assert.match(body,/\d+:null/);
+    for(const request of requests){
+      const response=await page.request.fetch(request);
+      assert.equal(response.status(),200);
+      const body=await response.text();
+      inspectPayload(body,denied);
+      assert.ok(body.length<16384 && !body.includes(edition.cover) && !/JVBER|UEsDB/.test(body));
+      assert.match(body,/\d+:null/);
+    }
   };
 }

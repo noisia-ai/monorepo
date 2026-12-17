@@ -16,7 +16,7 @@ export const command=z.discriminatedUnion("op",[
   z.object({op:z.literal("write"),study,resume:z.boolean(),offer:z.string().regex(/^[a-f0-9]{64}$/u)}).strict(),
   z.object({op:z.literal("edit"),...parent,changes:editSchema}).strict(),
   z.object({op:z.literal("publish"),...parent}).strict(),
-  z.object({op:z.literal("download"),token:token.optional()}).strict(),
+  z.object({op:z.literal("download"),token:token.optional(),format:z.enum(["pdf","pptx"]).optional()}).strict(),
   z.object({op:z.literal("share"),email:z.string().trim().max(254).email()}).strict(),
   z.object({op:z.literal("revoke"),email:z.string().trim().max(254).email()}).strict(),
   z.object({op:z.literal("withdraw")}).strict()
@@ -50,7 +50,7 @@ export function present(result:PublicationResult|null){
   if(!Array.isArray(manifest.recipe) || manifest.recipe.length!==pages.length || hash(html)!==manifest.html || !html.includes("<head>"))return null;
   // srcdoc has an opaque origin. Retain the fixed script hash in a meta CSP.
   const csp=policy.replace(" frame-ancestors 'self'; sandbox allow-scripts;","").replaceAll('"',"&quot;");
-  return {kind:"reader" as const,pages,html:html.replace("<head>",()=>`<head><meta http-equiv="Content-Security-Policy" content="${csp}">`)};
+  return {kind:"reader" as const,pages,...(result.hasPresentation?{hasPresentation:true as const}:{}),html:html.replace("<head>",()=>`<head><meta http-equiv="Content-Security-Policy" content="${csp}">`)};
 }
 export type Reader=Extract<NonNullable<ReturnType<typeof present>>,{kind:"reader"}>;
 export type StudyView=ReturnType<typeof present>
@@ -59,13 +59,14 @@ export type StudyView=ReturnType<typeof present>
  | {kind:"preview";study:string;revision:string;number:number;questions:string[];changes:import("./author").Edit;reader:Reader}
  | {kind:"unavailable";reason:"refused"|"unknown"|"hardLimit"|"insufficient"|"reserved"|"configuration"|"changed"|"invalid"}
  | {kind:"failure";reason:StudyFailure}
- | {kind:"download";file:string};
+ | {kind:"download";format:"pdf"|"pptx";file:string};
 
-export type StudyFailure="chromium"|"printError"|"conflict"|"database"|"invalidEdit"|"service";
+export type StudyFailure="chromium"|"printError"|"presentationError"|"conflict"|"database"|"invalidEdit"|"service";
 export function reportStudyFailure(error:unknown,op:StudyCommand["op"],team:boolean){
   const code=typeof error==="object" && error!==null && "code" in error?String(error.code):"";
   const reason:StudyFailure=error instanceof Error && error.message==="chromium_unavailable"?"chromium":
     error instanceof Error && error.message==="invalid_print"?"printError":
+    error instanceof Error && error.message==="invalid_presentation"?"presentationError":
     code==="23505"?"conflict":/^(?:[0-9A-Z]{5}|ECONNREFUSED|ETIMEDOUT|ECONNRESET)$/.test(code)?"database":
     op==="edit" && (error instanceof z.ZodError || (error instanceof Error && ["unsupported_finding","private_prose","duplicate_reading"].includes(error.message)))?"invalidEdit":"service";
   // Only fixed categories. Never serialize messages, provider bodies, SQL or identifiers.

@@ -38,8 +38,8 @@ async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language):Promis
     const reader=present({kind:"reader",edition});
     if(reader?.kind!=="reader")return null;
     if(cmd.op==="publish"){
-      const pdf=await printStudy(reader);
-      return present(await studyPublication(pool,s,{op:"publish",version:{id:previous.id,pdf},edition}));
+      const files=await printStudy(reader);
+      return present(await studyPublication(pool,s,{op:"publish",version:{id:previous.id,...files,source:edition.fingerprint},edition}));
     }
     return {kind:"preview",study,revision:previous.id,number:previous.revision,reader,questions:facts.questions,changes:editable(doc)};
   }
@@ -91,9 +91,9 @@ export async function deliverStudy(s:PublicationScope,cmd:StudyCommand,language:
   if(!s.team && ((cmd.op!=="read" && cmd.op!=="download") || !cmd.token))return null;
   if("study" in cmd)return draft(s,cmd,language);
   if(cmd.op==="download"){
-    const result=await studyPublication(pool,s,{op:"read",token:cmd.token,download:true});
-    if(result?.kind!=="reader" || !result.pdf || !present(result))return null;
-    return {kind:"download",file:result.pdf.toString("base64")};
+    const result=await studyPublication(pool,s,{op:"read",token:cmd.token,download:cmd.format??"pdf"});
+    if(result?.kind!=="reader" || !result.file || !present(result))return null;
+    return {kind:"download",format:cmd.format??"pdf",file:result.file.toString("base64")};
   }
   const view=present(await studyPublication(pool,s,cmd));
   if(view?.kind==="empty" && s.team)return {kind:"catalog",studies:await availableStudies(pool,s)};
