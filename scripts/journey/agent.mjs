@@ -82,11 +82,19 @@ export default class Agent {
           assert.ok(log.csv.startsWith("score"));
         }
         log.profile = profile;
+        log.budget = spec.budget;
         if (profile === "estudio" || profile === "cliente") log.study = studyPeer(profile);
         sessions.set(key, log);
         return { id: key };
       },
+      update: async (key, { budget }) => {
+        const log = sessions.get(key);
+        assert.equal(log.budget.max_list_cost.amount, "25");
+        assert.equal(budget.max_list_cost.amount, "50");
+        log.budget = budget;
+      },
       retrieve: async (key) => ({
+        budget: sessions.get(key).budget,
         usage: { list_cost: { amount: sessions.get(key)?.questions === 2 ? "3" : "1" } },
       }),
       delete: async (key) => sessions.delete(key),
@@ -137,6 +145,16 @@ export default class Agent {
           }
           if (event.type === "user.message") {
             const request = JSON.parse(event.content[0].text);
+            if (
+              (request.skill === "connectors" ||
+                (request.skill === "questions" && log.profile === "cliente")) &&
+              log.budget.max_list_cost.amount === "25"
+            ) {
+              assert.ok(!log.wasPaused);
+              log.wasPaused = true;
+              log.push({ type: "session.status_idle", id: id(), stop_reason: { type: "budget_reached" } });
+              return { data: [message] };
+            }
             if (request.skill === "questions") {
               log.questions = (log.questions ?? 0) + 1;
               assert.equal(log.profile, request.role === "noisia_admin" ? "analista" : "cliente");

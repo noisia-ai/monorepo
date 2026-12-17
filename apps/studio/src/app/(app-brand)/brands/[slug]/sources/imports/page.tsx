@@ -1,3 +1,4 @@
+import { AgentContinuation } from "@/components/AgentContinuation";
 import { featureEnabled } from "@/lib/business-features";
 import { requireBrandSection } from "@/lib/auth/app-guards";
 import { UiPage } from "@/components/ui/primitives/surfaces";
@@ -20,6 +21,7 @@ export default async function BrandImportsPage({ params }: { params: Promise<{ s
   if (!identity) notFound();
   return (
     <UiPage title={t("data.title")}>
+      {session.appUser.userType==="noisia_internal" ? <AgentContinuation slug={slug} feature="connectors"/> : null}
       {identity.workspaceId && session.appUser.userType==="noisia_internal" && await featureEnabled("connectors",organizationId)
         ? <ConnectorStatus key={identity.workspaceId} workspace={identity.workspaceId}/> : null}
       {identity.workspaceId ? (

@@ -209,27 +209,28 @@ export async function studySurvey(pool: Database, s: PublicationScope, batch?: s
 
 // The reader never extends a budget. A team member releases just the pause
 // currently visible to them. The next ordinary question consumes that grant.
-export function clientPause(pool: Database, s: PublicationScope, release?: string) {
+export function clientPause(pool: Database, s: PublicationScope & {skill?:"questions"}, release?: string) {
   return scoped(pool, s, async (db) => {
     if (!s.team || !(await authorized(db, s, true))) return null;
     const row = (
       await db.query<{ thread: string; pause: string }>(
         `SELECT thread,journal->>'pausedAt' AS pause
       FROM study_agent_sessions j JOIN users u ON u.id=j.actor_id AND u.user_type='client'
-      WHERE j.workspace_id=$1 AND j.brand_id=$2 AND j.organization_id=$3 AND journal->>'paused'='true'
+      WHERE j.workspace_id=$1 AND j.brand_id=$2 AND j.organization_id=$3 AND j.feature=$4 AND journal->>'paused'='true'
         AND journal->>'approvedPause' IS DISTINCT FROM journal->>'pausedAt'
       ORDER BY j.updated_at LIMIT 1 FOR UPDATE OF j`,
-        [s.workspace, s.brand, s.organization],
+        [s.workspace, s.brand, s.organization, s.skill??"studies"],
       )
     ).rows[0];
     if (!row) return null;
-    if (!release) return row.pause;
-    if (row.pause !== release) throw Error("pause_changed");
+    const target = row.thread + ":" + row.pause;
+    if (!release) return target;
+    if (target !== release) throw Error("pause_changed");
     await db.query(
       `UPDATE study_agent_sessions SET revision=revision+1,
       journal=jsonb_set(journal,'{approvedPause}',journal->'pausedAt')
-      WHERE workspace_id=$1 AND brand_id=$2 AND organization_id=$3 AND thread=$4 AND journal->>'pausedAt'=$5`,
-      [s.workspace, s.brand, s.organization, row.thread, release],
+      WHERE workspace_id=$1 AND brand_id=$2 AND organization_id=$3 AND thread=$4 AND journal->>'pausedAt'=$5 AND feature=$6`,
+      [s.workspace, s.brand, s.organization, row.thread, row.pause,s.skill??'studies'],
     );
     return null;
   });

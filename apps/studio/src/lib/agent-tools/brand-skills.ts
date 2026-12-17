@@ -1,3 +1,4 @@
+import { memoryFor } from "@noisia/db/agent-platform";
 import { studyJournal } from "@noisia/db/study-agent";
 import { pool } from "@/lib/db";
 import { z } from "zod";
@@ -26,6 +27,7 @@ async function runSkill(
     key: string;
     message: string;
     resume?: boolean;
+    sourcePause?: string;
     language?: string;
     role: string;
     revision?: number;
@@ -39,18 +41,15 @@ async function runSkill(
   check(!sources || s.team, "sin_acceso");
   const config = managedSettings(!s.team ? "cliente" : sources ? "fuentes" : "analista");
   const store = s.team ? await teamStore(s) : null;
-  const profile = digest([
-    config,
-    feature,
-    s,
-    input.role,
-    store,
-    input.language,
-    ...(sources ? [input.key] : []),
-  ]);
+  const profile = sources
+    ? sourceProfile(config, s, store, input.key)
+    : digest([config, feature, s, input.role, store, input.language]);
   const storage = studyJournal(pool, { ...s, skill: feature }, profile);
   const client = managedClient();
   const before = (await storage.read()).data as Snapshot | undefined;
+  if (sources && input.sourcePause) {
+    check(before?.paused && before.pausedAt === input.sourcePause, "revision_cambio");
+  }
   const resume =
     before?.pausedAt && before.paused && (s.team ? input.resume : before.approvedPause === before.pausedAt);
   let key = input.key;
@@ -140,10 +139,38 @@ export async function planQuestion(scope: Scope, r: RequestData): Promise<Planni
   };
 }
 
-export async function proposeSources(s: PublicationScope, engagement: string, revision: number) {
+function sourceProfile(
+  config: ReturnType<typeof managedSettings>,
+  s: PublicationScope,
+  store: string | null,
+  key: string,
+) {
+  return digest([config, "connectors", s, "team", store, undefined, key]);
+}
+
+export async function sourcePause(s: PublicationScope, engagement: string, revision: number) {
+  if (!s.team) return;
+  // Rendering the imports page must never allocate a memory or start a session.
+  const store = (await memoryFor(pool, s)).remote_id;
+  if (!store) return;
+  const profile = sourceProfile(managedSettings("fuentes"), s, store, digest([engagement, revision]));
+  const before = (await studyJournal(pool, { ...s, skill: "connectors" }, profile).read()).data as
+    | Snapshot
+    | undefined;
+  return before?.paused ? before.pausedAt : undefined;
+}
+
+export async function proposeSources(
+  s: PublicationScope,
+  engagement: string,
+  revision: number,
+  pause?: string,
+) {
   const result = await runSkill(s, "connectors", {
     key: digest([engagement, revision]),
     message: "Prepare approved sources",
+    sourcePause: pause,
+    resume: !!pause,
     revision,
     role: "team",
   });

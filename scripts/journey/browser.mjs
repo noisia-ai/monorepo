@@ -301,7 +301,7 @@ export async function readBrief(client, links, run) {
   await ready(path, "Review brief", "02-open");
 }
 
-export async function listening(actor, base, run, count) {
+export async function listening(actor, base, run, count, team) {
   const { role, main, page, visit, press, ready, button } = actor;
   const overview = base + "/listening",
     topics = overview + "/topics",
@@ -330,6 +330,18 @@ export async function listening(actor, base, run, count) {
   await press(main.locator("#ask-noisia summary"));
   await main.locator("#ask-noisia textarea").fill("How many mentions are in the current overview?");
   await press(button("Ask"));
+  if(role!=="team"){
+    await main.getByText("This question is paused. You can continue.").waitFor();
+    assert.equal(await main.getByText(/A client question is paused/).count(),0);
+    await team.page.bringToFront();
+    await team.visit(overview,"Overview","06-"+role+"-paused");
+    const pending=team.main.getByText(/A client question is paused/);
+    await pending.waitFor();
+    await team.press(pending.getByRole("button",{name:"Continue",exact:true}));
+    await pending.waitFor({state:"detached"});
+    await page.bringToFront();
+    await press(main.locator("#ask-noisia").getByRole("button",{name:"Continue",exact:true}));
+  }
   await main.getByText("Overview recorded " + count + " mentions.", { exact: true }).waitFor();
   if(role==="team"){
     await main.getByText("Cost of this question · USD 0.0100",{exact:true}).waitFor();

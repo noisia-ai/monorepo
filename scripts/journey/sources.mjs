@@ -91,6 +91,15 @@ async function capture(db, scope, run, day) {
 
 export async function sources(team, db, scope, base, run) {
   const { visit, ready, press, main, button, page } = team;
+  await visit(base + "/sources/imports", "Imports","03-paused");
+  const paused=main.getByText(/Preparing sources from the approved brief is paused/);
+  await paused.waitFor();
+  await press(paused.getByRole("button",{name:"Continue",exact:true}));
+  await until(async()=>{
+    const result=await db.query(`SELECT FROM study_agent_sessions WHERE workspace_id=$1 AND feature='connectors' AND journal->>'paused' IS NULL AND journal->'tools' ? 'prepare'`,[scope.workspace]);
+    return result.rowCount===1;
+  },"expected the server to resume the same source proposal");
+  await paused.waitFor({state:"detached"});
   await visit(base + "/sources/searches", "Searches", "03-searches");
   for (const label of ["Primary brand", "Rival " + run, "Agriculture & Agribusiness"])
     await main.getByText(label).first().waitFor();

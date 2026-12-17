@@ -211,6 +211,7 @@ export function SignalV2BrandMonitoring({
   initialTriggersBarriers,
   legacyOutputId,
   askBrand,
+  questionNotice,
   nativeInsightsWorkspaceId = null,
   coverageHelp,
   manageTopicsHref,
@@ -239,6 +240,7 @@ export function SignalV2BrandMonitoring({
   initialTriggersBarriers: SignalTriggersBarriersOverviewV2 | null;
   legacyOutputId: string | null;
   askBrand?: AskBrand;
+  questionNotice?: React.ReactNode;
   nativeInsightsWorkspaceId?: string | null;
   coverageHelp?: { structure: string; attention: string; sentiment: string };
   manageTopicsHref: string | null;
@@ -1763,6 +1765,7 @@ export function SignalV2BrandMonitoring({
         ) : null}
         {nativeInsightsWorkspaceId ? <NativeMonitoringInsightControls insights={nativeInsights} mode="feedback" /> : null}
 
+        {questionNotice}
         {askBrand && appBrandSlug && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" &&
           data.filter.date_range.start && data.filter.date_range.end ? <BrandQuestions ask={askBrand} filters={{
             slug:appBrandSlug,start:data.filter.date_range.start,end:data.filter.date_range.end,
