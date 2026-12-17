@@ -3,7 +3,10 @@ import { studyPeer } from "./study-peer.mjs";
 import { randomUUID } from "node:crypto";
 
 // A scripted peer for the real session transport, journal, registry and tools.
-const sessions = new Map();
+// Route handlers and server actions can load separate copies in Next.
+// Simulate a single remote account within this disposable server process.
+const sessions = (process[Symbol.for("journey.provider.sessions")] ??= new Map());
+const memories = (process[Symbol.for("journey.provider.memories")] ??= new Map());
 const uploads = new Map();
 const outputs = new Map();
 const id = () => randomUUID();
@@ -12,7 +15,13 @@ export default class Agent {
     memoryStores: {
       async create({ name, metadata }) {
         assert.equal(name, "brand-" + metadata.slot);
+        assert.ok(!memories.has(name), "duplicate brand memory");
+        memories.set(name, { id: name, name, metadata, archived_at: null });
         return { id: name };
+      },
+      async *list({ include_archived }) {
+        assert.equal(include_archived, true);
+        yield* memories.values();
       },
       async archive() {},
       memories: {
