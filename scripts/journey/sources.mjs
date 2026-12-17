@@ -121,7 +121,7 @@ export async function sources(team, db, scope, base, run) {
   const reused=(await db.query("SELECT remote_id FROM study_agent_sessions WHERE workspace_id=$1 AND feature='connectors'",[scope.workspace])).rows;
   assert.deepEqual(reused,[{remote_id:claimed.remote_id}]);
   await visit(base + "/sources/searches", "Searches", "03-searches");
-  for (const label of ["Primary brand", "Rival " + run, "Agriculture & Agribusiness"])
+  for (const label of ["Primary brand", "Rival " + run, "Retail"])
     await main.getByText(label).first().waitFor();
   const path = base + "/sources/imports";
   await visit(path, "Imports", "03-plan");

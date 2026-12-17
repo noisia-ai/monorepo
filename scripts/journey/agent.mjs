@@ -162,7 +162,7 @@ export default class Agent {
                 const pista=clue.includes("La de")?"La de Guadalajara":"Guadalajara";
                 assert.ok(clue.includes(pista));
                 log.proposing=true;
-                const values={countries:["MX"],industry:"Retail",industry_sub:["Grocery"],competitors:["Demo Rival"],description:"Local grocery store in Guadalajara, Mexico."};
+                const values={countries:["MX"],industry:"Retail",industry_sub:["Grocery"],competitors:["Rival "+publicName.slice(5)],description:"Local grocery store in Guadalajara, Mexico."};
                 log.actions=[
                   ["costo__cotizar_paso",{base,paso:"web.investigar",entradaPreparada:publicName,pais:"MX",pista}],
                   ["web__investigar",{marca:publicName,pista}],

@@ -21,7 +21,7 @@ globalThis.fetch = async (input, init) => {
       return Response.json({stop_reason:"tool_use",usage:{input_tokens:400,output_tokens:210,server_tool_use:{web_search_requests:1}},
         content:[{type:"web_search_tool_result",content:[{type:"web_search_result",title:"Directory",url:"https://shop.example.test/about"}]},
           {type:"tool_use",name:"build_brand_os_suggestions",input:{
-            strategic_description:"Local grocery store in Guadalajara, Mexico.",aliases:[],competitors:["Demo Rival"],
+            strategic_description:"Local grocery store in Guadalajara, Mexico.",aliases:[],competitors:["Rival "+/Demo (ab[a-f0-9]{6})/u.exec(body.messages[0].content)[1]],
             knowledge_base_notes:"Retail. Grocery.",research_assumptions:[]}}]});
     }
     if(body.output_config?.format?.schema?.properties?.chapters){

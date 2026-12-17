@@ -203,7 +203,7 @@ export async function onboarding(team, run, db) {
     WHERE u.email=$1`,["team-"+run+"@example.invalid"]);
   assert.ok(proposal);
   assert.equal(Number(proposal.estimate),Number(proposal.cap_micro_usd));
-  for (const [field,value] of Object.entries({countries:["MX"],industry:"Retail",industry_sub:["Grocery"],competitors:["Demo Rival"],description:"Local grocery store in Guadalajara, Mexico."})){
+  for (const [field,value] of Object.entries({countries:["MX"],industry:"Retail",industry_sub:["Grocery"],competitors:["Rival "+run],description:"Local grocery store in Guadalajara, Mexico."})){
     const entry=proposal.sheet[field];
     assert.equal(entry.source,"agent");
     assert.equal(entry.evidence.url,"https://shop.example.test/about");
@@ -218,7 +218,7 @@ export async function onboarding(team, run, db) {
   await card.getByText(/Grocery/).first().waitFor();
   await press(button("Continue"));
   const details = page.getByRole("form", { name: "What is already known" });
-  await details.getByText(/Demo Rival/).first().waitFor();
+  await details.getByText("Rival "+run).first().waitFor();
   await press(button("Create brand"));
   const slug = "demo-" + run;
   await page
