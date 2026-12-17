@@ -103,7 +103,7 @@ function placementDatabase(options: { already_decided?: number; out_of_attempts?
 }
 const isBegin = (sql: string) => sql.startsWith("UPDATE signal_listening_rounds") && sql.includes("jsonb_build_object('purity_attempts'");
 const isStored = (sql: string) => sql.startsWith("UPDATE signal_listening_rounds") && sql.includes("jsonb_build_object('purity_answers'");
-const isCharge = (sql: string) => sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd");
+const isCharge = (sql: string) => sql.includes("UPDATE signal_listening_cycles SET spent_micro_usd");
 const reserve = policy.purity!.call_reserve_micro_usd;
 const round = (review: Record<string, unknown> | null = null) => ({ id: "r2", cycle_id: "c1", workspace_id: "w1", round_no: 2, step: "asked", catalog, themes: [],
   evidence: null, orphan_groups: null, review, run_id: "run" }) as unknown as SignalListeningRoundV1;

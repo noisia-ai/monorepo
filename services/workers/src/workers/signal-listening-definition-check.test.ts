@@ -133,7 +133,7 @@ test("a definition the classifier does not recognise is rewritten once, seeing w
   const [rewrite] = stored(db.sent, "'{definitions,rewrite}'");
   assert.deepEqual([(JSON.parse(rewrite![1] as string) as { topics: string[]; cost_micro_usd: number }).topics, db.plans.length], [["after_work"], 0]);
   // The attempt is marked and its reserve charged before the provider is called; the storing settles it to what it cost.
-  const spent = (sent: Array<{ sql: string; params: unknown[] }>) => sent.filter(item => item.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")).map(item => item.params[1]);
+  const spent = (sent: Array<{ sql: string; params: unknown[] }>) => sent.filter(item => item.sql.includes("UPDATE signal_listening_cycles SET spent_micro_usd")).map(item => item.params[1]);
   const cost = (JSON.parse(rewrite![1] as string) as { cost_micro_usd: number; attempt: number }).cost_micro_usd;
   assert.deepEqual(spent(db.sent), [rule.rewrite_reserve_micro_usd, cost - rule.rewrite_reserve_micro_usd]);
   assert.ok(cost > 0 && cost < rule.rewrite_reserve_micro_usd);
@@ -259,7 +259,7 @@ test("a pass charged in this step ends the step, so what is spent next is checke
   const settling = store(firstAnswers, undefined, undefined, []), calls: unknown[] = [];
   const reviewer: ListeningReviewerV1 = async request => { calls.push(request); return { model: "claude-sonnet-4-6", usage: { input_tokens: 1, output_tokens: 1 }, output: { topics: [rewording] } }; };
   assert.equal(await check(settling.database, round({ runs: { "1": "run1" } }), reviewer), "again");
-  assert.ok(settling.sent.some(item => item.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")), "charged to the cycle");
+  assert.ok(settling.sent.some(item => item.sql.includes("UPDATE signal_listening_cycles SET spent_micro_usd")), "charged to the cycle");
   assert.deepEqual([calls.length, settling.plans.length, stored(settling.sent, "'{definitions,rewrite}'").length], [0, 0, 0], "no rewrite and no second pass on the budget of before");
   // The same for the second pass: nothing is decided in the step that charges it.
   const rewrite = { model: "claude-sonnet-4-6", cost_micro_usd: 90_000, output: { topics: [rewording] }, topics: ["after_work"] };
@@ -284,7 +284,7 @@ test("a pass charged in this step ends the step, so what is spent next is checke
 });
 
 test("a rewrite call marks its attempt and charges its reserve before the provider is called, so a restart pays nothing outside the cap", async () => {
-  const spent = (sent: Array<{ sql: string; params: unknown[] }>) => sent.filter(item => item.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")).map(item => item.params[1]);
+  const spent = (sent: Array<{ sql: string; params: unknown[] }>) => sent.filter(item => item.sql.includes("UPDATE signal_listening_cycles SET spent_micro_usd")).map(item => item.params[1]);
   const reserve = rule.rewrite_reserve_micro_usd;
   // The worker stops while the provider answers: nothing is stored after the call, but the attempt and its reserve are.
   const stopped = store(firstAnswers);
@@ -308,13 +308,13 @@ test("a rewrite call marks its attempt and charges its reserve before the provid
   const short = store(firstAnswers, undefined, undefined, undefined, 1);
   assert.equal(await check(short.database, round({ runs: { "1": "run1" }, rewrite_attempts: 1 }), noReviewer, reserve), "again");
   assert.deepEqual([JSON.parse(stored(short.sent, "'{definitions,rewrite}',$2")[0]![1] as string), spent(short.sent)],
-    [{ cost_micro_usd: 0, error: "listening_rewrite_no_budget", topics: ["after_work"], held_micro_usd: reserve }, [0]]);
+    [{ cost_micro_usd: 0, error: "listening_rewrite_no_budget", topics: ["after_work"], held_micro_usd: reserve }, []], "no new debit or usage event for an attempt that never started");
   // Two calls began and neither stored an answer: no third is made, nothing more is charged, and the definition stays
   // as it failed, saying that no rewrite of it could be used.
   const lost = store(firstAnswers, undefined, undefined, undefined, 2);
   assert.equal(await check(lost.database, round({ runs: { "1": "run1" }, rewrite_attempts: 2 }), noReviewer), "again");
   const interrupted = JSON.parse(stored(lost.sent, "'{definitions,rewrite}',$2")[0]![1] as string) as Record<string, unknown>;
-  assert.deepEqual([interrupted, spent(lost.sent)], [{ cost_micro_usd: 0, error: "listening_rewrite_interrupted", topics: ["after_work"], held_micro_usd: 2 * reserve }, [0]]);
+  assert.deepEqual([interrupted, spent(lost.sent)], [{ cost_micro_usd: 0, error: "listening_rewrite_interrupted", topics: ["after_work"], held_micro_usd: 2 * reserve }, []], "no new debit or usage event after exhausting both attempts");
   const decided = store(firstAnswers);
   assert.equal(await check(decided.database, round({ runs: { "1": "run1", "2": "run2" }, rewrite_attempts: 2, rewrite: interrupted })), "again");
   const result = JSON.parse(stored(decided.sent, "'{definitions,result}'")[0]![1] as string) as { checks: Array<Record<string, unknown>>; rewrite_error: string; rewrite_held_micro_usd: number };
