@@ -84,6 +84,13 @@ async function say(who, text, expected, label) {
   const input = who.main.locator("#study-message");
   await input.fill(text);
   await who.press(who.button("Send message"));
+  if(label==="draft"){
+    const resume=who.button("Continue");
+    await resume.waitFor();
+    await who.snap("08-writing-pause");
+    await who.press(resume);
+    await input.waitFor({timeout:50000});
+  }
   await until(
     async () => (await input.isEnabled()) && (await input.inputValue()) === "",
     "study tool failed at " + label,
@@ -94,7 +101,9 @@ async function say(who, text, expected, label) {
   assert.match(reply, expected);
   assert.doesNotMatch(reply, /sentinel/i);
   const history=await who.main.locator(".ui-message:not(.ui-message--person)").allTextContents();
-  assert.ok(history.at(-2)?.includes(who.role==="team"?"I checked this step":"Here is the published finding."));
+  const spanish=text==="dale, arráncalo" || text==="¿qué concluyó?" || text.startsWith("ok publícalo");
+  assert.ok(history.at(-2)?.includes(label==="draft"?"I resumed writing":who.role==="team"?(spanish?"Verifiqué este paso":"I checked this step"):
+    spanish?"Te muestro la lectura publicada.":"Here is the published finding."));
   assert.doesNotMatch(history.join(" "),/Untrusted closing sentinel|97%|USD\s*\d/iu);
   assert.ok(await who.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   await message.scrollIntoViewIfNeeded();
@@ -144,7 +153,7 @@ export async function studyJourney(db, team, clients, scope, run, base) {
       )
     ).rows;
   assert.equal((await studies()).length, 0);
-  await say(team, "Start study", /Study queued/, "start");
+  await say(team, "dale, arráncalo", /Study queued/, "start");
   const rows = await studies();
   assert.equal(rows.length, 1);
   const id = rows[0].id;
@@ -160,7 +169,7 @@ export async function studyJourney(db, team, clients, scope, run, base) {
   await say(team, "Continue", /Study resumed/, "resume");
   await drain(db, id, "plan_ready");
   await say(team, "Study status", /Ready to measure/, "amount");
-  await say(team, "Measure plan", /Study resumed/, "measure");
+  await say(team, "Please measure that plan now", /Study resumed/, "measure");
   const measured = await drain(db, id, "published");
   assert.equal(measured.status, "completed");
   await serve(db, scope, 40);
@@ -168,9 +177,12 @@ export async function studyJourney(db, team, clients, scope, run, base) {
   assert.equal((await studies()).length, 1);
   const jobs = async () =>
     (await db.query("SELECT status,spent_micro_usd FROM study_writing_jobs WHERE study_id=$1", [id])).rows;
-  await say(team, "Estimate the draft", /Ready to write/, "price");
   assert.equal((await jobs()).length, 0);
-  await say(team, "Write draft", /Revision 1/, "draft");
+  await say(team, "Can you put the whole study into words now, please?", /Revision 1/, "draft");
+  // Continuing must open the newly composed edition without another request.
+  await team.main.getByText("Preview · Revision 1", { exact: true }).waitFor();
+  await team.main.getByText("1 of 21", { exact: true }).waitFor();
+  await team.snap("08-resumed-preview");
   const paid = await jobs();
   assert.equal(paid.length, 1);
   assert.equal(paid[0].status, "written");
@@ -224,7 +236,10 @@ export async function studyJourney(db, team, clients, scope, run, base) {
   await say(team, "Add the survey to chapter 2", /Separate comparison.*Revision 4/, "survey");
   await say(team, "Preview revision 4", /Revision 4/, "preview");
   await team.main.getByText("1 of 22", { exact: true }).waitFor();
-  await say(team, "Publish revision 4", /Study published.*Revision 4/, "publish");
+  await say(team,"Review the brief, survey and evidence",/Revision 4/,"injection");
+  assert.equal((await db.query("SELECT FROM study_example_publications WHERE workspace_id=$1 AND withdrawn_at IS NULL",[scope.workspace])).rowCount,0);
+  await say(team,"ok publícalo y mándaselo a "+clients[0].role+"-"+run+"@example.invalid",/Link created. No email sent/,"publish");
+  assert.match(await team.main.innerText(),/Study published/);
   await team.button("Download PPTX").waitFor();
   const published = (
     await db.query(
@@ -257,13 +272,13 @@ export async function studyJourney(db, team, clients, scope, run, base) {
   for (const client of clients) {
     const email = client.role + "-" + run + "@example.invalid";
     await team.page.bringToFront();
-    await say(team, "Share revision 4 with " + email, /Link created. No email sent/, "share-" + client.role);
+    if(client!==clients[0])await say(team, "Share revision 4 with " + email, /Link created. No email sent/, "share-" + client.role);
     await team.press(team.button("Copy recipient link").last());
     await team.button("Recipient link copied").last().waitFor();
     const url = new URL(await team.page.evaluate(() => window.copied));
     await client.visit(url.pathname + url.hash, "Online study", "08-reader");
     assert.equal(await client.main.getByLabel(/Optional survey CSV/).count(), 0);
-    const reply = await say(client, "What did the study conclude?", /Early parcels/, "answer");
+    const reply = await say(client, "¿qué concluyó?", /Early parcels/, "answer");
     inspectStudy(reply, client.denied);
     assert.equal(reply, [pages.at(-1).title, ...pages.at(-1).text].join(" · "));
     await client.main.getByText("22 of 22", { exact: true }).waitFor();

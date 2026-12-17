@@ -159,7 +159,7 @@
     },
     {
       "name": "estudio__ejecutar",
-      "description": "Cotiza y consulta el estudio preparado. Inicia, continúa o mide sólo en otro turno tras el envío de la persona.",
+      "description": "Consulta el plan vigente. Cuando la persona lo pida inicia, continúa o mide. El servidor estima cada paso.",
       "type": "custom",
       "input_schema": {
         "type": "object",
@@ -192,7 +192,7 @@
     },
     {
       "name": "estudio__componer",
-      "description": "Cotiza y después escribe con la evidencia verificada. Para reescribir sólo una sección usa revisión y sección (0 apertura, 1 o 2 capítulo).",
+      "description": "Escribe directamente con la evidencia verificada cuando la persona lo pida. Para reescribir sólo una sección usa revisión y sección (0 apertura, 1 o 2 capítulo).",
       "type": "custom",
       "input_schema": {
         "type": "object",
@@ -277,7 +277,7 @@
     },
     {
       "name": "estudio__publicar",
-      "description": "Publica o retira exactamente la revisión que la persona envió en su mensaje.",
+      "description": "Publica la revisión mostrada o retira la solicitada sólo por petición actual de la persona.",
       "type": "custom",
       "input_schema": {
         "type": "object",

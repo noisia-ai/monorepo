@@ -1,3 +1,4 @@
+import {intentHold, recipients, type Decision, type Review} from "./study-intent";
 import { teamProse } from "./conversation-prose";
 import type { onboardingJournal } from "@noisia/db";
 import { digest } from "./contract";
@@ -27,6 +28,10 @@ export type ManagedTransport = {
 };
 type Finish = {estado:"pista"|"siguiente"|"propuesta"|"sin_evidencia";mensaje:string} | { estado: "pausa" };
 type Turn = {
+  continuation?: boolean;
+  review?: Review;
+  reviewPaused?: boolean;
+  previousRecipient?: string;
   delegate?: string;
   openingCents?: string | null;
   reservedCents?:number;
@@ -38,6 +43,9 @@ type Turn = {
 type Entry = { fingerprint: string; result?: Result; sending?: boolean; sent?: boolean };
 type ToolMemory = import("./managed-catalog").ToolMemory;
 type Journal = {
+  reviewSpent?: number;
+  reviewCeiling?: number;
+  recipient?: string;
   usageReceipt?: {turn:string;profile:string;version:number;estimate:number;actual:number|null;paused:boolean};
   tools?: ToolMemory;
   profile: string;
@@ -68,7 +76,14 @@ export function turnReceipt(start?: string | null, end?: string | null) {
   return { receipt: amount };
 }
 
+type Authority = {
+  review():Promise<Decision|undefined>;
+  previousRecipient?:string;
+  checkpoint():Promise<void>;
+  continuation:boolean;
+};
 type Args = {
+  reviewer?:{tranche:number;run():Promise<Review>};
   meter?: Pick<ReturnType<typeof import("./managed-transport").managedSettings>, "profile" | "version">;
   storage: ReturnType<typeof onboardingJournal>;
   api: ManagedTransport;
@@ -83,7 +98,7 @@ type Args = {
   continueStep?: string;
   authorize(): Promise<void>;
   allowNative?(name: string, input: unknown): boolean;
-  execute(call: ToolEvent, memory: ToolMemory, session: string): Promise<Result>;
+  execute(call: ToolEvent, memory: ToolMemory, session: string, authority:Authority): Promise<Result>;
 };
 
 // Only journal CAS winners can cross a transport boundary. Unknown deliveries stay reserved.
@@ -149,6 +164,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
     await args.authorize();
     await api.raise(journal.remote, target);
     journal.ceiling = target;
+    if(args.reviewer) journal.reviewCeiling=(journal.reviewCeiling??args.reviewer.tranche)+args.reviewer.tranche;
     delete journal.raising;
     delete journal.paused;
     delete journal.pausedAt;
@@ -195,7 +211,8 @@ export async function managedTurn(args: Args): Promise<Finish> {
     const openingCents = Object.keys(journal.attempts).length === 0 ? "0" : (journal.lastCents ?? null);
     const reservedCents=Math.max(0,(journal.ceiling??journal.limitCents)-Number(openingCents??0));
     if (!Number.isSafeInteger(reservedCents)) throw Error("budget_invalid");
-    turn = journal.attempts[key] = { hash, calls: 0, openingCents, reservedCents };
+    turn = journal.attempts[key] = { hash, calls: 0, openingCents, reservedCents,
+      continuation:!!args.continueStep,previousRecipient:journal.recipient };
     journal.active = key;
     journal.activeSince = Date.now();
     await save();
@@ -223,6 +240,41 @@ export async function managedTurn(args: Args): Promise<Finish> {
     return answer;
   }
 
+  const current = turn;
+  // The reviewer is stateless. Reserve within this session's allocation
+  // before dispatch. A crash cannot replay a request with unknown delivery.
+  async function decide(){
+    const reviewer=args.reviewer;
+    if(!reviewer || !args.meter || current.continuation || args.resumeOnly || args.continueStep)return;
+    if(current.review)return current.review.decision;
+    const held=(journal.reviewSpent??0)+intentHold;
+    if(!Number.isSafeInteger(held) || held>(journal.reviewCeiling??reviewer.tranche)){
+      current.reviewPaused=true;
+      return;
+    }
+    journal.reviewSpent=held;
+    current.review={actual:null};
+    await save();
+    await args.authorize();
+    const result=await reviewer.run().catch(()=>({actual:null}));
+    current.review=result;
+    if(result.actual!==null)journal.reviewSpent=held-intentHold+result.actual;
+    journal.usageReceipt={turn:digest(["review",key]),profile:args.meter.profile,version:args.meter.version,
+      estimate:intentHold/10000,actual:result.actual===null?null:result.actual/10000,paused:false};
+    await save();
+    await args.authorize();
+    return current.review.decision;
+  }
+  let evaluation:ReturnType<typeof decide>|undefined;
+  const authority:Authority={
+    continuation:!!current.continuation,
+    review:()=>evaluation??=decide(),
+    previousRecipient:current.previousRecipient,
+    checkpoint:async()=>{
+      await save();
+      await args.authorize();
+    },
+  };
   const pending = new Map<string, Promise<void>>();
   let failure: unknown;
   let lost = false;
@@ -236,7 +288,11 @@ export async function managedTurn(args: Args): Promise<Finish> {
       await args.authorize();
       entry.result = event.native
         ? { data: null, permission: args.allowNative?.(event.name, event.input) ? "allow" : "deny" }
-        : await args.execute(event, (journal.tools ??= {}), id);
+        : await args.execute(event, (journal.tools ??= {}), id, authority);
+      if(!entry.result.error && event.name==="estudio__compartir" && current.review?.decision?.recipient==="current"){
+        const list=recipients(args.personMessage??"");
+        if(list.length===1)journal.recipient=list[0];
+      }
       await save();
     }
     if (!entry.sent) {
@@ -344,7 +400,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
         }
         await settle();
         if (lost) break;
-        if (event.reason === "budget_reached") {
+        if (event.reason === "budget_reached" || turn.reviewPaused) {
           journal.paused = true;
           journal.pausedAt = key;
           return await finish({ estado: "pausa" });

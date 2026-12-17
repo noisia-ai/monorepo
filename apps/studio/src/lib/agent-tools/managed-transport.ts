@@ -1,3 +1,4 @@
+import { minimumReviewedBudget } from "./study-intent";
 import Anthropic from "@anthropic-ai/sdk";
 import type { SessionCreateParams } from "@anthropic-ai/sdk/resources/beta/sessions/sessions";
 import type { BetaManagedAgentsCustomToolParams } from "@anthropic-ai/sdk/resources/beta/agents/agents";
@@ -10,6 +11,7 @@ export type CustomTool = BetaManagedAgentsCustomToolParams;
 export const profiles = ["alta", "fuentes", "analista", "estudio", "redactor", "cliente"] as const;
 export type Profile = (typeof profiles)[number];
 export function managedSettings(profile: Profile, env: Record<string, string | undefined> = process.env) {
+  const minimum = profile === "estudio" || profile === "analista" ? minimumReviewedBudget : 1;
   const prefix = "NOISIA_AGENT_" + profile.toUpperCase();
   const id = env[prefix + "_ID"]?.trim();
   if (
@@ -24,7 +26,7 @@ export function managedSettings(profile: Profile, env: Record<string, string | u
       agent: z.string().trim().min(1),
       environment: z.string().trim().min(1),
       version: z.coerce.number().int().positive(),
-      cents: z.coerce.number().int().min(1).max(10000),
+      cents: z.coerce.number().int().min(minimum).max(10000),
     })
     .parse({
       profile,
