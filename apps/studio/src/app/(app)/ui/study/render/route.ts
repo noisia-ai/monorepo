@@ -1,5 +1,6 @@
 import {getAuthenticatedAppUser} from "@/lib/auth/session";
 import {appSessionAudience} from "@/lib/navigation/app-navigation";
+import {framePolicy,readingCopy} from "@/lib/study-preview/continuous";
 import {renderExample} from "@/lib/study-preview/render";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ export async function GET(request:Request){
     return new Response(null,{status:400,headers});
   try{
     const {html,policy}=renderExample(lang,theme);
-    return new Response(html,{headers:{...headers,"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":policy}});
+    return new Response(readingCopy(html,true),{headers:{...headers,"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":framePolicy(policy)}});
   }catch{
     return new Response(null,{status:503,headers});
   }

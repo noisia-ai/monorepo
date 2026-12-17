@@ -33,3 +33,7 @@ Tras aplicar 0339 y activar las herramientas, registrar en el workspace del prov
 ### Preguntas y fuentes
 
 La 0340 separa el cargo de preguntas y conectores del de estudios en el mismo diario y recibo. Ask Noisia delega sólo el plan de lectura. El servidor vuelve a resolver los derechos, consulta las vistas existentes y conserva un desplazamiento del término en lugar del texto original. El agente de fuentes sólo recibe la revisión autorizada. La propuesta ocurre fuera del bloqueo de la transacción y se vuelve a comprobar al preparar las consultas reales. El cliente usa su propio agente sin archivos. Las pruebas del planificador anterior siguen usando un transporte local inyectado y el recorrido rechaza cualquier intento de planificar por Messages.
+
+### Lectura en línea
+
+El servidor verifica la publicación antes de agregar el adaptador de lectura en el marco opaco, con su propio hash CSP. El PDF, el PPTX y el original sellado siguen su recorrido anterior. UiPresentation integra miniaturas, desplazamiento continuo, teclado, pantalla completa y enlace personal. La galería se abre en /ui/study. La selección en WebKit móvil necesitó distinguir un toque de un gesto de desplazamiento. Prueba local con 21 láminas en Chromium y WebKit a 1440 y 390, con ratón o toque y gesto horizontal simulado. En CI se comprueban las 21 páginas y los enlaces desde la edición inmutable.

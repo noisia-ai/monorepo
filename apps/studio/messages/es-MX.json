@@ -6802,6 +6802,12 @@
     }
   },
   "StudyExample": {
+    "thumbs": "Miniaturas",
+    "slides": "Leer láminas",
+    "fullscreen": "Pantalla completa",
+    "exitFull": "Salir de pantalla completa",
+    "shareView": "Compartir",
+    "personalLink": "Este enlace sólo funciona para su destinatario.",
     "chat": {
       "earlier": "Mensajes anteriores",
       "title": "Pregúntale a Noisia sobre este estudio",

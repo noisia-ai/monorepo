@@ -1925,3 +1925,21 @@
   .ui-review-body { grid-column: 1; grid-row: 1; }
 }
 .ui-stack--reading { max-width: var(--ui-layout-article); overflow-wrap: anywhere; }
+
+/* UiPresentation keeps the document controls available while the kit scrolls. */
+.ui-presentation {
+  display: flex; flex-direction: column; min-width: 0;
+  gap: var(--ui-space-2); padding: var(--ui-space-2);
+  color: var(--ui-color-teal); background: var(--ui-color-soft);
+  border-radius: var(--ui-radius-control);
+  height: calc(var(--ui-layout-sheet) - var(--ui-layout-bar));
+}
+.ui-presentation[data-full="true"] {
+  position: fixed; inset: 0; z-index: 20; height: 100dvh; box-sizing: border-box;
+}
+.ui-presentation__bar {
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between;
+  gap: var(--ui-space-2); color: var(--ui-color-text); background: var(--ui-color-canvas);
+  padding: var(--ui-space-2); border-radius: var(--ui-radius-control);
+}
+.ui-presentation iframe { flex: 1; display: block; width: 100%; min-height: 0; border: 0; }
