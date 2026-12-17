@@ -65,12 +65,37 @@ export async function session(browser, origin, width, role, run, output) {
       pending.add(scan);
       scan.finally(() => pending.delete(scan));
     });
+  const unexpected = new Set();
+  // Only the synthetic post actually fulfilled below may leave this set.
+  // The proxy still refuses every off-machine connection.
+  async function openSource(anchor, url) {
+    assert.equal(new URL(url).origin, "https://posts.example.invalid");
+    assert.equal(await anchor.getAttribute("href"), url);
+    const fulfill = async route => {
+      unexpected.delete(route.request());
+      await route.fulfill({contentType:"text/plain",body:"synthetic post"});
+    };
+    await context.route(url, fulfill);
+    try {
+      const [popup] = await Promise.all([
+        context.waitForEvent("page", {timeout:10000}),
+        phone ? anchor.tap() : anchor.click()
+      ]);
+      await popup.waitForURL(url, {timeout:10000});
+      assert.equal(await popup.locator("body").innerText(), "synthetic post");
+      assert.ok(await popup.evaluate(() => window.opener === null && !document.referrer));
+      await popup.close();
+    } finally {
+      await context.unroute(url, fulfill);
+    }
+  }
   const verify = async () => {
     if (role !== "team") {
       await checkScreen(page);
       const responses = [...pending];
       await until(() => responses.every((p) => !pending.has(p)), "client response still pending");
     }
+    assert.equal(unexpected.size, 0, "external request");
     assert.deepEqual(errors, []);
   };
   // Observe the native browser network. Routing every asset through Playwright
@@ -78,7 +103,7 @@ export async function session(browser, origin, width, role, run, output) {
   const pendingRequests = new Map();
   context.on("request", (request) => {
     const url = new URL(request.url());
-    if (url.origin !== origin && url.origin !== process.env.SUPABASE_URL) errors.push("external request");
+    if (url.origin !== origin && url.origin !== process.env.SUPABASE_URL) unexpected.add(request);
     pendingRequests.set(request, request.method() + " " + request.resourceType());
   });
   context.on("requestfinished", (request) => pendingRequests.delete(request));
@@ -137,7 +162,7 @@ export async function session(browser, origin, width, role, run, output) {
     else assert.equal(page.url(), new URL(path, origin).href); // fragment-only navigation
     await ready(new URL(path, origin).pathname, title, label);
   };
-  return { context, role, page, main, button, press, snap, visit, ready, errors, verify, denied, pendingRequests };
+  return { context, role, page, openSource, main, button, press, snap, visit, ready, errors, verify, denied, pendingRequests };
 }
 
 export async function onboarding(team, run) {

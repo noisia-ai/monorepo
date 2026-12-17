@@ -170,6 +170,8 @@ export async function publish(team,db,scope,study){
 const compact=text=>text.normalize("NFKC").toLowerCase().replace(/\s+/gu,"");
 export async function readEdition(client,edition){
   const {main,page,press,button,snap,denied}=client;
+  let opened = false;
+  assert.equal(await page.locator("iframe").getAttribute("sandbox"),"allow-scripts allow-popups allow-popups-to-escape-sandbox");
   for(const [i,p] of edition.pages.entries()){
     if(i)await press(button("Next"));
     await main.getByText((i+1)+" of "+edition.pages.length,{exact:true}).waitFor();
@@ -177,8 +179,14 @@ export async function readEdition(client,edition){
     const text=await main.innerText();
     inspectStudy(text,denied);
     for(const link of p.links)assert.ok(text.includes(link.text));
+    if(!opened && p.links.length){
+      const link = page.frameLocator("iframe").locator("section.slide").nth(i).locator("a").first();
+      await client.openSource(link,p.links[0].url);
+      opened = true;
+    }
     await snap("07-slide-"+String(i+1).padStart(2,"0"));
   }
+  assert.ok(opened, "missing clickable source");
   const [download,request]=await Promise.all([
     page.waitForEvent("download",{timeout:30000}),
     page.waitForRequest(r=>r.method()==="POST" && r.postData()?.includes("download")),
