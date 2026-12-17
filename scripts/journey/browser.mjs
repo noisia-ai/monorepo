@@ -146,9 +146,9 @@ export async function session(browser, origin, width, role, run, output) {
   };
   const button = (name) => page.getByRole("button", { name, exact: true });
   const main = page.locator("main:visible").first();
-  const snap = async (label) => {
+  const snap = async (label, { timeout } = {}) => {
     await mkdir(output, { recursive: true });
-    await page.screenshot({ path: join(output, role + "-" + label + ".png"), animations: "disabled" });
+    await page.screenshot({ path: join(output, role + "-" + label + ".png"), animations: "disabled", timeout });
   };
   const ready = async (path, title, label, deadline = Date.now() + 10000) => {
     // Client home may commit an intermediate document before Next redirects it.
