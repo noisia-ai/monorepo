@@ -1064,7 +1064,7 @@ const studioRights = (() => {
 const studioRightsHash = `(SELECT encode(sha256(convert_to(COALESCE(
   string_agg(to_jsonb(a)::text,'' ORDER BY a.id),''),'UTF8')),'hex') FROM authorized_imports a)`;
 
-async function studioMap(client: PoolClient, workspace: string, map: string) {
+export async function studioMap(client: PoolClient, workspace: string, map: string) {
   const row = (await client.query<MapCounts & {context_hash:string}>(`WITH ${studioRights}
     SELECT s.projection,s.interests,s.context_hash,s.position_status FROM public.signal_studio_maps s
     JOIN public.signal_registry_facets f ON f.workspace_id=s.workspace_id AND f.revision=s.registry_revision
