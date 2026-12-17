@@ -40,8 +40,13 @@ export function ConnectorStatus({workspace,children}:{workspace:string;
         if(!controller.signal.aborted) {setSlots([]);setNotice("error");}
       }
     }
+    const prepared=()=>setRefresh(n=>n+1);
+    window.addEventListener("noisia:sources-prepared",prepared);
     void read();
-    return ()=>{controller.abort();clearTimeout(timer);};
+    return ()=>{
+      window.removeEventListener("noisia:sources-prepared",prepared);
+      controller.abort();clearTimeout(timer);
+    };
   },[url,refresh]);
 
   async function submit(slot:Slot) {

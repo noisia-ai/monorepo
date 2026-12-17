@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { UiButton } from "./ui/UiButton";
@@ -13,7 +12,6 @@ export function ContinueAgentNotice({
   resume: () => Promise<boolean>;
   feature: "connectors" | "questions";
 }) {
-  const router = useRouter();
   const [done, setDone] = useState(false);
   const working = useRef(false);
   const [pending, setPending] = useState(false);
@@ -25,7 +23,9 @@ export function ContinueAgentNotice({
     try {
       if (await resume()) {
         setDone(true);
-        router.refresh();
+        // A route refresh can race the user's next navigation in WebKit.
+        // The account's connector panel owns its own read-only refresh.
+        if (feature === "connectors") window.dispatchEvent(new Event("noisia:sources-prepared"));
       } else setFailed(true);
     } catch {
       setFailed(true);
