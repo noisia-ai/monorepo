@@ -3,7 +3,7 @@ import {resolve} from "node:path";
 import {readFile} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
-import {availableStudies,readStudyDraft} from "../../infrastructure/db/study-revisions.ts";
+import {availableStudies,readStudyDraft,reserveWriting,editStudyDraft} from "../../infrastructure/db/study-revisions.ts";
 import {inspectStudy,inspectPayload} from "./privacy.mjs";
 
 const studio=resolve("apps/studio");
@@ -14,6 +14,20 @@ const {renderStudy}=require("./src/lib/study-preview/render.ts");
 const {extractText}=require("unpdf");
 
 const cover="What makes a buyer order again?";
+// A finished analysis is insufficient while its evidence cannot be authorized.
+// Check the real screen before the isolated worker consumes the invalidation.
+export async function blockedEdition(team,db,base,scope,study){
+  const {main,button,press,visit,snap}=team;
+  assert.equal(await readStudyDraft(db,{...scope,team:true},study.id),null);
+  await visit(base+"/studies/online","Online study","07-before-refresh");
+  await press(button("Journey"));
+  await main.getByText(/There is not enough verified evidence for two chapters/).waitFor();
+  await snap("07-insufficient");
+  assert.equal(await button("Write draft").count(),0);
+  assert.equal(await button("Publish revision").count(),0);
+  assert.equal((await db.query("SELECT FROM study_writing_jobs WHERE study_id=$1",[study.id])).rowCount,0);
+}
+
 export async function publish(team,db,scope,study){
   const {press,button,page,main,snap}=team;
   const s={...scope,team:true};
@@ -38,6 +52,10 @@ export async function publish(team,db,scope,study){
   await press(button("Write draft"));
   await button("Edit text and color").waitFor({timeout:30000});
   await main.getByText("Preview · Revision 1",{exact:true}).waitFor();
+  const first=await readStudyDraft(db,s,study.id);
+  assert.equal(first.version.revision,1);
+  assert.equal(await reserveWriting(db,s,{study:study.id,language:"en-US",cut:draft.source.cut,
+    estimate:1,pricing:{model:"claude-opus-5-5",cap:10}}),null);
   await snap("07-preview");
   await press(button("Edit text and color"));
   await main.getByLabel("Cover question").fill(cover);
@@ -48,6 +66,8 @@ export async function publish(team,db,scope,study){
   await main.getByText(cover,{exact:true}).waitFor();
   const record=await readStudyDraft(db,s,study.id);
   const revision=record.version;
+  // A late save from the first tab may not overwrite the human edit.
+  assert.equal(await editStudyDraft(db,s,study.id,first.version.id,revision),false);
   const built=renderStudy(facts,revision.document,studio);
   assert.deepEqual(revision.manifest,built.manifest);
   assert.equal(built.manifest.theme.accent,"ink");
@@ -80,6 +100,11 @@ export async function publish(team,db,scope,study){
     assert.equal(m.value,Math.round(100*m.numerator/m.base));
     assert.ok(page.text.includes(m.value+"% "+m.baseLabel));
   }
+  await main.locator("h1").evaluate(el=>{
+    const box=el.getBoundingClientRect();
+    if(!el.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2)))
+      throw Error("preview heading covered after save");
+  });
   await snap("07-child");
   await press(button("Publish revision"));
   await button("Create link").waitFor({timeout:45000});

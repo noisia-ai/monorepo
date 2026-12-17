@@ -48,6 +48,13 @@ export function OnlineStudy({team,act}:{team:boolean;act:(cmd:StudyCommand)=>Pro
   },[team,act]);
 
   const preview=view?.kind==="preview"?view:null;
+  // Saving from the end of the long form otherwise leaves the new cover
+  // and its heading partly behind the mobile shell.
+  useEffect(()=>{
+    if(!view?.kind)return;
+    document.getElementById("app-content")?.scrollTo({top:0,behavior:"instant"});
+    window.scrollTo({top:0,behavior:"instant"});
+  },[preview?.revision,view?.kind]);
   const reader=preview?.reader??(view?.kind==="reader"?view:null);
   const current=reader?.pages[index];
 

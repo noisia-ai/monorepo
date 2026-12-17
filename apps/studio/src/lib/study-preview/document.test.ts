@@ -58,7 +58,7 @@ test("unverified text, missing cuts, unsupported directions and hidden fields ca
   for(const change of [{question:1},{balance:"even"},{motive:"wrong"},{finding:"No connection"},{cost:1}]){
     assert.throws(()=>validateStory(facts,{...story,chapters:[{...story.chapters[0],...change},story.chapters[1]]}));
   }
-  for(const title of ["Unverified 99%","Claude model","Prompt text","<script>","Coverage","Muestra"]){
+  for(const title of ["Unverified 99%","Claude model","Prompt text","<script>","Coverage","Muestra","Tope operativo","Internal model","Private run id"]){
     assert.throws(()=>validateStory(facts,{...story,title}));
   }
 });

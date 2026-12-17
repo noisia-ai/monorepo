@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { actor, grantClients } from "./actors.mjs";
 import { session, onboarding, brief, readBrief, listening, online } from "./browser.mjs";
 import { size, sources } from "./sources.mjs";
+import { blockedEdition } from "./edition.mjs";
 import { guided } from "./guided.mjs";
 import { classify, serve } from "./engine.mjs";
 
@@ -60,6 +61,7 @@ export async function journey(db, browser, origin, width, dir, output) {
     const study = await guided(db, team, base, engagement, run);
     for (const client of clients) client.denied.push(study.id, ...Object.values(study.state.runs));
     log("7 guided study");
+    await blockedEdition(team,db,base,scope,study);
     // Study questions and answers invalidate the serving projection (0320).
     // Drain the real refresh queue as the worker does before checking rights.
     await serve(db, scope, 2 * size);
