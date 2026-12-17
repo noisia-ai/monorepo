@@ -204,6 +204,54 @@ export async function readEdition(client,edition){
   const {main,page,press,button,snap,denied}=client;
   let opened = false;
   assert.equal(await page.locator("iframe").getAttribute("sandbox"),"allow-scripts allow-popups allow-popups-to-escape-sandbox");
+  const deck=page.frameLocator("iframe");
+  const slides=deck.locator("section.slide");
+  const at=i=>main.getByText(i+" of "+edition.pages.length,{exact:true}).waitFor();
+  const phone=page.viewportSize().width===390;
+  await at(1);
+  await page.locator(".ui-presentation").evaluate(el=>el.scrollIntoView({block:"center"}));
+  await press(button("Thumbnails"));
+  await deck.locator("deck-stage[data-grid]").waitFor();
+  await snap("07-thumbnails");
+  if(phone)await slides.nth(3).tap();else await slides.nth(3).click();
+  await at(4);
+  await press(button("Full screen"));
+  await page.locator('.ui-presentation[data-full="true"]').waitFor();
+  await snap("07-full");
+  await deck.locator(".stage").focus();
+  await page.keyboard.press("End");
+  await at(edition.pages.length);
+  await page.keyboard.press("Home");
+  await at(1);
+  await press(button("Exit full screen"));
+  await page.locator('.ui-presentation[data-full="false"]').waitFor();
+  await deck.locator(".stage").evaluate(el=>{
+    const a=document.querySelectorAll("section.slide");
+    el.scrollTop=a[2].getBoundingClientRect().top-a[0].getBoundingClientRect().top;
+  });
+  await at(3);
+  await snap("07-continuous");
+  if(phone){
+    // WebKit's Playwright driver offers taps only. Exercise the swipe handler
+    // with a pair of synthetic touch events in addition to the real grid tap.
+    await deck.locator(".stage").evaluate(el=>{
+      for(const [type,x] of [["touchstart",220],["touchend",30]]){
+        const event=new Event(type,{bubbles:true});
+        const points=[{clientX:x,clientY:100}];
+        Object.assign(event,{touches:points,changedTouches:points});
+        el.dispatchEvent(event);
+      }
+    });
+    await at(4);
+    await snap("07-swipe");
+  }
+  await deck.locator(".stage").focus();
+  await page.keyboard.press("Home");
+  await at(1);
+  await press(button("Share"));
+  await main.getByText(/This link only works for its recipient/).waitFor();
+  assert.equal(await page.evaluate(()=>window.copied===location.href),true);
+  await snap("07-private-share");
   for(const [i,p] of edition.pages.entries()){
     if(i)await press(button("Next"));
     await main.getByText((i+1)+" of "+edition.pages.length,{exact:true}).waitFor();

@@ -134,7 +134,7 @@ export function OnlineStudy({team,act,ask,sessionCents,release,ready}:{ready?:()
       </UiSection></UiSheet>}
       {reader && current && <UiSheet>
         <UiSection>
-          <UiPresentation key={(preview?.revision??"edition")+jump} srcDoc={reader.html} title={t("online")} index={index} onPage={go} count={reader.pages.length}
+          <UiPresentation key={(preview?.revision??"edition")+jump} srcDoc={reader.html} personal={!team} share={!preview && team?()=>document.getElementById("recipient")?.focus():undefined} title={t("online")} index={index} onPage={go} count={reader.pages.length}
             words={{previous:t("previous"),next:t("next"),position:t("position",{page:index+1,total:reader.pages.length}),error:t("error")}}/>
         </UiSection>
         <UiSection title={current.title}>
