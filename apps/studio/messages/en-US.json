@@ -48,7 +48,6 @@
     "byBrand": "Monthly usage by brand",
     "usageBasis": "UTC months since metering began. Pending receipts are excluded from actual spending. The historical receipt list below overlaps this summary.",
     "brand": "Brand",
-    "estimated": "Estimate",
     "paused": "Paused sessions",
     "pending": "Pending",
     "areas": {

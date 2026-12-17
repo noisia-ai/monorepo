@@ -87,7 +87,11 @@ export async function journey(db, browser, origin, width, dir, output) {
     for(const client of clients)await client.visit("/settings/noisia/usage","404","08-denied");
     await team.visit("/settings/noisia/usage","Usage","08-consumption");
     assert.match(await team.main.innerText(),/\$[0-9]/u);
-    const measured=await db.query(`SELECT feature,profile,profile_version,actual_cents FROM noisia_usage_events WHERE brand_id=$1`,[scope.brand]);
+    assert.equal(await team.main.getByText("Estimate",{exact:true}).count(),0);
+    const measured=await db.query(`SELECT feature,profile,profile_version,actual_cents,estimated_cents,organization_id
+      FROM noisia_usage_events WHERE brand_id=$1`,[scope.brand]);
+    assert.ok(measured.rows.some(row=>row.profile==="alta" && row.organization_id===scope.organization && row.estimated_cents!==null));
+    assert.ok(measured.rows.every(row=>row.organization_id===scope.organization));
     assert.ok(measured.rows.some(row=>row.profile==="estudio" && row.profile_version>0 && row.actual_cents!==null));
     assert.ok(measured.rows.some(row=>row.feature==="redaccion"));
     const delivered=[];

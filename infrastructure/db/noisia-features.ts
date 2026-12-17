@@ -134,13 +134,15 @@ export async function sentUsage(db:Reader,id:string){
   await db.query("UPDATE noisia_usage_events SET sent_at=now() WHERE id=$1 AND sent_at IS NULL",[id]);
 }
 
+// Estimates are per-step upper bounds. A balance can cover several operations,
+// so adding these reservations would overstate the monthly cost.
 export async function readUsage(db:Reader,page:number){
   if(!Number.isSafeInteger(page)||page<0||page>1_000_000)throw Error("invalid_page");
   const {rows}=await db.query<{month:string;organization:string|null;brand:string|null;feature:string;
-    actual:string|null;estimated:string|null;pauses:string;pending:string}>(`
+    actual:string|null;pauses:string;pending:string}>(`
     WITH totals AS (
       SELECT to_char(observed_at AT TIME ZONE 'UTC','YYYY-MM') AS month,organization_id,brand_id,feature,
-        sum(actual_cents)::text actual,sum(estimated_cents)::text estimated,
+        sum(actual_cents)::text actual,
         count(DISTINCT session_digest) FILTER(WHERE paused) pauses,count(*) FILTER(WHERE actual_cents IS NULL) pending
       FROM noisia_usage_events GROUP BY 1,2,3,4
       ORDER BY 1 DESC,2,3,4 LIMIT 51 OFFSET $1

@@ -144,4 +144,29 @@ CREATE TRIGGER usage_label AFTER INSERT OR UPDATE OF settled_micro_usd ON signal
 CREATE TRIGGER usage_insight AFTER INSERT OR UPDATE OF settled_micro_usd ON signal_monitoring_insight_calls FOR EACH ROW EXECUTE FUNCTION record_noisia_usage();
 CREATE TRIGGER usage_study AFTER UPDATE OF spent_micro_usd,status,error_code ON signal_studies FOR EACH ROW EXECUTE FUNCTION record_noisia_usage();
 CREATE TRIGGER usage_listening AFTER UPDATE OF spent_micro_usd,status,error_code ON signal_listening_runs FOR EACH ROW EXECUTE FUNCTION record_noisia_usage();
+-- The first agent conversation predates the brand. Attribute only its own
+-- projection when the creator links that brand, without changing any charge,
+-- repeating delivery or inferring identity from an organization name.
+CREATE INDEX noisia_usage_unassigned ON noisia_usage_events(session_digest)
+ WHERE feature='alta' AND brand_id IS NULL;
+CREATE FUNCTION link_onboarding_usage() RETURNS trigger LANGUAGE plpgsql
+ SET search_path=public,pg_temp AS $$
+BEGIN
+ UPDATE noisia_usage_events e
+    SET organization_id=b.organization_id,brand_id=b.id,workspace_id=w.id
+   FROM onboarding_agent_sessions s
+   JOIN brands b ON b.id=NEW.brand_id
+   LEFT JOIN signal_workspaces w ON w.organization_id=b.organization_id AND w.brand_id=b.id
+  WHERE s.conversation_id=NEW.id AND s.remote_id IS NOT NULL
+    AND e.session_digest=sha256(convert_to('onboarding_agent_sessions:'||s.remote_id,'UTF8'))
+    AND e.feature='alta' AND e.profile='alta' AND e.brand_id IS NULL
+    AND e.actor_id=NEW.opened_by_user_id;
+ RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION link_onboarding_usage() FROM PUBLIC;
+REVOKE ALL ON FUNCTION record_noisia_usage() FROM PUBLIC;
+CREATE TRIGGER usage_brand_link AFTER UPDATE OF brand_id ON brand_onboarding_conversations
+ FOR EACH ROW WHEN (OLD.brand_id IS NULL AND NEW.brand_id IS NOT NULL)
+ EXECUTE FUNCTION link_onboarding_usage();
 RESET lock_timeout;
