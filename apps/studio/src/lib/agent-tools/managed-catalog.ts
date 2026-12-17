@@ -60,6 +60,8 @@ export function studyTools(actor:Actor):CustomTool[]{
 }
 
 export type ToolMemory = {
+  readPlan?:{turn:string;plan:import("./insights/plan").Plan};
+  prepare?:string;
   study?:import("./study-service").StudyMemory;
   suggestions?: z.infer<typeof suggestion>[];
   gaps?: Draft["gaps"];

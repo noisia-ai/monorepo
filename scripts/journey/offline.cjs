@@ -15,19 +15,7 @@ globalThis.fetch = async (input, init) => {
     if(body.output_config?.format?.schema?.properties?.chapters){
       return require("./writer.cjs")(body);
     }
-    if (!body.output_config?.format?.schema?.properties?.intent) throw Error("unexpected_model_request");
-    // Only plan the intent. All values in the answer must come from Studio.
-    return Response.json({
-      id: crypto.randomUUID(),
-      stop_reason: "end_turn",
-      usage: { input_tokens: 40, output_tokens: 12 },
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify({ intent: "summary", network: "", period: "screen", term: "", country: "" }),
-        },
-      ],
-    });
+    throw Error("unexpected_model_request");
   }
   if (!["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) throw Error("nonlocal_fetch_forbidden");
   return local(input, init);

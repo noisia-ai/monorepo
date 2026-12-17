@@ -1,6 +1,6 @@
 import { approveBrandEngagementBriefV1 } from "@noisia/db";
 
-import { prepareApprovedSources } from "@/lib/agent-tools/approved-sources";
+import { prepareApprovedSources,proposeApprovedSources } from "@/lib/agent-tools/approved-sources";
 import { pool } from "@/lib/db";
 import { engagementActor, engagementResponse, jsonBody } from "@/lib/engagements/engagement-api";
 
@@ -13,6 +13,6 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const body = await jsonBody(request);
   if (!Number.isInteger(body.revision)) return Response.json({ error: "engagement_revision_required" }, { status: 422 });
   return engagementResponse(() => approveBrandEngagementBriefV1({
-    database: pool, prepareSources: prepareApprovedSources, ...access.actor, engagement_id: access.engagementId!, revision: body.revision as number
+    database: pool, prepareSources: prepareApprovedSources, proposeSources:proposeApprovedSources, ...access.actor, engagement_id: access.engagementId!, revision: body.revision as number
   }));
 }

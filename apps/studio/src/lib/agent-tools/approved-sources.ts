@@ -10,6 +10,13 @@ export function sourcesEnabled(){
   return briefEnabled() && process.env.NOISIA_AGENT_SOURCES_ENABLED==="true" && process.env.NOISIA_CONNECTORS_ENABLED==="true";
 }
 
+export async function proposeApprovedSources(input:{workspace:string;organization:string;actor:string;brand:string;engagement:string;revision:number}){
+  if(!sourcesEnabled())return false;
+  const {proposeSources}=await import("./brand-skills");
+  const {engagement,revision,...scope}=input;
+  return proposeSources({...scope,team:true},engagement,revision);
+}
+
 export async function prepareApprovedSources(...[db,scope]:Parameters<typeof approvedSourceContext>){
   if(!sourcesEnabled())return;
   const row=await approvedSourceContext(db,scope);

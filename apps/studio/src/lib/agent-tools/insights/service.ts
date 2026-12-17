@@ -1,7 +1,7 @@
 import { toolConversation } from "..";
 import { appSessionAudience,canOpenAppBrandSection,isAppBrandSlug } from "@/lib/navigation/app-navigation";
 import { check,digest,type Actor } from "../contract";
-import { choose,type Billing,type Ledger,type send } from "./planner";
+import { choose,type Billing,type Ledger,type Transport,type Planning } from "./planner";
 import { readCut,type Sources } from "./read";
 import { request,type Plan } from "./plan";
 import { answer,enabled,type Answer,type ReadName } from "./tools";
@@ -9,7 +9,7 @@ import { answer,enabled,type Answer,type ReadName } from "./tools";
 export type Scope={actor:Actor;organization:string;brand:string;workspace:string;slug:string;
   visible:boolean;today:string;source:Sources};
 export type Result={state:"unavailable"|"paused"|"ready";billing?:Billing;answer?:Answer};
-type Dependencies={resolve:(slug:string)=>Promise<Scope|null>;journal:Ledger;transport:typeof send};
+type Dependencies={resolve:(slug:string)=>Promise<Scope|null>;} & ({journal:Ledger;transport:Transport}|{managed:(scope:Scope,request:import("./plan").RequestData)=>Promise<Planning>});
 const names:Record<Plan["intent"],ReadName>={
   change:"datos.topicos",topics:"datos.topicos",position:"datos.topicos",mentions:"datos.evidencia",
   report:"estudio.leer",summary:"datos.resumir",weekday:"datos.resumir",clarify:"datos.presentar"
@@ -29,7 +29,7 @@ export async function ask(raw:unknown,deps:Dependencies):Promise<Result>{
     const {actor,organization,workspace,brand}=scope;
     const identity=(s:Scope)=>digest([s.actor.id,s.actor.primaryRole,s.organization,s.brand,s.workspace]);
     const team=appSessionAudience(actor)==="team";
-    const decision=await choose(r,{hash:identity(scope),actor:actor.id,workspace},deps);
+    const decision="managed" in deps?await deps.managed(scope,r):await choose(r,{hash:identity(scope),actor:actor.id,workspace},deps);
     const account=team && decision.billing?{billing:decision.billing}:{};
     if(!decision.plan)return {state:decision.state,...account};
     const p=decision.plan;

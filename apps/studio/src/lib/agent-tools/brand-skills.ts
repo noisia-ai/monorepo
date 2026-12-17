@@ -1,0 +1,140 @@
+import { studyJournal } from "@noisia/db/study-agent";
+import { pool } from "@/lib/db";
+import { z } from "zod";
+import { digest, check } from "./contract";
+import { managedClient, managedSettings, managedTransport, sessionSpec } from "./managed-transport";
+import { managedTurn } from "./managed-turn";
+import { teamStore, mountMemory, remember } from "./brand-memory";
+import { plan, type RequestData } from "./insights/plan";
+import type { Planning } from "./insights/planner";
+import type { Scope } from "./insights/service";
+import type { PublicationScope } from "@noisia/db/study-publication";
+import type { ToolMemory } from "./managed-catalog";
+
+type Snapshot = {
+  pausedAt?: string;
+  paused?: boolean;
+  approvedPause?: string;
+  tools?: ToolMemory;
+  receipts?: Record<string, string | null>;
+};
+async function runSkill(
+  s: PublicationScope,
+  feature: "questions" | "connectors",
+  input: {
+    key: string;
+    message: string;
+    resume?: boolean;
+    language?: string;
+    role: string;
+    revision?: number;
+  },
+) {
+  check(
+    process.env.NOISIA_AGENT_ENABLED === "true" && process.env.NOISIA_AGENT_TOOLS_ENABLED === "true",
+    "sin_acceso",
+  );
+  const sources = feature === "connectors";
+  check(!sources || s.team, "sin_acceso");
+  const config = managedSettings(!s.team ? "cliente" : sources ? "fuentes" : "analista");
+  const store = s.team ? await teamStore(s) : null;
+  const profile = digest([
+    config,
+    feature,
+    s,
+    input.role,
+    store,
+    input.language,
+    ...(sources ? [input.key] : []),
+  ]);
+  const storage = studyJournal(pool, { ...s, skill: feature }, profile);
+  const client = managedClient();
+  const before = (await storage.read()).data as Snapshot | undefined;
+  const resume =
+    before?.pausedAt && before.paused && (s.team ? input.resume : before.approvedPause === before.pausedAt);
+  const key = resume ? digest([input.key, before!.pausedAt]) : input.key;
+  const turn = digest(key);
+  const result = await managedTurn({
+    key,
+    storage,
+    profile,
+    limitCents: config.cents,
+    continueStep: resume ? "step-" + before?.pausedAt : undefined,
+    personMessage: input.message,
+    text: JSON.stringify({
+      skill: feature,
+      role: input.role,
+      locale: input.language,
+      message: input.message,
+      revision: input.revision,
+    }),
+    api: managedTransport(client, sessionSpec(config, store ? [mountMemory(store)] : [])),
+    authorize: async () => {
+      await storage.authorize();
+      if (store) check((await teamStore(s)) === store, "sin_acceso");
+    },
+    async execute(event, memory) {
+      const refusal = { data: { codigo: "no_disponible" }, error: true };
+      if (event.thread) return refusal;
+      if (sources) {
+        if (event.name !== "fuentes__preparar" || !z.object({}).strict().safeParse(event.input).success)
+          return refusal;
+        memory.prepare = turn;
+        return { data: { estado: "propuesto" } };
+      }
+      if (store && event.name === "memoria__anotar") {
+        try {
+          return { data: await remember(client, s, store, event.input) };
+        } catch {
+          return refusal;
+        }
+      }
+      if (event.name !== "datos__consultar" || memory.readPlan?.turn === turn) return refusal;
+      const proposed = plan.safeParse(event.input);
+      if (!proposed.success) return refusal;
+      const { term, intent } = proposed.data;
+      if (term && (intent !== "mentions" || !input.message.includes(term))) return refusal;
+      // Keep only an offset into the user's question. No corpus or raw text
+      // goes back to the planner. Readers execute after fresh authorization.
+      memory.readPlan = {
+        turn,
+        plan: { ...proposed.data, term: input.message.indexOf(term) + ":" + term.length },
+      };
+      return { data: { estado: "planificado" } };
+    },
+  });
+  const saved = (await storage.read()).data as Snapshot;
+  return { paused: result.estado === "pausa", saved, turn };
+}
+
+export async function planQuestion(scope: Scope, r: RequestData): Promise<Planning> {
+  const { workspace, organization, brand, actor } = scope;
+  const s = { workspace, organization, brand, actor: actor.id, team: actor.userType === "noisia_internal" };
+  const { paused, saved, turn } = await runSkill(s, "questions", {
+    key: r.key,
+    message: r.question,
+    language: r.language,
+    role: actor.primaryRole,
+    resume: r.action === "continue",
+  });
+  if (paused) return { state: "paused" };
+  const answer = saved.tools?.readPlan;
+  if (!answer || answer.turn !== turn) return { state: "unavailable" };
+  const [start, length] = answer.plan.term.split(":").map(Number);
+  const values = Object.values(saved.receipts ?? {}).filter((v): v is string => !!v && /^\d+$/u.test(v));
+  return {
+    state: "ready",
+    plan: plan.parse({ ...answer.plan, term: r.question.slice(start!, start! + length!) }),
+    ...(s.team && values.length ? { billing: { receipt: Math.max(...values.map(Number)) * 10000 } } : {}),
+  };
+}
+
+export async function proposeSources(s: PublicationScope, engagement: string, revision: number) {
+  const result = await runSkill(s, "connectors", {
+    key: digest([engagement, revision]),
+    message: "Prepare approved sources",
+    revision,
+    role: "team",
+  });
+  return !result.paused && result.saved.tools?.prepare === result.turn;
+}

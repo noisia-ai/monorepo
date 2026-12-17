@@ -116,6 +116,30 @@ export default class Agent {
               outputs.set(key, { rows: scores.length, total: scores.reduce((a, b) => a + b, 0) });
             }
           }
+          if (event.type === "user.message") {
+            const request = JSON.parse(event.content[0].text);
+            if (request.skill === "questions") {
+              assert.equal(log.profile, request.role === "noisia_admin" ? "analista" : "cliente");
+              log.study = undefined;
+              log.push({
+                type: "agent.custom_tool_use",
+                id: id(),
+                name: "datos__consultar",
+                input: { intent: "summary", period: "screen", country: "", term: "", network: "" },
+              });
+              return { data: [message] };
+            }
+            if (request.skill === "connectors") {
+              assert.equal(log.profile, "fuentes");
+              assert.ok(request.revision > 0);
+              log.push({ type: "agent.custom_tool_use", id: id(), name: "fuentes__preparar", input: {} });
+              return { data: [message] };
+            }
+            assert.equal(
+              log.profile,
+              request.skill === "study" ? (request.role === "noisia_admin" ? "estudio" : "cliente") : "alta",
+            );
+          }
           if (log.study) {
             try {
               log.study(log, event);
