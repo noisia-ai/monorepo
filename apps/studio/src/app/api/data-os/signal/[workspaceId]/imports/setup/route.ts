@@ -42,7 +42,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
           const {pool}=await import("@/lib/db");
           const {pendingSourceApproval,retryApprovedSourcesV1}=await import("@noisia/db");
           const pending=await pendingSourceApproval(pool,workspaceId,actor);
-          if(pending) await retryApprovedSourcesV1({...pending,database:pool,actor_user_id:actor,prepareSources:prepareApprovedSources,proposeSources:proposeApprovedSources});
+          if(pending) await retryApprovedSourcesV1({...pending,database:pool,actor_user_id:actor,prepareSources:prepareApprovedSources,proposeSources:proposal=>proposeApprovedSources(proposal,request.headers.get("X-Noisia-Source-Estimate"))});
         }
       } catch { console.warn("approved_source_preparation_pending"); }
     }

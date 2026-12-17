@@ -10,6 +10,7 @@ import {
   prepareApprovedSources,
   proposeApprovedSources,
 } from "@/lib/agent-tools/approved-sources";
+import { managedSettings } from "@/lib/agent-tools/managed-transport";
 import { sourcePause } from "@/lib/agent-tools/brand-skills";
 import { ContinueAgentNotice } from "./ContinueAgentNotice";
 
@@ -38,10 +39,11 @@ async function current(slug: string, feature: Feature) {
     organization: brand.organizationId,
     brand: brand.id,
   };
+  const cents = managedSettings(feature === "questions" ? "cliente" : "fuentes").cents;
   if (feature === "questions") {
     const s = { ...scope, skill: "questions" as const };
     const pause = await clientPause(pool, s);
-    if (pause) return { pause, run: () => clientPause(pool, s, pause) };
+    if (pause) return { pause, cents, run: () => clientPause(pool, s, pause) };
     return;
   }
   const pending = await pendingSourceApproval(pool, scope.workspace, user.id);
@@ -50,13 +52,14 @@ async function current(slug: string, feature: Feature) {
   if (pause)
     return {
       pause,
+      cents,
       run: () =>
         retryApprovedSourcesV1({
           ...pending,
           database: pool,
           actor_user_id: user.id,
           prepareSources: prepareApprovedSources,
-          proposeSources: (input) => proposeApprovedSources(input, pause),
+          proposeSources: (input) => proposeApprovedSources(input, String(cents), pause),
         }),
     };
 }
@@ -66,15 +69,15 @@ async function current(slug: string, feature: Feature) {
 export async function AgentContinuation({ slug, feature }: { slug: string; feature: Feature }) {
   const observed = await current(slug, feature).catch(() => undefined);
   if (!observed) return null;
-  const { pause: expected } = observed;
+  const { pause: expected, cents } = observed;
   async function resume() {
     "use server";
     const next = await current(slug, feature);
-    if (!next || next.pause !== expected) return false;
+    if (!next || next.cents !== cents || next.pause !== expected) return false;
     await next.run();
     const remaining = await current(slug, feature);
     if (remaining?.pause === expected) return false;
     return true;
   }
-  return <ContinueAgentNotice key={digest(expected)} feature={feature} resume={resume} />;
+  return <ContinueAgentNotice key={digest(expected)} feature={feature} cents={cents} resume={resume} />;
 }

@@ -246,6 +246,7 @@ export async function brief(team, base, run) {
     .getByText(/Revision 2/)
     .first()
     .waitFor();
+  await main.getByText("If source preparation is needed, estimated cost up to USD 0.25.",{exact:true}).waitFor();
   await press(button("Mark as approved"));
   await main
     .getByText(/Approved/)
@@ -328,6 +329,9 @@ export async function listening(actor, base, run, count, team) {
   await ready(overview, "Overview", "06-overview");
   await metric();
   await press(main.locator("#ask-noisia summary"));
+  const estimate=main.locator("#ask-noisia").getByText("Estimated cost for this step up to USD 0.25.",{exact:true});
+  if(role==="team")await estimate.waitFor();
+  else assert.equal(await estimate.count(),0);
   await main.locator("#ask-noisia textarea").fill("How many mentions are in the current overview?");
   await press(button("Ask"));
   if(role!=="team"){

@@ -11,7 +11,7 @@ export type AskBrand=(request:unknown)=>Promise<Result>;
 type Filters={slug:string;start:string;end:string;country:string;focus:string;segment:string;audience?:{networks:string[];language:string;author:string}};
 const usd=(amount:number)=>"USD "+(amount/1e6).toFixed(4);
 
-export function BrandQuestions({ask,filters}:{ask:AskBrand;filters:Filters}){
+export function BrandQuestions({ask,filters,cents}:{ask:AskBrand;filters:Filters;cents?:number}){
   const t=useTranslations("BrandQuestions");
   const [open,setOpen]=useState(false);
   const [draft,setDraft]=useState("");
@@ -43,12 +43,12 @@ export function BrandQuestions({ask,filters}:{ask:AskBrand;filters:Filters}){
     <UiDisclosure id="ask-noisia" open={open} title={t("title")} onToggle={e=>{
       setOpen(e.currentTarget.open);if(!e.currentTarget.open)setDraft("");
     }}>
-      {open?<Conversation initial={draft} key={revision+JSON.stringify(filters)} ask={ask} filters={filters}/>:null}
+      {open?<Conversation cents={cents} initial={draft} key={revision+JSON.stringify(filters)} ask={ask} filters={filters}/>:null}
     </UiDisclosure>
   </UiSection></UiSheet>;
 }
 
-function Conversation({ask,filters,initial}:{ask:AskBrand;filters:Filters;initial:string}){
+function Conversation({ask,filters,initial,cents}:{cents?:number;ask:AskBrand;filters:Filters;initial:string}){
   const t=useTranslations("BrandQuestions"),language=useLocale()==="es-MX"?"es":"en";
   const id=useId();
   const [question,edit]=useState(initial);
@@ -70,6 +70,7 @@ function Conversation({ask,filters,initial}:{ask:AskBrand;filters:Filters;initia
   }
   return <UiStack as="section" label={t("title")}>
     <UiMessage author="agent">{t("intro")}</UiMessage>
+    {cents ? <UiNotice>{t("stepEstimate",{amount:(cents/100).toFixed(2)})}</UiNotice> : null}
     {turn?<UiMessage author="person">{turn.question}</UiMessage>:null}
     {waiting?<UiStep state="working" title={t("reading")}/>:null}
     {result?.answer?<AnswerCard value={result.answer}/>:null}

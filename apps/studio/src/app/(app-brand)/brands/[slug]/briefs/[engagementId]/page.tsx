@@ -9,6 +9,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 import { BrandOsProposal } from "@/components/engagements/BrandOsProposal";
+import {sourceEstimate} from "@/lib/agent-tools/approved-sources";
 import { briefEnabled } from "@/lib/agent-tools/brief-session";
 import { BriefEditor } from "@/components/engagements/BriefEditor";
 import { requireBrandSection } from "@/lib/auth/app-guards";
@@ -185,6 +186,7 @@ export default async function BrandBriefPage({
     <UiPageHeader level={1} title={engagement.title} context={briefs(`templates.${template.key}.title`)}
       secondary={<UiLinkButton href={appBrandPath(slug,"briefs")}>{t("editor.back")}</UiLinkButton>}/>
       <BriefEditor
+        sourceCents={canStart && session.appUser.userType==="noisia_internal" ? await sourceEstimate(brand.organizationId) : undefined}
         related={related}
         shareHref={briefEnabled() && engagement.status!=="archived"?`/brief-review/${engagement.id}`:undefined}
         answers={latest?.answers ?? {}}

@@ -57,3 +57,7 @@ La siguiente sesión de equipo busca un vínculo incompleto por la reserva origi
 La aprobación de una pregunta del cliente se ofrece al equipo con permiso de proceso desde Resumen aunque Estudios esté apagado. La concesión queda ligada a la función, al hilo y a la pausa mostrada. El lector puede volver a pedir su pregunta, pero nunca ampliar el presupuesto por sí mismo. El aviso de Estudios sólo consulta sus propias sesiones.
 
 En Importaciones el operador puede continuar una preparación de fuentes pausada. Se comprueba otra vez el encargo vigente, la revisión, el actor y el permiso de procesamiento. Abrir la pantalla no crea sesiones ni memorias y un reintento automático no puede ampliar el tope. El recorrido simula ambos límites y sólo acepta una ampliación por sesión.
+
+### Estimación del paso antes del envío
+
+En el brief y al configurar una importación se muestra al operador el máximo estimado del paso de Fuentes si puede procesar. Si la estimación falta o cambió, la aprobación y la configuración manual se conservan y se omite el paso opcional. El servidor compara la cifra con la configuración vigente y sigue verificando capacidades y revisión. Se muestra también la estimación al equipo al preguntar o liberar una pausa. El cliente no recibe la cifra. El importe mostrado es la asignación conservadora de un paso. El costo observado procede del recibo.
