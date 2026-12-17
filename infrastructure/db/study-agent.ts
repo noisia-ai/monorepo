@@ -10,10 +10,11 @@ import type { PublicationScope } from "./study-publication";
 import { authorized } from "./study-revisions";
 import { businessFeature } from "./noisia-features";
 import { signalListeningInternalsV1 as listening } from "./signal-listening-configuration";
+import { approvedSourceContext } from "./agent-sources";
 import { surveyComparison } from "./agent-survey-batches";
 
 type Database = Pick<Pool, "connect" | "query">;
-type Scope = PublicationScope & { linkDigest?: string;skill?:"questions"|"connectors" };
+type Scope = PublicationScope & { linkDigest?: string;skill?:"questions"|"connectors"; source?: {engagement:string;revision:number} };
 
 async function scoped<T>(pool: Database, s: Scope, run: (db: PoolClient) => Promise<T>) {
   const db = await pool.connect();
@@ -21,6 +22,8 @@ async function scoped<T>(pool: Database, s: Scope, run: (db: PoolClient) => Prom
     await db.query("BEGIN");
     if (!(await authorized(db, s)) || !(await businessFeature(db, s.skill??"studies", s.organization)))
       throw Error("study_forbidden");
+    if (s.skill === "connectors" && (!s.team || !s.source || !(await authorized(db,s,true))))
+      throw Error("source_access_denied");
     if (!s.team && s.skill!=="questions") {
       const allowed = await db.query(
         `SELECT FROM study_example_links l
@@ -62,6 +65,20 @@ export function studyJournal(pool: Database, s: Scope, thread: string) {
       }),
     save: (revision: string, data: unknown, remote: string | null) =>
       scoped(pool, s, async (db) => {
+        if (s.skill === "connectors" && s.source) {
+          // The approval row serializes contenders, including two different
+          // operators. Keep this claim beyond the seven-day session lifetime.
+          const approval = await approvedSourceContext(db, { ...s.source, brand:s.brand, actor:s.actor });
+          if (!approval || approval.workspace !== s.workspace || approval.organization !== s.organization)
+            throw Error("source_approval_changed");
+          if (revision === "0") {
+            const claim = await db.query(`UPDATE onboarding_agent_sessions
+              SET journal=jsonb_set(journal,'{sourceClaim}',to_jsonb($2::int)), revision=revision+1
+              WHERE conversation_id=$1 AND (journal->>'sourceClaim')::int IS DISTINCT FROM $2::int`,
+              [approval.conversation,s.source.revision]);
+            if (!claim.rowCount) throw Error("source_already_claimed");
+          }
+        }
         const row = (
           await db.query(
             `INSERT INTO study_agent_sessions AS j

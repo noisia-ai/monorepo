@@ -22,7 +22,8 @@ export function onboardingJournal(db: Pick<Pool, "query">, { conversation, owner
       const row = (await db.query(`WITH allowed AS (${scope} FOR UPDATE OF c)
         INSERT INTO onboarding_agent_sessions AS s(conversation_id,revision,journal,remote_id)
         SELECT id,1,$4::jsonb,$5 FROM allowed
-        ON CONFLICT(conversation_id) DO UPDATE SET revision=s.revision+1,journal=(excluded.journal-'sharedBrief'-'preparedSources') ||
+        ON CONFLICT(conversation_id) DO UPDATE SET revision=s.revision+1,journal=(excluded.journal-'sharedBrief'-'preparedSources'-'sourceClaim') ||
+         CASE WHEN s.journal ? 'sourceClaim' THEN jsonb_build_object('sourceClaim',s.journal->'sourceClaim') ELSE '{}'::jsonb END ||
          CASE WHEN s.journal ? 'preparedSources' THEN jsonb_build_object('preparedSources',s.journal->'preparedSources') ELSE '{}'::jsonb END ||
          CASE WHEN s.journal ? 'sharedBrief' THEN jsonb_build_object('sharedBrief',s.journal->'sharedBrief') ELSE '{}'::jsonb END,
          remote_id=excluded.remote_id, updated_at=clock_timestamp()

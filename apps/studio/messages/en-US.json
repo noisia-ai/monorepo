@@ -6914,6 +6914,8 @@
     "sourceEstimate": "If source preparation is needed, estimated cost up to USD {amount}.",
     "stepEstimate": "Estimated cost for this step up to USD {amount}.",
     "clientPause": "A client question is paused.",
+    "sourceEmpty": "No sources were proposed for this brief.",
+    "sourceRetry": "Try again",
     "sourcePause": "Preparing sources from the approved brief is paused.",
     "topicLink": "Explore topic",
     "title": "Ask about this brand",

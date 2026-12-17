@@ -79,5 +79,5 @@ export async function AgentContinuation({ slug, feature }: { slug: string; featu
     if (remaining?.pause === expected) return false;
     return true;
   }
-  return <ContinueAgentNotice key={digest(expected)} feature={feature} cents={cents} resume={resume} />;
+  return <ContinueAgentNotice key={digest(expected)} retry={expected.startsWith("retry:")} feature={feature} cents={cents} resume={resume} />;
 }
