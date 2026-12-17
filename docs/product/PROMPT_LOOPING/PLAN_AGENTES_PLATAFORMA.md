@@ -41,3 +41,9 @@ El servidor verifica la publicación antes de agregar el adaptador de lectura en
 ### Recibos por pregunta
 
 El proveedor acumula el cargo en la sesión. Al reservar se guarda el saldo inicial para restarlo al terminar, también si hubo una pausa. Si el saldo inicial falta o el final retrocede, se omite la cifra en pantalla y se conserva el recibo de la sesión. El recorrido pide dos lecturas consecutivas y comprueba que el equipo ve uno y dos centavos con tres acumulados, y que el cliente no recibe esa línea.
+
+### Frontera del contenedor
+
+El SDK permite omitir la decisión en eventos antiguos. Las sesiones nuevas usan herramientas asíncronas y sólo ejecutan llamadas personalizadas con permiso explícito. Una solicitud de autorización recibe una denegación automática si no corresponde a una operación de archivo admitida. Si faltan las opciones de red de MCP o de gestores de paquetes, se rechaza la sesión antes de adjuntar archivos. Se retira la marca de codificación inicial del CSV para que Python vea el mismo encabezado que validó Studio.
+
+Se reprodujeron los tres fallos antes de corregirlos. Se recorrieron los 144 planes simulados de la ficha 82 contra los seis catálogos mediante el transporte. Los planes futuros siguen en el arnés y las herramientas ausentes se excluyen del despacho. El recorrido con PostgreSQL verifica por separado las herramientas reales, las concesiones y los efectos.

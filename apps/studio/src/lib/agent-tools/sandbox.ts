@@ -35,7 +35,7 @@ export function sandboxPermission(name: string, input: unknown, attached: boolea
 export async function mountSurvey(client: Anthropic, csv: string) {
   surveyFile(csv);
   const upload = await client.beta.files.upload({
-    file: new File([csv], "survey.csv", { type: "text/csv" }),
+    file: new File([csv.replace(/^\uFEFF/u, "")], "survey.csv", { type: "text/csv" }),
   });
   return { type: "file" as const, file_id: upload.id, mount_path: "/survey.csv" };
 }

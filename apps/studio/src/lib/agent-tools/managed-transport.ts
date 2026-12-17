@@ -55,9 +55,11 @@ export function sessionSpec(
 function project(event: BetaManagedAgentsStreamSessionEvents): RemoteEvent | undefined {
   switch (event.type) {
     case "agent.custom_tool_use":
-      if (event.evaluated_permission === "deny") return;
       if (event.evaluated_permission === "ask")
         return { kind: "tool", id: event.id, name: "custom", input: {}, native: true };
+      // Async sessions carry an explicit decision. A legacy event without
+      // one is not authority to run a tool, including on history replay.
+      if (event.evaluated_permission !== "allow") return;
 
       return {
         kind: "tool",
@@ -127,9 +129,10 @@ export function managedTransport(
       if (
         config.type !== "cloud" ||
         config.networking.type !== "limited" ||
+        !Array.isArray(config.networking.allowed_hosts) ||
         config.networking.allowed_hosts.length ||
-        config.networking.allow_mcp_servers ||
-        config.networking.allow_package_managers
+        config.networking.allow_mcp_servers !== false ||
+        config.networking.allow_package_managers !== false
       )
         throw Error("environment_not_isolated");
       const extra = attach ? await attach() : [];
