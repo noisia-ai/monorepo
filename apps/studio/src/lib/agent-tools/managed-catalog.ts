@@ -52,7 +52,15 @@ export type ManagedContext = {
   context(cap: number, key: string, revision: number): Promise<unknown>;
   persist(before: Draft, next: Draft, key: string, sources: Record<string, string>): Promise<void>;
 };
+export function studyTools(actor:Actor):CustomTool[]{
+  return catalog(actor).filter(t=>t.nombre.startsWith("estudio.")).map(t=>({
+    name:wire(t.nombre),description:t.title,type:"custom",
+    input_schema:{...zodToJsonSchema(t.entrada,{$refStrategy:"none"}),type:"object"}
+  }));
+}
+
 export type ToolMemory = {
+  study?:import("./study-service").StudyMemory;
   suggestions?: z.infer<typeof suggestion>[];
   gaps?: Draft["gaps"];
   quote?: { paso: Step; cap: number; scope: string; revision?: number; until: number };

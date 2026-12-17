@@ -6802,6 +6802,35 @@
     }
   },
   "StudyExample": {
+    "chat": {
+      "title": "Ask Noisia about this study",
+      "team": "Start with the brand brief, or ask me to find an existing study. I’ll show an estimate before each paid step.",
+      "client": "Ask what the study concluded or open a chapter.",
+      "budget": "Session limit · USD {amount}",
+      "unavailable": "I couldn’t complete that request. Check the revision and try one change at a time.",
+      "paused": "Session paused. Continue to add another session allowance.",
+      "resume": "Continue",
+      "revision": "Revision {n}",
+      "copy": "Copy recipient link",
+      "copied": "Recipient link copied",
+      "clipboard": "Allow clipboard access to copy the link.",
+      "busy": "Checking the study",
+      "label": "Message Noisia",
+      "send": "Send message",
+      "steps": {
+        "preparar": "Prepare study",
+        "ejecutar": "Study run",
+        "componer": "Write study",
+        "renderizar": "Preview",
+        "publicar": "Publish",
+        "titular": "Suggest a title",
+        "verificar": "Check figures and sources",
+        "verbatims": "Find exact quotes",
+        "versionar": "Save revision",
+        "compartir": "Recipient access",
+        "leer": "Read published study"
+      }
+    },
     "finding": "Chapter {n} finding",
     "question": "Brief question for chapter {n}",
     "refused": "The writing request was refused before billing. Reopen the study to try again.",

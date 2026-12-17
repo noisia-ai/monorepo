@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { SurveyBatch, SurveyScope, SurveyStore } from "@noisia/db/agent-survey-batches";
-import { canAccessSignalWorkspace } from "@/lib/data-os/signal-workspace";
+import { canAccessSignalWorkspace } from "../data-os/signal-workspace";
 import { check, digest, list, name, tool, type Actor, type Context, type Grant } from "./contract";
 import { surveyFile } from "./survey-file";
 

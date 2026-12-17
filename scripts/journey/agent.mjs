@@ -1,3 +1,4 @@
+import { studyPeer } from "./study-peer.mjs";
 import { randomUUID } from "node:crypto";
 
 // A scripted peer for the real session transport, journal, registry and tools.
@@ -9,9 +10,11 @@ export default class Agent {
       retrieve: async () => ({ config: { type: "cloud", networking: { type: "limited", allowed_hosts: [] } } }),
     },
     sessions: {
-      create: async () => {
+      create: async (spec) => {
         const key = id();
-        sessions.set(key, []);
+        const log=[];
+        if(spec.agent.tools.some(t=>t.name.startsWith("estudio__")))log.study=studyPeer(spec);
+        sessions.set(key,log);
         return { id: key };
       },
       retrieve: async () => ({ usage: { list_cost: { amount: "1" } } }),
@@ -21,7 +24,14 @@ export default class Agent {
           const log = sessions.get(key);
           const message = { ...event, id: id() };
           log.push(message);
-          if (event.type === "user.message") {
+          if (log.study) {
+            try { log.study(log, event); }
+            catch (error) {
+              console.warn("Synthetic study session", error.name, error.message.slice(0, 140));
+              throw error;
+            }
+          }
+          else if (event.type === "user.message") {
             const input = JSON.parse(event.content[0].text);
             log.push({
               id: id(),

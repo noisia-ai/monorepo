@@ -21,3 +21,13 @@ El servidor autoriza al actor y comprueba el envío humano para publicar, compar
 ## Resultado y retrospectiva
 
 Se registran las pruebas y los SHA de entrega en el traspaso al auditor. Los límites de esta tanda excluyen contrastes privados, imágenes y clips, llamadas pagadas, entornos remotos y aplicación manual de migraciones.
+
+### Entrega por pasos
+
+El #624 conserva web y PDF y el #625 aporta memoria, revisiones, comparativa y redacción parcial. Ambos pasaron CI. El tercer cambio reúne ambos con las once herramientas, el chat y la prueba de recorrido. La misma clave `estudio.leer` ya servía informes de Ask Noisia. El permiso entregado por el servidor selecciona el contrato aplicable.
+
+### Encendido por el auditor
+
+Tras 0335 y 0336 aplicar 0337 y verificar aislamiento de sesiones y privilegios. Habilitar la función studies de la organización y configurar el agente gestionado aislado sin red con `NOISIA_AGENT_ID`, `NOISIA_AGENT_VERSION`, `NOISIA_AGENT_ENVIRONMENT_ID`, `NOISIA_AGENT_MODEL`, `NOISIA_AGENT_BUDGET_CENTS` y `ANTHROPIC_API_KEY` de servidor. Mantener los workers, los topes y las tarifas de escritura del estudio en línea. Validar Chromium, fuentes y el kit de render. Activar `NOISIA_AGENT_TOOLS_ENABLED`, `NOISIA_AGENT_ENABLED` y al final `NOISIA_AGENT_STUDIES_ENABLED`. Para retirar sólo el chat de estudio apagar la última.
+
+En Estudios en línea, pedir el estudio con el nombre del brief y el sujeto. Tras ver cada precio, enviar «Inicia el estudio», «Continúa» o «Mide el plan» según el estado. Pedir la cotización de escritura y después «Escribe el borrador». Probar «Cambia el título del capítulo 2 a Entrega a tiempo», «Usa el tema de la marca» y «Agrega la encuesta al capítulo 2». La comparación requiere una única encuesta lista con puntuación. Revisar la vista previa y pedir «Publica la revisión 4» usando el número actual. «Comparte la revisión 4 con lectora@example.invalid» genera un enlace individual, sin envío de correo. «Revoca la revisión 4 a lectora@example.invalid» lo invalida. Un lector sólo recibe texto de la edición vigente para su enlace, incluso si el modelo propone otra cosa.

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { canCreateBrandOrTheme, getUserType, normalizeRole } from "@/lib/auth/roles";
 import { clientBrandCreationDecisionV1 } from "@/lib/auth/client-brand-self-service";
 import { check, digest, messages, Refusal, type Actor, type Draft, type Grant } from "./contract";
+import { studies, studyAccess } from "./studies";
 import { surveys } from "./surveys";
 import { reads } from "./material";
 import { authorizeReview, reviews } from "./reviews";
@@ -9,7 +10,7 @@ import { allowedQueryActor, queries } from "./query";
 import { insights, enabled as insightsEnabled } from "./insights/tools";
 import { editorial } from "./editorial";
 
-const registry = Object.freeze({ ...insights, ...queries, ...surveys, ...reads, ...editorial, ...reviews });
+const registry = Object.freeze({ ...insights, ...studies, ...queries, ...surveys, ...reads, ...editorial, ...reviews });
 type Tool = keyof typeof registry;
 const names = Object.keys(registry) as [Tool, ...Tool[]];
 const call = z.object({ herramienta: z.enum(names), entrada: z.unknown() }).strict();
@@ -23,7 +24,7 @@ type Receipt = { link?: string; huella: string; permiso: string; microUsd: 0; re
 
 export const toolsEnabled = () => typeof window === "undefined" && process.env.NOISIA_AGENT_TOOLS_ENABLED === "true";
 export function catalog(actor?: Actor) {
-  return toolsEnabled() ? names.filter(n => (!Object.hasOwn(insights,n) || insightsEnabled()) && (n !== "consulta.ejecutar" || allowedQueryActor(actor))).map(nombre => {
+  return toolsEnabled() ? names.filter(n => (!Object.hasOwn(studies,n)||studyAccess(actor,n)) && (n==="estudio.leer" || !Object.hasOwn(insights,n) || insightsEnabled()) && (n !== "consulta.ejecutar" || allowedQueryActor(actor))).map(nombre => {
     const { title, permission, event, writes, entrada, conciso, detallado, costMicroUsd } = registry[nombre];
     return { nombre, title, permission, event, writes, entrada, conciso, detallado, costMicroUsd };
   }) : [];
@@ -36,6 +37,7 @@ export function authorize(actor: Actor, grant: Grant | null, draft: Draft, tool:
   const spec = registry[tool];
   check(actor.status === "active" && role && getUserType(role) === actor.userType && grant &&
     grant.thread === draft.thread && grant.actorId === actor.id && grant.organizationId === draft.organizationId, "sin_acceso");
+  if (Object.hasOwn(studies,tool) && !(tool==="estudio.leer" && grant.insight && !grant.study)) check(grant.study && studyAccess(actor,tool),"sin_acceso");
   if (tool === "consulta.ejecutar") check(allowedQueryActor(actor), "sin_acceso");
   if (actor.userType === "client") {
     check(actor.organizationId === draft.organizationId && grant.shared, "sin_acceso");
@@ -64,13 +66,16 @@ export function toolConversation(draft: Draft, server: Server) {
       const grant = await server.access(actor, draft.thread);
       authorize(actor, grant, draft, herramienta);
       authorizeReview(actor, grant, draft, herramienta);
-      const spec = registry[herramienta];
+      // Ask Noisia already uses this name for the typed report reader.
+      // The grant (never a model argument) selects its distinct schema.
+      const spec = herramienta==="estudio.leer" && grant.insight && !grant.study
+        ? insights["estudio.leer"] : registry[herramienta];
       const parsed = spec.entrada.parse(entrada);
       const insight = Object.hasOwn(insights,herramienta);
       const survey = !insight && herramienta.startsWith("datos.");
       const key = digest([draft.thread, actor.id, z.string().trim().min(1).max(200).parse(eventKey), herramienta]);
       const permiso = digest([actor.id, actor.primaryRole, actor.userType, actor.organizationId, grant.epoch, grant.review?.brand, grant.review?.link, grant.materials.map(m => [m.title, m.version, m.mayQuote]), grant.directory]);
-      const query = insight || herramienta === "consulta.ejecutar";
+      const query = Object.hasOwn(studies,herramienta) || insight || herramienta === "consulta.ejecutar";
       const huella = digest(survey ? [grant.survey?.workspace, grant.survey?.brand, parsed]
         : query ? [draft.monitoring, grant.query?.workspace, grant.query?.brand, parsed] : parsed);
       const saved = ledger.get(key);

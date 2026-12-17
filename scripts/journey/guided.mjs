@@ -51,7 +51,7 @@ async function agent({schema,payload,author}){
   return {output,model,usage:{input_tokens:1000,output_tokens:400}};
 }
 
-async function drain(database,id,until){
+export async function drain(database,id,until){
   for(let turn=0;turn<32;turn++){
     const study=await claimSignalStudyV1(database,id);
     assert.ok(study);

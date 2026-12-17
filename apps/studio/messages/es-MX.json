@@ -6802,6 +6802,35 @@
     }
   },
   "StudyExample": {
+    "chat": {
+      "title": "Pregúntale a Noisia sobre este estudio",
+      "team": "Empieza con el brief de la marca o pídeme un estudio existente. Te mostraré la estimación antes de cada paso de pago.",
+      "client": "Pregunta qué concluyó el estudio o abre un capítulo.",
+      "budget": "Tope de sesión · USD {amount}",
+      "unavailable": "No pude completar la solicitud. Revisa la versión y pide un cambio a la vez.",
+      "paused": "Sesión en pausa. Continúa para añadir otro tramo.",
+      "resume": "Continuar",
+      "revision": "Revisión {n}",
+      "copy": "Copiar enlace del destinatario",
+      "copied": "Enlace del destinatario copiado",
+      "clipboard": "Permite el acceso al portapapeles para copiar el enlace.",
+      "busy": "Revisando el estudio",
+      "label": "Mensaje para Noisia",
+      "send": "Enviar mensaje",
+      "steps": {
+        "preparar": "Preparar estudio",
+        "ejecutar": "Ejecución del estudio",
+        "componer": "Redactar estudio",
+        "renderizar": "Vista previa",
+        "publicar": "Publicar",
+        "titular": "Proponer título",
+        "verificar": "Verificar cifras y fuentes",
+        "verbatims": "Buscar citas literales",
+        "versionar": "Guardar revisión",
+        "compartir": "Acceso del destinatario",
+        "leer": "Leer estudio publicado"
+      }
+    },
     "finding": "Hallazgo del capítulo {n}",
     "question": "Pregunta del brief para el capítulo {n}",
     "refused": "El proveedor rechazó la solicitud sin cobrar. Vuelve a abrir el estudio para reintentar.",

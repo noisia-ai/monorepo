@@ -1,6 +1,6 @@
 import {createRequire} from "node:module";
 import {resolve} from "node:path";
-import {readFile} from "node:fs/promises";
+import {readFile,writeFile} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import {reconcileStudyDispatch} from "../../infrastructure/db/signal-study.ts";
@@ -146,6 +146,7 @@ export async function publish(team,db,scope,study){
   await snap("07-child");
   if(firstPublication){
     firstPublication=false;
+    await writeFile(resolve(process.argv[2],"simulate-print-failure"),"");
     const paid=await jobs();
     for(const [i,message] of [/Chromium could not start/,/editable presentation is pending/].entries()){
       await press(button("Publish revision"));

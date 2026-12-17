@@ -41,6 +41,7 @@ if (process.argv[2] === "start") {
   const launch = chromium.launch.bind(chromium);
   let attempts = 0;
   chromium.launch = async (options) => {
+    if(!require("node:fs").existsSync("simulate-print-failure"))return launch(options);
     if (++attempts === 1) throw Error("synthetic_missing_browser");
     chromium.launch = launch;
     const browser = await launch(options);
