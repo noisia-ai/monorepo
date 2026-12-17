@@ -9,8 +9,6 @@ export const studyCreateInputSchemaV1 = z.object({
     competitors: z.array(text(80)).max(20), alternatives: z.array(text(80)).max(20), conventional_category: text(240).optional(),
   }).strict(),
   period: z.object({ start_at: z.string().datetime({ offset: true }), end_at: z.string().datetime({ offset: true }) }).strict().nullable().optional(),
-  /** Nobody types it: the server sets the ceiling. Kept for a caller that names one. */
-  cap_micro_usd: z.number().int().positive().max(200_000_000).optional(),
   /** The study's own lexicon, for a study that is not about the category the brand listens to. */
   lexicon_terms: z.array(text(80)).min(1).max(400).optional(),
   /** The brief this study starts from, and the revision of it that was read. Recorded with the study; it changes nothing of how the study runs. */

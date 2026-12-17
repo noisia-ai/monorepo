@@ -99,6 +99,19 @@ export async function guided(db,team,base,engagement,run){
   const body=response.request().postDataJSON();
   assert.ok(body.guided && body.book_estimate>0);
   await page.waitForURL("**/studies/runs");
+  assert.ok(!Object.hasOwn(body,"cap_micro_usd"));
+  const forged=await page.request.post(response.url(),{data:{...body,cap_micro_usd:200000000,idempotency_key:randomUUID()}});
+  assert.equal(forged.status(),422);
+  const paused=await drain(db,id,"paused");
+  assert.equal(paused.error_code,"study_cap_reached");
+  assert.equal(paused.cap_micro_usd,1);
+  assert.equal(paused.spent_micro_usd,0);
+  await visit(path+"/runs","Runs","07-paused");
+  await page.getByText(/Paused: it reached/).first().waitFor();
+  await snap("07-paused");
+  const resume=await page.request.post(response.url()+"/"+id,{data:{action:"continue",idempotency_key:randomUUID()}});
+  assert.equal(resume.status(),202);
+  assert.equal((await resume.json()).continued,true);
   const plan=await drain(db,id,"plan_ready");
   assert.equal(plan.state.agent_plan.motives.length,2);
   await visit(path+"/runs","Runs","07-plan");
@@ -115,14 +128,6 @@ export async function guided(db,team,base,engagement,run){
   assert.equal(result.state.answers.post_layers_a.model,"claude-sonnet-4-6");
   assert.ok(result.spent_micro_usd>0 && result.spent_micro_usd<=result.cap_micro_usd);
 
-  // A separate, intentionally tiny allowance must stop before dispatch.
-  const tiny=await page.request.post(response.url(),{data:{...body,engagement:undefined,name:"Ceiling",cap_micro_usd:1,idempotency_key:randomUUID()}});
-  assert.equal(tiny.status(),202);
-  const paused=await drain(db,(await tiny.json()).study_id,"paused");
-  assert.equal(paused.error_code,"study_cap_reached");
-  assert.equal(paused.spent_micro_usd,0);
   await visit(path+"/runs","Runs","07-finished");
-  await page.getByText(/Paused: it reached/).first().waitFor();
-  await snap("07-paused");
   return result;
 }

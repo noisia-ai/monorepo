@@ -3,7 +3,7 @@ import {getLocale} from "next-intl/server";
 import {deliverStudy} from "@/lib/study-preview/delivery";
 import {requireBrandSection} from "@/lib/auth/app-guards";
 import {canApproveAnalysis} from "@/lib/auth/roles";
-import {command} from "@/lib/study-preview/publication";
+import {command,reportStudyFailure} from "@/lib/study-preview/publication";
 import {OnlineStudy} from "@/components/OnlineStudy";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +25,7 @@ export default async function Page({params}:{params:Promise<{slug:string}>}){
     const actor=await scope(slug);
     try{
       return await deliverStudy(actor,input.data,await getLocale()==="es-MX"?"es-MX":"en-US");
-    }catch{return null;}
+    }catch(error){return reportStudyFailure(error,input.data.op,actor.team);}
   }
   return <OnlineStudy key={slug} team={team} act={act}/>;
 }

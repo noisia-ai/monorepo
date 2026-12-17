@@ -16,6 +16,8 @@ function command(dir, port, args) {
     PATH: process.env.PATH,
     HOME: dir,
     PLAYWRIGHT_BROWSERS_PATH:process.env.PLAYWRIGHT_BROWSERS_PATH??join(process.env.HOME,".cache/ms-playwright"),
+    NOISIA_STUDY_CAP_MICRO_USD:"1",
+    NOISIA_STUDY_XL_CAP_MICRO_USD:"1",
     NOISIA_STUDY_XL_INPUT_USD_PER_MTOK:"5",
     NOISIA_STUDY_XL_OUTPUT_USD_PER_MTOK:"25",
     NEXT_TELEMETRY_DISABLED: "1",

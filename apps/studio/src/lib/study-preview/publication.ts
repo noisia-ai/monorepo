@@ -13,7 +13,7 @@ const parent={study,revision:z.string().uuid()};
 export const command=z.discriminatedUnion("op",[
   z.object({op:z.literal("read"),token:z.string().regex(/^[\w-]{43}$/u).optional()}).strict(),
   z.object({op:z.literal("select"),study}).strict(),
-  z.object({op:z.literal("write"),study,offer:z.string().regex(/^[a-f0-9]{64}$/u)}).strict(),
+  z.object({op:z.literal("write"),study,resume:z.boolean(),offer:z.string().regex(/^[a-f0-9]{64}$/u)}).strict(),
   z.object({op:z.literal("edit"),...parent,changes:editSchema}).strict(),
   z.object({op:z.literal("publish"),...parent}).strict(),
   z.object({op:z.literal("download"),token:token.optional()}).strict(),
@@ -56,6 +56,19 @@ export type Reader=Extract<NonNullable<ReturnType<typeof present>>,{kind:"reader
 export type StudyView=ReturnType<typeof present>
  | {kind:"catalog";studies:{id:string;name:string}[]}
  | {kind:"offer";study:string;offer:string;estimate:number;paused:boolean}
- | {kind:"preview";study:string;revision:string;number:number;changes:import("./author").Edit;reader:Reader}
- | {kind:"unavailable";reason:"insufficient"|"reserved"|"configuration"|"changed"|"invalid"}
+ | {kind:"preview";study:string;revision:string;number:number;questions:string[];changes:import("./author").Edit;reader:Reader}
+ | {kind:"unavailable";reason:"refused"|"unknown"|"hardLimit"|"insufficient"|"reserved"|"configuration"|"changed"|"invalid"}
+ | {kind:"failure";reason:StudyFailure}
  | {kind:"download";file:string};
+
+export type StudyFailure="chromium"|"printError"|"conflict"|"database"|"invalidEdit"|"service";
+export function reportStudyFailure(error:unknown,op:StudyCommand["op"],team:boolean){
+  const code=typeof error==="object" && error!==null && "code" in error?String(error.code):"";
+  const reason:StudyFailure=error instanceof Error && error.message==="chromium_unavailable"?"chromium":
+    error instanceof Error && error.message==="invalid_print"?"printError":
+    code==="23505"?"conflict":/^(?:[0-9A-Z]{5}|ECONNREFUSED|ETIMEDOUT|ECONNRESET)$/.test(code)?"database":
+    op==="edit" && (error instanceof z.ZodError || (error instanceof Error && ["unsupported_finding","private_prose","duplicate_reading"].includes(error.message)))?"invalidEdit":"service";
+  // Only fixed categories. Never serialize messages, provider bodies, SQL or identifiers.
+  console.error("study_action",op,reason);
+  return team?{kind:"failure" as const,reason}:null;
+}

@@ -53,15 +53,15 @@ test("a correction of the map is one of three operations, with or without the re
 test("a study is created with its subject; its ceiling is the server's to set", () => {
   const subject = { kind: "category", name: "sparkling water", category: "sparkling water", own_brand: "Brand One", competitors: ["Brand Two"], alternatives: [] };
   const key = "00000000-0000-4000-8000-000000000001";
-  assert.equal(studyCreateInputSchemaV1.safeParse(mfpIntent({ name: "T&B", subject, cap_micro_usd: 6_000_000 }, "POST", key).body).success, true);
-  assert.equal(studyCreateInputSchemaV1.safeParse({ name: "T&B", subject, cap_micro_usd: 6_000_000 }).success, false, "a study without a request key could be created twice");
-  // The form sends no ceiling, and there is no least amount for a caller that names one.
+  assert.equal(studyCreateInputSchemaV1.safeParse(mfpIntent({ name: "T&B", subject, cap_micro_usd: 6_000_000 }, "POST", key).body).success, false);
+  assert.equal(studyCreateInputSchemaV1.safeParse({ name: "T&B", subject }).success, false, "a study without a request key could be created twice");
+  // No client, including a scripted one, can set the ceiling.
   assert.equal(studyCreateInputSchemaV1.safeParse(mfpIntent({ name: "T&B", subject }, "POST", key).body).success, true);
-  assert.equal(studyCreateInputSchemaV1.safeParse({ name: "T&B", subject, cap_micro_usd: 5_999_999, idempotency_key: key }).success, true);
-  assert.equal(studyCreateInputSchemaV1.safeParse({ name: "T&B", subject: { ...subject, kind: "other" }, cap_micro_usd: 6_000_000, idempotency_key: key }).success, false);
+  assert.equal(studyCreateInputSchemaV1.safeParse({ name: "T&B", subject, cap_micro_usd: 5_999_999, idempotency_key: key }).success, false);
+  assert.equal(studyCreateInputSchemaV1.safeParse({ name: "T&B", subject: { ...subject, kind: "other" }, idempotency_key: key }).success, false);
   // Studio does not name the countries of a study: they are the brand's, so a market that is not the brand's still stops it.
   // Naming them is an operator's choice; a form that filled the field would switch that stop off without anyone choosing it.
-  assert.equal(studyCreateInputSchemaV1.safeParse({ name: "T&B", subject, cap_micro_usd: 6_000_000, idempotency_key: key, countries: ["NZ"] }).success, false);
+  assert.equal(studyCreateInputSchemaV1.safeParse({ name: "T&B", subject, idempotency_key: key, countries: ["NZ"] }).success, false);
   assert.deepEqual(studyNamesFromTextV1(" Brand Two\nBrand Three, Brand Two;\n\n"), ["Brand Two", "Brand Three"]);
   assert.equal(studyPromotionInputSchemaV1.safeParse(mfpIntent({ motive_keys: ["price"] }, "POST", key).body).success, true);
   assert.equal(studyPromotionInputSchemaV1.safeParse({ motive_keys: [] }).success, false);

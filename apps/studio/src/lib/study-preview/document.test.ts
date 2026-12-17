@@ -164,3 +164,21 @@ test("the shared step persists dispatch first, separates HTTP refusals, lost con
     assert.deepEqual(events,["sent","send",expected]);
   }
 });
+
+test("missing Chromium and database failures have actionable, redacted team-only diagnostics",async()=>{
+  const {printStudy}=await import("./pdf");
+  const {reportStudyFailure}=await import("./publication");
+  const logs:unknown[]=[];
+  const log=console.error;
+  try{
+    console.error=(...args)=>{logs.push(args);};
+    const unavailable=await printStudy({} as never,{launch:async()=>{throw Error("private secret");}}).catch(e=>e);
+    for(const [error,reason] of [[unavailable,"chromium"],[{code:"23505",detail:"private"},"conflict"],
+      [{code:"42P01",message:"private"},"database"],[Error("private"),"service"]] as const){
+      assert.deepEqual(reportStudyFailure(error,"publish",true),{kind:"failure",reason});
+      assert.equal(reportStudyFailure(error,"read",false),null);
+    }
+    assert.equal(logs.length,8);
+    assert.doesNotMatch(JSON.stringify(logs),/private|secret|42P01/u);
+  }finally{console.error=log;}
+});

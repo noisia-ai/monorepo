@@ -4,9 +4,9 @@ import type {Reader} from "./publication";
 
 // Only print a sealed, server-compiled document. No client HTML, URLs,
 // session cookies, storage credentials or provider environment in the browser.
-export async function printStudy(reader:Reader){
-  const browser=await chromium.launch({headless:true,env:{LANG:"en_US.UTF-8"},
-    args:["--disable-background-networking","--disable-dev-shm-usage"]});
+export async function printStudy(reader:Reader,engine:Pick<typeof chromium,"launch">=chromium){
+  const browser=await engine.launch({headless:true,env:{LANG:"en_US.UTF-8"},
+    args:["--disable-background-networking","--disable-dev-shm-usage"]}).catch(()=>{throw Error("chromium_unavailable");});
   try{
     const page=await browser.newPage({viewport:{width:1920,height:1080},serviceWorkers:"block",offline:true});
     await page.route("**/*",r=>r.abort());
@@ -23,5 +23,5 @@ export async function printStudy(reader:Reader){
     if(pdf.totalPages!==count || reader.pages.some((p,i)=>!normalize(pdf.text[i]??"").includes(normalize(p.title))))
       throw Error("invalid_print");
     return bytes;
-  }finally{await browser.close();}
+  }catch{throw Error("invalid_print");}finally{await browser.close();}
 }

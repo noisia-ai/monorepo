@@ -56,7 +56,9 @@ export async function POST(request: Request, context: Context) {
     if (guided && !await featureEnabled("studies",resolved.organization)) return topicResponse({error:"study_unavailable"},404);
     if (guided && book_estimate !== studyBookEstimate(recipe,process.env).total)
       return topicResponse({error:"study_quote_changed"},409);
+    const ceiling=process.env.NOISIA_STUDY_CAP_MICRO_USD;
     const created = await requestSignalStudyV1({ ...resolved.access, ...options,
+      ...(ceiling===undefined?{}:{cap_micro_usd:Number(ceiling)}),
       ...(guided ? {template:{...recipe,author:{...recipe.author,...(brief?.context?{brief:brief.context}:{})}}}:{} ) });
     const linked = brief ? await linkStudyToBrandEngagementV1({ ...brief.scope, study_id: created.study_id, brief_revision: brief.revision })
       .then(() => true, () => false) : null;

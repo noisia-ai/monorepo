@@ -2,7 +2,8 @@
 
 import {useEffect,useState} from "react";
 import {useTranslations} from "next-intl";
-import type {StudyCommand,StudyView} from "@/lib/study-preview/publication";
+import {UiSelectField} from "./ui/primitives/inputs";
+import type {StudyCommand,StudyView,StudyFailure} from "@/lib/study-preview/publication";
 import {UiPage} from "./ui/primitives/surfaces";
 import {UiSheet,UiSection,UiStack} from "./ui/UiSheet";
 import {UiField,UiTextInput,UiLabeledInput,UiSwitch} from "./ui/UiField";
@@ -19,7 +20,7 @@ export function OnlineStudy({team,act}:{team:boolean;act:(cmd:StudyCommand)=>Pro
   const [email,setEmail]=useState("");
   const [link,setLink]=useState("");
   const [busy,setBusy]=useState(false);
-  const [notice,say]=useState<"error"|"revoked"|"copied"|"withdrawn"|null>(null);
+  const [notice,say]=useState<StudyFailure|"error"|"revoked"|"copied"|"withdrawn"|null>(null);
 
   useEffect(()=>{
     let current=0;
@@ -63,6 +64,7 @@ export function OnlineStudy({team,act}:{team:boolean;act:(cmd:StudyCommand)=>Pro
     try{
       const result=await act(cmd);
       if(!result){say("error");return;}
+      if(result.kind==="failure"){say(result.reason);return;}
       if(result.kind==="link")setLink(window.location.origin+window.location.pathname+"#"+result.token);
       if(cmd.op==="revoke")say("revoked");
       if(result.kind==="download"){
@@ -89,6 +91,7 @@ export function OnlineStudy({team,act}:{team:boolean;act:(cmd:StudyCommand)=>Pro
   return <UiPage title={t("online")} subtitle={team?t("teamIntro"):undefined}>
     <UiStack>
       {view===undefined?<UiSkeleton label={t("loading")}/>:!view?<UiNotice tone="warning">{t("error")}</UiNotice>:null}
+      {team && view?.kind==="failure" && <UiNotice tone="error">{t(view.reason)}</UiNotice>}
       {team && view?.kind==="catalog" && <UiSheet><UiSection title={t("choose")}>
         <UiStack>{view.studies.length?view.studies.map(study=><UiButton key={study.id} disabled={busy}
           onClick={()=>void submit({op:"select",study:study.id})}>{study.name}</UiButton>):<UiNotice>{t("none")}</UiNotice>}</UiStack>
@@ -98,7 +101,7 @@ export function OnlineStudy({team,act}:{team:boolean;act:(cmd:StudyCommand)=>Pro
         <UiStack>
           <UiNotice>{t("price",{amount:(view.estimate/1e6).toFixed(3)})}</UiNotice>
           {view.paused?<UiNotice tone="warning">{t("paused")}</UiNotice>:null}
-          <UiButton variant="primary" busy={busy} disabled={busy} onClick={()=>void submit(view.paused?{op:"select",study:view.study}:{op:"write",study:view.study,offer:view.offer})}>{t(view.paused?"resume":"write")}</UiButton>
+          <UiButton variant="primary" busy={busy} disabled={busy} onClick={()=>void submit({op:"write",study:view.study,offer:view.offer,resume:view.paused})}>{t(view.paused?"resume":"write")}</UiButton>
         </UiStack>
       </UiSection></UiSheet>}
       {reader && current && <UiSheet>
@@ -131,7 +134,7 @@ export function OnlineStudy({team,act}:{team:boolean;act:(cmd:StudyCommand)=>Pro
           <UiChipRow><UiButton variant="danger" disabled={busy} onClick={()=>void submit({op:"withdraw"})}>{t("withdraw")}</UiButton></UiChipRow>
         </UiStack>
       </UiSection></UiSheet>}
-      {notice && <UiNotice tone={notice==="error"?"error":"success"}>{t(notice)}</UiNotice>}
+      {notice && <UiNotice tone={["copied","withdrawn","revoked"].includes(notice)?"success":"error"}>{t(notice)}</UiNotice>}
     </UiStack>
   </UiPage>;
 }
@@ -155,6 +158,10 @@ function Draft({view,busy,submit}:{view:Extract<StudyView,{kind:"preview"}>;busy
           const update=(patch:Partial<typeof chapter>)=>change({...edit,chapters:edit.chapters.map((ch,j)=>i===j?{...ch,...patch}:ch)});
           return <UiStack key={i}>
             <strong>{t("chapter",{n:i+1})}</strong>
+            <UiSelectField label={t("question",{n:i+1})} options={view.questions.map((label,k)=>({label,value:String(k)}))}
+              value={String(chapter.question)} disabled={busy} onChange={value=>update({question:Number(value)})}/>
+            <UiLabeledInput label={t("finding",{n:i+1})} rows={2} maxLength={115} value={chapter.finding}
+              disabled={busy} onChange={finding=>update({finding})}/>
             {(["interpretation","contrast","limit"] as const).map(key=><UiLabeledInput key={key} rows={3}
               maxLength={{interpretation:205,contrast:160,limit:170}[key]} disabled={busy}
               label={t(key)} value={chapter[key]} onChange={v=>update({[key]:v})}/>)}

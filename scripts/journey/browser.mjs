@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { refreshAfterPublication } from "./sources.mjs";
 import { publish,readEdition } from "./edition.mjs";
 import { checkScreen, inspectPayload } from "./privacy.mjs";
 import { mkdir } from "node:fs/promises";
@@ -209,6 +210,8 @@ export async function brief(team, base, run) {
   } finally {
     page.off("response", track);
   }
+  await press(button("Edit").last());
+  await main.getByLabel("Final research question").fill("How do delivery times affect repeat orders?");
   await press(button("Edit").nth(3));
   await main.getByLabel("The business question, in one sentence").fill("What brings people back and what makes them leave?");
   await press(button("Edit").nth(1));
@@ -382,6 +385,10 @@ export async function online(team, clients, base, run, db, scope, study) {
   for(const client of clients)client.denied.push(...edition.denied);
   await main.getByText(cover, { exact: true }).waitFor();
   await ready(path, title, "07-published");
+  await refreshAfterPublication(team,db,scope,base,run);
+  await visit(path,title,"07-refreshed");
+  await main.getByText(cover,{exact:true}).waitFor();
+  await button("Withdraw study and links").waitFor();
   const links = new Map();
   for (const client of clients) {
     await main.locator("#recipient").fill(client.role + "-" + run + "@example.invalid");
@@ -415,6 +422,9 @@ export async function online(team, clients, base, run, db, scope, study) {
   await press(button("Withdraw study and links"));
   await main.getByText("Study withdrawn.").waitFor();
   await ready(path, title, "07-withdrawn");
+  const removed=await db.query(`SELECT pdf IS NULL AS cleared,pdf_sha256 AS digest FROM study_example_publications
+    WHERE workspace_id=$1 AND withdrawn_at IS NOT NULL`,[scope.workspace]);
+  assert.deepEqual(removed.rows,[{cleared:true,digest:edition.digest}]);
   for(const replay of replays)await replay();
   for (const client of clients) {
     await client.page.reload({ waitUntil: "domcontentloaded" });

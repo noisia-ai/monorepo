@@ -1,4 +1,5 @@
 const assert=require("node:assert/strict");
+const calls=new Map();
 module.exports=function author(body){
   assert.equal(body.model,"claude-opus-5-5");
   assert.equal(body.output_config.format.type,"json_schema");
@@ -6,7 +7,7 @@ module.exports=function author(body){
   assert.equal(body.tool_choice,undefined);
   assert.equal(body.messages.length,1);
   const data=JSON.parse(body.messages[0].content);
-  assert.deepEqual(data.questions,["What brings people back and what makes them leave?"]);
+  assert.deepEqual(data.questions,["What brings people back and what makes them leave?","How do delivery times affect repeat orders?"]);
   assert.equal(data.subject,"Delivery services");
   assert.equal(data.chapters.length,2);
   const chapters=data.chapters.map(({key,name,balance,evidence,percentages})=>{
@@ -32,6 +33,14 @@ module.exports=function author(body){
       actions:actions.map(([test,how])=>({test,how}))};
   });
   const story={title:data.questions[0],summary:"Early parcels encourage another order while waiting for help can put buyers off",chapters};
+  const key=data.chapters[0].evidence[0];
+  const call=(calls.get(key)??0)+1;
+  calls.set(key,call);
+  if(call===1)return new Response(null,{status:529});
+  if(call===2)return Response.json({model:body.model,id:"synthetic-invalid",stop_reason:"end_turn",
+    usage:{input_tokens:10,output_tokens:3},content:[{type:"text",text:"{}"}]});
+  if(call===3)throw Error("connection interrupted after send");
+  assert.equal(call,4);
   return Response.json({model:body.model,id:"synthetic-author",stop_reason:"end_turn",
     usage:{input_tokens:540,output_tokens:400},content:[{type:"text",text:JSON.stringify(story)}]});
 };
