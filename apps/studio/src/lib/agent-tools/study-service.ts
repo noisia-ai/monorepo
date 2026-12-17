@@ -30,7 +30,7 @@ import { present } from "../study-preview/publication";
 import type { Language } from "../study-preview/example";
 import { check, digest } from "./contract";
 import { readPage, consumeStudyQuote, studyAttempt } from "./study-guards";
-import { studyIntent } from "./study-intent";
+import { studyIntent,type Decision } from "./study-intent";
 import type { StudyAnswer, StudyCall } from "./studies";
 
 type Request = Extract<StudyCall, { op: "preparar" }>;
@@ -41,6 +41,10 @@ export type StudyMemory = {
   shown?: number;
   head?: string;
   price?: { amount?:number; action: Action; bound: string; turn: string; expires: number };
+  writingPause?:{turn:string;bound:string;call:Extract<StudyCall,{op:"componer"}>};
+  planKey?:string;
+  charge?:{turn:string;action:Action;amount:number;bound:string};
+  admission?:{turn:string;effects:string[]};
   verified?: string;
   result?: { turn: string; answer: StudyAnswer; cards?:StudyAnswer[]; steps: string[] };
 };
@@ -51,6 +55,10 @@ type Input = {
   text: string;
   attempts: Record<string, { final?: { estado: string } }>;
   resume: boolean;
+  decision?:Decision;
+  resumeWriting?:string;
+  previousRecipient?:string;
+  checkpoint():Promise<void>;
   turn: string;
   memory: StudyMemory;
   link: (token: string) => void;
@@ -112,7 +120,10 @@ async function planFor(s: PublicationScope, request: Request) {
 
 export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswer> {
   const { scope: s, memory: m, turn, text, language } = ctx;
-  check(studyIntent(text, call, m.shown, ctx.resume), "requiere_envio");
+  if(ctx.resumeWriting){
+    check(s.team && call.op==="componer" && call.accion==="escribir" &&
+      m.writingPause?.bound===ctx.resumeWriting && isDeepStrictEqual(m.writingPause.call,call),"requiere_envio");
+  } else check(studyIntent(text,call,m.shown,ctx.resume,ctx.decision,ctx.previousRecipient),"requiere_envio");
   const t = (en: string, es: string) => (language === "es-MX" ? es : en);
   const access = { database: pool, workspace_id: s.workspace, actor_user_id: s.actor };
   const answer = (estado: string, texto: string, revision?: number): StudyAnswer => ({
@@ -125,6 +136,19 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
     m.price = { action, amount, bound, turn, expires: Date.now() + 300000 };
     return answer("cotizado", detail);
   };
+  async function reserve(action:Action,amount:number,bound:string){
+    check(m.charge?.turn!==turn && Number.isSafeInteger(amount) && amount>=0,"requiere_envio");
+    // An existing proposal must still identify this exact operation. The
+    // amount is recomputed even when no separate proposal was requested.
+    if(m.price?.action===action && m.price.turn!==turn){
+      check(m.price.bound===bound,"revision_cambio");
+      if(m.price.expires>Date.now() && m.result?.turn===m.price.turn && m.result.answer.estado==="cotizado")
+        consumeStudyQuote(m,turn,action,bound,ctx.attempts);
+    }
+    delete m.price;
+    m.charge={turn,action,amount,bound};
+    await ctx.checkpoint();
+  }
   if (call.op === "leer") {
     const result = await studyPublication(pool, s, { op: "read", token: ctx.token });
     const reader = present(result);
@@ -135,6 +159,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
   if (call.op === "preparar") {
     check(!call.sujeto || text.toLowerCase().includes(call.sujeto.toLowerCase()), "requiere_envio");
     const plan = await planFor(s, call);
+    m.planKey=plan.key;
     m.request = call;
     if (m.study !== plan.existing?.id) {
       delete m.shown;
@@ -166,6 +191,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
   if (call.op === "ejecutar") {
     check(m.request, "sin_datos");
     const plan = await planFor(s, m.request);
+    check(m.planKey===plan.key,"revision_cambio");
     const read = await readSignalStudiesV1({ ...access, study_id: m.study });
     check(read.can_run, "sin_acceso");
     if (!m.study) {
@@ -185,7 +211,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
             t("Motive book ready to start.", "El libro de motivos está listo para empezar."),
         );
       check(call.accion === "iniciar", "requiere_envio");
-      consumeStudyQuote(m, turn, "iniciar", bound, ctx.attempts);
+      await reserve("iniciar",cost,bound);
       const ceiling = process.env.NOISIA_STUDY_CAP_MICRO_USD;
       const created = await requestSignalStudyV1({
         ...access,
@@ -246,7 +272,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
           t("Ready to measure the plan.", "Podemos medir el plan."),
         );
       check(call.accion === "medir");
-      consumeStudyQuote(m, turn, "medir", bound, ctx.attempts);
+      await reserve("medir",cost,bound);
       await updateStudyBook({
         ...access,
         study_id: m.study,
@@ -259,7 +285,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
       if (call.accion === "cotizar" || call.accion === "estado")
         return offer("continuar", cost, bound, t("Paused. You can continue.", "En pausa. Puedes continuar."));
       check(call.accion === "continuar");
-      consumeStudyQuote(m, turn, "continuar", bound, ctx.attempts);
+      await reserve("continuar",cost,bound);
       check((await continueSignalStudyV1({ ...access, study_id: m.study })).continued, "revision_cambio");
     } else return answer("estado", current.status);
     return answer("en_cola", t("Study resumed.", "Se reanudó el estudio."));
@@ -270,9 +296,15 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
     const rewrite = call.seccion === undefined ? undefined : { id: m.head!, chapter: call.seccion };
     check(!rewrite || (m.head && call.revision === m.shown), "revision_cambio");
     let view = await draft(s, { op: "select", study }, language, rewrite);
+    if(ctx.resumeWriting)check(view?.kind==="offer","revision_cambio");
     if (view?.kind === "offer") {
       check(view.estimate !== undefined);
       const bound = digest([study, view.offer, view.estimate, rewrite]);
+      if(ctx.resumeWriting)check(view.paused && bound===ctx.resumeWriting,"revision_cambio");
+      if(view.paused && !ctx.resumeWriting && call.accion==="escribir"){
+        m.writingPause={turn,bound,call};
+        return answer("pausa",t("Writing paused. You can continue.","Redacción en pausa. Puedes continuar."));
+      }
       if (call.accion === "cotizar")
         return offer(
           "escribir",
@@ -289,7 +321,8 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
               : "") +
             t("Ready to write the draft.", "Podemos redactar el borrador."),
         );
-      consumeStudyQuote(m, turn, "escribir", bound, ctx.attempts);
+      delete m.writingPause;
+      await reserve("escribir",view.estimate,bound);
       view = await draft(
         s,
         { op: "write", study, offer: view.offer, resume: view.paused },
@@ -310,6 +343,14 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
     m.shown = view.number;
     delete m.verified;
     return answer("borrador", view.reader.pages[0]!.title, view.number);
+  }
+  if(call.op==="publicar" || call.op==="compartir" || call.op==="versionar"){
+    if(m.admission?.turn!==turn)m.admission={turn,effects:[]};
+    check(!m.admission.effects.includes(call.op),"requiere_envio");
+    if(call.op==="compartir" && ctx.decision?.action==="publicar_compartir")
+      check(m.result?.turn===turn && m.result.answer.estado==="publicado" && m.result.answer.revision===call.revision,"requiere_envio");
+    m.admission.effects.push(call.op);
+    await ctx.checkpoint();
   }
   if (call.op === "publicar" && call.accion === "retirar") {
     const result = await studyPublication(pool, s, {

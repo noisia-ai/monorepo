@@ -53,6 +53,7 @@ export function StudyConversation({
         ...(team && file ? { csv: file.size > 32000 ? "invalid" : await file.text() } : {}),
         text: question,
         resume: Boolean(paused),
+        ...(paused && last.writing ? {writing:last.writing} : {}),
         ...(team ? {} : { token: fragment.slice(1) }),
       });
       if (window.location.hash !== fragment) return;

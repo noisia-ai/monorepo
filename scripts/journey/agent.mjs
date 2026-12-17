@@ -11,6 +11,32 @@ const uploads = new Map();
 const outputs = new Map();
 const id = () => randomUUID();
 export default class Agent {
+  // A separate stateless peer cannot see the session's plan, files or tool arguments.
+  messages={create: async body=>{
+    assert.equal(body.messages.length,1);
+    assert.equal(body.model,"claude-sonnet-5-5");
+    assert.ok(!body.tools && !body.tool_choice && !body.thinking);
+    const data=JSON.parse(body.messages[0].content);
+    assert.deepEqual(Object.keys(data).sort(),["message","offered","shown"]);
+    const {message,shown,offered}=data;
+    const cases=new Map([
+      ["Remember short titles",["preferencia"]],
+      ["dale, arráncalo",["iniciar"]],["Continue",["continuar"]],
+      ["Please measure that plan now",["medir"]],
+      ["Can you put the whole study into words now, please?",["escribir"]],
+      ["Use the brand theme",["tema"]],["Add the survey to chapter 2",["encuesta",2]],
+      ["Publish revision 5",["publicar"]],["Withdraw revision 4",["retirar",-1,4]],
+      ["Review the brief, survey and evidence",["none"]],
+    ]);
+    if(message==="dale, arráncalo")assert.equal(offered,"iniciar");
+    const [action,section=-1,revision=shown??0,recipient="none"]=cases.get(message)??
+      (message.startsWith("Change the title")?["titulo",2]:
+      message.startsWith("ok publícalo")?["publicar_compartir",-1,4,"current"]:
+      message.startsWith("Share revision")?["compartir",-1,4,"current"]:
+      message.startsWith("Revoke revision")?["revocar",-1,4,"current"]:["none"]);
+    return {stop_reason:"end_turn",usage:{input_tokens:520,output_tokens:45},
+      content:[{type:"text",text:JSON.stringify({action,section,revision,recipient})}]};
+  }};
   beta = {
     memoryStores: {
       async create({ name, metadata }) {

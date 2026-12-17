@@ -90,12 +90,12 @@ export const studies = {
   ),
   "estudio.ejecutar": study(
     "ejecutar",
-    "Cotiza y consulta el estudio preparado. Inicia, continúa o mide sólo en otro turno tras el envío de la persona.",
+    "Consulta el plan vigente. Cuando la persona lo pida inicia, continúa o mide. El servidor estima cada paso.",
     true,
   ),
   "estudio.componer": study(
     "componer",
-    "Cotiza y después escribe con la evidencia verificada. Para reescribir sólo una sección usa revisión y sección (0 apertura, 1 o 2 capítulo).",
+    "Escribe directamente con la evidencia verificada cuando la persona lo pida. Para reescribir sólo una sección usa revisión y sección (0 apertura, 1 o 2 capítulo).",
     true,
   ),
   "estudio.renderizar": study(
@@ -104,7 +104,7 @@ export const studies = {
   ),
   "estudio.publicar": study(
     "publicar",
-    "Publica o retira exactamente la revisión que la persona envió en su mensaje.",
+    "Publica la revisión mostrada o retira la solicitada sólo por petición actual de la persona.",
     true,
   ),
   "estudio.titular": study("titular", "Sugiere un título con respaldo del capítulo. No guarda."),

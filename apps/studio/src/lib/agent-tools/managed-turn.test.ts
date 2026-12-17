@@ -296,3 +296,70 @@ test("a duplicate answer is settled but other conflicts remain errors",async()=>
   message="Concurrent update";
   await assert.rejects(api.answer("session","ref",{data:{}}));
 });
+
+test("the isolated review is held before dispatch, shared, settled once and never repeated on replay",async()=>{
+  const {args}=fixture([first,tool,{...tool,id:"second"},output("done"),idle]);
+  let calls=0;
+  args.meter={profile:"estudio",version:2};
+  args.reviewer={tranche:30000,async run(){
+    calls++;
+    const {data}=await args.storage.read();
+    assert.match(JSON.stringify(data),/"review":\{"actual":null\}/u);
+    return {actual:1234,decision:{action:"publicar",section:-1,revision:2,recipient:"none"}};
+  }};
+  args.execute=async(_e,_m,_s,auth)=>{
+    assert.equal((await auth.review())?.action,"publicar");
+    await auth.checkpoint();
+    const {data}=await args.storage.read();
+    assert.equal((data as {usageReceipt:{actual:number}}).usageReceipt.actual,0.1234);
+    return {data:{}};
+  };
+  await managedTurn(args);
+  await managedTurn(args);
+  assert.equal(calls,1);
+  assert.equal(((await args.storage.read()).data as {reviewSpent:number}).reviewSpent,1234);
+});
+
+test("unsettled review remains debited and a pause continuation never opens a fresh action",async()=>{
+  const history=[first,tool,output("done"),idle];
+  const {args}=fixture(history);
+  let calls=0;
+  args.meter={profile:"estudio",version:2};
+  args.reviewer={tranche:30000,run:async()=>{calls++;throw Error("disconnected");}};
+  args.execute=async(_e,_m,_s,authority)=>{
+    assert.equal(await authority.review(),undefined);
+    return {data:{},error:true};
+  };
+  await managedTurn(args);
+  assert.equal(calls,1);
+  history.splice(0,2,{kind:"person",id:"repair"},{...tool,id:"second"});
+  assert.equal((await managedTurn({...args,key:"second"})).estado,"pausa");
+  args.api.raise=async()=>{};
+  history.splice(1,1,{...tool,id:"third"});
+  const next={...args,key:"third",continueStep:"step-"+digest("second")};
+  assert.equal((await managedTurn(next)).estado,"siguiente");
+  assert.equal(calls,1);
+});
+
+test("a reviewed profile must fund one review and one conversation before opening",async()=>{
+  const {intentHold,splitBudget}=await import("./study-intent");
+  for(const profile of ["analista","estudio","cliente","alta","fuentes","redactor"] as const){
+    const reviewed=profile==="analista" || profile==="estudio";
+    for(const cents of [1,2,3,4,5,25,10000]){
+      const prefix="NOISIA_AGENT_"+profile.toUpperCase();
+      const settings=()=>managedSettings(profile,{
+        [prefix+"_ID"]:"synthetic",[prefix+"_VERSION"]:"1",
+        NOISIA_AGENT_ENVIRONMENT_ID:"sandbox",NOISIA_AGENT_BUDGET_CENTS:String(cents),
+      });
+      if(reviewed && cents<=3){
+        assert.throws(settings);
+        assert.throws(()=>splitBudget(cents,true));
+        continue;
+      }
+      const {conversation,tranche}=splitBudget(settings().cents,reviewed);
+      assert.ok(conversation>=1);
+      assert.ok(reviewed ? tranche>=intentHold : tranche===0);
+      assert.equal(conversation*10000+tranche,cents*10000);
+    }
+  }
+});

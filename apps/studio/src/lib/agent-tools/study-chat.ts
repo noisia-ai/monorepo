@@ -1,3 +1,4 @@
+import {protectedAction,reviewRequest,splitBudget} from "./study-intent";
 import {teamProse,readerProse} from "./conversation-prose";
 import { removeUploads, trackUpload } from "@noisia/db/agent-platform";
 import { teamStore, mountMemory, remember, reconcileBrand } from "./brand-memory";
@@ -35,6 +36,7 @@ const request = z
       .regex(/^[\w-]{43}$/u)
       .optional(),
     resume: z.boolean().optional(),
+    writing:z.string().length(64).optional(),
   })
   .strict();
 export async function studyChatEnabled(s: PublicationScope) {
@@ -42,7 +44,7 @@ export async function studyChatEnabled(s: PublicationScope) {
 }
 
 export type StudyReply =
-  | { paused: true }
+  | { paused: true; writing?:string }
   | {
       text: string;
       prose?:string;
@@ -74,6 +76,8 @@ export async function studyChat(
   const tools = studyTools(actor);
   check(tools.length > 0);
   const config = managedSettings(s.team ? "estudio" : "cliente");
+  const {conversation,tranche}=splitBudget(config.cents,s.team);
+  const sessionConfig={...config,cents:conversation};
   const linkDigest = s.team ? undefined : createHash("sha256").update(req.token!).digest("hex");
   check(!req.csv || s.team, "sin_acceso");
   if (req.csv) surveyFile(req.csv);
@@ -84,7 +88,7 @@ export async function studyChat(
     linkDigest,
     language,
     tools,
-    config,
+    config,conversation,
     store,
     req.csv ? digest(req.csv) : null,
   ]);
@@ -104,24 +108,62 @@ export async function studyChat(
   };
   let link: string | undefined;
 
-  const before = (await storage.read()).data as {
+  const snapshot=await storage.read();
+  const before = snapshot.data as {
+    active?:string;
+    remote?:string;
     pausedAt?: string;
     approvedPause?: string;
     paused?: boolean;
     attempts?: Record<string, { final?: { estado: string } }>;
     tools?: ToolMemory;
   } | null;
+  // Continue an already requested draft without sending a new message or
+  // accepting any tool, study or section from the browser.
+  if(req.writing){
+    const m=before?.tools?.study;
+    const pending=m?.writingPause;
+    check(s.team && req.resume && before && !before.active && !before.paused && before.remote &&
+      m && pending && req.writing===digest([thread,pending.turn,pending.bound]) &&
+      m.result?.turn===pending.turn && m.result.answer.estado==="pausa" &&
+      before.attempts?.[pending.turn]?.final,"revision_cambio");
+    await storage.authorizeMutation();
+    let revision=snapshot.revision;
+    const checkpoint=async()=>{
+      await storage.authorizeMutation();
+      revision=await storage.save(revision,before,before.remote!);
+    };
+    const answer=await studyStep({scope:s,memory:m,turn,text:"",language,
+      resume:true,resumeWriting:pending.bound,attempts:before.attempts??{},checkpoint,
+      link:()=>{throw Error("not_allowed");}},pending.call);
+    m.result={turn,answer,steps:["componer"]};
+    await checkpoint();
+    const preview = answer.estado === "borrador" && m.study
+      ? await draft(s, { op: "select", study: m.study }, language)
+      : undefined;
+    if (answer.estado === "borrador") {
+      check(preview?.kind === "preview" && preview.revision === m.head &&
+        preview.number === answer.revision, "revision_cambio");
+      await storage.authorizeMutation();
+    }
+    return {text:answer.texto,steps:m.result.steps,revision:answer.revision,
+      preview:preview?.kind === "preview" ? preview : undefined,
+      prose:answer.estado==="borrador"?(language==="es-MX"?"Retomé la redacción del estudio.":"I resumed writing the study."):undefined};
+  }
   if (before?.paused)
     check(
       before.pausedAt && (s.team ? req.resume : before.approvedPause === before.pausedAt),
       "requiere_envio",
     );
   const shownBefore = before?.tools?.study?.head;
-  const api = managedTransport(session, sessionSpec(config, store ? [mountMemory(store)] : []));
+  const api = managedTransport(session, sessionSpec(sessionConfig, store ? [mountMemory(store)] : []));
   const result = await managedTurn({
     storage,
     profile,
-    meter: config, limitCents: config.cents,
+    meter:config,limitCents:conversation,
+    reviewer: !s.team?undefined:{tranche,run:()=>reviewRequest(req.text,{
+      offered:before?.tools?.study?.price?.action,shown:before?.tools?.study?.shown
+    },body=>session.messages.create(body))},
     key: req.key,
     personMessage: req.text,
     continueStep: before?.paused ? "step-" + before.pausedAt : undefined,
@@ -137,7 +179,7 @@ export async function studyChat(
             let file: string | undefined;
             const remote = await managedTransport(
               session,
-              sessionSpec(config, [mountMemory(store!)]),
+              sessionSpec(sessionConfig, [mountMemory(store!)]),
               async () => {
                 const resource = await mountSurvey(session, req.csv!);
                 file = resource.file_id;
@@ -167,12 +209,18 @@ export async function studyChat(
       locale: language,
       message: req.text,
     }),
-    async execute(event, memory, remote) {
+    async execute(event, memory, remote, authority) {
       const refuse = { error: true, data: { codigo: "no_disponible" } };
+      if(event.thread)return refuse;
+      const resume=!!req.resume || !!before?.paused || authority.continuation;
       if (store && (event.name === "memoria__anotar" || event.name === "archivo__incorporar")) {
         try {
+          if(resume)return refuse;
           if (event.name === "memoria__anotar") {
-            const data = await remember(session, s, store, event.input);
+            await storage.authorizeMutation();
+            if((await authority.review())?.action!=="preferencia")return refuse;
+            await storage.authorizeMutation();
+            const data = await remember(session, s, store, event.input,req.text);
             const m = (memory.study ??= {});
             m.result = {
               turn,
@@ -205,10 +253,10 @@ export async function studyChat(
       }
       // Composition is charged by the existing delivery service. A nested
       // writer would spend separately before the server could check a quote.
-      if (event.thread) return refuse;
       if (!tools.some((tool) => tool.name === event.name)) return refuse;
       const herramienta = event.name.replace("__", ".");
       const m: NonNullable<ToolMemory["study"]> = (memory.study ??= {});
+      if(m.writingPause?.turn===turn)return refuse;
       const runner = toolConversation(state, {
         actor: async () => actor,
         access: async () => ({
@@ -222,8 +270,18 @@ export async function studyChat(
           directory: [],
           study: {
             run: async (input) => {
+              if (input.op==="ejecutar" && protectedAction(input))
+                check(before?.tools?.study?.planKey && before.tools.study.planKey===m.planKey,"revision_cambio");
+              if (input.op==="componer" && protectedAction(input))
+                check(before?.tools?.study?.study && before.tools.study.study===m.study,"revision_cambio");
               if (["publicar", "compartir", "versionar"].includes(input.op))
                 check(shownBefore && shownBefore === m.head, "revision_cambio");
+              const restricted=protectedAction(input);
+              if(restricted){
+                if(resume || !s.team)return Promise.reject(Error("sin_acceso"));
+                await storage.authorizeMutation();
+              }
+              const decision=restricted?await authority.review():undefined;
               return studyStep(
                 {
                   scope: s,
@@ -232,7 +290,8 @@ export async function studyChat(
                   text: req.text,
                   turn,
                   attempts: before?.attempts ?? {},
-                  resume: !!req.resume || !!before?.paused,
+                  resume,decision,previousRecipient:authority.previousRecipient,
+                  checkpoint: async()=>{await authority.checkpoint();await storage.authorizeMutation();},
                   token: req.token,
                   link: (v) => {
                     link = v;
@@ -267,6 +326,8 @@ export async function studyChat(
   const saved = (await storage.read()).data as { tools?: ToolMemory };
   const m = saved.tools?.study;
   const outcome = m?.result;
+  if(s.team && m?.writingPause?.turn===turn && outcome?.turn===turn && outcome.answer.estado==="pausa")
+    return {paused:true,writing:digest([thread,turn,m.writingPause.bound])};
   const prose=s.team?teamProse(result.mensaje):undefined;
   if (!outcome || outcome.turn !== turn || !m)
     return s.team && prose && result.estado==="pista" ? {text:prose,steps:[]} : null;

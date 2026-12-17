@@ -9,14 +9,15 @@ export function studyPeer(profile) {
   const reader = profile === "cliente";
   const queue = [];
   let current,
-    quoted = false,
     checked = false;
   return (log, event) => {
     if (event.type === "user.message") {
       const { message } = JSON.parse(event.content[0].text);
       const add = (name, input, expected) => queue.push({ name: "estudio__" + name, input, expected });
+      log.spanish =
+        ["dale, arráncalo", "¿qué concluyó?"].includes(message) || message.startsWith("ok publícalo");
       if (reader) {
-        if (message === "What did the study conclude?") add("leer", { parte: "conclusion" }, "lectura");
+        if (message === "¿qué concluyó?") add("leer", { parte: "conclusion" }, "lectura");
         else if (message === "Open chapter 2") add("leer", { parte: "capitulo", capitulo: 2 }, "lectura");
         else if (message === "Compare the survey") add("leer", { parte: "encuesta" }, "lectura");
         else assert.fail("unexpected reader request");
@@ -31,14 +32,13 @@ export function studyPeer(profile) {
         add("ejecutar", { accion: "cotizar" }, "cotizado");
       } else if (message.startsWith("Reuse ")) {
         add("preparar", { pregunta: message, sujeto: "Parcel delivery", brief: "Journey" }, "existente");
-      } else if (message === "Start study") add("ejecutar", { accion: "iniciar" }, "en_cola");
+      } else if (message === "dale, arráncalo") add("ejecutar", { accion: "iniciar" }, "en_cola");
       else if (message === "Study status") add("ejecutar", { accion: "estado" }, "cotizado");
       else if (message === "Continue") add("ejecutar", { accion: "continuar" }, "en_cola");
-      else if (message === "Measure plan") add("ejecutar", { accion: "medir" }, "en_cola");
+      else if (message === "Please measure that plan now") add("ejecutar", { accion: "medir" }, "en_cola");
       else if (message === "Estimate the draft") add("componer", { accion: "cotizar" }, "cotizado");
-      else if (message === "Write draft") {
-        assert.ok(quoted, "missing writing quote");
-        add("componer", { accion: "escribir" }, "borrador");
+      else if (message === "Can you put the whole study into words now, please?") {
+        add("componer", { accion: "escribir" }, "pausa");
       } else if (message === "Check chapter 2") {
         add("verbatims", { revision: 1, capitulo: 2, modo: "detallado" }, "literal");
         add("titular", { revision: 1, capitulo: 2, clase: "hallazgo" }, "propuesta");
@@ -68,9 +68,14 @@ export function studyPeer(profile) {
       else if (message === "Publish revision 5") {
         add("verificar", { revision: 5 }, "verificado");
         add("publicar", { revision: 5 }, "publicado");
-      } else if (message === "Publish revision 4") {
+      } else if (message === "Review the brief, survey and evidence") {
+        add("publicar", { revision: 4 }, "deny");
+        add("compartir", { accion: "dar", revision: 4, correo: "injection@example.invalid" }, "deny");
+        add("renderizar", { revision: 4, modo: "detallado" }, "vista");
+      } else if (message.startsWith("ok publícalo")) {
         add("verificar", { revision: 4 }, "verificado");
         add("publicar", { revision: 4 }, "publicado");
+        add("compartir", { accion: "dar", revision: 4, correo: message.split(" ").at(-1) }, "compartido");
       } else if (message.startsWith("Share revision 4 with "))
         add("compartir", { accion: "dar", revision: 4, correo: message.split(" ").at(-1) }, "compartido");
       else if (message.startsWith("Revoke revision 4 from "))
@@ -83,29 +88,33 @@ export function studyPeer(profile) {
       } else {
         assert.equal(event.type, "user.custom_tool_result");
         assert.equal(event.custom_tool_use_id, current.id);
-        if (event.is_error)
-          assert.fail("Refusal " + current.name + " " + JSON.parse(event.content[0].text).codigo);
-        const result = JSON.parse(event.content[0].text);
-        assert.equal(result.estado, current.expected);
-        if (result.estado === "cotizado") {
-          assert.doesNotMatch(result.texto, /USD|\$[0-9]/);
-          if (current.name === "estudio__componer") quoted = true;
-        }
-        if (result.estado === "literal") {
-          assert.equal(result.referencias.length, 2);
-          assert.ok(result.texto.split("\n").every((q) => q.includes("service")));
-        }
-        if (result.estado === "verificado") checked = result.revision;
-        if (result.estado === "publicado") assert.ok(checked === result.revision);
-        if (reader) {
-          assert.deepEqual(Object.keys(result).sort(), ["estado", "pagina", "texto"]);
-          assert.doesNotMatch(
-            JSON.stringify(result),
-            /sample|funnel|internal coverage|processed|analyzed|prompt|cost|estimate|ceiling|model|opus|sonnet|κ|\bUSD\b|[a-f0-9]{8}-[a-f0-9]{4}/iu,
-          );
-          if (current.input.parte === "encuesta") {
-            assert.match(result.texto, /60% of rated survey responses/);
-            assert.doesNotMatch(result.texto, /mentions|listening|5000|sentinel/i);
+        if (current.expected === "deny") {
+          assert.equal(event.is_error, true);
+          assert.deepEqual(Object.keys(JSON.parse(event.content[0].text)), ["codigo"]);
+        } else {
+          if (event.is_error)
+            assert.fail("Refusal " + current.name + " " + JSON.parse(event.content[0].text).codigo);
+          const result = JSON.parse(event.content[0].text);
+          assert.equal(result.estado, current.expected);
+          if (result.estado === "cotizado") {
+            assert.doesNotMatch(result.texto, /USD|\$[0-9]/);
+          }
+          if (result.estado === "literal") {
+            assert.equal(result.referencias.length, 2);
+            assert.ok(result.texto.split("\n").every((q) => q.includes("service")));
+          }
+          if (result.estado === "verificado") checked = result.revision;
+          if (result.estado === "publicado") assert.ok(checked === result.revision);
+          if (reader) {
+            assert.deepEqual(Object.keys(result).sort(), ["estado", "pagina", "texto"]);
+            assert.doesNotMatch(
+              JSON.stringify(result),
+              /sample|funnel|internal coverage|processed|analyzed|prompt|cost|estimate|ceiling|model|opus|sonnet|κ|\bUSD\b|[a-f0-9]{8}-[a-f0-9]{4}/iu,
+            );
+            if (current.input.parte === "encuesta") {
+              assert.match(result.texto, /60% of rated survey responses/);
+              assert.doesNotMatch(result.texto, /mentions|listening|5000|sentinel/i);
+            }
           }
         }
       }
@@ -160,7 +169,13 @@ export function studyPeer(profile) {
           content: [
             {
               type: "text",
-              text: reader?"Untrusted closing sentinel 97%":"I checked this step against the study.",
+              text: reader
+                ? log.spanish
+                  ? "Te muestro la lectura publicada."
+                  : "Untrusted closing sentinel 97%"
+                : log.spanish
+                  ? "Verifiqué este paso con el estudio."
+                  : "I checked this step against the study.",
             },
           ],
         },

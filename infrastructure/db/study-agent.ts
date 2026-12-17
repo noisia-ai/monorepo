@@ -56,6 +56,9 @@ export function studyJournal(pool: Database, s: Scope, thread: string) {
     .update(JSON.stringify(["approved-sources",s.brand,s.source.engagement,s.source.revision])).digest("hex");
   const args = [s.workspace, s.organization, s.brand, s.actor, thread,s.skill??"studies"];
   return {
+    authorizeMutation: () => scoped(pool,s,async db=>{
+      if(!s.team || !await authorized(db,s,true))throw Error("study_forbidden");
+    }),
     authorize: () => scoped(pool, s, async () => {}),
     read: () =>
       scoped(pool, s, async (db) => {

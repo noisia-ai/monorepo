@@ -1,3 +1,4 @@
+import {reviewRequest,splitBudget} from "./study-intent";
 import {teamProse,readerProse} from "./conversation-prose";
 import { sourceThread, sourceTurn } from "./source-session";
 import { studyJournal } from "@noisia/db/study-agent";
@@ -42,10 +43,11 @@ async function runSkill(
   const sources = feature === "connectors";
   check(!sources || s.team, "sin_acceso");
   const config = managedSettings(!s.team ? "cliente" : sources ? "fuentes" : "analista");
+  const {conversation,tranche}=splitBudget(config.cents,s.team && !sources);
   const store = s.team ? await teamStore(s) : null;
   const profile = sources
     ? digest([config, feature, store, input.key])
-    : digest([config, feature, s, input.role, store, input.language]);
+    : digest([config,conversation, feature, s, input.role, store, input.language]);
   const storage = studyJournal(pool, {
     ...s, skill: feature,
     source: sources ? { engagement: input.engagement!, revision: input.revision! } : undefined,
@@ -69,7 +71,8 @@ async function runSkill(
     key,
     storage,
     profile,
-    meter: config, limitCents: config.cents,
+    meter:config,limitCents:conversation,
+    reviewer:!s.team || sources?undefined:{tranche,run:()=>reviewRequest(input.message,{},body=>client.messages.create(body))},
     continueStep: resume ? "step-" + before?.pausedAt : undefined,
     personMessage: input.message,
     text: JSON.stringify({
@@ -79,12 +82,12 @@ async function runSkill(
       message: input.message,
       revision: input.revision,
     }),
-    api: managedTransport(client, sessionSpec(config, store ? [mountMemory(store)] : [])),
+    api: managedTransport(client, sessionSpec({...config,cents:conversation}, store ? [mountMemory(store)] : [])),
     authorize: async () => {
       await storage.authorize();
       if (store) check((await teamStore(s)) === store, "sin_acceso");
     },
-    async execute(event, memory) {
+    async execute(event, memory,_remote,authority) {
       const refusal = { data: { codigo: "no_disponible" }, error: true };
       if (event.thread) return refusal;
       if (sources) {
@@ -95,7 +98,11 @@ async function runSkill(
       }
       if (store && event.name === "memoria__anotar") {
         try {
-          return { data: await remember(client, s, store, event.input) };
+          if(resume || input.resume || authority.continuation)return refusal;
+          await storage.authorizeMutation();
+          if((await authority.review())?.action!=="preferencia")return refusal;
+          await storage.authorizeMutation();
+          return { data: await remember(client, s, store, event.input,input.message) };
         } catch {
           return refusal;
         }
