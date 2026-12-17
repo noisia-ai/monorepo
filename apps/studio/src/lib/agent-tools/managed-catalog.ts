@@ -1,3 +1,4 @@
+import { plan } from "./insights/plan";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { catalog, toolConversation } from "./index";
@@ -21,6 +22,8 @@ const clueFields={
   pais:z.string().regex(/^[A-Z]{2}$/u).optional()
 };
 const special = {
+  "marca.pedir_pista": ["Detén la siguiente tarjeta sólo cuando necesites identificar la marca.", z.object({
+    motivo: z.literal("identidad") })],
   "brief.proponer_cambio":["Propón un solo campo público del brief para revisión humana. Usa la referencia de una llamada adjunta o una fuente web devuelta.",
     suggestion.omit({template:true}).extend({base:revision})],
   "costo.cotizar_paso": ["Cotiza la operación para esta ficha antes de pedirla.", z.object({
@@ -58,6 +61,17 @@ export type ManagedContext = {
   context(cap: number, key: string, revision: number): Promise<unknown>;
   persist(before: Draft, next: Draft, key: string, sources: Record<string, string>): Promise<void>;
 };
+export function consultationTool(): CustomTool {
+  const schema = plan.extend({
+    intent: plan.shape.intent.describe("summary: volumen y tendencia; change: comparar periodos; topics: temas; mentions: buscar menciones; position: postura; report: informe publicado; weekday: día de la semana; clarify: pedir precisión antes de consultar."),
+    period: plan.shape.period.describe("Usa screen para el periodo de la pantalla si no se pide otro."),
+    network: plan.shape.network.describe("Red solicitada o cadena vacía para mantener el filtro actual."),
+    country: plan.shape.country.describe("Código ISO de dos letras mayúsculas o cadena vacía. Por ejemplo MX para México."),
+    term: plan.shape.term.describe("Sólo para mentions, copia un fragmento literal de la pregunta. Para cualquier otro intent usa cadena vacía."),
+  });
+  return { type: "custom", name: "datos__consultar", description: "Planifica una consulta autorizada sin SQL ni identificadores.",
+    input_schema: { ...zodToJsonSchema(schema, { $refStrategy: "none" }), type: "object" } };
+}
 export function studyTools(actor:Actor):CustomTool[]{
   return catalog(actor).filter(t=>t.nombre.startsWith("estudio.")).map(t=>({
     name:wire(t.nombre),description:t.title,type:"custom",
@@ -105,6 +119,7 @@ export async function onboardingCall(event: { id: string; name: string; input: u
     const base = draft.revision;
     if ("base" in data) check(base === data.base, "revision_cambio");
     const key = digest([draft.thread, event.id]);
+    if (def.name === "marca.pedir_pista") return { data: { estado: "pista" }, clue: true };
     if (def.name === "marca.crear") {
       // Only a real, linked result of the server's person-only final form is recoverable.
       check(draft.created && data.ficha === draft.created, "requiere_envio");
@@ -150,7 +165,7 @@ export async function onboardingCall(event: { id: string; name: string; input: u
       const quote = await ctx.quote(paso,hint);
       check(Number.isSafeInteger(quote.cap) && quote.cap > 0);
       memory.quote = { ...quote, paso, scope, until: Date.now() + 300000 };
-      return { data: { estimacion: quote.cap / 1000000, moneda: "USD", vigencia: memory.quote.until } };
+      return { data: { estado: "cotizado", vigencia: memory.quote.until } };
     }
     if (def.name === "web.guardar_fuente") {
       const ref = String(data.resultado);

@@ -17,6 +17,7 @@ CREATE TABLE noisia_usage_events (
  sent_at timestamptz, retry_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX noisia_usage_pending ON noisia_usage_events(retry_at,id) WHERE sent_at IS NULL;
+CREATE INDEX noisia_usage_session ON noisia_usage_events(session_digest);
 CREATE INDEX noisia_usage_month ON noisia_usage_events(observed_at,organization_id,brand_id);
 ALTER TABLE noisia_usage_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE noisia_usage_events FROM PUBLIC;
@@ -100,23 +101,38 @@ BEGIN
  ELSIF TG_TABLE_NAME IN ('signal_studies','signal_listening_runs') THEN
   -- Study totals include their own listening passes. Never count both.
   IF TG_TABLE_NAME='signal_listening_runs' THEN
-   IF NEW.kind='study' THEN RETURN NEW; END IF;
+   IF NEW.kind='study' OR NEW.status IN ('queued','running') THEN RETURN NEW; END IF;
    f:='motor'; m:='jev';
   ELSE
    -- settleWriting updates both the study balance and the job receipt.
    -- Only the latter is a charge. Other study deltas remain independent.
    IF EXISTS (SELECT 1 FROM jsonb_object_keys(NEW.state->'answers') AS added(k)
-     WHERE k ~ '^edition_xl:(billed|unused|unknown):[0-9]+$'
+     WHERE k ~ '^edition_xl:(billed|unused|unknown|settled):[0-9]+$'
        AND NOT coalesce(OLD.state->'answers','{}'::jsonb) ? k) THEN RETURN NEW; END IF;
    f:='estudios';
   END IF;
   stopped:=NEW.status='cap_reached' OR coalesce(NEW.error_code='study_cap_reached',false);
-  actual:=(NEW.spent_micro_usd-OLD.spent_micro_usd)/10000.0;
-  IF actual<0 OR (actual=0 AND NOT stopped) THEN RETURN NEW; END IF;
   session_key:=NEW.id::text;
-  charge_key:=NEW.spent_micro_usd::text||':'||stopped::text;
   w:=NEW.workspace_id; a:=NEW.requested_by_user_id;
-  estimate:=greatest(NEW.cap_micro_usd-OLD.spent_micro_usd,0)/10000.0;
+  IF TG_TABLE_NAME='signal_listening_runs' THEN
+   IF NEW.kind='topics_round' AND a IS NULL THEN
+    SELECT c.requested_by_user_id INTO a
+     FROM signal_listening_rounds r JOIN signal_listening_cycles c ON c.id=r.cycle_id
+     WHERE r.id::text=NEW.plan->>'round_id' AND r.workspace_id=w AND c.workspace_id=w;
+   END IF;
+   -- A run can resume after a cap. Debit only the part not already settled.
+   SELECT NEW.spent_micro_usd/10000.0-coalesce(sum(e.actual_cents),0) INTO actual
+    FROM noisia_usage_events e
+    WHERE e.session_digest=sha256(convert_to(TG_TABLE_NAME||':'||session_key,'UTF8'));
+  ELSE
+   actual:=(NEW.spent_micro_usd-OLD.spent_micro_usd)/10000.0;
+   -- The first debit of each step carries its server-side estimate once.
+   IF (NEW.receipt->>'step_baseline')::numeric=OLD.spent_micro_usd THEN
+    estimate:=(NEW.receipt->>'step_estimate')::numeric/10000.0;
+   END IF;
+  END IF;
+  IF actual<0 OR (actual=0 AND NOT stopped) THEN RETURN NEW; END IF;
+  charge_key:=NEW.spent_micro_usd::text||':'||stopped::text;
  END IF;
  IF w IS NOT NULL THEN
   SELECT organization_id,brand_id INTO o,b FROM signal_workspaces WHERE id=w;
@@ -169,4 +185,12 @@ REVOKE ALL ON FUNCTION record_noisia_usage() FROM PUBLIC;
 CREATE TRIGGER usage_brand_link AFTER UPDATE OF brand_id ON brand_onboarding_conversations
  FOR EACH ROW WHEN (OLD.brand_id IS NULL AND NEW.brand_id IS NOT NULL)
  EXECUTE FUNCTION link_onboarding_usage();
+DO $$ DECLARE r text; BEGIN
+ FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
+  IF EXISTS (SELECT FROM pg_roles WHERE rolname=r) THEN
+   EXECUTE format('REVOKE ALL ON FUNCTION link_onboarding_usage() FROM %I',r);
+   EXECUTE format('REVOKE ALL ON FUNCTION record_noisia_usage() FROM %I',r);
+  END IF;
+ END LOOP;
+END $$;
 RESET lock_timeout;

@@ -27,7 +27,7 @@ const web = { paso: "web.investigar", entradaPreparada: "Ejemplo", base: 1 };
 test("A1: scoped search, quote, isolated web result, source and human correction", async () => {
   const { ctx, run, calls, memory } = fixture();
   const tools = onboardingTools(ctx.actor);
-  assert.equal(tools.length, 14);
+  assert.equal(tools.length, 15);
   assert.ok(tools.every(t => t.type === "custom" && t.input_schema.additionalProperties === false));
   assert.deepEqual((await run("marca.buscar", { nombre: "Ejemplo" })).data, { opciones: [], siguiente: null });
   assert.ok((await run("web.investigar", { marca: "Ejemplo" })).error);
@@ -155,4 +155,13 @@ test("after two pauses only the original human clue can narrow research",async()
   assert.ok(!(await run("web.investigar",{marca:"Ejemplo",pista:"river"})).error);
   attempts[first]!.final.estado="siguiente";
   assert.equal(pausedHumanMessage(step,{attempts},messages),undefined);
+});
+
+test("a quote stays in the journal and a clue requires an explicit tool", async()=>{
+  const {run,memory}=fixture();
+  const quote=await run("costo.cotizar_paso",web);
+  assert.equal(memory.quote?.cap,1000);
+  assert.deepEqual(quote.data,{estado:"cotizado",vigencia:memory.quote?.until});
+  assert.ok((await run("marca.pedir_pista",{motivo:"otro"})).error);
+  assert.ok((await run("marca.pedir_pista",{motivo:"identidad"})).clue);
 });

@@ -80,11 +80,11 @@ export async function readSpending(db:Reader,{page,detail}:SpendingRequest):Prom
         LEFT JOIN brands b ON b.id=c.brand_id
         CROSS JOIN LATERAL (SELECT max(v::numeric) cents FROM jsonb_each_text(j.journal->'receipts') AS x(k,v)
           WHERE v ~ '^[0-9]+$') charge WHERE charge.cents IS NOT NULL
-      ${chats ? `UNION ALL SELECT j.organization_id,j.feature,charge.cents*10000,j.updated_at
+      ${chats ? `UNION ALL SELECT j.organization_id,j.feature,coalesce(charge.cents,0)*10000+coalesce((j.journal->>'reviewSpent')::numeric,0),j.updated_at
         FROM study_agent_sessions j CROSS JOIN LATERAL (
           SELECT max(v::numeric) cents FROM jsonb_each_text(j.journal->'receipts') AS x(k,v)
-          WHERE v ~ '^[0-9]+$') charge WHERE charge.cents IS NOT NULL` : ""}
-      ${settled ? `UNION ALL SELECT organization_id,feature,cents*10000,settled_at FROM study_agent_receipts` : ""}
+          WHERE v ~ '^[0-9]+$') charge WHERE charge.cents IS NOT NULL OR (j.journal->>'reviewSpent')::numeric>0` : ""}
+      ${settled ? `UNION ALL SELECT organization_id,feature,trim_scale(cents*10000),settled_at FROM study_agent_receipts` : ""}
       ${search ? `UNION ALL SELECT w.organization_id,'search',r.micro_usd,r.created_at
         FROM public.mention_query_receipts r JOIN signal_workspaces w ON w.id=r.workspace_id
         WHERE r.state='done' AND r.micro_usd IS NOT NULL` : ""}
@@ -118,13 +118,13 @@ export async function readSpending(db:Reader,{page,detail}:SpendingRequest):Prom
 
 export type Usage = {
   id:string; observed_at:Date; feature:string; profile:string|null; profile_version:number|null;
-  model:string|null; actor_id:string; organization_id:string|null; brand_id:string|null; workspace_id:string|null;
+  model:string|null; actor_id:string|null; organization_id:string|null; brand_id:string|null; workspace_id:string|null;
   estimated_cents:string|null; actual_cents:string|null; paused:boolean;
 };
 
 export async function leaseUsage(db:Reader){
   return (await db.query<Usage>(`UPDATE noisia_usage_events SET retry_at=now()+interval '2 minutes'
-    WHERE id IN (SELECT id FROM noisia_usage_events WHERE sent_at IS NULL AND actor_id IS NOT NULL
+    WHERE id IN (SELECT id FROM noisia_usage_events WHERE sent_at IS NULL
       AND retry_at<=now() ORDER BY retry_at,id LIMIT 25 FOR UPDATE SKIP LOCKED)
     RETURNING id,observed_at,feature,profile,profile_version,model,actor_id,organization_id,brand_id,
       workspace_id,estimated_cents,actual_cents,paused`)).rows;

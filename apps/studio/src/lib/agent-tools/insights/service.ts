@@ -39,7 +39,14 @@ export async function ask(raw:unknown,deps:Dependencies):Promise<Result>{
       return decision.state==="ready" && decision.aggregate?{state:"ready",aggregate:decision.aggregate,prose:decision.prose}:
         {state:decision.state==="paused"?"paused":"unavailable"};
     }
-    if(!decision.plan)return {state:decision.state,...account};
+    if (!decision.plan) {
+      if (decision.state === "paused") return {state:"paused",...account};
+      if (!team || !decision.prose || decision.state !== "ready") return {state:"unavailable",...account};
+      const current = await deps.resolve(r.slug);
+      authorized(current, r.slug);
+      check(identity(current) === identity(scope) && current.actor.userType === "noisia_internal", "sin_acceso");
+      return {state:"ready",prose:decision.prose,...account};
+    }
     const p=decision.plan;
     const expected=names[p.intent];
     const thread=digest([identity(scope),r.key]);

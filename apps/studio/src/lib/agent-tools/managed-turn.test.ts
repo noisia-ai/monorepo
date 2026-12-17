@@ -52,8 +52,8 @@ for (const estado of ["pista", "propuesta", "sin_evidencia"]) test("recover a lo
   const { args, calls } = fixture([first, tool, tool, { kind: "idle", id: "wait", reason: "requires_action", pending: ["one"] },
     { kind: "ack", ref: "one", id: "receipt" }, output(estado), idle]);
   args.api.answer = async () => { calls.answer++; if (calls.answer===1) throw Error("lost"); };
-  assert.equal((await managedTurn(args)).estado, estado==="pista"?"pista":"siguiente");
-  assert.equal((await managedTurn(args)).estado, estado==="pista"?"pista":"siguiente");
+  assert.equal((await managedTurn(args)).estado, "siguiente");
+  assert.equal((await managedTurn(args)).estado, "siguiente");
   assert.deepEqual(calls, { create: 1, send: 1, execute: 1, answer: 2 });
   await assert.rejects(managedTurn({ ...args, text: "changed" }));
 });
@@ -95,6 +95,7 @@ test("SDK with an in-memory fetch refuses egress and sends only custom results",
       type: "limited", allowed_hosts: isolated ? [] : ["example.test"], allow_mcp_servers: false, allow_package_managers: false
     } } });
     assert.ok(new Headers(init?.headers).get("anthropic-beta")?.includes(managedBeta));
+    if (path.endsWith("/files")) return Response.json({data:[],has_more:false});
     if (path.endsWith("/events")) {
       const payload = JSON.parse(String(init?.body));
       assert.equal(payload.events[0].custom_tool_use_id, "original");
@@ -108,7 +109,8 @@ test("SDK with an in-memory fetch refuses egress and sends only custom results",
   assert.equal(await transport.create(), "s");
   await transport.answer("s", "original", { data: {} });
   await deleteRemote(client, "s");
-  assert.equal(seen.length, 5);
+  assert.ok(seen[4]?.endsWith("/files"));
+  assert.equal(seen.length, 6);
 });
 
 test("a resumed request follows the original message despite new sheet events and never initiates a send", async () => {
@@ -121,7 +123,7 @@ test("a resumed request follows the original message despite new sheet events an
   history.push(output("pista"), {kind:"idle", id:"end", reason:"end_turn", pending:[]});
   const replay = {...args, resumeOnly: true, text: "newer visible events"};
   await assert.rejects(managedTurn({...replay, personMessage:"Other"}), /delivery_unknown/);
-  assert.equal((await managedTurn(replay)).estado, "pista");
+  assert.equal((await managedTurn(replay)).estado, "siguiente");
   assert.equal(calls.send, 1);
 });
 
@@ -146,7 +148,7 @@ test("an interrupted read releases active without repeating a paid tool",async()
   const {args,calls}=fixture(history);
   await assert.rejects(managedTurn(args),/disconnected/);
   history.push({kind:"person",id:"repair"},output("pista"),idle);
-  assert.equal((await managedTurn({...args,key:"second",text:"next"})).estado,"pista");
+  assert.equal((await managedTurn({...args,key:"second",text:"next"})).estado,"siguiente");
   assert.equal(calls.execute,1);
 });
 
@@ -157,7 +159,7 @@ test("a send with a lost acknowledgement never locks the next human message",asy
   await assert.rejects(managedTurn(args),/delivery_unknown/);
   args.api.send=send;
   await assert.rejects(managedTurn(args),/delivery_unknown/);
-  assert.equal((await managedTurn({...args,key:"new"})).estado,"pista");
+  assert.equal((await managedTurn({...args,key:"new"})).estado,"siguiente");
   assert.equal(calls.send,1);
 });
 
@@ -169,7 +171,7 @@ test("a failed opening never poisons the next message", async () => {
     await assert.rejects(managedTurn(args),new RegExp(reason));
     assert.equal(calls.send,0);
     args.api.create=create;
-    assert.equal((await managedTurn({...args,key:"second"})).estado,"pista");
+    assert.equal((await managedTurn({...args,key:"second"})).estado,"siguiente");
     assert.equal(calls.send,1);
   }
 });
@@ -285,16 +287,34 @@ test("verification and withdrawal wait for a draft while independent reads progr
   assert.deepEqual(order,["leer","componer","verificar","publicar"]);
 });
 
-test("a duplicate answer is settled but other conflicts remain errors",async()=>{
+test("conflicts require a matching persisted acknowledgement even with an unfamiliar message",async()=>{
   const {default: Anthropic}=await import("@anthropic-ai/sdk");
   const {managedTransport}=await import("./managed-transport");
-  let message="Tool use already answered";
-  const client=new Anthropic({apiKey:"synthetic",maxRetries:0,fetch:async()=>Response.json(
-    {type:"error",error:{type:"invalid_request_error",message}},{status:409})});
+  let ref="other";
+  const client=new Anthropic({apiKey:"synthetic",maxRetries:0,fetch:async(_,init)=>init?.method==="GET"
+    ?Response.json({data:[{id:"ack",type:"user.custom_tool_result",custom_tool_use_id:ref}],has_more:false})
+    :Response.json({type:"error",error:{type:"invalid_request_error",message:ref==="other"?"Tool use already answered":"Duplicate"}},{status:409})});
   const api=managedTransport(client,{agent:"a",environment_id:"e"});
-  await api.answer("session","ref",{data:{}});
-  message="Concurrent update";
   await assert.rejects(api.answer("session","ref",{data:{}}));
+  ref="ref";
+  await api.answer("session","ref",{data:{}});
+  await assert.rejects(api.answer("session","ref",{data:null,permission:"allow"}));
+});
+
+test("a lost background result interrupts an idle subscription and redelivers without repeating the effect",{timeout:3000},async()=>{
+  const {args,calls}=fixture([]);
+  let subscriptions=0;
+  args.api.events=async function*(_,signal){
+    yield first;
+    yield {...tool,name:"estudio__verificar"};
+    if(++subscriptions===1){
+      yield {...idle,reason:"requires_action",pending:["one"]};
+      await new Promise<void>(resolve=>signal?.addEventListener("abort",()=>resolve(),{once:true}));
+    }else yield idle;
+  };
+  args.api.answer=async()=>{ if (++calls.answer<=3)throw Error("lost"); };
+  assert.equal((await managedTurn(args)).estado,"siguiente");
+  assert.deepEqual([subscriptions,calls.execute,calls.answer],[2,1,4]);
 });
 
 test("the isolated review is held before dispatch, shared, settled once and never repeated on replay",async()=>{
@@ -396,10 +416,19 @@ test("a disconnected continuation recovers its cursor until a newer turn takes o
       await managedTurn({ ...args, key: "other" });
       await assert.rejects(managedTurn({ ...args, key: retry }), /turn_superseded/);
     } else {
-      assert.equal((await managedTurn({ ...args, key: retry })).estado, "pista");
+      assert.equal((await managedTurn({ ...args, key: retry })).estado, "siguiente");
     }
     assert.deepEqual(raised, [160]);
     assert.equal(calls.send, replace ? 3 : 2);
     assert.equal(calls.execute, 1);
+  }
+});
+
+test("only a successful clue request stops the next onboarding card",async()=>{
+  for(const clue of [true,false]){
+    const {args}=fixture([first,tool,output(clue?"done":"pista"),idle]);
+    args.execute=async()=>({data:{},clue});
+    const result=await managedTurn(args);
+    assert.equal(result.estado,clue?"pista":"siguiente");
   }
 });

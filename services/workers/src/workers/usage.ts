@@ -15,7 +15,7 @@ const event=z.object({
 
 // Never spread a row, input or provider payload into an analytics event.
 export function usageEvent(row:Usage) {
-  return {event:"agent_spend",distinctId:id.parse(row.actor_id),uuid:id.parse(row.id),
+  return {event:"agent_spend",distinctId:row.actor_id === null ? "system:motor" : id.parse(row.actor_id),uuid:id.parse(row.id),
     timestamp:row.observed_at,properties:{...event.parse(row),$process_person_profile:false}};
 }
 
@@ -49,12 +49,23 @@ export function usageDestination(key:string,host:string,transport:typeof fetch=f
   }};
 }
 
-export async function deliverUsage(env:NodeJS.ProcessEnv=process.env){
-  if (!env.POSTHOG_KEY?.trim() || !env.POSTHOG_HOST?.trim()) return;
-  try {
-    const {pool}=await import("../db");
-    await flushUsage(pool,usageDestination(env.POSTHOG_KEY,env.POSTHOG_HOST));
-  } catch {
-    // The local receipt is authoritative. The lease expires even on a lost response.
-  }
+type Database = Parameters<typeof leaseUsage>[0];
+
+// Each process leases its own batch. Await shutdown before closing the pool.
+export function startUsageDelivery(db: Database, env: NodeJS.ProcessEnv = process.env,
+  destination = usageDestination, intervalMs = 30_000) {
+  const key = env.POSTHOG_KEY?.trim(), host = env.POSTHOG_HOST?.trim();
+  if (!key || !host) return;
+  const sink = destination(key, host);
+  let running: Promise<void> | undefined;
+  const tick = () => {
+    if (running) return;
+    running = flushUsage(db, sink).catch(() => {
+      // The next batch can reclaim failed deliveries when their lease expires.
+    }).finally(() => { running = undefined; });
+  };
+  const timer = setInterval(tick, intervalMs);
+  timer.unref();
+  tick();
+  return { async close() { clearInterval(timer); await running; } };
 }

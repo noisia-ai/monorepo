@@ -217,6 +217,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
         ...access,
         name: ("T&B · " + plan.subject.name).slice(0, 200),
         subject: plan.subject,
+        step_estimate: m.charge!.amount,
         idempotency_key: "assistant:" + plan.key,
         ...(ceiling ? { cap_micro_usd: Number(ceiling) } : {}),
         template: {
@@ -276,6 +277,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
       await updateStudyBook({
         ...access,
         study_id: m.study,
+        step_estimate: m.charge!.amount,
         action: "measure_plan",
         revision: book.revision,
         motives: book.motives,
@@ -286,7 +288,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
         return offer("continuar", cost, bound, t("Paused. You can continue.", "En pausa. Puedes continuar."));
       check(call.accion === "continuar");
       await reserve("continuar",cost,bound);
-      check((await continueSignalStudyV1({ ...access, study_id: m.study })).continued, "revision_cambio");
+      check((await continueSignalStudyV1({ ...access, study_id: m.study, step_estimate:m.charge!.amount })).continued, "revision_cambio");
     } else return answer("estado", current.status);
     return answer("en_cola", t("Study resumed.", "Se reanudó el estudio."));
   }

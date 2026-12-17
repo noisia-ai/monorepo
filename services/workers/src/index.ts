@@ -3,6 +3,7 @@ import "./env/load";
 import "./process-errors-install";
 
 import { isDataOsWorkerEnabled, isEngineRuntimeEnabled } from "@noisia/query-engine";
+import { startUsageDelivery } from "./workers/usage";
 import { closeWorkerDatabasePoolsV1, pool } from "./db/client";
 import {
   closeQueryEngineProducer,
@@ -131,6 +132,8 @@ if (dataOsWorker) {
 
 let shuttingDown = false;
 
+const usageDelivery = startUsageDelivery(pool);
+
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
@@ -167,6 +170,7 @@ async function shutdown() {
   await closeSignalRefreshScheduler();
   await closeQueryEngineProducer();
   await redisConnection.quit();
+  await usageDelivery?.close();
   await closeWorkerDatabasePoolsV1();
   process.exit(0);
 }

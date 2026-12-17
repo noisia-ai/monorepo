@@ -49,3 +49,17 @@ La reentrega tras una respuesta HTTP perdida recupera el intento reservado en el
 El auditor debe aplicar 0341 y 0342 en orden antes de desplegar los lectores de Consumo y el código que registra llamadas de escucha. Cada débito directo del ciclo genera su evento en la misma sentencia. Las reservas y los totales acumulados de corridas quedan fuera para evitar duplicados. El recorrido usa dos ciclos sintéticos para comprobar el aislamiento y el saldo.
 
 Una desconexión que agotó los reintentos deja un cursor recuperable, separado del bloqueo de un turno activo. La continuación debe reclamar ese cursor con la revisión vigente antes de procesar herramientas. Reservar otro mensaje invalida la recuperación para evitar mezclar efectos o consumo. El ensayo reproduce ambas salidas con un solo aumento del tope.
+
+## Ajustes previos a la segunda versión · 17 de diciembre
+
+### Progreso
+
+La referencia es develop en cca2410e9. Se mantienen el lock y la cuenta sin cambios. En Studio, la aclaración del alta es una herramienta explícita. Las preguntas del equipo y el estudio pueden devolver prosa sin plan. Las cotizaciones se quedan en el servidor. Los resultados de la mesa se eliminan al incorporarlos y al cerrar la sesión. El perfil Redactor queda inactivo y no condiciona la versión de Estudio.
+
+### Descubrimientos y decisiones
+
+Una pregunta de cortesía no debe detener la siguiente tarjeta. El intérprete sólo ve un paso ofrecido todavía vigente y cerrado. Una respuesta perdida interrumpe la suscripción para recuperar el intento. Se verifica la confirmación por identificador en el historial. El consumo de una corrida se liquida al salir de ejecución, descontando lo ya registrado en pausas. La redacción reconciliada conserva un solo débito. El intérprete suma sus microdólares también al cerrar el recibo. Se corrigen directamente 0341 y 0342 porque sólo se ejercitaron en bases desechables.
+
+### Operación y verificación
+
+El worker consulta el buzón al arrancar y cada 30 segundos. Configurar POSTHOG_KEY y POSTHOG_HOST en el servicio del worker. Sin ellas no envía. Un ciclo sin persona usa system:motor. El recorrido ejecuta el verificador de esquema y contrasta cargos de escritura, corridas reanudadas y gasto del intérprete antes y después de caducar la sesión. El auditor conserva la publicación de versiones, las migraciones y el despliegue.

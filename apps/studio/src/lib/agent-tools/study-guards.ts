@@ -37,6 +37,17 @@ export function readPage(
   return { estado: "lectura", texto, pagina: page + 1 };
 }
 
+export function currentStudyOffer(
+  m: StudyMemory | undefined,
+  attempts?: Record<string, { final?: { estado: string } }>,
+) {
+  const price = m?.price;
+  if (!price || price.expires <= Date.now() || !Number.isFinite(price.expires)) return;
+  const final = attempts?.[price.turn]?.final;
+  if (!final || final.estado === "pausa" || m?.result?.turn !== price.turn || m.result.answer.estado !== "cotizado") return;
+  return price.action;
+}
+
 export function consumeStudyQuote(
   m: StudyMemory,
   turn: string,
@@ -47,14 +58,9 @@ export function consumeStudyQuote(
   const price = m.price;
   check(
     price &&
-      attempts[price.turn]?.final &&
-      attempts[price.turn]?.final?.estado !== "pausa" &&
-      price.action === action &&
+      currentStudyOffer(m, attempts) === action &&
       price.bound === bound &&
-      price.turn !== turn &&
-      m.result?.turn === price.turn &&
-      m.result.answer.estado === "cotizado" &&
-      price.expires > Date.now(),
+      price.turn !== turn,
     "requiere_envio",
   );
   delete m.price;

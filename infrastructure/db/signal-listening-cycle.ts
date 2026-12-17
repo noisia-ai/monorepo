@@ -356,7 +356,8 @@ async function settleCycleCall(database: Queryable, cycle: string, actual: numbe
     sha256(convert_to('cycle:'||s.id::text,'UTF8')), 'motor', $4::text, s.requested_by_user_id,
     w.organization_id,w.brand_id,s.workspace_id,$5::numeric/10000,$6::numeric/10000,
     s.spent_micro_usd>=s.cap_micro_usd
-  FROM settled s JOIN signal_workspaces w ON w.id=s.workspace_id`,
+  FROM settled s JOIN signal_workspaces w ON w.id=s.workspace_id
+  ON CONFLICT (source_digest) DO NOTHING`,
     [cycle, cost-held, operation, typeof answer.model==="string" && /^claude-(?:haiku|sonnet|opus)-[0-9-]{3,16}$/u.test(answer.model)
       ? answer.model : null, held || null, answer.unknown ? null : cost]);
 }

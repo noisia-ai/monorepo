@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import type Anthropic from "@anthropic-ai/sdk";
-import { managedBeta } from "./managed-transport";
+import { clearOutputs, managedBeta } from "./managed-transport";
 
 import { uploadLimit } from "./file-limits";
 const count = z.number().int().min(1).max(5000);
@@ -136,6 +136,14 @@ export async function importSummary(
   input: unknown,
   csv: string,
 ): Promise<Aggregate> {
+  try {
+    return await readSummary(client,id,input,csv);
+  } finally {
+    await clearOutputs(client,id);
+  }
+}
+
+async function readSummary(client: Anthropic, id: string, input: unknown, csv: string): Promise<Aggregate> {
   const expected = surveyFile(csv);
   const filename: FileName =
     "groups" in expected ? "table.json" : "questions" in expected ? "survey.json" : "summary.json";

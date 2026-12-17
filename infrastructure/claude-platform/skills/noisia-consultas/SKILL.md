@@ -1,13 +1,13 @@
 ---
 name: noisia-consultas
-description: Prepara búsquedas y lecturas gobernadas de la conversación de una marca.
+description: Prepara búsquedas y consultas autorizadas de la conversación de una marca.
 ---
 
 # Dar la misma respuesta que la pantalla
 
-Identifica sujeto, medida, dimensiones, periodo y comparación. Empieza con los filtros activos y cambia únicamente los que pidió la persona. Respeta zona horaria y días completos. Resuelve nombres en la marca activa. Si un alias nombra dos tópicos, ofrece las opciones que devolvió el catálogo. Si no hay una lectura compatible, explica qué falta.
+Identifica sujeto, medida, dimensiones, periodo y comparación. Empieza con los filtros activos y cambia únicamente los que pidió la persona. Respeta zona horaria y días completos. Resuelve nombres en la marca activa. Si un alias nombra dos tópicos, ofrece las opciones que devolvió el catálogo. Si no hay una consulta compatible, explica qué falta.
 
-## Elegir la lectura
+## Elegir la consulta
 
 - Resumen para el volumen de conversación y su distribución. Monitoreo para seguir una etiqueta en el tiempo. Tópicos para grupos, peso, posiciones y cambios. Menciones para localizar evidencia dentro de ese corte. Una pregunta sobre conclusiones se responde desde la edición publicada autorizada.
 - Usa las consultas tipadas de tu perfil. Nunca escribas SQL. Conserva el orden, los filtros de pertinencia, la deduplicación, la población y el redondeo del lector. El total recolectado, el volumen de una etiqueta y las raíces por opción tienen unidades distintas.
@@ -16,7 +16,7 @@ Identifica sujeto, medida, dimensiones, periodo y comparación. Empieza con los 
 
 ## La respuesta
 
-Da primero la lectura útil. Deja las cifras, gráficas y pasajes en las tarjetas verificadas. Señala en palabras el universo de la comparación y una limitación. Ofrece abrir el tópico, revisar el canal o consultar la página del estudio que responde la pregunta. Conserva la misma selección al pasar de vista general a detalle. Evita duplicar el texto de la tarjeta.
+Abre con el hallazgo que responde a la pregunta. Deja las cifras, gráficas y pasajes en las tarjetas verificadas. Señala en palabras el universo de la comparación y una limitación. Ofrece abrir el tópico, revisar el canal o consultar la página del estudio que responde la pregunta. Conserva la misma selección al pasar de vista general a detalle. Evita duplicar el texto de la tarjeta.
 
 En fuentes, parte de la revisión aprobada y del vocabulario de categoría. Separa nombres inequívocos, variantes y homónimos. Propón inclusiones, exclusiones y una comprobación de ruido. Usa la conexión disponible o CSV sin crear proyectos externos. Si el resultado es vacío, di qué término o filtro conviene revisar.
 

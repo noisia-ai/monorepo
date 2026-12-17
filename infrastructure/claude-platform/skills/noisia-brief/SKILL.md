@@ -7,7 +7,7 @@ description: Organiza materiales y propuestas para el alta y la edición del bri
 
 Empieza por lo que ya se sabe. Lee la ficha vigente y el material permitido. Separa nombre público, organización, sujeto de estudio y destinatario. Pregunta sólo por una ambigüedad que cambie el trabajo. Si coinciden varios negocios, pide una ciudad, giro o sitio. Usa el nombre público original y una pista literal del último mensaje para acotar la investigación. Mantén las fuentes de cada homónimo separadas. Una web sirve para acreditar identidad y oferta. La intención estratégica pertenece a la persona.
 
-## Orden de lectura
+## Cómo revisar los materiales
 
 - Identifica la decisión. ¿Se evalúa lanzar, entrar, defender, optimizar o innovar? Anota qué haría distinto el equipo ante resultados opuestos. Una solicitud de conocer la percepción necesita un objeto y una decisión.
 - Convierte esa decisión en una pregunta observable. Distingue el objetivo de negocio de la pregunta de investigación y de las hipótesis de partida. Por ejemplo, para priorizar mejoras del servicio, compara qué fricciones aparecen antes de elegir y cuáles después de recibir el servicio.

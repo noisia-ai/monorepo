@@ -5,7 +5,7 @@ import {teamProse,readerProse} from "./conversation-prose";
 test("no unverified amount, quote or claim ever reaches a reader",()=>{
   for(const line of ["El 95% lo pidió","Dos de cada tres.","La mitad.","«una cita inventada»","There were ８ cases.",
     "Here is the published finding. Ratings rose","Here is the published finding.\n\"More\"","La mayoría discrepa.","κ=1"]){
-    assert.equal(readerProse(line,"es-MX","study"),"Te muestro la lectura publicada.");
+    assert.equal(readerProse(line,"es-MX","study"),"Te muestro el hallazgo publicado.");
     assert.equal(readerProse(line,"en-US","questions"),"Here is the result for your selected filters.");
   }
   const line="Encontré el apartado que responde a tu pregunta. ¿Quieres que revisemos otro apartado?";
@@ -29,4 +29,10 @@ test("filtering unsafe answers respects both application and question locales",(
     assert.equal(readerProse("Sin verificar: 97%",locale,"questions"),"Aquí tienes el resultado con los filtros que elegiste.");
   for(const locale of ["en","en-US"])
     assert.equal(readerProse("Unverified 97%",locale,"questions"),"Here is the result for your selected filters.");
+});
+
+test("never display an amount paraphrased in a provider reply",()=>{
+  for(const t of ["The estimate is 0.03 dollars","La estimación es de 0.0312","cuesta 0.03","Gasto estimado 0,03", "The price is 0.03", "The estimate is 0.03"])
+    assert.equal(teamProse(t),undefined);
+  assert.equal(teamProse("El promedio es 0.03."),"El promedio es 0.03.");
 });

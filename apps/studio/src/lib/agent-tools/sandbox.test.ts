@@ -47,6 +47,7 @@ test("the session output must match the upload, including size and shape", async
               assert.equal(scope_id, "own");
               yield { id: "result", filename: "summary.json", downloadable: true, size_bytes: size };
             },
+            async delete() {},
             async download(id: string) {
               assert.equal(id, "result");
               return new Response(raw);
@@ -114,6 +115,7 @@ test("anonymous multi-question and grouped files are recomputed, never echoed", 
               for (let i = 0; i < (duplicate ? 2 : 1); i++)
                 yield { id: "output", filename: archivo, downloadable: true, size_bytes: 10 };
             },
+            async delete() {},
             async download() {
               return new Response(raw);
             },
@@ -141,4 +143,25 @@ test("anonymous multi-question and grouped files are recomputed, never echoed", 
     await assert.rejects(read(csv, "../" + file, raw));
     await assert.rejects(read(csv, "summary.json", raw));
   }
+});
+
+test("cleanup removes undeclared outputs on success, rejection and session expiry", async()=>{
+  const {deleteRemote}=await import("./managed-transport");
+  const seen:string[]=[];
+  const client={beta:{files:{
+    async *list({scope_id}:{scope_id:string}){
+      assert.equal(scope_id,"mine");
+      for(const id of ["result","copy","input"])
+        yield {id,filename:id==="result"?"summary.json":"other",size_bytes:10,downloadable:id!=="input"};
+    },
+    async download(){return Response.json({rows:1,total:10});},
+    async delete(id:string){seen.push(id);}
+  },sessions:{async delete(id:string){seen.push(id);}}}} as unknown as Anthropic;
+  await importSummary(client,"mine",{archivo:"summary.json"},"score\n10");
+  await assert.rejects(importSummary(client,"mine",{archivo:"summary.json"},"score\n7"));
+  await deleteRemote(client,"mine");
+  assert.deepEqual(seen,["result","copy","result","copy","result","copy","mine"]);
+  Object.assign(client.beta.files,{async delete(){throw Error("unavailable");}});
+  await assert.rejects(deleteRemote(client,"mine"),/output_cleanup/);
+  assert.equal(seen.filter(id=>id==="mine").length,1);
 });

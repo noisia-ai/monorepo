@@ -172,7 +172,10 @@ export async function planQuestion(scope: Scope, r: RequestData): Promise<Planni
       prose:r.language==="es"?"Comprobé el resultado con el archivo.":"I checked the result against the file."};
   }
   const answer = saved.tools?.readPlan;
-  if (!answer || answer.turn !== turn) return { state: "unavailable" };
+  if (!answer || answer.turn !== turn) {
+    const message = s.team && teamProse(prose);
+    return message ? { state: "ready", prose: message } : { state: "unavailable" };
+  }
   const [start, length] = answer.plan.term.split(":").map(Number);
   const billing = s.team
     ? turnReceipt(saved.attempts?.[digest(r.key)]?.openingCents, saved.receipts?.[turn])

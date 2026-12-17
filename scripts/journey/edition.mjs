@@ -73,7 +73,11 @@ export async function publish(team,db,scope,study){
   const receipt={database:db,workspace_id:s.workspace,actor_user_id:s.actor,study_id:study.id,
     dispatch:"edition_xl:sent:3",receipt:"demo_reconciled",cost_micro_usd:140};
   await assert.rejects(reconcileStudyDispatch({...receipt,dispatch:"edition_xl:sent:2"}));
+  const charges=async()=>Number((await db.query(`SELECT coalesce(sum(actual_cents),0)*10000 total
+    FROM noisia_usage_events WHERE workspace_id=$1 AND feature IN ('redaccion','estudios')`,[s.workspace])).rows[0].total);
+  const chargedBefore=await charges();
   await reconcileStudyDispatch(receipt);
+  assert.equal((await charges())-chargedBefore,140,"one charge for the reconciled unknown delivery");
   await assert.rejects(reconcileStudyDispatch(receipt));
   const fourth=await reserveWriting(db,s,{study:study.id,language:"en-US",cut:draft.source.cut,estimate:200,
     previous:(await readStudyDraft(db,s,study.id)).job.job,pricing:{model:"claude-opus-5-5",cap:1},resume:true});
@@ -211,9 +215,23 @@ export async function readEdition(client,edition){
   const at=i=>main.getByText(i+" of "+edition.pages.length,{exact:true}).waitFor();
   const phone=page.viewportSize().width===390;
   await at(1);
-  await page.locator(".ui-presentation").evaluate(el=>el.scrollIntoView({block:"center"}));
+  // The parent renders its page counter before the sandbox has laid out
+  // its slides. Wait for the first painted cover, including the fonts and
+  // the reader adapter, before switching an entire deck to grid layout.
+  await page.locator(".ui-presentation").evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  const stage = deck.locator(".stage");
+  await stage.evaluate(async el => {
+    await document.fonts.ready;
+    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    if (!el.clientHeight || !el.clientWidth || !el.querySelector(".canvas")?.style.getPropertyValue("--reader-scale"))
+      throw Error("reader_layout_missing");
+  });
+  assert.equal(await slides.count(),edition.pages.length);
+  const start = Date.now();
   await press(button("Thumbnails"));
+  await button("Read slides").waitFor();
   await deck.locator("deck-stage[data-grid]").waitFor();
+  console.log("Thumbnail grid visible",client.role,Date.now()-start,"ms");
   await snap("07-thumbnails");
   if(phone)await slides.nth(3).tap();else await slides.nth(3).click();
   await at(4);

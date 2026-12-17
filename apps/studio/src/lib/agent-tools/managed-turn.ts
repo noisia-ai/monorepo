@@ -17,17 +17,18 @@ export type RemoteEvent =
   | { kind: "person"; id: string }
   | { kind: "ack"; id: string; ref: string }
   | { kind: "idle"; id: string; reason: string; pending: string[] };
-export type Result = { data: unknown; permission?: "allow" | "deny"; error?: boolean };
+export type Result = { clue?: boolean; data: unknown; permission?: "allow" | "deny"; error?: boolean };
 export type ManagedTransport = {
   create(): Promise<string>;
   raise?(id: string, totalCents: number): Promise<void>;
   send(id: string, text: string): Promise<string>;
   answer(id: string, event: string, result: Result): Promise<void>;
-  events(id: string): AsyncIterable<RemoteEvent>;
+  events(id: string, signal?: AbortSignal): AsyncIterable<RemoteEvent>;
   cost(id: string): Promise<string | null>;
 };
 type Finish = {estado:"pista"|"siguiente"|"propuesta"|"sin_evidencia";mensaje:string} | { estado: "pausa" };
 type Turn = {
+  clue?: boolean;
   continuation?: boolean;
   review?: Review;
   reviewPaused?: boolean;
@@ -290,6 +291,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
   const pending = new Map<string, Promise<void>>();
   let failure: unknown;
   let lost = false;
+  let connectionAbort: AbortController;
   let slow: Promise<void> = Promise.resolve();
   async function settle() {
     await Promise.all(pending.values());
@@ -301,6 +303,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
       entry.result = event.native
         ? { data: null, permission: args.allowNative?.(event.name, event.input) ? "allow" : "deny" }
         : await args.execute(event, (journal.tools ??= {}), id, authority);
+      if (!entry.result.error && entry.result.clue) current.clue = true;
       if(!entry.result.error && event.name==="estudio__compartir" && current.review?.decision?.recipient==="current"){
         const list=recipients(args.personMessage??"");
         if(list.length===1)journal.recipient=list[0];
@@ -320,7 +323,11 @@ export async function managedTurn(args: Args): Promise<Finish> {
           await api.answer(id, event.id, entry.result);
           break;
         } catch {
-          if (attempt === 2) { lost = true; return; }
+          if (attempt === 2) {
+            lost = true;
+            connectionAbort.abort();
+            return;
+          }
         }
       }
       entry.sent = true;
@@ -366,6 +373,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
       })
       .catch((e) => {
         failure = e;
+        connectionAbort.abort();
       })
       .finally(() => {
         pending.delete(ref);
@@ -378,11 +386,12 @@ export async function managedTurn(args: Args): Promise<Finish> {
     let started = false,
       text = "";
     const seen = new Set<string>();
-    const events = api.events(id)[Symbol.asyncIterator]();
+    connectionAbort = new AbortController();
+    const events = api.events(id, connectionAbort.signal)[Symbol.asyncIterator]();
     try {
       while (seen.size < 2500) {
         const next = await events.next().catch(() => null);
-        if (!next || next.done) break;
+        if (lost || failure || !next || next.done) break;
         const event = next.value;
         if (seen.has(event.id)) continue;
         seen.add(event.id);
@@ -419,9 +428,10 @@ export async function managedTurn(args: Args): Promise<Finish> {
         }
         if (event.reason !== "end_turn") throw Error("agent_unavailable");
         const mensaje=args.discardProse?"":finalProse(text);
-        return await finish({estado:mensaje.endsWith("?")?"pista":"siguiente",mensaje});
+        return await finish({estado:turn.clue && mensaje?"pista":"siguiente",mensaje});
       }
     } finally {
+      connectionAbort.abort();
       await events.return?.();
       await settle();
     }

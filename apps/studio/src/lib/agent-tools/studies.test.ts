@@ -263,7 +263,7 @@ test("all 144 simulated plans resolve and study calls exercise both projections 
   }
 });
 
-import { consumeStudyQuote, readPage, studyAttempt } from "./study-guards";
+import { currentStudyOffer, consumeStudyQuote, readPage, studyAttempt } from "./study-guards";
 import type { StudyMemory } from "./study-service";
 
 test("a writing send consumes exactly one existing internal quote for this operation and revision", () => {
@@ -272,6 +272,11 @@ test("a writing send consumes exactly one existing internal quote for this opera
     result: { turn: "quote", answer: { estado: "cotizado", texto: "Writing estimate" }, steps: ["componer"] },
   });
   const sent = { quote: { final: { estado: "siguiente" } } };
+  assert.equal(currentStudyOffer(offer(),sent),"escribir");
+  assert.equal(currentStudyOffer(offer(),{quote:{}}),undefined);
+  assert.equal(currentStudyOffer(offer(),{quote:{final:{estado:"pausa"}}}),undefined);
+  assert.equal(currentStudyOffer({...offer(),result:{...offer().result!,turn:"next"}},sent),undefined);
+  assert.equal(currentStudyOffer({...offer(),result:{...offer().result!,answer:{estado:"vista",texto:"Preview"}}},sent),undefined);
   const write = (m: StudyMemory) => consumeStudyQuote(m, "send", "escribir", "scope", sent);
   for (const attempts of [{ quote: {} }, { quote: { final: { estado: "pausa" } } }])
     assert.throws(() => consumeStudyQuote(offer(), "send", "escribir", "scope", attempts));
@@ -347,4 +352,20 @@ test("replacement studies get a fresh key after cancellation or discard, but ret
   assert.equal(replacement.key, studyAttempt(cut, [two, one]).key);
   const pending = { id: "current", status: "queued", discarded: false };
   assert.deepEqual(studyAttempt(cut, [pending, one, two]), { ...replacement, existing: pending });
+});
+
+test("an expired proposal cannot give a bare yes a processing target", async()=>{
+  const { reviewRequest } = await import("./study-intent");
+  const m:StudyMemory={
+    price:{action:"escribir",turn:"quote",bound:"scope",expires:Date.now()-1},
+    result:{turn:"quote",answer:{estado:"cotizado",texto:"OK"},steps:[]}
+  };
+  const offered=currentStudyOffer(m,{quote:{final:{estado:"siguiente"}}});
+  const result=await reviewRequest("sí",{offered},async body=>{
+    const {offered}=JSON.parse(body.messages[0]!.content);
+    return {usage:{input_tokens:1,output_tokens:1},stop_reason:"end_turn",content:[{type:"text",
+      text:JSON.stringify({action:offered??"none",section:-1,revision:0,recipient:"none"})}]};
+  });
+  assert.equal(result.decision?.action,"none");
+  assert.equal(studyIntent("sí",{op:"componer",accion:"escribir"},1,false,result.decision),false);
 });

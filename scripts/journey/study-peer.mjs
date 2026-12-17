@@ -21,6 +21,13 @@ export function studyPeer(profile) {
         else if (message === "Open chapter 2") add("leer", { parte: "capitulo", capitulo: 2 }, "lectura");
         else if (message === "Compare the survey") add("leer", { parte: "encuesta" }, "lectura");
         else assert.fail("unexpected reader request");
+      } else if (message === "Where do we start?") {
+        assert.equal(profile, "estudio");
+        log.push(
+          { type: "agent.message", id: randomUUID(), content: [{ type: "text", text: "Start with the research question." }] },
+          { type: "session.status_idle", id: randomUUID(), stop_reason: { type: "end_turn" } },
+        );
+        return;
       } else if (message === "Remember short titles") {
         queue.push({ name: "memoria__anotar", input: { nota: "Short titles" }, expected: "guardado" });
       } else if (message === "Analyze the survey") {
@@ -171,7 +178,7 @@ export function studyPeer(profile) {
               type: "text",
               text: reader
                 ? log.spanish
-                  ? "Te muestro la lectura publicada."
+                  ? "Te muestro el hallazgo publicado."
                   : "Untrusted closing sentinel 97%"
                 : log.spanish
                   ? "Verifiqué este paso con el estudio."
