@@ -23,7 +23,11 @@ export default async function BrandDeliverablesPage({
   const { slug } = await params;
   const { brand, navigation, session } = await requireBrandSection(slug, "deliverables");
   if (!brand.workspace) notFound();
-  const chapter=(await searchParams).chapter;
+  // The creation sheet reads the brief from location.search. It is not a
+  // filter on the listening population and must not reach the Topics reader.
+  const filters={...await searchParams};
+  delete filters.brief;
+  const chapter=filters.chapter;
   if(typeof chapter==="string" && navigation.questionsEnabled){
     const {publishedChapter}=await import("@/lib/agent-tools/insights/action");
     const value=await publishedChapter(slug,chapter);
@@ -43,7 +47,7 @@ export default async function BrandDeliverablesPage({
     <SignalV2WorkspacePage
       activeReportKey="triggers-barriers"
       app={{ brandSlug: brand.slug, navigation }}
-      searchParams={searchParams}
+      searchParams={Promise.resolve(filters)}
       workspaceId={brand.workspace.id}
     />
   );

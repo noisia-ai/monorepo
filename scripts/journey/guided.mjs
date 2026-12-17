@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import {claimSignalStudyV1, getSignalStudyV1, releaseSignalStudyV1, finishSignalStudyV1} from "../../infrastructure/db/signal-study.ts";
+import {claimSignalListeningRunV1} from "../../infrastructure/db/signal-listening.ts";
+import {stepSignalStudyV1} from "../../services/workers/src/workers/signal-study-job.ts";
+import {processSignalListeningRunV1} from "../../services/workers/src/workers/signal-listening-job.ts";
+import {validateJevResponseV1} from "../../services/workers/src/providers/typesafe-jev.ts";
+
+const motives=[
+  {key:"delivery", name:"Arrival time", definition:"A parcel arrives early or late.",direction:"trigger",layer:"personal",rationale:"It changes the time available to the buyer."},
+  {key:"service", name:"Waiting for help", definition:"The service team answers quickly or leaves someone waiting.",direction:"barrier",layer:"psychological",rationale:"Waiting makes the next purchase feel uncertain."}
+];
+
+// Match real wire questions. The model never receives a ready-made study result.
+const classifier={
+  async evaluate(request) {
+    const {model,state,questions}=request;
+    const answers={};
+    for(const [key,q] of Object.entries(questions)){
+      if(q.type==="noul"){
+        const motive=motives.find(m=>m.name===q.criteria.true.name);
+        assert.ok(motive);
+        answers[key]={type:q.type,noul:state.includes(motive.key)?0.97:0.01};
+        continue;
+      }
+      const options=Object.keys(q.criteria);
+      const choice=options.includes("trigger") ? (state.includes("order again")?"trigger":"barrier")
+        : options.includes("category")?"category":options.includes("literal")?"literal":
+        options.includes("no_signal")?"no_signal":assert.fail("unexpected classifier question");
+      answers[key]={type:q.type,choice,confidence:0.97,
+        probabilities:Object.fromEntries(options.map(o=>[o,o===choice?0.97:0.03/(options.length-1)]))};
+    }
+    const raw_body=JSON.stringify({model,usage:{input_tokens:110,output_tokens:30},answers});
+    return {ok:true,response:validateJevResponseV1(request,{body:raw_body,http_status:200,latency_ms:1}),raw_body,latency_ms:1,attempts:1,throttled:0};
+  }
+};
+
+async function agent({schema,payload,author}){
+  const input=JSON.parse(payload);
+  const model=author?.model??"claude-sonnet-4-6";
+  let output;
+  if(schema.properties.motives && model==="claude-sonnet-5-5"){
+    assert.match(input.task,/^(read_(topics|direction|target|network)|consolidate)$/);
+    assert.equal(input.brief.questions[0],"What brings people back and what makes them leave?");
+    output={motives:input.task==="consolidate"?input.data.readings[0]:motives.map(m=>({...m,target:"category",
+      evidence:input.data.extracts.filter(e=>e.text.includes(m.key)).slice(0,3).map(e=>e.id)}))};
+  }else if(schema.properties.posts && !author && input.posts.length>1){
+    output={posts:input.posts.map(p=>({id:p.id,proof:p.text,use:"literal",normative_proof:"",
+      layer:motives.find(m=>m.key===p.motive).layer}))};
+  }else assert.fail("unexpected study request");
+  return {output,model,usage:{input_tokens:1000,output_tokens:400}};
+}
+
+async function drain(database,id,until){
+  for(let turn=0;turn<32;turn++){
+    const study=await claimSignalStudyV1(database,id);
+    assert.ok(study);
+    let outcome;
+    try{
+      outcome=await stepSignalStudyV1({database,study,agent});
+    }catch(error){
+      if(error.message!=="study_cap_reached" || until!=="paused")throw error;
+      await finishSignalStudyV1(database,study,{status:"failed",error_code:error.message});
+      return getSignalStudyV1(database,id);
+    }finally{await releaseSignalStudyV1(database,study);}
+    if(outcome==="continue")continue;
+    const current=await getSignalStudyV1(database,id);
+    if(current.step===until)return current;
+    assert.equal(outcome,"waiting");
+    const pending=Object.values(current.state.runs??{});
+    for(const key of pending){
+      const run=await claimSignalListeningRunV1(database,key);
+      if(!run)continue;
+      assert.ok(["study_axes_v1","study_motives_v1"].includes(run.plan.planner));
+      const report=await processSignalListeningRunV1({database,run,client:classifier,
+        store_raw:async ({sha256})=>"synthetic/"+sha256, max_in_flight:4,page_size:20});
+      assert.equal(report.status,"completed");
+    }
+  }
+  assert.fail("study did not reach "+until);
+}
+
+export async function guided(db,team,base,engagement,run){
+  const {page,button,press,snap,visit}=team;
+  const path=base+"/studies";
+  await page.bringToFront();
+  await page.goto(path+"?brief="+engagement,{waitUntil:"domcontentloaded"});
+  const dialog=page.getByRole("dialog").last();
+  await dialog.getByText(/Motive book · Estimated up to USD/).waitFor();
+  await dialog.getByText(/The empty fields were filled/).waitFor();
+  for(const [label,value] of [["Exact subject of the study","Delivery services"],["Category","Delivery services"],["Own brand","Demo "+run]]){
+    await dialog.getByLabel(label,{exact:true}).fill(value);
+  }
+  await snap("07-book-estimate");
+  const [response]=await Promise.all([page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/studies")),press(button("Create study"))]);
+  assert.equal(response.status(),202);
+  const {study_id:id,engagement_linked}=await response.json();
+  assert.equal(engagement_linked,true);
+  const body=response.request().postDataJSON();
+  assert.ok(body.guided && body.book_estimate>0);
+  await page.waitForURL("**/studies/runs");
+  const plan=await drain(db,id,"plan_ready");
+  assert.equal(plan.state.agent_plan.motives.length,2);
+  await visit(path+"/runs","Runs","07-plan");
+  await page.getByText(/Estimated before reusing answers/).waitFor();
+  await snap("07-measure-estimate");
+  const [accepted]=await Promise.all([page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/"+id)),press(button("Measure plan"))]);
+  assert.equal(accepted.status(),200);
+  const result=await drain(db,id,"published");
+  assert.equal(result.status,"completed");
+  assert.equal(result.output.cut.corpus_mentions,40);
+  assert.deepEqual(result.output.motives.map(m=>m.mentions),[20,20]);
+  assert.ok(result.output.motives.every(m=>m.verbatims.length && m.verbatims.every(v=>v.url && v.platform && v.published_at)));
+  assert.equal(result.state.answers.book_consolidate.model,"claude-sonnet-5-5");
+  assert.equal(result.state.answers.post_layers_a.model,"claude-sonnet-4-6");
+  assert.ok(result.spent_micro_usd>0 && result.spent_micro_usd<=result.cap_micro_usd);
+
+  // A separate, intentionally tiny allowance must stop before dispatch.
+  const tiny=await page.request.post(response.url(),{data:{...body,engagement:undefined,name:"Ceiling",cap_micro_usd:1,idempotency_key:randomUUID()}});
+  assert.equal(tiny.status(),202);
+  const paused=await drain(db,(await tiny.json()).study_id,"paused");
+  assert.equal(paused.error_code,"study_cap_reached");
+  assert.equal(paused.spent_micro_usd,0);
+  await visit(path+"/runs","Runs","07-finished");
+  await page.getByText(/Paused: it reached/).first().waitFor();
+  await snap("07-paused");
+  return result;
+}

@@ -208,6 +208,8 @@ export async function brief(team, base, run) {
   } finally {
     page.off("response", track);
   }
+  await press(button("Edit").nth(3));
+  await main.getByLabel("The business question, in one sentence").fill("What brings people back and what makes them leave?");
   await press(button("Edit").nth(1));
   await main.getByLabel("Company", { exact: true }).fill("Group " + run);
   await press(button("Save"));
@@ -224,7 +226,7 @@ export async function brief(team, base, run) {
   await press(page.getByText("Share", { exact: true }));
   await page.waitForURL(/brief-review/);
   await ready("/brief-review/" + path.split("/").pop(), "Review brief", "02-approve");
-  return share(team, run);
+  return { links: await share(team, run), engagement: data.id };
 }
 
 async function share(team, run) {
