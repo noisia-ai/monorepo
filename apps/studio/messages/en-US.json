@@ -6810,6 +6810,7 @@
       "budget": "Session limit · USD {amount}",
       "unavailable": "I couldn’t complete that request. Check the revision and try one change at a time.",
       "paused": "Session paused. Continue to add another session allowance.",
+      "survey": "Optional survey CSV · score column, 0–10, up to 5,000 rows. Changing the file switches conversations.",
       "clientPause": "A reader’s chat is paused. Continue to allow one more session allowance.",
       "resume": "Continue",
       "revision": "Revision {n}",

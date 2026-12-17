@@ -6810,6 +6810,7 @@
       "budget": "Tope de sesión · USD {amount}",
       "unavailable": "No pude completar la solicitud. Revisa la versión y pide un cambio a la vez.",
       "paused": "Sesión en pausa. Continúa para añadir otro tramo.",
+      "survey": "Encuesta CSV opcional · columna score, de 0 a 10, hasta 5,000 filas. Cambiar el archivo cambia la conversación.",
       "clientPause": "El chat de un lector está en pausa. Continúa para habilitar otro tramo.",
       "resume": "Continuar",
       "revision": "Revisión {n}",

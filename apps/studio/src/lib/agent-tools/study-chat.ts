@@ -1,3 +1,6 @@
+import { removeUploads, trackUpload } from "@noisia/db/agent-platform";
+import { teamStore, mountMemory, remember, reconcileBrand } from "./brand-memory";
+import { surveyFile, mountSurvey, sandboxPermission, importSummary } from "./sandbox";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { studyJournal, expireStudySessions } from "@noisia/db/study-agent";
@@ -24,6 +27,7 @@ import { studyStep } from "./study-service";
 const request = z
   .object({
     key: z.string().uuid(),
+    csv: z.string().min(1).max(32000).optional(),
     text: z.string().trim().min(1).max(1500),
     token: z
       .string()
@@ -66,9 +70,21 @@ export async function studyChat(
   );
   const tools = studyTools(actor);
   check(tools.length > 0);
-  const config = managedSettings(s.team?"estudio":"cliente");
+  const config = managedSettings(s.team ? "estudio" : "cliente");
   const linkDigest = s.team ? undefined : createHash("sha256").update(req.token!).digest("hex");
-  const profile = digest([actor, s, linkDigest, language, tools, config]);
+  check(!req.csv || s.team, "sin_acceso");
+  if (req.csv) surveyFile(req.csv);
+  const store = s.team ? await teamStore(s) : null;
+  const profile = digest([
+    actor,
+    s,
+    linkDigest,
+    language,
+    tools,
+    config,
+    store,
+    req.csv ? digest(req.csv) : null,
+  ]);
   const thread = digest(["study", profile]);
   const storage = studyJournal(pool, { ...s, linkDigest }, thread);
   const session = managedClient();
@@ -98,6 +114,7 @@ export async function studyChat(
       "requiere_envio",
     );
   const shownBefore = before?.tools?.study?.head;
+  const api = managedTransport(session, sessionSpec(config, store ? [mountMemory(store)] : []));
   const result = await managedTurn({
     storage,
     profile,
@@ -105,11 +122,84 @@ export async function studyChat(
     key: req.key,
     personMessage: req.text,
     continueStep: before?.paused ? "step-" + before.pausedAt : undefined,
-    authorize: storage.authorize,
-    api: managedTransport(session, sessionSpec(config)),
-    text: JSON.stringify({ skill: "study",role:actor.primaryRole,locale: language, message: req.text }),
-    async execute(event, memory) {
+    authorize: async () => {
+      await storage.authorize();
+      if (store) check((await teamStore(s)) === store, "sin_acceso");
+    },
+    api: !req.csv
+      ? api
+      : {
+          ...api,
+          async create() {
+            let file: string | undefined;
+            const remote = await managedTransport(
+              session,
+              sessionSpec(config, [mountMemory(store!)]),
+              async () => {
+                const resource = await mountSurvey(session, req.csv!);
+                file = resource.file_id;
+                try {
+                  await trackUpload(pool, file);
+                } catch {
+                  await session.beta.files.delete(file);
+                  throw Error("upload_unavailable");
+                }
+                return [resource];
+              },
+            ).create();
+            if (file)
+              await trackUpload(pool, file, remote).catch(() =>
+                storage.orphan(remote).then(() => {
+                  throw Error("upload_unavailable");
+                }),
+              );
+            return remote;
+          },
+        },
+    allowNative: (name, input) => s.team && sandboxPermission(name, input, !!req.csv),
+    text: JSON.stringify({
+      skill: "study",
+      survey: req.csv ? "/mnt/session/uploads/survey.csv" : undefined,
+      role: actor.primaryRole,
+      locale: language,
+      message: req.text,
+    }),
+    async execute(event, memory, remote) {
       const refuse = { error: true, data: { codigo: "no_disponible" } };
+      if (store && (event.name === "memoria__anotar" || event.name === "archivo__incorporar")) {
+        try {
+          if (event.name === "memoria__anotar") {
+            const data = await remember(session, s, store, event.input);
+            const m = (memory.study ??= {});
+            m.result = {
+              turn,
+              steps: [],
+              answer: {
+                estado: "guardado",
+                texto: language === "es-MX" ? "Preferencia guardada." : "Preference saved.",
+              },
+            };
+            return { data };
+          }
+          if (!req.csv) return refuse;
+          const data = await importSummary(session, remote, event.input, req.csv);
+          const m = (memory.study ??= {});
+          m.result = {
+            turn,
+            steps: [],
+            answer: {
+              estado: "resumen",
+              texto:
+                (language === "es-MX" ? "Promedio de encuesta" : "Survey average") +
+                " · " +
+                (data.total / data.rows).toFixed(2),
+            },
+          };
+          return { data };
+        } catch {
+          return refuse;
+        }
+      }
       if (!tools.some((tool) => tool.name === event.name)) return refuse;
       const herramienta = event.name.replace("__", ".");
       const m: NonNullable<ToolMemory["study"]> = (memory.study ??= {});
@@ -193,5 +283,13 @@ export async function studyChat(
 export async function cleanStudyChats() {
   await expireStudySessions(pool);
   const client = managedClient();
+  await reconcileBrand().catch(() => {});
+  await removeUploads(pool, async (file) => {
+    try {
+      await client.beta.files.delete(file);
+    } catch (e) {
+      if ((e as { status?: number }).status !== 404) throw e;
+    }
+  });
   await drainOnboardingDeletions(pool, (id) => deleteRemote(client, id));
 }

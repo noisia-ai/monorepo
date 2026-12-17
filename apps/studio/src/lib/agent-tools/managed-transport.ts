@@ -33,6 +33,8 @@ export function sessionSpec(config: ReturnType<typeof managedSettings>,resources
 function project(event: BetaManagedAgentsStreamSessionEvents): RemoteEvent | undefined {
   switch (event.type) {
     case "agent.custom_tool_use":
+      if(event.evaluated_permission==="deny")return;
+      if(event.evaluated_permission==="ask")return {kind:"tool",id:event.id,name:"custom",input:{},native:true};
       if (event.session_thread_id) throw Error("unexpected_thread");
       return { kind: "tool", id: event.id, name: event.name, input: event.input };
     case "user.custom_tool_result": return { kind: "ack", id: event.id, ref: event.custom_tool_use_id };
@@ -44,7 +46,11 @@ function project(event: BetaManagedAgentsStreamSessionEvents): RemoteEvent | und
       return { kind: "idle", id: event.id, reason: reason.type,
         pending: reason.type === "requires_action" ? reason.event_ids : [] };
     }
-    case "session.status_terminated": case "agent.tool_use": case "agent.mcp_tool_use":
+    case "user.tool_confirmation":return {kind:"ack",id:event.id,ref:event.tool_use_id};
+    case "agent.tool_use":
+      if(event.evaluated_permission!=="ask")return;
+      return {kind:"tool",id:event.id,name:event.session_thread_id?"delegate":event.name,input:event.input,native:true};
+    case "session.status_terminated": case "agent.mcp_tool_use":
       return { kind: "idle", id: event.id, reason: "failed", pending: [] };
   }
 }
@@ -59,7 +65,7 @@ export async function deleteRemote(client: Anthropic, id: string) {
   catch (error) { if (!(error instanceof Anthropic.NotFoundError)) throw error; }
 }
 
-export function managedTransport(client: Anthropic, spec: SessionCreateParams): ManagedTransport {
+export function managedTransport(client: Anthropic, spec: SessionCreateParams, attach?:()=>Promise<NonNullable<SessionCreateParams["resources"]>>): ManagedTransport {
   const sessions = client.beta.sessions;
   return {
     async create() {
@@ -67,7 +73,8 @@ export function managedTransport(client: Anthropic, spec: SessionCreateParams): 
       if (config.type !== "cloud" || config.networking.type !== "limited" ||
         config.networking.allowed_hosts.length || config.networking.allow_mcp_servers ||
         config.networking.allow_package_managers) throw Error("environment_not_isolated");
-      return (await sessions.create(spec)).id;
+      const extra=attach?await attach():[];
+      return (await sessions.create({...spec,resources:[...spec.resources??[],...extra]})).id;
     },
     async raise(id, totalCents) {
       const target = String(totalCents);
@@ -83,6 +90,10 @@ export function managedTransport(client: Anthropic, spec: SessionCreateParams): 
       return person.id;
     },
     async answer(id, ref, result) {
+      if(result.permission){
+        await sessions.events.send(id,{events:[{type:"user.tool_confirmation",tool_use_id:ref,result:result.permission}]});
+        return;
+      }
       await sessions.events.send(id, { events: [{ type: "user.custom_tool_result", custom_tool_use_id: ref,
         content: [{ type: "text", text: JSON.stringify(result.data) }], is_error: result.error }] });
     },

@@ -385,6 +385,8 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
       enabled: created.brand.status === "active"
     });
 
+    if(created.brand.status==="active")await import("../agent-tools/brand-memory")
+      .then(({reconcileBrand})=>reconcileBrand(created.brand.id)).catch(()=>console.warn("brand_memory_pending"));
     return Response.json({
       data: created.brand,
       signal_workspace: {
