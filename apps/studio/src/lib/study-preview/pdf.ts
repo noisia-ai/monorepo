@@ -3,6 +3,14 @@ import {extractText} from "unpdf";
 import {editableStudy} from "./pptx";
 import type {Reader} from "./publication";
 
+// Playwright can prefix a page exception with the operation name and append
+// a stack. Log only a known constant, never the error, URL or document.
+export function presentationFailure(error:unknown){
+  const reason=error instanceof Error?error.message.split("\n")[0]?.replace(/^page\.evaluate: (?:Error: )?/u,""):"";
+  return ["study_text_outside_slide","invalid_source_link","missing_editable_text","unexpected_print_size",
+    "unpainted_study_text","missing_svg_matrix"].find(code=>code===reason)??"invalid_presentation";
+}
+
 // Only print a sealed, server-compiled document. No client HTML, URLs,
 // session cookies, storage credentials or provider environment in the browser.
 export async function printStudy(reader:Reader,engine:Pick<typeof chromium,"launch">=chromium){
@@ -23,10 +31,12 @@ export async function printStudy(reader:Reader,engine:Pick<typeof chromium,"laun
     const normalize=(text:string)=>text.normalize("NFKC").replace(/\s+/gu,"").toLowerCase();
     if(pdf.totalPages!==count || reader.pages.some((p,i)=>!normalize(pdf.text[i]??"").includes(normalize(p.title))))
       throw Error("invalid_print");
-    const pptx=await editableStudy(page,count).catch(()=>{throw Error("invalid_presentation");});
+    const pptx=await editableStudy(page,count).catch((error:unknown)=>{
+      console.error("study_presentation_pending",presentationFailure(error));
+      return null;
+    });
     return {pdf:bytes,pptx};
-  }catch(error){
-    if(error instanceof Error && error.message==="invalid_presentation")throw error;
+  }catch{
     throw Error("invalid_print");
   }finally{await browser.close();}
 }

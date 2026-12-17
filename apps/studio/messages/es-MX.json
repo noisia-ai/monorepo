@@ -6810,6 +6810,7 @@
     "conflict": "Otra solicitud cambió el estudio. Vuelve a abrirlo para ver su estado.",
     "database": "La base de estudios no completó la solicitud. Vuelve a abrir el estudio para consultar el estado.",
     "chromium": "Chromium no pudo iniciar. Habilita Chromium en el servidor y vuelve a publicar esta revisión. El borrador está guardado.",
+    "presentationPending": "El estudio en línea y el PDF ya están publicados. La presentación editable está pendiente.",
     "presentationError": "No se pudo crear la presentación editable. La revisión está guardada. Vuelve a publicar.",
     "pptx": "Descargar PPTX",
     "printError": "No fue posible verificar el PDF. Revisa la versión guardada y vuelve a publicar.",

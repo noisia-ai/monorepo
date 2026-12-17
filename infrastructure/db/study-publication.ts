@@ -5,7 +5,7 @@ import {authorized,versionForPublication} from "./study-revisions";
 
 export type Edition={manifest:Record<string,unknown>;snapshot:Buffer;fingerprint:string};
 export type PublicationScope={actor:string;workspace:string;brand:string;organization:string;team:boolean};
-type Command={op:"publish";edition:Edition;version?:{id:string;pdf:Buffer;pptx:Buffer;source:string}}|{op:"share"|"revoke";email:string}|{op:"withdraw"}|{op:"read";token?:string;download?:"pdf"|"pptx"};
+type Command={op:"publish";edition:Edition;version?:{id:string;pdf:Buffer;pptx:Buffer|null;source:string}}|{op:"share"|"revoke";email:string}|{op:"withdraw"}|{op:"read";token?:string;download?:"pdf"|"pptx"};
 export type PublicationResult={kind:"empty"|"done"}|{kind:"reader";edition:Edition;hasPresentation?:true;file?:Buffer}|{kind:"link";token:string};
 const digest=(token:string)=>createHash("sha256").update(token).digest("hex");
 
@@ -29,14 +29,14 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command):Promise<Publica
     const version=cmd.version;
     if(version){
       if(!isDeepStrictEqual(await versionForPublication(db,s,version.id),manifest) ||
-         version.source!==fingerprint || version.pptx.readUInt32LE(0)!==0x04034b50 ||
+         version.source!==fingerprint || (version.pptx!==null && (version.pptx.length<4 || version.pptx.readUInt32LE(0)!==0x04034b50)) ||
          !version.pdf.subarray(0,5).equals(Buffer.from("%PDF-")) ||
          createHash("sha256").update(snapshot).digest("hex")!==fingerprint)return null;
     }else if(manifest.version===2)return null;
     await db.query(`INSERT INTO study_example_publications
       (workspace_id,brand_id,organization_id,published_by,manifest,snapshot,fingerprint,revision_id,pdf,pdf_sha256,pptx,pptx_sha256,pptx_source)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,encode(sha256($9::bytea),'hex'),$10,encode(sha256($10::bytea),'hex'),$11)`,
-      [...scope,s.actor,manifest,snapshot,fingerprint,version?.id??null,version?.pdf??null,version?.pptx??null,version?.source??null]);
+      [...scope,s.actor,manifest,snapshot,fingerprint,version?.id??null,version?.pdf??null,version?.pptx??null,version?.pptx?version.source:null]);
     return {kind:"done"};
   }
   const publication=(await db.query<{id:string;revision_id:string|null;has_pptx:boolean}>(`SELECT id,revision_id,pptx_sha256 IS NOT NULL has_pptx FROM study_example_publications

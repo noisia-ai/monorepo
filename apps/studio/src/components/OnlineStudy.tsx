@@ -126,6 +126,8 @@ export function OnlineStudy({team,act}:{team:boolean;act:(cmd:StudyCommand)=>Pro
       {team && preview && <Draft key={preview.revision} view={preview} busy={busy} submit={submit}/>}
       {team && view && ["offer","preview","unavailable"].includes(view.kind) &&
         <UiChipRow><UiButton disabled={busy} onClick={()=>void submit({op:"read"})}>{t("back")}</UiButton></UiChipRow>}
+      {team && view?.kind==="reader" && current?.links && !view.hasPresentation &&
+        <UiNotice tone="warning">{t("presentationPending")}</UiNotice>}
       {team && view?.kind==="reader" && <UiSheet><UiSection title={t("sharing")}>
         <UiStack>
           <UiField label={t("recipient")} hint={t("expires")} htmlFor="recipient">

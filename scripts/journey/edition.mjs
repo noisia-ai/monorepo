@@ -147,13 +147,23 @@ export async function publish(team,db,scope,study){
   if(firstPublication){
     firstPublication=false;
     const paid=await jobs();
-    for(const [i,message] of [/Chromium could not start/,/editable presentation could not be created/].entries()){
+    for(const [i,message] of [/Chromium could not start/,/editable presentation is pending/].entries()){
       await press(button("Publish revision"));
       await main.getByText(message).waitFor({timeout:45000});
       await snap("07-print-retry-"+i);
       assert.equal((await readStudyDraft(db,s,study.id)).version.id,revision.id);
       assert.deepEqual(await jobs(),paid);
-      assert.equal((await db.query("SELECT 1 FROM study_example_publications WHERE workspace_id=$1 AND withdrawn_at IS NULL",[s.workspace])).rowCount,0);
+      const active=await db.query("SELECT pdf IS NOT NULL AS pdf, pptx IS NULL AND pptx_source IS NULL AND pptx_sha256 IS NULL AS pending FROM study_example_publications WHERE workspace_id=$1 AND withdrawn_at IS NULL",[s.workspace]);
+      assert.deepEqual(active.rows,i===0?[]:[{pdf:true,pending:true}]);
+      if(i===1){
+        assert.equal(await button("Download PPTX").count(),0);
+        const [file]=await Promise.all([page.waitForEvent("download"),press(button("Download PDF"))]);
+        assert.equal((await readFile(await file.path())).subarray(0,5).toString(),"%PDF-");
+        await press(button("Withdraw study and links"));
+        await main.getByText("Study withdrawn.").waitFor();
+        await press(button("Journey"));
+        await main.getByText("Preview · Revision 2",{exact:true}).waitFor();
+      }
     }
   }
   await press(button("Publish revision"));
