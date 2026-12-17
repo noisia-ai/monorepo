@@ -164,7 +164,6 @@ export async function POST(
         analyzed_chars: packet.sampling.analyzed_chars,
         limit: packet.sampling.max_mentions
       },
-      budget_cap_usd: parsed.data.budget_cap_usd,
       state: "queued"
     }, { status: 202 });
   } catch (error) {

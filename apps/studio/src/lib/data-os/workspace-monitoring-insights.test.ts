@@ -9,7 +9,7 @@ test('native insights accept only the bound segment/locale and fixed explicit bu
  assert.deepEqual(monitoringInsightContextV1(new Request('https://studio.invalid/insights?conversation_segment=all&locale=en-US')),{conversation_segment:'all',locale:'en-US'});
  for(const query of ['date_from=2026-01-01','conversation_segment=conversation&conversation_segment=all','locale=pt-BR'])
   assert.throws(()=>monitoringInsightContextV1(new Request('https://studio.invalid/insights?'+query)));
- const body={quote_digest:'sha256:'+'a'.repeat(64),budget_cap_micro_usd:2000000};
+ const body={quote_digest:'sha256:'+'a'.repeat(64)};
  assert.equal(monitoringInsightBodyV1(body),true);
  for(const invalid of [{...body,budget_cap_micro_usd:2000001},{...body,packet:{}},{...body,scope:'other'}])assert.equal(monitoringInsightBodyV1(invalid),false);
 });
@@ -29,13 +29,15 @@ test("monthly insights expose the published reading without run, billing or requ
     run: { id: "private", settled_micro_usd: 10, error_code: "private" },
     monthly_insights: { candidate_hash: "private", items: [], scope_segment: "conversation" }
   } as unknown as Parameters<typeof monthlyInsightsForReader>[0];
-  assert.equal(monthlyInsightsForReader(view, true), view);
+  const team = monthlyInsightsForReader(view, true);
+  assert.doesNotMatch(JSON.stringify(team), /micro_usd/);
+  assert.equal(team.authorization.can_request, true);
   const visible = monthlyInsightsForReader(view, false);
   const { readsConsumerSignalV1 } = await import("./signal-consumer-signal-reader");
   const internal = {primaryRole:"analyst",userType:"noisia_internal"};
   const request = new Request("https://studio.invalid/",{headers:{cookie:"noisia-listening-preview-one=1"}});
   assert.deepEqual(monthlyInsightsForReader(view, readsConsumerSignalV1(internal,request,"one")),visible);
-  assert.equal(monthlyInsightsForReader(view, readsConsumerSignalV1(internal,request,"two")),view);
+  assert.deepEqual(monthlyInsightsForReader(view, readsConsumerSignalV1(internal,request,"two")),team);
   assert.equal(visible.monthly_insights.scope_segment, "conversation");
   assert.equal(visible.authorization.can_request, false);
   assert.doesNotMatch(JSON.stringify(visible), /private|micro_usd|request_scope|error_code/);

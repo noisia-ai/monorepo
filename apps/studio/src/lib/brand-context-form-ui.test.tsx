@@ -41,7 +41,7 @@ test("catalog contains only supported IANA choices and preserves valid stored al
 
 
 const quote = {contract_version:"brand-context-preparation-quote-v1" as const, quote_digest:`sha256:${"a".repeat(64)}`, available:true,
-  semantic_cap_micro_usd:"120000",prototype_cap_micro_usd:"30000",admission_not_after:"2026-09-11T12:00:00Z",quote_expires_at:"2026-09-10T12:30:00Z",
+  admission_not_after:"2026-09-11T12:00:00Z",quote_expires_at:"2026-09-10T12:30:00Z",
   model:"claude-sonnet-4-6" as const,embedding_model:"voyage-4",blocked_reason:null};
 test("preparation accepts server quote only and seals confirmation without client caps", () => {
   assert.deepEqual(parseBrandContextPreparationQuote(quote),quote);

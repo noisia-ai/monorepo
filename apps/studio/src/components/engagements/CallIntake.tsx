@@ -320,7 +320,7 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
       {result && proposal ? (
         <>
           <p className="brief-feedback" role="status">
-            {t("spent", { input: result.input_tokens, output: result.output_tokens })}
+            {t("spent")}
             {result.replayed ? ` ${t("replayed")}` : ""}
           </p>
           {nothing ? <p className="brief-history__quiet">{t("empty")}</p> : null}

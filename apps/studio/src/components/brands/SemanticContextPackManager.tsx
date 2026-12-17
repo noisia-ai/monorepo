@@ -74,7 +74,6 @@ type Preflight = {
     minimum_useful_proposals: number;
     target_proposals: number;
     maximum_proposals: number;
-    output_token_budget: number;
     counts: {
       aliases: number;
       products: number;
@@ -86,11 +85,7 @@ type Preflight = {
       evidence_source_kinds: number;
     };
   } | null;
-  estimated_input_tokens_upper_bound: number | null;
-  max_output_tokens: number | null;
-  estimated_max_cost_micro_usd: string;
-  recommended_hard_cap_micro_usd: string | null;
-  platform_hard_cap_micro_usd: string | null;
+  limit_reference: string | null;
   runtime: { queue_configured: boolean; worker_alive: boolean; recovery_alive: boolean };
   drift: { state?: string; reasons?: string[] };
   readiness: "ready" | "blocked";
@@ -101,21 +96,16 @@ type Preflight = {
 };
 
 export function brandContextGenerationCommand(
-  preview: Pick<Preflight, "generation_key" | "readiness" | "preflight_digest" | "estimated_max_cost_micro_usd"
-    | "recommended_hard_cap_micro_usd" | "platform_hard_cap_micro_usd"> | null,
+  preview: Pick<Preflight, "generation_key" | "readiness" | "preflight_digest" | "limit_reference"> | null,
   key: string | undefined
 ) {
   if (!key || !preview || preview.generation_key !== key || preview.readiness !== "ready" || !preview.preflight_digest) return null;
-  const estimate = preview.estimated_max_cost_micro_usd;
-  const cap = preview.recommended_hard_cap_micro_usd ?? estimate;
-  const platform = preview.platform_hard_cap_micro_usd ?? cap;
-  if (![estimate, cap, platform].every(value => /^[1-9][0-9]{0,17}$/u.test(value))
-    || BigInt(estimate) > BigInt(cap) || BigInt(cap) > BigInt(platform)) return null;
+  if (!preview.limit_reference) return null;
   return {
     generation_key: key,
     preflight_digest: preview.preflight_digest,
     confirmation: "GENERATE_PENDING_SEMANTIC_CONTEXT_PROPOSALS",
-    hard_cap_micro_usd: cap
+    limit_reference: preview.limit_reference
   };
 }
 
@@ -124,7 +114,6 @@ type ProposalRun = {
   status: "queued" | "processing" | "validating" | "completed" | "failed" | "stale" | "dead_letter";
   progress: number | null;
   provider: { key: string; model: string; model_version: string; pricing_version: string };
-  budget: { hard_cap_micro_usd: string; reservation_micro_usd: string; settled_micro_usd: string | null };
   provider_call_count: number;
   proposal_count: number;
   automatic_disposition: {
@@ -142,7 +131,6 @@ type ProposalRun = {
     proposals_pending: number;
     proposals_approved: 0;
     provider_calls_added: 0;
-    additional_cost_micro_usd: "0";
     error: { code: string; message: string } | null;
     recorded_at: string;
   } | null;
@@ -222,22 +210,6 @@ export function SemanticContextPackManager({ workspaceId, allowProcessingAuthori
   const preflightOpenerRef = useRef<HTMLButtonElement | null>(null);
   const activeGenerationKey = generation?.generation_key ?? null;
   const run = boundRun?.generationKey === activeGenerationKey ? boundRun.value : null;
-  const [estimate, setEstimate] = useState<{ workspace: string; generation: string; amount: string } | null>(null);
-  const estimateGeneration = allowProcessingAuthorization && preparation?.state === "awaiting_authorization"
-    && !run && preparation.generation_key === activeGenerationKey ? activeGenerationKey : null;
-  useEffect(() => {
-    setEstimate(null);
-    if (!estimateGeneration) return;
-    const controller = new AbortController();
-    // A read-only preview of the semantic stage. The combined quote below owns admission and both ceilings.
-    void requestJson<Preflight>(`${base}/preflight`, { signal: controller.signal }).then(preview => {
-      if (!controller.signal.aborted && preview.generation_key === estimateGeneration
-          && /^[1-9]\d*$/u.test(preview.estimated_max_cost_micro_usd)) {
-        setEstimate({ workspace: workspaceId, generation: estimateGeneration, amount: preview.estimated_max_cost_micro_usd });
-      }
-    }).catch(() => { /* Keep the server quote and never fabricate a zero estimate. */ });
-    return () => controller.abort();
-  }, [base, estimateGeneration, workspaceId]);
   const automaticMode = Boolean(run?.automatic_disposition || preparation?.generation_key === activeGenerationKey);
   const emptyState = signalSemanticContextPackEmptyStateV1({
     initialLoading,
@@ -754,10 +726,6 @@ export function SemanticContextPackManager({ workspaceId, allowProcessingAuthori
                     <PreflightRow
                       label={t("generation.maximumProposals")}
                       value={formatAdminNumber(preflight.capacity.maximum_proposals, locale)}
-                    />
-                    <PreflightRow
-                      label={t("generation.outputTokenBudget")}
-                      value={formatAdminNumber(preflight.capacity.output_token_budget, locale)}
                     />
                   </>
                 ) : null}

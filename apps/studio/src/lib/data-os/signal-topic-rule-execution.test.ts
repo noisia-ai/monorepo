@@ -21,13 +21,13 @@ test("launch never accepts caller context, budget, identity or result authority"
 test("generation recovery retains normalized exact bytes and binds all original CAS fields and request key",()=>{
   const bytes=JSON.stringify(pending),restored=topicRuleExecutionPendingSchema.parse(JSON.parse(bytes));
   assert.equal(JSON.stringify(restored),bytes);
-  const parsed=topicRuleExecutionSchema.parse(row);assert.equal(assertTopicRuleExecutionBinding(parsed,restored,id),parsed);
+  const parsed=topicRuleExecutionSchema.parse(view.operationView(row));assert.equal(assertTopicRuleExecutionBinding(parsed,restored,id),parsed);
   for(const field of["workspace_id","candidate_key","run_key","expected_candidate_state_token","idempotency_key"])
     assert.throws(()=>assertTopicRuleExecutionBinding({...parsed,[field]:"different"},restored,id));
   assert.throws(()=>assertTopicRuleExecutionBinding({...parsed,expected_draft_revision:1},restored,id));
 });
 test("unknown outcomes are terminal and never treated as active retry work",()=>{
-  const parsed=topicRuleExecutionSchema.parse(row);assert.equal(topicRuleExecutionIsActive(parsed),true);
+  const parsed=topicRuleExecutionSchema.parse(view.operationView(row));assert.equal(topicRuleExecutionIsActive(parsed),true);
   assert.equal(topicRuleExecutionIsActive({...parsed,status:"claimed"}),true);
   for(const status of["outcome_unknown","completed","failed","definitely_not_sent"]as const)
     assert.equal(topicRuleExecutionIsActive({...parsed,status}),false);

@@ -1,9 +1,9 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { validWorkspaceTopicEditorialViewV1, workspaceTopicEditorialIntentV1, submitWorkspaceTopicEditorialIntentV1,
+import { validEditorialScreen, workspaceTopicEditorialIntentV1, submitWorkspaceTopicEditorialIntentV1,
   restoreWorkspaceTopicEditorialIntentV1, workspaceTopicEditorialIntentStorageKeyV1,
-  WorkspaceTopicEditorialRequestError, type WorkspaceTopicEditorialIntentV1, type WorkspaceTopicEditorialViewV1 } from "@/lib/data-os/workspace-topic-editorial-contract";
+  WorkspaceTopicEditorialRequestError, type WorkspaceTopicEditorialIntentV1, type EditorialScreen } from "@/lib/data-os/workspace-topic-editorial-contract";
 import { WorkspaceTopicEditorialOutcomes } from "./WorkspaceTopicEditorialOutcomes";
 import { WorkspaceTopicLegacyEditorialOutcomes } from "./WorkspaceTopicLegacyEditorialOutcomes";
 import { startWorkspaceTopicEditorialPollV1 } from "@/lib/data-os/workspace-topic-editorial-polling";
@@ -13,7 +13,7 @@ const editorialStatusWaitMs = 25_000;
 
 export function WorkspaceTopicEditorialCard({ value, workspaceId, numericExecutionId, mentionsHref, busy = false, stale = false, pending = false,
   retryReady = true, onStart, onRetry, onComplete, onReplay, onRefresh }: {
-  value: WorkspaceTopicEditorialViewV1; workspaceId?: string; numericExecutionId?: string; mentionsHref?: string; busy?: boolean; stale?: boolean; pending?: boolean;
+  value: EditorialScreen; workspaceId?: string; numericExecutionId?: string; mentionsHref?: string; busy?: boolean; stale?: boolean; pending?: boolean;
   retryReady?: boolean;
   onStart?: () => void; onRetry?: () => void; onComplete?: () => void; onReplay?: () => void; onRefresh?: () => void;
 }) {
@@ -26,7 +26,7 @@ export function WorkspaceTopicEditorialCard({ value, workspaceId, numericExecuti
     const timer = setTimeout(() => setQuoteExpired(true), Math.max(0, Date.parse(quoteDeadline)-Date.now()));
     return () => clearTimeout(timer);
   }, [value.quote?.reference, quoteDeadline]);
-  const quoteReady = !quoteExpired && !!value.quote?.estimated_micro_usd && Date.parse(value.quote.expires_at) > Date.now();
+  const quoteReady = !quoteExpired && !!value.quote?.limit_reference && Date.parse(value.quote.expires_at) > Date.now();
   const state = value.status;
   const execution = value.execution;
   const preparationFailed = value.batch_progress?.error_codes.includes("topic_editorial_batch_preparation_failed") === true;
@@ -44,7 +44,7 @@ export function WorkspaceTopicEditorialCard({ value, workspaceId, numericExecuti
           : value.start_error_code==="processing_forbidden" ? t("states.access_required")
           : t("startFailedCode",{code:value.start_error_code})}</p> : null}
       {value.replaces_failed_v1 ? <p role="status">{t("legacySuccessor")}</p> : null}
-      {value.quote?.estimated_micro_usd ? <>
+      {value.quote?.limit_reference ? <>
         {!quoteReady ? <p role="status">{t("estimateExpired")}</p> : null}
       </> : null}
       {execution ? <>
@@ -99,11 +99,11 @@ export function WorkspaceTopicEditorialControls({ workspaceId, actorId, numericE
   workspaceId: string; actorId: string; numericExecutionId: string; mentionsHref: string; disabled?: boolean; onCatalogAvailable?: (signal: AbortSignal) => Promise<unknown>;
 }) {
   const t = useTranslations("AdminWorkspace.topics.consolidation.editorial");
-  const [value, setValue] = useState<WorkspaceTopicEditorialViewV1 | null>(null);
+  const [value, setValue] = useState<EditorialScreen | null>(null);
   const [busy, setBusy] = useState(false), [loadError, setLoadError] = useState(false), [requestError, setRequestError] = useState(false);
   const [pending, setPending] = useState(false), [now, setNow] = useState(Date.now);
   const [renewal, setRenewal] = useState<{ status: string; quote_reference?: string; quote_expires_at?: string;
-    grant_cap_micro_usd?: string; remaining_micro_usd?: string } | null>(null);
+    limit_reference?: string } | null>(null);
   const [renewalBusy, setRenewalBusy] = useState(false);
   const [renewalError, setRenewalError] = useState(false);
   const renewalIntent = useRef<{ key: string; quote: string; cap: string } | null>(null);
@@ -131,7 +131,7 @@ export function WorkspaceTopicEditorialControls({ workspaceId, actorId, numericE
       const body: unknown = await response.json();
       if (controller.signal.aborted || current.current !== scope) return null;
       if ([401, 403, 404].includes(response.status)) setValue(null);
-      if (!response.ok || !validWorkspaceTopicEditorialViewV1(body, workspaceId, numericExecutionId)) throw new Error("status");
+      if (!response.ok || !validEditorialScreen(body, workspaceId, numericExecutionId)) throw new Error("status");
       setValue(body); setLoadError(false); setNow(Date.now()); return true;
     } catch {
       if ((!controller.signal.aborted || timedOut) && current.current === scope) { setLoadError(true); return false; }
@@ -174,16 +174,16 @@ export function WorkspaceTopicEditorialControls({ workspaceId, actorId, numericE
   }, [renewal?.quote_expires_at]);
   const submitRenewal = async () => {
     if (!renewalExecution || renewalBusy || renewal?.status !== "ready_to_authorize"
-      || !renewal.quote_reference || !renewal.grant_cap_micro_usd || !renewal.quote_expires_at
+      || !renewal.quote_reference || !renewal.limit_reference || !renewal.quote_expires_at
       || Date.parse(renewal.quote_expires_at) <= Date.now()) return;
     const previous = renewalIntent.current;
-    const next = previous?.quote === renewal.quote_reference && previous.cap === renewal.grant_cap_micro_usd
-      ? previous : { key: crypto.randomUUID(), quote: renewal.quote_reference, cap: renewal.grant_cap_micro_usd };
+    const next = previous?.quote === renewal.quote_reference && previous.cap === renewal.limit_reference
+      ? previous : { key: crypto.randomUUID(), quote: renewal.quote_reference, cap: renewal.limit_reference };
     renewalIntent.current = next; setRenewalBusy(true); setRenewalError(false);
     try {
       const response = await fetch(`/api/data-os/signal/${encodeURIComponent(workspaceId)}/topics/consolidation/editorial/renewal`, {
         method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", "Idempotency-Key": next.key },
-        body: JSON.stringify({ execution_id: renewalExecution, quote_reference: next.quote, confirmed_cap_micro_usd: next.cap })
+        body: JSON.stringify({ execution_id: renewalExecution, quote_reference: next.quote, limit_reference: next.cap })
       });
       const receipt: unknown = await response.json();
       if (!response.ok || !receipt || typeof receipt !== "object" || Array.isArray(receipt)
@@ -225,7 +225,7 @@ export function WorkspaceTopicEditorialControls({ workspaceId, actorId, numericE
     if (!replay) {
       const body = value.can_complete && value.execution ? { action: "complete_catalog" as const, numeric_execution_id: numericExecutionId, execution_id: value.execution.execution_id }
         : value.can_retry && value.execution ? { action: "retry_editorial" as const, numeric_execution_id: numericExecutionId, execution_id: value.execution.execution_id }
-        : value.can_quote && value.quote?.estimated_micro_usd && Date.parse(value.quote.expires_at)>Date.now() ? { action: "authorize_editorial" as const, numeric_execution_id: numericExecutionId, quote_reference: value.quote.reference, confirmed_maximum_micro_usd: value.quote.maximum_micro_usd } : null;
+        : value.can_quote && value.quote?.limit_reference && Date.parse(value.quote.expires_at)>Date.now() ? { action: "authorize_editorial" as const, numeric_execution_id: numericExecutionId, quote_reference: value.quote.reference, limit_reference: value.quote.limit_reference } : null;
       if (!body || loadError) return;
       next = workspaceTopicEditorialIntentV1(workspaceId, body, intent.current, () => crypto.randomUUID());
     }
@@ -263,7 +263,7 @@ export function WorkspaceTopicEditorialControls({ workspaceId, actorId, numericE
     {renewalExecution ? <section className="admin-section" aria-label={t("renewal.title")}>
       <div className="admin-section__head"><div><h3>{t("renewal.title")}</h3><p>{t("renewal.body")}</p></div></div>
       <div className="admin-section__body admin-drawer-form">
-        {renewal?.status === "ready_to_authorize" && renewal.grant_cap_micro_usd && renewal.remaining_micro_usd && renewal.quote_expires_at ? <>
+        {renewal?.status === "ready_to_authorize" && renewal.limit_reference && renewal.quote_expires_at ? <>
           <p role="status">{t("renewal.available")}</p>
           <button type="button" className="admin-button admin-button--primary" disabled={renewalBusy || disabled
             || Date.parse(renewal.quote_expires_at) <= now} onClick={() => void submitRenewal()}>{t("renewal.authorize")}</button>

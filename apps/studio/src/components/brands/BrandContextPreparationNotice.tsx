@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 export type BrandContextPreparationQuote = {
   contract_version: "brand-context-preparation-quote-v1"; quote_digest: string; available: boolean;
-  semantic_cap_micro_usd: string; prototype_cap_micro_usd: string; admission_not_after: string; quote_expires_at: string;
+  admission_not_after: string; quote_expires_at: string;
   model: "claude-sonnet-4-6"; embedding_model: string; blocked_reason: string | null;
 };
 export type BrandContextPreparationIntent = { idempotency_key: string; quote_digest?: string;
@@ -21,10 +21,8 @@ export function refreshedBrandContextPreparationIntent(
 
 export function parseBrandContextPreparationQuote(value: unknown): BrandContextPreparationQuote | null {
   const quote = value as Partial<BrandContextPreparationQuote> | null;
-  return quote?.contract_version === "brand-context-preparation-quote-v1" && typeof quote.quote_digest === "string" && /^sha256:[0-9a-f]{64}$/u.test(quote.quote_digest)
+  return quote && Object.keys(quote).every(key=>["contract_version","quote_digest","available","model","admission_not_after","quote_expires_at","embedding_model","blocked_reason"].includes(key)) && quote.contract_version === "brand-context-preparation-quote-v1" && typeof quote.quote_digest === "string" && /^sha256:[0-9a-f]{64}$/u.test(quote.quote_digest)
     && typeof quote.available === "boolean" && quote.model === "claude-sonnet-4-6"
-    && typeof quote.semantic_cap_micro_usd === "string" && /^\d+$/u.test(quote.semantic_cap_micro_usd)
-    && typeof quote.prototype_cap_micro_usd === "string" && /^\d+$/u.test(quote.prototype_cap_micro_usd)
     && typeof quote.admission_not_after === "string" && Number.isFinite(Date.parse(quote.admission_not_after))
     && typeof quote.quote_expires_at === "string" && Number.isFinite(Date.parse(quote.quote_expires_at))
     && typeof quote.embedding_model === "string" && (quote.blocked_reason === null || typeof quote.blocked_reason === "string")

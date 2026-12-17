@@ -1,3 +1,4 @@
+import { operationView } from "@/lib/api/operation-view";
 import { forbidden, unauthorized } from "@/lib/api/responses";
 import { canCreateBrandOrTheme } from "@/lib/auth/roles";
 import { getAuthenticatedAppUser } from "@/lib/auth/session";
@@ -10,5 +11,5 @@ export async function GET() {
   const session = await getAuthenticatedAppUser();
   if (!session) return unauthorized();
   if (!canCreateBrandOrTheme(session.appUser.primaryRole)) return forbidden();
-  return Response.json(await quoteBrandContextPreparationForActorV1(session.appUser));
+  return Response.json(operationView(await quoteBrandContextPreparationForActorV1(session.appUser)));
 }

@@ -38,8 +38,8 @@ export function validTopicPreparationQuote(value: unknown): value is TopicPrepar
     && typeof value.has_unknown_outcome === "boolean" && typeof value.requires_provider === "boolean"
     && (value.blocking_error_code === null || value.blocking_error_code === "workspace_embedding_outcome_unknown"
       || value.blocking_error_code === "workspace_embedding_prior_response_unusable" || value.blocking_error_code === "workspace_embedding_prior_run_unresolved")
-    && ["total_topics", "total_input_references", "total_unique_inputs", "cached_unique_inputs", "missing_unique_inputs", "recoverable_receipt_inputs", "input_bytes", "tokens_upper"].every((key) => integer(value[key]))
-    && (value.resume_run_id === null || typeof value.resume_run_id === "string" && value.resume_run_id.length > 0)
+    && ["total_topics", "total_input_references", "total_unique_inputs", "cached_unique_inputs", "missing_unique_inputs", "recoverable_receipt_inputs", "input_bytes"].every((key) => integer(value[key]))
+    && typeof value.can_resume === "boolean"
     && typeof value.exceeds_limit === "boolean" && value.cache_only === false
     && (value.limit_reference === null || validReference(value.limit_reference));
 }

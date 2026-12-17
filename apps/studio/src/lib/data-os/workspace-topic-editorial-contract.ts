@@ -45,7 +45,18 @@ export type WorkspaceTopicEditorialViewV1 = {
 const natural = (v: unknown): v is number => Number.isSafeInteger(v) && Number(v) >= 0;
 const viewKeys = ["contract_version", "workspace_id", "numeric_execution_id", "status", "can_quote", "can_retry", "can_complete", "activation", "quote", "execution"];
 const batchStates = ["prepared", "submitting", "submission_unknown", "in_progress", "canceling", "ended", "applied", "rejected"];
+export type EditorialScreen = Omit<WorkspaceTopicEditorialViewV1, "quote"|"execution"> & {
+  quote: null | (Omit<NonNullable<WorkspaceTopicEditorialViewV1["quote"]>, "estimated_micro_usd"|"maximum_micro_usd"> & {limit_reference: string});
+  execution: null | Pick<NonNullable<WorkspaceTopicEditorialViewV1["execution"]>, "execution_id"|"status"|"completed_screening_count"|"expected_screening_count">;
+};
+const sealed = (x: unknown): x is string => typeof x==="string" && /^oq1\.[\w-]{48}$/u.test(x);
+export function validEditorialScreen(v: unknown, workspace: string, numeric: string): v is EditorialScreen {
+  return validate(v,workspace,numeric,true);
+}
 export function validWorkspaceTopicEditorialViewV1(v: unknown, workspace: string, numeric: string): v is WorkspaceTopicEditorialViewV1 {
+  return validate(v,workspace,numeric,false);
+}
+function validate(v: unknown, workspace: string, numeric: string, screen: boolean) {
   if (!object(v) || !(keys(v, viewKeys) || keys(v, [...viewKeys, "start_error_code"]) || keys(v, [...viewKeys, "batch_progress"])
     || keys(v, [...viewKeys, "replaces_failed_v1"]) || keys(v, [...viewKeys, "batch_progress", "replaces_failed_v1"]))
     || v.contract_version !== "workspace-topic-editorial-view-v1" || v.workspace_id !== workspace || v.numeric_execution_id !== numeric
@@ -56,22 +67,24 @@ export function validWorkspaceTopicEditorialViewV1(v: unknown, workspace: string
     || !/^[a-z][a-z0-9_]{1,119}$/u.test(v.start_error_code))) return false;
   if (v.quote !== null) {
     const q = v.quote;
-    if (!object(q) || !(keys(q, ["reference", "expires_at", "maximum_micro_usd", "group_count", "screening_count", "global_count"]) || keys(q, ["estimated_micro_usd", "reference", "expires_at", "maximum_micro_usd", "group_count", "screening_count", "global_count"]))
-      || "estimated_micro_usd" in q && !editorialMoney(q.estimated_micro_usd)
+    if (!object(q) || (screen
+      ? !keys(q, ["reference","expires_at","limit_reference","group_count","screening_count","global_count"]) || !sealed(q.limit_reference)
+      : !(keys(q, ["reference", "expires_at", "maximum_micro_usd", "group_count", "screening_count", "global_count"]) || keys(q, ["estimated_micro_usd", "reference", "expires_at", "maximum_micro_usd", "group_count", "screening_count", "global_count"]))
+      || "estimated_micro_usd" in q && !editorialMoney(q.estimated_micro_usd))
       || !editorialQuote(q.reference) || typeof q.expires_at !== "string" || !Number.isFinite(Date.parse(q.expires_at))
       || Math.floor(Date.parse(q.expires_at) / 1000) !== Number(q.reference.split(".")[1])
-      || !editorialQuoteCap(q.reference, q.maximum_micro_usd) || !natural(q.group_count) || q.group_count < 1 || q.group_count > 5000
+      || !screen && !editorialQuoteCap(q.reference, q.maximum_micro_usd) || !natural(q.group_count) || q.group_count < 1 || q.group_count > 5000
       || !natural(q.screening_count) || q.screening_count !== (q.reference.startsWith("v2.") ? q.group_count : Math.ceil(q.group_count / 40)) || (q.global_count !== 0 && q.global_count !== 1)
       || v.status !== "ready_to_authorize" || v.execution !== null || !v.can_quote) return false;
   } else if (v.status === "ready_to_authorize") return false;
   if (v.execution !== null) {
     const e = v.execution;
-    if (!object(e) || !keys(e, ["execution_id", "status", "completed_screening_count", "expected_screening_count", "maximum_micro_usd", "confirmed_micro_usd", "reserved_micro_usd", "ambiguous_micro_usd"])
+    if (!object(e) || !keys(e, ["execution_id", "status", "completed_screening_count", "expected_screening_count", ...(screen ? [] : ["maximum_micro_usd", "confirmed_micro_usd", "reserved_micro_usd", "ambiguous_micro_usd"])])
       || !editorialUuid(e.execution_id) || !["queued", "running", "failed", "review_ready", "consolidation_pending", "completed"].includes(String(e.status))
       || e.status !== v.status || !natural(e.completed_screening_count) || !natural(e.expected_screening_count)
       || e.expected_screening_count > 5000 || e.completed_screening_count > e.expected_screening_count
-      || e.maximum_micro_usd !== null && !editorialCap(e.maximum_micro_usd) || !editorialMoney(e.confirmed_micro_usd) || !editorialMoney(e.reserved_micro_usd)
-      || !editorialMoney(e.ambiguous_micro_usd) || v.can_quote || v.quote !== null) return false;
+      || !screen && (e.maximum_micro_usd !== null && !editorialCap(e.maximum_micro_usd) || !editorialMoney(e.confirmed_micro_usd) || !editorialMoney(e.reserved_micro_usd)
+      || !editorialMoney(e.ambiguous_micro_usd)) || v.can_quote || v.quote !== null) return false;
   } else if (["queued", "running", "failed", "review_ready", "consolidation_pending", "completed"].includes(String(v.status))) return false;
   if ("batch_progress" in v) {
     const p=v.batch_progress;
@@ -88,9 +101,20 @@ export function validWorkspaceTopicEditorialViewV1(v: unknown, workspace: string
   }
   if (v.can_quote && !["not_requested", "start_failed", "ready_to_authorize"].includes(String(v.status))) return false;
   if (v.can_complete && (v.status !== "review_ready" || v.execution === null)) return false;
-  return !v.can_retry || v.status === "failed" && v.execution !== null && (v.execution as Record<string, unknown>).ambiguous_micro_usd === "0";
+  return !v.can_retry || v.status === "failed" && v.execution !== null && (screen || (v.execution as Record<string, unknown>).ambiguous_micro_usd === "0");
 }
-export type WorkspaceTopicEditorialIntentV1 = { workspace_id: string; key: string; body: WorkspaceTopicEditorialCommandV1 };
+type ScreenCommand = Exclude<WorkspaceTopicEditorialCommandV1,{action:"authorize_editorial"}> |
+  {action:"authorize_editorial"; numeric_execution_id:string; quote_reference:string; limit_reference:string};
+export function screenCommand(v: unknown): ScreenCommand | null {
+  if (object(v) && v.action==="authorize_editorial") {
+    if(!keys(v,["action","numeric_execution_id","quote_reference","limit_reference"]) ||
+       !editorialUuid(v.numeric_execution_id) || !editorialQuote(v.quote_reference) || !sealed(v.limit_reference))return null;
+    return {action:v.action,numeric_execution_id:v.numeric_execution_id,quote_reference:v.quote_reference,limit_reference:v.limit_reference};
+  }
+  const command=parseWorkspaceTopicEditorialCommandV1(v);
+  return command?.action==="authorize_editorial" ? null : command;
+}
+export type WorkspaceTopicEditorialIntentV1 = { workspace_id: string; key: string; body: ScreenCommand };
 export type WorkspaceTopicEditorialReceiptV1 = { contract_version: "workspace-topic-editorial-receipt-v1"; workspace_id: string;
   action: WorkspaceTopicEditorialCommandV1["action"]; numeric_execution_id: string; execution_id: string; idempotency_key: string; replayed: boolean; activation: "not_activated" };
 export type WorkspaceTopicEditorialStartReceiptV2 = {contract_version:"workspace-topic-editorial-start-receipt-v2";
@@ -105,17 +129,17 @@ export function restoreWorkspaceTopicEditorialIntentV1(raw: string | null, works
   try {
     const value: unknown = JSON.parse(raw);
     if (!object(value) || !keys(value, ["workspace_id", "key", "body"]) || value.workspace_id !== workspace || !editorialKey(value.key)) return null;
-    const body = parseWorkspaceTopicEditorialCommandV1(value.body);
+    const body = screenCommand(value.body);
     if (!body || body.numeric_execution_id !== numeric) return null;
     return { workspace_id: workspace, key: value.key, body };
   } catch { return null; }
 }
-export function workspaceTopicEditorialIntentV1(workspace: string, body: WorkspaceTopicEditorialCommandV1, previous: WorkspaceTopicEditorialIntentV1 | null, createKey: () => string) {
+export function workspaceTopicEditorialIntentV1(workspace: string, body: ScreenCommand, previous: WorkspaceTopicEditorialIntentV1 | null, createKey: () => string) {
   if (previous?.workspace_id === workspace && previous.body.action === body.action && previous.body.numeric_execution_id === body.numeric_execution_id
     && (body.action === "start_editorial" ? true
       : body.action === "authorize_editorial"
         ? previous.body.action === "authorize_editorial" && previous.body.quote_reference === body.quote_reference
-          && previous.body.confirmed_maximum_micro_usd === body.confirmed_maximum_micro_usd
+          && previous.body.limit_reference === body.limit_reference
         : previous.body.action !== "authorize_editorial" && previous.body.action !== "start_editorial"
           && previous.body.execution_id === body.execution_id)) return previous;
   return { workspace_id: workspace, body: { ...body }, key: createKey() };

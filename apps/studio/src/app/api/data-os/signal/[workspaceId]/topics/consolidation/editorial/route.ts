@@ -1,3 +1,4 @@
+import { editorialCommand, editorialScreen } from "@/lib/data-os/editorial-screen";
 import { loadSignalWorkspaceContextForTopics, requireIdempotencyKey, topicError, topicResponse } from "../../_lib";
 import { loadWorkspaceTopicEditorialForActorV1, requestWorkspaceTopicEditorialForActorV1 } from "@/lib/data-os/signal-topic-editorial-control";
 import { authorizeWorkspaceTopicEditorialBatchV2ForActor, quoteWorkspaceTopicEditorialBatchV2ForActor, loadWorkspaceTopicEditorialBatchStatusV2ForActor,
@@ -18,7 +19,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   try {
     const withQuote=query.get("quote")==="1";
     const v2=await loadWorkspaceTopicEditorialBatchStatusV2ForActor({workspaceId,actorUserId:loaded.session.appUser.id,numericExecutionId});
-    if(v2)return topicResponse(v2);
+    if(v2)return topicResponse(editorialScreen(v2,loaded.session.appUser.id));
     const start=await loadSignalTopicEditorialStartV2({database:pool,workspace_id:workspaceId,
       actor_user_id:loaded.session.appUser.id,numeric_execution_id:numericExecutionId});
     if(start && !withQuote){
@@ -35,15 +36,15 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
     const predecessorEligible=view.execution?.status==="failed"
       ?await canSupersedeFailedLegacyEditorialWithBatchV2ForActor({workspaceId,actorUserId:loaded.session.appUser.id,numericExecutionId})
       :false;
-    if(view.execution&&!predecessorEligible)return topicResponse(view);
+    if(view.execution&&!predecessorEligible)return topicResponse(editorialScreen(view,loaded.session.appUser.id));
     const base=predecessorEligible?{...view,status:"not_requested" as const,can_quote:true,can_retry:false,can_complete:false,
       quote:null,execution:null,replaces_failed_v1:true as const}:view;
-    if(!withQuote)return topicResponse(base);
+    if(!withQuote)return topicResponse(editorialScreen(base,loaded.session.appUser.id));
     if(process.env.NOISIA_SIGNAL_TOPIC_EDITORIAL_BATCH_ENABLED!=="true"
       ||process.env.NOISIA_SIGNAL_TOPIC_EDITORIAL_BATCH_PROVIDER_ENABLED!=="true")
-      return topicResponse({...base,status:"runtime_unavailable",can_quote:false,quote:null});
+      return topicResponse(editorialScreen({...base,status:"runtime_unavailable",can_quote:false,quote:null},loaded.session.appUser.id));
     const quoted=await quoteWorkspaceTopicEditorialBatchV2ForActor({workspaceId,actorUserId:loaded.session.appUser.id,numericExecutionId});
-    return topicResponse({...base,status:quoted.status,can_quote:quoted.status==="ready_to_authorize",quote:quoted.quote});
+    return topicResponse(editorialScreen({...base,status:quoted.status,can_quote:quoted.status==="ready_to_authorize",quote:quoted.quote},loaded.session.appUser.id));
   }
   catch (error) { return topicError(error, "topic_editorial_status_unavailable"); }
 }
@@ -56,6 +57,8 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   let body: unknown;
   try { body = await request.json(); } catch { return topicResponse({ error: "topic_editorial_request_invalid" }, 422); }
   try {
+    try { body = editorialCommand(loaded.session.appUser.id,workspaceId,body); }
+    catch { return topicResponse({ error: "topic_editorial_request_invalid" },422); }
     const command=parseWorkspaceTopicEditorialCommandV1(body);
     if(command?.action==="start_editorial"){
       if(process.env.NOISIA_SIGNAL_TOPIC_EDITORIAL_BATCH_ENABLED!=="true"

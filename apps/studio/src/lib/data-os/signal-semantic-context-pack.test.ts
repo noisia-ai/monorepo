@@ -1,3 +1,4 @@
+import { semanticCommand, semanticReference } from "./semantic-offer";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -438,16 +439,27 @@ test("canonical drawer cycles live focusables and restores its captured opener",
 test("generation uses only a current server quote and never increases a ceiling", () => {
   const quote = { generation_key: "g1", readiness: "ready", preflight_digest: "digest",
     estimated_max_cost_micro_usd: "100", recommended_hard_cap_micro_usd: "110", platform_hard_cap_micro_usd: "120" } as const;
-  assert.deepEqual(brandContextGenerationCommand(quote, "g1"), {
-    generation_key: "g1", preflight_digest: "digest", confirmation: "GENERATE_PENDING_SEMANTIC_CONTEXT_PROPOSALS",
-    hard_cap_micro_usd: "110"
-  });
-  assert.equal(brandContextGenerationCommand({ ...quote, recommended_hard_cap_micro_usd: null,
-    platform_hard_cap_micro_usd: null }, "g1")?.hard_cap_micro_usd, "100");
-  assert.equal(brandContextGenerationCommand(quote, "g2"), null);
-  assert.equal(brandContextGenerationCommand(null, "g1"), null);
+  const original = process.env.KINDE_CLIENT_SECRET;
+  process.env.KINDE_CLIENT_SECRET = "synthetic-test-only";
+  try {
+    const preview = {...quote, limit_reference: semanticReference("actor", "workspace", quote)};
+    const command = brandContextGenerationCommand(preview, "g1")!;
+    assert.ok(command.limit_reference);
+    assert.doesNotMatch(JSON.stringify(command), /micro_usd/);
+    assert.equal(semanticCommand("actor", "workspace", command).hard_cap_micro_usd, "110");
+    assert.throws(() => semanticCommand("other", "workspace", command));
+    assert.throws(() => semanticCommand("actor", "other", command));
+    assert.throws(() => semanticCommand("actor", "workspace", {...command, generation_key: "g2"}));
+    const fallback = semanticReference("actor", "workspace", {...quote, recommended_hard_cap_micro_usd: null, platform_hard_cap_micro_usd: null});
+    assert.equal(semanticCommand("actor","workspace",{...command,limit_reference:fallback}).hard_cap_micro_usd,"100");
+    assert.equal(brandContextGenerationCommand(preview, "g2"), null);
+    assert.equal(brandContextGenerationCommand(null, "g1"), null);
+  } finally {
+    if (original === undefined) delete process.env.KINDE_CLIENT_SECRET;
+    else process.env.KINDE_CLIENT_SECRET = original;
+  }
   for (const override of [{ readiness: "blocked" }, { preflight_digest: "" }, { estimated_max_cost_micro_usd: "111" },
     { recommended_hard_cap_micro_usd: "0" }, { recommended_hard_cap_micro_usd: "121" }, { estimated_max_cost_micro_usd: "x" }] as const) {
-    assert.equal(brandContextGenerationCommand({ ...quote, ...override }, "g1"), null);
+    assert.equal(semanticReference("actor", "workspace", { ...quote, ...override }), null);
   }
 });

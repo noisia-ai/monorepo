@@ -53,6 +53,8 @@ async function fixture() {
       "@/lib/data-os/signal-workspace-context": { loadSignalWorkspaceContextWithDependencies }
     });
   const dependencies = {
+    "@/lib/api/operation-quote": await import("../api/operation-quote"),
+    "@/lib/api/operation-view": await import("../api/operation-view"),
     "zod": await import("zod"), "@noisia/query-engine": queryEngine,
     "@/app/api/data-os/_lib/load-import": imported,
     "@/app/api/data-os/_lib/load": { loadSignalWorkspaceContextForManagement: (id: string) =>

@@ -68,6 +68,9 @@ export function preparationQuote<T extends RawCorpusQuote | RawTopicQuote>(quote
   } = quote;
   const corpus = "preparation_run_id" in quote;
   check(estimate);
+  check(quote.tokens_upper);
+  if (resume_run_id !== null && (typeof resume_run_id !== "string" || !resume_run_id ||
+      (corpus && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(resume_run_id)))) throw Error("invalid_resume");
   if (maximum !== null) check(maximum);
   if (required !== null) check(required);
   if (resume_run_id ? required === null && !(corpus && quote.optional_strict_cap) : required !== null)
@@ -92,6 +95,7 @@ export function preparationQuote<T extends RawCorpusQuote | RawTopicQuote>(quote
   return {
     ...operationView(quote),
     cache_only,
+    can_resume: Boolean(resume_run_id),
     resume_without_limit: limit === null,
     exceeds_limit: !allowed,
     limit_reference: allowed && quote.can_execute ? sealLimit({ workspace, actor, action, basis }, limit) : null,

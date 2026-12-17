@@ -139,7 +139,6 @@ export function StrategicReportLauncher({
         mentions: Number(preflight.population?.total_root_count ?? 0),
         status: payload.status ?? "queued",
         current_step: "queued",
-        budget: null,
         steps: null,
         latest_step: null,
         review_ready: false,
@@ -319,7 +318,6 @@ type StrategicPreflight = {
   } | null;
   sample: { count: number; digest: string } | null;
   provider: { provider: string; model: string; prompt_version: string } | null;
-  budget: { currency: "USD"; estimated_cost_usd: number; hard_cap_usd: number } | null;
   coverage?: { state?: string; denominator_count?: number | null } | null;
   readiness?: {
     worker_alive?: boolean;
@@ -335,12 +333,6 @@ type StrategicPreflight = {
 type StrategicRunStatus = {
   status: string;
   current_step: string;
-  budget: {
-    currency: "USD";
-    reserved_cost_usd: number;
-    actual_cost_usd: number;
-    hard_cap_usd: number;
-  } | null;
   steps: { completed: number; pending: number; failed: number } | null;
   latest_step: { pipeline_step: string; status: string; error_code: string | null } | null;
   review_ready: boolean;

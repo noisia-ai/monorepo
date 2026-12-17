@@ -18,7 +18,6 @@ const workspaceId = "00000000-0000-4000-8000-000000000001";
 const value: WorkspaceTopicConsolidationView = {
   contract_version: "signal-topic-consolidation-status-v1", workspace_id: workspaceId,
   status: "ready_to_prepare", can_request: true, provider_execution_enabled: false,
-  maximum_micro_usd: "0", confirmed_micro_usd: "0", reserved_micro_usd: "0",
   expected_group_count: 1_652, group_count: 0, source_execution_id: "00000000-0000-4000-8000-000000000002",
   quote_reference: `v1.1789000000.${"a".repeat(64)}`, quote_expires_at: "2026-09-13T00:00:00.000Z", execution: null
 };

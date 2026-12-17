@@ -27,9 +27,9 @@ export async function POST(request:Request,context:Context){
   let body:unknown;try{const raw=await request.text();if(raw.length>4096)throw Error();body=JSON.parse(raw);}catch{throw new MonitoringInsightsError('monitoring_insights_request_invalid',422);}
   if(!monitoringInsightBodyV1(body))throw new MonitoringInsightsError('monitoring_insights_request_invalid',422);
   const access={database:pool,workspace_id:loaded.workspace.id,actor_user_id:loaded.session.appUser.id,...monitoringInsightContextV1(request)};
-  await requestWorkspaceMonitoringInsightsV1({...access,...body,idempotency_key:key});
+  await requestWorkspaceMonitoringInsightsV1({...access,...body,idempotency_key:key,budget_cap_micro_usd:2000000});
   // The owner itself is the durable dispatch source. A failed/lost queue write
   // cannot leave an admitted run unreachable by the native worker drainer.
-  return Response.json(await loadWorkspaceMonitoringInsightsV1(access),{status:202,headers:monitoringInsightHeadersV1});
+  return Response.json(monthlyInsightsForReader(await loadWorkspaceMonitoringInsightsV1(access),true),{status:202,headers:monitoringInsightHeadersV1});
  }catch(error){return monitoringInsightErrorV1(error);}
 }

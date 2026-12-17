@@ -221,7 +221,7 @@ export function TopicPreparationControls({ workspaceId, catalogVersion, disabled
       <p>{t("estimate", { cached: quote.cached_unique_inputs, total: quote.total_unique_inputs })}</p>
       {quote.recoverable_receipt_inputs > 0 ? <p>{t("recoverableInputs", { count: quote.recoverable_receipt_inputs })}</p> : null}
       {quote.requires_provider && (!quote.provider_available || !status?.provider_available) ? <p>{t("providerDisabled")}</p> : null}
-      {quote.resume_run_id !== null ? <p>{t("sameCap")}</p>
+      {quote.can_resume ? <p>{t("sameCap")}</p>
         : null}
     </> : null}
     {pending && !status?.request_run ? <p role="status">{t("pending")}</p> : null}

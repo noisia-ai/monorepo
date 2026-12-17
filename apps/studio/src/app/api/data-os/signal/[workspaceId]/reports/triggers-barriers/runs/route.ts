@@ -1,3 +1,4 @@
+import { operationView } from "@/lib/api/operation-view";
 import { z } from "zod";
 
 import { validationError } from "@/lib/api/responses";
@@ -61,7 +62,7 @@ export async function GET(
       studySize: parsed.data.study_size,
       hardCapUsd: "auto"
     });
-    return Response.json(preflight, {
+    return Response.json(operationView(preflight), {
       headers: { "Cache-Control": "private, no-store" }
     });
   } catch (error) {
@@ -149,7 +150,7 @@ export async function POST(
       businessQuestion: parsed.data.business_question,
       decisionToInform: parsed.data.decision_to_inform
     });
-    return Response.json(launched, {
+    return Response.json(operationView(launched), {
       status: launched.created ? 202 : 200,
       headers: { "Cache-Control": "private, no-store" }
     });
