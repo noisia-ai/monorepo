@@ -1,0 +1,150 @@
+import type { Pool, PoolClient } from "pg";
+import type { PublicationScope } from "./study-publication";
+import { authorized } from "./study-revisions";
+import { businessFeature } from "./noisia-features";
+import { signalListeningInternalsV1 as listening } from "./signal-listening-configuration";
+import { surveyComparison } from "./agent-survey-batches";
+
+type Database = Pick<Pool, "connect" | "query">;
+type Scope = PublicationScope & { linkDigest?: string };
+
+async function scoped<T>(pool: Database, s: Scope, run: (db: PoolClient) => Promise<T>) {
+  const db = await pool.connect();
+  try {
+    await db.query("BEGIN");
+    if (!(await authorized(db, s)) || !(await businessFeature(db, "studies", s.organization)))
+      throw Error("study_forbidden");
+    if (!s.team) {
+      const allowed = await db.query(
+        `SELECT FROM study_example_links l
+        JOIN study_example_publications p ON p.id=l.publication_id
+        JOIN user_brand_access a ON a.id=l.access_id AND a.user_id=l.recipient_id
+          AND a.revoked_at IS NULL AND a.granted_at=l.granted_at AND a.brand_id=p.brand_id
+        WHERE p.workspace_id=$1 AND p.organization_id=$2 AND p.brand_id=$3
+          AND l.recipient_id=$4 AND l.digest=$5 AND p.withdrawn_at IS NULL AND l.revoked_at IS NULL
+          AND l.expires_at>clock_timestamp() FOR SHARE OF p,l,a`,
+        [s.workspace, s.organization, s.brand, s.actor, s.linkDigest],
+      );
+      if (!allowed.rowCount) throw Error("study_forbidden");
+    }
+    const result = await run(db);
+    await db.query("COMMIT");
+    return result;
+  } catch (error) {
+    await db.query("ROLLBACK");
+    throw error;
+  } finally {
+    db.release();
+  }
+}
+
+export function studyJournal(pool: Database, s: Scope, thread: string) {
+  const args = [s.workspace, s.organization, s.brand, s.actor, thread];
+  return {
+    authorize: () => scoped(pool, s, async () => {}),
+    read: () =>
+      scoped(pool, s, async (db) => {
+        const row = (
+          await db.query(
+            `SELECT revision::text,journal FROM study_agent_sessions
+        WHERE workspace_id=$1 AND organization_id=$2 AND brand_id=$3 AND actor_id=$4 AND thread=$5`,
+            args,
+          )
+        ).rows[0];
+        return { revision: String(row?.revision ?? 0), data: row?.journal as unknown };
+      }),
+    save: (revision: string, data: unknown, remote: string | null) =>
+      scoped(pool, s, async (db) => {
+        const row = (
+          await db.query(
+            `INSERT INTO study_agent_sessions AS j
+        (workspace_id,organization_id,brand_id,actor_id,thread,revision,journal,remote_id)
+        SELECT $1,$2,$3,$4,$5,1,$7::jsonb,$8 WHERE $6::bigint=0 OR EXISTS(
+          SELECT FROM study_agent_sessions WHERE workspace_id=$1 AND organization_id=$2 AND brand_id=$3
+          AND actor_id=$4 AND thread=$5 AND revision=$6)
+        ON CONFLICT(workspace_id,organization_id,brand_id,actor_id,thread)
+        DO UPDATE SET revision=j.revision+1,journal=excluded.journal,remote_id=excluded.remote_id,updated_at=clock_timestamp()
+        WHERE j.revision=$6 AND (j.remote_id IS NULL OR j.remote_id=excluded.remote_id)
+        RETURNING revision::text`,
+            [...args, revision, JSON.stringify(data), remote],
+          )
+        ).rows[0];
+        if (!row) throw Error("study_session_changed");
+        return String(row.revision);
+      }),
+    async orphan(remote: string) {
+      await pool.query("INSERT INTO onboarding_agent_deletions(remote_id) VALUES($1) ON CONFLICT DO NOTHING", [
+        remote,
+      ]);
+    },
+  };
+}
+
+// Bounded cleanup. Reuse the existing durable provider deletion queue.
+export async function expireStudySessions(pool: Database) {
+  await pool.query(`WITH expired AS (
+    DELETE FROM study_agent_sessions WHERE ctid IN (SELECT ctid FROM study_agent_sessions
+      WHERE updated_at<now()-interval '7 days' ORDER BY updated_at LIMIT 32 FOR UPDATE SKIP LOCKED)
+    RETURNING remote_id)
+    INSERT INTO onboarding_agent_deletions(remote_id) SELECT remote_id FROM expired
+      WHERE remote_id IS NOT NULL ON CONFLICT DO NOTHING`);
+}
+
+export function studyAgentContext(pool: Database, s: PublicationScope) {
+  return scoped(pool, s, async (db) => {
+    if (!s.team) throw Error("study_forbidden");
+    const map = await listening.population(db, s.workspace);
+    if (!map) throw Error("study_unavailable");
+    const brand = (
+      await db.query("SELECT name FROM brands WHERE id=$1 AND organization_id=$2", [s.brand, s.organization])
+    ).rows[0];
+    const layers = (
+      await db.query<{ revision: number; values: unknown }>(
+        `SELECT revision,settings AS values
+      FROM study_theme_layers WHERE organization_id=$1 AND (brand_id IS NULL OR brand_id=$2)
+      ORDER BY brand_id NULLS FIRST`,
+        [s.organization, s.brand],
+      )
+    ).rows;
+    const studies = (
+      await db.query<{
+        id: string;
+        subject: { name: string };
+        brief: string;
+        revision: number;
+        status: string;
+        step: string;
+      }>(
+        `
+      SELECT s.id,s.subject,e.id brief,l.brief_revision revision,s.status,s.step FROM signal_studies s
+      JOIN brand_engagement_studies l ON l.study_id=s.id
+      JOIN brand_engagements e ON e.id=l.engagement_id AND e.brand_id=$2 AND e.status<>'archived'
+      WHERE s.workspace_id=$1 AND s.base_map_id=$3 AND s.methodology ? 'author'
+        AND s.cut->>'start_at' IS NULL AND s.cut->>'end_at' IS NULL
+        AND NOT s.receipt ? 'discarded' AND s.status<>'canceled'
+      ORDER BY s.created_at DESC`,
+        [s.workspace, s.brand, map.map_id],
+      )
+    ).rows;
+    return { map: map.map_id, brand: String(brand.name), layers, studies };
+  });
+}
+
+// Only the aggregate leaves this transaction. Never return the survey rows
+// or their denominator to a model or include them in the client snapshot.
+export async function studySurvey(pool: Database, s: PublicationScope, batch?: string) {
+  return scoped(pool, s, async (db) => {
+    if (!s.team) throw Error("study_forbidden");
+    const rows = (
+      await db.query<{ batch_key: string }>(
+        `SELECT batch_key FROM agent_survey_batches
+      WHERE organization_id=$1 AND brand_id=$2 AND workspace_id=$3 AND payload->>'state'='ready'
+      AND ($4::text IS NULL OR batch_key=$4) LIMIT 2`,
+        [s.organization, s.brand, s.workspace, batch ?? null],
+      )
+    ).rows;
+    if (rows.length !== 1) throw Error("survey_ambiguous");
+    const key = rows[0]!.batch_key;
+    return surveyComparison(db, s, key);
+  });
+}

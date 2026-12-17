@@ -197,10 +197,46 @@ test("download accepts only published formats and cannot change the recipient sc
     assert.equal(command.safeParse({...download,...extra}).success,false);
 });
 
+test("a focused rewrite preserves human edits, theme and independent survey",()=>{
+  const parent={...edition,revision:2,headings:["Delivery times","Response times"],
+    survey:{chapter:2 as const,batch:"a".repeat(64),source:"b".repeat(64),percent:[40,35,25]},
+    theme:{logo:"faro" as const,icons:"delivery" as const,revisions:[1,2]}};
+  const env={NOISIA_STUDY_XL_INPUT_USD_PER_MTOK:"5",NOISIA_STUDY_XL_OUTPUT_USD_PER_MTOK:"25"};
+  const plan=prepareWriting(facts,env,{parent,chapter:1});
+  const packet=JSON.parse(plan.body.messages[0]!.content);
+  assert.equal(packet.chapters.length,1);
+  assert.doesNotMatch(JSON.stringify(packet),/Support|Response times|percent":|example.invalid/u);
+  const reply=(paragraph:string)=>readWriting(facts,plan,{model:plan.body.model,id:"test",
+    usage:{input_tokens:100,output_tokens:100},stop_reason:"end_turn",content:[{type:"text",text:JSON.stringify({paragraph})}]}).edition;
+  assert.equal(reply("Sample size 30"),null);
+  const interpretation="Arrival times affect the next purchase";
+  const child=reply(interpretation);
+  assert.ok(child);
+  const expected=structuredClone(parent);
+  expected.story.chapters[0]!.interpretation=interpretation;
+  assert.deepEqual(child,{...expected,revision:3});
+  const built=renderStudy(facts,child);
+  assert.equal(built.pages.length,22);
+  assert.equal(built.pages[8]!.title,"Response times");
+  assert.equal(built.manifest.theme.logo,"faro");
+  assert.equal(built.pages[14]!.title,"Survey · Separate comparison");
+  assert.ok(built.pages[14]!.text.includes("40% of rated survey responses"));
+  assert.deepEqual(built.pages[9],renderStudy(facts,edition).pages[9]);
+  assert.doesNotMatch(built.html,/a{64}|b{64}/u);
+});
+
 test("presentation diagnostics keep only fixed codes",async()=>{
   const {presentationFailure}=await import("./pdf");
   assert.equal(presentationFailure(Error("study_text_outside_slide")),"study_text_outside_slide");
   assert.equal(presentationFailure(Error("page.evaluate: Error: missing_svg_matrix\nprivate")),"missing_svg_matrix");
   for(const e of [Error("invalid_source_link private"),"private",new Error("secret")])
     assert.equal(presentationFailure(e),"invalid_presentation");
+});
+
+test("source labels are not authored chapter headings",()=>{
+  const original=structuredClone(facts);
+  original.chapters[0]!.name="Budget";
+  const revision={...edition,revision:2};
+  assert.equal(compileStudy(original,revision).pages[2]!.title,"Budget");
+  assert.throws(()=>compileStudy(original,{...revision,headings:["Internal budget",null]}),/invalid_chapter_heading/);
 });

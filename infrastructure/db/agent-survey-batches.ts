@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { loadSignalWorkspaceCapabilitiesStoreV1 } from "./signal-workspace-capabilities";
 
@@ -61,4 +62,15 @@ export function surveyStore(pool: Pool): SurveyStore {
       } finally { client.release(); }
     }
   };
+}
+
+export async function surveyComparison(db:PoolClient,s:Omit<SurveyScope,"batch">,key:string){
+    return surveyTransaction(db,{actor:s.actor,workspace:s.workspace,brand:s.brand,organization:s.organization,batch:key},"read",row=>{
+      if(row?.state!=="ready" || !row.mapping?.puntuacion)throw Error("survey_unavailable");
+      const marks=row.parts.flatMap(part=>part.answers.flatMap(a=>a.score===undefined?[]:[a.score]));
+      if(!marks.length || marks.some(v=>!Number.isInteger(v)||v<0||v>10))throw Error("survey_invalid");
+      const counts=[marks.filter(v=>v>=9).length,marks.filter(v=>v>=7&&v<9).length,marks.filter(v=>v<7).length];
+      const source=createHash("sha256").update(JSON.stringify([key,row.fingerprint,row.mapping,counts])).digest("hex");
+      return {result:{batch:key,source,percent:counts.map(n=>Math.round(100*n/marks.length))}};
+    });
 }

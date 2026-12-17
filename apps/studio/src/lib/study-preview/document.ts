@@ -1,4 +1,5 @@
 import {editionSchema,validateStory} from "./author";
+import {visibleProse} from "./evidence";
 import type {Facts,Chapter,Metric} from "./evidence";
 import lock from "./kit.lock.json";
 
@@ -50,7 +51,9 @@ export function compileStudy(facts:Facts,raw:unknown){
     const indicators=m.metrics.map((metric,j)=>({metric,label:labels[j]!,body:metric.baseLabel}));
     const direction=directions(m);
     const support={label:m.name,body:ch.finding};
-    add("subcover",m.name,[{label:subject,body:request(i)},support],link);
+    const heading=version.headings?.[i]??m.name;
+    if(version.headings?.[i]!=null && !visibleProse(heading))throw Error("invalid_chapter_heading");
+    add("subcover",heading,[{label:subject,body:request(i)},support],link);
     add("chapter-dashboard",t("Share and direction of ","Peso y dirección de ")+m.name+" · "+subject,
       [...indicators,support,{label:direction,body:ch.interpretation}],{...link,curve:m.curve});
     add("journey",t("Monthly distribution of ","Distribución mensual de ")+m.name+" · "+subject,[
@@ -83,6 +86,15 @@ export function compileStudy(facts:Facts,raw:unknown){
     story.chapters.flatMap((ch,i)=>ch.actions.slice(1).map(a=>({label:a.test,body:a.how+" · "+facts.chapters[i]!.name}))));
   add("closing-light",story.summary,[{label:subject,body:story.chapters[0]!.actions[0]!.how}]);
   if(pages.length!==studyRecipe.length)throw Error("incomplete_recipe");
+  // The survey has its own scale, labels and denominator. It cannot
+  // contribute to listening metrics, evidence or the study's volume.
+  if(version.survey){
+    const {chapter,percent}=version.survey;
+    const labels=[t("Score 9–10","Puntuación 9–10"),t("Score 7–8","Puntuación 7–8"),t("Score 0–6","Puntuación 0–6")];
+    const tiles=labels.map((label,i)=>({label,body:percent[i]+t("% of rated survey responses","% de las respuestas de encuesta con puntuación")}));
+    pages.splice(2+chapter*6,0,{layout:"next-phase",title:t("Survey · Separate comparison","Encuesta · Comparación independiente"),
+      tiles,text:tiles.flatMap(v=>[v.label,v.body])});
+  }
   return {pages,revision:version.revision,accent:version.accent,language:facts.language,
     provenance:{volume:facts.volume,source:facts.digest,questions:facts.questions}};
 }

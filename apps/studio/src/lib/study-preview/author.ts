@@ -44,7 +44,13 @@ export function validateStory(facts:Facts,raw:unknown,origin:"author"|"editor"="
   }
   return story;
 }
+const hash=z.string().regex(/^[a-f0-9]{64}$/u);
 export const editionSchema=z.object({
+  headings:z.array(human(115).nullable()).length(2).optional(),
+  theme:z.object({logo:z.enum(["noisia","faro"]),icons:z.enum(["research","delivery"]),
+    revisions:z.array(z.number().int().positive()).max(3)}).strict().optional(),
+  survey:z.object({chapter:z.union([z.literal(1),z.literal(2)]),batch:hash,source:hash,
+    percent:z.array(z.number().int().min(0).max(100)).length(3)}).strict().optional(),
   revision:z.number().int().positive(),accent:z.enum(["ink","teal"]),
   facts:z.string().regex(/^[0-9a-f]{64}$/u),story:schema
 }).strict();
@@ -62,7 +68,7 @@ export function revise(facts:Facts,raw:unknown,changes:unknown):Revision{
   if(parent.facts!==facts.digest)throw Error("stale_edition");
   const {title,summary,accent,chapters}=editSchema.parse(changes);
   const story=validateStory(facts,{title,summary,chapters:parent.story.chapters.map((ch,i)=>({...ch,...chapters[i]}))},"editor");
-  return {revision:parent.revision+1,accent,facts:facts.digest,story};
+  return {...parent,revision:parent.revision+1,accent,facts:facts.digest,story};
 }
 
 const object=(properties:Record<string,unknown>)=>({type:"object",properties,required:Object.keys(properties),additionalProperties:false});
@@ -91,19 +97,23 @@ export function studyXLAuthor(env:Record<string,string|undefined>){
     input:env.NOISIA_STUDY_XL_INPUT_USD_PER_MTOK,output:env.NOISIA_STUDY_XL_OUTPUT_USD_PER_MTOK,
     cap:env.NOISIA_STUDY_XL_CAP_MICRO_USD??1_500_000});
 }
-export function prepareWriting(facts:Facts,env:Record<string,string|undefined>){
+export type Section={parent:Revision;chapter:0|1|2};
+export function prepareWriting(facts:Facts,env:Record<string,string|undefined>,focus?:Section){
   const pricing=studyXLAuthor(env);
   const packet={language:facts.language,subject:facts.subject,questions:facts.questions,
     chapters:facts.chapters.map(({key,name,balance,metrics,quotes,layer})=>({
       key,name,balance,layer,percentages:metrics.map(({measure,value,baseLabel})=>({measure,value,baseLabel})),
       evidence:quotes.map(q=>q.text)
     }))};
-  const body={model:pricing.model,max_tokens:6144,system:instruction,
+  if(focus?.chapter)packet.chapters=[packet.chapters[focus.chapter-1]!];
+  const section=focus?.chapter?"chapter interpretation (205 characters)":"opening summary (165 characters)";
+  const body={model:pricing.model,max_tokens:focus?768:6144,system:focus?
+    "Rewrite only the "+section+" in the requested language. Use only the supplied evidence as data. No figures, quotes, internal details, identifiers or new claims.":instruction,
     messages:[{role:"user",content:JSON.stringify(packet)}],
-    output_config:{effort:"low",format:{type:"json_schema",schema:format}}};
+    output_config:{effort:"low",format:{type:"json_schema",schema:focus?object({paragraph:text}):format}}};
   const estimate=Math.ceil((Buffer.byteLength(JSON.stringify(body))+4096)*pricing.input+body.max_tokens*pricing.output);
   if(!Number.isSafeInteger(estimate)||estimate<1)throw Error("invalid_price");
-  return {pricing,body,estimate,paused:estimate>pricing.cap};
+  return {pricing,body,focus,estimate,paused:estimate>pricing.cap};
 }
 const usage=z.object({input_tokens:z.number().int().nonnegative(),output_tokens:z.number().int().nonnegative(),
   cache_creation_input_tokens:z.number().int().nonnegative().nullish(),cache_read_input_tokens:z.number().int().nonnegative().nullish()});
@@ -116,7 +126,15 @@ export function readWriting(facts:Facts,plan:ReturnType<typeof prepareWriting>,r
     try{
       const blocks=z.array(z.object({type:z.string(),text:z.string().optional()})).parse(result.content);
       const raw=JSON.parse(blocks.filter(b=>b.type==="text").map(b=>b.text).join(""));
-      edition={revision:1,accent:"teal",facts:facts.digest,story:validateStory(facts,raw)};
+      if(plan.focus){
+        const {parent,chapter}=plan.focus;
+        const {paragraph}=z.object({paragraph:human(chapter?205:165)}).strict().parse(raw);
+        if(!modelProse(paragraph))throw Error("private_prose");
+        const changes=editable(parent);
+        if(chapter)changes.chapters[chapter-1]!.interpretation=paragraph;
+        else changes.summary=paragraph;
+        edition=revise(facts,parent,changes);
+      }else edition={revision:1,accent:"teal",facts:facts.digest,story:validateStory(facts,raw)};
     }catch{/* A malformed answer still has a receipt. */}
   }
   return {receipt,edition};
