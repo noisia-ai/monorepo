@@ -122,8 +122,6 @@ export function studyPeer(profile) {
           input: current.input,
         });
       else if (current.name === "estudio__componer" && current.input.accion === "escribir") {
-        const thread = randomUUID();
-        log.writer = thread;
         log.writing = current.id;
         log.permission = randomUUID();
         log.released = new Promise((resolve) => {
@@ -136,7 +134,6 @@ export function studyPeer(profile) {
             id: current.id,
             name: current.name,
             input: current.input,
-            session_thread_id: thread,
           },
           {
             type: "agent.tool_use",

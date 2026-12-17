@@ -179,36 +179,18 @@ export function managedTransport(
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 180000);
       try {
-        const checked = new Set<string>();
-        const validate = async (event: BetaManagedAgentsStreamSessionEvents) => {
+        const validate = (event: BetaManagedAgentsStreamSessionEvents) => {
           const item = project(event);
-          if (item?.kind === "tool" && item.thread) {
-            const writer = managedSettings("redactor");
-            const parent = managedSettings("estudio");
-            if (
-              typeof spec.agent !== "object" ||
-              spec.agent.type !== "agent" ||
-              spec.agent.id !== parent.agent ||
-              spec.agent.version !== parent.version ||
-              !["estudio__leer", "estudio__componer"].includes(item.name)
-            )
-              throw Error("delegate_forbidden");
-            if (!checked.has(item.thread)) {
-              const { agent } = await sessions.threads.retrieve(item.thread, { session_id: id });
-              if (agent.type !== "agent" || agent.id !== writer.agent || agent.version !== writer.version)
-                throw Error("delegate_forbidden");
-              checked.add(item.thread);
-            }
-          }
+          if (item?.kind === "tool" && item.thread) throw Error("delegate_forbidden");
           return item;
         };
         const stream = await sessions.events.stream(id, {}, { signal: controller.signal });
         for await (const event of sessions.events.list(id, { order: "asc" }, { signal: controller.signal })) {
-          const item = await validate(event);
+          const item = validate(event);
           if (item) yield item;
         }
         for await (const event of stream) {
-          const item = await validate(event);
+          const item = validate(event);
           if (item) yield item;
         }
       } finally {

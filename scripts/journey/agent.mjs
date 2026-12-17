@@ -98,20 +98,12 @@ export default class Agent {
         usage: { list_cost: { amount: sessions.get(key)?.questions === 2 ? "3" : "1" } },
       }),
       delete: async (key) => sessions.delete(key),
-      threads: {
-        async retrieve(thread, { session_id }) {
-          const log = sessions.get(session_id);
-          assert.equal(log.profile, "estudio");
-          assert.equal(log.writer, thread);
-          log.writerVerified = true;
-          return { agent: { type: "agent", id: "fixture-redactor", version: 7 } };
-        },
-      },
       events: {
         async send(key, { events: [event] }) {
           const log = sessions.get(key);
           if (event.type === "user.custom_tool_result" && event.custom_tool_use_id === log.writing) {
-            assert.ok(log.writerVerified);
+            assert.equal(log.profile,"estudio");
+            assert.equal(log.find(e=>e.id===log.writing).session_thread_id,undefined);
             let timer;
             try {
               await Promise.race([
