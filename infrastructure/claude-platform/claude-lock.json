@@ -9,44 +9,44 @@
     "./agents/alta.md": {
       "kind": "agent",
       "id": "agent_01EADdP9eMj1X8MZ576wmUUE",
-      "version": "1",
-      "hash": "55e0a91660c0f3e857711930da51aa14",
-      "stamp": "1"
+      "version": "2",
+      "hash": "d94453530c99ee398a1f5f09c8640f1c",
+      "stamp": "2"
     },
     "./agents/analista.md": {
       "kind": "agent",
       "id": "agent_01WabJWBR6v9xxMJ4FMQvamd",
-      "version": "1",
-      "hash": "141908133ee8c491ec55918a9ac119bb",
-      "stamp": "1"
+      "version": "2",
+      "hash": "2dc2ea78ca0961b436cd4311517e5bc2",
+      "stamp": "2"
     },
     "./agents/cliente.md": {
       "kind": "agent",
       "id": "agent_01MzpwBghi6SujcbiB2BRpK3",
-      "version": "1",
-      "hash": "965301860d8df5c7535041534c72f042",
-      "stamp": "1"
+      "version": "2",
+      "hash": "26fa9f0fe6e9f10a1b8c705fb89f1fa1",
+      "stamp": "2"
     },
     "./agents/estudio.md": {
       "kind": "agent",
       "id": "agent_01TnM1Awm64TNrnPHHuq9tzN",
-      "version": "1",
-      "hash": "4f7d12cb3c553d44b8c7bf1d130d4a9d",
-      "stamp": "1"
+      "version": "2",
+      "hash": "cd8f5baa0b1abcc345eaad3ff74a45c2",
+      "stamp": "2"
     },
     "./agents/fuentes.md": {
       "kind": "agent",
       "id": "agent_01UokG1L74TPBD253dBgcuQX",
-      "version": "1",
-      "hash": "55e7aac745e467cf3ba3a4c286ade695",
-      "stamp": "1"
+      "version": "2",
+      "hash": "da158d41e0b9752aeaa6133a2d473774",
+      "stamp": "2"
     },
     "./agents/redactor.md": {
       "kind": "agent",
       "id": "agent_01FrPj4ekuV15WDxLPj2ShoC",
-      "version": "1",
-      "hash": "eed7334d9788b6e5852ebe9a2f9def8a",
-      "stamp": "1"
+      "version": "2",
+      "hash": "09c2f6ef57a8b012ac600b6030813c64",
+      "stamp": "2"
     },
     "./environments/sandbox.yaml": {
       "kind": "environment",
@@ -57,32 +57,32 @@
     "./skills/noisia-brief": {
       "kind": "skill",
       "id": "skill_01JNJjQpjAUnjnB2cpvtxM8w",
-      "version": "skver_01EAM1WQ4tEWqhYm5PJm6JWH",
-      "hash": "dbfcea0ecb31b899dc90ed4180f87e0c"
+      "version": "skver_018b7ZPUJYYc79bJ2L75niME",
+      "hash": "03231044f2321806dad557dc265b29f9"
     },
     "./skills/noisia-consultas": {
       "kind": "skill",
       "id": "skill_01CgLthDz44v1pdCTJSVuZcZ",
-      "version": "skver_01XH27HKGbSBwwCCE8rpkUge",
-      "hash": "fcca48ef091f04a92deed2aefd69b768"
+      "version": "skver_01ELUY9YxzqyJz8kAVXLxTxS",
+      "hash": "ed08bc2beb6fb04a3d498127133bda8e"
     },
     "./skills/noisia-estudio-xl": {
       "kind": "skill",
       "id": "skill_01QcR6De54NuFZ277wdn7ZuJ",
-      "version": "skver_01BjN1rYzzjaHTgt46SY9MpA",
-      "hash": "c78dc0a976f742bf0f89e466a978a2dd"
+      "version": "skver_01AG39joozenWVqGkriM6VjS",
+      "hash": "5f9ea0887e34f0e7c0fe4c7f5a3197bd"
     },
     "./skills/noisia-metodo-tb": {
       "kind": "skill",
       "id": "skill_01XVNSZvYngW4oNXV8NTE9jZ",
-      "version": "skver_01XUmuGQ9G2GyNvm7qgtydoJ",
-      "hash": "71bc485ef1b8ddbc3fe5c866d78c2bc8"
+      "version": "skver_01JE2js9QttjYpuNbK3dkf7U",
+      "hash": "f78b35462ccced40a26d31972977ee47"
     },
     "./skills/noisia-redaccion": {
       "kind": "skill",
       "id": "skill_01UgCFerU5FpzrDsJ2Ab8ArC",
-      "version": "skver_01WJqKLnEUxKQhNmQHx9cMjN",
-      "hash": "2715a5239387a547ea533e1c0578132c"
+      "version": "skver_01PeJD6g7wVUCGwa4Vy1gSHx",
+      "hash": "f553007e3de6758758b5f35ee6276b1b"
     }
   }
 }
