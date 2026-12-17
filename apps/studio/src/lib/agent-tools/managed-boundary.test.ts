@@ -73,3 +73,16 @@ test("the validated score header is the one Python receives, including spreadshe
   const mounted = await mountSurvey({ beta: { files } } as unknown as Anthropic, "\uFEFFscore\r\n8\r\n");
   assert.equal(mounted.mount_path, "/survey.csv");
 });
+
+test("even a writing request from a nested session cannot spend", async () => {
+  const events = {
+    async *list() {
+      yield {type:"agent.custom_tool_use",name:"estudio__componer",input:{accion:"escribir"},
+        id:"event",session_thread_id:"nested",evaluated_permission:"allow"};
+    },
+    async *stream() {},
+  };
+  const api=managedTransport({beta:{sessions:{events}}} as unknown as Anthropic,
+    {agent:"study", environment_id:"sandbox"});
+  await assert.rejects(async()=>{for await (const event of api.events("s"))assert.fail(event.id);},/delegate_forbidden/);
+});

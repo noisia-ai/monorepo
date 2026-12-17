@@ -200,12 +200,9 @@ export async function studyChat(
           return refuse;
         }
       }
-      if (
-        event.name === "estudio__componer" &&
-        (event.input as { accion?: string })?.accion === "escribir" &&
-        !event.thread
-      )
-        return refuse;
+      // Composition is charged by the existing delivery service. A nested
+      // writer would spend separately before the server could check a quote.
+      if (event.thread) return refuse;
       if (!tools.some((tool) => tool.name === event.name)) return refuse;
       const herramienta = event.name.replace("__", ".");
       const m: NonNullable<ToolMemory["study"]> = (memory.study ??= {});

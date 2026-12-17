@@ -40,7 +40,7 @@ test("the deployed catalogs match the active contracts and isolate the recipient
     assert.equal(definition.model, id === "redactor" ? "claude-opus-5-5" : "claude-sonnet-5-5");
     assert.deepEqual(definition.mcp_servers, []);
     for (const path of definition.skills) assert.ok(existsSync(join(root, "agents", path, "SKILL.md")));
-    if (id !== "estudio") assert.equal(definition.multiagent, undefined);
+    assert.equal(definition.multiagent, undefined);
     const native = definition.tools.find((t) => t.type === "agent_toolset_20260401");
     if (id === "cliente") {
       assert.equal(native, undefined);
@@ -63,15 +63,6 @@ test("the deployed catalogs match the active contracts and isolate the recipient
         custom.filter((t) => t.name.startsWith("estudio__")),
         JSON.parse(JSON.stringify(studyTools(actor))),
       );
-      assert.deepEqual(definition.multiagent, {
-        type: "multiagent_20261001",
-        subagents: {
-          type: "enabled",
-          predefined_agents: ["./redactor.md"],
-          inline_agents: { type: "disabled" },
-        },
-        workflows: { type: "disabled" },
-      });
     }
     const prefix = "NOISIA_AGENT_" + id.toUpperCase();
     const cfg = managedSettings(id, {
