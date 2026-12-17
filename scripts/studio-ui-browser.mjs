@@ -682,7 +682,8 @@ processChecks({browser,origin,studio,css,output},{
   name:"brief",entry:"/brands/demo/briefs/sample",
   mocks:{
     "@/app/actions/brief-review":`export async function reviewAction(){return {result:{revision:1,answers:{company:"Ejemplo"},fields:[{key:"company",kind:"text"}],canEdit:false}}}`,
-    "@/lib/auth/app-guards":`export async function requireBrandSection(){if(location.search.includes("client"))throw Error("team only");return {brand:{slug:"demo",id:"brand",workspace:{id:"workspace",status:"active"}},session:{appUser:{id:"actor"}}}}`,
+    "@/lib/auth/app-guards":`export async function requireBrandSection(){if(location.search.includes("client"))throw Error("team only");return {brand:{slug:"demo",id:"brand",workspace:{id:"workspace",status:"active"}},session:{appUser:{id:"actor",userType:"noisia_internal"}}}}`,
+    "@/lib/agent-tools/approved-sources":"export const sourceEstimate=async()=>25",
     "@/lib/agent-tools/brief-session":"export const briefEnabled=()=>true",
     "@/lib/db":"export const pool={}",
     "@noisia/query-engine":"export const SIGNAL_STUDY_AGENT_TEMPLATE_V1={}, studyBookEstimate=()=>({total:2250000})",
@@ -716,6 +717,7 @@ processChecks({browser,origin,studio,css,output},{
       return;
     }
     assert.match(await main.innerText(),/2\.25/);
+    assert.match(await main.innerText(),/preparar fuentes.*USD 0\.25/);
     if(width>=1280){
       assert.ok((await main.locator(".ui-review-body").boundingBox()).width<=720);
       assert.equal((await main.locator(".ui-review-side").boundingBox()).width,320);
