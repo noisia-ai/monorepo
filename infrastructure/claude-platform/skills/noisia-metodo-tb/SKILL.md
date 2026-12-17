@@ -11,7 +11,7 @@ description: Analiza impulsos y frenos cuando una pregunta trata decisiones o re
 
 Parte de las fichas del corte autorizado. Un tópico sitúa el asunto. El motivo explica qué condición cambia la disposición a actuar. En una entrega, conocer la fecha puede permitir organizar el día. Una demora puede impedir recibir el pedido. La señal relevante es el vínculo con la decisión. El sentimiento favorable por sí solo resulta insuficiente.
 
-Por motivo distingue impulso, freno y tensión según la dirección calculada. Conserva el empate. Lee primero el peso en la conversación y luego el reparto interno de direcciones. Mantén la base que figura en cada medida. Hay motivos y capas que se superponen. Evita sumar sus porcentajes como categorías excluyentes. Compara periodos equivalentes y busca un caso que contradiga la lectura dominante. Con un solo corte, limita la conclusión al periodo.
+Por motivo distingue impulso, freno y tensión según la dirección calculada. Conserva el empate. Lee primero el peso en la conversación y luego el reparto interno de direcciones. Mantén la base que figura en cada medida. Hay motivos y capas que se superponen. Evita sumar sus porcentajes como categorías excluyentes. Compara periodos equivalentes y busca un caso que contradiga la interpretación dominante. Con un solo corte, limita la conclusión al periodo.
 
 ## Localizar la capa con respaldo
 

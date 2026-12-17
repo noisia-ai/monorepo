@@ -369,6 +369,12 @@ export async function listening(actor, base, run, count, team) {
   await ready(overview, "Overview", "06-ask");
   const attachment=main.locator("#ask-noisia").getByLabel(/Optional survey CSV/);
   if(role==="team"){
+    const panel = main.locator("#ask-noisia");
+    await panel.locator("textarea").fill("Which period did you mean?");
+    await press(button("Ask"));
+    await panel.getByText("Choose a month to compare.", { exact: true }).waitFor();
+    assert.doesNotMatch(await panel.innerText(), /Overview recorded/);
+    await actor.snap("06-prose");
     await attachment.setInputFiles({name:"table.csv",mimeType:"text/csv",buffer:Buffer.from("group,count\nA,3500\nB,1500\n")});
     await main.locator("#ask-noisia textarea").fill("Compare the groups in my table");
     await press(button("Ask"));

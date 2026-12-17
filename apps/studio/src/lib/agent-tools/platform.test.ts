@@ -118,7 +118,14 @@ test("apply names only reviewed resources and defaults to a plan with a fake ant
     const plan = run();
     assert.equal(plan[0], "apply");
     assert.equal(plan[1], "--dry-run");
-    assert.equal(plan.length, 14);
+    const resources = JSON.parse(readFileSync(join(root, "claude-lock.json"), "utf8")).resources;
+    const paths = plan.slice(2);
+    assert.equal(new Set(paths).size, 12);
+    assert.deepEqual(paths.map(path => resources["./" + path]?.kind), [
+      "environment", ...Array(5).fill("skill"), ...Array(6).fill("agent"),
+    ]);
+    assert.deepEqual(paths.slice(-6).sort(), profiles.map(id => `agents/${id}.md`).sort());
+    assert.equal(paths[0], "environments/sandbox.yaml");
     assert.deepEqual(run("--yes"), ["apply", "--yes", ...plan.slice(2)]);
     assert.throws(() => run("--yes", "--prune"));
   } finally {

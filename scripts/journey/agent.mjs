@@ -224,6 +224,14 @@ export default class Agent {
               return { data: [message] };
             }
             if (request.skill === "questions") {
+              if (request.message === "Which period did you mean?") {
+                assert.equal(log.profile, "analista");
+                log.push(
+                  { type: "agent.message", id: id(), content: [{ type: "text", text: "Choose a month to compare." }] },
+                  { type: "session.status_idle", id: id(), stop_reason: { type: "end_turn" } },
+                );
+                return { data: [message] };
+              }
               log.questions = (log.questions ?? 0) + 1;
               assert.equal(log.profile, request.role === "noisia_admin" ? "analista" : "cliente");
               log.study = undefined;

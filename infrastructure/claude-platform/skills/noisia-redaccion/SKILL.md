@@ -20,7 +20,7 @@ La portada de estudio lleva la pregunta de investigación. El marco del método 
 - Propón una acción con responsable, momento e indicador que podría refutar la hipótesis. Si propones avisar de un retraso al confirmar una entrega, indica qué grupos comparar y qué cambio observar en las consultas posteriores. Distingue el ensayo propuesto de un precedente comprobado.
 - En cada porcentaje nombra la base en palabras. Cuenta menciones que expresan un motivo. Un mismo motivo puede aparecer muchas veces. Conserva las cifras del lector y sus unidades. Una diferencia entre cortes es descriptiva mientras falte evidencia para atribuirla.
 
-## Lectura final
+## Revisa la versión final
 
 Lee como destinatario. Retira referencias al chat, al encargo interno y a instrucciones previas. Elimina notas, claves, identificadores, delimitadores, marcadores, precios, proveedores, modelos, totales procesados, cobertura interna y tamaños de muestra. Los pasajes literales se insertan desde evidencia autorizada, con fuente, sin corregir, unir ni completar. Una traducción lleva etiqueta aparte. Si falla la fuente, retira la cita y reconsidera la afirmación.
 
