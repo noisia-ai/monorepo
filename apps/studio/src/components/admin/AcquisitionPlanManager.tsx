@@ -1937,10 +1937,6 @@ function QueryGenerationFlightCard({
           <strong>{preflight.provider.model}</strong>
         </div>
         <div>
-          <span>{t("generation.pricing")}</span>
-          <strong>{preflight.provider.pricing_version}</strong>
-        </div>
-        <div>
           <span>{t("generation.provider")}</span>
           <strong>
             {preflight.runtime.provider_configured ? t("generation.available") : t("generation.notAvailable")}

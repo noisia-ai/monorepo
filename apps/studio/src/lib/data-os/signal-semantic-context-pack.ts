@@ -553,10 +553,11 @@ export async function loadSignalSemanticContextProposalPreflightProductV1(args:O
     workspace:proposalWorkspace(args.workspace),actor:proposalActor(args.actor),
     configuration,
     runtime:await loadSemanticContextProposalRuntimeReadiness()});
-  return{...preflight,provider:{...preflight.provider,
-    pricing_unit:"usd_per_million_tokens" as const,
-    input_usd_per_million_tokens:configuration.input_usd_per_million_tokens,
-    output_usd_per_million_tokens:configuration.output_usd_per_million_tokens}};
+  return {...preflight,provider:contextProviderForDisplay(preflight.provider)};
+}
+
+export function contextProviderForDisplay(provider:{model:string}){
+  return {model:provider.model};
 }
 
 export async function startSignalSemanticContextProposalRunProductV1(args:{

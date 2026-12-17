@@ -69,9 +69,9 @@ for (const locale of ["es-MX", "en-US"] as const) {
     assert.ok(html.includes(locale === "es-MX" ? "Convertir grupos en Topics útiles" : "Turn groups into useful Topics"));
     assert.ok(html.includes(locale === "es-MX" ? "No tendrás que aprobar grupo por grupo" : "not need to approve groups one by one"));
     assert.ok(html.includes(locale === "es-MX"
-      ? "Consulta la estimación y confirma el inicio de la revisión editorial pagada"
-      : "View the estimate and confirm the paid editorial review"));
-    assert.doesNotMatch(html, /\$|USD|20\.00/u);
+      ? "Revisa los grupos antes de iniciar la interpretación."
+      : "Review the groups before starting interpretation."));
+    assert.doesNotMatch(html, /\$|USD|20\.00|pagada|paid|estimación|estimate/iu);
     assert.equal((html.match(/<button\b/g) ?? []).length, 1);
     assert.equal((html.match(/>No disponible<|>Unavailable</g) ?? []).length, 0);
     assert.match(html, /data-provider-execution="disabled"/u);

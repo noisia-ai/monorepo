@@ -99,7 +99,7 @@ export function TopicEvaluationManager({workspaceId,readOnly=false}:{workspaceId
       body={error} icon={<Warning size={20}/>} title={t("errors.title")} tone="danger"/>:null}
     {management?<><AdminSummaryStrip density="compact" items={[
       {label:t("summary.proposals"),value:card!.proposalCount===null?"—":formatAdminNumber(card!.proposalCount,locale),hint:t("summary.proposalsHint")},
-      {label:t("summary.model"),value:card!.model??"—",hint:card!.pricingVersion??t("summary.unconfigured")},
+      {label:t("summary.model"),value:card!.model??"—",hint:card!.model?undefined:t("summary.unconfigured")},
       {label:t("summary.candidates"),value:formatAdminNumber(management.results.total,locale),hint:t("summary.candidateHint")},
       {label:t("summary.pending"),value:formatAdminNumber(management.results.pending,locale),hint:t("summary.noAdoption")} ]}/>
       <div className="semantic-context-pack__notice" data-tone={ready?undefined:"warning"}><ChartLineUp aria-hidden size={18}/><div>

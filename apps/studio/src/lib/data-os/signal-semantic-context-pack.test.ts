@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import test from "node:test";
+import {contextProviderForDisplay} from "./signal-semantic-context-pack";
 import { createTranslator } from "next-intl";
 
 import { SIGNAL_SEMANTIC_CONTEXT_PROPOSAL_PROMPT_DIGEST_V3 } from "@noisia/query-engine";
 
 import {
   brandContextGenerationCommand,
-  formatSignalSemanticContextUsdPerMillionTokensV1,
   isRecoverableBrandContextAuthorityErrorV1,
   signalSemanticContextPackEmptyStateV1
 } from "@/components/brands/SemanticContextPackManager";
@@ -344,29 +344,18 @@ test("Brand OS canonical semantic context manager keeps authority server-side",a
     "the ordinary Brand OS path no longer depends on a hidden acquisition brief");
 });
 
-test("Semantic Context flight card exposes server pricing and remains keyboard-safe before consent",async()=>{
+test("Semantic Context flight card keeps provider rates internal and remains keyboard-safe",async()=>{
   const root=process.cwd();
-  const[manager,service,drawer,styles,esMx,enUs]=await Promise.all([
+  const[manager,drawer,styles,esMx,enUs]=await Promise.all([
     readFile(resolve(root,"src/components/brands/SemanticContextPackManager.tsx"),"utf8"),
-    readFile(resolve(root,"src/lib/data-os/signal-semantic-context-pack.ts"),"utf8"),
     readFile(resolve(root,"src/components/workspace/WorkspaceShell.tsx"),"utf8"),
     readFile(resolve(root,"src/app/workspace-shell.css"),"utf8"),
     readFile(resolve(root,"messages/es-MX.json"),"utf8"),
     readFile(resolve(root,"messages/en-US.json"),"utf8")
   ]);
 
-  assert.match(service,/pricing_unit:"usd_per_million_tokens"/u);
-  assert.match(service,/input_usd_per_million_tokens:configuration\.input_usd_per_million_tokens/u);
-  assert.match(service,/output_usd_per_million_tokens:configuration\.output_usd_per_million_tokens/u);
-  assert.match(manager,/generation\.pricingVersion/u);
-  assert.match(manager,/provider\.input_usd_per_million_tokens/u);
-  assert.match(manager,/provider\.output_usd_per_million_tokens/u);
-  assert.doesNotMatch(manager,/anthropic-public-2026-08-12|USD\s*3(?:\.0+)?\b|USD\s*15(?:\.0+)?\b/u,
-    "pricing values must remain server-owned");
-  assert.match(formatSignalSemanticContextUsdPerMillionTokensV1("3","en-US"),/^USD\s*3$/u);
-  assert.match(formatSignalSemanticContextUsdPerMillionTokensV1("15","es-MX"),/^USD\s*15$/u);
-  assert.equal(formatSignalSemanticContextUsdPerMillionTokensV1("invalid","es-MX"),"USD —");
-
+  const provider = {model:"demo",pricing_version:"private",input_usd_per_million_tokens:"3",output_usd_per_million_tokens:"15"};
+  assert.deepEqual(contextProviderForDisplay(provider),{model:"demo"});
   assert.match(drawer,/event\.key !== "Tab"/u);
   assert.match(drawer,/cycleWorkspaceDrawerFocusV1\(panel, document\.activeElement, event\.shiftKey\)/u);
   assert.match(drawer,/restoreWorkspaceDrawerFocusV1\(explicitReturnFocusTo \?\? fallbackReturnFocusTo\)/u);
@@ -381,7 +370,7 @@ test("Semantic Context flight card exposes server pricing and remains keyboard-s
 
   for(const messages of [JSON.parse(esMx),JSON.parse(enUs)]){
     const generation=messages.AdminWorkspace.brandOs.semanticContext.generation;
-    for(const key of ["pricingVersion","inputRate","outputRate","perMillionTokens","loadingPreflight"]){
+    for(const key of ["model","runtime","loadingPreflight"]){
       assert.equal(typeof generation[key],"string");
       assert.ok(generation[key].length>0);
     }
