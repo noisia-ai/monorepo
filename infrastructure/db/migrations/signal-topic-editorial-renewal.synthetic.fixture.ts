@@ -1,3 +1,4 @@
+import { syntheticQuoteWindow } from "./synthetic-quote-window.fixture";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
@@ -223,8 +224,8 @@ export async function seedSignalTopicEditorialRenewalSourceV1(args: SignalTopicE
   const prepared = await ensureSignalBrandContextPreparationV1({ ...access, runtime, idempotency_key: randomUUID(),
     primary_locale: "es-MX", admission: { quote_digest: quote.quote_digest, confirmation: "prepare_brand_context_within_shown_cap" } });
   const advance = () => advanceSignalBrandContextPreparationsV1({ ...access, runtime, limit: 10 });
-  const composedQuote = await loadSignalBrandContextProcessingQuoteV1({ ...access,
-    action_availability: { brand_context_proposal: true, topic_prototype_embeddings: true } });
+  const composedQuote = await syntheticQuoteWindow(() => loadSignalBrandContextProcessingQuoteV1({ ...access,
+    action_availability: { brand_context_proposal: true, topic_prototype_embeddings: true } }));
   assert.equal(composedQuote.quote_status, "quoted", "synthetic Brand OS must have a current composed policy quote");
   assert.ok(composedQuote.quote_digest);
   const started = await startSignalBrandContextComposedSemanticRunV1({ pool: database,
