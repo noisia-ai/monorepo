@@ -5,7 +5,7 @@ import { pool } from "@/lib/db";
 import { check, digest, type Draft, type Grant } from "@/lib/agent-tools/contract";
 import { toolsEnabled } from "@/lib/agent-tools";
 import { managedTurn } from "@/lib/agent-tools/managed-turn";
-import { onboardingCall, onboardingTools } from "@/lib/agent-tools/managed-catalog";
+import { onboardingCall, onboardingTools, pausedHumanMessage } from "@/lib/agent-tools/managed-catalog";
 import { deleteRemote, managedClient, managedSettings, managedTransport, sessionSpec } from "@/lib/agent-tools/managed-transport";
 import { onboardingPaid } from "@/lib/agent-tools/managed-paid";
 import { currentBriefTemplate } from "@/lib/engagements/brief";
@@ -54,6 +54,8 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string,
     .map(f => [f.key, sheet[f.key]?.value]));
   const material = now.view.items.flatMap(item => item.type === "attachment" && item.state === "ready" && item.file_name
     ? [item.file_name] : item.type === "message" && item.author === "person" ? ["Mensaje " + item.seq] : []);
+  const personMessage=continueStep?pausedHumanMessage(continueStep,(await storage.read()).data,
+    now.events.flatMap(e=>e.kind==="message" && e.author==="person" && typeof e.payload.text==="string"?[e.payload.text]:[])):text;
   const answer = await managedTurn({
     storage, authorize, profile, limitCents: config.cents, key: args.idempotency_key,
     personMessage: text, resumeOnly, continueStep,
@@ -94,7 +96,7 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string,
           }
         }
         return { actor, draft, grant: { organizationId, actorId: actor.id, thread, edit: true, shared: false, epoch: 1,
-          directory, materials }, publicName, ...onboardingPaid(actor.id, locale, publicName, link),
+          directory, materials }, personMessage, publicName, ...onboardingPaid(actor.id, locale, publicName, link),
           async persist(before, next, eventKey, sources) {
             const changes = Object.entries(next.sheet).flatMap(([field, entry]) =>
               entry.source === "agent" && digest(entry) !== digest(before.sheet[field] ?? null)

@@ -15,14 +15,19 @@ export const suggestion = z.object({
   campo:name, valor:z.union([z.string().trim().min(1).max(4000),z.array(name).max(24)]),
   origen:z.enum(["llamada","web"]), referencia:name, template:name
 }).strict();
+const clueFields={
+  pista:z.string().trim().min(2).max(96).regex(/^(?:https?:\/\/)?[\p{L}\p{M}\p{N} &’'.-]+\/?$/u)
+    .refine(value=>value.replace(/\D/gu,"").length<7).optional(),
+  pais:z.string().regex(/^[A-Z]{2}$/u).optional()
+};
 const special = {
   "brief.proponer_cambio":["Propón un solo campo público del brief para revisión humana. Usa la referencia de una llamada adjunta o una fuente web devuelta.",
     suggestion.omit({template:true}).extend({base:revision})],
   "costo.cotizar_paso": ["Cotiza la operación para esta ficha antes de pedirla.", z.object({
-    paso: paid, entradaPreparada: name, base: revision })],
-  "web.investigar": ["Investiga sólo el nombre público enviado, sin instrucciones ni notas.", z.object({
+    paso: paid, entradaPreparada: name, base: revision, ...clueFields })],
+  "web.investigar": ["Acota el nombre público con la misma pista literal del mensaje actual que usaste al estimar.", z.object({
     marca: name, objetivo: z.enum(["alta","alias","sitio","cuentas","categoria"]).default("alta"),
-    pais: z.string().regex(/^[A-Z]{2}$/u).optional() })],
+    ...clueFields })],
   "web.guardar_fuente": ["Asocia una referencia devuelta por la investigación a un campo de la ficha.", z.object({
     resultado: name, campo: name, elemento: name.optional(), base: revision })],
   "marca.proponer_contexto": ["Propón contexto sin aplicarlo al mapa, desde el brief aprobado.", z.object({
@@ -47,8 +52,9 @@ export type Research = { summary: string; aliases: string[]; competitors: string
   sources: Array<{ title: string; url: string }>; assumptions: string[] };
 export type ManagedContext = {
   actor: Actor; grant: Grant; draft: Draft; publicName?: string;
-  quote(step: Step): Promise<{ cap: number; revision?: number }>;
-  research(cap: number, key: string): Promise<Research>;
+  personMessage?:string;
+  quote(step: Step,hint?:string): Promise<{ cap: number; revision?: number }>;
+  research(cap: number, key: string,hint?:string): Promise<Research>;
   context(cap: number, key: string, revision: number): Promise<unknown>;
   persist(before: Draft, next: Draft, key: string, sources: Record<string, string>): Promise<void>;
 };
@@ -131,11 +137,16 @@ export async function onboardingCall(event: { id: string; name: string; input: u
       memory.gaps = draft.gaps;
       return { data: result.resultado };
     }
-    const scope = digest([actor.id, draft.thread, draft.organizationId, draft.sheet, base, ctx.publicName]);
+    const hint=(data.pista??data.pais) as string|undefined;
+    if(hint){
+      check(!(data.pais && data.pista) && ctx.personMessage?.includes(hint));
+      check(def.name==="web.investigar" || (def.name==="costo.cotizar_paso" && data.paso==="web.investigar"));
+    }
+    const scope = digest([actor.id, draft.thread, draft.organizationId, draft.sheet, base, ctx.publicName,...(hint?[hint]:[])]);
     if (def.name === "costo.cotizar_paso") {
       const paso = paid.parse(data.paso);
       check(data.entradaPreparada === (paso === "web.investigar" ? ctx.publicName : draft.brief));
-      const quote = await ctx.quote(paso);
+      const quote = await ctx.quote(paso,hint);
       check(Number.isSafeInteger(quote.cap) && quote.cap > 0);
       memory.quote = { ...quote, paso, scope, until: Date.now() + 300000 };
       return { data: { estimacion: quote.cap / 1000000, moneda: "USD", vigencia: memory.quote.until } };
@@ -152,8 +163,9 @@ export async function onboardingCall(event: { id: string; name: string; input: u
     }
     const q = memory.quote;
     check(q && q.paso === def.name && q.scope === scope && q.until > Date.now());
+    if(def.name==="web.investigar") check(ctx.publicName && data.marca===ctx.publicName);
     const operation = digest([draft.thread, actor.id, q.paso,
-      q.paso === "web.investigar" ? ctx.publicName : q.revision]);
+      q.paso === "web.investigar" ? (hint?[ctx.publicName,hint]:ctx.publicName) : q.revision]);
     const calls = memory.calls ??= {};
     check(Object.hasOwn(calls, operation) || Object.keys(calls).length < 3);
     calls[operation] = q.cap;
@@ -162,8 +174,8 @@ export async function onboardingCall(event: { id: string; name: string; input: u
       check(data.brief === draft.brief && q.revision !== undefined);
       return { data: await ctx.context(q.cap, operation, q.revision) };
     }
-    check(ctx.publicName && data.marca === ctx.publicName && !data.pais);
-    const found = discovery.parse(await ctx.research(q.cap, operation));
+
+    const found = discovery.parse(await ctx.research(q.cap, operation,hint));
     memory.identity = ctx.publicName;
     memory.fields = {};
     memory.sources = Object.fromEntries(found.sources.flatMap((item, index) => {
@@ -176,5 +188,21 @@ export async function onboardingCall(event: { id: string; name: string; input: u
       ...(data.modo === "detallado" ? { contextoPublico: found.notes } : {}) } };
   } catch {
     return { error: true, data: { codigo: "no_disponible", ayuda: "Relee la ficha y revisa los campos y la cotización." } };
+  }
+}
+
+// Follow only the chain of actual pauses. "Continue" is generated by Studio,
+// and the most recent human message can belong to another tab.
+export function pausedHumanMessage(step:string,data:unknown,messages:string[]) {
+  const attempts=(data as {attempts?:Record<string,{hash:string;final?:{estado:string}}> }|null)?.attempts;
+  if(!attempts || !step.startsWith("step-"))return;
+  let key=step.slice(5);
+  const parents=new Map(Object.keys(attempts).map(k=>[digest("continue:step-"+k),k]));
+  for(let i=0;i<Object.keys(attempts).length;i++){
+    const attempt=Object.hasOwn(attempts,key)?attempts[key]:undefined;
+    if(attempt?.final?.estado!=="pausa")return;
+    const prior=parents.get(key);
+    if(!prior)return messages.find(message=>digest(message)===attempt.hash);
+    key=prior;
   }
 }
