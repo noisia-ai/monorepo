@@ -4,6 +4,7 @@ import {randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import test from "node:test";
 import pg from "pg";
+import {prepareMassLabelingMapScoresV1,insertMassLabelingMapItemsV1} from "../signal-mass-labeling-map-sql";
 import {analyzeExtensionV1,stageFamilyPageV1} from "../signal-mass-labeling-extension";
 
 test("P3 | copy versus private family pages, cold statistics and crash recovery",{
@@ -34,13 +35,30 @@ test("P3 | copy versus private family pages, cold statistics and crash recovery"
     await q(`CREATE TABLE population AS SELECT n,md5(n::text)::uuid root_id,
       'sha256:'||repeat(md5(n::text),2) digest FROM generate_series(1,110000) n;
       INSERT INTO signal_corpus_preparation_items SELECT '${workspace}','${prep}',root_id,'eligible',digest FROM population`);
+    await q(`CREATE TABLE signal_mass_labeling_topics(map_id uuid,topic_key text,centroid vector(1024));
+      CREATE TABLE signal_mass_labeling_product_estimates(workspace_id uuid,map_id uuid PRIMARY KEY,root_count int,input_characters bigint);
+      INSERT INTO signal_mass_labeling_topics SELECT id,'topic_'||k,array_fill(1::real,ARRAY[1024])::vector
+      FROM unnest(ARRAY['${copy}'::uuid,'${target}'::uuid]) id CROSS JOIN generate_series(0,69) k`);
+    const catalog=Array.from({length:70},(_,k)=>({topic_key:"topic_"+k,name:"Group "+k,definition:"Synthetic definition "+k}));
     const write=async(id:string,base:boolean)=>{
       const where=base?"n<=100000":"n>100000";
-      await q(`INSERT INTO signal_mass_labeling_items SELECT '${workspace}','${id}',root_id,n-${base?0:100000},
+      if(!base){
+        await q(`CREATE TEMP TABLE mass_chunks ON COMMIT DROP AS SELECT root_id,digest fingerprint,
+          'synthetic'::text full_text,0 chunk_index,digest chunk_sha256,0 start_offset,9 end_offset,
+          array_fill(1::real,ARRAY[1024])::vector(1024) embedding FROM population WHERE n>100000;
+          CREATE UNIQUE INDEX ON mass_chunks(root_id,chunk_index); ANALYZE mass_chunks`);
+        await prepareMassLabelingMapScoresV1(client,id);
+        await insertMassLabelingMapItemsV1(client,{workspace_id:workspace,map_id:id,catalog,map_digest:"sha256:"+"1".repeat(64),expected_roots:10000});
+      }else await q(`INSERT INTO signal_mass_labeling_items SELECT '${workspace}','${id}',root_id,n-${base?0:100000},
         digest,digest,0,digest,'synthetic '||n,'[1,2,3,4,5,6,7,8]'::jsonb FROM population WHERE ${where}`);
       await q(`INSERT INTO signal_mass_labeling_root_segments(workspace_id,map_id,root_id,hashtag_only,promotion_probability,candidate_count)
         SELECT '${workspace}','${id}',root_id,false,${base?"0.2":"null"},8 FROM population WHERE ${where}`);
-      await q(`INSERT INTO signal_mass_labeling_topic_probabilities SELECT '${workspace}','${id}',root_id,'topic_'||k,k,${base?"0.8":"null"}
+      if(!base){
+        await q(`INSERT INTO signal_mass_labeling_topic_probabilities
+          SELECT workspace_id,map_id,root_id,c.value->>'topic_key',c.ordinality-1,null
+          FROM signal_mass_labeling_items CROSS JOIN LATERAL jsonb_array_elements(candidates) WITH ORDINALITY c
+          WHERE map_id=$1`,[id]);
+      }else await q(`INSERT INTO signal_mass_labeling_topic_probabilities SELECT '${workspace}','${id}',root_id,'topic_'||k,k,${base?"0.8":"null"}
         FROM population CROSS JOIN generate_series(0,7) k WHERE ${where}`);
     };
     await write(parent,true);
@@ -55,7 +73,10 @@ test("P3 | copy versus private family pages, cold statistics and crash recovery"
       let longest=0,written=0;
       const measure=async(work:()=>Promise<void>)=>{
         const t=performance.now();
-        await q("BEGIN");await work();await q("COMMIT");
+        await q("BEGIN");await work();
+        written+=Number((await q(`SELECT sum(n_tup_ins+n_tup_upd+n_tup_del) n
+          FROM pg_stat_xact_user_tables WHERE schemaname=$1`,[schema])).rows[0].n);
+        await q("COMMIT");
         longest=Math.max(longest,performance.now()-t);
       };
       if(id===target){
@@ -81,20 +102,18 @@ test("P3 | copy versus private family pages, cold statistics and crash recovery"
         while(!done)await measure(async()=>{
           const page=await stageFamilyPageV1(client,input);
           done=page.done;
-          if(!done)written++;
-          else assert.equal(page.next_offset,110000);
+          if(done)assert.equal(page.next_offset,110000);
         });
       }
       await measure(async()=>{
         await q(`INSERT INTO signal_mass_labeling_maps VALUES('${workspace}','${id}',110000,'${parent}','${prep}')`);
         await write(id,false);
-        written+=100001;
         if(id===copy)for(const table of tables.slice(0,5)){
           const name="signal_mass_labeling_"+table;
           const columns=(await q(`SELECT attname FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0
             AND NOT attisdropped AND attgenerated='' ORDER BY attnum`,[name])).rows.map(r=>String(r.attname));
           const select=columns.map(c=>c==="map_id"?"$1":c==="ordinal"?"ordinal+10000":c);
-          written+=(await q(`INSERT INTO ${name}(${columns}) SELECT ${select} FROM ${name} WHERE map_id=$2`,[id,parent])).rowCount??0;
+          await q(`INSERT INTO ${name}(${columns}) SELECT ${select} FROM ${name} WHERE map_id=$2`,[id,parent]);
         }
       });
       await measure(async()=>{
@@ -107,8 +126,10 @@ test("P3 | copy versus private family pages, cold statistics and crash recovery"
       const ms=Math.round(performance.now()-start),bytes=await size()-before;
       console.log("P3",id===copy?"copy":"reference",JSON.stringify({ms,bytes,written,longest:Math.round(longest),pending}));
       assert.equal(pending,10000);
+      assert.ok(written>=100000);
       if(id===target)assert.ok(ms<=180000&&bytes<=150000000&&written<=150000&&longest<=30000);
     }
+    await q("SET statement_timeout='90s'");
     for(const view of ["items","results","segments","probabilities","interests"]){
       const diff=await q(`WITH old_rows AS (SELECT to_jsonb(t)-'map_id'-'source_id' v FROM signal_family_${view}_v1 t WHERE map_id=$1),
         new_rows AS (SELECT to_jsonb(t)-'map_id'-'source_id' v FROM signal_family_${view}_v1 t WHERE map_id=$2)
