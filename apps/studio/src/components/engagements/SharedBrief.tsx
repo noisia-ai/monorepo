@@ -1,9 +1,10 @@
 "use client";
 import {useTranslations} from "next-intl";
 import {useCallback,useEffect,useRef,useState} from "react";
+import {BriefSharing} from "./BriefSharing";
 import {reviewAction} from "@/app/actions/brief-review";
 import type {BriefCommand, BriefPanel} from "@/lib/agent-tools/brief-session";
-import {UiPage,UiSection,UiSheet,UiStack,UiButton,UiChipRow,UiNotice,UiSwitch} from "@/components/ui";
+import {UiPage,UiSection,UiSheet,UiStack,UiButton,UiChipRow,UiNotice} from "@/components/ui";
 import {TextControl,UiSelectField,Toggle} from "@/components/ui/primitives/inputs";
 
 type Answer=string|string[];
@@ -25,7 +26,6 @@ export function SharedBrief({engagement}:{engagement:string}){
   const t=useTranslations("BriefReview"),b=useTranslations("Briefs");
   const [panel,set]=useState<BriefPanel>(),[busy,wait]=useState(true),[notice,say]=useState("");
   const [extra,choose]=useState("");
-  const [recipient,pick]=useState(""),[edit,allow]=useState(false);
   const [draft,write]=useState<{key:string;value:Answer}>();
   const epoch=useRef(0);
   const send=useCallback(async(input:BriefCommand,background=false)=>{
@@ -55,7 +55,6 @@ export function SharedBrief({engagement}:{engagement:string}){
     return ()=>clearInterval(timer);
   },[busy,panel,send]);
   const team=panel?.team,base=panel?.revision??0;
-  const who=team?.recipients.find(p=>p.email===recipient)??team?.recipients[0];
   const display=(key:string,v:Answer)=>{
     const field=panel?.fields.find(f=>f.key===key);
     return (Array.isArray(v)?v:[v]).map(x=>field?.options?.includes(x)?b(`options.${key}.${x}`):x).join(", ");
@@ -91,16 +90,8 @@ export function SharedBrief({engagement}:{engagement:string}){
         {panel.canEdit && editor(f.key,f.key,panel.answers[f.key]??"",value=>({action:"propose",field:f.key,value,base,link:location.hash||undefined}))}
         </UiStack>
       </UiSection>)}</UiSheet>}
-    {team && <UiSheet><UiSection><UiStack>
-      {who && <>
-        <UiSelectField label={t("choose")} value={who.email} onChange={v=>{pick(v);allow(false);}}
-          options={team.recipients.map(r=>({value:r.email,label:r.email}))}/>
-        {who.editable && <UiSwitch label={t("shareEdit")} checked={edit} onChange={allow}/>}
-        <UiButton disabled={busy} onClick={()=>void send({action:"share",base,email:who.email,edit:edit&&who.editable})}>{t("share")}</UiButton>
-      </>}
-      {team.url && <UiButton onClick={()=>void navigator.clipboard.writeText(location.origin+location.pathname+team.url).then(()=>say("saved"),()=>say("failure"))}>{t("copy")}</UiButton>}
-      {team.links.map(l=><UiChipRow key={l.key}>{l.email} · {t("revision",{n:l.revision})}
-        <UiButton disabled={busy} onClick={()=>void send({action:"revoke",key:l.key})}>{t("revoke")}</UiButton></UiChipRow>)}
-    </UiStack></UiSection></UiSheet>}
+    {team && <UiSheet><UiSection title={t("share")}>
+      <BriefSharing team={team} busy={busy} href={location.pathname} base={base} send={send}/>
+    </UiSection></UiSheet>}
   </UiPage>;
 }

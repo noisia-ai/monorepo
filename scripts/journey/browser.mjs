@@ -324,37 +324,42 @@ export async function brief(team, base, run) {
     .waitFor();
   await press(button("More actions"));
   await press(page.getByText("Share", { exact: true }));
-  await page.waitForURL(/brief-review/);
-  await ready("/brief-review/" + path.split("/").pop(), "Review brief", "02-approve");
-  return { links: await share(team, run), engagement: data.id };
+  const panel = page.getByRole("dialog");
+  await panel.getByRole("combobox").waitFor();
+  await team.snap("02-approve");
+  const expected = "/brief-review/" + data.id;
+  const links = await share(team, run, panel, expected);
+  await press(panel.getByRole("link", { name: "Review brief" }));
+  await ready(expected, "Review brief", "02-shared");
+  await main.getByText("Group " + run).waitFor();
+  return { links, engagement: data.id };
 }
 
-async function share(team, run) {
-  const { page, main, button, press, ready } = team;
-  await main.getByText("Group " + run).waitFor();
+async function share(team, run, panel, expected) {
+  const { page, button, press } = team;
   const links = {};
   for (const role of ["admin", "reader"]) {
     const email = role + "-" + run + "@example.invalid";
-    const field = main.getByRole("combobox").last();
+    const field = panel.getByRole("combobox");
     await field.waitFor();
     if (!(await field.innerText()).includes(email)) {
       await press(field);
       await press(page.getByRole("option", { name: email }));
     }
     const n = await button("Revoke").count();
-    await press(button("Share revision"));
+    await press(button("Create link"));
     await button("Revoke").nth(n).waitFor();
     await page.evaluate(() => {
       window.copied = null;
     });
     await press(button("Copy link"));
     const link = new URL(await page.evaluate(() => window.copied));
-    assert.equal(link.origin + link.pathname, page.url());
+    assert.equal(link.origin, new URL(page.url()).origin);
+    assert.equal(link.pathname, expected);
     assert.ok(link.hash.startsWith("#brief="));
     links[role] = link.pathname + link.hash;
   }
   assert.notEqual(links.admin, links.reader);
-  await ready(new URL(page.url()).pathname, "Review brief", "02-shared");
   return links;
 }
 
@@ -369,6 +374,7 @@ export async function readBrief(client, links, run) {
   await main.getByText("Revision 2", { exact: true }).waitFor();
   await main.getByText("Group " + run).waitFor();
   assert.equal(await client.button("Share revision").count(), 0);
+  assert.equal(await client.button("Create link").count(), 0);
   await ready(path, "Review brief", "02-open");
 }
 
