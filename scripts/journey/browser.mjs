@@ -183,7 +183,7 @@ export async function session(browser, origin, width, role, run, output) {
         new URL(path, origin).pathname,
       );
     else assert.equal(page.url(), new URL(path, origin).href); // fragment-only navigation
-    await ready(new URL(path, origin).pathname, title, label);
+    await ready(new URL(path, origin).pathname, title === "404" ? "404 · Page not found" : title, label);
     deniedDocument=undefined;
   };
   return { context, role, page, openSource, main, button, press, snap, visit, ready, errors, verify, denied, pendingRequests };
