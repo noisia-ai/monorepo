@@ -1,3 +1,4 @@
+import { COUNTRY_CATALOG } from "@/lib/country-catalog";
 import { BRIEF_TEMPLATES } from "@/lib/engagements/brief-templates";
 import { onboardingSheetValue } from "@/lib/onboarding/sheet-values";
 import { ONBOARDING_BRAND_FIELDS, onboardingBriefFields } from "@/lib/onboarding/field-catalog";
@@ -84,8 +85,8 @@ export type Research = { summary: string; aliases: string[]; competitors: string
 export type ManagedContext = {
   actor: Actor; grant: Grant; draft: Draft; publicName?: string;
   personMessage?:string;
-  quote(step: Step,hint?:string): Promise<{ cap: number; revision?: number }>;
-  research(cap: number, key: string,hint?:string): Promise<Research>;
+  quote(step: Step,hint?:string, country?:string): Promise<{ cap: number; revision?: number }>;
+  research(cap: number, key: string,hint?:string, country?:string): Promise<Research>;
   context(cap: number, key: string, revision: number): Promise<unknown>;
   persist(before: Draft, next: Draft, key: string, sources: Record<string, string>): Promise<void>;
 };
@@ -114,7 +115,7 @@ export type ToolMemory = {
   study?:import("./study-service").StudyMemory;
   suggestions?: z.infer<typeof suggestion>[];
   gaps?: Draft["gaps"];
-  quote?: { paso: Step; cap: number; scope: string; revision?: number; until: number };
+  quote?: { paso: Step; country?: string; cap: number; scope: string; revision?: number; until: number };
   sources?: Record<string, { title: string; url: string }>;
   fields?: Record<string, string>;
   identity?: string;
@@ -220,13 +221,21 @@ export async function onboardingCall(event: { id: string; name: string; input: u
       return reject("entrada_preparada_distinta",{esperado:web?"publicName":"brief",ayuda:web?"Copia el nombre público sin la pista.":"Usa el brief aprobado. Para la ficha llama a marca__proponer_valores."});
     const hint=web ? data.pista as string|undefined : undefined;
     if(hint && !ctx.personMessage?.includes(hint))return reject("pista_no_literal",{ayuda:"Copia un tramo del último mensaje de la persona."});
-    const scope = digest([actor.id, draft.thread, draft.organizationId, draft.sheet, base, ctx.publicName,...(hint?[hint]:[])]);
+    const country = (data.pais as string | undefined)
+      ?? (def.name === "web.investigar" ? memory.quote?.country : undefined);
+    if (country && (!web || !COUNTRY_CATALOG.some(item => item.code === country))) {
+      return reject("pais_invalido", {ayuda:"Usa un país ISO de dos letras sólo al investigar en la web."});
+    }
+    // Preserve existing quote and operation identities when no country was supplied.
+    const market = country ? [{ country }] : [];
+    const scope = digest([actor.id, draft.thread, draft.organizationId, draft.sheet, base, ctx.publicName,
+      ...(hint?[hint]:[]), ...market]);
     if (def.name === "costo.cotizar_paso") {
       const paso = paid.parse(data.paso);
       if(!web && data.pista)return reject("pista_solo_web");
-      const quote = await ctx.quote(paso,hint);
+      const quote = await ctx.quote(paso,hint,country);
       check(Number.isSafeInteger(quote.cap) && quote.cap > 0);
-      memory.quote = { ...quote, paso, scope, until: Date.now() + 300000 };
+      memory.quote = { ...quote, paso, country, scope, until: Date.now() + 300000 };
       return { data: { estado: "cotizado", vigencia: memory.quote.until } };
     }
     if (def.name === "web.guardar_fuente") {
@@ -240,10 +249,10 @@ export async function onboardingCall(event: { id: string; name: string; input: u
         ...(data.modo === "detallado" ? { titulo: match.title, enlaceSeguro: match.url } : {}) } };
     }
     const q = memory.quote;
-    if(!q||q.paso!==def.name||q.scope!==scope||q.until<=Date.now())return reject("cotizacion_requerida",{ayuda:"Cotiza el mismo paso con la revisión y la pista vigentes."});
+    if(!q||q.paso!==def.name||q.scope!==scope||q.until<=Date.now())return reject("cotizacion_requerida",{ayuda:"Cotiza el mismo paso con la misma revisión, pista y país."});
     if(def.name==="web.investigar") check(ctx.publicName && data.marca===ctx.publicName);
     const operation = digest([draft.thread, actor.id, q.paso,
-      q.paso === "web.investigar" ? (hint?[ctx.publicName,hint]:ctx.publicName) : q.revision]);
+      q.paso === "web.investigar" ? (hint?[ctx.publicName,hint]:ctx.publicName) : q.revision, ...market]);
     const calls = memory.calls ??= {};
     if(!Object.hasOwn(calls,operation) && Object.keys(calls).length>=3)return reject("limite_de_busquedas",{ayuda:"Usa las fuentes disponibles o pide el dato a la persona."});
     calls[operation] = q.cap;
@@ -253,7 +262,7 @@ export async function onboardingCall(event: { id: string; name: string; input: u
       return { data: await ctx.context(q.cap, operation, q.revision) };
     }
 
-    const found = discovery.parse(await ctx.research(q.cap, operation,hint));
+    const found = discovery.parse(await ctx.research(q.cap, operation,hint,country));
     memory.identity = ctx.publicName;
     memory.fields = {};
     memory.sources = Object.fromEntries(found.sources.flatMap((item, index) => {
