@@ -1,4 +1,5 @@
 import { runMassLabelingExtensionRequestV2 } from "@noisia/db";
+import { startSignalAutomaticProcessingDrainerV1 } from "./signal-automatic-processing-job";
 
 /** The worker sends what is asked for: it says the provider is there when its own key and switch say so. */
 export function massLabelingExtensionProviderAvailableV2(env: Readonly<Record<string, string | undefined>> = process.env) {
@@ -10,10 +11,15 @@ export function massLabelingExtensionProviderAvailableV2(env: Readonly<Record<st
  * this takes them one at a time, oldest first, extends the map and asks for the classification of what is new.
  * It has its own turn, apart from the one that classifies: extending a large map takes long, and a classification
  * already running must not wait for it.
+ *
+ * With it starts the turn that leaves those requests by itself when new mentions arrive (`automatic`): the two are one
+ * job seen from the worker, a load that ends up on the map. A caller that passes its own database or its own `run`
+ * (a test) gets only what it passes, unless it asks for the other too.
  */
 export function startMassLabelingExtensionDrainerV2(options: {
   database?: Parameters<typeof runMassLabelingExtensionRequestV2>[0]["database"]; interval_ms?: number;
-  run?: typeof runMassLabelingExtensionRequestV2 } = {}) {
+  run?: typeof runMassLabelingExtensionRequestV2;
+  automatic?: false | Parameters<typeof startSignalAutomaticProcessingDrainerV1>[0] } = {}) {
   let active: Promise<void> | undefined;
   const tick = async () => {
     if (process.env.NOISIA_MASS_LABELING_ENABLED === "false") return;
@@ -33,5 +39,7 @@ export function startMassLabelingExtensionDrainerV2(options: {
   const timer = setInterval(start, options.interval_ms ?? 10_000);
   timer.unref?.();
   start();
-  return { async close() { clearInterval(timer); if (active) await active; } };
+  const automatic = options.automatic === false || options.automatic === undefined && (options.database || options.run) ? null
+    : startSignalAutomaticProcessingDrainerV1(options.automatic ?? {});
+  return { async close() { clearInterval(timer); await automatic?.close(); if (active) await active; } };
 }
