@@ -115,6 +115,21 @@ const browser = await (process.env.STUDIO_BROWSER === "webkit" ? webkit : chromi
 after(() => browser.close());
 mobileChecks({browser,appBundle,origin,studio,css,output});
 
+test("Compressed CSV is checked in the browser without uploading data",async t=>{
+  const page=await browser.newPage();
+  t.after(()=>page.close());
+  const built=await build({entryPoints:["packages/query-engine/src/workspace-csv.ts"],bundle:true,write:false,
+    format:"iife",globalName:"csvReader",platform:"browser"});
+  await page.addScriptTag({content:built.outputFiles[0].text});
+  assert.equal(await page.evaluate(async()=>{
+    const blob=new Blob(["day,text\\n2026-01-01,sample"]);
+    const compressed=await new Response(blob.stream().pipeThrough(new CompressionStream("gzip"))).blob();
+    await csvReader.inspectGzipCsv(compressed,()=>false);
+    try{await csvReader.inspectGzipCsv(compressed.slice(0,8),()=>false);return false;}
+    catch{return true;}
+  }),true);
+});
+
 for (const width of [1440, 390])
   for (const touch of [false, true]) {
     const mode = width + (touch ? "-touch" : "-mouse");

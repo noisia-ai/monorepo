@@ -1,3 +1,4 @@
+import {CSV_BYTES,csvMediaType} from "./workspace-csv";
 import { createHash } from "node:crypto";
 
 export const SIGNAL_ACQUISITION_PLAN_CONTRACT_VERSION = "signal-acquisition-plan-v1" as const;
@@ -279,8 +280,7 @@ export function validateSignalAcquisitionImportInputV2(value: unknown) {
   const fileSize = integer(input.file_size_bytes,"file_size_bytes",1);
   const fileName = requiredString(input.file_name,"file_name",1,255);
   const contentType = requiredString(input.content_type,"content_type",1,200).toLowerCase();
-  if (!fileName.toLowerCase().endsWith(".csv") || fileSize>2_000_000_000
-      || !["text/csv","application/csv","application/vnd.ms-excel","application/octet-stream"].includes(contentType)) {
+  if (!csvMediaType(fileName,contentType) || fileSize>CSV_BYTES) {
     throw new Error("acquisition import file contract is invalid");
   }
   const revisionMode = input.content_revision_mode ?? "append_only";
