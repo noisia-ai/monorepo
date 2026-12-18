@@ -81,6 +81,7 @@ export async function build(dir) {
       filter(source) {
         // Keep production layouts, actions, readers and UI. Limit compilation to the route families exercised.
         const path = relative(join(studio, "src/app"), source);
+        if (/^api\/data-os\/signal\/\[workspaceId\]\/(?:topics|memberships|topic-evaluation)\//.test(path)) return true;
         if (path.endsWith("/page.tsx"))
           return /^(?:\(app\)\/(?:new\/brand|brief-review|brands|settings\/noisia\/usage\/page\.tsx$)|\(app-(?:brand|workspace)\)\/brands\/\[slug\]\/(?:page|briefs|sources|studies|listening|settings\/topics))/.test(
             path,

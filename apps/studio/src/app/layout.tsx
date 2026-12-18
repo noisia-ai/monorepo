@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { NextIntlClientProvider } from "next-intl";
+import { StudioMessages } from "@/i18n/StudioMessages";
 import { getLocale } from "next-intl/server";
 import type { ReactNode } from "react";
 
@@ -29,7 +30,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <link rel="preload" as="font" type="font/ttf" href="/fonts/ProductSans-Bold.ttf" crossOrigin="anonymous" />
       </head>
       <body className="ui-studio">
-        <NextIntlClientProvider>{children}</NextIntlClientProvider>
+        <NextIntlClientProvider messages={null}>
+          <StudioMessages>{children}</StudioMessages>
+        </NextIntlClientProvider>
       </body>
     </html>
   );
