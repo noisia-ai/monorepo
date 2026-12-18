@@ -60,15 +60,22 @@ export const SIGNAL_WORKSPACE_INTERPRETATION_ANCESTRY_CTE_V1=`WITH RECURSIVE rec
 )`;
 /** Future calls cannot skip unaccounted paid originals. The sole repair lane may
  * consume a reviewed invalid original, under the pre-existing repair authority. */
-export async function assertSignalWorkspaceEngineInterpretationReceiptsRecoveredV1(client:Pick<PoolClient,"query">,executionId:string,allowNeedsRepair=false,excludeCallId:string|null=null,terminalRequestDigest:string|null=null){
+export async function assertSignalWorkspaceEngineInterpretationReceiptsRecoveredV1(client:Pick<PoolClient,"query">,executionId:string,allowNeedsRepair=false,excludeCallId:string|null=null,terminalRequestDigest:string|null=null, wave:string[]=[]){
+ // Only scoped original requests can share a dispatch. Unknown outcomes,
+ // incomplete responses and repairs remain global barriers.
+ if(wave.length>8 || new Set(wave).size!==wave.length)fail("workspace_engine_interpretation_units_invalid");
  if((await client.query(`SELECT 1 FROM engine_cost_events WHERE catalog_execution_id=$1
-  AND workspace_contract='workspace-engine-interpretation-v1' AND (call_state IN('in_flight','outcome_unknown')
-   OR call_state='response_persisted' AND NOT COALESCE((metadata->>'response_complete')::boolean,true)) LIMIT 1`,[executionId])).rows.length)
+  AND workspace_contract='workspace-engine-interpretation-v1' AND (call_state='outcome_unknown' OR call_state='in_flight' AND NOT (
+     request_digest=ANY($2::text[]) AND metadata ? 'unit_manifest'
+     AND NOT metadata ? 'editorial_repair' AND NOT metadata ? 'mass_labeling_stage')
+   OR call_state='response_persisted' AND NOT COALESCE((metadata->>'response_complete')::boolean,true)) LIMIT 1`,[executionId,wave])).rows.length)
   fail("workspace_engine_interpretation_outcome_unknown");
  const blocked=(await client.query(`${SIGNAL_WORKSPACE_INTERPRETATION_ANCESTRY_CTE_V1} SELECT call.id FROM engine_cost_events call
   WHERE call.catalog_execution_id=$1 AND call.workspace_contract='workspace-engine-interpretation-v1'
    AND NOT call.metadata ? 'editorial_repair' AND NOT call.metadata ? 'mass_labeling_stage'
    AND ($3::uuid IS NULL OR call.id<>$3::uuid)
+   AND NOT (call.request_digest=ANY($5::text[]) AND call.metadata ? 'unit_manifest'
+     AND call.call_state IN ('reserved','in_flight','response_persisted','settled'))
    AND NOT($4::text IS NOT NULL AND call.call_state='terminal_confirmed' AND call.request_digest=$4)
    AND call.call_state<>'definitely_not_sent'
    AND (NOT EXISTS(SELECT 1 FROM signal_workspace_interpretation_unit_claims claim WHERE claim.execution_id=$1 AND claim.original_request_digest=call.request_digest)
@@ -83,7 +90,7 @@ export async function assertSignalWorkspaceEngineInterpretationReceiptsRecovered
       WHERE artifact.workspace_id=call.workspace_id AND artifact.engine_execution_id=$1
        AND artifact.metadata->>'contract_version'='workspace-engine-interpretation-checkpoint-v1')
       AND NOT($2::boolean AND EXISTS(SELECT 1 FROM signal_workspace_interpretation_receipt_reviews review WHERE review.call_id=call.id AND review.response_sha256=call.response_sha256)))
-  LIMIT 1`,[executionId,allowNeedsRepair,excludeCallId,terminalRequestDigest])).rows[0];
+  LIMIT 1`,[executionId,allowNeedsRepair,excludeCallId,terminalRequestDigest,wave])).rows[0];
  if(blocked)fail("workspace_engine_interpretation_receipt_recovery_required");
 }
 export async function recordSignalWorkspaceEngineInterpretationRecoveryReviewV1(args:{database:SignalWorkspaceEngineDatabaseV1;lease:SignalWorkspaceEngineLeaseV1;

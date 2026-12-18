@@ -171,7 +171,7 @@ export async function signalWorkspaceEngineJobV1(job: Pick<Job<{ execution_id: s
 
   async function* allChunks(active: SignalWorkspaceEngineLeaseV1): AsyncGenerator<WireChunk[]> {
     let after: SignalWorkspaceEngineCursorV1 | null = null;
-    for (;;) { const page = await store.chunks({ database, lease: active, after, limit: 128 });
+    for (;;) { const page = await store.chunks({ database, lease: active, after, limit: 5000 });
       if (!page.done && (!page.items.length || JSON.stringify(page.next_cursor) === JSON.stringify(after))) throw new Error("workspace_engine_page_stalled");
       yield page.items.map(row => ({ ...row, expected_chunks: row.expected_root_chunks }));
       if (page.done) return; after = page.next_cursor;

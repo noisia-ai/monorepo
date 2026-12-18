@@ -87,6 +87,18 @@ function* recoverableSignalWorkspaceInterpretationBatchesV1(
   if(pending.length)yield buildSignalWorkspaceInterpretationBatchV1(context,pending,configuration);
 }
 
+// Drain every started task before releasing the lease or deleting its files.
+export async function runInterpretationWavesV1<T>(plan: readonly T[], width: number,
+  process: (item:T, wave:readonly T[])=>Promise<unknown>, afterWave:()=>Promise<void>) {
+  if(!Number.isInteger(width)||width<1||width>8)throw new RangeError("invalid wave size");
+  for(let offset=0;offset<plan.length;offset+=width){
+    const wave=plan.slice(offset,offset+width);
+    const results=await Promise.allSettled(wave.map(item=>process(item,wave)));
+    for(const result of results)if(result.status==="rejected")throw result.reason;
+    await afterWave();
+  }
+}
+
 /** Continue the same leased execution. Durable responses are consumed again on
  * recovery. A successor requires the store's unsent or verified-terminal authority. */
 export async function interpretWorkspaceEngineV1(args: {
@@ -108,15 +120,20 @@ export async function interpretWorkspaceEngineV1(args: {
   await store.fit({ database, lease, ...args.fit, interpretation_manifest: { unit_count: args.clusters.length, unit_digest: universe } });
   await args.heartbeat("interpreting");
   const context = await store.context({ database, lease });
+  let wave:string[]=[];
+  const dispatchStores={...store,
+    reserve:(input:Parameters<typeof store.reserve>[0])=>store.reserve({...input,wave}),
+    sent:(input:Parameters<typeof store.sent>[0])=>store.sent({...input,wave})};
   const executeBatch=(batch:SignalWorkspaceInterpretationBatchV1,recoveryCall?:SignalWorkspaceEngineInterpretationCallV1)=>{
     if(args.recovery_only&&!recoveryCall&&!recoveryRequests.has(batch.request_digest))
       return fail("workspace_engine_interpretation_receipt_recovery_required");
     return executeWorkspaceInterpretationBatchV1({
-    database,execution:lease,config,batch,actor_user_id:context.actor_user_id,directory:args.directory,storage,stores:store,
+    database,execution:lease,config,batch,actor_user_id:context.actor_user_id,directory:args.directory,storage,stores:dispatchStores,
     recovery_only:args.recovery_only||Boolean(recoveryCall),recovery_call:recoveryCall,send:args.send,api_key:args.api_key,provider_enabled:args.provider_enabled,authorization_expires_at:args.authorization_expires_at,
   });};
   let pendingRepair=false;
   let recoveredCalls:Awaited<ReturnType<typeof readSignalWorkspaceEngineInterpretationRecoveryCallsV1>>=[];
+  const rank=new Map<string,number>();
   const proposals: Array<{ artifact_id: string; file: string }> = [];
   const pilot = "representative_count" in configuration;
   const insufficiencyDecisions = pilot && store.insufficiencyDecisions
@@ -165,9 +182,16 @@ export async function interpretWorkspaceEngineV1(args: {
   for(const _batch of pendingPlan){
     plannedBatches++;if(plannedBatches%32===0)await args.heartbeat("interpreting");
   }
-  for (const originalBatch of pendingPlan) {
-    await processBatch(originalBatch);
-  }
+  const repairs:SignalWorkspaceInterpretationBatchV1[]=[];
+
+  await runInterpretationWavesV1(pendingPlan,pilot?8:1,async (batch,peers)=>{
+    wave=pilot?peers.map(peer=>peer.request_digest):[];
+    await processBatch(batch,peers.length>1);
+  },async ()=>{
+    wave=[];
+    for(const batch of repairs.splice(0))await processBatch(batch);
+  });
+  proposals.sort((a,b)=>(rank.get(a.artifact_id)??-1)-(rank.get(b.artifact_id)??-1));
   if(isolatedUnits.size){await args.heartbeat("materializing");return store.completePartial({database,lease});}
   if ("consolidation_contract_version" in configuration && args.clusters.length) {
     await args.heartbeat("interpreting");
@@ -189,7 +213,7 @@ export async function interpretWorkspaceEngineV1(args: {
   await args.heartbeat("materializing");
   return store.complete({ database, lease, materialization_artifact_id: artifact.artifact_id });
 
-  async function processBatch(originalBatch:SignalWorkspaceInterpretationBatchV1){
+  async function processBatch(originalBatch:SignalWorkspaceInterpretationBatchV1,deferRepair=false){
     await args.heartbeat("interpreting");
     if (signalWorkspaceEmbeddingDigestV1(originalBatch.configuration) !== signalWorkspaceEmbeddingDigestV1(config.call_configuration))
       return fail("workspace_engine_interpretation_config_mismatch");
@@ -211,6 +235,7 @@ export async function interpretWorkspaceEngineV1(args: {
           response_sha256:call.response.sha256,unit_keys:originalBatch.clusters.map(group=>group.cluster_id),
           outcome:"needs_repair",validator_version:"workspace-pilot-reference-validator-v2"});
       }
+      if(deferRepair){repairs.push(originalBatch);return [];}
       batch = buildSignalWorkspaceInterpretationRepairBatchV1(originalBatch, { source_call_id: call.call_id,
         source_response_sha256: call.response.sha256, diagnostic: "output_invalid" });
       await args.heartbeat("interpreting");
@@ -249,6 +274,7 @@ export async function interpretWorkspaceEngineV1(args: {
       ...(operatorInsufficiency ? { insufficiency_decision_id: operatorInsufficiency.decision_id, insufficiency_packet: body } : {}),
       unit_keys: batch.clusters.map(item => item.cluster_id), artifact: { ...stored, artifact_key: filename,
         artifact_type: "engine_proposals", title: "Topic interpretations", metadata } });
+    rank.set(checkpoint.artifact_id,args.clusters.findIndex(item=>item.cluster_id===batch.clusters[0]?.cluster_id));
     proposals.push({ artifact_id: checkpoint.artifact_id, file: join(args.directory, filename) });
     return batch.clusters.map(item=>item.cluster_id);
   }

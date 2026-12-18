@@ -99,6 +99,7 @@ export async function spoolSignalWorkspaceEngineInputV1(args: {
       }
     };
     for await (const page of args.chunks) {
+      const lines: Buffer[] = [], blocks: Buffer[] = [];
       for (const row of page) {
         if (!uuidPattern.test(row.root_id) || !digestPattern.test(row.root_fingerprint)
           || !digestPattern.test(row.asset_sha256) || !Number.isSafeInteger(row.expected_chunks)
@@ -112,14 +113,16 @@ export async function spoolSignalWorkspaceEngineInputV1(args: {
           || row.expected_chunks !== root.expected_chunks || row.chunk_index !== index || row.start !== end
           || !row.text || row.text.length > 1400 || row.end !== row.start + row.text.length
           || sha(row.text) !== row.chunk_sha256) return fail("chunk_integrity_invalid");
-        await writeAll(records, Buffer.from(JSON.stringify({ ordinal: chunks, root_id: row.root_id,
+        lines.push(Buffer.from(JSON.stringify({ ordinal: chunks, root_id: row.root_id,
           root_fingerprint: row.root_fingerprint, asset_sha256: row.asset_sha256, expected_chunks: row.expected_chunks,
           chunk_index: row.chunk_index, start: row.start, end: row.end, chunk_sha256: row.chunk_sha256,
           text: row.text }) + "\n", "utf8"));
-        await writeAll(vectors, encodeVector(row.vector, s.dimensions));
+        blocks.push(encodeVector(row.vector, s.dimensions));
         rootHash.update(row.text, "utf8"); chunks++; index++; end = row.end;
         if (chunks > s.chunks || roots > s.roots) return fail("population_overflow");
       }
+      await writeAll(records, Buffer.concat(lines));
+      await writeAll(vectors, Buffer.concat(blocks));
       await args.onProgress?.({ roots, chunks, guides: guideCount });
     }
     closeRoot();

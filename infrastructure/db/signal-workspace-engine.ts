@@ -814,7 +814,7 @@ export async function claimSignalWorkspaceEngineV1(args:{database:SignalWorkspac
 }
 export async function readSignalWorkspaceEngineChunksV1(args:{database:SignalWorkspaceEngineDatabaseV1;lease:SignalWorkspaceEngineLeaseV1;
   after:SignalWorkspaceEngineCursorV1|null;limit?:number}):Promise<SignalWorkspaceEngineChunkPageV1>{
-  const limit=limitOf(args.limit);if(args.after&&(!Number.isSafeInteger(args.after.chunk_index)||args.after.chunk_index<0))return fail('workspace_engine_cursor_invalid',422);
+  const limit=args.limit===5000?5000:limitOf(args.limit);if(args.after&&(!Number.isSafeInteger(args.after.chunk_index)||args.after.chunk_index<0))return fail('workspace_engine_cursor_invalid',422);
   return transaction(args.database,async client=>{const run=await requireLease(client,args.lease);const snapshot=run.input_snapshot;
     const rows=(await client.query<Omit<SignalWorkspaceEngineChunkV1,'vector'>&{vector:string|null}>(`WITH roots AS MATERIALIZED (
       SELECT item.root_id,item.fingerprint,item.asset_sha256,item.chunk_policy_version FROM signal_corpus_preparation_items item
@@ -880,7 +880,10 @@ export async function heartbeatSignalWorkspaceEngineV1(args:{database:SignalWork
     if(args.exported&&(args.exported.roots!==run.input_snapshot.expected_roots||args.exported.chunks!==run.input_snapshot.expected_chunks
       ||args.exported.guides!==run.input_snapshot.expected_guides||!digestPattern.test(args.exported.stream_digest)))return fail('workspace_engine_export_incomplete');
     await client.query(`UPDATE signal_topic_catalog_executions SET execution_expires_at=clock_timestamp()+interval '180 seconds',
-      heartbeat_at=clock_timestamp(),updated_at=clock_timestamp(),result_summary=result_summary||$2::jsonb,
+      heartbeat_at=clock_timestamp(),updated_at=clock_timestamp(),result_summary=result_summary||$2::jsonb||
+        CASE WHEN $2::jsonb ? 'phase' THEN jsonb_build_object('phase_started_at',
+          jsonb_build_object($2::jsonb->>'phase',clock_timestamp()) || COALESCE(result_summary->'phase_started_at','{}'::jsonb))
+          ELSE '{}'::jsonb END,
       processed_roots=CASE WHEN $3::boolean THEN denominator ELSE processed_roots END,
       processed_chunks=CASE WHEN $3::boolean THEN expected_chunks ELSE processed_chunks END,
       progress=CASE WHEN $3::boolean THEN 30 ELSE progress END WHERE id=$1::uuid`,[run.id,JSON.stringify({...(args.phase?{phase:args.phase}:{}),...(args.exported?{export_receipt:args.exported}:{})}),Boolean(args.exported)]);

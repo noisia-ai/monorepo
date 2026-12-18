@@ -142,7 +142,7 @@ const exposureSQL=`CASE WHEN call_state='settled' OR call_state='terminal_confir
 export async function reserveSignalWorkspaceEngineInterpretationV1(args:{database:SignalWorkspaceEngineInterpretationDatabaseV1;
  workspace_id:string;actor_user_id:string;execution_id:string;idempotency_key:string;request_digest:string;
  configuration:SignalWorkspaceEngineInterpretationConfigurationV1;reserved_micro_usd:number;budget_timezone:string;daily_cap_micro_usd:number|null;
- unit_keys?:string[];
+ unit_keys?:string[]; wave?:string[];
  mass_labeling_stage?:{stage:"global-consolidation-v1";source_groups_digest:string};
  retry_of_call_id?:string;execution_token?:string;interpretation_revision_digest?:string;admission_operation_id?:string;editorial_repair?:SignalWorkspaceEngineEditorialRepairV1;placement_repair?:SignalWorkspaceEnginePlacementRepairV1}):Promise<SignalWorkspaceEngineInterpretationCallV1>{
  const config=args.configuration;
@@ -243,7 +243,8 @@ export async function reserveSignalWorkspaceEngineInterpretationV1(args:{databas
     const owner=repair?.source_request_digest??args.request_digest;
     if(overlapping.some(row=>row.original_request_digest!==owner))return fail('workspace_engine_interpretation_unit_already_sent');
    }
-   await assertSignalWorkspaceEngineInterpretationReceiptsRecoveredV1(c,args.execution_id,!!repair,null,args.retry_of_call_id?args.request_digest:null);
+   await assertSignalWorkspaceEngineInterpretationReceiptsRecoveredV1(c,args.execution_id,!!repair,null,args.retry_of_call_id?args.request_digest:null,
+    !repair&&!massStage&&args.execution_token&&args.wave?.includes(args.request_digest)?args.wave:[]);
   }
   const admission=await assertSignalWorkspaceInterpretationAdmissionWithClientV1(c,{execution_id:args.execution_id,admission_operation_id:args.admission_operation_id});
   if(!admission)await assertEditorialAdmission(c,run.interpretation_revision);
@@ -269,7 +270,7 @@ export async function reserveSignalWorkspaceEngineInterpretationV1(args:{databas
   return view((await c.query<Row>(`${rowSQL} AND id=$1::uuid`,[id])).rows[0]!);
  });
 }
-export async function markSignalWorkspaceEngineInterpretationSentV1(args:{database:SignalWorkspaceEngineInterpretationDatabaseV1;call_id:string;attempt_token:string;execution_token?:string}):Promise<{call:SignalWorkspaceEngineInterpretationCallV1;send_authorized:boolean}>{
+export async function markSignalWorkspaceEngineInterpretationSentV1(args:{database:SignalWorkspaceEngineInterpretationDatabaseV1;call_id:string;attempt_token:string;execution_token?:string;wave?:string[]}):Promise<{call:SignalWorkspaceEngineInterpretationCallV1;send_authorized:boolean}>{
  return tx(args.database,async c=>{const row=await lockedCall(c,args.call_id,args.attempt_token);
   if(row.call_state!=='reserved')return{call:view(row),send_authorized:false};
   await authorize(c,row.workspace_id,row.actor_user_id,true,row.catalog_execution_id);const run=await execution(c,row.workspace_id,row.catalog_execution_id,row.actor_user_id,true,args.execution_token);
@@ -277,7 +278,8 @@ export async function markSignalWorkspaceEngineInterpretationSentV1(args:{databa
     return fail('workspace_engine_interpretation_outcome_unknown');
   if((await c.query(`SELECT 1 FROM signal_topic_catalog_executions WHERE id=$1
    AND input_snapshot#>>'{engine_config,profile_version}' IN('workspace-bertopic-mass-labeling-v1','workspace-bertopic-mass-labeling-v2','workspace-bertopic-mass-labeling-v3')`,[row.catalog_execution_id])).rows.length)
-   await assertSignalWorkspaceEngineInterpretationReceiptsRecoveredV1(c,row.catalog_execution_id,!!row.editorial_repair,row.id,row.retry_of_call_id?row.request_digest:null);
+   await assertSignalWorkspaceEngineInterpretationReceiptsRecoveredV1(c,row.catalog_execution_id,!!row.editorial_repair,row.id,row.retry_of_call_id?row.request_digest:null,
+    !row.editorial_repair&&args.execution_token&&args.wave?.includes(row.request_digest)?args.wave:[]);
   const admission=await assertSignalWorkspaceInterpretationAdmissionWithClientV1(c,{execution_id:row.catalog_execution_id,admission_operation_id:row.admission?.operation_id});
   if(!admission)await assertEditorialAdmission(c,run.interpretation_revision);
   const today=(await c.query<{date:string}>("SELECT to_char(clock_timestamp() AT TIME ZONE $1,'YYYY-MM-DD') date",[row.budget_timezone])).rows[0]!.date;
