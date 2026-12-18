@@ -1,0 +1,169 @@
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import test from "node:test";
+import { checkTarget, inventory } from "./backup.mjs";
+
+const env = {
+  RELEASE_TARGET: "promote-uat",
+  RELEASE_PROJECT_REF: "syntheticref",
+  RELEASE_DB_HOST: "db.syntheticref.supabase.co",
+  RELEASE_DB_PORT: "5432",
+  RELEASE_DB_NAME: "postgres",
+  RELEASE_DB_USER: "inventory",
+  DATABASE_URL: "postgresql://inventory@db.syntheticref.supabase.co:5432/postgres",
+  SUPABASE_URL: "https://syntheticref.supabase.co",
+  SUPABASE_SERVICE_ROLE_KEY: randomBytes(32).toString("hex"),
+  BACKUP_INVENTORY_KEY: randomBytes(32).toString("hex"),
+  RELEASE_STUDIO_SHA: "a".repeat(40),
+  RELEASE_WORKER_SHA: "b".repeat(40),
+  RELEASE_APPLIED_THROUGH: "0344",
+};
+const file = {
+  bucket: "hidden_bucket",
+  id: "private_id",
+  name: "private/path with space.csv",
+  bytes: "3",
+  version: "hidden_version",
+};
+const contents = [file, { ...file, id: "second", name: "private/duplicate.csv" }, { bucket: "empty", id: null }];
+
+function fake(first = contents, second = first, interpretations = true) {
+  let reads = 0;
+  const commands = [];
+  return {
+    commands,
+    async query(sql) {
+      commands.push(sql);
+      assert.match(sql, /^(?:BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY|SELECT\s|SET LOCAL |ROLLBACK)/);
+      if (sql.includes("pg_get_functiondef")) return { rows: [{ first_debit: true, interpretations }] };
+      if (sql.includes("pg_catalog.pg_class"))
+        return { rows: [{ name: "users" }, { name: 'foreign"identifier' }] };
+      if (sql.startsWith("SELECT count")) return { rows: [{ n: "9007199254740993" }] };
+      if (sql.includes("storage.buckets")) return { rows: reads++ ? second : first };
+      return { rows: [] };
+    },
+  };
+}
+
+test("the inventory compares content by bucket without printing storage identifiers, includes empty buckets and counts exactly", async () => {
+  const db = fake();
+  let gets = 0;
+  const transport = async (url, init) => {
+    assert.equal(init.method, "GET");
+    assert.equal(init.redirect, "error");
+    assert.ok(url.startsWith(env.SUPABASE_URL + "/storage/v1/object/authenticated/hidden_bucket/private/"));
+    if (!gets++) assert.ok(url.endsWith("path%20with%20space.csv"));
+    assert.ok(init.headers.apikey === env.SUPABASE_SERVICE_ROLE_KEY);
+    assert.equal(db.commands.at(-1), "ROLLBACK");
+    return new Response("abc");
+  };
+  const result = await inventory(db, env, transport);
+  assert.equal(gets, 2);
+  assert.equal(result.migration.through, "0344");
+  assert.equal(result.deployment.worker, env.RELEASE_WORKER_SHA);
+  assert.deepEqual(result.counts[0], { table: "users", rows: "9007199254740993" });
+  assert.ok(db.commands.includes('SELECT count(*)::text AS n FROM public."foreign""identifier"'));
+  assert.equal(db.commands.filter((s) => s === "ROLLBACK").length, 2);
+  const group = result.storage.find((g) => g.bytes === 6);
+  assert.equal(group.objects.length, 2);
+  assert.notEqual(group.objects[0].object, group.objects[1].object);
+  assert.equal(group.objects[0].sha256, createHash("sha256").update("abc").digest("hex"));
+  assert.ok(result.storage.some((g) => g.objects.length === 0 && g.bytes === 0));
+  const output = JSON.stringify(result);
+  for (const name of [
+    "hidden_",
+    "private",
+    "foreign",
+    "syntheticref",
+    env.BACKUP_INVENTORY_KEY,
+    env.SUPABASE_SERVICE_ROLE_KEY,
+  ])
+    assert.ok(!output.includes(name));
+  const restored = await inventory(fake([...contents].reverse()), env, async () => new Response("abc"));
+  assert.deepEqual(restored, result);
+});
+
+test("target, key, deployment references and actual schema marker must match before object reads", async () => {
+  for (const overrides of [
+    { RELEASE_TARGET: "wrong" },
+    { SUPABASE_URL: "https://wrong.invalid" },
+    { RELEASE_PROJECT_REF: "otherproject" },
+    { RELEASE_DB_HOST: "localhost" },
+    { RELEASE_DB_USER: "other" },
+    { DATABASE_URL: env.DATABASE_URL + "?sslmode=disable" },
+    { BACKUP_INVENTORY_KEY: "" },
+    { RELEASE_STUDIO_SHA: "short" },
+    { RELEASE_WORKER_SHA: "short" },
+  ]) {
+    assert.throws(() => checkTarget({ ...env, ...overrides }));
+  }
+  const db = fake([], [], false);
+  await assert.rejects(inventory(db, env, assert.fail));
+  assert.equal(db.commands.at(-1), "ROLLBACK");
+  const result = await inventory(fake([], [], false), { ...env, RELEASE_APPLIED_THROUGH: "0343" }, assert.fail);
+  assert.equal(result.migration.through, "0343");
+});
+
+test("a missing object, changed catalog, unsafe path or truncated stream never yields a partial inventory", async () => {
+  for (const response of [
+    new Response(null, { status: 302 }),
+    new Response("ab"),
+    new Response(null, { status: 404 }),
+    new Response("abc", { status: 206 }),
+  ]) {
+    await assert.rejects(inventory(fake(), env, async () => response));
+  }
+  await assert.rejects(
+    inventory(fake(contents, [{ ...file, version: "changed" }]), env, async () => new Response("abc")),
+  );
+  for (const name of ["../private", "a/./b", "a//b", "x\\a"]) {
+    let requested = false;
+    await assert.rejects(
+      inventory(fake([{ ...file, name }]), env, async () => {
+        requested = true;
+        return new Response("abc");
+      }),
+    );
+    assert.equal(requested, false);
+  }
+});
+
+if (process.env.NOISIA_MFP_PG_CI === "true")
+  test("real counts and migration marker on disposable PG17 with synthetic storage", async () => {
+    const { createRequire } = await import("node:module");
+    const { Client } = createRequire(new URL("../../infrastructure/db/package.json", import.meta.url))("pg");
+    const url = new URL(process.env.DATABASE_URL);
+    assert.equal(process.env.GITHUB_ACTIONS, "true");
+    assert.equal(url.hostname, "127.0.0.1");
+    assert.equal(url.pathname, "/noisia_mfp_ci");
+    assert.ok(!url.search && !url.hash);
+    const client = new Client({ connectionString: url.href, options: "-c default_transaction_read_only=on" });
+    await client.connect();
+    try {
+      const status = (
+        await client.query(
+          "SELECT current_setting('server_version_num')::integer / 10000 AS major, EXISTS (SELECT FROM pg_trigger WHERE tgname='usage_metric_interpretation') AS latest",
+        )
+      ).rows[0];
+      assert.equal(status.major, 17);
+      const result = await inventory(
+        {
+          query(sql) {
+            // Only the hosted storage catalogue is absent from CI.
+            if (sql.includes("FROM storage.buckets")) return { rows: contents };
+            return client.query(sql);
+          },
+        },
+        { ...env, RELEASE_APPLIED_THROUGH: status.latest ? "0344" : "0343" },
+        async () => new Response("abc"),
+      );
+      assert.ok(result.counts.length > 300);
+      assert.equal(
+        result.counts.find((row) => row.table === "users").rows,
+        (await client.query("SELECT count(*)::text AS n FROM public.users")).rows[0].n,
+      );
+      assert.equal(result.storage.length, 2);
+    } finally {
+      await client.end();
+    }
+  });

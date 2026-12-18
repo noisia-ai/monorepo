@@ -1,0 +1,177 @@
+import { createHash, createHmac } from "node:crypto";
+import { readFileSync, readdirSync } from "node:fs";
+import { createRequire } from "node:module";
+import { check, cli, options, target } from "./plan.mjs";
+
+// Only table identifiers from pg_catalog enter SQL. Never use object paths as
+// filenames. A separate private key makes aliases comparable across restores.
+const alias = (key, ...parts) => createHmac("sha256", key).update(JSON.stringify(parts)).digest("hex");
+const identifier = (name) => '"' + name.replaceAll('"', '""') + '"';
+// Display only known schema names. Out-of-band tables can be named after a tenant.
+const knownTables = new Set();
+const migrations = new URL("../../infrastructure/db/migrations/", import.meta.url);
+for (const file of readdirSync(migrations).filter((name) => /^\d{4}_[a-z0-9_-]+\.sql$/i.test(name))) {
+  const sql = readFileSync(new URL(file, migrations), "utf8");
+  for (const match of sql.matchAll(
+    /\bCREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"?public"?\.)?"?([a-z_][a-z0-9_]*)"?/gi,
+  ))
+    knownTables.add(match[1]);
+}
+const sha = (value) => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
+function pathSegment(value) {
+  check(typeof value === "string" && value && value !== "." && value !== ".." && !/[\\/\0]/.test(value));
+  return encodeURIComponent(value);
+}
+
+export function checkTarget(env) {
+  const url = new URL(env.DATABASE_URL);
+  const ref = env.RELEASE_PROJECT_REF;
+  check(env.RELEASE_TARGET === target && typeof ref === "string" && /^[a-z0-9]{10,32}$/.test(ref));
+  check(
+    url.protocol === "postgresql:" &&
+      url.hostname === "db." + ref + ".supabase.co" &&
+      url.hostname === env.RELEASE_DB_HOST &&
+      url.pathname === "/" + env.RELEASE_DB_NAME &&
+      url.port === (env.RELEASE_DB_PORT || "5432") &&
+      decodeURIComponent(url.username) === env.RELEASE_DB_USER &&
+      !url.search &&
+      !url.hash,
+  );
+  check(env.SUPABASE_URL === "https://" + ref + ".supabase.co" && env.SUPABASE_SERVICE_ROLE_KEY?.trim());
+  check(env.BACKUP_INVENTORY_KEY?.length >= 32 && env.BACKUP_INVENTORY_KEY !== env.SUPABASE_SERVICE_ROLE_KEY);
+  check(sha(env.RELEASE_STUDIO_SHA) && sha(env.RELEASE_WORKER_SHA));
+  check(["0343", "0344"].includes(env.RELEASE_APPLIED_THROUGH));
+  return url;
+}
+
+async function snapshot(client, read) {
+  await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+  try {
+    // Never accept counts filtered by an RLS policy.
+    await client.query("SET LOCAL search_path = pg_catalog");
+    await client.query("SET LOCAL row_security = off");
+    await client.query("SET LOCAL statement_timeout = '120s'");
+    await client.query("SET LOCAL lock_timeout = '3s'");
+    return await read();
+  } finally {
+    await client.query("ROLLBACK");
+  }
+}
+
+async function catalogue(client) {
+  const { rows } = await client.query(`SELECT b.id AS bucket, o.id, o.name, o.metadata->>'size' AS bytes,
+    o.version, o.updated_at::text AS changed
+    FROM storage.buckets b LEFT JOIN storage.objects o ON b.id=o.bucket_id
+    ORDER BY b.id, o.id`);
+  return rows;
+}
+
+async function database(client, env) {
+  const {
+    rows: [marker],
+  } = await client.query(`SELECT
+    position('step_estimate' IN pg_catalog.pg_get_functiondef('public.record_noisia_usage()'::regprocedure)) > 0 AS first_debit,
+    EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgname='usage_metric_interpretation'
+      AND tgrelid='public.metric_interpretation_runs'::regclass AND tgenabled IN ('O','A')
+      AND tgfoid='public.record_noisia_usage()'::regprocedure) AS interpretations`);
+  const through = marker.interpretations ? "0344" : "0343";
+  check(marker.first_debit && through === env.RELEASE_APPLIED_THROUGH);
+  const { rows } = await client.query(`SELECT c.relname AS name FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND c.relkind IN ('r','p') AND NOT c.relispartition ORDER BY c.relname`);
+  check(rows.length > 0);
+  const counts = [];
+  for (const { name } of rows) {
+    const result = await client.query("SELECT count(*)::text AS n FROM public." + identifier(name));
+    const value = result.rows[0].n;
+    check(/^\d+$/.test(value));
+    counts.push({
+      table: knownTables.has(name) ? name : alias(env.BACKUP_INVENTORY_KEY, "table", name),
+      rows: value,
+    });
+  }
+  return { counts, through, objects: await catalogue(client) };
+}
+
+async function digest(row, env, transport) {
+  const url =
+    env.SUPABASE_URL +
+    "/storage/v1/object/authenticated/" +
+    [row.bucket, ...row.name.split("/")].map(pathSegment).join("/");
+  const key = env.SUPABASE_SERVICE_ROLE_KEY;
+  const response = await transport(url, {
+    method: "GET",
+    redirect: "error",
+    signal: AbortSignal.timeout(120000),
+    headers: { apikey: key, Authorization: "Bearer " + key, "Accept-Encoding": "identity" },
+  });
+  check(
+    response.status === 200 && response.body && !response.redirected && !response.headers.has("content-range"),
+  );
+  const hash = createHash("sha256");
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.byteLength;
+    hash.update(chunk);
+  }
+  check(Number.isSafeInteger(size) && String(size) === row.bytes);
+  return {
+    object: alias(env.BACKUP_INVENTORY_KEY, "object", row.bucket, row.name),
+    bytes: size,
+    sha256: hash.digest("hex"),
+  };
+}
+
+export async function inventory(client, env, transport = fetch) {
+  checkTarget(env);
+  const { counts, through, objects } = await snapshot(client, () => database(client, env));
+  const buckets = new Map();
+  for (const row of objects) {
+    const bucket = alias(env.BACKUP_INVENTORY_KEY, "bucket", row.bucket);
+    if (!buckets.has(bucket)) buckets.set(bucket, { bucket, bytes: 0, objects: [] });
+    if (row.id === null) continue;
+    const item = await digest(row, env, transport);
+    const group = buckets.get(bucket);
+    group.bytes += item.bytes;
+    group.objects.push(item);
+  }
+  const after = await snapshot(client, () => catalogue(client));
+  check(JSON.stringify(objects) === JSON.stringify(after));
+  const storage = [...buckets.values()].sort((a, b) => a.bucket.localeCompare(b.bucket));
+  for (const group of storage) group.objects.sort((a, b) => a.object.localeCompare(b.object));
+  return {
+    deployment: { studio: env.RELEASE_STUDIO_SHA, worker: env.RELEASE_WORKER_SHA, source: "operator" },
+    migration: { through, source: "operator+catalog-marker" },
+    counts,
+    storage,
+  };
+}
+
+cli(import.meta.url, async () => {
+  const args = options();
+  if (!args.execute)
+    return console.log(
+      "Plan: count public tables, check migration and deployment references, hash private storage. No connections.",
+    );
+  check(args.target === target);
+  const env = process.env;
+  const url = checkTarget(env);
+  const { Client } = createRequire(new URL("../../infrastructure/db/package.json", import.meta.url))("pg");
+  const client = new Client({
+    connectionString: url.href,
+    ssl: { rejectUnauthorized: true },
+    connectionTimeoutMillis: 10000,
+    options: "-c default_transaction_read_only=on",
+  });
+  client.on("error", () => {
+    process.exitCode = 1;
+  });
+  await client.connect();
+  try {
+    const result = await inventory(client, env);
+    check(!process.exitCode);
+    console.log(JSON.stringify(result));
+  } finally {
+    await client.end();
+  }
+});
