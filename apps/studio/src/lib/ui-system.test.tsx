@@ -165,6 +165,8 @@ const { AppRouterContext } = require("next/dist/shared/lib/app-router-context.sh
 const router = { back() {}, forward() {}, refresh() {}, push() {}, replace() {}, prefetch() {} };
 const { UiGallery } = await import("../components/ui/UiGallery");
 const system = await import("../components/ui/index");
+const { UiTable } = await import("../components/ui/UiTable");
+const { UiPage } = await import("../components/ui/primitives/surfaces");
 
 async function mount(locale: string) {
   const messages = JSON.parse(readFileSync(path.resolve(SRC, `../messages/${locale}.json`), "utf8"));
@@ -605,4 +607,30 @@ test("an agent's message is read for paragraphs, lists and bold, and for nothing
   // What a person said is shown exactly as written.
   const person = renderToStaticMarkup(<UiMessage author="person">{"**mine** - not a list"}</UiMessage>);
   assert.match(person, />\*\*mine\*\* - not a list</u);
+});
+
+test("UiTable keeps summary cells on each row and only marks continuation rows", () => {
+  const window = new Window();
+  const doc = window.document;
+  doc.body.innerHTML = previewMarkup(<UiTable label="Spaces"
+    columns={[{label:"Space"}, {label:"Version", detail:true, flexible:true}, {label:"State", summary:true}]}
+    rows={[{key:"a", onOpen:()=>{}, cells:["A", "V1", "Ready"]},
+      {key:"b", continuation:true, cells:["B", "V2", "Reading"]}]}/>);
+  assert.equal(doc.querySelectorAll("tbody tr[data-continuation]").length, 1);
+  assert.equal(doc.querySelector("tr[data-continuation] th")?.textContent, "B");
+  assert.deepEqual(Array.from(doc.querySelectorAll("td[data-summary] div"), cell => cell.textContent), ["Ready","Reading"]);
+  assert.equal(doc.querySelectorAll("td[data-flexible]").length, 2);
+  assert.equal(doc.querySelectorAll("td[data-detail]").length, 1);
+  assert.equal(doc.querySelector("td[data-detail] div")?.textContent, "V1");
+  return window.happyDOM.close();
+});
+
+test("UiPage preserves each content measure and leaves the default index full width", () => {
+  const window = new Window();
+  const doc = window.document;
+  for (const measure of [undefined, "form", "settings", "review", "conversation"] as const) {
+    doc.body.innerHTML = previewMarkup(<UiPage title="Page" measure={measure}>Body</UiPage>);
+    assert.equal(doc.querySelector("[data-ui-page]")?.getAttribute("data-measure"), measure ?? null);
+  }
+  return window.happyDOM.close();
 });

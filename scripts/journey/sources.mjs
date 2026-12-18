@@ -124,6 +124,14 @@ export async function sources(team, db, scope, base, run) {
   for (const label of ["Demo "+run, "Rival " + run, "Retail"])
     await main.getByText(label).first().waitFor();
   assert.doesNotMatch(await main.innerText(),/\bVersion 1\b|0 collecting|0 waiting for files|\bspaces?\b/iu);
+  // A shared source removes the channel column. Never restore a version
+  // heading when the search rows no longer have a version cell.
+  const tables = main.locator("table").filter({ hasText: "Rival " + run });
+  await tables.first().waitFor();
+  const headings = await tables.first().locator("thead th").allTextContents();
+  assert.deepEqual(headings, headings.includes("Source")
+    ? ["About", "Source", "Period", "Status"]
+    : ["About", "Period", "Status"]);
   await team.snap("03-searches-ready");
   const path = base + "/sources/imports";
   await visit(path, "Imports", "03-plan");
