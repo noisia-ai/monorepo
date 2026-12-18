@@ -22,14 +22,14 @@ export function SignalDataOsTimeline({ model }: { model: SignalDataOsTimelineMod
   if (!metric) return null;
 
   const copy = language === "es" ? {
-    eyebrow: "Data OS · cruce gobernado",
+    eyebrow: "Cruce de fuentes",
     title: "Conversación y resultado de negocio",
     compare: "Comparar con",
     mentions: "Menciones",
     months: "meses comparables",
     note: "Series agregadas de observaciones aceptadas. La coincidencia temporal no implica causalidad."
   } : {
-    eyebrow: "Data OS · governed join",
+    eyebrow: "Combined sources",
     title: "Conversation and business outcome",
     compare: "Compare with",
     mentions: "Mentions",

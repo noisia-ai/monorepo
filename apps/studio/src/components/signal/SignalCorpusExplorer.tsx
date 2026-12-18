@@ -83,7 +83,7 @@ const corpusCopy = {
     allTaxonomy: "All taxonomy terms",
     feature: "Feature",
     allFeatures: "All features",
-    governedDimensions: "Governed dimensions",
+    governedDimensions: "Categories",
     evidence: "Evidence",
     allEvidence: "All evidence",
     protagonistOnly: "Protagonist only",
@@ -113,7 +113,7 @@ const corpusCopy = {
     previous: "Previous",
     next: "Next",
     filterSort: "Filter & Sort",
-    relationalUnavailable: "The governed corpus could not be loaded. Embedded report samples are disabled for this output.",
+    relationalUnavailable: "We couldn’t load the conversations for this report.",
   },
   es: {
     title: "Explorador del corpus",
@@ -142,7 +142,7 @@ const corpusCopy = {
     allTaxonomy: "Todos los términos",
     feature: "Feature",
     allFeatures: "Todos los features",
-    governedDimensions: "Dimensiones gobernadas",
+    governedDimensions: "Categorías",
     evidence: "Evidencia",
     allEvidence: "Toda la evidencia",
     protagonistOnly: "Sólo protagonista",
@@ -172,7 +172,7 @@ const corpusCopy = {
     previous: "Anterior",
     next: "Siguiente",
     filterSort: "Filter & Sort",
-    relationalUnavailable: "No se pudo cargar el corpus gobernado. Las muestras embebidas del reporte están desactivadas para este output.",
+    relationalUnavailable: "No pudimos cargar las conversaciones del reporte.",
   },
 } satisfies Record<SignalUiLanguage, Record<string, string>>;
 
