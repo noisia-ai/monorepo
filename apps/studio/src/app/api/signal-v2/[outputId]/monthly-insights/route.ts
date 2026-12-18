@@ -10,7 +10,8 @@ import {
   type SignalMonthlyInsightJobDataV1
 } from "@noisia/query-engine";
 import { forbidden, unauthorized, validationError } from "@/lib/api/responses";
-import { canManageCorpus } from "@/lib/auth/roles";
+import { readMonthlyInsightRun } from "@noisia/db/monthly-insight-run";
+import { canManageCorpus, isInternalRole } from "@/lib/auth/roles";
 import { getAuthenticatedAppUser } from "@/lib/auth/session";
 import { pool } from "@/lib/db";
 import { getSignalOutputForUser } from "@/lib/data/signal";
@@ -31,9 +32,10 @@ export async function GET(
 ) {
   const access = await resolveAccess(context);
   if ("response" in access) return access.response;
-  const latest = await loadLatestRun(access.workspace.id);
+  const latest = await readMonthlyInsightRun(pool, access.workspace.id, SIGNAL_MONTHLY_INSIGHT_METRIC_GROUP_KEY);
+  const team = isInternalRole(access.session.appUser.primaryRole);
   return Response.json(
-    { ok: true, run: latest },
+    { ok: true, run: latest && (team ? latest : { status: latest.status }) },
     { headers: { "Cache-Control": "private, no-store" } }
   );
 }
@@ -79,7 +81,7 @@ export async function POST(
       prompt_version: SIGNAL_MONTHLY_INSIGHT_PROMPT_VERSION,
       model_version: SIGNAL_MONTHLY_INSIGHT_MODEL_VERSION
     };
-    const existing = await loadRunByIdempotency(idempotencyKey);
+    const existing = await readMonthlyInsightRun(pool, access.workspace.id, SIGNAL_MONTHLY_INSIGHT_METRIC_GROUP_KEY, idempotencyKey);
     if (existing?.status === "completed") {
       return Response.json({ ok: true, reused: true, run: existing });
     }
@@ -93,15 +95,13 @@ export async function POST(
       job_id: String(job.id),
       run: existing ?? {
         status: "queued",
-        budget_cap_usd: parsed.data.budget_cap_usd,
-        actual_cost_usd: 0,
         window: packet.window
       }
     }, { status: 202 });
-  } catch (error) {
+  } catch {
     return Response.json({
       error: "monthly_insights_failed",
-      message: error instanceof Error ? error.message : "Unable to queue monthly insights."
+      message: "Unable to queue monthly insights."
     }, { status: 500 });
   }
 }
@@ -135,50 +135,4 @@ async function resolveAccess(
     } as const;
   }
   return { session, outputId, workspace } as const;
-}
-
-async function loadLatestRun(workspaceId: string) {
-  const result = await pool.query(`
-    SELECT
-      id::text,
-      status,
-      budget_cap_usd::float8,
-      estimated_cost_usd::float8,
-      actual_cost_usd::float8,
-      input_tokens,
-      output_tokens,
-      error_code,
-      error_summary,
-      started_at,
-      completed_at,
-      created_at
-    FROM metric_interpretation_runs
-    WHERE workspace_id = $1::uuid
-      AND metric_group_key = $2
-    ORDER BY created_at DESC
-    LIMIT 1
-  `, [workspaceId, SIGNAL_MONTHLY_INSIGHT_METRIC_GROUP_KEY]);
-  return result.rows[0] ?? null;
-}
-
-async function loadRunByIdempotency(idempotencyKey: string) {
-  const result = await pool.query(`
-    SELECT
-      id::text,
-      status,
-      budget_cap_usd::float8,
-      estimated_cost_usd::float8,
-      actual_cost_usd::float8,
-      input_tokens,
-      output_tokens,
-      error_code,
-      error_summary,
-      started_at,
-      completed_at,
-      created_at
-    FROM metric_interpretation_runs
-    WHERE idempotency_key = $1
-    LIMIT 1
-  `, [idempotencyKey]);
-  return result.rows[0] ?? null;
 }
