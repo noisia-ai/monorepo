@@ -681,7 +681,12 @@ processChecks({browser,origin,studio,css,output},{
 processChecks({browser,origin,studio,css,output},{
   name:"brief",entry:"/brands/demo/briefs/sample",
   mocks:{
-    "@/app/actions/brief-review":`export async function reviewAction(){return {result:{revision:1,answers:{company:"Ejemplo"},fields:[{key:"company",kind:"text"}],canEdit:false}}}`,
+    "@/app/actions/brief-review":`export async function reviewAction(id,input){
+      window.shareCommand=input;
+      const links=input.action==="share"?[{email:input.email,key:"opaque",revision:1}]:[];
+      const team={proposals:[],links,recipients:[{email:"demo@example.test",editable:true}],url:links.length?"#brief="+"a".repeat(43):undefined};
+      return {result:{revision:1,answers:{company:"Ejemplo"},fields:[{key:"company",kind:"text"}],canEdit:false,
+        team:location.search.includes("client")?undefined:team}}}`,
     "@/lib/auth/app-guards":`export async function requireBrandSection(){if(location.search.includes("client"))throw Error("team only");return {brand:{slug:"demo",id:"brand",workspace:{id:"workspace",status:"active"}},session:{appUser:{id:"actor",userType:"noisia_internal"}}}}`,
     "@/lib/agent-tools/approved-sources":"export const sourceEstimate=async()=>25",
     "@/lib/agent-tools/brief-session":"export const briefEnabled=()=>true",
@@ -722,6 +727,23 @@ processChecks({browser,origin,studio,css,output},{
       assert.equal((await main.locator(".ui-review-side").boundingBox()).width,320);
     }
     const button=name=>main.getByRole("button",{name,exact:true}).first();
+    await press(main.locator(".ui-review-side").getByRole("button",{name:"Más acciones"}));
+    await press(page.getByRole("menuitem",{name:"Compartir",exact:true}));
+    const panel=page.getByRole("dialog").last();
+    const create=panel.getByRole("button",{name:"Crear enlace"});
+    await create.waitFor();
+    assert.ok(await create.isDisabled());
+    await press(panel.getByRole("combobox"));
+    await press(page.getByRole("option",{name:"demo@example.test"}));
+    await press(create);
+    await panel.getByText(/#brief=/).waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.shareCommand),{action:"share",base:1,email:"demo@example.test",edit:false});
+    await capture("link");
+    await press(panel.getByRole("button",{name:"Revocar"}));
+    await panel.getByText(/#brief=/).waitFor({state:"detached"});
+    assert.equal(await page.evaluate(()=>window.shareCommand.action),"revoke");
+    await page.keyboard.press("Escape");
+    await panel.waitFor({state:"hidden"});
     await press(button("Aceptar"));
     await press(button("Descartar"));
     assert.equal(await button("Aceptar").count(),0);
