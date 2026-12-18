@@ -6705,9 +6705,8 @@
     "agentName": "Noisia",
     "sent": "{count, plural, =0 {sent empty} one {# field on the sheet} other {# fields on the sheet}}",
     "entry": {
-      "greeting": "Hi. I’ll help you create a brand, one card at a time. Nothing is lost if you close this page: you can come back to it.",
+      "discard": "Discard",
       "startTitle": "Start with the brand’s name",
-      "startBody": "Who the brand is, then what is already known about it. The brand is created when you send the second card.",
       "start": "New brand",
       "starting": "Opening…",
       "openTitle": "Pick up where you left off",

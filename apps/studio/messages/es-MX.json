@@ -6705,9 +6705,8 @@
     "agentName": "Noisia",
     "sent": "{count, plural, =0 {enviada vacía} one {# dato en la ficha} other {# datos en la ficha}}",
     "entry": {
-      "greeting": "Hola. Te ayudo a crear una marca, una tarjeta a la vez. Si cierras esta página no se pierde nada: puedes volver.",
+      "discard": "Descartar",
       "startTitle": "Empieza con el nombre de la marca",
-      "startBody": "Quién es la marca y luego lo que ya se sabe de ella. La marca se crea al enviar la segunda tarjeta.",
       "start": "Nueva marca",
       "starting": "Abriendo…",
       "openTitle": "Retoma donde te quedaste",

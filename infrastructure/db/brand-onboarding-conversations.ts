@@ -231,10 +231,16 @@ export async function readBrandOnboardingConversationV1(args: { database: Databa
 export async function listOpenBrandOnboardingConversationsV1(args: { database: Database; actor_user_id: string }) {
   return transaction(args.database, async client => {
     await authorizeTeam(client, args.actor_user_id);
-    const rows = (await client.query<{ id: string; brand_id: string | null; name: unknown; created_at: Moment; updated_at: Moment }>(
-      `SELECT id::text, brand_id::text, sheet->'name'->'value' AS name, created_at, updated_at FROM brand_onboarding_conversations
-       WHERE opened_by_user_id=$1::uuid AND status='open' ORDER BY updated_at DESC, id LIMIT 20`, [args.actor_user_id])).rows;
-    return rows.map(row => ({ id: row.id, brand_id: row.brand_id, name: typeof row.name === "string" && row.name.trim() ? row.name.trim().slice(0, 160) : null,
+    const rows = (await client.query<{ id: string; brand_id: string | null; name: unknown; first_name: unknown; created_at: Moment; updated_at: Moment }>(
+      `SELECT c.id::text, c.brand_id::text, coalesce(nullif(trim(b.name),''),nullif(trim(c.sheet#>>'{name,value}'),''),
+         nullif(trim(c.form_drafts#>>'{identity,name}'),'')) AS name, c.created_at, c.updated_at,
+         (SELECT e.payload->>'text' FROM brand_onboarding_events e
+          WHERE e.conversation_id=c.id AND e.author='person' AND e.actor_user_id=$1::uuid AND e.kind='message'
+          ORDER BY e.seq LIMIT 1) AS first_name
+       FROM brand_onboarding_conversations c LEFT JOIN brands b ON b.id=c.brand_id
+       WHERE c.opened_by_user_id=$1::uuid AND c.status='open' ORDER BY c.updated_at DESC, c.id LIMIT 20`, [args.actor_user_id])).rows;
+    return rows.map(row => ({ id: row.id, brand_id: row.brand_id, name: typeof row.name === "string" && row.name.trim() ? row.name.trim().slice(0, 160)
+      : typeof row.first_name === "string" && /^[\p{L}\p{N} &'’().-]{2,120}$/u.test(row.first_name.trim()) ? row.first_name.trim() : null,
       created_at: isoTimestampV1(row.created_at), updated_at: isoTimestampV1(row.updated_at) }));
   });
 }
