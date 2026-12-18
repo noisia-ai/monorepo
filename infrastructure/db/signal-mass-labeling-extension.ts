@@ -308,16 +308,16 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
     let carried = 0, interests = 0;
     for (let at = 0; at < last; at += page) {
       const range = [args.workspace_id, parent.id, map_id, at, page];
-      carried += (await client.query(`INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,created_at)
-        SELECT result.workspace_id,$3,result.root_id,result.run_id,result.call_id,result.status,result.probabilities,result.error_code,result.created_at
+      carried += (await client.query(`INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,created_at,inherited)
+        SELECT result.workspace_id,$3,result.root_id,result.run_id,result.call_id,result.status,result.probabilities,result.error_code,result.created_at,true
         FROM signal_mass_labeling_items old
         JOIN signal_mass_labeling_items kept ON kept.workspace_id=old.workspace_id AND kept.map_id=$3 AND kept.root_id=old.root_id AND kept.input_digest=old.input_digest
         JOIN signal_mass_labeling_results result ON result.map_id=old.map_id AND result.root_id=old.root_id AND result.status<>'error'
         WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$4 AND old.ordinal<=$4+$5::int`, range)).rowCount ?? 0;
       interests += (await client.query(`INSERT INTO signal_mass_labeling_study_interest_results(workspace_id,map_id,interest_key,definition_digest,root_id,
-          input_digest,probability,request_digest,response_digest,usage,created_by_user_id,created_at)
+          input_digest,probability,request_digest,response_digest,usage,created_by_user_id,created_at,inherited)
         SELECT stored.workspace_id,$3,stored.interest_key,stored.definition_digest,stored.root_id,stored.input_digest,stored.probability,
-          stored.request_digest,stored.response_digest,stored.usage,stored.created_by_user_id,stored.created_at
+          stored.request_digest,stored.response_digest,stored.usage,stored.created_by_user_id,stored.created_at,true
         FROM signal_mass_labeling_items old
         JOIN signal_mass_labeling_items kept ON kept.workspace_id=old.workspace_id AND kept.map_id=$3 AND kept.root_id=old.root_id AND kept.input_digest=old.input_digest
         JOIN signal_mass_labeling_study_interest_results stored ON stored.workspace_id=old.workspace_id AND stored.map_id=old.map_id AND stored.root_id=old.root_id
