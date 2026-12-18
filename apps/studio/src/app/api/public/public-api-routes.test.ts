@@ -509,7 +509,7 @@ test("public v2 Signal Pulse document exposes paid data only with explicit visib
 });
 
 test("public OpenAPI route serves the YAML specification", async () => {
-  const response = await openApiRoute.GET();
+  const response = await openApiRoute.GET(new Request("https://studio.invalid/api/public/openapi.yaml"));
   const text = await response.text();
 
   assert.equal(response.status, 200);

@@ -545,7 +545,7 @@ test("exact refresh route factory rejects unsafe Fetch Metadata with zero depend
     resolve(STUDIO_ROOT, "src/app/auth/session/refresh/route.ts"),
     "utf8"
   );
-  assert.match(routeSource, /export const GET = createKindeSessionRefreshRoute\(\{/);
+  assert.match(routeSource, /const refresh = createKindeSessionRefreshRoute\(\{/);
 });
 
 test("Redis adapter uses NX acquisition, owner-checked transitions, and retained TTL", async () => {

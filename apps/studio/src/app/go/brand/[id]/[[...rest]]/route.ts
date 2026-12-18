@@ -1,3 +1,4 @@
+import { documentResponse } from "@/lib/navigation/document";
 import { notFound, redirect } from "next/navigation";
 import type { NextRequest } from "next/server";
 
@@ -18,14 +19,16 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string; rest?: string[] }> }
 ) {
-  const { id, rest = [] } = await params;
-  const restPath = rest.length > 0 ? `/${rest.join("/")}` : "";
-  const section = appSectionForLegacyStudioBrand(restPath);
-  if (!section || !BRAND_ID_PATTERN.test(id)) notFound();
-  await requireTeamUser(`/go/brand/${id.toLowerCase()}${restPath}`);
-  const slug = await loadAppBrandSlugById(id);
-  if (!slug) notFound();
-  const query: Record<string, string[]> = Object.create(null);
-  for (const [key, value] of request.nextUrl.searchParams) (query[key] ??= []).push(value);
-  redirect(appBrandPathWithSearch(slug, section, query));
+  return documentResponse(request, async () => {
+    const { id, rest = [] } = await params;
+    const restPath = rest.length > 0 ? `/${rest.join("/")}` : "";
+    const section = appSectionForLegacyStudioBrand(restPath);
+    if (!section || !BRAND_ID_PATTERN.test(id)) notFound();
+    await requireTeamUser(`/go/brand/${id.toLowerCase()}${restPath}`);
+    const slug = await loadAppBrandSlugById(id);
+    if (!slug) notFound();
+    const query: Record<string, string[]> = Object.create(null);
+    for (const [key, value] of request.nextUrl.searchParams) (query[key] ??= []).push(value);
+    return redirect(appBrandPathWithSearch(slug, section, query));
+  });
 }

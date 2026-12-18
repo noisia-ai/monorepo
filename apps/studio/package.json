@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "next dev -p 3001",
-    "build": "next build",
+    "build": "next build && if [ \"$GITHUB_JOB\" = verify ]; then cd ../.. && node --test scripts/studio-documents.mjs; fi",
     "start": "next start -H 0.0.0.0 -p ${PORT:-3001}",
     "lint": "eslint .",
     "typecheck": "node --max-old-space-size=4096 ./node_modules/typescript/bin/tsc --noEmit",
