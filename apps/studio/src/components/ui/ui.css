@@ -516,6 +516,7 @@
 }
 
 /* Literal syntax is data. Keep punctuation and operators intact. */
+.ui-input__control[data-literal],
 .ui-message[data-literal] {
   font: var(--ui-text-sm)/var(--ui-leading-body) var(--ui-font-literal);
   font-variant-ligatures: none;

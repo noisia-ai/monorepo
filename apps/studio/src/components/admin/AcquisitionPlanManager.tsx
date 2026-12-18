@@ -2317,6 +2317,7 @@ function QueryForm({
               defaultValue={initial?.query_text ?? ""}
               maxLength={50000}
               name="query_text"
+              literal
               required
               rows={7}
             />

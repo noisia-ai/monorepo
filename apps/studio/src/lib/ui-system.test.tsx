@@ -21,6 +21,19 @@ test("Studio text sizes coexist with foreground colors and replace only other si
   }
 });
 
+test("search editing preserves literal operators without changing ordinary text fields", async () => {
+  const { UiLabeledInput } = await import("../components/ui/UiField");
+  const doc = new Window().document;
+  const query = '("a" OR "b") AND NOT c';
+  doc.body.innerHTML = previewMarkup(<><UiLabeledInput label="Query" rows={7} literal defaultValue={query}/>
+    <UiLabeledInput label="Notes" rows={3}/></>);
+  const [editor, notes] = doc.querySelectorAll("textarea");
+  assert.equal(editor?.value,query);
+  assert.equal(editor?.hasAttribute("data-literal"),true);
+  assert.equal(editor?.getAttribute("spellcheck"),"false");
+  assert.equal(notes?.hasAttribute("data-literal"),false);
+});
+
 test("a plain preview preserves a multiline query literally, including its last unbroken term", () => {
   const query = "one OR <tag>\n" + "item".repeat(120) + "_END";
   const doc = new Window().document;
