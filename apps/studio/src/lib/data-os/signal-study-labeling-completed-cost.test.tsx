@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { operationResponse } from "../api/operation-view";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Window } from "happy-dom";
@@ -49,4 +50,31 @@ test("a finished classification whose status brings no cost says only that it fi
   const es = await shown("es-MX", null);
   assert.match(es, /Clasificación completada\./u);
   assert.doesNotMatch(es, /Costó/u);
+});
+
+for (const locale of ["es-MX", "en-US"]) test(locale + " offers classification for new mentions after the operational projection", async t => {
+  const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
+  const old = status(null);
+  const classification = { carried: 1183, interests_carried: 2366, pending: 17 };
+  const payload = { ...old, run: null, estimate_available: true,
+    map: { ...old.map, id: "next", extends_map_id: old.map.id, extension: { classification } } };
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => operationResponse(payload);
+  const element = document.createElement("div");
+  document.body.appendChild(element);
+  const root = createRoot(element);
+  t.after(async () => { globalThis.fetch = original; await act(async () => root.unmount()); element.remove(); });
+  await act(async () => {
+    root.render(<NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
+      <StudyLabelingControls workspaceId={workspaceId} signalHref="/brands/synthetic/listening" /></NextIntlClientProvider>);
+  });
+  for (let i = 0; i < 20 && !element.textContent?.includes("17"); i++)
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
+  assert.match(element.textContent ?? "", locale === "es-MX" ? /17 elementos por clasificar/u : /17 items left to classify/u);
+  const button = Array.from(element.querySelectorAll("button")).find(el => el.textContent === messages.StudyLabeling.load.classify);
+  assert.ok(button && !button.disabled);
+  const counts = { pending: 17, selected: 4, carried: 1183, interests_carried: 2366 };
+  const view = await operationResponse({ ...payload, run: { counts: { ...counts, tokens: 1, price: 2 } } }).json();
+  assert.deepEqual(view.run.counts, counts);
+  assert.deepEqual(view.map.extension.classification, classification);
 });

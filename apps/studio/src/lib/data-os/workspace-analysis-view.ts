@@ -234,7 +234,7 @@ export function analysisView(
   };
   return {
     ...operationView(status),
-    preflight: { ...preparation, provider_available: cost.claude.provider_available },
+    preflight: { ...operationView(preparation), provider_available: cost.claude.provider_available },
     decisions,
   };
 }

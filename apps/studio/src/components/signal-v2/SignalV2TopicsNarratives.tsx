@@ -218,7 +218,7 @@ function LegacySignalV2TopicsNarratives({
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ budget_cap_usd: 4 })
+          body: JSON.stringify({})
         }
       );
       const payload = await response.json() as {

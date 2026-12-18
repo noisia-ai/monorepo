@@ -1,3 +1,4 @@
+import { operationView } from "@/lib/api/operation-view";
 import {canManageCorpus} from '@/lib/auth/roles';
 import {MonitoringInsightsError,type MonitoringInsightAccessV1} from '@noisia/db';
 import type {SignalConversationSegmentV1} from '@noisia/query-engine';
@@ -18,11 +19,10 @@ export function monitoringInsightContextV1(request:Request):Pick<MonitoringInsig
   throw new MonitoringInsightsError('monitoring_insights_context_invalid',422);
  return{conversation_segment:segment as SignalConversationSegmentV1,locale:locale as 'es-MX'|'en-US'};
 }
-export function monitoringInsightBodyV1(value:unknown):value is {quote_digest:string;budget_cap_micro_usd:number}{
+export function monitoringInsightBodyV1(value:unknown):value is {quote_digest:string}{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;
  const body=value as Record<string,unknown>;
- return Object.keys(body).length===2&&typeof body.quote_digest==='string'&&/^sha256:[a-f0-9]{64}$/.test(body.quote_digest)
-  &&body.budget_cap_micro_usd===2000000;
+ return Object.keys(body).length===1&&typeof body.quote_digest==='string'&&/^sha256:[a-f0-9]{64}$/.test(body.quote_digest);
 }
 export function monitoringInsightErrorV1(error:unknown){
  if(error instanceof MonitoringInsightsError)return Response.json({error:error.code},{status:error.status,headers:monitoringInsightHeadersV1});
@@ -33,7 +33,7 @@ export function monitoringInsightErrorV1(error:unknown){
 
 /** Readers get the monthly cards. Only the team needs the receipt and authority to refresh them. */
 export function monthlyInsightsForReader(view: import('@noisia/query-engine').SignalWorkspaceMonitoringInsightsViewV1, team: boolean) {
- if (team) return view;
+ if (team) return operationView(view);
  return {
   contract_version: view.contract_version,
   workspace_id: view.workspace_id,

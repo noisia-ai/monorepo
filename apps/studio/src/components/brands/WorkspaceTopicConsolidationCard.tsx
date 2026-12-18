@@ -19,7 +19,7 @@ import {
   type WorkspaceTopicConsolidationIntentV1,
 } from "@/lib/data-os/workspace-topic-consolidation-request";
 
-export type WorkspaceTopicConsolidationView = SignalTopicConsolidationStatusV1;
+export type WorkspaceTopicConsolidationView = Omit<SignalTopicConsolidationStatusV1,"maximum_micro_usd"|"confirmed_micro_usd"|"reserved_micro_usd">;
 
 export type WorkspaceTopicConsolidationAction = "prepare_numeric";
 
@@ -38,8 +38,6 @@ const states = new Set<WorkspaceTopicConsolidationView["status"]>([
   "failed",
 ]);
 const natural = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0;
-const microUsd = (value: unknown): value is string =>
-  typeof value === "string" && /^(?:0|[1-9]\d{0,15})$/u.test(value);
 const uuid = (value: unknown): value is string =>
   typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(value);
 const validExecution = (value: unknown) =>
@@ -70,9 +68,6 @@ export function validWorkspaceTopicConsolidationView(
     "status",
     "can_request",
     "provider_execution_enabled",
-    "maximum_micro_usd",
-    "confirmed_micro_usd",
-    "reserved_micro_usd",
     "expected_group_count",
     "group_count",
     "source_execution_id",
@@ -89,10 +84,6 @@ export function validWorkspaceTopicConsolidationView(
     (row.expected_group_count === null || natural(row.expected_group_count)) &&
     natural(row.group_count) &&
     (row.expected_group_count === null || row.group_count <= row.expected_group_count) &&
-    microUsd(row.maximum_micro_usd) &&
-    row.maximum_micro_usd === "0" &&
-    row.confirmed_micro_usd === "0" &&
-    row.reserved_micro_usd === "0" &&
     row.provider_execution_enabled === false &&
     typeof row.can_request === "boolean" &&
     (row.source_execution_id === null || uuid(row.source_execution_id)) &&

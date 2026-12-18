@@ -1,3 +1,5 @@
+import { editorialCommand, editorialScreen } from "./editorial-screen";
+import { validEditorialScreen, type EditorialScreen } from "./workspace-topic-editorial-contract";
 import assert from "node:assert/strict";
 import test from "node:test";
 import Redis from "ioredis";
@@ -28,6 +30,25 @@ const command = { action: "authorize_editorial" as const, numeric_execution_id: 
 const access = { workspaceId: workspace, actorUserId: actor, database: {} as import("pg").Pool };
 const ready: WorkspaceTopicEditorialViewV1 = { contract_version: "workspace-topic-editorial-view-v1", workspace_id: workspace, numeric_execution_id: numeric,
   status: "ready_to_authorize", can_quote: true, can_retry: false, can_complete: false, quote, execution: null, activation: "not_activated" };
+
+test("the browser retains an opaque editorial limit bound to actor, execution and workspace", () => {
+  const previous = process.env.KINDE_CLIENT_SECRET;
+  process.env.KINDE_CLIENT_SECRET = "synthetic-test-only";
+  try {
+    const screen = editorialScreen(ready, actor);
+    assert.ok(validEditorialScreen(screen, workspace, numeric));
+    assert.doesNotMatch(JSON.stringify(screen), /micro_usd/);
+    const body = { action: command.action, numeric_execution_id: numeric, quote_reference:reference, limit_reference:screen.quote!.limit_reference };
+    assert.deepEqual(editorialCommand(actor,workspace,body),command);
+    assert.equal(editorialCommand(actor,workspace,command),null);
+    assert.throws(()=>editorialCommand(workspace,workspace,body));
+    assert.throws(()=>editorialCommand(actor,actor,body));
+    assert.throws(()=>editorialCommand(actor,workspace,{...body,numeric_execution_id:actor}));
+  } finally {
+    if(previous===undefined) delete process.env.KINDE_CLIENT_SECRET;
+    else process.env.KINDE_CLIENT_SECRET=previous;
+  }
+});
 
 function editorialPollScheduler() {
   let nextId = 0, visible = true;
@@ -364,11 +385,12 @@ test("Redis error events and abandoned connection failures are handled without t
   assert.equal(connect.mock.callCount(), 2); assert.equal(globalThis.noisiaTopicEditorialQuoteRedis, undefined);
 });
 test("uncertain HTTP keeps the original cap/quote/key and checks receipt scope", async () => {
+  const command = {action:"authorize_editorial" as const,numeric_execution_id:numeric,quote_reference:reference,limit_reference:"oq1."+"a".repeat(48)};
   const intent = workspaceTopicEditorialIntentV1(workspace, command, null, () => "original-key");
   const sameIntent = workspaceTopicEditorialIntentV1(workspace, { ...command }, intent, () => "wrong-key");
   assert.equal(sameIntent, intent);
   const refreshed = workspaceTopicEditorialIntentV1(workspace, { ...command, quote_reference: `v2.1789236010.${"b".repeat(64)}`,
-    confirmed_maximum_micro_usd: "500000000" }, intent, () => "refreshed-key");
+    limit_reference:"oq1."+"b".repeat(48) }, intent, () => "refreshed-key");
   assert.equal(refreshed.key, "refreshed-key");
   await assert.rejects(submitWorkspaceTopicEditorialIntentV1(intent, async () => new Response("{}", { status: 503 })), (e: unknown) => e instanceof WorkspaceTopicEditorialRequestError && !e.quoteRejected);
   await assert.rejects(submitWorkspaceTopicEditorialIntentV1(intent, async () => new Response(JSON.stringify({ error: "topic_editorial_quote_expired" }), { status: 409 })),
@@ -442,13 +464,13 @@ for (const locale of ["es-MX", "en-US"] as const) test(`${locale}: saved group o
 });
 for (const locale of ["es-MX", "en-US"] as const) test(`${locale}: unpaid estimate precedes an explicitly confirmed paid start`, async () => {
   const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
-  const render = (value: WorkspaceTopicEditorialViewV1) => renderToStaticMarkup(createElement(NextIntlClientProvider,
+  const render = (value: EditorialScreen) => renderToStaticMarkup(createElement(NextIntlClientProvider,
     { locale, messages, timeZone: "America/Mexico_City" } as ComponentProps<typeof NextIntlClientProvider>, createElement(WorkspaceTopicEditorialCard,
       { value, onStart: () => {} })));
   const initial = render({...ready, status:"not_requested",quote:null});
   assert.match(initial, /(Ver estimación editorial|View editorial estimate)/u);
   assert.doesNotMatch(initial, /type="checkbox"/u);
-  const estimated = render({...ready, quote:{...ready.quote!,estimated_micro_usd:"444000",expires_at:new Date(Date.now()+240000).toISOString(),maximum_micro_usd:null}});
+  const estimated = render({...ready, quote:{reference,limit_reference:"oq1."+"a".repeat(48),group_count:1652,screening_count:42,global_count:1,expires_at:new Date(Date.now()+240000).toISOString()}});
   assert.doesNotMatch(estimated, /0[.,]444/u);
   assert.doesNotMatch(estimated, /type="checkbox"/u);
   assert.match(estimated, /<button(?![^>]*disabled)[^>]*[^>]*>(?:Iniciar revisión editorial|Start editorial review)/u);
@@ -463,7 +485,7 @@ for (const locale of ["es-MX", "en-US"] as const) test(`${locale}: completed V3 
   assert.equal(validWorkspaceTopicEditorialViewV1(pending, workspace, numeric), true);
   const html = renderToStaticMarkup(createElement(NextIntlClientProvider,
     { locale, messages, timeZone: "America/Mexico_City" } as ComponentProps<typeof NextIntlClientProvider>,
-    createElement(WorkspaceTopicEditorialCard, { value: pending, onComplete: () => {} })));
+    createElement(WorkspaceTopicEditorialCard, { value: editorialScreen(pending,actor), onComplete: () => {} })));
   assert.match(html, locale === "es-MX" ? /aún no hay un catálogo consolidado/u : /no consolidated catalog/u);
   assert.doesNotMatch(html, /<button[^>]*>[^<]*(?:Completar|Complete)/u);
 });
@@ -475,7 +497,7 @@ for (const locale of ["es-MX", "en-US"] as const) test(`${locale}: an expired pa
       reserved_micro_usd: "0", ambiguous_micro_usd: "0" } };
   const render = (retryReady: boolean) => renderToStaticMarkup(createElement(NextIntlClientProvider,
     { locale, messages, timeZone: "America/Mexico_City" } as ComponentProps<typeof NextIntlClientProvider>,
-    createElement(WorkspaceTopicEditorialCard, { value: stopped, retryReady, onRetry: () => {} })));
+    createElement(WorkspaceTopicEditorialCard, { value: editorialScreen(stopped,actor), retryReady, onRetry: () => {} })));
   assert.doesNotMatch(render(false), /<(?:button)[^>]*>[^<]*(?:Reanudar|Resume)/u);
   assert.match(render(true), /<(?:button)[^>]*>[^<]*(?:Reanudar|Resume)/u);
 });
@@ -489,7 +511,7 @@ for (const locale of ["es-MX", "en-US"] as const) test(`${locale}: a durable V2 
       reused_results: 3, batch_states: { prepared: 2 }, error_codes: ["topic_editorial_batch_preparation_failed"] } };
   const html = renderToStaticMarkup(createElement(NextIntlClientProvider,
     { locale, messages, timeZone: "America/Mexico_City" } as ComponentProps<typeof NextIntlClientProvider>,
-    createElement(WorkspaceTopicEditorialCard, { value: failedPreparation, onRetry: () => {} })));
+    createElement(WorkspaceTopicEditorialCard, { value: editorialScreen(failedPreparation,actor), onRetry: () => {} })));
   assert.match(html, locale === "es-MX" ? /La preparación automática se detuvo/u : /Automatic preparation stopped/u);
   assert.match(html, locale === "es-MX" ? /no registra con precisión qué paso local se detuvo/u : /does not record exactly which local step stopped/u);
   assert.match(html, locale === "es-MX" ? /3 decisiones compatibles reutilizadas/u : /3 compatible decisions reused/u);
@@ -507,7 +529,7 @@ test("route authenticates first, forbids injected query data, and controls fence
   assert.match(route, /query\.getAll\(key\)\.length !== 1/u);
   assert.match(batchControl,
     /authorizeWorkspaceTopicEditorialBatchV2ForActor[\s\S]*?if\(replay\.replayed\)[\s\S]*?if\(args\.runtimeEnabled===false\)/u);
-  assert.match(route, /view\.execution&&!predecessorEligible\)return topicResponse\(view\)/u);
+  assert.match(route, /view\.execution&&!predecessorEligible\)return topicResponse\(editorialScreen\(view,loaded\.session\.appUser\.id\)\)/u);
   assert.match(batchControl, /canSupersedeFailedLegacyEditorialWithBatchV2ForActor/u);
   assert.match(route, /retryWorkspaceTopicEditorialPreparationV2ForActor[\s\S]*?if\(v2\)return topicResponse\(v2,202\)[\s\S]*?requestWorkspaceTopicEditorialForActorV1/u,
     "a failed V2 preparation retries its admitted owner before legacy V1 retry handling");
@@ -537,7 +559,7 @@ for (const locale of ["es-MX", "en-US"] as const) test(`${locale}: a quiescent f
   assert.equal(validWorkspaceTopicEditorialViewV1({ ...successorView, replaces_failed_v1: false }, workspace, numeric), false);
   const html = renderToStaticMarkup(createElement(NextIntlClientProvider,
     { locale, messages, timeZone: "America/Mexico_City" } as ComponentProps<typeof NextIntlClientProvider>,
-    createElement(WorkspaceTopicEditorialCard, { value: successorView, onStart: () => {} })));
+    createElement(WorkspaceTopicEditorialCard, { value: editorialScreen(successorView,actor), onStart: () => {} })));
   assert.match(html, locale === "es-MX" ? /La revisión anterior quedó detenida/u : /The previous review stopped/u);
   assert.match(html, locale === "es-MX" ? /Ver estimación editorial/u : /View editorial estimate/u);
   assert.doesNotMatch(html, /Reanudar la misma revisión|Resume the same review/u);
@@ -550,10 +572,10 @@ for (const locale of ["es-MX", "en-US"] as const) test(`${locale}: Batch progres
       expected_screening_count: 6, maximum_micro_usd: "1000000000", confirmed_micro_usd: "1000",
       reserved_micro_usd: "250", ambiguous_micro_usd: "0" },
     batch_progress: { topics: 1, narratives: 1, noise: 1, insufficient_evidence: 0, technical_errors: 1,
-      pending: 1, recovering: 1, reused_results: 0, batch_states: { running: 1, prepared: 1 }, error_codes: ["topic_editorial_v2_output_invalid"] } };
+      pending: 1, recovering: 1, reused_results: 0, batch_states: { in_progress: 1, prepared: 1 }, error_codes: ["topic_editorial_v2_output_invalid"] } };
   const html = renderToStaticMarkup(createElement(NextIntlClientProvider,
     { locale, messages, timeZone: "America/Mexico_City" } as ComponentProps<typeof NextIntlClientProvider>,
-    createElement(WorkspaceTopicEditorialCard, { value: running, workspaceId: workspace, numericExecutionId: numeric,
+    createElement(WorkspaceTopicEditorialCard, { value: editorialScreen(running,actor), workspaceId: workspace, numericExecutionId: numeric,
       mentionsHref: "/signal/alexa/mentions", onRefresh: () => {} })));
   assert.match(html, /topic_editorial_v2_output_invalid/u);
   assert.match(html, locale === "es-MX" ? /Narrativas/u : /Narratives/u);
@@ -568,14 +590,14 @@ for (const locale of ["es-MX", "en-US"] as const) test(`${locale}: Batch progres
 
 for (const locale of ["es-MX", "en-US"] as const) test(`${locale}: empty V2 manifest state explains preparation before Claude submission`, async () => {
   const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
-  const preparing: WorkspaceTopicEditorialViewV1 = { ...ready, status: "queued", can_quote: false,
+  const preparing: WorkspaceTopicEditorialViewV1 = { ...ready, status: "queued", can_quote: false, quote:null,
     execution: { execution_id: execution, status: "queued", completed_screening_count: 0, expected_screening_count: 2,
       maximum_micro_usd: "1000000", confirmed_micro_usd: "0", reserved_micro_usd: "0", ambiguous_micro_usd: "0" },
     batch_progress: { topics: 0, narratives: 0, noise: 0, insufficient_evidence: 0, technical_errors: 0, pending: 2,
       reused_results: 0, batch_states: {}, error_codes: [] } };
   const html = renderToStaticMarkup(createElement(NextIntlClientProvider,
     { locale, messages, timeZone: "America/Mexico_City" } as ComponentProps<typeof NextIntlClientProvider>,
-    createElement(WorkspaceTopicEditorialCard, { value: preparing, onRefresh: () => {} })));
+    createElement(WorkspaceTopicEditorialCard, { value: editorialScreen(preparing,actor), onRefresh: () => {} })));
   assert.match(html, locale === "es-MX" ? /Todavía no ha enviado solicitudes a Claude/u : /has not sent any requests to Claude yet/u);
   assert.doesNotMatch(html, locale === "es-MX" ? /continúa desde los manifiestos/u : /continues from saved manifests/u);
 });

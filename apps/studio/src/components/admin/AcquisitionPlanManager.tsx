@@ -99,7 +99,7 @@ type QueryGenerationPreflight = {
     label:string;state:"not_generated"|"generated"|"generated_with_fallback"}>;
   slot_count:number;maximum_provider_calls:number;
   provider:{key:string;model:string;pricing_version:string};
-  budget:{estimated_max_cost_usd:string;hard_cap_usd:string;within_hard_cap:boolean};
+  limit_reference:string;
   runtime:{provider_configured:boolean};
 };
 
@@ -569,7 +569,7 @@ export function AcquisitionPlanManager({
     setBusy("generate");setError(null);
     try{
       await postJson(`/api/data-os/signal/${workspaceId}/acquisition-plan/query-generation`,{
-        source_key:generationSourceKey,estimated_max_cost_usd:generationPreflight.budget.estimated_max_cost_usd
+        source_key:generationSourceKey,limit_reference:generationPreflight.limit_reference
       });
       setDrawer(null);setGenerationPreflight(null);
       await loadState(true);router.refresh();

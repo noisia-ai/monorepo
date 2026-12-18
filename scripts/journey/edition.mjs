@@ -227,12 +227,15 @@ export async function readEdition(client,edition){
       throw Error("reader_layout_missing");
   });
   assert.equal(await slides.count(),edition.pages.length);
+  const normal = await stage.evaluate(el => [el.clientWidth, el.clientHeight]);
   const start = Date.now();
   await press(button("Thumbnails"));
   await button("Read slides").waitFor();
   await deck.locator("deck-stage[data-grid]").waitFor();
   console.log("Thumbnail grid visible",client.role,Date.now()-start,"ms");
-  await snap("07-thumbnails");
+  // WebKit may spend more than 10 s rasterizing all slides together on CI.
+  // Keep navigation deadlines separate from encoding the evidence.
+  await snap("07-thumbnails", { timeout: 25000 });
   if(phone)await slides.nth(3).tap();else await slides.nth(3).click();
   await at(4);
   await press(button("Full screen"));
@@ -245,10 +248,24 @@ export async function readEdition(client,edition){
   await at(1);
   await press(button("Exit full screen"));
   await page.locator('.ui-presentation[data-full="false"]').waitFor();
-  await deck.locator(".stage").evaluate(el=>{
-    const a=document.querySelectorAll("section.slide");
-    el.scrollTop=a[2].getBoundingClientRect().top-a[0].getBoundingClientRect().top;
-  });
+  // The shell leaves fullscreen before the sandbox's ResizeObserver has
+  // restored its single-column geometry. Its layout() jumps to the current
+  // slide, so an earlier scroll would be reset to the cover on WebKit.
+  await page.waitForFunction(() => !document.fullscreenElement);
+  await stage.evaluate(async (el, [width, height]) => {
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    const deadline = performance.now() + 10000;
+    let stable = 0;
+    while (stable < 2) {
+      await frame();
+      if (performance.now() > deadline) throw Error("reader_resize_timeout");
+      stable = el.clientWidth === width && el.clientHeight === height && el.scrollTop === 0 ? stable + 1 : 0;
+    }
+    const slides = document.querySelectorAll("section.slide");
+    const distance = slides[2].getBoundingClientRect().top - slides[0].getBoundingClientRect().top;
+    if (distance <= 0) throw Error("reader_scroll_geometry");
+    el.scrollTop = distance;
+  }, normal);
   await at(3);
   await snap("07-continuous");
   if(phone){

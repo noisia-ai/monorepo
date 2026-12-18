@@ -1,3 +1,4 @@
+import { operationView } from "@/lib/api/operation-view";
 import {
   loadSignalTbStrategicRunStatus,
   requestSignalTbStrategicRunCancel
@@ -25,7 +26,7 @@ export async function GET(
     });
     return Response.json({
       contract_version: "signal-strategic-run-status-v1",
-      ...status
+      ...operationView(status)
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return signalBackendErrorResponse(error);

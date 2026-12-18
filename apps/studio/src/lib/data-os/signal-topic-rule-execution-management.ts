@@ -16,7 +16,7 @@ export const topicRuleExecutionSchema=z.object({
   expected_draft_revision:z.number().int().nonnegative(),expected_draft_digest:digest.nullable(),
   status:z.enum(["pending","claimed","completed","definitely_not_sent","outcome_unknown","failed"]),
   receipt_id:z.string().uuid().nullable(),provider_calls:z.number().int().nonnegative(),
-  input_tokens:z.number().int().nonnegative(),output_tokens:z.number().int().nonnegative(),idempotent_replay:z.boolean()
+  idempotent_replay:z.boolean()
 }).strict();
 export type TopicRuleExecution=z.infer<typeof topicRuleExecutionSchema>;
 export const topicRuleExecutionReadSchema=z.object({execution:topicRuleExecutionSchema.nullable()}).strict();

@@ -184,7 +184,7 @@ export function BrandOsProposal({
       {result && proposal ? (
         <>
           <p role="status">
-            {t("spent", { input: result.input_tokens, output: result.output_tokens })}
+            {t("spent")}
             {result.replayed ? ` ${t("replayed")}` : ""}
           </p>
           {nothing ? <p>{t("empty")}</p> : null}

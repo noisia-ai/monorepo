@@ -11,8 +11,7 @@ export function NativeMonitoringInsightControls({ insights, mode = "all" }: {
   const { view, quote, busy, error, submitted } = insights;
   const running = view?.run && ["queued", "running"].includes(view.run.status);
   const unknown = view?.run?.status === "outcome_unknown";
-  const canRequest = view?.authorization.can_request && view.authorization.provider_available
-    && view.authorization.max_budget_micro_usd === 2_000_000;
+  const canRequest = view?.authorization.can_request && view.authorization.provider_available;
   return <>
     {mode !== "feedback" && (canRequest || running || unknown) ? <button className="signal-v2-filter signal-v2-filter--insights"
       disabled={busy || Boolean(running) || unknown || Boolean(quote)} onClick={() => void insights.preview()} type="button">

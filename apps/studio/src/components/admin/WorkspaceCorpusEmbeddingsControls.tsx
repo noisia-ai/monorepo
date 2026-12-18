@@ -34,7 +34,7 @@ export function embeddingQuoteCanExecute(quote: CorpusEmbeddingsQuote | null, st
 export function embeddingQuoteIsCacheOnly(quote: CorpusEmbeddingsQuote) {
   return validCorpusEmbeddingQuote(quote) && quote.total_asset_chunks > 0
     && quote.missing_asset_chunks === 0 && quote.cached_asset_chunks === quote.total_asset_chunks
-    && quote.full_text_bytes === 0 && quote.tokens_upper === 0 && quote.cache_only;
+    && quote.full_text_bytes === 0 && quote.cache_only;
 }
 
 function validAccess(value: CorpusEmbeddingsStatus | CorpusEmbeddingsQuote) {
@@ -52,10 +52,10 @@ export function validCorpusEmbeddingQuote(value: unknown): value is CorpusEmbedd
     && typeof quote.preparation_run_id === "string" && uuid.test(quote.preparation_run_id)
     && typeof quote.quote_digest === "string" && /^sha256:[0-9a-f]{64}$/u.test(quote.quote_digest)
     && [quote.eligible_roots, quote.total_chunk_references,
-      quote.total_asset_chunks, quote.cached_asset_chunks, quote.missing_asset_chunks, quote.full_text_bytes, quote.tokens_upper].every(safeCount)
+      quote.total_asset_chunks, quote.cached_asset_chunks, quote.missing_asset_chunks, quote.full_text_bytes].every(safeCount)
     && quote.cached_asset_chunks + quote.missing_asset_chunks === quote.total_asset_chunks
     && typeof quote.cache_only === "boolean" && typeof quote.exceeds_limit === "boolean"
-    && (quote.resume_run_id === null || typeof quote.resume_run_id === "string" && uuid.test(quote.resume_run_id))
+    && typeof quote.can_resume === "boolean"
     && (quote.limit_reference === null || typeof quote.limit_reference === "string" && /^oq1\.[\w-]{48}$/u.test(quote.limit_reference));
 }
 
@@ -366,7 +366,7 @@ export function WorkspaceCorpusEmbeddingsControls({ workspaceId, preparationRunI
           </p>
           <p><strong>{t("estimate")}</strong></p>
           {quote.exceeds_limit ? <p role="status">{t("quoteExceedsLimit")}</p> : null}
-          {quote.resume_run_id ? <p>{t(quote.resume_without_limit ? "optionalCapHelp" : "resumeBudget")}</p> : null}
+          {quote.can_resume ? <p>{t(quote.resume_without_limit ? "optionalCapHelp" : "resumeBudget")}</p> : null}
         </>
       ) : null}
       <UiChipRow>
@@ -385,7 +385,7 @@ export function WorkspaceCorpusEmbeddingsControls({ workspaceId, preparationRunI
             {t(
               submitting
                 ? "actions.requesting"
-                : quote.resume_run_id
+                : quote.can_resume
                   ? quote.resume_without_limit ? "actions.resumeUnlimited" : "actions.resume"
                   : quote.cache_only ? "actions.reuse" : "actions.prepare"
             )}

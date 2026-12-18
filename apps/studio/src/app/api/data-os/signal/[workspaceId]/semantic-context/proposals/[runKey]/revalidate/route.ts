@@ -1,3 +1,4 @@
+import { operationView } from "@/lib/api/operation-view";
 import { revalidateSignalSemanticContextPaidResponseProductV1 } from
   "@/lib/data-os/signal-semantic-context-pack";
 import { parseSignalSemanticContextProposalRevalidationRequestV1 } from
@@ -23,10 +24,10 @@ export async function POST(request: Request,
       message: "Revalidation requires explicit confirmation and accepts no authority overrides." }, 422);
   }
   try {
-    return semanticContextResponse(await revalidateSignalSemanticContextPaidResponseProductV1({
+    return semanticContextResponse(operationView(await revalidateSignalSemanticContextPaidResponseProductV1({
       workspace: loaded.workspace, actor: loaded.session.appUser, idempotencyKey, runKey,
       confirmation: body.confirmation
-    }));
+    })));
   } catch (error) {
     return semanticContextError(error, "semantic_context_paid_response_revalidation_rejected");
   }

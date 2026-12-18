@@ -4,9 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { SignalConversationSegmentV1, SignalWorkspaceMonitoringInsightsViewV1,
   SignalWorkspaceMonitoringInsightsQuoteV1 } from "@noisia/query-engine";
 
-export type NativeMonitoringInsightsView = SignalWorkspaceMonitoringInsightsViewV1;
-export type NativeMonitoringInsightsQuote = SignalWorkspaceMonitoringInsightsQuoteV1;
-const CAP_MICRO_USD = 2_000_000;
+import type { OperationView } from "@/lib/api/operation-view";
+export type NativeMonitoringInsightsView = OperationView<SignalWorkspaceMonitoringInsightsViewV1>;
+export type NativeMonitoringInsightsQuote = OperationView<SignalWorkspaceMonitoringInsightsQuoteV1>;
+
 
 /** Reads never grant spending authority. Only the explicit quote confirmation posts
  * an intent; its identity survives an uncertain response and is never auto-replayed. */
@@ -45,8 +46,7 @@ export function useNativeMonitoringInsights(workspaceId: string | null, active: 
         if (controller.signal.aborted || sequenceRef.current !== ticket) return;
         if (payload.contract_version !== "signal-workspace-monitoring-insights-quote-v1" || payload.workspace_id !== workspaceId
           || payload.request_scope !== view.request_scope
-          || payload.budget_cap_micro_usd !== CAP_MICRO_USD || payload.reserved_micro_usd > CAP_MICRO_USD
-          || !Number.isFinite(payload.reserved_micro_usd) || payload.reserved_micro_usd < 0 || !payload.quote_digest
+          || !payload.quote_digest
           || payload.monthly_insights?.contract_version !== "signal-monthly-insights-v1"
           || payload.monthly_insights.candidate_hash !== payload.packet_digest
           || payload.monthly_insights.scope_segment !== segment || payload.monthly_insights.editorial_locale !== locale
@@ -61,7 +61,7 @@ export function useNativeMonitoringInsights(workspaceId: string | null, active: 
         if (kind === "confirm") setSubmitted(true);
         const payload = await requestJson<NativeMonitoringInsightsView>(endpoint, controller.signal, fallbackMessage, kind === "confirm" ? {
           method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": intent!.key },
-          body: JSON.stringify({ quote_digest: intent!.quote.quote_digest, budget_cap_micro_usd: CAP_MICRO_USD })
+          body: JSON.stringify({ quote_digest: intent!.quote.quote_digest })
         } : undefined);
         if (!controller.signal.aborted && sequenceRef.current === ticket) applyView(payload);
       }
