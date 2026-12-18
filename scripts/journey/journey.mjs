@@ -54,6 +54,7 @@ export async function journey(db, browser, origin, width, dir, output) {
     );
     assert.ok(ids.rowCount >= 4);
     for (const client of clients) client.denied.push(...ids.rows.map((r) => r.id));
+    await checkPageWeights(team.context.request,base,log);
     await team.visit(base + "/sources/processing", "Processing", "05-processing");
     const summary = team.main.locator("#corpus-readiness");
     await summary.getByText("Data received", { exact: true }).waitFor();
@@ -122,4 +123,24 @@ export async function journey(db, browser, origin, width, dir, output) {
   } finally {
     await Promise.all(actors.map((who) => who.context.close()));
   }
+}
+
+// HTML includes the embedded hydration stream. A separate full Flight request
+// measures a navigation, not extra bytes to add to that same document.
+async function checkPageWeights(request,base,log){
+  const samples=[];
+  for(const path of ["/sources/processing","/settings/topics"]){
+    for(const flight of [false,true]){
+      const response=await request.get(base+path,{headers:flight?{RSC:"1"}:{Accept:"text/html"},maxRedirects:0});
+      assert.equal(response.status(),200,path);
+      assert.match(response.headers()["content-type"],flight?/^text\/x-component/:/^text\/html/);
+      const body=await response.body();
+      assert.ok(body.includes(path.endsWith("topics")?"Topics and interests":"Processing"),"expected the authorized page");
+      const sample={path,kind:flight?"RSC":"HTML",bytes:body.length};
+      samples.push(sample);
+      log("PAGE_WEIGHT "+JSON.stringify(sample));
+      await response.dispose();
+    }
+  }
+  for(const sample of samples)assert.ok(sample.bytes<200_000,JSON.stringify(sample));
 }
