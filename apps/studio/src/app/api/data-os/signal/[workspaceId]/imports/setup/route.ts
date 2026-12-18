@@ -51,7 +51,11 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
     }
     return Response.json(setup,{headers});
   } catch (error) {
-    if (error instanceof WorkspaceManualImportSetupError) return rejected(error.code, error.status);
+    if (error instanceof WorkspaceManualImportSetupError) {
+      // What still blocks the plan is told in its own codes: the screen words them, and they carry no private data.
+      return Response.json({ error: error.code, ...(error.blockers.length ? { blockers: [...new Set(error.blockers.map(blocker => blocker.split(":")[0]!))] } : {}) },
+        { status: error.status, headers });
+    }
     if (error instanceof Error && error.message.startsWith("Idempotency-Key")) return rejected("idempotency_conflict", 409);
     if (error instanceof Error && /unauthorized/u.test(error.message)) return rejected("forbidden", 403);
     return rejected("manual_import_setup_rejected", 409);

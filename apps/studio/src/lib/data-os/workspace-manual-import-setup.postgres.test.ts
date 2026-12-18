@@ -128,3 +128,61 @@ test("new brand manual setup is atomic, scoped, repeatable and accepts a real up
   assert.deepEqual(withDraft.slots, prepared.slots);
   await pool.end();
 });
+
+test("a setup begun on Searches is finished by the import setup: its draft becomes the plan and its connector is the source", {
+  skip: !enabled, timeout: 120_000
+}, async () => {
+  const url = new URL(process.env.DATABASE_URL!);
+  assert.ok(["127.0.0.1", "localhost"].includes(url.hostname));
+  assert.ok(url.pathname.startsWith("/noisia_manual_import_test_"));
+  const { pool } = await import("@/lib/db");
+  const { prepareWorkspaceManualImportInTransactionV1, WorkspaceManualImportSetupError } = await import("./workspace-manual-import-setup");
+  const { validateWorkspaceManualImportSetupInputV1, WORKSPACE_MANUAL_IMPORT_SETUP_VERSION } = await import("./workspace-manual-import-contract");
+  const { createWorkspaceConnectorSourceProductV1 } = await import("./workspace-ingestion");
+  const { loadSignalAcquisitionPlanV1, reconcileSignalAcquisitionPlanDraftV1 } = await import("./signal-acquisition-plan");
+  const { resolveSignalWorkspaceForUser } = await import("./signal-workspace");
+  const operatorId = randomUUID(), suffix = randomUUID().slice(0, 8);
+  await pool.query(`INSERT INTO users(id,email,full_name,user_type,primary_role,status)
+    VALUES($1::uuid,$2,'Isolated import test','noisia_internal','noisia_admin','active')`, [operatorId, `draft-${suffix}@example.test`]);
+  process.env.NOISIA_ENABLE_LOCAL_AUTH_OVERRIDE = "true";
+  process.env.NOISIA_LOCAL_AUTH_EMAIL = `draft-${suffix}@example.test`;
+  const { POST: createBrand } = await import("@/app/api/brands/route");
+  const brandResponse = await createBrand(new Request("http://localhost/api/brands", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      organization_name: `Draft test ${suffix}`, slug: `draft-test-${suffix}`, name: `Draft test ${suffix}`, display_name: `Draft test ${suffix}`,
+      industry: "Retail", countries: ["MX"], description: "Isolated test of an import after searches were set up.",
+      brand_seed_handles: [], competitors: ["Other test retailer"], timezone: "America/Mexico_City", status: "active"
+    })
+  }));
+  assert.equal(brandResponse.status, 201);
+  const brand = await brandResponse.json() as { signal_workspace: { id: string } };
+  const actor = { id: operatorId, userType: "noisia_internal", organizationId: null };
+  const workspace = await resolveSignalWorkspaceForUser(actor, { workspaceId: brand.signal_workspace.id });
+  assert.ok(workspace);
+  const context = { workspace, actor, access: "manual-import" as const };
+
+  // What Searches leaves behind: a connector with no rights yet and a draft plan with no category. Neither can be
+  // finished from Searches, and before this the import setup refused to go on because the draft existed.
+  const connector = await createWorkspaceConnectorSourceProductV1({ ...context, queryable: pool, idempotencyKey: randomUUID(), input: {
+    contract_version: "signal-data-source-connector-v1", name: "Connector made on Searches", provider: "sentione",
+    source_type: "social-listening", connection_method: "manual-csv" } });
+  const begun = await reconcileSignalAcquisitionPlanDraftV1({ ...context, queryable: pool, idempotencyKey: randomUUID(), expectedCurrentVersion: null, expectedBrandOsRevision: null });
+  assert.equal(begun.state, "draft");
+  assert.equal(begun.readiness.ready_to_promote, false);
+
+  const input = validateWorkspaceManualImportSetupInputV1({
+    contract_version: WORKSPACE_MANUAL_IMPORT_SETUP_VERSION, provider: "sentione", source_name: "My exported conversations", category_name: "Retail",
+    rights: { storage_and_analysis: true, external_ai_processing: false, retention_until: null }
+  });
+  const prepared = await prepareWorkspaceManualImportInTransactionV1({ ...context, input, idempotencyKey: randomUUID() });
+  assert.equal(prepared.ready_for_import, true);
+  assert.equal(prepared.source_key, connector.source_key, "the connector made on Searches is the source: no second one is created");
+  const sources = await pool.query<{ count: number }>(
+    "SELECT count(*)::int count FROM data_sources WHERE workspace_id=$1::uuid AND source_contract_version='signal-data-source-connector-v1'", [workspace.id]);
+  assert.equal(sources.rows[0]!.count, 1);
+  const plan = await loadSignalAcquisitionPlanV1({ ...context, queryable: pool });
+  assert.equal(plan.state, "current");
+  assert.equal(plan.draft_plan, null);
+  // A refusal says what blocks the plan, in the plan's own codes.
+  assert.deepEqual(new WorkspaceManualImportSetupError("acquisition_setup_blocked", 409, ["query_review_required:slot"]).blockers, ["query_review_required:slot"]);
+});

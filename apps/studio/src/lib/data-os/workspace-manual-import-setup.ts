@@ -38,7 +38,8 @@ type Context = {
 };
 
 export class WorkspaceManualImportSetupError extends Error {
-  constructor(public readonly code: string, public readonly status = 409) { super(code); }
+  /** `blockers` says what still keeps the plan from receiving files, in the plan's own codes, so the screen can tell. */
+  constructor(public readonly code: string, public readonly status = 409, public readonly blockers: readonly string[] = []) { super(code); }
 }
 
 export async function loadWorkspaceManualImportSetupV1(args: Context) {
@@ -146,7 +147,16 @@ export async function prepareWorkspaceManualImportV1(args: Context & {
       action: "upsert-identity", entity_type: "category", canonical_name: args.input.category_name, external_id: null
     } });
   }
-  const source = await createWorkspaceConnectorSourceProductV1({
+  // Someone who set up their searches first already has a draft plan and, with it, the connector those searches
+  // use. That connector is this setup's source: its rights are recorded on it, instead of on a second source that no
+  // search of the plan uses. With none, or with several to choose from, the source is created as named here.
+  const before = await loadSignalAcquisitionPlanV1(args);
+  const made = before.state !== "current" && before.draft_plan ? await args.queryable.query<{ source_key: string }>(`
+    SELECT source_key FROM data_sources
+    WHERE workspace_id=$1::uuid AND source_contract_version='signal-data-source-connector-v1'
+      AND provider=$2 AND connection_method='manual-csv' AND status='active' FOR UPDATE
+  `, [args.workspace.id, args.input.provider]) : { rows: [] };
+  const source: { source_key: string } = made.rows.length === 1 ? made.rows[0]! : await createWorkspaceConnectorSourceProductV1({
     ...args, idempotencyKey: stepKey("connector"), input: {
       contract_version: "signal-data-source-connector-v1", name: args.input.source_name,
       provider: args.input.provider, source_type: "social-listening", connection_method: "manual-csv"
@@ -189,18 +199,27 @@ export async function prepareWorkspaceManualImportV1(args: Context & {
   await activateSignalDataGovernanceObjectV1({ queryable: args.queryable, workspaceId: args.workspace.id,
     actor: args.actor, access: args.access, objectKind: "provenance-binding", objectId: binding.binding_id, idempotencyKey: stepKey("activate-binding") });
 
-  const current = await loadSignalAcquisitionPlanV1(args);
-  if (current.state !== "current") {
-    // An unrelated, manually edited draft is not silently promoted by importing.
-    if (current.draft_plan) throw new WorkspaceManualImportSetupError("existing_acquisition_draft_requires_resolution");
-    const reconciled = await reconcileSignalAcquisitionPlanDraftV1({ ...args, idempotencyKey: stepKey("plan"),
-      expectedCurrentVersion: current.current_plan?.version ?? null, expectedBrandOsRevision: null });
-    const draft = reconciled.draft_plan;
-    if (!draft || !reconciled.readiness.ready_to_promote) throw new WorkspaceManualImportSetupError("acquisition_setup_blocked");
+  let plan = await loadSignalAcquisitionPlanV1(args);
+  if (plan.state !== "current") {
+    // A draft that someone began on Searches is finished here, not refused: this setup has just given it its
+    // category and its source's rights, which nothing else in the product gives. A draft that is not ready yet, or no
+    // draft at all, is brought up to date with the brand first. It becomes the plan only if nothing blocks it, and
+    // whatever still does is told to the person: a refusal that only says "retry" leaves them with no way out.
+    const began = Boolean(plan.draft_plan);
+    if (!plan.draft_plan || !plan.readiness.ready_to_promote) {
+      plan = await reconcileSignalAcquisitionPlanDraftV1({ ...args, idempotencyKey: stepKey("plan"),
+        expectedCurrentVersion: plan.current_plan?.version ?? null, expectedBrandOsRevision: null });
+    }
+    const draft = plan.draft_plan;
+    if (!draft || !plan.readiness.ready_to_promote) {
+      throw new WorkspaceManualImportSetupError("acquisition_setup_blocked", 409, plan.readiness.blockers);
+    }
     const clock = await args.queryable.query<{ now: string }>("SELECT clock_timestamp()::text AS now");
     await promoteSignalAcquisitionPlanV1({ ...args, idempotencyKey: stepKey("activate-plan"),
       expectedDraftVersion: draft.version, expectedDraftRevision: draft.draft_revision, expectedDraftDigest: draft.draft_digest,
-      effectiveFrom: clock.rows[0]!.now, evidence: "Manual CSV setup: current Brand OS identities define capture slots; query evidence remains unavailable and no semantic attribution is granted."
+      effectiveFrom: clock.rows[0]!.now, evidence: began
+        ? "Manual CSV setup: the draft the team prepared on Searches becomes the plan as it stands, with the queries a person reviewed; no semantic attribution is granted."
+        : "Manual CSV setup: current Brand OS identities define capture slots; query evidence remains unavailable and no semantic attribution is granted."
     });
   }
   const result = { ...await loadWorkspaceManualImportSetupV1(args), source_key: source.source_key };
