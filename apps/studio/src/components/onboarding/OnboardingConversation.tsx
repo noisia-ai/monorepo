@@ -11,7 +11,7 @@ import {
 import { COUNTRY_CATALOG, COUNTRY_OPTIONS } from "@/lib/country-catalog";
 import { INDUSTRY_OPTIONS, INDUSTRY_SEARCH_ALIASES, subindustriesForIndustry } from "@/lib/industry-catalog";
 import { appBrandPath, isAppBrandSlug } from "@/lib/navigation/app-navigation";
-import { emptyOnboardingView, foldOnboardingEvents, type OnboardingFormItem, type OnboardingStepItem } from "@/lib/onboarding/conversation-view";
+import { emptyOnboardingView, foldOnboardingEvents, type OnboardingFormItem, type OnboardingItem, type OnboardingStepItem } from "@/lib/onboarding/conversation-view";
 import { ONBOARDING_BRAND_FIELDS, type OnboardingField } from "@/lib/onboarding/field-catalog";
 
 /**
@@ -62,6 +62,33 @@ const proposed = (form: OnboardingFormItem, sheet: BrandOnboardingConversationV1
   Math.max(0, ...form.fields.map(key => { const entry = sheet[key]; return entry && entry.source !== "person" ? entry.seq : 0; }));
 const STEP_STATES: Record<string, UiStepState> = { started: "working", progress: "working", completed: "done", failed: "failed", unknown: "failed", paused: "paused" };
 
+// Present a turn as a single evolving card. The event log remains intact:
+// retries, budget pauses, forms, failures and brand creation have their own identity.
+function turnItems(items:readonly OnboardingItem[],title:(step:OnboardingStepItem)=>string){
+  const visible:OnboardingItem[]=[];
+  let group:OnboardingStepItem[]=[];
+  function flush(){
+    if(!group.length)return;
+    const last=group[group.length-1]!;
+    const active=group.find(step=>step.state!=="completed");
+    const lead=active??group.find(step=>step.tool==="research")??last;
+    const notes=new Set(group.flatMap(step=>[
+      ...(step.state==="completed" && step.tool!=="estimate" && title(step)!==title(lead)?[title(step)]:[]),
+      ...step.notes
+    ]));
+    visible.push({...lead,step_id:group[0]!.step_id,notes:[...notes],updated_at:last.updated_at});
+    group=[];
+  }
+  for(const item of items){
+    if(item.type==="step" && !item.brand && ["research","prepare","read_material","estimate"].includes(item.tool)
+        && ["started","progress","completed"].includes(item.state)){
+      group.push(item);
+    }else{flush();visible.push(item);}
+  }
+  flush();
+  return visible;
+}
+
 export function OnboardingConversation({ agent = false, initial, organizationNames = [] }: {
   agent?: boolean;
   initial: { conversation: BrandOnboardingConversationV1; events: BrandOnboardingEventV1[] };
@@ -107,7 +134,9 @@ export function OnboardingConversation({ agent = false, initial, organizationNam
   }, [base, take, view.last_seq]);
 
   const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
+  const [sentAfter, markSent]=useState<number|null>(null);
+  const sending=sentAfter!==null;
+  const setSending=(pending:boolean)=>markSent(pending?view.last_seq:null);
   // What a person typed into each card, kept here so that a card drawn again with the agent's new proposals still has it.
   const typed = useRef<Record<string, Values>>({});
   // With the agent, the first thing a person says is the brand's public name.
@@ -139,7 +168,7 @@ export function OnboardingConversation({ agent = false, initial, organizationNam
 
   const chat = <UiStack as="section" label={t("Onboarding.chatLabel")}>
     <UiMessage author="agent" name={t("Onboarding.agentName")}>{t(agent ? "Onboarding.askName" : "Onboarding.intro")}</UiMessage>
-    {view.items.map((item, index) => item.type === "form"
+    {turnItems(view.items,stepTitle).map((item, index) => item.type === "form"
       ? item.state === "pending" && !closed
         ? <FormCard key={`${item.form_id}:${proposed(item, conversation.sheet)}`} act={act} base={base} conversation={conversation} form={item} organizationNames={organizationNames} named={index > 0}
             publicName={publicName} typed={typed.current[item.form_id]} onTyped={values => { typed.current[item.form_id] = values; }} />
@@ -147,7 +176,7 @@ export function OnboardingConversation({ agent = false, initial, organizationNam
       : item.type === "step" ? <UiStep key={item.step_id} state={STEP_STATES[item.state] ?? "working"} title={stepTitle(item)} notes={item.notes} />
       : item.type === "message" ? <UiMessage key={item.seq} author={item.author === "person" ? "person" : "agent"} name={item.author === "person" ? undefined : t("Onboarding.agentName")}>{item.text}</UiMessage>
       : null)}
-    {sending && !view.items.some(item => item.type === "step" && item.state === "started")
+    {sentAfter!==null && !view.items.some(item => item.type === "step" && item.seq>sentAfter)
       ? <UiStep state="working" title={t("Onboarding.steps.prepare.started")} /> : null}
     {pause && !closed && !created ? <UiButton busy={sending} disabled={sending} onClick={async()=>{
       setSending(true);
