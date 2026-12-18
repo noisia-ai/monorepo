@@ -134,7 +134,8 @@ export async function session(browser, origin, width, role, run, output) {
   page.on("console", (m) => {
     if(deniedDocument?.status===404 && m.location().url===deniedDocument.url &&
       /^Failed to load resource:.*\b404\b/iu.test(m.text()))return;
-    if (m.type() === "error") errors.push("console error");
+    // Say what failed: without the address and the text, a red run only says that something did.
+    if (m.type() === "error") errors.push(`console error: ${m.text().slice(0, 160)} (${new URL(m.location().url || page.url()).pathname})`);
   });
   const press = async (locator) => {
     await locator.waitFor();
