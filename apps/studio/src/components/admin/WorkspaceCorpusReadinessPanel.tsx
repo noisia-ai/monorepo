@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { UiButton } from "../ui/UiButton";
 import { UiTag, UiChipRow } from "../ui/UiTag";
-import { UiSkeleton } from "../ui/UiEmpty";
 import { UiMetric, UiMetrics } from "../ui/UiMetric";
 import { UiProperties, UiProperty, UiSheet, UiSection, UiDisclosure, UiStack } from "../ui/UiSheet";
 import type { SignalWorkspaceCorpusReadinessV1 } from "@noisia/db";
@@ -130,7 +129,8 @@ export function WorkspaceCorpusReadinessPanel({
                   <UiMetric
                     key={key}
                     label={t(`counts.${key}`)}
-                    value={counts ? number(counts[key]) : "—"}
+                    loading={!counts}
+                    value={counts ? number(counts[key]) : null}
                     base={t("countsHelp")}
                     sharedBase
                   />
@@ -139,10 +139,7 @@ export function WorkspaceCorpusReadinessPanel({
             </UiMetrics>
           ) : null}
           {loading && !data ? (
-            <UiStack gap={showProcessingControls ? 5 : 3}>
-              <p>{t("countsHelp")}</p>
-              <UiSkeleton label={t("loading")} lines={showProcessingControls ? 7 : 1} />
-            </UiStack>
+            <p>{t("countsHelp")}</p>
           ) : null}
           {error ? (
             <div>
@@ -151,20 +148,20 @@ export function WorkspaceCorpusReadinessPanel({
               </p>
             </div>
           ) : null}
-          {data ? (
-            <>
-              <UiStack>
-                <p>{t(data.state === "awaiting_import" ? "empty" : "countsHelp")}</p>
-                {data.reconciliation_errors.length ? <p role="alert">{t("reconciliation")}</p> : null}
-                {showProcessingControls ? (
-                  <WorkspaceCorpusPreparationPanel
-                    canProcess={canProcess}
-                    onAccessDenied={onAccessDenied}
-                    workspaceId={workspaceId}
-                    hasReceivedFiles={data.accepted_files > 0}
-                    receiptObservedAt={data.observed_at}
-                  />
-                ) : null}
+          <UiStack>
+            {data && <p>{t(data.state === "awaiting_import" ? "empty" : "countsHelp")}</p>}
+            {data?.reconciliation_errors.length ? <p role="alert">{t("reconciliation")}</p> : null}
+            {showProcessingControls && error!=="forbidden" ? (
+              <WorkspaceCorpusPreparationPanel
+                key={workspaceId}
+                canProcess={canProcess && Boolean(data)}
+                onAccessDenied={onAccessDenied}
+                workspaceId={workspaceId}
+                hasReceivedFiles={data ? data.accepted_files > 0 : null}
+                receiptObservedAt={data?.observed_at ?? ""}
+              />
+            ) : null}
+            {data ? (
                 <UiDisclosure title={t("details.title")}>
                   <UiProperties>
                     <UiProperty label={t("details.included")}>
@@ -196,9 +193,8 @@ export function WorkspaceCorpusReadinessPanel({
                     </UiProperty>
                   </UiProperties>
                 </UiDisclosure>
-              </UiStack>
-            </>
-          ) : null}
+            ) : null}
+          </UiStack>
         </UiSection>
       </UiSheet>
     </div>

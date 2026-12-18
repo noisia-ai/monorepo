@@ -64,7 +64,7 @@ export function preparationFailureReason(code: string | null) {
   return null;
 }
 
-export function corpusPreparationAction(data: CorpusPreparationView | null, hasReceivedFiles: boolean) {
+export function corpusPreparationAction(data: CorpusPreparationView | null, hasReceivedFiles: boolean | null) {
   if (
     !data?.can_prepare ||
     !hasReceivedFiles ||
@@ -91,7 +91,7 @@ export function WorkspaceCorpusPreparationPanel({
   onAccessDenied,
 }: {
   workspaceId: string;
-  hasReceivedFiles: boolean;
+  hasReceivedFiles: boolean | null;
   receiptObservedAt: string;
   initial?: CorpusPreparationView | null;
   canProcess?: boolean;
@@ -202,7 +202,7 @@ export function WorkspaceCorpusPreparationPanel({
   }, [isActive, read]);
 
   async function prepare() {
-    if (mutation.current || !data || !corpusPreparationAction(data, hasReceivedFiles)) return;
+    if (!canProcess || mutation.current || !data || !corpusPreparationAction(data, hasReceivedFiles)) return;
     const controller = new AbortController();
     mutation.current = controller;
     const currentScope = scope.current;
@@ -254,7 +254,7 @@ export function WorkspaceCorpusPreparationPanel({
   const failed = run?.status === "failed";
   const failureReason = preparationFailureReason(run?.error_code ?? null);
   const requestReason = preparationFailureReason(requestFailure);
-  const state = !hasReceivedFiles
+  const state = hasReceivedFiles===false
     ? "awaiting_import"
     : isActive
       ? active.status
@@ -266,20 +266,20 @@ export function WorkspaceCorpusPreparationPanel({
             ? "outdated"
             : "pending";
   const number = (value: number) => formatAdminNumber(value, locale);
-  const action = corpusPreparationAction(data, hasReceivedFiles);
+  const action = canProcess ? corpusPreparationAction(data, hasReceivedFiles) : null;
 
   return (
     <section aria-busy={reading || submitting} aria-label={t("title")}>
       <UiStack>
         <UiChipRow>
           <strong>{t("title")}</strong>
-          {data ? (
+          {data && (hasReceivedFiles!==null || run) ? (
             <UiTag tone={failed || error ? "warning" : "neutral"}>
               {t(error ? "lastKnown" : `states.${state}`)}
             </UiTag>
           ) : null}
         </UiChipRow>
-        {!data && reading ? <UiSkeleton label={t("loading")} lines={1} /> : null}
+        {(!data && reading) || (data && !run && hasReceivedFiles===null && !error) ? <UiSkeleton label={t("loading")} lines={1} /> : null}
         {error ? (
           <p role="alert">
             {t(
@@ -289,7 +289,7 @@ export function WorkspaceCorpusPreparationPanel({
             )}
           </p>
         ) : null}
-        {data ? (
+        {data && (hasReceivedFiles!==null || run) ? (
           <>
             <p>
               {t(
