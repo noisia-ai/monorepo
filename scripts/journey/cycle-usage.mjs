@@ -16,6 +16,31 @@ export async function cycleUsage(db, scope) {
   const cycle = { id: randomUUID(), lease_token: randomUUID() },
     round = { id: randomUUID() };
   try {
+    // Exercise the installed trigger function with an isolated study and real workspace.
+    await c.query("BEGIN");
+    try {
+      const id=randomUUID();
+      await c.query(`CREATE TEMP TABLE signal_studies(
+          id uuid, workspace_id uuid, requested_by_user_id uuid, status text, error_code text,
+          receipt jsonb, state jsonb, spent_micro_usd bigint
+        ) ON COMMIT DROP;
+        CREATE TRIGGER usage_study AFTER UPDATE ON pg_temp.signal_studies
+        FOR EACH ROW EXECUTE FUNCTION public.record_noisia_usage()`);
+      await c.query(`INSERT INTO pg_temp.signal_studies VALUES
+        ($1,$2,$3,'running',NULL,'{"step_baseline":0,"step_estimate":80000}','{"answers":{}}',0)`,
+        [id,scope.workspace,scope.actor]);
+      await c.query(`UPDATE pg_temp.signal_studies SET status='cap_reached';
+        UPDATE pg_temp.signal_studies SET status='running',spent_micro_usd=10000;
+        UPDATE pg_temp.signal_studies SET spent_micro_usd=30000`);
+      const {rows}=await c.query(`SELECT actual_cents::int AS amount,estimated_cents::int AS estimate,paused
+        FROM public.noisia_usage_events WHERE session_digest=sha256(convert_to('signal_studies:'||$1,'UTF8'))
+        ORDER BY actual_cents`,[id]);
+      assert.deepEqual(rows,[
+        {amount:0,estimate:null,paused:true},
+        {amount:1,estimate:8,paused:false},
+        {amount:2,estimate:null,paused:false}
+      ]);
+    } finally { await c.query("ROLLBACK"); }
     await c.query("BEGIN");
     try {
       await c.query(`INSERT INTO signal_listening_cycles

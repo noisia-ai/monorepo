@@ -15,8 +15,9 @@ const event=z.object({
 
 // Never spread a row, input or provider payload into an analytics event.
 export function usageEvent(row:Usage) {
-  return {event:"agent_spend",distinctId:row.actor_id === null ? "system:motor" : id.parse(row.actor_id),uuid:id.parse(row.id),
-    timestamp:row.observed_at,properties:{...event.parse(row),$process_person_profile:false}};
+  const properties=event.parse(row);
+  return {event:"agent_spend",distinctId:row.actor_id === null ? `system:${properties.feature}` : id.parse(row.actor_id),uuid:id.parse(row.id),
+    timestamp:row.observed_at,properties:{...properties,$process_person_profile:false}};
 }
 
 type Destination=Pick<PostHog,"captureImmediate">;
@@ -51,11 +52,18 @@ export function usageDestination(key:string,host:string,transport:typeof fetch=f
 
 type Database = Parameters<typeof leaseUsage>[0];
 
+// Keep all rows (even sent events) for unfinished runs. Resumption subtracts
+// settled deltas from this outbox. Removing one would charge the delta twice.
 // Each process leases its own batch. Await shutdown before closing the pool.
 export function startUsageDelivery(db: Database, env: NodeJS.ProcessEnv = process.env,
   destination = usageDestination, intervalMs = 30_000) {
   const key = env.POSTHOG_KEY?.trim(), host = env.POSTHOG_HOST?.trim();
-  if (!key || !host) return;
+  if (!key || !host) {
+    console.warn("[usage] delivery disabled, missing " + [
+      !key && "POSTHOG_KEY", !host && "POSTHOG_HOST"
+    ].filter(Boolean).join(", "));
+    return;
+  }
   const sink = destination(key, host);
   let running: Promise<void> | undefined;
   const tick = () => {

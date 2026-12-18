@@ -369,3 +369,11 @@ test("an expired proposal cannot give a bare yes a processing target", async()=>
   assert.equal(result.decision?.action,"none");
   assert.equal(studyIntent("sí",{op:"componer",accion:"escribir"},1,false,result.decision),false);
 });
+
+test("the interpreter receives an explicit null for a missing or empty offer", async () => {
+  const { decisionBody } = await import("./study-intent");
+  for (const offered of [undefined, "", "  ", "escribir"]) {
+    const request = decisionBody("Sí", {offered});
+    assert.equal(JSON.parse(request.messages[0]!.content).offered, offered === "escribir" ? offered : null);
+  }
+});
