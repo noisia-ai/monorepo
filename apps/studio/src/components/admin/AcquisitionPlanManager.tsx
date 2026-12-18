@@ -920,13 +920,13 @@ export function AcquisitionPlanManager({
         const pending=group.filter(r=>!r.version&&!r.capture?.query);
         const prepared=group.filter(r=>r.version||r.capture?.query);
         return <UiSheet key={scope}><UiSection title={spaces(scope)}>
-          {prepared.length?<UiTable label={spaces(scope)} columns={["space","query","channel","period","state"].map(k=>({label:spaces(k),summary:k==="state",flexible:k==="query",detail:["query","channel","period"].includes(k)}))}
+          {prepared.length?<UiTable label={spaces(scope)} columns={["space","query","channel","period","state"].map(k=>({label:spaces(k),summary:k==="state",detail:["query","channel","period"].includes(k)}))}
             rows={prepared.map(row=>{
               const {entry,version,capture,source,status,count}=row;
               const period=version?.default_period;
-              const text=capture?.query;
+              const revision=version?.version??capture?.version;
               return {key:entry.slotKey,onOpen:()=>openHistory(entry),cells:[
-                entry.label,text && text.length>66?text.slice(0,65)+"…":text||"—",
+                entry.label,revision?spaces("version",{version:revision}):"—",
                 <UiChipRow key="source"><SignalSourceIcon platform={source?.provider??null}/>{source?.name??"CSV"}</UiChipRow>,
                 period?date(period.start)+" – "+date(period.end):"—",
                 <UiTag key="state">{spaces("states."+status)}{status==="data"?" · "+count.toLocaleString(locale):status==="running"&&capture?.page?" · "+spaces("pages",{count:capture.page}):""}</UiTag>]};
