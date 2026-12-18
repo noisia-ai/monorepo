@@ -1377,9 +1377,6 @@
 }
 @media (min-width: 980px) {
   .ui-table__row td { width: 1%; white-space: nowrap; }
-  .ui-table__row td[data-flexible] { width: 32%; white-space: normal; overflow-wrap: anywhere; }
-  .ui-table__row td[data-flexible] > div { max-width: var(--ui-layout-detail); }
-  .ui-table__row:has(td[data-flexible]) td .ui-button { overflow-wrap: normal; white-space: nowrap; }
   .ui-table thead th { overflow-wrap: normal; }
   .ui-panel .ui-choice__list, .ui-choice__list[data-replace] { position: static; }
 }
