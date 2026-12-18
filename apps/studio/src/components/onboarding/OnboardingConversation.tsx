@@ -57,6 +57,9 @@ const answered = (field: OnboardingField, value: BrandOnboardingSheetValueV1 | u
   const text = asText(value).trim();
   return text.length > 140 ? `${text.slice(0, 139).trimEnd()}…` : text;
 };
+/** The last thing anyone but the person put on a card's fields. When it moves, the card is drawn again with it. */
+const proposed = (form: OnboardingFormItem, sheet: BrandOnboardingConversationV1["sheet"]) =>
+  Math.max(0, ...form.fields.map(key => { const entry = sheet[key]; return entry && entry.source !== "person" ? entry.seq : 0; }));
 const STEP_STATES: Record<string, UiStepState> = { started: "working", progress: "working", completed: "done", failed: "failed", unknown: "failed", paused: "paused" };
 
 export function OnboardingConversation({ agent = false, initial, organizationNames = [] }: {
@@ -105,6 +108,11 @@ export function OnboardingConversation({ agent = false, initial, organizationNam
 
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  // What a person typed into each card, kept here so that a card drawn again with the agent's new proposals still has it.
+  const typed = useRef<Record<string, Values>>({});
+  // With the agent, the first thing a person says is the brand's public name.
+  const firstSaid = agent ? view.items.find(item => item.type === "message" && item.author === "person") : undefined;
+  const publicName = firstSaid?.type === "message" && firstSaid.text.length <= 160 ? firstSaid.text : undefined;
   useEffect(() => {
     if (!sending) return;
     const timer = setInterval(async () => {
@@ -133,7 +141,8 @@ export function OnboardingConversation({ agent = false, initial, organizationNam
     <UiMessage author="agent" name={t("Onboarding.agentName")}>{t(agent ? "Onboarding.askName" : "Onboarding.intro")}</UiMessage>
     {view.items.map((item, index) => item.type === "form"
       ? item.state === "pending" && !closed
-        ? <FormCard key={item.form_id} act={act} base={base} conversation={conversation} form={item} organizationNames={organizationNames} named={index > 0} />
+        ? <FormCard key={`${item.form_id}:${proposed(item, conversation.sheet)}`} act={act} base={base} conversation={conversation} form={item} organizationNames={organizationNames} named={index > 0}
+            publicName={publicName} typed={typed.current[item.form_id]} onTyped={values => { typed.current[item.form_id] = values; }} />
         : <SentCard key={item.form_id} form={item} sheet={conversation.sheet} />
       : item.type === "step" ? <UiStep key={item.step_id} state={STEP_STATES[item.state] ?? "working"} title={stepTitle(item)} notes={item.notes} />
       : item.type === "message" ? <UiMessage key={item.seq} author={item.author === "person" ? "person" : "agent"} name={item.author === "person" ? undefined : t("Onboarding.agentName")}>{item.text}</UiMessage>
@@ -145,7 +154,9 @@ export function OnboardingConversation({ agent = false, initial, organizationNam
       try { await act({type:"continue_budget",step_id:pause.step_id}); }
       finally { setSending(false); }
     }}>{t("Onboarding.continueBudget")}</UiButton> : null}
-    {!pause && !sending && !created && !closed && !pending && (agent || !view.items.length) ? <form onSubmit={async event => {
+    {/* The agent asks and offers a card in the same turn: the person may answer in words instead of filling the
+        card, so the reply stays below it. Once the brand exists the agent no longer answers, and the reply goes. */}
+    {!pause && !sending && !created && !closed && (agent || !view.items.length) ? <form onSubmit={async event => {
       event.preventDefault();
       if (sending || !text.trim()) return;
       setSending(true);
@@ -153,8 +164,12 @@ export function OnboardingConversation({ agent = false, initial, organizationNam
       finally { setSending(false); }
     }}>
       <UiStack>
-        <UiField label={t(view.items.length ? "Onboarding.reply" : "Onboarding.publicName")} htmlFor="onboarding-reply">
-          <UiTextInput id="onboarding-reply" name="message" value={text} onChange={setText} disabled={sending} maxLength={view.items.length ? 4000 : 120} />
+        <UiField label={t(view.items.length ? "Onboarding.reply" : "Onboarding.publicName")} htmlFor="onboarding-reply"
+          hint={pending ? t("Onboarding.replyBesideCard") : undefined}>
+          {/* A name is one line; a reply can be the notes of a call. */}
+          {view.items.length
+            ? <UiTextArea id="onboarding-reply" name="message" rows={3} value={text} onChange={setText} disabled={sending} maxLength={4000} />
+            : <UiTextInput id="onboarding-reply" name="message" value={text} onChange={setText} disabled={sending} maxLength={120} />}
         </UiField>
         <UiButton type="submit" variant="primary" busy={sending} disabled={!text.trim()}>{t("Onboarding.sendMessage")}</UiButton>
       </UiStack>
@@ -212,18 +227,23 @@ function FieldInput({ field, value, values, onChange, organizationNames, disable
 }
 
 /** A card the conversation asked for and nobody sent yet. What is typed into it is kept as it is typed. */
-function FormCard({ act, base, conversation, form, organizationNames, named }: {
+function FormCard({ act, base, conversation, form, organizationNames, named, publicName, typed, onTyped }: {
   act: Act; base: string; conversation: BrandOnboardingConversationV1; form: OnboardingFormItem; organizationNames: readonly string[];
   /** Whether the agent is named again above its question: it is, when a person spoke since it last did. */
   named: boolean;
+  /** The name the person gave to research: the brand's name, until they write another. */
+  publicName?: string;
+  /** What the person typed into this card before it was drawn again, and where to keep what they type now. */
+  typed?: Values; onTyped?: (values: Values) => void;
 }) {
   const t = useTranslations();
   // The fields this page knows how to draw. Choosing an organization that exists is offered inside its name's field.
   const fields = useMemo(() => form.fields.flatMap(key => { const field = fieldOf(key); return field && asked(field) ? [field] : []; }), [form.fields]);
-  const [values, setValues] = useState<Values>(() => {
-    const typed = conversation.form_drafts[form.form_id] ?? {};
-    return Object.fromEntries(fields.map(field => [field.key, (field.key in typed ? typed[field.key] : conversation.sheet[field.key]?.value ?? null) as BrandOnboardingSheetValueV1]));
-  });
+  // Only what the person typed is theirs: everything else on the card is the sheet as it stands, so a proposal the
+  // agent makes after a reply reaches the card and never replaces a field the person wrote.
+  const [mine, setMine] = useState<Values>(() => typed ?? (conversation.form_drafts[form.form_id] as Values | undefined) ?? {});
+  const [values, setValues] = useState<Values>(() => Object.fromEntries(fields.map(field => [field.key, (field.key in mine ? mine[field.key]
+    : conversation.sheet[field.key]?.value ?? (field.key === "name" ? publicName ?? null : null)) as BrandOnboardingSheetValueV1])));
   // An optional field is offered as a chip; it is open once a person asks for it, or when it already has something.
   const [opened, setOpened] = useState<string[]>(() => fields.filter(field => optional(field) && field.key !== "timezone" && filled(values[field.key])).map(field => field.key));
   const [issues, setIssues] = useState<Issue[]>([]);
@@ -236,12 +256,14 @@ function FormCard({ act, base, conversation, form, organizationNames, named }: {
   }, [fields]);
   useEffect(() => () => { if (saved.current) clearTimeout(saved.current); }, []);
   const change = (key: string, value: BrandOnboardingSheetValueV1) => {
-    const next = { ...values, [key]: value };
+    const next = { ...values, [key]: value }, kept = { ...mine, [key]: value };
     setValues(next);
+    setMine(kept);
+    onTyped?.(kept);
     setIssues(current => current.filter(issue => issue.key !== key));
     if (saved.current) clearTimeout(saved.current);
     saved.current = setTimeout(() => { void fetch(`${base}/drafts`, { method: "PUT", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ form_id: form.form_id, values: next }) }).catch(() => undefined); }, 700);
+      body: JSON.stringify({ form_id: form.form_id, values: kept }) }).catch(() => undefined); }, 700);
   };
   const send = async (event: React.FormEvent) => {
     event.preventDefault();

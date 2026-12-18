@@ -6686,6 +6686,7 @@
     "askName": "Which brand would you like to add?",
     "publicName": "Public name to research",
     "reply": "Your reply",
+    "replyBesideCard": "Answer in your own words or fill in the card: either works.",
     "sendMessage": "Send",
     "openExisting": "Open brand",
     "fields": {

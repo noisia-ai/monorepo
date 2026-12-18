@@ -6686,6 +6686,7 @@
     "askName": "¿Qué marca quieres dar de alta?",
     "publicName": "Nombre público para investigar",
     "reply": "Tu respuesta",
+    "replyBesideCard": "Contesta con tus palabras o llena la tarjeta: las dos formas sirven.",
     "sendMessage": "Enviar",
     "openExisting": "Abrir marca",
     "fields": {

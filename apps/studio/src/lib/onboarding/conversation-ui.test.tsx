@@ -295,3 +295,43 @@ for (const [locale, notice, label] of [
     } finally { await page.close(); }
   });
 }
+
+test("with the agent, a person answers in words while a card is open, and the card takes what the agent then proposes", async () => {
+  // The agent asked a question and offered the card in the same turn: the card is waiting.
+  const asked = [event(1, "person", "message", { text: "Synthetic Fryers" }), event(2, "agent", "message", { text: "Which markets does it cover?" }),
+    event(3, "system", "form", { form_id: "identity", fields: ["name", "display_name", "organization_name", "organization_id", "slug", "countries", "industry", "industry_sub", "timezone"] })];
+  answers(() => Response.json({ data: { conversation: conversation({ last_seq: 6, sheet: { countries: { value: ["MX"], source: "agent", seq: 5 }, industry: { value: "Retail", source: "agent", seq: 5 } } }),
+    events: [event(4, "person", "message", { text: "Mexico. These are the notes of the call." }), event(6, "agent", "message", { text: "Noted: Mexico." })], replayed: false, form_already_sent: false } }));
+  const page = await mount(createElement(OnboardingConversation, { agent: true, initial: { conversation: conversation({ last_seq: 3 }), events: asked } }));
+  try {
+    // The name given to research is the brand's name until the person writes another.
+    assert.equal(named(page.element, "onboarding-name")?.value, "Synthetic Fryers");
+    // The reply is under the card, with room for the notes of a call, and says both ways work.
+    const reply = page.element.querySelector("textarea[name=message]");
+    assert.ok(reply, "the agent can be answered while its card is open");
+    assert.equal(reply.getAttribute("maxlength"), "4000");
+    assert.ok(reply.compareDocumentPosition(page.element.querySelector('form[aria-label="Who the brand is"]')!) & 2, "the reply comes after the card");
+    assert.match(page.text(), /Answer in your own words or fill in the card: either works\./u);
+
+    // The person corrects the name on the card and then answers in words.
+    await type(named(page.element, "onboarding-name"), "Synthetic Fryers MX");
+    await type(reply, "Mexico. These are the notes of the call.");
+    await submit(reply.closest("form"));
+    const sent = calls.find(call => call.url.endsWith("/actions") && call.body?.type === "message");
+    assert.equal(sent?.body?.text, "Mexico. These are the notes of the call.");
+
+    // The card now carries what the agent proposed from that answer, and still what the person typed.
+    assert.equal(named(page.element, "onboarding-countries")?.value, "MX");
+    assert.equal(named(page.element, "onboarding-industry")?.value, "Retail");
+    assert.equal(named(page.element, "onboarding-name")?.value, "Synthetic Fryers MX");
+    assert.match(page.text(), /Noted: Mexico\./u);
+    assert.ok(page.element.querySelector("textarea[name=message]"), "and the agent can be answered again");
+  } finally { await page.close(); }
+});
+
+test("without the agent the cards are the whole conversation: nothing asks for a reply once a card is open", async () => {
+  const page = await mount(createElement(OnboardingConversation, { initial: { conversation: conversation(), events: [identity] } }));
+  try {
+    assert.equal(page.element.querySelector("[name=message]"), null);
+  } finally { await page.close(); }
+});
