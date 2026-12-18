@@ -25,9 +25,7 @@ test("pre-promotion SQL passes on migrated PG17 and detects schema and grant dri
       service: routines.filter(r => r.effective_roles.includes("service_role")).length,
       exposed: baseline.filter(r => r.reason === "function_execute").length
     }));
-    const installed = (await client.query("SELECT to_regrole('noisia_agent_reader') IS NOT NULL AS ready")).rows[0].ready;
-    assert.deepEqual(baseline,
-      installed ? [] : [{ reason: "reader_missing", principal: "noisia_agent_reader", object_name: "agent_read" }]);
+    assert.deepEqual(baseline, [], "verify-public-schema.sql must report no findings, including the 0316 reader");
     await client.query("ROLLBACK");
     // Negative controls exist only in this local CI transaction.
     await client.query("BEGIN");
@@ -47,7 +45,6 @@ test("pre-promotion SQL passes on migrated PG17 and detects schema and grant dri
     }
     assert.equal((await client.query("SELECT public.release_fn_probe(42) AS result")).rows[0].result, 42);
     await client.query("GRANT EXECUTE ON FUNCTION public.release_fn_probe() TO PUBLIC");
-    if (!installed) await client.query("CREATE ROLE noisia_agent_reader NOLOGIN NOINHERIT");
     await client.query("GRANT USAGE ON SCHEMA public TO noisia_agent_reader");
     await client.query("GRANT UPDATE(id) ON public.release_acl_probe TO noisia_agent_reader");
     const findings = (await client.query(sql)).rows;

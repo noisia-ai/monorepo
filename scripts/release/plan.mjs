@@ -39,6 +39,7 @@ export function plan(commit, files, through = "0310") {
 export async function release(input, config, env, deploy) {
   check(config.target === undefined || config.target === target);
   if (!config.execute) return input;
+  check(!input.simulated);
   check(config.target === target && env.RELEASE_TARGET === target && input.target === target);
   check(input.commit === env.RELEASE_SHA && input.commit === env.develop &&
     input.through === env.RELEASE_APPLIED_THROUGH && !input.migrationsByAuditor.length);
@@ -69,11 +70,22 @@ async function upload(service, commit) {
     throw new Error("Deployment not verified");
   } finally { rmSync(temp, { recursive: true, force: true }); }
 }
+export function resolvePlan(config, git = args => run("git", args)) {
+  // A simulated ledger cannot authorize an upload.
+  check(!config.execute || (!config.develop && config.through !== "latest"));
+  const commit = git(["rev-parse", config.develop ? "origin/develop" : "HEAD"]);
+  const files = git(["ls-tree", "--name-only", commit + ":infrastructure/db/migrations"]).split("\n");
+  if (config.through !== "latest") return plan(commit, files, config.through);
+  const last = files.filter(name => /^\d{4}_[a-z0-9_-]+\.sql$/i.test(name)).sort().at(-1);
+  check(last && files.filter(name => name.startsWith(last.slice(0, 5)) && name.endsWith(".sql")).length === 1);
+  return { ...plan(commit, files, last.slice(0, 4)), simulated: true, latestFile: last };
+}
+
 cli(import.meta.url, async () => {
-  const config = options({ through: { type: "string" } });
-  const commit = run("git", ["rev-parse", "HEAD"]);
-  const files = run("git", ["ls-tree", "--name-only", commit + ":infrastructure/db/migrations"]).split("\n");
-  const input = plan(commit, files, config.through);
+  const config = options({ through: { type: "string" }, develop: { type: "boolean" } });
+  const input = resolvePlan(config);
   console.log(JSON.stringify(input, null, 2));
-  await release(input, config, { ...process.env, develop: run("git", ["rev-parse", "origin/develop"]) }, upload);
+  if (config.execute) {
+    await release(input, config, { ...process.env, develop: run("git", ["rev-parse", "origin/develop"]) }, upload);
+  } else await release(input, config);
 });
