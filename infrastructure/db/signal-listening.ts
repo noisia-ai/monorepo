@@ -71,7 +71,7 @@ export async function getSignalListeningRunV1(database: Queryable, run_id: strin
 }
 
 /** One worker owns a run at a time. An expired lease means that worker died:
- * its unwritten pages were never recorded, so their roots are still pending. */
+ * unresolved dispatches must be reconciled before another send. */
 export async function claimSignalListeningRunV1(database: Database, run_id?: string): Promise<SignalListeningRunV1 | null> {
   // Each claim is counted in the receipt, so a run that keeps dying is stopped instead of paying for the same pages again.
   return (await database.query<SignalListeningRunV1>(`UPDATE signal_listening_runs SET status='running',lease_token=gen_random_uuid(),
@@ -124,11 +124,27 @@ export async function ensureSignalListeningQuestionsV1(client: Queryable, worksp
   return new Map(rows.map(row => [row.question_digest, Number(row.id)]));
 }
 
+/** A new lease must never replay an ambiguous delivery. Pending markers
+ * disappear only in the transaction that records the corresponding page. */
+export async function markListeningDispatchV1(database: Pick<Database,"query">,
+  run: Pick<SignalListeningRunV1,"id"|"lease_token">, roots: string[]) {
+  const result = await database.query(`WITH owner AS MATERIALIZED (
+    SELECT id,lease_token FROM signal_listening_runs
+    WHERE id=$1 AND lease_token=$2 AND status='running' AND lease_until>now() FOR UPDATE
+  )
+  INSERT INTO signal_listening_dispatches(run_id,root_id,lease_token)
+    SELECT owner.id,root,owner.lease_token FROM owner CROSS JOIN unnest($3::uuid[]) root
+    WHERE NOT EXISTS (SELECT 1 FROM signal_listening_dispatches WHERE run_id=$1 AND lease_token<>$2)
+    ON CONFLICT DO NOTHING`, [run.id,run.lease_token,roots]);
+  if (result.rowCount !== roots.length) fail("listening_delivery_unknown");
+}
+
 /** One page, one transaction: answers, the raw object reference and the run totals
  * move together. A page is identified by the run and its number, so a repeated
  * write after a lost acknowledgement changes nothing. */
 export async function writeSignalListeningPageV1(args: {
   database: Database; run: Pick<SignalListeningRunV1, "id" | "workspace_id" | "lease_token">; page_no: number; model: string;
+  dispatched?: string[];
   questions: SignalListeningAskedQuestionV1[]; answers: SignalListeningAnswerRowV1[];
   raw: { storage_key: string; sha256: string; size_bytes: number } | null;
   roots_done: number; roots_failed: number; input_tokens: number; cost_micro_usd: number;
@@ -139,6 +155,11 @@ export async function writeSignalListeningPageV1(args: {
     const owner = (await client.query<{ spent: number }>(`SELECT spent_micro_usd::float8 spent FROM signal_listening_runs
       WHERE id=$1 AND lease_token=$2 AND status='running' FOR UPDATE`, [args.run.id, args.run.lease_token])).rows[0];
     if (!owner) fail("listening_run_lease_lost");
+    if (args.dispatched?.length) {
+      const removed = await client.query(`DELETE FROM signal_listening_dispatches
+        WHERE run_id=$1 AND lease_token=$2 AND root_id=ANY($3::uuid[])`, [args.run.id,args.run.lease_token,args.dispatched]);
+      if (removed.rowCount !== args.dispatched.length) fail("listening_delivery_unknown");
+    }
     const page = await client.query(`INSERT INTO signal_listening_raw_pages(run_id,page_no,storage_key,sha256,size_bytes,responses,input_tokens)
       VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(run_id,page_no) DO NOTHING`,
       [args.run.id, args.page_no, args.raw?.storage_key ?? "", args.raw?.sha256 ?? `sha256:${"0".repeat(64)}`,

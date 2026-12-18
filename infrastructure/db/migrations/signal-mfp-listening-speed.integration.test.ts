@@ -4,11 +4,14 @@ import { once } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 import test from "node:test";
 import pg from "pg";
-import { studyPackets, type BookSource } from "@noisia/query-engine";
+import { proposeStudyBook, studyPackets, type BookSource } from "@noisia/query-engine";
 import { readListeningPageV1 } from "../signal-listening-configuration";
 import { changedListeningTopicsV1 } from "../signal-listening-cycle";
 import { runListeningStreamV1 } from "../../../services/workers/src/workers/signal-listening-runner";
-import { parallelStudySectionsV1 } from "../../../services/workers/src/workers/signal-study-job";
+import { agentStep, bookWriter, parallelStudySectionsV1 } from "../../../services/workers/src/workers/signal-study-job";
+
+import { markListeningDispatchV1 } from "../signal-listening";
+import type { SignalStudyV1 } from "../signal-study";
 
 const ci = process.env.NOISIA_MFP_PG_CI === "true";
 const workspace = "00000000-0000-4000-8000-000000000001";
@@ -70,6 +73,7 @@ test("P7 | same synthetic pages, topic revisions and classified sections", { ski
       assert.equal(receipt.roots_done,50000);
       return {load:receipt.load_ms,wall:receipt.wall_ms,percent:100*receipt.load_ms/receipt.wall_ms};
     };
+    await db.query("VACUUM ANALYZE signal_listening_answers");
     const before=await measure(false);
     assert.match(index,/INCLUDE \(input_sha, probability, choice\)/);
     await db.query("CREATE INDEX ON signal_listening_answers(workspace_id,root_id,question_id) INCLUDE (input_sha, probability, choice)");
@@ -86,31 +90,60 @@ test("P7 | same synthetic pages, topic revisions and classified sections", { ski
     console.log("P7 cycle",rows.length,revised);
     assert.equal(changed.size,3);
     assert.ok(revised>0 && revised<=10000);
-    await Promise.all([sections(rows,false),sections(rows,true)]);
+    await db.query(`CREATE TEMP TABLE signal_studies(id uuid PRIMARY KEY, lease_token uuid, state jsonb DEFAULT '{}',
+      spent_micro_usd bigint DEFAULT 0, updated_at timestamptz);
+      CREATE TEMP TABLE signal_listening_runs (id uuid PRIMARY KEY, lease_token uuid, status text, lease_until timestamptz);
+      CREATE TEMP TABLE signal_listening_dispatches (LIKE public.signal_listening_dispatches INCLUDING ALL);
+      INSERT INTO signal_listening_runs VALUES ('${map}','${map}','running',now()+interval '1 minute')`);
+    await markListeningDispatchV1(db,{id:map,lease_token:map},[workspace]);
+    await db.query("UPDATE signal_listening_runs SET lease_token=$1",[workspace]);
+    await assert.rejects(markListeningDispatchV1(db,{id:map,lease_token:workspace},[workspace]),/delivery_unknown/);
+    await Promise.all([sections(db,rows,false),sections(db,rows,true)]);
   } finally {await db.end();}
 });
 
-async function sections(rows:BookSource[], parallel:boolean) {
+async function sections(db:pg.Pool,rows:BookSource[],parallel:boolean) {
   const start=performance.now();
+  const id=parallel?map:workspace;
+  const author={model:"claude-sonnet-4-6" as const,max_tokens:4096,instructions:"Read the synthetic group"};
+  const study={id,lease_token:id,state:{},spent_micro_usd:0,cap_micro_usd:10000000,
+    methodology:{author,rules:{min_group:5,dominance_max:0.5},diagnostics:[]}} as unknown as SignalStudyV1;
+  await db.query("INSERT INTO signal_studies(id,lease_token) VALUES ($1,$1)",[id]);
   const packets=studyPackets(rows,100);
-  const receipts=new Set<string>();
-  const send=async (key:string)=>{
-    assert.ok(!receipts.has(key));
-    await sleep(key==="consolidate"?600000:75000);
-    receipts.add(key);
-    return key;
+  const sent=new Set<string>();
+  const agent=async ({payload}:{payload:string})=>{
+    const {task}=JSON.parse(payload);
+    assert.ok(!sent.has(task));
+    sent.add(task);
+    await sleep(task==="consolidate"?600000:75000);
+    return {model:author.model,output:{motives:[]},usage:{input_tokens:100,output_tokens:10}};
   };
-  const write=parallel?parallelStudySectionsV1(packets,send,()=>4,()=>1):send;
-  for(const data of packets){
-    const task="read_"+data.stratum;
-    assert.equal(await write(task,{payload:JSON.stringify({task,data}),system:"",schema:{}}),task);
-  }
-  assert.equal(receipts.size,4);
-  await write("consolidate",{payload:"{}",system:"",schema:{}});
+  await proposeStudyBook(study.methodology,{},packets,parallel?bookWriter(db,study,agent,packets,"book_"):
+    (key,request)=>agentStep({database:db,study,agent,key:"book_"+key,author,...request}));
   const elapsed=Math.round(performance.now()-start);
-  console.log("P7 sections",parallel?"after":"before",elapsed,receipts.size);
+  const stored=(await db.query("SELECT state,spent_micro_usd FROM signal_studies WHERE id=$1",[id])).rows[0];
+  assert.equal(sent.size,5);
+  assert.equal(Number(stored.spent_micro_usd),2250);
+  for(const key of sent) assert.ok(stored.state.answers["book_"+key].output);
+  console.log("P7 sections",parallel?"after":"before",elapsed,sent.size);
   if(parallel) assert.ok(elapsed<=720000);
 }
+
+test("P7 | a failed sibling is attributed to its own section and waits for the rest",async()=>{
+  const packets=["a","b","c"].map(stratum=>({stratum,extracts:[]}));
+  const finished:string[]=[];
+  const write=parallelStudySectionsV1(packets,async key=>{
+    if(key==="read_b") throw Error("study_agent_answer_invalid");
+    await sleep(5);
+    finished.push(key);
+    return key;
+  },()=>3,()=>1);
+  const request=(i:number)=>({payload:JSON.stringify({task:"read_"+packets[i]!.stratum,data:packets[i]}),system:"",schema:{}});
+  assert.equal(await write("read_a",request(0)),"read_a");
+  assert.deepEqual(finished,["read_a","read_c"]);
+  await assert.rejects(write("read_b",request(1)),/answer_invalid/);
+  assert.equal(await write("read_c",request(2)),"read_c");
+});
 
 test("P7 | interrupt a writer after a durable section and resume from its receipt",async()=>{
   const script=`

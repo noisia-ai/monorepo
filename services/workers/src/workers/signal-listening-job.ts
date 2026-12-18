@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import type { Pool } from "pg";
 import {
-  claimSignalListeningRunV1, ensureSignalListeningAnswersCarriedV1, createSignalListeningLegacySourceV1, createSignalListeningDefinitionSourceV1, createSignalCategoryFocusSourceV1, createSignalCategoryFocusCommentsSourceV1, createSignalPositionDirectionSourceV1, createSignalListeningRoundSourceV1, createSignalListeningSourceV1, createSignalStudySourceV1,
+  claimSignalListeningRunV1, markListeningDispatchV1, ensureSignalListeningAnswersCarriedV1, createSignalListeningLegacySourceV1, createSignalListeningDefinitionSourceV1, createSignalCategoryFocusSourceV1, createSignalCategoryFocusCommentsSourceV1, createSignalPositionDirectionSourceV1, createSignalListeningRoundSourceV1, createSignalListeningSourceV1, createSignalStudySourceV1,
   finishSignalListeningRunV1, releaseSignalListeningRunV1,
   renewSignalListeningRunV1, SIGNAL_LISTENING_MAX_CLAIMS_V1, writeSignalListeningPageV1, type SignalListeningRunV1,
 } from "@noisia/db";
@@ -10,7 +10,7 @@ import { mapSignalListeningAnswersV1, signalListeningCostMicroUsdV1, type Signal
 import { createJevAccountRateLimiter, type JevAccountRateLimiter } from "../providers/jev-account-rate-limit";
 import { createJevPacedClientV1, createLocalJevRateLimiterV1, type JevPacedClientV1 } from "../providers/jev-paced-client";
 import { signalListeningCycleErrorCodeV1, signalListeningCycleErrorDetailV1, signalListeningCycleWaitsForConnectionV1 } from "./signal-listening-cycle-job";
-import { runListeningStreamV1, summarizeListeningPassesV1, type ListeningStreamPageV1, type ListeningStreamReceiptV1 } from "./signal-listening-runner";
+import { pollListeningLanesV1, runListeningStreamV1, summarizeListeningPassesV1, type ListeningStreamPageV1, type ListeningStreamReceiptV1 } from "./signal-listening-runner";
 
 type Database = Pick<Pool, "connect" | "query">;
 export type ListeningRawStoreV1 = (args: { workspace_id: string; run_id: string; page_no: number; content: Buffer; sha256: string }) => Promise<string>;
@@ -126,6 +126,7 @@ export async function processSignalListeningRunV1(args: {
     }
     const started = performance.now();
     const written = await writeSignalListeningPageV1({ database, run, page_no: run.pages + page.page_no, model: source.model,
+      dispatched: [...page.done, ...page.failed].map(entry => entry.item.root_id),
       questions: page.done.flatMap(entry => entry.item.questions),
       answers: page.done.flatMap(entry => mapSignalListeningAnswersV1(entry.item, entry.response)), raw,
       roots_done: page.done.length, roots_failed: page.failed.length, input_tokens: tokens,
@@ -165,7 +166,7 @@ export async function processSignalListeningRunV1(args: {
     // Roots that failed stay pending; two more passes give transient failures another chance.
     for (let pass = 0; pass < 3; pass++) {
       receipt = await runListeningStreamV1({ client: metered, max_in_flight: args.max_in_flight, page_size: args.page_size,
-        next: nextSlice, flush, should_stop: () => leaseLost || overCap(), signal: args.signal });
+        next: nextSlice, before_send: roots => markListeningDispatchV1(database, run, roots), flush, should_stop: () => leaseLost || overCap(), signal: args.signal });
       run.pages += receipt.pages;
       passes.push(receipt);
       // Another pass serves two cases: roots that failed, and questions that were
@@ -196,18 +197,20 @@ export function signalListeningRunErrorCodeV1(error: unknown) {
 /** Polls for queued runs. Off unless `NOISIA_SIGNAL_LISTENING_ENABLED=true`. */
 export function startSignalListeningDrainerV1(options: { database?: Database; env?: NodeJS.ProcessEnv; interval_ms?: number } = {}) {
   const env = options.env ?? process.env;
-  let active: Promise<void> | undefined, ready = false, limiter: JevAccountRateLimiter | undefined, client: JevPacedClientV1 | undefined;
+  let ready = false, limiter: JevAccountRateLimiter | undefined, client: JevPacedClientV1 | undefined;
   let redis: { quit(): Promise<unknown> } | undefined;
   const stop = new AbortController();
-  const tick = async () => {
+  const settings = readListeningJevSettingsV1(env);
+  const lanes = Math.min(2, settings.max_in_flight);
+  const tick = async (lane: number) => {
     if (env.NOISIA_SIGNAL_LISTENING_ENABLED !== "true" || env.NOISIA_JEV_PROVIDER_ENABLED === "false") return;
     const database = options.database ?? (await import("../db/client")).pool;
     ready ||= Boolean((await database.query("SELECT to_regclass('signal_listening_runs') IS NOT NULL ready")).rows[0]?.ready);
     if (!ready) return;
-    const settings = readListeningJevSettingsV1(env);
     if (!client) {
       if (env.REDIS_URL) {
         const { default: Redis } = await import("ioredis");
+        if (client) return;
         const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 2, tls: env.REDIS_URL.startsWith("rediss://") ? {} : undefined });
         redis = connection;
         limiter = createJevAccountRateLimiter(settings, (script, keys, values) => connection.eval(script, keys.length, ...keys, ...values));
@@ -215,40 +218,31 @@ export function startSignalListeningDrainerV1(options: { database?: Database; en
       client = createJevPacedClientV1({ api_key: env.TYPESAFE_API_KEY ?? "", limiter,
         max_input_tokens_per_request: Math.min(65_536, settings.input_tokens_per_second) });
     }
-    // Two independent leases share the same paced client and total concurrency.
-    const paced = client;
-    const lanes = Math.min(2, settings.max_in_flight);
-    const drain = async (width: number) => {
-      for (;;) {
-        if (stop.signal.aborted) return;
-        const run = await claimSignalListeningRunV1(database);
-        if (!run) return;
-        try {
-          const outcome = await processSignalListeningRunV1({ database, run, client: paced, store_raw: createListeningRawStoreV1(),
-            max_in_flight: width, page_size: settings.page_size, signal: stop.signal });
-          console.log(`[listening] run ${run.id} ${outcome.status}: ${outcome.roots_done} roots, ${outcome.roots_per_second}/s, ${outcome.spent_micro_usd} micro USD`);
-          if (outcome.status === "running") return;
-        } catch (error) {
-          // No connection came free in time: nothing about the pass went wrong. What it already wrote is kept and never
-          // asked again, so the pass is let go and a later tick goes on with it. Each time it is taken is counted, and a
-          // pass that keeps being let go ends on its own (`listening_run_claims_exhausted`).
-          if (signalListeningCycleWaitsForConnectionV1(error) || error instanceof SignalListeningRunWaitsV1) {
-            console.warn(`[listening] run ${run.id} waits: ${error instanceof SignalListeningRunWaitsV1 ? error.code : "no database connection"}`);
-            await releaseSignalListeningRunV1(database, run).catch(() => undefined);
-            return;
-          }
-          const code = signalListeningRunErrorCodeV1(error);
-          console.warn(`[listening] run ${run.id} failed: ${code} (${signalListeningCycleErrorDetailV1(error)})`);
-          await finishSignalListeningRunV1(database, run, { status: "failed", receipt: {}, error_code: code }).catch(() => undefined);
+    const width = Math.floor((settings.max_in_flight + lane) / lanes);
+    for (;;) {
+      if (stop.signal.aborted) return;
+      const run = await claimSignalListeningRunV1(database);
+      if (!run) return;
+      try {
+        const outcome = await processSignalListeningRunV1({ database, run, client, store_raw: createListeningRawStoreV1(),
+          max_in_flight: width, page_size: settings.page_size, signal: stop.signal });
+        console.log(`[listening] run ${run.id} ${outcome.status}: ${outcome.roots_done} roots, ${outcome.roots_per_second}/s, ${outcome.spent_micro_usd} micro USD`);
+        if (outcome.status === "running") return;
+      } catch (error) {
+        // No connection came free in time: nothing about the pass went wrong. What it already wrote is kept and never
+        // asked again, so the pass is let go and a later tick goes on with it. Each time it is taken is counted, and a
+        // pass that keeps being let go ends on its own (`listening_run_claims_exhausted`).
+        if (signalListeningCycleWaitsForConnectionV1(error) || error instanceof SignalListeningRunWaitsV1) {
+          console.warn(`[listening] run ${run.id} waits: ${error instanceof SignalListeningRunWaitsV1 ? error.code : "no database connection"}`);
+          await releaseSignalListeningRunV1(database, run).catch(() => undefined);
+          return;
         }
+        const code = signalListeningRunErrorCodeV1(error);
+        console.warn(`[listening] run ${run.id} failed: ${code} (${signalListeningCycleErrorDetailV1(error)})`);
+        await finishSignalListeningRunV1(database, run, { status: "failed", receipt: {}, error_code: code }).catch(() => undefined);
       }
-    };
-    const outcomes = await Promise.allSettled(Array.from({ length: lanes }, (_, i) =>
-      drain(Math.floor((settings.max_in_flight + i) / lanes))));
-    for (const outcome of outcomes) if (outcome.status === "rejected") throw outcome.reason;
+    }
   };
-  const start = () => { active ??= tick().catch(() => console.warn("[listening] drainer unavailable")).finally(() => { active = undefined; }); };
-  const timer = setInterval(start, options.interval_ms ?? 5000); timer.unref?.();
-  start();
-  return { async close() { clearInterval(timer); stop.abort(); if (active) await active; await redis?.quit().catch(() => undefined); } };
+  const poller = pollListeningLanesV1(lanes, options.interval_ms ?? 5000, tick, "listening");
+  return { async close() { stop.abort(); await poller.close(); await redis?.quit().catch(() => undefined); } };
 }

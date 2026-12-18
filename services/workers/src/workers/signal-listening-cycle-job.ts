@@ -1,3 +1,4 @@
+import { pollListeningLanesV1 } from "./signal-listening-runner";
 import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import type { Pool } from "pg";
@@ -686,7 +687,7 @@ export function signalListeningCycleErrorDetailV1(error: unknown) {
 /** Runs queued discovery cycles. Off unless `NOISIA_SIGNAL_LISTENING_ENABLED=true`. */
 export function startSignalListeningCycleDrainerV1(options: { database?: Database; env?: NodeJS.ProcessEnv; interval_ms?: number; reviewer?: ListeningReviewerV1 } = {}) {
   const env = options.env ?? process.env;
-  let active: Promise<void> | undefined, ready = false, reviewer = options.reviewer;
+  let ready = false, reviewer = options.reviewer;
   const tick = async () => {
     if (env.NOISIA_SIGNAL_LISTENING_ENABLED !== "true") return;
     const database = options.database ?? (await import("../db/client")).pool;
@@ -721,8 +722,5 @@ export function startSignalListeningCycleDrainerV1(options: { database?: Databas
       await finishSignalListeningCycleV1(database, cycle, { status: "failed", error_code: code }).catch(() => undefined);
     } finally { clearInterval(beat); }
   };
-  const start = () => { active ??= tick().catch(() => console.warn("[listening-cycle] drainer unavailable")).finally(() => { active = undefined; }); };
-  const timer = setInterval(start, options.interval_ms ?? 10_000); timer.unref?.();
-  start();
-  return { async close() { clearInterval(timer); if (active) await active; } };
+  return pollListeningLanesV1(2, options.interval_ms ?? 10_000, tick, "listening-cycle");
 }
