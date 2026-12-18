@@ -1740,6 +1740,7 @@
         "emptyBody": "Usa hasta {limit, number} menciones y el contexto aprobado.",
         "loadingBody": "Cargando la investigación gobernada más reciente.",
         "pendingBody": "Claude está leyendo {analyzed, number} de {population, number} menciones elegibles, contexto interno aprobado y fuentes externas acotadas.",
+        "publicEmpty": "Todavía no hay hallazgos publicados.",
         "noFindings": "La investigación leyó {analyzed, number} menciones, pero no encontró un patrón no obvio con evidencia suficiente para publicarlo.",
         "sampleMeta": "{analyzed, number} de {population, number} menciones analizadas",
         "chartAria": "Evidencia gobernada de términos para {title}"

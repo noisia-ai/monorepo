@@ -1740,6 +1740,7 @@
         "emptyBody": "Uses up to {limit, number} mentions and the approved context.",
         "loadingBody": "Loading the latest governed investigation.",
         "pendingBody": "Claude is reading {analyzed, number} of {population, number} eligible mentions, approved internal context and bounded external sources.",
+        "publicEmpty": "No findings have been published yet.",
         "noFindings": "The investigation read {analyzed, number} mentions but found no non-obvious pattern with enough evidence to publish.",
         "sampleMeta": "{analyzed, number} of {population, number} mentions analyzed",
         "chartAria": "Governed term evidence for {title}"

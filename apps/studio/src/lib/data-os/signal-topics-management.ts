@@ -51,7 +51,45 @@ export async function loadSignalTopicCandidatesForAccessV1(args: {
 }
 
 export async function loadSignalTopicsManagementProductV1(args: { workspace: ResolvedSignalWorkspace; actor: SignalWorkspaceUser }) {
-  return (await loadTopicCommandContext(args)).management;
+  return catalogForReader((await loadTopicCommandContext(args)).management, args.actor.userType);
+}
+
+type Management = Awaited<ReturnType<typeof loadTopicCommandContext>>["management"];
+
+/** Shared by the initial server render and subsequent API refreshes. */
+type ReaderCatalog = Omit<Management, "discovered" | "search_execution_id" | "embedding_preflight" | "profile"> & {
+  discovered: Pick<Management["discovered"], "available" | "items"> & { run_key?: string | null };
+  search_execution_id?: string | null;
+  profile: Pick<NonNullable<Management["profile"]>, "id" | "version" | "status"> | null;
+  embedding_preflight: Pick<Management["embedding_preflight"], "requires_paid_call" | "missing_inputs">;
+};
+
+export function catalogForReader(data: Management, userType: string): ReaderCatalog {
+  if (userType === "noisia_internal") return data;
+  const { workspace, capabilities, readiness, profile } = data;
+  return {
+    contract_version: data.contract_version, workspace_id: data.workspace_id,
+    workspace: { id: workspace.id, slug: workspace.slug, name: workspace.name, timezone: workspace.timezone, operational_corpus: null },
+    profile: profile && {id:profile.id, version:profile.version, status:profile.status},
+    active_profile_id: data.active_profile_id, working_profile_id: data.working_profile_id,
+    serving_profile_id: data.serving_profile_id, requires_recompute: data.requires_recompute,
+    capabilities: { can_view: capabilities.can_view, can_edit: capabilities.can_edit,
+      can_adopt: false, can_execute: false, can_request_processing: false },
+    readiness: { state: readiness.state, next_action: readiness.next_action, canonical_mentions: readiness.canonical_mentions, operational_corpus_id:null, reason_code: readiness.reason_code },
+    search_is_current: false, execution: null,
+    embedding_reference: null, embedding_preflight: { requires_paid_call: false, missing_inputs: 0 },
+    discovered: { available: false, items: [] },
+    topics: data.topics.map(topic => ({
+      term_key:topic.term_key, label:topic.label, definition:topic.definition, localization:topic.localization,
+      scope:topic.scope, inclusion:topic.inclusion, exclusion:topic.exclusion,
+      positive_examples:topic.positive_examples, negative_examples:topic.negative_examples,
+      lifecycle:topic.lifecycle, origin:topic.origin, discovery_guidance:topic.discovery_guidance,
+      definition_revision:topic.definition_revision, definition_digest:topic.definition_digest,
+      created_at:topic.created_at, updated_at:topic.updated_at, taxonomy_term_id:topic.taxonomy_term_id,
+      source:null, status:topic.status,
+      counts:{relevant:topic.counts.relevant, doubt:topic.counts.doubt, excluded:topic.counts.excluded}
+    }))
+  };
 }
 
 export async function loadTopicCommandContext(args: {
@@ -62,7 +100,7 @@ export async function loadTopicCommandContext(args: {
   const { pool } = await import("@/lib/db");
   const [catalog, candidates] = await Promise.all([
     loadSignalTopicCatalogStoreV1({ queryable: pool, workspace_id: args.workspace.id }),
-    loadSignalTopicCandidatesForAccessV1({ canAdopt: capabilities.can_adopt_topics,
+    loadSignalTopicCandidatesForAccessV1({ canAdopt: args.actor.userType === "noisia_internal" && capabilities.can_adopt_topics,
       loadCurrent: () => loadSignalTopicEvaluationV2CandidateManagement({ queryable: pool,
         workspace_id: args.workspace.id, actor: { id: args.actor.id, user_type: "noisia_internal" }, limit: 50 }),
       loadLegacy: () => loadLegacySignalTopicDiscoveryCandidatesStoreV1({ queryable: pool,
