@@ -99,7 +99,7 @@ async function benchmark(roots:number){
       console.log("STUDIO_LEDGER", label, Math.round(performance.now() - start));
       return value;
     };
-    const [page] = await Promise.all([
+    const [page,facets] = await Promise.all([
       elapsed(
         "page",
         registry.loadSignalWorkspaceCanonicalMentionsV1({
@@ -114,7 +114,10 @@ async function benchmark(roots:number){
       ),
       elapsed("facets", operators.loadSignalAdminMentionOperatorFacetsV1({ workspaceId: f.workspace })),
     ]);
+    assert.deepEqual(facets.facets.provenance_source?.map(item=>item.count),[roots],
+      "two overlapping imports of the same source count each root once");
     assert.equal(page.records.length, 50);
+    assert.ok(page.records.every(r => r.attribution.length > 0), "hydration retains source attribution");
     assert.equal(page.total_count, roots);
     await operators.loadSignalAdminMentionOperatorSummariesV1({
       workspaceId: f.workspace,
@@ -143,8 +146,9 @@ async function benchmark(roots:number){
     console.log("F38",roots,name,ms);
     return ms;
   }
+  let timings:number[];
   try{
-    await Promise.all([
+    timings=await Promise.all([
       timed("readiness",async()=>{
         const result=await loadWorkspaceCorpusReadinessForActorV1({workspaceId:f.workspace,actorUserId:f.actor});
         assert.equal(result.records_read,records);
@@ -158,6 +162,7 @@ async function benchmark(roots:number){
     pool.off("acquire",inspect);
     for(const [connection,query] of originals)connection.query=query;
   }
+  assert.ok(queries.size>=2,"the benchmark must capture both SQL paths");
   const planner=await pool.connect();
   try {
     await planner.query("BEGIN READ ONLY");
@@ -177,4 +182,6 @@ async function benchmark(roots:number){
     }
     await planner.query("ROLLBACK");
   }finally{planner.release();}
+  for(const [i,ms] of timings.entries())
+    assert.ok(ms<2000,`${i===0?"readiness":"admin-mentions"} exceeded the 2 s budget at ${roots} roots (${ms} ms)`);
 }

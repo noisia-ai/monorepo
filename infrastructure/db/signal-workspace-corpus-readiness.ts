@@ -97,7 +97,8 @@ export async function loadSignalWorkspaceCorpusReadinessStoreV1(args: {
         WHERE usage.workspace_id=$1::uuid AND usage.licensing_policy_id=licensing.id
           AND usage.usage_purpose='llm-processing' AND usage.decision='allowed')
     ), authorized_paths AS MATERIALIZED (
-      SELECT DISTINCT link.root_id,link.import_batch_id,link.data_source_id
+      -- eligibility_keys already groups by the full path.
+      SELECT link.root_id,link.import_batch_id,link.data_source_id
       FROM links link
       JOIN authorized_imports authorized ON authorized.import_batch_id=link.import_batch_id
         AND authorized.data_source_id=link.data_source_id
@@ -144,9 +145,13 @@ export async function loadSignalWorkspaceCorpusReadinessStoreV1(args: {
       (SELECT count(*) FROM links WHERE root_id IS NULL) invalid_root_links,
       (SELECT count(*) FROM accepted batch WHERE batch.included_count::bigint+batch.excluded_count::bigint>0
         AND NOT EXISTS(SELECT 1 FROM links WHERE links.import_batch_id=batch.id)) missing_import_links,
-      (SELECT count(*) FROM observations observation WHERE NOT EXISTS(
-        SELECT 1 FROM links WHERE links.import_batch_id=observation.import_batch_id
-          AND links.mention_id=observation.mention_id AND links.root_id IS NOT NULL)) unlinked_observations,
+      -- Reconciliation only tests existence. Set difference preserves the
+      -- batch/mention key without a possible scan of all links per observation.
+      (SELECT count(*) FROM (
+        SELECT import_batch_id,mention_id FROM observations
+        EXCEPT
+        SELECT import_batch_id,mention_id FROM links WHERE root_id IS NOT NULL
+      ) missing) unlinked_observations,
       (SELECT count(*) FROM accepted batch WHERE batch.provider_observation_projection_state='ready'
         AND batch.provider_observation_count IS DISTINCT FROM (SELECT count(*) FROM observations
           WHERE observations.import_batch_id=batch.id)) observation_count_mismatches,
