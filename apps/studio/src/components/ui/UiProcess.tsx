@@ -68,7 +68,7 @@ export function UiStepCard({title,status,metric,description,action}:{
     <header className="ui-chip-row"><h2>{title}</h2>{status}</header>
     <strong>{metric}</strong>
     <p className="ui-secondary">{description}</p>
-    <footer>{action}</footer>
+    {action && <footer>{action}</footer>}
   </article>;
 }
 

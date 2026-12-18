@@ -13,7 +13,7 @@ async function homeBundle(studio) {
     "@/lib/db":"export const pool={}",
     "@noisia/db":`export const listBrandEngagementsV1=async()=>[{id:"brief",status:"approved",revision:2}],
       listeningBounds=async()=>({date_to:"2026-12-11"}),
-      brandProgress=async()=>({slots:18,received:3,waiting:13,files:14,published:2,latest:"2026-12-08",collected:150234})`,
+      brandProgress=async()=>({slots:18,received:3,waiting:0,files:14,published:2,latest:"2026-12-08",collected:150234})`,
     "@/lib/data/admin-workspace":'export const getAdminBrandWorkspaceIdentity=async()=>({workspaceId:"workspace",timezone:"UTC"})',
   };
   return build({
@@ -393,6 +393,10 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       }
       if(path==="home"){
         assert.equal(await main.locator(".ui-process-step").count(),4);
+        const destinations=await main.locator("a[href]").evaluateAll(links=>links.map(link=>link.getAttribute("href")));
+        assert.equal(destinations.length,4);
+        assert.equal(new Set(destinations).size,destinations.length);
+        assert.doesNotMatch(await main.innerText(),/De los datos a Signal|From data to Signal/);
         const tops=await main.locator(".ui-process-step").evaluateAll(els=>els.map(e=>e.offsetTop));
         assert.equal(new Set(tops).size,width>=1280?1:4);
         assert.match(await main.innerText(),/150,234/u);

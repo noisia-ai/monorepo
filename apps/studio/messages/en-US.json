@@ -2902,22 +2902,6 @@
       }
     },
     "createBrand": { "eyebrow": "Workspace setup" },
-    "brand": {
-      "eyebrow": "Operational overview", "noIndustry": "No industry configured",
-      "actions": { "openSignal": "Open Signal", "addData": "Add or import data", "runAnalysis": "Run analysis", "updateReport": "Update report" },
-      "summary": { "mentions": "Governed mentions", "mentionsHint": "Current primary-brand population", "coverage": "Coverage", "sources": "Active sources", "sourcesHint": "{count, plural, one {# requires attention} other {# require attention}}", "report": "Current T&B" },
-      "health": { "title": "From data to Signal", "subtitle": "Receipt and analysis progress are separate states.", "coverage": "Coverage", "freshness": "Freshness", "quality": "Quality", "population": "Available conversation", "populationVersion": "Version {version}" },
-      "issues": {
-        "open": "Open",
-        "title": "Next steps", "subtitle": "Continue from this brand’s current state.", "emptyTitle": "No pending receipt tasks", "emptyBody": "Check Data and Topics for preparation, analysis and results.",
-        "items": {"workspace": "Workspace initialization", "sources": "Import conversations", "freshness": "Source freshness", "imports": "Pending imports", "review": "Report Review", "receipt_unavailable": "Check receipt", "receipt_attention": "Review received data", "analysis": "Continue analysis", "analysis_permission": "Access expired", "analysis_interrupted": "Analysis interrupted", "analysis_running": "View analysis in progress", "topics": "Review topics for Signal"},
-        "hints": {"workspace": "Finish workspace setup.", "sources": "Upload files through the Data interface.", "freshness": "{count, plural, one {# source requires attention.} other {# sources require attention.}}", "imports": "{count, plural, one {# import is still pending.} other {# imports are still pending.}}", "review": "{count, plural, one {# run requires a decision.} other {# runs require a decision.}}", "receipt_unavailable": "The summary could not be verified. This does not mean no data exists.", "receipt_attention": "Check receipts and details of included or pending data.", "analysis": "Review the next step based on preserved progress.", "analysis_permission": "Ask an administrator to restore access. Your progress is saved.", "analysis_interrupted": "Check the failure reason and available options.", "analysis_running": "Processing is still active; there is no need to start it again.", "topics": "Edit results and choose what to show in Signal."}
-      },
-      "sources": {"title": "Sources", "subtitle": "Data sources and the latest files received.", "open": "Manage sources", "emptyTitle": "No sources yet", "emptyBody": "Add a source to begin feeding Signal.", "captureScopes": {"title": "File scopes", "item": "{scope} · {count, plural, one {# file} other {# files}}", "primary_brand": "Brand", "competitor": "Competitors", "category": "Category", "reference": "Reference", "unknown": "No recorded scope", "empty": "No accepted files yet", "unavailable": "File scopes unavailable"}},
-      "resources": { "title": "Workspace resources", "subtitle": "Context, topics and reports for this brand." },
-      "reports": { "title": "Reports", "subtitle": "One report identity with revisioned versions.", "open": "Open reports", "current": "Current revision", "review": "Runs in Review", "latestRun": "Latest run", "published": "Published", "summary": "{revision} · {review} in Review · published {published}" },
-      "brandOs": { "title": "Brand profile", "subtitle": "Brand context and reusable knowledge.", "open": "Open brand profile", "aliases": "Aliases", "competitors": "Competitors", "knowledge": "Knowledge sources", "profiles": "Active profiles", "summary": "{aliases} aliases · {competitors} competitors · {knowledge} knowledge sources", "profilesCount": "{count} active profiles" }
-    },
     "brandOs": {
       "eyebrow": "Brand workspace", "title": "{brand} brand profile", "subtitle": "Identity, competitors and context that help interpret your brand’s conversations.", "back": "Back to Home",
       "compatibility": { "title": "Studies · Advanced", "subtitle": "Access independent studies when you need them.", "newStudy": "New study", "emptyTitle": "No studies", "emptyBody": "This brand can operate Signal without creating a study.", "study": "Study", "method": "Method", "status": "Status", "open": "Open Engine", "unnamed": "Untitled study" },

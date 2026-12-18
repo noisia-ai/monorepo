@@ -290,16 +290,6 @@ export async function getAdminBrandWorkspaceIdentity(
   return row ? { brandName: row.brand_name, workspaceId: row.workspace_id, timezone: row.timezone } : null;
 }
 
-export async function getAdminBrandWorkspaceSummary(
-  user: AdminUser, brandLookup: string
-): Promise<AdminBrandWorkspaceRow | null> {
-  if (user.userType !== "noisia_internal") return null;
-  const brands = await loadAdminBrandWorkspaceRows(user, brandLookup);
-  return brands.find((brand) => (
-    brand.brandId === brandLookup || brand.brandSlug === brandLookup
-  )) ?? null;
-}
-
 type DetailRow = AdminBrandSqlRow & {
   receipt: Record<string,unknown> | null;
   resources: { aliases:number; competitors:number; knowledge:number };

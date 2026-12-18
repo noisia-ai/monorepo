@@ -39,7 +39,8 @@ export async function BrandOverview({id,slug,name,organizationName,workspace}:Ap
   const links={write:briefLink,review:briefLink,upload:href("imports"),search:href("sources"),read:href("deliverables"),listen:href("knowledge")};
   const day=new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeZone:"UTC"});
   const period=data?.period?day.formatRange(new Date(data.period.start),new Date(data.period.end)):t("all");
-  const action=(url:string,label:string)=><UiLinkButton href={url}>{label}</UiLinkButton>;
+  // Each destination appears once. The next action already owns its link in the header.
+  const action=(url:string,label:string)=>url===links[next] ? null : <UiLinkButton href={url}>{label}</UiLinkButton>;
   return <UiStack>
     <UiPageHeader level={1} title={name} context={organizationName}
       status={<UiTag tone={data?"positive":"neutral"}>{data?t("active"):t("starting")}</UiTag>}

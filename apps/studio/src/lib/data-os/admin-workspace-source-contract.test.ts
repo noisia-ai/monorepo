@@ -92,22 +92,7 @@ test("single-brand loaders preserve access and lookup without querying workspace
     throw new Error("Summary must not query sources, imports, reports, profiles or detail counts");
   } } as unknown as Pool;
   try {
-    const { getAdminBrandWorkspaceSummary, getAdminBrandWorkspaceIdentity } = await import("../data/admin-workspace");
-    assert.equal(await getAdminBrandWorkspaceSummary({ ...actor, userType: "client" }, brandId), null);
-    assert.equal(queries.length, 0, "non-internal access must not read the database");
-    const byId = await getAdminBrandWorkspaceSummary(actor, brandId);
-    assert.equal(queries.length, 2, "only summary and corpus authority are read");
-    assert.equal(byId?.brandId, brandId);
-    assert.equal(byId?.workspaceId, workspaceId);
-    assert.equal(byId?.timezone, "Asia/Tokyo");
-    assert.equal(byId?.corpus, null);
-    assert.deepEqual(await getAdminBrandWorkspaceSummary(actor, row.brand_slug), byId);
-    assert.equal(queries.length, 4);
-    assert.equal(await getAdminBrandWorkspaceSummary(actor, "missing"), null);
-    assert.equal(queries.length, 5);
-    row.workspace_id = null;
-    assert.equal((await getAdminBrandWorkspaceSummary(actor, brandId))?.workspaceId, null);
-    assert.equal(queries.length, 6, "brands without a workspace remain visible without detail queries");
+    const { getAdminBrandWorkspaceIdentity } = await import("../data/admin-workspace");
     await t.test("Topics identity uses one lightweight query and no corpus or detail reads", async () => {
       queries.length = 0;
       row.workspace_id = workspaceId;
