@@ -3,6 +3,7 @@ import {BRAND_CLIENT_ROLES_V1} from "./brand-client-access";
 import type { Pool, PoolClient } from "pg";
 
 import { isoTimestampV1, NOISIA_TEAM_ROLES_SQL_V1 } from "./brand-common";
+import type { BrandOnboardingSheetV1 } from "./brand-onboarding-conversations";
 
 /**
  * The engagement and its versioned brief (migration 0301).
@@ -245,11 +246,34 @@ async function insertRevision(client: Queryable, args: {
 /** Creates the engagement and the first revision of its brief, which may be empty. */
 export async function createBrandEngagementV1(args: Scope & {
   linkManagedOnboarding?: boolean;
+  /**
+   * Turns what the onboarding agent drafted on its conversation's sheet into the content of the first revision. It
+   * is asked only for a brief that starts empty and that this person's conversation hands off: the brief then opens
+   * with the agent's answers as proposals instead of leaving them behind on the sheet. The caller knows the
+   * template; it returns `null` when nothing on the sheet belongs in this brief.
+   */
+  draftFromOnboarding?: (sheet: BrandOnboardingSheetV1) => { answers: unknown; field_sources?: unknown } | null;
   kind: unknown; title: unknown; template_key: unknown; template_version: unknown;
   answers?: unknown; field_sources?: unknown; provenance?: "human" | "agent"; note?: unknown;
 }) {
   return transaction(args.database, async client => {
-    const created = await createBrandEngagementWithClientV1(client, args);
+    let drafted: { answers: unknown; field_sources?: unknown } | null = null;
+    const empty = !args.answers || (typeof args.answers === "object" && !Array.isArray(args.answers) && !Object.keys(args.answers).length);
+    if (args.linkManagedOnboarding && args.draftFromOnboarding && empty) {
+      await authorizeTeam(client, args);
+      // The same conversation the hand-off below ties to this brief, and no other.
+      const sheet = (await client.query<{ sheet: BrandOnboardingSheetV1 }>(`SELECT candidate.sheet
+        FROM brand_onboarding_conversations candidate
+        JOIN onboarding_agent_sessions j ON j.conversation_id=candidate.id
+        WHERE candidate.brand_id=$1 AND candidate.opened_by_user_id=$2
+          AND candidate.status='open' AND candidate.engagement_id IS NULL
+          AND candidate.linked_at > statement_timestamp() - interval '24 hours'
+        ORDER BY candidate.linked_at DESC, candidate.id LIMIT 1 FOR UPDATE OF candidate`,
+        [args.brand_id, args.actor_user_id])).rows[0]?.sheet;
+      drafted = sheet ? args.draftFromOnboarding(sheet) : null;
+    }
+    const created = await createBrandEngagementWithClientV1(client, drafted
+      ? { ...args, answers: drafted.answers, field_sources: drafted.field_sources, provenance: "agent" } : args);
     if (args.linkManagedOnboarding) {
       // A conversational creation can finish without an intake. Only its owner
       // may attach a first brief, and no browser-supplied conversation ID is used.

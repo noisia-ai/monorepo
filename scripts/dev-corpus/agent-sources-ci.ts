@@ -39,8 +39,18 @@ async function main(){
           VALUES($1,$2,'current',clock_timestamp(),clock_timestamp())`,[brand,competitor]);
         const request={brand_id:brand,actor_user_id:actor};
         await linkBrandOnboardingConversationWithClientV1(db,{...turn,brand_id:brand});
+        // What the agent drafted for the brief is on the conversation's sheet. The first brief opens with it, as the
+        // agent's proposal, instead of leaving it behind.
+        await appendBrandOnboardingEventsV1({...turn,events:[{author:"agent",kind:"message",payload:{text:"Drafted the brief"}}],
+          sheet:{source:"agent",changes:[{key:"brief.decision",value:"Decide on a synthetic opening"}]}});
         const engagement=await createBrandEngagementV1({database,...request,linkManagedOnboarding:true,kind:"brand_study",
-          title:"Synthetic",template_key:"brand_study",template_version:1,answers:{company:"Import brand"}});
+          title:"Synthetic",template_key:"brand_study",template_version:1,answers:{},
+          draftFromOnboarding:sheet=>({answers:{company:"Import brand",decision:String(sheet["brief.decision"]?.value)},
+            field_sources:{decision:{by:"agent"}}})});
+        const drafted=(await db.query(`SELECT answers,field_sources,provenance FROM brand_engagement_brief_revisions
+          WHERE engagement_id=$1 AND revision=1`,[engagement.id])).rows[0];
+        assert.deepEqual([drafted.answers.decision,drafted.field_sources.decision.by,drafted.provenance],
+          ["Decide on a synthetic opening","agent","agent"]);
         // An older managed session can still be open for the same person and brand.
         // Recent journal activity must not extend its original handoff.
         const stale=randomUUID();
@@ -49,8 +59,10 @@ async function main(){
           VALUES($1,$2,$3,'en-US',clock_timestamp()-interval '26 hours',clock_timestamp()-interval '25 hours')`,
           [stale,actor,brand]);
         await onboardingJournal(db,{conversation:stale,owner:actor}).save("0",{tools:{}},null);
+        // No conversation hands a second brief off: nothing is asked of the sheet, and it starts empty.
         const second=await createBrandEngagementV1({database,...request,linkManagedOnboarding:true,kind:"brand_study",
-          title:"Second",template_key:"brand_study",template_version:1});
+          title:"Second",template_key:"brand_study",template_version:1,
+          draftFromOnboarding:()=>{throw new Error("no conversation hands this brief off");}});
         const review=(id:string)=>reviewManagedBrief(database,actor,id,async scope=>({result:scope.brand}));
         assert.equal(await review(engagement.id),brand);
         assert.equal((await db.query("SELECT engagement_id FROM brand_onboarding_conversations WHERE id=$1",[stale])).rows[0].engagement_id,null);
