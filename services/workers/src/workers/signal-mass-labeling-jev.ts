@@ -27,7 +27,7 @@ import {
   type MassLabelingResultV1,
 } from "@noisia/query-engine";
 import {
-  createTypesafeJevClientV1,
+  createTypesafeJevClientV1, createMassPacedProviderV1,
   type JevProviderV1,
 } from "../providers/typesafe-jev";
 import {
@@ -35,7 +35,9 @@ import {
   jevUsageV1,
 } from "./signal-jev-labeling-page";
 import { createWorkspaceEngineStorageV1 } from "./signal-workspace-engine-storage";
-import { readSignalLabelingReceiptV1 } from "./signal-labeling-receipt-storage";
+import { createJevAccountRateLimiter } from "../providers/jev-account-rate-limit";
+import { readListeningJevSettingsV1 } from "./signal-listening-job";
+import { createJevPageStorageV1, readSignalLabelingReceiptV1 } from "./signal-labeling-receipt-storage";
 
 type Store = ReturnType<typeof createMassLabelingStoreV1>;
 function priceOf(run: LabelingRunV1) {
@@ -69,7 +71,7 @@ export function processMassLabelingJevV1(args: {
     hooks: {
       price: priceOf,
       max_in_flight: run => run.identity.params.request_version === "mass-labeling-jev-v2"
-        ? Math.min(8, args.provider.max_concurrency ?? 8) : undefined,
+        ? args.store.dispatch ? 64 : Math.min(8, args.provider.max_concurrency ?? 8) : undefined,
       propose: (run, inputs) =>
         inputs.map((input) => {
           const request = run.identity.params.request_version === "mass-labeling-jev-v2"
@@ -118,7 +120,7 @@ export function processMassLabelingJevV1(args: {
           error_code: code,
         })),
       labeled: (result) => result.status === "labeled",
-      durable_raw_per_response: true,
+      durable_raw_per_response: !args.store.dispatch,
       recovery_only: args.recovery_only,
     },
   });
@@ -137,7 +139,9 @@ export function createMassLabelingRuntimeStoreV1(
   options: { product_v2?: boolean } = {},
 ) {
   const storage = createWorkspaceEngineStorageV1({ retry_429_min_delay_ms: options.product_v2 ? 3000 : undefined });
+  const pages=createJevPageStorageV1();
   return createMassLabelingStoreV1({
+    ...(options.product_v2?{storeJevPage:pages.put}:{}),
     database,
     storeRawVerified: true,
     assertRawReady: async () => {
@@ -163,7 +167,7 @@ export function createMassLabelingRuntimeStoreV1(
       }
     },
     loadRaw: async (args) =>
-      readSignalLabelingReceiptV1({
+      args.storage_key.startsWith("signal-jev/") ? pages.get(args.storage_key,args.workspace_id,args.run_id,args.call_id) : readSignalLabelingReceiptV1({
         storage,
         workspace_id: args.workspace_id,
         run_id: args.run_id,
@@ -176,6 +180,17 @@ export function createMassLabelingRuntimeStoreV1(
 
 export const SIGNAL_MASS_LABELING_JEV_JOB_V1 = "signal-mass-labeling-jev-v1";
 let runtimeProvider: JevProviderV1 | undefined;
+let paced:Promise<JevProviderV1>|undefined;
+let connection:import("ioredis").Redis|undefined;
+async function pacedProvider(){
+  const url=process.env.REDIS_URL;
+  if(!url)throw Error("jev_rate_limiter_unavailable");
+  const settings=readListeningJevSettingsV1();
+  const {default:Redis}=await import("ioredis");
+  const redis=connection=new Redis(url,{maxRetriesPerRequest:2,tls:url.startsWith("rediss://")?{}:undefined});
+  const limiter=createJevAccountRateLimiter(settings,(script,keys,values)=>redis.eval(script,keys.length,...keys,...values));
+  return createMassPacedProviderV1(process.env.TYPESAFE_API_KEY??"",limiter,Math.min(65536,settings.input_tokens_per_second));
+}
 export async function signalMassLabelingJevJobV1(job: {
   data: { run_id: string };
 }, options: {
@@ -212,23 +227,24 @@ export async function signalMassLabelingJevJobV1(job: {
     }))
   )
     throw new Error("mass_labeling_not_enabled");
-  if (!options.provider) runtimeProvider ??= createTypesafeJevClientV1({ enabled: process.env.NOISIA_JEV_PROVIDER_ENABLED !== "false" });
+  const fast=run.request_version==="mass-labeling-jev-v2"&&!options.provider&&!options.store;
+  if (!options.provider&&!fast) runtimeProvider ??= createTypesafeJevClientV1({ enabled: process.env.NOISIA_JEV_PROVIDER_ENABLED !== "false" });
   const outcome = await processMassLabelingProductPageV2({
     database: pool, run_id: job.data.run_id,
-    store: options.store ?? createMassLabelingRuntimeStoreV1(pool, { product_v2: run.request_version === "mass-labeling-jev-v2" }),
-    provider: options.provider ?? runtimeProvider!,
+    store: options.store ?? createMassLabelingRuntimeStoreV1(pool, { product_v2: fast }),
+    provider: fast ? await (paced??=pacedProvider()) : options.provider ?? runtimeProvider!,
   });
   return outcome;
 }
 
-/** The run whose next page is due: the oldest that waits or is half-way, that nobody holds, once the time it was left
+/** The run whose next page is due: the least recently served workspace, that nobody holds, once the time it was left
  * with has come. A run left half-way by an earlier version of this worker is taken the same way, at the time that
  * version left it with. */
 export const MASS_LABELING_NEXT_RUN_SQL_V1 = `SELECT run.id FROM signal_labeling_runs run
   JOIN signal_labeler_versions labeler ON labeler.id=run.labeler_version_id
   WHERE run.kind='mass_labeling' AND labeler.provider='typesafe' AND run.status IN('queued','running')
     AND NOT run.waiting_full_confirmation AND run.next_poll_at<=now()
-    AND (run.lease_until IS NULL OR run.lease_until<now()) ORDER BY run.created_at LIMIT 1`;
+    AND (run.lease_until IS NULL OR run.lease_until<now()) ORDER BY run.next_poll_at,run.updated_at,run.id LIMIT 1`;
 /** How long a turn of the drainer keeps sending pages before it ends and starts again. */
 export const MASS_LABELING_PAGES_TURN_MS_V1 = 5 * 60_000;
 /** Whether the page just done leaves the run with more to send right away: it is still running and the page did work.
@@ -307,6 +323,7 @@ export function startMassLabelingJevDrainerV1(options: { job?: (job: { data: { r
     async close() {
       clearInterval(timer);
       if (active) await active;
+      connection?.disconnect();connection=undefined;paced=undefined;
     },
   };
 }

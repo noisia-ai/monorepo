@@ -559,6 +559,7 @@ export function createSignalLabelingStoreV1<
   assertRawReady?: () => Promise<void>;
   /** True only for a runtime writer that authenticates a byte-for-byte readback. */
   storeRawVerified?: boolean;
+  storeJevPage?: (workspace:string,run:string,rows:Array<{id:string;raw:string}>)=>Promise<string>;
   storeRaw: (args: {
     workspace_id: string;
     run_id: string;
@@ -662,6 +663,23 @@ export function createSignalLabelingStoreV1<
     return policy;
   }
   return {
+    ...(options.storeJevPage ? {
+      async dispatch(run:LabelingRunV1, ids:string[]) {
+        const sent=await db.query(`UPDATE signal_labeling_calls c SET status='submitting',updated_at=now()
+          FROM signal_labeling_runs r WHERE r.id=$1 AND r.lease_token=$2 AND r.lease_until>now()
+          AND r.status='running' AND c.run_id=r.id AND c.status='reserved' AND c.id=ANY($3::uuid[])`,
+          [run.id,run.lease_token,ids]);
+        if(sent.rowCount!==ids.length)fail("labeling_submission_conflict");
+      },
+      async checkpoint(run:LabelingRunV1, rows:Array<{id:string;raw:string|null;attempts:number;throttled:number}>) {
+        const saved=await db.query(`UPDATE signal_labeling_calls c SET jev_checkpoint=x.raw,
+          jev_attempts=x.attempts,jev_throttled=x.throttled,updated_at=now()
+          FROM jsonb_to_recordset($2::jsonb) x(id uuid,raw text,attempts int,throttled int)
+          WHERE c.run_id=$1 AND c.id=x.id AND c.status='submitting' AND c.jev_checkpoint IS NULL
+            AND c.raw_sha256 IS NULL`,[run.id,JSON.stringify(rows)]);
+        if(saved.rowCount!==rows.length)fail("labeling_raw_conflict");
+      },
+    } : {}),
     async claim(runId: string): Promise<LabelingRunV1 | null> {
       return tx(db, async (c) => {
         const token = randomUUID();
@@ -679,7 +697,7 @@ export function createSignalLabelingStoreV1<
         ).rows[0];
         if (!row) return null;
         await c.query(
-          `UPDATE signal_labeling_calls SET status='unknown',updated_at=now() WHERE run_id=$1 AND status='submitting' AND raw_storage_key IS NULL`,
+          `UPDATE signal_labeling_calls SET status='unknown',updated_at=now() WHERE run_id=$1 AND status='submitting' AND raw_storage_key IS NULL AND jev_checkpoint IS NULL`,
           [runId],
         );
         return (
@@ -754,9 +772,8 @@ export function createSignalLabelingStoreV1<
             [proposals.map((p) => p.custom_id)],
           )
         ).rows;
-        const fresh = proposals.filter(
-          (p) => !existing.some((e) => e.custom_id === p.custom_id),
-        );
+        const known = new Set(existing.map(e=>e.custom_id));
+        const fresh = proposals.filter(p=>!known.has(p.custom_id));
         const amount = fresh.reduce((n, p) => n + p.reserved_micro_usd, 0);
         const policy = await authority(c, run, amount);
         if (fresh.length)
@@ -800,7 +817,7 @@ export function createSignalLabelingStoreV1<
         await db.query<LabelingCallV1<Input>>(
           `SELECT * FROM signal_labeling_calls WHERE run_id=$1
            ${options.adapter?.pending_calls_only ? "AND NOT results_applied" : ""}
-           ORDER BY created_at,id ${options.adapter?.pending_calls_only ? "LIMIT 200" : ""}`,
+           ORDER BY created_at,id ${options.storeJevPage ? "LIMIT 1000" : options.adapter?.pending_calls_only ? "LIMIT 200" : ""}`,
           [run.id],
         )
       ).rows.map((call) => ({ ...call, raw_body: call.raw_body ?? null }));
@@ -847,6 +864,8 @@ export function createSignalLabelingStoreV1<
         await lock(c, run);
         await authority(c, run, 0);
         await options.adapter?.beforeSubmit?.(c, run, calls);
+        // The paced transport marks only the calls that actually obtained a slot.
+        if(options.storeJevPage)return;
         const changed = await c.query(
           `UPDATE signal_labeling_calls SET status='submitting',updated_at=now() WHERE run_id=$1 AND id=ANY($2::uuid[]) AND status='reserved' RETURNING id`,
           [run.id, calls.map((x) => x.id)],
@@ -970,10 +989,12 @@ export function createSignalLabelingStoreV1<
       run: LabelingRunV1,
       pages: Array<{ call: LabelingCallV1<Input>; raw: string }>,
     ) {
+      const pageKey=await options.storeJevPage?.(run.workspace_id,run.id,
+        pages.map(({call,raw})=>({id:call.id,raw})).sort((a,b)=>a.id.localeCompare(b.id)));
       const receipts = [];
       for (const page of pages) {
         const sha = `sha256:${createHash("sha256").update(page.raw).digest("hex")}`;
-        const key = await options.storeRaw({
+        const key = pageKey ?? await options.storeRaw({
           workspace_id: run.workspace_id,
           run_id: run.id,
           call_id: page.call.id,
@@ -983,9 +1004,11 @@ export function createSignalLabelingStoreV1<
         receipts.push({ id: page.call.id, sha, key, size: Buffer.byteLength(page.raw) });
       }
       const changed = await db.query(
-        `UPDATE signal_labeling_calls c SET raw_sha256=x.sha,raw_storage_key=x.key,raw_size_bytes=x.size,updated_at=now()
+        `UPDATE signal_labeling_calls c SET raw_sha256=x.sha,raw_storage_key=x.key,raw_size_bytes=x.size,updated_at=now(),
+          jev_checkpoint=NULL,raw_storage_verified_at=CASE WHEN $3 THEN now() ELSE raw_storage_verified_at END,
+          raw_storage_verified_key=CASE WHEN $3 THEN x.key ELSE raw_storage_verified_key END
    FROM jsonb_to_recordset($2::jsonb) x(id uuid,sha text,key text,size bigint) WHERE c.run_id=$1 AND c.id=x.id AND (c.raw_sha256 IS NULL OR c.raw_sha256=x.sha AND c.raw_storage_key=x.key AND c.raw_size_bytes=x.size) RETURNING c.id`,
-        [run.id, JSON.stringify(receipts.map(({id,sha,key,size})=>({id,sha,key,size})))],
+        [run.id, JSON.stringify(receipts.map(({id,sha,key,size})=>({id,sha,key,size}))),options.storeRawVerified===true],
       );
       if (changed.rows.length !== pages.length) fail("labeling_raw_conflict");
       for (const p of pages) p.call.raw_body = p.raw;
@@ -1093,7 +1116,7 @@ export function createSignalLabelingStoreV1<
                 )
               ).rows[0]!.count,
             );
-        const available = (
+        const available = options.storeJevPage && pending===0 ? 0 : (
           options.adapter
             ? await options.adapter.inputs(c, run)
             : await selectFacetInputsV1(

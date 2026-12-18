@@ -27,3 +27,48 @@ export async function readSignalLabelingReceiptV1(args: {
     await rm(directory, { recursive: true, force: true });
   }
 }
+
+import {gzipSync,gunzipSync} from "node:zlib";
+const hash=(bytes:Buffer)=>createHash("sha256").update(bytes).digest("hex");
+
+/** One immutable object. A lost PUT acknowledgement is safe to replay because
+ * both the object name and its readback are bound to the compressed digest. */
+export function createJevPageStorageV1(env=process.env,transport=fetch){
+  const url=(env.SUPABASE_URL??"").replace(/\/$/u,"");
+  const bucket=env.SUPABASE_STORAGE_BUCKET_IMPORTS??env.SUPABASE_STORAGE_BUCKET_CORPUS_FILES??"corpus-files";
+  const key=env.SUPABASE_SERVICE_ROLE_KEY??"";
+  const headers={apikey:key,...(key.startsWith("eyJ")?{Authorization:`Bearer ${key}`}:{})};
+  const prefix=(workspace:string,run:string)=>`signal-jev/${workspace}/${run}/`;
+  let cache:{path:string;rows:Map<string,string>}|undefined;
+  async function read(path:string,workspace:string,run:string){
+    const base=prefix(workspace,run);
+    if(!path.startsWith(base)||!/^([a-f0-9]{64})\.json\.gz$/u.test(path.slice(base)))throw Error("labeling_raw_receipt_invalid");
+    const response=await transport(`${url}/storage/v1/object/authenticated/${bucket}/${path}`,{headers,redirect:"error",signal:AbortSignal.timeout(60000)});
+    if(!response.ok)throw Error("labeling_raw_storage_unavailable");
+    const bytes=Buffer.from(await response.arrayBuffer());
+    if(path!==base+hash(bytes)+".json.gz")throw Error("labeling_raw_receipt_invalid");
+    return bytes;
+  }
+  return {
+    async put(workspace:string,run:string,rows:Array<{id:string;raw:string}>){
+      const bytes=gzipSync(JSON.stringify(rows),{level:1});
+      const path=prefix(workspace,run)+hash(bytes)+".json.gz";
+      const response=await transport(`${url}/storage/v1/object/${bucket}/${path}`,{method:"POST",headers:{...headers,
+        "Content-Type":"application/octet-stream","x-upsert":"true"},body:new Uint8Array(bytes),redirect:"error",signal:AbortSignal.timeout(60000)});
+      await response.body?.cancel();
+      if(!response.ok)throw Error("labeling_raw_storage_unavailable");
+      await read(path,workspace,run);
+      return path;
+    },
+    async get(path:string,workspace:string,run:string,id:string){
+      if(cache?.path!==path){
+        const bytes=await read(path,workspace,run);
+        const rows=JSON.parse(gunzipSync(bytes,{maxOutputLength:256*1024*1024}).toString()) as Array<{id:string;raw:string}>;
+        cache={path,rows:new Map(rows.map(row=>[row.id,row.raw]))};
+      }
+      const raw=cache.rows.get(id);
+      if(!raw)throw Error("labeling_raw_receipt_invalid");
+      return raw;
+    },
+  };
+}

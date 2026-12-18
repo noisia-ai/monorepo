@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto';
 
 import type { JevRequestV1, JevResponseV1 } from '@noisia/query-engine/src/signal-mention-facets-jev-v1';
 export type { JevRequestV1, JevResponseV1 } from '@noisia/query-engine/src/signal-mention-facets-jev-v1';
-export type JevRawResponseV1 = { body: string; http_status: number; latency_ms: number };
+export type JevRawResponseV1 = { body: string; http_status: number; latency_ms: number; attempts?:number; throttled?:number };
 export type JevOutcomeV1 = 'definitely_not_sent' | 'outcome_unknown' | 'known_response_invalid';
 export class JevProviderErrorV1 extends Error {
   constructor(readonly code: string, readonly outcome: JevOutcomeV1,
-    readonly evidence: { response_digest?: string; usage?: JevResponseV1['usage']; http_status?: number } = {}) {
+    readonly evidence: { response_digest?: string; usage?: JevResponseV1['usage']; http_status?: number; attempts?:number; throttled?:number } = {}) {
     super(code); this.name = 'JevProviderErrorV1';
   }
 }
@@ -33,7 +33,7 @@ async function readBounded(response: Response): Promise<string> {
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 }
-export type JevProviderV1 = { readonly max_concurrency?: number; evaluate(request: JevRequestV1, options?: { signal?: AbortSignal }): Promise<JevRawResponseV1> };
+export type JevProviderV1 = { readonly max_concurrency?: number; evaluate(request: JevRequestV1, options?: { signal?: AbortSignal; beforeSend?:()=>Promise<void> }): Promise<JevRawResponseV1> };
 /** One attempt only. Callers persist submitting before invoking this client. Raw responses
  * are returned without JSON parsing so the shared ledger can persist them first. */
 export function createTypesafeJevClientV1(options: {
@@ -112,4 +112,29 @@ export function validateJevResponseV1(request: JevRequestV1, raw: JevRawResponse
     }
     return json as JevResponseV1;
   } catch { throw new JevProviderErrorV1('jev_response_invalid', 'known_response_invalid', { response_digest, usage, http_status: raw.http_status }); }
+}
+
+import type { JevAccountRateLimiter } from "./jev-account-rate-limit";
+import {createJevPacedClientV1,createJevTokenEstimatorV1} from "./jev-paced-client";
+
+/** Only retry explicit throttles. Ambiguous transports must be reconciled,
+ * and even a malformed 200 needs the original body for usage settlement. */
+export function createMassPacedProviderV1(api_key:string,limiter:JevAccountRateLimiter,maxTokens:number,transport=fetch):JevProviderV1 {
+  const estimator=createJevTokenEstimatorV1({max_tokens:maxTokens,initial_tokens_per_byte:1});
+  return { max_concurrency:64, async evaluate(request,options){
+    let started=false,body:string|undefined;
+    const client=createJevPacedClientV1({api_key,limiter,estimator,max_input_tokens_per_request:maxTokens,
+      max_attempts:1,max_throttles:4,fetch:async(url,init)=>{
+        if(!started){await options?.beforeSend?.();started=true;}
+        const response=await transport(url,init);
+        if(response.status!==200)return response;
+        body=await readBounded(response);
+        return new Response(body,{status:200});
+      }});
+    const result=await client.evaluate(request,options);
+    if(!result.ok && body===undefined)throw new JevProviderErrorV1(result.code,"outcome_unknown",{
+      attempts:result.attempts,throttled:result.throttled,http_status:result.http_status});
+    return {body:result.ok?result.raw_body:body!,http_status:200,latency_ms:result.ok?result.latency_ms:0,
+      attempts:result.attempts,throttled:result.throttled};
+  }};
 }
