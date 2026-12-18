@@ -24,9 +24,12 @@ const behavior = JSON.parse(fs.readFileSync(input + "/behavior.json", "utf8"));
 fs.writeFileSync(output + ".receipt.json", JSON.stringify({ argv, cwd: process.cwd(), pid: process.pid,
   envKeys: Object.keys(process.env).sort(), path: process.env.PATH, pythonpath: process.env.PYTHONPATH,
   offline: [process.env.HF_HUB_OFFLINE, process.env.TRANSFORMERS_OFFLINE],
-  threads: [process.env.NUMBA_NUM_THREADS, process.env.OMP_NUM_THREADS, process.env.OPENBLAS_NUM_THREADS, process.env.MKL_NUM_THREADS] }));
+  threads: [process.env.NUMBA_NUM_THREADS, process.env.OMP_NUM_THREADS, process.env.OPENBLAS_NUM_THREADS, process.env.MKL_NUM_THREADS],
+  budget: process.env.NOISIA_WORKSPACE_ENGINE_MEMORY_BUDGET_BYTES }));
 if (behavior === "fail") {
   process.stdout.write("untrusted subprocess stdout"); process.stderr.write("untrusted subprocess stderr"); process.exit(17);
+} else if (behavior === "refuse") {
+  process.stderr.write("native library noise\\n" + JSON.stringify({ error_code: "workspace_engine_capacity_exceeded" }) + "\\n"); process.exit(1);
 } else if (behavior === "wait") {
   process.on("SIGTERM", () => { fs.writeFileSync(output + ".stopped", "SIGTERM"); process.exit(0); });
   setInterval(() => {}, 1000);
@@ -39,7 +42,7 @@ if (behavior === "fail") {
     behavior: (value: string) => writeFile(join(input, "behavior.json"), JSON.stringify(value)),
     receipt: async () => JSON.parse(await readFile(`${output}.receipt.json`, "utf8")) as {
       argv: string[]; cwd: string; pid: number; envKeys: string[]; path: string; pythonpath: string;
-      offline: string[]; threads: string[];
+      offline: string[]; threads: string[]; budget: string;
     },
     notSpawned: () => assert.rejects(readFile(`${output}.receipt.json`), { code: "ENOENT" }),
     cleanup: () => rm(directory, { recursive: true, force: true }) };
@@ -145,3 +148,34 @@ test("lost lease heartbeat stops the running incremental child instead of accept
     assert.equal(await readFile(`${f.args.output_directory}.stopped`, "utf8"), "SIGTERM");
   } finally { await f.cleanup(); }
 });
+
+test("the reason the engine gives for stopping is read from the end of its error stream, and nothing else is", async () => {
+  const { signalWorkspaceEngineExitCodeV1, signalWorkspaceEngineMemoryBudgetV1 } = await import("./signal-workspace-engine-process");
+  // The engine prints one line of JSON; libraries may print before and after it.
+  assert.equal(signalWorkspaceEngineExitCodeV1('OMP: Info #276\n{"error_code":"workspace_engine_capacity_exceeded"}\n'), "workspace_engine_capacity_exceeded");
+  assert.equal(signalWorkspaceEngineExitCodeV1('{"error_code":"workspace_engine_json_invalid"}\nwarning: something native\n'), "workspace_engine_json_invalid");
+  // The last line that names a code is the one: an earlier one is not what stopped it.
+  assert.equal(signalWorkspaceEngineExitCodeV1('{"error_code":"workspace_engine_chunk_invalid"}\n{"error_code":"workspace_engine_computation_failed"}'), "workspace_engine_computation_failed");
+  // Only a code in the engine's own shape. Free text, another prefix, a longer string or no JSON at all is the general failure.
+  for (const stderr of ["", "Killed", "Traceback (most recent call last): secret text", '{"error_code":"DROP TABLE"}', '{"error_code":"other_capacity_exceeded"}',
+    '{"error_code":"workspace_engine_' + "a".repeat(65) + '"}', '{"error_code":42}', '{"message":"workspace_engine_capacity_exceeded"}', "{not json}"])
+    assert.equal(signalWorkspaceEngineExitCodeV1(stderr), "workspace_engine_process_failed");
+  // The worker tells the engine how much its machine holds: 12 GiB unless it is told another whole number of bytes.
+  assert.equal(signalWorkspaceEngineMemoryBudgetV1({}), "12884901888");
+  assert.equal(signalWorkspaceEngineMemoryBudgetV1({ NOISIA_WORKSPACE_ENGINE_MEMORY_BUDGET_BYTES: "25769803776" }), "25769803776");
+  for (const bad of ["", "0", "-1", "12GiB", "1e9", " 4294967296"]) assert.equal(signalWorkspaceEngineMemoryBudgetV1({ NOISIA_WORKSPACE_ENGINE_MEMORY_BUDGET_BYTES: bad }), "12884901888");
+  const source = (await import("node:fs")).readFileSync(new URL("./signal-workspace-engine-process.ts", import.meta.url), "utf8");
+  assert.match(source, /NOISIA_WORKSPACE_ENGINE_MEMORY_BUDGET_BYTES: signalWorkspaceEngineMemoryBudgetV1\(\)/u, "passed to the process, whose environment is explicit");
+  // Stopped by the worker (time, lease) is the general failure whatever the stream says; a reason is read only when the process ended by itself.
+  assert.match(source, /if \(stopped\) reject\(new Error\("workspace_engine_process_failed"\)\);\s+else if \(code !== 0\) reject\(new Error\(signalWorkspaceEngineExitCodeV1\(tail\)\)\);/u);
+});
+
+test("a process that stops by itself and names its reason fails with that reason, and is told how much the machine holds", async () => {
+  const f = await fixture();
+  try {
+    await f.behavior("refuse");
+    await assert.rejects(runWorkspaceEngineProcessV1(f.args), { message: "workspace_engine_capacity_exceeded" });
+    assert.equal((await f.receipt()).budget, "12884901888");
+  } finally { await f.cleanup(); }
+});
+

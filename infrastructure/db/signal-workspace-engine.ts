@@ -26,6 +26,9 @@ import { requestSignalWorkspaceTopicProjectionWithClientV1 } from "./signal-work
 
 export const SIGNAL_WORKSPACE_ENGINE_RETRYABLE_ERRORS_V1 = [
   "workspace_engine_worker_failed", "workspace_engine_process_failed", "workspace_engine_queue_unavailable",
+  // What the engine itself says when it stops, now that its reason is read. Both were resumable while they hid behind
+  // `process_failed`, and still are: more room is the operator's to give, and a computation can fail for the moment.
+  "workspace_engine_capacity_exceeded", "workspace_engine_computation_failed",
   "workspace_engine_interpretation_receipt_recovery_required",
   "workspace_engine_storage_transport_failed", "workspace_engine_storage_unavailable", "topic_queue_unavailable",
   // The budget of the day had no room: a pause. The run keeps what it paid for and is resumed when a day has room.

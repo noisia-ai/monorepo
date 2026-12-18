@@ -55,6 +55,9 @@ test("explicit expired authorization blocks retry, replay and a replacement run 
   // A day whose budget is full is a pause with its own words, not an expired authority.
   assert.equal(workspaceAnalysisErrorKey("workspace_engine_interpretation_daily_cap_exceeded"), "dailyBudgetPaused");
   assert.equal(workspaceAnalysisErrorKey("workspace_engine_interpretation_batch_capacity_exceeded"), "batchCapacity");
+  // The engine's own reason for stopping reaches the screen with words of its own, and any other code it gives is the general failure.
+  assert.equal(workspaceAnalysisErrorKey("workspace_engine_capacity_exceeded"), "corpusCapacity");
+  assert.equal(workspaceAnalysisErrorKey("workspace_engine_computation_failed"), "failed");
   assert.equal(workspaceAnalysisCanStart(current, "0.002001"), false);
   assert.equal(workspaceAnalysisCanRetry(current, expired), false);
   assert.equal(workspaceAnalysisCanRetry(current, { ...expired, retryable: true }), false,

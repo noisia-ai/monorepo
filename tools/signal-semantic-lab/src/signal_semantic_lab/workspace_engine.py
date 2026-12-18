@@ -119,6 +119,18 @@ class WorkspaceEngineError(RuntimeError):
         self.code = code
 
 
+def _memory_budget(sealed: int) -> int:
+    """How much input this process may take on.
+
+    The profile seals a floor, and that number is part of what a run is: changing it there would make every run
+    already fitted another profile. How much memory there really is belongs to the machine, so the worker that
+    launches this process says it (it knows its own container). A larger machine then fits a larger corpus, and the
+    run is the same run. The floor is never lowered from here.
+    """
+    raw = os.environ.get("NOISIA_WORKSPACE_ENGINE_MEMORY_BUDGET_BYTES", "")
+    return max(sealed, int(raw)) if re.fullmatch(r"[1-9][0-9]{0,14}", raw) else sealed
+
+
 def _fail(code: str) -> Any:
     raise WorkspaceEngineError("workspace_engine_" + code)
 
@@ -287,7 +299,7 @@ def _load_input(
     # This is a conservative input lower-bound guard, not a guarantee that UMAP's
     # graphs/dataframes fit. Output reports RSS; no sample is substituted on failure.
     lower_bound = matrix.nbytes * 4 + records_file.stat().st_size * 4
-    if lower_bound > manifest["config"]["memory_budget_bytes"]:
+    if lower_bound > _memory_budget(manifest["config"]["memory_budget_bytes"]):
         return _fail("capacity_exceeded")
     records = []
     prior_key: tuple[str, int] | None = None
