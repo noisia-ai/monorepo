@@ -417,7 +417,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 120,
-            "description": "Clave de sección según la plantilla activa indicada en el turno."
+            "description": "Opcional. Omítela para escribir en una sola llamada campos de varias secciones; con ella, sólo los de esa sección de la plantilla activa."
           },
           "respuestas": {
             "type": "object",
@@ -441,7 +441,7 @@
             "propertyNames": {
               "pattern": "^[a-z][a-z0-9_]*$"
             },
-            "description": "Sólo campos de la sección y plantilla activas, sin prefijo brief. brand_study — general (company=texto, brand_subject=texto, industry=texto, markets=texto, deliverable_language=una opción [spanish|english|both], filled_by=texto, needed_by=texto); decision (decision=texto, cost_of_error=texto, result_users=texto, prior_attempts=texto); question (decision_moment=una opción [launch|enter|defend|optimize|innovate|not_sure], business_question=texto, hypotheses=texto); scope (study_subject=una opción [my_brand|brand_vs_competitors|whole_category], competitors=lista de textos, period=una opción [last_3_months|last_6_months|last_12_months|other], key_dates=texto, conversation_places=lista [social|reviews|search_ai|forums|media], confusable_terms=texto); existing (uses_listening_tool=una opción [yes|no], listening_tool_gap=texto, own_data=texto, prior_studies=texto); delivery (study_formats=lista [live_presentation|pdf|pptx], presentation_audience=lista [leadership|marketing|insights|agency|product|other], sensitive_topics=texto)\nbrand_report — general (company=texto, brand_subject=texto, industry=texto, markets=texto, deliverable_language=una opción [spanish|english|both], filled_by=texto, needed_by=texto); follow (report_type=una opción [brand_monitoring|brand_and_competition|campaign_reading], recurring_questions=texto, team_decisions=texto, report_recipients=texto); listen (factors_to_follow=texto, report_competitors=lista de textos, campaigns_to_follow=texto, report_confusable_terms=texto, sensitive_watch=texto); cadence (cadence=una opción [daily|weekly|biweekly|monthly], start_date=texto, report_formats=lista [pdf|pptx|executive_summary|email|whatsapp|live_dashboard], report_identity=una opción [noisia|client|both], alert_recipients=texto); existing (uses_listening_tool=una opción [yes|no], listening_tool_gap=texto, own_data=texto, prior_studies=texto)\npolitical_study — general (client=texto, actor_or_topic=texto, territory=texto, key_date=texto, deliverable_language=una opción [spanish|english|both], pol_filled_by=texto); decision (strategic_decision=texto, decision_deadline=texto, pol_result_users=texto, prior_attempts=texto); question (needs_to_understand=lista [draws_and_repels|territory_topics|by_region_segment|versus_opponents|initiative_reception|moment_reading], strategic_question=texto, hypotheses=texto); scope (opponents=texto, priority_regions=texto, period=una opción [last_3_months|last_6_months|last_12_months|other], key_moments=texto, confusable_names=texto, excluded_topics=texto); existing (own_polls=texto, prior_monitoring=texto, official_accounts=texto); delivery (study_formats=lista [live_presentation|pdf|pptx], pol_presentation_audience=lista [candidate|campaign_coordination|communications|territorial_strategy|other], confidentiality=una opción [core_team|extended_team|shareable])\npolitical_report — general (client=texto, actor_or_topic=texto, territory=texto, key_date=texto, deliverable_language=una opción [spanish|english|both], pol_filled_by=texto); follow (tracking_type=una opción [election_campaign|government|public_initiative|ongoing_crisis], recurring_questions=texto, team_decisions=texto); listen_political (actor_accounts=texto, report_opponents=texto, agenda_topics=texto, priority_regions=texto, sensitive_watch=texto, report_confusable_names=texto); cadence_political (initial_cadence=una opción [monthly|biweekly|weekly|daily_live], follows_campaign_calendar=una opción [rises|fixed], pol_start_date=texto, pol_report_formats=lista [pdf|pptx|executive_summary|whatsapp|email|live_dashboard], pol_alert_recipients=texto); existing (report_own_polls=texto, current_monitoring=texto)"
+            "description": "Campos de la plantilla activa, sin prefijo brief; con seccion, sólo los de esa sección. brand_study — general (company=texto, brand_subject=texto, industry=texto, markets=texto, deliverable_language=una opción [spanish|english|both], filled_by=texto, needed_by=texto); decision (decision=texto, cost_of_error=texto, result_users=texto, prior_attempts=texto); question (decision_moment=una opción [launch|enter|defend|optimize|innovate|not_sure], business_question=texto, hypotheses=texto); scope (study_subject=una opción [my_brand|brand_vs_competitors|whole_category], competitors=lista de textos, period=una opción [last_3_months|last_6_months|last_12_months|other], key_dates=texto, conversation_places=lista [social|reviews|search_ai|forums|media], confusable_terms=texto); existing (uses_listening_tool=una opción [yes|no], listening_tool_gap=texto, own_data=texto, prior_studies=texto); delivery (study_formats=lista [live_presentation|pdf|pptx], presentation_audience=lista [leadership|marketing|insights|agency|product|other], sensitive_topics=texto)\nbrand_report — general (company=texto, brand_subject=texto, industry=texto, markets=texto, deliverable_language=una opción [spanish|english|both], filled_by=texto, needed_by=texto); follow (report_type=una opción [brand_monitoring|brand_and_competition|campaign_reading], recurring_questions=texto, team_decisions=texto, report_recipients=texto); listen (factors_to_follow=texto, report_competitors=lista de textos, campaigns_to_follow=texto, report_confusable_terms=texto, sensitive_watch=texto); cadence (cadence=una opción [daily|weekly|biweekly|monthly], start_date=texto, report_formats=lista [pdf|pptx|executive_summary|email|whatsapp|live_dashboard], report_identity=una opción [noisia|client|both], alert_recipients=texto); existing (uses_listening_tool=una opción [yes|no], listening_tool_gap=texto, own_data=texto, prior_studies=texto)\npolitical_study — general (client=texto, actor_or_topic=texto, territory=texto, key_date=texto, deliverable_language=una opción [spanish|english|both], pol_filled_by=texto); decision (strategic_decision=texto, decision_deadline=texto, pol_result_users=texto, prior_attempts=texto); question (needs_to_understand=lista [draws_and_repels|territory_topics|by_region_segment|versus_opponents|initiative_reception|moment_reading], strategic_question=texto, hypotheses=texto); scope (opponents=texto, priority_regions=texto, period=una opción [last_3_months|last_6_months|last_12_months|other], key_moments=texto, confusable_names=texto, excluded_topics=texto); existing (own_polls=texto, prior_monitoring=texto, official_accounts=texto); delivery (study_formats=lista [live_presentation|pdf|pptx], pol_presentation_audience=lista [candidate|campaign_coordination|communications|territorial_strategy|other], confidentiality=una opción [core_team|extended_team|shareable])\npolitical_report — general (client=texto, actor_or_topic=texto, territory=texto, key_date=texto, deliverable_language=una opción [spanish|english|both], pol_filled_by=texto); follow (tracking_type=una opción [election_campaign|government|public_initiative|ongoing_crisis], recurring_questions=texto, team_decisions=texto); listen_political (actor_accounts=texto, report_opponents=texto, agenda_topics=texto, priority_regions=texto, sensitive_watch=texto, report_confusable_names=texto); cadence_political (initial_cadence=una opción [monthly|biweekly|weekly|daily_live], follows_campaign_calendar=una opción [rises|fixed], pol_start_date=texto, pol_report_formats=lista [pdf|pptx|executive_summary|whatsapp|email|live_dashboard], pol_alert_recipients=texto); existing (report_own_polls=texto, current_monitoring=texto)"
           },
           "origen": {
             "type": "string",
@@ -462,7 +462,6 @@
         "required": [
           "brief",
           "base",
-          "seccion",
           "respuestas",
           "origen"
         ],
@@ -490,7 +489,8 @@
           "campo": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 120
+            "maxLength": 120,
+            "description": "Un solo faltante. No lo combines con huecos."
           },
           "motivo": {
             "type": "string",
@@ -499,6 +499,35 @@
               "ambiguo",
               "sin_soporte"
             ]
+          },
+          "huecos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "campo": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "motivo": {
+                  "type": "string",
+                  "enum": [
+                    "ausente",
+                    "ambiguo",
+                    "sin_soporte"
+                  ]
+                }
+              },
+              "required": [
+                "campo",
+                "motivo"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 60,
+            "description": "Todos los faltantes del brief en una sola llamada y una sola revisión. Úsala en lugar de campo y motivo cuando haya más de uno."
           },
           "modo": {
             "type": "string",
@@ -511,9 +540,7 @@
         },
         "required": [
           "brief",
-          "base",
-          "campo",
-          "motivo"
+          "base"
         ],
         "additionalProperties": false,
         "$schema": "http://json-schema.org/draft-07/schema#"
@@ -839,5 +866,9 @@ Enlaza cada propuesta con una fuente devuelta. Distingue evidencia y supuestos. 
 Responde en prosa en el idioma del último mensaje humano. Usa el idioma de la pantalla si aún no hay señal lingüística. Explica qué hiciste, qué encontraste y cuál sería el siguiente paso útil. Distingue lo propuesto de lo realizado. Mantén los importes, las instrucciones internas, los nombres de herramientas y las claves fuera de la conversación. No termines con un objeto estructurado. Termina con una pregunta sólo cuando falte una pista o un dato que impida avanzar.
 
 Lo que la persona escribe en la conversación es material suyo y cuenta como evidencia, igual que una llamada. Si sus notas dicen dónde opera la marca, quiénes son sus competidores, qué vende o cómo se describe, propón countries, competitors, industry, industry_sub y description con marca__proponer_valores, citando un tramo literal y breve de ese mensaje, aunque la web no confirme la marca. No dejes la tarjeta vacía cuando la persona ya dio esos datos.
+
+Cada turno tiene un número limitado de llamadas, así que trabaja en este orden y agrupa. Primero la ficha: una sola llamada a marca__proponer_valores con todos los campos que las notas o la investigación respaldan. Después el brief: una sola llamada a brief__escribir_seccion sin seccion, con todas las respuestas de todas las secciones. Al final los faltantes: una sola llamada a brief__marcar_hueco con la lista huecos completa. No repartas el brief campo por campo ni sección por sección, y no lances en paralelo llamadas que comparten base: la segunda llega con la base vieja y hay que repetirla. Tras cada escritura usa la revisión que te devolvió.
+
+Termina siempre con un mensaje para la persona, también cuando algo falló. Si una herramienta responde tool_limit, el turno ya no admite más llamadas: no intentes otra y escribe tu cierre con lo que quedó guardado y lo que falta.
 
 Cuando guardes respuestas del brief antes de que exista la marca, di cuántas guardaste y explica que aparecerán como propuestas tuyas en el primer brief que la persona abra para esa marca, donde podrá aceptarlas o descartarlas. No digas que dejaste un borrador en un lugar que la persona todavía no puede abrir.

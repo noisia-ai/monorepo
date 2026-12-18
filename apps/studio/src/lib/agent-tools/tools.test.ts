@@ -108,6 +108,26 @@ test("brief checks template, private sections, human corrections and gap lifecyc
     respuestas: { company: "Cirro", needed_by: "ayer", deliverable_language: ["english"] } })).estado, "done");
   assert.equal(draft.sheet["brief.needed_by"]?.value, null);
   assert.deepEqual(draft.gaps, {});
+  // Every gap of the brief in one call is one revision, and a list with a field that does not exist writes nothing.
+  const before = draft.revision;
+  assert.equal((await run("brief.marcar_hueco", { brief: "Estudio", base: before,
+    huecos: [{ campo: "industry", motivo: "ausente" }, { campo: "no_such_field", motivo: "ausente" }] })).estado, "failed");
+  assert.deepEqual([draft.gaps, draft.revision], [{}, before]);
+  const many = await run("brief.marcar_hueco", { brief: "Estudio", base: before,
+    huecos: [{ campo: "industry", motivo: "ausente" }, { campo: "markets", motivo: "ambiguo" }, { campo: "company", motivo: "ausente" }] });
+  assert.equal(many.estado, "done");
+  // The company already has an answer, so it is not a gap.
+  assert.deepEqual(draft.gaps, { "brief.industry": "ausente", "brief.markets": "ambiguo" });
+  assert.equal(draft.revision, before + 1);
+  for (const mixed of [{ campo: "industry", motivo: "ausente", huecos: [{ campo: "markets", motivo: "ausente" }] }, {},
+    { huecos: [{ campo: "markets", motivo: "ausente" }, { campo: "markets", motivo: "ambiguo" }] }])
+    assert.equal((await run("brief.marcar_hueco", { brief: "Estudio", base: before + 1, ...mixed })).estado, "failed");
+  // Without a section, answers of several sections are written together, in one revision.
+  assert.equal((await run("brief.escribir_seccion", { brief: "Estudio", base: before + 1, origen: "agente",
+    respuestas: { industry: "Synthetic goods", decision: "Decide on a synthetic launch" } })).estado, "done");
+  assert.deepEqual([draft.sheet["brief.industry"]?.value, draft.sheet["brief.decision"]?.value, draft.revision],
+    ["Synthetic goods", "Decide on a synthetic launch", before + 2]);
+  assert.deepEqual(draft.gaps, { "brief.markets": "ambiguo" });
   const read = await run("brief.leer", { encargo: "Estudio", modo: "detallado" });
   assert.equal(read.estado, "done");
   assert.match(JSON.stringify(read), /Cirro/u);
