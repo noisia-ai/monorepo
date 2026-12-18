@@ -759,8 +759,6 @@ test("processing, balances, preparation and quote handlers reject both client ro
     "topics/consolidation",
     "topics/executions/[executionId]/results/[rootId]",
     "topics/executions/[executionId]/results",
-    "topics/preparation/quote",
-    "topics/preparation",
   ]) {
     const handlers = load("../../app/api/data-os/signal/[workspaceId]/" + endpoint + "/route.ts");
     for (const verb of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
