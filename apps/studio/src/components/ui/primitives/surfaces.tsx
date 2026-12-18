@@ -114,6 +114,7 @@ export function UiCardHeader({
   );
 }
 export function UiPage({
+  measure,
   title,
   crumbs,subtitle,inlineActions,
   actions,
@@ -122,6 +123,7 @@ export function UiPage({
   busy,
 }: {
   title: ReactNode;
+  measure?: "form" | "settings" | "conversation" | "review";
   crumbs?: ReactNode;subtitle?:ReactNode;inlineActions?:boolean;
   actions?: ReactNode;
   filters?: ReactNode;
@@ -129,7 +131,7 @@ export function UiPage({
   busy?: boolean;
 }) {
   return (
-    <div className="ui-scope ui-content" data-ui-page="" aria-busy={busy}>
+    <div className="ui-scope ui-content" data-ui-page="" data-measure={measure} aria-busy={busy}>
       <UiPageCrumbs>{crumbs}</UiPageCrumbs>
       <header className={cn("ui-page",inlineActions&&"tw:flex-row! tw:items-center! tw:justify-between tw:w-full")}>
         <div><h1 className="ui-title"><UiPageTitle>{title}</UiPageTitle></h1><UiPageAccessory />{subtitle&&<div className="ui-secondary">{subtitle}</div>}</div>
