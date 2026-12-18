@@ -51,6 +51,8 @@ type ResultItem = { canonical_root_id: string; text: string; platform: string; p
 type TopicsManagerProps = { brandId: string; initial: Management; workspaceId: string; actorId: string;
   mfpEnabled?: boolean; massLabelingEnabled?: boolean; initialComputation?: WorkspaceTopicComputationStatus | null; requestScope?: string;
   navigation?: { dataHref: string; signalHref: string; brandOsHref?: string | null };
+  /** The team's processing panel. A team page says so; without it, a page that brings its own links is a client shell. */
+  processing?: boolean;
 };
 function preferredTopic(topics: Topic[]) {
   return topics.find((item) => item.lifecycle !== "archived" && item.origin === "manual")
@@ -59,7 +61,7 @@ function preferredTopic(topics: Topic[]) {
 export function TopicsManager(props: TopicsManagerProps) {
   return <ScopedTopicsManager key={`${props.actorId}:${props.workspaceId}:${props.requestScope ?? "internal"}`} {...props} />;
 }
-function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialComputation = null, navigation,
+function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialComputation = null, navigation, processing,
   mfpEnabled: legacyMfpEnabled = false, massLabelingEnabled = false }: TopicsManagerProps) {
   const mfpEnabled = legacyMfpEnabled && !massLabelingEnabled;
   const t = useTranslations("AdminWorkspace.topics");
@@ -89,9 +91,10 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
   const [consolidationGroupCount, setConsolidationGroupCount] = useState<number | null>(null);
   const selected = data.topics.find((item) => item.term_key === selectedKey) ?? null;
   const selectedIsDiscovery = selected?.origin === "workspace_discovery";
-  // Only the internal page omits the client navigation. A stale grant must
-  // never mount the team's processing hooks in this shell.
-  const processingVisible = !navigation;
+  // A team page asks for the processing panel. A page that only brings its own links is a client shell, and a stale
+  // grant must never mount the team's processing hooks there.
+  const processingVisible = processing ?? !navigation;
+  const clientShell = !processingVisible;
   const computation = useWorkspaceTopicComputation({ workspaceId, enabled: processingVisible && !mfpEnabled && !massLabelingEnabled,
     termKey: !mfpEnabled && !massLabelingEnabled && processingVisible && !selectedIsDiscovery ? selectedKey : null,
     catalogVersion: `${data.profile?.id ?? "empty"}:${data.profile?.version ?? 0}`, initial: initialComputation });
@@ -971,7 +974,7 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
                       !creating &&
                       selected &&
                       selected.origin !== "manual" &&
-                      (selected.origin === "workspace_discovery" || Boolean(navigation)) &&
+                      (selected.origin === "workspace_discovery" || clientShell) &&
                       selected.lifecycle !== "archived" ? (
                         <TopicSignalControls
                           workspaceId={workspaceId}
@@ -1012,7 +1015,7 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
                           signalHref={signalHref}
                           onAccessDenied={clearAccess}
                           legacyControl={
-                            consolidatedServing === false && Boolean(navigation) ? (
+                            consolidatedServing === false && clientShell ? (
                               <TopicSignalControls
                                 workspaceId={workspaceId}
                                 termKey={selected.term_key}

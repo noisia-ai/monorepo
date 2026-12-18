@@ -72,6 +72,20 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.ok(!html.includes(messages.AdminWorkspace.topics.definedInterestDecision.title));
     assert.ok(!html.includes(messages.AdminWorkspace.topics.actions.search));
   });
+  test(`${locale}: the team's brand page keeps its own links and still shows the processing panel`, () => {
+    const navigation = { dataHref: "/brands/new-brand/sources/imports", signalHref: "/brands/new-brand/listening/topics" };
+    const page = (extra: Record<string, unknown>) => renderToStaticMarkup(createElement(NextIntlClientProvider,
+      { locale, messages, timeZone: "UTC" } as ComponentProps<typeof NextIntlClientProvider>, createElement(TopicsManager, { brandId: "new-brand-id",
+        workspaceId: "workspace-test", actorId: "00000000-0000-4000-8000-000000000001", initial: { ...base, topics: [savedTopic] },
+        massLabelingEnabled: true, navigation, ...extra })));
+    // The team page asks for the panel. A page that only brings links is a client shell and never mounts it.
+    const team = page({ processing: true });
+    assert.ok(team.includes(messages.LabelingStudySettings.title));
+    assert.ok(team.includes(messages.StudyLabeling.title));
+    const client = page({});
+    assert.ok(!client.includes(messages.LabelingStudySettings.title));
+    assert.ok(!client.includes(messages.StudyLabeling.title));
+  });
   test(`${locale}: MFP replaces legacy decision and selection controls without enabling an unloaded action`, () => {
     const html=render({...base,topics:[savedTopic]},true);
     assert.ok(html.includes(messages.Mfp.journey.title));
