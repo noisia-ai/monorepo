@@ -1,3 +1,5 @@
+import {require as tsRequire} from "tsx/cjs/api";
+import {readFile} from "node:fs/promises";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
@@ -77,6 +79,7 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       const entry="/brands/demo"+(path==="home"?"":"/"+path);
       await page.route("**/*",route=>{
         const url=new URL(route.request().url());
+        if(url.protocol==="blob:")return route.continue();
         if(url.origin!==origin) return route.abort();
         if(url.pathname===entry) return route.fulfill({contentType:"text/html",
           body:`<!doctype html><html lang="${url.searchParams.has("english") ? "en-US" : "es-MX"}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><body class="ui-studio"><div id="root"></div><script src="/mobile.js"></script></body></html>`});
@@ -87,6 +90,50 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         return route.abort();
       });
       return {page,entry,errors};
+  }
+  for(const source of ["mentions","topics"])for(const width of [390,1440]){
+    test(`Filtered download ${source} ${width}`,{timeout:45000},async t=>{
+      const {page,entry,errors}=await fixture(t,"listening/"+source,width);
+      const {conversationFile}=tsRequire(join(studio,"../../services/workers/src/workers/conversation-file.ts"),import.meta.url);
+      const ticket="a".repeat(48),signature="b".repeat(64);
+      let command;
+      await page.route("**/conversation-exports*",async route=>{
+        const req=route.request(),params=new URL(req.url()).searchParams;
+        if(req.method()==="POST"){
+          command=req.postDataJSON();
+          return route.fulfill({json:{ticket},status:202});
+        }
+        assert.equal(params.get("ticket"),ticket);
+        if(!params.has("signature"))return route.fulfill({json:{status:"ready",signature,until:123}});
+        if(params.get("ticket")!==ticket||params.get("signature")!==signature)return route.abort();
+        const file=conversationFile("team",command);
+        file.emit({kind:"mention",published:"",body:"Synthetic row",platform:"Web",country:"MX",focus:"about",topics:["Delivery"],direction:"trigger"});
+        return route.fulfill({body:file.finish(),headers:{"content-disposition":'attachment; filename="conversation.'+command.format+'"',"content-type":"application/octet-stream"}});
+      });
+      await page.goto(origin+entry+"?team");
+      const click=locator=>width===390?locator.tap():locator.click();
+      const button=name=>page.getByRole("button",{name,exact:true}).filter({visible:true}).first();
+      for(const ext of ["csv","xlsx"]){
+        await click(button("Exportar datos"));
+        await button("CSV").waitFor();
+        await page.waitForTimeout(320);
+        await page.screenshot({path:join(output,`download-${source}-${width}-${ext}.png`)});
+        const [download]=await Promise.all([page.waitForEvent("download",{timeout:12000}),click(button(ext.toUpperCase()))]);
+        assert.equal(command.source,source);
+        assert.match(command.selection,source==="mentions"?/scope_digest=/:/desde=/);
+        assert.equal(download.suggestedFilename(),"conversation."+ext);
+        const bytes=await readFile(await download.path());
+        if(ext==="csv")assert.match(bytes.toString(),/Synthetic row/);
+        else {
+          const {unzipSync}=tsRequire(join(studio,"../../services/workers/node_modules/fflate"),import.meta.url);
+          const sheet=Buffer.from(unzipSync(bytes)["xl/worksheets/sheet1.xml"]);
+          assert.match(sheet.toString(),/Synthetic row/u);
+        }
+        await page.getByRole("dialog").waitFor({state:"hidden"});
+      }
+      assert.deepEqual(errors,[]);
+      assert.deepEqual(await page.evaluate(measure),[]);
+    });
   }
   for (const role of ["team","client"]) for (const width of [375,1440,390]) {
     test(`Source spaces ${role} ${width}`,{timeout:45000},async t=>{

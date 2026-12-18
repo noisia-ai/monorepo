@@ -193,7 +193,7 @@ function safeLink(url: string | null) {
 
 // One row per canonical root before summing. Identical membership sets, day and network can
 // share a bucket. No texts cross the SQL boundary except the requested page with evidence rights.
-function statement(q: DashboardQuery, cached: boolean) {
+function topicCut(q: DashboardQuery, cached: boolean) {
   const named = signalMentionNamesCategoryJoinSqlV1({ workspace: "$1", root: "item.root_id" });
   const condition = signalMentionKeptConditionSqlV1(
     {
@@ -205,7 +205,7 @@ function statement(q: DashboardQuery, cached: boolean) {
       category_focus: [...SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1, ...(q.passing ? ["passing" as const] : [])],
     },
   );
-  const order = q.sort === "engagement" ? "amount DESC," : "";
+
   // The segment fence is identical for date bounds, facets and bins. Evaluate
   // it once even on a freshly refreshed map without usable planner statistics.
   // Keep the bind positions and the entire downstream query identical for both sources.
@@ -253,7 +253,12 @@ function statement(q: DashboardQuery, cached: boolean) {
      ($11::date IS NOT NULL AND day BETWEEN ${reference("$11", "$9")} AND ${reference("$12", "$10")}) AS prior
    FROM visible WHERE ($13::text[] IS NULL OR platform=ANY($13)) AND ($14::text[] IS NULL OR country=ANY($14))
      AND ($15::text IS NULL OR lang=$15) AND ($16::text IS NULL OR strpos(lower(author),lower($16))>0)
- ), bins AS (
+ )`;
+}
+
+function statement(q: DashboardQuery, cached: boolean) {
+  const order = q.sort === "engagement" ? "amount DESC," : "";
+  return `${topicCut(q,cached)}, bins AS (
    SELECT CASE WHEN $17::text IS NULL THEN keys WHEN $17=ANY(keys) THEN ARRAY[$17] ELSE '{}'::text[] END AS keys,
      day::text AS day,platform,count(*)::int n,sum(amount)::text amount,current_period AS now,prior
    FROM filtered WHERE current_period OR prior GROUP BY 1,2,3,6,7
@@ -285,7 +290,10 @@ function statement(q: DashboardQuery, cached: boolean) {
  UNION ALL SELECT 'excerpt',to_jsonb(excerpts),position FROM excerpts ORDER BY position`;
 }
 
-export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashboard> {
+export async function readTopicsDashboard(q: DashboardQuery, output?: {
+  group?: string;
+  sink: import("./signal-workspace-topics-serving").ExportSelection;
+}): Promise<TopicDashboard> {
   check(q);
   let refresh = false,
     touch: string | undefined;
@@ -364,9 +372,7 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
     // eleven evidence lookups above need a parameterized nested loop.
 
     if (cached) await client.query("SET LOCAL work_mem='32MB'; SET LOCAL enable_nestloop=off");
-    const { rows } = await client.query<{ kind: Result["kind"]; payload: Omit<Result, "kind"> }>(
-      statement(q, cached),
-      [
+    const values = [
         q.workspace_id,
         map.base_map_id,
         map.round_id,
@@ -384,7 +390,22 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
         q.author?.trim() || null,
         selected?.topic_key ?? null,
         q.offset ?? 0,
-      ],
+      ];
+    if(output){
+      const group=output.group;
+      const chosen=[...parent].filter(([,g])=>!group||g===group).map(([k])=>k);
+      if(group && !chosen.length)unavailable();
+      await output.sink(client,map.base_map_id,`${topicCut(q,cached)}
+        SELECT f.root_id,f.published_at,f.platform,i.text AS body,f.country,a.category_focus AS focus
+        FROM filtered f
+        JOIN signal_mass_labeling_items i ON i.workspace_id=$1 AND i.map_id=$2 AND i.root_id=f.root_id
+        LEFT JOIN signal_mass_labeling_root_attributes a ON a.map_id=$2 AND a.root_id=f.root_id
+        WHERE f.current_period AND f.evidence AND ($17::text[] IS NULL OR f.keys && $17)
+        ORDER BY f.published_at DESC,f.root_id`,[...values.slice(0,16),group||selected?chosen:null]);
+      return result;
+    }
+    const { rows } = await client.query<{ kind: Result["kind"]; payload: Omit<Result, "kind"> }>(
+      statement(q, cached),values,
     );
     if (cached && complete.rows[0]?.loops === "on") await client.query("SET LOCAL enable_nestloop=on");
     const candidates = new Map<string, string[]>();

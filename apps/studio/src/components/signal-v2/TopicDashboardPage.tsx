@@ -1,5 +1,6 @@
 "use client";
 
+import { ConversationExport } from "./ConversationExport";
 import { useSearchParams } from "next/navigation";
 
 import { useOfferCommands } from "../ui/UiCommandEntries";
@@ -152,7 +153,7 @@ export function TopicDashboardPage({
     params.set("preview", entry.current);
     params.set("sort", "engagement");
   }
-  const overview = useRetainedRead<TopicDashboard>(
+  const overview = useRetainedRead<TopicDashboard & {can_export?: boolean}>(
       query === null ? null : endpoint + "?" + params,
       endpoint,
       revision,
@@ -209,6 +210,9 @@ export function TopicDashboardPage({
       });
   };
   const title = phone && owner ? (chosen?.name[lang] ?? groupName(owner)) : t("title");
+  const downloadFilters=selectionParams(s);
+  for(const k of ["inicioRef","finRef","comparar"])downloadFilters.delete(k);
+  for(const k of ["topico","grupo"])if(shown.has(k))downloadFilters.set(k,shown.get(k)!);
   const filters = (
     <UiAudienceFilters inFrame
       data={data&&<SignalDataScopeFilter adaptive brandName={brandName} coverageFrom={s.period.from}
@@ -250,6 +254,8 @@ export function TopicDashboardPage({
       back={phone && owner ? back : undefined}
       filters={query === null || (phone && owner) ? null : filters}
     >
+      {data?.can_export && <UiActionRow><ConversationExport workspace={workspaceId} phone={phone} source="topics"
+        selection={downloadFilters.toString()} disabled={overview.pending||!data.current.mentions}/></UiActionRow>}
       <UiRefresh busy={overview.pending && !!data}>
         {data === undefined ? (
           <UiDashboardSkeleton />

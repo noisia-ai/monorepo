@@ -1,3 +1,4 @@
+import { exportSpec } from "./conversation-export";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { SignalWorkspaceMentionsPageV1, SignalWorkspaceImportedMentionsPageV1 } from "@noisia/db";
@@ -282,4 +283,22 @@ test("only accept an opaque count version and forward it to the authorized reade
   await assert.rejects(loadNativeSignalMentionsV1(scope,new URLSearchParams("known_collected=42"),{
     read:async args=>{assert.equal(args.limit,1);assert.equal(args.known_collected,undefined);return page();}
   }),{status:422});
+});
+
+test("a download keeps the screen filters and cannot claim a role, a scope or another sort receipt", () => {
+  const base = {locale:"es",format:"csv",source:"mentions",selection:"view=all_conversations&platform=Web&country=MX&scope_digest="+digest};
+  const parse = (extra:Record<string,unknown>)=>exportSpec({...base,...extra},"UTC",false);
+  const spec = parse({});
+  assert.ok(spec.source==="mentions");
+  assert.deepEqual(spec.filters.platforms,["Web"]);
+  assert.deepEqual(spec.filters.countries,["MX"]);
+  for(const extra of [{actor_id:actor},{audience:"team"},{workspace_id:workspace},{order:digest},
+    {selection:base.selection+"&cursor=late"},{selection:base.selection+"&q=word"},{selection:"view=all_conversations"}])
+    assert.throws(()=>parse(extra));
+  const query = {source:"topics",selection:"desde=2026-01-01&hasta=2026-01-20&red=Web&pais=MX&paso=1"};
+  const topics = parse(query);
+  assert.ok(topics.source==="topics");
+  assert.deepEqual(topics.filters.networks,["Web"]);
+  assert.equal(topics.filters.passing,true);
+  assert.throws(()=>parse({...query,selection:query.selection+"&preview=first"}));
 });

@@ -233,6 +233,7 @@ const list = {
     sort_direction: "desc", metric_denominator: 10, evidence_visible_total: 7, withheld_evidence_count: 2, integrity_withheld_count: 1 }
 };
 
+list.native.can_export=team;
 list.native.mention_attributes={current:true,category_focus_asked:true};
 list.native.served_from_map=true;list.native.available_topics=[{key:"t"+"1".repeat(32),name:{en:"Delivery",es:"Entregas"}}];list.native.available_platforms=["Web","instagram","youtube"];list.native.available_languages=["es","en"];
 list.records=Array.from({length:50},(_,i)=>({...record,subject_id:record.subject_id.slice(0,-3)+String(i).padStart(3,"0"),language:"es",country:"MX",text_snippet:(i===0?"¿Cuándo se recibe la confirmación del cambio de domicilio después de hacer un pedido que ya salió del almacén? ":"Pregunta de ejemplo sobre los horarios de envío ")+(i+1),platform:list.native.available_platforms[i%3]}))
@@ -247,7 +248,9 @@ window.calls = [];
 window.sent = [];
 window.view = "ok";
 const late=location.search.includes("late");
+const downloadRequest=window.fetch.bind(window);
 window.fetch = async (url, opts) => {
+  if(url.includes("/conversation-exports"))return downloadRequest(url,opts);
   if (location.pathname.endsWith("/sources/searches") && team) {
     window.calls.push(url);
     if(opts?.method && opts.method!=="GET")throw new Error("Unexpected write");
@@ -395,7 +398,7 @@ window.fetch = async (url, opts) => {
   if (q.get("sort") === "engagement") mentions.sort((a, b) => b.interactions - a.interactions);
   return Response.json({
     ...pair(window.view === "empty" ? 0 : 31005, 5),
-    editable: window.view !== "reader",
+    can_export:team, editable: window.view !== "reader",
     options: { countries: ["MX", "CO", "US", "ES"], networks: nets, languages: ["es", "en"] },
     first: "2025-06-01",
     last: "2026-12-01",

@@ -1,3 +1,4 @@
+import { offerExport } from "@noisia/db/conversation-exports";
 import { previewRequested } from "@/lib/navigation/listening-preview";
 import { readTopicsDashboard } from "@noisia/db/signal-topics-dashboard";
 import { readSignalDisplayMapV1, readSignalTopicDetailStatsV1, listeningMapForReaderV1 } from "@noisia/db/signal-listening-display";
@@ -26,7 +27,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
         || preview !== null && (detail !== null || !/^(?:first|[tg][a-f0-9]{32}|loop|person|ungrouped)$/u.test(preview))
         || sort !== "engagement" && sort !== "recent") return topicResponse({error:"listening_request_invalid"},422);
     try {
-      return topicResponse(await readTopicsDashboard({
+      const dashboard = await readTopicsDashboard({
         readOnly:previewRequested(request, workspaceId),
         database:pool,workspace_id:workspaceId,actor_user_id:loaded.session.appUser.id,timezone:loaded.workspace.timezone,
         endAtLast: !query.has("auto") ? undefined : query.get("comparar")==="year" ? "year"
@@ -35,7 +36,9 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
         compare:query.get("comparar")==="none"?null:{from:query.get("inicioRef")??"",to:query.get("finRef")??""},
         networks:query.getAll("red"),countries:query.getAll("pais"),language:query.get("idioma")??"",author:query.get("autor")??"",
         passing:query.get("paso")==="1",sort,preview:preview??undefined,detail:detail??undefined,offset:Number(query.get("offset")??0)
-      }));
+      });
+      return topicResponse({...dashboard, can_export:!previewRequested(request, workspaceId) &&
+        await offerExport(pool,{workspace_id:workspaceId,actor_id:loaded.session.appUser.id})});
     } catch (error) {
       const status=error instanceof Error && "status" in error ? Number(error.status) : 500;
       return topicResponse({error:"listening_map_unavailable"},[403,404,422,503].includes(status)?status:500);

@@ -162,6 +162,7 @@ async function SignalV2WorkspaceContent({
   }
   if (activeModule === "mentions" && !activeReportKey) {
     const scope = { workspace_id: workspace.id, actor_user_id: session.appUser.id, timezone: workspace.timezone,
+      offer_export: !preview,
       team: !preview && appSessionAudience(session.appUser) === "team",
       imported_fallback: allowImportedSignalFallbackV1(workspace) };
     let native = null, focused = null, unavailable = false;

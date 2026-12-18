@@ -6804,6 +6804,13 @@
       "onboarding_brand_missing": "La marca todavía no se ha creado."
     }
   },
+  "ConversationExport": {
+    "title": "Exportar datos",
+    "preparing": "Preparando archivo…",
+    "contents": "Descarga la conversación visible con los filtros actuales, los conteos por etiqueta y las respuestas por opción.",
+    "wait": "La descarga empezará automáticamente. Puedes cerrar este panel y seguir trabajando en esta página.",
+    "failed": "No se pudo preparar el archivo. Actualiza los datos o elige un periodo más corto."
+  },
   "StudyExample": {
     "thumbs": "Miniaturas",
     "slides": "Leer láminas",

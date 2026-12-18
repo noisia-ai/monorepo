@@ -5,6 +5,7 @@ import { UiMention } from "../ui/UiMention";
 import { Button as Control } from "../ui/primitives/button";
 import { Actions,UiHelp } from "../ui/primitives/surfaces";
 import { ArrowClockwise,Columns, DotsSixVertical } from "@phosphor-icons/react";
+import { ConversationExport } from "./ConversationExport";
 import { UiPageRange } from "../ui/UiTrail";
 
 import { signalDisplayTextV1 } from "./signal-display-text";
@@ -88,6 +89,8 @@ export type SignalNativeMentionsMetadata = {
   available_topics?: Array<{key:string;name:{en:string;es:string}}>;
   available_languages?: string[];
   available_platforms?: string[];
+  can_export?: boolean;
+  search_order?: string;
   page_cursor?: string | null;
   filters: { category_focus?: string[]; sentiment?: "positive" | "neutral" | "negative" | "unclassified"; topic?:string; language?:string; author?:string; date_from: string | null; date_to: string | null; timezone?: string; search_query: string | null; platforms: string[];
     conversation_segment?: "all" | "conversation" | "advertising" | "hashtags";
@@ -533,6 +536,8 @@ export function SignalV2Mentions({
     <UiButton onClick={()=>void copySelectedLinks()}>{t("mentions.actions.copyLinks")}</UiButton>
     <UiButton onClick={()=>setSelectedIds([])}>{t("mentions.actions.clearSelection")}</UiButton>
   </UiChipRow>:null;
+  const downloadFilters=nativeMentionQueryParams(data);
+  downloadFilters.set("scope_digest",native.scope_digest);
   return (
     <UiPage
       title={t("mentions.title")}
@@ -540,6 +545,8 @@ export function SignalV2Mentions({
       subtitle={phone||brandRoute?undefined:subtitle}
       actions={
         <UiChipRow>
+          {native.can_export && native.is_current && <ConversationExport workspace={workspaceId} phone={phone} source="mentions"
+            selection={downloadFilters.toString()} order={native.search_order} disabled={busy||!textAvailable}/>}
           {!phone && native.is_processing && <UiTag>{t("workspaceTopics.updating")}</UiTag>}
           {phone && textAvailable && <UiButton variant="quiet" onClick={()=>{setSelectedIds([]);setSelecting(!selecting);}}>
             {t(selecting?"mentions.doneSelecting":"mentions.selectRows")}</UiButton>}

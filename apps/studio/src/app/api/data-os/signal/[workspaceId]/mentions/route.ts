@@ -1,3 +1,4 @@
+import { previewRequested } from "@/lib/navigation/listening-preview";
 import { readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
 
 import { allowImportedSignalFallbackV1 } from "@/lib/data-os/signal-imported-serving";
@@ -36,6 +37,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
     try {
       const native = await loadNativeSignalMentionsV1({ workspace_id: scoped.workspace.id,
         actor_user_id: scoped.session.appUser.id, timezone: scoped.workspace.timezone,
+        offer_export: !previewRequested(request, workspaceId),
         team: readsConsumerSignalV1(scoped.session.appUser, request, workspaceId),
         imported_fallback: allowImportedSignalFallbackV1(scoped.workspace) }, params);
       if (native) {

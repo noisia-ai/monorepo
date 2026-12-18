@@ -6804,6 +6804,13 @@
       "onboarding_brand_missing": "The brand has not been created yet."
     }
   },
+  "ConversationExport": {
+    "title": "Export data",
+    "preparing": "Preparing file…",
+    "contents": "Download the visible conversation with the current filters, label counts and responses by option.",
+    "wait": "Your download will start automatically. You can close this panel and keep working on this page.",
+    "failed": "The file could not be prepared. Refresh the data or try a shorter period."
+  },
   "StudyExample": {
     "thumbs": "Thumbnails",
     "slides": "Read slides",

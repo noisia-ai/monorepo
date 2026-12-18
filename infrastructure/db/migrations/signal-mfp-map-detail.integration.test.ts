@@ -1,3 +1,4 @@
+import { claimExport, enqueueExport, exportStatus, finishExport } from "../conversation-exports";
 import { consumeTopicRefresh, seedTopicRefresh, nextTopicRefresh } from "../signal-topic-refresh";
 import { rebuildTopicFacts } from "../signal-topic-facts";
 import { applySignalDisplayEditV1 } from "../signal-listening-display";
@@ -161,6 +162,41 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     await checkIncomplete();
     assert.equal(cachedReads,checks.length);
     assert.equal(slowReads,beforeCached);
+    const target = { workspace_id: first.workspace_id, actor_id: actors.firstAdmin };
+    const filters = { range: request.range, timezone: "UTC", passing: true, countries: ["MX"], networks: ["Web"], language: "es", author: "Ficticio" };
+    const spec = { source: "topics", format: "xlsx", locale: "es", filters } as const;
+    for (const actor_id of [actors.suspended, actors.alias, actors.readGrant, actors.commentGrant, actors.viewer, actors.secondAdmin, actors.foreignAdmin]) {
+      assert.equal(await enqueueExport(database, {...target, actor_id}, spec), null);
+    }
+    const queuedExport = await enqueueExport(database, target, spec);
+    assert.ok(queuedExport?.ticket);
+    const job = await claimExport(database);
+    assert.equal(job?.ticket, queuedExport.ticket);
+    assert.ok(job && job.audience === "client_admin");
+    const evidenceCount = async () => {
+      let count = -1;
+      await readTopicsDashboard({...request,...filters,readOnly:true}, {sink:async (client,_map,sql,params)=>{
+        const result = await client.query(sql,params);
+        count = result.rows.length;
+        assert.ok(result.rows.every(row=>row.country==="MX" && row.platform==="Web"));
+      }});
+      return count;
+    };
+    assert.equal(await evidenceCount(),500);
+    const bytes = Buffer.from("synthetic");
+    assert.equal(await finishExport(database,job,bytes),true);
+    const ready = await exportStatus(database,target,job.ticket);
+    assert.ok(ready && "signature" in ready && ready.signature && ready.until);
+    const proof = {signature:ready.signature,until:ready.until};
+    assert.deepEqual(await exportStatus(database,target,job.ticket,proof),{bytes,format:"xlsx"});
+    assert.equal(await exportStatus(database,target,job.ticket,{...proof,until:proof.until+1}),null);
+    assert.equal(await exportStatus(database,target,job.ticket,{...proof,signature:"0".repeat(64)}),null);
+    assert.equal(await exportStatus(database,{...target,actor_id:actors.internal},job.ticket,proof),null);
+    assert.equal(await exportStatus(database,{workspace_id:second.workspace_id,actor_id:actors.secondAdmin},job.ticket,proof),null);
+    await raw.query("SAVEPOINT export_grant");
+    await raw.query("UPDATE user_brand_access SET revoked_at=now() WHERE user_id=$1",[target.actor_id]);
+    assert.equal(await exportStatus(database,target,job.ticket,proof),null);
+    await raw.query("ROLLBACK TO SAVEPOINT export_grant");
     const future={...request,range:{from:"2026-12-12",to:"2026-12-13"},compare:{from:"2026-12-12",to:"2026-12-12"}};
     assert.equal((await readTopicsDashboard(future)).current.mentions,0);
     assert.deepEqual(await readTopicsDashboard({...future,endAtLast:"previous"}),dashboard);
@@ -178,6 +214,8 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     assert.equal(denied.current.mentions,0);
     assert.deepEqual(denied.mentions,[]);
     assert.equal(slowReads,beforeCached+1);
+    assert.equal(await exportStatus(database,target,job.ticket,proof),null);
+    assert.equal(await evidenceCount(),0);
     await raw.query("ROLLBACK TO SAVEPOINT parity");
     await raw.query("SAVEPOINT queue_check");
     await seedTopicRefresh(database);
