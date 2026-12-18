@@ -593,6 +593,77 @@ def _fit(
     return assigned, values, terms
 
 
+def stratified_root_indices(strata: np.ndarray, cap: int = 150_000) -> np.ndarray:
+    """Rows are in canonical root order. A stratum is a UTC day/source pair."""
+    if strata.ndim != 1 or not 1 <= cap <= 150_000:
+        _fail("sample_shape_invalid")
+    if len(strata) <= cap:
+        return np.arange(len(strata))
+    # Stable seeded tie breaks within and between strata. Round robin gives
+    # sparse days a place without storing a Python object per root.
+    rng = np.random.default_rng(17)
+    order = np.lexsort((rng.random(len(strata)), strata))
+    keys = strata[order]
+    starts = np.r_[0, np.flatnonzero(keys[1:] != keys[:-1]) + 1]
+    sizes = np.diff(np.r_[starts, len(keys)])
+    rank = np.arange(len(keys)) - np.repeat(starts, sizes)
+    priority = np.repeat(rng.random(len(starts)), sizes)
+    return np.sort(order[np.lexsort((priority, rank))[:cap]])
+
+
+def sampled_root_profile(strata: np.ndarray, read_vectors: Any, read_texts: Any,
+                         guides: list[dict[str, Any]], seeds: np.ndarray, directory: Path,
+                         *, enabled: bool = False, cap: int = 150_000) -> tuple[np.ndarray, dict]:
+    """Experimental lab only. Never an automatic fallback from a full fit.
+
+    Readers use ordinal indices into the same frozen root population. Vectors
+    are canonical root centroids. Only sampled texts are read. Assignments
+    are computational groups, never a substitute for per-root classification.
+    """
+    if enabled is not True:
+        _fail("sample_profile_disabled")
+    indices = stratified_root_indices(strata, cap)
+    if len(indices) < 40 or not any(g["role"].endswith("positive") for g in guides):
+        _fail("sample_population_invalid")
+
+    def block(ids: np.ndarray) -> np.ndarray:
+        values = np.asarray(read_vectors(ids), dtype=np.float32)
+        if (values.shape != (len(ids), 1024) or not np.isfinite(values).all()
+                or np.any(np.linalg.norm(values, axis=1) == 0)):
+            _fail("sample_vectors_invalid")
+        return _unit(values)
+
+    sample = np.empty((len(indices), 1024), dtype=np.float32)
+    for start in range(0, len(indices), 2048):
+        sample[start:start + 2048] = block(indices[start:start + 2048])
+    guided, hints, _, _ = _guide_matrix(sample, guides, seeds, directory / "sample-guided.npy")
+    texts = read_texts(indices)
+    if len(texts) != len(indices):
+        _fail("sample_population_invalid")
+    labels, _, terms = _fit(texts, guided, mass_labeling_terms_config(len(indices)),
+                            hints, directory / "sample-model.joblib")
+    groups = np.unique(labels[labels >= 0])
+    if not len(groups):
+        _fail("sample_groups_empty")
+    sums = np.zeros((int(groups.max()) + 1, 1024), dtype=np.float64)
+    for start in range(0, len(indices), 2048):
+        part = labels[start:start + 2048]
+        valid = part >= 0
+        np.add.at(sums, part[valid], sample[start:start + 2048][valid])
+    if np.any(np.linalg.norm(sums[groups], axis=1) < 1e-12):
+        _fail("sample_centroid_invalid")
+    centers = _unit(sums[groups]).astype(np.float32)
+    result = np.empty(len(strata), dtype=np.int32)
+    result[indices] = labels
+    remaining = np.ones(len(strata), dtype=bool)
+    remaining[indices] = False
+    for start in range(0, len(strata), 2048):
+        ids = start + np.flatnonzero(remaining[start:start + 2048])
+        if len(ids):
+            result[ids] = groups[(block(ids) @ centers.T).argmax(axis=1)]
+    return result, terms
+
+
 def _root_sets(records: list[dict[str, Any]], labels: np.ndarray) -> dict[int, set[str]]:
     result: dict[int, set[str]] = defaultdict(set)
     for record, label in zip(records, labels, strict=True):

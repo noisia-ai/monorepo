@@ -276,7 +276,7 @@ export function WorkspaceAnalysisControls({
           ) : null}
 
           {status && analysis.pending && !status.decisions.recovery?.recorded ? (
-            <p role="status">{t("pending")}</p>
+            <p role="status">{analysis.accepted ? t("receipt") : t("pending")}</p>
           ) : null}
           {analysis.error ? (
             <p role="alert">{t(`errors.${workspaceAnalysisErrorKey(analysis.error)}`)}</p>

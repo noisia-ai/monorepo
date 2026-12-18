@@ -721,7 +721,10 @@ export async function beginSignalWorkspaceEngineV1(args:{database:SignalWorkspac
     }
     const discovery=discoveryEnabled?await loadSignalDiscoveryPopulationV1({queryable:client,workspace_id:args.workspace_id,
       preparation_run_id:embedded.preparation_run_id,...discoveryOptions}):null;
-    const missing=natural((await client.query<{missing:string}>(`SELECT count(*)::text missing FROM signal_corpus_preparation_items item
+    // Native full runs already validated the complete embedding receipt. The
+    // leased export checks every cache entry, digest and exact count before fit.
+    // Discovery and incremental admissions retain their subset checks.
+    const missing=productEnabled?0:natural((await client.query<{missing:string}>(`SELECT count(*)::text missing FROM signal_corpus_preparation_items item
       JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=item.chunk_policy_version
       CROSS JOIN LATERAL jsonb_array_elements(asset.chunks->'chunks') chunk
       LEFT JOIN signal_workspace_chunk_embeddings cache ON cache.workspace_id=item.workspace_id AND cache.config_digest=$3 AND cache.chunk_sha256=chunk->>'sha256'
@@ -875,8 +878,12 @@ export async function readSignalWorkspaceEngineGuidesV1(args:{database:SignalWor
   });
 }
 export async function heartbeatSignalWorkspaceEngineV1(args:{database:SignalWorkspaceEngineDatabaseV1;lease:SignalWorkspaceEngineLeaseV1;
-  phase?:'exporting'|'fitting'|'persisting'|'interpreting'|'materializing';exported?:{roots:number;chunks:number;guides:number;stream_digest:string}}):Promise<void>{
+  export_progress?:{roots:number;chunks:number};phase?:'exporting'|'fitting'|'persisting'|'interpreting'|'materializing';exported?:{roots:number;chunks:number;guides:number;stream_digest:string}}):Promise<void>{
   return transaction(args.database,async client=>{const run=await requireLease(client,args.lease);
+    const page=args.export_progress;
+    if(page&&(args.phase!=='exporting'||!Number.isSafeInteger(page.roots)||!Number.isSafeInteger(page.chunks)
+      ||page.roots<0||page.chunks<page.roots||page.roots>run.input_snapshot.expected_roots
+      ||page.chunks>run.input_snapshot.expected_chunks))return fail('workspace_engine_export_incomplete');
     if(args.exported&&(args.exported.roots!==run.input_snapshot.expected_roots||args.exported.chunks!==run.input_snapshot.expected_chunks
       ||args.exported.guides!==run.input_snapshot.expected_guides||!digestPattern.test(args.exported.stream_digest)))return fail('workspace_engine_export_incomplete');
     await client.query(`UPDATE signal_topic_catalog_executions SET execution_expires_at=clock_timestamp()+interval '180 seconds',
@@ -884,9 +891,9 @@ export async function heartbeatSignalWorkspaceEngineV1(args:{database:SignalWork
         CASE WHEN $2::jsonb ? 'phase' THEN jsonb_build_object('phase_started_at',
           jsonb_build_object($2::jsonb->>'phase',clock_timestamp()) || COALESCE(result_summary->'phase_started_at','{}'::jsonb))
           ELSE '{}'::jsonb END,
-      processed_roots=CASE WHEN $3::boolean THEN denominator ELSE processed_roots END,
-      processed_chunks=CASE WHEN $3::boolean THEN expected_chunks ELSE processed_chunks END,
-      progress=CASE WHEN $3::boolean THEN 30 ELSE progress END WHERE id=$1::uuid`,[run.id,JSON.stringify({...(args.phase?{phase:args.phase}:{}),...(args.exported?{export_receipt:args.exported}:{})}),Boolean(args.exported)]);
+      processed_roots=CASE WHEN $3::boolean THEN denominator ELSE greatest(processed_roots,$4::int) END,
+      processed_chunks=CASE WHEN $3::boolean THEN expected_chunks ELSE greatest(processed_chunks,$5::bigint) END,
+      progress=CASE WHEN $3::boolean THEN greatest(30,progress) ELSE greatest(progress,(30*$5::bigint/nullif(expected_chunks,0))::int) END WHERE id=$1::uuid`,[run.id,JSON.stringify({...(args.phase?{phase:args.phase}:{}),...(args.exported?{export_receipt:args.exported}:{})}),Boolean(args.exported),page?.roots??0,page?.chunks??0]);
   });
 }
 export async function persistSignalWorkspaceEngineArtifactV1(args:{database:SignalWorkspaceEngineDatabaseV1;lease:SignalWorkspaceEngineLeaseV1;
