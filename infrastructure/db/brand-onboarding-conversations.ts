@@ -329,6 +329,19 @@ export async function linkBrandOnboardingConversationWithClientV1(client: Querya
      WHERE id=$1::uuid AND opened_by_user_id=$4::uuid AND brand_id IS NULL AND status='open' RETURNING ${COLUMNS}`,
     [args.conversation_id, args.brand_id, args.engagement_id ?? null, args.actor_user_id])).rows[0];
   if (!row) fail("onboarding_not_found", 404);
+  // The trigger links the chat session. Research has independent receipts, keyed by
+  // the operation recorded in this conversation's server-side tool journal.
+  await client.query(`UPDATE noisia_usage_events e SET organization_id=b.organization_id, brand_id=b.id
+    FROM onboarding_agent_sessions s
+    CROSS JOIN LATERAL jsonb_object_keys(CASE WHEN jsonb_typeof(s.journal#>'{tools,calls}')='object'
+      THEN s.journal#>'{tools,calls}' ELSE '{}'::jsonb END) AS operation(key)
+    JOIN brand_intake_agent_runs r ON r.actor_user_id=$2::uuid AND r.kind='brand_research'
+      AND r.idempotency_key=operation.key AND r.brand_id IS NULL
+    JOIN brands b ON b.id=$3::uuid
+    WHERE s.conversation_id=$1::uuid AND e.actor_id=r.actor_user_id AND e.feature='alta'
+      AND e.brand_id IS NULL AND e.workspace_id IS NULL
+      AND e.session_digest=sha256(convert_to('brand_intake_agent_runs:'||r.id::text,'UTF8'))`,
+    [row.id, row.opened_by_user_id, row.brand_id]);
   return conversation(row);
 }
 
