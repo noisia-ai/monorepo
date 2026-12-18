@@ -20,6 +20,7 @@ const nextConfig = {
   serverExternalPackages: ["unpdf","playwright","playwright-core","pptxgenjs"],
   outputFileTracingIncludes: {
     "/brands/*/studies/online": [
+      "./study-kit/motion/*",
       ...Object.keys(studyKit.files).map(file => "./study-kit/" + file),
       ...Object.keys(studyKit.fonts).map(file => "./public/fonts/" + file)
     ],

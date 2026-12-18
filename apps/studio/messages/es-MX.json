@@ -6812,6 +6812,13 @@
     "failed": "No se pudo preparar el archivo. Actualiza los datos o elige un periodo más corto."
   },
   "StudyExample": {
+    "clip": "Clip",
+    "closeClip": "Cerrar clip",
+    "renderingClip": "Creando clip…",
+    "clipPending": "Puedes salir de esta página mientras se crea el clip.",
+    "clipFailed": "No se pudo terminar el clip. Vuelve a intentar sin narración.",
+    "clipVoice": "Agregar narración profesional",
+    "includeClip": "Incluir el clip en este enlace",
     "thumbs": "Miniaturas",
     "slides": "Leer láminas",
     "fullscreen": "Pantalla completa",

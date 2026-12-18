@@ -16,20 +16,22 @@ export const command=z.discriminatedUnion("op",[
   z.object({op:z.literal("write"),study,resume:z.boolean(),offer:z.string().regex(/^[a-f0-9]{64}$/u)}).strict(),
   z.object({op:z.literal("edit"),...parent,changes:editSchema}).strict(),
   z.object({op:z.literal("publish"),...parent}).strict(),
-  z.object({op:z.literal("download"),token:token.optional(),format:z.enum(["pdf","pptx"]).optional()}).strict(),
-  z.object({op:z.literal("share"),email:z.string().trim().max(254).email()}).strict(),
+  z.object({op:z.literal("download"),token:token.optional(),format:z.enum(["pdf","pptx","clip"]).optional()}).strict(),
+  z.object({op:z.literal("clip"),source:z.string().regex(/^[0-9a-f]{64}$/u),voice:z.boolean()}).strict(),
+  z.object({op:z.literal("clipStatus"),source:z.string().regex(/^[0-9a-f]{64}$/u)}).strict(),
+  z.object({op:z.literal("share"),clip:z.string().regex(/^[0-9a-f]{64}$/u).optional(),email:z.string().trim().max(254).email()}).strict(),
   z.object({op:z.literal("revoke"),email:z.string().trim().max(254).email()}).strict(),
   z.object({op:z.literal("withdraw")}).strict()
 ]);
 export type StudyCommand=z.infer<typeof command>;
 const hash=(value:Buffer|string)=>createHash("sha256").update(value).digest("hex");
-const content=z.object({pages:z.array(z.object({title:z.string(),text:z.array(z.string()),links:z.array(z.object({
+const content=z.object({period:z.string().regex(/^\d{4}-\d{2}-\d{2} – \d{4}-\d{2}-\d{2}$/u).optional(),pages:z.array(z.object({title:z.string(),text:z.array(z.string()),links:z.array(z.object({
     text:z.string(),date:z.string(),network:z.string(),url:z.string().refine(sourceLink)
   }).strict()).optional()}).strict()).min(1).max(100),
   html:z.string(),policy:z.string()}).strict();
 
-export function freezeStudy({manifest,html,policy,pages}:ReturnType<typeof renderStudy>):Edition{
-  const snapshot=gzipSync(JSON.stringify({pages,html,policy}));
+export function freezeStudy({manifest,html,policy,pages,period}:ReturnType<typeof renderStudy>):Edition{
+  const snapshot=gzipSync(JSON.stringify({pages,html,policy,period}));
   return {manifest,snapshot,fingerprint:hash(snapshot)};
 }
 
@@ -46,11 +48,11 @@ export function present(result:PublicationResult|null){
   if(result.kind!=="reader")return result;
   const {manifest,snapshot,fingerprint}=result.edition;
   if(hash(snapshot)!==fingerprint)return null;
-  const {pages,html,policy}=content.parse(JSON.parse(gunzipSync(snapshot,{maxOutputLength:32*1024*1024}).toString()));
+  const {pages,html,policy,period}=content.parse(JSON.parse(gunzipSync(snapshot,{maxOutputLength:32*1024*1024}).toString()));
   if(!Array.isArray(manifest.recipe) || manifest.recipe.length!==pages.length || hash(html)!==manifest.html || !html.includes("<head>"))return null;
   // srcdoc has an opaque origin. Retain the fixed script hash in a meta CSP.
   const csp=policy.replace(" frame-ancestors 'self'; sandbox allow-scripts;","").replaceAll('"',"&quot;");
-  return {kind:"reader" as const,pages,...(result.hasPresentation?{hasPresentation:true as const}:{}),html:html.replace("<head>",()=>`<head><meta http-equiv="Content-Security-Policy" content="${csp}">`)};
+  return {kind:"reader" as const,pages,...(period?{period}:{}),...(result.clip?{clip:{...result.clip,canVoice:false}}:{}),...(result.hasPresentation?{hasPresentation:true as const}:{}),html:html.replace("<head>",()=>`<head><meta http-equiv="Content-Security-Policy" content="${csp}">`)};
 }
 export type Reader=Extract<NonNullable<ReturnType<typeof present>>,{kind:"reader"}>;
 export type StudyView=ReturnType<typeof present>
@@ -59,7 +61,8 @@ export type StudyView=ReturnType<typeof present>
  | {kind:"preview";study:string;revision:string;number:number;questions:string[];changes:import("./author").Edit;reader:Reader}
  | {kind:"unavailable";reason:"refused"|"unknown"|"hardLimit"|"insufficient"|"reserved"|"configuration"|"changed"|"invalid"}
  | {kind:"failure";reason:StudyFailure}
- | {kind:"download";format:"pdf"|"pptx";file:string};
+ | {kind:"clipStatus";state:import("@noisia/db/study-publication").ClipState}
+ | {kind:"download";format:"pdf"|"pptx"|"clip";file:string};
 
 export type StudyFailure="chromium"|"printError"|"presentationError"|"conflict"|"database"|"invalidEdit"|"service";
 export function reportStudyFailure(error:unknown,op:StudyCommand["op"],team:boolean){

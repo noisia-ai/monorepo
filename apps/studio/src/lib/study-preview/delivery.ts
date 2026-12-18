@@ -1,6 +1,10 @@
 import {createHash} from "node:crypto";
 import {isDeepStrictEqual} from "node:util";
-import {studyPublication,type PublicationScope} from "@noisia/db/study-publication";
+import {after} from "next/server";
+import {compileClip} from "./clip";
+import {renderClip} from "./clip-render";
+import {voiceConfig,narration,recordVoice} from "./clip-voice";
+import {clipStep,studyPublication,type PublicationScope} from "@noisia/db/study-publication";
 import {availableStudies,editStudyDraft,readStudyDraft,reserveWriting,settleWriting,writingBudget} from "@noisia/db/study-revisions";
 import {pool} from "@/lib/db";
 import {featureEnabled} from "@/lib/business-features";
@@ -92,6 +96,33 @@ export async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language,
 export async function deliverStudy(s:PublicationScope,cmd:StudyCommand,language:Language):Promise<StudyView>{
   if(!s.team && ((cmd.op!=="read" && cmd.op!=="download") || !cmd.token))return null;
   if("study" in cmd)return draft(s,cmd,language);
+  if(cmd.op==="clip"||cmd.op==="clipStatus"){
+    const {source}=cmd;
+    const current=await studyPublication(pool,s,{op:"read"});
+    if(current?.kind!=="reader" || current.clip?.source!==source)return null;
+    const {state}=current.clip;
+    if(cmd.op==="clipStatus" || state==="ready" || state==="rendering")return {kind:"clipStatus",state};
+    const reader=present(current);
+    if(reader?.kind!=="reader")return null;
+    const clip=compileClip(reader,current.edition.manifest);
+    const voice=cmd.voice?voiceConfig():null;
+    if(cmd.voice && (!voice || !await featureEnabled("studies",s.organization)))return null;
+    const plan=voice?narration(clip,voice.price,voice.cap):null;
+    const lease=await clipStep(pool,s,source,{op:"claim",voice:cmd.voice});
+    if(!lease)return null;
+    after(async()=>{
+      try{
+        const audio=voice && plan?await recordVoice(clip,plan,voice.send,async receipt=>{
+          if(!await clipStep(pool,s,source,{op:"voice",lease,receipt}))throw Error("clip_changed");
+        }):undefined;
+        const file=await renderClip(clip,audio);
+        await clipStep(pool,s,source,{op:"save",lease,file});
+      }catch{
+        await clipStep(pool,s,source,{op:"save",lease,file:null}).catch(()=>null);
+      }
+    });
+    return {kind:"clipStatus",state:"rendering"};
+  }
   if(cmd.op==="download"){
     const result=await studyPublication(pool,s,{op:"read",token:cmd.token,download:cmd.format??"pdf"});
     if(result?.kind!=="reader" || !result.file || !present(result))return null;
@@ -99,5 +130,6 @@ export async function deliverStudy(s:PublicationScope,cmd:StudyCommand,language:
   }
   const view=present(await studyPublication(pool,s,cmd));
   if(view?.kind==="empty" && s.team)return {kind:"catalog",studies:await availableStudies(pool,s)};
+  if(view?.kind==="reader" && view.clip && s.team)view.clip.canVoice=!!voiceConfig() && !view.clip.voiceUsed;
   return view?.kind==="reader"?{...view,html:readingCopy(view.html)}:view;
 }

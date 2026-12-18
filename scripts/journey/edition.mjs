@@ -5,6 +5,7 @@ import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import {reconcileStudyDispatch} from "../../infrastructure/db/signal-study.ts";
 import {availableStudies,readStudyDraft,reserveWriting,editStudyDraft} from "../../infrastructure/db/study-revisions.ts";
+import {clipStep,studyPublication} from "../../infrastructure/db/study-publication.ts";
 import {comparePresentation} from "./presentation.mjs";
 import {inspectStudy,inspectPayload} from "./privacy.mjs";
 
@@ -202,6 +203,34 @@ export async function publish(team,db,scope,study){
   assert.equal(row.model,"claude-opus-5-5");
   assert.ok(row.charge>0 && row.charge<=row.reserved);
   assert.deepEqual(row.manifest,built.manifest);
+  // Exercise the same version, lease, recipient and original access checks as the player.
+  const current=await studyPublication(db,s,{op:"read"});
+  const source=current.clip.source;
+  const claim={op:"claim",voice:false};
+  const lease=await clipStep(db,s,source,claim);
+  assert.ok(lease);
+  assert.equal(await clipStep(db,s,source,claim),null);
+  const {compileClip}=require("./src/lib/study-preview/clip.ts");
+  const {renderClip}=require("./src/lib/study-preview/clip-render.ts");
+  const rendered=await renderClip(compileClip(present(current),row.manifest),undefined,studio);
+  assert.equal(await clipStep(db,s,source,{op:"save",lease,file:rendered}),lease);
+  assert.equal(await clipStep(db,s,source,claim),null);
+  for(const role of ["reader","admin"]){
+    const actor=(await db.query(`SELECT u.id,u.email FROM users u JOIN user_brand_access a ON a.user_id=u.id
+      WHERE a.brand_id=$1 AND u.organization_id=$2 AND a.revoked_at IS NULL AND u.email LIKE $3`,
+      [s.brand,s.organization,role+"-%@example.invalid"])).rows[0];
+    assert.ok(actor);
+    const visitor={...s,team:false,actor:actor.id};
+    const read=token=>studyPublication(db,visitor,{op:"read",download:"clip",token});
+    const share=clip=>studyPublication(db,s,{op:"share",email:actor.email,clip});
+    assert.equal(await clipStep(db,{...visitor,team:true},source,claim),null);
+    assert.equal(await read((await share()).token),null);
+    const {token}=await share(source);
+    assert.ok((await read(token)).file.equals(rendered));
+    assert.equal(await studyPublication(db,visitor,{op:"share",email:actor.email,clip:source}),null);
+    await studyPublication(db,s,{op:"revoke",email:actor.email});
+    assert.equal(await read(token),null);
+  }
   return {cover,pages:built.pages,digest:row.pdf_sha256,pptx:row.pptx_sha256,denied:[row.fingerprint,row.pdf_sha256,row.pptx_sha256,revision.id,record.job.job,draft.source.cut]};
 }
 

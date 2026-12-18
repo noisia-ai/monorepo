@@ -150,7 +150,10 @@ export function renderStudy(facts:Facts,revision:unknown,studio=process.cwd()){
   });
   const built=assemble(kit,htmlPages,theme,doc.revision,doc.language,doc.pages[0]!.title,doc.pages.map(page=>page.layout),hash(JSON.stringify(doc)));
   const pages=doc.pages.map(({title,text,tiles})=>({title,text,links:tiles.flatMap(t=>t.quote?[t.quote]:[])}));
-  return {...built,pages,manifest:{...built.manifest,version:2,xl:lock.studyXL.commit,resources:hash(JSON.stringify(lock))}};
+  const {from,until}=facts.volume.cut;
+  const period=from && until && Number.isFinite(Date.parse(from)) && Date.parse(until)>Date.parse(from)?
+    new Date(from).toISOString().slice(0,10)+" – "+new Date(Date.parse(until)-1).toISOString().slice(0,10):undefined;
+  return {...built,pages,period,manifest:{...built.manifest,version:2,xl:lock.studyXL.commit,resources:hash(JSON.stringify(lock))}};
 }
 
 function assemble(kit:ReturnType<typeof resources>,htmlPages:string[],theme:ReturnType<typeof resolveStudyTheme>,
@@ -171,4 +174,10 @@ function assemble(kit:ReturnType<typeof resources>,htmlPages:string[],theme:Retu
 function studyLogo(kit:ReturnType<typeof resources>,logo:string){
   return logo==="noisia"?kit.logo:uri("image/svg+xml",
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7">${kit.glyph("flash")}</svg>`);
+}
+
+export function motionAssets(studio:string,theme:{logo:string}){
+ const kit=resources(studio,true);
+ return {mark:studyLogo(kit,theme.logo),noisia:uri("image/svg+xml",readFileSync(join(studio,"study-kit/motion/noisia.svg"))),
+   fonts:kit.css[0]!.toString().match(/@font-face\{[^}]+\}/gu)!.join("\n")};
 }

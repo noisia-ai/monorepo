@@ -12,7 +12,7 @@ import {UiChipRow} from "./ui/UiTag";
 import {UiNotice} from "./ui/UiFeedback";
 import {UiButton,UiLinkButton} from "./ui/UiButton";
 import {UiSkeleton} from "./ui/UiEmpty";
-import {UiPresentation} from "./ui/UiPresentation";
+import {UiPresentation,UiStudyVideo} from "./ui/UiPresentation";
 
 export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:AskStudy;act:(cmd:StudyCommand)=>Promise<StudyView>}){
   const t=useTranslations("StudyExample");
@@ -35,9 +35,34 @@ export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boo
   const [index,go]=useState(0);
   const [email,setEmail]=useState("");
   const [link,setLink]=useState("");
+  const [movie,setMovie]=useState<string>();
+  const [voice,setVoice]=useState(false);
+  const [includeClip,setIncludeClip]=useState(false);
   const [busy,setBusy]=useState(false);
   const [notice,say]=useState<StudyFailure|"error"|"revoked"|"copied"|"withdrawn"|null>(null);
 
+  const clip=view?.kind==="reader"?view.clip:null;
+  useEffect(()=>{
+    setMovie(undefined);setVoice(false);setIncludeClip(false);setLink("");
+  },[clip?.source]);
+  useEffect(()=>()=>{if(movie)setTimeout(()=>URL.revokeObjectURL(movie),1000);},[movie]);
+  useEffect(()=>{
+    if(!team || clip?.state!=="rendering")return;
+    let active=true;
+    let timer:ReturnType<typeof setTimeout>;
+    const source=clip.source;
+    async function pollClip(){
+      const result=await act({op:"clipStatus",source}).catch(()=>null);
+      if(!active)return;
+      if(result?.kind==="clipStatus" && result.state==="rendering"){
+        timer=setTimeout(pollClip,4000);return;
+      }
+      const updated=await act({op:"read"}).catch(()=>null);
+      if(active)setView(updated);
+    }
+    timer=setTimeout(pollClip,3000);
+    return ()=>{active=false;clearTimeout(timer);};
+  },[act,team,clip?.state,clip?.source]);
   useEffect(()=>{
     let current=0;
     function read(){
@@ -84,8 +109,17 @@ export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boo
       if(result.kind==="link")setLink(window.location.origin+window.location.pathname+"#"+result.token);
       if(result.kind==="done" && (cmd.op==="withdraw" || cmd.op==="revoke" || cmd.op==="publish"))setLink("");
       if(cmd.op==="revoke" && result.kind==="done")say("revoked");
+      if(result.kind==="clipStatus" && cmd.op==="clip"){
+        setView(old=>old?.kind==="reader"&&old.clip?.source===cmd.source?
+          {...old,clip:{...old.clip,state:result.state}}:old);
+      }
       if(result.kind==="download"){
         const bytes=Uint8Array.from(atob(result.file),c=>c.charCodeAt(0));
+        if(result.format==="clip"){
+          if(!team && (cmd.op!=="download" || cmd.token!==window.location.hash.slice(1)))return;
+          setMovie(URL.createObjectURL(new Blob([bytes],{type:"video/mp4"})));
+          return;
+        }
         const type=result.format==="pptx"?"application/vnd.openxmlformats-officedocument.presentationml.presentation":"application/pdf";
         const url=URL.createObjectURL(new Blob([bytes],{type}));
         const anchor=document.createElement("a");
@@ -102,7 +136,7 @@ export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boo
     }catch{say("error");}
     finally{setBusy(false);}
   }
-  function download(format:"pdf"|"pptx"){
+  function download(format:"pdf"|"pptx"|"clip"){
     return submit({op:"download",format,...(team?{}:{token:window.location.hash.slice(1)})});
   }
   async function copy(){
@@ -145,7 +179,17 @@ export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boo
         {!preview && current.links && <UiSection><UiChipRow>
           <UiButton disabled={busy} onClick={()=>void download("pdf")}>{t("pdf")}</UiButton>
           {reader.hasPresentation && <UiButton disabled={busy} onClick={()=>void download("pptx")}>{t("pptx")}</UiButton>}
+          {clip && <UiButton disabled={busy||clip.state==="rendering"} onClick={()=>clip.state==="ready"?
+            movie?setMovie(undefined):void download("clip"):void submit({op:"clip",source:clip.source,voice})}>
+            {t(movie?"closeClip":clip.state==="rendering"?"renderingClip":"clip")}</UiButton>}
         </UiChipRow></UiSection>}
+        {!preview && clip && <UiSection>
+          {clip.state==="rendering" && <UiNotice>{t("clipPending")}</UiNotice>}
+          {clip.state==="failed" && <UiNotice tone="warning">{t("clipFailed")}</UiNotice>}
+          {clip.canVoice && (clip.state==="idle"||clip.state==="failed") &&
+            <UiSwitch checked={voice} onChange={setVoice} disabled={busy} label={t("clipVoice")}/>}
+          {movie && <UiStudyVideo src={movie} label={t("clip")}/>}
+        </UiSection>}
       </UiSheet>}
       {team && preview && <Draft key={preview.revision} view={preview} busy={busy} submit={submit}/>}
       {team && view && ["offer","preview","unavailable"].includes(view.kind) &&
@@ -158,8 +202,10 @@ export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boo
             <UiTextInput id="recipient" disabled={busy} type="email" maxLength={254} value={email}
               onChange={value=>{setEmail(value);setLink("");say(null);}}/>
           </UiField>
+          {clip?.state==="ready" && <UiSwitch checked={includeClip} disabled={busy}
+            onChange={v=>{setIncludeClip(v);setLink("");}} label={t("includeClip")}/>}
           <UiChipRow>
-            <UiButton variant="primary" disabled={busy||!email} onClick={()=>void submit({op:"share",email})}>{t("share")}</UiButton>
+            <UiButton variant="primary" disabled={busy||!email} onClick={()=>void submit({op:"share",email,...(clip?.state==="ready"&&includeClip?{clip:clip.source}:{})})}>{t("share")}</UiButton>
             <UiButton disabled={busy||!email} onClick={()=>void submit({op:"revoke",email})}>{t("revoke")}</UiButton>
           </UiChipRow>
           {link && <UiButton onClick={()=>void copy()}>{t("copy")}</UiButton>}

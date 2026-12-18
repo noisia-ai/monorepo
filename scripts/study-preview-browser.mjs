@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {cpSync,mkdtempSync,rmSync,writeFileSync} from "node:fs";
+import {readFileSync,cpSync,mkdtempSync,rmSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
@@ -98,7 +98,8 @@ export function checkStudyPreview({browser,studio,output,css,origin}){
       page.setDefaultTimeout(8000);
       const token="x".repeat(43);
       const errors=[];
-      let edition=null,granted=false;
+      const example=process.env.STUDIO_CLIP_EXAMPLE;
+      let edition=null,granted=false,include=false;
       await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{
         writeText:async value=>{window.copied=value;}
       }}));
@@ -108,11 +109,17 @@ export function checkStudyPreview({browser,studio,output,css,origin}){
           if(!edition)return {kind:"catalog",studies:[{id:"example",name:"Gallery edition"}]};
           const {readingCopy}=tsRequire(join(studio,"src/lib/study-preview/continuous.ts"),import.meta.url);
           const reader=present({kind:"reader",edition});
+          if(example){
+            reader.pages[0].links=[];
+            if(!cmd.token||include)reader.clip={source:"a".repeat(64),state:"ready"};
+          }
           return {...reader,html:readingCopy(reader.html)};
         }
         if(cmd.op==="select")return {kind:"preview",number:1,revision:"gallery",study:"example",changes:{},reader:present({kind:"reader",edition:freezeExample(lang,"kit",studio)})};
         if(cmd.op==="publish")edition=freezeExample(lang,"kit",studio);
-        if(cmd.op==="share"){granted=true;return {kind:"link",token};}
+        if(example && cmd.op==="download" && cmd.format==="clip" && (!cmd.token||granted&&include&&cmd.token===token))
+          return {kind:"download",format:"clip",file:readFileSync(example).toString("base64")};
+        if(cmd.op==="share"){include=!!cmd.clip;granted=true;return {kind:"link",token};}
         if(cmd.op==="revoke")granted=false;
         if(cmd.op==="withdraw")edition=null;
         return {kind:"done"};
@@ -121,6 +128,7 @@ export function checkStudyPreview({browser,studio,output,css,origin}){
       page.on("console",m=>{if(m.type()==="error")errors.push(m.text().slice(0,160));});
       await page.route("**/*",route=>{
         const url=new URL(route.request().url());
+        if(url.protocol==="blob:" && url.origin===origin)return route.continue();
         if(url.origin!==origin || url.href.includes(token)){errors.push("Unexpected request");return route.abort();}
         if(url.pathname==="/preview.js")return route.fulfill({contentType:"application/javascript",body:bundle.outputFiles[0].text});
         if(/^\/fonts\/[\w-]+\.(woff2|ttf)$/u.test(url.pathname))return route.fulfill({path:join(studio,"public",url.pathname)});
@@ -137,11 +145,33 @@ export function checkStudyPreview({browser,studio,output,css,origin}){
         await click(button("Gallery edition"));
         await click(button(touch?"Publicar revisión":"Publish revision"));
         await page.getByRole("textbox").fill("reader@example.test");
+        if(example)await click(page.getByText(touch?"Incluir el clip en este enlace":"Include the clip in this link"));
         await click(button(touch?"Crear enlace":"Create link"));
         await click(button(touch?"Copiar enlace":"Copy link"));
         assert.equal(await page.evaluate(()=>window.copied),origin+"/team#"+token);
         await shot("share");
         await page.goto(origin+"/viewer#"+token);
+        if(example){
+          await click(button("Clip"));
+          const player=page.locator("video");
+          await player.waitFor();
+          await player.scrollIntoViewIfNeeded();
+          await player.evaluate(async el=>{
+            await el.play();
+            await new Promise((resolve,reject)=>{
+              el.onseeked=resolve;
+              el.onerror=reject;
+              el.currentTime=12;
+            });
+            el.pause();
+          });
+          assert.deepEqual(await player.evaluate(el=>[el.videoWidth,el.videoHeight,Math.round(el.duration)]),[1080,1920,30]);
+          await player.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+          await page.waitForTimeout(450);
+          await page.screenshot({path:join(output,"clip-"+width+".png")});
+          await click(button(touch?"Cerrar clip":"Close clip"));
+          assert.equal(await player.count(),0);
+        }
         const next=button(touch?"Siguiente":"Next");
         for(let pageNo=1;pageNo<=4;pageNo++){
           await page.getByText(pageNo+(touch?" de 4":" of 4"),{exact:true}).waitFor();
