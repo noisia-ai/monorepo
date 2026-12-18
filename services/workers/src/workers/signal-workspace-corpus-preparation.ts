@@ -1,5 +1,6 @@
 import type { Job } from "bullmq";
 import {
+  advanceCorpusPreparationV1,
   claimSignalWorkspaceCorpusPreparationRunV1,
   snapshotSignalWorkspaceCorpusPreparationV1,
   readSignalWorkspaceCorpusPreparationPageV1,
@@ -50,7 +51,17 @@ export async function signalWorkspaceCorpusPreparationJobV1(
   let pages = 0;
   try {
     if (lease.phase === "snapshotting") lease = await store.snapshot({ database, lease });
-    for (;;) {
+    let limit=options.page_size??5000;
+    while(!options.stores){
+      const started=performance.now();
+      const step=await advanceCorpusPreparationV1({database,lease,limit,prepare:prepareWorkspaceCorpusTextChunksV1});
+      lease=step.lease;
+      pages++;
+      await job.updateProgress({phase:"chunking",pages_completed_this_attempt:pages}).catch(()=>undefined);
+      if(step.done)break;
+      if(performance.now()-started>1500)limit=Math.max(1,Math.floor(limit/2));
+    }
+    while(options.stores) {
       const page = await store.readPage({ database, lease, limit: options.page_size });
       if (page.cursor !== lease.cursor) throw new Error("corpus_preparation_cursor_mismatch");
       if (page.items.length === 0) {

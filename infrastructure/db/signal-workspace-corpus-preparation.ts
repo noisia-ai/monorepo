@@ -193,7 +193,7 @@ export const SIGNAL_CORPUS_KEPT_TEXT_SQL_V1 = (source:string) => `CASE
       WHERE cut.chunks<$2::int AND cut.taken<char_length(${source}))
     SELECT max(taken) FROM cut)) END`;
 const PAGE_TEXT_BYTES = 6 * 1024 * 1024;
-async function readPage(client:PoolClient,run:LockedRun,limit:number):Promise<SignalWorkspaceCorpusPreparationPageV1> {
+async function readPage(client:PoolClient,run:LockedRun,limit:number,pendingOnly=false):Promise<SignalWorkspaceCorpusPreparationPageV1> {
   const candidates=(await client.query<SignalWorkspaceCorpusPreparationPageV1["items"][number]&{text_bytes:number}>(`
     SELECT item.root_id,item.asset_sha256,item.disposition,(asset.chunks IS NOT NULL) asset_ready,
       CASE WHEN asset.chunks IS NULL THEN COALESCE(octet_length(asset.full_text),0) ELSE 0 END text_bytes
@@ -201,6 +201,7 @@ async function readPage(client:PoolClient,run:LockedRun,limit:number):Promise<Si
       ON asset.workspace_id=item.workspace_id AND asset.text_sha256=item.asset_sha256
       AND asset.chunk_policy_version=item.chunk_policy_version
     WHERE item.run_id=$1::uuid AND ($2::uuid IS NULL OR item.root_id>$2::uuid)
+    ${pendingOnly?"AND item.disposition='eligible' AND asset.chunks IS NULL":""}
     ORDER BY item.root_id LIMIT $3`,[run.id,run.cursor_root_id,limit])).rows;
   const items:SignalWorkspaceCorpusPreparationPageV1["items"]=[];
   let bytes=0,clipped=false;
@@ -216,11 +217,58 @@ async function readPage(client:PoolClient,run:LockedRun,limit:number):Promise<Si
   return {items,cursor:run.cursor_root_id,next_cursor:items.at(-1)?.root_id??run.cursor_root_id,
     done:!clipped && candidates.length<limit};
 }
+/** Worker-only path. The cursor covers every root in the sealed snapshot, including
+ * gaps of already prepared assets. Only missing texts cross the wire. */
+export async function advanceCorpusPreparationV1(args:{
+  database:SignalWorkspaceCorpusPreparationDatabaseV1; lease:SignalWorkspaceCorpusPreparationLeaseV1;
+  limit?:number; prepare:(text:string,hash:string)=>SignalCorpusTextChunksV1;
+}){
+  return transaction(args.database,async client=>{
+    const run=await lockedLease(client,args.lease);
+    if(run.phase!=="chunking"||run.cursor_root_id!==args.lease.cursor)
+      return fail("corpus_preparation_checkpoint_conflict");
+    const limit=Math.max(1,Math.min(5000,Math.trunc(args.limit??5000)));
+    const page=await readPage(client,run,limit,true);
+    const hashes=[...new Set(page.items.map(item=>item.asset_sha256))];
+    if(hashes.length){
+      const assets=await client.query<{text_sha256:string;full_text:string}>(`
+        SELECT text_sha256,full_text FROM signal_corpus_text_assets
+        WHERE workspace_id=$1 AND chunk_policy_version=$2 AND text_sha256=ANY($3::text[])
+          AND chunks IS NULL ORDER BY text_sha256 FOR UPDATE`,[run.workspace_id,SIGNAL_CORPUS_CHUNK_POLICY_V1,hashes]);
+      const updates=assets.rows.map(({full_text,text_sha256})=>{
+        const chunks=args.prepare(full_text,text_sha256);
+        validateSignalCorpusTextChunksV1(full_text,text_sha256,chunks);
+        return {text_sha256,chunks};
+      });
+      await client.query(`UPDATE signal_corpus_text_assets a SET chunks=u.chunks,prepared_at=clock_timestamp()
+        FROM jsonb_to_recordset($3::jsonb) u(text_sha256 text,chunks jsonb)
+        WHERE a.workspace_id=$1 AND a.chunk_policy_version=$2 AND a.text_sha256=u.text_sha256 AND a.chunks IS NULL`,
+        [run.workspace_id,SIGNAL_CORPUS_CHUNK_POLICY_V1,JSON.stringify(updates)]);
+    }
+    // Include the cached suffix on the last page, and count shared assets once per root.
+    const range=(await client.query<{last:string|null;roots:number;missing:number;chunks:number}>(`
+      SELECT max(i.root_id::text) last,count(*)::int roots,
+        count(*) FILTER(WHERE i.disposition='eligible' AND a.chunks IS NULL)::int missing,
+        coalesce(sum(jsonb_array_length(a.chunks->'chunks')),0)::int chunks
+      FROM signal_corpus_preparation_items i LEFT JOIN signal_corpus_text_assets a
+        ON a.workspace_id=i.workspace_id AND a.chunk_policy_version=i.chunk_policy_version AND a.text_sha256=i.asset_sha256
+      WHERE i.run_id=$1 AND ($2::uuid IS NULL OR i.root_id>$2) AND ($3::uuid IS NULL OR i.root_id<=$3)`,
+      [run.id,run.cursor_root_id,page.done?null:page.next_cursor])).rows[0]!;
+    if(range.missing||(!range.roots&&!page.done))return fail("corpus_preparation_page_incomplete");
+    const cursor=range.last??run.cursor_root_id;
+    const counts={...run.counts,processed_roots:run.counts.processed_roots+range.roots,chunk_count:run.counts.chunk_count+range.chunks};
+    await client.query(`UPDATE signal_corpus_preparation_runs SET cursor_root_id=$2,counts=$3,
+      execution_expires_at=clock_timestamp()+interval '120 seconds',updated_at=clock_timestamp() WHERE id=$1`,
+      [run.id,cursor,JSON.stringify(counts)]);
+    return {lease:{...args.lease,cursor},done:page.done,prepared:hashes.length};
+  });
+}
+
 export async function readSignalWorkspaceCorpusPreparationPageV1(args:{database:SignalWorkspaceCorpusPreparationDatabaseV1;lease:SignalWorkspaceCorpusPreparationLeaseV1;limit?:number}):Promise<SignalWorkspaceCorpusPreparationPageV1> {
   return transaction(args.database,async client=>{
     const run=await lockedLease(client,args.lease);
     if(run.phase!=="chunking") return fail("corpus_preparation_snapshot_required");
-    return readPage(client,run,Math.max(1,Math.min(100,args.limit??100)));
+    return readPage(client,run,Math.max(1,Math.min(5000,args.limit??100)));
   });
 }
 export async function readSignalWorkspaceCorpusPreparationAssetV1(args:{database:SignalWorkspaceCorpusPreparationDatabaseV1;lease:SignalWorkspaceCorpusPreparationLeaseV1;asset_sha256:string}):Promise<{text:string;text_sha256:string;chunks:SignalCorpusTextChunksV1|null}> {
@@ -239,7 +287,7 @@ export async function readSignalWorkspaceCorpusPreparationAssetV1(args:{database
 export async function readSignalWorkspaceCorpusPreparationAssetsV1(args:{database:SignalWorkspaceCorpusPreparationDatabaseV1;lease:SignalWorkspaceCorpusPreparationLeaseV1;page:SignalWorkspaceCorpusPreparationPageV1}):Promise<Array<{text:string;text_sha256:string;chunks:SignalCorpusTextChunksV1|null}>> {
   return transaction(args.database,async client=>{
     const run=await lockedLease(client,args.lease);
-    if(run.phase!=="chunking"||args.page.cursor!==run.cursor_root_id||args.page.items.length>100)
+    if(run.phase!=="chunking"||args.page.cursor!==run.cursor_root_id||args.page.items.length>5000)
       return fail("corpus_preparation_checkpoint_conflict");
     const actual=await readPage(client,run,Math.max(1,args.page.items.length));
     if(actual.next_cursor!==args.page.next_cursor||actual.items.length!==args.page.items.length
@@ -255,7 +303,7 @@ export async function commitSignalWorkspaceCorpusPreparationPageV1(args:{databas
   return transaction(args.database,async client=>{
     const run=await lockedLease(client,args.lease);
     if(run.phase!=="chunking"||args.page.cursor!==run.cursor_root_id||args.lease.cursor!==run.cursor_root_id
-      ||args.page.items.length>100) return fail("corpus_preparation_checkpoint_conflict");
+      ||args.page.items.length>5000) return fail("corpus_preparation_checkpoint_conflict");
     const actual=await readPage(client,run,Math.max(1,args.page.items.length));
     if(actual.next_cursor!==args.page.next_cursor || actual.items.length!==args.page.items.length
       ||actual.items.some((item,i)=>item.root_id!==args.page.items[i]?.root_id)) return fail("corpus_preparation_checkpoint_conflict");
@@ -474,14 +522,20 @@ export async function scheduleSignalWorkspaceCorpusPreparationV1(args:{database:
   await args.database.query(`UPDATE signal_corpus_preparation_runs SET dispatch_status='pending',updated_at=clock_timestamp()
     WHERE status='queued' AND dispatch_status='dispatched' AND updated_at<clock_timestamp()-interval '30 seconds'`);
   const candidates=(await args.database.query<{workspace_id:string;actor_user_id:string;input_revision:string}>(`
-    SELECT state.workspace_id,last.actor_user_id,state.input_revision::text
+    SELECT state.workspace_id,coalesce(last.actor_user_id,source.imported_by_user_id) actor_user_id,state.input_revision::text
     FROM signal_corpus_preparation_input_state state
-    JOIN LATERAL (SELECT * FROM signal_corpus_preparation_runs WHERE workspace_id=state.workspace_id
+    JOIN LATERAL (SELECT imported_by_user_id FROM import_batches
+      WHERE workspace_id=state.workspace_id AND status='completed'
+      ORDER BY created_at DESC,id DESC LIMIT 1) source ON true
+    LEFT JOIN LATERAL (SELECT * FROM signal_corpus_preparation_runs WHERE workspace_id=state.workspace_id
       ORDER BY created_at DESC,id DESC LIMIT 1) last ON true
-    WHERE NOT EXISTS(SELECT 1 FROM signal_corpus_preparation_runs active WHERE active.workspace_id=state.workspace_id AND active.status IN('queued','running'))
+    WHERE state.updated_at<=clock_timestamp()-interval '3 seconds'
+      AND coalesce(last.actor_user_id,source.imported_by_user_id) IS NOT NULL
+      AND NOT EXISTS(SELECT 1 FROM import_batches b WHERE b.workspace_id=state.workspace_id AND b.status IN ('queued','processing','running'))
+      AND NOT EXISTS(SELECT 1 FROM signal_corpus_preparation_runs active WHERE active.workspace_id=state.workspace_id AND active.status IN('queued','running'))
       AND (last.input_revision IS DISTINCT FROM state.input_revision
         OR last.policy_valid_until IS NOT NULL AND last.policy_valid_until<=clock_timestamp())
-      AND (last.status='completed' OR last.status='superseded' OR last.input_revision IS NOT NULL)
+      AND (last.id IS NULL OR last.status='completed' OR last.status='superseded' OR last.input_revision IS NOT NULL)
     ORDER BY state.updated_at,state.workspace_id LIMIT $1`,[Math.max(1,Math.min(32,args.limit??8))])).rows;
   let scheduled=0;
   const {requestSignalWorkspaceCorpusPreparationStoreV1}=await import("./signal-workspace-corpus-preparation-management");
