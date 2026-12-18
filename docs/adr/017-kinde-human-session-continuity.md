@@ -142,3 +142,7 @@ to an explicit Preview/UAT deployment gate.
   new Redis infrastructure, migrations or M2M authority.
 - The local two-process rehearsal proves the coordination contract with fakes; it is not
   evidence about real Kinde, Upstash, cookie propagation or Preview/UAT.
+
+## Enmienda · 18 de diciembre de 2026
+
+Sólo una navegación de documento con origen propio o `Sec-Fetch-Site: none` (barra o marcador) inicia la recuperación. Un enlace externo o de otro subdominio exige un clic local en una página privada sin scripts. Fetch, RSC, precarga y metadatos incompletos siguen en 403. Cuando falla la coordinación, el documento 503 ofrece iniciar sesión de nuevo. Nunca repite el intercambio ni salta la barrera de Redis.

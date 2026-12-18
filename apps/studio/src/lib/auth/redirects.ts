@@ -86,6 +86,7 @@ export function safeSessionReturnPath(value: unknown, fallback = "/studio") {
 function canonicalDecodedPathname(value: string) {
   let decoded = value;
   for (let pass = 0; pass < 8; pass += 1) {
+    if (decoded.startsWith("//") || decoded.includes("\\")) return null;
     const next = decodeURIComponent(decoded);
     if (next === decoded) {
       return new URL(next, "https://noisia.invalid").pathname;

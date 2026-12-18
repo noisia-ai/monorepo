@@ -1,6 +1,7 @@
 import type { SessionRefreshBarrier } from "@/lib/auth/session-refresh-barrier";
 import {
   handleKindeSessionRefresh,
+  presentRefreshResponse,
   rejectDisallowedRefreshNavigation,
   type SessionRefreshSdk
 } from "@/lib/auth/session-continuity";
@@ -28,7 +29,7 @@ export function createKindeSessionRefreshRoute(
   factories: KindeSessionRefreshRouteFactories
 ) {
   return async function GET(request: Request) {
-    const navigationRejection = rejectDisallowedRefreshNavigation(request.headers);
+    const navigationRejection = rejectDisallowedRefreshNavigation(request);
     if (navigationRejection) return navigationRejection;
 
     try {
@@ -36,7 +37,7 @@ export function createKindeSessionRefreshRoute(
       const configuration = factories.resolve_configuration();
       const barrier = factories.create_barrier();
 
-      return handleKindeSessionRefresh(request, {
+      const result = await handleKindeSessionRefresh(request, {
         sdk,
         barrier,
         derive_barrier_key: configuration.derive_barrier_key,
@@ -45,10 +46,11 @@ export function createKindeSessionRefreshRoute(
         sleep: factories.sleep,
         ttl_ms: configuration.ttl_ms
       });
+      return presentRefreshResponse(request, result);
     } catch {
       const url = new URL(request.url);
       const next = safeSessionReturnPath(url.searchParams.get("next"), "/studio");
-      return Response.json(
+      return presentRefreshResponse(request, Response.json(
         {
           error: "session_refresh_boundary_unavailable",
           message: "Session recovery is temporarily unavailable. Start a clean login.",
@@ -63,7 +65,7 @@ export function createKindeSessionRefreshRoute(
             "Vary": "Cookie"
           }
         }
-      );
+      ));
     }
   };
 }
