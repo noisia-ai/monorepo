@@ -40,6 +40,7 @@ export function SharedBrief({engagement}:{engagement:string}){
     set(response.result);
     if(!background){write(undefined);choose("");}
     if(input.action==="propose")say("sent");
+    return response.result.team;
   },[engagement]);
   useEffect(()=>{
     const open=()=>void send({action:"open",link:location.hash||undefined});
@@ -66,7 +67,7 @@ export function SharedBrief({engagement}:{engagement:string}){
     if(!schema)return null;
     if(draft?.key!==key)return <UiIconButton icon="edit" label={t("edit")+" · "+b(`fields.${field}.label`)} disabled={busy||!!draft} onClick={()=>write({key,value})}/>;
     return <UiStack>
-      <UiIconButton icon="close" label={t("reject")} disabled={busy} onClick={()=>write(undefined)}/>
+      <UiIconButton icon="close" label={t("cancel")} disabled={busy} onClick={()=>write(undefined)}/>
       <AnswerEditor field={schema} value={draft.value} change={v=>write({key,value:v})}/>
       <UiButton disabled={busy || !draft.value.length} onClick={()=>void send(submit(draft.value))}>{t(team && key!==field?"accept":"propose")}</UiButton>
     </UiStack>;

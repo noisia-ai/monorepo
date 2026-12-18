@@ -62,7 +62,10 @@ export function BriefEditor(props: BriefEditorProps) {
   const [savedSources,setSavedSources]=useState(props.fieldSources);
   const [editing,setEditing]=useState<string|null>(null);
   const sectionAction=(key:string,fieldLabel?:string)=>readOnly?null:editing===key
-    ? <UiButton disabled={!!busy||!title.trim()} onClick={()=>void save()}>{t(busy?"saving":"closeSection")}</UiButton>
+    ? <UiChipRow>
+        <UiButton variant="quiet" disabled={!!busy} onClick={cancel}>{t("cancel")}</UiButton>
+        <UiButton disabled={!!busy||!title.trim()} onClick={()=>void save()}>{t(busy?"saving":"closeSection")}</UiButton>
+      </UiChipRow>
     : <UiIconButton icon="edit" label={t("editSection")+" · "+(fieldLabel??(key==="name"?t("name"):brief(`sections.${key}.title`)))}
         disabled={!!busy||!!editing} onClick={()=>setEditing(key)}/>;
   const words=useTranslations("Engagements");
@@ -86,8 +89,18 @@ export function BriefEditor(props: BriefEditorProps) {
     );
   }
 
+  // Leaving a section without saving puts back what was last saved. After a refused save this is the way out;
+  // the notice that someone else saved stays, because the page still has to be reloaded.
+  function cancel(){
+    if(busy)return;
+    setAnswers(saved.answers);setSources(savedSources);setTitle(saved.title);setNote("");setEditing(null);
+    setFeedback(current=>current?.kind==="conflict"?current:null);
+  }
+
   const pending=props.template.sections.flatMap(section=>section.fields)
     .filter(field=>sources[field.key]?.by==="agent" && answers[field.key]?.length);
+  // A proposal with no supporting quote is a person's call, one at a time. Only the verified ones go together.
+  const verified=pending.filter(field=>{const source=sources[field.key];return source?.by==="agent" && source.verified!==false;});
   function resolve(fields:BriefField[],discard=false){
     if(busy||editing||readOnly)return;
     const next={...answers},accepted={...sources};
@@ -176,8 +189,8 @@ export function BriefEditor(props: BriefEditorProps) {
         </UiChipRow>:null}
       </UiChipRow>
       {(["client","internal"] as const).map(side=><UiProgress key={side} {...progress[side]} label={words(`progress.${side}`,progress[side])}/>)}
-      {!readOnly && pending.length>1 && <UiButton disabled={!!busy||!!editing}
-        onClick={()=>resolve(pending)}>{t("acceptAll",{n:pending.length})}</UiButton>}
+      {!readOnly && verified.length>1 && <UiButton disabled={!!busy||!!editing}
+        onClick={()=>resolve(verified)}>{t("acceptVerified",{n:verified.length})}</UiButton>}
                 {feedback || approvedRevision ? (
                   <UiNotice
                     tone={

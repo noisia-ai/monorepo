@@ -712,7 +712,8 @@ processChecks({browser,origin,studio,css,output},{
       export const loadBrandEngagementV1=async()=>({
         engagement:{id:"sample",title:"Estudio de ejemplo",kind:"brand_study",revision:1,status:"draft",approved_revision:null},
         revisions:[{revision:1,created_at:"2026-12-10",provenance:"agent",answers:{company:"Ejemplo",industry:"Ejemplo sector",markets:"Mercado local"},
-          field_sources:{company:{by:"agent",quote:"PRIVATE"},industry:{by:"agent",transcript_id:"PRIVATE"}}}],studies:[]});`,
+          field_sources:{company:{by:"agent",quote:"PRIVATE"},industry:{by:"agent",transcript_id:"PRIVATE"},
+            markets:{by:"agent",verified:false}}}],studies:[]});`,
     "next-intl/server":`import {createTranslator,createFormatter} from "next-intl";import messages from "./messages/es-MX.json";
       export const getFormatter=async()=>createFormatter({locale:"es-MX",timeZone:"UTC"});
       export const getTranslations=async namespace=>createTranslator({locale:"es-MX",messages,namespace});`,
@@ -765,10 +766,13 @@ processChecks({browser,origin,studio,css,output},{
     assert.equal(await page.evaluate(()=>window.shareCommand.action),"revoke");
     await page.keyboard.press("Escape");
     await panel.waitFor({state:"hidden"});
+    // Three proposals, one with no quote behind it: only the two verified ones can be accepted together.
+    await main.getByText("Sin cita que lo respalde").waitFor();
     await press(button("Aceptar"));
-    await button("Aceptar todo (2)").waitFor({state:"hidden"});
+    await button("Aceptar las verificadas (2)").waitFor({state:"hidden"});
     await press(button("Descartar"));
-    await button("Aceptar").waitFor({state:"hidden"});
+    await main.getByRole("button",{name:"Descartar",exact:true}).nth(1).waitFor({state:"detached"});
+    assert.equal(await main.getByRole("button",{name:"Aceptar",exact:true}).count(),1);
     await press(main.getByRole("button",{name:/^Editar ·/}).nth(1));
     await main.getByRole("textbox").nth(0).fill("Editado");
     await capture("edit");
@@ -776,6 +780,14 @@ processChecks({browser,origin,studio,css,output},{
     await press(button("Listo"));
     await main.getByText(/Alguien guardó/).waitFor();
     assert.equal(await main.getByRole("textbox").first().inputValue(),"Editado");
+    // A refused save is not a dead end: Cancel puts back what was saved and closes the section.
+    await press(button("Cancelar"));
+    await button("Listo").waitFor({state:"hidden"});
+    assert.equal(await main.getByRole("textbox").count(),0);
+    assert.doesNotMatch(await main.innerText(),/Editado/);
+    await main.getByText(/Alguien guardó/).waitFor();
+    await press(main.getByRole("button",{name:/^Editar ·/}).nth(1));
+    await main.getByRole("textbox").nth(0).fill("Editado");
     await press(button("Listo"));
     await button("Listo").waitFor({state:"hidden"});
     assert.equal(await button("Guardar").count(),0);
@@ -784,9 +796,10 @@ processChecks({browser,origin,studio,css,output},{
     assert.equal(await page.evaluate(()=>window.sent.answers.company),"Editado");
     await capture("saved");
     await page.reload();
-    await press(button("Aceptar todo (2)"));
+    await press(button("Aceptar las verificadas (2)"));
     await page.waitForFunction(()=>window.sent?.field_sources.industry.by==="human");
     assert.equal(await page.evaluate(()=>window.sent.field_sources.company.by),"human");
+    assert.deepEqual(await page.evaluate(()=>window.sent.field_sources.markets),{by:"agent",verified:false});
   }
 });
 
