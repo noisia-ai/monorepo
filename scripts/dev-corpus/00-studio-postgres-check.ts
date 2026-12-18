@@ -48,7 +48,19 @@ async function main() {
     const name = prefix + "_" + randomBytes(6).toString("hex");
     assert.match(name, /^noisia_[a-z_]+_[0-9a-f]{12}$/);
     await admin.query("CREATE DATABASE " + name + (migrated ? " TEMPLATE noisia_mfp_ci" : ""));
-    return new URL("/" + name, url).href;
+    // A new database does not inherit ALTER DATABASE settings from its
+    // template. Match the extension namespace used by db:smoke:migrations.
+    await admin.query("ALTER DATABASE " + name + " SET search_path = public, extensions, pg_temp");
+    const connectionString = new URL("/" + name, url).href;
+    if (!migrated) {
+      const seed = new pg.Client({connectionString});
+      await seed.connect();
+      try {
+        await seed.query("CREATE SCHEMA IF NOT EXISTS extensions");
+        await seed.query("CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions");
+      } finally { await seed.end(); }
+    }
+    return connectionString;
   }
   try {
     const imports = await create("noisia_national_import_test", true);
@@ -83,7 +95,10 @@ async function main() {
           writeFileSync(target, JSON.stringify({ workspace_id: fixture.workspace_id,
             actor_id: fixture.actor_user_id, mention }));
           run(file, imports, { NOISIA_TOPIC_PROTOTYPE_SERVICE_TARGET: target });
-        } catch {
+        } catch (cause) {
+          const failure = cause as {code?:string;stack?:string};
+          console.error("Could not prepare the isolated fixture",failure.code,
+            failure.stack?.split("\n").filter(line=>line.trim().startsWith("at ")).slice(0,5));
           failures.push(file);
         } finally {
           scoped.release(); await database.end();

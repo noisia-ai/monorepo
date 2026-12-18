@@ -79,8 +79,10 @@ test("0084-0089 Acquisition Plan supports query evidence and import-scoped strat
   process.env.NOISIA_DATA_OS_SERVING_ENABLED="true";
   process.env.NOISIA_SIGNAL_WORKSPACE_API_ENABLED="true";
   const {POST:createBrand}=await import("@/app/api/brands/route");
+  const creationKey = randomUUID();
   const brandResponse=await createBrand(new Request("http://localhost/api/brands",{
-    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+    method:"POST",headers:{"Content-Type":"application/json", "Idempotency-Key": creationKey },body:JSON.stringify({
+      preparation: { idempotency_key: creationKey },
       organization_name:`Acquisition ${suffix}`,slug:`brand-${suffix}`,
       name:`Synthetic acquisition ${suffix}`,display_name:`Synthetic acquisition ${suffix}`,
       industry:"Synthetic category",industry_sub:"Synthetic subcategory",countries:["MX"],
