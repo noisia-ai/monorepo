@@ -36,8 +36,13 @@ Reglas:
   pidió ese mismo paso. Cada paso vuelve a comprobar sus permisos, igual que cuando aprieta el botón. Si nadie lo pidió
   nunca, el paso queda para una persona.
 - **Una vez por carga.** Cada paso que el motor arranca queda en `signal_automatic_processing_steps` con aquello para lo
-  que se arrancó. Un rechazo guarda su motivo y no se reintenta cada minuto. Un paso que se pausa por su tope espera
-  «Continuar», como cualquier otro.
+  que se arrancó. La fila se escribe antes de pedir el paso: si el worker muere en medio, el siguiente la encuentra y
+  vuelve a pedir con la misma llave y la misma persona. Un rechazo guarda su motivo y no se reintenta cada minuto.
+- **Una pausa no rompe la cadena.** Una corrida de vectores que se detiene por su tope, o por lo que sea, no es un
+  rechazo: la marca espera. «Continuar» es de una persona; cuando la corrida termina, el motor sigue con la carga.
+- **Nadie acapara el turno.** Se mira primero la marca que lleva más tiempo sin mirarse
+  (`signal_automatic_processing_turns`), que además guarda qué espera cada una. Lo que falla para una marca se anota y
+  el turno sigue con las demás.
 - **Esperar no es fallar.** Si hay una pasada o una clasificación en curso, o el proveedor está apagado, no se guarda
   nada y el siguiente turno vuelve a mirar.
 - **Sólo lo que el motor empezó.** La Escucha automática sigue a una extensión pedida por el motor. Una extensión pedida
@@ -52,6 +57,7 @@ Reglas:
 
 - [x] Mapa del camino manual, del tope, de los recibos y de las colas.
 - [x] Migración 0347, orquestador, turno del worker y pruebas con proveedores simulados.
+- [x] Correcciones de la revisión del auditor y pruebas con PostgreSQL desechable en CI.
 - [x] Ensayo contra UAT dentro de una transacción deshecha: migración, cerca de las cargas que ya esperaban y cuatro
       turnos con las solicitudes reales de vectores y de extensión.
 - [ ] Interruptor por marca en Ajustes de la cuenta de Noisia (segundo PR, cuando se integren los PR abiertos que
@@ -77,6 +83,11 @@ Reglas:
   conector, y un turno por minuto cubre los dos sin tocar sus trabajos.
 - 18-dic-2026 · El turno arranca junto al que toma las solicitudes de carga, no en la lista de arranque del worker, que
   tenía un PR abierto.
+
+- 18-dic-2026 · Tras la revisión del auditor: orden rotativo por última mirada en vez de por fecha de cambio del
+  corpus; un error sin nombre ya no corta el turno; la corrida de vectores detenida se espera en vez de rechazarse; la
+  intención se escribe antes de pedir, y sólo un rechazo cierra el paso. Pruebas con PostgreSQL en la suite de
+  etiquetado (`signal-automatic-processing.assertions.ts`).
 
 ## Resultado y retrospectiva
 

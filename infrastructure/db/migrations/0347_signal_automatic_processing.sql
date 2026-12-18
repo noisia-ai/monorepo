@@ -4,7 +4,8 @@
 --
 -- One switch per brand. It is on unless a row says otherwise: a brand nobody touched has no row.
 -- One row per step the engine started by itself, so a step is started once for a load and a refusal is not tried
--- again every minute. A person can always ask for the step by hand.
+-- again every minute. A person can always ask for the step by hand. The row is written before the step is asked for:
+-- a worker that dies in between finds it and asks again, with the same key.
 SET lock_timeout = '5s';
 
 CREATE TABLE IF NOT EXISTS public.signal_automatic_processing_switches (
@@ -34,6 +35,18 @@ CREATE TABLE IF NOT EXISTS public.signal_automatic_processing_steps (
 ALTER TABLE public.signal_automatic_processing_steps ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.signal_automatic_processing_steps FROM PUBLIC;
 
+-- When the engine last looked at a brand, and what it was waiting for then. The brand looked at longest ago goes first,
+-- so brands that wait (a provider that is off, a pass in flight) do not keep the rest from being looked at.
+CREATE TABLE IF NOT EXISTS public.signal_automatic_processing_turns (
+  workspace_id uuid PRIMARY KEY REFERENCES public.signal_workspaces(id),
+  looked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  waiting_step text CHECK (waiting_step IN ('vectors', 'extension', 'listening')),
+  waiting_code text,
+  CHECK ((waiting_step IS NULL) = (waiting_code IS NULL))
+);
+ALTER TABLE public.signal_automatic_processing_turns ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.signal_automatic_processing_turns FROM PUBLIC;
+
 DO $acl$
 DECLARE api_role text;
 BEGIN
@@ -41,6 +54,7 @@ BEGIN
     IF EXISTS (SELECT FROM pg_roles WHERE rolname = api_role) THEN
       EXECUTE format('REVOKE ALL ON TABLE public.signal_automatic_processing_switches FROM %I', api_role);
       EXECUTE format('REVOKE ALL ON TABLE public.signal_automatic_processing_steps FROM %I', api_role);
+      EXECUTE format('REVOKE ALL ON TABLE public.signal_automatic_processing_turns FROM %I', api_role);
     END IF;
   END LOOP;
 END

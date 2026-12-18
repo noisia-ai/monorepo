@@ -13,14 +13,16 @@ import { signalWorkspaceCorpusPreparationJobV1 } from "../../../services/workers
 import { embedSyntheticRunV1 } from "./signal-client-workspace-entry.synthetic.fixture";
 import { fixtureSha } from "./signal-workspace-topic-projection.fixture";
 import { assertSignalMentionAttributesKeptV1 } from "./signal-mention-attributes.assertions";
+import { assertSignalAutomaticProcessingV1 } from "./signal-automatic-processing.assertions";
 
 type Query = (sql: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }>;
 type Fixture = { database: Pool; scoped: PoolClient; query: Query; workspace_id: string; actor_user_id: string;
   /** A map classified in full, the one the brand listens on. */
   map_id: string };
 
-/** A new load: one invented mention more, and the corpus prepared and embedded again, as an import leaves it. */
-async function load(fixture: Fixture, text: string) {
+/** A new load: one invented mention more, and the corpus prepared and embedded again, as an import leaves it. Without
+ * `embed` the text is prepared and its vectors are left for whoever asks for them. */
+async function load(fixture: Fixture, text: string, embed = true) {
   const { query, workspace_id, actor_user_id } = fixture;
   const source = (await query("SELECT id FROM data_sources WHERE workspace_id=$1 LIMIT 1", [workspace_id])).rows[0]!.id as string;
   const batch = randomUUID(), root = randomUUID();
@@ -33,10 +35,10 @@ async function load(fixture: Fixture, text: string) {
     [root, workspace_id, source, `second-load-${root}`, batch, fixtureSha(text), text, text.length]);
   await query(`INSERT INTO signal_mention_import_memberships(workspace_id,mention_id,import_batch_id,data_source_id,ingestion_disposition)
     VALUES($1,$2,$3,$4,'included') ON CONFLICT(mention_id,import_batch_id) DO NOTHING`, [workspace_id, root, batch, source]);
-  await prepare(fixture);
+  await prepare(fixture, embed);
   return root;
 }
-async function prepare(fixture: Fixture) {
+async function prepare(fixture: Fixture, embed = true) {
   const { database, query, workspace_id, actor_user_id } = fixture, access = { database, workspace_id, actor_user_id };
   // A preparation keeps its scratch tables until its transaction commits. Here every step is a savepoint of one outer
   // transaction that never commits, so the ones the preparation before left are still there: they are dropped first.
@@ -45,6 +47,7 @@ async function prepare(fixture: Fixture) {
   const requested = await requestSignalWorkspaceCorpusPreparationStoreV1({ ...access, idempotency_key: randomUUID() });
   const job = (await query("SELECT worker_job_id FROM signal_corpus_preparation_runs WHERE id=$1", [requested.run_id])).rows[0]!.worker_job_id;
   await signalWorkspaceCorpusPreparationJobV1({ id: job, data: { run_id: requested.run_id }, updateProgress: async () => {} } as never, { database, page_size: 3 } as never);
+  if (!embed) return;
   const quoted = await quoteSignalWorkspaceEmbeddingsStoreV1({ ...access, profile });
   const embedded = await requestSignalWorkspaceEmbeddingsStoreV1({ ...access, profile, preparation_run_id: quoted.preparation_run_id,
     quote_digest: quoted.quote_digest, idempotency_key: randomUUID(), hard_cap_micro_usd: 1_000_000, provider_available: true });
@@ -102,6 +105,9 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
         AND cache.config_digest=(SELECT embedding_config_digest FROM signal_mass_labeling_maps WHERE id=$3)
       WHERE item.workspace_id=$1 AND item.root_id=$2 AND item.disposition='eligible'`, [workspace_id, newcomer, first])).rows[0]!.n > 0,
       "the load is prepared and its text has its vector under the configuration the map was made with");
+    // The engine that processes new mentions by itself, on this same load. It leaves everything as it found it.
+    await assertSignalAutomaticProcessingV1({ database, query, workspace_id, actor_user_id, map_id: first,
+      load: (text, embed) => load(fixture, text, embed), embed: run_id => embedSyntheticRunV1({ database, query: query as never }, run_id) });
     // A carried result that is not the one its call stored is refused, and the whole extension with it.
     const tampered = Object.assign(Object.create(database), { connect: async () => Object.assign(Object.create(scoped), { release() {},
       query: (sql: string, values?: unknown[]) => query(sql.startsWith("INSERT INTO signal_mass_labeling_results")

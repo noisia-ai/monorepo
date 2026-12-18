@@ -27,9 +27,14 @@ import { quoteSignalWorkspaceEmbeddingsStoreV1, requestSignalWorkspaceEmbeddings
  * the same step. Their rights are checked again by each step, exactly as when they press the button. A brand where
  * nobody ever asked for a step has no one to ask in the name of, and the step is left for a person.
  *
- * Each step is started once for a load, and what it was started for is kept (`signal_automatic_processing_steps`). A
- * step that is refused keeps the reason and is not tried again every minute; a step that pauses at its ceiling waits
- * for «Continue», as any other. A person can always ask for the step by hand.
+ * Each step is started once for a load, and what it was started for is kept (`signal_automatic_processing_steps`),
+ * written before the step is asked for: a worker that dies in between finds the row and asks again with the same key.
+ * A step that is refused keeps the reason and is not tried again every minute. A step that pauses at its ceiling or
+ * stops waits for «Continue», as any other, and the engine goes on from there once it ends. A person can always ask
+ * for the step by hand.
+ *
+ * The brand looked at longest ago goes first (`signal_automatic_processing_turns`), so brands that wait do not keep
+ * the others from being looked at, and what fails for one brand is noted and does not stop the turn for the rest.
  *
  * The switch is per brand and on unless someone turned it off (`signal_automatic_processing_switches`).
  */
@@ -37,9 +42,9 @@ export const SIGNAL_AUTOMATIC_PROCESSING_V1 = "signal-automatic-processing-v1";
 export type SignalAutomaticStepV1 = "vectors" | "extension" | "listening";
 export type SignalAutomaticAdvanceV1 = { workspace_id: string; step: SignalAutomaticStepV1; target: string;
   /** `requested`: the step was started now. `refused`: it could not be, and the reason is kept. `waiting`: something
-   * else has to end first (a pass in flight, vectors being made, a provider that is off); nothing is kept and the next
-   * turn looks again. */
-  outcome: "requested" | "refused" | "waiting"; code: string | null };
+   * else has to end first (a pass in flight, vectors being made or paused, a provider that is off); the next turn looks
+   * again. `failed`: an error nobody has a name for; the next turn tries again. */
+  outcome: "requested" | "refused" | "waiting" | "failed"; code: string | null };
 
 type Database = Pick<Pool, "connect" | "query">;
 type Queryable = Pick<PoolClient, "query">;
@@ -90,17 +95,22 @@ export async function changeSignalAutomaticProcessingV1(database: Database, args
 }
 
 type Candidate = { workspace_id: string; served_map_id: string; input_revision: string; load_waits: boolean; embedding_config_digest: string;
-  preparation_run_id: string | null; vectors_run_id: string | null; extension_actor_user_id: string | null };
+  preparation_run_id: string | null; vectors_outcome: "requested" | "refused" | null; vectors_run_id: string | null; vectors_actor_user_id: string | null;
+  extension_actor_user_id: string | null };
 /**
- * The brands where the engine has something to start, oldest change first. `$1` is how many to look at in a turn.
+ * The brands where the engine has something to start, the one looked at longest ago first. `$1` is how many to look at
+ * in a turn.
  *
- * Two cases. A load that no map of the brand holds, whose text is already prepared, that nobody asked to add (neither a
- * person nor the engine). Or a brand served from the extension the engine itself asked for, at today's revision, on
+ * Two cases. A load that no map of the brand holds, whose text is already prepared, that nobody asked to add and the
+ * engine was not refused. Or a brand served from the extension the engine itself asked for, at today's revision, on
  * which no pass of the listening was ever asked. An extension a person asked for by hand is left to that person.
+ *
+ * A refusal of the vectors that points at a run is not the end: that run can be continued by a person, and the engine
+ * goes on when it is complete.
  */
 export const SIGNAL_AUTOMATIC_PROCESSING_CANDIDATES_SQL_V1 = `SELECT selection.workspace_id,selection.map_id served_map_id,state.input_revision::text input_revision,
-    (state.input_revision>latest.input_revision) load_waits,chosen.embedding_config_digest,prepared.id preparation_run_id,vectors.reference_id vectors_run_id,
-    started.actor_user_id extension_actor_user_id
+    (state.input_revision>latest.input_revision) load_waits,chosen.embedding_config_digest,prepared.id preparation_run_id,
+    vectors.outcome vectors_outcome,vectors.reference_id vectors_run_id,vectors.actor_user_id vectors_actor_user_id,started.actor_user_id extension_actor_user_id
   FROM signal_mass_labeling_selections selection
   JOIN signal_mass_labeling_maps chosen ON chosen.workspace_id=selection.workspace_id AND chosen.id=selection.map_id
   JOIN LATERAL (SELECT family.id,family.input_revision FROM signal_mass_labeling_maps family WHERE family.workspace_id=chosen.workspace_id
@@ -108,6 +118,7 @@ export const SIGNAL_AUTOMATIC_PROCESSING_CANDIDATES_SQL_V1 = `SELECT selection.w
     ORDER BY family.input_revision DESC,family.created_at DESC,family.id DESC LIMIT 1) latest ON true
   JOIN signal_corpus_preparation_input_state state ON state.workspace_id=selection.workspace_id
   LEFT JOIN signal_automatic_processing_switches switch ON switch.workspace_id=selection.workspace_id
+  LEFT JOIN signal_automatic_processing_turns turn ON turn.workspace_id=selection.workspace_id
   LEFT JOIN LATERAL (SELECT run.id FROM signal_corpus_preparation_runs run WHERE run.workspace_id=selection.workspace_id AND run.input_revision=state.input_revision
       AND run.status='completed' AND (run.policy_valid_until IS NULL OR run.policy_valid_until>now())
     ORDER BY run.completed_at DESC NULLS LAST,run.id LIMIT 1) prepared ON true
@@ -116,15 +127,15 @@ export const SIGNAL_AUTOMATIC_PROCESSING_CANDIDATES_SQL_V1 = `SELECT selection.w
     AND started.target=chosen.input_revision::text AND started.outcome='requested'
   WHERE COALESCE(switch.enabled,true)
     AND EXISTS(SELECT 1 FROM signal_workspace_features feature WHERE feature.workspace_id=selection.workspace_id AND feature.feature='mass_labeling')
-    AND (state.input_revision>latest.input_revision AND prepared.id IS NOT NULL AND vectors.outcome IS DISTINCT FROM 'refused'
+    AND (state.input_revision>latest.input_revision AND prepared.id IS NOT NULL AND NOT (vectors.outcome IS NOT DISTINCT FROM 'refused' AND vectors.reference_id IS NULL)
         AND NOT EXISTS(SELECT 1 FROM signal_mass_labeling_extension_requests request WHERE request.workspace_id=selection.workspace_id AND request.input_revision=state.input_revision)
         AND NOT EXISTS(SELECT 1 FROM signal_automatic_processing_steps step WHERE step.workspace_id=selection.workspace_id AND step.step='extension'
-          AND step.target=state.input_revision::text)
+          AND step.target=state.input_revision::text AND step.outcome='refused')
       OR state.input_revision=latest.input_revision AND latest.id=selection.map_id AND chosen.extends_map_id IS NOT NULL AND started.workspace_id IS NOT NULL
         AND NOT EXISTS(SELECT 1 FROM signal_listening_runs run WHERE run.workspace_id=selection.workspace_id AND run.kind='listening' AND run.plan->>'map_id'=selection.map_id::text)
         AND NOT EXISTS(SELECT 1 FROM signal_automatic_processing_steps step WHERE step.workspace_id=selection.workspace_id AND step.step='listening'
-          AND step.target=selection.map_id::text))
-  ORDER BY state.updated_at,selection.workspace_id LIMIT $1`;
+          AND step.target=selection.map_id::text AND step.outcome='refused'))
+  ORDER BY turn.looked_at NULLS FIRST,state.updated_at,selection.workspace_id LIMIT $1`;
 
 /** Something that asks the listening is in flight for the brand: a pass or a loop. The load and the hand-over wait for it. */
 const LISTENING_BUSY = `SELECT 1 FROM signal_listening_runs WHERE workspace_id=$1 AND status IN('queued','running')
@@ -153,17 +164,26 @@ const ANCESTORS = `WITH RECURSIVE line AS (
     UNION ALL SELECT map.extends_map_id,line.depth+1 FROM line JOIN signal_mass_labeling_maps map ON map.workspace_id=$1 AND map.id=line.id
       WHERE map.extends_map_id IS NOT NULL AND line.depth<16)
   SELECT id FROM line ORDER BY depth`;
-const KEEP = `INSERT INTO signal_automatic_processing_steps(workspace_id,step,target,outcome,reference_id,error_code,actor_user_id) VALUES($1,$2,$3,$4,$5,$6,$7)
-  ON CONFLICT (workspace_id,step,target) DO UPDATE SET outcome=excluded.outcome,reference_id=COALESCE(excluded.reference_id,signal_automatic_processing_steps.reference_id),
-    error_code=excluded.error_code,updated_at=clock_timestamp()
-  WHERE signal_automatic_processing_steps.outcome='requested' AND excluded.outcome='refused'`;
+/** The step is about to be asked for, in this person's name. Written first: whoever finds it asks again with the same key and the same person. */
+const INTEND = `INSERT INTO signal_automatic_processing_steps(workspace_id,step,target,outcome,actor_user_id) VALUES($1,$2,$3,'requested',$4)
+  ON CONFLICT (workspace_id,step,target) DO NOTHING`;
+/** The step was asked for (or, after a stop, its run ended well): what it left is kept with it. */
+const REQUESTED = `UPDATE signal_automatic_processing_steps SET outcome='requested',reference_id=$4,error_code=NULL,updated_at=clock_timestamp()
+  WHERE workspace_id=$1 AND step=$2 AND target=$3`;
+const REFUSED = `INSERT INTO signal_automatic_processing_steps(workspace_id,step,target,outcome,reference_id,error_code,actor_user_id) VALUES($1,$2,$3,'refused',$4,$5,$6)
+  ON CONFLICT (workspace_id,step,target) DO UPDATE SET outcome='refused',reference_id=COALESCE(excluded.reference_id,signal_automatic_processing_steps.reference_id),
+    error_code=excluded.error_code,updated_at=clock_timestamp()`;
+/** The brand was looked at now, and what it waits for, if anything. It goes to the end of the line. */
+const LOOKED = `INSERT INTO signal_automatic_processing_turns(workspace_id,looked_at,waiting_step,waiting_code) VALUES($1,clock_timestamp(),$2,$3)
+  ON CONFLICT (workspace_id) DO UPDATE SET looked_at=excluded.looked_at,waiting_step=excluded.waiting_step,waiting_code=excluded.waiting_code`;
 
 const code = (error: unknown) => error instanceof SignalLabelingError || error instanceof SignalWorkspaceEmbeddingsError ? error.code : null;
 
 /**
  * One turn of the engine: looks at the brands that have something to start and starts the next step of each. A step
  * that cannot start because something else is in flight is left for the next turn. An error nobody has a name for is
- * not kept as a refusal: it is thrown, and the turn after tries again.
+ * not kept as a refusal: it is reported for that brand, the turn goes on with the others, and the turn after tries
+ * again.
  */
 export async function advanceSignalAutomaticProcessingV1(args: { database: Database;
   /** The profile vectors are made with. The worker has it; a map made with another is not extended by the engine. */
@@ -177,45 +197,53 @@ export async function advanceSignalAutomaticProcessingV1(args: { database: Datab
   const quote = args.parts?.quote ?? quoteSignalWorkspaceEmbeddingsStoreV1, vectors = args.parts?.vectors ?? requestSignalWorkspaceEmbeddingsStoreV1,
     extension = args.parts?.extension ?? enqueueMassLabelingExtensionV2, carry = args.parts?.carry ?? carrySignalListeningAnswersV1,
     listening = args.parts?.listening ?? requestSignalListeningV1;
-  const database = args.database, done: SignalAutomaticAdvanceV1[] = [];
-  const candidates = (await database.query<Candidate>(SIGNAL_AUTOMATIC_PROCESSING_CANDIDATES_SQL_V1, [Math.max(1, Math.min(32, args.limit ?? 8))])).rows;
-  for (const candidate of candidates) {
+  const database = args.database, profile = args.embedding_profile, done: SignalAutomaticAdvanceV1[] = [];
+  const busy = async (sql: string, params: unknown[]) => (await database.query(sql, params)).rows.length > 0;
+  const actor = async (sql: string, params: unknown[]) => (await database.query<{ actor_user_id: string | null }>(sql, params)).rows[0]?.actor_user_id ?? null;
+
+  const look = async (candidate: Candidate): Promise<SignalAutomaticAdvanceV1> => {
     const workspace_id = candidate.workspace_id;
-    const keep = async (step: SignalAutomaticStepV1, target: string, outcome: "requested" | "refused", reference_id: string | null, error_code: string | null, actor: string | null) => {
-      await database.query(KEEP, [workspace_id, step, target, outcome, reference_id, error_code, actor]);
-      done.push({ workspace_id, step, target, outcome, code: error_code });
+    const result = (step: SignalAutomaticStepV1, target: string, outcome: SignalAutomaticAdvanceV1["outcome"], reason: string | null): SignalAutomaticAdvanceV1 =>
+      ({ workspace_id, step, target, outcome, code: reason });
+    const refuse = async (step: SignalAutomaticStepV1, target: string, reason: string, reference_id: string | null, asks: string | null) => {
+      await database.query(REFUSED, [workspace_id, step, target, reference_id, reason, asks]);
+      return result(step, target, "refused", reason);
     };
-    const wait = (step: SignalAutomaticStepV1, target: string, reason: string) => { done.push({ workspace_id, step, target, outcome: "waiting", code: reason }); };
-    const busy = async (sql: string, params: unknown[]) => (await database.query(sql, params)).rows.length > 0;
-    const actor = async (sql: string, params: unknown[]) => (await database.query<{ actor_user_id: string | null }>(sql, params)).rows[0]?.actor_user_id ?? null;
+    const requested = async (step: SignalAutomaticStepV1, target: string, reference_id: string) => {
+      await database.query(REQUESTED, [workspace_id, step, target, reference_id]);
+      return result(step, target, "requested", null);
+    };
 
     if (candidate.load_waits) {
       const preparation = candidate.preparation_run_id!, target = candidate.input_revision;
       const asks = await actor(EXTENSION_ACTOR, [workspace_id, candidate.served_map_id]);
-      if (!asks) { await keep("extension", target, "refused", null, "automatic_processing_actor_required", null); continue; }
+      if (!asks) return refuse("extension", target, "automatic_processing_actor_required", null, null);
       // 1. The vectors of what is new.
       if (candidate.vectors_run_id) {
+        // A run the engine asked for, or one that had stopped before: whatever it says now. Stopped at its ceiling or
+        // for any other reason, going on with it is a person's «Continue»; once it is complete the load goes on.
         const run = (await database.query<{ status: string; error_code: string | null }>(
           "SELECT status,error_code FROM signal_workspace_embedding_runs WHERE id=$1 AND workspace_id=$2", [candidate.vectors_run_id, workspace_id])).rows[0];
-        if (run?.status === "queued" || run?.status === "running") { wait("vectors", preparation, "workspace_embedding_already_running"); continue; }
-        if (run?.status !== "completed") { await keep("vectors", preparation, "refused", null, run?.error_code ?? "workspace_embedding_worker_failed", null); continue; }
+        if (run?.status === "queued" || run?.status === "running") return result("vectors", preparation, "waiting", "workspace_embedding_already_running");
+        if (run?.status !== "completed") return result("vectors", preparation, "waiting", run?.error_code ?? "workspace_embedding_worker_failed");
+        if (candidate.vectors_outcome === "refused") await database.query(REQUESTED, [workspace_id, "vectors", preparation, candidate.vectors_run_id]);
       } else {
-        if (candidate.embedding_config_digest !== args.embedding_profile.config_digest) {
-          await keep("vectors", preparation, "refused", null, "automatic_processing_embedding_profile_changed", null); continue;
-        }
-        const vectorsActor = await actor(VECTORS_ACTOR, [workspace_id, args.embedding_profile.config_digest]) ?? asks;
+        if (candidate.embedding_config_digest !== profile.config_digest) return refuse("vectors", preparation, "automatic_processing_embedding_profile_changed", null, null);
+        // The person is the one the step was first meant for, if it was: asking again with another would not be the same request.
+        const vectorsActor = candidate.vectors_actor_user_id ?? await actor(VECTORS_ACTOR, [workspace_id, profile.config_digest]) ?? asks;
         try {
-          const quoted = await quote({ database, workspace_id, actor_user_id: vectorsActor, profile: args.embedding_profile });
-          if (quoted.preparation_run_id !== preparation) { wait("vectors", preparation, "workspace_embedding_quote_changed"); continue; }
+          const quoted = await quote({ database, workspace_id, actor_user_id: vectorsActor, profile });
+          if (quoted.preparation_run_id !== preparation) return result("vectors", preparation, "waiting", "workspace_embedding_quote_changed");
           if (quoted.missing_asset_chunks > 0) {
             // Vectors someone else asked for are being made: when they end, what is missing is looked at again.
             if (await busy("SELECT 1 FROM signal_workspace_embedding_runs WHERE workspace_id=$1 AND config_digest=$2 AND status IN('queued','running') LIMIT 1",
-              [workspace_id, args.embedding_profile.config_digest])) { wait("vectors", preparation, "workspace_embedding_already_running"); continue; }
-            if (!args.available.vectors) { wait("vectors", preparation, "workspace_embedding_provider_unavailable"); continue; }
-            // A run of this person for this same text failed before: going on with it is «Continue», a person's.
-            if (quoted.resume_run_id) { await keep("vectors", preparation, "refused", quoted.resume_run_id, "automatic_processing_vectors_failed_before", vectorsActor); continue; }
+              [workspace_id, profile.config_digest])) return result("vectors", preparation, "waiting", "workspace_embedding_already_running");
+            if (!args.available.vectors) return result("vectors", preparation, "waiting", "workspace_embedding_provider_unavailable");
+            // A run of this person for this same text stopped before: it is kept as what the load waits for.
+            if (quoted.resume_run_id) return await refuse("vectors", preparation, "automatic_processing_vectors_stopped_before", quoted.resume_run_id, vectorsActor);
+            await database.query(INTEND, [workspace_id, "vectors", preparation, vectorsActor]);
             const request = { database, workspace_id, actor_user_id: vectorsActor, idempotency_key: `automatic-vectors-${preparation}`,
-              preparation_run_id: quoted.preparation_run_id, quote_digest: quoted.quote_digest, profile: args.embedding_profile, provider_available: true };
+              preparation_run_id: quoted.preparation_run_id, quote_digest: quoted.quote_digest, profile, provider_available: true };
             let made: { run_id: string };
             try { made = await vectors({ ...request, hard_cap_micro_usd: signalAutomaticCeilingMicroUsdV1(quoted.estimated_upper_micro_usd) }); }
             catch (error) {
@@ -224,52 +252,65 @@ export async function advanceSignalAutomaticProcessingV1(args: { database: Datab
               if (code(error) !== "workspace_embedding_budget_exceeds_limit") throw error;
               made = await vectors({ ...request, idempotency_key: `${request.idempotency_key}-quote`, hard_cap_micro_usd: quoted.estimated_upper_micro_usd });
             }
-            await keep("vectors", preparation, "requested", made.run_id, null, vectorsActor);
-            continue;
+            return await requested("vectors", preparation, made.run_id);
           }
         } catch (error) {
           const refused = code(error);
           if (!refused) throw error;
-          if (refused === "workspace_embedding_already_running" || refused === "workspace_embedding_quote_changed") { wait("vectors", preparation, refused); continue; }
-          await keep("vectors", preparation, "refused", null, refused, vectorsActor); continue;
+          // Asked for at the same time by another worker, or the text moved under the quote: the next turn looks again.
+          if (refused === "workspace_embedding_already_running" || refused === "workspace_embedding_quote_changed" || refused === "workspace_embedding_idempotency_conflict")
+            return result("vectors", preparation, "waiting", refused);
+          return refuse("vectors", preparation, refused, null, vectorsActor);
         }
       }
-      // 2. The load added to the map and classified. Refused while something asks the listening or classifies the
+      // 2. The load added to the map and classified. It waits while something asks the listening or classifies the
       //    family: a request left now would fail on it, and a failed request waits for a person.
-      if (!args.available.classification) { wait("extension", target, "mass_labeling_provider_unavailable"); continue; }
-      if (await busy(LISTENING_BUSY, [workspace_id])) { wait("extension", target, "listening_run_active"); continue; }
-      if (await busy(CLASSIFICATION_BUSY, [workspace_id, candidate.served_map_id])) { wait("extension", target, "mass_labeling_run_active"); continue; }
+      if (!args.available.classification) return result("extension", target, "waiting", "mass_labeling_provider_unavailable");
+      if (await busy(LISTENING_BUSY, [workspace_id])) return result("extension", target, "waiting", "listening_run_active");
+      if (await busy(CLASSIFICATION_BUSY, [workspace_id, candidate.served_map_id])) return result("extension", target, "waiting", "mass_labeling_run_active");
+      await database.query(INTEND, [workspace_id, "extension", target, asks]);
       try {
         const queued = await extension({ database, workspace_id, actor_user_id: asks, idempotency_key: signalAutomaticRequestKeyV1("extension", workspace_id, target) });
-        await keep("extension", target, "requested", queued.request_id, null, asks);
+        return await requested("extension", target, queued.request_id);
       } catch (error) {
         const refused = code(error);
         if (!refused) throw error;
-        await keep("extension", target, "refused", null, refused, asks);
+        return refuse("extension", target, refused, null, asks);
       }
-      continue;
     }
 
     // 3. The brand is served from the extension the engine asked for. Its mentions' answers follow them to it, and
     //    what the load brought is asked.
     const target = candidate.served_map_id;
-    if (!args.available.listening) { wait("listening", target, "listening_provider_unavailable"); continue; }
-    if (await busy(LISTENING_BUSY, [workspace_id])) { wait("listening", target, "listening_run_active"); continue; }
+    if (!args.available.listening) return result("listening", target, "waiting", "listening_provider_unavailable");
+    if (await busy(LISTENING_BUSY, [workspace_id])) return result("listening", target, "waiting", "listening_run_active");
     const asks = await actor(LISTENING_ACTOR, [workspace_id]) ?? candidate.extension_actor_user_id;
-    if (!asks) { await keep("listening", target, "refused", null, "automatic_processing_actor_required", null); continue; }
+    if (!asks) return refuse("listening", target, "automatic_processing_actor_required", null, null);
+    await database.query(INTEND, [workspace_id, "listening", target, asks]);
     try {
       for (const ancestor of (await database.query<{ id: string }>(ANCESTORS, [workspace_id, target])).rows) {
         await carry({ database, workspace_id, actor_user_id: asks, from_map_id: ancestor.id });
       }
       const run = await listening({ database, workspace_id, actor_user_id: asks, idempotency_key: signalAutomaticRequestKeyV1("listening", workspace_id, target) });
-      await keep("listening", target, "requested", run.run_id, null, asks);
+      return await requested("listening", target, run.run_id);
     } catch (error) {
       const refused = code(error);
       if (!refused) throw error;
       // A pass asked for in between, or the brand moved to another map: the next turn looks again.
-      if (refused === "listening_run_active" || refused === "listening_population_changed") { wait("listening", target, refused); continue; }
-      await keep("listening", target, "refused", null, refused, asks);
+      if (refused === "listening_run_active" || refused === "listening_population_changed") return result("listening", target, "waiting", refused);
+      return refuse("listening", target, refused, null, asks);
     }
+  };
+
+  const candidates = (await database.query<Candidate>(SIGNAL_AUTOMATIC_PROCESSING_CANDIDATES_SQL_V1, [Math.max(1, Math.min(32, args.limit ?? 8))])).rows;
+  for (const candidate of candidates) {
+    const step: SignalAutomaticStepV1 = candidate.load_waits ? "extension" : "listening";
+    const outcome = await look(candidate).catch((): SignalAutomaticAdvanceV1 => ({ workspace_id: candidate.workspace_id, step,
+      target: candidate.load_waits ? candidate.input_revision : candidate.served_map_id, outcome: "failed", code: "automatic_processing_turn_failed" }));
+    done.push(outcome);
+    // Looked at now, whatever came of it: the brand goes to the end of the line, and what it waits for is left to read.
+    const waits = outcome.outcome === "waiting" || outcome.outcome === "failed";
+    await database.query(LOOKED, [candidate.workspace_id, waits ? outcome.step : null, waits ? outcome.code : null]).catch(() => undefined);
   }
   return done;
 }
