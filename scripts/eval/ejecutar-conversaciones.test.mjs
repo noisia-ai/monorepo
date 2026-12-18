@@ -155,6 +155,7 @@ test("a pilot judges each session before reserving the next and keeps verdicts a
   assert.equal(result.status, 1);
   const { data, journal } = files(t, result);
   assert.equal(data.results.length, 3);
+  assert.deepEqual(journal.records.map(r => r.profile), ["alta", "fuentes", "redactor"]);
   assert.equal(data.results[0].status, "aprobada");
   assert.equal(data.stop, "tope");
   assert.deepEqual(journal.receipts.map((e) => e.kind).sort(), ["A", "B", "sesion"]);
@@ -171,11 +172,14 @@ test("resume fills only missing votes using the original holds and never opens a
   journal.receipts = journal.receipts.filter((e) => e.id !== journal.records[0].id || e.kind !== "A");
   writeFileSync(join(dir, "privado.json"), JSON.stringify(journal));
   const resume = ["--reanudar", dir];
-  assert.equal(cli([...resume, "--tope", "16"]).status, 2);
+  assert.equal(cli([...resume, "--tope", "14"]).status, 2);
   assert.equal(cli([...resume, "--casos", "2"]).status, 2);
   writeFileSync(join(dir, ".running"), "locked", { mode: 0o600 });
   assert.equal(cli(resume).status, 2);
-  rmSync(join(dir, ".running"));
+  writeFileSync(join(dir, ".running"), String(process.pid));
+  assert.equal(cli(resume).status, 2);
+  writeFileSync(join(dir, ".running"), String(run.pid)); // child exited
+  resume.push("--tope", "16");
   for (let i = 0; i < 2; i++) {
     const resumed = cli(resume);
     assert.equal(resumed.status, 0, resumed.stderr);
@@ -184,6 +188,8 @@ test("resume fills only missing votes using the original holds and never opens a
       restored.records.map((r) => r.session),
       journal.records.map((r) => r.session),
     );
+    assert.equal(restored.max, 16_000_000);
+    assert.deepEqual(restored.receipts.slice(0,-1), journal.receipts);
     assert.equal(restored.receipts.length, journal.receipts.length + 1);
     assert.equal(restored.receipts.at(-1).kind, "A");
     assert.equal(restored.records[0].votes.A.total, 10);

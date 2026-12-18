@@ -24,7 +24,12 @@ async function run() {
   });
   const max = limit(tope);
   if (max !== Number(process.env.EVAL_MAX_MICRO) || real !== Boolean(process.env.ANTHROPIC_API_KEY)) throw Error();
-  const rows = cases().slice(0, casos === undefined ? undefined : Number(casos));
+  const all = cases();
+  // Round robin for short pilots. Journal order from older pilots stays valid.
+  const groups = ["alta", "fuentes", "redactor", "analista", "estudio", "cliente"]
+    .map(profile => all.filter(row => row.profile === profile));
+  const rows = casos === undefined ? all : Array.from({length: 10}, (_, i) => groups.map(group => group[i]))
+    .flat().slice(0, Number(casos));
   const dir = directory(reanudar);
   const current = manifest();
   const saved = reanudar ? previous(dir, real, max, current, rows) : undefined;

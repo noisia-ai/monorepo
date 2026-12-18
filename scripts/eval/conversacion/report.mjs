@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { lstatSync, readFileSync, unlinkSync, writeFileSync, mkdirSync, mkdtempSync, renameSync } from "node:fs";
+import { linkSync, lstatSync, readFileSync, unlinkSync, writeFileSync, mkdirSync, mkdtempSync, renameSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, dirname, basename } from "node:path";
 import { budget, profiles } from "../conversaciones.mjs";
@@ -19,8 +19,41 @@ export function directory(resume) {
   )
     throw Error("invalid_directory");
   const lock = join(dir, ".running");
-  writeFileSync(lock, String(process.pid), { flag: "wx", mode: 0o600 });
-  process.once("exit", () => unlinkSync(lock));
+  // Publish a complete PID atomically. Only an absent process (ESRCH)
+  // permits recovery. A live/unknown owner, symlink or malformed PID blocks.
+  const ticket = join(dir, ".owner-" + randomUUID());
+  writeFileSync(ticket, String(process.pid), { flag: "wx", mode: 0o600 });
+  try {
+    linkSync(ticket, lock);
+  } catch (error) {
+    if (!resume || error.code !== "EEXIST") throw error;
+    const old = lstatSync(lock);
+    if (!old.isFile() || old.uid !== process.getuid() || old.size > 10) throw error;
+    const pid = readFileSync(lock, "utf8");
+    if (!/^[1-9]\d*$/u.test(pid)) throw error;
+    try {
+      process.kill(Number(pid), 0);
+      throw error;
+    } catch (probe) {
+      if (probe.code !== "ESRCH") throw probe;
+    }
+    // Serialize concurrent recoveries of the same inode. A delayed contender
+    // cannot unlink a new owner's lock after another process has resumed.
+    const claim = lock + ".recover-" + old.ino;
+    linkSync(lock, claim);
+    try {
+      if (lstatSync(claim).ino !== old.ino || readFileSync(claim, "utf8") !== pid) throw error;
+      unlinkSync(lock);
+      linkSync(ticket, lock);
+    } finally {
+      unlinkSync(claim);
+    }
+  } finally {
+    unlinkSync(ticket);
+  }
+  process.once("exit", () => {
+    if (readFileSync(lock, "utf8") === String(process.pid)) unlinkSync(lock);
+  });
   return dir;
 }
 
@@ -31,14 +64,15 @@ export function previous(dir, real, max, info, rows) {
   const saved = JSON.parse(readFileSync(path, "utf8"));
   if (
     saved.real !== real ||
-    saved.max !== max ||
+    !Number.isSafeInteger(saved.max) || saved.max <= 0 || saved.max > max ||
     saved.lock !== info.lock ||
     saved.environment !== info.environment ||
     !Array.isArray(saved.records) ||
     !saved.records.length ||
     !Array.isArray(saved.receipts) ||
+    new Set(saved.records.map((r) => r.id)).size !== saved.records.length ||
     saved.records.some(
-      (r, i) => r.id !== rows[i]?.id || r.profile !== rows[i]?.profile || !r.votes || (r.complete && !r.packet),
+      (r) => !rows.some(row => row.id === r.id && row.profile === r.profile) || !r.votes || (r.complete && !r.packet),
     ) ||
     saved.receipts.some((e) => !saved.records.some((r) => r.id === e.id && r.profile === e.profile))
   )
