@@ -102,7 +102,7 @@ export async function processJevLabelingPageV1<Input extends FacetInput,Result>(
         }
       }
     }));
-    try{if(rawPage.length&&(fast||!hooks.durable_raw_per_response)&&!leaseError)await store.persistRawPage(run,rawPage);}
+    try{if(rawPage.length&&(fast?!leaseError:!hooks.durable_raw_per_response))await store.persistRawPage(run,rawPage);}
     catch(error){if(hooks.fail_on_error){await store.markFailed(run,rawPage.map(page=>page.call),true);
       await store.fail(run,"labeling_outcome_unknown");}throw error;}
     if(renewal)await renewal;
