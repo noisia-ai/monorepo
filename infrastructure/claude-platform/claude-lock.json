@@ -9,9 +9,9 @@
     "./agents/alta.md": {
       "kind": "agent",
       "id": "agent_01EADdP9eMj1X8MZ576wmUUE",
-      "version": "2",
-      "hash": "d94453530c99ee398a1f5f09c8640f1c",
-      "stamp": "2"
+      "version": "3",
+      "hash": "b5af1f1f2d90168f121b2885cfdb5b9d",
+      "stamp": "3"
     },
     "./agents/analista.md": {
       "kind": "agent",
@@ -58,31 +58,36 @@
       "kind": "skill",
       "id": "skill_01JNJjQpjAUnjnB2cpvtxM8w",
       "version": "skver_018b7ZPUJYYc79bJ2L75niME",
-      "hash": "03231044f2321806dad557dc265b29f9"
+      "hash": "03231044f2321806dad557dc265b29f9",
+      "stamp": "skver_018b7ZPUJYYc79bJ2L75niME"
     },
     "./skills/noisia-consultas": {
       "kind": "skill",
       "id": "skill_01CgLthDz44v1pdCTJSVuZcZ",
       "version": "skver_01ELUY9YxzqyJz8kAVXLxTxS",
-      "hash": "ed08bc2beb6fb04a3d498127133bda8e"
+      "hash": "ed08bc2beb6fb04a3d498127133bda8e",
+      "stamp": "skver_01ELUY9YxzqyJz8kAVXLxTxS"
     },
     "./skills/noisia-estudio-xl": {
       "kind": "skill",
       "id": "skill_01QcR6De54NuFZ277wdn7ZuJ",
       "version": "skver_01AG39joozenWVqGkriM6VjS",
-      "hash": "5f9ea0887e34f0e7c0fe4c7f5a3197bd"
+      "hash": "5f9ea0887e34f0e7c0fe4c7f5a3197bd",
+      "stamp": "skver_01AG39joozenWVqGkriM6VjS"
     },
     "./skills/noisia-metodo-tb": {
       "kind": "skill",
       "id": "skill_01XVNSZvYngW4oNXV8NTE9jZ",
       "version": "skver_01JE2js9QttjYpuNbK3dkf7U",
-      "hash": "f78b35462ccced40a26d31972977ee47"
+      "hash": "f78b35462ccced40a26d31972977ee47",
+      "stamp": "skver_01JE2js9QttjYpuNbK3dkf7U"
     },
     "./skills/noisia-redaccion": {
       "kind": "skill",
       "id": "skill_01UgCFerU5FpzrDsJ2Ab8ArC",
       "version": "skver_01PeJD6g7wVUCGwa4Vy1gSHx",
-      "hash": "f553007e3de6758758b5f35ee6276b1b"
+      "hash": "f553007e3de6758758b5f35ee6276b1b",
+      "stamp": "skver_01PeJD6g7wVUCGwa4Vy1gSHx"
     }
   }
 }
