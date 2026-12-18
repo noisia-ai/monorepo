@@ -3,6 +3,7 @@ import {inspectGzipCsv} from "@noisia/query-engine/src/workspace-csv";
 import {ConnectorStatus,type Slot as Capture} from "./ConnectorStatus";
 import {UiTable} from "../ui/UiTable";
 import {UiLinkButton} from "../ui/UiButton";
+import {ImportStep,ImportNumbers,ImportReceipt,importCount} from "./ImportReceipt";
 import {SignalSourceIcon} from "../ui/SignalSourceIcon";
 import {
   UiSheet,
@@ -256,6 +257,7 @@ export function AcquisitionPlanManager({
 }) {
   const t = useTranslations("AdminWorkspace.data.acquisition");
   const spaces=useTranslations("SearchSpaces");
+  const receiptsText=useTranslations("ImportReceipts");
   const common = useTranslations("AdminWorkspace");
   const locale = useLocale();
   const router = useRouter();
@@ -1250,8 +1252,9 @@ export function AcquisitionPlanManager({
                   <UiReadingList preview={wideDetail && inspected && (
                     <UiSheet><UiSection title={inspected.label}>{searchPreview}</UiSection></UiSheet>
                   )}>
+                  <UiStack>
+                  {!showConfiguration && <strong>{t("manualImport.conversations")}</strong>}
                   <UiFormGrid>
-                    {!showConfiguration && <strong>{t("manualImport.conversations")}</strong>}
                     {slotViews.map((slot) => {
                       const working = slot.draft ?? slot.current;
                       const draftQuery = activeQuery(slot.draft);
@@ -1275,20 +1278,18 @@ export function AcquisitionPlanManager({
                           <UiStack>
                             <UiStack>
                               <UiChipRow>{scopeIcon(slot.scope)}<UiTag>{t(`scopes.${slot.scope}`)}</UiTag></UiChipRow><UiStack gap={2}><strong>{slot.label}</strong>
-                                {importSummary ? (
-                                  <span>
-                                    {slotImports?.attempt_count
-                                      ? t("history.slotSummary", {
-                                          completed: slotImports.completed_count,
-                                          failed: slotImports.failed_count,
-                                          processing:
-                                            slotImports.processing_count + (slotImports.uploading_count ?? 0),
-                                          records: formatAdminNumber(slotImports.records, locale),
-                                          already: slotImports.already_imported_count ?? 0,
-                                        })
-                                      : t("history.noFiles")}
-                                  </span>
-                                ) : null}
+                                {recent.filter(file=>file.acquisition?.slot_key===slot.slotKey && !isImportTerminal(file))
+                                  .map(file=><UiStack gap={2} key={file.id}>
+                                    <UiChipRow><FileCsv size={16} aria-hidden/>{file.source_file_name}
+                                      {file.phase==="uploading"?" · "+importCount(file,locale):null}</UiChipRow>
+                                    <UiChipRow><ImportStep item={file}/></UiChipRow>
+                                  </UiStack>)}
+                                {slotImports?.completed_count ? <ImportNumbers included={slotImports.included}
+                                  duplicates={slotImports.duplicates} excluded={slotImports.excluded}/> : null}
+                                {slotImports?.already_imported_count ? <UiChipRow><UiTag>{t("history.alreadyImported")}</UiTag></UiChipRow>:null}
+                                {slotImports?.failed_count ? <UiChipRow><UiTag tone="barrier">{t("importStates.failed")} · {slotImports.failed_count}</UiTag></UiChipRow>:null}
+                                {importSummary && !slotImports?.attempt_count && !recent.some(file=>file.acquisition?.slot_key===slot.slotKey)
+                                  ? <span>{t("history.noFiles")}</span>:null}
                               </UiStack>
                             </UiStack>
                             {showConfiguration ? (
@@ -1414,6 +1415,7 @@ export function AcquisitionPlanManager({
                       );
                     })}
                   </UiFormGrid>
+                  </UiStack>
                   </UiReadingList>
                 )}
 
@@ -1461,12 +1463,12 @@ export function AcquisitionPlanManager({
       </UiSheet>}
 
       {surface==="imports"&&recent.length>0?<UiSheet><UiSection title={spaces("files")}>
-        <UiTable label={spaces("files")} columns={[spaces("files"),spaces("space"),spaces("state")].map(label=>({label}))}
+        <UiTable label={spaces("files")} columns={[{label:receiptsText("file")},{label:spaces("space"),flexible:true},
+          {label:receiptsText("records"),numeric:true},{label:spaces("state"),summary:true}]}
           rows={recent.map(file=>{
             const slot=slotViews.find(row=>row.slotKey===file.acquisition?.slot_key);
-            return {key:file.id,cells:[file.source_file_name??t("history.unnamed"),slot?.label??"—",
-              (file.final_counts?.record_count??file.progress.records_processed).toLocaleString(locale)+" · "+
-              spaces("states."+(file.failure?"failed":file.final_counts?"data":"running"))],
+            return {key:file.id,cells:[<UiChipRow key="name"><FileCsv size={16} aria-hidden/><span>{file.source_file_name??t("history.unnamed")}</span></UiChipRow>,
+              slot?.label??"—",importCount(file,locale),<ImportStep key="step" item={file} compact/>],
               ...(slot?{onOpen:()=>openHistory(slot)}:{})};
           })}/>
       </UiSection></UiSheet>:null}
@@ -1816,14 +1818,8 @@ export function AcquisitionPlanManager({
                   <UiStack key={item.id}>
                     <UiStack gap={2}><strong>{item.source_file_name ?? t("history.unnamed")}</strong>
                       <span>{item.source_name}</span>
-                      <span>
-                        {formatAdminDate(item.created_at, locale)}·{" "}
-                        {t(
-                          item.failure?.code === "content_already_accepted"
-                            ? "history.alreadyImported"
-                            : `importStates.${item.status}`,
-                        )}
-                      </span>
+                      <span>{formatAdminDate(item.created_at, locale)}</span>
+                      <ImportReceipt item={item}/>
                       {item.acquisition?.query_evidence ? (
                         <UiTag
                           tone={statusTone(
@@ -1841,22 +1837,6 @@ export function AcquisitionPlanManager({
                       ))}
                     </UiStack>
                     <div>
-                      {item.final_counts ? (
-                        <span>
-                          {t("history.counts", {
-                            records: formatAdminNumber(item.final_counts.record_count, locale),
-                            included: formatAdminNumber(item.final_counts.included_count, locale),
-                            excluded: formatAdminNumber(item.final_counts.excluded_count, locale),
-                            duplicates: formatAdminNumber(item.final_counts.duplicate_count, locale),
-                          })}
-                        </span>
-                      ) : (
-                        <span>
-                          {t("history.progress", {
-                            count: formatAdminNumber(item.progress.records_processed, locale),
-                          })}
-                        </span>
-                      )}
                       {canConfirmImportUpload(item) ? (
                         <UiButton
                           variant="quiet"
@@ -2577,53 +2557,8 @@ export function ImportForm({
         {result ? (
           <div aria-live="polite">
             <UiStack>
-              <div>
-                <UiTag
-                  tone={statusTone(
-                    result.failure?.code === "content_already_accepted"
-                      ? "not_available"
-                      : result.status === "completed"
-                        ? "good"
-                        : result.status === "failed"
-                          ? "danger"
-                          : "warning",
-                  )}
-                >
-                  {" "}
-                  {t(
-                    result.failure?.code === "content_already_accepted"
-                      ? "history.alreadyImported"
-                      : `importStates.${result.status}`,
-                  )}
-                </UiTag>
-                <span>
-                  {progressPercent == null
-                    ? t("importProgress.records", {
-                        count: formatAdminNumber(result.progress.records_processed, locale),
-                      })
-                    : t("importProgress.percent", {
-                        percent: progressPercent,
-                        count: formatAdminNumber(result.progress.records_processed, locale),
-                      })}
-                </span>
-              </div>
+              <ImportReceipt item={{...result,progress:{...result.progress,percent:progressPercent??null}}}/>
               <ImportFailureNotice item={result} t={t} />
-              {result.final_counts ? (
-                <UiProperties>
-                  <UiProperty label={t("importCounts.records")}>
-                    {formatAdminNumber(result.final_counts.record_count, locale)}
-                  </UiProperty>
-                  <UiProperty label={t("importCounts.included")}>
-                    {formatAdminNumber(result.final_counts.included_count, locale)}
-                  </UiProperty>
-                  <UiProperty label={t("importCounts.excluded")}>
-                    {formatAdminNumber(result.final_counts.excluded_count, locale)}
-                  </UiProperty>
-                  <UiProperty label={t("importCounts.duplicates")}>
-                    {formatAdminNumber(result.final_counts.duplicate_count, locale)}
-                  </UiProperty>
-                </UiProperties>
-              ) : null}
               {result.observed ? <span>{observedSummary(result, locale, t)}</span> : null}
             </UiStack>
           </div>
@@ -2711,11 +2646,10 @@ function generationBlockerLabel(t:ReturnType<typeof useTranslations<"AdminWorksp
 function observedSummary(item:ImportItem,locale:string,
   t:ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>){
   if(!item.observed)return "";
-  const period=item.observed.period
-    ? `${item.observed.period.start}–${item.observed.period.end}`:t("observed.notAvailable");
-  return t("observed.summary",{period,languages:item.observed.languages.join(", ")||"—",
-    countries:item.observed.countries.join(", ")||"—",
-    platforms:item.observed.platforms.join(", ")||"—"});
+  const period=item.observed.period;
+  if(!period)return t("observed.notAvailable");
+  const dates=new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeZone:"UTC"});
+  return dates.formatRange(new Date(period.start),new Date(period.end));
 }
 function isAbort(error:unknown){return error instanceof DOMException&&error.name==="AbortError";}
 function message(error:unknown,fallback:string){return error instanceof Error&&error.message?error.message:fallback;}

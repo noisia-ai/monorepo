@@ -63,6 +63,19 @@ for (const locale of ["es-MX", "en-US"]) {
       progress: { percent: 42, records_processed: 0 }, final_counts: null, observed: null } as Props["result"];
     assert.match(render({ result, busy: true }), /42/u);
   });
+  test(`${locale}: receipts distinguish transfer, reading and new mentions without raw country codes`,()=>{
+    const result = { id:"local",status:"processing",phase:"processing",failure:null,
+      progress:{percent:6,records_processed:500,total:1000},final_counts:null,observed:null } as unknown as NonNullable<Props["result"]>;
+    const reading=render({result});
+    assert.match(reading,/500 (de|of) 1,000/);
+    const completed=render({result:{...result,status:"completed",phase:"completed",
+      final_counts:{record_count:10346,included_count:7530,duplicate_count:2816,excluded_count:0},
+      observed:{countries:["PRIVATE_COUNTRY"],period:null,languages:[],warnings:[],platforms:[]}}});
+    assert.ok(completed.includes(messages.ImportReceipts.done));
+    assert.ok(completed.includes(messages.ImportReceipts.why));
+    assert.match(completed,/7,530.*2,816/);
+    assert.doesNotMatch(completed,/PRIVATE_COUNTRY/);
+  });
   test(`${locale}: date failures explain the correction in the upload result and shared history notice`, () => {
     for (const code of ["source_timezone_required", "source_timezone_invalid", "source_timestamp_required",
       "source_timestamp_invalid", "source_timestamp_ambiguous", "source_timestamp_nonexistent"]) {
