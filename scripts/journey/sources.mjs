@@ -169,9 +169,8 @@ async function upload({page,press,ready,button},path,day,run,prefix){
   await dialog
     .locator("input[type=file]")
     .setInputFiles({ name: "synthetic.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
-  const dates = dialog.locator("input[type=date]");
-  await dates.first().fill(day);
-  await dates.last().fill(day);
+  await page.waitForFunction(expected => ["period_start","period_end"].every(
+    key => document.querySelector(`input[name="${key}"]`)?.value === expected),day);
   const deadline = Date.now() + 10000;
   const [confirmation] = await Promise.all([
     page.waitForResponse(

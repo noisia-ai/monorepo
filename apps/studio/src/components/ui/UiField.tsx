@@ -57,3 +57,7 @@ export function UiLabeledInput({label,hint,error,...props}:{label:string;hint?:s
  {props.rows !== undefined ? <UiTextArea {...props} id={id} invalid={!!error}/> : <UiTextInput {...props} id={id} invalid={!!error}/>}
  </UiField>;
 }
+
+export function UiHiddenField({name,value}:{name:string;value:string}) {
+  return <input type="hidden" name={name} value={value}/>;
+}

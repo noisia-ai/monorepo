@@ -34,6 +34,10 @@
     "version": "Versión {version}",
     "pages": "{count} páginas",
     "files": "Archivos recientes",
+    "releaseFile": "Suelta el archivo aquí",
+    "readingDates": "Buscando las fechas en el archivo…",
+    "invalidDates": "No se pudo leer la cobertura. Revisa el CSV y su columna de fechas.",
+    "fileCoverage": "Cobertura · {count, number} registros",
     "drop": "Suelta un .csv o .csv.gz aquí o elige un archivo",
     "invalidGzip": "Revisa que sea un CSV comprimido con gzip y que no supere 2 GB al descomprimirlo.",
     "states": {

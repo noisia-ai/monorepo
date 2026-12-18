@@ -114,7 +114,8 @@ for(const engine of [chromium,webkit]){
       assert.equal(await page.evaluate(()=>window.copied),'"Faro Nueve"');
       await page.locator('input[type="file"]').setInputFiles({name:"synthetic.csv",mimeType:"text/csv",
         buffer:Buffer.from("id,Content of posts,Created,Platform\n1,Synthetic support experience for Faro Nueve,2026-12-01T12:00:00Z,forum\n")});
-      for(const key of ["period_start","period_end"])await page.locator('[name="'+key+'"]').fill("2026-12-01");
+      await page.waitForFunction(()=>["period_start","period_end"].every(
+        key=>document.querySelector('[name="'+key+'"]')?.value==="2026-12-01"));
       await page.locator('form button[type="submit"]').last().scrollIntoViewIfNeeded();await shot("upload");
       await click(page.locator('form button[type="submit"]').last());
       await page.waitForFunction(()=>window.classified===0.95);

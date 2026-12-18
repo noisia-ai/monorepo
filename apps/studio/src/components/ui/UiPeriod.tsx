@@ -18,7 +18,7 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { UiPeriodChange } from "./UiMotion";
 import { Button } from "./primitives/button";
-import { FilterPill, item, Divider } from "./primitives/surfaces";
+import { FilterPill, item, Divider, Overlay, pill } from "./primitives/surfaces";
 
 export type Period = { from: string; to: string };
 export type Comparison = "none" | "previous" | "year" | "custom";
@@ -80,6 +80,7 @@ type Editor = {
   today: string;
   timezone: string;
   phone?: boolean;
+  exactDates?: boolean;
   compare?: Comparison;
   onApply: (value: Period, mode?: Comparison) => void;
   onCancel: () => void;
@@ -217,12 +218,24 @@ export function UiPeriod(props: Omit<Editor, "onCancel">) {
     locale = useLocale();
   const [open, setOpen] = useState(false);
   const title = props.compare ? t("compare") : t("period");
+  if (props.phone && props.exactDates) {
+    const label = formatPeriod(props.value,locale);
+    return <>
+      <Button type="button" className={pill} aria-label={title+" · "+label} onClick={()=>setOpen(true)}>
+        <CalendarBlank size={16}/>{label}<CaretRight size={13}/>
+      </Button>
+      <Overlay kind="drawer" title={title} open={open} onOpenChange={setOpen}>
+        <UiPeriodEditor {...props} onCancel={()=>setOpen(false)}
+          onApply={value=>{props.onApply(value);setOpen(false);}}/>
+      </Overlay>
+    </>;
+  }
   return (
     <FilterPill
       icon={props.compare ? <ClockCounterClockwise size={16} /> : <CalendarBlank size={16} />}
       label={title}
       value={
-        props.compare === "none" ? title : props.compare && props.compare !== "custom" ? t(props.compare) : props.compare ? formatPeriod(props.value,locale) : differenceInCalendarDays(parseISO(props.value.to),parseISO(props.value.from))===29 ? t("month") : formatPeriod(props.value,locale)
+        props.compare === "none" ? title : props.compare && props.compare !== "custom" ? t(props.compare) : props.compare || props.exactDates ? formatPeriod(props.value,locale) : differenceInCalendarDays(parseISO(props.value.to),parseISO(props.value.from))===29 ? t("month") : formatPeriod(props.value,locale)
       }
       open={open}
       onOpenChange={setOpen}
