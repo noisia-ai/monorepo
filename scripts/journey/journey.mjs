@@ -55,7 +55,12 @@ export async function journey(db, browser, origin, width, dir, output) {
     assert.ok(ids.rowCount >= 4);
     for (const client of clients) client.denied.push(...ids.rows.map((r) => r.id));
     await checkPageWeights(team.context.request,base,log);
-    await team.visit(base+"/settings/topics","Topics and interests","05-topic-settings");
+    team.page.on("response", response => {
+      const path = new URL(response.url()).pathname;
+      if (response.status() >= 400 && path.startsWith("/api/data-os/signal/"))
+        log("Reader " + response.status() + " " + path.split("/").slice(5, 7).join("/"));
+    });
+    await team.visit(base+"/settings/topics","Topics and questions","05-topic-settings");
     const views=team.main.getByRole("tablist",{name:"Topic views"});
     for(const name of ["Archived","My topics"]){
       const tab=views.getByRole("tab",{name});
