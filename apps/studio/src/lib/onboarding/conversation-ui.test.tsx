@@ -226,6 +226,23 @@ test("once the brand exists the page says so, offers what comes next, and the sh
   } finally { await page.close(); }
 });
 
+test("one card tracks a turn without hiding a pause, a second request or an error",async()=>{
+  const step=(seq:number,tool:string,state="completed")=>event(seq,"agent","step",{step_id:"s"+seq,tool,state,note:"updated"});
+  const page=await mount(createElement(OnboardingConversation,{agent:true,initial:{conversation:conversation(),events:[
+    step(1,"estimate"),step(2,"research"),step(3,"prepare"),step(4,"prepare"),
+    event(5,"person","message",{text:"More details"}),step(6,"prepare","paused"),
+    step(7,"prepare","failed"),step(8,"read_material","started")
+  ]}}));
+  try{
+    const cards=page.element.querySelectorAll(".ui-step");
+    assert.equal(cards.length,4);
+    assert.equal(cards[0]!.querySelectorAll("li").length,2);
+    assert.ok(cards[1]!.classList.contains("ui-step--paused"));
+    assert.ok(cards[2]!.classList.contains("ui-step--failed"));
+    assert.ok(cards[3]!.classList.contains("ui-step--working"));
+  }finally{await page.close();}
+});
+
 test("the page is worded in Spanish too, and a step still working says so", async () => {
   const page = await mount(createElement(OnboardingConversation, { initial: { conversation: conversation({ locale: "es-MX" }),
     events: [identity, event(2, "agent", "step", { step_id: "s1", tool: "read_call", state: "progress", note: "texto extraído" }), event(3, "agent", "message", { text: "Leí la llamada." })] } }), "es-MX");

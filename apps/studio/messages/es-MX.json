@@ -6736,6 +6736,7 @@
     },
     "steps": {
       "research": { "started": "Investigando la marca", "completed": "Investigación lista" },
+      "estimate": { "completed": "Revisé el alcance de la solicitud" },
       "read_material": { "started": "Leyendo tu material", "completed": "Material leído" },
       "prepare": { "started": "Preparando la ficha", "completed": "Propuesta lista" },
       "create_brand": {
