@@ -6819,6 +6819,13 @@
     }
   },
   "StudyExample": {
+    "clip": "Clip",
+    "closeClip": "Close clip",
+    "renderingClip": "Creating clip…",
+    "clipPending": "You can leave this page while the clip is being created.",
+    "clipFailed": "Could not finish the clip. Try again without narration.",
+    "clipVoice": "Add professional narration",
+    "includeClip": "Include the clip in this link",
     "thumbs": "Thumbnails",
     "slides": "Read slides",
     "fullscreen": "Full screen",

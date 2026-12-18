@@ -178,3 +178,15 @@ export function UiPresentation({
     </div>
   );
 }
+
+// Native controls keep AirPlay, touch scrubbing and keyboard navigation.
+// Captions are composed into the vertical master.
+export function UiStudyVideo({src,label}:{src:string;label:string}){
+  const media=useRef<HTMLVideoElement>(null);
+  useEffect(()=>{
+    const el=media.current;
+    if(el)el.src=src;
+    return ()=>{el?.pause();el?.removeAttribute("src");el?.load();};
+  },[src]);
+  return <video ref={media} width="320" height="569" aria-label={label} controls playsInline preload="metadata"/>;
+}

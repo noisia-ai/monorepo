@@ -6,7 +6,7 @@ cd "$(git rev-parse --show-toplevel)"
 # and its pinned Chromium. Do not install software on developer machines.
 if [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_OS:-} == Linux ]]; then
   sudo apt-get -o Acquire::Retries=3 update -qq
-  sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libreoffice-impress poppler-utils fontconfig woff2
+  sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libreoffice-impress poppler-utils fontconfig woff2 ffmpeg
 fi
 exec env -i PATH="$PATH" HOME="$HOME" CI="${CI:-}" RUNNER_TEMP="${RUNNER_TEMP:-}" \
   DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}" DOCKER_HOST="${DOCKER_HOST:-unix:///var/run/docker.sock}" \
@@ -24,6 +24,7 @@ cleanup() {
   node -e 'require("node:fs").rmSync(process.argv[1],{recursive:true})' "$scratch"
 }
 trap cleanup EXIT
+node --import tsx scripts/journey/clip.mjs "$scratch"
 if [[ "$(uname -s)" == Linux ]]; then
   mkdir -p "$scratch/fonts" "$scratch/font-cache"
   cp apps/studio/public/fonts/GoogleSans-*.woff2 "$scratch/fonts/"
