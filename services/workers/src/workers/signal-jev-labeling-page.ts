@@ -132,16 +132,15 @@ export async function processJevLabelingPageV1<Input extends FacetInput,Result>(
         }else errors.push({call,unknown:true,code:failure.code});
       }
     }
-    const combined=store.settleAndApply && !errors.length && settlement.length>0 &&
+    const combined=fast && !errors.length && settlement.length>0 &&
       settlement.length===reserved.length && reserved.length===calls.length;
-    if(combined)await store.settleAndApply!(run,settlement.map((row,i)=>({...row,results:results[i]!.results})));
-    else if(settlement.length)await store.settlePage(run,settlement);
+    if(!combined&&settlement.length)await store.settlePage(run,settlement);
     for(const unknown of [false,true]){
       const group=errors.filter(error=>error.unknown===unknown&&!settlement.some(page=>page.call.id===error.call.id));
       if(group.length)await store.markFailed(run,group.map(error=>error.call),unknown);
       for(const error of group){const mapped=hooks.error(run,error.call,error.code,unknown);if(mapped.length)results.push({call:error.call,results:mapped});}
     }
-    if(!combined&&results.length)await store.apply(run,results);
+    if(results.length)await store.apply(run,results,combined?settlement:undefined);
     if(hooks.fail_on_error&&errors.length)await store.fail(run,errors.some(error=>error.unknown)?"labeling_outcome_unknown":errors[0]!.code);
     if(hooks.fail_on_error&&errors.some(error=>error.transport))throw new Error(errors.find(error=>error.transport)!.code);
     latencies.sort((a,b)=>a-b);

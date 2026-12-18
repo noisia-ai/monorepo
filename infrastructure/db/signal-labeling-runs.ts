@@ -664,27 +664,6 @@ export function createSignalLabelingStoreV1<
   }
   return {
     ...(options.storeJevPage ? {
-      // Successful page: apply the call result and its settlement together.
-      // One fewer guarded UPDATE per root, with lineage checked in the same
-      // transaction. Mixed pages retain the existing reconciliation path.
-      async settleAndApply(run:LabelingRunV1, rows:Array<{call:LabelingCallV1<Input>;usage:LlmUsageV1;
-        settled_micro_usd:number;stop_reason:string;results:Result[]}>) {
-        await tx(db,async c=>{
-          await lock(c,run);
-          const changed=await c.query(`UPDATE signal_labeling_calls receipt
-            SET status='settled',usage=x.usage,settled_micro_usd=x.cost,stop_reason=x.reason,
-                results_applied=true,results=x.results,updated_at=now()
-            FROM jsonb_to_recordset($2::jsonb) x(id uuid,usage jsonb,cost bigint,reason text,results jsonb)
-            WHERE receipt.run_id=$1 AND receipt.id=x.id AND receipt.status='submitting'
-              AND NOT receipt.results_applied AND receipt.raw_sha256 IS NOT NULL
-              AND receipt.raw_storage_verified_at IS NOT NULL
-              AND receipt.raw_storage_verified_key=receipt.raw_storage_key`,
-            [run.id,JSON.stringify(rows.map(row=>({id:row.call.id,usage:row.usage,cost:row.settled_micro_usd,
-              reason:row.stop_reason,results:row.results})))]);
-          if(changed.rowCount!==rows.length)fail("labeling_settlement_conflict");
-          await options.adapter!.write(c,run,rows);
-        });
-      },
       async dispatch(run:LabelingRunV1, ids:string[]) {
         const sent=await db.query(`UPDATE signal_labeling_calls c SET status='submitting',updated_at=now()
           FROM signal_labeling_runs r WHERE r.id=$1 AND r.lease_token=$2 AND r.lease_until>now()
@@ -1071,10 +1050,32 @@ export function createSignalLabelingStoreV1<
     async apply(
       run: LabelingRunV1,
       pages: Array<{ call: LabelingCallV1<Input>; results: Result[] }>,
+      settlements?:Array<{call:LabelingCallV1<Input>;usage:LlmUsageV1;settled_micro_usd:number;stop_reason:string}>,
     ) {
       await tx(db, async (c) => {
         await lock(c, run);
         const persistResults = async () => {
+          // A complete verified page can settle and apply together. This saves
+          // one guarded UPDATE per call without changing partial recovery.
+          if(settlements){
+            if(!options.storeJevPage||settlements.length!==pages.length)fail("labeling_settlement_conflict");
+            const rows=settlements.map((row,i)=>{
+              if(row.call.id!==pages[i]!.call.id)fail("labeling_settlement_conflict");
+              return {...row,results:pages[i]!.results};
+            });
+            const changed=await c.query(`UPDATE signal_labeling_calls receipt
+              SET status='settled',usage=x.usage,settled_micro_usd=x.cost,stop_reason=x.reason,
+                  results_applied=true,results=x.results,updated_at=now()
+              FROM jsonb_to_recordset($2::jsonb) x(id uuid,usage jsonb,cost bigint,reason text,results jsonb)
+              WHERE receipt.run_id=$1 AND receipt.id=x.id AND receipt.status='submitting'
+                AND NOT receipt.results_applied AND receipt.raw_sha256 IS NOT NULL
+                AND receipt.raw_storage_verified_at IS NOT NULL
+                AND receipt.raw_storage_verified_key=receipt.raw_storage_key`,
+              [run.id,JSON.stringify(rows.map(row=>({id:row.call.id,usage:row.usage,cost:row.settled_micro_usd,
+                reason:row.stop_reason,results:row.results})))]);
+            if(changed.rowCount!==rows.length)fail("labeling_settlement_conflict");
+            return;
+          }
           const changed = await c.query(
           `UPDATE signal_labeling_calls call SET results_applied=true,results=page.results,updated_at=now()
            FROM jsonb_to_recordset($2::jsonb) page(id uuid,results jsonb)
