@@ -8,7 +8,7 @@ Studio y worker comparten `NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK` y `NOISIA_STU
 
 **Procedimiento vigente para NOI-140, 141, 59, 142 y 160.** Studio y worker siguen en `studio-uat` y `workers-uat`. Se conserva su Postgres, Storage y Redis. Es el único ambiente de producto hasta el primer cliente. El sitio público queda en su servicio y revisión actuales. La producción anterior queda pausada durante unas dos semanas, sin borrar proyectos, datos ni código. Ninguno de estos pasos se ejecutó en ambientes para preparar el documento.
 
-El [contraste de variables](80c_VARIABLES_23_DIC.md) complementa el inventario del `7. En CI, `verify` corre `node scripts/release/plan.mjs --develop --through latest`, repite el plan con HEAD y ejecuta `node scripts/release/smoke.mjs` sin credenciales. El último archivo de cada árbol simula el punto de llegada. Nunca acredita la última migración aplicada. Las opciones de simulación se rechazan en modo de ejecución. En PostgreSQL 17 la verificación exige cero hallazgos, incluida la presencia del lector de 0316.
+El [contraste de variables](80c_VARIABLES_23_DIC.md) complementa el inventario del apartado 7. En CI, `verify` corre `node scripts/release/plan.mjs --develop --through latest`, repite el plan con HEAD y ejecuta `node scripts/release/smoke.mjs` sin credenciales. El último archivo de cada árbol simula el punto de llegada. Nunca acredita la última migración aplicada. Las opciones de simulación se rechazan en modo de ejecución. En PostgreSQL 17 la verificación exige cero hallazgos, incluida la presencia del lector de 0316.
 
 ### 1. Preparar el corte
 

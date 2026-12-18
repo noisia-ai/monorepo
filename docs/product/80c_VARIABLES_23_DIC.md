@@ -1,6 +1,6 @@
 # Diferencias de configuración · 18 de diciembre
 
-Desde la raíz, `node scripts/release/variables.mjs` compara el código en Git con la tabla del `7 de [80](80_PRODUCTION_RESET_RUNBOOK.md). Sólo imprime nombres. No lee el entorno del operador ni archivos de credenciales. El corte es `7fc2ad210`. Volver a generarlo tras integrar los cambios. El webhook de agentes añadirá `NOISIA_AGENT_WEBHOOK_ENABLED` en Studio, apagado de inicio.
+Desde la raíz, `node scripts/release/variables.mjs` compara el código en Git con la tabla del apartado 7 de [80](80_PRODUCTION_RESET_RUNBOOK.md). Sólo imprime nombres. No lee el entorno del operador ni archivos de credenciales. El corte es `7fc2ad210`. Volver a generarlo tras integrar los cambios. El webhook de agentes añadirá `NOISIA_AGENT_WEBHOOK_ENABLED` en Studio, apagado de inicio.
 
 La búsqueda abarca referencias de ejecución, constantes y los seis perfiles de agentes. Excluye scripts, pruebas, migraciones y seeds. Puede incluir módulos inactivos y omitir nombres construidos dinámicamente o usados por paquetes externos. Que falte un nombre en la tabla no implica que deba activarse. Falta contrastar cada fila con Railway en privado. Las bibliotecas se configuran en los procesos que las cargan.
 
