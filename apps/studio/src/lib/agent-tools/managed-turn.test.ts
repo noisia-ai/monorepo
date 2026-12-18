@@ -433,7 +433,7 @@ test("only a successful clue request stops the next onboarding card",async()=>{
   }
 });
 
-test("the onboarding estimate belongs to the step, never the remaining balance",async()=>{
+test("onboarding quotes belong only to the research receipt, even across retries",async()=>{
  const quote={...tool,name:"costo__cotizar_paso"};
  const {args}=fixture([first,quote,{...quote,id:"retry"},idle]);
  args.meter={profile:"alta",version:3};
@@ -442,8 +442,8 @@ test("the onboarding estimate belongs to the step, never the remaining balance",
    return {data:{estado:"cotizado"}};
  };
  await managedTurn(args);
- const journal=(await args.storage.read()).data as {usageReceipt:{estimate:number}};
- assert.equal(journal.usageReceipt.estimate,1.2345);
+ const journal=(await args.storage.read()).data as {usageReceipt:{estimate:number|null}};
+ assert.equal(journal.usageReceipt.estimate,null);
 });
 
 test("a failed quote never charges the estimate left by another step", async () => {
@@ -458,7 +458,7 @@ test("a failed quote never charges the estimate left by another step", async () 
  assert.equal(journal.usageReceipt.estimate,null);
 });
 
-test("reconnecting only estimates newly quoted operations", async () => {
+test("reconnecting never bills quotes to the conversation", async () => {
   const quote = {...tool, name: "costo__cotizar_paso"};
   const history: RemoteEvent[] = [first, quote];
   const {args, calls} = fixture(history);
@@ -470,10 +470,10 @@ test("reconnecting only estimates newly quoted operations", async () => {
   };
   const estimate = async () => ((await args.storage.read()).data as {usageReceipt: {estimate: number | null}}).usageReceipt.estimate;
   await assert.rejects(managedTurn(args), /agent_disconnected/);
-  assert.equal(await estimate(), 1.2);
+  assert.equal(await estimate(), null);
   history.push({...quote, id: "retry"}, {...quote, id: "other"}, idle);
   args.api.cost = async () => "9";
   await managedTurn({...args, resumeOnly: true});
-  assert.equal(await estimate(), 3.2);
+  assert.equal(await estimate(), null);
   assert.equal(calls.send, 1);
 });
