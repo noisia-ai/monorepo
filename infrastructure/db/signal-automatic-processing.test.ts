@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { SignalLabelingError } from "./signal-labeling-runs";
 import { SignalWorkspaceEmbeddingsError } from "./signal-workspace-embeddings";
 import { signalAutomaticCeilingMicroUsdV1 } from "./signal-spend-ceiling";
-import { advanceSignalAutomaticProcessingV1, changeSignalAutomaticProcessingV1, signalAutomaticProcessingEnabledV1, signalAutomaticRequestKeyV1,
+import { advanceSignalAutomaticProcessingV1, changeSignalAutomaticProcessingV1, readSignalAutomaticProcessingSwitchesV1, signalAutomaticProcessingEnabledV1, signalAutomaticRequestKeyV1,
   SIGNAL_AUTOMATIC_PROCESSING_CANDIDATES_SQL_V1 } from "./signal-automatic-processing";
 
 const W = "11111111-1111-4111-8111-111111111111", SERVED = "22222222-2222-4222-8222-222222222222", PREP = "33333333-3333-4333-8333-333333333333",
@@ -270,4 +270,14 @@ test("the migration keeps one switch per brand and one row per step and what it 
   // What already waited when this is deployed is not started by the deployment.
   assert.match(sql, /'extension', state\.input_revision::text, 'refused', 'automatic_processing_load_before_the_switch'/u);
   assert.match(sql, /WHERE state\.input_revision > \(\s+SELECT max\(family\.input_revision\)/u);
+});
+
+test("the settings read every brand with its switch, and nothing before the switches exist", async () => {
+  const rows = [{ workspace_id: W, organization_id: OLD, name: "Brand", enabled: true }];
+  let sent = "";
+  assert.deepEqual(await readSignalAutomaticProcessingSwitchesV1({ query: async (sql: string) => { sent = sql; return { rows }; } } as never), rows);
+  assert.match(sent, /COALESCE\(switch\.enabled,true\) enabled/u);
+  assert.match(sent, /JOIN brands brand ON brand\.id=workspace\.brand_id/u);
+  assert.deepEqual(await readSignalAutomaticProcessingSwitchesV1({ query: async () => { throw Object.assign(new Error("relation does not exist"), { code: "42P01" }); } } as never), []);
+  await assert.rejects(readSignalAutomaticProcessingSwitchesV1({ query: async () => { throw new Error("connection lost"); } } as never), /connection lost/u);
 });

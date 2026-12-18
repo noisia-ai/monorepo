@@ -20,11 +20,12 @@ test("deployment, account and organization never grant a disabled capability",as
 });
 
 test("both account actions answer not found before reading or writing for every non-admin",async()=>{
+  const workspace="11111111-1111-4111-8111-111111111111",refused="22222222-2222-4222-8222-222222222222";
   const source=readFileSync(new URL("../app/(app)/settings/noisia/actions.ts",import.meta.url),"utf8");
   const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   const accesses:string[]=[];
   for(const primaryRole of ["client_admin","client_viewer","analyst","noisia_admin"]) {
-    const exports={} as {loadUsage:(page:number)=>Promise<unknown>;spending:(q:unknown)=>Promise<unknown>;loadSettings:()=>Promise<unknown>;saveSetting:(x:unknown)=>Promise<boolean>};
+    const exports={} as {loadUsage:(page:number)=>Promise<unknown>;spending:(q:unknown)=>Promise<unknown>;loadSettings:()=>Promise<unknown>;saveSetting:(x:unknown)=>Promise<boolean>;saveBrandProcessing:(x:unknown)=>Promise<boolean>};
     const deps:Record<string,unknown>={
       zod,"next/navigation":{notFound:()=>{throw Error("404");}},
       "@/lib/db":{pool:{}},
@@ -33,7 +34,12 @@ test("both account actions answer not found before reading or writing for every 
         userType:primaryRole.startsWith("client")?"client":"noisia_internal"}})},
       "@noisia/db/noisia-features":{featureKeys:featureKeys,
         readUsage:async()=>({rows:[]}),readBusinessSettings:async()=>{accesses.push("read");return {organizations:[],settings:[],receipts:[{amount:"234"}]};},
-        changeBusinessFeature:async(_:unknown,actor:string)=>accesses.push(actor)}
+        changeBusinessFeature:async(_:unknown,actor:string)=>accesses.push(actor)},
+      "@noisia/db/signal-automatic-processing":{
+        readSignalAutomaticProcessingSwitchesV1:async()=>{accesses.push("brands");return [{workspace_id:workspace,organization_id:"o",name:"Brand",enabled:true}];},
+        changeSignalAutomaticProcessingV1:async(_:unknown,change:{actor_user_id:string;workspace_id:string;enabled:boolean})=>{
+          if(change.workspace_id===refused)throw Error("automatic_processing_workspace_required");
+          accesses.push(`${change.actor_user_id}:${change.workspace_id===workspace}:${change.enabled}`);}}
     };
     new Function("require","exports",js)((key:string)=>deps[key],exports);
     const change={organization:null,feature:"questions",enabled:false};
@@ -42,6 +48,7 @@ test("both account actions answer not found before reading or writing for every 
       await assert.rejects(exports.loadUsage(0),/^Error: 404$/);
       await assert.rejects(exports.loadSettings(),/^Error: 404$/);
       await assert.rejects(exports.saveSetting(change),/^Error: 404$/);
+      await assert.rejects(exports.saveBrandProcessing({workspace,enabled:false}),/^Error: 404$/);
       assert.deepEqual(accesses,[]);
     }else{
       for(const q of [{page:-1},{page:1.5},{page:0,detail:{organization:null,month:"2026-13"}},{page:0,actor:"x"}])
@@ -50,7 +57,14 @@ test("both account actions answer not found before reading or writing for every 
       assert.match(JSON.stringify(await exports.loadUsage(0)),/234/);
       assert.equal(await exports.saveSetting({...change,actor:"other"}),false);
       assert.equal(await exports.saveSetting(change),true);
-      assert.deepEqual(accesses,["read","read","actor"]);
+      assert.deepEqual(accesses,["read","brands","read","actor"]);
+      // The switch of a brand: the brands come with the settings, and only a whole, well formed change is written.
+      assert.match(JSON.stringify(await exports.loadSettings()),/"brands":\[\{"workspace_id"/);
+      for(const bad of [{workspace:"x",enabled:false},{workspace,enabled:"no"},{workspace},{workspace,enabled:false,actor:"other"}])
+        assert.equal(await exports.saveBrandProcessing(bad),false);
+      assert.equal(await exports.saveBrandProcessing({workspace:refused,enabled:false}),false);
+      assert.equal(await exports.saveBrandProcessing({workspace,enabled:false}),true);
+      assert.deepEqual(accesses.slice(-1),["actor:true:false"]);
     }
   }
 });
@@ -88,4 +102,34 @@ test("a disabled brand cannot ask from a direct server action or open a chapter"
   assert.deepEqual(await actions.askBrand({organization:"other"}),{state:"unavailable",answer:undefined});
   assert.equal(await actions.publishedChapter("demo","a".repeat(64)),null);
   assert.deepEqual(reads,["questions/actual","questions/actual"]);
+});
+
+test("each organization shows a switch per brand for processing new mentions, and no amounts",async()=>{
+  const React=await import("react");
+  // The components are compiled with the classic runtime here: they read React from the scope.
+  Object.assign(globalThis,{React});
+  const createElement=React.createElement as (type:unknown,props:unknown,...children:unknown[])=>never;
+  const {renderToStaticMarkup}=await import("react-dom/server");
+  const {NextIntlClientProvider}=await import("next-intl");
+  const {AccountFeatures}=await import("../components/team-pages/AccountFeatures");
+  const available=Object.fromEntries(featureKeys.map(key=>[key,true])) as never;
+  const initial={organizations:[{id:"o1",name:"Synthetic organization"},{id:"o2",name:"Another organization"}],settings:[],available,
+    brands:[{workspace_id:"w1",organization_id:"o1",name:"Synthetic brand",enabled:true},{workspace_id:"w2",organization_id:"o1",name:"Paused brand",enabled:false}]};
+  for(const [locale,words] of [["es-MX",/Procesa solas las menciones nuevas/u],["en-US",/Processes new mentions by itself/u]] as const){
+    const messages=JSON.parse(readFileSync(new URL(`../../messages/${locale}.json`,import.meta.url),"utf8"));
+    const html=renderToStaticMarkup(createElement(NextIntlClientProvider,{locale,messages,timeZone:"UTC"},
+      createElement(AccountFeatures,{initial,save:async()=>true,saveBrand:async()=>true})));
+    assert.match(html,words);
+    // One switch per brand, named for a screen reader with the brand, on unless it was turned off.
+    const switches=[...html.matchAll(/<input[^>]*aria-label="([^"]*(?:Synthetic brand|Paused brand)[^"]*)"[^>]*>/gu)];
+    assert.deepEqual(switches.map(match=>/Synthetic brand|Paused brand/u.exec(match[1]!)![0]),["Synthetic brand","Paused brand"]);
+    assert.deepEqual(switches.map(match=>/\schecked(?:=""|\s|>)/u.test(match[0])),[true,false]);
+    assert.ok(switches.every(match=>/role="switch"/u.test(match[0])));
+    assert.doesNotMatch(html,/USD|\$\d/u);
+  }
+  // A page loaded before the switches exist, or without the action, shows the rest as before.
+  const messages=JSON.parse(readFileSync(new URL("../../messages/en-US.json",import.meta.url),"utf8"));
+  const before=renderToStaticMarkup(createElement(NextIntlClientProvider,{locale:"en-US",messages,timeZone:"UTC"},
+    createElement(AccountFeatures,{initial:{organizations:initial.organizations,settings:[],available},save:async()=>true})));
+  assert.doesNotMatch(before,/Processes new mentions by itself/u);
 });

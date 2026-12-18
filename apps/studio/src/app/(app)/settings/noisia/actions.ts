@@ -5,6 +5,7 @@ import {notFound} from "next/navigation";
 import {requireAppUser} from "@/lib/auth/app-guards";
 import {canConfigure,deployed} from "@/lib/business-features";
 import {changeBusinessFeature,featureKeys,readBusinessSettings,readSpending,readUsage} from "@noisia/db/noisia-features";
+import {changeSignalAutomaticProcessingV1,readSignalAutomaticProcessingSwitchesV1} from "@noisia/db/signal-automatic-processing";
 import {pool} from "@/lib/db";
 
 async function admin(){
@@ -16,7 +17,7 @@ async function admin(){
 export async function loadSettings(){
   await admin();
   const {organizations,settings}=await readBusinessSettings(pool);
-  return {organizations,settings,available:deployed()};
+  return {organizations,settings,brands:await readSignalAutomaticProcessingSwitchesV1(pool),available:deployed()};
 }
 
 export async function loadUsage(page:number){
@@ -34,6 +35,18 @@ export async function saveSetting(value:unknown){
   if(!parsed.success || !deployed()[parsed.data.feature])return false;
   try {
     await changeBusinessFeature(pool,actor,parsed.data);
+    return true;
+  } catch {return false;}
+}
+
+// Whether the engine processes a brand's new mentions by itself. One switch per brand.
+const brand=z.object({workspace:z.string().uuid(),enabled:z.boolean()}).strict();
+export async function saveBrandProcessing(value:unknown){
+  const actor=await admin();
+  const parsed=brand.safeParse(value);
+  if(!parsed.success)return false;
+  try {
+    await changeSignalAutomaticProcessingV1(pool,{actor_user_id:actor,workspace_id:parsed.data.workspace,enabled:parsed.data.enabled});
     return true;
   } catch {return false;}
 }

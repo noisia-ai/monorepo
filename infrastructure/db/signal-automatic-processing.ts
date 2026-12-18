@@ -61,13 +61,19 @@ export async function signalAutomaticProcessingEnabledV1(queryable: Queryable, w
   return (await queryable.query<{ enabled: boolean }>("SELECT enabled FROM signal_automatic_processing_switches WHERE workspace_id=$1", [workspace_id])).rows[0]?.enabled ?? true;
 }
 
-/** The brands of an organization with their switch, for the settings of the Noisia account. */
-export async function readSignalAutomaticProcessingSwitchesV1(queryable: Queryable, organization_id: string) {
-  return (await queryable.query<{ workspace_id: string; name: string; enabled: boolean }>(`SELECT workspace.id workspace_id,COALESCE(brand.display_name,brand.name) name,
-      COALESCE(switch.enabled,true) enabled
-    FROM signal_workspaces workspace JOIN brands brand ON brand.id=workspace.brand_id
-    LEFT JOIN signal_automatic_processing_switches switch ON switch.workspace_id=workspace.id
-    WHERE workspace.organization_id=$1 ORDER BY 2,workspace.id`, [organization_id])).rows;
+/** Every brand with its switch and the organization it belongs to, for the settings of the Noisia account. Before the
+ * migration that makes the switches is applied there is nothing to show. */
+export async function readSignalAutomaticProcessingSwitchesV1(queryable: Queryable) {
+  try {
+    return (await queryable.query<{ workspace_id: string; organization_id: string; name: string; enabled: boolean }>(`SELECT workspace.id workspace_id,
+        workspace.organization_id,COALESCE(brand.display_name,brand.name) name,COALESCE(switch.enabled,true) enabled
+      FROM signal_workspaces workspace JOIN brands brand ON brand.id=workspace.brand_id
+      LEFT JOIN signal_automatic_processing_switches switch ON switch.workspace_id=workspace.id
+      ORDER BY 3,workspace.id`)).rows;
+  } catch (error) {
+    if ((error as { code?: string }).code === "42P01") return [];
+    throw error;
+  }
 }
 
 /**

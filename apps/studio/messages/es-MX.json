@@ -48,6 +48,10 @@
     }
   },
   "AccountFeatures": {
+    "automatic": {
+      "description": "Procesa solas las menciones nuevas: las clasifica en su mapa y actualiza sus tópicos.",
+      "switch": "Procesar solas las menciones nuevas de {brand}"
+    },
     "usage": "Consumo",
     "byBrand": "Consumo mensual por marca",
     "usageBasis": "Meses en UTC desde el inicio del registro. El total excluye recibos pendientes. El historial inferior incluye operaciones de este resumen.",

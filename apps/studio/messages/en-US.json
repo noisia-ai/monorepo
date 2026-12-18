@@ -48,6 +48,10 @@
     }
   },
   "AccountFeatures": {
+    "automatic": {
+      "description": "Processes new mentions by itself: classifies them on its map and updates its topics.",
+      "switch": "Process new mentions of {brand} by itself"
+    },
     "usage": "Usage",
     "byBrand": "Monthly usage by brand",
     "usageBasis": "UTC months since metering began. Pending receipts are excluded from actual spending. The historical receipt list below overlaps this summary.",
