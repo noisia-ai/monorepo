@@ -266,6 +266,7 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
             AND old.root_id=item.root_id AND old.root_fingerprint=item.fingerprint)`, [args.workspace_id, preparation.id, parent.id])).rows[0]!.chunks;
       const held = (await client.query<{ chunks: number; roots: number }>("SELECT count(*)::int chunks,count(DISTINCT root_id)::int roots FROM mass_chunks")).rows[0]!;
       if (held.roots !== asked || held.chunks !== expected) fail("mass_labeling_vectors_incomplete");
+      await client.query("ANALYZE mass_chunks");
       await score(client, map_id);
       // They take the first places of the map, and their digest carries the family's: the next extension keeps it.
       await write(client, { workspace_id: args.workspace_id, map_id, catalog: parent.catalog, map_digest: family.map_digest, expected_roots: asked });
@@ -285,6 +286,7 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
         [args.workspace_id, parent.id, map_id, preparation.id, at, asked, copied, page])).rowCount ?? 0;
     }
     if (copied !== counts.copied) fail("mass_labeling_extension_incomplete");
+    await client.query("ANALYZE signal_mass_labeling_items (workspace_id,map_id,root_id,ordinal)");
     const written = (await client.query<{ items: number; last: number }>("SELECT count(*)::int items,COALESCE(max(ordinal),0)::int last FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2",
       [args.workspace_id, map_id])).rows[0]!;
     if (written.items !== root_count || written.last !== root_count) fail("mass_labeling_extension_incomplete");
@@ -322,6 +324,57 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
         WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$4 AND old.ordinal<=$4+$5::int`, range)).rowCount ?? 0;
     }
     if (carried !== carry.results || interests !== carry.interests) fail("mass_labeling_extension_incomplete");
+    await analyzeExtensionV1(client);
     return { map_id, extends_map_id: parent.id, family_map_id, root_count, replayed: false, extension };
   });
+}
+
+// Avoid sampling large JSON payloads. The pending anti-join runs immediately,
+// before autovacuum can observe the new population.
+export async function analyzeExtensionV1(client: Client) {
+  await client.query(`ANALYZE signal_mass_labeling_results (workspace_id,map_id,root_id,status),
+    signal_mass_labeling_study_interest_results (workspace_id,map_id,root_id,interest_key),
+    signal_mass_labeling_root_segments (workspace_id,map_id,root_id),
+    signal_mass_labeling_topic_probabilities (workspace_id,map_id,root_id,concept_key)`);
+}
+
+export type FamilyPageV1 = {
+  workspace_id: string; parent_id: string; preparation_id: string; target_id: string;
+  first_ordinal: number; page_size: number;
+};
+
+/** Private staging only. The caller holds the workspace lock and has checked
+ * authority. One DB transaction per call. The last committed page is the cursor.
+ * A new map is never visible through these rows until its header is published. */
+export async function stageFamilyPageV1(client: Client, input: FamilyPageV1) {
+  const {workspace_id, parent_id, preparation_id, target_id, first_ordinal, page_size} = input;
+  if (!Number.isSafeInteger(page_size) || page_size<1 || page_size>5000 ||
+      !Number.isSafeInteger(first_ordinal) || first_ordinal<1) fail("mass_labeling_extension_invalid",422);
+  const cursor = (await client.query<{through_ordinal:number;next_offset:number;parent_id:string;preparation_id:string}>(`
+    SELECT through_ordinal,ordinal_offset+cardinality(roots) next_offset,parent_id,preparation_id
+    FROM signal_mass_labeling_family_pages WHERE workspace_id=$1 AND target_id=$2 ORDER BY after_ordinal DESC LIMIT 1`,
+    [workspace_id,target_id])).rows[0];
+  if(cursor && (cursor.parent_id!==parent_id || cursor.preparation_id!==preparation_id))
+    fail("mass_labeling_extension_incomplete");
+  const after=cursor?.through_ordinal??0;
+  const offset=cursor?.next_offset??first_ordinal-1;
+  const page=(await client.query<{through_ordinal:number;kept:number}>(`
+    WITH bounds AS (
+      SELECT least(root_count,$5::int+$6::int) stop FROM signal_mass_labeling_maps
+      WHERE workspace_id=$1 AND id=$2 AND root_count>$5
+    ), kept AS (
+      SELECT i.ordinal,i.root_id,i.source_id FROM signal_family_items_v1 i
+      JOIN signal_corpus_preparation_items a ON a.workspace_id=i.workspace_id AND a.run_id=$3
+        AND a.root_id=i.root_id AND a.disposition='eligible' AND a.fingerprint=i.root_fingerprint
+      JOIN signal_mass_labeling_results r ON r.workspace_id=i.workspace_id AND r.map_id=i.source_id
+        AND r.root_id=i.root_id AND r.status<>'error'
+      WHERE i.workspace_id=$1 AND i.map_id=$2 AND i.ordinal>$5 AND i.ordinal<=$5+$6
+    )
+    INSERT INTO signal_mass_labeling_family_pages(workspace_id,parent_id,preparation_id,target_id,
+      after_ordinal,through_ordinal,ordinal_offset,roots,sources)
+    SELECT $1,$2,$3,$4,$5,stop,$7,ARRAY(SELECT root_id FROM kept ORDER BY ordinal),
+      ARRAY(SELECT source_id FROM kept ORDER BY ordinal) FROM bounds
+    RETURNING through_ordinal,cardinality(roots) kept`,
+    [workspace_id,parent_id,preparation_id,target_id,after,page_size,offset])).rows[0];
+  return {done:!page,through:page?.through_ordinal??after,next_offset:offset+(page?.kept??0)};
 }
