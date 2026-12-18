@@ -880,3 +880,26 @@ for(const guidedEnabled of [false,true])processChecks({browser,origin,studio,css
     assert.equal(text.includes("Método"),guidedEnabled);
   }
 });
+
+processChecks({browser,origin,studio,css,output},{
+  name:"reuse-source",entry:"/brands/demo/sources/imports",roles:["team"],
+  fixture:`
+    import {SelfServiceImportManager} from "@/components/admin/SelfServiceImportManager";
+    window.fetch=async (url,init)=>{
+      if(init.method==="POST")window.prepared=JSON.parse(init.body);
+      if(url.endsWith("/sources"))return Response.json({workspace_id:"demo",sources:[
+        {source_contract_version:"signal-data-source-connector-v1",provider:"sentione",connection_method:"manual-csv",
+          status:"active",name:"Exportaciones de prueba"}]});
+      return Response.json({contract_version:"signal-workspace-manual-import-setup-v1",sources:[],plan_state:"draft",
+        import_url:"/api/data-os/signal/demo/acquisition-plan/imports",category_name:"Entrega"});
+    };
+    render(<SelfServiceImportManager workspaceId="demo" brandId="one" timezone="UTC"/>);
+  `,
+  async verify({main,page,press}){
+    await main.getByText("Exportaciones de prueba",{exact:true}).waitFor();
+    assert.equal(await main.locator("[name=source_name]").count(),0);
+    await press(main.locator('button[type="submit"]').first());
+    await page.waitForFunction(()=>window.prepared);
+    assert.equal(await page.evaluate(()=>window.prepared.source_name),"Exportaciones de prueba");
+  }
+});
