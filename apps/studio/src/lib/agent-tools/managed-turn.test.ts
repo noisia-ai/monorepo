@@ -65,6 +65,29 @@ test("budget pauses all subsequent sends, even on another tab", async () => {
   assert.equal(calls.send, 1);
 });
 
+test("a turn that runs out of calls is told so and still closes in words", async () => {
+  const call = (n: number): RemoteEvent => ({ kind: "tool", name: "brief__marcar_hueco", id: "call-" + n, input: { n } });
+  // Thirty-three calls: the last one is not run. It is answered with the limit, and the agent's closing is kept.
+  const { args, calls } = fixture([first, ...Array.from({ length: 33 }, (_, n) => call(n)),
+    { kind: "message", id: "closing", text: "I saved the brief and left three gaps." }, idle]);
+  const answers: Array<{ event: string; result: { error?: boolean; data: unknown } }> = [];
+  args.api.answer = async (_id, event, result) => { calls.answer++; answers.push({ event, result }); };
+  assert.deepEqual(await managedTurn(args), { estado: "siguiente", mensaje: "I saved the brief and left three gaps." });
+  assert.equal(calls.execute, 32);
+  assert.equal(calls.answer, 33);
+  const last = answers.at(-1)!;
+  assert.equal(last.event, "call-32");
+  assert.equal(last.result.error, true);
+  assert.equal((last.result.data as { codigo: string }).codigo, "tool_limit");
+  // A replay gives the same closing without running or answering anything again.
+  assert.deepEqual(await managedTurn(args), { estado: "siguiente", mensaje: "I saved the brief and left three gaps." });
+  assert.deepEqual([calls.execute, calls.answer], [32, 33]);
+  // An agent that keeps calling after being told is stopped: eight refusals, then the turn fails as before.
+  const stubborn = fixture([first, ...Array.from({ length: 41 }, (_, n) => call(n)), idle]);
+  await assert.rejects(managedTurn(stubborn.args), /tool_limit/u);
+  assert.deepEqual([stubborn.calls.execute, stubborn.calls.answer], [32, 40]);
+});
+
 test("plain text cannot dispatch a tool or trigger an extra repair send",async()=>{
   const {args,calls}=fixture([first,{kind:"message",id:"prose",text:"I checked the evidence."},idle]);
   assert.deepEqual(await managedTurn(args),{estado:"siguiente",mensaje:"I checked the evidence."});

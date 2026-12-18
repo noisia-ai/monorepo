@@ -68,8 +68,12 @@ function inputSchema(def:ReturnType<typeof list>[number]){
   const schema=zodToJsonSchema(def.schema, { $refStrategy: "none" });
   const properties="properties" in schema?schema.properties:undefined;
   if(properties && def.name==="brief.escribir_seccion"){
-    Object.assign(properties.respuestas!,{description:"Sólo campos de la sección y plantilla activas, sin prefijo brief. "+briefGuide});
-    Object.assign(properties.seccion!,{description:"Clave de sección según la plantilla activa indicada en el turno."});
+    Object.assign(properties.respuestas!,{description:"Campos de la plantilla activa, sin prefijo brief; con seccion, sólo los de esa sección. "+briefGuide});
+    Object.assign(properties.seccion!,{description:"Opcional. Omítela para escribir en una sola llamada campos de varias secciones; con ella, sólo los de esa sección de la plantilla activa."});
+  }
+  if(properties && def.name==="brief.marcar_hueco"){
+    Object.assign(properties.huecos!,{description:"Todos los faltantes del brief en una sola llamada y una sola revisión. Úsala en lugar de campo y motivo cuando haya más de uno."});
+    Object.assign(properties.campo!,{description:"Un solo faltante. No lo combines con huecos."});
   }
   if(properties && def.name==="marca.proponer_valores")
     Object.assign(properties.cambios!,{description:"Usa directamente para la ficha después de guardar las fuentes. countries es una lista ISO. "+proposalFields.map(f=>f.key+"="+f.kind).join(", ")});
@@ -160,7 +164,8 @@ export async function onboardingCall(event: { id: string; name: string; input: u
       }
     }
     if(def.name==="brief.escribir_seccion"){
-      const fields=publicFields(draft.template), section=fields.filter(f=>f.section===data.seccion);
+      // Without a section the answers may belong to any of them.
+      const fields=publicFields(draft.template), section=data.seccion===undefined?fields:fields.filter(f=>f.section===data.seccion);
       if (!section.length)return reject("seccion_no_admitida",{permitidas:[...new Set(fields.map(f=>f.section))]});
       if(data.brief!==draft.brief)return reject("entrada_preparada_distinta",{esperado:"brief"});
       const answers=data.respuestas as Record<string,string|string[]>;

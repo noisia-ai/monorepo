@@ -53,7 +53,8 @@ export default async function BrandKnowledgeSetupPage({ params }: { params: Prom
     >
       <TopicsManager
         navigation={{ dataHref: appBrandPath(slug, "imports"), signalHref: appBrandPath(slug, "knowledge-topics"),
-          brandOsHref: appBrandPath(slug, "brand-context") }}
+          brandOsHref: appBrandPath(slug, "brand-context"), processingHref: appBrandPath(slug, "sources-mentions") }}
+        showProcessing={false}
         massLabelingEnabled={massLabelingEnabled}
         mfpEnabled={mfpEnabled}
         brandId={id}

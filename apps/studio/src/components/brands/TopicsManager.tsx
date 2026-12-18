@@ -50,7 +50,13 @@ type ResultItem = { canonical_root_id: string; text: string; platform: string; p
 
 type TopicsManagerProps = { brandId: string; initial: Management; workspaceId: string; actorId: string;
   mfpEnabled?: boolean; massLabelingEnabled?: boolean; initialComputation?: WorkspaceTopicComputationStatus | null; requestScope?: string;
-  navigation?: { dataHref: string; signalHref: string; brandOsHref?: string | null };
+  navigation?: { dataHref: string; signalHref: string; brandOsHref?: string | null;
+    /** Where the team starts and follows the calculation of a brand's topics. A notice that says something waits to
+     * be calculated links there. */
+    processingHref?: string | null };
+  /** Whether the team's processing is mounted here. Whoever renders this decides it on the server, from what the
+   * person may do. Left out, it is as it was: only where no navigation is given. */
+  showProcessing?: boolean;
 };
 function preferredTopic(topics: Topic[]) {
   return topics.find((item) => item.lifecycle !== "archived" && item.origin === "manual")
@@ -59,7 +65,7 @@ function preferredTopic(topics: Topic[]) {
 export function TopicsManager(props: TopicsManagerProps) {
   return <ScopedTopicsManager key={`${props.actorId}:${props.workspaceId}:${props.requestScope ?? "internal"}`} {...props} />;
 }
-function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialComputation = null, navigation,
+function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialComputation = null, navigation, showProcessing,
   mfpEnabled: legacyMfpEnabled = false, massLabelingEnabled = false }: TopicsManagerProps) {
   const mfpEnabled = legacyMfpEnabled && !massLabelingEnabled;
   const t = useTranslations("AdminWorkspace.topics");
@@ -89,9 +95,9 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
   const [consolidationGroupCount, setConsolidationGroupCount] = useState<number | null>(null);
   const selected = data.topics.find((item) => item.term_key === selectedKey) ?? null;
   const selectedIsDiscovery = selected?.origin === "workspace_discovery";
-  // Only the internal page omits the client navigation. A stale grant must
-  // never mount the team's processing hooks in this shell.
-  const processingVisible = !navigation;
+  // A stale grant must never mount the team's processing hooks in a client's shell: it is mounted only where the
+  // server said so. A page that says nothing keeps the rule there was: only without the client navigation.
+  const processingVisible = showProcessing ?? !navigation;
   const computation = useWorkspaceTopicComputation({ workspaceId, enabled: processingVisible && !mfpEnabled && !massLabelingEnabled,
     termKey: !mfpEnabled && !massLabelingEnabled && processingVisible && !selectedIsDiscovery ? selectedKey : null,
     catalogVersion: `${data.profile?.id ?? "empty"}:${data.profile?.version ?? 0}`, initial: initialComputation });
@@ -960,6 +966,9 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
                           <UiStack>
                             <strong>{t("editor.pendingTitle")}</strong>
                             <p>{t("editor.pendingBody")}</p>
+                            {navigation?.processingHref ? (
+                              <UiLinkButton href={navigation.processingHref}>{t("editor.pendingAction")}</UiLinkButton>
+                            ) : null}
                             {signalHref ? (
                               <UiLinkButton href={signalHref}>{t("signalSelection.openSignal")}</UiLinkButton>
                             ) : null}

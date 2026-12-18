@@ -515,6 +515,13 @@
   overflow-wrap: anywhere;
 }
 
+/* Literal syntax is data. Keep punctuation and operators intact. */
+.ui-message[data-literal] {
+  font: var(--ui-text-sm)/var(--ui-leading-body) var(--ui-font-literal);
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "clig" 0, "calt" 0;
+}
+
 .ui-message__author {
   color: var(--ui-color-muted);
   font-size: var(--ui-text-xs);
@@ -1487,7 +1494,7 @@
 }
 
 /* Shared type roles and interaction states across Studio and portalled controls. */
-.ui-studio, .ui-studio *, .ui-scope, .ui-scope * {
+.ui-studio, .ui-studio *:not([data-literal]), .ui-scope, .ui-scope *:not([data-literal]) {
   font-family: var(--ui-font-family) !important;
   letter-spacing: normal !important;
   -webkit-tap-highlight-color: transparent;

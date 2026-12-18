@@ -42,6 +42,7 @@ function propose(ctx: Context, base: number, entries: [string, unknown][], allow
 const briefValue = z.union([z.string().max(4000), z.array(name).max(50)]);
 const answers = z.record(z.string().regex(/^[a-z][a-z0-9_]*$/u), briefValue);
 const present = (v: unknown) => Array.isArray(v) ? v.length > 0 : Boolean(v);
+const gapReason = z.enum(["ausente", "ambiguo", "sin_soporte"]);
 
 export const editorial = {
   "marca.proponer_valores": tool("Proponer datos de marca", "edit", "sheet", {
@@ -108,41 +109,60 @@ export const editorial = {
     }),
 
   "brief.escribir_seccion": tool("Proponer respuestas", "edit", "sheet", {
-    brief: name, base: revision, seccion: name, respuestas: answers, origen: z.enum(["agente", "material"])
+    brief: name, base: revision, seccion: name.optional(), respuestas: answers, origen: z.enum(["agente", "material"])
   }, { seccion: name, revision, conflictos: list }, { antes: z.array(value), despues: z.array(value), evidenciaPermitida: list },
   (ctx, i) => {
     const t = template(ctx, i.brief);
-    const section = t.sections.find(s => s.key === i.seccion);
-    check(section, "sin_acceso");
+    // Without a section the answers may belong to any of them: the whole brief is one call and one revision.
+    const sections = t.sections.filter(s => i.seccion === undefined || s.key === i.seccion);
+    check(sections.length, "sin_acceso");
+    const fields = sections.flatMap(s => s.fields);
     check(!briefAnswerIssues(t, i.respuestas).length);
     const entries: [string, unknown][] = Object.entries(i.respuestas).map(([key, v]) => {
-      const field = section.fields.find(f => f.key === key);
+      const field = fields.find(f => f.key === key);
       check(field);
       return ["brief." + key, field.kind === "single" && Array.isArray(v) ? v[0] ?? null : v];
     });
     const values = () => entries.map(([key]) => ctx.draft.sheet[key]?.value ?? null);
     const antes = values();
-    const result = propose(ctx, i.base, entries, section.fields.map(f => "brief." + f.key));
-    return { seccion: i.seccion, revision: result.revision, conflictos: result.preservados,
+    const result = propose(ctx, i.base, entries, fields.map(f => "brief." + f.key));
+    return { seccion: i.seccion ?? "todas", revision: result.revision, conflictos: result.preservados,
       antes, despues: values(), evidenciaPermitida: [] };
   }),
 
   "brief.marcar_hueco": tool("Resolver faltantes", "edit", "sheet", {
-    brief: name, base: revision, campo: name, motivo: z.enum(["ausente", "ambiguo", "sin_soporte"])
-  }, { campo: name, pregunta: z.string().nullable(), revision }, { opciones: list, dependencias: list }, (ctx, i) => {
+    brief: name, base: revision, campo: name.optional(), motivo: gapReason.optional(),
+    huecos: z.array(z.object({ campo: name, motivo: gapReason }).strict()).min(1).max(60).optional()
+  }, { campo: name, pregunta: z.string().nullable(), revision,
+    huecos: z.array(z.object({ campo: name, pregunta: z.string().nullable() }).strict()) },
+  { opciones: list, dependencias: list }, (ctx, i) => {
     const { draft } = ctx;
     const t = template(ctx, i.brief);
-    const field = t.sections.flatMap(s => s.fields).find(f => f.key === i.campo);
-    check(field, "sin_acceso");
+    // One gap, or every gap of the brief in one call. The whole list is one revision.
+    const asked = i.huecos ?? (i.campo && i.motivo ? [{ campo: i.campo, motivo: i.motivo }] : []);
+    check(asked.length && !(i.huecos && (i.campo || i.motivo)));
+    check(new Set(asked.map(gap => gap.campo)).size === asked.length);
+    const known = t.sections.flatMap(s => s.fields);
     check(i.base === draft.revision, "revision_cambio");
-    const key = "brief." + field.key;
-    const entry = draft.sheet[key];
-    const resolved = entry?.source === "person" || (present(entry?.value) && i.motivo === "ausente");
-    const before = draft.gaps[key];
-    if (resolved) delete draft.gaps[key];
-    else draft.gaps[key] = i.motivo;
-    if (before !== draft.gaps[key]) draft.revision++;
-    return { campo: field.key, pregunta: resolved ? null : visible(ctx, key).label, revision: draft.revision,
-      opciones: field.options ?? [], dependencias: [] };
+    // Everything is checked before anything is written, so a refused list leaves no gap behind.
+    const plan = asked.map(gap => {
+      const field = known.find(f => f.key === gap.campo);
+      check(field, "sin_acceso");
+      const key = "brief." + field.key, entry = draft.sheet[key];
+      const resolved = entry?.source === "person" || (present(entry?.value) && gap.motivo === "ausente");
+      return { field, key, motivo: gap.motivo, resolved, pregunta: resolved ? null : visible(ctx, key).label };
+    });
+    let changed = false;
+    for (const gap of plan) {
+      const before = draft.gaps[gap.key];
+      if (gap.resolved) delete draft.gaps[gap.key];
+      else draft.gaps[gap.key] = gap.motivo;
+      if (before !== draft.gaps[gap.key]) changed = true;
+    }
+    if (changed) draft.revision++;
+    const first = plan[0]!;
+    return { campo: first.field.key, pregunta: first.pregunta, revision: draft.revision,
+      huecos: plan.map(gap => ({ campo: gap.field.key, pregunta: gap.pregunta })),
+      opciones: first.field.options ?? [], dependencias: [] };
   })
 };
