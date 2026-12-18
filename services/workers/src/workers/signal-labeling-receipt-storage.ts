@@ -61,6 +61,7 @@ export function createJevPageStorageV1(env=process.env,transport=fetch){
       return path;
     },
     async get(path:string,workspace:string,run:string,id:string){
+      if(!path.startsWith(prefix(workspace,run)))throw Error("labeling_raw_receipt_invalid");
       if(cache?.path!==path){
         const bytes=await read(path,workspace,run);
         const rows=JSON.parse(gunzipSync(bytes,{maxOutputLength:256*1024*1024}).toString()) as Array<{id:string;raw:string}>;

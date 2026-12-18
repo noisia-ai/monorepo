@@ -460,3 +460,89 @@ test("pages follow one another only while the run is running and the page did wo
   for (const status of ["completed", "failed", "not_claimed", "outcome_unknown", "recovery_unavailable"]) assert.equal(massLabelingPageGoesOnV1({ status, roots: 200 }), false);
   assert.equal(massLabelingPageGoesOnV1({ status: "running" }), false);
 });
+
+import { createMassPacedProviderV1 } from "../providers/typesafe-jev";
+import { createLocalJevRateLimiterV1 } from "../providers/jev-paced-client";
+import { createJevPageStorageV1 } from "./signal-labeling-receipt-storage";
+
+test("JEV page recovers its journal without a second send or a second object",async()=>{
+  const f=fixture(1000,true);
+  const limiter=createLocalJevRateLimiterV1({requests_per_second:10000,input_tokens_per_second:10000000});
+  let sends=0,active=0,peak=0,uploads=0;
+  const provider=createMassPacedProviderV1("synthetic",limiter,65536,async(_,init)=>{
+    sends++;peak=Math.max(peak,++active);
+    await delay(4);active--;
+    return new Response(f.response(JSON.parse(String(init?.body))).body);
+  });
+  f.store.markSubmitting=async()=>{};
+  const journal=new Map<string,string>();
+  f.store.dispatch=async(_,ids)=>{
+    for(const id of ids){
+      const call=f.calls.find(c=>c.id===id)!;
+      assert.equal(call.status,"reserved");
+      call.status="submitting";
+    }
+  };
+  f.store.checkpoint=async(_,rows)=>{
+    for(const row of rows){
+      assert.equal(row.attempts,1);assert.equal(row.throttled,0);
+      journal.set(row.id,row.raw!);
+      Object.assign(f.calls.find(c=>c.id===row.id)!,{jev_checkpoint:row.raw});
+    }
+  };
+  f.store.persistRawPage=async()=>{throw Error("storage_offline");};
+  const processPage=()=>processMassLabelingJevV1({run_id:f.run.id,store:f.store,provider});
+  await assert.rejects(processPage(),/storage_offline/u);
+  assert.equal(journal.size,1000);assert.equal(peak,64);
+  f.store.persistRawPage=async(_,rows)=>{
+    uploads++;
+    for(const {call,raw} of rows){assert.equal(raw,journal.get(call.id));call.raw_body=raw;}
+  };
+  assert.equal((await processPage()).status,"completed");
+  assert.equal(sends,1000);assert.equal(uploads,1);assert.equal(f.results.length,1000);
+});
+
+test("a lost response remains unknown and is never sent twice",async()=>{
+  const f=fixture(1,true);
+  let sends=0;
+  const provider=createMassPacedProviderV1("synthetic",createLocalJevRateLimiterV1({
+    requests_per_second:72,input_tokens_per_second:90000}),65536,async()=>{sends++;throw Error("connection_lost");});
+  f.store.dispatch=async()=>{};
+  f.store.checkpoint=async(_,rows)=>{assert.equal(rows[0]?.raw,null);assert.equal(rows[0]?.attempts,1);};
+  const page=()=>processMassLabelingJevV1({run_id:f.run.id,store:f.store,provider});
+  assert.equal((await page()).unresolved_billing_requests,1);
+  assert.equal(f.calls[0]?.status,"unknown");
+  await page();
+  assert.equal(sends,1);
+});
+
+test("compressed receipt readback validates the page digest, tenant, run and call",async()=>{
+  let bytes:Uint8Array=new Uint8Array(),writes=0;
+  const storage=createJevPageStorageV1({SUPABASE_URL:"https://synthetic.invalid",SUPABASE_SERVICE_ROLE_KEY:"synthetic"},async(_,init)=>{
+    if(init?.method==="POST"){bytes=init.body as Uint8Array;writes++;return new Response();}
+    return new Response(new Uint8Array(bytes));
+  });
+  const key=await storage.put("workspace","run",[{id:"a",raw:"one"},{id:"b",raw:"two"}]);
+  assert.equal(writes,1);assert.equal(bytes[0],31);
+  assert.equal(await storage.get(key,"workspace","run","b"),"two");
+  await assert.rejects(storage.get(key,"other","run","b"),/receipt_invalid/);
+  await assert.rejects(storage.get(key,"workspace","other","b"),/receipt_invalid/);
+  await assert.rejects(storage.get(key,"workspace","run","c"),/receipt_invalid/);
+  await assert.rejects(storage.get(key.replace(/[a-f0-9]{64}/u,"0".repeat(64)),"workspace","run","b"),/receipt_invalid/);
+});
+
+test("a throttled request takes a second slot and records both counters",async()=>{
+  const f=fixture(1,true);
+  let sent=0,paused=0,slots=0;
+  const provider=createMassPacedProviderV1("synthetic",{
+    async acquire(tokens){return {id:String(++slots),estimated_input_tokens:tokens};},
+    async throttle(ms){paused=ms;},async observe(){},
+  },65536,async(_,init)=>++sent===1?new Response(null,{status:429}):
+    new Response(f.response(JSON.parse(String(init?.body))).body));
+  const [input]=await f.store.inputs(f.run);
+  const {buildMassLabelingJevRequestV2,massLabelingConfigurationV2}=await import("@noisia/query-engine");
+  const request=buildMassLabelingJevRequestV2(input!,f.run.context,massLabelingConfigurationV2(f.run.identity.params));
+  const raw=await provider.evaluate(request);
+  assert.equal(slots,2);assert.ok(paused>=1000);
+  assert.equal(raw.attempts,1);assert.equal(raw.throttled,1);
+});

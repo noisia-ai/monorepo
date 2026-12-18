@@ -39,7 +39,7 @@ async function seed(s:Scenario){
     await db.query(`ALTER TABLE signal_labeling_calls ALTER id SET DEFAULT gen_random_uuid(),ALTER status SET DEFAULT 'reserved',
       ALTER results_applied SET DEFAULT false, ALTER created_at SET DEFAULT now(), ADD PRIMARY KEY(id),ADD UNIQUE(custom_id);
       CREATE INDEX pending ON signal_labeling_calls(run_id,created_at,id) WHERE NOT results_applied;
-      ALTER TABLE signal_mass_labeling_items ADD PRIMARY KEY(map_id,root_id);
+      ALTER TABLE signal_mass_labeling_items ADD PRIMARY KEY(map_id,root_id),ADD UNIQUE(ordinal);
       ALTER TABLE signal_mass_labeling_results ADD PRIMARY KEY(map_id,root_id);
       ALTER TABLE mentions ADD PRIMARY KEY(id);
       ALTER TABLE signal_mass_labeling_call_roots ADD PRIMARY KEY(run_id,root_id);

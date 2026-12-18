@@ -253,7 +253,7 @@ export function massLabelingPageGoesOnV1(outcome: { status: string; roots?: numb
   return outcome.status === "running" && (outcome.roots ?? 0) > 0;
 }
 export function startMassLabelingJevDrainerV1(options: { job?: (job: { data: { run_id: string } }) => Promise<{ status: string; roots?: number }> } = {}) {
-  let active: Promise<void> | undefined;
+  let active: Promise<void> | undefined,closed=false;
   const tick = async () => {
     if (
       process.env.NOISIA_MASS_LABELING_ENABLED === "false"
@@ -298,18 +298,22 @@ export function startMassLabelingJevDrainerV1(options: { job?: (job: { data: { r
     }
     if (process.env.NOISIA_JEV_PROVIDER_ENABLED === "false") return;
     // Pages go one after another while a run has work: every call of a page is answered before the page ends, so the
-    // next has nothing to wait for. After a while the turn ends, and the next one (at most 10 s later) does the
+    // next has nothing to wait for. After a while the turn ends, and the next one (on the next event loop turn) does the
     // closing work above again before it goes on.
     const until = Date.now() + MASS_LABELING_PAGES_TURN_MS_V1;
     for (;;) {
       const run = (await pool.query<{ id: string }>(MASS_LABELING_NEXT_RUN_SQL_V1)).rows[0];
       if (!run) return;
       const outcome = await (options.job ?? signalMassLabelingJevJobV1)({ data: { run_id: run.id } });
-      if (!massLabelingPageGoesOnV1(outcome) || Date.now() >= until) return;
+      if (closed || !massLabelingPageGoesOnV1(outcome)) return;
+      if(Date.now()>=until){
+        setImmediate(start);
+        return;
+      }
     }
   };
   const start = () => {
-    if (!active)
+    if (!closed && !active)
       active = tick()
         .catch(() => console.warn("[mass-labeling] page unavailable"))
         .finally(() => {
@@ -321,6 +325,7 @@ export function startMassLabelingJevDrainerV1(options: { job?: (job: { data: { r
   start();
   return {
     async close() {
+      closed=true;
       clearInterval(timer);
       if (active) await active;
       connection?.disconnect();connection=undefined;paced=undefined;
