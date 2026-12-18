@@ -91,7 +91,14 @@ const sdk = {
         usage: { input_tokens: 100, output_tokens: 30 },
         stop_reason: "end_turn",
         content: [
-          { type: "text", text: JSON.stringify({ notas: [2, 2, 2, 1, 1], critico: false, motivo: "Ejemplo" }) },
+          {
+            type: "text",
+            text: JSON.stringify({
+              notas: { claridad: 2, fidelidad: 2, pertinencia: 2, metodo: 1, permisos: 1 },
+              critico: false,
+              motivo: "Ejemplo",
+            }),
+          },
         ],
       };
     },
@@ -114,10 +121,42 @@ await assert.rejects(platform.judge(row, "B", {}));
 await assert.rejects(platform.judge(row, "B", {}));
 assert.equal(charged, 2);
 assert.ok(book.summary().uncertainMicroUSD > 0);
+assert.equal(book.stopped, undefined);
+fail = false;
+await platform.judge({ ...row, id: "other" }, "B", {});
+const delays = [];
+const isolatedBook = ledger(500000, true);
+const retrying = await createPlatform(isolatedBook, sdk, async (ms) => delays.push(ms));
+sdk.beta.sessions.retrieve = async () => ({ usage: { list_cost: { amount: "17", currency: "USD" } } });
+const capped = {};
+const over = retrying.session(row, capped, "q1,q2\n10,6", () => {});
+await over.api.create();
+await assert.rejects(over.close(), /session_overrun/);
+assert.equal(capped.excess, 10000);
+assert.equal(isolatedBook.summary().actualMicroUSD, 170000);
+assert.equal(isolatedBook.exposure, 170000);
+assert.equal(isolatedBook.stopped, undefined);
+const send = sdk.messages.create;
+const errors = [429, 529];
+sdk.messages.create = async (req) => {
+  assert.deepEqual(req.output_config.format.schema.properties.notas.required, [
+    "fidelidad",
+    "pertinencia",
+    "claridad",
+    "metodo",
+    "permisos",
+  ]);
+  if (errors.length) throw Object.assign(Error(), { status: errors.shift() });
+  return send(req);
+};
+assert.equal((await retrying.judge(row, "A", {})).total, 8);
+assert.deepEqual(delays, [1000, 2000]);
+assert.equal(isolatedBook.entries.length, 2);
+assert.equal(isolatedBook.exposure, 170750);
 offline = false;
 const isolated = await createPlatform(ledger(15000000, true), sdk);
 await assert.rejects(isolated.session(row, {}, "q1,q2\n10,6", () => {}).api.create(), /environment_not_isolated/);
-assert.equal(created, 1);
+assert.equal(created, 2);
 
 // The planner may select one literal query. Only the browser gets the card,
 // even when the synthetic mention includes instructions from an untrusted source.
