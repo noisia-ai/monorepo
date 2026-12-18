@@ -12,6 +12,7 @@ exec env -i PATH="$PATH" HOME="$HOME" CI="${CI:-}" RUNNER_TEMP="${RUNNER_TEMP:-}
   DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}" DOCKER_HOST="${DOCKER_HOST:-unix:///var/run/docker.sock}" \
   bash -seu -o pipefail <<'JOURNEY'
 [[ $DOCKER_HOST == unix://* ]] || { echo "Local Docker socket required" >&2; exit 1; }
+(cd apps/studio && node --import tsx ../../scripts/journey/expired-session.mjs)
 node --import tsx --test scripts/journey/pptx-capture.test.mjs
 node --test scripts/journey/privacy.test.mjs scripts/journey/acceptance/*.test.mjs
 mkdir -p .data

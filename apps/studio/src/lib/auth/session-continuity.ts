@@ -2,6 +2,7 @@ import {
   type SessionRefreshBarrier,
   type SessionRefreshBarrierRecord
 } from "@/lib/auth/session-refresh-barrier";
+import { sessionPage } from "./session-page";
 import { classifyKindeAccessToken } from "@/lib/auth/session-lifecycle";
 import { loginPath, safeSessionReturnPath } from "@/lib/auth/redirects";
 
@@ -37,7 +38,7 @@ export async function handleKindeSessionRefresh(
 ) {
   const url = new URL(request.url);
   const next = safeSessionReturnPath(url.searchParams.get("next"), "/studio");
-  const navigationRejection = rejectDisallowedRefreshNavigation(request.headers);
+  const navigationRejection = rejectDisallowedRefreshNavigation(request);
   if (navigationRejection) return navigationRejection;
 
   let rawAccessToken: string | null;
@@ -113,13 +114,28 @@ export async function handleKindeSessionRefresh(
 }
 
 export function isAllowedRefreshNavigation(headers: Headers) {
-  return headers.get("sec-fetch-site") === "same-origin"
-    && headers.get("sec-fetch-mode") === "navigate"
-    && headers.get("sec-fetch-dest") === "document";
+  const site = headers.get("sec-fetch-site");
+  return (site === "same-origin" || site === "none") && isDocument(headers);
 }
 
-export function rejectDisallowedRefreshNavigation(headers: Headers) {
+function isDocument(headers: Headers) {
+  return headers.get("sec-fetch-mode") === "navigate"
+    && headers.get("sec-fetch-dest") === "document"
+    && !headers.has("rsc") && !headers.has("next-router-prefetch")
+    && !/prefetch/i.test([headers.get("purpose"), headers.get("sec-purpose")].join(" "));
+}
+
+export function presentRefreshResponse(request: Request, response: Response) {
+  return response.status === 503 && isDocument(request.headers) ? sessionPage(request, 503) : response;
+}
+
+export function rejectDisallowedRefreshNavigation(request: Request) {
+  const { headers } = request;
   if (isAllowedRefreshNavigation(headers)) return null;
+  const site = headers.get("sec-fetch-site");
+  if ((site === "cross-site" || site === "same-site") && isDocument(headers)) {
+    return sessionPage(request, 200);
+  }
   return privateJson(
     {
       error: "cross_site_session_refresh_rejected",

@@ -9,6 +9,7 @@ process.env.DATABASE_URL ??= "postgres://unit:test@localhost:5432/noisia_test";
 import { unauthorized } from "@/lib/api/responses";
 import {
   handleKindeSessionRefresh,
+  presentRefreshResponse,
   isTerminalKindeCallbackError,
   type KindeRefreshAttemptResult,
   type SessionRefreshSdk
@@ -247,12 +248,12 @@ test("valid, missing, and malformed tokens never invoke refresh", async () => {
   }
 });
 
-test("accepts only explicit same-origin document navigations before reading tokens", async () => {
+test("refuses fetch, prefetch, RSC and missing metadata before reading tokens", async () => {
   const rejectedHeaders: HeadersInit[] = [
     {},
-    { "sec-fetch-site": "none", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" },
-    { "sec-fetch-site": "same-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" },
-    { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" },
+    { "sec-fetch-site": "cross-site", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" },
+    { "sec-fetch-site": "none", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document", RSC: "1" },
+    { "sec-fetch-site": "same-origin", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document", purpose: "prefetch" },
     { "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" }
   ];
   for (const headers of rejectedHeaders) {
@@ -528,8 +529,9 @@ test("exact refresh route factory rejects unsafe Fetch Metadata with zero depend
   });
   const rejectedHeaders: HeadersInit[] = [
     {},
-    { "sec-fetch-site": "same-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" },
-    { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" },
+    { "sec-fetch-site": "cross-site", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" },
+    { "sec-fetch-site": "none", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document", RSC: "1" },
+    { "sec-fetch-site": "same-origin", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document", purpose: "prefetch" },
     { "sec-fetch-site": "same-origin", "sec-fetch-mode": "cors", "sec-fetch-dest": "empty" }
   ];
   for (const headers of rejectedHeaders) {
@@ -849,4 +851,68 @@ test("refreshTokens is callable only inside the dedicated refresh boundary", asy
       "src/lib/auth/session-continuity.ts"
     ]
   );
+});
+
+function recoveryRoute(outcome: KindeRefreshAttemptResult) {
+  let reads = 0, exchanges = 0;
+  const deps = dependencies({ refresh: async () => { exchanges++; return outcome; } });
+  const GET = createKindeSessionRefreshRoute({
+    ...deps,
+    async create_sdk() { reads++; return deps.sdk; },
+    resolve_configuration: () => deps,
+    create_barrier: () => deps.barrier
+  });
+  return { GET, calls: () => [reads, exchanges] };
+}
+
+test("address bar and bookmarks rotate once, even on a replay", async () => {
+  const { GET, calls } = recoveryRoute("rotated");
+  const req = request();
+  req.headers.set("sec-fetch-site", "none");
+  assert.equal((await GET(req)).headers.get("location"), "/studio/brands");
+  assert.equal((await GET(req)).status, 503);
+  assert.deepEqual(calls(), [2, 1]);
+});
+
+for (const site of ["same-site", "cross-site"]) {
+  test(site + " document requires an explicit local click before touching the session", async () => {
+    const { GET, calls } = recoveryRoute("rotated");
+    const req = request("/.//outside.invalid");
+    req.headers.set("sec-fetch-site", site);
+    req.headers.set("accept-language", "en;q=0.1, es-MX");
+    const response = await GET(req);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("cache-control")!, /private, no-store/);
+    assert.match(response.headers.get("content-security-policy")!, /default-src 'none'/);
+    const html = await response.text();
+    assert.match(html, /Continuar a Noisia Studio/);
+    assert.equal(html.split("href=").length, 2);
+    assert.ok(html.includes('href="' + sessionRefreshPath("/studio") + '"'));
+    assert.doesNotMatch(html, /outside|<script|http-equiv|session_refresh|signature/);
+    assert.deepEqual(calls(), [0, 0]);
+    assert.equal((await GET(request())).status, 303);
+    assert.deepEqual(calls(), [1, 1]);
+  });
+}
+
+test("ambiguous rotation shows a clean login once, with no automatic retry", async () => {
+  const { GET, calls } = recoveryRoute("ambiguous");
+  for (const language of ["es", "en-US"]) {
+    const req = request();
+    req.headers.set("accept-language", language);
+    const response = await GET(req);
+    assert.equal(response.status, 503);
+    const html = await response.text();
+    assert.ok(html.includes(loginPath("/studio/brands")));
+    assert.ok(html.includes(language === "es" ? "Iniciar sesión de nuevo" : "Sign in again"));
+    assert.doesNotMatch(html, /signature|session_refresh|script>|http-equiv|ambiguous/);
+  }
+  assert.deepEqual(calls(), [2, 1]);
+});
+
+test("the failure presenter preserves JSON for non-document callers", async () => {
+  const response = Response.json({ error: "session_state_unavailable" }, { status: 503 });
+  const result = presentRefreshResponse(new Request(request().url), response);
+  assert.equal(result.status, 503);
+  assert.equal((await result.json()).error, "session_state_unavailable");
 });
