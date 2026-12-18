@@ -32,6 +32,7 @@ function command(dir, port, args) {
     NOISIA_CONVERSATIONAL_ONBOARDING: "true",
     NOISIA_AGENT_TOOLS_ENABLED: "true",
     NOISIA_AGENT_STUDIES_ENABLED:"true",
+    NOISIA_AGENT_WEBHOOK_ENABLED:"true",
     ANTHROPIC_WEBHOOK_SIGNING_KEY:"whsec_"+signingBytes.toString("base64"),
     NOISIA_AGENT_ENABLED: "true",
     NOISIA_AGENT_INSIGHTS_ENABLED: "true",

@@ -231,8 +231,7 @@ export async function studyJourney(db, team, clients, scope, run, base) {
     ).status();
   assert.equal(await post(body + " "), 401);
   assert.equal((await db.query("SELECT FROM agent_session_events WHERE event_id=$1", [event])).rowCount, 0);
-  assert.equal(await post(body), 204);
-  assert.equal(await post(body), 204);
+  assert.deepEqual(await Promise.all([post(body), post(body)]), [204, 204]);
   assert.equal((await db.query("SELECT FROM agent_session_events WHERE event_id=$1", [event])).rowCount, 1);
   await team.main.getByText("Your study is ready.", { exact: true }).waitFor({ timeout: 25000 });
   await team.snap("08-ready");
