@@ -85,6 +85,8 @@ export async function build(dir) {
           return /^(?:\(app\)\/(?:new\/brand|brief-review|brands|settings\/noisia\/usage\/page\.tsx$)|\(app-(?:brand|workspace)\)\/brands\/\[slug\]\/(?:page|briefs|sources|studies|listening))/.test(
             path,
           );
+        // Include the readers mounted by Processing, including stance within labeling settings.
+        if (/^api\/data-os\/signal\/\[workspaceId\]\/(?:labeling|study-stance|topics\/analysis(?:\/incremental-quote)?|brand-context\/processing-quote)\/route\.ts$/.test(path)) return true;
         if (path.endsWith("/route.ts"))
           return /^api\/(?:agents\/webhook\/|onboarding\/|brands\/\[id\]\/engagements\/|data-os\/signal\/\[workspaceId\]\/(?:labeling\/settings|labeling|topics\/analysis|study-stance|corpus|sources|releases|facets|triggers-barriers|admin-mentions|acquisition-plan|manual-import|workspace-imports|imports|topics-narratives|listening|engagements|studies|mentions|mention-attributes|brand-monitoring)\/)/.test(
             path,
