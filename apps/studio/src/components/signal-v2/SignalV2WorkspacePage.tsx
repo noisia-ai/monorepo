@@ -171,7 +171,7 @@ async function SignalV2WorkspaceContent({
       for (const [key, value] of Object.entries(query)) {
         for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) params.append(key, item);
       }
-      native = await loadNativeSignalMentionsV1(scope, params);
+      native = await loadNativeSignalMentionsV1({...scope, offer_export: !preview}, params);
       focused = native?.record ?? null;
     } catch (error) {
       if (!(error instanceof Error) || !("code" in error) || typeof error.code !== "string"

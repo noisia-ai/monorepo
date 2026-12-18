@@ -47,6 +47,8 @@ export const apiGuardPolicies = {
     "PATCH data-os/signal/[workspaceId]/memberships/configuration",
     "GET data-os/signal/[workspaceId]/memberships/preview",
     "POST data-os/signal/[workspaceId]/memberships/preview",
+    "GET data-os/signal/[workspaceId]/conversation-exports",
+    "POST data-os/signal/[workspaceId]/conversation-exports",
     "GET data-os/signal/[workspaceId]/mentions",
     "GET data-os/signal/[workspaceId]/mentions/attributes",
     "GET data-os/signal/[workspaceId]/metric-groups",

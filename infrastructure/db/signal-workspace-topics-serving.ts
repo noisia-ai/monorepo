@@ -90,7 +90,7 @@ export type SignalWorkspaceMentionsPageV1 = {
   metric_denominator: number; evidence_visible_total: number; total_count: number;
   withheld_evidence_count: number; integrity_withheld_count: number;
   items: SignalWorkspaceMentionV1[]; focused_item?: SignalWorkspaceMentionV1 | null;
-  page_offset: number; next_cursor: string | null;
+  search_order?: string; page_offset: number; next_cursor: string | null;
 };
 /** Opt-in imported results leave the existing generation contract unchanged. */
 export type SignalWorkspaceImportedMentionsPageV1 = Omit<SignalWorkspaceMentionsPageV1,
@@ -1041,11 +1041,11 @@ type Aggregate = { available_languages?:string[]; monitoring?: Omit<SignalWorksp
   interest_processed?: number;
   evidence_visible_total: number; withheld: number; rights_digest: string; date_from: string | null; date_to: string | null;
   counts: Array<{ term_key: string; mention_count: number }>; series: SignalWorkspaceTopicsOverviewV1["series"]; observed_at: string };
-const consumerRows = (consumer: ReturnType<typeof signalConsumerAnswerSqlV1>) => `
+const consumerRows = (consumer: ReturnType<typeof signalConsumerAnswerSqlV1>,revision: "$3" | "$7" = "$7") => `
        SELECT eligible.root_id,COALESCE(lexical.matched,false) matched,
          ${consumer.answer} answer
        FROM period_roots eligible
-       LEFT JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=$1::uuid AND lexical.policy_revision=$7::int AND lexical.root_id=eligible.root_id
+       LEFT JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=$1::uuid AND lexical.policy_revision=${revision}::int AND lexical.root_id=eligible.root_id
        JOIN signal_mass_labeling_results prior ON prior.map_id=$2::uuid AND prior.root_id=eligible.root_id
        LEFT JOIN signal_mass_labeling_r13_results review ON review.workspace_id=$1::uuid AND review.map_id=$2::uuid AND review.root_id=eligible.root_id${consumer.joins}
        WHERE eligible.metrics AND eligible.conversation_segment='conversation'
@@ -2178,9 +2178,16 @@ export function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMentionsArgsV
 export function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMentionsArgsV1 & { imported_fallback?: false }): Promise<SignalWorkspaceMentionsPageV1 | null>;
 export function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMentionsArgsV1): Promise<SignalWorkspaceMentionsResultV1 | null>;
 export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMentionsArgsV1): Promise<SignalWorkspaceMentionsResultV1 | null> {
+  return readMentionCut(args);
+}
+
+// Internal worker entry. Never request another embedding. Replay the original
+// ordering receipt and fail if the signed-in reader would see a different cut.
+export type ExportSelection=(client:PoolClient,map:string|null,sql:string,params:unknown[])=>Promise<void>;
+export async function readMentionCut(args: SignalWorkspaceMentionsArgsV1, sink?: ExportSelection, order?:string): Promise<SignalWorkspaceMentionsResultV1 | null> {
   const request = mentionsRequest(args);
   const text=request.filters.search_query;
-  const neighbors=text ? (await queryNeighbors(args,text,request.cursor?.order) ?? []) : [];
+  const neighbors=text ? (await queryNeighbors(sink?{...args,embed:undefined}:args,text,order??request.cursor?.order) ?? []) : [];
   const access = { database: args.database, workspace_id: args.workspace_id.toLowerCase(), actor_user_id: args.actor_user_id.toLowerCase(),
     date_from: request.filters.date_from, date_to: request.filters.date_to, timezone: request.filters.timezone,
     conversation_segment: args.conversation_segment,
@@ -2314,6 +2321,18 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
     const scope = hash({ ...basis, direction: request.direction, ...(text ? {search:orderDigest(neighbors)} : {}) });
     if (args.expected_scope_digest && args.expected_scope_digest !== scope || request.cursor && request.cursor.scope !== scope
       || !summary.cursor_exists || request.cursor && request.cursor.offset !== summary.cursor_offset) return fail("workspace_mentions_scope_changed");
+    if(sink){
+      if(!args.expected_scope_digest) return fail("workspace_mentions_scope_changed");
+      await sink(client,attributeMapId,`${population}, reserved AS (SELECT $9::uuid,$10::timestamptz,$11::uuid,$12::int)
+        SELECT root.root_id,root.published_at,root.platform,mention.text_clean AS body,
+          ${attributeMapId ? "CASE WHEN kept_row.root_id IS NULL THEN mention.country ELSE kept_row.country END" : "mention.country"} AS country,
+          ${attributeMapId ? "kept_row.category_focus" : "NULL::text"} AS focus
+        FROM filtered_mentions root
+        JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=root.root_id
+        ${keptRow}
+        ORDER BY ${search?"root.search_position":"root.published_at "+direction+" NULLS LAST,root.root_id ASC"}`,
+        [...params,null,null,null,null,request.filters.language??null,request.filters.author??null,...topicArgs,...(neighbors.length?[neighbors]:[])]);
+    }
     const rows = result.rows.flatMap(row => row.item ? [{ ...row.item, focus_only: Boolean(row.focus_only) }] : []);
     const listed = rows.filter(row => !row.focus_only);
     const focused = request.focus ? rows.find(row => row.mention_id.toLowerCase() === request.focus) : undefined;
@@ -2330,7 +2349,7 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
     const offset = request.cursor?.offset ?? 0, last = items.at(-1);
     const common = { contract_version: "signal-workspace-mentions-v1" as const, workspace_id: access.workspace_id,
       generation_id: ctx.generation?.id ?? null, source_engine_execution_id: ctx.generation?.source_engine_execution_id ?? null, is_current: true as const, is_processing: ctx.is_processing,
-      scope_digest: scope, filters: request.filters, sort: { field: "published" as const, direction: request.direction },
+      scope_digest: scope, ...(text ? {search_order:orderDigest(neighbors)} : {}), filters: request.filters, sort: { field: "published" as const, direction: request.direction },
       mention_attributes: kept ? { category_focus_asked: kept.focus_asked, current: kept.current } : null,
       ...(wantsAttributes ? { served_from_map: Boolean(attributeMapId) } : {}),
       available_dates: { date_from: summary.date_from, date_to: summary.date_to }, available_platforms: summary.available_platforms, available_languages: summary.available_languages, available_topics,
@@ -2473,4 +2492,21 @@ export async function loadMassLabelingLexiconSuggestionsV1(args: Omit<Args, "inc
     return { ...result, available: true, items: ranked.map(item => ({ term: item.term, roots: item.foreground_roots, trigger_roots: item.trigger_roots,
       barrier_roots: item.barrier_roots, background_roots: item.background_roots, lift: item.lift })) };
   });
+}
+
+// Internal labels only. The worker restricts these to the authorized roots.
+// Read both position and consumption through the Monitoring rule.
+export async function exportDirections(client:PoolClient,args:Args,map:string){
+  const ctx=await context(client,args);
+  if(ctx.mass_labeling?.id!==map || !ctx.is_current || !ctx.mass_study_policy)return fail("workspace_mentions_stale");
+  const rule=signalConsumerAnswerSqlV1(ctx,"eligible");
+  const sql=consumerRows(rule,"$3");
+  const result=await client.query<{root_id:string;direction:string}>(`WITH period_roots AS (
+      SELECT root_id,true metrics,conversation_segment FROM signal_mass_labeling_root_segments WHERE workspace_id=$1 AND map_id=$2
+    ), answers AS (${sql})
+    SELECT root_id, CASE WHEN (answer->'probabilities'->>(answer->>'choice'))::double precision${rule.over}
+      THEN answer->>'choice' ELSE 'intermediate' END direction FROM answers
+    WHERE matched AND answer->>'choice' IN ('trigger','barrier','mixed','none')`,
+    [args.workspace_id,map,ctx.mass_study_policy.revision]);
+  return new Map(result.rows.map(row=>[row.root_id,row.direction]));
 }

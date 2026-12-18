@@ -385,6 +385,9 @@ importers:
       drizzle-orm:
         specifier: ^0.44.7
         version: 0.44.7(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.21.0)
+      fflate:
+        specifier: 0.8.4
+        version: 0.8.4
       ioredis:
         specifier: ^5.4.1
         version: 5.10.1

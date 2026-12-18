@@ -8,7 +8,7 @@ import type { SignalMentionRecordV1 } from "./signal-workspace-serving";
 import type { SignalMentionsViewData, SignalNativeMentionsMetadata } from "@/components/signal-v2/SignalV2Mentions";
 import { nativeTopicsViewV1 } from "./signal-workspace-topics-native";
 
-type ActorScope = { team?: boolean; workspace_id: string; actor_user_id: string; imported_fallback?: boolean; timezone?: string };
+type ActorScope = { team?: boolean; offer_export?: boolean; workspace_id: string; actor_user_id: string; imported_fallback?: boolean; timezone?: string };
 type ReadArgs = Omit<SignalWorkspaceMentionsArgsV1, "database">;
 type Query = Omit<ReadArgs, keyof ActorScope>;
 export type NativeSignalMentionsViewData = SignalMentionsViewData & {
@@ -160,7 +160,7 @@ export function nativeMentionsViewDataV1(page: SignalWorkspaceMentionsResultV1, 
       timezone: workspaceTimezone, granularity: "day", dimensions: page.filters.platforms.length ? { platform: page.filters.platforms } : {},
       ...(page.filters.search_query ? { search_query: page.filters.search_query } : {}) },
     comparison: { mode: "none", date_range: null },
-    native: { collected_version:page.collected_version, collected_total: page.collected_total, ...("source" in page && page.source === "workspace_imported" ? { source: page.source, classification_state: page.classification_state } : {}), workspace_id: page.workspace_id, generation_id: page.generation_id, scope_digest: page.scope_digest,
+    native: { ...(page.search_order?{search_order:page.search_order}:{}), collected_version:page.collected_version, collected_total: page.collected_total, ...("source" in page && page.source === "workspace_imported" ? { source: page.source, classification_state: page.classification_state } : {}), workspace_id: page.workspace_id, generation_id: page.generation_id, scope_digest: page.scope_digest,
       is_current: page.is_current, available_dates: page.available_dates,
       available_platforms: page.available_platforms, available_languages: page.available_languages, available_topics: page.available_topics,
       page_cursor: validatedPageCursor ?? null,
@@ -186,15 +186,21 @@ export async function loadNativeSignalMentionsV1(scope: ActorScope, params = new
   let query: Query | null = null, error: unknown;
   try { query = nativeMentionsQueryV1(params); } catch (caught) { error = caught; }
   // Probe only for the native/legacy distinction. Invalid native filters never reach a broader response.
-  const { team, ...identity } = scope;
+  const { team, offer_export, ...identity } = scope;
   const page = await read({ ...identity, timezone: scope.timezone ?? "UTC", ...(query ?? { limit: 1 }) });
   if (!page) return null;
   if (error) throw error;
   if (page.workspace_id !== scope.workspace_id || !page.is_current) throw Object.assign(new Error("Mention view changed."), {
     code: "workspace_mentions_scope_changed", status: 409
   });
-  return nativeMentionsViewDataV1(page, query?.limit ?? 50, query?.focus_mention_id ?? undefined, query?.cursor,
+  const view = nativeMentionsViewDataV1(page, query?.limit ?? 50, query?.focus_mention_id ?? undefined, query?.cursor,
     page.filters.timezone ?? scope.timezone ?? "UTC", nativeMentionAttributeChoiceV1(params), team);
+  if (offer_export) {
+    const { pool } = await import("@/lib/db");
+    const { offerExport } = await import("@noisia/db/conversation-exports");
+    view.native.can_export = await offerExport(pool,{workspace_id:page.workspace_id,actor_id:scope.actor_user_id});
+  }
+  return view;
 }
 
 export function nativeMentionsErrorResponseV1(error: unknown) {

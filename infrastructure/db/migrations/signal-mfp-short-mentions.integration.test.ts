@@ -1,3 +1,5 @@
+import { enqueueExport, exportStatus } from "../conversation-exports";
+import { processConversationExport } from "../../../services/workers/src/workers/conversation-export-job";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -48,6 +50,22 @@ test("short replies return to Mentions before the next classification, with the 
     assert.equal(item?.resolution_state, null);
     assert.equal(await refreshRegistryFacets(scoped, f.workspace_id), true);
     assert.deepEqual((await read()).items, restored.items, "rebuilt facts agree with the live reader");
+    const actor = { workspace_id:f.workspace_id, actor_id:f.actor_user_id };
+    const submitted = await enqueueExport(database,actor,{
+      format:"csv",locale:"en",source:"mentions",
+      filters:{imported_fallback:true,expected_scope_digest:(await read()).scope_digest}
+    });
+    assert.ok(submitted?.ticket);
+    await processConversationExport(database);
+    const ready = await exportStatus(database,actor,submitted.ticket);
+    assert.ok(ready && "signature" in ready && ready.signature && ready.until);
+    const proof = {signature:ready.signature,until:ready.until};
+    const csv = await exportStatus(database,actor,submitted.ticket,proof);
+    assert.ok(csv && "bytes" in csv && csv.bytes);
+    const text = csv.bytes.toString();
+    assert.match(text,/ordinary length/u);
+    assert.match(text,/\bok\b/u);
+    assert.doesNotMatch(text,/held|exclusion_reason|root_id|inclusion_status/u);
     assert.equal((await scoped.query(migration)).rowCount, 0);
     assert.deepEqual(await receipt(), original);
     const rows = (await scoped.query(`SELECT id,inclusion_status,exclusion_reason,quality_flags
@@ -71,6 +89,7 @@ test("short replies return to Mentions before the next classification, with the 
     assert.deepEqual(eligible.rows.map(row => row.root_id).sort(), [short, ordinary].sort());
     await scoped.query("UPDATE data_sources SET status='inactive' WHERE id=$1", [f.source_id]);
     assert.deepEqual((await read()).items, [], "an inactive source cannot disclose restored text");
+    assert.equal(await exportStatus(database,actor,submitted.ticket,proof),null);
   } finally {
     scoped.release();
     await cleanup();
