@@ -37,6 +37,30 @@ const requestSchema = z.object({
     .default(SIGNAL_TAXONOMY_INSIGHT_DEFAULT_BUDGET_USD)
 });
 
+// The stored JSON is not a public contract. Pick the presentation fields
+// recursively, including translated copy and chart points.
+const localized = z.object({ en_us: z.string(), es_mx: z.string() });
+const publication = z.object({
+  window: z.object({ start: z.string(), end: z.string(), days: z.number() }),
+  calculated_through: z.string(),
+  items: z.array(z.object({
+    insight_id: z.string(), priority: z.number(), kind: z.string(), tone: z.string(), confidence: z.string(),
+    title: localized, headline: localized, explanation: localized, why_it_matters: localized,
+    limitations: z.array(localized), supporting_mention_ids: z.array(z.string()),
+    chart: z.object({type: z.literal("bar"), items: z.array(z.object({key:z.string(), value:z.number()}))})
+  }))
+});
+function screen(payload: Awaited<ReturnType<typeof loadSignalTaxonomyInsightsV1>>, team: boolean) {
+  const {contract_version, state, run, result} = payload;
+  const published = state === "ready" && result ? publication.parse(result) : null;
+  if (!team) return { contract_version, state: published ? "ready" : "not_available", result: published };
+  return { contract_version, state, run: run && { status: run.status, completed_at: run.completed_at },
+    enrichment: { analyzed_mentions: payload.enrichment.analyzed_mentions },
+    result: published && result && { ...published, sample: {
+      analyzed_mentions: result.sample.analyzed_mentions, population_mentions: result.sample.population_mentions
+    }} };
+}
+
 export async function GET(
   request: Request,
   context: { params: Promise<{ workspaceId: string }> }
@@ -64,13 +88,12 @@ export async function GET(
     const servingScope = loaded.servingScope.rollout_mode === "governed"
       ? await loaded.finalizeServingScope(filter)
       : null;
-    if (loaded.servingScope.rollout_mode !== "governed") {
-      return Response.json(payload, {
+    const view = screen(payload, loaded.isInternalUser);
+    if (loaded.servingScope.rollout_mode === "governed" && !servingScope) throw Error("missing_scope");
+    if (!loaded.isInternalUser || loaded.servingScope.rollout_mode !== "governed") {
+      return Response.json(view, {
         headers: { "Cache-Control": "private, no-store" }
       });
-    }
-    if (!servingScope) {
-      throw new Error("Governed Topics & Narratives insight authority is unavailable.");
     }
     const etagSeed = JSON.stringify([
       payload.state,
@@ -79,13 +102,15 @@ export async function GET(
       payload.enrichment
     ]);
     return signalJsonResponse(request, {
-      ...payload,
+      ...view,
       serving_scope: servingScope
     }, {
       etagSeed: signalModuleServingEtagSeedV1(etagSeed, servingScope),
       state: payload.state
     });
   } catch (error) {
+    if (!loaded.isInternalUser) return Response.json({error:"insights_unavailable"},
+      {status:503,headers:{"Cache-Control":"private, no-store"}});
     return signalBackendErrorResponse(error);
   }
 }
@@ -136,7 +161,7 @@ export async function POST(
       existing.state === "ready"
       && existing.result?.packet_hash === packetHash
     ) {
-      return Response.json({ ok: true, reused: true, serving: existing });
+      return Response.json({ ok: true, reused: true, serving: screen(existing, true) });
     }
     const data: SignalTaxonomyInsightJobDataV1 = {
       contract_version: "signal-taxonomy-insight-job-v1",
@@ -166,12 +191,10 @@ export async function POST(
       },
       state: "queued"
     }, { status: 202 });
-  } catch (error) {
+  } catch {
     return Response.json({
       error: "taxonomy_insights_failed",
-      message: error instanceof Error
-        ? error.message
-        : "Unable to queue Topics & Narratives insights."
+      message: "Unable to queue Topics & Narratives insights."
     }, { status: 500 });
   }
 }

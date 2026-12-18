@@ -873,7 +873,7 @@ test("TN insight API is budgeted, evidence-bound and persists analyzed mentions 
       "utf8"
     ),
     readFile(
-      resolve(process.cwd(), "src/lib/data-os/signal-taxonomy-insights.ts"),
+      resolve(process.cwd(), "../../infrastructure/db/signal-taxonomy-insights.ts"),
       "utf8"
     ),
     readFile(

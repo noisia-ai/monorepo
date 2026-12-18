@@ -163,7 +163,7 @@ function LegacySignalV2TopicsNarratives({
       throw new Error(payload.message ?? t("insights.error"));
     }
     setInsights(payload);
-    if (payload.enrichment.analyzed_mentions > 0) {
+    if (payload.enrichment?.analyzed_mentions > 0) {
       setInsightQueueSample({
         analyzed_mentions: payload.enrichment.analyzed_mentions,
         population_mentions: payload.result?.sample.population_mentions ?? 0
@@ -439,7 +439,7 @@ function LegacySignalV2TopicsNarratives({
     if (!result || result.items.length === 0) return null;
     const isSpanish = locale.toLowerCase().startsWith("es");
     return {
-      identity: result.packet_hash,
+      identity: JSON.stringify([result.window, result.items.map(item => item.insight_id)]),
       window: result.window,
       calculated_through: result.calculated_through,
       items: result.items.map((item) => ({
@@ -638,10 +638,10 @@ function LegacySignalV2TopicsNarratives({
             const mentionId = insight.evidence.mention_ids[0];
             if (mentionId) openEnrichedMention(mentionId);
           }}
-          secondaryMeta={t("insights.sampleMeta", {
+          secondaryMeta={insights?.result?.sample ? t("insights.sampleMeta", {
             analyzed: insights?.result?.sample.analyzed_mentions ?? 0,
-            population: insights?.result?.sample.population_mentions ?? 0
-          })}
+            population: insights.result.sample.population_mentions
+          }) : null}
         />
       ) : (
         <section className="signal-v2-tn__insight-status" aria-busy={insightsLoading || insights?.state === "pending"}>
@@ -653,7 +653,8 @@ function LegacySignalV2TopicsNarratives({
             <p>
               {insightsLoading
                 ? t("insights.loadingBody")
-                : insights?.state === "ready"
+                : !insights?.enrichment ? t("insights.publicEmpty")
+                : insights.state === "ready"
                 ? t("insights.noFindings", {
                     analyzed: insights.enrichment.analyzed_mentions
                   })
