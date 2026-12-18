@@ -207,9 +207,19 @@ export async function onboarding(team, run, db) {
   const {rows:[proposal]}=await db.query(`SELECT c.sheet, e.estimated_cents*10000 AS estimate, r.cap_micro_usd
     FROM brand_onboarding_conversations c JOIN users u ON u.id=c.opened_by_user_id
     JOIN brand_intake_agent_runs r ON r.actor_user_id=u.id AND r.kind='brand_research'
-    JOIN noisia_usage_events e ON e.actor_id=u.id AND e.profile='alta' AND e.estimated_cents IS NOT NULL
+    JOIN noisia_usage_events e ON e.actor_id=u.id AND e.feature='alta'
+      AND e.session_digest=sha256(convert_to('brand_intake_agent_runs:'||r.id::text,'UTF8'))
+      AND e.estimated_cents IS NOT NULL
     WHERE u.email=$1`,["team-"+run+"@example.invalid"]);
   assert.ok(proposal);
+  const {rows:[totals]}=await db.query(`SELECT
+    (SELECT sum(e.estimated_cents)*10000 FROM noisia_usage_events e
+      WHERE e.actor_id=u.id AND e.feature='alta') AS recorded,
+    (SELECT sum(r.cap_micro_usd) FROM brand_intake_agent_runs r
+      WHERE r.actor_user_id=u.id AND r.kind='brand_research' AND r.cost_micro_usd IS NOT NULL) AS quoted
+    FROM users u WHERE u.email=$1`,["team-"+run+"@example.invalid"]);
+  assert.ok(Number(totals.quoted)>0);
+  assert.equal(Number(totals.recorded),Number(totals.quoted));
   assert.equal(Number(proposal.estimate),Number(proposal.cap_micro_usd));
   for (const [field,value] of Object.entries({countries:["MX"],industry:"Retail",industry_sub:["Grocery"],competitors:["Rival "+run],description:"Local grocery store in Guadalajara, Mexico."})){
     const entry=proposal.sheet[field];
