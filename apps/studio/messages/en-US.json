@@ -6814,7 +6814,7 @@
       "save": "Save",
       "cancel": "Cancel"
     },
-    "evidence": { "date": "Recorded {date}", "open": "Open source" },
+    "evidence": { "date": "Added to the brand profile on {date}", "open": "Open source" },
     "sources": {
       "person": "You",
       "call": "Call",
