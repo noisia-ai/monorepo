@@ -840,8 +840,8 @@ function SignalServingUnavailable({ issues }: { issues: SignalServingReadinessIs
           title={<SignalLocalizedText en="Published snapshot unavailable" es="Snapshot publicado no disponible" />}
           sub={
             <SignalLocalizedText
-              en="Signal stopped before rendering because the governed relational contract is incomplete. The legacy JSON was not used as a fallback."
-              es="Signal se detuvo antes de renderizar porque el contrato relacional gobernado esta incompleto. No se uso el JSON legado como fallback."
+              en="Some data is missing. We can’t show this report yet."
+              es="Faltan datos para mostrar el reporte."
             />
           }
         />

@@ -152,7 +152,7 @@ type AcquisitionBriefContext = {
   status:"missing"|"sealed"|"stale";
   revision_token:string;
   values:{
-    objective:string;purpose:string;market_country:string|null;countries:string[];languages:string[];
+    suggested_brand?:string;objective:string;purpose:string;market_country:string|null;countries:string[];languages:string[];
     default_capture_period:{start:string;end:string}|null;target_window_months:number|null;
     construction_mode:"exploratory"|"detection";include_knowledge_context:boolean;
   };
@@ -1980,6 +1980,8 @@ export function AcquisitionBriefForm({
   onSubmit: (form: FormData) => void;
   t: ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>;
 }) {
+  const search=useTranslations("SearchSpaces");
+  const suggestion=brief.status==="missing" && brief.values.suggested_brand;
   if (!brief.options.countries.length) return <UiNotice>{t("errors.globalAcquisition")}</UiNotice>;
   const regionNames = new Intl.DisplayNames([locale], { type: "region" });
   const market =
@@ -2009,7 +2011,7 @@ export function AcquisitionBriefForm({
         <UiLabeledInput
           label={t("brief.fields.objective")}
           hint={t("brief.fields.objectiveHelp")}
-          defaultValue={brief.values.objective}
+          defaultValue={suggestion?search("objective",{brand:suggestion}):brief.values.objective}
           maxLength={1000}
           name="objective"
           required
@@ -2017,7 +2019,7 @@ export function AcquisitionBriefForm({
         />
         <UiLabeledInput
           label={t("brief.fields.purpose")}
-          defaultValue={brief.values.purpose}
+          defaultValue={suggestion?search("purpose"):brief.values.purpose}
           maxLength={500}
           name="purpose"
           required
