@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 
-import { UiButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty, UiSection, UiSheet, UiStack } from "@/components/ui";
+import { UiButton, UiLinkButton, UiNotice, UiProperties, UiProperty, UiSection, UiSheet, UiStack } from "@/components/ui";
 
 /**
  * Where creating a brand starts: a new conversation, or one this person left open. A conversation is only opened when
@@ -19,6 +19,19 @@ export function OnboardingEntry({ open, path, notice = null }: {
 }) {
   const t = useTranslations("Onboarding"), format = useFormatter(), router = useRouter();
   const [busy, setBusy] = useState(false), [failed, setFailed] = useState(false);
+  const [discarding, setDiscarding] = useState<string | null>(null);
+  const [discarded, setDiscarded] = useState<string[]>([]);
+  const remaining = open.filter(item => !discarded.includes(item.id));
+  const discard = async (id: string) => {
+    setDiscarding(id); setFailed(false);
+    const response = await fetch(`/api/onboarding/conversations/${encodeURIComponent(id)}/close`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ outcome: "discarded" })
+    }).catch(() => null);
+    const result = await response?.json().catch(() => null);
+    if (response?.ok && result?.data?.id === id && result.data.status === "discarded") setDiscarded(previous => [...previous, id]);
+    else setFailed(true);
+    setDiscarding(null);
+  };
   const start = async () => {
     setBusy(true); setFailed(false);
     const response = await fetch("/api/onboarding/conversations", { method: "POST" }).catch(() => null);
@@ -29,16 +42,16 @@ export function OnboardingEntry({ open, path, notice = null }: {
   return <div className="ui-scope">
     <UiStack as="section" label={t("chatLabel")} narrow>
       {notice ? <UiNotice tone="warning">{t("entry.notFound")}</UiNotice> : null}
-      <UiMessage author="agent">{t("entry.greeting")}</UiMessage>
       <UiSheet>
-        <UiSection title={t("entry.startTitle")} description={t("entry.startBody")}>
-          <UiButton variant="primary" block busy={busy} iconAfter="arrow-right" onClick={() => void start()}>{t(busy ? "entry.starting" : "entry.start")}</UiButton>
+        <UiSection title={t("entry.startTitle")}>
+          <UiButton variant="primary" block busy={busy} disabled={!!discarding} iconAfter="arrow-right" onClick={() => void start()}>{t(busy ? "entry.starting" : "entry.start")}</UiButton>
           {failed ? <UiNotice tone="error">{t("errors.generic")}</UiNotice> : null}
         </UiSection>
       </UiSheet>
-      {open.length ? <UiSheet label={t("entry.openTitle")}>
+      {remaining.length ? <UiSheet label={t("entry.openTitle")}>
         <UiSection title={t("entry.openTitle")}>
-          <UiProperties>{open.map(item => <UiProperty key={item.id}
+          <UiProperties>{remaining.map(item => <UiProperty key={item.id}
+            action={<UiButton variant="quiet" busy={discarding === item.id} disabled={busy || !!discarding} onClick={() => void discard(item.id)}>{t("entry.discard")}</UiButton>}
             label={t("entry.updated", { when: format.dateTime(new Date(item.updated_at), { dateStyle: "medium", timeStyle: "short" }) })}>
             <UiLinkButton variant="quiet" href={`${path}?c=${item.id}`}>{item.name ?? t("entry.unnamed")}</UiLinkButton>
           </UiProperty>)}</UiProperties>

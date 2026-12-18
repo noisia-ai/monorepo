@@ -335,3 +335,20 @@ test("without the agent the cards are the whole conversation: nothing asks for a
     assert.equal(page.element.querySelector("[name=message]"), null);
   } finally { await page.close(); }
 });
+
+test("discard retains a failed conversation and closes just the selected one on success", async () => {
+  answers(() => Response.json({}, { status: 403 }), () => Response.json({ data: { id, status: "discarded" } }));
+  const page = await mount(createElement(OnboardingEntry, { path: "/new/brand", open: [
+    { id, name: "Blue Hills", updated_at: at }, { id: actor, name: "Copper Fields", updated_at: at }
+  ] }), "es-MX");
+  const button = () => [...page.element.querySelectorAll("button")].find(b => b.textContent === "Descartar");
+  try {
+    await click(button());
+    assert.match(page.text(), /Blue Hills/u);
+    assert.equal(calls[0]?.url, `/api/onboarding/conversations/${id}/close`);
+    assert.deepEqual(calls[0]?.body, { outcome: "discarded" });
+    await click(button());
+    assert.doesNotMatch(page.text(), /Blue Hills/u);
+    assert.match(page.text(), /Copper Fields/u);
+  } finally { await page.close(); }
+});

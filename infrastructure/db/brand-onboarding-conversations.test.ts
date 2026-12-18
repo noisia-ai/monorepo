@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { listOpenBrandOnboardingConversationsV1 } from "./brand-onboarding-conversations";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
@@ -137,4 +138,21 @@ test("the reader projects historical step receipts before returning paged events
   assert.deepEqual(page.events[0]?.payload, { tool: "read_call", state: "completed" });
   assert.doesNotMatch(JSON.stringify(page), /micro_usd|95000|84000/);
   assert.equal(payload.cost_micro_usd, 84000);
+});
+
+test("the open list uses the first public name only when no brand name is known", async () => {
+  const now = new Date(), id = "00000000-0000-4000-8000-000000000001";
+  const client = {
+    release() {},
+    async query(sql: string) {
+      if (sql.includes("FROM users")) return { rows: [{}] };
+      if (!sql.includes("FROM brand_onboarding_conversations")) return { rows: [] };
+      return { rows: [{ name: "Edited", first_name: "Initial" }, { first_name: "Blue Hills" }, { first_name: "Notes: private@example.test" }]
+        .map(item => ({ ...item, id, created_at: now, updated_at: now })) };
+    }
+  };
+  const database = { connect: async () => client } as unknown as Parameters<typeof listOpenBrandOnboardingConversationsV1>[0]["database"];
+  const list = await listOpenBrandOnboardingConversationsV1({ database, actor_user_id: id });
+  assert.deepEqual(list.map(item => item.name), ["Edited", "Blue Hills", null]);
+  assert.doesNotMatch(JSON.stringify(list), /Notes|Initial/);
 });
