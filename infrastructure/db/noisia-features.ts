@@ -138,7 +138,7 @@ export async function sentUsage(db:Reader,id:string){
 // so adding these reservations would overstate the monthly cost.
 export async function readUsage(db:Reader,page:number){
   if(!Number.isSafeInteger(page)||page<0||page>1_000_000)throw Error("invalid_page");
-  const {rows}=await db.query<{month:string;organization:string|null;brand:string|null;feature:string;
+  const {rows}=await db.query<{month:string;organization_id:string|null;organization:string|null;brand:string|null;feature:string;
     actual:string|null;pauses:string;pending:string}>(`
     WITH totals AS (
       SELECT to_char(observed_at AT TIME ZONE 'UTC','YYYY-MM') AS month,organization_id,brand_id,feature,
