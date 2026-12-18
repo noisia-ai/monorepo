@@ -72,6 +72,24 @@ test("the system's variables are the ones its values file gives", async () => {
   assert.equal(readFileSync(path.join(UI, "tokens.css"), "utf8"), tokensCss(tokens), "run `node packages/ui-tokens/build.mjs` after changing a value");
 });
 
+test("Studio uses a single local type family for the shell, controls and charts", () => {
+  const generated = readFileSync(path.join(UI, "tokens.css"), "utf8");
+  assert.match(generated,/--ui-font-family:\s*"Product Sans", sans-serif;/u);
+  const css = files(SRC, f=>f.endsWith(".css")).map(f=>withoutComments(readFileSync(f,"utf8"))).join("\n");
+  const faces = [...css.matchAll(/@font-face\s*\{([^}]+)\}/gu)].map(match=>match[1]!);
+  assert.equal(faces.length,2);
+  for(const [weight,file] of [[400,"Regular"],[700,"Bold"]] as const){
+    const face=faces.find(text=>text.includes("ProductSans-"+file+".ttf"));
+    assert.ok(face?.includes('font-family: "Product Sans"') && face.includes("font-display: swap") && face.includes("font-weight: "+weight+";"));
+  }
+  for (const [,family] of css.matchAll(/(?:font-family|--font-sans)\s*:\s*([^;}]+)/gu)) {
+    assert.match(family!.trim(), /^(?:"Product Sans"(?:, sans-serif)?|var\(--(?:ui-font-family|font-sans)\)|inherit|(?:var\(--font-mono|ui-monospace|"SFMono-Regular").*)(?: !important)?$/u);
+  }
+  for (const f of files(path.join(SRC,"components"), f=>/\.tsx?$/u.test(f))) {
+    assert.doesNotMatch(readFileSync(f,"utf8"), /fontFamily\s*:\s*["']/u,relative(f));
+  }
+});
+
 test("the system's stylesheet styles only its own pieces, and only from its values", () => {
   const css = withoutComments(readFileSync(path.join(UI, "ui.css"), "utf8"));
   // No colour is written here: every one is a value of the system.

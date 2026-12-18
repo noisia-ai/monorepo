@@ -4,23 +4,6 @@
  * no colour is written in this file. Written for a phone first; a wide screen only adds.
  * See docs/product/81_NOISIA_UI_SYSTEM.md.
  */
-@font-face {
-  font-family: "Google Sans";
-  src: url("/fonts/GoogleSans-Regular.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-
-@font-face {
-  font-family: "Google Sans";
-  src: url("/fonts/GoogleSans-Bold.woff2") format("woff2");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
-
 /* The scope a set of components is drawn in: it sets the type they inherit. */
 .ui-scope {
   color: var(--ui-color-text);

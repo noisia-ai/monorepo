@@ -21,7 +21,7 @@ Valores anteriores leídos de `workspace-shell.css`, `globals.css` y `signal-v2.
 
 | Aspecto | Resto de Studio hoy | Sistema (alta) | Gana |
 |---|---|---|---|
-| Letra | Product Sans | Google Sans 400, 500 y 700 | **Sistema.** Es la del sitio y la de los estudios. El fundador puede revertirlo en `/ui`; mientras no lo haga, Google Sans |
+| Letra | Product Sans | Product Sans 400 y 700 | La misma familia local en todo Studio |
 | Tamaño base | 13 px en todo ancho | 13 px en pantalla ancha; 15 px en celular | **Sistema.** En ancho no cambia; en celular deja de ser letra chica |
 | Escala | Tamaños sueltos por regla (12, 13, 14, 15, 18…) y peso 650 en encabezados de tabla | Cuatro tamaños (ancho 12, 13, 15, 18; celular 13, 15, 17, 20) y tres pesos | **Sistema.** Jerarquía por peso y color, no por tamaños intermedios |
 | Tinta y texto | `#303030`, `#262626`, `#4a4a4a`, `#5f5f5f` según la regla | tinta `#0a0a0a`, texto `#2b2b2b`, secundario `#6d6d6d`, tenue `#999999` | **Sistema.** Cuatro grises con nombre en vez de uno por regla |
@@ -47,7 +47,7 @@ Los valores del sitio se leyeron de `apps/website-next/src/styles/tokens.css` y 
 
 | Valor | Studio | Sitio | Pitch Kit (estudios) | Regla |
 |---|---|---|---|---|
-| Familia | Google Sans | Google Sans | Google Sans | **Igual en los tres** |
+| Familia | Product Sans | Google Sans | Google Sans | Studio usa la familia de producto |
 | Tinta, grises y líneas | `#0a0a0a`, `#2b2b2b`, `#6d6d6d`, `#999999`, `#eeeeee`, `#dadada` | los mismos | los mismos | **Igual** |
 | Teal | `#008a8a`, texto `#007a7a`, suave `#e6f7f7` | igual | igual | **Igual.** Hallazgo, métrica neutra, lo que abre evidencia |
 | Coral | `#e2543c`, suave `#fdece8` | igual | igual | **Igual.** Barrera, lo negativo |
@@ -269,7 +269,7 @@ Referencias de [registros por espacio de nombres](https://ui.shadcn.com/docs/reg
 
 ## Fundamentos comunes de Studio · 14 de diciembre
 
-`packages/ui-tokens/tokens.json` es la fuente de la escala. Regenerar con `node packages/ui-tokens/build.mjs`. Product Sans va primero también en el lienzo de las gráficas. Google Sans y la familia del sistema quedan de respaldo. Espaciado normal entre letras.
+`packages/ui-tokens/tokens.json` es la fuente de la escala. Regenerar con `node packages/ui-tokens/build.mjs`. Product Sans se sirve localmente en 400 y 700 con `font-display: swap`. El armazón, los controles y las gráficas usan el mismo token. Sólo se admite monoespaciado para contenido literal como una consulta. El documento del estudio tiene tipografía propia. Espaciado normal entre letras.
 
 |Uso|Tamaño e interlínea en px|Peso|
 |---|---|---|

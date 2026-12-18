@@ -1,3 +1,4 @@
+import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import type { EChartsCoreOption } from "echarts/core";
 
 const BLUE = "#1689f5";
@@ -31,7 +32,7 @@ export function buildSignalTopicTrendOption(
       backgroundColor: "#fff",
       borderColor: "#d3d3d3",
       borderWidth: 1,
-      textStyle: { color: TEXT, fontFamily: "Product Sans, Google Sans, sans-serif", fontSize: 12 },
+      textStyle: { color: TEXT, fontFamily: tokens.font.family, fontSize: 12 },
       extraCssText: "border-radius:8px;box-shadow:0 7px 22px rgba(0,0,0,.14)"
     },
     xAxis: {
@@ -42,7 +43,7 @@ export function buildSignalTopicTrendOption(
       axisTick: { show: false },
       axisLabel: {
         color: MUTED,
-        fontFamily: "Product Sans, Google Sans, sans-serif",
+        fontFamily: tokens.font.family,
         fontSize: 10,
         hideOverlap: true
       }
@@ -52,7 +53,7 @@ export function buildSignalTopicTrendOption(
       minInterval: 1,
       axisLabel: {
         color: MUTED,
-        fontFamily: "Product Sans, Google Sans, sans-serif",
+        fontFamily: tokens.font.family,
         fontSize: 10
       },
       splitLine: { lineStyle: { color: GRID } }
@@ -88,7 +89,7 @@ export function buildSignalTopicSentimentOption(
       backgroundColor: "#fff",
       borderColor: "#d3d3d3",
       borderWidth: 1,
-      textStyle: { color: TEXT, fontFamily: "Product Sans, Google Sans, sans-serif", fontSize: 12 },
+      textStyle: { color: TEXT, fontFamily: tokens.font.family, fontSize: 12 },
       extraCssText: "border-radius:8px;box-shadow:0 7px 22px rgba(0,0,0,.14)"
     },
     graphic: [{

@@ -1,5 +1,6 @@
 "use client";
 
+import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import {
   ArrowCircleDown,
   ArrowCircleUp,
@@ -429,7 +430,7 @@ function buildInsightChartOption(
 ): EChartsCoreOption {
   const base = {
     animationDuration: 260,
-    textStyle: { fontFamily: "Product Sans, Google Sans, sans-serif" },
+    textStyle: { fontFamily: tokens.font.family },
     tooltip: {
       trigger: "axis",
       appendToBody: true,
@@ -438,7 +439,7 @@ function buildInsightChartOption(
       borderColor: "#d3d3d3",
       borderWidth: 1,
       padding: [7, 9],
-      textStyle: { color: "#303030", fontFamily: "Product Sans", fontSize: 11, lineHeight: 16 },
+      textStyle: { color: "#303030", fontFamily: tokens.font.family, fontSize: 11, lineHeight: 16 },
       extraCssText: "border-radius:8px;box-shadow:0 7px 22px rgba(0,0,0,.14)"
     }
   };

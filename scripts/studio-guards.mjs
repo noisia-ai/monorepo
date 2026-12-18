@@ -40,6 +40,13 @@ export function observeStudio() {
   }).observe(document, { childList: true, subtree: true });
 }
 export async function checkStudio(page, { shell = true } = {}) {
+  await page.evaluate(async () => {
+    for(const weight of [400,700]){
+      const faces=await document.fonts.load(weight+' 14px "Product Sans"', "Ámbito 123");
+      if(!faces.length || !faces.every(face=>face.status==="loaded" && face.weight===String(weight)))
+        throw Error("Missing local Studio font at "+weight);
+    }
+  });
   const result = await page.evaluate((shell) => {
     const errors = new Set(),
       main = document.querySelector(shell ? "main#signal-v2-content" : "main");

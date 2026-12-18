@@ -1,5 +1,6 @@
 "use client";
 
+import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import {
   ArrowRight,
   CaretRight,
@@ -1289,7 +1290,7 @@ function buildConversationMapOption(
       backgroundColor: "#fff",
       borderColor: "#d3d3d3",
       borderWidth: 1,
-      textStyle: { color: TEXT, fontFamily: "Product Sans, Google Sans, sans-serif", fontSize: 12 },
+      textStyle: { color: TEXT, fontFamily: tokens.font.family, fontSize: 12 },
       extraCssText: "border-radius:8px;box-shadow:0 7px 22px rgba(0,0,0,.14)"
     },
     xAxis: {
@@ -1301,12 +1302,12 @@ function buildConversationMapOption(
       nameGap: 28,
       nameTextStyle: {
         color: MUTED,
-        fontFamily: "Product Sans, Google Sans, sans-serif",
+        fontFamily: tokens.font.family,
         fontSize: 11
       },
       axisLabel: {
         color: MUTED,
-        fontFamily: "Product Sans, Google Sans, sans-serif",
+        fontFamily: tokens.font.family,
         fontSize: 10
       },
       axisLine: { lineStyle: { color: GRID } },
@@ -1320,12 +1321,12 @@ function buildConversationMapOption(
       name: labels.engagement,
       nameTextStyle: {
         color: MUTED,
-        fontFamily: "Product Sans, Google Sans, sans-serif",
+        fontFamily: tokens.font.family,
         fontSize: 11
       },
       axisLabel: {
         color: MUTED,
-        fontFamily: "Product Sans, Google Sans, sans-serif",
+        fontFamily: tokens.font.family,
         fontSize: 10,
         formatter: (value: number) => new Intl.NumberFormat(locale, {
           maximumFractionDigits: 0,
@@ -1454,7 +1455,7 @@ function buildRelationshipOption(
       backgroundColor: "#fff",
       borderColor: "#d3d3d3",
       borderWidth: 1,
-      textStyle: { color: TEXT, fontFamily: "Product Sans, Google Sans, sans-serif", fontSize: 12 },
+      textStyle: { color: TEXT, fontFamily: tokens.font.family, fontSize: 12 },
       extraCssText: "border-radius:8px;box-shadow:0 7px 22px rgba(0,0,0,.14)"
     },
     series: [{
@@ -1477,7 +1478,7 @@ function buildRelationshipOption(
       label: {
         show: true,
         color: TEXT,
-        fontFamily: "Product Sans, Google Sans, sans-serif",
+        fontFamily: tokens.font.family,
         fontSize: 12,
         lineHeight: 15,
         position: "right",
