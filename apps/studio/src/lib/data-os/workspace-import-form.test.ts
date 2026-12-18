@@ -183,3 +183,13 @@ test("never substitutes today's date when a file changes or cannot be read",asyn
   }
   await assert.rejects(previewImport(new File(["date\n2026-01-01"],"a.csv"),"UTC",AbortSignal.abort()));
 });
+
+test("unsupported gzip previews require an explicit period and never guess today's date",async()=>{
+  const {previewImport}=await import("./workspace-import-preview");
+  const saved=Object.getOwnPropertyDescriptor(globalThis,"DecompressionStream")!;
+  try {
+    Reflect.deleteProperty(globalThis,"DecompressionStream");
+    assert.deepEqual(await previewImport(new File(["compressed"],"a.csv.gz"),"UTC",new AbortController().signal),
+      {from:"",to:"",records:0});
+  } finally { Object.defineProperty(globalThis,"DecompressionStream",saved); }
+});

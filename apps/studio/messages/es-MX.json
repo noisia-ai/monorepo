@@ -84,6 +84,7 @@
     "pages": "{count} páginas",
     "files": "Archivos recientes",
     "releaseFile": "Suelta el archivo aquí",
+    "manualDates": "Elige las fechas del archivo. Este navegador no puede leer archivos comprimidos antes de subirlos.",
     "readingDates": "Buscando las fechas en el archivo…",
     "invalidDates": "No se pudo leer la cobertura. Revisa el CSV y su columna de fechas.",
     "fileCoverage": "Cobertura · {count, number} registros",
