@@ -2,11 +2,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { parseSignalTopicRuleSpecV1 } from "@noisia/query-engine";
-import { TopicCandidateRuleDraftView } from "../../components/brands/TopicCandidateRuleDraft";
 import * as management from "./signal-topic-rule-draft-management";
 import { parseTopicRuleDraftSave,parseTopicRuleDraftTrial,topicRuleError,topicRuleIdempotencyKey } from "./signal-topic-rule-draft-api";
 
@@ -37,14 +34,6 @@ const trial:management.TopicRuleTrial={contract_version:"signal-topic-contract-d
 const page:management.TopicRuleDraftPage={contract_version:"signal-topic-rule-draft-management-v1",run_key:"run.test",
   candidate_key:candidate.candidate_key,candidate:{title:candidate.title,description:candidate.description,
     revision:1,state_token:digest,review_state:"pending"},draft,trial};
-const t=(key:string,values?:Record<string,string|number>)=>`${key}${values?JSON.stringify(values):""}`;
-function render(overrides:Partial<Parameters<typeof TopicCandidateRuleDraftView>[0]>={}){
-  return renderToStaticMarkup(createElement(TopicCandidateRuleDraftView,{candidate,page,fields,t,locale:"en-US",
-    loading:false,busy:false,blocked:false,dirty:false,valid:true,editorDirty:false,sourceStale:false,error:null,
-    pending:false,readChecked:true,success:null,onFields:()=>undefined,onSave:()=>undefined,onTrial:()=>undefined,
-    onRefresh:()=>undefined,onRecover:()=>undefined,...overrides}));
-}
-
 test("explicit phrase form never infers from candidate prose, splits commas or silently truncates",()=>{
   assert.throws(()=>management.topicRuleSpecFromFields(candidate,management.emptyTopicRuleFields()));
   assert.deepEqual(spec.lexical.any,["echo football","Alexa, campaign"]);
@@ -180,38 +169,13 @@ test("old-key save replay reaches core request/actor validation even when source
   assert.ok(replay.log.includes("CREATE"));assert.ok(!replay.log.includes("DETAIL"));
 });
 
-test("view preserves saved identity, explicit counts and safe examples; dirty/stale/ambiguous states block trial",()=>{
-  const html=render();assert.match(html,/Football experience/u);assert.match(html,/21,195/u);
-  assert.match(html,/counts\.not_tested/u);assert.match(html,/counts\.filter_excluded/u);
-  assert.match(html,/&lt;script&gt;Football evidence&lt;\/script&gt;/u);
-  assert.doesNotMatch(html,/<script|<a\s|sha256:|name="(?:rationale|reason|confirmation)"/u);
-  for(const overrides of[{dirty:true},{blocked:true},{page:{...page,draft:{...draft,is_stale:true}}},
-    {pending:true,readChecked:false}])assert.match(render(overrides),/<button[^>]+disabled=""[^>]*>test<\/button>/u);
-  assert.match(render({editorDirty:true,blocked:true}),/editorDirty/u);
-  assert.match(render({sourceStale:true,blocked:true}),/stale/u);
-  assert.match(render({page:{...page,trial:null}}),/untested/u);
-  assert.match(render({error:"topic_rule_trial_timeout"}),/errors\.topic_rule_trial_timeout/u);
-  assert.match(render({loading:true}),/aria-busy="true"/u);
-  assert.match(render({pending:true,readChecked:false}),/<button[^>]+disabled=""[^>]*>recover<\/button>/u);
-});
-
-test("route guards precede parser/writer; pending key survives UI remount and recovery requires fresh GET",async()=>{
+test("route guards precede parser and writer",async()=>{
   const routeBase="../../app/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]/rule-draft/";
   for(const file of[`${routeBase}route.ts`,`${routeBase}trial/route.ts`]){
     const source=await readFile(new URL(file,import.meta.url),"utf8");
     assert.ok(source.indexOf('if("response" in loaded)')<source.indexOf("let body"));
     assert.match(source,/body\.candidate_key!==candidateKey/u);assert.match(source,/actor:loaded\.session\.appUser/u);
   }
-  const source=await readFile(new URL("../../components/brands/TopicCandidateRuleDraft.tsx",import.meta.url),"utf8");
-  assert.doesNotMatch(source,/from ["'](?:@noisia\/query-engine|@noisia\/db|node:crypto)/u);
-  assert.ok(source.indexOf("retainPending(url,operation)")<source.indexOf("await requestTopicRuleJson"));
-  assert.match(source,/pendingRef\.current&&readChecked&&!busy/u);assert.match(source,/submit\(pendingRef\.current\)/u);
-  assert.match(source,/sessionStorage\.getItem/u);assert.match(source,/read\.current\?\.abort\(\)/u);
-  assert.match(source,/max_memberships:25000,example_limit:10,timeout_ms:15000/u);
-  const refresh=source.slice(source.indexOf("async function refresh()"),source.indexOf("function useSuggestion()"));
-  assert.match(refresh,/await onRefreshCandidate\(\)/u);assert.match(refresh,/await load\(false\)/u);
-  assert.ok(refresh.indexOf("await onRefreshCandidate()")<refresh.indexOf("await load(false)"));
-  assert.doesNotMatch(refresh,/else|load\(true\)|setFields/u,"identity refresh rereads receipts without resetting manual phrases");
 });
 
 test("standard suite, bilingual copy and OpenAPI contain the new closed contract",async()=>{

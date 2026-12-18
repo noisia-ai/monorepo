@@ -121,16 +121,6 @@ export async function requestSignalTopicEvaluationV2CandidateEvidence(args:{endp
   return page;
 }
 
-/** Pure unsaved-field projection. The existing editorial command remains the only save path. */
-export function copySignalTopicEvaluationV2RefinementWording(args:{
-  candidate:SignalTopicEvaluationV2Candidate;proposal:SignalTopicEvaluationV2RefinementProposal;
-  fields:{title:string;description:string;inclusion:string;exclusion:string}
-}){
-  if(args.candidate.review_state!=="pending"||args.proposal.is_stale
-    ||args.proposal.source_revision!==args.candidate.revision)return null;
-  return{...args.fields,title:args.proposal.display_name,description:args.proposal.description};
-}
-
 export function parseSignalTopicEvaluationV2CandidatePage(value:unknown){
   return signalTopicEvaluationV2CandidatePageSchema.parse(value);
 }
