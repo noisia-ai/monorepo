@@ -165,3 +165,33 @@ test("a quote stays in the journal and a clue requires an explicit tool", async(
   assert.ok((await run("marca.pedir_pista",{motivo:"otro"})).error);
   assert.ok((await run("marca.pedir_pista",{motivo:"identidad"})).clue);
 });
+
+test("onboarding accepts a literal location with ISO and five grounded proposals",async()=>{
+ const {run,ctx,memory}=fixture();
+ ctx.personMessage="La de Guadalajara, por favor";
+ const pista="La de Guadalajara";
+ assert.equal((await run("costo.cotizar_paso",{...web,pista,pais:"MX"})).error,undefined);
+ assert.equal((await run("web.investigar",{marca:"Ejemplo",pista})).error,undefined);
+ const proposed={countries:["MX"],industry:"Retail",industry_sub:["Grocery"],competitors:["Demo Rival"],description:"Tienda local"};
+ for(const campo of Object.keys(proposed))assert.equal((await run("web.guardar_fuente",{resultado:"fuente-1",campo,base:1})).error,undefined);
+ assert.equal((await run("marca.proponer_valores",{base:1,cambios:Object.entries(proposed).map(([campo,valor])=>({campo,valor}))})).error,undefined);
+ for(const [key,value] of Object.entries(proposed)){
+  assert.deepEqual(ctx.draft.sheet[key]?.value,value);
+  assert.equal(memory.fields?.[key],"https://demo.example.test/");
+ }
+ assert.deepEqual((await run("web.guardar_fuente",{resultado:"fuente-1",campo:"name",base:1})).data,{codigo:"base_vieja",revision:2});
+ const bad=await run("costo.cotizar_paso",{...web,base:2,paso:"marca.proponer_contexto",pista});
+ assert.equal((bad.data as {codigo:string}).codigo,"entrada_preparada_distinta");
+ assert.doesNotMatch(JSON.stringify(bad),/Guadalajara|Ejemplo|usd|1000/iu);
+});
+test("brief lists and selections follow the active section, with repairable failures",async()=>{
+ const {run,ctx}=fixture();
+ const write=(respuestas:unknown)=>run("brief.escribir_seccion",{seccion:"scope",respuestas,base:1,brief:"Brief",origen:"agente"});
+ const bad=(await write({industry:"Example"})).data as {codigo:string;permitidos:string[]};
+ assert.equal(bad.codigo,"campo_no_admitido");
+ assert.ok(bad.permitidos.includes("competitors"));
+ assert.equal(((await write({study_subject:"unlisted"})).data as {codigo:string}).codigo,"tipo_invalido");
+ assert.equal((await write({competitors:["A","B"],study_subject:"my_brand"})).error,undefined);
+ assert.equal(ctx.draft.sheet["brief.competitors"]?.value,"A; B");
+ assert.equal(ctx.draft.sheet["brief.study_subject"]?.value,"my_brand");
+});

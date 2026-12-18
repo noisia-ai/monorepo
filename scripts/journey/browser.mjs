@@ -181,34 +181,44 @@ export async function session(browser, origin, width, role, run, output) {
   return { context, role, page, openSource, main, button, press, snap, visit, ready, errors, verify, denied, pendingRequests };
 }
 
-export async function onboarding(team, run) {
+export async function onboarding(team, run, db) {
   const { page, press, button, visit, ready } = team;
   const name = "Demo " + run;
   await visit("/new/brand", "New brand", "01-new");
   await press(button("New brand"));
   await page.locator("#onboarding-reply").fill(name);
   await press(page.locator("form:has(#onboarding-reply) button[type=submit]"));
+  await page.getByText(/Which city should I check\?/).waitFor();
+  const clue=page.viewportSize().width===390?"La de Guadalajara, por favor":"Check the shop in Guadalajara.";
+  await page.locator("#onboarding-reply").fill(clue);
+  await press(page.locator("form:has(#onboarding-reply) button[type=submit]"));
   await page
     .getByText(/Review the brand identity/)
     .first()
     .waitFor();
+  const {rows:[proposal]}=await db.query(`SELECT c.sheet, e.estimated_cents*10000 AS estimate, r.cap_micro_usd
+    FROM brand_onboarding_conversations c JOIN users u ON u.id=c.opened_by_user_id
+    JOIN brand_intake_agent_runs r ON r.actor_user_id=u.id AND r.kind='brand_research'
+    JOIN noisia_usage_events e ON e.actor_id=u.id AND e.profile='alta' AND e.estimated_cents IS NOT NULL
+    WHERE u.email=$1`,["team-"+run+"@example.invalid"]);
+  assert.ok(proposal);
+  assert.equal(Number(proposal.estimate),Number(proposal.cap_micro_usd));
+  for (const [field,value] of Object.entries({countries:["MX"],industry:"Retail",industry_sub:["Grocery"],competitors:["Rival "+run],description:"Local grocery store in Guadalajara, Mexico."})){
+    const entry=proposal.sheet[field];
+    assert.equal(entry.source,"agent");
+    assert.equal(entry.evidence.url,"https://shop.example.test/about");
+    assert.deepEqual(entry.value,value);
+  }
+  await team.snap("01-proposals");
   const card = page.getByRole("form", { name: "Who the brand is" });
   await card.locator('[name="onboarding-name"]').fill(name);
   await card.locator('.ui-choice:has([name="onboarding-organization_name"]) [role=combobox]').fill("Group " + run);
   await card.locator('.ui-choice:has([name="onboarding-organization_name"]) [role=combobox]').blur();
-  const country = card.locator('.ui-choice:has([name="onboarding-countries"]) [role=combobox]');
-  await country.fill("Mexico");
-  await country.press("Enter");
-  await country.blur();
-  const industry = card.locator('.ui-choice:has([name="onboarding-industry"]) [role=combobox]');
-  await press(industry);
-  await press(card.getByRole("option").first());
+  await card.getByText(/Mexico/).first().waitFor();
+  await card.getByText(/Grocery/).first().waitFor();
   await press(button("Continue"));
   const details = page.getByRole("form", { name: "What is already known" });
-  await press(details.getByRole("button", { name: /Competitors/ }));
-  const rival = details.locator('.ui-choice:has([name="onboarding-competitors"]) [role=combobox]');
-  await rival.fill("Rival " + run);
-  await rival.blur();
+  await details.getByText("Rival "+run).first().waitFor();
   await press(button("Create brand"));
   const slug = "demo-" + run;
   await page

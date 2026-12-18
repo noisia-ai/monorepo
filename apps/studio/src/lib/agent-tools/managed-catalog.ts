@@ -1,3 +1,7 @@
+import { BRIEF_TEMPLATES } from "@/lib/engagements/brief-templates";
+import { onboardingSheetValue } from "@/lib/onboarding/sheet-values";
+import { ONBOARDING_BRAND_FIELDS, onboardingBriefFields } from "@/lib/onboarding/field-catalog";
+import { Refusal } from "./contract";
 import { plan } from "./insights/plan";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
@@ -16,10 +20,22 @@ export const suggestion = z.object({
   campo:name, valor:z.union([z.string().trim().min(1).max(4000),z.array(name).max(24)]),
   origen:z.enum(["llamada","web"]), referencia:name, template:name
 }).strict();
+const proposalFields = ONBOARDING_BRAND_FIELDS.filter(f=>onboardingFieldTakesProposals(f) && f.key!=="organization_name");
+const sourceKeys = proposalFields.map(f=>f.key);
+const lists = new Set(["competitors","report_competitors"]);
+const publicFields = (kind:string)=>onboardingBriefFields(kind).filter(f=>!f.internal && onboardingFieldTakesProposals(f));
+const briefGuide = BRIEF_TEMPLATES.map(t=>{
+  const fields=publicFields(t.key);
+  return t.key+" — "+[...new Set(fields.map(f=>f.section))].map(section=>
+    section+" ("+fields.filter(f=>f.section===section).map(f=>{
+      const name=f.key.slice(6);
+      return name+"="+(lists.has(name)?"lista de textos":f.options?(f.kind==="single"?"una opción":"lista")+" ["+f.options.join("|")+"]":"texto");
+    }).join(", ")+")").join("; ");
+}).join("\n");
 const clueFields={
   pista:z.string().trim().min(2).max(96).regex(/^(?:https?:\/\/)?[\p{L}\p{M}\p{N} &’'.-]+\/?$/u)
-    .refine(value=>value.replace(/\D/gu,"").length<7).optional(),
-  pais:z.string().regex(/^[A-Z]{2}$/u).optional()
+    .refine(value=>value.replace(/\D/gu,"").length<7).optional().describe("Tramo literal del último mensaje de la persona, hasta 96 caracteres, sólo para web.investigar. Repite la misma pista en ambos pasos."),
+  pais:z.string().regex(/^[A-Z]{2}$/u).optional().describe("Código ISO de dos letras mayúsculas opcional, por ejemplo MX. Puede acompañar a pista. No sustituye la pista literal.")
 };
 const special = {
   "marca.pedir_pista": ["Detén la siguiente tarjeta sólo cuando necesites identificar la marca.", z.object({
@@ -27,12 +43,13 @@ const special = {
   "brief.proponer_cambio":["Propón un solo campo público del brief para revisión humana. Usa la referencia de una llamada adjunta o una fuente web devuelta.",
     suggestion.omit({template:true}).extend({base:revision})],
   "costo.cotizar_paso": ["Cotiza la operación para esta ficha antes de pedirla.", z.object({
-    paso: paid, entradaPreparada: name, base: revision, ...clueFields })],
+    paso: paid.describe("web.investigar para identificar y llenar la ficha. marca.proponer_contexto sólo cuando existe un brief aprobado. La ficha no requiere ese segundo paso."),
+    entradaPreparada: name.describe("Para web.investigar copia publicName, sin la pista. Para marca.proponer_contexto copia brief, nunca el nombre de marca."), base: revision, ...clueFields })],
   "web.investigar": ["Acota el nombre público con la misma pista literal del mensaje actual que usaste al estimar.", z.object({
     marca: name, objetivo: z.enum(["alta","alias","sitio","cuentas","categoria"]).default("alta"),
     ...clueFields })],
   "web.guardar_fuente": ["Asocia una referencia devuelta por la investigación a un campo de la ficha.", z.object({
-    resultado: name, campo: name, elemento: name.optional(), base: revision })],
+    resultado: name.describe("Clave de referencias devuelta, por ejemplo fuente-1."), campo: z.enum(sourceKeys as [string,...string[]]).describe("Asocia la fuente antes de proponer el valor. Usa un campo de marca por llamada."), elemento: name.optional(), base: revision })],
   "marca.proponer_contexto": ["Propón contexto sin aplicarlo al mapa, desde el brief aprobado.", z.object({
     brief: name, base: revision, enfoque: z.enum(["consumption","position"]) })]
 } as const;
@@ -44,10 +61,21 @@ function list(actor: Actor) {
   return common.length ? [...common, ...Object.entries(special).filter(([key])=>key!=="brief.proponer_cambio" || process.env.NOISIA_AGENT_BRIEF_ENABLED==="true").map(([name, [description, schema]]) =>
     ({ name, description, schema: schema.extend({ modo: z.enum(["conciso","detallado"]).default("conciso") }).strict() }))] : [];
 }
+function inputSchema(def:ReturnType<typeof list>[number]){
+  const schema=zodToJsonSchema(def.schema, { $refStrategy: "none" });
+  const properties="properties" in schema?schema.properties:undefined;
+  if(properties && def.name==="brief.escribir_seccion"){
+    Object.assign(properties.respuestas!,{description:"Sólo campos de la sección y plantilla activas, sin prefijo brief. "+briefGuide});
+    Object.assign(properties.seccion!,{description:"Clave de sección según la plantilla activa indicada en el turno."});
+  }
+  if(properties && def.name==="marca.proponer_valores")
+    Object.assign(properties.cambios!,{description:"Usa directamente para la ficha después de guardar las fuentes. countries es una lista ISO. "+proposalFields.map(f=>f.key+"="+f.kind).join(", ")});
+  return {...schema,type:"object" as const};
+}
 export function onboardingTools(actor: Actor): CustomTool[] {
   return list(actor).map(def => ({
     name: wire(def.name), description: def.description, type: "custom",
-    input_schema: { ...zodToJsonSchema(def.schema, { $refStrategy: "none" }), type: "object" }
+    input_schema: inputSchema(def)
   }));
 }
 
@@ -106,6 +134,10 @@ const source = z.object({ title: z.string().max(240), url: z.string().max(2048) 
 const discovery = z.object({ summary: z.string(), aliases: z.array(z.string()), competitors: z.array(z.string()),
   notes: z.string(), assumptions: z.array(z.string()), sources: z.array(source).max(20) }).strict();
 
+function reject(codigo:string,details:Record<string,unknown>={}):Result{
+  return {error:true,data:{codigo,...details}};
+}
+
 export async function onboardingCall(event: { id: string; name: string; input: unknown }, memory: ToolMemory,
   load: () => Promise<ManagedContext>): Promise<Result> {
   try {
@@ -115,9 +147,39 @@ export async function onboardingCall(event: { id: string; name: string; input: u
       grant.organizationId === draft.organizationId && grant.edit, "sin_acceso");
     const def = list(actor).find(t => wire(t.name) === event.name);
     check(def, "sin_acceso");
-    const data = def.schema.parse(event.input) as Record<string, unknown>;
+    const valid=def.schema.safeParse(event.input);
+    if(!valid.success){
+      const issue=valid.error.issues[0]!;
+      if (issue.code==="unrecognized_keys") return reject("campo_no_admitido",{permitidos:Object.keys(def.schema.shape)});
+      if(issue.code==="invalid_enum_value")return reject("campo_no_admitido",{permitidos:issue.options});
+      return reject("tipo_invalido",{campo:String(issue.path[0]??"entrada"),esperado:
+        issue.code==="invalid_type"?issue.expected:issue.path[0]==="pais"?"ISO de dos letras mayúsculas":"Usa el formato y los límites del esquema."});
+    }
+    const data = valid.data as Record<string, unknown>;
     const base = draft.revision;
-    if ("base" in data) check(base === data.base, "revision_cambio");
+    if ("base" in data && base!==data.base) return reject("base_vieja",{revision:base});
+    if(def.name==="marca.proponer_valores"){
+      for(const {campo,valor} of data.cambios as {campo:string;valor:unknown}[]){
+        const f=proposalFields.find(x=>x.key===campo);
+        if(!f)return reject("campo_no_admitido",{permitidos:sourceKeys});
+        if("issue" in onboardingSheetValue(f,valor))return reject("tipo_invalido",{campo,esperado:f.kind==="countries"?"lista de códigos ISO de dos letras":f.kind,min:f.min,max:f.max});
+      }
+    }
+    if(def.name==="brief.escribir_seccion"){
+      const fields=publicFields(draft.template), section=fields.filter(f=>f.section===data.seccion);
+      if (!section.length)return reject("seccion_no_admitida",{permitidas:[...new Set(fields.map(f=>f.section))]});
+      if(data.brief!==draft.brief)return reject("entrada_preparada_distinta",{esperado:"brief"});
+      const answers=data.respuestas as Record<string,string|string[]>;
+      for(const [campo,raw] of Object.entries(answers)){
+        const f=section.find(f=>f.key==="brief."+campo);
+        if(!f)return reject("campo_no_admitido",{permitidos:section.map(x=>x.key.slice(6))});
+        const v=lists.has(campo)&&Array.isArray(raw)?raw.join("; "):f.kind==="single"&&typeof raw==="string"?[raw]:raw;
+        if ((f.kind==="single" && (!Array.isArray(v)||v.length!==1)) ||
+            "issue" in onboardingSheetValue(f,f.kind==="single"?v[0]:v))
+          return reject("tipo_invalido",{campo,esperado:f.kind,permitidos:f.options});
+        answers[campo]=v;
+      }
+    }
     const key = digest([draft.thread, event.id]);
     if (def.name === "marca.pedir_pista") return { data: { estado: "pista" }, clue: true };
     if (def.name === "marca.crear") {
@@ -153,15 +215,15 @@ export async function onboardingCall(event: { id: string; name: string; input: u
       memory.gaps = draft.gaps;
       return { data: result.resultado };
     }
-    const hint=(data.pista??data.pais) as string|undefined;
-    if(hint){
-      check(!(data.pais && data.pista) && ctx.personMessage?.includes(hint));
-      check(def.name==="web.investigar" || (def.name==="costo.cotizar_paso" && data.paso==="web.investigar"));
-    }
+    const web=def.name==="web.investigar" || data.paso==="web.investigar";
+    if(def.name==="costo.cotizar_paso" && data.entradaPreparada!==(web?ctx.publicName:draft.brief))
+      return reject("entrada_preparada_distinta",{esperado:web?"publicName":"brief",ayuda:web?"Copia el nombre público sin la pista.":"Usa el brief aprobado. Para la ficha llama a marca__proponer_valores."});
+    const hint=web ? data.pista as string|undefined : undefined;
+    if(hint && !ctx.personMessage?.includes(hint))return reject("pista_no_literal",{ayuda:"Copia un tramo del último mensaje de la persona."});
     const scope = digest([actor.id, draft.thread, draft.organizationId, draft.sheet, base, ctx.publicName,...(hint?[hint]:[])]);
     if (def.name === "costo.cotizar_paso") {
       const paso = paid.parse(data.paso);
-      check(data.entradaPreparada === (paso === "web.investigar" ? ctx.publicName : draft.brief));
+      if(!web && data.pista)return reject("pista_solo_web");
       const quote = await ctx.quote(paso,hint);
       check(Number.isSafeInteger(quote.cap) && quote.cap > 0);
       memory.quote = { ...quote, paso, scope, until: Date.now() + 300000 };
@@ -172,18 +234,18 @@ export async function onboardingCall(event: { id: string; name: string; input: u
       const field = onboardingField(String(data.campo), draft.template);
       check(field && field.key !== "organization_name" && onboardingFieldTakesProposals(field));
       const match = memory.identity === ctx.publicName && memory.sources && Object.hasOwn(memory.sources, ref) && memory.sources[ref];
-      check(match && publicSource(match.url));
+      if(!match || !publicSource(match.url))return reject("fuente_no_disponible",{ayuda:"Usa una clave de referencias de la última investigación de esta marca."});
       (memory.fields ??= {})[field.key] = match.url;
       return { data: { campo: field.key, dominio: new URL(match.url).hostname,
         ...(data.modo === "detallado" ? { titulo: match.title, enlaceSeguro: match.url } : {}) } };
     }
     const q = memory.quote;
-    check(q && q.paso === def.name && q.scope === scope && q.until > Date.now());
+    if(!q||q.paso!==def.name||q.scope!==scope||q.until<=Date.now())return reject("cotizacion_requerida",{ayuda:"Cotiza el mismo paso con la revisión y la pista vigentes."});
     if(def.name==="web.investigar") check(ctx.publicName && data.marca===ctx.publicName);
     const operation = digest([draft.thread, actor.id, q.paso,
       q.paso === "web.investigar" ? (hint?[ctx.publicName,hint]:ctx.publicName) : q.revision]);
     const calls = memory.calls ??= {};
-    check(Object.hasOwn(calls, operation) || Object.keys(calls).length < 3);
+    if(!Object.hasOwn(calls,operation) && Object.keys(calls).length>=3)return reject("limite_de_busquedas",{ayuda:"Usa las fuentes disponibles o pide el dato a la persona."});
     calls[operation] = q.cap;
     delete memory.quote;
     if (def.name === "marca.proponer_contexto") {
@@ -202,8 +264,10 @@ export async function onboardingCall(event: { id: string; name: string; input: u
     return { data: { tipo: "datos_sin_autoridad", referencias: memory.sources, descripcion: found.summary,
       alias: found.aliases, competidoresSugeridos: found.competitors, supuestos: found.assumptions,
       ...(data.modo === "detallado" ? { contextoPublico: found.notes } : {}) } };
-  } catch {
-    return { error: true, data: { codigo: "no_disponible", ayuda: "Relee la ficha y revisa los campos y la cotización." } };
+  } catch(error) {
+    if(error instanceof Error && error.message==="brief_no_aprobado")return reject("brief_no_aprobado",{ayuda:"Completa la ficha con marca__proponer_valores. Deja el contexto para después de aprobar el brief."});
+    if(error instanceof Refusal)return reject(error.code);
+    return reject("operacion_interrumpida",{ayuda:"Consulta la ficha antes de repetir. Conserva los cambios de la persona."});
   }
 }
 

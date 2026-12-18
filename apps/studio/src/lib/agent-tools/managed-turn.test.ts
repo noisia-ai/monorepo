@@ -432,3 +432,48 @@ test("only a successful clue request stops the next onboarding card",async()=>{
     assert.equal(result.estado,clue?"pista":"siguiente");
   }
 });
+
+test("the onboarding estimate belongs to the step, never the remaining balance",async()=>{
+ const quote={...tool,name:"costo__cotizar_paso"};
+ const {args}=fixture([first,quote,{...quote,id:"retry"},idle]);
+ args.meter={profile:"alta",version:3};
+ args.execute=async(_,memory)=>{
+   memory.quote={cap:12345,paso:"web.investigar",scope:"key",until:Date.now()+1};
+   return {data:{estado:"cotizado"}};
+ };
+ await managedTurn(args);
+ const journal=(await args.storage.read()).data as {usageReceipt:{estimate:number}};
+ assert.equal(journal.usageReceipt.estimate,1.2345);
+});
+
+test("a failed quote never charges the estimate left by another step", async () => {
+ const {args}=fixture([first,{...tool,name:"costo__cotizar_paso"},idle]);
+ args.meter={profile:"alta",version:3};
+ args.execute=async(_,memory)=>{
+   memory.quote={cap:12345,paso:"web.investigar",scope:"previous",until:Date.now()+1};
+   return {error:true,data:{codigo:"pista_no_literal"}};
+ };
+ await managedTurn(args);
+ const journal=(await args.storage.read()).data as {usageReceipt:{estimate:number|null}};
+ assert.equal(journal.usageReceipt.estimate,null);
+});
+
+test("reconnecting only estimates newly quoted operations", async () => {
+  const quote = {...tool, name: "costo__cotizar_paso"};
+  const history: RemoteEvent[] = [first, quote];
+  const {args, calls} = fixture(history);
+  args.meter = {profile: "alta", version: 3};
+  args.execute = async ({id}, memory) => {
+    const other = id === "other";
+    memory.quote = {cap: other ? 32000 : 12000, paso: "web.investigar", scope: other ? "second" : "first", until: Date.now() + 300000};
+    return {data: {estado: "cotizado"}};
+  };
+  const estimate = async () => ((await args.storage.read()).data as {usageReceipt: {estimate: number | null}}).usageReceipt.estimate;
+  await assert.rejects(managedTurn(args), /agent_disconnected/);
+  assert.equal(await estimate(), 1.2);
+  history.push({...quote, id: "retry"}, {...quote, id: "other"}, idle);
+  args.api.cost = async () => "9";
+  await managedTurn({...args, resumeOnly: true});
+  assert.equal(await estimate(), 3.2);
+  assert.equal(calls.send, 1);
+});

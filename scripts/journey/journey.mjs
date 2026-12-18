@@ -21,7 +21,7 @@ export async function journey(db, browser, origin, width, dir, output) {
     for (const role of ["team", "admin", "reader"])
       actors.push(await session(browser, origin, width, role, run, join(output, pair)));
     const [team, ...clients] = actors;
-    const slug = await onboarding(team, run);
+    const slug = await onboarding(team, run, db);
     const base = "/brands/" + slug;
     const scope = await grantClients(db, run, slug);
     const memory=await db.query("SELECT FROM agent_brand_memory WHERE brand_id=$1 AND organization_id=$2 AND remote_id='brand-'||slot::text AND retired_at IS NULL",[scope.brand,scope.organization]);
