@@ -2210,7 +2210,7 @@ function QueryReview({
               {t("actions.advancedEdit")}
             </UiButton>
           </header>
-          <UiDisclosure title={t("review.version",{version:detail.query_version})}><UiMessage literal>{detail.query_text}</UiMessage></UiDisclosure>
+          <UiDisclosure open title={t("review.version",{version:detail.query_version})}><UiMessage literal>{detail.query_text}</UiMessage></UiDisclosure>
         </section>
         {changed ? (
           <UiDisclosure title={t("review.comparePrevious")}>
