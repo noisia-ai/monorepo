@@ -42,7 +42,7 @@ export function createJevPageStorageV1(env=process.env,transport=fetch){
   let cache:{path:string;rows:Map<string,string>}|undefined;
   async function read(path:string,workspace:string,run:string){
     const base=prefix(workspace,run);
-    if(!path.startsWith(base)||!/^([a-f0-9]{64})\.json\.gz$/u.test(path.slice(base)))throw Error("labeling_raw_receipt_invalid");
+    if(!path.startsWith(base)||!/^([a-f0-9]{64})\.json\.gz$/u.test(path.slice(base.length)))throw Error("labeling_raw_receipt_invalid");
     const response=await transport(`${url}/storage/v1/object/authenticated/${bucket}/${path}`,{headers,redirect:"error",signal:AbortSignal.timeout(60000)});
     if(!response.ok)throw Error("labeling_raw_storage_unavailable");
     const bytes=Buffer.from(await response.arrayBuffer());
