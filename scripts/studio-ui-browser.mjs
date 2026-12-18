@@ -703,6 +703,7 @@ processChecks({browser,origin,studio,css,output},{
     window.fetch=async (url,init)=>{
       if(init?.method!=="PUT")throw Error("Unexpected action");
       window.sent=JSON.parse(init.body);
+      if(window.rejectOnce){window.rejectOnce=false;return Response.json({},{status:409});}
       return Response.json({data:{title:"Estudio de ejemplo",revision:2}});
     };
     if(audience==="team")Page({params:Promise.resolve({slug:"demo",engagementId:"sample"})}).then(render);
@@ -723,17 +724,27 @@ processChecks({browser,origin,studio,css,output},{
     }
     const button=name=>main.getByRole("button",{name,exact:true}).first();
     await press(button("Aceptar"));
+    await button("Aceptar todo (2)").waitFor({state:"hidden"});
     await press(button("Descartar"));
-    assert.equal(await button("Aceptar").count(),0);
-    await press(main.getByRole("button",{name:"Editar",exact:true}).nth(1));
+    await button("Aceptar").waitFor({state:"hidden"});
+    await press(main.getByRole("button",{name:/^Editar ·/}).nth(1));
     await main.getByRole("textbox").nth(0).fill("Editado");
     await capture("edit");
+    await page.evaluate(()=>window.rejectOnce=true);
     await press(button("Listo"));
-    await press(main.locator(".ui-review-side .ui-button--primary").first());
-    await page.waitForFunction(()=>!!window.sent);
+    await main.getByText(/Alguien guardó/).waitFor();
+    assert.equal(await main.getByRole("textbox").first().inputValue(),"Editado");
+    await press(button("Listo"));
+    await button("Listo").waitFor({state:"hidden"});
+    assert.equal(await button("Guardar").count(),0);
+    assert.doesNotMatch(await main.innerText(),/Cambios sin guardar/);
     assert.equal(await page.evaluate(()=>window.sent.field_sources.company.by),"human");
     assert.equal(await page.evaluate(()=>window.sent.answers.company),"Editado");
     await capture("saved");
+    await page.reload();
+    await press(button("Aceptar todo (2)"));
+    await page.waitForFunction(()=>window.sent?.field_sources.industry.by==="human");
+    assert.equal(await page.evaluate(()=>window.sent.field_sources.company.by),"human");
   }
 });
 

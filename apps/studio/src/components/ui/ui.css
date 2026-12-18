@@ -454,6 +454,7 @@
 }
 
 .ui-property__value--empty {
+  font-size: var(--ui-text-xs);
   color: var(--ui-color-faint);
 }
 

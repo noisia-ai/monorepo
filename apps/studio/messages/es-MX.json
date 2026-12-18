@@ -6490,6 +6490,7 @@
       "error": "No se pudo crear. Inténtalo de nuevo."
     },
     "editor": {
+      "acceptAll": "Aceptar todo ({n})",
       "editSection": "Editar",
       "closeSection": "Listo",
       "accept": "Aceptar",
