@@ -294,7 +294,19 @@ async function processingReview(team,width,log){
   };
   await check("initial");
   for(const name of ["Settings","Questions","Topics","Data","Progress"]){
-    await choose(name);
+    if (name === "Data") {
+      // Opening this panel mounts the independent reader even when the
+      // overview already has a receipt. No action should be needed.
+      const [response] = await Promise.all([
+        page.waitForResponse(r => new URL(r.url()).pathname.endsWith("/corpus/preparation")
+          && r.request().method() === "GET"),
+        choose(name),
+      ]);
+      assert.equal(response.status(), 200);
+      const receipt = main.locator("#corpus-readiness");
+      assert.equal(await receipt.getByRole("button", {name:"Refresh",exact:true}).count(), 0);
+      assert.ok((await receipt.getByRole("button", {name:"Check status",exact:true}).count()) <= 1);
+    } else await choose(name);
     await check(name);
   }
   // Keep the real route check above. Rehearse wide counts and a full timeline
