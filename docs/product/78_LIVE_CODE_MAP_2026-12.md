@@ -24,6 +24,18 @@ Desde páginas, layouts, rutas, entrada de workers y scripts se siguieron import
 
 Las entradas de consola se conservan cuando tienen invocación independiente. En `scripts/`, dev-corpus prepara datos aislados, journey y studio prueban recorridos, eval compara agentes y motores, providers y signal-operator validan integraciones, production y release asisten al auditor. Los scripts del worker y del motor incluyen operaciones manuales de clasificación y recuperación. Un script ejecutable sin imports entrantes no basta para inferir abandono. Los archivos de soporte de pruebas incluyen evaluation, skill-memory, las políticas HTTP y los fixtures de Signal. El lector de XLSX corre en un hilo aislado. next-intl carga i18n/request por configuración.
 
+### Entradas de consola y comprobación
+
+| Árbol en el corte | Referencia o uso que lo mantiene |
+|---|---|
+| `apps/studio/scripts` · 33 entradas | El manifiesto de Studio declara las tareas de publicación, relleno y revisión. Las restantes incluyen importación manual, muestras de evaluación, ensayo de identidad y pruebas de aislamiento de vistas. |
+| `services/workers/scripts` · 18 entradas | Las pasadas de escucha y muestras ciegas son del motor. Los supervisores comprueban importación y procesamiento. Los tres archivos MTS de recuperación se ejecutan por consola. |
+| `scripts/data-os-*.sh` · 5 entradas | El manifiesto raíz y `verify-data-os-readiness.ts` comprueban estos comandos y el ejemplo operativo. No forman parte del procedimiento de promoción. |
+| `scripts/studio-*` y `scripts/study-preview-browser.mjs` · 13 entradas | Los recorridos de galería y navegación usan estos archivos, incluidas las plantillas sintéticas. |
+| `scripts/production` y `scripts/release` · 10 entradas | Consultas e inventario históricos del documento 80 y operaciones del auditor. Las instrucciones actuales son las de Promover UAT. |
+
+Los cuatro scripts MTS anteriores se revisan como entradas manuales y quedan fuera del total de líneas de TS, TSX, JS y MJS. Las tareas de consola no se ejecutaron contra servicios para clasificarlas.
+
 ## Páginas
 
 Cada ruta de página es una entrada del router. Los enlaces antiguos se resuelven desde next.config.mjs y go/brand. La raíz, el portal y la sesión reciben entradas externas.
@@ -83,7 +95,7 @@ Cada ruta de página es una entrada del router. Los enlaces antiguos se resuelve
 | `/api/agents/webhook` | POST | Conservar | Entrega entrante de eventos firmados |
 | `/api/auth/[kindeAuth]` | GET | Conservar | brand-entry.ts:10 |
 | `/api/auth/kinde_callback` | GET | Conservar | Retorno externo de Kinde |
-| `/api/auth/me` | GET | Conservar | Contrato 08 ` GET /api/auth/me |
+| `/api/auth/me` | GET | Conservar | Contrato 08 · GET /api/auth/me |
 | `/api/auth/setup` | GET | Conservar | Cierre explícito del SDK, 404 para no exponer tokens |
 | `/api/brand-context/preparation-quote` | GET | Conservar | BrandContextPreparationNotice.tsx:52 |
 | `/api/brands/[id]/access/invitations/[invitationId]` | DELETE | Conservar | BrandAccessManager.tsx · URL compuesta |
