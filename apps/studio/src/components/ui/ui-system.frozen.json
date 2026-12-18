@@ -8,7 +8,6 @@
   "app/signal/[outputId]/page.tsx": 3,
   "components/admin/GovernedViewsManager.tsx": 3,
   "components/admin/WorkspaceSelect.tsx": 4,
-  "components/admin/WorkspaceSourcesManager.tsx": 12,
   "components/analysis/ApproveAnalysisButton.tsx": 3,
   "components/analysis/SignalComposer.tsx": 8,
   "components/brands/BrandOsForm.tsx": 29,

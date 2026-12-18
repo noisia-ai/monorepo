@@ -170,7 +170,7 @@ test("imports and topics check their section before resolving the brand", async 
 
 test("workspace CSV imports return before parsing and expose durable progress and retry", async () => {
   const root = resolve(process.cwd(), "../..");
-  const [collectionRoute,itemRoute,service,manager,worker,studioAdapter,canonicalIngest] = await Promise.all([
+  const [collectionRoute,itemRoute,service,worker,studioAdapter,canonicalIngest] = await Promise.all([
     readFile(resolve(root,
       "apps/studio/src/app/api/data-os/signal/[workspaceId]/sources/[sourceId]/imports/route.ts"),
     "utf8"),
@@ -178,7 +178,6 @@ test("workspace CSV imports return before parsing and expose durable progress an
       "apps/studio/src/app/api/data-os/signal/[workspaceId]/sources/[sourceId]/imports/[importBatchId]/route.ts"),
     "utf8"),
     readFile(resolve(root,"apps/studio/src/lib/data-os/workspace-async-import.ts"),"utf8"),
-    readFile(resolve(root,"apps/studio/src/components/admin/WorkspaceSourcesManager.tsx"),"utf8"),
     readFile(resolve(root,"services/workers/src/workers/mentions-csv-ingest.ts"),"utf8"),
     readFile(resolve(root,"apps/studio/src/lib/csv/sentione.ts"),"utf8"),
     readFile(resolve(root,"infrastructure/db/sentione-csv-ingest.ts"),"utf8")
@@ -193,11 +192,6 @@ test("workspace CSV imports return before parsing and expose durable progress an
   assert.match(itemRoute,/retry-from-storage/u);
   assert.match(service,/signal_workspace_import_outbox/u);
   assert.match(service,/supersedesImportBatchId/u);
-  assert.match(manager,/XMLHttpRequest/u);
-  assert.match(manager,/upload_url/u);
-  assert.match(manager,/data\.import\.retry/u);
-  assert.match(manager,/finalValidationFailed/u);
-  assert.match(manager,/Math\.min\(99/u);
   assert.match(worker,/storagePartCount/u);
   assert.match(worker,/createSignalSentioneCsvIngester/u);
   assert.doesNotMatch(worker,/function ingestSentioneCsvStream/u);
