@@ -85,6 +85,8 @@ export async function build(dir) {
           return /^(?:\(app\)\/(?:new\/brand|brief-review|brands|settings\/noisia\/usage\/page\.tsx$)|\(app-(?:brand|workspace)\)\/brands\/\[slug\]\/(?:page|briefs|sources|studies|listening))/.test(
             path,
           );
+        // Processing now mounts the analysis and labeling readers alongside the receipt.
+        if (/^api\/data-os\/signal\/\[workspaceId\]\/(?:labeling|topics\/analysis)\/route\.ts$/.test(path)) return true;
         if (path.endsWith("/route.ts"))
           return /^api\/(?:agents\/webhook\/|onboarding\/|brands\/\[id\]\/engagements\/|data-os\/signal\/\[workspaceId\]\/(?:labeling\/settings|labeling|topics\/analysis|study-stance|corpus|sources|releases|facets|triggers-barriers|admin-mentions|acquisition-plan|manual-import|workspace-imports|imports|topics-narratives|listening|engagements|studies|mentions|mention-attributes|brand-monitoring)\/)/.test(
             path,
