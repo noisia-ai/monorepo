@@ -129,3 +129,33 @@ test("a reported transport cancellation replaces the queued UI receipt with the 
   assert.deepEqual(replaceMonitoredImport(queued, failed), { id: "second", status: "failed", phase: "failed" });
   assert.equal(canConfirmImportUpload(failed), false);
 });
+
+test("navigation detaches the reader, only revocation or explicit cancellation stops a transfer",async()=>{
+  const {watchUploads,startUpload,revokeUploads}=await import("./workspace-upload-session");
+  const scope="workspace:actor";
+  const received:number[]=[];
+  const detach=watchUploads(scope,rows=>received.push(rows[0]?.percent??0));
+  const job=startUpload(scope,{key:"a",slot:"synthetic",name:"sample.csv",total:1000});
+  let aborted=0;
+  job.request.current={abort(){aborted++;}} as XMLHttpRequest;
+  job.update({percent:14});
+  detach();
+  job.update({percent:65});
+  assert.equal(aborted,0);
+  assert.equal(received.at(-1),14);
+  for(const other of ["workspace:other","another:actor"]){
+    const stop=watchUploads(other,rows=>assert.equal(rows.length,0));
+    stop();
+  }
+  const returnToPage=watchUploads(scope,rows=>received.push(rows[0]?.percent??0));
+  assert.equal(received.at(-1),65);
+  const second=startUpload(scope,{key:"b",slot:"second",name:"next.csv",total:2});
+  second.cancel();
+  assert.equal(job.cancelled,false);
+  revokeUploads(scope);
+  assert.equal(job.valid(),false);
+  assert.equal(aborted,1);
+  job.update({percent:100});
+  assert.equal(received.at(-1),0);
+  returnToPage();
+});

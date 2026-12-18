@@ -1,6 +1,7 @@
 "use client";
 import {inspectGzipCsv} from "@noisia/query-engine/src/workspace-csv";
 import {ConnectorStatus,type Slot as Capture} from "./ConnectorStatus";
+import {startUpload, revokeUploads, watchUploads, type UploadSnapshot} from "../../lib/data-os/workspace-upload-session";
 import {UiTable} from "../ui/UiTable";
 import {UiLinkButton} from "../ui/UiButton";
 import {SignalSourceIcon} from "../ui/SignalSourceIcon";
@@ -200,7 +201,7 @@ type ImportItem = {
     period: { start: string;end: string;timezone: string } | null;
   } | null;
   progress: {
-    records_processed: number;bytes_processed: number;bytes_total: number | null;percent: number | null;
+    total?:number;records_processed: number;bytes_processed: number;bytes_total: number | null;percent: number | null;
   };
   final_counts: {
     record_count: number;included_count: number;excluded_count: number;duplicate_count: number;
@@ -234,6 +235,7 @@ type DrawerState =
 export function AcquisitionPlanManager({
   timezone,
   workspaceId,
+  requestScope,
   surface,
   searchLinks,
   importsOnly = false,
@@ -245,6 +247,7 @@ export function AcquisitionPlanManager({
 }: {
   timezone: string;
   workspaceId: string;
+  requestScope?:string;
   surface?: "imports" | "searches";
   searchLinks?: {imports:string;briefs:string;connectors:boolean};
   importsOnly?: boolean;
@@ -269,7 +272,7 @@ export function AcquisitionPlanManager({
   const [busy,setBusy] = useState<string | null>(null);
   const [error,setError] = useState<string | null>(null);
   const [drawer,setDrawer] = useState<DrawerState>(null);
-  const [recent,setRecent]=useState<ImportItem[]>([]);
+  const [serverFiles,setRecent]=useState<ImportItem[]>([]);
   const [imports,setImports] = useState<ImportItem[] | null>(null);
   const [importResult,setImportResult] = useState<ImportItem | null>(null);
   const [importSummary, setImportSummary] = useState<ImportHistoryPayload["summary"] | null>(null);
@@ -279,7 +282,13 @@ export function AcquisitionPlanManager({
   const [historyRevision, setHistoryRevision] = useState(0);
   const [monitorImportId, setMonitorImportId] = useState<string | null>(null);
   const [monitorRevision, setMonitorRevision] = useState(0);
-  const uploadCancelled = useRef(false);
+  const [localScope]=useState(()=>crypto.randomUUID());
+  const scope=workspaceId+":"+(requestScope??localScope);
+  const selectedTransfer=useRef<ReturnType<typeof startUpload>|null>(null);
+  const [uploads,setUploads]=useState<UploadSnapshot[]>([]);
+  useEffect(()=>watchUploads(scope,setUploads),[scope]);
+  const receipts=uploads.map(row=>[row.key,row.id,row.state].join(":")).join(",");
+  useEffect(()=>{if(receipts)setHistoryRevision(value=>value+1);},[receipts]);
   const [uploadTransferActive, setUploadTransferActive] = useState(false);
   const historyController = useRef<AbortController | null>(null);
   const historyHasMorePages = useRef(false);
@@ -291,23 +300,24 @@ export function AcquisitionPlanManager({
   const [queryDetail,setQueryDetail] = useState<QueryDetail | null>(null);
   const requestRef = useRef<AbortController | null>(null);
   const previousRefreshRevision = useRef(refreshRevision);
-  const uploadRef = useRef<XMLHttpRequest | null>(null);
   const live = useRef(true), revoked = useRef(false), deniedCallback = useRef(onAccessDenied);
   deniedCallback.current = onAccessDenied;
   const [accessDenied, setAccessDenied] = useState(false);
-  const scopedFetch = useCallback<typeof fetch>(async (url, options) => {
-    if (!live.current || revoked.current) throw new DOMException("Access withdrawn", "AbortError");
+  const guardedFetch = useCallback(async (url:RequestInfo|URL, options?:RequestInit, transfer?:ReturnType<typeof startUpload>) => {
+    const withdrawn=()=>revoked.current || (transfer ? !transfer.valid() : !live.current);
+    if (withdrawn()) throw new DOMException("Access withdrawn", "AbortError");
     const response = await fetch(url, options);
-    if (!live.current || revoked.current || options?.signal?.aborted) throw new DOMException("Superseded", "AbortError");
+    if (withdrawn() || options?.signal?.aborted) throw new DOMException("Superseded", "AbortError");
     if ([401, 403, 404].includes(response.status)) {
-      revoked.current = true; uploadCancelled.current = true; uploadRef.current?.abort(); requestRef.current?.abort(); historyController.current?.abort();
+      revoked.current = true; revokeUploads(scope); requestRef.current?.abort(); historyController.current?.abort();
       setPlan(null); setBrief(null); setConnectors([]); setDrawer(null); setImports(null); setImportResult(null); setImportSummary(null); setQueryDetail(null);
       setAccessDenied(true); deniedCallback.current?.();
       throw new DOMException("Access withdrawn", "AbortError");
     }
     return response;
-  }, []);
-  const postJson = useCallback(<T,>(url: string, body: unknown, key = crypto.randomUUID()) => requestJson<T>(url, body, key, scopedFetch), [scopedFetch]);
+  }, [scope]);
+  const scopedFetch=useCallback<typeof fetch>((url,options)=>guardedFetch(url,options),[guardedFetch]);
+  const postJson = useCallback(<T,>(url: string, body: unknown, key = crypto.randomUUID(),send=scopedFetch) => requestJson<T>(url, body, key, send), [scopedFetch]);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const planLoadError = t("errors.load"), sourceLoadError = t("errors.sources"), briefLoadError = t("errors.briefLoad"), statusReadError = t("errors.statusRead");
 
@@ -357,12 +367,8 @@ export function AcquisitionPlanManager({
   return () => { requestRef.current?.abort(); };
   },[loadState]);
 
-  // Transfer ownership lasts until this component unmounts. Read refreshes and
-  // replacement translation contexts must never cancel an in-flight upload.
-  useEffect(() => {
-    const uploadRequest = uploadRef;
-    return () => { uploadCancelled.current = true; uploadRequest.current?.abort(); };
-  }, []);
+  // Screens without an authenticated continuity scope never share transfers.
+  useEffect(()=>()=>{if(!requestScope)revokeUploads(scope);},[scope,requestScope]);
 
   useEffect(() => {
     if (previousRefreshRevision.current === refreshRevision) return;
@@ -444,6 +450,20 @@ export function AcquisitionPlanManager({
     [connectors, preparedSourceKeys]
   );
 
+  // Only the list receives provisional rows. History actions always use API receipts.
+  const pending=uploads.filter(row=>row.state==="sending"||row.state==="confirming"||
+    (row.state==="error" && !serverFiles.some(file=>file.id===row.id)));
+  const recent=[
+    ...pending.map(row=>({
+      id:row.key,source_file_name:row.name,acquisition:{slot_key:row.slot},
+      phase:"uploading",status:row.state==="error"?"failed":"queued",
+      failure:row.state==="error"?{code:"upload_transport_failed"}:null,
+      progress:{percent:row.percent,records_processed:0,total:row.total},final_counts:null
+    })),
+    ...serverFiles.filter(file=>!pending.some(row=>row.id===file.id)).map(file=>({
+      ...file,progress:{...file.progress,total:uploads.find(row=>row.id===file.id)?.total}
+    }))
+  ];
   const initialSlot=useRef(false);
   useEffect(()=>{
     if(surface!=="imports"||initialSlot.current||!plan?.readiness.ready_for_import||!activeConnectors.length)return;
@@ -453,8 +473,10 @@ export function AcquisitionPlanManager({
     if(slot)setDrawer({mode:"import",slot});
   },[surface,slotViews,plan,activeConnectors]);
   const closeDrawer = () => {
-    if (busy) return;
-    uploadRef.current?.abort();
+    if (busy && busy!=="import") return;
+    if (busy==="import") setBusy(null);
+    selectedTransfer.current=null;
+    setUploadTransferActive(false);
     setDrawer(null);
     setImports(null);
     setImportResult(null);
@@ -771,9 +793,15 @@ export function AcquisitionPlanManager({
     let pollingUrl:string|null=null;
     let trackedImportId: string | null = null;
     let transferComplete = false;
-    uploadCancelled.current = false; setUploadTransferActive(true);
+    setUploadTransferActive(true);
     setMonitorImportId(null);
     const key=crypto.randomUUID();
+    const total=Number(form.get("preview_records")??0);
+    const job=startUpload(scope,{key,slot:slot.slotKey,name:file.name,total});
+    selectedTransfer.current=job;
+    const selected=()=>job.valid() && live.current && selectedTransfer.current===job;
+    const transport:typeof fetch=(url,options)=>guardedFetch(url,options,job);
+    const uploadCancelled={get current(){return job.cancelled;}};
     try {
       const compressed=/\.csv\.gz$/iu.test(file.name);
       if(compressed){
@@ -789,33 +817,44 @@ export function AcquisitionPlanManager({
           period:{start,end,timezone:fileTimezone},file_name:file.name,file_size_bytes:file.size,
           content_type:compressed?"application/gzip":file.type||"text/csv",supersedes_import_key:null,
           content_revision_mode:form.get("content_revision_mode") === "revise_existing" ? "revise_existing" : "append_only"
-        },key
+        },key,transport
       );
       pollingUrl=created.polling_url;
       trackedImportId=created.import.id;
-      setImportResult(created.import);
-      setHistoryRevision((value) => value + 1);
-      if (uploadCancelled.current) throw new DOMException("Upload aborted", "AbortError");
-      if(created.upload)await uploadMultipart(file,created.upload,(percent)=>setImportResult((current)=>(
-        current?.id === created.import.id ? {...current,progress:{...current.progress,percent}} : current
-      )),uploadRef);
-      if (uploadCancelled.current) throw new DOMException("Upload aborted", "AbortError");
-      transferComplete = true; setUploadTransferActive(false);
-      const finalized = await confirmWorkspaceImportUpload<ImportItem>({ transport: scopedFetch, url: created.polling_url, importId: created.import.id });
-      setImportResult((current) => replaceMonitoredImport(current, finalized));
-      setMonitorImportId(created.import.id);
-      setHistoryRevision((value) => value + 1);
-    } catch (operationError) {
-      if(pollingUrl && trackedImportId && !transferComplete) {
-        const failed = await reportWorkspaceImportUploadFailure<ImportItem>({ transport: scopedFetch, url: pollingUrl, importId: trackedImportId,
-          key, code: isAbort(operationError) ? "upload_aborted" : "upload_transport_failed" }).catch(() => null);
-        if (failed) setImportResult((current) => replaceMonitoredImport(current, failed));
-        setMonitorImportId(trackedImportId);
+      job.update({id:created.import.id});
+      if(selected())setImportResult({...created.import,progress:{...created.import.progress,total}});
+      if(uploadCancelled.current)throw new DOMException("Upload aborted","AbortError");
+      if(created.upload)await uploadMultipart(file,created.upload,percent=>{
+        job.update({percent});
+        if(selected())setImportResult(current=>current?.id===created.import.id
+          ? {...current,progress:{...current.progress,percent}} : current);
+      },job.request,()=>job.cancelled);
+      if(uploadCancelled.current)throw new DOMException("Upload aborted","AbortError");
+      transferComplete=true;
+      job.update({state:"confirming"});
+      if(selected())setUploadTransferActive(false);
+      const finalized=await confirmWorkspaceImportUpload<ImportItem>({transport,url:created.polling_url,importId:created.import.id});
+      job.update({state:"sent"});
+      if(selected()){
+        setImportResult(current=>replaceMonitoredImport(current,finalized));
+        setMonitorImportId(created.import.id);
       }
-      if(!isAbort(operationError))setError(transferComplete ? t("errors.finalizeUncertain") : message(operationError,t("errors.import")));
-      else setError(t("errors.uploadCancelled"));
-      setHistoryRevision((value) => value + 1);
-    } finally { setUploadTransferActive(false); setBusy(null); }
+    } catch (operationError) {
+      if(pollingUrl && trackedImportId && !transferComplete && job.valid()){
+        const failed=await reportWorkspaceImportUploadFailure<ImportItem>({transport,url:pollingUrl,importId:trackedImportId,
+          key,code:isAbort(operationError)?"upload_aborted":"upload_transport_failed"}).catch(()=>null);
+        if(selected()){
+          if(failed)setImportResult(current=>replaceMonitoredImport(current,failed));
+          setMonitorImportId(trackedImportId);
+        }
+      }
+      if(trackedImportId)job.update({state:"error"});
+      if(selected())setError(isAbort(operationError)?t("errors.uploadCancelled"):
+        transferComplete?t("errors.finalizeUncertain"):message(operationError,t("errors.import")));
+    } finally {
+      if(!trackedImportId && job.valid())job.update({state:"error"});
+      if(selected()){setUploadTransferActive(false);setBusy(null);}
+    }
   };
 
   const openHistory = (slot: SlotView) => {
@@ -1759,8 +1798,7 @@ export function AcquisitionPlanManager({
               allowContentRevisions={plan?.content_revisions_enabled === true}
               canCancelUpload={uploadTransferActive}
               onCancelUpload={() => {
-                uploadCancelled.current = true;
-                uploadRef.current?.abort();
+                selectedTransfer.current?.cancel();
               }}
               onRefreshStatus={() => {
                 if (importResult) void refreshImportStatus(importResult);
@@ -1776,7 +1814,7 @@ export function AcquisitionPlanManager({
                 (query) => query.status === "current" && query.review.status === "approved",
               )}
               readyForImport={plan?.readiness.ready_for_import??false}
-              result={importResult}
+              result={importResult ? {...importResult,progress:{...importResult.progress,total:uploads.find(row=>row.id===importResult.id)?.total}} : null}
               t={t}
               timezone={timezone}
             />
@@ -2730,9 +2768,10 @@ async function requestJson<T=unknown>(url:string,body:unknown,key=crypto.randomU
 type ImportCreatePayload={import:ImportItem;polling_url:string;upload:{parts:Array<{part_number:number;expected_size_bytes:number;upload_url:string}>}|null};
 type ImportPollPayload={import:ImportItem;polling_url?:string};
 
-async function uploadMultipart(file:File,authority:NonNullable<ImportCreatePayload["upload"]>,onProgress:(percent:number)=>void,requestRef:{current:XMLHttpRequest|null}){
+async function uploadMultipart(file:File,authority:NonNullable<ImportCreatePayload["upload"]>,onProgress:(percent:number)=>void,requestRef:{current:XMLHttpRequest|null},cancelled:()=>boolean){
   let offset=0;
   for(const part of authority.parts){
+    if(cancelled())throw new DOMException("Upload aborted","AbortError");
     const slice=file.slice(offset,offset+part.expected_size_bytes,file.type);
     await new Promise<void>((resolve,reject)=>{
       const request=new XMLHttpRequest();requestRef.current=request;
