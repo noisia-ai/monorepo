@@ -278,6 +278,11 @@ test("0084-0089 Acquisition Plan supports query evidence and import-scoped strat
     now:()=>new Date("2026-08-15T12:05:00.000Z")
   });
   assert.equal(regenerated.query_drafts.every((query)=>query.query_version===2),true);
+  const generatedVersion=regenerated.query_drafts[0]!;
+  await assert.rejects(withSignalAcquisitionTransactionV1(queryable=>reviewSignalAcquisitionQueryVersionV1({
+    queryable,workspace,actor,idempotencyKey:randomUUID(),slotKey:generatedVersion.slot_key,
+    queryVersion:generatedVersion.query_version,decision:"approved",evidence:""
+  })),(error:unknown)=>error instanceof SignalAcquisitionPlanError && error.code==="query_review_evidence_required");
   assert.equal(fixtureProviderCalls,4);
   assert.deepEqual(await generateSignalAcquisitionQueryDraftsProductV1({
     workspace,actor,sourceKey:connector.source_key,hardCapUsd:"5.000000",
@@ -407,9 +412,13 @@ test("0084-0089 Acquisition Plan supports query evidence and import-scoped strat
     const reviewed=await withSignalAcquisitionTransactionV1((queryable)=>
       reviewSignalAcquisitionQueryVersionV1({queryable,workspace,actor,
         idempotencyKey:`review-${suffix}-${target.slot_key}`,slotKey:target.slot_key,
-        queryVersion:target.query_version,decision:"approved",evidence:target===own?"":"Approved after operator QA"}));
+        queryVersion:target.query_version,decision:"approved",evidence:target===own?"":"Approved by the author of this search version"}));
     assert.equal(reviewed.decision,"approved");
   }
+  const decisions=await pool.query(`SELECT decision_basis,evidence FROM signal_acquisition_query_review_events
+    WHERE workspace_id=$1 AND decided_by_user_id=$2`,[workspace.id,userId]);
+  assert.ok(decisions.rows.some(r=>r.decision_basis==="author" && r.evidence===""));
+  assert.ok(decisions.rows.some(r=>r.decision_basis==="provided" && r.evidence==="Approved by the author of this search version"));
   plan=await loadSignalAcquisitionPlanV1({queryable:pool,workspace,actor});
   assert.equal(plan.readiness.ready_to_promote,true);
   await assert.rejects(pool.query(`UPDATE signal_acquisition_query_review_events
@@ -435,6 +444,15 @@ test("0084-0089 Acquisition Plan supports query evidence and import-scoped strat
     expectedBrandOsRevision:profileVersion
   }));
   assert.equal(nextDraft.draft_plan?.version,3);
+  const carried=(await pool.query(`SELECT s.slot_key,q.query_version FROM signal_acquisition_query_versions q
+    JOIN signal_acquisition_slots s ON s.id=q.slot_id JOIN signal_acquisition_plans p ON p.id=q.plan_id
+    WHERE q.workspace_id=$1 AND q.created_by_user_id=$2 AND q.carried_from_query_version_id IS NOT NULL
+      AND p.status='draft' AND q.status='draft' LIMIT 1`,[workspace.id,userId])).rows[0];
+  assert.ok(carried);
+  await assert.rejects(withSignalAcquisitionTransactionV1(queryable=>reviewSignalAcquisitionQueryVersionV1({
+    queryable,workspace,actor,idempotencyKey:randomUUID(),slotKey:carried.slot_key,
+    queryVersion:carried.query_version,decision:"approved",evidence:""
+  })),(error:unknown)=>error instanceof SignalAcquisitionPlanError && error.code==="query_review_evidence_required");
   assert.equal(nextDraft.readiness.ready_to_promote,true);
   await withSignalAcquisitionTransactionV1((queryable)=>promoteSignalAcquisitionPlanV1({
     queryable,workspace,actor,idempotencyKey:`promote-next-${suffix}`,
