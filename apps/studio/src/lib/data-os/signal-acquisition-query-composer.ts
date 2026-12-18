@@ -361,14 +361,16 @@ export async function loadSignalAcquisitionQueryDraftDetailV1(args:{
 }){
   await loadSignalAcquisitionPlanV1(args);
   const result=await args.queryable.query<{
-    query_version:number;query_text_private:string;status:string;origin_kind:string;
+    authored:boolean;query_version:number;query_text_private:string;status:string;origin_kind:string;
     generation_fallback_used:boolean|null;generation_fallback_reason:string|null;
     generation_model:string|null;generation_pipeline_version:string|null;generated_at:string|null;
     structured_terms:{include:string[];exclude:string[];aliases:string[]};cadence:string;
     default_period_start:string|null;default_period_end:string|null;timezone:string;
     review_status:"pending"|"approved"|"rejected";reviewed_at:string|null;
   }>(`
-    SELECT query.query_version,query.query_text_private,query.status,query.origin_kind,
+    SELECT (query.origin_kind='operator' AND query.origin_reference_id IS NULL AND query.carried_from_query_version_id IS NULL
+      AND query.created_by_user_id=$4::uuid) AS authored,
+      query.query_version,query.query_text_private,query.status,query.origin_kind,
       query.generation_fallback_used,query.generation_fallback_reason,query.generation_model,
       query.generation_pipeline_version,query.generated_at::text,query.structured_terms,
       query.cadence,query.default_period_start::text,query.default_period_end::text,query.timezone,
@@ -395,11 +397,11 @@ export async function loadSignalAcquisitionQueryDraftDetailV1(args:{
     ) carried_review ON true
     WHERE query.workspace_id=$1::uuid AND slot.slot_key=$2 AND query.query_version=$3
     ORDER BY query.created_at DESC LIMIT 1
-  `,[args.workspace.id,args.slotKey,args.queryVersion]);
+  `,[args.workspace.id,args.slotKey,args.queryVersion,args.actor.id]);
   const row=result.rows[0];
   if(!row)throw new SignalAcquisitionPlanError("query_version_not_found",404);
   return{slot_key:args.slotKey,query_version:row.query_version,query_text:row.query_text_private,
-    status:row.status,origin:row.origin_kind,
+    status:row.status,origin:row.origin_kind,authored:row.authored===true,
     generation_state:row.origin_kind==="engine-generated"
       ?row.generation_fallback_used?"generated_with_fallback":"generated":"generated",
     validation_summary:{fallback_used:row.generation_fallback_used===true,

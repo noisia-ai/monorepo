@@ -36,6 +36,7 @@
     "invalidGzip": "Check that this is a gzip-compressed CSV no larger than 2 GB after decompression.",
     "states": {
       "empty": "No search",
+      "approved": "Approved", "rejected": "Rejected",
       "ready": "Search ready",
       "running": "Collecting mentions",
       "data": "With mentions",

@@ -105,6 +105,7 @@ type QueryGenerationPreflight = {
 };
 
 type QueryDetail = {
+  authored?:boolean;
   slot_key:string;query_version:number;query_text:string;status:string;
   origin:"operator"|"legacy-query-pack"|"engine-generated";
   generation_state:"generated"|"generated_with_fallback";
@@ -617,7 +618,12 @@ export function AcquisitionPlanManager({
       await postJson(`/api/data-os/signal/${workspaceId}/acquisition-plan/slots/${encodeURIComponent(slot.slotKey)}/query-versions/${query.version}`,{
         decision:String(form.get("decision")??"approved"),evidence:String(form.get("evidence")??"")
       });
-      setDrawer(null);setQueryDetail(null);await loadState(true);router.refresh();
+      setDrawer(null);setQueryDetail(null);
+      const decision=form.get("decision")==="rejected"?"rejected" as const:"approved" as const;
+      setPlan(previous=>previous && {...previous,slots:previous.slots.map(item=>
+        item.slot_key!==slot.slotKey?item:{...item,query_versions:item.query_versions.map(candidate=>
+          candidate.version!==query.version?candidate:{...candidate,review:{...candidate.review,status:decision}})})});
+      await loadState(true);
     }catch(operationError){setError(message(operationError,t("errors.review")));}
     finally{setBusy(null);}
   };
@@ -885,7 +891,9 @@ export function AcquisitionPlanManager({
       const summary=importSummary?.slots.find(i=>i.slot_key===entry.slotKey);
       const source=activeConnectors.find(c=>c.source_key===version?.source_key);
       const count=summary?.included??capture?.records??0;
-      const status=searchState(!!version||!!capture?.query,capture,summary,count,!!entry.draft && !!activeQuery(entry.draft));
+      const draft=activeQuery(entry.draft);
+      const status=draft?.review && draft.review.status!=="pending"?draft.review.status
+        :searchState(!!version||!!capture?.query,capture,summary,count,!!draft);
       return {entry,version,capture,source,count,status};
     });
     const current=rows.find(r=>r.entry.slotKey===historySlot);
@@ -2161,6 +2169,7 @@ function QueryReview({
   onSubmit: (form: FormData) => void;
   t: ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>;
 }) {
+  const [decision,decide]=useState(detail.review.status==="rejected"?"rejected":"approved");
   const changed = detail.previous_query_text && detail.previous_query_text !== detail.query_text;
   return (
     <form
@@ -2240,21 +2249,21 @@ function QueryReview({
         <UiSelectField
           label={t("review.decision")}
           hint={t("review.decisionHelp")}
-          defaultValue={detail.review.status === "rejected" ? "rejected" : "approved"}
+          value={decision} onChange={decide}
           name="decision"
           options={[
             { value: "approved", label: t("review.actions.approve") },
             { value: "rejected", label: t("review.actions.reject") },
           ]}
         />
-        <UiLabeledInput
+        {(!detail.authored || decision!=="approved") && <UiLabeledInput
           label={t("fields.evidence")}
           hint={t("review.evidenceHelp")}
           maxLength={500}
           name="evidence"
           required
           rows={3}
-        />
+        />}
         {error ? <UiNotice tone="error">{error}</UiNotice> : null}
         <UiButton variant="primary" disabled={busy} type="submit">
           <CheckCircle aria-hidden size={15} />

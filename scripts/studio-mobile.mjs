@@ -200,6 +200,22 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       await panel.getByText("Ejemplo.csv").waitFor();
       await press(panel.getByRole("button",{name:"Versión 1"}));
       await capture("detail");
+      await page.keyboard.press("Escape");
+      await panel.waitFor({state:"hidden"});
+      await press(references.getByRole("button",{name:"Referencia Norte"}));
+      await panel.waitFor();
+      const review=panel.getByRole("button",{name:"Revisar",exact:true});
+      if(await review.count())await press(review);
+      else{
+        await page.keyboard.press("Escape");
+        await panel.waitFor({state:"hidden"});
+        await press(references.getByRole("button",{name:"Revisar",exact:true}));
+      }
+      const save=panel.getByRole("button",{name:"Guardar decisión"});
+      await save.waitFor();
+      assert.equal(await panel.locator("[name=evidence]").count(),0);
+      await press(save);
+      await references.getByText("Aprobada",{exact:true}).waitFor();
       await page.goto(origin+entry+"?spaces&team&english");
       assert.match(await main.getByRole("table",{name:"Reference brands"}).innerText(),/Referencia Norte/);
       for(const label of ["Set up searches","Suggest searches","Use searches"]){

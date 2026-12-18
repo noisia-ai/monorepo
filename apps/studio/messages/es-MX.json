@@ -36,6 +36,7 @@
     "invalidGzip": "Revisa que sea un CSV comprimido con gzip y que no supere 2 GB al descomprimirlo.",
     "states": {
       "empty": "Sin consulta",
+      "approved": "Aprobada", "rejected": "Rechazada",
       "ready": "Consulta lista",
       "running": "Trayendo menciones",
       "data": "Con menciones",

@@ -14,7 +14,7 @@ export const runtime="nodejs";
 export const dynamic="force-dynamic";
 const review=z.object({
   decision:z.enum(["approved","rejected"]),
-  evidence:z.string().trim().min(1).max(500)
+  evidence:z.string().trim().max(500).default("")
 }).strict();
 
 export async function GET(_request:Request,context:{params:Promise<{
