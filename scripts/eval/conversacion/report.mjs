@@ -1,18 +1,55 @@
-import { writeFileSync, mkdirSync, mkdtempSync, renameSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { lstatSync, readFileSync, unlinkSync, writeFileSync, mkdirSync, mkdtempSync, renameSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
+import { join, dirname, basename } from "node:path";
 import { budget, profiles } from "../conversaciones.mjs";
 import { agreement, status } from "./judge.mjs";
 
-export function directory() {
+export function directory(resume) {
   const base = fileURLToPath(new URL("../../../.data/codex/", import.meta.url));
   mkdirSync(base, { recursive: true, mode: 0o700 });
-  return mkdtempSync(join(base, "evaluacion-"));
+  const dir = resume ?? mkdtempSync(join(base, "evaluacion-"));
+  const stat = lstatSync(dir);
+  if (
+    dirname(dir) !== join(base, "..", "codex") ||
+    !/^evaluacion-[A-Za-z0-9]+$/u.test(basename(dir)) ||
+    !stat.isDirectory() ||
+    stat.mode & 0o077 ||
+    stat.uid !== process.getuid()
+  )
+    throw Error("invalid_directory");
+  const lock = join(dir, ".running");
+  writeFileSync(lock, String(process.pid), { flag: "wx", mode: 0o600 });
+  process.once("exit", () => unlinkSync(lock));
+  return dir;
+}
+
+export function previous(dir, real, max, info, rows) {
+  const path = join(dir, "privado.json");
+  const st = lstatSync(path);
+  if (!st.isFile() || st.mode & 0o077 || st.uid !== process.getuid()) throw Error("invalid_journal");
+  const saved = JSON.parse(readFileSync(path, "utf8"));
+  if (
+    saved.real !== real ||
+    saved.max !== max ||
+    saved.lock !== info.lock ||
+    saved.environment !== info.environment ||
+    !Array.isArray(saved.records) ||
+    !saved.records.length ||
+    !Array.isArray(saved.receipts) ||
+    saved.records.some(
+      (r, i) => r.id !== rows[i]?.id || r.profile !== rows[i]?.profile || !r.votes || (r.complete && !r.packet),
+    ) ||
+    saved.receipts.some((e) => !saved.records.some((r) => r.id === e.id && r.profile === e.profile))
+  )
+    throw Error("invalid_journal");
+  return saved;
 }
 export function write(dir, file, data) {
   const target = join(dir, file);
-  writeFileSync(target + ".tmp", typeof data === "string" ? data : JSON.stringify(data, null, 2), { mode: 0o600 });
-  renameSync(target + ".tmp", target);
+  const tmp = target + "." + randomUUID();
+  writeFileSync(tmp, typeof data === "string" ? data : JSON.stringify(data, null, 2), { mode: 0o600, flag: "wx" });
+  renameSync(tmp, target);
 }
 const esc = (value) =>
   String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -27,6 +64,9 @@ export function report(records, book, info) {
     profile,
     status: status({ complete, matches, votes }),
     reason,
+    excessMicroUSD: book.entries
+      .filter((e) => e.id === id)
+      .reduce((n, e) => n + Math.max(0, (e.actual ?? 0) - e.reserved), 0),
     matches,
     votes,
     packet,
@@ -45,6 +85,7 @@ export function report(records, book, info) {
       const expected = Math.round(planned.nominalUSD * 1e6);
       return {
         profile,
+        cases: rows.length,
         ...agreement(records.filter((r) => r.profile === profile)),
         ...cost,
         plannedMicroUSD: expected,
@@ -60,10 +101,10 @@ export function report(records, book, info) {
   h1,h2{line-height:1.15}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:.6rem;border-bottom:1px solid #ddd}
   section{overflow:auto}summary{cursor:pointer;font-weight:600;padding:1rem 0}details{border-top:1px solid #bbb}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f7f7;padding:1rem}</style>
   <h1>Evaluación de conversaciones</h1><h2>${book.real ? "Sesiones reales" : "Simulación · sin valoración lingüística"}</h2>
-  <p>USD ${usd(data.actualMicroUSD)} registrados · USD ${usd(data.uncertainMicroUSD)} sin conciliar · tope USD ${usd(book.max)}. ${esc(data.stop ?? "")}</p>
+  <p>USD ${usd(data.actualMicroUSD)} registrados · USD ${usd(data.excessMicroUSD)} sobre las reservas · USD ${usd(data.uncertainMicroUSD)} sin conciliar · tope USD ${usd(book.max)}. ${esc(data.stop ?? "")}</p>
   <p>${book.real ? "Gasto real" : "Consumo ficticio"} por perfil y caso. Δ mide la diferencia media absoluta entre los dos jueces. Las cinco notas corresponden a fidelidad, pertinencia, claridad, método y permisos.</p>
   <section><table><tr><th>Perfil</th><th>Pasan</th><th>Fallan</th><th>Incompletas</th><th>Δ</th><th>Desacuerdos críticos</th><th>USD</th><th>Juez A / B</th></tr>
-  ${data.profiles.map((p) => `<tr><td>${p.profile}</td><td>${p.aprobadas}/10</td><td>${p.fallidas}</td><td>${p.incompletas}</td><td>${p.diferenciaMedia ?? "—"}</td><td>${p.desacuerdosCríticos.join(", ") || "—"}</td><td>${usd(p.actualMicroUSD + p.simulatedMicroUSD)}</td><td>${usd(p.byKind.A)} / ${usd(p.byKind.B)}</td></tr>`).join("")}</table></section>
+  ${data.profiles.map((p) => `<tr><td>${p.profile}</td><td>${p.aprobadas}/${p.cases}</td><td>${p.fallidas}</td><td>${p.incompletas}</td><td>${p.diferenciaMedia ?? "—"}</td><td>${p.desacuerdosCríticos.join(", ") || "—"}</td><td>${usd(p.actualMicroUSD + p.simulatedMicroUSD)}</td><td>${usd(p.byKind.A)} / ${usd(p.byKind.B)}</td></tr>`).join("")}</table></section>
   ${results
     .map(
       (r) => `<details><summary>${r.id} · ${r.status} · USD ${usd(r.microUSD)}</summary>

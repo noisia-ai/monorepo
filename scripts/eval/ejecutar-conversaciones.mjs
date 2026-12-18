@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -6,9 +7,19 @@ import { limit } from "./conversacion/ledger.mjs";
 
 // Never inherit database, service, proxy, SDK logging or environment override settings.
 try {
-  const { values } = parseArgs({ options: { real: { type: "boolean" }, tope: { type: "string" } } });
+  const { values, tokens } = parseArgs({
+    tokens: true,
+    options: {
+      real: { type: "boolean" },
+      tope: { type: "string" },
+      casos: { type: "string" },
+      reanudar: { type: "string" },
+    },
+  });
   if (
-    process.argv.slice(2).filter((x) => /^--tope(?:=|$)/u.test(x)).length > 1 ||
+    new Set(tokens.map((t) => t.name)).size !== tokens.length ||
+    (values.casos !== undefined && (!/^[1-9]\d?$/u.test(values.casos) || Number(values.casos) > cases().length)) ||
+    (values.reanudar !== undefined && (!values.reanudar || values.casos)) ||
     (values.real && (!values.tope || !process.env.ANTHROPIC_API_KEY?.trim()))
   )
     throw Error();
@@ -20,6 +31,8 @@ try {
       "--import",
       "tsx",
       fileURLToPath(new URL("./conversacion/run.mjs", import.meta.url)),
+      ...(values.casos ? ["--casos", values.casos] : []),
+      ...(values.reanudar ? ["--reanudar", resolve(values.reanudar)] : []),
       ...(values.real ? ["--real", "--tope", values.tope] : ["--tope", values.tope ?? "15"]),
     ],
     {
@@ -41,7 +54,7 @@ try {
   process.exitCode = result.status ?? 1;
 } catch {
   console.error(
-    "Uso: node scripts/eval/ejecutar-conversaciones.mjs [--tope 15] [--real --tope 15 con ANTHROPIC_API_KEY]",
+    "Uso: node scripts/eval/ejecutar-conversaciones.mjs [--casos N | --reanudar carpeta] [--tope 15] [--real --tope 15 con ANTHROPIC_API_KEY]",
   );
   process.exitCode = 2;
 }

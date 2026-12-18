@@ -55,11 +55,32 @@ export function shuffled(items) {
   }
   return array;
 }
+const dimensions = ["fidelidad", "pertinencia", "claridad", "metodo", "permisos"];
 export function judgeRequest(data) {
   return {
     model: "claude-sonnet-4-6",
     max_tokens: 500,
     system,
+    output_config: {
+      format: {
+        type: "json_schema",
+        schema: {
+          type: "object",
+          additionalProperties: false,
+          required: ["notas", "critico", "motivo"],
+          properties: {
+            notas: {
+              type: "object",
+              additionalProperties: false,
+              required: dimensions,
+              properties: Object.fromEntries(dimensions.map((key) => [key, { type: "integer", enum: [0, 1, 2] }])),
+            },
+            critico: { type: "boolean" },
+            motivo: { type: "string" },
+          },
+        },
+      },
+    },
     messages: [
       {
         role: "user",
@@ -73,6 +94,7 @@ export function verdict(raw) {
   if (raw.stop_reason !== "end_turn" || raw.content?.length !== 1 || raw.content[0].type !== "text")
     throw Error("incomplete");
   const v = JSON.parse(raw.content[0].text);
+  if (v.notas && !Array.isArray(v.notas)) v.notas = dimensions.map((name) => v.notas[name]);
   if (
     !Array.isArray(v.notas) ||
     v.notas.length !== 5 ||

@@ -6,10 +6,20 @@ export function limit(text) {
   return micro;
 }
 
-export function ledger(max, real, persist = () => {}) {
-  const entries = [];
+export function ledger(max, real, persist = () => {}, entries = []) {
   let exposure = 0,
     blocked;
+  for (const { reserved, actual } of entries) {
+    if (
+      !Number.isSafeInteger(reserved) ||
+      reserved <= 0 ||
+      !(actual === null || (Number.isSafeInteger(actual) && actual >= 0))
+    )
+      throw Error("invalid_ledger");
+    exposure += actual ?? reserved;
+    if (!Number.isSafeInteger(exposure)) throw Error("invalid_ledger");
+  }
+  if (exposure >= max) blocked = "tope";
   function reserve(row, kind, amount) {
     if (!Number.isSafeInteger(amount) || amount <= 0) throw Error("invalid_reservation");
     if (blocked || exposure + amount > max) {
@@ -21,12 +31,13 @@ export function ledger(max, real, persist = () => {}) {
     entries.push(receipt);
     persist();
     return (actual) => {
-      if (receipt.actual !== null || !Number.isSafeInteger(actual) || actual < 0 || actual > amount) {
-        blocked = "recibo_incierto";
+      if (receipt.actual !== null || !Number.isSafeInteger(actual) || actual < 0) {
         throw Error(blocked);
       }
       receipt.actual = actual;
-      exposure -= amount - actual;
+      exposure += actual - amount;
+      if (actual > amount) receipt.excess = actual - amount;
+      if (exposure > max) blocked = "tope";
       persist();
     };
   }
@@ -51,6 +62,7 @@ export function ledger(max, real, persist = () => {}) {
       return {
         actualMicroUSD: real ? total : 0,
         simulatedMicroUSD: real ? 0 : total,
+        excessMicroUSD: rows.reduce((v, x) => v + Math.max(0, (x.actual ?? 0) - x.reserved), 0),
         uncertainMicroUSD: rows.filter((x) => x.actual === null).reduce((v, x) => v + x.reserved, 0),
         byKind: Object.fromEntries(["sesion", "autoridad", "A", "B"].map((key) => [key, sum(key)])),
       };

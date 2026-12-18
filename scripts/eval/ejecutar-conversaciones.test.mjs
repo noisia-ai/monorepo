@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync, rmSync, statSync } from "node:fs";
+import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, basename, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agreement, anonymize, judgeRequest, packet, shuffled, status, verdict } from "./conversacion/judge.mjs";
@@ -148,4 +148,45 @@ test("provider adapter freezes versions, rejects network access and reconciles f
     },
   );
   assert.equal(result.status, 0, result.stderr);
+});
+
+test("a pilot judges each session before reserving the next and keeps verdicts after a global stop", (t) => {
+  const result = cli(["--casos", "3", "--tope", "0.18"]);
+  assert.equal(result.status, 1);
+  const { data, journal } = files(t, result);
+  assert.equal(data.results.length, 3);
+  assert.equal(data.results[0].status, "aprobada");
+  assert.equal(data.stop, "tope");
+  assert.deepEqual(journal.receipts.map((e) => e.kind).sort(), ["A", "B", "sesion"]);
+  for (const n of ["0", "-1", "1.2", "61"]) assert.equal(cli(["--casos", n]).status, 2);
+});
+
+test("resume fills only missing votes using the original holds and never opens a session", (t) => {
+  const run = cli(["--casos", "2"]);
+  assert.equal(run.status, 0);
+  const { journal } = files(t, run);
+  const dir = run.stdout.split("\n")[0];
+  delete journal.records[0].votes.A;
+  journal.records[0].reason = "juicio_incompleto";
+  journal.receipts = journal.receipts.filter((e) => e.id !== journal.records[0].id || e.kind !== "A");
+  writeFileSync(join(dir, "privado.json"), JSON.stringify(journal));
+  const resume = ["--reanudar", dir];
+  assert.equal(cli([...resume, "--tope", "16"]).status, 2);
+  assert.equal(cli([...resume, "--casos", "2"]).status, 2);
+  writeFileSync(join(dir, ".running"), "locked", { mode: 0o600 });
+  assert.equal(cli(resume).status, 2);
+  rmSync(join(dir, ".running"));
+  for (let i = 0; i < 2; i++) {
+    const resumed = cli(resume);
+    assert.equal(resumed.status, 0, resumed.stderr);
+    const restored = JSON.parse(readFileSync(join(dir, "privado.json"), "utf8"));
+    assert.deepEqual(
+      restored.records.map((r) => r.session),
+      journal.records.map((r) => r.session),
+    );
+    assert.equal(restored.receipts.length, journal.receipts.length + 1);
+    assert.equal(restored.receipts.at(-1).kind, "A");
+    assert.equal(restored.records[0].votes.A.total, 10);
+    assert.equal(restored.records[0].reason, undefined);
+  }
 });
