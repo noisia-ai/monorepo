@@ -203,6 +203,14 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       const panel=page.getByRole("dialog");
       await panel.getByText("Ejemplo.csv").waitFor();
       await press(panel.getByRole("button",{name:"Versión 1"}));
+      const literal=panel.locator("[data-literal]").last();
+      await literal.waitFor({state:"attached"});
+      assert.ok(!await literal.isVisible());
+      await press(literal.locator("xpath=ancestor::details[1]/summary"));
+      assert.deepEqual(await literal.evaluate(el=>{
+        const style=getComputedStyle(el);
+        return [style.fontVariantLigatures,style.fontFamily.includes("monospace")];
+      }),["none",true]);
       await capture("detail");
       await page.goto(origin+entry+"?spaces&team&english");
       assert.match(await main.getByRole("table",{name:"Reference brands"}).innerText(),/Referencia Norte/);

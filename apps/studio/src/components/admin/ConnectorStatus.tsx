@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
+import {UiMessage} from "../ui/UiFeedback";
 import { UiSheet, UiSection, UiProperties, UiProperty, UiStack, UiDisclosure } from "../ui/UiSheet";
 import { Button as UiButton } from "../ui/primitives/button";
 import { UiNotice } from "../ui/UiFeedback";
@@ -16,6 +17,7 @@ export type Slot={
 export function ConnectorStatus({workspace,children}:{workspace:string;
   children?:(slots:Slot[],details:(s:Slot)=>React.ReactNode,prepared:boolean)=>React.ReactNode}) {
   const t=useTranslations("ConnectorStatus");
+  const spaces=useTranslations("SearchSpaces");
   const locale=useLocale();
   const date=new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"});
   const [slots,setSlots]=useState<Slot[]|null>(null);
@@ -67,7 +69,7 @@ export function ConnectorStatus({workspace,children}:{workspace:string;
           <UiProperties>
             <UiProperty label={t("query",{version:s.version})} action={<UiButton variant="secondary"
               onClick={()=>navigator.clipboard.writeText(s.query).then(()=>setNotice("copied"),()=>setNotice("error"))}>{t("copy")}</UiButton>}>
-              {s.query}
+              <UiDisclosure title={spaces("query")}><UiMessage literal>{s.query}</UiMessage></UiDisclosure>
             </UiProperty>
             {s.status==="upload"?<UiProperty label={t("next")}>{s.coverage===false?t("project"):t("upload")}</UiProperty>:null}
             {s.delivered!==null?<UiProperty label={t("receipt")}>{t("usage",{deliveries:s.delivered})}</UiProperty>:null}

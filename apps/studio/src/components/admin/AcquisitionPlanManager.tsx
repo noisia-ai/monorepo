@@ -889,7 +889,7 @@ export function AcquisitionPlanManager({
       if(status==="upload"||status==="failed")return <UiLinkButton href={searchLinks.imports+"?slot="+encodeURIComponent(entry.slotKey)}>{spaces("uploadFile")}</UiLinkButton>;
       return <UiButton variant="quiet" onClick={()=>openHistory(entry)}>{spaces("view")}</UiButton>;
     };
-    const date=(s:string)=>new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeZone:timezone}).format(new Date(s));
+    const date=(s:string)=>searchDate(s,locale,timezone);
     return <UiStack>
       <UiSheet><UiSection title={spaces("purpose")} description={spaces("summary",{
         total:rows.length,withData:rows.filter(r=>r.count>0).length,running:rows.filter(r=>r.status==="running").length,
@@ -949,7 +949,7 @@ export function AcquisitionPlanManager({
           {current.capture?details(current.capture):null}
           <UiChipRow>{[...new Set([...(current.entry.draft?.query_versions??[]),...(current.entry.current?.query_versions??[])].map(v=>v.version))].map(version=>
             <UiButton key={version} onClick={()=>void viewQuery(current.entry.slotKey,version)}>{spaces("version",{version})}</UiButton>)}</UiChipRow>
-          {preview?.slot===historySlot?<UiStack>{preview.failed?spaces("error"):preview.text??<UiSkeleton/>}
+          {preview?.slot===historySlot?<UiStack>{preview.failed?spaces("error"):preview.text?<UiDisclosure title={spaces("query")}><UiMessage literal>{preview.text}</UiMessage></UiDisclosure>:<UiSkeleton/>}
             {preview.text?<CopySearch text={preview.text}/>:null}</UiStack>:null}
           <UiButton variant="quiet" onClick={()=>void openQuery(current.entry)}>{spaces("write")}</UiButton>
           {historyLoading?<UiSkeleton/>:null}
@@ -966,7 +966,7 @@ export function AcquisitionPlanManager({
     slot.slotKey === preview.slot && (slot.draft ?? slot.current)?.desired_state !== "retired"
     && (activeQuery(slot.draft) ?? activeQuery(slot.current))?.version === preview.version);
   const searchPreview = inspected && preview && (preview.failed ? <UiNotice tone="error">{t("errors.queryDetail")}</UiNotice>
-    : preview.text !== undefined ? <UiMessage>{preview.text}</UiMessage> : <AcquisitionSkeleton compact />);
+    : preview.text !== undefined ? <UiDisclosure title={spaces("query")}><UiMessage literal>{preview.text}</UiMessage></UiDisclosure> : <AcquisitionSkeleton compact />);
   const currentSlots=slotViews.filter((slot)=>slot.current?.desired_state==="active").length;
   const draftSlots=slotViews.filter((slot)=>slot.draft?.desired_state==="active").length;
   const configuredSlots=slotViews.filter((slot)=>activeQuery(slot.draft??slot.current)).length;
@@ -2210,11 +2210,11 @@ function QueryReview({
               {t("actions.advancedEdit")}
             </UiButton>
           </header>
-          <UiMessage>{detail.query_text}</UiMessage>
+          <UiDisclosure title={t("review.version",{version:detail.query_version})}><UiMessage literal>{detail.query_text}</UiMessage></UiDisclosure>
         </section>
         {changed ? (
           <UiDisclosure title={t("review.comparePrevious")}>
-            <UiMessage>{detail.previous_query_text ?? ""}</UiMessage>
+            <UiMessage literal>{detail.previous_query_text ?? ""}</UiMessage>
           </UiDisclosure>
         ) : null}
         <UiStack>
@@ -2740,6 +2740,12 @@ function mergeHistory(current: ImportItem[] | null, next: ImportItem[]) {
 function replaceImport(current:ImportItem[]|null,next:ImportItem){
   if(!current)return [next];const found=current.some((item)=>item.id===next.id);
   return found?current.map((item)=>item.id===next.id?next:item):[next,...current];
+}
+
+/** A calendar date has no UTC offset. Only instants follow the workspace zone. */
+export function searchDate(value:string,locale:string,zone:string){
+  const timeZone=/^\d{4}-\d{2}-\d{2}$/u.test(value)?"UTC":zone;
+  return new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeZone}).format(new Date(value));
 }
 
 export function searchState(hasQuery:boolean,capture:Pick<Capture,"status"|"quote">|undefined,summary:Partial<ImportSummaryCounts>|undefined,count:number,draft:boolean){

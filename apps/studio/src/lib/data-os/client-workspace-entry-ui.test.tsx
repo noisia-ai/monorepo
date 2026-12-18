@@ -9,7 +9,7 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { ClientBrandWorkspaceList } from "../../components/brands/ClientBrandWorkspaceList";
 import { ClientBrandWorkspaceData } from "../../components/brands/ClientBrandWorkspaceData";
 import { TopicsManager } from "../../components/brands/TopicsManager";
-import { searchState, AcquisitionPlanManager, AcquisitionBriefForm } from "../../components/admin/AcquisitionPlanManager";
+import { searchDate, searchState, AcquisitionPlanManager, AcquisitionBriefForm } from "../../components/admin/AcquisitionPlanManager";
 import type { ClientBrandWorkspaceEntryV1 } from "./workspace-management-entry";
 import type { SignalTopicsManagementProductV1 } from "./signal-topics-management";
 Object.assign(globalThis, { React });
@@ -141,4 +141,12 @@ test("a search space has one status even if earlier imports succeeded",()=>{
   assert.equal(searchState(true,undefined,undefined,15,false),"data");
   for(const [status,expected] of [["queued","running"],["failed","failed"],["paused_budget","paused"]] as const)
     assert.equal(searchState(true,{status,quote:null},undefined,15,false),expected);
+});
+
+test("search calendar dates survive both offsets while timestamps still use local time",()=>{
+  for(const zone of ["America/Mexico_City","Asia/Tokyo"]){
+    assert.equal(searchDate("2025-12-01","en-US",zone),"Dec 1, 2025");
+    assert.equal(searchDate("2026-11-30","en-US",zone),"Nov 30, 2026");
+  }
+  assert.equal(searchDate("2025-12-01T00:00:00Z","en-US","America/Mexico_City"),"Nov 30, 2025");
 });

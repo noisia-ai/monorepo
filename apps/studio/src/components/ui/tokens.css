@@ -105,6 +105,7 @@
   --ui-font-regular: 400;
   --ui-font-medium: 400;
   --ui-font-bold: 700;
+  --ui-font-literal: ui-monospace, monospace;
   --ui-font-semibold: 700;
   --ui-text-xs: 12px;
   --ui-text-sm: 14px;
