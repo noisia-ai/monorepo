@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { UiLinkButton, UiButton } from "../ui/UiButton";
-import { UiDisclosure, UiFormGrid, UiStack, UiSheet, UiSection } from "../ui/UiSheet";
+import { UiProperty,UiProperties,UiDisclosure, UiFormGrid, UiStack, UiSheet, UiSection } from "../ui/UiSheet";
 import { UiSkeleton } from "../ui/UiEmpty";
 import { UiNotice } from "../ui/UiFeedback";
 import { UiChipRow } from "../ui/UiTag";
@@ -47,6 +47,7 @@ function ScopedImportManager({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [draftSource,setDraftSource]=useState<string|null>(null);
   const [addingSource, setAddingSource] = useState(false);
   const [revision, setRevision] = useState(0);
   const [configurationRequest, setConfigurationRequest] = useState(0);
@@ -64,6 +65,7 @@ function ScopedImportManager({
     reader.current?.abort();
     writer.current?.abort();
     setSetup(null);
+    setDraftSource(null);
     setAddingSource(false);
     setCategory("");
     setBusy(false);
@@ -98,6 +100,23 @@ function ScopedImportManager({
         next.import_url !== `/api/data-os/signal/${workspaceId}/acquisition-plan/imports`
       )
         throw new Error();
+      // Match the single draft connector the setup service can reuse. Never
+      // pick an arbitrary source or submit its key as authority.
+      let existing:string|null=null;
+      if(!next.sources.length && (next.plan_state==="draft" || next.plan_state==="ready")){
+        const response=await fetch(`/api/data-os/signal/${workspaceId}/sources`,{cache:"no-store",signal:controller.signal});
+        if(!alive.current || controller.signal.aborted || ticket!==epoch.current)return;
+        if([401,403,404].includes(response.status)){clearAccess();return;}
+        if(!response.ok)throw Error();
+        const payload=await response.json();
+        if(!alive.current || controller.signal.aborted || ticket!==epoch.current)return;
+        if(payload.workspace_id!==workspaceId || !Array.isArray(payload.sources))throw Error();
+        const manual=payload.sources.filter((row:Record<string,unknown>)=>
+          row.source_contract_version==="signal-data-source-connector-v1" && row.provider==="sentione"
+          && row.connection_method==="manual-csv" && row.status==="active");
+        if(manual.length===1 && typeof manual[0].name==="string")existing=manual[0].name.trim();
+      }
+      setDraftSource(existing);
       denied.current = false;
       setSetup(next);
       setCategory(next.category_name ?? next.category_name_suggested ?? "");
@@ -130,7 +149,7 @@ function ScopedImportManager({
     const body = JSON.stringify({
       contract_version: "signal-workspace-manual-import-setup-v1",
       provider: "sentione",
-      source_name: String(form.get("source_name") ?? "").trim(),
+      source_name: (!addingSource && draftSource) || String(form.get("source_name") ?? "").trim(),
       category_name: category.trim(),
       // The permissions are the organization's by default; only the date to keep the data until is asked, and it is optional.
       rights: {
@@ -209,7 +228,9 @@ function ScopedImportManager({
               <UiStack>
                 <p>{t("format")}</p>
                 <UiFormGrid>
-                  <UiField label={t("source")} htmlFor="import-source" required hint={t("sourceHelp")}>
+                  {draftSource && !addingSource
+                    ? <UiProperties><UiProperty label={t("source")}>{draftSource}</UiProperty></UiProperties>
+                    : <UiField label={t("source")} htmlFor="import-source" required hint={t("sourceHelp")}>
                     <UiTextInput
                       id="import-source"
                       disabled={busy}
@@ -219,7 +240,7 @@ function ScopedImportManager({
                       maxLength={160}
                       defaultValue={t("sourceDefault")}
                     />
-                  </UiField>
+                  </UiField>}
                   <UiField label={t("category")} htmlFor="import-category" required hint={t("categoryHelp")}>
                     <UiTextInput
                       id="import-category"

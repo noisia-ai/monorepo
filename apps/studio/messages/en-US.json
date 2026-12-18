@@ -1,6 +1,8 @@
 {
   "SearchSpaces": {
-  "prepared": "Prepared by the assistant after brief approval · {date}",
+    "objective": "Find conversations about {brand}",
+    "suggestedPurpose": "Learn what people say about the brand, its category and its competitors.",
+    "prepared": "Prepared by the assistant after brief approval · {date}",
     "purpose": "What we look for and what is still missing",
     "summary": "{total} spaces · {withData} with mentions · {running} collecting · {waiting} waiting for files",
     "since": "In use since {date}",
@@ -32,9 +34,11 @@
     "version": "Version {version}",
     "pages": "{count} pages",
     "files": "Recent files",
-    "drop": "Drop one CSV here or select a file",
+    "drop": "Drop a .csv or .csv.gz here or select a file",
+    "invalidGzip": "Check that this is a gzip-compressed CSV no larger than 2 GB after decompression.",
     "states": {
       "empty": "No search",
+      "approved": "Approved", "rejected": "Rejected",
       "ready": "Search ready",
       "running": "Collecting mentions",
       "data": "With mentions",
@@ -882,7 +886,7 @@
       "eyebrow": "Traceability",
       "title": "How this study will be stored",
       "summary": "View the technical record and data provenance.",
-      "copy": "The objective, sources, and context are stored as governed records connected to their provenance. This section exposes the operator-level technical detail.",
+      "copy": "The sources, goals and context are saved with the history of each change.",
       "objective": "Objective",
       "brief": "Brief",
       "context": "Context",
@@ -897,11 +901,11 @@
       "eyebrow": "Analysis plan",
       "title": "Analysis this study will produce",
       "pulseTitle": "Signal Pulse configuration",
-      "contractEyebrow": "Governed method",
+      "contractEyebrow": "Approved method",
       "contractTitle": "Triggers & Barriers",
       "contractCopy": "This study connects brand context, sources, and evidence through one approved method. New mentions enrich the same workspace; they do not create another product or page.",
       "methodologyCount": "active method",
-      "governed": "Governed",
+      "governed": "Reviewed",
       "productionPath": "Active method",
       "selected": "Selected",
       "add": "Add",
@@ -1215,7 +1219,7 @@
         "status": "Workspace ready",
         "eyebrow": "First setup",
         "title": "Connect a source to start listening.",
-        "body": "Accepted mentions will live once in this workspace. The same governed population can then power Monitoring, Mentions, Topics and Narratives, and strategic studies.",
+        "body": "Each mention is saved once. Monitoring and studies can use the same conversations.",
         "action": "Configure brand data",
         "firstTitle": "Register a source",
         "firstBody": "Upload a CSV or connect a source directly to the brand.",
@@ -1290,7 +1294,7 @@
     },
     "triggersBarriers": {
       "status": "Published analysis",
-      "subtitle": "See what moves decisions, what creates friction, and the governed evidence behind each finding.",
+      "subtitle": "See what drives decisions, what gets in the way and the evidence for each finding.",
     "publishedCut": "Published cut",
     "releaseScope": "Version coverage: {start} – {end}",
     "periodStatus": {
@@ -1302,7 +1306,7 @@
     },
       "dataScope": {
         "eyebrow": "Published study data",
-        "body": "This view uses the governed Triggers & Barriers cut for this brand. The period can narrow published evidence without changing the version conclusions.",
+        "body": "Changing the dates filters the evidence from this brand’s published study. The conclusions stay the same.",
         "mentions": "Coded mentions",
         "coverage": "Published coverage",
         "open": "Open mentions"
@@ -1394,7 +1398,7 @@
         "successSignal": "Success signal",
         "moreActions": "{count, plural, one {# additional linked action} other {# additional linked actions}}",
         "noActionTitle": "No linked action in this version",
-        "noActionBody": "The finding remains valid, but the governed analysis did not attach an execution card. No recommendation is inferred in the interface."
+        "noActionBody": "The study includes this finding without a recommended action."
       },
       "action": {
         "teams": {
@@ -1458,7 +1462,7 @@
       "explanation": "A coded mention contributes to finding frequency. Only reviewed citations become evidence links; each link opens one source publication in Mentions."
     },
       "preview": {
-        "eyebrow": "Governed evidence",
+        "eyebrow": "Evidence",
         "title": "Five-mention preview",
         "count": "{count, plural, one {# mention} other {# mentions}}",
         "viewMention": "View enriched mention",
@@ -1512,7 +1516,7 @@
       },
       "codedCoverage": {
         "title": "Coded coverage",
-        "body": "Share of distinct source mentions in the selected period that were assigned to at least one governed finding.",
+        "body": "Percentage of distinct mentions linked to a finding in this period.",
         "reading": "Calculation: coded mentions ÷ published mentions × 100. Use it to judge how much of the period can support the decision field."
       },
       "evidenceCoverage": {
@@ -1538,7 +1542,7 @@
         "decisionField": {
           "title": "How to read the Decision field",
           "body": "Each bubble is a finding. Columns show which part of the decision it affects; rows show how much control the brand has. Green moves people forward and red holds them back.",
-          "reading": "Area is proportional to coded mentions and bubbles are ordered from highest to lowest volume within each quadrant. Governed priority is shown separately."
+          "reading": "Larger bubbles represent more mentions. Each quadrant is sorted by volume. Priority appears separately."
         },
         "denominator": {
           "title": "What frequency means",
@@ -1564,7 +1568,7 @@
         },
         "ranking": {
           "title": "Priority findings",
-          "body": "Active findings ordered by the governed composite priority score, with coded mentions used only as a tie-breaker.",
+          "body": "Findings are sorted by priority. Ties are broken by the number of mentions.",
           "reading": "The score combines the study's reviewed decision dimensions. Selecting a row updates the same brief, reading, and evidence."
         },
       "layerMix": {
@@ -1575,7 +1579,7 @@
         "findingIndex": {
           "title": "Finding index",
           "body": "The version finding list, restricted to findings with observed presence in the selected period.",
-          "reading": "Choose one finding to keep its reading and governed evidence synchronized."
+          "reading": "Select a finding to see the evidence behind it."
         },
         "frequency": {
           "title": "Coded mentions",
@@ -1584,7 +1588,7 @@
         },
         "priority": {
           "title": "Priority",
-          "body": "Governed composite score combining decision relevance, ability to act, and support for the finding.",
+          "body": "Priority reflects the impact on the decision, what you can do and the strength of the evidence.",
           "reading": "It orders the findings list. Mention volume is shown separately and only breaks ties between equal scores."
         },
         "findingEvidence": {
@@ -1599,7 +1603,7 @@
         },
         "confidence": {
           "title": "Confidence",
-          "body": "Governed confidence assigned to the published finding during review.",
+          "body": "Confidence assigned when the finding was reviewed.",
           "reading": "Confidence qualifies the interpretation; it is not recalculated by the date filter."
         },
       "presence": {
@@ -1608,7 +1612,7 @@
         "reading": "The monthly points sum to the finding's coded-mention count for the window; evidence links are a reviewed subset and can be fewer."
         },
       "evidencePreview": {
-          "title": "Governed evidence preview",
+          "title": "Evidence preview",
           "body": "The first five stable citations for the selected finding and period.",
         "reading": "Open the drawer for cursor-paginated evidence or open a mention for its enriched record."
       },
@@ -1738,18 +1742,18 @@
         "error": "Could not complete the Topics & Narratives investigation.",
         "emptyTitle": "Insights from Topics & Narratives",
         "emptyBody": "Uses up to {limit, number} mentions and the approved context.",
-        "loadingBody": "Loading the latest governed investigation.",
+        "loadingBody": "Loading the latest research…",
         "pendingBody": "Claude is reading {analyzed, number} of {population, number} eligible mentions, approved internal context and bounded external sources.",
         "publicEmpty": "No findings have been published yet.",
         "noFindings": "The investigation read {analyzed, number} mentions but found no non-obvious pattern with enough evidence to publish.",
         "sampleMeta": "{analyzed, number} of {population, number} mentions analyzed",
-        "chartAria": "Governed term evidence for {title}"
+        "chartAria": "Evidence for {title}"
       },
       "kpis": {
         "coverage": "Classified coverage",
         "coverageSecondary": "{classified, number} of {included, number} included mentions",
         "activeTerms": "Active terms",
-        "profileVersion": "Governed profile v{version}",
+        "profileVersion": "Profile v{version}",
         "assertions": "Tag assertions",
         "assertionsSecondary": "Approved topic or narrative links",
         "pending": "Pending mentions",
@@ -1867,7 +1871,7 @@
         },
         "terms": {
           "title": "Active terms",
-          "body": "The approved terms from the active governed profile that appear at least once in the selected view.",
+          "body": "Approved terms that appear in this view.",
           "reading": "A larger count means more variety, not necessarily a better or worse result."
         },
         "assertions": {
@@ -1877,7 +1881,7 @@
         },
         "pending": {
           "title": "Pending mentions",
-          "body": "Included mentions whose classification is still processing or waiting for governed review.",
+          "body": "Mentions still being classified or awaiting review.",
           "reading": "They are not silently treated as unclassified and do not enter client-safe term counts until approved."
         },
         "topic": {
@@ -1897,7 +1901,7 @@
         },
         "interpretation": {
           "title": "How to read the term",
-          "body": "Combines its governed definition, period relevance, sentiment mix, evolution and source evidence.",
+          "body": "See the definition, relevance, sentiment, changes over time and supporting mentions.",
           "reading": "It does not automatically assign an owner or turn the term into a risk. Use tone and evidence to decide whether brand, product, experience or service should act."
         },
         "supportingMentions": {
@@ -1943,7 +1947,7 @@
         "excerpt": "Mention excerpt"
       },
       "title": "Mentions",
-      "subtitle": "Explore the approved conversation behind {brand}, with its governed context attached.",
+      "subtitle": "Explore what people say about {brand} in context.",
       "summary": "{count, number} mentions in this view",
       "views": { "all": "All mentions" },
       "search": {
@@ -2085,7 +2089,7 @@
         },
         "enrichment": {
           "title": "What enriched context is",
-          "body": "Approved topics, narratives, entities and other governed tags attached to the mention so it can be grouped and traced beyond keyword matching.",
+          "body": "Topics, narratives and other labels that group similar mentions.",
           "process": "Populated by Data OS enrichment and human review. It can update independently from the T&B analysis."
         },
         "attributes": {
@@ -2122,7 +2126,7 @@
       "apply": "Apply filters",
       "loading": "Loading available filters",
       "facetsError": "Available filters could not be loaded.",
-      "noFacets": "There are no governed dimensions available for this period.",
+      "noFacets": "There are no categories to compare for these dates.",
       "dimensions": {
         "platform": "Platform",
         "sentiment": "Sentiment",
@@ -2442,7 +2446,7 @@
       "topics": {
         "eyebrow": "What is behind it",
         "title": "Active topics and narratives",
-        "empty": "No governed topics are available for this period yet.",
+        "empty": "There are no topics for these dates yet.",
         "columnName": "Topic / narrative",
         "original": "Original name",
         "columnType": "Type",
@@ -2714,7 +2718,7 @@
     "loading": {
       "index": { "eyebrow": "Operations", "title": "Dashboard", "subtitle": "Prioritized work across workspace-owned data and reports." },
       "brands": { "eyebrow": "Workspace administration", "title": "Brands", "subtitle": "Operational state of brand workspaces." },
-      "brandWorkspace": { "eyebrow": "Brand", "title": "Brand workspace", "subtitle": "Updating this view with governed workspace data." },
+      "brandWorkspace": { "eyebrow": "Brand", "title": "Brand workspace", "subtitle": "Updating this view…" },
       "brandForm": { "eyebrow": "Brand workspace", "title": "Brand profile", "subtitle": "Loading brand identity, relationships, and knowledge." },
       "data": { "eyebrow": "Operations", "title": "Data", "subtitle": "Source coverage, freshness, and quality by brand." },
       "reports": { "eyebrow": "Operations", "title": "Reports", "subtitle": "Strategic versions and pending reviews by brand." },
@@ -2727,7 +2731,7 @@
     "topbar": {
       "serving": "Serving",
       "servingHelp": "The real operational state of Signal serving. Open Settings to review the full contract.",
-      "readMode": { "legacy": "Previous reader", "shadow": "Shadow", "governed": "Governed" }
+      "readMode": { "legacy": "Previous reader", "shadow": "Shadow", "governed": "Reviewed" }
     },
     "navigation": {
       "open": "Open navigation", "close": "Close navigation", "label": "Admin navigation",
@@ -2782,7 +2786,7 @@
       "completed": "Completed", "approved": "Approved", "rejected": "Rejected", "not_available": "Not available"
     },
     "quality": { "good": "Healthy", "warning": "Needs review", "danger": "Action required", "not_available": "Not available" },
-    "coverage": { "good": "Covered", "warning": "Partial", "danger": "Action required", "not_available": "Not available", "notAvailable": "No coverage", "noMentions": "No governed mentions", "mentions": "{count} governed mentions" },
+    "coverage": { "good": "Covered", "warning": "Partial", "danger": "Action required", "not_available": "Not available", "notAvailable": "No coverage", "noMentions": "No matching mentions", "mentions": "{count} mentions" },
     "dashboard": {
       "receiptsIdle": "Receipt not checked",
       "loadReceipts": "Check received data",
@@ -2910,16 +2914,16 @@
       "semanticContext": {
         "eyebrow": "Semantic context", "title": "Brand vocabulary and boundaries", "subtitle": "Organize your brand’s concepts, names and boundaries. Edit the result and resolve only the exceptions that need attention.",
         "actions": { "close": "Close", "cancel": "Cancel", "refresh": "Refresh", "retry": "Retry", "retrySafe": "Retry safely", "prepare": "Prepare context", "preparing": "Preparing…", "newVersion": "New version", "reconcile": "Reconcile context", "reconciling": "Reconciling…", "prepareSuccessor": "Prepare new generation", "generate": "Generate vocabulary", "calculate": "Review and prepare", "confirmGenerate": "Generate editable result", "review": "Review", "approve": "Approve", "reject": "Reject", "edit": "Edit", "cancelEdit": "Cancel", "saveCorrection": "Save", "undo": "Undo", "archive": "Archive", "restore": "Restore", "preserveApplicability": "Keep applicability", "inheritedApplicability": "Inherits {markets}", "explicitGlobal": "Explicit global", "publish": "Publish pack" },
-        "uninitialized": { "title": "Structured vocabulary is not prepared yet", "body": "First define the governed markets and languages in the acquisition plan. Then return here to prepare the vocabulary. No generation has run." },
+        "uninitialized": { "title": "Structured vocabulary is not prepared yet", "body": "Choose markets and languages in Searches first. Then return here to prepare the vocabulary." },
         "empty": { "title": "Prepare your brand context", "body": "We will use the brand profile, documents and markets to suggest terms." },
         "draftEmpty": { "title": "The draft is ready to build its vocabulary", "body": "Generate editable suggestions. Exceptions appear separately." },
         "terminalSuccessor": { "title": "Prepare new generation", "message": "The previous run remains fully preserved. A fresh draft leaf will be created with current reference and no attached run.", "body": "A new draft keeps the earlier results separate and starts without suggestions.", "confirm": "Prepare new draft" },
-        "summary": { "state": "State", "version": "Generation v{version}", "pending": "Exceptions", "pendingHint": "Require focused review", "approved": "Ready", "approvedHint": "Editable governed vocabulary", "coverage": "Primary language", "markets": "{count} governed markets" },
+        "summary": { "state": "State", "version": "Generation v{version}", "pending": "Exceptions", "pendingHint": "Require focused review", "approved": "Ready", "approvedHint": "Edit vocabulary", "coverage": "Primary language", "markets": "{count} markets" },
         "states": { "missing": "Not prepared", "draft": "Draft", "published": "Published", "pending": "Pending", "approved": "Approved", "rejected": "Rejected", "merged": "Merged", "archived": "Archived", "ready": "Ready", "exception": "Needs review", "resolved": "Resolved" },
         "drift": { "title": "The reference changed", "body": "Brand profile, Knowledge, or market context no longer matches this draft. Generation and publication remain blocked until a new generation is reconciled." },
-        "generation": { "title": "Generate structured context", "body": "The service receives only a compact brand profile and Knowledge pack, with no mentions. The server makes ordinary governed results ready and leaves genuine exceptions for review.", "model": "Model", "calls": "Maximum calls", "minimumUseful": "Useful minimum", "targetProposals": "Target proposals", "maximumProposals": "Maximum proposals", "outputTokenBudget": "Output length limit", "pricingVersion": "Configuration version", "inputRate": "Input rate", "outputRate": "Output rate", "perMillionTokens": "{rate} per 1M tokens", "estimate": "Preparation", "hardCap": "Automatic cap", "runtime": "Execution and recovery", "runtimeReady": "Worker and recovery ready", "runtimeBlocked": "Runtime unavailable", "loadingPreflight": "Calculating the free readiness check…", "capacityExplanation": "Capacity is calculated from {aliases} aliases, {products} products, {competitors} competitors, {locales} language variants, {markets} markets, {structured} structured terms, and {knowledge} Knowledge blocks. The target is not a quota: outputs without evidence must be omitted.", "blocked": "Resolve before generating" },
+        "generation": { "title": "Generate structured context", "body": "We use a short brand profile and the knowledge base. Mentions stay private. Only exceptions need review.", "model": "Model", "calls": "Maximum calls", "minimumUseful": "Useful minimum", "targetProposals": "Target proposals", "maximumProposals": "Maximum proposals", "outputTokenBudget": "Output length limit", "pricingVersion": "Configuration version", "inputRate": "Input rate", "outputRate": "Output rate", "perMillionTokens": "{rate} per 1M tokens", "estimate": "Preparation", "hardCap": "Automatic cap", "runtime": "Execution and recovery", "runtimeReady": "Worker and recovery ready", "runtimeBlocked": "Runtime unavailable", "loadingPreflight": "Calculating the free readiness check…", "capacityExplanation": "Capacity is calculated from {aliases} aliases, {products} products, {competitors} competitors, {locales} language variants, {markets} markets, {structured} structured terms, and {knowledge} Knowledge blocks. The target is not a quota: outputs without evidence must be omitted.", "blocked": "Resolve before generating" },
         "blockers": { "semantic_context_draft_required": "Prepare a draft first.", "semantic_context_generation_run_exists": "This version has already run. Prepare another version to try again.", "provider_lineage_required": "This draft has no current model lineage and needs reconciliation.", "provider_lineage_drift": "The configuration changed. Refresh and try again.", "semantic_context_draft_stale": "Brand profile, Knowledge, or locale changed after this draft was prepared.", "provider_configuration_unavailable": "The server-owned generation configuration is incomplete.", "proposal_queue_unavailable": "The proposal queue is unavailable.", "proposal_worker_unavailable": "The proposal Worker is not ready.", "proposal_recovery_unavailable": "The recovery drainer is not ready.", "semantic_context_input_token_budget_exceeded": "The sealed context exceeds the input bound.", "semantic_context_capacity_contract_insufficient": "The complexity exceeds the closed proposal contract; coverage will not be reduced silently.", "semantic_context_model_output_capacity_unsupported": "The selected model cannot generate a response of this length.", "semantic_context_configured_output_capacity_insufficient": "The server-owned output limit does not cover the calculated capacity.", "platform_hard_cap_insufficient": "The platform cap does not cover the maximum reservation.", "hard_cap_insufficient": "The configured cap does not cover the estimate.", "unknown": "Generation requires another operational decision." },
-        "run": { "queued": "Generation queued", "processing": "Building structured vocabulary", "validating": "Validating the contract and reference", "completed": "Vocabulary result ready", "failed": "Generation failed", "stale": "Context changed during generation", "dead_letter": "Ambiguous outcome; manual review required", "progress": "Operational progress: {progress}%", "proposals": "{count} results", "ready": "{count} ready", "exceptions": "{count} exceptions", "completedDetail": "Governed results are ready; only genuine exceptions require review.", "staleDetail": "No results were saved because the context reference changed.", "deadLetterDetail": "The call will not be repeated automatically. The result requires technical review.", "truncatedDetail": "The response reached the output limit and was incomplete. No results were saved and the call will not be repeated.", "validationFailedDetail": "The response did not satisfy the contract. No results were saved and the call will not be repeated automatically.", "retryableFailedDetail": "Processing did not start. Try again.", "revalidationCompleted": "Response recovered", "revalidationCompletedDetail": "We checked the saved response again. Review {count} exceptions.", "revalidationRejected": "Revalidation rejected", "revalidationRejectedDetail": "Of {received} results, we retained {retained} and added {appended} using the saved response. No second provider call was made.", "badges": { "queued": "Queued", "processing": "Processing", "validating": "Validating", "completed": "Completed", "failed": "Failed", "stale": "Out of date", "dead_letter": "Manual review" } },
+        "run": { "queued": "Generation queued", "processing": "Building structured vocabulary", "validating": "Validating the contract and reference", "completed": "Vocabulary result ready", "failed": "Generation failed", "stale": "Context changed during generation", "dead_letter": "Ambiguous outcome; manual review required", "progress": "Operational progress: {progress}%", "proposals": "{count} results", "ready": "{count} ready", "exceptions": "{count} exceptions", "completedDetail": "Results are ready. Review the exceptions below.", "staleDetail": "No results were saved because the context reference changed.", "deadLetterDetail": "The call will not be repeated automatically. The result requires technical review.", "truncatedDetail": "The response reached the output limit and was incomplete. No results were saved and the call will not be repeated.", "validationFailedDetail": "The response did not satisfy the contract. No results were saved and the call will not be repeated automatically.", "retryableFailedDetail": "Processing did not start. Try again.", "revalidationCompleted": "Response recovered", "revalidationCompletedDetail": "We checked the saved response again. Review {count} exceptions.", "revalidationRejected": "Revalidation rejected", "revalidationRejectedDetail": "Of {received} results, we retained {retained} and added {appended} using the saved response. No second provider call was made.", "badges": { "queued": "Queued", "processing": "Processing", "validating": "Validating", "completed": "Completed", "failed": "Failed", "stale": "Out of date", "dead_letter": "Manual review" } },
         "filters": { "search": "Search elements", "searchPlaceholder": "Search term or canonical key", "status": "Status", "allStatuses": "All statuses", "type": "Type", "allTypes": "All types", "results": "{count} results", "emptyTitle": "No elements match these filters", "emptyBody": "Clear the search or change the filters." },
         "selection": { "count": "{count} selected", "approve": "Approve selected", "clear": "Clear", "allVisible": "Select visible pending elements", "one": "Select {name}" },
         "columns": { "element": "Element", "type": "Type", "context": "Language and scope", "evidence": "Evidence", "status": "Status", "actions": "Actions" },
@@ -2931,30 +2935,30 @@
         "evidenceRelations": { "supports": "Supports this element", "limits": "Limits its scope", "contradicts": "Presents a contradiction" },
         "review": { "aria": "Review {name}", "proposedAt": "Proposed {date}", "evidenceTitle": "Reference evidence", "evidenceBody": "These references show where the proposal came from. Private identifiers remain hidden.", "noEvidence": "There is not enough visible evidence; reject or correct the element." },
         "reviewWorkbench": {
-          "title": "Ready vocabulary and exceptions", "body": "The server makes fully governed elements ready and concentrates only genuine exceptions here. You can edit, undo, archive, or restore any result.", "nonAuthoritative": "Exceptions", "readyCount": "{count, plural, one {# ready} other {# ready}}", "exceptionCount": "{count, plural, one {# exception} other {# exceptions}}", "resolvedCount": "{count, plural, one {# resolved} other {# resolved}}", "searchPlaceholder": "Search name or key", "loading": "Loading vocabulary…", "loadingDetail": "Loading detail…", "resultRange": "{start}–{end} of {total}", "emptyBody": "No results match this search or filter combination.",
-          "automaticReasons": { "title": "Why this needs review", "evidence_missing": "Current governed evidence is missing.", "evidence_invalid": "The evidence reference no longer belongs to current reference.", "evidence_limited": "The evidence limits the proposed scope.", "evidence_contradictory": "The evidence contains an explicit contradiction.", "semantic_collision": "The same semantic identity already exists in this generation.", "relation_target_unresolved": "The relation does not reach a ready, valid target.", "locale_required": "This variant requires an explicit locale.", "locale_not_in_parent_envelope": "The locale is outside the generation's sealed envelope.", "locale_specific_requires_operator_review": "Locale-specific scope requires an explicit operator decision.", "unknown": "The server-owned policy detected a closed exception." },
+          "title": "Ready vocabulary and exceptions", "body": "Here are the items that need your attention. You can edit each one before continuing.", "nonAuthoritative": "Exceptions", "readyCount": "{count, plural, one {# ready} other {# ready}}", "exceptionCount": "{count, plural, one {# exception} other {# exceptions}}", "resolvedCount": "{count, plural, one {# resolved} other {# resolved}}", "searchPlaceholder": "Search name or key", "loading": "Loading vocabulary…", "loadingDetail": "Loading detail…", "resultRange": "{start}–{end} of {total}", "emptyBody": "No results match this search or filter combination.",
+          "automaticReasons": { "title": "Why this needs review", "evidence_missing": "Current evidence is missing.", "evidence_invalid": "The evidence reference no longer belongs to current reference.", "evidence_limited": "The evidence limits the proposed scope.", "evidence_contradictory": "The evidence contains an explicit contradiction.", "semantic_collision": "The same semantic identity already exists in this generation.", "relation_target_unresolved": "The relation does not reach a ready, valid target.", "locale_required": "This variant requires an explicit locale.", "locale_not_in_parent_envelope": "The locale is outside the generation's sealed envelope.", "locale_specific_requires_operator_review": "Locale-specific scope requires an explicit operator decision.", "unknown": "The server-owned policy detected a closed exception." },
           "creation": { "action": "Add element", "eyebrow": "Operator input", "title": "Add element", "body": "Enter the concept. It inherits workspace coverage unless you choose a supported locale.", "chooseType": "Choose a type", "checking": "Checking exact matches…", "exactTitle": "This canonical concept already exists", "suggestionsTitle": "Matching display names", "openExisting": "Open existing", "invalid": "Complete valid semantic values before adding the element." },
           "ordinaryEditing": { "body": "Save the change directly. The server records history, authorship, and reversibility.", "coverage": "Coverage", "keepCurrent": "Keep: {coverage}", "inheritParent": "Inherit workspace markets and languages", "onlyLocale": "Only {locale}", "coverageHelp": "Workspace coverage: markets {markets} · languages {locales}. Choose a locale only for a genuine exception." },
           "filters": { "scope": "Scope", "allScopes": "All scopes", "locale": "Locale", "allLocales": "All locales", "explicitLocale": "Explicit locale", "globalLocale": "Explicitly global", "unassignedLocale": "No locale decision", "localeAttention": "Needs locale attention", "evidence": "Evidence", "allEvidence": "All evidence", "evidenceAttention": "Needs evidence attention", "oneSource": "One source only", "supportsOnly": "Supports only", "hasLimits": "Has limits", "hasContradictions": "Has contradictions", "duplicates": "Duplicates", "allDuplicates": "All", "exactDuplicate": "Provable exact duplicate", "displayDuplicate": "Repeated display text" },
-          "attention": { "title": "Review attention signals", "body": "These are deterministic, non-authoritative signals. Verify the element and its evidence before deciding.", "locale": "Review locale/market", "evidence": "Review evidence", "exactDuplicate": "Exact ×{count}", "displayDuplicate": "Text ×{count}", "reasons": { "locale_unassigned": "Locale is unassigned", "locale_outside_generation_coverage": "Locale is outside sealed coverage", "market_unassigned": "Market is unassigned for this element", "one_source_only": "Only one governed source", "supports_only_evidence": "All evidence supports; review limitations", "limiting_evidence_present": "Limiting evidence is present", "contradicting_evidence_present": "Contradicting evidence is present" } },
-          "evidence": { "title": "Governed context and evidence", "body": "Each source is resolved from its declared reference. Model context and operator-authored input remain explicitly distinct.", "relation": "Relation: {relation}", "generationValidated": "Validated when proposed", "coverage": "Locales: {locales} · markets: {markets}", "coverageUnknown": "Locale and market are not declared for this source", "contextLabel": "Context supplied to the model", "operatorContextLabel": "Authenticated operator input", "contextUnavailable": "Context is unavailable for this reference.", "notCitation": "Source context; this is not a pinpoint citation or proof that the visible text originated this phrase.", "operatorNotCitation": "Operator-authored semantic input; it was not supplied to the proposal model and is not a brand profile or Knowledge citation.", "states": { "current": "Current", "inactive": "Historical", "unavailable": "Unavailable" } },
+          "attention": { "title": "Review attention signals", "body": "These are deterministic, non-authoritative signals. Verify the element and its evidence before deciding.", "locale": "Review locale/market", "evidence": "Review evidence", "exactDuplicate": "Exact ×{count}", "displayDuplicate": "Text ×{count}", "reasons": { "locale_unassigned": "Locale is unassigned", "locale_outside_generation_coverage": "Locale is outside sealed coverage", "market_unassigned": "Market is unassigned for this element", "one_source_only": "Only one source", "supports_only_evidence": "All evidence supports; review limitations", "limiting_evidence_present": "Limiting evidence is present", "contradicting_evidence_present": "Contradicting evidence is present" } },
+          "evidence": { "title": "Context and evidence", "body": "Each source is resolved from its declared reference. Model context and operator-authored input remain explicitly distinct.", "relation": "Relation: {relation}", "generationValidated": "Validated when proposed", "coverage": "Locales: {locales} · markets: {markets}", "coverageUnknown": "Locale and market are not declared for this source", "contextLabel": "Context supplied to the model", "operatorContextLabel": "Authenticated operator input", "contextUnavailable": "Context is unavailable for this reference.", "notCitation": "Source context; this is not a pinpoint citation or proof that the visible text originated this phrase.", "operatorNotCitation": "Operator-authored semantic input; it was not supplied to the proposal model and is not a brand profile or Knowledge citation.", "states": { "current": "Current", "inactive": "Historical", "unavailable": "Unavailable" } },
           "pagination": { "label": "Element pagination", "previous": "Previous", "next": "Next", "page": "Page {page}" },
           "bulk": { "explicitOnly": "Only this visible, explicit selection is affected; never hidden filters or the full population.", "invalid": "Select between 2 and 15 visible pending elements of the same kind.", "title": "Approve selection with a basis", "body": "Review all {count} elements. The same reason and rationale will be sealed for each decision.", "confirmation": "I confirm this basis applies to all {count} selected elements.", "confirmationRequired": "Confirm that the shared basis applies to the entire selection.", "confirm": "Approve selection" },
-          "localeAuthority": { "action": "Decide locale scope", "title": "Decide locale or global scope", "batchTitle": "Decide locale scope for selection", "batchBody": "The same explicit scope and basis will reopen all {count} selected leaves for separate approval.", "body": "Choose a governed global or locale-specific scope. This decision reopens the leaf as pending and does not approve it.", "disposition": "Scope decision", "chooseDisposition": "Choose a scope", "locale": "Governed locale", "noLocale": "No locale — required for global", "localeHelp": "Choose a locale only for locale-specific scope.", "confirmation": "I confirm this scope and basis. Every affected leaf remains pending until separately approved.", "confirm": "Apply and reopen", "invalid": "Choose one valid scope, governed locale where required, reason, rationale and confirmation.", "history": "Locale reference history", "inheritedBody": "The server applies the immutable parent workspace envelope: markets {markets} · languages {locales}. The raw element locale remains empty.", "dispositions": { "global": "Explicitly global", "locale_specific": "Locale-specific", "sealed_existing_locale": "Existing sealed locale", "workspace_inherited": "Inherited workspace applicability", "unresolved": "Unresolved" } },
-          "approve": { "title": "Approve with a basis", "body": "Approval creates an append-only successor version. Record the reason and rationale supporting this decision." },
+          "localeAuthority": { "action": "Decide locale scope", "title": "Decide locale or global scope", "batchTitle": "Decide locale scope for selection", "batchBody": "The same explicit scope and basis will reopen all {count} selected leaves for separate approval.", "body": "Choose all markets or a specific region. The item will return to pending review.", "disposition": "Scope decision", "chooseDisposition": "Choose a scope", "locale": "Region", "noLocale": "No locale — required for global", "localeHelp": "Choose a locale only for locale-specific scope.", "confirmation": "I confirm this scope and basis. Every affected leaf remains pending until separately approved.", "confirm": "Apply and reopen", "invalid": "Choose the scope and region if needed. Explain your decision and confirm it.", "history": "Locale reference history", "inheritedBody": "The server applies the immutable parent workspace envelope: markets {markets} · languages {locales}. The raw element locale remains empty.", "dispositions": { "global": "Explicitly global", "locale_specific": "Locale-specific", "sealed_existing_locale": "Existing sealed locale", "workspace_inherited": "Inherited workspace applicability", "unresolved": "Unresolved" } },
+          "approve": { "title": "Approve with a basis", "body": "Explain why you approve this change. We’ll keep the previous version." },
           "correction": { "title": "Create successor correction" },
-          "reject": { "title": "Reject with a basis", "body": "Rejection creates an append-only successor and preserves its basis as the decision without fabricating an uncertainty annotation." },
-          "reason": "Closed reason", "reasonPlaceholder": "Select a reason", "rationale": "Operator rationale", "rationaleLimit": "The rationale supports up to 1,000 Unicode characters.", "shortcuts": "⌘/Ctrl + S saves · Escape closes", "lineage": "Version {version} · {origin} · append-only",
-          "decisionBasis": { "title": "Decision basis", "decidedAt": "Decision recorded {date}", "historicalMissing": "This historical decision has no sealed basis. It requires append-only repair before publication.", "unavailable": "Basis unavailable" },
+          "reject": { "title": "Reject with a basis", "body": "We’ll save your reason for rejecting this change and keep the previous version." },
+          "reason": "Closed reason", "reasonPlaceholder": "Select a reason", "rationale": "Operator rationale", "rationaleLimit": "The rationale supports up to 1,000 Unicode characters.", "shortcuts": "⌘/Ctrl + S saves · Escape closes", "lineage": "Version {version} · {origin}",
+          "decisionBasis": { "title": "Decision basis", "decidedAt": "Decision recorded {date}", "historicalMissing": "Add the missing explanation before publishing. We’ll keep the original decision.", "unavailable": "Basis unavailable" },
           "reasons": { "duplicate_same_concept": "Duplicate of the same concept", "alias_or_variant": "Alias or variant", "canonicalization": "Canonical correction", "semantic_boundary": "Semantic boundary", "locale_resolution": "Locale resolution", "competitive_unit_resolution": "Competitive-unit resolution", "insufficient_context": "Insufficient context", "operator_correction": "Operator correction" },
-          "annotations": { "action": "Annotate", "title": "Record review signal", "save": "Save annotation", "type": "Annotation type", "related": "Related key", "relatedHelp": "Optional. Use the visible key of the related element; private IDs are not accepted.", "history": "Annotations and resolutions", "states": { "open": "Open", "resolved": "Resolved" }, "types": { "uncertain": "Uncertain", "needs_more_context": "Needs context", "near_duplicate": "Near duplicate", "locale_unresolved": "Locale unresolved", "competitive_unit_unresolved": "Competitive unit unresolved" }, "resolutions": { "merged": "Merged", "kept_distinct": "Keep distinct", "context_sufficient": "Context sufficient", "not_supported": "Not supported", "governed_locale": "Governed locale", "global": "Global", "canonical_unit": "Canonical unit", "not_applicable": "Not applicable" }, "deliberate": { "resolveTitle": "Provide resolution basis", "resolveBody": "The resolution is recorded only after an explicit reason and rationale are provided.", "resolveSubmit": "Resolve annotation", "resolveConfirmation": "I confirm this resolution and rationale represent my current decision.", "repairTitle": "Repair historical basis", "repairBody": "This preserves the earlier resolution and creates an append-only successor with a new explicit basis.", "repairSubmit": "Repair basis", "repairConfirmation": "I confirm this append-only repair; I am not reopening or rewriting the historical resolution.", "repairAction": "Repair basis", "basisMissing": "The historical resolution lacks a sealed explicit basis and blocks publication.", "basisComplete": "Resolution basis sealed.", "resolution": "Resolution", "invalid": "Complete the reason, rationale, and confirmation before continuing." } },
-          "merge": { "action": "Merge selection", "title": "Guided N→1 merge", "body": "Review exactly {count} selected elements and choose one canonical target.", "sameKindRequired": "A merge requires at least two elements of the same kind.", "crossKind": "Different kinds cannot be merged. Record a related annotation if the relationship must be preserved.", "target": "Target element", "preview": "Append-only consequences", "targetConsequence": "{name} receives a pending successor correction.", "sourceConsequence": "{count} sources become terminal merged successors.", "confirm": "Merge as pending", "lineage": "Merge lineage" },
-          "publication": { "title": "Publication boundary", "body": "The readiness check is free and read-only. Publication needs a separate confirmation that this local gate does not execute.", "preflight": "Review readiness check", "confirmationBoundary": "The contract is ready, but publication remains outside this local flow and requires a later explicit confirmation.", "counts": { "pending": "Pending", "approved": "Approved", "rejected": "Rejected", "merged": "Merged", "open_annotations": "Open annotations", "canonical_collisions": "Collisions", "locale_market_required_unresolved": "Missing locale/global decisions", "blockers": "Blockers" }, "blockers": { "generation_not_effective_draft": "The generation is not the effective draft", "proposal_run_nonterminal": "A proposal run is still active", "executable_outbox": "Executable outbox work remains", "reserved_budget": "A previous request is still pending.", "pending_elements": "Pending elements remain", "unresolved_correction": "A correction remains unresolved", "zero_approved_elements": "There are no approved elements", "decision_basis_missing": "Approved or rejected decisions lack a sealed basis and require append-only repair", "annotation_resolution_basis_missing": "Historical resolutions lack a sealed deliberate basis and require append-only repair", "locale_market_required_unresolved": "Approved leaves require explicit governed locale or global reference", "open_uncertainty": "Open uncertainty remains", "open_near_duplicate": "Open near duplicates remain", "locale_unresolved": "Locales remain unresolved", "competitive_unit_unresolved": "Competitive units remain unresolved", "open_annotation": "An open annotation remains", "canonical_collision": "Canonical collisions remain", "invalid_current_evidence": "Current evidence is invalid", "invalid_relation_target": "A relation target is invalid", "authority_drift": "Reference has drifted", "provider_lineage_not_current": "Provider lineage is not current", "unknown": "Additional reference blockers remain" } },
+          "annotations": { "action": "Annotate", "title": "Record review signal", "save": "Save annotation", "type": "Annotation type", "related": "Related key", "relatedHelp": "Optional. Use the visible key of the related element; private IDs are not accepted.", "history": "Annotations and resolutions", "states": { "open": "Open", "resolved": "Resolved" }, "types": { "uncertain": "Uncertain", "needs_more_context": "Needs context", "near_duplicate": "Near duplicate", "locale_unresolved": "Locale unresolved", "competitive_unit_unresolved": "Competitive unit unresolved" }, "resolutions": { "merged": "Merged", "kept_distinct": "Keep distinct", "context_sufficient": "Context sufficient", "not_supported": "Not supported", "governed_locale": "Region", "global": "Global", "canonical_unit": "Canonical unit", "not_applicable": "Not applicable" }, "deliberate": { "resolveTitle": "Provide resolution basis", "resolveBody": "The resolution is recorded only after an explicit reason and rationale are provided.", "resolveSubmit": "Resolve annotation", "resolveConfirmation": "I confirm this resolution and rationale represent my current decision.", "repairTitle": "Repair historical basis", "repairBody": "We’ll save the new explanation alongside the previous decision.", "repairSubmit": "Repair basis", "repairConfirmation": "Save this explanation and keep the original decision.", "repairAction": "Repair basis", "basisMissing": "The historical resolution lacks a sealed explicit basis and blocks publication.", "basisComplete": "Resolution basis sealed.", "resolution": "Resolution", "invalid": "Complete the reason, rationale, and confirmation before continuing." } },
+          "merge": { "action": "Merge selection", "title": "Guided N→1 merge", "body": "Review exactly {count} selected elements and choose one canonical target.", "sameKindRequired": "A merge requires at least two elements of the same kind.", "crossKind": "Different kinds cannot be merged. Record a related annotation if the relationship must be preserved.", "target": "Target element", "preview": "What changes", "targetConsequence": "{name} receives a pending successor correction.", "sourceConsequence": "{count} sources become terminal merged successors.", "confirm": "Merge as pending", "lineage": "Merge lineage" },
+          "publication": { "title": "Publication boundary", "body": "The readiness check is free and read-only. Publication needs a separate confirmation that this local gate does not execute.", "preflight": "Review readiness check", "confirmationBoundary": "The contract is ready, but publication remains outside this local flow and requires a later explicit confirmation.", "counts": { "pending": "Pending", "approved": "Approved", "rejected": "Rejected", "merged": "Merged", "open_annotations": "Open annotations", "canonical_collisions": "Collisions", "locale_market_required_unresolved": "Missing locale/global decisions", "blockers": "Blockers" }, "blockers": { "generation_not_effective_draft": "The generation is not the effective draft", "proposal_run_nonterminal": "A proposal run is still active", "executable_outbox": "Executable outbox work remains", "reserved_budget": "A previous request is still pending.", "pending_elements": "Pending elements remain", "unresolved_correction": "A correction remains unresolved", "zero_approved_elements": "There are no approved elements", "decision_basis_missing": "Add an explanation for each approval or rejection that needs one.", "annotation_resolution_basis_missing": "Some earlier decisions still need an explanation.", "locale_market_required_unresolved": "Choose a region or all markets for each approved item.", "open_uncertainty": "Open uncertainty remains", "open_near_duplicate": "Open near duplicates remain", "locale_unresolved": "Locales remain unresolved", "competitive_unit_unresolved": "Competitive units remain unresolved", "open_annotation": "An open annotation remains", "canonical_collision": "Canonical collisions remain", "invalid_current_evidence": "Current evidence is invalid", "invalid_relation_target": "A relation target is invalid", "authority_drift": "Reference has drifted", "provider_lineage_not_current": "Provider lineage is not current", "unknown": "Additional reference blockers remain" } },
           "errors": { "load": "This review page could not be loaded.", "detail": "The element detail could not be loaded.", "reject": "The rationale could not be preserved and rejected.", "correct": "The successor correction could not be created.", "annotate": "The annotation could not be updated.", "merge": "The merge could not be completed.", "preflight": "The publication readiness check could not be calculated." }
         },
-        "publish": { "explainer": "Publication requires resolving every pending item and retaining at least one approved element.", "publishedAt": "Published {date}", "title": "Publish Semantic Context Pack", "message": "You will publish {approved} approved elements as one auditable generation.", "body": "Discovery may consume this pack as governed context. Publication creates no topics or assignments.", "confirm": "Publish generation" },
+        "publish": { "explainer": "Publication requires resolving every pending item and retaining at least one approved element.", "publishedAt": "Published {date}", "title": "Publish Semantic Context Pack", "message": "You will publish {approved} approved elements as one auditable generation.", "body": "Discovery can use this context. Publishing it leaves topics and labels unchanged.", "confirm": "Publish generation" },
         "errors": { "title": "Semantic context could not be loaded", "load": "The Semantic Context Pack could not be loaded.", "run": "The generation status could not be recovered.", "draft": "The draft could not be prepared.", "reconcile": "The current context could not be reconciled.", "quoteChanged": "The preparation expired. Refresh to continue.", "preflight": "The readiness check could not be calculated.", "generate": "Generation could not be started.", "decision": "The decision could not be saved.", "edit": "The correction could not be saved.", "publish": "The generation could not be published." },
-        "kinds": { "identity_term": "Identity term", "alias": "Alias", "product": "Product", "feature": "Feature", "surface": "Surface", "category": "Category", "need": "Need", "benefit": "Benefit", "friction": "Friction", "usage_occasion": "Usage occasion", "competitor_term": "Competitor term", "locale_variant": "Locale variant", "exclusion": "Exclusion", "homonym": "Homonym", "ambiguous_term": "Ambiguous term", "abstention_rule": "Abstention rule", "positive_anchor": "Positive anchor", "negative_anchor": "Negative anchor", "boundary_anchor": "Boundary anchor", "typed_relation": "Typed relation", "other": "Other governed type" },
+        "kinds": { "identity_term": "Identity term", "alias": "Alias", "product": "Product", "feature": "Feature", "surface": "Surface", "category": "Category", "need": "Need", "benefit": "Benefit", "friction": "Friction", "usage_occasion": "Usage occasion", "competitor_term": "Competitor term", "locale_variant": "Locale variant", "exclusion": "Exclusion", "homonym": "Homonym", "ambiguous_term": "Ambiguous term", "abstention_rule": "Abstention rule", "positive_anchor": "Positive anchor", "negative_anchor": "Negative anchor", "boundary_anchor": "Boundary anchor", "typed_relation": "Typed relation", "other": "Other category" },
         "automatic": {"statusUnavailable":"Preparation status could not be loaded. Refresh its status before continuing.","subtitle":"Context is generated from brand profile and your knowledge bases. Review exceptions when needed.","draft":"Generated, awaiting activation","published":"Active","exceptions":"Exceptions","exceptionsHint":"You can edit or delete these elements.","ready":"Ready","readyHint":"Valid elements in the generated context.","completedDetail":"Context generated. Valid elements and exceptions are shown separately.","regenerate":"Update context","resultDetails":"Generation details","filters":"More filters","continue":"Continue preparation","readyBody":"Valid context is active and its examples are prepared. Exceptions remain available for editing.","awaitingBody":"Your changes are saved. You can prepare the context with the automatic server limit.","failedBody":"Preparation stopped. Previous context is preserved; check its status before trying again.","preparationBody":"Context and its examples are prepared in stages. Previous results are preserved.","preparation":{"awaiting_authorization":"Context ready for preparation","queued":"Preparation queued","generating":"Generating context","activating":"Activating valid context","preparing_prototypes":"Preparing context examples","ready":"Context prepared","failed":"Preparation stopped","stale":"Context has pending changes"}}
       },
       "topicEvaluation": {
@@ -2962,13 +2966,13 @@
         "eyebrow": "Controlled evaluation", "title": "Topic candidates", "subtitle": "Compare one contextual evaluation with the 115 historical proposals. The result remains editable candidates; it never adopts, publishes, or serves Topics automatically.",
         "loading": "Loading the sealed readiness check…",
         "actions": { "refresh": "Refresh", "open": "Review flight", "openSuccessor": "Review successor attempt", "close": "Close", "start": "Start one evaluation", "startSuccessor": "Authorize successor attempt", "starting": "Starting…", "more": "Load more", "save": "Save change", "reject": "Reject", "restore": "Restore", "undo": "Undo" },
-        "summary": { "proposals": "Historical proposals", "proposalsHint": "Frozen BERTopic baseline", "model": "Model", "unconfigured": "Configuration incomplete", "estimate": "Estimated reservation", "hardCap": "Absolute cap", "oneCall": "One call only", "noRetry": "No retry or fallback", "candidates": "Visible candidates", "candidateHint": "Current append-only revisions", "pending": "Pending", "noAdoption": "Never adopted automatically" },
+        "summary": { "proposals": "Historical proposals", "proposalsHint": "Frozen BERTopic baseline", "model": "Model", "unconfigured": "Configuration incomplete", "estimate": "Estimated reservation", "hardCap": "Absolute cap", "oneCall": "One call only", "noRetry": "No retry or fallback", "candidates": "Visible candidates", "candidateHint": "Latest revisions", "pending": "Pending", "noAdoption": "Never adopted automatically" },
         "boundary": { "title": "Editable candidates only", "body": "Success means at least {minimum} coherent, evidence-linked candidates. The evaluation does not adopt Topics, publish, or activate serving.", "blockedTitle": "The flight is not ready", "blockedBody": "The sealed configuration, credential, or reference is incomplete. No call can start.", "authorityUnavailableBody": "Current launch reference cannot be sealed, so a new evaluation is blocked. Completed candidate results remain available to inspect and revise." },
         "states": { "ready": "Ready to confirm", "blocked": "Blocked" },
-        "drawer": { "title": "Confirm one evaluation", "body": "Review the sealed flight. This control emits at most one request and never offers retry or fallback.", "successorTitle": "Confirm successor attempt", "successorBody": "The earlier request finished with an unknown result after send. This control creates one separate, traceable successor request and never rewrites the earlier one.", "calls": "Maximum calls", "output": "Output", "pendingCandidates": "Pending editable candidates", "boundary": "The evaluation compares governed context with the historical baseline. It does not create Topic Contracts or change publication or serving.", "successorBoundary": "This one successor attempt preserves the ambiguous request's history. It does not adopt Topics, publish, or enable serving.", "acknowledgement": "Prepare the evaluation.", "successorAcknowledgement": "Prepare a separate attempt." },
+        "drawer": { "title": "Confirm one evaluation", "body": "Review the sealed flight. This control emits at most one request and never offers retry or fallback.", "successorTitle": "Confirm successor attempt", "successorBody": "The earlier request finished with an unknown result after send. This control creates one separate, traceable successor request and never rewrites the earlier one.", "calls": "Maximum calls", "output": "Output", "pendingCandidates": "Pending editable candidates", "boundary": "Compare the current context with earlier results. Your topics and labels stay the same.", "successorBoundary": "This one successor attempt preserves the ambiguous request's history. It does not adopt Topics, publish, or enable serving.", "acknowledgement": "Prepare the evaluation.", "successorAcknowledgement": "Prepare a separate attempt." },
         "run": { "title": "Request accepted", "queued": "Queued", "states": { "queued": "Queued", "in_flight": "Running", "response_persisted": "Validating result", "completed": "Completed", "failed": "Failed", "outcome_unknown": "Outcome unknown" }, "progressBody": "One durable request is in progress. There is no automatic retry.", "completedBody": "Review complete.", "failedBody": "The run ended without editable candidates. No retry was started.", "definitelyNotSentBody": "The request was never sent. There was no retry.", "knownResponseInvalidBody": "The provider response and usage were preserved, but the output did not pass the closed contract. No candidates were written and no retry occurred.", "outcomeUnknownBody": "The provider outcome is unknown and the request may have been received. No automatic retry occurred; review the durable run before any separately authorized action." },
         "results": { "title": "Evaluation candidates", "body": "Sanitized, evidence-linked output. Every current result remains review-only.", "noRunTitle": "No evaluation result yet", "noRunBody": "The sealed readiness check is read-only until a separately confirmed run starts.", "emptyTitle": "No candidate results", "emptyBody": "This terminal run produced no visible candidates.", "rubricMet": "Practical threshold met", "rubricMissed": "Below practical threshold" },
-        "candidate": { "eyebrow": "Pending candidate", "drawerTitle": "Review Topic candidate", "boundary": "Changes append a reversible candidate revision. They never adopt, publish, or serve a Topic.", "title": "Title", "description": "Description", "inclusion": "Include — one item per line", "exclusion": "Exclude — one item per line", "evidence": "{count, plural, one {# evidence link} other {# evidence links}}", "evidenceTitle": "Governed evidence projection", "evidenceProjection": "{count} links · {supports} support · {limits} limit · {contradicts} contradict", "sources": "{count, plural, one {# source proposal} other {# source proposals}}", "states": { "pending": "Pending", "rejected": "Rejected" } },
+        "candidate": { "eyebrow": "Pending candidate", "drawerTitle": "Review Topic candidate", "boundary": "Changes append a reversible candidate revision. They never adopt, publish, or serve a Topic.", "title": "Title", "description": "Description", "inclusion": "Include — one item per line", "exclusion": "Exclude — one item per line", "evidence": "{count, plural, one {# evidence link} other {# evidence links}}", "evidenceTitle": "Evidence summary", "evidenceProjection": "{count} links · {supports} support · {limits} limit · {contradicts} contradict", "sources": "{count, plural, one {# source proposal} other {# source proposals}}", "states": { "pending": "Pending", "rejected": "Rejected" } },
         "attempt": { "title": "The request was already emitted in this session", "body": "This control will not send another request. Review durable state through the authorized technical flow." },
         "errors": { "title": "Topic Evaluation could not load", "load": "The Topic Evaluation readiness check and results could not load.", "start": "The evaluation could not start. This session will not send another request.", "review": "The candidate revision could not be saved." }
       },
@@ -4191,57 +4195,57 @@
       "eyebrow": "Data & sources", "title": "Workspace data", "subtitle": "Register sources and import mentions directly into the brand workspace.",
       "actions": { "addSource": "Add source", "create": "Create source", "history": "History", "import": "Import CSV", "openMentions": "Open mentions", "openReview": "Open semantic review" },
       "summary": { "sources": "Active sources", "sourcesHint": "Workspace-owned sources", "mentions": "Classified brand mentions", "mentionsHint": "After preparing and classifying uploaded files", "coverage": "Brand coverage", "freshness": "Data received", "freshnessHint": "Latest accepted workspace data" },
-      "sources": { "title": "Sources", "subtitle": "Status, governed scope, freshness and import results.", "emptyTitle": "No sources yet", "emptyBody": "Add a primary-brand source to start ingestion." },
+      "sources": { "title": "Sources", "subtitle": "Status, scope, last update and import results.", "emptyTitle": "No sources yet", "emptyBody": "Add a primary-brand source to start ingestion." },
       "columns": { "source": "Source", "scope": "Scope", "status": "Status", "freshness": "Freshness", "lastImport": "Last import", "results": "Results", "actions": "Actions" },
       "resultSummary": "{included} included · {duplicates} duplicates",
-      "create": { "title": "Add source", "body": "The source is registered in the workspace before any study consumes it.", "name": "Name", "provider": "Provider", "sourceType": "Source type", "connection": "Connection", "listeningCsv": "Listening CSV", "manualUpload": "Manual upload", "scope": "Governed scope", "primaryBrand": "Brand", "scopeHelp": "Additional scopes remain closed until a server-owned exploration policy exists." },
+      "create": { "title": "Add source", "body": "The source is registered in the workspace before any study consumes it.", "name": "Name", "provider": "Provider", "sourceType": "Source type", "connection": "Connection", "listeningCsv": "Listening CSV", "manualUpload": "Manual upload", "scope": "Scope", "primaryBrand": "Brand", "scopeHelp": "Additional scopes remain closed until a server-owned exploration policy exists." },
       "import": { "title": "Import to {source}", "body": "The upload is durable and processing continues in the background. Only completed imports can feed serving or Semantic Review.", "file": "CSV file", "fileHelp": "Large SentiOne exports upload directly in durable 48 MB parts with safe part retry.", "records": "Records", "included": "Included", "excluded": "Excluded", "duplicates": "Duplicates", "uploading": "Uploading…", "retry": "Retry safely", "retryFromStorage": "Retry without uploading again", "cancelUpload": "Cancel and retry", "recordsProcessed": "{count} records processed", "progress": "{percent}% · {count} records processed", "finalValidationFailed": "File read; final validation failed", "status": { "uploading": "Uploading", "queued": "Queued", "processing": "Processing", "completed": "Completed", "failed": "Failed" } },
       "history": { "title": "{source} history", "loading": "Loading imports…", "empty": "No imports for this source.", "file": "File", "unnamed": "Unnamed import", "counts": "{records} records · {included} included · {excluded} excluded · {duplicates} duplicates" },
       "errors": { "create": "The source could not be created.", "fileRequired": "Choose a non-empty CSV file.", "import": "The import could not be processed.", "history": "Import history could not be loaded." },
       "acquisition": {
         "contentRevisions": {"label": "Update content for existing IDs", "help": "Confirm that this file contains revisions from the same source. Previous content is retained and only affected mentions are updated. Do not select this for a historical file.", "conflict": "The revisions were not applied. Check that the IDs belong to this source and contain no conflicting content. If the source changed during import, upload the file again as a new revision."},
-        "manualImport": {"title":"Files by scope","body":"Select the conversation source and upload your CSV. Each scope has its own import history.","configuration":"Advanced configuration","conversations":"Conversations","intro":"Select your SentiOne CSV and enter the period covered by its conversations.","source":"Source","optionalQuery":"Search query · Optional","confirmUnavailable":"I will import this file without attaching its search query.","fileHelp":"Use the original 47-column SentiOne export and keep its headers. Upload continues in the background.","prepareQueries":"Prepare queries with Claude"},
+        "manualImport": {"title":"Files by search","body":"Choose the source and upload your CSV. Each search has its own file history.","configuration":"Advanced configuration","conversations":"Conversations","intro":"Select your SentiOne CSV and enter the period covered by its conversations.","source":"Source","optionalQuery":"Search used · Optional","confirmUnavailable":"I will import this file without attaching its search query.","fileHelp":"Use the original 47-column SentiOne export and keep its headers. Upload continues in the background.","prepareQueries":"Prepare queries with Claude"},
         "eyebrow": "Sources",
-        "title": "Acquisition plan",
+        "title": "Listening searches",
         "subtitle": "Organize brand, category, and competitors. Every file retains graduated query evidence, its period, and observed lineage.",
-        "overview": { "current": "Current plan", "draft": "Changes in progress", "slots": "Applicable scopes", "configured": "Configured queries", "state": "State", "version": "Version {version}", "revision": "v{version} · revision {revision}" },
+        "overview": { "current": "Current plan", "draft": "Changes in progress", "slots": "Searches", "configured": "Configured queries", "state": "State", "version": "Version {version}", "revision": "v{version} · revision {revision}" },
         "states": { "none": "None", "missing": "Not prepared", "draft": "Draft", "ready": "Ready to activate", "current": "Active", "stale": "Update required", "retired": "Retired", "pending": "Pending", "currentPreserved": "v{version} remains active" },
         "scopes": { "primary_brand": "Brand", "category": "Category and industry", "competitor": "Competitor", "reference": "Reference" },
-        "columns": { "slot": "Acquisition scope", "query": "Query and connector", "state": "State", "actions": "Actions" },
-        "connectors": { "title": "Data connectors", "count": "{count, plural, one {# connector available} other {# connectors available}}", "empty": "Add a connector to configure queries.", "unavailable": "Connector unavailable", "required": "Add a connector first", "requiredHelp": "Queries reuse a listening connector; scope belongs to each scope, not to the source." },
-        "brief": { "title": "Search settings", "states": { "missing": "Define the objective and context before generating proposals.", "sealed": "Context is sealed and aligned with brand profile.", "stale": "The brand information changed. Check your search settings." }, "badges": { "missing": "Not prepared", "sealed": "Sealed", "stale": "Out of date" }, "staleTitle": "Review your search settings", "newData": "New data not processed", "newDataBody": "There is new data not processed yet. What you see is the last valid map and still holds for its mentions; it updates once the new data is added to the map.", "staleBody": "Check the settings against the latest brand profile.", "fields": { "objective": "Objective", "objectiveHelp": "Which conversations do you want to find?", "purpose": "Purpose", "market": "Primary market", "marketHelp": "Only countries governed by brand profile are available.", "countries": "Countries", "languages": "Languages", "languagesHelp": "Select the language variants Search editor must preserve.", "periodStart": "Default period start", "periodEnd": "Default period end", "window": "Target window (months)", "windowHelp": "Guides construction; every import retains its actual period.", "mode": "Construction mode", "knowledge": "Use authorized Knowledge ({count} sources)" }, "modes": { "exploratory": "Exploratory", "detection": "Detection" } },
-        "query": { "summary": "Query v{version} · {cadence}", "missing": "Query pending", "missingHelp": "Generate searches from brand profile or create an advanced version.", "generated": "Generated by Search editor", "generatedFallback": "Generated with deterministic fallback" },
+        "columns": { "slot": "What to look for", "query": "Search and source", "state": "State", "actions": "Actions" },
+        "connectors": { "title": "Data connectors", "count": "{count, plural, one {# connector available} other {# connectors available}}", "empty": "Add a source before writing a search.", "unavailable": "Connector unavailable", "required": "Add a connector first", "requiredHelp": "You can use the same source for several searches." },
+        "brief": { "title": "Search settings", "states": { "missing": "Define the objective and context before generating proposals.", "sealed": "The search settings match the brand profile.", "stale": "The brand information changed. Check your search settings." }, "badges": { "missing": "Not prepared", "sealed": "Sealed", "stale": "Out of date" }, "staleTitle": "Review your search settings", "newData": "New data not processed", "newDataBody": "There is new data not processed yet. What you see is the last valid map and still holds for its mentions; it updates once the new data is added to the map.", "staleBody": "Check the settings against the latest brand profile.", "fields": { "objective": "Objective", "objectiveHelp": "Which conversations do you want to find?", "purpose": "Purpose", "market": "Primary market", "marketHelp": "Choose a country from the brand profile.", "countries": "Countries", "languages": "Languages", "languagesHelp": "Select the language variants Search editor must preserve.", "periodStart": "Default period start", "periodEnd": "Default period end", "window": "Target window (months)", "windowHelp": "Choose how far back to look. Each file keeps its own dates.", "mode": "Construction mode", "knowledge": "Use authorized Knowledge ({count} sources)" }, "modes": { "exploratory": "Exploratory", "detection": "Detection" } },
+        "query": { "summary": "Search v{version} · {cadence}", "missing": "Search pending", "missingHelp": "Generate searches from brand profile or create an advanced version.", "generated": "Generated by Search editor", "generatedFallback": "Generated with deterministic fallback" },
         "queryPlaybook": { "incompleteTitle": "Query guide incomplete", "incompleteBody": "You can activate the plan and import manual files. Register versioned queries to make future acquisition reproducible." },
-        "queryEvidence": { "title": "Query evidence", "attested": "I used a registered query", "attestedHelp": "Your confirmation is recorded; it is not presented as SentiOne verification.", "registeredQuery": "Registered query", "queryVersion": "Query v{version}", "registerExecuted": "Register executed query", "unavailable": "The query is unavailable", "unavailableHelp": "The file can be imported. Noisia will retain that its originating query could not be verified.", "reason": "Reason", "confirmAttested": "I confirm this query corresponds to the executed search.", "confirmUnavailable": "I confirm the executed query is unavailable.", "reasons": { "historical_export": "Historical export", "provider_did_not_embed_query": "Provider did not include the query", "source_context_unavailable": "Source context is unavailable", "other": "Other reason" }, "badges": { "provider_verified": "Provider verified", "operator_attested": "Operator declared", "unavailable": "Query unavailable" } },
-        "importReadiness": { "blockedTitle": "Governance pending", "blockedBody": "Complete quality, retention, licensing, and provenance before uploading the file. You can prepare query evidence in the meantime." },
+        "queryEvidence": { "title": "Which search produced this file?", "attested": "I used a saved search", "attestedHelp": "Your confirmation is recorded; it is not presented as SentiOne verification.", "registeredQuery": "Saved search", "queryVersion": "Query v{version}", "registerExecuted": "Save the search I used", "unavailable": "I don’t have the search", "unavailableHelp": "You can upload the file without the original search. We’ll record that it was unavailable.", "reason": "Reason", "confirmAttested": "I confirm this query corresponds to the executed search.", "confirmUnavailable": "I confirm the executed query is unavailable.", "reasons": { "historical_export": "Historical export", "provider_did_not_embed_query": "Provider did not include the query", "source_context_unavailable": "Source context is unavailable", "other": "Other reason" }, "badges": { "provider_verified": "Provider verified", "operator_attested": "Identified by the team", "unavailable": "Query unavailable" } },
+        "importReadiness": { "blockedTitle": "Permissions pending", "blockedBody": "Complete quality, retention, licensing, and provenance before uploading the file. You can prepare query evidence in the meantime." },
         "cadence": { "manual": "Manual", "ad-hoc": "One time", "daily": "Daily", "weekly": "Weekly", "monthly": "Monthly" },
         "blockers": {
           "title": "{count, plural, one {# blocker before activation} other {# blockers before activation}}",
           "items": {
-            "slot_reconcile_required": "{count} scopes from the current context are missing. Use Update from brand profile to add them to the draft.", "slot_authority_stale": "{count} scopes no longer match the current context. Use Update from brand profile to review their removal.", "draft_required": "Prepare a plan draft.", "authority_drift": "Brand profile changed; update the plan.", "primary_slot_required": "The primary-brand scope is missing.", "query_required": "One or more scopes still need a query.", "query_source_unavailable": "A query uses an unavailable connector.", "query_review_required": "Review and approve the proposed query for every scope.", "query_rejected": "A query was rejected; regenerate or create a new version.", "category_identity_required": "Add a governed category identity in Data preparation.", "category_identity_ambiguous": "Category identity needs a brand profile decision.", "governance_unavailable": "Configure quality, retention, licensing, and provenance for the connectors in use.", "unknown": "The plan needs an additional decision before activation."
+            "slot_reconcile_required": "{count} scopes from the current context are missing. Use Update from brand profile to add them to the draft.", "slot_authority_stale": "{count} scopes no longer match the current context. Use Update from brand profile to review their removal.", "draft_required": "Prepare a plan draft.", "authority_drift": "Brand profile changed; update the plan.", "primary_slot_required": "The primary-brand scope is missing.", "query_required": "One or more scopes still need a query.", "query_source_unavailable": "A query uses an unavailable connector.", "query_review_required": "Review and approve each proposed search.", "query_rejected": "A query was rejected; regenerate or create a new version.", "category_identity_required": "Add a category in Data preparation.", "category_identity_ambiguous": "Category identity needs a brand profile decision.", "governance_unavailable": "Configure quality, retention, licensing, and provenance for the connectors in use.", "unknown": "The plan needs an additional decision before activation."
           }
         },
-        "empty": { "title": "Prepare this brand's scopes", "body": "Noisia will use brand profile as reference and create brand, category, and one scope per competitor without approving semantics." },
+        "empty": { "title": "Prepare this brand's scopes", "body": "We’ll use the brand profile to set up searches for the brand, the category and each competitor. Review the searches before using them." },
         "references": { "title": "Optional references", "subtitle": "Choose which brands to include in your searches.", "states": { "include": "Included", "exclude": "Excluded", "revert": "Reverted", "undecided": "Undecided" }, "actions": { "include": "Include", "exclude": "Exclude", "revert": "Revert decision" } },
         "actions": {"refresh":"Refresh","retry":"Retry","sync":"Update from brand profile","newDraft":"Create plan draft","prepare":"Prepare plan","prepareBrief":"Set up searches","updateBrief":"Edit search settings","promote":"Use searches","generate":"Suggest searches","regenerate":"Suggest searches again","review":"Review","showText":"View query","hideText":"Hide query","manualQuery":"Create manually","advancedEdit":"Edit version","addConnector":"Add connector","createConnector":"Create connector","configure":"Configure query","newQueryVersion":"New version","import":"Import","history":"History","decide":"Decide","saveDecision":"Save decision","saveQuery":"Save query","saving":"Saving…","confirmPromote":"Use searches","promoting":"Saving searches…","importCsv":"Import CSV","uploading":"Processing…","retryStorage":"Retry without upload","cancelUpload":"Cancel upload","confirmUpload":"Confirm upload","refreshStatus":"Check status"},
-        "fields": { "connectorName": "Connector name", "connectorPlaceholder": "E.g. SentiOne · brand project", "provider": "Provider", "providerHelp": "Closed connector catalog.", "connection": "Connection", "connectionHelp": "Durable manual upload.", "connector": "Connector", "connectorHelp": "The same connector can feed multiple scopes without duplicating sources.", "queryText": "Provider query", "queryTextHelp": "Stored privately and versioned; never exposed in Signal.", "includeTerms": "Included terms", "excludeTerms": "Excluded terms", "aliases": "Aliases", "termsHelp": "Separate terms with commas or line breaks.", "cadence": "Cadence", "periodStart": "Default period start", "periodEnd": "Default period end", "captureStart": "File coverage start", "captureEnd": "File coverage end", "fileTimezone": "File time zone", "fileTimezoneHelp": "We use this zone for CSV dates and times without an explicit offset (Z or +/−hh:mm). It starts with the brand time zone; change it if the file uses another. Example: America/Mexico_City.", "timezone": "Timezone", "evidence": "Reason or evidence", "evidenceHelp": "We’ll record who changed the searches, when and why.", "referenceDecision": "Decision", "file": "CSV file", "fileHelp": "Use the original export from the selected query; upload continues in the background." },
-        "drawers": { "brief": { "title": "Set up searches", "body": "Choose what to look for, where and in which languages. These settings guide search suggestions." }, "connector": { "title": "Add connector", "body": "The connector describes how data arrives. Brand, category, or competition are defined in plan scopes." }, "query": { "title": "Configure {slot}", "body": "Advanced editing: create a new private, append-only version. It remains pending review and never approves semantics." }, "generate": { "title": "Suggest searches", "body": "We’ll use the brand profile and your sources to suggest searches. You can review them before collecting mentions." }, "review": { "title": "Review {slot}" }, "promote": { "title": "Use searches", "body": "Version {version} will replace the current searches in {slots} spaces." }, "reference": { "title": "Decide {reference}", "body": "Explicitly include or exclude this reference. The change prepares a new draft and does not modify previous imports." }, "import": { "title": "Import into {slot}", "body": "The file will be sealed against query v{version}, period, timezone, and the active plan.", "bodyV2": "Declare honestly what query evidence exists. The scope and file remain auditable even when the query is unavailable." }, "history": { "title": "{slot} history" } },
+        "fields": { "connectorName": "Connector name", "connectorPlaceholder": "E.g. SentiOne · brand project", "provider": "Provider", "providerHelp": "Select one of the available sources.", "connection": "Connection", "connectionHelp": "Durable manual upload.", "connector": "Connector", "connectorHelp": "You can use this source for multiple searches.", "queryText": "Search text", "queryTextHelp": "Only the team can see this text. Each change creates a new version.", "includeTerms": "Included terms", "excludeTerms": "Excluded terms", "aliases": "Aliases", "termsHelp": "Separate terms with commas or line breaks.", "cadence": "Cadence", "periodStart": "Default period start", "periodEnd": "Default period end", "captureStart": "File coverage start", "captureEnd": "File coverage end", "fileTimezone": "File time zone", "fileTimezoneHelp": "We use this zone for CSV dates and times without an explicit offset (Z or +/−hh:mm). It starts with the brand time zone; change it if the file uses another. Example: America/Mexico_City.", "timezone": "Timezone", "evidence": "Reason", "evidenceHelp": "We’ll record who changed the searches, when and why.", "referenceDecision": "Decision", "file": "CSV file", "fileHelp": "Use the original export from the selected query; upload continues in the background." },
+        "drawers": { "brief": { "title": "Set up searches", "body": "Choose what to look for, where and in which languages. These settings guide search suggestions." }, "connector": { "title": "Add connector", "body": "Choose how to bring in conversations. You can use this source for your brand, its category and its competitors." }, "query": { "title": "Configure {slot}", "body": "Save a new private version for review. The current search stays in use until the new one is approved." }, "generate": { "title": "Suggest searches", "body": "We’ll use the brand profile and your sources to suggest searches. You can review them before collecting mentions." }, "review": { "title": "Review {slot}" }, "promote": { "title": "Use searches", "body": "Version {version} will replace the current searches in {slots} spaces." }, "reference": { "title": "Decide {reference}", "body": "Explicitly include or exclude this reference. The change prepares a new draft and does not modify previous imports." }, "import": { "title": "Import into {slot}", "body": "The file will be sealed against query v{version}, period, timezone, and the active plan.", "bodyV2": "Choose the search you used. If you don’t have it, tell us why so the team can trace the file later." }, "history": { "title": "{slot} history" } },
         "history": {"empty":"No files have been uploaded for these conversations.","unnamed":"Unnamed import","counts":"{records} records · {included} included · {excluded} excluded · {duplicates} duplicates","progress":"{count} records processed","summaryError":"We could not refresh upload status. Use Refresh to check it again.","uploadSummary":"{files} files imported · {rows} records read","notClassification":"These counts describe received files. Brand and Topic classification is computed afterwards and can show a different total.","slotSummary":"{completed, plural, one {# imported file} other {# imported files}} · {failed, plural, one {# failed attempt} other {# failed attempts}} · {processing} in progress · {already, plural, one {# duplicate attempt} other {# duplicate attempts}} · {records} records","noFiles":"No files uploaded","allSources":"Files from all sources for these conversations. Status updates while processing is in progress.","more":"Load more files","alreadyImported":"File already imported","retryExplanation":"Processing stopped. Retrying uses the stored file; you do not need to upload it again.","failureExplanation":"This attempt did not complete. Review the file and any notices before uploading it again."},
-        "generation": { "hardCap": "Hard cap", "hardCapHelp": "Maximum authorized for this generation. The readiness check is free.", "calculate": "Review and prepare", "calculating": "Calculating…", "emptyTitle": "Review the sources before generating suggestions", "emptyBody": "Review the selected sources and scope.", "ready": "Ready to generate", "blocked": "Blocked", "freePreflight": "No calls or writes", "slots": "Suggested searches", "calls": "Maximum calls", "estimate": "Preparation", "model": "Model", "pricing": "Configuration version", "provider": "Provider", "available": "Available", "notAvailable": "Unavailable", "blockersTitle": "Resolve before generating", "confirmation": "Continue with the current selection.", "confirm": "Continue", "generating": "Generating…", "slotStates": { "not_generated": "Not generated", "generated": "Generated", "generated_with_fallback": "With fallback" }, "blockers": { "hard_cap_insufficient": "This request exceeds the current limit. Reduce the scope and try again.", "connector_unavailable": "The selected connector is unavailable.", "primary_slot_required": "The primary-brand scope is missing.", "category_slot_required": "A governed category is missing.", "competitor_slot_drift": "Competitors changed; update the plan.", "retired_competitor_slot_present": "The draft retains a retired competitor.", "acquisition_brief_required": "Set up searches to continue.", "acquisition_brief_drift": "Brand profile changed after the brief was prepared.", "acquisition_provider_contract_unavailable": "The required SentiOne contract is unavailable.", "knowledge_context_drift": "Knowledge changed; update the plan.", "provider_unavailable": "Claude is not configured on the server.", "unknown": "Generation needs another operator decision." } },
-        "review": { "states": { "pending": "Pending review", "approved": "Approved", "rejected": "Rejected" }, "version": "Version {version}", "manual": "Operator version", "fallbackTitle": "Needs attention", "fallbackBody": "The provider did not pass every validation and this scope uses the safe deterministic fallback. Review it before approval.", "proposal": "Proposed query", "generatedAt": "Generated {date}", "operatorVersion": "Created by the operator", "comparePrevious": "Compare with active version", "none": "No declared terms", "decision": "Acquisition decision", "decisionHelp": "Approval allows this scope to activate; rejection requires another version.", "evidenceHelp": "Record why this search correctly represents the scope.", "actions": { "approve": "Approve query", "reject": "Reject query", "save": "Save decision" } },
+        "generation": { "hardCap": "Hard cap", "hardCapHelp": "Maximum authorized for this generation. The readiness check is free.", "calculate": "Review and prepare", "calculating": "Calculating…", "emptyTitle": "Review the sources before generating suggestions", "emptyBody": "Review the selected sources and scope.", "ready": "Ready to generate", "blocked": "Blocked", "freePreflight": "No calls or writes", "slots": "Suggested searches", "calls": "Maximum calls", "estimate": "Preparation", "model": "Model", "pricing": "Configuration version", "provider": "Provider", "available": "Available", "notAvailable": "Unavailable", "blockersTitle": "Resolve before generating", "confirmation": "Continue with the current selection.", "confirm": "Continue", "generating": "Generating…", "slotStates": { "not_generated": "Not generated", "generated": "Generated", "generated_with_fallback": "With fallback" }, "blockers": { "hard_cap_insufficient": "This request exceeds the current limit. Reduce the scope and try again.", "connector_unavailable": "The selected connector is unavailable.", "primary_slot_required": "The primary-brand scope is missing.", "category_slot_required": "Add the missing category.", "competitor_slot_drift": "Competitors changed; update the plan.", "retired_competitor_slot_present": "The draft retains a retired competitor.", "acquisition_brief_required": "Set up searches to continue.", "acquisition_brief_drift": "Brand profile changed after the brief was prepared.", "acquisition_provider_contract_unavailable": "The required SentiOne contract is unavailable.", "knowledge_context_drift": "Knowledge changed; update the plan.", "provider_unavailable": "Claude is not configured on the server.", "unknown": "Generation needs another operator decision." } },
+        "review": { "states": { "pending": "Pending review", "approved": "Approved", "rejected": "Rejected" }, "version": "Version {version}", "manual": "Written by the team", "fallbackTitle": "Needs attention", "fallbackBody": "The original suggestion didn’t pass all checks. Review this simpler search before using it.", "proposal": "Suggested search", "generatedAt": "Generated {date}", "operatorVersion": "Created by the team", "comparePrevious": "Compare with active version", "none": "No declared terms", "decision": "Decision", "decisionHelp": "Approve this search to use it or reject it to request a new version.", "evidenceHelp": "Explain your decision to the team.", "actions": { "approve": "Approve search", "reject": "Reject search", "save": "Save decision" } },
         "importFailures": {"source_timezone_required": "The file time zone is missing. Enter it and upload the file again.", "source_timezone_invalid": "The file time zone is invalid. Correct it and upload the file again.", "source_timestamp_required": "The publication date is missing. Fill in Created in the file and upload it again.", "source_timestamp_invalid": "A date is invalid. Correct Created or Added in the file and upload it again.", "source_timestamp_ambiguous": "A time in the file occurs twice during a daylight saving change. Export dates with explicit offsets (for example, -06:00) and upload the file again.", "source_timestamp_nonexistent": "A time in the file does not exist in that zone during a daylight saving change. Export dates with explicit offsets (for example, -06:00) and upload the file again."},
         "importStates": { "uploading": "Uploading", "queued": "Queued", "processing": "Processing", "completed": "Completed", "failed": "Failed" },
         "importProgress": { "records": "{count} records processed", "percent": "{percent}% · {count} records processed" },
         "importCounts": {"records":"Records","included":"Included","duplicates":"Duplicates","excluded":"Excluded"},
         "observed": { "summary": "Observed: {period} · languages {languages} · countries {countries} · platforms {platforms}", "notAvailable": "not available", "warnings": { "observed_period_outside_declared_period": "Observed coverage extends beyond the declared period; review the file.", "observed_country_outside_declared_market": "The file includes countries outside the declared market; no rows were excluded automatically." } },
-        "errors": {"title":"The plan could not be loaded","load":"The acquisition plan is unavailable.","sources":"Connectors could not be loaded.","briefLoad":"Search settings could not be loaded.","globalAcquisition":"This brand is Global. Acquisition without a country restriction will be available in the next engine update.","briefSave":"The brief could not be sealed against current reference.","reconcile":"The plan could not be prepared from brand profile.","connector":"The connector could not be created.","query":"The query version could not be saved.","generationPreflight": "Could not prepare the searches. Try again.","generate":"Searches could not be suggested.","queryDetail":"The private query could not be loaded.","review":"The query review could not be saved.","promote":"Searches could not be activated.","reference":"The reference decision could not be saved.","fileRequired":"Choose a non-empty CSV file.","periodPair":"Complete both dates or leave both empty.","period":"Choose a valid capture period.","evidenceConfirmation":"Confirm the query evidence before continuing.","queryEvidence":"The registered query must belong to the same connector and scope.","import":"The import could not be started.","history":"History could not be loaded.","retry":"The import could not be recovered from storage.","finalizeUncertain":"We could not confirm the upload. Use Confirm upload here or in history to continue with the same file.","uploadIncomplete":"The stored file is incomplete. Select the original file to upload again; this attempt remains in history.","statusRead":"The file was transferred, but we could not confirm its status. Check its status or history; there is no need to upload it again.","uploadCancelled":"Upload cancelled. The attempt remains in history; you can select the file to upload again."}
+        "errors": {"title":"The plan could not be loaded","load":"We couldn’t load the searches.","sources":"Connectors could not be loaded.","briefLoad":"Search settings could not be loaded.","globalAcquisition":"This brand is Global. Acquisition without a country restriction will be available in the next engine update.","briefSave":"We couldn’t save your settings. Refresh the brand profile and try again.","reconcile":"The plan could not be prepared from brand profile.","connector":"The connector could not be created.","query":"We couldn’t save this search.","generationPreflight": "Could not prepare the searches. Try again.","generate":"Searches could not be suggested.","queryDetail":"We couldn’t load the search text.","review":"We couldn’t save the decision.","promote":"Searches could not be activated.","reference":"The reference decision could not be saved.","fileRequired":"Choose a non-empty CSV file.","periodPair":"Complete both dates or leave both empty.","period":"Choose a valid capture period.","evidenceConfirmation":"Confirm the query evidence before continuing.","queryEvidence":"The registered query must belong to the same connector and scope.","import":"The import could not be started.","history":"History could not be loaded.","retry":"The import could not be recovered from storage.","finalizeUncertain":"We could not confirm the upload. Use Confirm upload here or in history to continue with the same file.","uploadIncomplete":"The stored file is incomplete. Select the original file to upload again; this attempt remains in history.","statusRead":"The file was transferred, but we could not confirm its status. Check its status or history; there is no need to upload it again.","uploadCancelled":"Upload cancelled. The attempt remains in history; you can select the file to upload again."}
       },
-      "governance": { "title": "Governance", "subtitle": "Operational serving remains explicit and fail-closed.", "population": "Current population", "populationVersion": "Version {version}", "defaultScope": "Default client scope", "pending": "Pending imports", "failed": "Failed checks" },
+      "governance": { "title": "Permissions and review", "subtitle": "Operational serving remains explicit and fail-closed.", "population": "Current population", "populationVersion": "Version {version}", "defaultScope": "Default client scope", "pending": "Pending imports", "failed": "Failed checks" },
       "preparation": {
         "eyebrow": "Data preparation", "title": "Data preparation", "subtitle": "Resolve operator-owned decisions before workspace data can be served or analyzed.", "progress": "{ready} of {total} ready",
         "states": { "ready": "Ready", "blocked": "Blocked", "draft": "Draft", "not_available": "Not available", "active": "Active" },
         "items": {
-          "identity": { "title": "Brand identity", "ready": "Brand profile and governed identities are reconciled." },
+          "identity": { "title": "Brand identity", "ready": "The brand profile matches the names in use." },
           "timezone": { "title": "Workspace timezone", "ready": "Periods use an explicit workspace timezone." },
           "quality": { "title": "Quality decision", "ready": "An active quality policy decides eligibility without rewriting observations." },
           "retention": { "title": "Retention decision", "ready": "A current retention policy governs use of retained data." },
@@ -4249,7 +4253,7 @@
           "provenance": { "title": "Source and import provenance", "ready": "Current provenance resolves to active policies." },
           "imports": { "title": "Imports", "ready": "The workspace has accepted an import." },
           "semantic-review": { "title": "Semantic review", "ready": "Current approved and eligible assertions are available." },
-          "governed-views": { "title": "Governed views", "ready": "At least one view has current governed bindings." },
+          "governed-views": { "title": "Saved views", "ready": "At least one view has current data sources." },
           "strategic": { "title": "T&B reference", "ready": "Strategic reference is compiled and bound." }
         },
         "blockers": {
@@ -4257,36 +4261,36 @@
           "active_quality_policy_required": "Create and explicitly activate a quality version.", "active_retention_policy_required": "Create and explicitly activate a retention version.",
           "active_licensing_policy_required": "Decide every use and explicitly activate licensing.", "active_provenance_binding_required": "Bind an active policy set to each source or import.",
           "completed_import_required": "Import data after source registration.", "approved_eligible_assertion_required": "Review semantic candidates before compilation.",
-          "ready_compilation_required": "Reconcile the applicable governed views.", "strategic_authority_required": "Prepare strategic reference after explicit strategic usage approval."
+          "ready_compilation_required": "Update the affected views.", "strategic_authority_required": "Prepare strategic reference after explicit strategic usage approval."
         },
         "authorities": { "title": "Policy authorities", "subtitle": "Drafts preserve decisions without approving them. Activation is always explicit.", "quality": "Quality", "retention": "Retention", "licensing": "Licensing", "missing": "No version exists yet.", "approval": "Approved by {actor} · {date}", "serverActor": "internal operator" },
         "provenance": { "title": "Provenance bindings", "subtitle": "Source-level rules apply to current and future imports; import-level rules are exact exceptions.", "empty": "Register a source before link policy reference.", "source": "Source", "imports": "Imports", "authority": "Reference", "action": "Action", "body": "Bind the active policy set to {source}.", "scope": "Link scope", "sourceLevel": "Source and its imports", "scopeHelp": "Choose a specific import only for an auditable exception." },
-        "technical": { "title": "Technical diagnostics", "brandOs": "Brand profile profile", "identities": "Governed identities", "assertions": "Approved eligible conversations", "compilations": "Ready compilations", "bindings": "Current bindings", "stale": "Stale or invalidated" },
+        "technical": { "title": "Technical diagnostics", "brandOs": "Brand profile profile", "identities": "Registered names", "assertions": "Approved eligible conversations", "compilations": "Ready compilations", "bindings": "Current bindings", "stale": "Stale or invalidated" },
         "actions": { "resolve": "Resolve", "manageIdentity": "Add identity", "reconcileIdentity": "Reconcile brand profile", "newVersion": "New version", "activate": "Activate v{version}", "configure": "Configure", "createDraft": "Create draft", "saving": "Saving…", "close": "Close" },
-        "drawers": { "quality": { "title": "Quality policy draft" }, "retention": { "title": "Retention policy draft" }, "licensing": { "title": "Licensing policy draft" }, "provenance": { "title": "Provenance link draft" }, "identity": { "title": "Governed identity" }, "timezone": { "title": "Workspace timezone" } },
+        "drawers": { "quality": { "title": "Quality policy draft" }, "retention": { "title": "Retention policy draft" }, "licensing": { "title": "Licensing policy draft" }, "provenance": { "title": "Provenance link draft" }, "identity": { "title": "Registered name" }, "timezone": { "title": "Workspace timezone" } },
         "fields": { "minScore": "Minimum observed score", "minScoreHelp": "Leave blank when no numeric threshold is approved; this does not certify quality.", "requiredFlags": "Required flags", "forbiddenFlags": "Forbidden flags", "csvHelp": "Comma-separated closed observation flags.", "rootDisposition": "Canonical-conversation disposition", "retentionState": "Retention state", "retentionMode": "Retention mode", "retainUntil": "Retain until", "expiryAction": "Action at expiry", "licensingHelp": "An explicit choice is required for every use. Metrics permission never implies text or LLM permission.", "approvalEvidence": "Approval evidence", "approvalEvidenceHelp": "A private operator reference is hashed server-side; the raw text is not persisted.", "effectiveFrom": "Effective from", "effectiveTo": "Effective to", "identityType": "Identity type", "canonicalName": "Canonical name", "externalId": "External reference (optional)", "timezone": "IANA timezone", "timezoneHelp": "Example: America/Mexico_City. This controls serving periods and report boundaries." },
         "values": { "evaluate": "Evaluate", "blocked": "Blocked", "notAvailable": "Not available", "allowed": "Allowed", "prohibited": "Prohibited", "indefinite": "Indefinite (approved decision)", "until": "Until a date", "blockUse": "Block use", "reviewRequired": "Require review", "category": "Category", "reference": "Reference" },
         "usages": { "internal-qa": "Internal QA", "client-derived-metrics": "Client-derived metrics", "client-mention-list": "Client mention list", "client-text-or-excerpt": "Client text or excerpt", "llm-processing": "LLM processing", "strategic-analysis": "Strategic analysis" },
-        "errors": { "command": "The governance command could not be completed." }
+        "errors": { "command": "We couldn’t save the change. Try again." }
       },
       "governedViews": {
-        "eyebrow": "Governed serving", "title": "Governed views", "pageSubtitle": "Compile and publish only applicable, authorized module views.",
+        "eyebrow": "Available data", "title": "Saved views", "pageSubtitle": "Compile and publish only applicable, authorized module views.",
         "subtitle": "Each module keeps an isolated denominator. Reconciliation is derived; promotion and withdrawal always require an explicit operator action.",
-        "currentCount": "{count} current views", "entities": "{count} governed identities", "blockers": "{count} blockers",
+        "currentCount": "{count} current views", "entities": "{count} registered names", "blockers": "{count} blockers",
         "columns": { "view": "View", "modules": "Modules", "denominator": "Denominator", "coverage": "Coverage", "status": "Status", "actions": "Actions" },
-        "views": { "brand": "Brand", "competition": "Competition", "category": "Category", "all-governed": "All governed" },
+        "views": { "brand": "Brand", "competition": "Competition", "category": "Category", "all-governed": "All" },
         "modules": { "brand-monitoring": "Brand Monitoring", "mentions": "Mentions", "topics-narratives": "Topics & Narratives" },
         "states": { "not_applicable": "Not applicable", "blocked": "Blocked", "draft": "Draft", "evaluating": "Evaluating", "ready": "Ready to promote", "stale": "Stale", "current": "Current", "withdrawn": "Withdrawn" },
         "coverage": { "partial": "Partial · abstained not available", "notAvailable": "Not available" },
         "actions": { "reconcile": "Reconcile", "promote": "Promote", "withdraw": "Withdraw" },
         "footnote": "No action changes the operational pointer. Brand withdrawal returns to its explicit compatibility bridge; other views become unavailable.",
-        "errors": { "operation": "The governed view operation could not be completed." }
+        "errors": { "operation": "We couldn’t update this view." }
       },
       "workspaceMissing": { "title": "Workspace unavailable", "body": "This previous reader brand has not completed workspace initialization." },
-      "advancedPreparation": {"title": "Advanced data and report diagnostics", "body": "Detailed configuration for governed views, semantic review and reports. The main preparation and analysis flow appears above.", "loading": "Loading diagnostics…", "error": "We couldn't load the diagnostics.", "retry": "Retry"},
+      "advancedPreparation": {"title": "Advanced data and report diagnostics", "body": "Manage views, review labels and configure reports.", "loading": "Loading diagnostics…", "error": "We couldn't load the diagnostics.", "retry": "Retry"},
       "destinations": {
         "title": "Manage workspace data",
-        "subtitle": "Open each resource in its own workspace; this overview retains sources, imports, and governance.",
+        "subtitle": "Open a section to work on it. Sources, imports and permissions are listed here.",
         "topicsTitle": "Topics",
         "topicsDescription": "Create topics, add discoveries, and correct which mentions reach Signal.",
         "mentionsDescription": "Browse the complete canonical record, filter it, and open enriched detail.",
@@ -4320,7 +4324,7 @@
         "title": "Semantic review",
         "subtitle": "Decide how each mention belongs to the workspace without changing its source provenance.",
         "queueTitle": "Review queue",
-        "queueSubtitle": "Review candidates, exceptions, and past decisions over the same governed population.",
+        "queueSubtitle": "Review suggestions, exceptions and past decisions for the same conversations.",
         "queueCount": "{count, plural, one {# mention} other {# mentions}}",
         "queueLabel": "Semantic review queue",
         "pageProgress": "{shown} of {total}",
@@ -4357,7 +4361,7 @@
         "notAvailable": "Not available",
         "blockersTitle": "Resolve these blockers first",
         "blockers": {
-          "semantic_resolution_population_empty": "There are no unresolved governed conversations to process.",
+          "semantic_resolution_population_empty": "All conversations have been reviewed.",
           "semantic_resolution_hard_cap_insufficient": "This request exceeds the current limit. Reduce the scope and try again.",
           "semantic_resolution_queue_unavailable": "The Data OS queue is not configured.",
           "semantic_resolution_worker_not_alive": "The Data OS Worker heartbeat is not current.",
@@ -4473,7 +4477,7 @@
         },
         "empty": {
           "candidate_pending": { "title": "No candidates in this view", "body": "Change the filters or review unresolved mentions." },
-          "unresolved": { "title": "No unresolved mentions", "body": "Every visible mention has a governed identity match or a reviewed classification." },
+          "unresolved": { "title": "No unresolved mentions", "body": "Each visible mention matches a registered name or has a reviewed label." },
           "needs_context": { "title": "No mentions need more context", "body": "The available records contain enough surface information for review." },
           "current_approved": { "title": "No approved classifications in this view", "body": "Approved decisions will remain available here with their history." },
           "current_rejected": { "title": "No rejected classifications in this view", "body": "Rejected decisions will remain available here with their history." }
@@ -4490,7 +4494,7 @@
         },
         "assertions": {
           "title": "Semantic classification",
-          "subtitle": "Current decisions and governed candidates for this mention.",
+          "subtitle": "Decisions and suggestions for this mention.",
           "confidence": "Confidence",
           "evidence": "Evidence",
           "version": "Version",
@@ -4501,8 +4505,8 @@
           "pending": "Pending review",
           "superseded": "Superseded",
           "empty": {
-            "candidate_pending": "No saved classification is available yet. Create a reviewable classification from the governed proposal.",
-            "unresolved": "No governed identity matched this mention. Classify it manually or leave it unresolved.",
+            "candidate_pending": "Start with the suggested label and review it before saving.",
+            "unresolved": "No registered name matched. Classify this mention yourself or leave it pending.",
             "needs_context": "This mention needs more context before a safe classification can be created.",
             "current_approved": "No current approved classification was returned for this mention.",
             "current_rejected": "No current rejected classification was returned for this mention."
@@ -4520,10 +4524,10 @@
           "explicit_primary_brand": "Explicit primary-brand signal",
           "explicit_competitor_with_resolved_identity": "Resolved competitor identity",
           "explicit_category": "Explicit category signal",
-          "multi_entity": "Multiple governed identities",
+          "multi_entity": "Several matching names",
           "human_reviewed_context": "Human-reviewed context",
           "model_reviewed_context": "Claude-reviewed context",
-          "governed_rule": "Governed rule"
+          "governed_rule": "Matching rule"
         },
         "provenance": {
           "title": "Source provenance",
@@ -4533,10 +4537,10 @@
         },
         "form": {
           "scope": "Correct scope",
-          "entity": "Governed identity",
+          "entity": "Registered name",
           "confidence": "Confidence from 0 to 1",
           "rationale": "Review rationale",
-          "noEntity": "No governed identity available",
+          "noEntity": "No registered names available",
           "noEntityNeeded": "No identity required",
           "approve": { "title": "Approve classification", "body": "Confirm that this identity is supported by the mention.", "placeholder": "Why is this classification safe to approve?", "submit": "Approve classification" },
           "reject": { "title": "Reject classification", "body": "Reject this classification without removing the mention or its source history.", "placeholder": "Why is this classification not supported?", "submit": "Reject classification" },
@@ -4571,7 +4575,7 @@
         "updating": "Updating mentions…",
         "emptyHelp": "Change the period, search, or advanced filters to widen the result.",
         "operationalNoticeTitle": "Canonical workspace library",
-        "operationalNotice": "This view reads workspace-owned canonical mentions. Review state, operational eligibility, source-import provenance, and bulk governance are not exposed by the current API, so Admin does not infer or write them.",
+        "operationalNotice": "You can read these mentions here. Review details and bulk changes aren’t available in this view.",
         "views": { "all": "All mentions" },
         "period": { "label": "Mention period", "from": "From", "to": "To" },
         "search": {
@@ -4628,7 +4632,7 @@
           "reclassify": "Reclassify",
           "sendReview": "Send to Review",
           "export": "Export",
-          "backendPending": "These governance actions remain locked until the internal API exposes review state, eligibility, provenance, and audited bulk mutations. Export is available now."
+          "backendPending": "Review actions are unavailable until we can verify the status and source of each mention."
         },
         "pagination": {
           "range": "{start, number}–{end, number} of {total, number}",
@@ -4708,7 +4712,7 @@
           "confirm": "Confirm",
           "cancel": "Cancel",
           "dismiss": "Dismiss message",
-          "error": "The governance decision could not be saved.",
+          "error": "We couldn’t save your decision.",
           "partial": "{failed} of {total} mentions failed. {reason}",
           "success": "The decision was recorded for {count, plural, one {# mention} other {# mentions}}.",
           "revert": "Revert latest decision",
@@ -4765,9 +4769,9 @@
           "populations": { "title": "Operational participation", "version": "Version {version}", "current": "Current visible pointer", "empty": "This mention is not in an available conversation.", "primaryBrand": "Brand metrics", "operational": "Available conversation", "draft": "Draft", "published": "Published", "included": "Included", "excluded": "Excluded", "visible": "Current visible version" },
           "enrichment": { "title": "Operator enrichment", "tags": "Tags and taxonomies", "entities": "Entities", "empty": "There are no persisted tags, entities, or features." },
           "taxonomies": { "audience": "Audience", "barrier": "Barriers", "contentFormat": "Content format", "demographic": "Demographic profile", "emotion": "Emotions", "journeyStage": "Relationship stage", "sentiment": "Sentiment", "sourceType": "Source type", "trigger": "Triggers", "valuePerception": "Value perception" },
-          "technical": { "title": "Technical details and traceability", "summary": "Origin, persistence, and auditable history", "identifiers": "View technical identifiers", "features": "Persisted attributes", "tbTrace": "Triggers & Barriers traceability", "value": "Value", "values": "{count} values", "fields": "{count} fields", "persisted": "Persisted", "operationalContext": "Operational context", "taxonomyClassification": "Taxonomy classification", "tbCoding": "T&B coding", "dataOsBackfill": "Governed Data OS rebuild", "sentioneImport": "SentiOne import" },
+          "technical": { "title": "Technical details and traceability", "summary": "Origin, persistence, and auditable history", "identifiers": "View technical identifiers", "features": "Persisted attributes", "tbTrace": "Triggers & Barriers traceability", "value": "Value", "values": "{count} values", "fields": "{count} fields", "persisted": "Persisted", "operationalContext": "Operational context", "taxonomyClassification": "Taxonomy classification", "tbCoding": "T&B coding", "dataOsBackfill": "Refresh data", "sentioneImport": "SentiOne import" },
           "tb": { "title": "Triggers & Barriers", "currentRelease": "Current version", "historicalRelease": "Historical version", "finding": "Finding", "empty": "There is no T&B coding or evidence." },
-          "governance": { "title": "Operational state", "history": "Governance history", "empty": "No manual decisions have been recorded yet." }
+          "governance": { "title": "Operational state", "history": "Decision history", "empty": "No manual decisions have been recorded yet." }
         }
       }
     },
@@ -4777,7 +4781,7 @@
       "table": { "title": "Workspace data health", "subtitle": "Open a brand for source history and import controls.", "count": "{count, plural, one {# result} other {# results}}" },
       "filters": { "label": "Data health views", "all": "All", "attention": "Needs attention", "healthy": "Healthy", "search": "Search workspace", "searchPlaceholder": "Brand or organization" },
       "empty": { "title": "No matching workspaces", "body": "Adjust the search or switch views." },
-      "columns": { "health": "Status", "sources": "Sources", "mentions": "Governed mentions" },
+      "columns": { "health": "Status", "sources": "Sources", "mentions": "Reviewed mentions" },
       "health": { "good": "Healthy", "warning": "Needs attention", "danger": "Action required", "not_available": "Not configured" },
       "actions": { "open": "Open" }
     },
@@ -4799,7 +4803,7 @@
         "empty": "No versions have been prepared yet.", "revision": "Revision", "period": "Period", "status": "Status", "review": "Review", "actions": "Actions",
         "artifacts": "artifacts", "current": "Current", "promote": "Publish revision", "history": "History", "openCurrent": "Open current version", "error": "The version could not be published."
       },
-      "registry": { "title": "Report registry", "subtitle": "Stable identity and append-only current version.", "identity": "Study", "studyName": "Triggers and barriers", "status": "Registry status", "current": "Current version", "published": "Published at" },
+      "registry": { "title": "Report registry", "subtitle": "The name stays the same. Previous versions remain available.", "identity": "Study", "studyName": "Triggers and barriers", "status": "Registry status", "current": "Current version", "published": "Published at" },
       "preflight": { "title": "Readiness check", "subtitle": "What you need to start the analysis", "ready": "Ready", "blocked": "Resolve before running", "items": { "sources": "Active sources", "coverage": "Brand coverage", "quality": "Data quality", "population": "Approved population", "timezone": "Brand time zone" } },
       "review": { "title": "Needs review", "subtitle": "The candidate remains internal until approved and promoted.", "open": "Open review" },
       "launch": {
@@ -5808,7 +5812,7 @@
       "open": "Open"
     }
   },
-  "BriefReview": {"add":"Add answer","title": "Review brief", "loading": "Loading brief…", "failure": "This revision is unavailable. Check your access.", "conflict": "There is a newer revision. Reopen it to compare changes.", "share": "Share revision", "copy": "Copy link", "revoke": "Revoke", "edit": "Edit", "accept": "Accept", "reject": "Reject", "propose": "Suggest change", "shareEdit": "Allow suggestions", "sent": "Suggestion sent", "revision": "Revision {n}", "web": "Web", "llamada": "Call", "persona": "Person", "pending": "Suggestions", "saved": "Link copied", "reload": "Refresh", "choose": "Recipient"},
+  "BriefReview": {"instructions": "Share revision {n}. Copy the link and send it to the selected recipient. Only they can open it for 30 days.", "createLink": "Create link", "noRecipient": "No recipients have access to this brand.", "manualCopy": "Select the link to copy it manually.","add":"Add answer","title": "Review brief", "loading": "Loading brief…", "failure": "This revision is unavailable. Check your access.", "conflict": "There is a newer revision. Reopen it to compare changes.", "share": "Share revision", "copy": "Copy link", "revoke": "Revoke", "edit": "Edit", "accept": "Accept", "reject": "Reject", "propose": "Suggest change", "shareEdit": "Allow suggestions", "sent": "Suggestion sent", "revision": "Revision {n}", "web": "Web", "llamada": "Call", "persona": "Person", "pending": "Suggestions", "saved": "Link copied", "reload": "Refresh", "choose": "Recipient"},
   "Briefs": {
     "templates": {
       "brand_study": {
@@ -6547,7 +6551,7 @@
       "title": "Propose the listening setup",
       "subtitle": "The agent reads this approved brief and proposes the category, how people talk about the subject, the words people use, topics and questions. You accept or discard each one.",
       "needsApproval": "Approve the latest revision of the brief first. The agent only reads what a person approved.",
-      "estimate": "Prepare the request",
+      "acceptAll": "Accept all verified suggestions",
       "estimating": "Counting…",
       "cost": "Preparation is automatic.",
       "aboveLimit": "Split this material into shorter sections.",
@@ -6614,7 +6618,7 @@
       "uploading": "Saving the call…",
       "saved": "Call kept privately: {name} ({chars, number} characters).",
       "change": "Use another call",
-      "estimate": "Prepare the request",
+      "acceptAll": "Accept all verified suggestions",
       "estimating": "Counting…",
       "cost": "Preparation is automatic.",
       "aboveLimit": "Split this material into shorter sections.",
@@ -6702,9 +6706,8 @@
     "agentName": "Noisia",
     "sent": "{count, plural, =0 {sent empty} one {# field on the sheet} other {# fields on the sheet}}",
     "entry": {
-      "greeting": "Hi. I’ll help you create a brand, one card at a time. Nothing is lost if you close this page: you can come back to it.",
+      "discard": "Discard",
       "startTitle": "Start with the brand’s name",
-      "startBody": "Who the brand is, then what is already known about it. The brand is created when you send the second card.",
       "start": "New brand",
       "starting": "Opening…",
       "openTitle": "Pick up where you left off",
@@ -6734,6 +6737,7 @@
     },
     "steps": {
       "research": { "started": "Researching the brand", "completed": "Research complete" },
+      "estimate": { "completed": "Checked the scope of your request" },
       "read_material": { "started": "Reading your material", "completed": "Material reviewed" },
       "prepare": { "started": "Preparing the draft", "completed": "Proposal ready" },
       "create_brand": {
@@ -6778,6 +6782,7 @@
       "save": "Save",
       "cancel": "Cancel"
     },
+    "evidence": { "date": "Recorded {date}", "open": "Open source" },
     "sources": {
       "person": "You",
       "call": "Call",

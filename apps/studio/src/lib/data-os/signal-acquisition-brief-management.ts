@@ -197,8 +197,9 @@ function operatorDefaults(brand:BrandRow,current:QueryComposerAcquisitionBriefV1
   };
   const languages=unique(brand.countries.map(defaultLanguage).filter((value):value is string=>Boolean(value)));
   return{
-    objective:`Acquire governed listening data for ${brand.name}`,
-    purpose:"Prepare governed acquisition queries",
+    suggested_brand:brand.name,
+    objective:`Find conversations about ${brand.name}`,
+    purpose:"Learn what people say about the brand, its category and its competitors.",
     market_country:brand.countries[0]??null,countries:brand.countries,languages,
     default_capture_period:null,target_window_months:12,construction_mode:"exploratory" as const,
     include_knowledge_context:true

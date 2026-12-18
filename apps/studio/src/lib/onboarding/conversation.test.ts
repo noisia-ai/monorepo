@@ -455,3 +455,35 @@ test("a continuation binds the server pause to one action and never accepts an a
   assert.equal(result.events.at(-1)?.payload.state,"completed");
   await assert.rejects(sendOnboardingPersonAction(request,deps));
 });
+
+test("the first brief of a brand starts from what the agent drafted on the conversation's sheet, as its proposals", async () => {
+  const { briefDraftFromOnboardingSheet } = await import("../engagements/onboarding-draft");
+  const { currentBriefTemplate } = await import("../engagements/brief");
+  const { normalizeBrandBriefContentV1 } = await import("@noisia/db");
+  const template = currentBriefTemplate("brand_study")!;
+  const entry = (value: unknown, source: string, quote?: string) => ({ value, source, seq: 3, ...(quote ? { evidence: { quote } } : {}) });
+  const sheet = {
+    name: entry("Synthetic Fryers", "person"),
+    "brief.decision": entry("Decide whether to open in a second city.", "agent", "open in a second city"),
+    "brief.period": entry("last_12_months", "agent"),
+    "brief.conversation_places": entry(["social", "reviews"], "agent"),
+    "brief.business_question": entry("What holds people back?", "person"),
+    // Not an option of its question, not a question of this template, Noisia's own section, and an empty answer: none is taken.
+    "brief.study_subject": entry("everything", "agent"),
+    "brief.not_a_question": entry("x", "agent"),
+    "brief.methodology": entry("Triggers and barriers", "agent"),
+    "brief.hypotheses": entry("  ", "agent")
+  } as never;
+  const drafted = briefDraftFromOnboardingSheet(template, sheet);
+  assert.deepEqual(drafted, {
+    answers: { decision: "Decide whether to open in a second city.", business_question: "What holds people back?", period: ["last_12_months"], conversation_places: ["social", "reviews"] },
+    field_sources: { decision: { by: "agent", quote: "open in a second city" }, business_question: { by: "human" }, period: { by: "agent" }, conversation_places: { by: "agent" } }
+  });
+  // It is content the brief's own rules take as a first revision.
+  const stored = normalizeBrandBriefContentV1(drafted!);
+  assert.deepEqual(Object.keys(stored.answers).sort(), ["business_question", "conversation_places", "decision", "period"]);
+  assert.deepEqual(stored.field_sources.decision, { by: "agent", quote: "open in a second city" });
+  // A draft made for another kind of brief is not poured into this one, and a sheet with no brief answers gives nothing.
+  assert.equal(briefDraftFromOnboardingSheet(template, { ...(sheet as object), "engagement.kind": entry("brand_report", "person") } as never), null);
+  assert.equal(briefDraftFromOnboardingSheet(template, { name: entry("Synthetic Fryers", "person") } as never), null);
+});

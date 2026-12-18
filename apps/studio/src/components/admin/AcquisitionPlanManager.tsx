@@ -1,4 +1,5 @@
 "use client";
+import {inspectGzipCsv} from "@noisia/query-engine/src/workspace-csv";
 import {ConnectorStatus,type Slot as Capture} from "./ConnectorStatus";
 import {UiTable} from "../ui/UiTable";
 import {UiLinkButton} from "../ui/UiButton";
@@ -104,6 +105,7 @@ type QueryGenerationPreflight = {
 };
 
 type QueryDetail = {
+  authored?:boolean;
   slot_key:string;query_version:number;query_text:string;status:string;
   origin:"operator"|"legacy-query-pack"|"engine-generated";
   generation_state:"generated"|"generated_with_fallback";
@@ -152,7 +154,7 @@ type AcquisitionBriefContext = {
   status:"missing"|"sealed"|"stale";
   revision_token:string;
   values:{
-    objective:string;purpose:string;market_country:string|null;countries:string[];languages:string[];
+    suggested_brand?:string;objective:string;purpose:string;market_country:string|null;countries:string[];languages:string[];
     default_capture_period:{start:string;end:string}|null;target_window_months:number|null;
     construction_mode:"exploratory"|"detection";include_knowledge_context:boolean;
   };
@@ -616,7 +618,12 @@ export function AcquisitionPlanManager({
       await postJson(`/api/data-os/signal/${workspaceId}/acquisition-plan/slots/${encodeURIComponent(slot.slotKey)}/query-versions/${query.version}`,{
         decision:String(form.get("decision")??"approved"),evidence:String(form.get("evidence")??"")
       });
-      setDrawer(null);setQueryDetail(null);await loadState(true);router.refresh();
+      setDrawer(null);setQueryDetail(null);
+      const decision=form.get("decision")==="rejected"?"rejected" as const:"approved" as const;
+      setPlan(previous=>previous && {...previous,slots:previous.slots.map(item=>
+        item.slot_key!==slot.slotKey?item:{...item,query_versions:item.query_versions.map(candidate=>
+          candidate.version!==query.version?candidate:{...candidate,review:{...candidate.review,status:decision}})})});
+      await loadState(true);
     }catch(operationError){setError(message(operationError,t("errors.review")));}
     finally{setBusy(null);}
   };
@@ -768,11 +775,19 @@ export function AcquisitionPlanManager({
     setMonitorImportId(null);
     const key=crypto.randomUUID();
     try {
+      const compressed=/\.csv\.gz$/iu.test(file.name);
+      if(compressed){
+        try{await inspectGzipCsv(file,()=>uploadCancelled.current || revoked.current);}
+        catch{
+          if(!uploadCancelled.current && !revoked.current){setError(spaces("invalidGzip"));return;}
+        }
+        if(uploadCancelled.current || revoked.current)throw new DOMException("Upload aborted","AbortError");
+      }
       const created=await postJson<ImportCreatePayload>(
         `/api/data-os/signal/${workspaceId}/acquisition-plan/imports`,{
           source_key:sourceKey,slot_key:slot.slotKey,query_evidence:queryEvidence,
           period:{start,end,timezone:fileTimezone},file_name:file.name,file_size_bytes:file.size,
-          content_type:file.type||"text/csv",supersedes_import_key:null,
+          content_type:compressed?"application/gzip":file.type||"text/csv",supersedes_import_key:null,
           content_revision_mode:form.get("content_revision_mode") === "revise_existing" ? "revise_existing" : "append_only"
         },key
       );
@@ -876,7 +891,9 @@ export function AcquisitionPlanManager({
       const summary=importSummary?.slots.find(i=>i.slot_key===entry.slotKey);
       const source=activeConnectors.find(c=>c.source_key===version?.source_key);
       const count=summary?.included??capture?.records??0;
-      const status=searchState(!!version||!!capture?.query,capture,summary,count,!!entry.draft && !!activeQuery(entry.draft));
+      const draft=activeQuery(entry.draft);
+      const status=draft?.review && draft.review.status!=="pending"?draft.review.status
+        :searchState(!!version||!!capture?.query,capture,summary,count,!!draft);
       return {entry,version,capture,source,count,status};
     });
     const current=rows.find(r=>r.entry.slotKey===historySlot);
@@ -884,10 +901,8 @@ export function AcquisitionPlanManager({
       const {entry,capture,status,version}=row;
       if(!version&&!capture?.query)return <UiButton variant="quiet" onClick={()=>void openQuery(entry)}>{spaces("write")}</UiButton>;
       if(version&&entry.draft&&activeQuery(entry.draft))return <UiButton variant="quiet" onClick={()=>void openReview(entry,version)}>{spaces("review")}</UiButton>;
-      if(capture?.quote)return <UiButton variant="quiet" onClick={()=>openHistory(entry)}>
-        {spaces(status==="paused"?"resume":status==="failed"?"retry":"collect")}</UiButton>;
-      if(status==="upload"||status==="failed")return <UiLinkButton href={searchLinks.imports+"?slot="+encodeURIComponent(entry.slotKey)}>{spaces("uploadFile")}</UiLinkButton>;
-      return <UiButton variant="quiet" onClick={()=>openHistory(entry)}>{spaces("view")}</UiButton>;
+      if(!capture?.quote&&(status==="upload"||status==="failed"))return <UiLinkButton href={searchLinks.imports+"?slot="+encodeURIComponent(entry.slotKey)}>{spaces("uploadFile")}</UiLinkButton>;
+      return null;
     };
     const date=(s:string)=>new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeZone:timezone}).format(new Date(s));
     return <UiStack>
@@ -922,18 +937,16 @@ export function AcquisitionPlanManager({
         const pending=group.filter(r=>!r.version&&!r.capture?.query);
         const prepared=group.filter(r=>r.version||r.capture?.query);
         return <UiSheet key={scope}><UiSection title={spaces(scope)}>
-          {prepared.length?<UiTable label={spaces(scope)} columns={["space","query","channel","period","state","action"].map(k=>({label:spaces(k),flexible:k==="query",detail:["query","channel","period"].includes(k)}))}
+          {prepared.length?<UiTable label={spaces(scope)} columns={["space","query","channel","period","state"].map(k=>({label:spaces(k),summary:k==="state",detail:["query","channel","period"].includes(k)}))}
             rows={prepared.map(row=>{
               const {entry,version,capture,source,status,count}=row;
               const period=version?.default_period;
-              const text=capture?.query;
+              const revision=version?.version??capture?.version;
               return {key:entry.slotKey,onOpen:()=>openHistory(entry),cells:[
-                entry.label,text?<UiStack>{text.length>66?text.slice(0,65)+"…":text}
-                  <CopySearch text={text}/></UiStack>:<UiButton variant="quiet" onClick={()=>openHistory(entry)}>{spaces("view")}</UiButton>,
+                entry.label,revision?spaces("version",{version:revision}):"—",
                 <UiChipRow key="source"><SignalSourceIcon platform={source?.provider??null}/>{source?.name??"CSV"}</UiChipRow>,
                 period?date(period.start)+" – "+date(period.end):"—",
-                <UiTag key="state">{spaces("states."+status)}{status==="data"?" · "+count.toLocaleString(locale):status==="running"&&capture?.page?" · "+spaces("pages",{count:capture.page}):""}</UiTag>,
-                action(row)]};
+                <UiTag key="state">{spaces("states."+status)}{status==="data"?" · "+count.toLocaleString(locale):status==="running"&&capture?.page?" · "+spaces("pages",{count:capture.page}):""}</UiTag>]};
             })}/>:null}
           {pending.length?<UiDisclosure title={spaces("missing",{count:pending.length})}>
             {pending.map(row=><UiProperty key={row.entry.slotKey} label={row.entry.label} action={action(row)}>{spaces("states.empty")}</UiProperty>)}
@@ -947,6 +960,7 @@ export function AcquisitionPlanManager({
             {date(current.version.default_period.start)} – {date(current.version.default_period.end)}
           </UiProperty>}
           {current.capture?details(current.capture):null}
+          {action(current)}
           <UiChipRow>{[...new Set([...(current.entry.draft?.query_versions??[]),...(current.entry.current?.query_versions??[])].map(v=>v.version))].map(version=>
             <UiButton key={version} onClick={()=>void viewQuery(current.entry.slotKey,version)}>{spaces("version",{version})}</UiButton>)}</UiChipRow>
           {preview?.slot===historySlot?<UiStack>{preview.failed?spaces("error"):preview.text??<UiSkeleton/>}
@@ -1980,6 +1994,8 @@ export function AcquisitionBriefForm({
   onSubmit: (form: FormData) => void;
   t: ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>;
 }) {
+  const search=useTranslations("SearchSpaces");
+  const suggestion=brief.status==="missing" && brief.values.suggested_brand;
   if (!brief.options.countries.length) return <UiNotice>{t("errors.globalAcquisition")}</UiNotice>;
   const regionNames = new Intl.DisplayNames([locale], { type: "region" });
   const market =
@@ -2009,7 +2025,7 @@ export function AcquisitionBriefForm({
         <UiLabeledInput
           label={t("brief.fields.objective")}
           hint={t("brief.fields.objectiveHelp")}
-          defaultValue={brief.values.objective}
+          defaultValue={suggestion?search("objective",{brand:suggestion}):brief.values.objective}
           maxLength={1000}
           name="objective"
           required
@@ -2017,7 +2033,7 @@ export function AcquisitionBriefForm({
         />
         <UiLabeledInput
           label={t("brief.fields.purpose")}
-          defaultValue={brief.values.purpose}
+          defaultValue={suggestion?search("suggestedPurpose"):brief.values.purpose}
           maxLength={500}
           name="purpose"
           required
@@ -2155,6 +2171,7 @@ function QueryReview({
   onSubmit: (form: FormData) => void;
   t: ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>;
 }) {
+  const [decision,decide]=useState(detail.review.status==="rejected"?"rejected":"approved");
   const changed = detail.previous_query_text && detail.previous_query_text !== detail.query_text;
   return (
     <form
@@ -2234,21 +2251,21 @@ function QueryReview({
         <UiSelectField
           label={t("review.decision")}
           hint={t("review.decisionHelp")}
-          defaultValue={detail.review.status === "rejected" ? "rejected" : "approved"}
+          value={decision} onChange={decide}
           name="decision"
           options={[
             { value: "approved", label: t("review.actions.approve") },
             { value: "rejected", label: t("review.actions.reject") },
           ]}
         />
-        <UiLabeledInput
+        {(!detail.authored || decision!=="approved") && <UiLabeledInput
           label={t("fields.evidence")}
           hint={t("review.evidenceHelp")}
           maxLength={500}
           name="evidence"
           required
           rows={3}
-        />
+        />}
         {error ? <UiNotice tone="error">{error}</UiNotice> : null}
         <UiButton variant="primary" disabled={busy} type="submit">
           <CheckCircle aria-hidden size={15} />
@@ -2423,7 +2440,7 @@ export function ImportForm({
         event.preventDefault();
         const input=event.currentTarget.querySelector<HTMLInputElement>('input[type="file"]');
         const files=event.dataTransfer.files;
-        if(!input||input.disabled||busy||files.length!==1||!files[0]?.name.toLowerCase().endsWith(".csv"))return;
+        if(!input||input.disabled||busy||files.length!==1||!/\.csv(?:\.gz)?$/iu.test(files[0]?.name??""))return;
         input.files=files;
         input.dispatchEvent(new Event("change",{bubbles:true}));
       }}
@@ -2527,7 +2544,7 @@ export function ImportForm({
         <UiLabeledInput
           label={t("fields.file")}
           hint={spaces("drop")+" · "+t(simple ? "manualImport.fileHelp" : "fields.fileHelp")}
-          accept=".csv,text/csv"
+          accept=".csv,.csv.gz,text/csv,application/gzip,application/x-gzip"
           disabled={!readyForImport}
           name="file"
           required

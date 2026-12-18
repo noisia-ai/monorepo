@@ -619,7 +619,7 @@
 .signal-v2-metric-help__popover > strong {
   display: block;
   margin-bottom: 3px;
-  font-family: var(--font-product-sans), "Product Sans", "Google Sans", sans-serif;
+  font-family: var(--ui-font-family);
   font-size: 13px;
   font-weight: 650;
   line-height: 17px;
@@ -628,7 +628,7 @@
 .signal-v2-metric-help__popover p {
   margin: 0;
   color: #4d4d4d;
-  font-family: var(--font-product-sans), "Product Sans", "Google Sans", sans-serif;
+  font-family: var(--ui-font-family);
   font-size: 12px;
   line-height: 17px;
 }
@@ -656,7 +656,7 @@
   display: block;
   margin-bottom: 2px;
   color: #007a6a;
-  font-family: var(--font-product-sans), "Product Sans", "Google Sans", sans-serif;
+  font-family: var(--ui-font-family);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.035em;

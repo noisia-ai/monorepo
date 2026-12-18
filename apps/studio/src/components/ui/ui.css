@@ -4,23 +4,6 @@
  * no colour is written in this file. Written for a phone first; a wide screen only adds.
  * See docs/product/81_NOISIA_UI_SYSTEM.md.
  */
-@font-face {
-  font-family: "Google Sans";
-  src: url("/fonts/GoogleSans-Regular.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-
-
-@font-face {
-  font-family: "Google Sans";
-  src: url("/fonts/GoogleSans-Bold.woff2") format("woff2");
-  font-weight: 700;
-  font-style: normal;
-  font-display: swap;
-}
-
 /* The scope a set of components is drawn in: it sets the type they inherit. */
 .ui-scope {
   color: var(--ui-color-text);
@@ -1162,7 +1145,13 @@
 }
 
 @media (width < 980px) {
-  .ui-table__row td[data-detail] { display: none; }
+  .ui-table__row td[data-detail],
+  .ui-table__row td[data-summary] .ui-table__label { display: none; }
+  .ui-table .ui-table__row td[data-summary] { display: block; }
+  .ui-table .ui-table__row[data-opens="true"] th .ui-button { min-height: var(--ui-layout-row); }
+  .ui-table__row[data-continuation] th { position: absolute; clip-path: inset(50%); width: 0; overflow: hidden; }
+  .ui-table tbody tr:has(+ [data-continuation]) { border-bottom: none; padding-bottom: 0; }
+  .ui-table tbody tr[data-continuation] { padding-top: var(--ui-space-2); }
 }
 .ui-table__row:hover {
   background: var(--ui-color-soft);
@@ -1381,7 +1370,8 @@
 }
 @media (min-width: 980px) {
   .ui-table__row td { width: 1%; white-space: nowrap; }
-  .ui-table__row td[data-flexible] { width: auto; white-space: normal; }
+  .ui-table__row td[data-flexible] { width: 32%; white-space: normal; overflow-wrap: anywhere; }
+  .ui-table__row td[data-flexible] > div { max-width: var(--ui-layout-detail); }
   .ui-table__row:has(td[data-flexible]) td .ui-button { overflow-wrap: normal; white-space: nowrap; }
   .ui-table thead th { overflow-wrap: normal; }
   .ui-panel .ui-choice__list, .ui-choice__list[data-replace] { position: static; }
@@ -1668,7 +1658,25 @@
   border-radius: 0;
   scrollbar-gutter: auto;
 }
-.ui-frame-main > [data-width=form] { max-width: var(--ui-layout-form); }
+/* Explicit page measures include the heading and actions. */
+.ui-content[data-measure=form],
+.ui-content[data-measure=review],
+.ui-content[data-measure=conversation] { max-width: var(--ui-layout-form); }
+.ui-content[data-measure=settings] { max-width: var(--ui-layout-settings); }
+@media (min-width: 980px) {
+  .ui-content[data-measure=conversation] {
+    max-width: calc(var(--ui-layout-form) + var(--ui-space-5) + var(--ui-layout-detail));
+  }
+  .ui-content[data-measure=conversation] .ui-split {
+    grid-template-columns: minmax(0, var(--ui-layout-form)) minmax(min(40%, var(--ui-layout-assistant)), var(--ui-layout-detail));
+  }
+}
+@media (min-width: 1280px) {
+  .ui-content[data-measure=review] {
+    max-width: calc(var(--ui-layout-form) + var(--ui-space-3) + var(--ui-layout-sample));
+  }
+}
+.ui-frame-main > [data-width=form]:not(:has(> [data-measure])) { max-width: var(--ui-layout-form); }
 .ui-frame-main > [data-width=settings] { max-width: var(--ui-layout-settings); }
 .ui-nav, .ui-nav-agent { display: none; }
 .ui-nav-dock {

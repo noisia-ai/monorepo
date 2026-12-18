@@ -2759,7 +2759,7 @@
     0 12px 30px rgba(0, 0, 0, 0.14),
     0 2px 7px rgba(0, 0, 0, 0.08);
   color: #303030;
-  font-family: var(--font-product-sans), "Product Sans", "Google Sans", sans-serif;
+  font-family: var(--ui-font-family);
   font-size: 12px;
   line-height: 17px;
 }
@@ -5522,7 +5522,7 @@
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
   padding: 9px 10px;
   color: #4b4b4b;
-  font-family: var(--font-product-sans), "Product Sans", "Google Sans", sans-serif;
+  font-family: var(--ui-font-family);
   font-size: 12px;
   line-height: 17px;
 }
@@ -5813,7 +5813,7 @@
   overflow: hidden;
   margin-bottom: 4px;
   color: #303030;
-  font-family: var(--font-product-sans), "Product Sans", "Google Sans", sans-serif;
+  font-family: var(--ui-font-family);
   font-size: 12px;
   font-weight: 650;
   line-height: 17px;
@@ -5828,7 +5828,7 @@
   justify-content: space-between;
   gap: 16px;
   color: #606060;
-  font-family: var(--font-product-sans), "Product Sans", "Google Sans", sans-serif;
+  font-family: var(--ui-font-family);
   font-size: 12px;
   line-height: 17px;
 }
@@ -5842,7 +5842,7 @@
   display: grid;
   gap: 1px;
   color: #606060;
-  font-family: var(--font-product-sans), "Product Sans", "Google Sans", sans-serif;
+  font-family: var(--ui-font-family);
   font-size: 12px;
   line-height: 17px;
 }
@@ -5851,7 +5851,7 @@
   display: block;
   margin-top: 4px;
   color: #6f6f6f;
-  font-family: var(--font-product-sans), "Product Sans", "Google Sans", sans-serif;
+  font-family: var(--ui-font-family);
   font-size: 10px;
   line-height: 14px;
 }

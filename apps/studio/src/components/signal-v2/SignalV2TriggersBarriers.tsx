@@ -1,5 +1,6 @@
 "use client";
 
+import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import {
@@ -312,13 +313,13 @@ export function SignalV2TriggersBarriers({
     if (selectedSeries.length === 0 || !readingFinding) return null;
     return {
       animationDuration: 220,
-      textStyle: { color: "#303030", fontFamily: "Product Sans, Google Sans, sans-serif", fontSize: 12 },
+      textStyle: { color: "#303030", fontFamily: tokens.font.family, fontSize: 12 },
       grid: { left: 5, right: 5, top: 8, bottom: 5 },
       tooltip: {
         confine: true,
         padding: [6, 8],
         trigger: "axis",
-        textStyle: { fontFamily: "Product Sans, Google Sans, sans-serif", fontSize: 12 },
+        textStyle: { fontFamily: tokens.font.family, fontSize: 12 },
         formatter: (raw: unknown) => compactPresenceTooltip(raw, t)
       },
       xAxis: {

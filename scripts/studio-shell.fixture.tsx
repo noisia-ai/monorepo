@@ -440,8 +440,18 @@ if (showSpaces) {
     const current_slots=Array.from({length:15},(_,i)=>({slot_key:"slot"+i,scope:i===1?"reference":i?"competitor":"primary_brand",
       label:i===1?"Referencia Norte":"Espacio "+i,desired_state:"active",plan_status:"current",plan_version:1,blockers:[],warnings:[],
       query_versions:i>1?[]:[{version:1,source_key:"csv",status:"current",review:{status:"approved"},default_period:null}]}));
-    window.fetch=async url=>{
+    let decision="pending";
+    window.fetch=async (url,init)=>{
       if(!team)throw Error("unexpected client access");
+      if(url.includes("slot1/query-versions/2")){
+        if(init?.method==="POST"){
+          const review=JSON.parse(String(init.body));
+          if(review.evidence || review.decision!=="approved")throw Error("unexpected review");
+          decision=review.decision;
+        }
+        return Response.json({slot_key:"slot1",query_version:2,query_text:"Prueba OR ejemplo",origin:"operator",
+          authored:true,lineage:{},validation_summary:{},structured_terms:{aliases:[],include:[],exclude:[]},review:{status:decision}});
+      }
       if(url.includes("query-generation"))return Response.json({},{status:503});
       if(url.includes("query-versions"))return Response.json({slot_key:"slot0",query_version:1,query_text:"Ejemplo OR consulta"});
       if(url.includes("/connectors"))return Response.json({slots:[{slot_key:"slot0",version:1,query:"Ejemplo OR consulta",status:"accepted",records:12,duplicates:0,spent:"0",delivered:"1"}]});
@@ -450,7 +460,8 @@ if (showSpaces) {
       if(url.endsWith("/acquisition-plan/brief"))return Response.json({status:"missing",
         knowledge_context:{available:false},timezone:"UTC",options:{countries:[{code:"MX"}],languages:[],construction_modes:[]},
         values:{countries:["MX"],languages:[],market_country:"MX",objective:"",purpose:""}});
-      return Response.json({slots:current_slots.map(slot=>({...slot,plan_status:"draft",plan_version:2,query_versions:[]})),current_slots,current_plan:{version:1},draft_plan:{version:2},state:"current",readiness:{ready_for_import:true,ready_to_promote:true},
+      return Response.json({slots:current_slots.map(slot=>({...slot,plan_status:"draft",plan_version:2,
+        query_versions:slot.slot_key!=="slot1"?[]:[{version:2,status:"draft",source_key:"csv",review:{status:decision}}]})),current_slots,current_plan:{version:1},draft_plan:{version:2},state:"current",readiness:{ready_for_import:true,ready_to_promote:true},
         reference_candidates:[{identity_key:"optional",label:"Referencia de prueba",decision:"undecided"}]});
     };
 }

@@ -232,7 +232,7 @@ export default async function TbAnalysisReviewPage({id,analysisId,brandId,back,s
           </span>
         </summary>
         <div className="analysis-operator-disclosure__body">
-          <EmptyCard text="Estos conteos salen del snapshot y de las tablas relacionales del análisis. Snapshot, evidencia y dimensiones gobernadas son un gate de Review. Las refs del dashboard pertenecen al output y se vuelven obligatorias al publicar." />
+          <EmptyCard text="Las cifras aparecerán cuando estén listos los datos y la evidencia del estudio." />
           {signalServingReadiness ? (
             <>
             <div className="analysis-readiness-grid">

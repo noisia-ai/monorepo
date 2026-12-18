@@ -115,6 +115,21 @@ const browser = await (process.env.STUDIO_BROWSER === "webkit" ? webkit : chromi
 after(() => browser.close());
 mobileChecks({browser,appBundle,origin,studio,css,output});
 
+test("Compressed CSV is checked in the browser without uploading data",async t=>{
+  const page=await browser.newPage();
+  t.after(()=>page.close());
+  const built=await build({entryPoints:["packages/query-engine/src/workspace-csv.ts"],bundle:true,write:false,
+    format:"iife",globalName:"csvReader",platform:"browser"});
+  await page.addScriptTag({content:built.outputFiles[0].text});
+  assert.equal(await page.evaluate(async()=>{
+    const blob=new Blob(["day,text\\n2026-01-01,sample"]);
+    const compressed=await new Response(blob.stream().pipeThrough(new CompressionStream("gzip"))).blob();
+    await csvReader.inspectGzipCsv(compressed,()=>false);
+    try{await csvReader.inspectGzipCsv(compressed.slice(0,8),()=>false);return false;}
+    catch{return true;}
+  }),true);
+});
+
 for (const width of [1440, 390])
   for (const touch of [false, true]) {
     const mode = width + (touch ? "-touch" : "-mouse");
@@ -681,7 +696,12 @@ processChecks({browser,origin,studio,css,output},{
 processChecks({browser,origin,studio,css,output},{
   name:"brief",entry:"/brands/demo/briefs/sample",
   mocks:{
-    "@/app/actions/brief-review":`export async function reviewAction(){return {result:{revision:1,answers:{company:"Ejemplo"},fields:[{key:"company",kind:"text"}],canEdit:false}}}`,
+    "@/app/actions/brief-review":`export async function reviewAction(id,input){
+      window.shareCommand=input;
+      const links=input.action==="share"?[{email:input.email,key:"opaque",revision:1}]:[];
+      const team={proposals:[],links,recipients:[{email:"demo@example.test",editable:true}],url:links.length?"#brief="+"a".repeat(43):undefined};
+      return {result:{revision:1,answers:{company:"Ejemplo"},fields:[{key:"company",kind:"text"}],canEdit:false,
+        team:location.search.includes("client")?undefined:team}}}`,
     "@/lib/auth/app-guards":`export async function requireBrandSection(){if(location.search.includes("client"))throw Error("team only");return {brand:{slug:"demo",id:"brand",workspace:{id:"workspace",status:"active"}},session:{appUser:{id:"actor",userType:"noisia_internal"}}}}`,
     "@/lib/agent-tools/approved-sources":"export const sourceEstimate=async()=>25",
     "@/lib/agent-tools/brief-session":"export const briefEnabled=()=>true",
@@ -719,10 +739,32 @@ processChecks({browser,origin,studio,css,output},{
     }
     assert.doesNotMatch(await main.innerText(),/USD|2\.25|0\.25/);
     if(width>=1280){
+      const frame=await main.locator("[data-ui-page]").boundingBox();
+      const heading=await main.locator(".ui-page").boundingBox();
+      const summary=await main.locator(".ui-review-side").boundingBox();
+      assert.equal(frame.width,heading.width);
+      assert.ok(Math.abs(heading.x+heading.width-summary.x-summary.width)<1);
       assert.ok((await main.locator(".ui-review-body").boundingBox()).width<=720);
       assert.equal((await main.locator(".ui-review-side").boundingBox()).width,320);
     }
     const button=name=>main.getByRole("button",{name,exact:true}).first();
+    await press(main.locator(".ui-review-side").getByRole("button",{name:"Más acciones"}));
+    await press(page.getByRole("menuitem",{name:"Compartir",exact:true}));
+    const panel=page.getByRole("dialog").last();
+    const create=panel.getByRole("button",{name:"Crear enlace"});
+    await create.waitFor();
+    assert.ok(await create.isDisabled());
+    await press(panel.getByRole("combobox"));
+    await press(page.getByRole("option",{name:"demo@example.test"}));
+    await press(create);
+    await panel.getByText(/#brief=/).waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.shareCommand),{action:"share",base:1,email:"demo@example.test",edit:false});
+    await capture("link");
+    await press(panel.getByRole("button",{name:"Revocar"}));
+    await panel.getByText(/#brief=/).waitFor({state:"detached"});
+    assert.equal(await page.evaluate(()=>window.shareCommand.action),"revoke");
+    await page.keyboard.press("Escape");
+    await panel.waitFor({state:"hidden"});
     await press(button("Aceptar"));
     await button("Aceptar todo (2)").waitFor({state:"hidden"});
     await press(button("Descartar"));
@@ -869,5 +911,28 @@ for(const guidedEnabled of [false,true])processChecks({browser,origin,studio,css
     assert.doesNotMatch(await main.innerHTML(),/USD|micro_usd|book_quote/);
     assert.equal(text.includes("Revisar un plan propuesto"),guidedEnabled);
     assert.equal(text.includes("Método"),guidedEnabled);
+  }
+});
+
+processChecks({browser,origin,studio,css,output},{
+  name:"reuse-source",entry:"/brands/demo/sources/imports",roles:["team"],
+  fixture:`
+    import {SelfServiceImportManager} from "@/components/admin/SelfServiceImportManager";
+    window.fetch=async (url,init)=>{
+      if(init.method==="POST")window.prepared=JSON.parse(init.body);
+      if(url.endsWith("/sources"))return Response.json({workspace_id:"demo",sources:[
+        {source_contract_version:"signal-data-source-connector-v1",provider:"sentione",connection_method:"manual-csv",
+          status:"active",name:"Exportaciones de prueba"}]});
+      return Response.json({contract_version:"signal-workspace-manual-import-setup-v1",sources:[],plan_state:"draft",
+        import_url:"/api/data-os/signal/demo/acquisition-plan/imports",category_name:"Entrega"});
+    };
+    render(<SelfServiceImportManager workspaceId="demo" brandId="one" timezone="UTC"/>);
+  `,
+  async verify({main,page,press}){
+    await main.getByText("Exportaciones de prueba",{exact:true}).waitFor();
+    assert.equal(await main.locator("[name=source_name]").count(),0);
+    await press(main.locator('button[type="submit"]').first());
+    await page.waitForFunction(()=>window.prepared);
+    assert.equal(await page.evaluate(()=>window.prepared.source_name),"Exportaciones de prueba");
   }
 });

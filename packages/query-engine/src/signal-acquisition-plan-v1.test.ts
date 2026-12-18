@@ -113,6 +113,12 @@ test("query evidence v2 keeps browser attestation distinct from provider verific
     period:{start:"2026-03-01",end:"2026-03-31",timezone:"America/Mexico_City"},
     file_name:"historical.csv",file_size_bytes:100,content_type:"text/csv",
     supersedes_import_key:null};
+  const compressed={...base,file_name:"test.csv.gz",content_type:"application/gzip",query_evidence:{
+    class:"operator_attested",query_version:3,reason:null,operator_confirmed:true
+  }};
+  assert.equal(validateSignalAcquisitionImportInputV2(compressed).file_name,"test.csv.gz");
+  assert.throws(()=>validateSignalAcquisitionImportInputV2({...compressed,file_name:"test.gz"}));
+  assert.throws(()=>validateSignalAcquisitionImportInputV2({...compressed,file_size_bytes:2_000_000_001}));
   assert.equal(validateSignalAcquisitionImportInputV2({...base,query_evidence:{
     class:"operator_attested",query_version:3,reason:null,operator_confirmed:true
   }}).query_evidence.class,"operator_attested");

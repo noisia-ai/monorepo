@@ -170,16 +170,12 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       await main.getByText("13 sin consulta").waitFor();
       assert.doesNotMatch(await main.innerText(),/Plan de adquisición|lineage|queries|v2 ·/);
       const cells=main.locator(".ui-table__row").first().locator("td:visible");
-      assert.equal(await cells.count(),width<768?2:5);
-      if(width>=768){
-        const actions=main.locator(".ui-table__row td:last-child :is(a,button)");
-        for(const action of await actions.all()) {
-          assert.ok(await action.evaluate(el=>{
-            const text=document.createRange();
-            text.selectNodeContents(el);
-            return new Set([...text.getClientRects()].map(rect=>Math.round(rect.top))).size === 1;
-          }), "Action wraps into multiple lines");
-        }
+      const first=main.locator(".ui-table__row").first();
+      assert.equal(await cells.count(),width<980?1:4);
+      assert.equal(await first.locator("button:visible, a:visible").count(),1);
+      if(width<980){
+        assert.equal(await first.locator(".ui-table__label:visible").count(),0);
+        assert.ok((await first.getByRole("button").boundingBox()).height>=44);
       }
       const references=main.getByRole("table",{name:"Marcas de referencia"});
       assert.match(await references.innerText(),/Referencia Norte/);
@@ -204,6 +200,22 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       await panel.getByText("Ejemplo.csv").waitFor();
       await press(panel.getByRole("button",{name:"Versión 1"}));
       await capture("detail");
+      await page.keyboard.press("Escape");
+      await panel.waitFor({state:"hidden"});
+      await press(references.getByRole("button",{name:"Referencia Norte"}));
+      await panel.waitFor();
+      const review=panel.getByRole("button",{name:"Revisar",exact:true});
+      if(await review.count())await press(review);
+      else{
+        await page.keyboard.press("Escape");
+        await panel.waitFor({state:"hidden"});
+        await press(references.getByRole("button",{name:"Revisar",exact:true}));
+      }
+      const save=panel.getByRole("button",{name:"Guardar decisión"});
+      await save.waitFor();
+      assert.equal(await panel.locator("[name=evidence]").count(),0);
+      await press(save);
+      await references.getByText("Aprobada",{exact:true}).waitFor();
       await page.goto(origin+entry+"?spaces&team&english");
       assert.match(await main.getByRole("table",{name:"Reference brands"}).innerText(),/Referencia Norte/);
       for(const label of ["Set up searches","Suggest searches","Use searches"]){
@@ -258,6 +270,9 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
     await page.goto(origin+entry+"?team");
     const main=page.locator("main");
     const press=locator=>width<768?locator.tap():locator.click();
+    if(width<980)for(const control of await main.locator("button:visible,a:visible").all()){
+      assert.ok((await control.boundingBox()).height>=40,await control.innerText());
+    }
     await press(main.getByRole("button",{name:"Demo Uno",exact:true}).last());
     await main.getByText("2026-01-04T11:20:00Z").waitFor();
     await page.screenshot({path:join(output,"settings-receipts.png")});

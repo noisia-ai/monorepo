@@ -36,7 +36,7 @@ export const BRAND_ONBOARDING_MAX_SHEET_FIELDS_V1 = 400;
 const MAX_TEXT = 100_000, MAX_LIST = 100, MAX_ITEM = 4_000, MAX_PAYLOAD_BYTES = 262_144, MAX_FORM_DRAFT_BYTES = 65_536;
 
 export type BrandOnboardingSheetValueV1 = string | string[] | boolean | null;
-export type BrandOnboardingEvidenceV1 = { quote?: string; url?: string; run_id?: string };
+export type BrandOnboardingEvidenceV1 = { quote?: string; title?: string; url?: string; run_id?: string };
 export type BrandOnboardingSheetEntryV1 = {
   value: BrandOnboardingSheetValueV1; source: BrandOnboardingSheetSourceV1; evidence?: BrandOnboardingEvidenceV1;
   /** The event of the log that recorded this value. */
@@ -83,6 +83,7 @@ function evidence(value: unknown): BrandOnboardingEvidenceV1 | undefined {
   const kept: BrandOnboardingEvidenceV1 = {};
   if (value.quote !== undefined) { if (!text(value.quote, 2_000)) fail("onboarding_sheet_invalid", 422); kept.quote = value.quote; }
   if (value.url !== undefined) { if (!text(value.url, 2_000) || !/^https?:\/\//u.test(value.url)) fail("onboarding_sheet_invalid", 422); kept.url = value.url; }
+  if (kept.url && text(value.title, 240)) kept.title = value.title;
   if (value.run_id !== undefined) { if (typeof value.run_id !== "string" || !UUID.test(value.run_id)) fail("onboarding_sheet_invalid", 422); kept.run_id = value.run_id; }
   return Object.keys(kept).length ? kept : undefined;
 }
@@ -231,10 +232,16 @@ export async function readBrandOnboardingConversationV1(args: { database: Databa
 export async function listOpenBrandOnboardingConversationsV1(args: { database: Database; actor_user_id: string }) {
   return transaction(args.database, async client => {
     await authorizeTeam(client, args.actor_user_id);
-    const rows = (await client.query<{ id: string; brand_id: string | null; name: unknown; created_at: Moment; updated_at: Moment }>(
-      `SELECT id::text, brand_id::text, sheet->'name'->'value' AS name, created_at, updated_at FROM brand_onboarding_conversations
-       WHERE opened_by_user_id=$1::uuid AND status='open' ORDER BY updated_at DESC, id LIMIT 20`, [args.actor_user_id])).rows;
-    return rows.map(row => ({ id: row.id, brand_id: row.brand_id, name: typeof row.name === "string" && row.name.trim() ? row.name.trim().slice(0, 160) : null,
+    const rows = (await client.query<{ id: string; brand_id: string | null; name: unknown; first_name: unknown; created_at: Moment; updated_at: Moment }>(
+      `SELECT c.id::text, c.brand_id::text, coalesce(nullif(trim(b.name),''),nullif(trim(c.sheet#>>'{name,value}'),''),
+         nullif(trim(c.form_drafts#>>'{identity,name}'),'')) AS name, c.created_at, c.updated_at,
+         (SELECT e.payload->>'text' FROM brand_onboarding_events e
+          WHERE e.conversation_id=c.id AND e.author='person' AND e.actor_user_id=$1::uuid AND e.kind='message'
+          ORDER BY e.seq LIMIT 1) AS first_name
+       FROM brand_onboarding_conversations c LEFT JOIN brands b ON b.id=c.brand_id
+       WHERE c.opened_by_user_id=$1::uuid AND c.status='open' ORDER BY c.updated_at DESC, c.id LIMIT 20`, [args.actor_user_id])).rows;
+    return rows.map(row => ({ id: row.id, brand_id: row.brand_id, name: typeof row.name === "string" && row.name.trim() ? row.name.trim().slice(0, 160)
+      : typeof row.first_name === "string" && /^[\p{L}\p{N} &'’().-]{2,120}$/u.test(row.first_name.trim()) ? row.first_name.trim() : null,
       created_at: isoTimestampV1(row.created_at), updated_at: isoTimestampV1(row.updated_at) }));
   });
 }
@@ -324,9 +331,23 @@ export async function saveBrandOnboardingFormDraftV1(args: { database: Database;
 export async function linkBrandOnboardingConversationWithClientV1(client: Queryable, args: { actor_user_id: string; conversation_id: string; brand_id: string; engagement_id?: string | null }) {
   if (![args.actor_user_id, args.conversation_id, args.brand_id].every(id => typeof id === "string" && UUID.test(id))
     || (args.engagement_id != null && !UUID.test(args.engagement_id))) fail("onboarding_scope_invalid", 422);
+  // The trigger links chat usage. A research receipt has its own operation key in
+  // this conversation's tool journal. Only a successful link can claim it.
   const row = (await client.query<Row>(
-    `UPDATE brand_onboarding_conversations SET brand_id=$2::uuid, engagement_id=$3::uuid, linked_at=clock_timestamp(), updated_at=clock_timestamp()
-     WHERE id=$1::uuid AND opened_by_user_id=$4::uuid AND brand_id IS NULL AND status='open' RETURNING ${COLUMNS}`,
+    `WITH linked AS (
+       UPDATE brand_onboarding_conversations SET brand_id=$2::uuid, engagement_id=$3::uuid, linked_at=clock_timestamp(), updated_at=clock_timestamp()
+       WHERE id=$1::uuid AND opened_by_user_id=$4::uuid AND brand_id IS NULL AND status='open' RETURNING ${COLUMNS}
+     ), attributed AS (
+       UPDATE noisia_usage_events e SET organization_id=b.organization_id, brand_id=b.id
+       FROM linked c JOIN brands b ON b.id=c.brand_id::uuid
+       JOIN onboarding_agent_sessions s ON s.conversation_id=c.id::uuid
+       CROSS JOIN LATERAL jsonb_object_keys(CASE WHEN jsonb_typeof(s.journal#>'{tools,calls}')='object'
+         THEN s.journal#>'{tools,calls}' ELSE '{}'::jsonb END) AS operation(key)
+       JOIN brand_intake_agent_runs r ON r.actor_user_id=c.opened_by_user_id::uuid AND r.kind='brand_research'
+         AND r.idempotency_key=operation.key AND r.brand_id IS NULL
+       WHERE e.actor_id=r.actor_user_id AND e.feature='alta' AND e.brand_id IS NULL AND e.workspace_id IS NULL
+         AND e.session_digest=sha256(convert_to('brand_intake_agent_runs:'||r.id::text,'UTF8'))
+     ) SELECT * FROM linked`,
     [args.conversation_id, args.brand_id, args.engagement_id ?? null, args.actor_user_id])).rows[0];
   if (!row) fail("onboarding_not_found", 404);
   return conversation(row);

@@ -157,6 +157,21 @@ test("a card keeps what was typed before the page was closed, sends a person's v
   } finally { await page.close(); }
 });
 
+test("a web finding shows its title, host, sheet date and a safe link on tap", async () => {
+  answers();
+  const page = await mount(createElement(OnboardingConversation, { initial: {
+    conversation: conversation({ sheet: { description: { value: "Deliveries", source: "agent", seq: 1,
+      evidence: { title: "Delivery areas", url: "https://news.example.test/service?private=value#fragment" } } } }),
+    events: [event(1, "agent", "sheet", { source: "agent", applied: ["description"] })] } }));
+  try {
+    await click(page.element.querySelector("#onboarding-panel-sheet button.ui-tag--opens"));
+    const card = page.element.querySelector(".ui-evidence")!;
+    assert.match(card.textContent!, /Delivery areas.*news.example.test.*Recorded Dec 12, 2026/u);
+    assert.equal(card.querySelector("a")?.getAttribute("href"), "https://news.example.test/service");
+    assert.doesNotMatch(page.element.innerHTML, /private=value|fragment/u);
+  } finally { await page.close(); }
+});
+
 test("what is typed into a card is kept as it is typed, without sending the card", async () => {
   answers();
   const page = await mount(createElement(OnboardingConversation, { initial: { conversation: conversation(), events: [identity] } }));
@@ -209,6 +224,23 @@ test("once the brand exists the page says so, offers what comes next, and the sh
     assert.match(page.text(), /This conversation is closed and kept with the brand\./u);
     assert.equal([...page.element.querySelectorAll("button")].some(button => button.textContent === "Close this conversation"), false);
   } finally { await page.close(); }
+});
+
+test("one card tracks a turn without hiding a pause, a second request or an error",async()=>{
+  const step=(seq:number,tool:string,state="completed")=>event(seq,"agent","step",{step_id:"s"+seq,tool,state,note:"updated"});
+  const page=await mount(createElement(OnboardingConversation,{agent:true,initial:{conversation:conversation(),events:[
+    step(1,"estimate"),step(2,"research"),step(3,"prepare"),step(4,"prepare"),
+    event(5,"person","message",{text:"More details"}),step(6,"prepare","paused"),
+    step(7,"prepare","failed"),step(8,"read_material","started")
+  ]}}));
+  try{
+    const cards=page.element.querySelectorAll(".ui-step");
+    assert.equal(cards.length,4);
+    assert.equal(cards[0]!.querySelectorAll("li").length,2);
+    assert.ok(cards[1]!.classList.contains("ui-step--paused"));
+    assert.ok(cards[2]!.classList.contains("ui-step--failed"));
+    assert.ok(cards[3]!.classList.contains("ui-step--working"));
+  }finally{await page.close();}
 });
 
 test("the page is worded in Spanish too, and a step still working says so", async () => {
@@ -333,5 +365,22 @@ test("without the agent the cards are the whole conversation: nothing asks for a
   const page = await mount(createElement(OnboardingConversation, { initial: { conversation: conversation(), events: [identity] } }));
   try {
     assert.equal(page.element.querySelector("[name=message]"), null);
+  } finally { await page.close(); }
+});
+
+test("discard retains a failed conversation and closes just the selected one on success", async () => {
+  answers(() => Response.json({}, { status: 403 }), () => Response.json({ data: { id, status: "discarded" } }));
+  const page = await mount(createElement(OnboardingEntry, { path: "/new/brand", open: [
+    { id, name: "Blue Hills", updated_at: at }, { id: actor, name: "Copper Fields", updated_at: at }
+  ] }), "es-MX");
+  const button = () => [...page.element.querySelectorAll("button")].find(b => b.textContent === "Descartar");
+  try {
+    await click(button());
+    assert.match(page.text(), /Blue Hills/u);
+    assert.equal(calls[0]?.url, `/api/onboarding/conversations/${id}/close`);
+    assert.deepEqual(calls[0]?.body, { outcome: "discarded" });
+    await click(button());
+    assert.doesNotMatch(page.text(), /Blue Hills/u);
+    assert.match(page.text(), /Copper Fields/u);
   } finally { await page.close(); }
 });

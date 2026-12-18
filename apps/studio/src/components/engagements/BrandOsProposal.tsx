@@ -6,7 +6,7 @@ import { UiNotice } from "../ui/UiFeedback";
 import { Toggle } from "../ui/primitives/inputs";
 
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { OperationView } from "@/lib/api/operation-view";
 import type { BrandOsApplyResult, BrandOsProposalEstimate as Estimate, BrandOsProposalResult as Result } from "@/lib/engagements/brand-os-proposal-service";
@@ -50,7 +50,6 @@ export function BrandOsProposal({
   const [brandHasCategory, setBrandHasCategory] = useState<boolean | null>(null);
   const [ownCategory, setOwnCategory] = useState("");
   // What the brand was filed under, and whether the person has typed in the field: what they typed is never replaced.
-  const [categoryHint, setCategoryHint] = useState("");
   const [wroteCategory, setWroteCategory] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // One key per attempt. The same key is sent again if the network fails, so a retry never pays twice.
@@ -79,7 +78,7 @@ export function BrandOsProposal({
         if (CHARGE_UNKNOWN.includes(code)) setUnknown(true);
         // So does a key that was already used for another request.
         if (["agent_run_failed", "agent_call_failed", "agent_answer_invalid", "agent_idempotency_key_conflict"].includes(code)) setAttempt(crypto.randomUUID());
-        // The brief or its cost changed since the estimate: the person looks at the cost again before paying.
+        // A new gesture always obtains a fresh signed quote.
         if (code === "agent_estimate_stale" || code === "agent_estimate_required") setEstimate(null);
         return null;
       }
@@ -90,19 +89,18 @@ export function BrandOsProposal({
     }
   }
 
-  async function seeCost() {
-    setBusy("estimate");
-    const found = await post<BrandOsProposalEstimate>("/estimate");
-    setEstimate(found);
-    if (found) {
-      setBrandHasCategory(found.brand_has_category);
-      setCategoryHint(found.category_hint ?? "");
-    }
-    setBusy(null);
-  }
-
+  // A quote cannot start work after the reader leaves or switches briefs.
+  const session=useRef(0);
+  useEffect(()=>()=>{session.current++;},[brandId,engagementId,approved]);
   async function ask() {
-    if (!estimate) return;
+    if(busy || unknown || !approved)return;
+    const current=session.current;
+    setBusy("estimate");
+    const estimate=await post<BrandOsProposalEstimate>("/estimate");
+    if(current!==session.current)return;
+    setEstimate(estimate);
+    if(!estimate?.allowed || !estimate.reference){setBusy(null);return;}
+    setBrandHasCategory(estimate.brand_has_category);
     setBusy("run");
     const answer = await post<BrandOsProposalResult>("", {
       headers: { "Idempotency-Key": attempt }, body: { revision: estimate.revision, reference: estimate.reference }
@@ -115,7 +113,7 @@ export function BrandOsProposal({
       setSelection({ category: false, stance: false, lexicon_terms: [], topics: [], questions: [] });
       // When the agent proposed a category that can be accepted, the field starts empty: leaving the agent's unticked must
       // not save, unseen, a category nobody chose. Otherwise it starts from what the brand was filed under.
-      if (!wroteCategory) setOwnCategory(answer.proposal.category?.verified ? "" : categoryHint);
+      if (!wroteCategory) setOwnCategory(answer.proposal.category?.verified ? "" : estimate.category_hint??"");
     }
     setBusy(null);
   }
@@ -169,13 +167,9 @@ export function BrandOsProposal({
           >
             {t("startOver")}
           </UiButton>
-        ) : estimate?.allowed ? (
-          <UiButton variant="primary" disabled={busy !== null} onClick={() => void ask()} type="button">
-            {busy === "run" ? t("asking") : t("ask")}
-          </UiButton>
         ) : (
-          <UiButton disabled={busy !== null} onClick={() => void seeCost()} type="button">
-            {busy === "estimate" ? t("estimating") : t("estimate")}
+          <UiButton variant="primary" disabled={busy !== null} onClick={() => void ask()} type="button">
+            {busy==="estimate"?t("estimating"):busy==="run"?t("asking"):t("ask")}
           </UiButton>
         )}
       </UiStack>
@@ -189,6 +183,12 @@ export function BrandOsProposal({
           </p>
           {nothing ? <p>{t("empty")}</p> : null}
 
+          {!nothing && !applied && <UiButton disabled={!!busy} onClick={()=>setSelection({
+            category:!!proposal.category?.verified,stance:!!proposal.stance?.verified,
+            lexicon_terms:proposal.lexicon_terms.filter(x=>x.verified).map(x=>x.term),
+            topics:proposal.topics.filter(x=>x.verified).map(x=>x.key),
+            questions:proposal.questions.filter(x=>x.verified).map(x=>x.key)
+          })}>{t("acceptAll")}</UiButton>}
           {proposal.category ? (
             <UiFieldset title={t("category")}>
               <Toggle

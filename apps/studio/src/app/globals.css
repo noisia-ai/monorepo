@@ -930,7 +930,7 @@
   font-family: "Product Sans";
   src: url("/fonts/ProductSans-Bold.ttf") format("truetype");
   font-style: normal;
-  font-weight: 500 800;
+  font-weight: 700;
   font-display: swap;
 }
 
@@ -984,8 +984,7 @@
 
   --color-border-subtle: rgba(7, 1, 19, 0.12);
 
-  --font-sans: "Product Sans", "Google Sans", "Google Sans Text", "SF Pro Display",
-    -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: var(--ui-font-family);
   --font-mono: "SFMono-Regular", "SF Mono", Consolas, "Liberation Mono", Menlo, monospace;
 
   --radius-xs:   8px;

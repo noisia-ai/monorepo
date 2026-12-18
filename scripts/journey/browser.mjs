@@ -227,6 +227,16 @@ export async function onboarding(team, run, db) {
     assert.equal(entry.evidence.url,"https://shop.example.test/about");
     assert.deepEqual(entry.value,value);
   }
+  // Same author and kind, different operation. Creating this brand must leave it alone.
+  const unrelated = await db.query(`INSERT INTO brand_intake_agent_runs
+    (actor_user_id,kind,idempotency_key,request_digest,model,estimated_input_tokens,max_output_tokens,
+     cap_micro_usd)
+    SELECT r.actor_user_id,r.kind,'other-'||r.id::text,r.request_digest,r.model,1,1,10000
+    FROM brand_intake_agent_runs r JOIN users u ON u.id=r.actor_user_id
+    WHERE u.email=$1 AND r.kind='brand_research' LIMIT 1 RETURNING id`, ["team-"+run+"@example.invalid"]);
+  assert.equal(unrelated.rowCount,1);
+  await db.query(`UPDATE brand_intake_agent_runs SET status='completed',input_tokens=1,output_tokens=1,
+    cost_micro_usd=1,result='{}',completed_at=now() WHERE id=$1`,[unrelated.rows[0].id]);
   await team.snap("01-proposals");
   const card = page.getByRole("form", { name: "Who the brand is" });
   await card.locator('[name="onboarding-name"]').fill(name);
@@ -244,6 +254,22 @@ export async function onboarding(team, run, db) {
     .first()
     .waitFor();
   await ready("/new/brand", "New brand", "01-created");
+  const linked = await db.query(`SELECT e.brand_id, e.organization_id, b.id AS expected_brand,
+      b.organization_id AS expected_org, r.id, e.estimated_cents*10000 AS estimate,
+      e.actual_cents*10000 AS actual, r.cost_micro_usd
+    FROM brand_intake_agent_runs r JOIN users u ON u.id=r.actor_user_id
+    JOIN noisia_usage_events e ON e.actor_id=u.id AND e.feature='alta'
+      AND e.session_digest=sha256(convert_to('brand_intake_agent_runs:'||r.id::text,'UTF8'))
+    JOIN brands b ON b.slug=$2 WHERE u.email=$1 AND r.kind='brand_research'`, ["team-"+run+"@example.invalid",slug]);
+  const own = linked.rows.filter(row=>row.id!==unrelated.rows[0].id);
+  assert.ok(own.length>0);
+  assert.equal(own.reduce((sum,row)=>sum+Number(row.estimate),0),Number(totals.quoted));
+  for(const row of own){
+    assert.equal(row.brand_id,row.expected_brand);
+    assert.equal(row.organization_id,row.expected_org);
+    assert.equal(Number(row.actual),Number(row.cost_micro_usd));
+  }
+  assert.equal(linked.rows.find(row=>row.id===unrelated.rows[0].id)?.brand_id,null);
   return slug;
 }
 
@@ -298,37 +324,42 @@ export async function brief(team, base, run) {
     .waitFor();
   await press(button("More actions"));
   await press(page.getByText("Share", { exact: true }));
-  await page.waitForURL(/brief-review/);
-  await ready("/brief-review/" + path.split("/").pop(), "Review brief", "02-approve");
-  return { links: await share(team, run), engagement: data.id };
+  const panel = page.getByRole("dialog");
+  await panel.getByRole("combobox").waitFor();
+  await team.snap("02-approve");
+  const expected = "/brief-review/" + data.id;
+  const links = await share(team, run, panel, expected);
+  await press(panel.getByRole("link", { name: "Review brief" }));
+  await ready(expected, "Review brief", "02-shared");
+  await main.getByText("Group " + run).waitFor();
+  return { links, engagement: data.id };
 }
 
-async function share(team, run) {
-  const { page, main, button, press, ready } = team;
-  await main.getByText("Group " + run).waitFor();
+async function share(team, run, panel, expected) {
+  const { page, button, press } = team;
   const links = {};
   for (const role of ["admin", "reader"]) {
     const email = role + "-" + run + "@example.invalid";
-    const field = main.getByRole("combobox").last();
+    const field = panel.getByRole("combobox");
     await field.waitFor();
     if (!(await field.innerText()).includes(email)) {
       await press(field);
       await press(page.getByRole("option", { name: email }));
     }
     const n = await button("Revoke").count();
-    await press(button("Share revision"));
+    await press(button("Create link"));
     await button("Revoke").nth(n).waitFor();
     await page.evaluate(() => {
       window.copied = null;
     });
     await press(button("Copy link"));
     const link = new URL(await page.evaluate(() => window.copied));
-    assert.equal(link.origin + link.pathname, page.url());
+    assert.equal(link.origin, new URL(page.url()).origin);
+    assert.equal(link.pathname, expected);
     assert.ok(link.hash.startsWith("#brief="));
     links[role] = link.pathname + link.hash;
   }
   assert.notEqual(links.admin, links.reader);
-  await ready(new URL(page.url()).pathname, "Review brief", "02-shared");
   return links;
 }
 
@@ -343,6 +374,7 @@ export async function readBrief(client, links, run) {
   await main.getByText("Revision 4", { exact: true }).waitFor();
   await main.getByText("Group " + run).waitFor();
   assert.equal(await client.button("Share revision").count(), 0);
+  assert.equal(await client.button("Create link").count(), 0);
   await ready(path, "Review brief", "02-open");
 }
 

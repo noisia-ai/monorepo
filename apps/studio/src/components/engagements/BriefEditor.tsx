@@ -10,6 +10,7 @@ import {
   UiNotice,
   UiTag,
 } from "@/components/ui";
+import {BriefSharePanel} from "./BriefSharing";
 import {Actions} from "@/components/ui/primitives/surfaces";
 import {briefProgress} from "@/lib/engagements/brief";
 import { Toggle, Radios } from "@/components/ui/primitives/inputs";
@@ -160,6 +161,7 @@ export function BriefEditor(props: BriefEditorProps) {
     }
   }
 
+  const [sharing,setSharing]=useState(false);
   const progress=briefProgress(props.template,answers);
   const current=approvedRevision===saved.revision && !dirty;
   const summary=<UiSheet><UiSection>
@@ -168,7 +170,7 @@ export function BriefEditor(props: BriefEditorProps) {
         <UiTag tone={current?"positive":"neutral"}>{words(`status.${status==="approved"&&!current?"draft":status}`)} · {words("revision",{revision:saved.revision})}</UiTag>
         {!readOnly&&!editing?<UiChipRow>
         {!busy&&!dirty?<Actions items={[
-          ...(props.shareHref?[{label:t("share"),run:()=>router.push(props.shareHref!)}]:[]),
+          ...(props.shareHref?[{label:t("share"),run:()=>setSharing(true)}]:[]),
           {label:t("archive"),danger:true,run:()=>void act("archive")}
         ].concat(!current&&saved.revision?[{label:t("approve"),run:()=>void act("approve")}]:[])}/>:null}
         </UiChipRow>:null}
@@ -202,6 +204,8 @@ export function BriefEditor(props: BriefEditorProps) {
     </UiStack>
   </UiSection></UiSheet>;
   return <UiReview summary={summary} related={props.related}>
+    {sharing && !dirty && !readOnly && props.shareHref && <BriefSharePanel key={saved.revision}
+      engagement={props.engagementId} base={saved.revision} href={props.shareHref} close={()=>setSharing(false)}/>}
     <form onSubmit={event=>{event.preventDefault();void save();}}>
       <UiStack gap={4}>
         <UiSheet>

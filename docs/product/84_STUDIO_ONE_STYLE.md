@@ -21,7 +21,7 @@ Valores anteriores leídos de `workspace-shell.css`, `globals.css` y `signal-v2.
 
 | Aspecto | Resto de Studio hoy | Sistema (alta) | Gana |
 |---|---|---|---|
-| Letra | Product Sans | Google Sans 400, 500 y 700 | **Sistema.** Es la del sitio y la de los estudios. El fundador puede revertirlo en `/ui`; mientras no lo haga, Google Sans |
+| Letra | Product Sans | Product Sans 400 y 700 | La misma familia local en todo Studio |
 | Tamaño base | 13 px en todo ancho | 13 px en pantalla ancha; 15 px en celular | **Sistema.** En ancho no cambia; en celular deja de ser letra chica |
 | Escala | Tamaños sueltos por regla (12, 13, 14, 15, 18…) y peso 650 en encabezados de tabla | Cuatro tamaños (ancho 12, 13, 15, 18; celular 13, 15, 17, 20) y tres pesos | **Sistema.** Jerarquía por peso y color, no por tamaños intermedios |
 | Tinta y texto | `#303030`, `#262626`, `#4a4a4a`, `#5f5f5f` según la regla | tinta `#0a0a0a`, texto `#2b2b2b`, secundario `#6d6d6d`, tenue `#999999` | **Sistema.** Cuatro grises con nombre en vez de uno por regla |
@@ -47,7 +47,7 @@ Los valores del sitio se leyeron de `apps/website-next/src/styles/tokens.css` y 
 
 | Valor | Studio | Sitio | Pitch Kit (estudios) | Regla |
 |---|---|---|---|---|
-| Familia | Google Sans | Google Sans | Google Sans | **Igual en los tres** |
+| Familia | Product Sans | Google Sans | Google Sans | Studio usa la familia de producto |
 | Tinta, grises y líneas | `#0a0a0a`, `#2b2b2b`, `#6d6d6d`, `#999999`, `#eeeeee`, `#dadada` | los mismos | los mismos | **Igual** |
 | Teal | `#008a8a`, texto `#007a7a`, suave `#e6f7f7` | igual | igual | **Igual.** Hallazgo, métrica neutra, lo que abre evidencia |
 | Coral | `#e2543c`, suave `#fdece8` | igual | igual | **Igual.** Barrera, lo negativo |
@@ -203,6 +203,10 @@ El resaltado cubre el renglón entero. Al tocar y al mover el foco desde la apli
 
 ### 5.4 Ancho de la hoja y columnas
 
+`UiPage` alinea a la izquierda título, acciones y cuerpo en una sola columna. Los índices y tablas ocupan todo el espacio por omisión. En `UiTable` el nombre absorbe el espacio libre, el extracto recibe 32 % y el texto se limita a 420 px y las columnas de estado y acción conservan el ancho necesario. En pantalla estrecha cada fila es una ficha.
+
+Usar `measure="form"` para lectura y captura de datos, incluidas Importaciones (720 px con la hoja), y `settings` para ajustes y Consumo (960 px). En `conversation` la conversación ocupa hasta 720 px y la ficha hasta 420 px con 24 px de separación desde 980 px. En `review` el brief ocupa hasta 720 px con un resumen de 320 px y 12 px de separación desde 1280 px. Al apilar se conserva el ancho de lectura. Los límites incluyen el encabezado, se reducen al ancho disponible y nunca centran la página.
+
 `UiIndex` ocupa el ancho disponible desde el inicio. La lista usa el valor `layout.detail` de 420 px y cede hasta el 44 % del espacio si hace falta. El panel crece. Un campo llega hasta 480 px y un párrafo de lectura hasta 62 caracteres. En ambos anchos el nombre puede envolver y la cifra se alinea a la derecha en su misma fila.
 
 ### 5.5 Encabezado de grupo
@@ -265,7 +269,7 @@ Referencias de [registros por espacio de nombres](https://ui.shadcn.com/docs/reg
 
 ## Fundamentos comunes de Studio · 14 de diciembre
 
-`packages/ui-tokens/tokens.json` es la fuente de la escala. Regenerar con `node packages/ui-tokens/build.mjs`. Product Sans va primero también en el lienzo de las gráficas. Google Sans y la familia del sistema quedan de respaldo. Espaciado normal entre letras.
+`packages/ui-tokens/tokens.json` es la fuente de la escala. Regenerar con `node packages/ui-tokens/build.mjs`. Product Sans se sirve localmente en 400 y 700 con `font-display: swap`. El armazón, los controles y las gráficas usan el mismo token. Sólo se admite monoespaciado para contenido literal como una consulta. El documento del estudio tiene tipografía propia. Espaciado normal entre letras.
 
 |Uso|Tamaño e interlínea en px|Peso|
 |---|---|---|

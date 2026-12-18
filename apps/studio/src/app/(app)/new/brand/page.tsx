@@ -35,7 +35,7 @@ export default async function NewBrandPage({
 
   const managed = opened?.conversation.status==="open" ? await agentEnabled(session.appUser.id,opened.conversation.id) : false;
   return (
-    <UiPage
+    <UiPage measure={opened ? "conversation" : "form"}
       title={tBrandOs("new.title")}
       actions={<UiLinkButton href="/brands">{tBrandOs("new.back")}</UiLinkButton>}
     >
