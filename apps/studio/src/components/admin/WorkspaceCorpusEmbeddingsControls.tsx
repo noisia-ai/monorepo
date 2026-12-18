@@ -280,7 +280,7 @@ export function WorkspaceCorpusEmbeddingsControls({ workspaceId, preparationRunI
   });
 
   return (
-    <UiDisclosure title={<>
+    <UiDisclosure open title={<>
         {t("title")}
         {displayState ? (
           <>

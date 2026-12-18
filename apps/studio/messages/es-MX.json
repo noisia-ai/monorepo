@@ -3913,6 +3913,7 @@
         "newTitle": "Crear tópico",
         "source": "Incorporado del candidato {candidate}. Puedes editar su definición.",
         "pendingTitle": "Cambios guardados; cálculo pendiente",
+        "pendingAction": "Abrir Procesamiento",
         "pendingBody": "Signal sigue mostrando la última versión calculada. La nueva definición se aplicará cuando una persona autorizada inicie el cálculo."
       },
       "fields": {
@@ -4069,7 +4070,7 @@
           "pending": "Prepara el texto completo de las menciones recibidas para su análisis posterior.",
           "queued": "El trabajo está guardado. Puedes salir de esta página y volver a consultar su avance.",
           "running": "La preparación continúa en segundo plano. Puedes salir de esta página sin interrumpirla.",
-          "completed": "El texto completo está disponible para su análisis. Continúa o consulta su avance en Topics.",
+          "completed": "El texto completo está disponible para su análisis. Continúa más abajo en esta página.",
           "failed": "Se conservan los avances guardados de esta preparación.",
           "outdated": "La preparación anterior sigue disponible. Las nuevas cargas todavía necesitan incorporarse.",
           "lastKnown": "Estos son los últimos avances recibidos. Consulta el estado para verificar si la preparación sigue vigente.",
@@ -5547,7 +5548,7 @@
       "question": "Pregunta",
       "loading": "Cargando respuestas… Con muchas menciones tarda cerca de un minuto.",
       "unavailable": "No se pudieron cargar las respuestas.",
-      "empty": "Esta pregunta todavía no tiene respuestas. Actualiza la escucha desde la ficha de la marca.",
+      "empty": "Esta pregunta todavía no tiene respuestas.",
       "scopeAll": "{count} menciones respondidas, de todas las voces.",
       "scopeConsumer": "{count} menciones respondidas, de consumidores que hablan de la categoría.",
       "distribution": "Distribución",
