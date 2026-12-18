@@ -5,14 +5,14 @@ import pg from "pg";
 import {prepareWorkspaceCorpusTextChunksV1 as prepare} from "@noisia/query-engine";
 import * as store from "../signal-workspace-corpus-preparation";
 
-test("P4 | first dispatch and sealed snapshot chunking",{
+test("P4 | first dispatch, snapshot and chunking",{
   skip:process.env.NOISIA_MFP_PG_CI!=="true",timeout:600_000
 },async()=>{
   const url=new URL(process.env.DATABASE_URL!);
   assert.equal(url.hostname,"127.0.0.1");
   assert.equal(url.pathname,"/noisia_mfp_ci");
   const database=new pg.Pool({connectionString:url.href,max:1,idleTimeoutMillis:0});
-  const workspace=randomUUID(),actor=randomUUID(),token=randomUUID();
+  const workspace=randomUUID(),actor=randomUUID();
   try{
     await database.query(`
       CREATE TEMP TABLE signal_corpus_preparation_input_state(LIKE public.signal_corpus_preparation_input_state INCLUDING ALL);
@@ -37,25 +37,77 @@ test("P4 | first dispatch and sealed snapshot chunking",{
     const queued=Math.round(performance.now()-clock);
     console.log("P4 queued_ms",queued);
     assert.ok(queued<=10000);
+    await database.query(`
+      ALTER TABLE signal_workspaces ADD COLUMN metadata jsonb;
+      DROP TABLE pg_temp.import_batches;
+      CREATE TEMP TABLE import_batches (
+        id uuid PRIMARY KEY,workspace_id uuid,data_source_id uuid,status text,record_count integer,
+        included_count integer,excluded_count integer,duplicate_count integer,
+        provider_observation_projection_state text,provider_observation_count bigint,source_file_hash text,acquisition_slot_id uuid,acquisition_plan_digest text,acquisition_slot_digest text,capture_timezone text,capture_period_start timestamptz,capture_period_end timestamptz,created_at timestamptz,imported_by_user_id uuid
+      );
+      CREATE TEMP TABLE mentions (
+        id uuid PRIMARY KEY,workspace_id uuid,canonical_mention_id uuid,inclusion_status text,text_clean text,exclusion_reason text,published_at timestamptz,language text,country text,platform text,url text
+      );
+      CREATE INDEX ON mentions(workspace_id,id);
+      CREATE TEMP TABLE signal_mention_import_memberships (
+        workspace_id uuid,import_batch_id uuid,data_source_id uuid,mention_id uuid
+      );
+      CREATE INDEX ON signal_mention_import_memberships(import_batch_id,mention_id);
+      CREATE TEMP TABLE signal_provider_mention_observations (
+        id uuid,workspace_id uuid,import_batch_id uuid,data_source_id uuid,mention_id uuid
+      );
+      CREATE TEMP TABLE data_sources (id uuid,workspace_id uuid,status text);
+      CREATE TEMP TABLE signal_provenance_policy_bindings (
+        id uuid,workspace_id uuid,data_source_id uuid,import_batch_id uuid,status text,
+        effective_from timestamptz,effective_to timestamptz,binding_version integer,
+        retention_policy_id uuid,licensing_policy_id uuid
+      );
+      CREATE TEMP TABLE signal_retention_policies (
+        id uuid,workspace_id uuid,status text,effective_from timestamptz,effective_to timestamptz,
+        retention_state text,retention_mode text,retain_until timestamptz
+      );
+      CREATE TEMP TABLE signal_licensing_policies (
+        id uuid,workspace_id uuid,status text,effective_from timestamptz,effective_to timestamptz
+      );
+      CREATE TEMP TABLE signal_licensing_policy_usages (
+        workspace_id uuid,licensing_policy_id uuid,usage_purpose text,decision text
+      );
+      CREATE TEMP TABLE signal_mention_attributions (
+        workspace_id uuid,mention_id uuid,import_batch_id uuid,data_source_id uuid,
+        id uuid,scope text,entity_type text,entity_id uuid,policy_version text,model_version text,attribution_basis text,is_current boolean,review_status text,eligibility_status text
+      );
+
+      INSERT INTO data_sources VALUES('${workspace}','${workspace}','active');
+      INSERT INTO signal_retention_policies VALUES('${workspace}','${workspace}','active',now()-interval '1 day',NULL,'allowed','indefinite',NULL);
+      INSERT INTO signal_licensing_policies VALUES('${workspace}','${workspace}','active',now()-interval '1 day',NULL);
+      INSERT INTO signal_licensing_policy_usages VALUES('${workspace}','${workspace}','llm-processing','allowed');
+      INSERT INTO signal_provenance_policy_bindings VALUES('${workspace}','${workspace}','${workspace}',null,'active',
+        now()-interval '1 day',null,1,'${workspace}','${workspace}');`);
     for(const mode of ["before","after"]){
-      await database.query("TRUNCATE pg_temp.signal_corpus_preparation_items,pg_temp.signal_corpus_text_assets");
+      await database.query(`TRUNCATE pg_temp.signal_corpus_preparation_items,pg_temp.signal_corpus_text_assets,
+        pg_temp.mentions,pg_temp.signal_mention_import_memberships,pg_temp.import_batches,pg_temp.signal_corpus_preparation_runs`);
       for(const fresh of [100000,0,1000]){
-        if(fresh)await database.query(`WITH bodies AS (
-          SELECT 'synthetic '||n::text body FROM generate_series(${fresh===1000?100001:1},${fresh===1000?101000:100000}) n
-        ), assets AS (
-          INSERT INTO signal_corpus_text_assets(workspace_id,text_sha256,chunk_policy_version,full_text)
-          SELECT '${workspace}','sha256:'||encode(sha256(convert_to(body,'UTF8')),'hex'),'corpus-text-chunks-v1',body FROM bodies
-          RETURNING *
-        ) INSERT INTO signal_corpus_preparation_items(workspace_id,run_id,root_id,asset_sha256,disposition,root_metadata,provenance,fingerprint)
-          SELECT workspace_id,'${run.id}',gen_random_uuid(),text_sha256,'eligible','{}','[]',text_sha256 FROM assets`);
-        await database.query("ANALYZE signal_corpus_preparation_items; ANALYZE signal_corpus_text_assets");
+        const batch=randomUUID();
+        if(fresh)await database.query(`
+          INSERT INTO import_batches(id,workspace_id,data_source_id,status,record_count,included_count,excluded_count,
+            duplicate_count,provider_observation_projection_state,provider_observation_count,created_at,imported_by_user_id)
+            VALUES('${batch}','${workspace}','${workspace}','completed',${fresh},${fresh},0,0,'ready',0,now(),'${actor}');
+          WITH added AS (
+            INSERT INTO mentions(id,workspace_id,canonical_mention_id,inclusion_status,text_clean)
+            SELECT md5(n::text)::uuid,'${workspace}',md5(n::text)::uuid,'included','synthetic '||n
+              FROM generate_series(${fresh===1000?100001:1},${fresh===1000?101000:100000}) n RETURNING id
+          ) INSERT INTO signal_mention_import_memberships SELECT '${workspace}','${batch}','${workspace}',id FROM added;
+          ANALYZE mentions; ANALYZE signal_mention_import_memberships; ANALYZE import_batches`);
         const total=fresh===1000?101000:100000;
-        await database.query(`UPDATE signal_corpus_preparation_runs SET status='running',phase='chunking',input_revision=1,
-          snapshot_at=now(),execution_token=$1,execution_expires_at=now()+interval '120 seconds',cursor_root_id=null,
-          counts=$2`,[token,{processed_roots:0,total_roots:total,chunk_count:0}]);
-        let lease:store.SignalWorkspaceCorpusPreparationLeaseV1={workspace_id:workspace,run_id:run.id,execution_token:token,cursor:null,phase:"chunking"};
+        const runId=randomUUID();
+        await database.query(`INSERT INTO signal_corpus_preparation_runs(id,workspace_id,actor_user_id,worker_job_id)
+          VALUES($1,$2,$3,$4)`,[runId,workspace,actor,runId]);
         let pages=0,prepared=0;
         const start=performance.now();
+        const claim=await store.claimSignalWorkspaceCorpusPreparationRunV1({database,run_id:runId,worker_job_id:runId});
+        assert.ok(claim);
+        let lease=await store.snapshotSignalWorkspaceCorpusPreparationV1({database,lease:claim});
+        const snapshot=Math.round(performance.now()-start);
         for(;;){
           pages++;
           if(mode==="after"){
@@ -74,9 +126,9 @@ test("P4 | first dispatch and sealed snapshot chunking",{
         }
         assert.equal((await store.finishSignalWorkspaceCorpusPreparationV1({database,lease})).status,"completed");
         const ms=Math.round(performance.now()-start);
-        console.log("P4",mode,{fresh,ms,pages,prepared});
+        console.log("P4",mode,JSON.stringify({fresh,ms,snapshot,pages,prepared}));
         assert.equal(prepared,fresh);
-        assert.equal((await database.query("SELECT counts FROM signal_corpus_preparation_runs")).rows[0].counts.chunk_count,total);
+        assert.equal((await database.query("SELECT counts FROM signal_corpus_preparation_runs WHERE id=$1",[runId])).rows[0].counts.chunk_count,total);
         if(mode==="after")assert.ok(ms<= (fresh===0?20000:fresh===1000?30000:180000));
       }
     }

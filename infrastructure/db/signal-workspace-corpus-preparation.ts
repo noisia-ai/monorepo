@@ -247,7 +247,7 @@ export async function advanceCorpusPreparationV1(args:{
     }
     // Include the cached suffix on the last page, and count shared assets once per root.
     const range=(await client.query<{last:string|null;roots:number;missing:number;chunks:number}>(`
-      SELECT max(i.root_id::text) last,count(*)::int roots,
+      SELECT max(i.root_id::text COLLATE "C") last,count(*)::int roots,
         count(*) FILTER(WHERE i.disposition='eligible' AND a.chunks IS NULL)::int missing,
         coalesce(sum(jsonb_array_length(a.chunks->'chunks')),0)::int chunks
       FROM signal_corpus_preparation_items i LEFT JOIN signal_corpus_text_assets a
@@ -383,12 +383,17 @@ export async function snapshotSignalWorkspaceCorpusPreparationV1(args:{database:
       LEFT JOIN signal_licensing_policies licensing ON licensing.id=binding.licensing_policy_id
         AND licensing.workspace_id=$1::uuid AND licensing.status='active' AND licensing.effective_from<=now()
         AND (licensing.effective_to IS NULL OR licensing.effective_to>now())`,[run.workspace_id]);
+    // Evidence is constant per import. Hash it once, before joining to roots.
+    await client.query(`ALTER TABLE corpus_preparation_snapshot_sources ADD COLUMN policy_fingerprint text;
+      UPDATE corpus_preparation_snapshot_sources SET policy_fingerprint=
+        'sha256:'||encode(sha256(convert_to(evidence::text,'UTF8')),'hex');
+      ANALYZE corpus_preparation_snapshot_sources`);
     const chunkLimit=await readSignalWorkspaceCorpusChunkLimitV1(client,run.workspace_id,true);
     await client.query(`CREATE TEMP TABLE corpus_preparation_snapshot_roots ON COMMIT DROP AS
       WITH paths AS (
         SELECT origin.canonical_mention_id root_id,membership.import_batch_id,membership.data_source_id,
           bool_or(source.authorized) authorized,
-          min('sha256:'||encode(sha256(convert_to(source.evidence::text,'UTF8')),'hex')) policy_fingerprint
+          min(source.policy_fingerprint) policy_fingerprint
         FROM signal_mention_import_memberships membership
         JOIN corpus_preparation_snapshot_sources source ON source.import_batch_id=membership.import_batch_id
           AND source.data_source_id=membership.data_source_id
