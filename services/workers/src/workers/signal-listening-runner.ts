@@ -42,12 +42,12 @@ const percentile = (sorted: number[], q: number) => sorted.length ? Math.round(s
  *   batch. At most two pages wait to be written; beyond that, sending pauses.
  * - `should_stop` is checked before each slice is loaded (spending cap, cancel).
  *
- * A crash loses at most the pages not yet flushed; their roots stay pending and
- * are simply asked again.
+ * With before_send, a dispatch without a committed page requires reconciliation.
  */
 export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(args: {
   client: JevPacedClientV1; max_in_flight: number; page_size: number;
   next(): Promise<Item[]>;
+  before_send?(roots: string[]): Promise<void>;
   flush(page: ListeningStreamPageV1<Item>): Promise<void>;
   should_stop?(): boolean;
   signal?: AbortSignal;
@@ -91,6 +91,22 @@ export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(a
     });
   };
 
+  // Batch requests ready in the same event-loop turn, without marking
+  // prefetched items that have not reached a worker.
+  let batch: { roots: string[]; ready: Promise<void> } | undefined;
+  function dispatch(root: string) {
+    if (!batch) {
+      const roots: string[] = [];
+      const ready = new Promise<void>(resolve => setImmediate(resolve)).then(() => {
+        batch = undefined;
+        return args.before_send!(roots);
+      });
+      batch = { roots, ready };
+    }
+    batch.roots.push(root);
+    return batch.ready;
+  }
+
   async function worker() {
     for (;;) {
       if (abort.signal.aborted) return;
@@ -105,6 +121,7 @@ export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(a
       }
       if (queue.length < args.max_in_flight && !exhausted && !loading) void load();
       try {
+        if (args.before_send) await dispatch(item.root_id);
         const result = await args.client.evaluate(item.request, { signal: abort.signal });
         totals.requests += result.attempts + result.throttled; totals.throttled += result.throttled;
         if (result.ok) {
@@ -136,4 +153,22 @@ export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(a
     roots_per_second: wall > 0 ? Math.round(totals.roots_done / (wall / 1000) * 10) / 10 : 0,
     provider_p50_ms: percentile(latencies, 0.5), provider_p95_ms: percentile(latencies, 0.95),
     stop_reason: fatal ? "fatal" : stopped || args.signal?.aborted ? "stopped" : "exhausted", ...(fatal ? { fatal_code: fatal.code } : {}) };
+}
+
+/** Free lanes keep polling while another lease is busy. Each tick can fill
+ * each slot once, and shutdown waits for every active lease. */
+export function pollListeningLanesV1(width: number, interval: number, tick: (lane: number) => Promise<void>, name: string) {
+  const active = new Map<number, Promise<void>>();
+  const start = (slots = width) => {
+    for (let lane = 0; lane < slots; lane++) {
+      if (active.has(lane)) continue;
+      active.set(lane, tick(lane).catch(() => console.warn("[" + name + "] drainer unavailable"))
+        .finally(() => { active.delete(lane); }));
+    }
+  };
+  const timer = setInterval(start, interval);
+  timer.unref?.();
+  // Initialize the shared client once before filling remaining lanes on the next poll.
+  start(1);
+  return { async close() { clearInterval(timer); await Promise.all(active.values()); } };
 }

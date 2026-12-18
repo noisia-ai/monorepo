@@ -1,3 +1,4 @@
+import { pollListeningLanesV1 } from "./signal-listening-runner";
 import {agentStep as dispatchStep} from "@noisia/db/study-agent-step";
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
@@ -60,15 +61,17 @@ type BookRequest = Parameters<BookCall>[1];
  * repair and ordered consolidation, including its original receipt keys. */
 export function parallelStudySectionsV1(packets: BookPacket[], call: BookCall,
   available: () => number, reserve: (key: string, request: BookRequest) => number): BookCall {
-  const ready = new Map<string, { payload: string; output: unknown }>();
+  const ready = new Map<string, { payload: string; result: PromiseSettledResult<unknown> }>();
+  const take = (key: string, payload: string) => {
+    const cached = ready.get(key)!;
+    if (cached.payload !== payload) throw new Error("study_section_mismatch");
+    ready.delete(key);
+    if (cached.result.status === "rejected") throw cached.result.reason;
+    return cached.result.value;
+  };
   let cursor = 0;
   return async (key, request) => {
-    const cached = ready.get(key);
-    if (cached) {
-      if (cached.payload !== request.payload) throw new Error("study_section_mismatch");
-      ready.delete(key);
-      return cached.output;
-    }
+    if (ready.has(key)) return take(key, request.payload);
     if (cursor >= packets.length || key !== "read_" + packets[cursor]!.stratum) return call(key, request);
     const envelope = JSON.parse(request.payload);
     const batch: Array<[string, BookRequest]> = [];
@@ -87,16 +90,14 @@ export function parallelStudySectionsV1(packets: BookPacket[], call: BookCall,
     const results = await Promise.allSettled(batch.map(([task, draft]) => call(task, draft)));
     for (const [index, result] of results.entries()) {
       const [task, draft] = batch[index]!;
-      if (result.status === "rejected") throw result.reason;
-      ready.set(task, { payload: draft.payload, output: result.value });
+      ready.set(task, { payload: draft.payload, result });
     }
-    const first = ready.get(key)!;
-    ready.delete(key);
-    return first.output;
+    // A failed section is repaired under its own key, never a sibling's.
+    return take(key, request.payload);
   };
 }
 
-function bookWriter(database: Database, study: SignalStudyV1, agent: SonnetJsonAgentV1,
+export function bookWriter(database: Database, study: SignalStudyV1, agent: SonnetJsonAgentV1,
   packets: BookPacket[], prefix: string): BookCall {
   const { model, max_tokens } = study.methodology.author!;
   const price = authorPrice(model);
@@ -868,7 +869,7 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
 /** Runs queued studies. Off unless `NOISIA_SIGNAL_LISTENING_ENABLED=true`. */
 export function startSignalStudyDrainerV1(options: { database?: Database; env?: NodeJS.ProcessEnv; interval_ms?: number; agent?: SonnetJsonAgentV1 } = {}) {
   const env = options.env ?? process.env;
-  let active: Promise<void> | undefined, ready = false, agent = options.agent;
+  let ready = false, agent = options.agent;
   let previousWorkspace: string | undefined;
   const tick = async () => {
     if (env.NOISIA_SIGNAL_LISTENING_ENABLED !== "true") return;
@@ -902,20 +903,7 @@ export function startSignalStudyDrainerV1(options: { database?: Database; env?: 
       await finishSignalStudyV1(database, study, { status: "failed", error_code: code }).catch(() => undefined);
     } finally { clearInterval(beat); }
   };
-  let closed=false, timer:ReturnType<typeof setTimeout>|undefined;
-  const start = () => {
-    if(closed || active)return;
-    const idle=options.interval_ms??10_000;
-    let delay=idle;
-    active=tick().then(outcome=>{if(outcome==="continue")delay=Math.min(100,idle);})
-      .catch(()=>console.warn("[study] drainer unavailable"))
-      .finally(()=>{
-        active=undefined;
-        if(!closed){timer=setTimeout(start,delay);timer.unref?.();}
-      });
-  };
-  start();
-  return { async close() {closed=true;clearTimeout(timer);await active;} };
+  return pollListeningLanesV1(2, options.interval_ms ?? 10_000, tick, "study");
 }
 
 /** Estimate one reading per potential residual cluster plus consolidation.
