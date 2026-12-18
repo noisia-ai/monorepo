@@ -8,6 +8,16 @@ test("monthly and taxonomy insight settlements reach the usage outbox once in ce
 }, async () => {
   const f = await signalMfpLegacyWorkspaceFixtureV1({});
   try {
+    // Native mentions need not have a legacy corpus. Create the owner
+    // required by the interpretation contract in the rollback fixture.
+    const method = randomUUID(), corpus = randomUUID();
+    await f.query(`INSERT INTO methodologies(id,slug,name,version,status,manifest_yaml)
+      VALUES($1::uuid,$2,'Fixture','1.0.0','active','{}'::jsonb)`,[method,'usage-'+method]);
+    const owner = await f.query(`INSERT INTO study_corpora(id,name,brand_id,methodology_id,
+        methodology_version_at_creation,business_question,decision_to_inform,status)
+      SELECT $1::uuid,'Fixture',brand_id,$2::uuid,'1.0.0','Q','D','corpus_approved'
+      FROM signal_workspaces WHERE id=$3::uuid RETURNING id`,[corpus,method,f.workspace_id]);
+    assert.equal(owner.rows[0]?.id,corpus);
     for (const group of ["brand_monitoring.monthly_insights", "topics_narratives.insights"]) {
       const id = randomUUID();
       const hash = "sha256:" + "a".repeat(64);
@@ -15,9 +25,9 @@ test("monthly and taxonomy insight settlements reach the usage outbox once in ce
           id, workspace_id, study_corpus_id, metric_group_key, normalized_filter, filters_hash,
           data_watermark_hash, packet, packet_hash, prompt_version, model_version, idempotency_key,
           status, budget_cap_usd, estimated_cost_usd, timeout_ms)
-        SELECT $1::uuid,workspace_id,study_corpus_id,$2,'{}',$3,$3,'{}',$3,'test','claude-sonnet-4-6',
+        SELECT $1::uuid,$4::uuid,$5::uuid,$2,'{}',$3,$3,'{}',$3,'test','claude-sonnet-4-6',
           $1::uuid::text,'running',1,0.012345,10000
-        FROM mentions WHERE id=$4::uuid RETURNING workspace_id`,[id,group,hash,f.roots[0]!.root_id]);
+        RETURNING workspace_id`,[id,group,hash,f.workspace_id,corpus]);
       assert.equal(inserted.rows[0]?.workspace_id, f.workspace_id);
       const events = async () => (await f.query(`SELECT e.feature, e.model, e.estimated_cents::float8 estimate,
         e.actual_cents::float8 actual, e.paused, e.sent_at, e.actor_id
