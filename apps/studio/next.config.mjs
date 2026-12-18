@@ -28,6 +28,22 @@ const nextConfig = {
       ...Object.keys(studyKit.fonts).map(file => "./public/fonts/" + file)
     ]
   },
+  async rewrites() {
+    // Redirects and file streams need their original handlers. Everything else
+    // opened as a document has a safe landing, including POST-only URLs.
+    const source = "/api/:path((?!auth/(?:login|logout|register|kinde_callback)/?$|public/(?:openapi[.]yaml/?$|v[12]/reports/)|data-os/signal/[^/]+/topic-discovery-review/exports/).*)";
+    const destination = "/link-unavailable";
+    return {
+      beforeFiles: [
+        { source, destination, has: [{ type: "header", key: "sec-fetch-mode", value: "navigate" }] },
+        { source, destination, has: [{ type: "header", key: "sec-fetch-dest", value: "document|iframe" }] },
+        { source, destination, has: [{ type: "header", key: "accept", value: ".*text/html.*" }],
+          missing: [{ type: "header", key: "sec-fetch-mode" }] }
+      ],
+      afterFiles: [],
+      fallback: []
+    };
+  },
   async redirects() {
     const formerPaths = {
       "/knowledge": "/listening",

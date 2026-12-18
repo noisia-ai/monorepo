@@ -11,7 +11,13 @@ import type { KindeRefreshAttemptResult } from "@/lib/auth/session-continuity";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-export const GET = createKindeSessionRefreshRoute({
+import { documentResponse } from "@/lib/navigation/document";
+
+export function GET(request: Request) {
+  return documentResponse(request, () => refresh(request), true);
+}
+
+const refresh = createKindeSessionRefreshRoute({
   async create_sdk() {
     const { getKindeServerSession } = await import("@kinde-oss/kinde-auth-nextjs/server");
     const session = getKindeServerSession();

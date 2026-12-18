@@ -1,3 +1,4 @@
+import { documentResponse } from "@/lib/navigation/document";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { getLocaleFromPreferences, localeCookieName } from "@/i18n/locales";
@@ -7,36 +8,38 @@ import { resolveAuthenticatedAppSession } from "@/lib/auth/session";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-  const { session } = await resolveAuthenticatedAppSession();
-  const next = request.nextUrl.searchParams.get("next");
+  return documentResponse(request, async () => {
+    const { session } = await resolveAuthenticatedAppSession();
+    const next = request.nextUrl.searchParams.get("next");
 
-  if (!session) {
-    const loginUrl = new URL(canonicalAppUrl(loginPath(next || "/studio")), request.url);
-    return noStoreRedirect(loginUrl);
-  }
+    if (!session) {
+      const loginUrl = new URL(canonicalAppUrl(loginPath(next || "/studio")), request.url);
+      return noStoreRedirect(loginUrl);
+    }
 
-  if (session.appUser.status !== "active") {
-    return noStoreRedirect(new URL(canonicalAppUrl("/unauthorized?reason=suspended"), request.url));
-  }
+    if (session.appUser.status !== "active") {
+      return noStoreRedirect(new URL(canonicalAppUrl("/unauthorized?reason=suspended"), request.url));
+    }
 
-  const destination = new URL(
-    canonicalAppUrl(postLoginPath(session.appUser.primaryRole, next)),
-    request.url
-  );
-  const response = noStoreRedirect(destination);
-  const preferredLocale = getLocaleFromPreferences(session.appUser.preferences);
+    const destination = new URL(
+      canonicalAppUrl(postLoginPath(session.appUser.primaryRole, next)),
+      request.url
+    );
+    const response = noStoreRedirect(destination);
+    const preferredLocale = getLocaleFromPreferences(session.appUser.preferences);
 
-  if (preferredLocale) {
-    response.cookies.set(localeCookieName, preferredLocale, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      maxAge: 60 * 60 * 24 * 365,
-      path: "/"
-    });
-  }
+    if (preferredLocale) {
+      response.cookies.set(localeCookieName, preferredLocale, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        maxAge: 60 * 60 * 24 * 365,
+        path: "/"
+      });
+    }
 
-  return response;
+    return response;
+  });
 }
 
 function noStoreRedirect(destination: URL) {
