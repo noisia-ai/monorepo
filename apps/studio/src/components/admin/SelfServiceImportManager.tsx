@@ -40,6 +40,9 @@ function ScopedImportManager({
   onAccessDenied,
 }: Props) {
   const t = useTranslations("AdminWorkspace.data.selfService");
+  const plan = useTranslations("AdminWorkspace.data.acquisition");
+  // What still keeps the plan of searches from receiving files, when a setup is refused for that.
+  const [blockers, setBlockers] = useState<string[]>([]);
   const [setup, setSetup] = useState<Setup | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -155,8 +158,9 @@ function ScopedImportManager({
         clearAccess();
         return;
       }
-      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      const payload = (await response.json().catch(() => ({}))) as { error?: string; blockers?: unknown };
       if (!alive.current || ticket !== epoch.current || controller.signal.aborted) return;
+      setBlockers(!response.ok && Array.isArray(payload.blockers) ? payload.blockers.filter((item): item is string => typeof item === "string").slice(0, 8) : []);
       if (!response.ok) throw new Error(payload.error ?? "unknown");
       // Re-read durable state, including after a retry of an acknowledged setup.
       await load();
@@ -170,6 +174,8 @@ function ScopedImportManager({
         t(
           code === "forbidden" || code.includes("forbidden")
             ? "errors.forbidden"
+            : code === "acquisition_setup_blocked"
+              ? "errors.blocked"
             : code.includes("rights")
               ? "errors.rights"
               : code.includes("category")
@@ -190,6 +196,7 @@ function ScopedImportManager({
           {error ? (
             <UiNotice tone="error">
               {error} {!setup ? <UiButton onClick={() => void load()}>{t("retry")}</UiButton> : null}
+              {blockers.length ? <ul>{blockers.map(code => <li key={code}>{plan.has(`blockers.items.${code}`) ? plan(`blockers.items.${code}`, { count: 1 }) : plan("blockers.items.unknown")}</li>)}</ul> : null}
             </UiNotice>
           ) : null}
           {setup && (!hasPreparedSource || addingSource) ? (
