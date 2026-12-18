@@ -21,8 +21,10 @@ test("storage recovery follows verified ancestry and rejects broken ownership", 
     process.env.NOISIA_ENABLE_LOCAL_AUTH_OVERRIDE="true";
     process.env.NOISIA_LOCAL_AUTH_EMAIL=`chain-${suffix}@example.test`;
     const {POST:createBrand}=await import("@/app/api/brands/route");
+    const creationKey = randomUUID();
     const response=await createBrand(new Request("http://localhost/api/brands",{
-      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+      method:"POST",headers:{"Content-Type":"application/json", "Idempotency-Key": creationKey},body:JSON.stringify({
+        preparation: { idempotency_key: creationKey },
         organization_name:`Chain fixture ${suffix}`,slug:`chain-fixture-${suffix}`,
         name:`Chain fixture ${suffix}`,display_name:`Chain fixture ${suffix}`,industry:"Retail",
         countries:["MX"],description:"Isolated storage ancestry fixture.",brand_seed_handles:[],

@@ -73,7 +73,11 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
     await setup.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await applyMigrationsThrough(setup, 63);
     const fixture = await seedFixture(setup);
-    await applyMigration(setup, "0064_signal_semantic_scope_hardening.sql");
+    // Current readers check accepted imports and competitor lifecycle.
+    // Preserve the historical seed and the 0067 replay before continuing.
+    await applyMigrationsThrough(setup, 67, 64);
+    await applyMigration(setup, "0067_signal_canonical_mention_governance.sql");
+    await applyMigrationsThrough(setup, 84, 68);
 
     const before = await inspectSignalSemanticReviewInvariantsV1(setup, fixture.workspaceId);
     assert.equal(before.v2_definition_count, 1);
@@ -342,11 +346,6 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
     } finally {
       await Promise.all([concurrentA.end(), concurrentB.end()]);
     }
-
-    await applyMigration(setup, "0065_signal_semantic_resolution.sql");
-    await applyMigration(setup, "0066_signal_semantic_resolution_message_batches.sql");
-    await applyMigration(setup, "0067_signal_canonical_mention_governance.sql");
-    await applyMigration(setup, "0067_signal_canonical_mention_governance.sql");
 
     const v1PointerBeforeGovernance = await row(setup, `
       SELECT pointer.population_id::text,
@@ -996,9 +995,9 @@ function requireDisposableLocalDatabase(databaseUrl: string) {
   assert.match(parsed.pathname, /migration[_-]smoke/u);
 }
 
-async function applyMigrationsThrough(client: pg.Client, maximum: number) {
+async function applyMigrationsThrough(client: pg.Client, maximum: number, minimum = 0) {
   const files = (await readdir(migrationDir))
-    .filter((file) => /^\d{4}_.+\.sql$/u.test(file) && Number(file.slice(0, 4)) <= maximum)
+    .filter((file) => /^\d{4}_.+\.sql$/u.test(file) && Number(file.slice(0, 4)) >= minimum && Number(file.slice(0, 4)) <= maximum)
     .sort();
   for (const file of files) await applyMigration(client, file);
 }

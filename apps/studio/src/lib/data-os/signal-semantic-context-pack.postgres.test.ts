@@ -128,7 +128,9 @@ test("0091 semantic context authority is append-only, drift-aware, idempotent, a
       else if(file.startsWith("0110_"))migration0110=sql;
       else if(file.startsWith("0111_"))migration0111=sql;
       else if(file.startsWith("0112_"))migration0112=sql;
-      else await admin.query(sql);}
+      // Exercise the transition from 0096 through 0112 in order. Later
+      // migrations already depend on the objects installed by 0097.
+      else if (file.slice(0,4) < "0097") await admin.query(sql);}
   }finally{await admin.end();}
 
   const historicalV1=await seedHistoricalV1Publication();

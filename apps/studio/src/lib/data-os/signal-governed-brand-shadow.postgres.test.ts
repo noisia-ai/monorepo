@@ -135,7 +135,7 @@ test("greenfield product services govern, publish and preflight a synthetic work
   await client.connect();
   try {
     await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
-    await applyMigrationsThrough(client, 78);
+    await applyMigrationsThrough(client, 84);
     const fixture = await seedFixture(client);
     const v1Initial = await operationalV1State(client, fixture.workspace.id);
     const pointerBefore = await rows(client, `
@@ -555,7 +555,7 @@ test("competition, category and all-governed compile and bind independently", {
   await client.connect();
   try {
     await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
-    await applyMigrationsThrough(client, 73);
+    await applyMigrationsThrough(client, 84);
     const fixture = await seedFixture(client);
     await client.query(`
       INSERT INTO intelligence_entities (
@@ -878,7 +878,7 @@ test("brand draft policy reproduces semantic V2 and shadow never follows the ope
   await client.connect();
   try {
     await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
-    await applyMigrationsThrough(client, 71);
+    await applyMigrationsThrough(client, 84);
     const fixture = await seedFixture(client);
     const v1Before = await operationalV1State(client, fixture.workspace.id);
 
@@ -1416,7 +1416,7 @@ test("module/view populations isolate divergent licensing in every reconciliatio
   await client.connect();
   try {
     await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
-    await applyMigrationsThrough(client, 71);
+    await applyMigrationsThrough(client, 84);
     const fixture = await seedFixture(client);
     const draft = await ensureSignalBrandPolicyDraftV1({
       workspace: fixture.workspace,
@@ -1766,7 +1766,7 @@ test("governed brand bindings promote, withdraw to bridge and re-promote atomica
   await client.connect();
   try {
     await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
-    await applyMigrationsThrough(client, 71);
+    await applyMigrationsThrough(client, 84);
     const fixture = await seedFixture(client);
     const v1Before = await operationalV1State(client, fixture.workspace.id);
     const baseBefore = await semanticBaseState(client, fixture.workspace.id);
@@ -2783,8 +2783,8 @@ async function seedFixture(client: pg.Client) {
       ARRAY['Fixture Competitor']::text[], 'MX', true)
   `, [IDS.competitorSeed]);
   await client.query(`
-    INSERT INTO competitors (id, brand_id, competitor_brand_seed_id, priority)
-    VALUES ($1::uuid, $2::uuid, $3::uuid, 1)
+    INSERT INTO competitors (id, brand_id, competitor_brand_seed_id, priority, status, effective_from, updated_at)
+    VALUES ($1::uuid, $2::uuid, $3::uuid, 1, 'current', now(), now())
   `, [IDS.competitor, IDS.brand, IDS.competitorSeed]);
   await client.query(`
     INSERT INTO data_sources (

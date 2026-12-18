@@ -25,8 +25,10 @@ test("corpus readiness counts accepted canonical evidence once and partitions ri
     const { POST: createBrand } = await import("@/app/api/brands/route");
     const actor = { id: actorId, userType: "noisia_internal", organizationId: null };
     const createFixture = async (label: string) => {
+      const creationKey = randomUUID();
       const response = await createBrand(new Request("http://localhost/api/brands", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": creationKey }, body: JSON.stringify({
+          preparation: { idempotency_key: creationKey },
           organization_name: `Corpus readiness ${suffix} ${label}`, slug: `readiness-${suffix}-${label}`,
           name: `Corpus readiness ${suffix} ${label}`, display_name: `Corpus readiness ${suffix} ${label}`,
           industry: "Retail", countries: ["MX"], description: "Isolated corpus readiness fixture.",
