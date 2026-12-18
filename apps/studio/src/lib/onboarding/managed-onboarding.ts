@@ -11,6 +11,7 @@ import { onboardingPaid } from "@/lib/agent-tools/managed-paid";
 import { currentBriefTemplate } from "@/lib/engagements/brief";
 import { canCreateBrandOrTheme } from "@/lib/auth/roles";
 import { readWholeOnboardingConversation, type OnboardingDeps } from "./conversation-service";
+import { closingWithoutWords } from "./closing";
 import { ONBOARDING_BRAND_FIELDS } from "./field-catalog";
 
 export const enabled = () => process.env.NOISIA_AGENT_ENABLED === "true" && toolsEnabled();
@@ -132,6 +133,8 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string,
     await step(args.idempotency_key, "prepare", "paused");
     return true;
   }
-  if (answer.mensaje) await action("message", [{ author: "agent", kind: "message", payload: { text: answer.mensaje } }]);
+  // The prose guard can drop the agent's whole closing. The person is still told what the turn kept.
+  const closing = answer.mensaje || closingWithoutWords(locale, sheet, (await read()).conversation.sheet);
+  await action("message", [{ author: "agent", kind: "message", payload: { text: closing } }]);
   return answer.estado === "pista";
 }
