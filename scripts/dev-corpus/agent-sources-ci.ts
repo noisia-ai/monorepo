@@ -43,6 +43,23 @@ async function main(){
         // agent's proposal, instead of leaving it behind.
         await appendBrandOnboardingEventsV1({...turn,events:[{author:"agent",kind:"message",payload:{text:"Drafted the brief"}}],
           sheet:{source:"agent",changes:[{key:"brief.decision",value:"Decide on a synthetic opening"}]}});
+        // Two conversations that must not hand this brief off: a colleague's on this brand, and this person's on
+        // another brand. Both are open, recent and managed. Counting either would leave no single conversation, and
+        // the brief would open empty.
+        const colleague=randomUUID(),elsewhere=randomUUID(),theirs=randomUUID(),mineElsewhere=randomUUID();
+        await db.query(`INSERT INTO users(id,email,full_name,user_type,primary_role,organization_id,status)
+          VALUES($1::uuid,$2,'Second operator','noisia_internal','noisia_admin',$3::uuid,'active')`,
+        [colleague,`${colleague.slice(0,8)}@example.test`,organization]);
+        await db.query(`INSERT INTO brands(id,organization_id,slug,name,display_name,countries,status)
+          VALUES($1::uuid,$2::uuid,$3,'Other brand','Other brand',ARRAY['MX']::char(2)[],'active')`,
+        [elsewhere,organization,`brand-${elsewhere.slice(0,8)}`]);
+        for(const [id,owner,onBrand] of [[theirs,colleague,brand],[mineElsewhere,actor,elsewhere]] as const){
+          await db.query(`INSERT INTO brand_onboarding_conversations(id,opened_by_user_id,brand_id,locale,created_at,linked_at,sheet)
+            VALUES($1,$2,$3,'en-US',clock_timestamp(),clock_timestamp(),
+              jsonb_build_object('brief.decision',jsonb_build_object('value','Not this one','source','agent','seq',1)))`,
+          [id,owner,onBrand]);
+          await onboardingJournal(db,{conversation:id,owner}).save("0",{tools:{}},null);
+        }
         const engagement=await createBrandEngagementV1({database,...request,linkManagedOnboarding:true,kind:"brand_study",
           title:"Synthetic",template_key:"brand_study",template_version:1,answers:{},
           draftFromOnboarding:sheet=>({answers:{company:"Import brand",decision:String(sheet["brief.decision"]?.value)},
@@ -51,6 +68,13 @@ async function main(){
           WHERE engagement_id=$1 AND revision=1`,[engagement.id])).rows[0];
         assert.deepEqual([drafted.answers.decision,drafted.field_sources.decision.by,drafted.provenance],
           ["Decide on a synthetic opening","agent","agent"]);
+        // Neither of the other two was tied to the brief, and both stay open for their own first brief.
+        assert.deepEqual((await db.query(`SELECT engagement_id,status FROM brand_onboarding_conversations
+          WHERE id=ANY($1::uuid[]) ORDER BY id`,[[theirs,mineElsewhere]])).rows.map(row=>[row.engagement_id,row.status]),
+        [[null,"open"],[null,"open"]]);
+        // Two creations at once are not exercised here: this harness runs on one connection inside one transaction.
+        // The candidate rows are read FOR UPDATE, so the later creation waits, finds the conversation already tied
+        // and opens empty, which is the sequential case asserted below with `second`.
         // An older managed session can still be open for the same person and brand.
         // Recent journal activity must not extend its original handoff.
         const stale=randomUUID();
