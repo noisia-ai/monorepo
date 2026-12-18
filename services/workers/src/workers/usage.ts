@@ -1,3 +1,4 @@
+import {leasePipelineEvents,acknowledgePipelineEvent,type StageEvent} from "@noisia/db/signal-pipeline-stage-timings";
 import { z } from "zod";
 import { leaseUsage,sentUsage,type Usage } from "@noisia/db/noisia-features";
 import type {PostHog} from "posthog-node";
@@ -68,7 +69,7 @@ export function startUsageDelivery(db: Database, env: NodeJS.ProcessEnv = proces
   let running: Promise<void> | undefined;
   const tick = () => {
     if (running) return;
-    running = flushUsage(db, sink).catch(() => {
+    running = flushUsage(db, sink).then(()=>flushPipelineEvents(db,sink)).catch(() => {
       // The next batch can reclaim failed deliveries when their lease expires.
     }).finally(() => { running = undefined; });
   };
@@ -76,4 +77,23 @@ export function startUsageDelivery(db: Database, env: NodeJS.ProcessEnv = proces
   timer.unref();
   tick();
   return { async close() { clearInterval(timer); await running; } };
+}
+
+export function pipelineEvent(row:StageEvent) {
+  const elapsed=Number(row.elapsed_ms),items=Number(row.items),total=row.total===null?null:Number(row.total);
+  return {event:row.event,uuid:id.parse(row.id),distinctId:"system:pipeline",timestamp:row.observed_at,
+    properties:{workspace_id:id.parse(row.workspace_id),run_id:id.parse(row.run_id),
+      stage:z.enum(["import","preparation","vectors","map","extension","classification","listening","study"]).parse(row.stage),
+      items,total,elapsed_ms:elapsed,waiting_ms:Number(row.waiting_ms),
+      rate_per_minute:elapsed>0?items*60000/elapsed:null,
+      remaining_minutes:total!==null&&items>0?Math.max(0,total-items)*elapsed/items/60000:null,
+      cause:row.cause,$process_person_profile:false}};
+}
+
+export async function flushPipelineEvents(db:Database,sink:Destination) {
+  const rows=await leasePipelineEvents(db);
+  await Promise.allSettled(rows.map(async row=>{
+    await sink.captureImmediate(pipelineEvent(row));
+    await acknowledgePipelineEvent(db,row.id);
+  }));
 }
