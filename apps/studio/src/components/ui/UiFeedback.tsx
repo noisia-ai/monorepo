@@ -2,13 +2,43 @@ import type { ReactNode } from "react";
 
 import { UiIcon } from "./UiIcon";
 
+/** Inside a line, bold between two pairs of asterisks is the one mark that is read. */
+function inline(text: string): ReactNode[] {
+  return text.split(/(\*\*[^*\n]+\*\*)/u).map((part, index) => /^\*\*[^*\n]+\*\*$/u.test(part) ? <strong key={index}>{part.slice(2, -2)}</strong> : part);
+}
+
 /**
- * A plain text preview may omit the author. Plain text: nothing a model writes is ever drawn as markup.
+ * What an agent wrote, read as the three things a model orders an answer with: paragraphs, lists and bold. Nothing
+ * else is read: a link, an image, a heading or a tag in its text stays text, exactly as written.
+ */
+function prose(text: string): ReactNode[] {
+  const blocks: ReactNode[] = [];
+  let list: string[] = [], lines: string[] = [];
+  const close = () => {
+    if (list.length) blocks.push(<ul className="ui-message__list" key={blocks.length}>{list.map((item, index) => <li key={index}>{inline(item)}</li>)}</ul>);
+    if (lines.length) blocks.push(<span className="ui-message__paragraph" key={blocks.length}>{inline(lines.join("\n"))}</span>);
+    list = []; lines = [];
+  };
+  for (const line of text.split("\n")) {
+    const item = /^\s*[-•*]\s+(.+)$/u.exec(line);
+    if (item) { if (lines.length) close(); list.push(item[1]!); }
+    else if (!line.trim()) close();
+    else { if (list.length) close(); lines.push(line); }
+  }
+  close();
+  return blocks;
+}
+
+/**
+ * A plain text preview may omit the author. Nothing a model writes is ever drawn as markup of its own: an agent's
+ * message is read for paragraphs, lists and bold only, and what a person said is shown exactly as they wrote it.
  * The two never look alike: the agent speaks on the page itself, under its `name`; what a person said is a dark
  * bubble on their side.
  */
 export function UiMessage({ author, name, children }: { author?: "agent" | "person"; name?: string; children: string }) {
-  return <p className={`ui-message${author === "person" ? " ui-message--person" : ""}`}>{name ? <span className="ui-message__author">{name}</span> : null}{children}</p>;
+  return <div className={`ui-message${author === "person" ? " ui-message--person" : ""}${author === "agent" ? " ui-message--prose" : ""}`}>
+    {name ? <span className="ui-message__author">{name}</span> : null}{author === "agent" ? prose(children) : children}
+  </div>;
 }
 
 /**

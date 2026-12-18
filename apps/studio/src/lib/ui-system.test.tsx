@@ -533,3 +533,19 @@ test("team sections never construct private children or pass them through hydrat
   assert.equal(JSON.stringify(client),"null");
   assert.equal(previewMarkup(client),"");
 });
+
+test("an agent's message is read for paragraphs, lists and bold, and for nothing else", async () => {
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const said = "I read the brand as a chain.\n\n**What I proposed**\n- **Industry:** Retail.\n- Competitors: One, Two\n\nSee <b>this</b> [link](https://example.test) and ![x](y).\n# Not a heading";
+  const html = renderToStaticMarkup(createElement(system.UiMessage, { author: "agent", name: "Noisia", children: said }));
+  assert.match(html, /<span class="ui-message__paragraph">I read the brand as a chain\.<\/span>/u);
+  assert.match(html, /<span class="ui-message__paragraph"><strong>What I proposed<\/strong><\/span>/u);
+  assert.match(html, /<ul class="ui-message__list"><li><strong>Industry:<\/strong> Retail\.<\/li><li>Competitors: One, Two<\/li><\/ul>/u);
+  assert.equal(html.includes("**") || html.includes("- "), false, "no mark is left showing");
+  // Markup, links, images and headings a model writes stay text: nothing of its own is drawn.
+  assert.match(html, /&lt;b&gt;this&lt;\/b&gt; \[link\]\(https:\/\/example\.test\) and !\[x\]\(y\)\.\n# Not a heading/u);
+  assert.equal(/<(a|img|h[1-6]|b)[ >]/u.test(html), false);
+  // What a person said is shown exactly as written.
+  const person = renderToStaticMarkup(createElement(system.UiMessage, { author: "person", children: "**mine** - not a list" }));
+  assert.match(person, />\*\*mine\*\* - not a list</u);
+});

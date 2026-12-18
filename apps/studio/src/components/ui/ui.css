@@ -537,6 +537,26 @@
   font-weight: var(--ui-font-medium);
 }
 
+/* An agent's answer: paragraphs apart, lists as lists. */
+.ui-message--prose {
+  gap: var(--ui-space-2);
+}
+
+.ui-message--prose > .ui-message__author {
+  margin-bottom: calc(var(--ui-space-1) * -1);
+}
+
+.ui-message__paragraph {
+  display: block;
+}
+
+.ui-message__list {
+  display: grid;
+  gap: var(--ui-space-1);
+  margin: 0;
+  padding-left: var(--ui-space-4);
+}
+
 .ui-message--person {
   justify-self: end;
   max-width: min(62ch, 86%);
