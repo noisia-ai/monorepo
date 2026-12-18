@@ -12,7 +12,8 @@ function world(state: { ready?: boolean; extended?: boolean; done?: boolean; anc
   const log: string[] = [], busy: unknown[][] = [];
   const query = async (sql: string, params: unknown[] = []) => {
     if (sql.startsWith("SELECT to_regclass('signal_listening_carries')")) return { rows: [{ ready: state.ready ?? true }] };
-    if (sql.startsWith("SELECT map.extends_map_id IS NOT NULL extended")) return { rows: [{ extended: state.extended ?? true, done: state.done ?? false }] };
+    if (sql.startsWith("SELECT extends_map_id IS NOT NULL extended FROM signal_mass_labeling_maps")) return { rows: [{ extended: state.extended ?? true }] };
+    if (sql.startsWith("SELECT 1 FROM signal_listening_carries WHERE workspace_id=$1 AND map_id=$2")) return { rows: state.done ? [{}] : [] };
     if (sql.startsWith("WITH RECURSIVE line")) return { rows: state.ancestors ?? [{ id: OLD, last: 5 }] };
     if (sql === "BEGIN" || sql === "COMMIT" || sql === "ROLLBACK" || sql.startsWith("SET LOCAL") || sql.includes("pg_advisory_xact_lock")) return { rows: [] };
     if (sql.includes("signal_listening_cycles") && sql.includes("$2::uuid IS NULL")) {
@@ -40,9 +41,13 @@ test("a map that extends nothing owes nothing, and one already recorded is not g
   assert.deepEqual(await ensureSignalListeningAnswersCarriedV1({ database: first.database, workspace_id: W, map_id: MAP }), { status: "not_needed", answers_carried: 0 });
   const done = world({ done: true });
   assert.deepEqual(await ensureSignalListeningAnswersCarriedV1({ database: done.database, workspace_id: W, map_id: MAP }), { status: "done_before", answers_carried: 0 });
+  // Before the table that keeps it exists: an extended map says so, and whoever asked must not go on as if it were
+  // done. A first map owes nothing even then.
   const early = world({ ready: false });
   assert.deepEqual(await ensureSignalListeningAnswersCarriedV1({ database: early.database, workspace_id: W, map_id: MAP }), { status: "not_ready", answers_carried: 0 });
-  assert.deepEqual([...first.log, ...done.log, ...early.log], []);
+  const earlyFirst = world({ ready: false, extended: false });
+  assert.deepEqual(await ensureSignalListeningAnswersCarriedV1({ database: earlyFirst.database, workspace_id: W, map_id: MAP }), { status: "not_needed", answers_carried: 0 });
+  assert.deepEqual([...first.log, ...done.log, ...early.log, ...earlyFirst.log], []);
 });
 
 test("outside a pass it waits for whatever is asking and stops if the brand moved; nothing is recorded, so it is gone over again", async () => {
@@ -72,6 +77,8 @@ test("a worker's turn pays what the served maps owe, and one brand that fails do
   assert.match(sql, /WHERE map\.extends_map_id IS NOT NULL\s+AND NOT EXISTS\(SELECT 1 FROM signal_listening_carries done/u);
   assert.match(sql, /run\.status IN\('queued','running'\)/u);
   assert.match(sql, /cycle\.status IN\('queued','running'\)/u);
+  // A brand whose switch of automatic processing is off is left untouched by the turn.
+  assert.match(sql, /NOT EXISTS\(SELECT 1 FROM signal_automatic_processing_switches switch WHERE switch\.workspace_id=selection\.workspace_id AND NOT switch\.enabled\)/u);
   const other = "99999999-9999-4999-8999-999999999999";
   const database = { query: async (text: string) => text.startsWith("SELECT to_regclass") ? { rows: [{ ready: true }] }
     : text === sql ? { rows: [{ workspace_id: W, map_id: MAP }, { workspace_id: other, map_id: OLD }] } : assert.fail(text) } as never;

@@ -64,23 +64,59 @@ test("the worker that adds loads to the map starts this turn with its own, and a
   assert.equal(turns, 1);
 });
 
-test("every turn first hands over what the served maps owe, whatever the worker's switch says", async () => {
+test("a turn first hands over what the served maps owe; off means untouched; and a hand-over that breaks does not stop the turn", async () => {
   const order: string[] = [];
   const carry = async () => { order.push("carry"); return [{ workspace_id: "w", map_id: "m", status: "carried" as const, answers_carried: 3 }]; };
   const advance = async () => { order.push("advance"); return []; };
   const on = startSignalAutomaticProcessingDrainerV1({ database: database(true), interval_ms: 60_000, env: keys, carry, advance });
   await settle(); await on.close();
   assert.deepEqual(order, ["carry", "advance"]);
-  // Upkeep that asks nothing of a provider: it goes on with the engine switched off for the worker.
+  // With the worker's switch off nothing is looked at: neither part of the turn runs.
   const off = startSignalAutomaticProcessingDrainerV1({ database: database(true), interval_ms: 60_000, env: { ...keys, NOISIA_AUTOMATIC_PROCESSING_ENABLED: "false" }, carry, advance });
   await settle(); await off.close();
-  assert.deepEqual(order, ["carry", "advance", "carry"]);
+  assert.deepEqual(order, ["carry", "advance"]);
+  // The hand-over breaks: the steps of the turn are started all the same.
+  const broken = startSignalAutomaticProcessingDrainerV1({ database: database(true), interval_ms: 60_000, env: keys, advance,
+    carry: async () => { order.push("carry breaks"); throw new Error("connection lost"); } });
+  await settle(); await broken.close();
+  assert.deepEqual(order, ["carry", "advance", "carry breaks", "advance"]);
 });
 
-test("a pass hands the answers over to its map before it reads anything, and says it is the one asking", () => {
+test("a pass hands the answers over to its map before it reads anything, keeps its lease while it does, and never goes on without it", async () => {
+  const { processSignalListeningRunV1, SignalListeningRunWaitsV1 } = await import("./signal-listening-job");
+  const W = "11111111-1111-4111-8111-111111111111", MAP = "22222222-2222-4222-8222-222222222222", RUN = "33333333-3333-4333-8333-333333333333";
+  const run = { id: RUN, lease_token: "lease", workspace_id: W, plan: { planner: "listening_v1", configuration_id: "44444444-4444-4444-8444-444444444444", map_id: MAP },
+    receipt: { claims: 1 }, cap_micro_usd: 1_000_000, spent_micro_usd: 0, pages: 0 } as never;
+  const GOES_ON = /listening_plan_invalid|after the hand-over/u;
+  const start = (carry: (args: Record<string, unknown>) => Promise<unknown>) => {
+    const sent: string[] = [];
+    // What comes after the hand-over ends the test (the plan here is not a whole one): the source is not what is looked at.
+    const query = async (sql: string) => { sent.push(sql); if (sql.startsWith("UPDATE signal_listening_runs SET lease_until")) return { rows: [{}], rowCount: 1 }; throw new Error("after the hand-over"); };
+    const database = { query, connect: async () => ({ query, release() {} }) } as never;
+    return { sent, done: processSignalListeningRunV1({ database, run, client: {} as never, store_raw: (async () => "") as never, max_in_flight: 1, page_size: 1,
+      lease_renewal_ms: 5, carry: carry as never }) };
+  };
+  // Done: asked for this map and this pass, and while it lasted the pass said it was still at it.
+  const asked: Array<Record<string, unknown>> = [];
+  const long = start(async args => { asked.push(args); await new Promise(resolve => setTimeout(resolve, 40)); return { status: "carried", answers_carried: 9 }; });
+  await assert.rejects(long.done, GOES_ON);
+  assert.deepEqual(asked.map(args => [args.workspace_id, args.map_id, args.during_run_id]), [[W, MAP, RUN]]);
+  const renewed = long.sent.filter(sql => sql.startsWith("UPDATE signal_listening_runs SET lease_until")).length;
+  assert.ok(renewed >= 2, "a hand-over that takes longer than the lease does not lose the pass to another worker");
+  const first = long.sent.findIndex(sql => !sql.startsWith("UPDATE signal_listening_runs SET lease_until"));
+  assert.ok(first === -1 || first >= 2, "and nothing else is read before it ends");
+  // It could not be done now: the pass does not go on, and says it waits.
+  for (const status of ["busy", "moved", "not_ready"]) {
+    const waits = start(async () => ({ status, answers_carried: 0 }));
+    await assert.rejects(waits.done, (error: unknown) => error instanceof SignalListeningRunWaitsV1 && error.code === `listening_carry_${status}`);
+    assert.equal(waits.sent.some(sql => !sql.startsWith("UPDATE signal_listening_runs SET lease_until")), false, "nothing is read, so nothing is asked");
+  }
+  // It breaks: the pass waits too, it does not fail and it does not go on.
+  const broken = start(async () => { throw new Error("statement timeout"); });
+  await assert.rejects(broken.done, (error: unknown) => error instanceof SignalListeningRunWaitsV1 && error.code === "listening_carry_failed");
+  // A map that extends nothing, or one handed over before, goes straight on.
+  for (const status of ["not_needed", "done_before"]) await assert.rejects(start(async () => ({ status, answers_carried: 0 })).done, GOES_ON);
+  // The worker lets a pass that waits go, to be taken again, as it does when no connection is free.
   const source = readFileSync(new URL("./signal-listening-job.ts", import.meta.url), "utf8");
-  const at = source.indexOf("await (args.carry ?? ensureSignalListeningAnswersCarriedV1)({ database, workspace_id: run.workspace_id, map_id, during_run_id: run.id });");
-  assert.ok(at > 0);
-  assert.ok(at < source.indexOf('const source = planner === "listening_v1" ? await createSignalListeningSourceV1(database, run)'), "before the source of any kind of pass is made");
-  assert.ok(at > source.indexOf('error_code: "listening_run_claims_exhausted"'), "and after a pass that was taken too many times is ended");
+  assert.match(source, /if \(signalListeningCycleWaitsForConnectionV1\(error\) \|\| error instanceof SignalListeningRunWaitsV1\) \{\s+console\.warn\([^\n]+\);\s+await releaseSignalListeningRunV1\(database, run\)\.catch\(\(\) => undefined\);\s+return;/u);
 });

@@ -26,15 +26,20 @@ export function startSignalAutomaticProcessingDrainerV1(options: {
   let active: Promise<void> | undefined;
   const tick = async () => {
     const env = options.env ?? process.env;
-    const database = options.database ?? (await import("../db/client")).pool;
-    // Upkeep, whatever the switches say: a map that began to be served gets the answers its mentions already had, so
-    // nobody, person or engine, asks them again. It asks nothing of a provider.
-    for (const brand of await (options.carry ?? carryOwedSignalListeningAnswersV1)({ database })) {
-      if (brand.status === "carried" || brand.status === "failed") console.log(`[listening-carry] ${brand.status} ${brand.answers_carried} answers workspace ${brand.workspace_id}`);
-    }
+    // Off means untouched: with the worker's switch off nothing is looked at, and a brand whose own switch is off is
+    // left out of both parts of the turn.
     if (env.NOISIA_AUTOMATIC_PROCESSING_ENABLED === "false") return;
+    const database = options.database ?? (await import("../db/client")).pool;
     // Deployed before its migration: nothing to look at yet.
     if (!(await database.query<{ ready: boolean }>("SELECT to_regclass('signal_automatic_processing_steps') IS NOT NULL ready")).rows[0]?.ready) return;
+    // First, a map that began to be served gets the answers its mentions already had, so what the screens say is left
+    // to ask is only what the load brought. It asks nothing of a provider. If it breaks, the rest of the turn goes on:
+    // a pass hands over by itself before it reads anything.
+    try {
+      for (const brand of await (options.carry ?? carryOwedSignalListeningAnswersV1)({ database })) {
+        if (brand.status === "carried" || brand.status === "failed") console.log(`[listening-carry] ${brand.status} ${brand.answers_carried} answers workspace ${brand.workspace_id}`);
+      }
+    } catch { console.warn("[listening-carry] turn unavailable"); }
     const steps = await (options.advance ?? advanceSignalAutomaticProcessingV1)({ database, embedding_profile: SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1,
       available: signalAutomaticProcessingAvailableV1(env) });
     for (const step of steps) {

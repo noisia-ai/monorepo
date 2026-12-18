@@ -91,6 +91,8 @@ export async function carrySignalListeningAnswersV1(args: { database: Database; 
  * `busy`: something else is asking the listening; a pass on the map before reads the answers this would move. The next
  * turn looks again. During a pass on this very map nothing else can be asking, and that pass is not counted.
  * `moved`: the brand is no longer served from this map (only looked at outside a pass).
+ * `not_ready`: the table that keeps what was done is not there yet. In none of the three is anything handed over for
+ * good, and a pass must not go on as if it had been.
  */
 export type SignalListeningCarryEnsuredV1 = { status: "not_needed" | "done_before" | "carried" | "busy" | "moved" | "not_ready"; answers_carried: number };
 const ANCESTORS = `WITH RECURSIVE line AS (
@@ -105,13 +107,13 @@ export async function ensureSignalListeningAnswersCarriedV1(args: { database: Da
   during_run_id?: string; page?: number }): Promise<SignalListeningCarryEnsuredV1> {
   const page = args.page ?? 2000, during = args.during_run_id ?? null;
   if (!uuid.test(args.workspace_id) || !uuid.test(args.map_id) || during !== null && !uuid.test(during) || !Number.isSafeInteger(page) || page < 1) fail("listening_request_invalid", 422);
-  // Deployed before its migration: nothing is handed over, as before.
+  // A map that extends nothing owes nothing, whatever else is there.
+  if (!(await args.database.query<{ extended: boolean }>("SELECT extends_map_id IS NOT NULL extended FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2",
+    [args.workspace_id, args.map_id])).rows[0]?.extended) return { status: "not_needed", answers_carried: 0 };
+  // Deployed before its migration: there is nowhere to keep that it was done. Whoever asks decides what to do meanwhile.
   if (!(await args.database.query<{ ready: boolean }>("SELECT to_regclass('signal_listening_carries') IS NOT NULL ready")).rows[0]?.ready) return { status: "not_ready", answers_carried: 0 };
-  const map = (await args.database.query<{ extended: boolean; done: boolean }>(`SELECT map.extends_map_id IS NOT NULL extended,
-      EXISTS(SELECT 1 FROM signal_listening_carries done WHERE done.workspace_id=map.workspace_id AND done.map_id=map.id) done
-    FROM signal_mass_labeling_maps map WHERE map.workspace_id=$1 AND map.id=$2`, [args.workspace_id, args.map_id])).rows[0];
-  if (!map?.extended) return { status: "not_needed", answers_carried: 0 };
-  if (map.done) return { status: "done_before", answers_carried: 0 };
+  if ((await args.database.query("SELECT 1 FROM signal_listening_carries WHERE workspace_id=$1 AND map_id=$2", [args.workspace_id, args.map_id])).rows.length)
+    return { status: "done_before", answers_carried: 0 };
   const ancestors = (await args.database.query<{ id: string; last: number | null }>(ANCESTORS, [args.workspace_id, args.map_id])).rows;
   let answers_carried = 0;
   for (const ancestor of ancestors) {
@@ -139,13 +141,15 @@ export async function ensureSignalListeningAnswersCarriedV1(args: { database: Da
   return { status: "carried", answers_carried };
 }
 
-/** The brands served from a map that still owes its hand-over, with nothing asking the listening. `$1` is how many. */
+/** The brands served from a map that still owes its hand-over, with nothing asking the listening. `$1` is how many.
+ * A brand whose switch of automatic processing is off is left untouched: a pass a person asks on it still hands over. */
 export const SIGNAL_LISTENING_CARRIES_OWED_SQL_V1 = `SELECT selection.workspace_id,selection.map_id FROM signal_mass_labeling_selections selection
   JOIN signal_mass_labeling_maps map ON map.workspace_id=selection.workspace_id AND map.id=selection.map_id
   WHERE map.extends_map_id IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM signal_listening_carries done WHERE done.workspace_id=selection.workspace_id AND done.map_id=selection.map_id)
     AND NOT EXISTS(SELECT 1 FROM signal_listening_runs run WHERE run.workspace_id=selection.workspace_id AND run.status IN('queued','running'))
     AND NOT EXISTS(SELECT 1 FROM signal_listening_cycles cycle WHERE cycle.workspace_id=selection.workspace_id AND cycle.status IN('queued','running'))
+    AND NOT EXISTS(SELECT 1 FROM signal_automatic_processing_switches switch WHERE switch.workspace_id=selection.workspace_id AND NOT switch.enabled)
   ORDER BY selection.selected_at,selection.workspace_id LIMIT $1`;
 /** A worker's turn: pays the hand-over of every served map that owes it. One brand that fails does not stop the rest. */
 export async function carryOwedSignalListeningAnswersV1(args: { database: Database; limit?: number; page?: number;
