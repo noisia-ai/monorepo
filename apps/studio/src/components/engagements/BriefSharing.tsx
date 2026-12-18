@@ -1,11 +1,16 @@
 "use client";
 import {useEffect,useState} from "react";
 import {useTranslations} from "next-intl";
-import {reviewAction} from "@/app/actions/brief-review";
 import type {BriefCommand,BriefPanel} from "@/lib/agent-tools/brief-session";
 import {UiButton,UiLinkButton,UiNotice,UiProperties,UiProperty,UiStack,UiSwitch} from "@/components/ui";
 import {Overlay} from "@/components/ui/primitives/surfaces";
 import {UiSelectField} from "@/components/ui/primitives/inputs";
+
+// The editor can render without opening a review or loading the server action.
+async function reviewAction(engagement:string,input:BriefCommand){
+  const actions=await import("@/app/actions/brief-review");
+  return actions.reviewAction(engagement,input);
+}
 
 type Team=NonNullable<BriefPanel["team"]>;
 type Command=Extract<BriefCommand,{action:"share"|"revoke"}>;
