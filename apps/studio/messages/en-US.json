@@ -1,8 +1,8 @@
 {
   "SearchSpaces": {
     "objective": "Find conversations about {brand}",
-    "purpose": "Learn what people say about the brand, its category and its competitors.",
-  "prepared": "Prepared by the assistant after brief approval · {date}",
+    "suggestedPurpose": "Learn what people say about the brand, its category and its competitors.",
+    "prepared": "Prepared by the assistant after brief approval · {date}",
     "purpose": "What we look for and what is still missing",
     "summary": "{total} spaces · {withData} with mentions · {running} collecting · {waiting} waiting for files",
     "since": "In use since {date}",

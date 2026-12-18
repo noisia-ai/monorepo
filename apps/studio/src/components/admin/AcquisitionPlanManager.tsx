@@ -2019,7 +2019,7 @@ export function AcquisitionBriefForm({
         />
         <UiLabeledInput
           label={t("brief.fields.purpose")}
-          defaultValue={suggestion?search("purpose"):brief.values.purpose}
+          defaultValue={suggestion?search("suggestedPurpose"):brief.values.purpose}
           maxLength={500}
           name="purpose"
           required

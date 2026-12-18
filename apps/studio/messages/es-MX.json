@@ -1,8 +1,8 @@
 {
   "SearchSpaces": {
     "objective": "Encontrar conversaciones sobre {brand}",
-    "purpose": "Conocer qué se dice de la marca, su categoría y sus competidores.",
-  "prepared": "El agente preparó las búsquedas al aprobar el brief · {date}",
+    "suggestedPurpose": "Conocer qué se dice de la marca, su categoría y sus competidores.",
+    "prepared": "El agente preparó las búsquedas al aprobar el brief · {date}",
     "purpose": "Lo que se busca para esta marca y qué falta traer",
     "summary": "{total} espacios · {withData} con menciones · {running} trayendo · {waiting} esperan archivo",
     "since": "En uso desde el {date}",
