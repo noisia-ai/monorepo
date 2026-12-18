@@ -35,9 +35,9 @@ function prose(text: string): ReactNode[] {
  * The two never look alike: the agent speaks on the page itself, under its `name`; what a person said is a dark
  * bubble on their side.
  */
-export function UiMessage({ author, name, children }: { author?: "agent" | "person"; name?: string; children: string }) {
-  return <div className={`ui-message${author === "person" ? " ui-message--person" : ""}${author === "agent" ? " ui-message--prose" : ""}`}>
-    {name ? <span className="ui-message__author">{name}</span> : null}{author === "agent" ? prose(children) : children}
+export function UiMessage({ author, name, children, literal }: { literal?:boolean; author?: "agent" | "person"; name?: string; children: string }) {
+  return <div data-literal={literal||undefined} className={`ui-message${author === "person" ? " ui-message--person" : ""}${author === "agent" ? " ui-message--prose" : ""}`}>
+    {name ? <span className="ui-message__author">{name}</span> : null}{author === "agent" && !literal ? prose(children) : children}
   </div>;
 }
 
