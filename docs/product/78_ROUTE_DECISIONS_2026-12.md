@@ -1,3 +1,5 @@
+> Histórico del 12-dic. Para decisiones actuales, ver el [mapa del 18-dic](78_LIVE_CODE_MAP_2026-12.md).
+
 # Anexo 78 · Segunda revisión de las rutas pendientes
 
 Se revisaron las 122 entradas A DECIDIR del mapa de diciembre. Hay **13 retiros propuestos en cuatro PR y 109 rutas que se conservan**. El conteo se refiere al corte cb320b56. Los PR de borrado son independientes. Mientras estén abiertos, las rutas continúan en develop.
