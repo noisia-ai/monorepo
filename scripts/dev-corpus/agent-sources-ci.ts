@@ -63,6 +63,11 @@ async function main(){
         const second=await createBrandEngagementV1({database,...request,linkManagedOnboarding:true,kind:"brand_study",
           title:"Second",template_key:"brand_study",template_version:1,
           draftFromOnboarding:()=>{throw new Error("no conversation hands this brief off");}});
+        // The conversation was already handed off to the first brief: the second starts empty and is the person's.
+        const later=(await db.query(`SELECT answers,provenance FROM brand_engagement_brief_revisions
+          WHERE engagement_id=$1 AND revision=1`,[second.id])).rows[0];
+        assert.deepEqual([later.answers,later.provenance],[{},"human"]);
+        assert.equal((await db.query("SELECT engagement_id::text FROM brand_onboarding_conversations WHERE id=$1",[opened.id])).rows[0].engagement_id,engagement.id);
         const review=(id:string)=>reviewManagedBrief(database,actor,id,async scope=>({result:scope.brand}));
         assert.equal(await review(engagement.id),brand);
         assert.equal((await db.query("SELECT engagement_id FROM brand_onboarding_conversations WHERE id=$1",[stale])).rows[0].engagement_id,null);

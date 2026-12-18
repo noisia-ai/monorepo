@@ -257,37 +257,31 @@ export async function createBrandEngagementV1(args: Scope & {
   answers?: unknown; field_sources?: unknown; provenance?: "human" | "agent"; note?: unknown;
 }) {
   return transaction(args.database, async client => {
-    let drafted: { answers: unknown; field_sources?: unknown } | null = null;
-    const empty = !args.answers || (typeof args.answers === "object" && !Array.isArray(args.answers) && !Object.keys(args.answers).length);
-    if (args.linkManagedOnboarding && args.draftFromOnboarding && empty) {
+    // The conversation in which this brand was created hands its first brief off: it ties itself to the brief and
+    // gives it what the agent drafted. It is chosen once, under a lock, and used for both. With none, or with more
+    // than one to choose from, nothing is handed off and the brief is the person's from its first line.
+    let handoff: { id: string; sheet: BrandOnboardingSheetV1 } | null = null;
+    if (args.linkManagedOnboarding) {
       await authorizeTeam(client, args);
-      // The same conversation the hand-off below ties to this brief, and no other.
-      const sheet = (await client.query<{ sheet: BrandOnboardingSheetV1 }>(`SELECT candidate.sheet
-        FROM brand_onboarding_conversations candidate
-        JOIN onboarding_agent_sessions j ON j.conversation_id=candidate.id
-        WHERE candidate.brand_id=$1 AND candidate.opened_by_user_id=$2
-          AND candidate.status='open' AND candidate.engagement_id IS NULL
-          AND candidate.linked_at > statement_timestamp() - interval '24 hours'
-        ORDER BY candidate.linked_at DESC, candidate.id LIMIT 1 FOR UPDATE OF candidate`,
-        [args.brand_id, args.actor_user_id])).rows[0]?.sheet;
-      drafted = sheet ? args.draftFromOnboarding(sheet) : null;
+      const candidates = (await client.query<{ id: string; sheet: BrandOnboardingSheetV1 }>(`SELECT c.id::text, c.sheet
+        FROM brand_onboarding_conversations c
+        WHERE c.brand_id=$1 AND c.opened_by_user_id=$2 AND c.status='open' AND c.engagement_id IS NULL
+          -- The handoff expires one day after brand creation, even if the chat stays active.
+          AND c.linked_at > statement_timestamp() - interval '24 hours'
+          AND EXISTS (SELECT 1 FROM onboarding_agent_sessions j WHERE j.conversation_id=c.id)
+        ORDER BY c.id FOR UPDATE OF c`, [args.brand_id, args.actor_user_id])).rows;
+      handoff = candidates.length === 1 ? candidates[0]! : null;
     }
+    const empty = !args.answers || (typeof args.answers === "object" && !Array.isArray(args.answers) && !Object.keys(args.answers).length);
+    const drafted = handoff && args.draftFromOnboarding && empty ? args.draftFromOnboarding(handoff.sheet) : null;
     const created = await createBrandEngagementWithClientV1(client, drafted
       ? { ...args, answers: drafted.answers, field_sources: drafted.field_sources, provenance: "agent" } : args);
-    if (args.linkManagedOnboarding) {
-      // A conversational creation can finish without an intake. Only its owner
-      // may attach a first brief, and no browser-supplied conversation ID is used.
-      await client.query(`UPDATE brand_onboarding_conversations c SET engagement_id=$3
-        WHERE c.brand_id=$1 AND c.opened_by_user_id=$2 AND c.status='open'
-          AND c.engagement_id IS NULL AND c.id=(
-            SELECT candidate.id FROM brand_onboarding_conversations candidate
-            JOIN onboarding_agent_sessions j ON j.conversation_id=candidate.id
-            WHERE candidate.brand_id=$1 AND candidate.opened_by_user_id=$2
-              AND candidate.status='open' AND candidate.engagement_id IS NULL
-              -- The handoff expires one day after brand creation, even if the chat stays active.
-              AND candidate.linked_at > statement_timestamp() - interval '24 hours'
-            ORDER BY candidate.linked_at DESC, candidate.id LIMIT 1
-          )`, [args.brand_id,args.actor_user_id,created.id]);
+    if (handoff) {
+      // Only the row chosen above, and only once: a second brief being created at the same moment waited on the lock
+      // and no longer finds this conversation, so it starts empty.
+      const tied = await client.query(`UPDATE brand_onboarding_conversations SET engagement_id=$2
+        WHERE id=$1::uuid AND engagement_id IS NULL AND status='open'`, [handoff.id, created.id]);
+      if (tied.rowCount !== 1) fail("engagement_handoff_conflict", 409);
     }
     return created;
   });
