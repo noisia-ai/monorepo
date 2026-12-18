@@ -101,7 +101,7 @@
   --ui-color-warning-soft: #fdf3e3;
   --ui-color-danger: #b42318;
   --ui-color-danger-soft: #fdecea;
-  --ui-font-family: "Product Sans", "Google Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ui-font-family: "Product Sans", sans-serif;
   --ui-font-regular: 400;
   --ui-font-medium: 400;
   --ui-font-bold: 700;
