@@ -324,9 +324,23 @@ export async function saveBrandOnboardingFormDraftV1(args: { database: Database;
 export async function linkBrandOnboardingConversationWithClientV1(client: Queryable, args: { actor_user_id: string; conversation_id: string; brand_id: string; engagement_id?: string | null }) {
   if (![args.actor_user_id, args.conversation_id, args.brand_id].every(id => typeof id === "string" && UUID.test(id))
     || (args.engagement_id != null && !UUID.test(args.engagement_id))) fail("onboarding_scope_invalid", 422);
+  // The trigger links chat usage. A research receipt has its own operation key in
+  // this conversation's tool journal. Only a successful link can claim it.
   const row = (await client.query<Row>(
-    `UPDATE brand_onboarding_conversations SET brand_id=$2::uuid, engagement_id=$3::uuid, linked_at=clock_timestamp(), updated_at=clock_timestamp()
-     WHERE id=$1::uuid AND opened_by_user_id=$4::uuid AND brand_id IS NULL AND status='open' RETURNING ${COLUMNS}`,
+    `WITH linked AS (
+       UPDATE brand_onboarding_conversations SET brand_id=$2::uuid, engagement_id=$3::uuid, linked_at=clock_timestamp(), updated_at=clock_timestamp()
+       WHERE id=$1::uuid AND opened_by_user_id=$4::uuid AND brand_id IS NULL AND status='open' RETURNING ${COLUMNS}
+     ), attributed AS (
+       UPDATE noisia_usage_events e SET organization_id=b.organization_id, brand_id=b.id
+       FROM linked c JOIN brands b ON b.id=c.brand_id::uuid
+       JOIN onboarding_agent_sessions s ON s.conversation_id=c.id::uuid
+       CROSS JOIN LATERAL jsonb_object_keys(CASE WHEN jsonb_typeof(s.journal#>'{tools,calls}')='object'
+         THEN s.journal#>'{tools,calls}' ELSE '{}'::jsonb END) AS operation(key)
+       JOIN brand_intake_agent_runs r ON r.actor_user_id=c.opened_by_user_id::uuid AND r.kind='brand_research'
+         AND r.idempotency_key=operation.key AND r.brand_id IS NULL
+       WHERE e.actor_id=r.actor_user_id AND e.feature='alta' AND e.brand_id IS NULL AND e.workspace_id IS NULL
+         AND e.session_digest=sha256(convert_to('brand_intake_agent_runs:'||r.id::text,'UTF8'))
+     ) SELECT * FROM linked`,
     [args.conversation_id, args.brand_id, args.engagement_id ?? null, args.actor_user_id])).rows[0];
   if (!row) fail("onboarding_not_found", 404);
   return conversation(row);
