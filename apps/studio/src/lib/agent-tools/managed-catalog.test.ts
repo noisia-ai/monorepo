@@ -195,3 +195,28 @@ test("brief lists and selections follow the active section, with repairable fail
  assert.equal(ctx.draft.sheet["brief.competitors"]?.value,"A; B");
  assert.equal(ctx.draft.sheet["brief.study_subject"]?.value,"my_brand");
 });
+
+test("the quoted market survives omission but cannot be switched or added after quoting", async () => {
+  const {ctx, run} = fixture();
+  const markets: (string | undefined)[] = [];
+  const keys: string[] = [];
+  const original = ctx.research;
+  ctx.quote = async (_step, _hint, market) => { markets.push(market); return {cap: 1000}; };
+  ctx.research = async (cap, key, hint, market) => {
+    markets.push(market);
+    keys.push(key);
+    return original(cap, key, hint, market);
+  };
+  const search = (pais?: string) => run("web.investigar", {marca:"Ejemplo", pais});
+  assert.ok((await run("costo.cotizar_paso", {...web,pais:"ZZ"})).error);
+  await run("costo.cotizar_paso", web);
+  assert.ok((await search("CO")).error);
+  assert.ok(!(await search()).error);
+  for (const pais of ["CO", "MX"]) {
+    await run("costo.cotizar_paso", {...web, pais});
+    assert.ok((await search("US")).error);
+    assert.ok(!(await search(pais === "CO" ? undefined : pais)).error);
+  }
+  assert.deepEqual(markets, [undefined, undefined, "CO", "CO", "MX", "MX"]);
+  assert.equal(new Set(keys).size, 3);
+});
