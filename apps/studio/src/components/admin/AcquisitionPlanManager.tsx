@@ -1095,7 +1095,7 @@ export function AcquisitionPlanManager({
                   <strong>
                     {t("history.uploadSummary", {
                       files: importSummary.totals.completed_count,
-                      rows: formatAdminNumber(importSummary.totals.records, locale),
+                      rows: importSummary.totals.records,
                     })}
                   </strong>
                   <p>{t("history.notClassification")}</p>
@@ -1463,7 +1463,7 @@ export function AcquisitionPlanManager({
       </UiSheet>}
 
       {surface==="imports"&&recent.length>0?<UiSheet><UiSection title={spaces("files")}>
-        <UiTable label={spaces("files")} columns={[{label:receiptsText("file")},{label:spaces("space"),flexible:true},
+        <UiTable label={spaces("files")} columns={[{label:receiptsText("file")},{label:spaces("space")},
           {label:receiptsText("records"),numeric:true},{label:spaces("state"),summary:true}]}
           rows={recent.map(file=>{
             const slot=slotViews.find(row=>row.slotKey===file.acquisition?.slot_key);

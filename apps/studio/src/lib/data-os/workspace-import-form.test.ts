@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import React, { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { NextIntlClientProvider, useTranslations } from "next-intl";
+import { createTranslator, NextIntlClientProvider, useTranslations } from "next-intl";
 import { ImportFailureNotice, ImportForm } from "../../components/admin/AcquisitionPlanManager";
 
 Object.assign(globalThis, { React });
@@ -11,6 +11,14 @@ type Props = ComponentProps<typeof ImportForm>;
 
 for (const locale of ["es-MX", "en-US"]) {
   const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
+  test(`${locale}: file and record counts agree independently`, () => {
+    const t = createTranslator({locale, messages});
+    const summary = "AdminWorkspace.data.acquisition.history.uploadSummary";
+    assert.equal(t(summary, {files:1,rows:2}),locale==="es-MX"?
+      "1 archivo importado · 2 registros leídos":"1 file imported · 2 records read");
+    assert.equal(t(summary, {files:2,rows:1}),locale==="es-MX"?
+      "2 archivos importados · 1 registro leído":"2 files imported · 1 record read");
+  });
   function Fixture({ result = null, busy = false, canRegisterQuery = true,allowContentRevisions=false }: { allowContentRevisions?:boolean;result?: Props["result"]; busy?: boolean; canRegisterQuery?: boolean }) {
     const t = useTranslations("AdminWorkspace.data.acquisition");
     return createElement(ImportForm, { locale, t, result, busy,allowContentRevisions, timezone: "Europe/Madrid", simple: true,
