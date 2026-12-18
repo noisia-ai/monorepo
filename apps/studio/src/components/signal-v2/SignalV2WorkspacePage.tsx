@@ -162,6 +162,7 @@ async function SignalV2WorkspaceContent({
   }
   if (activeModule === "mentions" && !activeReportKey) {
     const scope = { workspace_id: workspace.id, actor_user_id: session.appUser.id, timezone: workspace.timezone,
+      offer_export: !preview,
       team: !preview && appSessionAudience(session.appUser) === "team",
       imported_fallback: allowImportedSignalFallbackV1(workspace) };
     let native = null, focused = null, unavailable = false;
@@ -171,7 +172,7 @@ async function SignalV2WorkspaceContent({
       for (const [key, value] of Object.entries(query)) {
         for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) params.append(key, item);
       }
-      native = await loadNativeSignalMentionsV1({...scope, offer_export: !preview}, params);
+      native = await loadNativeSignalMentionsV1(scope, params);
       focused = native?.record ?? null;
     } catch (error) {
       if (!(error instanceof Error) || !("code" in error) || typeof error.code !== "string"
