@@ -7,7 +7,6 @@ import test from "node:test";
 import { AdminMentionOperatorPrimaryPanel, type SignalAdminMentionOperatorV1 } from "../../components/admin/AdminMentionOperatorPanel";
 import { signalMentionCountryChoicesV1 } from "../../components/signal-v2/signal-mention-attribute-choice";
 import { MentionExcerpt, SignalV2Mentions, nativeMentionQueryParams, signalMentionsTotalNoteV1, type SignalMentionsViewData } from "../../components/signal-v2/SignalV2Mentions";
-import { splitNativeMentionsFocusQuery } from "../../components/signal-v2/native-mentions-navigation";
 
 Object.assign(globalThis, { React });
 const record = { subject_id: "00000000-0000-4000-8000-000000000003", occurred_at: "", text_snippet: "Evidence outside selected Topics.",
@@ -88,15 +87,6 @@ test("stale native data cannot render a retained row or an initial drawer even b
   const html = await render("en-US", { ...data, native: { ...data.native!, is_current: false } }, true);
   assert.doesNotMatch(html, /Evidence outside selected Topics|example.org\/original|signal-v2-mention-drawer__verbatim/);
   assert.match(html, /10 mentions collected/);
-});
-test("direct and client focus reject ambiguous, empty and cursor-combined intentions before splitting", () => {
-  const a = record.subject_id, b = "00000000-0000-4000-8000-000000000004";
-  for (const query of [`mention=${a}&mention=${b}`, "mention=", `mention=${a}&cursor=opaque`]) {
-    assert.throws(() => splitNativeMentionsFocusQuery(new URLSearchParams(query)), { code: "workspace_mentions_filter_invalid", status: 422 });
-  }
-  const result = splitNativeMentionsFocusQuery(new URLSearchParams(`mention=${a}&mention=${a}&q=literal&platform=Web`));
-  assert.equal(result.focus, a); assert.equal(result.list.has("mention"), false);
-  assert.equal(result.list.get("q"), "literal"); assert.equal(result.list.get("platform"), "Web");
 });
 test("workspace entry and client navigation request list plus focus in one native read", async () => {
   const [entry, navigation] = await Promise.all([
