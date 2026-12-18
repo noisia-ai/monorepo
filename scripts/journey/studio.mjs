@@ -86,7 +86,7 @@ export async function build(dir) {
             path,
           );
         if (path.endsWith("/route.ts"))
-          return /^api\/(?:agents\/webhook\/|onboarding\/|brands\/\[id\]\/engagements\/|data-os\/signal\/\[workspaceId\]\/(?:labeling\/settings|corpus|sources|releases|facets|triggers-barriers|admin-mentions|acquisition-plan|manual-import|workspace-imports|imports|topics-narratives|listening|engagements|studies|mentions|mention-attributes|brand-monitoring)\/)/.test(
+          return /^api\/(?:agents\/webhook\/|onboarding\/|brands\/\[id\]\/engagements\/|data-os\/signal\/\[workspaceId\]\/(?:labeling\/settings|labeling|topics\/analysis|corpus|sources|releases|facets|triggers-barriers|admin-mentions|acquisition-plan|manual-import|workspace-imports|imports|topics-narratives|listening|engagements|studies|mentions|mention-attributes|brand-monitoring)\/)/.test(
             path,
           );
         return true;
