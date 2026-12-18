@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { setTimeout as sleep } from "node:timers/promises";
+import test from "node:test";
+import pg from "pg";
+import { studyPackets, type BookSource } from "@noisia/query-engine";
+import { readListeningPageV1 } from "../signal-listening-configuration";
+import { changedListeningTopicsV1 } from "../signal-listening-cycle";
+import { runListeningStreamV1 } from "../../../services/workers/src/workers/signal-listening-runner";
+import { parallelStudySectionsV1 } from "../../../services/workers/src/workers/signal-study-job";
+
+const ci = process.env.NOISIA_MFP_PG_CI === "true";
+const workspace = "00000000-0000-4000-8000-000000000001";
+const map = "00000000-0000-4000-8000-000000000002";
+const ids = Array.from({length:70}, (_,i) => i+1);
+
+test("P7 | same synthetic pages, topic revisions and classified sections", { skip: !ci }, async () => {
+  const url = new URL(process.env.DATABASE_URL!);
+  assert.equal(url.hostname,"127.0.0.1");
+  assert.equal(url.pathname,"/noisia_mfp_ci");
+  const db = new pg.Pool({ connectionString:url.href, max:1, idleTimeoutMillis:0 });
+  try {
+    assert.match((await db.query("SHOW server_version")).rows[0].server_version,/^17\./);
+    const index = (await db.query("SELECT indexdef FROM pg_indexes WHERE schemaname='public' AND indexname='signal_listening_page_answers_v1'")).rows[0].indexdef;
+    // Session-local projections isolate the benchmark from the rest of the migrated fixtures.
+    await db.query(`
+      CREATE TEMP TABLE signal_mass_labeling_items AS SELECT '${workspace}'::uuid workspace_id,'${map}'::uuid map_id,
+        n ordinal,md5(n::text)::uuid root_id,'sha256:'||repeat('a',64) input_digest,repeat('sample ',48) AS text,
+        jsonb_build_array(jsonb_build_object('topic_key',(n%70+1)::text,'similarity',0.9)) candidates
+        FROM generate_series(1,100000) n;
+      CREATE UNIQUE INDEX ON signal_mass_labeling_items(map_id,ordinal);
+      CREATE TEMP TABLE signal_mass_labeling_root_segments AS SELECT map_id,root_id,false hashtag_only FROM signal_mass_labeling_items;
+      CREATE UNIQUE INDEX ON signal_mass_labeling_root_segments(map_id,root_id);
+      CREATE TEMP TABLE signal_mass_labeling_category_matches AS SELECT workspace_id,1 policy_revision,root_id,true matched FROM signal_mass_labeling_items;
+      CREATE UNIQUE INDEX ON signal_mass_labeling_category_matches(workspace_id,policy_revision,root_id);
+      CREATE TEMP TABLE signal_listening_answers AS SELECT workspace_id,root_id,q::bigint question_id,decode(repeat('a',64),'hex') input_sha,
+        0.9::real probability,'individual'::text choice FROM signal_mass_labeling_items CROSS JOIN generate_series(1,4) q;
+      CREATE UNIQUE INDEX ON signal_listening_answers(question_id,root_id);
+      CREATE INDEX ON signal_listening_answers(workspace_id,root_id);
+      ANALYZE signal_mass_labeling_items; ANALYZE signal_mass_labeling_root_segments;
+      ANALYZE signal_mass_labeling_category_matches; ANALYZE signal_listening_answers;
+    `);
+    const measure = async (after:boolean) => {
+      let cursor=0;
+      const receipt=await runListeningStreamV1({
+        page_size:1000,max_in_flight:32,
+        async next(){
+          if(cursor>=50000)return [];
+          const rows=after ? await readListeningPageV1(db,workspace,map,cursor,1000,1,ids) :
+            (await db.query(`SELECT item.ordinal,item.root_id,item.input_digest,item.text,item.candidates,segment.hashtag_only,
+              COALESCE(lexical.matched,false) category_match FROM signal_mass_labeling_items item
+              LEFT JOIN signal_mass_labeling_root_segments segment ON segment.map_id=item.map_id AND segment.root_id=item.root_id
+              LEFT JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id AND lexical.policy_revision=$5::int AND lexical.root_id=item.root_id
+              WHERE item.workspace_id=$1 AND item.map_id=$2 AND item.ordinal>$3 ORDER BY item.ordinal LIMIT $4`,[workspace,map,cursor,1000,1])).rows;
+          if(!after){
+            const answers=await db.query(`SELECT root_id,question_id::text,probability,choice,encode(input_sha,'hex') input_sha
+              FROM signal_listening_answers WHERE workspace_id=$1 AND root_id=ANY($2::uuid[]) AND question_id=ANY($3::bigint[])`,
+              [workspace,rows.map(r=>r.root_id),ids]);
+            assert.equal(answers.rowCount,4000);
+          } else assert.ok(rows.every(r=>r.answers.length===4));
+          cursor=rows.at(-1)!.ordinal;
+          return rows.map(r=>({root_id:r.root_id,request:{model:"synthetic",state:r.text,questions:{}}}));
+        },
+        client:{async evaluate(){
+          await sleep(60);
+          return {ok:true,attempts:1,throttled:0,latency_ms:60,raw_body:"{}",response:{model:"synthetic",answers:{},usage:{input_tokens:1770,output_tokens:1}}};
+        }}, async flush(){}
+      });
+      assert.equal(receipt.roots_done,50000);
+      return {load:receipt.load_ms,wall:receipt.wall_ms,percent:100*receipt.load_ms/receipt.wall_ms};
+    };
+    const before=await measure(false);
+    assert.match(index,/INCLUDE \(input_sha, probability, choice\)/);
+    await db.query("CREATE INDEX ON signal_listening_answers(workspace_id,root_id,question_id) INCLUDE (input_sha, probability, choice)");
+    await db.query("VACUUM ANALYZE signal_listening_answers");
+    const after=await measure(true);
+    console.log("P7 pages",JSON.stringify({before,after}));
+    assert.ok(after.percent<=5);
+    const current=new Map(ids.map(i=>[String(i),i]));
+    const prior=new Map(ids.map(i=>[String(i),i<=3?i+70:i]));
+    const changed=changedListeningTopicsV1(current,prior);
+    const rows=(await db.query<BookSource>(`SELECT root_id::text id,text,'trigger' direction,'category' target,'synthetic' network,
+      ARRAY[candidates->0->>'topic_key'] topics FROM signal_mass_labeling_items ORDER BY ordinal`)).rows;
+    const revised=rows.filter(row=>row.topics.some(key=>changed.has(key))).length;
+    console.log("P7 cycle",rows.length,revised);
+    assert.equal(changed.size,3);
+    assert.ok(revised>0 && revised<=10000);
+    await Promise.all([sections(rows,false),sections(rows,true)]);
+  } finally {await db.end();}
+});
+
+async function sections(rows:BookSource[], parallel:boolean) {
+  const start=performance.now();
+  const packets=studyPackets(rows,100);
+  const receipts=new Set<string>();
+  const send=async (key:string)=>{
+    assert.ok(!receipts.has(key));
+    await sleep(key==="consolidate"?600000:75000);
+    receipts.add(key);
+    return key;
+  };
+  const write=parallel?parallelStudySectionsV1(packets,send,()=>4,()=>1):send;
+  for(const data of packets){
+    const task="read_"+data.stratum;
+    assert.equal(await write(task,{payload:JSON.stringify({task,data}),system:"",schema:{}}),task);
+  }
+  assert.equal(receipts.size,4);
+  await write("consolidate",{payload:"{}",system:"",schema:{}});
+  const elapsed=Math.round(performance.now()-start);
+  console.log("P7 sections",parallel?"after":"before",elapsed,receipts.size);
+  if(parallel) assert.ok(elapsed<=720000);
+}
+
+test("P7 | interrupt a writer after a durable section and resume from its receipt",async()=>{
+  const script=`
+    const {parallelStudySectionsV1}=require("./services/workers/src/workers/signal-study-job.ts");
+    const packets=["a","b"].map(stratum=>({stratum,extracts:[]}));
+    const saved=new Set(JSON.parse(process.argv[1]));
+    const write=parallelStudySectionsV1(packets,async key=>{
+      if(!saved.has(key)) console.log(key);
+      return key;
+    },()=>1,()=>1);
+    (async()=>{for(const data of packets){
+      const task="read_"+data.stratum;
+      await write(task,{payload:JSON.stringify({task,data})});
+      if(!saved.size) await new Promise(()=>setInterval(()=>{},10000));
+    }})();`;
+  const start=(saved:string[])=>spawn(process.execPath,["--import","tsx","-e",script,JSON.stringify(saved)],
+    {cwd:new URL("../../../",import.meta.url),stdio:["ignore","pipe","inherit"]});
+  const child=start([]);
+  const [receipt]=await once(child.stdout!,"data");
+  const exit=once(child,"exit");
+  child.kill("SIGKILL");
+  assert.equal((await exit)[1],"SIGKILL");
+  assert.equal(String(receipt).trim(),"read_a");
+  const resumed=start(["read_a"]);
+  let sent="";
+  resumed.stdout!.on("data",chunk=>{sent+=chunk;});
+  assert.equal((await once(resumed,"exit"))[0],0);
+  assert.equal(sent.trim(),"read_b");
+});

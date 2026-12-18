@@ -53,6 +53,61 @@ export function layerTokens(posts:ReadonlyArray<{text:string}>) {
 }
 
 
+type BookCall = Parameters<typeof proposeStudyBook>[3];
+type BookRequest = Parameters<BookCall>[1];
+
+/** Only independent first drafts run together. Keep the engine's validation,
+ * repair and ordered consolidation, including its original receipt keys. */
+export function parallelStudySectionsV1(packets: BookPacket[], call: BookCall,
+  available: () => number, reserve: (key: string, request: BookRequest) => number): BookCall {
+  const ready = new Map<string, { payload: string; output: unknown }>();
+  let cursor = 0;
+  return async (key, request) => {
+    const cached = ready.get(key);
+    if (cached) {
+      if (cached.payload !== request.payload) throw new Error("study_section_mismatch");
+      ready.delete(key);
+      return cached.output;
+    }
+    if (cursor >= packets.length || key !== "read_" + packets[cursor]!.stratum) return call(key, request);
+    const envelope = JSON.parse(request.payload);
+    const batch: Array<[string, BookRequest]> = [];
+    let room = available();
+    while (cursor < packets.length && batch.length < 4) {
+      const data = packets[cursor]!, task = "read_" + data.stratum;
+      const draft = { ...request, payload: JSON.stringify({ ...envelope, task, data }) };
+      const amount = reserve(task, draft);
+      if (amount > room) break;
+      room -= amount;
+      batch.push([task, draft]);
+      cursor++;
+    }
+    if (!batch.length) throw new Error("study_cap_reached");
+    // Do not release the lease on a sibling failure until every receipt is durable.
+    const results = await Promise.allSettled(batch.map(([task, draft]) => call(task, draft)));
+    for (const [index, result] of results.entries()) {
+      const [task, draft] = batch[index]!;
+      if (result.status === "rejected") throw result.reason;
+      ready.set(task, { payload: draft.payload, output: result.value });
+    }
+    const first = ready.get(key)!;
+    ready.delete(key);
+    return first.output;
+  };
+}
+
+function bookWriter(database: Database, study: SignalStudyV1, agent: SonnetJsonAgentV1,
+  packets: BookPacket[], prefix: string): BookCall {
+  const { model, max_tokens } = study.methodology.author!;
+  const price = authorPrice(model);
+  return parallelStudySectionsV1(packets, (key, request) =>
+    agentStep({ database, study, agent, key: prefix + key, author: { model, max_tokens }, ...request }),
+    () => study.cap_micro_usd - study.spent_micro_usd,
+    (key, request) => (study.state.answers as Answers | undefined)?.[prefix + key]?.output != null ? 0 :
+      sonnetJsonCostMicroUsdV1({ input_tokens: Buffer.byteLength(request.payload + request.system + JSON.stringify(request.schema)) + 4096,
+        output_tokens: max_tokens }, price));
+}
+
 /** One judgment of the agent inside a study: stored and charged before anything is built on it, and never asked twice. */
 export async function agentStep(args: { database: Database; study: SignalStudyV1; agent: SonnetJsonAgentV1; key: string; system: string; payload: string; schema: unknown; author?: Parameters<SonnetJsonAgentV1>[0]["author"] }): Promise<unknown> {
   const { database, study, key } = args, stored = (study.state.answers as Answers | undefined)?.[key];
@@ -362,8 +417,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     }
     const packets=studyPackets(sources,author.sample_size);
     const brief={subject:study.subject,market:study.cut.market,objective:redactSignalStudyTextV1(study.name,study.subject),questions:template.axes.map(a=>a.text),...author.brief};
-    const plan=await proposeStudyBook(template,brief,packets,(key,request)=>agentStep({database,study,
-      agent:args.agent,key:"book_"+key,author:{model:author.model,max_tokens:author.max_tokens},...request}));
+    const plan=await proposeStudyBook(template,brief,packets,bookWriter(database,study,args.agent,packets,"book_"));
     await advanceSignalStudyV1(database,study,"plan_ready",{agent_plan:{...plan,revision:1},
       book_packets:packets,pool_roots:sources.length,
       residual_estimate: residualEstimate(template, sources.length)});
@@ -495,8 +549,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
           const author=template.author;
           const extra=await proposeStudyBook(template,{subject:study.subject,market:study.cut.market,
             objective:redactSignalStudyTextV1(study.name,study.subject),...author.brief,existing:current.motives,task:"Only propose missing mechanisms."},
-            packets,(key,request)=>agentStep({database,study,agent:args.agent,key:"net_"+key,
-              author:{model:author.model,max_tokens:author.max_tokens},...request})).catch((error:unknown)=>{
+            packets,bookWriter(database,study,args.agent,packets,"net_")).catch((error:unknown)=>{
               if(error instanceof Error && /^study_(book_(schema|duplicate|evidence|dominance)|agent_refused|agent_answer_(invalid|truncated))$/u.test(error.message))
                 return {motives:[]};
               throw error;
