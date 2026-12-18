@@ -75,3 +75,88 @@ export async function carrySignalListeningAnswersV1(args: { database: Database; 
   return { contract_version: "signal-listening-carry-v1" as const, from_map_id: args.from_map_id, to_map_id: start.to_map_id,
     roots_in_both: start.both.roots, roots_with_the_same_text: start.both.same, answers_carried };
 }
+
+/**
+ * The same hand-over, done by a worker without anybody asking, once per map.
+ *
+ * A map that extends another owes it until it is recorded in `signal_listening_carries`. Two moments pay it. When the
+ * extended map becomes the one the brand is served from, so what the screens say is left to ask is only what the load
+ * brought. And when any pass starts on that map (`during_run_id`), whoever asked for it and however: a pass that
+ * started before the hand-over would ask again, and pay again, for every mention that already had an answer.
+ *
+ * It asks nothing and writes no answer of its own: it moves the brand's answers from the digests of the maps this one
+ * was extended from, nearest first, to this map's. There is no person behind it, so no rights are read; it only ever
+ * moves answers between maps of the same brand.
+ *
+ * `busy`: something else is asking the listening; a pass on the map before reads the answers this would move. The next
+ * turn looks again. During a pass on this very map nothing else can be asking, and that pass is not counted.
+ * `moved`: the brand is no longer served from this map (only looked at outside a pass).
+ */
+export type SignalListeningCarryEnsuredV1 = { status: "not_needed" | "done_before" | "carried" | "busy" | "moved" | "not_ready"; answers_carried: number };
+const ANCESTORS = `WITH RECURSIVE line AS (
+    SELECT map.extends_map_id id,1 depth FROM signal_mass_labeling_maps map WHERE map.workspace_id=$1 AND map.id=$2 AND map.extends_map_id IS NOT NULL
+    UNION ALL SELECT map.extends_map_id,line.depth+1 FROM line JOIN signal_mass_labeling_maps map ON map.workspace_id=$1 AND map.id=line.id
+      WHERE map.extends_map_id IS NOT NULL AND line.depth<16)
+  SELECT line.id,(SELECT max(ordinal)::int FROM signal_mass_labeling_items item WHERE item.workspace_id=$1 AND item.map_id=line.id) last FROM line ORDER BY depth`;
+const OTHERS_ASKING = `SELECT 1 FROM signal_listening_runs WHERE workspace_id=$1 AND status IN('queued','running') AND ($2::uuid IS NULL OR id<>$2::uuid)
+  UNION ALL SELECT 1 FROM signal_listening_cycles WHERE workspace_id=$1 AND status IN('queued','running') AND $2::uuid IS NULL LIMIT 1`;
+export async function ensureSignalListeningAnswersCarriedV1(args: { database: Database; workspace_id: string; map_id: string;
+  /** The pass that is about to start on this map. It is the one asking, so it is not what the hand-over waits for. */
+  during_run_id?: string; page?: number }): Promise<SignalListeningCarryEnsuredV1> {
+  const page = args.page ?? 2000, during = args.during_run_id ?? null;
+  if (!uuid.test(args.workspace_id) || !uuid.test(args.map_id) || during !== null && !uuid.test(during) || !Number.isSafeInteger(page) || page < 1) fail("listening_request_invalid", 422);
+  // Deployed before its migration: nothing is handed over, as before.
+  if (!(await args.database.query<{ ready: boolean }>("SELECT to_regclass('signal_listening_carries') IS NOT NULL ready")).rows[0]?.ready) return { status: "not_ready", answers_carried: 0 };
+  const map = (await args.database.query<{ extended: boolean; done: boolean }>(`SELECT map.extends_map_id IS NOT NULL extended,
+      EXISTS(SELECT 1 FROM signal_listening_carries done WHERE done.workspace_id=map.workspace_id AND done.map_id=map.id) done
+    FROM signal_mass_labeling_maps map WHERE map.workspace_id=$1 AND map.id=$2`, [args.workspace_id, args.map_id])).rows[0];
+  if (!map?.extended) return { status: "not_needed", answers_carried: 0 };
+  if (map.done) return { status: "done_before", answers_carried: 0 };
+  const ancestors = (await args.database.query<{ id: string; last: number | null }>(ANCESTORS, [args.workspace_id, args.map_id])).rows;
+  let answers_carried = 0;
+  for (const ancestor of ancestors) {
+    // In pages of the older map's mentions, each in a short transaction that takes the lock a request of a pass takes
+    // and looks again, as the hand-over a person asks for does.
+    for (let at = 0; at < (ancestor.last ?? 0); at += page) {
+      const moved = await shared.transaction(args.database, async client => {
+        await shared.lock(client, args.workspace_id);
+        if ((await client.query(OTHERS_ASKING, [args.workspace_id, during])).rows.length) return "busy" as const;
+        if (during === null && (await shared.population(client, args.workspace_id))?.map_id !== args.map_id) return "moved" as const;
+        return (await client.query(`UPDATE signal_listening_answers answer SET input_sha=decode(substr(fresh.input_digest,8),'hex')
+          FROM signal_mass_labeling_items old JOIN signal_mass_labeling_items fresh ON fresh.workspace_id=old.workspace_id AND fresh.map_id=$3 AND fresh.root_id=old.root_id
+            AND fresh.root_fingerprint=old.root_fingerprint AND fresh.chunk_sha256=old.chunk_sha256
+          WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$4 AND old.ordinal<=$5
+            AND answer.workspace_id=$1 AND answer.root_id=old.root_id AND answer.input_sha=decode(substr(old.input_digest,8),'hex')`,
+          [args.workspace_id, ancestor.id, args.map_id, at, at + page])).rowCount ?? 0;
+      });
+      // What was handed over stays; nothing is recorded, so the next look goes on from there.
+      if (typeof moved === "string") return { status: moved, answers_carried };
+      answers_carried += moved;
+    }
+  }
+  await args.database.query(`INSERT INTO signal_listening_carries(workspace_id,map_id,answers_carried) VALUES($1,$2,$3) ON CONFLICT (workspace_id,map_id) DO NOTHING`,
+    [args.workspace_id, args.map_id, answers_carried]);
+  return { status: "carried", answers_carried };
+}
+
+/** The brands served from a map that still owes its hand-over, with nothing asking the listening. `$1` is how many. */
+export const SIGNAL_LISTENING_CARRIES_OWED_SQL_V1 = `SELECT selection.workspace_id,selection.map_id FROM signal_mass_labeling_selections selection
+  JOIN signal_mass_labeling_maps map ON map.workspace_id=selection.workspace_id AND map.id=selection.map_id
+  WHERE map.extends_map_id IS NOT NULL
+    AND NOT EXISTS(SELECT 1 FROM signal_listening_carries done WHERE done.workspace_id=selection.workspace_id AND done.map_id=selection.map_id)
+    AND NOT EXISTS(SELECT 1 FROM signal_listening_runs run WHERE run.workspace_id=selection.workspace_id AND run.status IN('queued','running'))
+    AND NOT EXISTS(SELECT 1 FROM signal_listening_cycles cycle WHERE cycle.workspace_id=selection.workspace_id AND cycle.status IN('queued','running'))
+  ORDER BY selection.selected_at,selection.workspace_id LIMIT $1`;
+/** A worker's turn: pays the hand-over of every served map that owes it. One brand that fails does not stop the rest. */
+export async function carryOwedSignalListeningAnswersV1(args: { database: Database; limit?: number; page?: number;
+  ensure?: typeof ensureSignalListeningAnswersCarriedV1 }): Promise<Array<{ workspace_id: string; map_id: string; status: SignalListeningCarryEnsuredV1["status"] | "failed"; answers_carried: number }>> {
+  if (!(await args.database.query<{ ready: boolean }>("SELECT to_regclass('signal_listening_carries') IS NOT NULL ready")).rows[0]?.ready) return [];
+  const owed = (await args.database.query<{ workspace_id: string; map_id: string }>(SIGNAL_LISTENING_CARRIES_OWED_SQL_V1, [Math.max(1, Math.min(32, args.limit ?? 4))])).rows;
+  const done = [];
+  for (const brand of owed) {
+    const made = await (args.ensure ?? ensureSignalListeningAnswersCarriedV1)({ database: args.database, ...brand, ...(args.page ? { page: args.page } : {}) })
+      .catch(() => ({ status: "failed" as const, answers_carried: 0 }));
+    done.push({ ...brand, ...made });
+  }
+  return done;
+}

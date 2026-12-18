@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import type { Pool } from "pg";
 import {
-  claimSignalListeningRunV1, createSignalListeningLegacySourceV1, createSignalListeningDefinitionSourceV1, createSignalCategoryFocusSourceV1, createSignalCategoryFocusCommentsSourceV1, createSignalPositionDirectionSourceV1, createSignalListeningRoundSourceV1, createSignalListeningSourceV1, createSignalStudySourceV1,
+  claimSignalListeningRunV1, ensureSignalListeningAnswersCarriedV1, createSignalListeningLegacySourceV1, createSignalListeningDefinitionSourceV1, createSignalCategoryFocusSourceV1, createSignalCategoryFocusCommentsSourceV1, createSignalPositionDirectionSourceV1, createSignalListeningRoundSourceV1, createSignalListeningSourceV1, createSignalStudySourceV1,
   finishSignalListeningRunV1, releaseSignalListeningRunV1,
   renewSignalListeningRunV1, SIGNAL_LISTENING_MAX_CLAIMS_V1, writeSignalListeningPageV1, type SignalListeningRunV1,
 } from "@noisia/db";
@@ -65,6 +65,8 @@ export function createListeningRawStoreV1(options: { url?: string; service_role_
 export async function processSignalListeningRunV1(args: {
   database: Database; run: SignalListeningRunV1; client: JevPacedClientV1; store_raw: ListeningRawStoreV1;
   max_in_flight: number; page_size: number; signal?: AbortSignal; lease_renewal_ms?: number;
+  /** The hand-over of answers to an extended map. The product's own; a test passes another in its place. */
+  carry?: typeof ensureSignalListeningAnswersCarriedV1;
 }): Promise<ListeningStreamReceiptV1 & { status: string; spent_micro_usd: number }> {
   const { database, run } = args;
   if (Number(run.receipt.claims ?? 0) > SIGNAL_LISTENING_MAX_CLAIMS_V1) {
@@ -72,6 +74,11 @@ export async function processSignalListeningRunV1(args: {
     throw new Error("listening_run_claims_exhausted");
   }
   const planner = (run.plan as { planner?: string }).planner;
+  // On a map that extends another, the answers its mentions already had are handed over before anything is read: a
+  // pass that started without them would ask again, and pay again, for every one. Usually done already; then it is one read.
+  const map_id = (run.plan as { map_id?: unknown }).map_id;
+  const id = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
+  if (typeof map_id === "string" && id.test(map_id) && id.test(run.workspace_id) && id.test(run.id)) await (args.carry ?? ensureSignalListeningAnswersCarriedV1)({ database, workspace_id: run.workspace_id, map_id, during_run_id: run.id });
   const source = planner === "listening_v1" ? await createSignalListeningSourceV1(database, run)
     : planner === "topics_round_v1" ? await createSignalListeningRoundSourceV1(database, run)
     : planner === "topics_definition_v1" ? await createSignalListeningDefinitionSourceV1(database, run)
