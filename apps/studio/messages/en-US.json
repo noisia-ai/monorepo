@@ -35,6 +35,7 @@
     "drop": "Drop one CSV here or select a file",
     "states": {
       "empty": "No search",
+      "approved": "Approved", "rejected": "Rejected",
       "ready": "Search ready",
       "running": "Collecting mentions",
       "data": "With mentions",

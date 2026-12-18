@@ -10,6 +10,7 @@ import {
   createSignalAcquisitionQueryVersionV1,
   decideSignalAcquisitionReferenceV1,
   loadSignalAcquisitionPlanV1,
+  SignalAcquisitionPlanError,
   promoteSignalAcquisitionPlanV1,
   reconcileSignalAcquisitionPlanDraftV1,
   reviewSignalAcquisitionQueryVersionV1,
@@ -392,11 +393,21 @@ test("0084-0089 Acquisition Plan supports query evidence and import-scoped strat
       AND query.status='draft' AND slot.desired_state='active'
     ORDER BY slot.slot_key,query.query_version DESC`,[workspace.id])).rows;
   assert.equal(reviewTargets.length,plan.slots.length);
+  const own=reviewTargets[0]!;
+  const detailArgs={queryable:pool,workspace,slotKey:own.slot_key,queryVersion:own.query_version};
+  assert.equal((await loadSignalAcquisitionQueryDraftDetailV1({...detailArgs,actor})).authored,true);
+  assert.equal((await loadSignalAcquisitionQueryDraftDetailV1({...detailArgs,actor:{...actor,id:otherUserId}})).authored,false);
+  for(const [who,decision] of [[otherUserId,"approved"],[userId,"rejected"]] as const){
+    await assert.rejects(withSignalAcquisitionTransactionV1(queryable=>reviewSignalAcquisitionQueryVersionV1({
+      queryable,workspace,actor:{...actor,id:who},idempotencyKey:`empty-${suffix}-${decision}`,
+      slotKey:own.slot_key,queryVersion:own.query_version,decision,evidence:" "
+    })),(error:unknown)=>error instanceof SignalAcquisitionPlanError && error.code==="query_review_evidence_required");
+  }
   for(const target of reviewTargets){
     const reviewed=await withSignalAcquisitionTransactionV1((queryable)=>
       reviewSignalAcquisitionQueryVersionV1({queryable,workspace,actor,
         idempotencyKey:`review-${suffix}-${target.slot_key}`,slotKey:target.slot_key,
-        queryVersion:target.query_version,decision:"approved",evidence:"Approved after operator QA"}));
+        queryVersion:target.query_version,decision:"approved",evidence:target===own?"":"Approved after operator QA"}));
     assert.equal(reviewed.decision,"approved");
   }
   plan=await loadSignalAcquisitionPlanV1({queryable:pool,workspace,actor});

@@ -607,28 +607,34 @@ export async function reviewSignalAcquisitionQueryVersionV1(args: {
   decision: "approved" | "rejected"; evidence: string;
 }) {
   assertAuthority(args.workspace,args.actor);
-  const evidence = safeEvidence(args.evidence);
-  if (!evidence) throw new SignalAcquisitionPlanError("query_review_evidence_required",422);
+  const provided = safeEvidence(args.evidence);
+  // The ledger still requires a non-empty audit reason. Only the original
+  // operator can omit it, never the operator who copied a plan or ran generation.
+  const evidence = provided || "Approved by the author of this search version";
   const operation = await beginSignalProductOperationV1<{
     slot_key: string;query_version: number;decision: "approved" | "rejected";
   }>({ ...args,action: "review-acquisition-query",input: {
     slot_key: args.slotKey,query_version: args.queryVersion,decision: args.decision,
-    evidence_hash: sha256(evidence)
+    evidence_hash: sha256(provided)
   }});
   if (operation.replay) return operation.replay;
   await args.queryable.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[
     `signal-acquisition-plan:${args.workspace.id}`
   ]);
-  const target = await args.queryable.query<{ id:string }>(`
-    SELECT query.id::text
+  const target = await args.queryable.query<{ id:string; authored:boolean }>(`
+    SELECT query.id::text,
+      (query.origin_kind='operator' AND query.origin_reference_id IS NULL AND query.carried_from_query_version_id IS NULL
+        AND query.created_by_user_id=$4::uuid) AS authored
     FROM signal_acquisition_query_versions query
     JOIN signal_acquisition_slots slot ON slot.id=query.slot_id AND slot.plan_id=query.plan_id
     JOIN signal_acquisition_plans plan ON plan.id=query.plan_id
     WHERE query.workspace_id=$1::uuid AND plan.status='draft' AND query.status='draft'
       AND slot.slot_key=$2 AND query.query_version=$3
     FOR SHARE OF query,slot,plan
-  `,[args.workspace.id,args.slotKey,args.queryVersion]);
+  `,[args.workspace.id,args.slotKey,args.queryVersion,args.actor.id]);
   if (!target.rows[0]) throw new SignalAcquisitionPlanError("query_review_target_unavailable",409);
+  if(!provided && (args.decision!=="approved" || target.rows[0].authored!==true))
+    throw new SignalAcquisitionPlanError("query_review_evidence_required",422);
   const decidedAt = new Date().toISOString();
   const eventHash = sha256(stable({
     contract_version:"signal-acquisition-query-review-v1",workspace_id:args.workspace.id,

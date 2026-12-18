@@ -35,6 +35,7 @@
     "drop": "Suelta un CSV aquí o elige un archivo",
     "states": {
       "empty": "Sin consulta",
+      "approved": "Aprobada", "rejected": "Rechazada",
       "ready": "Consulta lista",
       "running": "Trayendo menciones",
       "data": "Con menciones",
