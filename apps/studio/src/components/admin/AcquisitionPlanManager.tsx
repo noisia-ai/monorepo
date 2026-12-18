@@ -2445,9 +2445,9 @@ export function ImportForm({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if(!coverage || busy || !readyForImport)return;
+        if(!coverage?.from || !coverage.to || busy || !readyForImport)return;
         const data=new FormData(event.currentTarget);
-        data.set("preview_records",String(coverage.records));
+        if(coverage.records)data.set("preview_records",String(coverage.records));
         onSubmit(data);
       }}
     >
@@ -2556,7 +2556,7 @@ export function ImportForm({
         <UiHiddenField name="period_end" value={coverage?.to ?? ""}/>
         {unreadable ? <UiNotice tone="error">{spaces(file?.name.endsWith(".gz")?"invalidGzip":"invalidDates")}</UiNotice>
           : coverage ? <UiStack>
-            <span>{spaces("fileCoverage",{count:coverage.records})}</span>
+            <span>{coverage.records ? spaces("fileCoverage",{count:coverage.records}) : spaces("manualDates")}</span>
             <UiPeriod value={coverage} earliest={coverage.from} today={new Date().toISOString().slice(0,10)}
               timezone={fileTimezone} exactDates phone={window.matchMedia("(max-width: 800px)").matches}
               onApply={period=>setCoverage({...coverage,...period})}/>
@@ -2633,7 +2633,7 @@ export function ImportForm({
           </UiButton>
         ) : null}
         {error ? <UiNotice tone="error">{error}</UiNotice> : null}
-        <UiButton variant="primary" disabled={busy||!readyForImport||!coverage} type="submit">
+        <UiButton variant="primary" disabled={busy||!readyForImport||!coverage?.from||!coverage.to} type="submit">
           <UploadSimple aria-hidden size={15} />
           {busy ? t("actions.uploading") : t("actions.importCsv")}
         </UiButton>

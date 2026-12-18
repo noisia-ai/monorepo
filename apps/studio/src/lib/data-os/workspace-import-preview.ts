@@ -7,6 +7,9 @@ const stamp = /^(\d{4}-\d\d-\d\d)(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\
 export async function previewImport(file: File, timezone: string, signal: AbortSignal) {
   signal.throwIfAborted();
   if (!/\.csv(?:\.gz)?$/iu.test(file.name) || !file.size || file.size > CSV_BYTES) throw new Error("Invalid file");
+  if (/\.gz$/iu.test(file.name) && typeof DecompressionStream !== "function") {
+    return { from: "", to: "", records: 0 };
+  }
   const days = new Intl.DateTimeFormat("sv-SE", { timeZone: timezone, year:"numeric", month:"2-digit", day:"2-digit" });
   const raw = file.stream();
   const stream = /\.gz$/iu.test(file.name) ? openGzipCsv(raw, {cancelled: () => signal.aborted}).stream : raw;

@@ -86,18 +86,6 @@ for (const locale of ["es-MX", "en-US"]) {
   });
 }
 
-test("the picker verifies gzip contents before creating an import",async()=>{
-  const {gzipSync}=await import("node:zlib");
-  const {inspectGzipCsv,csvMediaType}=await import("@noisia/query-engine/src/workspace-csv");
-  assert.equal(csvMediaType("batch.csv.gz","application/gzip"),true);
-  assert.equal(csvMediaType("batch.csv","application/gzip"),false);
-  assert.equal(csvMediaType("batch.gz","application/gzip"),false);
-  const compressed=new Blob([gzipSync("a,b")]);
-  await inspectGzipCsv(compressed,()=>false);
-  await assert.rejects(inspectGzipCsv(compressed,()=>true));
-  await assert.rejects(inspectGzipCsv(new Blob(["a,b"]),()=>false));
-});
-
 test("coverage uses unsorted rows, civil dates and the declared zone, including gzip",async()=>{
   const {previewImport}=await import("./workspace-import-preview");
   const {gzipSync}=await import("node:zlib");
@@ -114,4 +102,26 @@ test("never substitutes today's date when a file changes or cannot be read",asyn
     await assert.rejects(previewImport(new File([text],"a.csv"),"UTC",new AbortController().signal));
   }
   await assert.rejects(previewImport(new File(["date\n2026-01-01"],"a.csv"),"UTC",AbortSignal.abort()));
+});
+
+test("unsupported gzip previews require an explicit period and never guess today's date",async()=>{
+  const {previewImport}=await import("./workspace-import-preview");
+  const saved=Object.getOwnPropertyDescriptor(globalThis,"DecompressionStream")!;
+  try {
+    Reflect.deleteProperty(globalThis,"DecompressionStream");
+    assert.deepEqual(await previewImport(new File(["compressed"],"a.csv.gz"),"UTC",new AbortController().signal),
+      {from:"",to:"",records:0});
+  } finally { Object.defineProperty(globalThis,"DecompressionStream",saved); }
+});
+
+test("the picker verifies gzip contents before creating an import",async()=>{
+  const {gzipSync}=await import("node:zlib");
+  const {inspectGzipCsv,csvMediaType}=await import("@noisia/query-engine/src/workspace-csv");
+  assert.equal(csvMediaType("batch.csv.gz","application/gzip"),true);
+  assert.equal(csvMediaType("batch.csv","application/gzip"),false);
+  assert.equal(csvMediaType("batch.gz","application/gzip"),false);
+  const compressed=new Blob([gzipSync("a,b")]);
+  await inspectGzipCsv(compressed,()=>false);
+  await assert.rejects(inspectGzipCsv(compressed,()=>true));
+  await assert.rejects(inspectGzipCsv(new Blob(["a,b"]),()=>false));
 });
