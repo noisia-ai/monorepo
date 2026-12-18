@@ -103,6 +103,22 @@ test("the deployed catalogs match the active contracts and isolate the recipient
     assert.deepEqual(delivered, expected);
   }
 });
+test("the onboarding profile proposes what a person wrote without asking for a web source", () => {
+  const file = readFileSync(join(root, "agents", "alta.md"), "utf8");
+  const prose = file.split("---\n").slice(2).join("---\n");
+  // Two kinds of evidence, each with its own rule. A person's own words never wait for a source.
+  assert.match(prose, /Si viene de la investigación web, guarda primero cada fuente con web__guardar_fuente/u);
+  assert.match(prose, /Si la persona lo escribió en la conversación, no hay fuente que guardar: proponlo directamente\./u);
+  assert.match(prose, /la falta de una fuente web nunca es motivo para dejar la ficha sin proponer/u);
+  assert.match(prose, /Enlaza con una fuente devuelta cada propuesta que venga de la web\./u);
+  // The wording that made the agent hold the card back: a quote the tool has no place for, and a source for everything.
+  assert.doesNotMatch(prose, /citando un tramo literal|Enlaza cada propuesta con una fuente devuelta/u);
+  const changes = (profile("alta").tools.find((t) => t.name === "marca__proponer_valores") as unknown as {
+    input_schema: { properties: { cambios: { description: string } } } }).input_schema.properties.cambios.description;
+  assert.match(changes, /Un valor que la persona escribió en la conversación no necesita fuente ni cita/u);
+  assert.doesNotMatch(changes, /después de guardar las fuentes/u);
+});
+
 test("apply names only reviewed resources and defaults to a plan with a fake ant", () => {
   const dir = mkdtempSync(join(tmpdir(), "ant-simulation-"));
   try {
