@@ -156,16 +156,22 @@ test("no control of the map, and no box of a brief, is left the way the browser 
   document.body.appendChild(element);
   const root = createRoot(element);
   try {
-    await act(async () => root.render(<AppRouterContext.Provider value={{} as never}>
-      <NextIntlClientProvider locale="es-MX" messages={messages} timeZone="UTC">
-        <BriefEditor template={BRIEF_TEMPLATES[0]!} answers={{}} fieldSources={{}} revision={1} approvedRevision={null}
-          brandId="brand" engagementId="study" status="draft" title="Prueba"/>
-      </NextIntlClientProvider></AppRouterContext.Provider>));
-    assert.equal(element.querySelectorAll("input,textarea").length,0);
-    for (const button of element.querySelectorAll("button")) {
-      if(button.textContent==="Editar")await act(async()=>button.click());
-    }
-    for (const role of ["checkbox","radio"]) {
+    const template=BRIEF_TEMPLATES[0]!;
+    for (const [role,kind] of [["checkbox","multi"],["radio","single"],["textarea","text"]] as const) {
+      const section=template.sections.find(group=>group.fields.some(field=>
+        field.kind===kind && (field.kind!=="text" || (field.lines??2)>1)));
+      assert.ok(section);
+      await act(async()=>root.render(<AppRouterContext.Provider value={{} as never}>
+        <NextIntlClientProvider locale="es-MX" messages={messages} timeZone="UTC">
+          <BriefEditor key={role} template={template} answers={{}} fieldSources={{}} revision={1} approvedRevision={null}
+            brandId="brand" engagementId="study" status="draft" title="Prueba"/>
+        </NextIntlClientProvider></AppRouterContext.Provider>));
+      assert.equal(element.querySelectorAll("input,textarea").length,0);
+      const pencil=Array.from(element.querySelectorAll("button")).find(button=>
+        button.getAttribute("aria-label")==="Editar · "+messages.Briefs.sections[section.key].title);
+      assert.ok(pencil);
+      await act(async()=>pencil.click());
+      if(role==="textarea"){assert.ok(element.querySelector(".ui-field textarea"));continue;}
       const option = element.querySelector(`[role="${role}"]`);
       assert.ok(option, role);
       // Base UI forwards a pointer click to its native form control in a browser.
@@ -174,7 +180,6 @@ test("no control of the map, and no box of a brief, is left the way the browser 
       await act(async () => { input.dispatchEvent(new browser.MouseEvent("click", {bubbles:true,cancelable:true}) as unknown as Event); });
       assert.equal(option.getAttribute("aria-checked"), "true", role);
     }
-    assert.ok(element.querySelector(".ui-field textarea"));
   } finally {
     await act(async () => root.unmount());
     element.remove();

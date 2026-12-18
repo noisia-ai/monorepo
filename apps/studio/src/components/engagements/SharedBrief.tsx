@@ -7,6 +7,8 @@ import type {BriefCommand, BriefPanel} from "@/lib/agent-tools/brief-session";
 import {UiPage,UiSection,UiSheet,UiStack,UiButton,UiChipRow,UiNotice} from "@/components/ui";
 import {TextControl,UiSelectField,Toggle} from "@/components/ui/primitives/inputs";
 
+import {UiIconButton,UiProperty,UiProperties} from "@/components/ui";
+
 type Answer=string|string[];
 function AnswerEditor({field,value,change}:{field:BriefPanel["fields"][number];value:Answer;change:(v:Answer)=>void}){
   const b=useTranslations("Briefs");
@@ -38,6 +40,7 @@ export function SharedBrief({engagement}:{engagement:string}){
     set(response.result);
     if(!background){write(undefined);choose("");}
     if(input.action==="propose")say("sent");
+    return response.result.team;
   },[engagement]);
   useEffect(()=>{
     const open=()=>void send({action:"open",link:location.hash||undefined});
@@ -62,12 +65,14 @@ export function SharedBrief({engagement}:{engagement:string}){
   const editor=(field:string,key:string,value:Answer,submit:(v:Answer)=>BriefCommand)=>{
     const schema=panel?.fields.find(f=>f.key===field);
     if(!schema)return null;
-    if(draft?.key!==key)return <UiButton disabled={busy} onClick={()=>write({key,value})}>{t("edit")}</UiButton>;
+    if(draft?.key!==key)return <UiIconButton icon="edit" label={t("edit")+" · "+b(`fields.${field}.label`)} disabled={busy||!!draft} onClick={()=>write({key,value})}/>;
     return <UiStack>
+      <UiIconButton icon="close" label={t("cancel")} disabled={busy} onClick={()=>write(undefined)}/>
       <AnswerEditor field={schema} value={draft.value} change={v=>write({key,value:v})}/>
       <UiButton disabled={busy || !draft.value.length} onClick={()=>void send(submit(draft.value))}>{t(team && key!==field?"accept":"propose")}</UiButton>
     </UiStack>;
   };
+  const proposal=(field:string)=>editor(field,field,panel?.answers[field]??"",value=>({action:"propose",field,value,base,link:location.hash||undefined}));
   return <UiPage title={t("title")} subtitle={panel?t("revision",{n:base}):undefined}>
     {busy && <UiNotice>{t("loading")}</UiNotice>}
     {notice && <UiNotice>{t(notice)}</UiNotice>}
@@ -85,10 +90,11 @@ export function SharedBrief({engagement}:{engagement:string}){
     {panel?.canEdit && <UiSheet><UiSection><UiSelectField label={t("add")} value={extra} onChange={choose}
       options={[{value:"",label:"—"},...panel.fields.filter(f=>!panel.answers[f.key]).map(f=>({value:f.key,label:b(`fields.${f.key}.label`)}))]}/></UiSection></UiSheet>}
     {panel && <UiSheet>{panel.fields.filter(f=>panel.answers[f.key] || (panel.canEdit && f.key===extra)).map(f=>
-      <UiSection key={f.key} title={b(`fields.${f.key}.label`)}>
-        <UiStack>{display(f.key,panel.answers[f.key]??"—")}
-        {panel.canEdit && editor(f.key,f.key,panel.answers[f.key]??"",value=>({action:"propose",field:f.key,value,base,link:location.hash||undefined}))}
-        </UiStack>
+      <UiSection key={f.key}>
+        <UiProperties><UiProperty label={b(`fields.${f.key}.label`)} editing={draft?.key===f.key} empty={!panel.answers[f.key]}
+          action={panel.canEdit && draft?.key!==f.key && proposal(f.key)}>
+          {draft?.key===f.key?proposal(f.key):display(f.key,panel.answers[f.key]??"—")}
+        </UiProperty></UiProperties>
       </UiSection>)}</UiSheet>}
     {team && <UiSheet><UiSection title={t("share")}>
       <BriefSharing team={team} busy={busy} href={location.pathname} base={base} send={send}/>

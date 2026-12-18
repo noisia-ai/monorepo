@@ -5,7 +5,7 @@ import {
   UiSection,
   UiStack,
   UiChipRow,
-  UiButton,
+  UiButton,UiIconButton,
   UiLabeledInput,
   UiNotice,
   UiTag,
@@ -50,8 +50,7 @@ const same = (left: BriefAnswers, right: BriefAnswers) => {
 /**
  * The brief of an engagement as a form. Saving adds a revision; the server
  * refuses the save if someone else saved or renamed first, and the person
- * keeps what they typed. The form is never rebuilt after a save, so what is
- * typed while a save is on its way stays on screen as an unsaved change.
+ * keeps what they typed. Only one section is edited at a time. It closes after a successful save.
  */
 export function BriefEditor(props: BriefEditorProps) {
   const t = useTranslations("Engagements.editor");
@@ -61,11 +60,14 @@ export function BriefEditor(props: BriefEditorProps) {
   const [answers, setAnswers] = useState<BriefAnswers>(props.answers);
   const [sources, setSources] = useState(props.fieldSources);
   const [savedSources,setSavedSources]=useState(props.fieldSources);
-  const [editing,setEditing]=useState<string[]>([]);
-  const sectionAction=(key:string)=>readOnly?null:<UiButton variant="quiet" expanded={editing.includes(key)}
-    onClick={()=>setEditing(current=>current.includes(key)?current.filter(x=>x!==key):[...current,key])}>
-    {t(editing.includes(key)?"closeSection":"editSection")}
-  </UiButton>;
+  const [editing,setEditing]=useState<string|null>(null);
+  const sectionAction=(key:string,fieldLabel?:string)=>readOnly?null:editing===key
+    ? <UiChipRow>
+        <UiButton variant="quiet" disabled={!!busy} onClick={cancel}>{t("cancel")}</UiButton>
+        <UiButton disabled={!!busy||!title.trim()} onClick={()=>void save()}>{t(busy?"saving":"closeSection")}</UiButton>
+      </UiChipRow>
+    : <UiIconButton icon="edit" label={t("editSection")+" · "+(fieldLabel??(key==="name"?t("name"):brief(`sections.${key}.title`)))}
+        disabled={!!busy||!!editing} onClick={()=>setEditing(key)}/>;
   const words=useTranslations("Engagements");
   const [title, setTitle] = useState(props.title);
   const [note, setNote] = useState("");
@@ -87,26 +89,52 @@ export function BriefEditor(props: BriefEditorProps) {
     );
   }
 
-  async function save() {
+  // Leaving a section without saving puts back what was last saved. After a refused save this is the way out;
+  // the notice that someone else saved stays, because the page still has to be reloaded.
+  function cancel(){
+    if(busy)return;
+    setAnswers(saved.answers);setSources(savedSources);setTitle(saved.title);setNote("");setEditing(null);
+    setFeedback(current=>current?.kind==="conflict"?current:null);
+  }
+
+  const pending=props.template.sections.flatMap(section=>section.fields)
+    .filter(field=>sources[field.key]?.by==="agent" && answers[field.key]?.length);
+  // A proposal with no supporting quote is a person's call, one at a time. Only the verified ones go together.
+  const verified=pending.filter(field=>{const source=sources[field.key];return source?.by==="agent" && source.verified!==false;});
+  function resolve(fields:BriefField[],discard=false){
+    if(busy||editing||readOnly)return;
+    const next={...answers},accepted={...sources};
+    for(const field of fields){
+      accepted[field.key]={by:"human"};
+      if(discard)next[field.key]=field.kind==="multi"?[]:"";
+    }
+    // Keep the proposals available for a retry if the server refuses the revision.
+    void save({answers:next,sources:accepted});
+  }
+
+  async function save(proposal?:{answers:BriefAnswers;sources:typeof sources}) {
     if (busy || readOnly) return;
-    if (!dirty) { setFeedback({ kind: "unchanged" }); return; }
+    if (!proposal && (!editing||!title.trim()))return;
+    if (!dirty && !proposal) { setEditing(null);setNote("");return; }
     setBusy("save");
     setFeedback(null);
     // What is sent is fixed here; the person may keep typing while it travels.
-    const sent = { answers, note, title };
+    const sent = { answers:proposal?.answers??answers, sources:proposal?.sources??sources, note, title };
     try {
       const response = await fetch(base, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          expected_revision: saved.revision, expected_title: saved.title, answers: sent.answers, field_sources: sources, note: sent.note, title: sent.title
+          expected_revision: saved.revision, expected_title: saved.title, answers: sent.answers, field_sources: sent.sources, note: sent.note, title: sent.title
         })
       });
       if (response.status === 409) { setFeedback({ kind: "conflict" }); return; }
       if (response.status === 422) { setFeedback({ kind: "invalid" }); return; }
       if (!response.ok) throw new Error(String(response.status));
       const { data } = (await response.json()) as { data: { revision: number; title: string } };
-      setSavedSources(sources);
+      setSavedSources(sent.sources);
+      if(proposal){setSources(sent.sources);setAnswers(sent.answers);}
+      setEditing(null);
       setSaved({ answers: sent.answers, title: data.title, revision: data.revision });
       // Only what was sent is settled. Anything typed since then is kept and shows as unsaved.
       setTitle((current) => (current === sent.title ? data.title : current));
@@ -151,19 +179,19 @@ export function BriefEditor(props: BriefEditorProps) {
   const current=approvedRevision===saved.revision && !dirty;
   const summary=<UiSheet><UiSection>
     <UiStack gap={2}>
-      <UiTag tone={current?"positive":"neutral"}>{words(`status.${status==="approved"&&!current?"draft":status}`)} · {words("revision",{revision:saved.revision})}</UiTag>
-      {(["client","internal"] as const).map(side=><UiProgress key={side} {...progress[side]} label={words(`progress.${side}`,progress[side])}/>)}
-      {!readOnly&&<UiChipRow>
-        {dirty?<UiButton variant="primary" disabled={busy!==null||!title.trim()} onClick={()=>void save()}>
-          {busy==="save"?t("saving"):t("save")}
-        </UiButton>:<UiButton variant="primary" disabled={busy!==null||current||!saved.revision}
-          onClick={()=>void act("approve")}>{busy==="approve"?t("approving"):t("approve")}</UiButton>}
+      <UiChipRow>
+        <UiTag tone={current?"positive":"neutral"}>{words(`status.${status==="approved"&&!current?"draft":status}`)} · {words("revision",{revision:saved.revision})}</UiTag>
+        {!readOnly&&!editing?<UiChipRow>
         {!busy&&!dirty?<Actions items={[
           ...(props.shareHref?[{label:t("share"),run:()=>setSharing(true)}]:[]),
           {label:t("archive"),danger:true,run:()=>void act("archive")}
-        ]}/>:null}
-      </UiChipRow>}
-                {feedback || dirty || approvedRevision ? (
+        ].concat(!current&&saved.revision?[{label:t("approve"),run:()=>void act("approve")}]:[])}/>:null}
+        </UiChipRow>:null}
+      </UiChipRow>
+      {(["client","internal"] as const).map(side=><UiProgress key={side} {...progress[side]} label={words(`progress.${side}`,progress[side])}/>)}
+      {!readOnly && verified.length>1 && <UiButton disabled={!!busy||!!editing}
+        onClick={()=>resolve(verified)}>{t("acceptVerified",{n:verified.length})}</UiButton>}
+                {feedback || approvedRevision ? (
                   <UiNotice
                     tone={
                       feedback?.kind === "saved" || feedback?.kind === "approved"
@@ -174,7 +202,7 @@ export function BriefEditor(props: BriefEditorProps) {
                     }
                   >
                     {feedback === null
-                ? dirty ? t("unsaved") : approvedRevision ? t("approvedAt", { revision: approvedRevision }) : ""
+                ? approvedRevision ? t("approvedAt", { revision: approvedRevision }) : ""
                 : feedback.kind === "saved" ? t("saved", { revision: feedback.revision })
                 : feedback.kind === "approved" ? t("approvedNow", { revision: feedback.revision })
                 : t(feedback.kind)}
@@ -196,9 +224,9 @@ export function BriefEditor(props: BriefEditorProps) {
         <UiSheet>
           <UiSection title={t("name")} actions={sectionAction("name")}>
             {readOnly ? <UiNotice>{t("archived")}</UiNotice> : null}
-            {!editing.includes("name")?<strong>{title}</strong>:<UiLabeledInput
+            {editing!=="name"?<strong>{title}</strong>:<UiLabeledInput
               label={t("name")}
-              disabled={readOnly}
+              disabled={readOnly||!!busy}
               maxLength={200}
               onChange={(next) => {
                 setFeedback(null);
@@ -208,16 +236,14 @@ export function BriefEditor(props: BriefEditorProps) {
               value={title}
             />}
           </UiSection>
-        </UiSheet>
         {props.template.sections.map((section) => (
-          <UiSheet key={section.key}>
-            <UiSection
+            <UiSection key={section.key}
               title={brief(`sections.${section.key}.title`)}
               description={section.intro ? brief(`sections.${section.key}.intro`) : undefined}
-              actions={<UiChipRow>{section.internal ? <UiTag>{t("internalBadge")}</UiTag> : null}{sectionAction(section.key)}</UiChipRow>}
+              actions={<UiChipRow>{section.internal ? <UiTag>{t("internalBadge")}</UiTag> : null}{editing===section.key||!section.fields.some(f=>answers[f.key]?.length)?sectionAction(section.key):null}</UiChipRow>}
             >
               <UiStack gap={4}>
-                {!editing.includes(section.key)&&!section.fields.some(f=>answers[f.key]?.length)?t("emptySection"):null}
+                {editing!==section.key&&!section.fields.some(f=>answers[f.key]?.length)?<UiProperties><UiProperty empty label={t("emptySection")}>{null}</UiProperty></UiProperties>:null}
                 {section.fields.map((field) => {
                   const source = sources[field.key],
                     value = answers[field.key],
@@ -228,15 +254,15 @@ export function BriefEditor(props: BriefEditorProps) {
                   const optionLabel = (option: string) => brief(`options.${field.key}.${option}`);
                   const proposal=source?.by==="agent"?<UiChipRow>
                     <span>{t("agentProposed")} · {t(source.verified===false?"agentUnverified":source.transcript_id||source.quote?"fromCall":"fromBrief")}</span>
-                    {readOnly?null:<>
-                      <UiButton variant="quiet" onClick={()=>change(field,value??"")}>{t("accept")}</UiButton>
-                      <UiButton variant="danger" onClick={()=>change(field,field.kind==="multi"?[]:"")}>{t("discard")}</UiButton>
+                    {readOnly||editing?null:<>
+                      <UiButton variant="quiet" disabled={!!busy} onClick={()=>resolve([field])}>{t("accept")}</UiButton>
+                      <UiButton variant="danger" disabled={!!busy} onClick={()=>resolve([field],true)}>{t("discard")}</UiButton>
                     </>}
                   </UiChipRow>:null;
-                  if(!editing.includes(section.key)){
+                  if(editing!==section.key){
                     const show=(v:string)=>options.includes(v)?optionLabel(v):v;
                     const plain=Array.isArray(value)?value.map(show).join(", "):show(value??"");
-                    return plain||proposal?<UiProperties key={field.key}><UiProperty label={label}>
+                    return plain||proposal?<UiProperties key={field.key}><UiProperty label={label} action={sectionAction(section.key,label)}>
                       <UiStack gap={2}><span>{plain || "—"}</span>{proposal}</UiStack>
                     </UiProperty></UiProperties>:null;
                   }
@@ -244,7 +270,7 @@ export function BriefEditor(props: BriefEditorProps) {
                     label,
                     hint,
                     maxLength: 4000,
-                    disabled: readOnly,
+                    disabled: readOnly||!!busy,
                     value: typeof value === "string" ? value : "",
                     onChange: (next: string) => change(field, next),
                   };
@@ -263,7 +289,7 @@ export function BriefEditor(props: BriefEditorProps) {
                           {field.kind === "single" ? (
                             <>
                               <Radios
-                                disabled={readOnly}
+                                disabled={readOnly||!!busy}
                                 label={label}
                                 items={options.map(optionLabel)}
                                 values={options}
@@ -273,7 +299,7 @@ export function BriefEditor(props: BriefEditorProps) {
                               {selected.length ? (
                                 <div>
                                   <UiButton
-                                    disabled={readOnly}
+                                    disabled={readOnly||!!busy}
                                     variant="quiet"
                                     onClick={() => change(field, [])}
                                   >
@@ -288,7 +314,7 @@ export function BriefEditor(props: BriefEditorProps) {
                                 {options.map((option) => (
                                   <Toggle
                                     key={option}
-                                    disabled={readOnly}
+                                    disabled={readOnly||!!busy}
                                     label={optionLabel(option)}
                                     checked={selected.includes(option)}
                                     onChange={(checked) =>
@@ -312,12 +338,12 @@ export function BriefEditor(props: BriefEditorProps) {
                 })}
               </UiStack>
             </UiSection>
-          </UiSheet>
         ))}
+        </UiSheet>
 
         {dirty&&<UiSheet><UiSection>
                 <UiLabeledInput
-                  label={t("note")}
+                  disabled={!!busy} label={t("note")}
                   maxLength={500}
                   onChange={setNote}
                   placeholder={t("notePlaceholder")}
