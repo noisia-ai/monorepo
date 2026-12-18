@@ -279,19 +279,19 @@ export async function brief(team, base, run) {
   } finally {
     page.off("response", track);
   }
-  await press(button("Edit").last());
-  await main.getByLabel("Final research question").fill("How do delivery times affect repeat orders?");
-  await press(button("Edit").nth(3));
-  await main.getByLabel("The business question, in one sentence").fill("What brings people back and what makes them leave?");
-  await press(button("Edit").nth(1));
-  await main.getByLabel("Company", { exact: true }).fill("Group " + run);
-  await press(button("Save"));
-  await main
-    .getByText(/Revision 2/)
-    .first()
-    .waitFor();
-
-  await press(button("Mark as approved"));
+  async function edit(section, label, value, revision) {
+    const group = main.locator(".ui-section").filter({ has: page.getByText(section, { exact: true }) });
+    await press(group.getByRole("button", { name: /^Edit ·/ }).first());
+    await group.getByLabel(label, { exact: true }).fill(value);
+    await press(button("Done"));
+    await main.getByText(new RegExp("Revision " + revision)).first().waitFor();
+    assert.equal(await button("Save").count(), 0);
+  }
+  await edit("Noisia fills this in", "Final research question", "How do delivery times affect repeat orders?", 2);
+  await edit("The question", "The business question, in one sentence", "What brings people back and what makes them leave?", 3);
+  await edit("General information", "Company", "Group " + run, 4);
+  await press(button("More actions"));
+  await press(page.getByText("Mark as approved", { exact: true }));
   await main
     .getByText(/Approved/)
     .first()
@@ -340,7 +340,7 @@ export async function readBrief(client, links, run) {
   assert.ok(!(await main.innerText()).includes("Group " + run));
   await ready(path, "Review brief", "02-wrong-person");
   await visit(links[role], "Review brief", "02-review");
-  await main.getByText("Revision 2", { exact: true }).waitFor();
+  await main.getByText("Revision 4", { exact: true }).waitFor();
   await main.getByText("Group " + run).waitFor();
   assert.equal(await client.button("Share revision").count(), 0);
   await ready(path, "Review brief", "02-open");
