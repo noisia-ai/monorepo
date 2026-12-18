@@ -215,29 +215,37 @@ export function startSignalListeningDrainerV1(options: { database?: Database; en
       client = createJevPacedClientV1({ api_key: env.TYPESAFE_API_KEY ?? "", limiter,
         max_input_tokens_per_request: Math.min(65_536, settings.input_tokens_per_second) });
     }
-    for (;;) {
-      if (stop.signal.aborted) return;
-      const run = await claimSignalListeningRunV1(database);
-      if (!run) return;
-      try {
-        const outcome = await processSignalListeningRunV1({ database, run, client, store_raw: createListeningRawStoreV1(),
-          max_in_flight: settings.max_in_flight, page_size: settings.page_size, signal: stop.signal });
-        console.log(`[listening] run ${run.id} ${outcome.status}: ${outcome.roots_done} roots, ${outcome.roots_per_second}/s, ${outcome.spent_micro_usd} micro USD`);
-        if (outcome.status === "running") return;
-      } catch (error) {
-        // No connection came free in time: nothing about the pass went wrong. What it already wrote is kept and never
-        // asked again, so the pass is let go and a later tick goes on with it. Each time it is taken is counted, and a
-        // pass that keeps being let go ends on its own (`listening_run_claims_exhausted`).
-        if (signalListeningCycleWaitsForConnectionV1(error) || error instanceof SignalListeningRunWaitsV1) {
-          console.warn(`[listening] run ${run.id} waits: ${error instanceof SignalListeningRunWaitsV1 ? error.code : "no database connection"}`);
-          await releaseSignalListeningRunV1(database, run).catch(() => undefined);
-          return;
+    // Two independent leases share the same paced client and total concurrency.
+    const paced = client;
+    const lanes = Math.min(2, settings.max_in_flight);
+    const drain = async (width: number) => {
+      for (;;) {
+        if (stop.signal.aborted) return;
+        const run = await claimSignalListeningRunV1(database);
+        if (!run) return;
+        try {
+          const outcome = await processSignalListeningRunV1({ database, run, client: paced, store_raw: createListeningRawStoreV1(),
+            max_in_flight: width, page_size: settings.page_size, signal: stop.signal });
+          console.log(`[listening] run ${run.id} ${outcome.status}: ${outcome.roots_done} roots, ${outcome.roots_per_second}/s, ${outcome.spent_micro_usd} micro USD`);
+          if (outcome.status === "running") return;
+        } catch (error) {
+          // No connection came free in time: nothing about the pass went wrong. What it already wrote is kept and never
+          // asked again, so the pass is let go and a later tick goes on with it. Each time it is taken is counted, and a
+          // pass that keeps being let go ends on its own (`listening_run_claims_exhausted`).
+          if (signalListeningCycleWaitsForConnectionV1(error) || error instanceof SignalListeningRunWaitsV1) {
+            console.warn(`[listening] run ${run.id} waits: ${error instanceof SignalListeningRunWaitsV1 ? error.code : "no database connection"}`);
+            await releaseSignalListeningRunV1(database, run).catch(() => undefined);
+            return;
+          }
+          const code = signalListeningRunErrorCodeV1(error);
+          console.warn(`[listening] run ${run.id} failed: ${code} (${signalListeningCycleErrorDetailV1(error)})`);
+          await finishSignalListeningRunV1(database, run, { status: "failed", receipt: {}, error_code: code }).catch(() => undefined);
         }
-        const code = signalListeningRunErrorCodeV1(error);
-        console.warn(`[listening] run ${run.id} failed: ${code} (${signalListeningCycleErrorDetailV1(error)})`);
-        await finishSignalListeningRunV1(database, run, { status: "failed", receipt: {}, error_code: code }).catch(() => undefined);
       }
-    }
+    };
+    const outcomes = await Promise.allSettled(Array.from({ length: lanes }, (_, i) =>
+      drain(Math.floor((settings.max_in_flight + i) / lanes))));
+    for (const outcome of outcomes) if (outcome.status === "rejected") throw outcome.reason;
   };
   const start = () => { active ??= tick().catch(() => console.warn("[listening] drainer unavailable")).finally(() => { active = undefined; }); };
   const timer = setInterval(start, options.interval_ms ?? 5000); timer.unref?.();

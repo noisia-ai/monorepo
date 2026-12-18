@@ -78,7 +78,7 @@ export async function claimSignalListeningRunV1(database: Database, run_id?: str
     lease_until=now()+${LEASE},started_at=COALESCE(started_at,now()),updated_at=now(),
     receipt=jsonb_set(receipt,'{claims}',to_jsonb(COALESCE((receipt->>'claims')::int,0)+1))
     WHERE id=(SELECT id FROM signal_listening_runs WHERE status IN('queued','running') AND ($1::uuid IS NULL OR id=$1)
-      AND (lease_until IS NULL OR lease_until<now()) ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+      AND (lease_until IS NULL OR lease_until<now()) ORDER BY updated_at,created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
     RETURNING ${RUN_COLUMNS}`, [run_id ?? null])).rows[0] ?? null;
 }
 export const SIGNAL_LISTENING_MAX_CLAIMS_V1 = 6;
