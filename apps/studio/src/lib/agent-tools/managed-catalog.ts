@@ -1,3 +1,5 @@
+import { publicSource } from "./public-source";
+export { publicSource } from "./public-source";
 import { COUNTRY_CATALOG } from "@/lib/country-catalog";
 import { BRIEF_TEMPLATES } from "@/lib/engagements/brief-templates";
 import { onboardingSheetValue } from "@/lib/onboarding/sheet-values";
@@ -121,15 +123,6 @@ export type ToolMemory = {
   identity?: string;
   calls?: Record<string, number>;
 };
-
-export function publicSource(raw: string) {
-  try {
-    const url = new URL(raw);
-    if (url.protocol !== "https:" || url.username || url.password || url.port ||
-      !/^[a-z0-9.-]+\.[a-z]{2,}$/u.test(url.hostname) || /\.(?:local|internal)$/u.test(url.hostname)) return;
-    return url.origin + url.pathname;
-  } catch { return; }
-}
 
 const source = z.object({ title: z.string().max(240), url: z.string().max(2048) }).strict();
 const discovery = z.object({ summary: z.string(), aliases: z.array(z.string()), competitors: z.array(z.string()),

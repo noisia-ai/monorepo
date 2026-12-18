@@ -36,7 +36,7 @@ export const BRAND_ONBOARDING_MAX_SHEET_FIELDS_V1 = 400;
 const MAX_TEXT = 100_000, MAX_LIST = 100, MAX_ITEM = 4_000, MAX_PAYLOAD_BYTES = 262_144, MAX_FORM_DRAFT_BYTES = 65_536;
 
 export type BrandOnboardingSheetValueV1 = string | string[] | boolean | null;
-export type BrandOnboardingEvidenceV1 = { quote?: string; url?: string; run_id?: string };
+export type BrandOnboardingEvidenceV1 = { quote?: string; title?: string; url?: string; run_id?: string };
 export type BrandOnboardingSheetEntryV1 = {
   value: BrandOnboardingSheetValueV1; source: BrandOnboardingSheetSourceV1; evidence?: BrandOnboardingEvidenceV1;
   /** The event of the log that recorded this value. */
@@ -83,6 +83,7 @@ function evidence(value: unknown): BrandOnboardingEvidenceV1 | undefined {
   const kept: BrandOnboardingEvidenceV1 = {};
   if (value.quote !== undefined) { if (!text(value.quote, 2_000)) fail("onboarding_sheet_invalid", 422); kept.quote = value.quote; }
   if (value.url !== undefined) { if (!text(value.url, 2_000) || !/^https?:\/\//u.test(value.url)) fail("onboarding_sheet_invalid", 422); kept.url = value.url; }
+  if (kept.url && text(value.title, 240)) kept.title = value.title;
   if (value.run_id !== undefined) { if (typeof value.run_id !== "string" || !UUID.test(value.run_id)) fail("onboarding_sheet_invalid", 422); kept.run_id = value.run_id; }
   return Object.keys(kept).length ? kept : undefined;
 }
