@@ -3917,6 +3917,7 @@
         "newTitle": "Create topic",
         "source": "Added from candidate {candidate}. Its definition is editable.",
         "pendingTitle": "Changes saved; calculation pending",
+        "pendingAction": "Open Processing",
         "pendingBody": "Signal continues to show the last calculated version. The new definition will apply when an authorized person starts the calculation."
       },
       "fields": {
@@ -4073,7 +4074,7 @@
           "pending": "Prepare the full text of received mentions for later analysis.",
           "queued": "The job is saved. You can leave this page and return to check its progress.",
           "running": "Preparation continues in the background. You can leave this page without interrupting it.",
-          "completed": "The full text is available for analysis. Continue or check its progress in Topics.",
+          "completed": "The full text is available for analysis. Continue below on this page.",
           "failed": "Saved progress from this preparation is preserved.",
           "outdated": "The previous preparation is still available. New uploads still need to be incorporated.",
           "lastKnown": "These are the last received results. Check status to verify whether preparation is still current.",
@@ -5551,7 +5552,7 @@
       "question": "Question",
       "loading": "Loading answers… With many mentions it takes about a minute.",
       "unavailable": "The answers could not be loaded.",
-      "empty": "This question has no answers yet. Update listening from brand profile.",
+      "empty": "This question has no answers yet.",
       "scopeAll": "{count} mentions answered, from every voice.",
       "scopeConsumer": "{count} mentions answered, from consumers talking about the category.",
       "distribution": "Distribution",
