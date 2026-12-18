@@ -25,7 +25,7 @@ const estimate: BrandOsProposalEstimate = {
 type Sent = { body: { category_value?: string; selection?: { category: boolean; stance?: boolean; topics: string[] } }; path: string };
 
 /** Mounts the panel of a brand that has no category and takes it as far as the paid answer. With `applied`, applying is answered with it. */
-async function proposed(locale: "en-US" | "es-MX", category: Proposal["category"], applied?: BrandOsApplyResult, stance: Proposal["stance"] = null) {
+async function proposed(locale: "en-US" | "es-MX", category: Proposal["category"], applied?: BrandOsApplyResult, stance: Proposal["stance"] = null, allowed=true) {
   const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
   const t = messages.Engagements.proposal;
   const sent: Sent[] = [];
@@ -33,7 +33,7 @@ async function proposed(locale: "en-US" | "es-MX", category: Proposal["category"
   globalThis.fetch = (async (url: string, init: { body: string }) => {
     const path = url.split("/brand-os-proposal")[1] ?? "";
     sent.push({ body: JSON.parse(init.body), path });
-    if (path === "/estimate") return Response.json({ data: estimate });
+    if (path === "/estimate") return Response.json({ data: {...estimate,allowed,reference:allowed?"signed":null} });
     if (path === "") return Response.json({ data: { cost_micro_usd: 45_054, input_tokens: 2_058, output_tokens: 2_592, proposal, replayed: false, revision: 1, run_id: "run" } });
     if (applied) return Response.json({ data: applied });
     // The service refuses words, topics or questions for a brand that would still have no category.
@@ -54,8 +54,9 @@ async function proposed(locale: "en-US" | "es-MX", category: Proposal["category"
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
   };
   const button = (starts: string) => [...element.querySelectorAll("button")].find((item) => item.textContent?.startsWith(starts));
-  await press(button(t.estimate));
+  assert.equal(sent.length,0);
   await press(button(t.ask.split("{")[0]));
+  assert.deepEqual(sent.map(x=>x.path),allowed?["/estimate",""]:["/estimate"]);
   return {
     button, element, messages, press, sent, t,
     field: () => element.querySelector<HTMLInputElement>('input[maxlength="160"]'),
@@ -64,6 +65,17 @@ async function proposed(locale: "en-US" | "es-MX", category: Proposal["category"
 }
 
 for (const locale of ["es-MX", "en-US"] as const) {
+  test(`${locale}: a single request stops at the limit and bulk acceptance excludes unsupported suggestions`,async()=>{
+    const refused=await proposed(locale,null,undefined,null,false);
+    assert.ok(refused.element.textContent?.includes(refused.t.aboveLimit));
+    await refused.close();
+    const panel=await proposed(locale,{...source,value:"Category",verified:false});
+    await panel.press(panel.button(panel.t.acceptAll));
+    assert.deepEqual([...panel.element.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].map(x=>x.checked),[false,true]);
+    assert.equal(panel.sent.length,2);
+    await panel.close();
+  });
+
   test(`${locale}: with no category from the agent, the field starts from what the brand was filed under`, async () => {
     const panel = await proposed(locale, null);
     assert.equal(panel.field()?.value, "Appliances");

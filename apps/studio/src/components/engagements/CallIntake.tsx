@@ -1,7 +1,8 @@
 "use client";
 
+import { UiButton } from "../ui/UiButton";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { FIRST_ENGAGEMENT_KINDS, type FirstEngagement } from "@/lib/engagements/first-engagement";
 import type { OperationView } from "@/lib/api/operation-view";
@@ -146,7 +147,7 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
         // An attempt whose end is unknown keeps its key, so nothing asks again by itself: the person decides to start over.
         if (CHARGE_UNKNOWN.includes(code)) setUnknown(true);
         if (ATTEMPT_CLOSED.includes(code)) newAttempt();
-        // The cost changed since the estimate: the person looks at it again before paying.
+        // Only a new gesture retries with a fresh signed quote.
         if (code === "agent_estimate_stale" || code === "agent_estimate_required") setEstimate(null);
         return null;
       }
@@ -184,15 +185,17 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
     setBusy(null);
   }
 
-  async function seeCost() {
-    if (!call) return;
-    setBusy("estimate");
-    setEstimate(await send<TranscriptIntakeEstimate>(`/${call.id}/intake/estimate`, json({ kind: value.kind })));
-    setBusy(null);
-  }
-
+  // A quote cannot start work after the reader leaves or switches briefs.
+  const session=useRef(0);
+  useEffect(()=>()=>{session.current++;},[slot]);
   async function ask() {
-    if (!call || !estimate) return;
+    if(busy || unknown || !call)return;
+    const current=session.current;
+    setBusy("estimate");
+    const estimate=await send<TranscriptIntakeEstimate>(`/${call.id}/intake/estimate`, json({ kind: value.kind }));
+    if(current!==session.current)return;
+    setEstimate(estimate);
+    if(!estimate?.allowed || !estimate.reference){setBusy(null);return;}
     setBusy("run");
     const answer = await send<TranscriptIntakeResult>(`/${call.id}/intake`,
       json({ kind: value.kind, reference: estimate.reference }, { "Idempotency-Key": attempt }));
@@ -304,15 +307,11 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
               onClick={() => { newAttempt(); setEstimate(null); setUnknown(false); setError(null); }}>
               {t("startOver")}
             </button>
-          ) : estimate?.allowed ? (
-            <button className="admin-button admin-button--primary" disabled={locked} onClick={() => void ask()} type="button">
-              {busy === "run" ? t("asking") : t("ask")}
-            </button>
           ) : (
-            <button className="admin-button" disabled={locked} onClick={() => void seeCost()} type="button">
-              {busy === "estimate" ? t("estimating") : t("estimate")}
-            </button>
-          )}
+          <UiButton variant="primary" disabled={locked} onClick={() => void ask()} type="button">
+            {busy==="estimate"?t("estimating"):busy==="run"?t("asking"):t("ask")}
+          </UiButton>
+        )}
         </div>
       ) : null}
       {error ? <p className="brief-feedback brief-feedback--error" role="alert">{t(`errors.${error}`)}</p> : null}
@@ -325,6 +324,10 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
           </p>
           {nothing ? <p className="brief-history__quiet">{t("empty")}</p> : null}
 
+          {!nothing && <UiButton disabled={locked} onClick={()=>setTicks({
+            brand:proposal.brand.filter(item=>item.verified).map(item=>item.field),
+            brief:proposal.brief.filter(item=>item.verified).map(item=>item.field)
+          })}>{t("acceptAll")}</UiButton>}
           {proposal.brand.length > 0 ? (
             <fieldset className="brief-proposal__group">
               <legend>{t("brand")}</legend>
