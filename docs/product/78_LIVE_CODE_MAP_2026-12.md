@@ -1,386 +1,361 @@
-# Mapa del código vivo · 12 de diciembre de 2026
+# Mapa del código vivo · 18 de diciembre de 2026
 
-[Segunda revisión de las 122 rutas A DECIDIR](78_ROUTE_DECISIONS_2026-12.md) con referencias y efectos de cada retiro.
+Corte medido en `7fc2ad210`. La segunda fila proyecta las cuatro limpiezas independientes, sin contar dos veces sus archivos comunes. Las filas de retiro siguen presentes hasta que el auditor integre cada PR. El [anexo del 12 de diciembre](78_ROUTE_DECISIONS_2026-12.md) conserva las decisiones anteriores.
 
-Corte de `develop` en `cc8011bd`. El mapa mide alcance estático. Un archivo alcanzable puede estar detrás de una bandera. No hay telemetría de usuarios en esta medición.
-
-| Estado | route.ts | page.tsx | Archivos de fuente | Líneas físicas |
+| Corte | Manejadores HTTP | Páginas | Archivos | Líneas físicas |
 |---|---:|---:|---:|---:|
-| VIVO | 144 | 34 | 1002 | 247875 |
-| MUERTO | 0 | 0 | 10 | 846 |
-| A DECIDIR | 122 | 31 | 504 | 121636 |
-| Total | 266 | 65 | 1516 | 370357 |
+| develop | 260 | 44 | 1618 | 380071 |
+| Tras #673 a #676 | 229 | 44 | 1559 | 368485 |
 
-## Qué se conserva
+El recuento incluye TS, TSX, JS y MJS de Studio (src y scripts), workers (src y scripts), db, motor, tipos, UI, bloques, humanizer y metodologías. Excluye declaraciones, tests y fixtures en directorios propios. Las rutas incluyen auth, go y el render de la galería. El sitio público está fuera. Las líneas son físicas, sin ponderar. Los 144 manejadores vivos y los 122 dudosos del 12-dic sumaban 266. Las diez piezas muertas de ese corte eran archivos, no diez rutas adicionales.
 
-| Subsistema | Estado | Evidencia y acción |
-|---|---|---|
-| App única | VIVO | `src/lib/navigation/app-navigation.ts` construye clientes, marcas, equipo, ajustes y secciones según audiencia. `(app-brand)/brands/[slug]/layout.tsx` resuelve acceso y monta AppShell. Las cuatro páginas de `(app-workspace)` llaman a requireBrandSection y SignalV2WorkspacePage. Conservar también los módulos importados de Studio. |
-| Entrada | VIVO | Raíz, login, portal, unauthorized, auth y go. Conservar los puentes de URL de `legacy-routes.ts` y el cierre explícito de auth/setup. |
-| Marca, permisos, brief y fuentes | VIVO | BrandAccessManager, BriefEditor, BrandOsProposal, CallIntake y AcquisitionPlanManager construyen las URL base y añaden acciones e identificadores. |
-| Signal y Data OS | VIVO parcial | SignalV2BrandMonitoring elige el endpoint por módulo. SignalV2WorkspaceTopics alterna inspection y evidence. Se conservan también los href anunciados por homeCapabilities. No retirar el árbol entero. |
-| API pública | VIVO como contrato, continuidad A DECIDIR | v1 y v2, más OpenAPI. La ausencia de fetch en Studio no prueba ausencia de integradores. Averiguar consumidores antes de cerrar. |
-| Trabajos | VIVO | `services/workers/src/index.ts` arranca query-engine y tb-analysis. engine-analysis y data-os dependen de sus banderas. Data OS habilita resolución semántica, preparación, embeddings, clasificación, consolidación, editorial e insights. El scheduler de actualización tiene su propia condición. Conservar también los drenadores de importación, ejecución estratégica y revisión. |
-| Operación | VIVO | Los partes locales de R18 y R19 y las tareas conjuntas se cruzaron con archivos y scripts versionados. El ejecutable localizado para las pasadas es `services/workers/scripts/signal-listening-run.ts:190–218` (focus, focus-comments, position, study-stance y activación). El motor se importa desde query-engine. No contar scripts privados como parte del repo. |
-| Otras superficies | A DECIDIR | Revisar enlaces externos a signal, signal-v2, pulse, themes, informes y corpora/New Study. AdminEntityActions agrupa varias acciones en un archivo. Importarlo no prueba que todas se monten. El fallback mensual requiere un output antiguo. |
-| Paneles sin montaje | A DECIDIR | WorkspaceSourcesManager, BrandTopicEvaluationPanels y TopicPreparationControls conservan pruebas de contrato y archivos ocupados en #14. Revisar al resolver ese PR. |
-| Integraciones antiguas | A DECIDIR | #14 y #66 quedan fuera del borrado. Comparar su intención con develop antes de decidir su cierre. |
+## Qué cambió
 
-## Borrado independiente
+| Área | Evidencia y decisión |
+|---|---|
+| Marca · #673 | BrandOverview y BrandProgress ya llevan al siguiente paso. Se retiran el resumen sin lector, los atajos repetidos y los textos de la guía anterior. Se conserva el progreso por etapa. |
+| Corpus · #674 | Los asistentes de estudios, limpieza y temas que construían 29 direcciones ya no están montados. ApproveAnalysisButton, SignalComposer y SignalMonthlyDataPanel aún enlazan al análisis y sus resultados. Se mantienen sus rutas. |
+| Tópicos · #675 | Nueve paneles sin montaje y dos rutas de preparación sin consumidores. El contrato público todavía anuncia la evaluación de tópicos. Se conserva. |
+| Fuentes · #676 | La pantalla actual usa el plan de adquisición. Se retiran el importador sin montar y el separador de consultas anterior. La apertura directa de una mención ya viaja en la lectura de lista. Se preservan las importaciones y su URL de seguimiento. |
 
-La segunda pasada usó **todas** las páginas, layouts, handlers y scripts de Studio, incluso los de continuidad incierta. La búsqueda de nombre de archivo y símbolo sólo encontró referencias dentro de cada grupo. IterationCard usa los dos botones, StudioLoading usa StudioNav y FluidBackground importa su inicializador. Ningún grupo registra rutas o scripts. Conservar `SessionBadge` y los handlers de corpus. El catálogo Nav queda pendiente por los PR que ocupan ambos idiomas.
+## Alcance de la comprobación
 
-| Grupo MUERTO | Archivos relativos a apps/studio/src | Líneas |
-|---|---|---:|
-| Panel de iteraciones | `components/engine/EngineRunPanel.tsx`, `components/engine/IterationActionButtons.tsx`, `components/engine/IterationCard.tsx`, `components/engine/IterationEvaluateButton.tsx` | 427 |
-| Marco visual anterior | `components/layout/StudioNav.tsx`, `components/layout/StudioLoading.tsx`, `components/layout/NoisiaLogo.tsx`, `components/layout/FluidBackground.tsx`, `lib/fluid-background.ts` | 386 |
-| Pestañas de corpus | `components/corpus/CorpusNavTabs.tsx` | 33 |
+Desde páginas, layouts, rutas, entrada de workers y scripts se siguieron imports relativos, alias, reexportaciones y carga dinámica literal. Se cruzaron plantillas de URL, segmentos concatenados, enlaces, redirecciones, scripts y OpenAPI. Una referencia puede ser un contrato, un recorrido de CI o una entrada externa. Este método no mide tráfico. Los nombres de archivo y línea remiten al corte inicial. Un método puede compartir la ruta con otro consumidor.
 
-## Cómo leer los conteos
+Las entradas de consola se conservan cuando tienen invocación independiente. En `scripts/`, dev-corpus prepara datos aislados, journey y studio prueban recorridos, eval compara agentes y motores, providers y signal-operator validan integraciones, production y release asisten al auditor. Los scripts del worker y del motor incluyen operaciones manuales de clasificación y recuperación. Un script ejecutable sin imports entrantes no basta para inferir abandono. Los archivos de soporte de pruebas incluyen evaluation, skill-memory, las políticas HTTP y los fixtures de Signal. El lector de XLSX corre en un hilo aislado. next-intl carga i18n/request por configuración.
 
-Partir de git ls-files y contar líneas con splitlines. Universo TS, TSX, JS y MJS en src y scripts de Studio y workers, infrastructure/db y paquetes query-engine, types, ui, blocks, methodologies y humanizer. Excluir declaraciones, fixtures en carpeta, tests y specs. Seguir from, import directo o dinámico literal y require, resolver relativos, @/ y @noisia/ por archivo o index. Incluir reexportaciones y tipos de manera conservadora. Sumar i18n/request por configuración. Un archivo cuenta una vez. Las páginas importadas cuentan como código vivo aunque su URL anterior sea sólo un puente.
+### Entradas de consola y comprobación
 
-Cruzar literales /api/ y plantillas con los handlers, revisar bases con sufijos y separar contratos externos. Una ruta sin consumidor demostrado sigue accesible directamente y queda A DECIDIR. Los archivos restantes incluyen herramientas, pruebas auxiliares y módulos de uso incierto. El análisis no descarta llamadas externas, imports calculados ni ramas desactivadas. Las cifras de rutas son archivos, no verbos.
+| Árbol en el corte | Referencia o uso que lo mantiene |
+|---|---|
+| `apps/studio/scripts` · 33 entradas | El manifiesto de Studio declara las tareas de publicación, relleno y revisión. Las restantes incluyen importación manual, muestras de evaluación, ensayo de identidad y pruebas de aislamiento de vistas. |
+| `services/workers/scripts` · 18 entradas | Las pasadas de escucha y muestras ciegas son del motor. Los supervisores comprueban importación y procesamiento. Los tres archivos MTS de recuperación se ejecutan por consola. |
+| `scripts/data-os-*.sh` · 5 entradas | El manifiesto raíz y `verify-data-os-readiness.ts` comprueban estos comandos y el ejemplo operativo. No forman parte del procedimiento de promoción. |
+| `scripts/studio-*` y `scripts/study-preview-browser.mjs` · 13 entradas | Los recorridos de galería y navegación usan estos archivos, incluidas las plantillas sintéticas. |
+| `scripts/production` y `scripts/release` · 10 entradas | Consultas e inventario históricos del documento 80 y operaciones del auditor. Las instrucciones actuales son las de Promover UAT. |
+
+Los cuatro scripts MTS anteriores se revisan como entradas manuales y quedan fuera del total de líneas de TS, TSX, JS y MJS. Las tareas de consola no se ejecutaron contra servicios para clasificarlas.
 
 ## Páginas
 
-| Archivo bajo apps/studio/src/app | Estado del módulo |
+Cada ruta de página es una entrada del router. Los enlaces antiguos se resuelven desde next.config.mjs y go/brand. La raíz, el portal y la sesión reciben entradas externas.
+
+| Archivo bajo apps/studio/src/app | Función |
 |---|---|
-| `(app)/brands/page.tsx` | VIVO |
-| `(app)/clients/[org]/page.tsx` | VIVO |
-| `(app)/clients/page.tsx` | VIVO |
-| `(app)/new/brand/page.tsx` | VIVO |
-| `(app)/settings/page.tsx` | VIVO |
-| `(app)/team/page.tsx` | VIVO |
-| `(app-brand)/brands/[slug]/access/page.tsx` | VIVO |
-| `(app-brand)/brands/[slug]/briefs/[engagementId]/page.tsx` | VIVO |
-| `(app-brand)/brands/[slug]/briefs/page.tsx` | VIVO |
-| `(app-brand)/brands/[slug]/deliverables/manage/page.tsx` | VIVO |
-| `(app-brand)/brands/[slug]/knowledge/setup/page.tsx` | VIVO |
-| `(app-brand)/brands/[slug]/page.tsx` | VIVO |
-| `(app-brand)/brands/[slug]/settings/brand-context/page.tsx` | VIVO |
-| `(app-brand)/brands/[slug]/settings/page.tsx` | VIVO |
-| `(app-brand)/brands/[slug]/sources/mentions/page.tsx` | VIVO |
-| `(app-brand)/brands/[slug]/sources/page.tsx` | VIVO |
-| `(app-workspace)/brands/[slug]/deliverables/page.tsx` | VIVO |
-| `(app-workspace)/brands/[slug]/knowledge/mentions/page.tsx` | VIVO |
-| `(app-workspace)/brands/[slug]/knowledge/page.tsx` | VIVO |
-| `(app-workspace)/brands/[slug]/knowledge/topics/page.tsx` | VIVO |
-| `login/page.tsx` | VIVO |
-| `page.tsx` | VIVO |
-| `portal/page.tsx` | VIVO |
-| `pulse/[outputId]/deck/page.tsx` | A DECIDIR |
-| `pulse/[outputId]/page.tsx` | A DECIDIR |
-| `signal-v2/[outputId]/page.tsx` | A DECIDIR |
-| `signal/[outputId]/deck/page.tsx` | A DECIDIR |
-| `signal/[outputId]/manage/brand-os/page.tsx` | A DECIDIR |
-| `signal/[outputId]/manage/data/page.tsx` | A DECIDIR |
-| `signal/[outputId]/manage/topics/page.tsx` | A DECIDIR |
-| `signal/[outputId]/mentions/page.tsx` | A DECIDIR |
-| `signal/[outputId]/page.tsx` | A DECIDIR |
-| `signal/[outputId]/reports/triggers-barriers/page.tsx` | A DECIDIR |
-| `signal/[outputId]/settings/page.tsx` | A DECIDIR |
-| `signal/[outputId]/topics-narratives/page.tsx` | A DECIDIR |
-| `signal/brands/new/page.tsx` | A DECIDIR |
-| `signal/page.tsx` | A DECIDIR |
-| `studio/brands/[id]/brand-os/page.tsx` | VIVO |
-| `studio/brands/[id]/data/discovery-review/page.tsx` | A DECIDIR |
-| `studio/brands/[id]/data/governed-views/page.tsx` | A DECIDIR |
-| `studio/brands/[id]/data/mentions/page.tsx` | VIVO |
-| `studio/brands/[id]/data/page.tsx` | VIVO |
-| `studio/brands/[id]/data/review/page.tsx` | A DECIDIR |
-| `studio/brands/[id]/edit/page.tsx` | A DECIDIR |
-| `studio/brands/[id]/page.tsx` | VIVO |
-| `studio/brands/[id]/reports/page.tsx` | VIVO |
-| `studio/brands/[id]/reports/runs/[analysisId]/page.tsx` | A DECIDIR |
-| `studio/brands/[id]/settings/page.tsx` | VIVO |
-| `studio/brands/[id]/topics/page.tsx` | VIVO |
-| `studio/brands/new/page.tsx` | VIVO |
-| `studio/brands/page.tsx` | A DECIDIR |
-| `studio/corpora/[id]/analysis/[analysisId]/page.tsx` | A DECIDIR |
-| `studio/corpora/[id]/analysis/page.tsx` | A DECIDIR |
-| `studio/corpora/[id]/engine/page.tsx` | A DECIDIR |
-| `studio/corpora/[id]/import/page.tsx` | A DECIDIR |
-| `studio/corpora/[id]/mentions/page.tsx` | A DECIDIR |
-| `studio/corpora/new/page.tsx` | A DECIDIR |
-| `studio/data/page.tsx` | A DECIDIR |
-| `studio/page.tsx` | A DECIDIR |
-| `studio/reports/page.tsx` | A DECIDIR |
-| `studio/settings/page.tsx` | VIVO |
-| `studio/team/page.tsx` | VIVO |
-| `studio/themes/[id]/page.tsx` | A DECIDIR |
-| `studio/themes/page.tsx` | A DECIDIR |
-| `unauthorized/page.tsx` | VIVO |
+| `(app)/brands/page.tsx` | Acceso y redirección |
+| `(app)/brief-review/[engagementId]/page.tsx` | Navegación y acceso directo |
+| `(app)/clients/[org]/page.tsx` | Navegación y acceso directo |
+| `(app)/clients/page.tsx` | Navegación y acceso directo |
+| `(app)/new/brand/page.tsx` | Navegación y acceso directo |
+| `(app)/settings/noisia/page.tsx` | Navegación y acceso directo |
+| `(app)/settings/noisia/usage/page.tsx` | Navegación y acceso directo |
+| `(app)/settings/page.tsx` | Navegación y acceso directo |
+| `(app)/team/page.tsx` | Navegación y acceso directo |
+| `(app)/ui/page.tsx` | Galería del sistema |
+| `(app)/ui/study/page.tsx` | Galería del sistema |
+| `(app-brand)/brands/[slug]/briefs/[engagementId]/page.tsx` | Espacio de marca |
+| `(app-brand)/brands/[slug]/briefs/page.tsx` | Espacio de marca |
+| `(app-brand)/brands/[slug]/page.tsx` | Acceso y redirección |
+| `(app-brand)/brands/[slug]/settings/operations/page.tsx` | Espacio de marca |
+| `(app-brand)/brands/[slug]/settings/people/page.tsx` | Espacio de marca |
+| `(app-brand)/brands/[slug]/settings/profile/page.tsx` | Espacio de marca |
+| `(app-brand)/brands/[slug]/settings/topics/page.tsx` | Espacio de marca |
+| `(app-brand)/brands/[slug]/sources/imports/page.tsx` | Espacio de marca |
+| `(app-brand)/brands/[slug]/sources/processing/page.tsx` | Espacio de marca |
+| `(app-brand)/brands/[slug]/sources/searches/page.tsx` | Espacio de marca |
+| `(app-brand)/brands/[slug]/studies/[id]/page.tsx` | Espacio de marca |
+| `(app-brand)/brands/[slug]/studies/manage/page.tsx` | Espacio de marca |
+| `(app-brand)/brands/[slug]/studies/manage/review/[analysisId]/page.tsx` | Espacio de marca |
+| `(app-brand)/brands/[slug]/studies/online/page.tsx` | Espacio de marca |
+| `(app-brand)/brands/[slug]/studies/runs/page.tsx` | Espacio de marca |
+| `(app-workspace)/brands/[slug]/listening/mentions/page.tsx` | Espacio de marca |
+| `(app-workspace)/brands/[slug]/listening/page.tsx` | Espacio de marca |
+| `(app-workspace)/brands/[slug]/listening/topics/page.tsx` | Espacio de marca |
+| `(app-workspace)/brands/[slug]/studies/page.tsx` | Espacio de marca |
+| `login/page.tsx` | Acceso y redirección |
+| `page.tsx` | Acceso y redirección |
+| `portal/page.tsx` | Acceso y redirección |
+| `signal/[outputId]/manage/brand-os/page.tsx` | Navegación y acceso directo |
+| `signal/[outputId]/manage/data/page.tsx` | Navegación y acceso directo |
+| `signal/[outputId]/manage/topics/page.tsx` | Navegación y acceso directo |
+| `signal/[outputId]/mentions/page.tsx` | Navegación y acceso directo |
+| `signal/[outputId]/page.tsx` | Acceso y redirección |
+| `signal/[outputId]/reports/triggers-barriers/page.tsx` | Navegación y acceso directo |
+| `signal/[outputId]/settings/page.tsx` | Navegación y acceso directo |
+| `signal/[outputId]/topics-narratives/page.tsx` | Navegación y acceso directo |
+| `signal/brands/new/page.tsx` | Acceso y redirección |
+| `signal/page.tsx` | Navegación y acceso directo |
+| `unauthorized/page.tsx` | Navegación y acceso directo |
 
 ## Inventario HTTP
 
-Cada ruta corresponde a su directorio bajo `apps/studio/src/app` más `/route.ts`. Los nombres cortos de consumidores se localizan bajo `apps/studio/src`. El verbo registrado no implica uso de todas las operaciones.
-
-| Ruta | Métodos | Estado | Evidencia |
+| Ruta de archivo sin route.ts | Métodos | Estado | Evidencia |
 |---|---|---|---|
-| `/api/auth/[kindeAuth]` | GET | VIVO | entrada de sesión, enlace, contrato público o healthcheck |
-| `/api/auth/kinde_callback` | GET | VIVO | entrada de sesión, enlace, contrato público o healthcheck |
-| `/api/auth/me` | GET | VIVO | entrada de sesión, enlace, contrato público o healthcheck |
-| `/api/auth/setup` | GET | VIVO | entrada de sesión, enlace, contrato público o healthcheck |
-| `/api/brand-context/preparation-quote` | GET | VIVO | components/brands/BrandContextPreparationNotice.tsx:52 |
-| `/api/brands/[id]/access/invitations/[invitationId]` | DELETE | VIVO | BrandAccessManager.tsx:46 |
-| `/api/brands/[id]/access/members/[userId]` | DELETE | VIVO | BrandAccessManager.tsx:46 |
-| `/api/brands/[id]/access` | POST | VIVO | components/access/BrandAccessManager.tsx:38 |
-| `/api/brands/[id]/competitors/[competitorId]` | DELETE | VIVO | components/brands/CompetitorManager.tsx:91 |
-| `/api/brands/[id]/competitors` | POST, DELETE | VIVO | components/brands/CompetitorManager.tsx:62 |
-| `/api/brands/[id]/engagements/[engagementId]/approve` | POST | VIVO | BriefEditor.tsx:101 |
-| `/api/brands/[id]/engagements/[engagementId]/archive` | POST | VIVO | BriefEditor.tsx:101 |
-| `/api/brands/[id]/engagements/[engagementId]/brand-os-proposal/apply` | POST | VIVO | BrandOsProposal.tsx:53 |
-| `/api/brands/[id]/engagements/[engagementId]/brand-os-proposal/estimate` | POST | VIVO | BrandOsProposal.tsx:53 |
-| `/api/brands/[id]/engagements/[engagementId]/brand-os-proposal` | POST | VIVO | components/engagements/BrandOsProposal.tsx:46 |
-| `/api/brands/[id]/engagements/[engagementId]` | GET, PUT | VIVO | components/brands/Studies.tsx:106 |
-| `/api/brands/[id]/engagements` | GET, POST | VIVO | components/brands/Studies.tsx:74 |
-| `/api/brands/[id]/knowledge/[sourceId]` | PATCH, DELETE | VIVO | components/brands/KnowledgeBaseManager.tsx:79 |
-| `/api/brands/[id]/knowledge` | GET, POST | VIVO | components/brands/KnowledgeBaseManager.tsx:50 |
-| `/api/brands/[id]` | PATCH, DELETE | VIVO | components/brands/AdminEntityActions.tsx:79 |
-| `/api/brands/call-transcripts/[transcriptId]/intake/estimate` | POST | VIVO | CallIntake.tsx:140 |
-| `/api/brands/call-transcripts/[transcriptId]/intake` | POST | VIVO | CallIntake.tsx:140 |
-| `/api/brands/call-transcripts/[transcriptId]` | GET | VIVO | components/engagements/CallIntake.tsx:106 |
-| `/api/brands/call-transcripts` | POST | VIVO | CallIntake.tsx:140 |
-| `/api/brands/intake-suggestions` | POST | VIVO | components/brands/BrandOsForm.tsx:150 |
-| `/api/brands` | GET, POST | VIVO | components/brands/BrandOsForm.tsx:329 |
-| `/api/corpora/[id]/approve` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/assess` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/assessment-noise` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/cleanup-actions/[actionId]/revert` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/cleanup/apply` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/cleanup/preview` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/engine-analysis/[analysisId]/signal-output` | POST, GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/engine-analysis` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/engine-analysis/selected` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/entities/[entityId]` | PATCH, DELETE | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/entities` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/knowledge` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/mentions/bulk` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/mentions/csv-upload` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/mentions` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/query-iterations/[iterationId]/apply-adjustments` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/query-iterations/[iterationId]/approve` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/query-iterations/[iterationId]/evaluate` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/query-iterations` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/query-packs/materialize` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]` | DELETE | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/run-engine` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/snapshots/[snapshotId]/restore` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/snapshots/compare` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/snapshots` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/sources/performance-upload` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/tb-analysis/[analysisId]/approve` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/tb-analysis/[analysisId]/signal-output` | POST, GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/[id]/tb-analysis` | GET, POST, DELETE | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/intake-suggestions` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/preview/sources/performance-upload` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/corpora/source-preview` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/corpora/[id]/artifacts/[artifactId]/review` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/corpora/[id]/brand-os` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/corpora/[id]/catalog` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/corpora/[id]/knowledge` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/corpora/[id]/lineage` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/corpora/[id]/readiness` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/corpora/[id]/review-queue` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/corpora/[id]/source-health` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/corpora/[id]/sources` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/corpora/[id]/tags` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/corpora/[id]/taxonomies` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/pulse/[outputId]/corpus` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/pulse/[outputId]/live` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/pulse/[outputId]/metrics` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/acquisition-plan/brief` | GET, POST | VIVO | components/admin/AcquisitionPlanManager.tsx:296 |
-| `/api/data-os/signal/[workspaceId]/acquisition-plan/imports/[importBatchId]` | GET, POST | VIVO | components/admin/AcquisitionPlanManager.tsx:795 |
-| `/api/data-os/signal/[workspaceId]/acquisition-plan/imports` | GET, POST | VIVO | components/admin/AcquisitionPlanManager.tsx:331 |
-| `/api/data-os/signal/[workspaceId]/acquisition-plan/promote` | POST | VIVO | components/admin/AcquisitionPlanManager.tsx:628 |
-| `/api/data-os/signal/[workspaceId]/acquisition-plan/query-generation` | GET, POST | VIVO | components/admin/AcquisitionPlanManager.tsx:447 |
-| `/api/data-os/signal/[workspaceId]/acquisition-plan/readiness` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/acquisition-plan/reference-decisions` | POST | VIVO | components/admin/AcquisitionPlanManager.tsx:646 |
-| `/api/data-os/signal/[workspaceId]/acquisition-plan` | GET, POST | VIVO | components/admin/AcquisitionPlanManager.tsx:279 |
-| `/api/data-os/signal/[workspaceId]/acquisition-plan/slots/[slotKey]/query-versions/[queryVersion]` | GET, POST | VIVO | components/admin/AcquisitionPlanManager.tsx:532 |
-| `/api/data-os/signal/[workspaceId]/acquisition-plan/slots/[slotKey]/query-versions` | POST | VIVO | components/admin/AcquisitionPlanManager.tsx:582 |
-| `/api/data-os/signal/[workspaceId]/acquisition-plan/slots/[slotKey]/retire` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/admin-mentions/[mentionId]/governance` | POST | VIVO | components/admin/AdminBrandMentionsManager.tsx:584 |
-| `/api/data-os/signal/[workspaceId]/admin-mentions` | GET | VIVO | components/admin/AdminBrandMentionsManager.tsx:394 |
-| `/api/data-os/signal/[workspaceId]/bootstrap` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/brand-context/processing-quote` | GET, POST | VIVO | components/brands/ClientBrandContextProcessingQuote.tsx:86 |
-| `/api/data-os/signal/[workspaceId]/brand-monitoring` | GET | VIVO | components/signal-v2/SignalV2BrandMonitoring.tsx:513 |
-| `/api/data-os/signal/[workspaceId]/breakdowns` | GET | VIVO | signal-workspace-home.ts:202 (href) |
-| `/api/data-os/signal/[workspaceId]/comparison` | GET | VIVO | signal-workspace-home.ts:202 (href) |
-| `/api/data-os/signal/[workspaceId]/corpus/embeddings/quote` | GET | VIVO | WorkspaceCorpusEmbeddingsControls.tsx:211 |
-| `/api/data-os/signal/[workspaceId]/corpus/embeddings` | GET, POST | VIVO | components/admin/WorkspaceCorpusEmbeddingsControls.tsx:118 |
-| `/api/data-os/signal/[workspaceId]/corpus/preparation` | GET, POST | VIVO | components/admin/WorkspaceCorpusPreparationPanel.tsx:65 |
-| `/api/data-os/signal/[workspaceId]/corpus/readiness` | GET | VIVO | components/admin/WorkspaceCorpusReadinessPanel.tsx:42 |
-| `/api/data-os/signal/[workspaceId]/facets` | GET, POST, PATCH | VIVO | components/brands/MfpFacetWorkspace.tsx:17 |
-| `/api/data-os/signal/[workspaceId]/governance` | GET, POST | VIVO | components/admin/GovernancePreparationManager.tsx:71 |
-| `/api/data-os/signal/[workspaceId]/governed-views/[viewKey]/promote` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/governed-views/[viewKey]/withdraw` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/governed-views` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/imports/setup` | GET, POST | VIVO | components/admin/SelfServiceImportManager.tsx:39 |
-| `/api/data-os/signal/[workspaceId]/interpretations` | GET | VIVO | signal-workspace-home.ts:202 (href) |
-| `/api/data-os/signal/[workspaceId]/labeling` | GET, POST | VIVO | components/brands/StudyLabelingControls.tsx:55 |
-| `/api/data-os/signal/[workspaceId]/labeling/settings` | GET, PUT | VIVO | components/brands/LabelingStudySettings.tsx:14 |
-| `/api/data-os/signal/[workspaceId]/labeling/settings/suggestions` | GET, POST | VIVO | components/brands/LabelingLexiconSuggestions.tsx:30 |
-| `/api/data-os/signal/[workspaceId]/lineage` | GET | VIVO | signal-workspace-home.ts:202 (href) |
-| `/api/data-os/signal/[workspaceId]/listening/cycle` | GET, POST | VIVO | components/brands/ListeningCycle.tsx:26 |
-| `/api/data-os/signal/[workspaceId]/listening/map/edits` | POST | VIVO | SignalListeningMap.tsx:97,129 |
-| `/api/data-os/signal/[workspaceId]/listening/map/mentions` | GET | VIVO | SignalListeningMap.tsx:97,129 |
-| `/api/data-os/signal/[workspaceId]/listening/map` | GET | VIVO | components/signal-v2/SignalListeningMap.tsx:90 |
-| `/api/data-os/signal/[workspaceId]/listening/metrics` | GET | VIVO | SignalListeningMetrics.tsx:40 |
-| `/api/data-os/signal/[workspaceId]/listening` | GET, PUT, POST | VIVO | components/brands/ListeningQuestions.tsx:63 |
-| `/api/data-os/signal/[workspaceId]/memberships/configuration` | GET, PATCH | VIVO | components/brands/MfpMembershipConfiguration.tsx:25 |
-| `/api/data-os/signal/[workspaceId]/memberships/preview` | GET, POST | VIVO | MfpMembershipControls.tsx:18 |
-| `/api/data-os/signal/[workspaceId]/memberships` | GET, POST, PATCH | VIVO | components/brands/MfpMembershipControls.tsx:12 |
-| `/api/data-os/signal/[workspaceId]/mentions/attributes` | GET | VIVO | components/signal-v2/SignalMentionAttributeFilters.tsx:36 |
-| `/api/data-os/signal/[workspaceId]/mentions` | GET | VIVO | components/signal-v2/SignalV2BrandMonitoring.tsx:510 |
-| `/api/data-os/signal/[workspaceId]/metric-groups` | GET | VIVO | signal-workspace-home.ts:202 (href) |
-| `/api/data-os/signal/[workspaceId]/monitoring/monthly-insights/quote` | GET | VIVO | useNativeMonitoringInsights.ts:23 |
-| `/api/data-os/signal/[workspaceId]/monitoring/monthly-insights` | GET, POST | VIVO | components/signal-v2/useNativeMonitoringInsights.ts:23 |
-| `/api/data-os/signal/[workspaceId]/populations/operational/shadow` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/processing-policy/completion` | POST | VIVO | components/brands/ClassicProcessingPolicyCompletion.tsx:13 |
-| `/api/data-os/signal/[workspaceId]/processing-policy` | GET | VIVO | components/brands/ClientProcessingJourney.tsx:35 |
-| `/api/data-os/signal/[workspaceId]/releases` | GET, POST | VIVO | components/admin/StrategicReleaseManager.tsx:35 |
-| `/api/data-os/signal/[workspaceId]/reports/triggers-barriers/authority` | GET, POST | VIVO | components/admin/StrategicAuthorityManager.tsx:25 |
-| `/api/data-os/signal/[workspaceId]/reports/triggers-barriers/runs/[analysisId]/review` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/reports/triggers-barriers/runs/[analysisId]` | GET, DELETE | VIVO | components/admin/StrategicReportLauncher.tsx:45 |
-| `/api/data-os/signal/[workspaceId]/reports/triggers-barriers/runs` | GET, POST | VIVO | components/admin/StrategicReportLauncher.tsx:94 |
-| `/api/data-os/signal/[workspaceId]` | GET | VIVO | lib/data-os/signal-workspace-home.ts:36 |
-| `/api/data-os/signal/[workspaceId]/semantic-context/annotations` | POST | VIVO | SemanticContextReviewWorkbench.tsx:550 |
-| `/api/data-os/signal/[workspaceId]/semantic-context/corrections` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/semantic-context/decisions` | POST | VIVO | signal-semantic-context-review-ui.ts:298 |
-| `/api/data-os/signal/[workspaceId]/semantic-context/diff` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/semantic-context/elements/[elementKey]/commands` | POST | VIVO | signal-semantic-context-review-ui.ts:124 |
-| `/api/data-os/signal/[workspaceId]/semantic-context/elements` | GET, POST | VIVO | signal-semantic-context-review-ui.ts:124 |
-| `/api/data-os/signal/[workspaceId]/semantic-context/locale-authority` | POST | VIVO | signal-semantic-context-review-ui.ts:344 |
-| `/api/data-os/signal/[workspaceId]/semantic-context/merge` | POST | VIVO | signal-semantic-context-review-ui.ts:492 |
-| `/api/data-os/signal/[workspaceId]/semantic-context/preflight` | GET | VIVO | SemanticContextPackManager.tsx:400 |
-| `/api/data-os/signal/[workspaceId]/semantic-context/proposals/[runKey]/retry` | POST | VIVO | SemanticContextPackManager.tsx:342 |
-| `/api/data-os/signal/[workspaceId]/semantic-context/proposals/[runKey]/revalidate` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/semantic-context/proposals/[runKey]` | GET | VIVO | SemanticContextPackManager.tsx:342 |
-| `/api/data-os/signal/[workspaceId]/semantic-context/proposals` | POST | VIVO | SemanticContextPackManager.tsx:342 |
-| `/api/data-os/signal/[workspaceId]/semantic-context/publish/preflight` | GET | VIVO | SemanticContextReviewWorkbench.tsx:647 |
-| `/api/data-os/signal/[workspaceId]/semantic-context/publish` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/semantic-context/readiness` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/semantic-context/reconcile` | GET, POST | VIVO | components/brands/ClientBrandContextProcessingQuote.tsx:87 |
-| `/api/data-os/signal/[workspaceId]/semantic-context/review/[elementKey]` | GET | VIVO | SemanticContextReviewWorkbench.tsx:350 |
-| `/api/data-os/signal/[workspaceId]/semantic-context/review` | GET | VIVO | SemanticContextReviewWorkbench.tsx:350 |
-| `/api/data-os/signal/[workspaceId]/semantic-context/review/summary` | GET | VIVO | SemanticContextReviewWorkbench.tsx:350 |
-| `/api/data-os/signal/[workspaceId]/semantic-context` | GET, POST | VIVO | components/brands/SemanticContextPackManager.tsx:218 |
-| `/api/data-os/signal/[workspaceId]/semantic-review/assertions/[assertionId]/history` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/semantic-review/assertions/[assertionId]/review` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/semantic-review/assertions/[assertionId]/supersede` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/semantic-review/assertions` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/semantic-review/candidates` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/semantic-review/resolve/preflight` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/semantic-review/resolve/resume` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/semantic-review/resolve` | GET, DELETE, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/semantic-review` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/series` | GET | VIVO | signal-workspace-home.ts:202 (href) |
-| `/api/data-os/signal/[workspaceId]/sources/[sourceId]/imports/[importBatchId]` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/sources/[sourceId]/imports` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/sources` | GET, POST | VIVO | components/admin/AcquisitionPlanManager.tsx:282 |
-| `/api/data-os/signal/[workspaceId]/studies/[studyId]/promotions` | POST | VIVO | Studies.tsx:148,209 |
-| `/api/data-os/signal/[workspaceId]/studies/[studyId]` | GET, POST | VIVO | Studies.tsx:148,209 |
-| `/api/data-os/signal/[workspaceId]/studies` | GET, POST | VIVO | components/brands/Studies.tsx:62 |
-| `/api/data-os/signal/[workspaceId]/study-stance` | GET, PUT | VIVO | components/brands/StudyStance.tsx:13 |
-| `/api/data-os/signal/[workspaceId]/topic-discovery-review/draft` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-discovery-review/exports/[kind]` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-discovery-review/finalize` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-discovery-review/history` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-discovery-review/outliers` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-discovery-review/proposals/[proposalKey]` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-discovery-review/proposals` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-discovery-review` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-discovery-review/supersede` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-evaluation/candidates/[candidateKey]/commands` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]/commands` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]/evidence` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]/rule-draft` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]/rule-draft/trial` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]/rule-suggestions/[receiptId]/draft` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]/rule-suggestions/execution` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]/rule-suggestions` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates` | GET | VIVO | components/brands/TopicsManager.tsx:446 |
-| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/cohorts/[runKey]` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/cohorts/[runKey]/trial` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/evidence` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-evaluation` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topic-evaluation/successor` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topics-narratives/[kind]/[termKey]/evidence` | GET | VIVO | components/signal-v2/SignalV2TopicsNarratives.tsx:504 |
-| `/api/data-os/signal/[workspaceId]/topics-narratives/[kind]/[termKey]/inspection` | GET | VIVO | SignalV2WorkspaceTopics.tsx:171 |
-| `/api/data-os/signal/[workspaceId]/topics-narratives/[kind]/[termKey]/lineage` | GET | VIVO | signal-topics-narratives-serving.ts:497 |
-| `/api/data-os/signal/[workspaceId]/topics-narratives/[kind]/[termKey]` | GET | VIVO | components/signal-v2/SignalV2TopicsNarratives.tsx:298 |
-| `/api/data-os/signal/[workspaceId]/topics-narratives/consumers/evidence` | GET | VIVO | components/signal-v2/SignalConsumerEvidence.tsx:51 |
-| `/api/data-os/signal/[workspaceId]/topics-narratives/insights` | GET, POST | VIVO | components/signal-v2/SignalV2TopicsNarratives.tsx:146 |
-| `/api/data-os/signal/[workspaceId]/topics-narratives/monitoring` | GET | VIVO | components/signal-v2/SignalV2BrandMonitoring.tsx:653 |
-| `/api/data-os/signal/[workspaceId]/topics-narratives/page` | GET | VIVO | SignalV2BrandMonitoring.tsx:444 |
-| `/api/data-os/signal/[workspaceId]/topics-narratives/profiles/[profileId]` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topics-narratives/profiles/[profileId]/tags/[tagId]` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topics-narratives/profiles` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topics-narratives` | GET | VIVO | components/signal-v2/SignalV2BrandMonitoring.tsx:512 |
-| `/api/data-os/signal/[workspaceId]/topics/[termKey]/commands` | GET, POST | VIVO | components/brands/TopicSignalControls.tsx:35 |
-| `/api/data-os/signal/[workspaceId]/topics/[termKey]/decision` | GET, POST | VIVO | components/brands/DefinedInterestDecisionControls.tsx:92 |
-| `/api/data-os/signal/[workspaceId]/topics/[termKey]/defined-interest-selection` | GET, POST | VIVO | components/brands/DefinedInterestSignalControls.tsx:53 |
-| `/api/data-os/signal/[workspaceId]/topics/[termKey]` | POST | VIVO | components/brands/TopicsManager.tsx:262 |
-| `/api/data-os/signal/[workspaceId]/topics/analysis/incremental-quote` | GET | VIVO | components/brands/WorkspaceIncrementalEditorialControls.tsx:74 |
-| `/api/data-os/signal/[workspaceId]/topics/analysis` | GET, POST | VIVO | components/brands/useWorkspaceAnalysis.ts:32 |
-| `/api/data-os/signal/[workspaceId]/topics/computation` | GET, POST | VIVO | components/brands/useWorkspaceTopicComputation.ts:30 |
-| `/api/data-os/signal/[workspaceId]/topics/consolidation/activation` | GET, POST | VIVO | components/brands/WorkspaceTopicConsolidationActivationCard.tsx:179 |
-| `/api/data-os/signal/[workspaceId]/topics/consolidation/census` | GET | VIVO | components/brands/WorkspaceTopicAtomicCensus.tsx:34 |
-| `/api/data-os/signal/[workspaceId]/topics/consolidation/edition` | POST | VIVO | components/brands/WorkspaceTopicConsolidationActivationCard.tsx:281 |
-| `/api/data-os/signal/[workspaceId]/topics/consolidation/editorial/outcomes/legacy` | GET | VIVO | components/brands/WorkspaceTopicLegacyEditorialOutcomes.tsx:88 |
-| `/api/data-os/signal/[workspaceId]/topics/consolidation/editorial/outcomes` | GET | VIVO | components/brands/WorkspaceTopicEditorialOutcomes.tsx:102 |
-| `/api/data-os/signal/[workspaceId]/topics/consolidation/editorial/renewal` | GET, POST | VIVO | components/brands/WorkspaceTopicEditorialCard.tsx:172 |
-| `/api/data-os/signal/[workspaceId]/topics/consolidation/editorial` | GET, POST | VIVO | components/brands/WorkspaceTopicEditorialCard.tsx:143 |
-| `/api/data-os/signal/[workspaceId]/topics/consolidation/members` | GET | VIVO | components/brands/WorkspaceTopicAtomicMembers.tsx:34 |
-| `/api/data-os/signal/[workspaceId]/topics/consolidation` | GET, POST | VIVO | components/brands/WorkspaceTopicConsolidationCard.tsx:128 |
-| `/api/data-os/signal/[workspaceId]/topics/executions/[executionId]/results/[rootId]` | POST | VIVO | components/brands/TopicsManager.tsx:316 |
-| `/api/data-os/signal/[workspaceId]/topics/executions/[executionId]/results` | GET | VIVO | components/brands/TopicsManager.tsx:211 |
-| `/api/data-os/signal/[workspaceId]/topics/incremental-candidates` | GET | VIVO | MfpDiscoveryAdoption.tsx:11 |
-| `/api/data-os/signal/[workspaceId]/topics/preparation/quote` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topics/preparation` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/data-os/signal/[workspaceId]/topics` | GET, POST | VIVO | components/brands/MfpDiscoveryAdoption.tsx:9 |
-| `/api/data-os/signal/[workspaceId]/triggers-barriers/findings/[findingId]/evidence` | GET | VIVO | components/signal-v2/SignalV2TriggersBarriers.tsx:287 |
-| `/api/data-os/signal/[workspaceId]/triggers-barriers/findings/[findingId]` | GET | VIVO | components/signal-v2/SignalV2TriggersBarriers.tsx:208 |
-| `/api/data-os/signal/[workspaceId]/triggers-barriers` | GET | VIVO | components/signal-v2/SignalV2BrandMonitoring.tsx:787 |
-| `/api/data-os/signal/[workspaceId]/triggers-barriers/series` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/health` | GET | VIVO | entrada de sesión, enlace, contrato público o healthcheck |
-| `/api/jobs/[id]` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/organizations/[id]` | PATCH, DELETE | VIVO | components/team/TeamManager.tsx:467 |
-| `/api/organizations` | POST | VIVO | components/brands/BrandEditForm.tsx:93 |
-| `/api/public/openapi.yaml` | GET | VIVO | entrada de sesión, enlace, contrato público o healthcheck |
-| `/api/public/v1/reports/[outputId]/[[...path]]` | GET | VIVO | entrada de sesión, enlace, contrato público o healthcheck |
-| `/api/public/v1/reports` | GET | VIVO | entrada de sesión, enlace, contrato público o healthcheck |
-| `/api/public/v2/reports/[outputId]/[[...path]]` | GET | VIVO | entrada de sesión, enlace, contrato público o healthcheck |
-| `/api/public/v2/reports` | GET | VIVO | entrada de sesión, enlace, contrato público o healthcheck |
-| `/api/pulse/[outputId]/chart/[dataRef]` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/pulse/[outputId]/corpus` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/pulse/[outputId]/moves` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/pulse/[outputId]/overview` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/pulse/[outputId]/signals/[signalId]` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/pulse/[outputId]/signals` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/readme/personalized-docs` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/signal-v2/[outputId]/brand-monitoring` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/signal-v2/[outputId]/facets` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/signal-v2/[outputId]/mentions` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/signal-v2/[outputId]/monthly-insights` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/signal/[outputId]/chat` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/signal/[outputId]/composer` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/signal/[outputId]/corpus` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/signal/[outputId]/history` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/signal/[outputId]/monthly-analysis` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/signal/[outputId]/overview` | GET | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/signal/[outputId]/share` | POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/team/invitations/[id]` | DELETE | VIVO | components/team/TeamManager.tsx:785 |
-| `/api/team/invitations` | GET, POST | VIVO | components/team/TeamManager.tsx:607 |
-| `/api/team/users/[id]` | PATCH | VIVO | components/team/TeamManager.tsx:720 |
-| `/api/themes/[id]` | DELETE | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/api/themes` | GET, POST | A DECIDIR | Sin enlace concluyente desde las raíces |
-| `/auth/continue/complete` | GET | VIVO | entrada de sesión, enlace, contrato público o healthcheck |
-| `/auth/continue` | GET | VIVO | entrada de sesión, enlace, contrato público o healthcheck |
-| `/auth/session/refresh` | GET | VIVO | entrada de sesión, enlace, contrato público o healthcheck |
-| `/go/brand/[id]/[[...rest]]` | GET | VIVO | entrada de sesión, enlace, contrato público o healthcheck |
+| `/(app)/ui/study/render` | GET | Conservar | StudyExample.tsx:26 |
+| `/api/agents/webhook` | POST | Conservar | Entrega entrante de eventos firmados |
+| `/api/auth/[kindeAuth]` | GET | Conservar | brand-entry.ts:10 |
+| `/api/auth/kinde_callback` | GET | Conservar | Retorno externo de Kinde |
+| `/api/auth/me` | GET | Conservar | Contrato 08 · GET /api/auth/me |
+| `/api/auth/setup` | GET | Conservar | Cierre explícito del SDK, 404 para no exponer tokens |
+| `/api/brand-context/preparation-quote` | GET | Conservar | BrandContextPreparationNotice.tsx:52 |
+| `/api/brands/[id]/access/invitations/[invitationId]` | DELETE | Conservar | BrandAccessManager.tsx · URL compuesta |
+| `/api/brands/[id]/access/members/[userId]` | DELETE | Conservar | BrandAccessManager.tsx · URL compuesta |
+| `/api/brands/[id]/access` | POST | Conservar | BrandAccessManager.tsx:61 |
+| `/api/brands/[id]/competitors/[competitorId]` | DELETE | Conservar | CompetitorManager.tsx:106 |
+| `/api/brands/[id]/competitors` | DELETE, POST | Conservar | CompetitorManager.tsx:77 |
+| `/api/brands/[id]/engagements/[engagementId]/approve` | POST | Conservar | BriefEditor.tsx · URL compuesta |
+| `/api/brands/[id]/engagements/[engagementId]/archive` | POST | Conservar | BriefEditor.tsx · URL compuesta |
+| `/api/brands/[id]/engagements/[engagementId]/brand-os-proposal/apply` | POST | Conservar | BrandOsProposal.tsx · URL compuesta |
+| `/api/brands/[id]/engagements/[engagementId]/brand-os-proposal/estimate` | POST | Conservar | BrandOsProposal.tsx · URL compuesta |
+| `/api/brands/[id]/engagements/[engagementId]/brand-os-proposal` | POST | Conservar | BrandOsProposal.tsx:61 |
+| `/api/brands/[id]/engagements/[engagementId]` | GET, PUT | Conservar | Studies.tsx:168 |
+| `/api/brands/[id]/engagements` | GET, POST | Conservar | Studies.tsx:131 |
+| `/api/brands/[id]/knowledge/[sourceId]` | DELETE, PATCH | Conservar | KnowledgeBaseManager.tsx:97 |
+| `/api/brands/[id]/knowledge` | GET, POST | Conservar | KnowledgeBaseManager.tsx:68 |
+| `/api/brands/[id]` | DELETE, PATCH | Conservar | AdminEntityActions.tsx:31 |
+| `/api/brands/call-transcripts/[transcriptId]/intake/estimate` | POST | Conservar | CallIntake.tsx · URL compuesta |
+| `/api/brands/call-transcripts/[transcriptId]/intake` | POST | Conservar | CallIntake.tsx · URL compuesta |
+| `/api/brands/call-transcripts/[transcriptId]` | GET | Conservar | CallIntake.tsx:108 |
+| `/api/brands/call-transcripts` | POST | Conservar | CallIntake.tsx · URL compuesta |
+| `/api/brands/intake-suggestions` | POST | Conservar | BrandOsForm.tsx:151 |
+| `/api/brands` | GET, POST | Conservar | BrandOsForm.tsx:329 |
+| `/api/corpora/[id]/approve` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/assess` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/assessment-noise` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/cleanup-actions/[actionId]/revert` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/cleanup/apply` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/cleanup/preview` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/engine-analysis/[analysisId]/signal-output` | GET, POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/engine-analysis` | GET, POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/engine-analysis/selected` | GET, POST | Conservar | ApproveAnalysisButton.tsx:134 |
+| `/api/corpora/[id]/entities/[entityId]` | DELETE, PATCH | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/entities` | GET, POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/knowledge` | GET, POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/mentions/bulk` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/mentions/csv-upload` | POST | Conservar | SignalMonthlyDataPanel.tsx:180 |
+| `/api/corpora/[id]/query-iterations/[iterationId]/apply-adjustments` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/query-iterations/[iterationId]/approve` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/query-iterations/[iterationId]/evaluate` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/query-packs/materialize` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]` | DELETE | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/run-engine` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/snapshots/[snapshotId]/restore` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/snapshots/compare` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/snapshots` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/sources/performance-upload` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/[id]/tb-analysis/[analysisId]/approve` | POST | Conservar | ApproveAnalysisButton.tsx:55 |
+| `/api/corpora/[id]/tb-analysis/[analysisId]/signal-output` | GET, POST | Conservar | SignalComposer.tsx:122 |
+| `/api/corpora/[id]/tb-analysis` | DELETE, GET, POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/intake-suggestions` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/preview/sources/performance-upload` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/corpora/source-preview` | POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/data-os/corpora/[id]/artifacts/[artifactId]/review` | GET, POST | Conservar | OpenAPI L654 |
+| `/api/data-os/corpora/[id]/brand-os` | GET | Conservar | verify-data-os-readiness.ts · contrato verificado en CI |
+| `/api/data-os/corpora/[id]/catalog` | GET | Conservar | verify-data-os-readiness.ts · contrato verificado en CI |
+| `/api/data-os/corpora/[id]/knowledge` | GET | Conservar | verify-data-os-readiness.ts · contrato verificado en CI |
+| `/api/data-os/corpora/[id]/lineage` | GET | Conservar | verify-data-os-readiness.ts · contrato verificado en CI |
+| `/api/data-os/corpora/[id]/readiness` | GET | Conservar | output-refs.ts:331 |
+| `/api/data-os/corpora/[id]/review-queue` | GET, POST | Conservar | verify-data-os-readiness.ts · contrato verificado en CI |
+| `/api/data-os/corpora/[id]/source-health` | GET | Conservar | verify-data-os-readiness.ts · contrato verificado en CI |
+| `/api/data-os/corpora/[id]/sources` | GET | Conservar | verify-data-os-readiness.ts · contrato verificado en CI |
+| `/api/data-os/corpora/[id]/tags` | GET | Conservar | verify-data-os-readiness.ts · contrato verificado en CI |
+| `/api/data-os/corpora/[id]/taxonomies` | GET | Conservar | verify-data-os-readiness.ts · contrato verificado en CI |
+| `/api/data-os/pulse/[outputId]/corpus` | GET | Conservar | verify-data-os-readiness.ts · contrato verificado en CI |
+| `/api/data-os/pulse/[outputId]/live` | GET | Conservar | verify-data-os-readiness.ts · contrato verificado en CI |
+| `/api/data-os/pulse/[outputId]/metrics` | GET | Conservar | verify-data-os-readiness.ts · contrato verificado en CI |
+| `/api/data-os/signal/[workspaceId]/acquisition-plan/brief` | GET, POST | Conservar | AcquisitionPlanManager.tsx:338 |
+| `/api/data-os/signal/[workspaceId]/acquisition-plan/connectors` | GET, POST | Conservar | ConnectorStatus.tsx:26 |
+| `/api/data-os/signal/[workspaceId]/acquisition-plan/imports/[importBatchId]` | GET, POST | Conservar | AcquisitionPlanManager.tsx:861 |
+| `/api/data-os/signal/[workspaceId]/acquisition-plan/imports` | GET, POST | Conservar | AcquisitionPlanManager.tsx:373 |
+| `/api/data-os/signal/[workspaceId]/acquisition-plan/promote` | POST | Conservar | AcquisitionPlanManager.tsx:694 |
+| `/api/data-os/signal/[workspaceId]/acquisition-plan/query-generation` | GET, POST | Conservar | AcquisitionPlanManager.tsx:498 |
+| `/api/data-os/signal/[workspaceId]/acquisition-plan/readiness` | GET | Conservar | OpenAPI L1446 |
+| `/api/data-os/signal/[workspaceId]/acquisition-plan/reference-decisions` | POST | Conservar | AcquisitionPlanManager.tsx:712 |
+| `/api/data-os/signal/[workspaceId]/acquisition-plan` | GET, POST | Conservar | AcquisitionPlanManager.tsx:321 |
+| `/api/data-os/signal/[workspaceId]/acquisition-plan/slots/[slotKey]/query-versions/[queryVersion]` | GET, POST | Conservar | AcquisitionPlanManager.tsx:586 |
+| `/api/data-os/signal/[workspaceId]/acquisition-plan/slots/[slotKey]/query-versions` | POST | Conservar | AcquisitionPlanManager.tsx:648 |
+| `/api/data-os/signal/[workspaceId]/acquisition-plan/slots/[slotKey]/retire` | POST | Conservar | OpenAPI L1601 |
+| `/api/data-os/signal/[workspaceId]/admin-mentions/[mentionId]/governance` | POST | Conservar | AdminBrandMentionsManager.tsx:540 |
+| `/api/data-os/signal/[workspaceId]/admin-mentions` | GET | Conservar | AdminBrandMentionsManager.tsx:358 |
+| `/api/data-os/signal/[workspaceId]/bootstrap` | GET | Conservar | OpenAPI L259 |
+| `/api/data-os/signal/[workspaceId]/brand-context/processing-quote` | GET, POST | Conservar | ClientBrandContextProcessingQuote.tsx:91 |
+| `/api/data-os/signal/[workspaceId]/brand-monitoring` | GET | Conservar | SignalV2BrandMonitoring.tsx:561 |
+| `/api/data-os/signal/[workspaceId]/breakdowns` | GET | Conservar | OpenAPI L729 |
+| `/api/data-os/signal/[workspaceId]/comparison` | GET | Conservar | OpenAPI L760 |
+| `/api/data-os/signal/[workspaceId]/corpus/embeddings/quote` | GET | Conservar | WorkspaceCorpusEmbeddingsControls.tsx · URL compuesta |
+| `/api/data-os/signal/[workspaceId]/corpus/embeddings` | GET, POST | Conservar | WorkspaceCorpusEmbeddingsControls.tsx:102 |
+| `/api/data-os/signal/[workspaceId]/corpus/preparation` | GET, POST | Conservar | WorkspaceCorpusPreparationPanel.tsx:117 |
+| `/api/data-os/signal/[workspaceId]/corpus/readiness` | GET | Conservar | WorkspaceCorpusReadinessPanel.tsx:56 |
+| `/api/data-os/signal/[workspaceId]/facets` | GET, PATCH, POST | Conservar | MfpFacetWorkspace.tsx:17 |
+| `/api/data-os/signal/[workspaceId]/governance` | GET, POST | Conservar | GovernancePreparationManager.tsx:84 |
+| `/api/data-os/signal/[workspaceId]/governed-views/[viewKey]/promote` | POST | Conservar | GovernedViewsManager.tsx · URL compuesta |
+| `/api/data-os/signal/[workspaceId]/governed-views/[viewKey]/withdraw` | POST | Conservar | GovernedViewsManager.tsx · URL compuesta |
+| `/api/data-os/signal/[workspaceId]/governed-views` | GET, POST | Conservar | GovernedViewsManager.tsx:30 |
+| `/api/data-os/signal/[workspaceId]/imports/setup` | GET, POST | Conservar | SelfServiceImportManager.tsx:73 |
+| `/api/data-os/signal/[workspaceId]/interpretations` | GET | Conservar | OpenAPI L341 |
+| `/api/data-os/signal/[workspaceId]/labeling` | GET, POST | Conservar | StudyLabelingControls.tsx:65 |
+| `/api/data-os/signal/[workspaceId]/labeling/settings` | GET, PUT | Conservar | LabelingStudySettings.tsx:29 |
+| `/api/data-os/signal/[workspaceId]/labeling/settings/suggestions` | GET, POST | Conservar | LabelingLexiconSuggestions.tsx:57 |
+| `/api/data-os/signal/[workspaceId]/lineage` | GET | Conservar | OpenAPI L833 |
+| `/api/data-os/signal/[workspaceId]/listening/cycle` | GET, POST | Conservar | ListeningCycle.tsx:37 |
+| `/api/data-os/signal/[workspaceId]/listening/map/edits` | POST | Conservar | SignalListeningMap.tsx · URL compuesta |
+| `/api/data-os/signal/[workspaceId]/listening/map/mentions` | GET | Conservar | SignalListeningMap.tsx · URL compuesta |
+| `/api/data-os/signal/[workspaceId]/listening/map` | GET | Conservar | SignalListeningMap.tsx:94 |
+| `/api/data-os/signal/[workspaceId]/listening/metrics` | GET | Conservar | SignalListeningMetrics.tsx · URL compuesta |
+| `/api/data-os/signal/[workspaceId]/listening` | GET, POST, PUT | Conservar | ListeningQuestions.tsx:76 |
+| `/api/data-os/signal/[workspaceId]/memberships/configuration` | GET, PATCH | Conservar | MfpMembershipConfiguration.tsx:95 |
+| `/api/data-os/signal/[workspaceId]/memberships/preview` | GET, POST | Conservar | MfpMembershipControls.tsx · URL compuesta |
+| `/api/data-os/signal/[workspaceId]/memberships` | GET, PATCH, POST | Conservar | MfpMembershipControls.tsx:12 |
+| `/api/data-os/signal/[workspaceId]/mentions/attributes` | GET | Conservar | SignalMentionAttributeFilters.tsx:26 |
+| `/api/data-os/signal/[workspaceId]/mentions` | GET | Conservar | ListeningMentionBar.tsx:43 |
+| `/api/data-os/signal/[workspaceId]/metric-groups` | GET | Conservar | OpenAPI L320 |
+| `/api/data-os/signal/[workspaceId]/monitoring/monthly-insights/quote` | GET | Conservar | useNativeMonitoringInsights.ts · URL compuesta |
+| `/api/data-os/signal/[workspaceId]/monitoring/monthly-insights` | GET, POST | Conservar | useNativeMonitoringInsights.ts:23 |
+| `/api/data-os/signal/[workspaceId]/populations/operational/shadow` | GET | Conservar | OpenAPI L1056 |
+| `/api/data-os/signal/[workspaceId]/processing-policy/completion` | POST | Conservar | ClassicProcessingPolicyCompletion.tsx:18 |
+| `/api/data-os/signal/[workspaceId]/processing-policy` | GET | Conservar | ClientProcessingJourney.tsx:34 |
+| `/api/data-os/signal/[workspaceId]/releases` | GET, POST | Conservar | StrategicReleaseManager.tsx:36 |
+| `/api/data-os/signal/[workspaceId]/reports/triggers-barriers/authority` | GET, POST | Conservar | StrategicAuthorityManager.tsx:30 |
+| `/api/data-os/signal/[workspaceId]/reports/triggers-barriers/runs/[analysisId]/review` | POST | Conservar | ApproveAnalysisButton.tsx:54 |
+| `/api/data-os/signal/[workspaceId]/reports/triggers-barriers/runs/[analysisId]` | DELETE, GET | Conservar | StrategicReportLauncher.tsx:47 |
+| `/api/data-os/signal/[workspaceId]/reports/triggers-barriers/runs` | GET, POST | Conservar | StrategicReportLauncher.tsx:93 |
+| `/api/data-os/signal/[workspaceId]` | GET | Conservar | signal-strategic-consumption.ts:1132 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/annotations` | POST | Conservar | OpenAPI L2987 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/corrections` | POST | Conservar | OpenAPI L2898 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/decisions` | POST | Conservar | OpenAPI L2802 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/diff` | GET | Conservar | OpenAPI L2014 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/elements/[elementKey]/commands` | POST | Conservar | OpenAPI L2962 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/elements` | GET, POST | Conservar | OpenAPI L2920 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/locale-authority` | POST | Conservar | OpenAPI L2821 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/merge` | POST | Conservar | OpenAPI L2876 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/preflight` | GET | Conservar | OpenAPI L2025 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/proposals/[runKey]/retry` | POST | Conservar | OpenAPI L2747 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/proposals/[runKey]/revalidate` | POST | Conservar | OpenAPI L2774 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/proposals/[runKey]` | GET | Conservar | OpenAPI L2728 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/proposals` | POST | Conservar | OpenAPI L2038 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/publish/preflight` | GET | Conservar | OpenAPI L2840 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/publish` | POST | Conservar | OpenAPI L2857 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/readiness` | GET | Conservar | OpenAPI L1907 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/reconcile` | GET, POST | Conservar | ClientBrandContextProcessingQuote.tsx:92 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/review/[elementKey]` | GET | Conservar | OpenAPI L1965 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/review` | GET | Conservar | OpenAPI L1920 |
+| `/api/data-os/signal/[workspaceId]/semantic-context/review/summary` | GET | Conservar | OpenAPI L1949 |
+| `/api/data-os/signal/[workspaceId]/semantic-context` | GET, POST | Conservar | SemanticContextPackManager.tsx:205 |
+| `/api/data-os/signal/[workspaceId]/semantic-review/assertions/[assertionId]/history` | GET | Conservar | OpenAPI L1354 |
+| `/api/data-os/signal/[workspaceId]/semantic-review/assertions/[assertionId]/review` | POST | Conservar | OpenAPI L1306 |
+| `/api/data-os/signal/[workspaceId]/semantic-review/assertions/[assertionId]/supersede` | POST | Conservar | OpenAPI L1333 |
+| `/api/data-os/signal/[workspaceId]/semantic-review/assertions` | POST | Conservar | OpenAPI L1286 |
+| `/api/data-os/signal/[workspaceId]/semantic-review/candidates` | POST | Conservar | OpenAPI L1262 |
+| `/api/data-os/signal/[workspaceId]/semantic-review/resolve/preflight` | GET | Conservar | OpenAPI L1161 |
+| `/api/data-os/signal/[workspaceId]/semantic-review/resolve/resume` | POST | Conservar | OpenAPI L1180 |
+| `/api/data-os/signal/[workspaceId]/semantic-review/resolve` | DELETE, GET, POST | Conservar | OpenAPI L1098 |
+| `/api/data-os/signal/[workspaceId]/semantic-review` | GET | Conservar | OpenAPI L1069 |
+| `/api/data-os/signal/[workspaceId]/series` | GET | Conservar | OpenAPI L702 |
+| `/api/data-os/signal/[workspaceId]/sources/[sourceId]/imports/[importBatchId]` | GET, POST | Conservar | Enlace de seguimiento emitido por POST imports |
+| `/api/data-os/signal/[workspaceId]/sources/[sourceId]/imports` | GET, POST | Conservar | OpenAPI L1013 |
+| `/api/data-os/signal/[workspaceId]/sources` | GET, POST | Conservar | AcquisitionPlanManager.tsx:324 |
+| `/api/data-os/signal/[workspaceId]/studies/[studyId]/promotions` | POST | Conservar | Studies.tsx · URL compuesta |
+| `/api/data-os/signal/[workspaceId]/studies/[studyId]` | GET, POST | Conservar | Studies.tsx · URL compuesta |
+| `/api/data-os/signal/[workspaceId]/studies` | GET, POST | Conservar | Studies.tsx:109 |
+| `/api/data-os/signal/[workspaceId]/study-stance` | GET, PUT | Conservar | StudyStance.tsx:24 |
+| `/api/data-os/signal/[workspaceId]/topic-discovery-review/draft` | POST | Conservar | OpenAPI L1761 |
+| `/api/data-os/signal/[workspaceId]/topic-discovery-review/exports/[kind]` | GET | Conservar | OpenAPI L1826 |
+| `/api/data-os/signal/[workspaceId]/topic-discovery-review/finalize` | POST | Conservar | OpenAPI L1809 |
+| `/api/data-os/signal/[workspaceId]/topic-discovery-review/history` | GET | Conservar | OpenAPI L1838 |
+| `/api/data-os/signal/[workspaceId]/topic-discovery-review/outliers` | GET, POST | Conservar | OpenAPI L1781 |
+| `/api/data-os/signal/[workspaceId]/topic-discovery-review/proposals/[proposalKey]` | GET | Conservar | OpenAPI L1747 |
+| `/api/data-os/signal/[workspaceId]/topic-discovery-review/proposals` | GET | Conservar | OpenAPI L1726 |
+| `/api/data-os/signal/[workspaceId]/topic-discovery-review` | GET | Conservar | OpenAPI L1714 |
+| `/api/data-os/signal/[workspaceId]/topic-discovery-review/supersede` | POST | Conservar | OpenAPI L1847 |
+| `/api/data-os/signal/[workspaceId]/topic-evaluation/candidates/[candidateKey]/commands` | POST | Conservar | OpenAPI L2704 |
+| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]/commands` | POST | Conservar | OpenAPI L2658 |
+| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]/evidence` | GET | Conservar | OpenAPI L2184 |
+| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]` | GET | Conservar | OpenAPI L2165 |
+| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]/rule-draft` | GET, POST | Conservar | OpenAPI L2307 |
+| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]/rule-draft/trial` | POST | Conservar | OpenAPI L2397 |
+| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]/rule-suggestions/[receiptId]/draft` | POST | Conservar | OpenAPI L2274 |
+| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]/rule-suggestions/execution` | GET, POST | Conservar | OpenAPI L2208 |
+| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]/rule-suggestions` | GET | Conservar | OpenAPI L2247 |
+| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates` | GET | Conservar | TopicsManager.tsx:578 |
+| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/cohorts/[runKey]` | GET, POST | Conservar | OpenAPI L2445 |
+| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/cohorts/[runKey]/trial` | POST | Conservar | OpenAPI L2589 |
+| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/evidence` | POST | Conservar | OpenAPI L2121 |
+| `/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence` | GET, POST | Conservar | OpenAPI L2096 |
+| `/api/data-os/signal/[workspaceId]/topic-evaluation` | GET, POST | Conservar | OpenAPI L2060 |
+| `/api/data-os/signal/[workspaceId]/topic-evaluation/successor` | POST | Conservar | OpenAPI L2684 |
+| `/api/data-os/signal/[workspaceId]/topics-narratives/[kind]/[termKey]/evidence` | GET | Conservar | SignalV2TopicsNarratives.tsx:499 |
+| `/api/data-os/signal/[workspaceId]/topics-narratives/[kind]/[termKey]/inspection` | GET | Conservar | SignalV2WorkspaceTopics.tsx · URL compuesta |
+| `/api/data-os/signal/[workspaceId]/topics-narratives/[kind]/[termKey]/lineage` | GET | Conservar | OpenAPI L951 |
+| `/api/data-os/signal/[workspaceId]/topics-narratives/[kind]/[termKey]` | GET | Conservar | SignalV2TopicsNarratives.tsx:298 |
+| `/api/data-os/signal/[workspaceId]/topics-narratives/consumers/evidence` | GET | Conservar | SignalConsumerEvidence.tsx:53 |
+| `/api/data-os/signal/[workspaceId]/topics-narratives/insights` | GET, POST | Conservar | SignalV2TopicsNarratives.tsx:146 |
+| `/api/data-os/signal/[workspaceId]/topics-narratives/monitoring` | GET | Conservar | SignalMentionAttributeFilters.tsx:50 |
+| `/api/data-os/signal/[workspaceId]/topics-narratives/page` | GET | Conservar | SignalFinishedStudies.tsx:149 |
+| `/api/data-os/signal/[workspaceId]/topics-narratives` | GET | Conservar | signal-workspace-module-shadow-smoke.ts:427 |
+| `/api/data-os/signal/[workspaceId]/topics/[termKey]/commands` | GET, POST | Conservar | TopicSignalControls.tsx:46 |
+| `/api/data-os/signal/[workspaceId]/topics/[termKey]/decision` | GET, POST | Conservar | DefinedInterestDecisionControls.tsx:104 |
+| `/api/data-os/signal/[workspaceId]/topics/[termKey]/defined-interest-selection` | GET, POST | Conservar | DefinedInterestSignalControls.tsx:57 |
+| `/api/data-os/signal/[workspaceId]/topics/[termKey]` | POST | Conservar | TopicsManager.tsx:274 |
+| `/api/data-os/signal/[workspaceId]/topics/analysis/incremental-quote` | GET | Conservar | WorkspaceIncrementalEditorialControls.tsx:58 |
+| `/api/data-os/signal/[workspaceId]/topics/analysis` | GET, POST | Conservar | useWorkspaceAnalysis.ts:24 |
+| `/api/data-os/signal/[workspaceId]/topics/computation` | GET, POST | Conservar | useWorkspaceTopicComputation.ts:30 |
+| `/api/data-os/signal/[workspaceId]/topics/consolidation/activation` | GET, POST | Conservar | WorkspaceTopicConsolidationActivationCard.tsx:324 |
+| `/api/data-os/signal/[workspaceId]/topics/consolidation/census` | GET | Conservar | WorkspaceTopicAtomicCensus.tsx:34 |
+| `/api/data-os/signal/[workspaceId]/topics/consolidation/edition` | POST | Conservar | WorkspaceTopicConsolidationActivationCard.tsx:426 |
+| `/api/data-os/signal/[workspaceId]/topics/consolidation/editorial/outcomes/legacy` | GET | Conservar | WorkspaceTopicLegacyEditorialOutcomes.tsx:88 |
+| `/api/data-os/signal/[workspaceId]/topics/consolidation/editorial/outcomes` | GET | Conservar | WorkspaceTopicEditorialOutcomes.tsx:102 |
+| `/api/data-os/signal/[workspaceId]/topics/consolidation/editorial/renewal` | GET, POST | Conservar | WorkspaceTopicEditorialCard.tsx:158 |
+| `/api/data-os/signal/[workspaceId]/topics/consolidation/editorial` | GET, POST | Conservar | WorkspaceTopicEditorialCard.tsx:129 |
+| `/api/data-os/signal/[workspaceId]/topics/consolidation/members` | GET | Conservar | WorkspaceTopicAtomicMembers.tsx:34 |
+| `/api/data-os/signal/[workspaceId]/topics/consolidation` | GET, POST | Conservar | WorkspaceTopicConsolidationCard.tsx:225 |
+| `/api/data-os/signal/[workspaceId]/topics/executions/[executionId]/results/[rootId]` | POST | Conservar | TopicsManager.tsx:328 |
+| `/api/data-os/signal/[workspaceId]/topics/executions/[executionId]/results` | GET | Conservar | TopicsManager.tsx:223 |
+| `/api/data-os/signal/[workspaceId]/topics/incremental-candidates` | GET | Conservar | MfpDiscoveryAdoption.tsx · URL compuesta |
+| `/api/data-os/signal/[workspaceId]/topics/preparation/quote` | GET | Retirar #675 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/data-os/signal/[workspaceId]/topics/preparation` | GET, POST | Retirar #675 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/data-os/signal/[workspaceId]/topics` | GET, POST | Conservar | MfpDiscoveryAdoption.tsx:9 |
+| `/api/data-os/signal/[workspaceId]/triggers-barriers/findings/[findingId]/evidence` | GET | Conservar | SignalV2TriggersBarriers.tsx:287 |
+| `/api/data-os/signal/[workspaceId]/triggers-barriers/findings/[findingId]` | GET | Conservar | SignalV2TriggersBarriers.tsx:208 |
+| `/api/data-os/signal/[workspaceId]/triggers-barriers` | GET | Conservar | SignalV2BrandMonitoring.tsx:887 |
+| `/api/data-os/signal/[workspaceId]/triggers-barriers/series` | GET | Conservar | OpenAPI L586 |
+| `/api/health` | GET | Conservar | Sonda de disponibilidad |
+| `/api/jobs/[id]` | GET | Conservar | SignalMonthlyDataPanel.tsx:373 |
+| `/api/onboarding/conversations/[conversationId]/actions` | POST | Conservar | OnboardingConversation.tsx · base + acción |
+| `/api/onboarding/conversations/[conversationId]/close` | POST | Conservar | OnboardingConversation.tsx · base + acción |
+| `/api/onboarding/conversations/[conversationId]/drafts` | PUT | Conservar | OnboardingConversation.tsx · base + acción |
+| `/api/onboarding/conversations/[conversationId]` | GET | Conservar | OnboardingConversation.tsx:76 |
+| `/api/onboarding/conversations` | GET, POST | Conservar | OnboardingEntry.tsx:24 |
+| `/api/organizations/[id]` | DELETE, PATCH | Conservar | TeamManager.tsx:493 |
+| `/api/organizations` | POST | Conservar | BrandEditForm.tsx:105 |
+| `/api/public/openapi.yaml` | GET | Conservar | Especificación descargable |
+| `/api/public/v1/reports/[outputId]/[[...path]]` | GET | Conservar | OpenAPI L53 |
+| `/api/public/v1/reports` | GET | Conservar | OpenAPI L35 |
+| `/api/public/v2/reports/[outputId]/[[...path]]` | GET | Conservar | Contrato v2 de informes públicos |
+| `/api/public/v2/reports` | GET | Conservar | OpenAPI L171 |
+| `/api/pulse/[outputId]/corpus` | GET | Conservar | page.tsx · URL compuesta |
+| `/api/readme/personalized-docs` | POST | Conservar | Integrador externo · public-api-readme.md |
+| `/api/signal-v2/[outputId]/monthly-insights` | GET, POST | Conservar | SignalV2BrandMonitoring.tsx:1010 |
+| `/api/signal/[outputId]/chat` | POST | Conservar | SignalCorpusChat.tsx:41 |
+| `/api/signal/[outputId]/composer` | GET, POST | Conservar | SignalLiveComposer.tsx:506 |
+| `/api/signal/[outputId]/corpus` | GET | Conservar | SignalCorpusExplorer.tsx · URL compuesta |
+| `/api/signal/[outputId]/history` | GET | Conservar | SignalHistoricalOverview.tsx:124 |
+| `/api/signal/[outputId]/monthly-analysis` | POST | Conservar | SignalMonthlyDataPanel.tsx:219 |
+| `/api/signal/[outputId]/overview` | GET | Conservar | SignalDashboardCharts.tsx · URL compuesta |
+| `/api/team/invitations/[id]` | DELETE | Conservar | TeamManager.tsx:829 |
+| `/api/team/invitations` | GET, POST | Conservar | TeamManager.tsx:662 |
+| `/api/team/users/[id]` | PATCH | Conservar | TeamManager.tsx:742 |
+| `/api/themes/[id]` | DELETE | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/api/themes` | GET, POST | Retirar #674 | Sólo el asistente retirado · sin llamada, enlace, tarea ni contrato vigente |
+| `/auth/continue/complete` | GET | Conservar | Alias de retorno externo con cookie de idioma |
+| `/auth/continue` | GET | Conservar | Destino tras el login |
+| `/auth/session/refresh` | GET | Conservar | Renovación desde los guardias de sesión |
+| `/go/brand/[id]/[[...rest]]` | GET | Conservar | Redirecciones de next.config.mjs |
+
+## Tablas para revisión posterior
+
+En las migraciones se detectaron 445 nombres en CREATE TABLE. Estos 9 no aparecen por nombre SQL ni por su equivalente camelCase en los archivos retenidos fuera del esquema. Son candidatos para contrastar con catálogo, vistas, disparadores, claves foráneas, cambios de nombre y uso por consola. La búsqueda no asegura existencia actual ni autoriza borrado. No se modifican tablas ni datos.
+
+`signal_connector_counts`, `signal_interest_decision_batch_polls_v1`, `signal_interest_decision_owner_admissions_v1`, `signal_interest_decision_provider_inventories_v1`, `signal_mention_content_revisions`, `signal_mention_text_digest_backfill_state`, `signal_semantic_context_automatic_cohort_validations`, `signal_topic_consolidation_request_keys`, `signal_topic_editorial_renewals`
+
+De esos nueve, `import-revisions-check.ts` y `signal-mentions-text-digest-postgres-check.ts` ejercitan las revisiones y el backfill en dev-corpus. Las migraciones 0175 y 0184 incluyen lógica SQL para consolidación y renovación. Las tres tablas de decisión requieren revisar las funciones de 0211, 0216 y 0220. El esquema aún declara la validación de cohortes de 0163. Prioridad para el auditor de datos: comprobar si sigue previsto escribir `signal_connector_counts` (0322), sin consumidor estático visible.
