@@ -53,6 +53,9 @@ test("API handlers reject inactive and inconsistent identities before any busine
     NOISIA_AGENT_ENABLED: "true", ANTHROPIC_WEBHOOK_SIGNING_KEY: crypto.randomUUID(),
     README_WEBHOOK_SECRET: crypto.randomUUID(), DATABASE_URL: "postgresql://localhost/unused"
   });
+  const { healthProbes } = load("../runtime/health");
+  t.mock.method(healthProbes, "database", async () => {});
+  t.mock.method(healthProbes, "heartbeat", async () => null);
   const { db, pool } = load("../db");
   let effects = 0;
   const unexpected = () => { effects++; throw new Error("unexpected side effect"); };

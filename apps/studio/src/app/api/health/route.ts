@@ -1,5 +1,4 @@
-import { NextResponse } from "next/server";
-
+import { readHealth } from "@/lib/runtime/health";
 import { assertStudioUatIdentity } from "@/lib/runtime/uat-identity";
 
 export const dynamic = "force-dynamic";
@@ -12,57 +11,35 @@ const coreRequiredEnv = [
   "KINDE_ISSUER_URL",
   "KINDE_SITE_URL",
   "KINDE_POST_LOGIN_REDIRECT_URL",
-  "KINDE_POST_LOGOUT_REDIRECT_URL"
+  "KINDE_POST_LOGOUT_REDIRECT_URL",
 ];
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const deep = url.searchParams.get("deep") === "1";
-  const missingEnv = coreRequiredEnv.filter((key) => !process.env[key]);
-  const missingCapabilities = ["ANTHROPIC_API_KEY"].filter((key) => !process.env[key]);
-
-  const checks: Record<string, "ok" | "missing" | "skipped" | "error"> = {
-    app: "ok",
-    env: missingEnv.length ? "missing" : "ok",
-    database: "skipped",
-    llm_provider: missingCapabilities.length ? "missing" : "ok",
-    uat_identity: "skipped"
-  };
-
-  if (deep) {
-    try {
-      assertStudioUatIdentity();
-      checks.uat_identity = "ok";
-    } catch {
-      checks.uat_identity = "error";
-    }
+  const configured = coreRequiredEnv.every((key) => process.env[key]?.trim());
+  let identity = true;
+  try {
+    assertStudioUatIdentity();
+  } catch {
+    identity = false;
   }
-
-  if (deep && !missingEnv.includes("DATABASE_URL")) {
-    try {
-      const { pool } = await import("@/lib/db");
-      await pool.query("select 1");
-      checks.database = "ok";
-    } catch {
-      checks.database = "error";
-    }
-  }
-
-  const ok = !deep || (
-    missingEnv.length === 0
-    && checks.database === "ok"
-    && checks.uat_identity === "ok"
-  );
-
-  return NextResponse.json(
+  const dependencies = await readHealth();
+  const ready = configured && identity && Object.values(dependencies).every((value) => value === "ok");
+  const readiness = ready ? "ok" : "degraded";
+  // Railway's restart probe and the isolated container only ask if HTTP runs.
+  // The external dependency monitor uses ?deep=1 and receives HTTP 503 on failure.
+  return Response.json(
     {
-      status: ok ? "ok" : "degraded",
-      timestamp: new Date().toISOString(),
-      runtimeProfile: process.env.NOISIA_RUNTIME_PROFILE?.trim() || "default",
-      checks,
-      missingEnv,
-      missingCapabilities
+      status: deep ? readiness : "ok",
+      readiness,
+      checks: {
+        app: "ok",
+        env: configured ? "ok" : "missing",
+        uat_identity: identity ? "ok" : "error",
+        ...dependencies,
+      },
     },
-    { status: ok ? 200 : 503 }
+    { status: deep && !ready ? 503 : 200, headers: { "Cache-Control": "no-store" } },
   );
 }
