@@ -144,13 +144,16 @@ export async function createPlatform(book, client = book.real ? managedClient() 
   }
   return {
     async judge(row, key, packet) {
-      return verdict(
-        await message(row, key, judgeRequest(packet), {
+      // A truncated generation was delivered and has its own cost. Retry
+      // only the missing vote once, with a new reservation, never the session.
+      for (let attempt = 0; ; attempt++) {
+        const response = await message(row, key, judgeRequest(packet), {
           notas: [2, 2, 2, 2, 2],
           critico: false,
           motivo: "Respuesta simulada de control. Sin evaluación lingüística.",
-        }),
-      );
+        });
+        if (response.stop_reason !== "max_tokens" || attempt > 0) return verdict(response);
+      }
     },
     contract(profile) {
       return contracts[profile];

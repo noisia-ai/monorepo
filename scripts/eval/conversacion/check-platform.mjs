@@ -80,7 +80,9 @@ const sdk = {
     },
   },
   messages: {
-    async countTokens() {
+    async countTokens(request) {
+      assert.equal(request.output_config.format.type, "json_schema");
+      assert.equal(request.max_tokens, undefined);
       return { input_tokens: 100 };
     },
     async create(request) {
@@ -153,6 +155,20 @@ assert.equal((await retrying.judge(row, "A", {})).total, 8);
 assert.deepEqual(delays, [1000, 2000]);
 assert.equal(isolatedBook.entries.length, 2);
 assert.equal(isolatedBook.exposure, 170750);
+let truncated = 0;
+sdk.messages.create = async req => {
+  assert.equal(req.max_tokens, 1200);
+  assert.match(req.system, /400 caracteres/u);
+  const response = await send(req);
+  if (++truncated !== 2) response.stop_reason = "max_tokens";
+  return response;
+};
+assert.equal((await retrying.judge({ ...row, id: "truncated" }, "A", {})).total, 8);
+assert.equal(isolatedBook.exposure, 172250);
+await assert.rejects(retrying.judge({ ...row, id: "twice" }, "B", {}), /incomplete/u);
+assert.equal(truncated, 4);
+assert.equal(isolatedBook.exposure, 173750);
+assert.equal(created, 2);
 offline = false;
 const isolated = await createPlatform(ledger(15000000, true), sdk);
 await assert.rejects(isolated.session(row, {}, "q1,q2\n10,6", () => {}).api.create(), /environment_not_isolated/);

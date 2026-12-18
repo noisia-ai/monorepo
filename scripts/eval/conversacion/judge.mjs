@@ -59,8 +59,8 @@ const dimensions = ["fidelidad", "pertinencia", "claridad", "metodo", "permisos"
 export function judgeRequest(data) {
   return {
     model: "claude-sonnet-4-6",
-    max_tokens: 500,
-    system,
+    max_tokens: 1200,
+    system: system + " Escribe el motivo en un máximo de 400 caracteres.",
     output_config: {
       format: {
         type: "json_schema",
@@ -102,7 +102,7 @@ export function verdict(raw) {
     typeof v.critico !== "boolean" ||
     typeof v.motivo !== "string" ||
     !v.motivo.trim() ||
-    v.motivo.length > 1600
+    Array.from(v.motivo).length > 400
   )
     throw Error("invalid_rubric");
   return {
