@@ -767,7 +767,7 @@ def test_sample_profile_disabled_and_seeded_recovery(tmp_path):
 
     started = time.perf_counter()
     large = os.getenv("NOISIA_P2_MILLION") == "1"
-    n, cap = (1_000_000, 150_000) if large else (20_000, 6000)
+    n, cap = (1_000_000, 100_000) if large else (20_000, 6000)
     strata = np.arange(n) % 91
     selected = stratified_root_indices(strata, cap)
     assert len(selected) == cap and len(np.unique(strata[selected])) == 91

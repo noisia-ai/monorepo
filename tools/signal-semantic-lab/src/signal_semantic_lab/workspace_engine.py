@@ -613,7 +613,7 @@ def stratified_root_indices(strata: np.ndarray, cap: int = 150_000) -> np.ndarra
 
 def sampled_root_profile(strata: np.ndarray, read_vectors: Any, read_texts: Any,
                          guides: list[dict[str, Any]], seeds: np.ndarray, directory: Path,
-                         *, enabled: bool = False, cap: int = 150_000) -> tuple[np.ndarray, dict]:
+                         *, enabled: bool = False, cap: int = 100_000) -> tuple[np.ndarray, dict]:
     """Experimental lab only. Never an automatic fallback from a full fit.
 
     Readers use ordinal indices into the same frozen root population. Vectors
@@ -637,11 +637,19 @@ def sampled_root_profile(strata: np.ndarray, read_vectors: Any, read_texts: Any,
     for start in range(0, len(indices), 2048):
         sample[start:start + 2048] = block(indices[start:start + 2048])
     guided, hints, _, _ = _guide_matrix(sample, guides, seeds, directory / "sample-guided.npy")
+    del sample  # Do not keep two dense matrices through UMAP.
     texts = read_texts(indices)
     if len(texts) != len(indices):
         _fail("sample_population_invalid")
-    labels, _, terms = _fit(texts, guided, mass_labeling_terms_config(len(indices)),
+    config = mass_labeling_terms_config(len(indices))
+    # A population group at the 0.1% boundary can have fewer than its
+    # expected members in the sample. Allow three binomial standard deviations
+    # for discovery, retaining the absolute 40-root density floor.
+    expected = len(indices) * .001
+    config["hdbscan_min_cluster_size"] = max(40, int(expected - 3 * np.sqrt(expected * .999)))
+    labels, _, terms = _fit(texts, guided, config,
                             hints, directory / "sample-model.joblib")
+    del guided, hints, texts
     groups = np.unique(labels[labels >= 0])
     if not len(groups):
         _fail("sample_groups_empty")
@@ -649,7 +657,7 @@ def sampled_root_profile(strata: np.ndarray, read_vectors: Any, read_texts: Any,
     for start in range(0, len(indices), 2048):
         part = labels[start:start + 2048]
         valid = part >= 0
-        np.add.at(sums, part[valid], sample[start:start + 2048][valid])
+        np.add.at(sums, part[valid], block(indices[start:start + 2048])[valid])
     if np.any(np.linalg.norm(sums[groups], axis=1) < 1e-12):
         _fail("sample_centroid_invalid")
     centers = _unit(sums[groups]).astype(np.float32)
