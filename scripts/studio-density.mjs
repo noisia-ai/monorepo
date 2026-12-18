@@ -65,6 +65,9 @@ export function densityChecks({browser,appBundle,studio,output,origin,css,measur
           const show=main.getByRole("button",{name:"Ver consulta",exact:true});
           if(phone)await show.tap();else await show.click();
           const text=main.getByText("entrega AND horario",{exact:true});
+          await text.waitFor({state:"attached"});
+          assert.ok(!await text.isVisible());
+          await text.locator("xpath=ancestor::details[1]/summary").click();
           await text.waitFor();
           assert.equal(await text.evaluate(e=>!!e.closest(".ui-reading-list > aside")),width>=2560);
         }
