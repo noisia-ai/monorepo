@@ -76,7 +76,7 @@ function inputSchema(def:ReturnType<typeof list>[number]){
     Object.assign(properties.campo!,{description:"Un solo faltante. No lo combines con huecos."});
   }
   if(properties && def.name==="marca.proponer_valores")
-    Object.assign(properties.cambios!,{description:"Usa directamente para la ficha después de guardar las fuentes. countries es una lista ISO. "+proposalFields.map(f=>f.key+"="+f.kind).join(", ")});
+    Object.assign(properties.cambios!,{description:"Usa directamente para la ficha. Un valor que viene de la web lleva antes su fuente guardada. Un valor que la persona escribió en la conversación no necesita fuente ni cita: proponlo tal cual. countries es una lista ISO. "+proposalFields.map(f=>f.key+"="+f.kind).join(", ")});
   return {...schema,type:"object" as const};
 }
 export function onboardingTools(actor: Actor): CustomTool[] {
