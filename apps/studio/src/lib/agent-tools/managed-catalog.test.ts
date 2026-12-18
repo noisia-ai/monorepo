@@ -184,6 +184,20 @@ test("onboarding accepts a literal location with ISO and five grounded proposals
  assert.equal((bad.data as {codigo:string}).codigo,"entrada_preparada_distinta");
  assert.doesNotMatch(JSON.stringify(bad),/Guadalajara|Ejemplo|usd|1000/iu);
 });
+test("the whole brief and all its gaps each take one call", async () => {
+  const { run, ctx, memory } = fixture();
+  // No section: answers of two sections are written together.
+  const written = await run("brief.escribir_seccion", { respuestas: { company: "Example", competitors: ["A", "B"] }, base: 1, brief: "Brief", origen: "agente" });
+  assert.equal(written.error, undefined);
+  assert.deepEqual([ctx.draft.sheet["brief.company"]?.value, ctx.draft.sheet["brief.competitors"]?.value], ["Example", "A; B"]);
+  const unknown = (await run("brief.escribir_seccion", { respuestas: { no_such_field: "x" }, base: ctx.draft.revision, brief: "Brief", origen: "agente" })).data as { codigo: string };
+  assert.equal(unknown.codigo, "campo_no_admitido");
+  const base = ctx.draft.revision;
+  const gaps = await run("brief.marcar_hueco", { brief: "Brief", base, huecos: [{ campo: "industry", motivo: "ausente" }, { campo: "markets", motivo: "sin_soporte" }] });
+  assert.equal(gaps.error, undefined);
+  assert.deepEqual(memory.gaps, { "brief.industry": "ausente", "brief.markets": "sin_soporte" });
+  assert.equal(ctx.draft.revision, base + 1);
+});
 test("brief lists and selections follow the active section, with repairable failures",async()=>{
  const {run,ctx}=fixture();
  const write=(respuestas:unknown)=>run("brief.escribir_seccion",{seccion:"scope",respuestas,base:1,brief:"Brief",origen:"agente"});

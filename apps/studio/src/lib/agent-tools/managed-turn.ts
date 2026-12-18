@@ -65,6 +65,10 @@ type Journal = {
   lastCents?: string | null;
   receipts: Record<string, string | null>;
 };
+/** Calls an agent may run in one turn, and how many more are refused before the turn is stopped. */
+export const TOOL_CALLS = 32, REFUSED_CALLS = 8;
+const TOOL_LIMIT_MESSAGE = "Este turno ya usó todas sus llamadas a herramientas y esta no se ejecutó. No llames más herramientas: "
+  + "escribe ahora tu cierre para la persona, con lo que sí quedó guardado y lo que falta.";
 export function turnReceipt(start?: string | null, end?: string | null) {
   if (!start || !end || !/^\d+$/u.test(start) || !/^\d+$/u.test(end)) return;
   const amount = (Number(end) - Number(start)) * 10000;
@@ -352,7 +356,17 @@ export async function managedTurn(args: Args): Promise<Finish> {
       if (!pending.has(ref)) await dispatch(event, old);
       return;
     }
-    if (++current.calls > 32) throw Error("tool_limit");
+    if (++current.calls > TOOL_CALLS) {
+      // The turn used its calls. A further one is refused without running, so the agent is told and can still close
+      // in words: a turn never ends mute. An agent that keeps asking anyway is stopped.
+      if (current.calls > TOOL_CALLS + REFUSED_CALLS) throw Error("tool_limit");
+      const refused: Entry = (journal.events[ref] = { fingerprint, result: event.native
+        ? { data: null, permission: "deny" }
+        : { error: true, data: { codigo: "tool_limit", mensaje: TOOL_LIMIT_MESSAGE } } });
+      await save();
+      await dispatch(event, refused);
+      return;
+    }
     if (event.thread) {
       if (current.delegate && current.delegate !== event.thread) throw Error("delegate_limit");
       current.delegate = event.thread;
