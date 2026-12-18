@@ -44,6 +44,10 @@ function resolveQueueName(baseName: string) {
   return runtimeEnv && runtimeEnv !== "development" ? baseName : `${baseName}-local`;
 }
 
+export function queryWorkerHeartbeatKey() {
+  return `noisia:worker-alive:${resolveQueueName(QUERY_ENGINE_QUEUE_NAME)}`;
+}
+
 // Mirrors the heartbeat key written by the worker (services/workers). Returns
 // true when a worker has recently checked in. On any Redis error we fail open
 // (return true) so a transient blip never blocks an otherwise working flow.
@@ -52,7 +56,7 @@ export async function isQueryEngineWorkerAlive(): Promise<boolean> {
     if (!globalThis.noisiaQueryEngineRedis) {
       globalThis.noisiaQueryEngineRedis = getRedisConnection();
     }
-    const key = `noisia:worker-alive:${resolveQueueName(QUERY_ENGINE_QUEUE_NAME)}`;
+    const key = queryWorkerHeartbeatKey();
     const value = await globalThis.noisiaQueryEngineRedis.get(key);
     return value !== null;
   } catch {
