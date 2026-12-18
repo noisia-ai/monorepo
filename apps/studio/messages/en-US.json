@@ -32,7 +32,8 @@
     "version": "Version {version}",
     "pages": "{count} pages",
     "files": "Recent files",
-    "drop": "Drop one CSV here or select a file",
+    "drop": "Drop a .csv or .csv.gz here or select a file",
+    "invalidGzip": "Check that this is a gzip-compressed CSV no larger than 2 GB after decompression.",
     "states": {
       "empty": "No search",
       "ready": "Search ready",

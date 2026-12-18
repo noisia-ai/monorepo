@@ -1,4 +1,5 @@
 "use client";
+import {inspectGzipCsv} from "@noisia/query-engine/src/workspace-csv";
 import {ConnectorStatus,type Slot as Capture} from "./ConnectorStatus";
 import {UiTable} from "../ui/UiTable";
 import {UiLinkButton} from "../ui/UiButton";
@@ -768,11 +769,19 @@ export function AcquisitionPlanManager({
     setMonitorImportId(null);
     const key=crypto.randomUUID();
     try {
+      const compressed=/\.csv\.gz$/iu.test(file.name);
+      if(compressed){
+        try{await inspectGzipCsv(file,()=>uploadCancelled.current || revoked.current);}
+        catch{
+          if(!uploadCancelled.current && !revoked.current){setError(spaces("invalidGzip"));return;}
+        }
+        if(uploadCancelled.current || revoked.current)throw new DOMException("Upload aborted","AbortError");
+      }
       const created=await postJson<ImportCreatePayload>(
         `/api/data-os/signal/${workspaceId}/acquisition-plan/imports`,{
           source_key:sourceKey,slot_key:slot.slotKey,query_evidence:queryEvidence,
           period:{start,end,timezone:fileTimezone},file_name:file.name,file_size_bytes:file.size,
-          content_type:file.type||"text/csv",supersedes_import_key:null,
+          content_type:compressed?"application/gzip":file.type||"text/csv",supersedes_import_key:null,
           content_revision_mode:form.get("content_revision_mode") === "revise_existing" ? "revise_existing" : "append_only"
         },key
       );
@@ -2423,7 +2432,7 @@ export function ImportForm({
         event.preventDefault();
         const input=event.currentTarget.querySelector<HTMLInputElement>('input[type="file"]');
         const files=event.dataTransfer.files;
-        if(!input||input.disabled||busy||files.length!==1||!files[0]?.name.toLowerCase().endsWith(".csv"))return;
+        if(!input||input.disabled||busy||files.length!==1||!/\.csv(?:\.gz)?$/iu.test(files[0]?.name??""))return;
         input.files=files;
         input.dispatchEvent(new Event("change",{bubbles:true}));
       }}
@@ -2527,7 +2536,7 @@ export function ImportForm({
         <UiLabeledInput
           label={t("fields.file")}
           hint={spaces("drop")+" · "+t(simple ? "manualImport.fileHelp" : "fields.fileHelp")}
-          accept=".csv,text/csv"
+          accept=".csv,.csv.gz,text/csv,application/gzip,application/x-gzip"
           disabled={!readyForImport}
           name="file"
           required

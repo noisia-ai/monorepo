@@ -1,3 +1,4 @@
+import {CSV_BYTES,csvMediaType} from "@noisia/query-engine/src/workspace-csv";
 import type { SignalBrandPolicyQueryable } from "./signal-governed-brand-policy";
 import {signalWorkspaceFeatureEnabledV1} from "@noisia/db";
 import { assertWorkspaceImportAuthorityV1 } from "./workspace-import-authority";
@@ -913,14 +914,13 @@ function legacyScope(scope: string) {
 }
 
 function validateFile(fileName: string,size: number,contentType: string) {
-  if (!fileName.trim().toLowerCase().endsWith(".csv")) {
+  if (!/\.csv(?:\.gz)?$/iu.test(fileName.trim())) {
     throw new WorkspaceAsyncImportError("csv_required",422);
   }
-  if (!Number.isSafeInteger(size) || size<=0 || size>2_000_000_000) {
+  if (!Number.isSafeInteger(size) || size<=0 || size>CSV_BYTES) {
     throw new WorkspaceAsyncImportError("file_size_invalid",422);
   }
-  if (contentType && !["text/csv","application/csv","application/vnd.ms-excel","application/octet-stream"]
-    .includes(contentType.toLowerCase())) {
+  if (contentType && !csvMediaType(fileName.trim(),contentType)) {
     throw new WorkspaceAsyncImportError("content_type_invalid",422);
   }
 }

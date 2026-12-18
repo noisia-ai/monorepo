@@ -1,3 +1,4 @@
+import {uploadedCsv} from "./workspace-gzip";
 import { connectorObject } from "@noisia/db";
 import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
@@ -51,6 +52,7 @@ export async function ingestMentionsCsvJob(job: Job<IngestMentionsCsvJobData>) {
     ingestion_phase: string;
     storage_bucket: string | null;
     storage_object_key: string | null;
+    source_file_name:string|null;
     expected_file_size_bytes: string | number | null;
     storage_part_count: number | null;
     storage_part_size_bytes: string | number | null;
@@ -67,7 +69,7 @@ export async function ingestMentionsCsvJob(job: Job<IngestMentionsCsvJobData>) {
     `
       SELECT workspace_id, data_source_id, study_corpus_id,
         status, record_count, included_count, excluded_count, duplicate_count,
-        ingestion_phase,storage_bucket,storage_object_key,expected_file_size_bytes,
+        ingestion_phase,storage_bucket,storage_object_key,source_file_name,expected_file_size_bytes,
         storage_part_count,storage_part_size_bytes,processed_bytes,worker_job_id,
         supersedes_import_batch_id,content_revision_mode,storage_source_import_batch_id,storage_content_hash,
         connector_run_id,capture_timezone,processing_metrics
@@ -243,6 +245,7 @@ async function ingestWorkspaceAsyncImportJob(
     status: string;record_count: number | null;included_count: number | null;
     excluded_count: number | null;duplicate_count: number | null;
     ingestion_phase: string;storage_bucket: string | null;storage_object_key: string | null;
+    source_file_name:string|null;
     expected_file_size_bytes: string | number | null;processed_bytes: string | number;
     storage_part_count: number | null;storage_part_size_bytes: string | number | null;
     worker_job_id: string | null;
@@ -280,13 +283,16 @@ async function ingestWorkspaceAsyncImportJob(
     const verificationStartedAt=performance.now();
     const openConnector=()=>connectorObject(pool,job.data.importBatchId,existing.workspace_id,existing.data_source_id);
     const stored=existing.connector_run_id?await openConnector():null;
-    const verified=await inspectSentioneCsvStream({ sourceTimezone: existing.capture_timezone,connectorFormat:stored?.format,
-      stream: stored?.stream ?? openWorkspaceImportObjects({
-        bucket: job.data.storageBucket ?? existing.storage_bucket,
-        objectPrefix: job.data.storageObjectKey ?? existing.storage_object_key,
-        partCount: job.data.storagePartCount ?? existing.storage_part_count
-      })
-    });
+    const open=(stream?:ReadableStream<Uint8Array>)=>uploadedCsv(stream??openWorkspaceImportObjects({
+      bucket: job.data.storageBucket ?? existing.storage_bucket,
+      objectPrefix: job.data.storageObjectKey ?? existing.storage_object_key,
+      partCount: job.data.storagePartCount ?? existing.storage_part_count
+    }),stored?null:existing.source_file_name);
+    const first=open(stored?.stream);
+    const inspected=await inspectSentioneCsvStream({sourceTimezone:existing.capture_timezone,
+      connectorFormat:stored?.format,stream:first.stream});
+    const verified={...inspected,fileHash:first.digest?.()??inspected.fileHash,
+      sizeBytes:first.storedBytes?.()??inspected.sizeBytes};
     const expectedBytes = Number(existing.expected_file_size_bytes ?? 0);
     if (verified.sizeBytes !== expectedBytes) throw new Error("Workspace import storage verification size mismatch.");
     if (existing.storage_source_import_batch_id) {
@@ -308,12 +314,9 @@ async function ingestWorkspaceAsyncImportJob(
     // The full verification read validates dates before any canonical writes. A
     // late invalid row must not leave old timestamps behind for a corrected upload.
     if (verified.validationError) throw verified.validationError;
-    const stream = stored?(await openConnector()).stream:openWorkspaceImportObjects({
-      bucket: job.data.storageBucket ?? existing.storage_bucket,
-      objectPrefix: job.data.storageObjectKey ?? existing.storage_object_key,
-      partCount: job.data.storagePartCount ?? existing.storage_part_count
-    });
-    const { stats,fileHash,metrics } = await ingestSentioneCsvStream({
+    const second=open(stored?(await openConnector()).stream:undefined);
+    let parsedBytes=0;
+    const { stats,fileHash:parsedHash,metrics } = await ingestSentioneCsvStream({
       ...ingestion,
       connectorFormat:stored?.format,
       importBatchId: job.data.importBatchId,
@@ -322,9 +325,11 @@ async function ingestWorkspaceAsyncImportJob(
       sourceFileName: job.data.sourceFileName,
       sourceTimezone: existing.capture_timezone,
       entityLabel: job.data.entityLabel ?? null,
-      stream,
+      stream:second.stream,
       tuning: { insertConcurrency: 1 },
-      onProgress: async (progress,processedBytes) => {
+      onProgress: async (progress,bytes) => {
+        parsedBytes=bytes;
+        const processedBytes=second.storedBytes?.()??bytes;
         lastRecords = progress.record_count;
         lastBytes = processedBytes;
         if (job.data.testFailAfterRecords
@@ -345,7 +350,9 @@ async function ingestWorkspaceAsyncImportJob(
       }
     });
     parserMetrics=metrics;
-    if (fileHash !== verified.fileHash || lastBytes !== verified.sizeBytes) {
+    const fileHash=second.digest?.()??parsedHash;
+    if (fileHash !== verified.fileHash || lastBytes !== verified.sizeBytes ||
+        parsedHash!==inspected.fileHash || parsedBytes!==inspected.sizeBytes) {
       throw new Error("Workspace import storage changed during ingestion.");
     }
     if(stored) await (await openConnector()).stream.cancel();

@@ -21,6 +21,7 @@ for (const locale of ["es-MX", "en-US"]) {
     { locale, messages, timeZone: "UTC" } as ComponentProps<typeof NextIntlClientProvider>, createElement(Fixture, props)));
   test(`${locale}: import-only client can supply a file and its scope without an internal query command`, () => {
     const html = render({ canRegisterQuery: false });
+    assert.ok(html.includes(".csv.gz"));
     assert.ok(!html.includes(messages.AdminWorkspace.data.acquisition.queryEvidence.registerExecuted));
     for (const name of ["file", "source_key", "period_start", "period_end", "timezone", "query_evidence_class"])
       assert.ok(html.includes(`name="${name}"`), name);
@@ -84,3 +85,15 @@ for (const locale of ["es-MX", "en-US"]) {
     }
   });
 }
+
+test("the picker verifies gzip contents before creating an import",async()=>{
+  const {gzipSync}=await import("node:zlib");
+  const {inspectGzipCsv,csvMediaType}=await import("@noisia/query-engine/src/workspace-csv");
+  assert.equal(csvMediaType("batch.csv.gz","application/gzip"),true);
+  assert.equal(csvMediaType("batch.csv","application/gzip"),false);
+  assert.equal(csvMediaType("batch.gz","application/gzip"),false);
+  const compressed=new Blob([gzipSync("a,b")]);
+  await inspectGzipCsv(compressed,()=>false);
+  await assert.rejects(inspectGzipCsv(compressed,()=>true));
+  await assert.rejects(inspectGzipCsv(new Blob(["a,b"]),()=>false));
+});
