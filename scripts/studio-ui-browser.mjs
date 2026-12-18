@@ -718,6 +718,11 @@ processChecks({browser,origin,studio,css,output},{
     }
     assert.doesNotMatch(await main.innerText(),/USD|2\.25|0\.25/);
     if(width>=1280){
+      const frame=await main.locator("[data-ui-page]").boundingBox();
+      const heading=await main.locator(".ui-page").boundingBox();
+      const summary=await main.locator(".ui-review-side").boundingBox();
+      assert.equal(frame.width,heading.width);
+      assert.ok(Math.abs(heading.x+heading.width-summary.x-summary.width)<1);
       assert.ok((await main.locator(".ui-review-body").boundingBox()).width<=720);
       assert.equal((await main.locator(".ui-review-side").boundingBox()).width,320);
     }

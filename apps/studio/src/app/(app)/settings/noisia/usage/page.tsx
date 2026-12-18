@@ -18,7 +18,7 @@ export default async function UsagePage({searchParams}:{searchParams:Promise<{pa
   const t=await getTranslations("AccountFeatures");
   const format=new Intl.NumberFormat(await getLocale(),{style:"currency",currency:"USD",maximumFractionDigits:6});
   const money=(cents:string|null)=>cents===null?"—":format.format(Number(cents)/100);
-  return <UiPage title={t("usage")} actions={<UiLinkButton href="/settings/noisia">{t("title")}</UiLinkButton>}>
+  return <UiPage measure="settings" title={t("usage")} actions={<UiLinkButton href="/settings/noisia">{t("title")}</UiLinkButton>}>
     <UiSheet>
       <UiSection title={t("byBrand")} description={t("usageBasis")}>
         <UiTable label={t("byBrand")} columns={["organization","brand","function","total","paused","pending"].map((key,i)=>({label:i?t(key):t("month")+" · "+t(key),numeric:i>=3}))}
