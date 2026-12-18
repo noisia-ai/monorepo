@@ -9,9 +9,9 @@
     "./agents/alta.md": {
       "kind": "agent",
       "id": "agent_01EADdP9eMj1X8MZ576wmUUE",
-      "version": "3",
-      "hash": "b5af1f1f2d90168f121b2885cfdb5b9d",
-      "stamp": "3"
+      "version": "4",
+      "hash": "af5986e02b4f4d95782253e0387a4a50",
+      "stamp": "4"
     },
     "./agents/analista.md": {
       "kind": "agent",
