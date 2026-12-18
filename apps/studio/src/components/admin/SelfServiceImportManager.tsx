@@ -11,6 +11,7 @@ import { UiField, UiTextInput } from "../ui/UiField";
 import { draftSourceName } from "@/lib/data-os/draft-source-name";
 import type { WorkspaceManualImportSetupV1 } from "@/lib/data-os/workspace-manual-import-setup";
 
+import {revokeUploads} from "@/lib/data-os/workspace-upload-session";
 import { AcquisitionPlanManager } from "@/components/admin/AcquisitionPlanManager";
 
 type Setup = WorkspaceManualImportSetupV1;
@@ -40,6 +41,7 @@ function ScopedImportManager({
   timezone,
   topicsHref,
   surface,
+  requestScope,
   canProcess = true,
   onAccessDenied,
 }: Props) {
@@ -66,6 +68,7 @@ function ScopedImportManager({
   const clearAccess = useCallback(() => {
     epoch.current++;
     denied.current = true;
+    if(requestScope)revokeUploads(workspaceId+":"+requestScope);
     reader.current?.abort();
     writer.current?.abort();
     setSetup(null);
@@ -76,7 +79,7 @@ function ScopedImportManager({
     setLoading(false);
     setError(t("errors.forbidden"));
     accessCallback.current?.();
-  }, [t]);
+  }, [t,workspaceId,requestScope]);
   const configured = setup?.configured ?? false;
   const hasPreparedSource = Boolean(setup?.sources.length);
   const endpoint = `/api/data-os/signal/${workspaceId}/imports/setup`;
@@ -325,6 +328,7 @@ function ScopedImportManager({
           <AcquisitionPlanManager
             surface={surface}
             brandName={brandName} processingHref={processingHref}
+            requestScope={requestScope}
             canProcess={canProcess}
             onAccessDenied={clearAccess}
             configurationRequest={configurationRequest}
