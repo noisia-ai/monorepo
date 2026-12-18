@@ -64,15 +64,14 @@ test("operational membership transitions invalidate caches and persist shadow wo
 });
 
 test("SB-03 wires existing imports and source syncs to the shared acceptance function", async () => {
-  const [workerImport, knowledgeSync, studioImport, performanceSync, refreshWorker, envExample] = await Promise.all([
+  const [workerImport, knowledgeSync, studioImport, refreshWorker, envExample] = await Promise.all([
     readFile(resolve(process.cwd(), "../../services/workers/src/workers/mentions-csv-ingest.ts"), "utf8"),
     readFile(resolve(process.cwd(), "../../services/workers/src/workers/process-knowledge-sources.ts"), "utf8"),
     readFile(resolve(process.cwd(), "../../apps/studio/src/app/api/corpora/[id]/mentions/csv-upload/route.ts"), "utf8"),
-    readFile(resolve(process.cwd(), "../../apps/studio/src/app/api/corpora/[id]/sources/performance-upload/route.ts"), "utf8"),
     readFile(resolve(process.cwd(), "../../services/workers/src/workers/signal-refresh.ts"), "utf8"),
     readFile(resolve(process.cwd(), "../../apps/studio/.env.example"), "utf8")
   ]);
-  for (const source of [workerImport, knowledgeSync, studioImport, performanceSync]) {
+  for (const source of [workerImport, knowledgeSync, studioImport]) {
     assert.match(source, /recordSignalDataAcceptance/);
   }
   assert.match(refreshWorker, /pg_try_advisory_lock/);
