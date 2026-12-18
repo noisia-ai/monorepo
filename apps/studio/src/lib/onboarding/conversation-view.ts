@@ -27,6 +27,7 @@ export type OnboardingView = {
   /** The last event folded: the page asks for what came after it. */
   last_seq: number;
   /** The last change of the sheet each source made, so that what the agent changed since a person last looked can be marked. */
+  observed?: Record<number, string>;
   sheet_changes: Array<{ seq: number; source: string; applied: string[]; kept: string[] }>;
 };
 
@@ -46,7 +47,7 @@ export const emptyOnboardingView = (): OnboardingView => ({ items: [], last_seq:
  * an event of a kind this page does not know is skipped too, and the rest is still drawn.
  */
 export function foldOnboardingEvents(view: OnboardingView, events: readonly BrandOnboardingEventV1[]): OnboardingView {
-  const items = [...view.items], sheet_changes = [...view.sheet_changes];
+  const items = [...view.items], sheet_changes = [...view.sheet_changes], observed = { ...view.observed };
   let last_seq = view.last_seq;
   const replace = (index: number, item: OnboardingItem) => { items[index] = item; };
   for (const event of [...events].sort((a, b) => a.seq - b.seq)) {
@@ -86,10 +87,11 @@ export function foldOnboardingEvents(view: OnboardingView, events: readonly Bran
     } else if (event.kind === "sheet") {
       const kept = Array.isArray(payload.skipped) ? payload.skipped.flatMap(item => item && typeof item === "object" && (item as { reason?: unknown }).reason === "person_value_kept"
         && typeof (item as { key?: unknown }).key === "string" ? [(item as { key: string }).key] : []) : [];
+      observed[event.seq] = event.created_at;
       sheet_changes.push({ seq: event.seq, source: text(payload.source) ?? "agent", applied: strings(payload.applied), kept });
     }
   }
-  return { items, last_seq, sheet_changes };
+  return { items, last_seq, sheet_changes, observed };
 }
 
 /** The forms a person has not sent yet, oldest first. */

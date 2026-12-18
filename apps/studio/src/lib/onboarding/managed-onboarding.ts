@@ -100,7 +100,10 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string,
           async persist(before, next, eventKey, sources) {
             const changes = Object.entries(next.sheet).flatMap(([field, entry]) =>
               entry.source === "agent" && digest(entry) !== digest(before.sheet[field] ?? null)
-                ? [{ key: field, value: entry.value, evidence: sources[field] ? { url: sources[field] } : undefined }] : []);
+                ? [{ key: field, value: entry.value, evidence: sources[field] ? {
+                  url: sources[field],
+                  title: Object.values(memory.sources ?? {}).find(item => item.url === sources[field])?.title.trim().slice(0, 240) || undefined
+                } : undefined }] : []);
             const events: BrandOnboardingEventInputV1[] = [];
             if (next.form?.length && !view.items.some(i => i.type === "form" && i.state === "pending")) {
               const fields = next.form.filter(f => ONBOARDING_BRAND_FIELDS.some(b => b.key === f && f !== "slug"));

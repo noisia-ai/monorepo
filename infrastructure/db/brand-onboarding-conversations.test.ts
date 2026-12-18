@@ -44,8 +44,9 @@ test("what a person wrote on the sheet is never replaced by a proposal, and a pe
 });
 
 test("a proposal that says what the sheet already says changes nothing", () => {
-  const sheet = applyBrandOnboardingSheetChangesV1({}, "research", [{ key: "competitors", value: ["One", "Two"], evidence: { url: "https://example.test/a" } }], 2).sheet;
-  const same = applyBrandOnboardingSheetChangesV1(sheet, "research", [{ key: "competitors", value: ["One", "Two"], evidence: { url: "https://example.test/a" } }], 6);
+  const sheet = applyBrandOnboardingSheetChangesV1({}, "research", [{ key: "competitors", value: ["One", "Two"], evidence: { url: "https://example.test/a", title: "Catalogue" } }], 2).sheet;
+  assert.equal(sheet.competitors?.evidence?.title, "Catalogue");
+  const same = applyBrandOnboardingSheetChangesV1(sheet, "research", [{ key: "competitors", value: ["One", "Two"], evidence: { url: "https://example.test/a", title: "Catalogue" } }], 6);
   assert.deepEqual([same.applied, same.skipped], [[], [{ key: "competitors", reason: "unchanged" }]]);
   assert.equal(same.sheet.competitors!.seq, 2, "it keeps the event that first recorded it");
   // Another source, another value or other evidence is a change.

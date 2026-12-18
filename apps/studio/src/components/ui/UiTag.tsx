@@ -11,13 +11,14 @@ export type UiTone = "neutral" | "finding" | "barrier" | "positive" | "warning";
  * A state, or where a value came from. With `evidence` (the quote or the address behind the value) it opens with a
  * tap and shows it underneath: a finger has no hover, so nothing is left in a tooltip.
  */
-export function UiTag({ children, tone = "neutral", evidence }: { children: ReactNode; tone?: UiTone; evidence?: string | null }) {
+export function UiTag({ children, tone = "neutral", evidence }: { children: ReactNode; tone?: UiTone; evidence?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const look = `ui-tag${tone === "neutral" ? "" : ` ui-tag--${tone}`}`;
   if (!evidence) return <span className={look}>{children}</span>;
   return <>
     <button className={`${look} ui-tag--opens`} type="button" aria-expanded={open} onClick={() => setOpen(current => !current)}>{children}</button>
-    {open ? <q className="ui-evidence">{evidence}</q> : null}
+    {open ? (typeof evidence === "string" ? <q className="ui-evidence">{evidence}</q> :
+      <div className="ui-evidence">{evidence}</div>) : null}
   </>;
 }
 

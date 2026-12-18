@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { publicSource } from "@/lib/agent-tools/public-source";
+import { useFormatter, useTranslations } from "next-intl";
 import type { BrandOnboardingConversationV1, BrandOnboardingEventV1, BrandOnboardingSheetValueV1 } from "@noisia/db";
 
 import {
@@ -193,7 +194,7 @@ export function OnboardingConversation({ agent = false, initial, organizationNam
 
   return <div className="ui-scope">
     <UiSplit shown={panel === "chat" ? "main" : "aside"} mainId="onboarding-panel-chat" asideId="onboarding-panel-sheet" main={chat}
-      aside={<Sheet act={act} conversation={conversation} created={created} editable={!closed && !created} organizationNames={organizationNames}
+      aside={<Sheet observed={view.observed} act={act} conversation={conversation} created={created} editable={!closed && !created} organizationNames={organizationNames}
         pendingFields={view.items.flatMap(item => item.type === "form" && item.state === "pending" ? item.fields : [])} />}
       tabs={<UiTabs dock label={t("Onboarding.panels")} value={panel} onChange={setPanel} items={[
         { id: "chat", label: t("Onboarding.chatLabel"), panelId: "onboarding-panel-chat" },
@@ -308,7 +309,19 @@ function SentCard({ form, sheet }: { form: OnboardingFormItem; sheet: BrandOnboa
 }
 
 /** The brand's sheet: everything known of it so far, and where each value came from. */
-function Sheet({ act, conversation, created, editable, pendingFields, organizationNames }: {
+function SourceCard({ href, title, recorded }: { href: string; title: string; recorded?: string }) {
+  const t = useTranslations("Onboarding.evidence");
+  const format = useFormatter();
+  return <UiStack>
+    <strong>{title}</strong>
+    <span>{new URL(href).hostname}{recorded && Number.isFinite(Date.parse(recorded))
+      ? " · " + t("date", { date: format.dateTime(new Date(recorded), { dateStyle: "medium", timeZone: "UTC" }) }) : null}</span>
+    <UiLinkButton external href={href}>{t("open")}</UiLinkButton>
+  </UiStack>;
+}
+
+function Sheet({ act, conversation, created, editable, pendingFields, organizationNames, observed }: {
+  observed?: Record<number, string>;
   act: Act; conversation: BrandOnboardingConversationV1; created: { slug: string } | null; editable: boolean; pendingFields: readonly string[]; organizationNames: readonly string[];
 }) {
   const t = useTranslations();
@@ -349,11 +362,14 @@ function Sheet({ act, conversation, created, editable, pendingFields, organizati
         </UiProperty>;
         // A slug nobody wrote was taken from the name when the brand was created: the sheet shows the one it has.
         const derived = field.key === "slug" && created && !filled(entry?.value) ? created.slug : null;
+        const href = entry?.evidence?.url && publicSource(entry.evidence.url);
+        const title = entry?.evidence?.title?.trim();
         const empty = !derived && !filled(entry?.value);
         return <UiProperty key={field.key} label={label} empty={empty}
           action={editable && !waiting ? <UiIconButton icon="edit" label={t("Onboarding.sheet.edit", { field: label })} onClick={() => { setIssue(null); setEditing({ key: field.key, value: entry?.value ?? null }); }} /> : undefined}>
           {derived ?? (empty ? (waiting && !entry ? null : t("Onboarding.sheet.empty")) : shown(field, entry?.value))}
-          {entry && filled(entry.value) ? <UiTag tone={entry.source === "person" ? "neutral" : "finding"} evidence={entry.evidence?.quote ?? entry.evidence?.url}>{t(`Onboarding.sources.${entry.source}`)}</UiTag> : null}
+          {entry && filled(entry.value) ? <UiTag tone={entry.source === "person" ? "neutral" : "finding"} evidence={href ?
+            <SourceCard href={href} title={title && !/^https?:\/\//iu.test(title) ? title : label} recorded={observed?.[entry.seq]} /> : entry.evidence?.quote}>{t(`Onboarding.sources.${entry.source}`)}</UiTag> : null}
         </UiProperty>;
       })}</UiProperties>
     </UiSection>)}

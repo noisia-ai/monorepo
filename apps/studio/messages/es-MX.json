@@ -6780,6 +6780,7 @@
       "save": "Guardar",
       "cancel": "Cancelar"
     },
+    "evidence": { "date": "Registrada el {date}", "open": "Abrir fuente" },
     "sources": {
       "person": "Tú",
       "call": "Llamada",

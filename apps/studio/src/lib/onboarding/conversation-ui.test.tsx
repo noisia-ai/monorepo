@@ -157,6 +157,21 @@ test("a card keeps what was typed before the page was closed, sends a person's v
   } finally { await page.close(); }
 });
 
+test("a web finding shows its title, host, sheet date and a safe link on tap", async () => {
+  answers();
+  const page = await mount(createElement(OnboardingConversation, { initial: {
+    conversation: conversation({ sheet: { description: { value: "Deliveries", source: "agent", seq: 1,
+      evidence: { title: "Delivery areas", url: "https://news.example.test/service?private=value#fragment" } } } }),
+    events: [event(1, "agent", "sheet", { source: "agent", applied: ["description"] })] } }));
+  try {
+    await click(page.element.querySelector("#onboarding-panel-sheet button.ui-tag--opens"));
+    const card = page.element.querySelector(".ui-evidence")!;
+    assert.match(card.textContent!, /Delivery areas.*news.example.test.*Recorded Dec 12, 2026/u);
+    assert.equal(card.querySelector("a")?.getAttribute("href"), "https://news.example.test/service");
+    assert.doesNotMatch(page.element.innerHTML, /private=value|fragment/u);
+  } finally { await page.close(); }
+});
+
 test("what is typed into a card is kept as it is typed, without sending the card", async () => {
   answers();
   const page = await mount(createElement(OnboardingConversation, { initial: { conversation: conversation(), events: [identity] } }));
