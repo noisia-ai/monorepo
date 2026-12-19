@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createRequire } from "node:module";
+import test from "node:test";
+import pg from "pg";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { randomBytes } from "node:crypto";
-import { studioTests } from "../../apps/studio/scripts/test-studio.mjs";
-import { openDatabase } from "./guard.mjs";
+
 
 // Migration-history tests rebuild public, so they must never use the main
 // MFP database. Only the isolated Actions service owns these throwaway DBs.
 const studio = resolve("apps/studio");
-const pg = createRequire(resolve(studio, "package.json"))("pg");
+
 const history: Record<string, string> = {
   "signal-acquisition-plan": "ACQUISITION_PLAN",
   "signal-governed-brand-shadow": "GOVERNED_BRAND",
@@ -38,7 +38,11 @@ function run(file: string, url: string, env: Record<string, string>) {
   if (result.status !== 0 || !/^# tests [1-9]\d*$/m.test(result.stdout) || !/^# skipped 0$/m.test(result.stdout))
     failures.push(file);
 }
-async function main() {
+test("all Studio database suites run against isolated PostgreSQL 17 databases", {
+  skip: process.env.NOISIA_MFP_PG_CI !== "true",
+}, async () => {
+  const { openDatabase } = await import(new URL("../../../scripts/dev-corpus/guard.mjs", import.meta.url).href);
+  const { studioTests } = await import(new URL("../../../apps/studio/scripts/test-studio.mjs", import.meta.url).href);
   assert.equal(process.env.GITHUB_ACTIONS, "true");
   assert.equal(process.env.NOISIA_MFP_PG_CI, "true");
   const url = new URL(process.env.DATABASE_URL!);
@@ -67,9 +71,7 @@ async function main() {
     return connectionString;
   }
   try {
-    const manual = await create("noisia_manual_import_test", true);
     for (const file of studioTests().postgres) {
-      const imports = await create("noisia_national_import_test", true);
       const key = file.split("/").pop()!.split(".")[0]!;
       const scenario = history[key];
       if (scenario) {
@@ -79,11 +81,12 @@ async function main() {
           [`NOISIA_SIGNAL_${scenario}_INTEGRATION_APPROVED`]: "true",
         });
       } else if (key === "workspace-manual-import-setup") {
-        run(file, manual, { NOISIA_MANUAL_IMPORT_SETUP_TEST_APPROVED: "true" });
+        run(file, await create("noisia_manual_import_test",true), { NOISIA_MANUAL_IMPORT_SETUP_TEST_APPROVED: "true" });
       } else if (key === "workspace-topic-prototypes") {
+        const imports = await create("noisia_national_import_test",true);
         // Retired by #675. While present it needs a completed embedding.
         const { signalMfpLegacyWorkspaceFixtureV1 } = await import(
-          "../../infrastructure/db/migrations/signal-mfp-legacy-workspace.synthetic.fixture"
+          "./signal-mfp-legacy-workspace.synthetic.fixture"
         );
         const database = new pg.Pool({connectionString: imports});
         const scoped = await database.connect();
@@ -109,7 +112,7 @@ async function main() {
           rmSync(dir, {recursive:true});
         }
       } else {
-        run(file, imports, { NOISIA_NATIONAL_IMPORT_TEST_APPROVED: "true" });
+        run(file, await create("noisia_national_import_test",true), { NOISIA_NATIONAL_IMPORT_TEST_APPROVED: "true" });
       }
     }
     const imports = await create("noisia_national_import_test", true);
@@ -126,5 +129,4 @@ async function main() {
     await admin.end();
   }
   assert.deepEqual(failures, [], "Every Studio integration test must execute");
-}
-main().catch(error => {console.error(error); process.exitCode = 1;});
+});

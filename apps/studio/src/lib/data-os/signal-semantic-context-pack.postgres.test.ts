@@ -135,6 +135,22 @@ test("0091 semantic context authority is append-only, drift-aware, idempotent, a
       else if (file.slice(0,4) < "0097") await admin.query(sql);}
   }finally{await admin.end();}
 
+  // Before 0097 there are no publication counts. Before 0153 there is
+  // no automatic admission. Keep this reader compatibility layer on the
+  // isolated fixture connections only. The separate migration connection
+  // always sees the original public tables, including every write guard.
+  const helpersStart=migration0097.indexOf("CREATE OR REPLACE FUNCTION signal_semantic_context_escape_string_v2(");
+  const helpersEnd=migration0097.indexOf("CREATE OR REPLACE FUNCTION signal_semantic_context_publication_snapshot_v2(");
+  assert.ok(helpersStart>0 && helpersEnd>helpersStart);
+  await pool.query(migration0097.slice(helpersStart,helpersEnd));
+  await pool.query(`CREATE SCHEMA IF NOT EXISTS fixture_0096;
+    CREATE VIEW fixture_0096.signal_semantic_context_generations AS
+      SELECT g.*, NULL::jsonb AS publication_counts FROM public.signal_semantic_context_generations g;
+    CREATE OR REPLACE FUNCTION fixture_0096.signal_brand_context_automatic_generation_v1(uuid)
+      RETURNS boolean LANGUAGE sql STABLE STRICT AS 'SELECT false'`);
+  const historicalPath="SET search_path=fixture_0096,public,extensions,pg_temp";
+  pool.on("connect",client=>{ void client.query(historicalPath); });
+  await pool.query(historicalPath);
   const historicalV1=await seedHistoricalV1Publication();
   const historicalDecision=await seedHistoricalRationaleLessDraft();
   const historicalDecisionBefore=await pool.query(`SELECT row_to_json(element)::text value FROM (
@@ -164,6 +180,9 @@ test("0091 semantic context authority is append-only, drift-aware, idempotent, a
   assert.ok(migration0110,"0110 migration is present and must be applied after 0109");
   assert.ok(migration0111,"0111 migration is present and must be applied after 0110");
   assert.ok(migration0112,"0112 migration is present and must be applied after 0111");
+  // Stop shadowing the table before applying 0097. Subsequent assertions
+  // read the new publication fields produced by PostgreSQL itself.
+  await pool.query("ALTER VIEW fixture_0096.signal_semantic_context_generations RENAME TO pre_publication_generations");
   const migrationClient=new pg.Client({connectionString:DB_URL,ssl:false});await migrationClient.connect();
   try{await migrationClient.query(migration0097);await migrationClient.query(migration0098);}
   finally{await migrationClient.end();}
