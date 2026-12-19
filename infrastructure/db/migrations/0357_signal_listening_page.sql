@@ -22,11 +22,13 @@ CREATE TABLE signal_listening_unknown_deliveries (
 );
 ALTER TABLE signal_listening_unknown_deliveries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE signal_listening_dispatches ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE signal_listening_dispatches,signal_listening_unknown_deliveries FROM PUBLIC;
+REVOKE ALL ON TABLE signal_listening_dispatches FROM PUBLIC;
+REVOKE ALL ON TABLE signal_listening_unknown_deliveries FROM PUBLIC;
 DO $$ DECLARE role_name text; BEGIN
   FOREACH role_name IN ARRAY ARRAY['anon','authenticated'] LOOP
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
-      EXECUTE format('REVOKE ALL ON TABLE signal_listening_dispatches,signal_listening_unknown_deliveries FROM %I', role_name);
+      EXECUTE format('REVOKE ALL ON TABLE signal_listening_dispatches FROM %I', role_name);
+      EXECUTE format('REVOKE ALL ON TABLE signal_listening_unknown_deliveries FROM %I', role_name);
     END IF;
   END LOOP;
 END $$;
