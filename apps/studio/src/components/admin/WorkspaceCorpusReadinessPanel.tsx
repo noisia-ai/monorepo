@@ -27,12 +27,14 @@ export function WorkspaceCorpusReadinessPanel({
   initial,
   workspaceId,
   canProcess = true,
+  singleRefresh = false,
   showProcessingControls = true,
   onAccessDenied,
 }: {
   initial: SignalWorkspaceCorpusReadinessV1 | null;
   workspaceId: string;
   canProcess?: boolean;
+  singleRefresh?:boolean;
   showProcessingControls?: boolean;
   onAccessDenied?: () => void;
 }) {
@@ -111,7 +113,7 @@ export function WorkspaceCorpusReadinessPanel({
               ) : loading ? (
                 <UiTag><span aria-hidden="true">{t("loading")}</span></UiTag>
               ) : null}
-              {!showProcessingControls || error ? <UiButton disabled={loading} onClick={() => void refresh()} type="button">
+              {!singleRefresh || !showProcessingControls || error ? <UiButton disabled={loading} onClick={() => void refresh()} type="button">
                 {t(error ? "retry" : "refresh")}
               </UiButton> : null}
             </UiChipRow>
@@ -159,6 +161,7 @@ export function WorkspaceCorpusReadinessPanel({
                 {showProcessingControls ? (
                   <WorkspaceCorpusPreparationPanel
                     canProcess={canProcess}
+                    singleRefresh={singleRefresh}
                     onAccessDenied={onAccessDenied}
                     workspaceId={workspaceId}
                     hasReceivedFiles={data.accepted_files > 0}

@@ -33,7 +33,7 @@ export default async function ProcessingPage({ params }: { params: Promise<{ slu
     signalWorkspaceFeatureEnabledV1({ queryable: pool, workspace_id: scoped.id, feature: "mass_labeling" }),
   ]) : [null, false];
   const showProcessing = Boolean(topics?.capabilities.can_view && topics.capabilities.can_request_processing && massLabeling);
-  const preparation = <WorkspaceCorpusReadinessPanel initial={null} workspaceId={workspace.workspaceId} />;
+  const preparation = <WorkspaceCorpusReadinessPanel singleRefresh initial={null} workspaceId={workspace.workspaceId} />;
   const details = <>
       <ServingStatus />
       <LazyGovernancePreparation workspaceId={workspace.workspaceId} />
