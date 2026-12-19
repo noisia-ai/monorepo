@@ -18,7 +18,7 @@ import { useTranslations } from "next-intl";
 import {
   UiReview, UiProgress, UiSectionTabs, UiTeamOnly, UiStepCard, UiPage, UiHelp, UiCardHeader, UiRefresh, UiScrollArea, UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, UiReadingList, useUiIndexSelection, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
   UiMetric, UiMetrics, UiChartFrame, UiChart, UiNetworkBars,
-  UiSelectField, UiLabeledInput, UiFieldset, UiDisclosure, UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
+  UiAttach, UiSelectField, UiLabeledInput, UiFieldset, UiDisclosure, UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
 
 /**
@@ -101,6 +101,7 @@ export function UiGallery() {
       <UiButton variant="primary" block>{t("demo.send")}</UiButton>
     </>)}
     {piece("iconButton", <UiChipRow><UiIconButton icon="edit" label={t("demo.edit")} /><UiIconButton icon="close" label={t("demo.close")} /><UiIconButton icon="attach" label={t("demo.attach")} /></UiChipRow>)}
+    {piece("attach", <UiAttach label={t("demo.attach")} remove={t("demo.remove")} hint={t("demo.attachHint")} accept=".csv,text/csv"><UiButton variant="primary">{t("demo.send")}</UiButton></UiAttach>)}
     {piece("field", <div className="ui-doc__grid">
       <UiField label={t("demo.brand")} htmlFor="ui-doc-brand" required><UiTextInput id="ui-doc-brand" value={text} onChange={setText} placeholder={t("demo.brandPlaceholder")} /></UiField>
       <UiFieldset title={t("sample.title")}>

@@ -135,6 +135,11 @@
           "type": "registry:file"
         },
         {
+          "path": "src/components/ui/UiAttach.tsx",
+          "target": "src/components/ui/UiAttach.tsx",
+          "type": "registry:file"
+        },
+        {
           "path": "src/components/ui/UiButton.tsx",
           "target": "src/components/ui/UiButton.tsx",
           "type": "registry:file"

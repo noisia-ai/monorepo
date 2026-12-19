@@ -246,13 +246,16 @@ test("the question to the agent is in sight on Overview: it is not behind a clos
     { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
     createElement(BrandQuestions, { ask: async () => ({ state: "unavailable" as const }), team: true,
       filters: { slug: "synthetic", start: "2026-09-01", end: "2026-09-24" } as never })));
-  // Only the optional survey file is tucked away; the question and its field are outside any disclosure.
-  assert.equal(html.split("<details").length - 1, 1);
-  assert.match(html, /<details[^>]*><summary>Attach a survey \(CSV\)<\/summary>/u);
-  assert.ok(html.indexOf("<textarea") < html.indexOf("<details"));
-  // The field comes before the suggestions and the file, so it is in sight on a phone.
-  assert.ok(html.indexOf("<textarea") < html.indexOf("Which topics grew this month?"));
-  assert.ok(html.indexOf("Which topics grew this month?") < html.indexOf('type="file"'));
+  // Nothing folds: the optional survey file is a quiet button beside the action, as in any chat.
+  assert.equal(html.includes("<details"), false);
+  assert.match(html, /<input hidden="" type="file" accept="\.csv,text\/csv"\/>/u);
+  assert.match(html, /<button[^>]*>(?:<svg.*?<\/svg>)?Attach survey \(CSV\)<\/button>/u);
+  // The field comes first, then the file button and the action on one row, then the suggestions.
+  assert.ok(html.indexOf("<textarea") < html.indexOf('type="file"'));
+  assert.ok(html.indexOf("Attach survey (CSV)") < html.indexOf(">Ask<"));
+  assert.ok(html.indexOf(">Ask<") < html.indexOf("Which topics grew this month?"));
+  // The note about the file waits under its name: before a file is chosen it is not in the way.
+  assert.equal(html.includes("Columns: score"), false);
   assert.match(html, /id="ask-noisia"/u);
   // The box has one name, its heading: a label on the sheet and another on the conversation said it three times.
   assert.equal(html.split("Ask about this brand").length - 1, 1);

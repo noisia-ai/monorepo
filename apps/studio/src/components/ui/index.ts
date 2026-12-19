@@ -6,6 +6,7 @@ export { UiMetric, UiMetrics } from "./UiMetric";
 export { UiChart } from "./UiChart";
 export { UiChartFrame, UiNetworkBars, type ChartState } from "./UiChartFrame";
 export { UiButton, UiIconButton, UiLinkButton } from "./UiButton";
+export { UiAttach } from "./UiAttach";
 export { UiChip, UiSelectMany, UiSelectOne, type UiChoiceWords, type UiOption } from "./UiChoice";
 export { UiAnswers, UiMessage, UiNotice, UiStep, type UiStepState } from "./UiFeedback";
 export {UiSelectField} from "./primitives/inputs";
