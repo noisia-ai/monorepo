@@ -362,9 +362,9 @@ async function measurePhysicalFamilyCopy({query,workspace_id,map_id}:Fixture, ch
     'sha256:'||repeat(md5(n::text),2) digest FROM generate_series(1,100000) n`);
   await query("SET LOCAL session_replication_role=replica");
   await query(`INSERT INTO mentions(id,workspace_id,data_source_id,canonical_mention_id,provider_record_id,external_id,source_system,
-      source_file_id,text_hash,text_raw,text_clean,text_length,published_at,platform,resolved_platform,language,inclusion_status)
+      source_file_id,text_hash,text_raw,text_clean,text_clean_sha256,text_length,published_at,platform,resolved_platform,language,inclusion_status)
     SELECT s.root,$1,m.data_source_id,s.root,s.root::text,s.root::text,'synthetic',m.source_file_id,s.digest,
-      'synthetic','synthetic',9,'2026-10-01','synthetic','synthetic','en','included'
+      'synthetic','synthetic','sha256:'||encode(sha256(convert_to('synthetic','UTF8')),'hex'),9,'2026-10-01','synthetic','synthetic','en','included'
     FROM family_seed s CROSS JOIN (SELECT data_source_id,source_file_id FROM mentions WHERE workspace_id=$1 LIMIT 1) m`,[workspace_id]);
   await query(`INSERT INTO signal_corpus_preparation_items(workspace_id,run_id,root_id,asset_sha256,
       chunk_policy_version,disposition,root_metadata,provenance,fingerprint)
