@@ -181,6 +181,12 @@ test("a page of classification answers reads the stored tables by their key, wha
     assert.equal((await client.query(`SELECT count(*)::int n FROM ${INTERESTS} WHERE map_id=$1`, [map])).rows[0].n, PAGES_BEFORE * PAGE * interests.length);
     assert.equal((await client.query(`SELECT count(*)::int n FROM signal_mass_labeling_topic_probabilities WHERE map_id=$1 AND probability=0.9`, [map])).rows[0].n,
       PAGES_BEFORE * PAGE * 4, "the page's trigger filled in the probability of the four topics asked");
+    assert.deepEqual((await client.query(`SELECT candidate_ordinal::int position,count(*)::int pairs,count(probability)::int answered
+      FROM signal_mass_labeling_topic_probabilities WHERE map_id=$1 AND root_id=ANY($2::uuid[]) GROUP BY 1 ORDER BY 1`,
+      [map, roots.slice(0, PAGES_BEFORE * PAGE).map(root => root.root_id)])).rows,
+      [...[0, 1, 2, 3].map(position => ({ position, pairs: PAGES_BEFORE * PAGE, answered: PAGES_BEFORE * PAGE })),
+        { position: null, pairs: PAGES_BEFORE * PAGE * 4, answered: 0 }], "a topic that was not asked about keeps no position and no probability");
+    assert.equal((await client.query(`SELECT count(*)::int n FROM signal_mass_labeling_root_segments WHERE map_id=$1 AND promotion_probability=0.1`, [map])).rows[0].n, PAGES_BEFORE * PAGE);
 
     // The next page: the two statements a page is written with.
     const next = await within(() => write(page(PAGES_BEFORE)));
@@ -197,6 +203,11 @@ test("a page of classification answers reads the stored tables by their key, wha
     assert.ok(reads(resultsPlan, RESULTS).length && reads(answeredPlan, INTERESTS).length, "the rows not written are read again");
     assertReadByWholeKey(resultsPlan, RESULTS, ["map_id", "root_id"]);
     assertReadByWholeKey(answeredPlan, INTERESTS, ["map_id", "interest_key", "definition_digest", "root_id"]);
+    // The receipts too: by their key, not by the run or the workspace.
+    report("plan_receipts", shape(answeredPlan, "signal_labeling_calls"));
+    assert.ok(reads(answeredPlan, "signal_labeling_calls").length);
+    assertReadByWholeKey(answeredPlan, "signal_labeling_calls", ["id"]);
+    assert.ok(reads(answeredPlan, "signal_labeling_calls").every(node => !/workspace_id|run_id/u.test(node["Index Cond"] ?? "")));
     // The same check refuses a read of the workspace.
     assert.throws(() => assertReadByWholeKey({ "Node Type": "Index Scan", "Relation Name": INTERESTS, "Index Cond": "(stored.workspace_id = $1)" }, INTERESTS, ["map_id", "root_id"]));
     assert.throws(() => assertReadByWholeKey({ "Node Type": "Seq Scan", "Relation Name": RESULTS }, RESULTS, ["map_id", "root_id"]));

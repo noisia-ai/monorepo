@@ -417,36 +417,36 @@ export async function writeMassLabelingResultsV1(client: PoolClient, run: Labeli
     });
     if(interests.length){
       // One statement writes the page's answers and says whether any of them was already there with another content.
-      // It must not cost more as the table grows, and it must not lean on what the planner believes about the table:
-      // a map that is being classified is new, the table's statistics know nothing of it yet, and a join of the page
-      // against the stored rows was planned as if the workspace had one row. It then read every row of the workspace
-      // for each row of the page, and each page took longer than the one before.
-      // So nothing is joined to the table here. The insert finds what is already there by the primary key, as any
-      // insert does. Only the rows it did not write are looked at again, each by its whole primary key, one at a time.
-      // On a first pass that is no row at all.
-      const written=(await client.query<{settled:number;conflicts:number}>(`WITH incoming AS MATERIALIZED (
+      // It must not cost more as the table grows, and it must not lean on what the planner believes about the tables:
+      // a map that is being classified is new, the statistics know nothing of it yet, and a join of the page against
+      // the stored rows was planned as if the workspace had one row. It then read every row of the workspace for each
+      // row of the page, and each page took longer than the one before.
+      // So nothing is joined here. Each answer reads its receipt by the receipt's key, and its stored row, if there
+      // was one, by the whole primary key. The conditions on the receipt are read from the row found, not searched by.
+      // An answer is then one of three: written now, already there with the same content, or a conflict. The rows
+      // written are not visible to the statement that writes them, so the three are told apart by counting.
+      const written=(await client.query<{answers:number;written:number;same:number}>(`WITH incoming AS MATERIALIZED (
         SELECT r.map_id,r.interest_key,r.definition_digest,r.root_id,r.input_digest,r.probability,
-          receipt.request_digest,receipt.raw_sha256 response_digest,receipt.usage
+          receipt.request_digest,receipt.response_digest,receipt.usage,receipt.settled
         FROM jsonb_to_recordset($2::jsonb) r(map_id uuid,interest_key text,definition_digest text,root_id uuid,
           input_digest text,probability double precision,call_id uuid)
-        JOIN signal_labeling_calls receipt ON receipt.id=r.call_id AND receipt.workspace_id=$1 AND receipt.run_id=$4
-          AND receipt.status='settled' AND receipt.results_applied),
+        LEFT JOIN LATERAL (SELECT call.request_digest,call.raw_sha256 response_digest,call.usage,
+            call.workspace_id=$1 AND call.run_id=$4 AND call.status='settled' AND call.results_applied settled
+          FROM signal_labeling_calls call WHERE call.id=r.call_id OFFSET 0) receipt ON true),
        written AS (INSERT INTO signal_mass_labeling_study_interest_results(workspace_id,map_id,
           interest_key,definition_digest,root_id,input_digest,probability,request_digest,response_digest,usage,created_by_user_id)
         SELECT $1,i.map_id,i.interest_key,i.definition_digest,i.root_id,i.input_digest,i.probability,
-          i.request_digest,i.response_digest,i.usage,$3 FROM incoming i
-        ON CONFLICT DO NOTHING RETURNING map_id,interest_key,definition_digest,root_id)
-       SELECT (SELECT count(*)::int FROM incoming) settled,
-        (SELECT count(*)::int FROM incoming i
-          WHERE NOT EXISTS(SELECT 1 FROM written w WHERE w.map_id=i.map_id AND w.interest_key=i.interest_key
-            AND w.definition_digest=i.definition_digest AND w.root_id=i.root_id)
+          i.request_digest,i.response_digest,i.usage,$3 FROM incoming i WHERE i.settled
+        ON CONFLICT DO NOTHING RETURNING 1)
+       SELECT (SELECT count(*)::int FROM incoming) answers,(SELECT count(*)::int FROM written) written,
+        (SELECT count(*)::int FROM incoming i WHERE i.settled
           AND (SELECT ROW(stored.workspace_id,stored.input_digest,stored.probability,stored.request_digest,stored.response_digest,stored.usage)
             FROM signal_mass_labeling_study_interest_results stored WHERE stored.map_id=i.map_id AND stored.interest_key=i.interest_key
               AND stored.definition_digest=i.definition_digest AND stored.root_id=i.root_id)
-           IS DISTINCT FROM ROW($1::uuid,i.input_digest,i.probability,i.request_digest,i.response_digest,i.usage)) conflicts`,
+           IS NOT DISTINCT FROM ROW($1::uuid,i.input_digest,i.probability,i.request_digest,i.response_digest,i.usage)) same`,
         [run.workspace_id,JSON.stringify(interests),run.actor_user_id,run.id])).rows[0]!;
       // An answer whose receipt is not settled and applied is not written, and that is a conflict too, as it was.
-      if(written.settled!==interests.length||written.conflicts)fail("mass_labeling_interest_result_conflict");
+      if(written.answers!==interests.length||written.written+written.same!==interests.length)fail("mass_labeling_interest_result_conflict");
     }
   }
 }
