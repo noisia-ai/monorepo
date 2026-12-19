@@ -32,31 +32,43 @@ export async function seedTopicRefresh(database: Database) {
 
 export type TopicJob = { workspace_id: string; step: TopicStep };
 export type TopicDelay = TopicJob & { cooling: boolean };
-export async function nextTopicRefresh(database: Database, delays: TopicDelay[] = []) {
+/**
+ * While a workspace is being classified, listened to or reviewed, every page it writes leaves a marker, and the map
+ * Studio reads was rebuilt whole for each of them: once a minute for hours, next to the run that caused it. So the
+ * markers of a workspace with a run under way wait. Its map is rebuilt once the run ends, or when the oldest marker
+ * has waited this long, so a change made from outside in the meantime, or a run that never ends, is still served.
+ * Only markers wait: a map whose rights expired, the registry and the topic facts are rebuilt as before.
+ */
+export const SIGNAL_STUDIO_MAP_QUIET_MINUTES_V1 = 15;
+export async function nextTopicRefresh(database: Database, delays: TopicDelay[] = [], quiet_minutes = SIGNAL_STUDIO_MAP_QUIET_MINUTES_V1) {
   const { rows } = await database.query<TopicJob>(
     `WITH delays AS (
       SELECT * FROM jsonb_to_recordset($1::jsonb) AS d(workspace_id uuid, step text, cooling boolean)
     ), work AS (
-      SELECT workspace_id,'rebuildTopicFacts' step,0 priority,min(changed_at) since FROM signal_map_refresh_queue
+      SELECT workspace_id,'rebuildTopicFacts' step,0 priority,min(changed_at) since,false marker FROM signal_map_refresh_queue
       GROUP BY workspace_id
       UNION ALL
-      SELECT workspace_id,'refreshRegistryFacets',2,changed_at FROM public.signal_registry_facets
+      SELECT workspace_id,'refreshRegistryFacets',2,changed_at,false FROM public.signal_registry_facets
       WHERE built_revision<revision OR readiness_revision IS DISTINCT FROM revision OR readiness_until<=now()
       UNION ALL
       SELECT workspace_id,CASE WHEN coverage THEN 'refreshGovernedCoverage' ELSE 'refreshStudioMap' END,
-        3,min(changed_at) FROM public.signal_studio_pending GROUP BY workspace_id,coverage
+        3,min(changed_at),NOT coverage FROM public.signal_studio_pending GROUP BY workspace_id,coverage
       UNION ALL
-      SELECT workspace_id,'refreshStudioMap',3,expires_at FROM public.signal_studio_maps WHERE expires_at<=now()
+      SELECT workspace_id,'refreshStudioMap',3,expires_at,false FROM public.signal_studio_maps WHERE expires_at<=now()
       UNION ALL
-      SELECT workspace_id,'rebuildTopicFacts',4,served_at FROM signal_topic_fact_states
+      SELECT workspace_id,'rebuildTopicFacts',4,served_at,false FROM signal_topic_fact_states
       WHERE served_at < now()-interval '7 days' AND source_digest<>'evicted'
     ) SELECT w.workspace_id,w.step FROM work w
       WHERE NOT EXISTS (SELECT FROM delays d WHERE d.workspace_id=w.workspace_id AND d.cooling AND d.step IN (w.step,'queue'))
         AND (priority<>3 OR NOT EXISTS (SELECT FROM public.signal_registry_facets f
           WHERE f.workspace_id=w.workspace_id AND f.built_revision<f.revision))
+        AND (NOT w.marker OR w.since<=now()-make_interval(mins=>$2::int) OR NOT (
+          EXISTS (SELECT FROM signal_labeling_runs run WHERE run.workspace_id=w.workspace_id AND run.status IN('queued','running'))
+          OR EXISTS (SELECT FROM signal_listening_runs run WHERE run.workspace_id=w.workspace_id AND run.status IN('queued','running'))
+          OR EXISTS (SELECT FROM signal_listening_cycles cycle WHERE cycle.workspace_id=w.workspace_id AND cycle.status IN('queued','running'))))
       ORDER BY EXISTS (SELECT FROM delays d WHERE d.workspace_id=w.workspace_id AND d.step IN (w.step,'queue')),
         priority,since,w.workspace_id,w.step LIMIT 1`,
-    [JSON.stringify(delays)],
+    [JSON.stringify(delays), quiet_minutes],
   );
   return rows[0];
 }
