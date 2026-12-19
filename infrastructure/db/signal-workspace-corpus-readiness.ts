@@ -204,3 +204,14 @@ export async function loadSignalWorkspaceCorpusReadinessStoreV1(args: {
     reconciliation_errors: reconciliationErrors
   };
 }
+
+/** For display only. Processing still validates the live inputs in its own transaction. */
+export async function readRegistryReadiness(args: Parameters<typeof loadSignalWorkspaceCorpusReadinessStoreV1>[0]) {
+  const { rows } = await args.queryable.query<{ readiness: SignalWorkspaceCorpusReadinessV1 }>(`
+    SELECT readiness FROM public.signal_registry_facets
+    WHERE workspace_id=$1 AND revision=built_revision AND readiness_revision=revision AND readiness IS NOT NULL
+      AND (readiness_until IS NULL OR readiness_until>statement_timestamp())`, [args.workspace_id]);
+  const summary = rows[0]?.readiness;
+  if (summary?.workspace_id === args.workspace_id && summary.contract_version === SIGNAL_WORKSPACE_CORPUS_READINESS_CONTRACT_V1) return summary;
+  return loadSignalWorkspaceCorpusReadinessStoreV1(args);
+}

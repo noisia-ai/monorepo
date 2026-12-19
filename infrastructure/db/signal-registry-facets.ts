@@ -1,3 +1,4 @@
+import { loadSignalWorkspaceCorpusReadinessStoreV1 } from "./signal-workspace-corpus-readiness";
 import { rebuildPlainImportFacts } from "./signal-workspace-topics-serving";
 import { ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL } from "./admin-workspace-corpus-summary";
 import type { Pool, PoolClient } from "pg";
@@ -119,15 +120,29 @@ export async function readRegistryFacets(db: Reader, workspaceId: string) {
 }
 
 export async function refreshRegistryFacets(db: Reader, workspaceId: string) {
-  const pending = await db.query<{ revision: string }>(
-    `SELECT revision::text FROM public.signal_registry_facets
-    WHERE workspace_id=$1 AND built_revision<revision`,
+  const pending = await db.query<{ revision: string; until: string | null }>(
+    `SELECT revision::text, (
+      SELECT min(boundary)::text FROM (
+        SELECT unnest(ARRAY[effective_from,effective_to]) AS boundary FROM signal_provenance_policy_bindings WHERE workspace_id=$1
+        UNION ALL SELECT unnest(ARRAY[effective_from,effective_to,retain_until]) FROM signal_retention_policies WHERE workspace_id=$1
+        UNION ALL SELECT unnest(ARRAY[effective_from,effective_to]) FROM signal_licensing_policies WHERE workspace_id=$1
+      ) changes WHERE boundary>now()
+    ) AS until FROM public.signal_registry_facets
+    WHERE workspace_id=$1 AND (built_revision<revision OR readiness_revision IS DISTINCT FROM revision OR readiness_until<=now())`,
     [workspaceId],
   );
   if (!pending.rows.length) return false;
   const values = await liveRegistryFacets(db, workspaceId);
   const receipt = await db.query(ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL, [[workspaceId]]);
   if (!receipt.rows[0]) return false;
+  // Pin the next policy transition before reading the aggregates. A policy
+  // edit or a concurrent import changes the revision and loses the CAS below.
+  const readiness = await loadSignalWorkspaceCorpusReadinessStoreV1({queryable:db, workspace_id:workspaceId});
+  const dates = (await db.query(`SELECT w.timezone, jsonb_object_agg(day, roots) AS days
+    FROM signal_workspaces w CROSS JOIN LATERAL (
+      SELECT to_char(published_at AT TIME ZONE w.timezone,'YYYY-MM-DD') AS day,count(*) AS roots
+      FROM mentions WHERE workspace_id=w.id AND canonical_mention_id=id AND published_at IS NOT NULL GROUP BY 1
+    ) histogram WHERE w.id=$1 GROUP BY w.timezone`,[workspaceId])).rows[0];
   const digest = await rebuildPlainImportFacts(db, workspaceId);
   // A large import also inserts one source attribution per root. Until
   // autoanalyze catches up, the lateral page query can scan that batch once
@@ -138,9 +153,11 @@ export async function refreshRegistryFacets(db: Reader, workspaceId: string) {
       AND n_mod_since_analyze >= 10000 AND n_mod_since_analyze >= n_live_tup / 10`);
   if (stale.rows.length) await db.query("ANALYZE (SKIP_LOCKED) public.signal_mention_attributions");
   const saved = await db.query(
-    `UPDATE public.signal_registry_facets SET governed=NULL,facets=$3::jsonb,receipt=$4::jsonb,rights_digest=$5,built_revision=revision
-    WHERE workspace_id=$1 AND revision=$2 AND built_revision<revision`,
-    [workspaceId, pending.rows[0]!.revision, JSON.stringify(values), JSON.stringify(receipt.rows[0]), digest],
+    `UPDATE public.signal_registry_facets SET governed=NULL,facets=$3::jsonb,receipt=$4::jsonb,rights_digest=$5,built_revision=revision,
+      readiness=$6,readiness_revision=revision,readiness_until=$7,root_dates=$8
+    WHERE workspace_id=$1 AND revision=$2 AND (built_revision<revision OR readiness_revision IS DISTINCT FROM revision OR readiness_until<=now())`,
+    [workspaceId, pending.rows[0]!.revision, JSON.stringify(values), JSON.stringify(receipt.rows[0]), digest,
+      JSON.stringify(readiness), pending.rows[0]!.until, JSON.stringify(dates ?? null)],
   );
   if (saved.rowCount === 1) {
     await db.query("INSERT INTO public.signal_studio_pending(workspace_id,coverage) VALUES ($1,true),($1,false)",[workspaceId]);
@@ -173,14 +190,37 @@ export async function registryPageKeys(
   predicate: { sql: string; params: unknown[] },
   limit: number,
   offset: number,
+  after?: { occurred_at: string; subject_id: string },
 ) {
   const n = predicate.params.length;
-  const { rows } = await db.query<{ id: string; total: number }>(
-    `SELECT m.id, count(*) OVER ()::int AS total
-      FROM mentions m WHERE ${predicate.sql}
-      ORDER BY m.published_at DESC, m.id DESC
-      LIMIT $${n + 1}::int OFFSET $${n + 2}::int`,
-    [...predicate.params, limit + 1, offset],
-  );
-  return { ids: rows.map(row => row.id), total: rows[0]?.total ?? 0 };
+  const [workspace, timezone, start, end] = predicate.params;
+  // Only this exact unfiltered predicate has a matching daily series. A new
+  // dimension, policy or filter always falls back to counting the real set.
+  const simple = predicate.sql === [
+    "(m.workspace_id = $1::uuid)", "(m.canonical_mention_id = m.id)",
+    "((m.published_at AT TIME ZONE $2)::date >= $3::date)",
+    "((m.published_at AT TIME ZONE $2)::date <= $4::date)",
+  ].join("\n        AND ");
+  const saved = simple ? (await db.query<{ total: number }>(`
+    SELECT (SELECT coalesce(sum(value::bigint),0)::int FROM jsonb_each_text(root_dates->'days')
+      WHERE key::date BETWEEN $3::date AND $4::date) total
+    FROM public.signal_registry_facets WHERE workspace_id=$1 AND revision=built_revision AND readiness_revision=revision
+      AND root_dates->>'timezone'=$2 AND root_dates ? 'days'`, [workspace, timezone, start, end])).rows[0] : null;
+  const total = saved?.total ?? (await db.query<{ total:number }>(
+    `SELECT count(*)::int AS total FROM mentions m WHERE ${predicate.sql}`,predicate.params)).rows[0]!.total;
+  if (total === 0) return { ids: [], total };
+  const params = [...predicate.params,limit + 1,after ? 0 : offset];
+  // The wire cursor is millisecond precision. Recover the original microseconds
+  // under the same workspace and snapshot, even when many timestamps tie.
+  let boundary = "";
+  if (after) {
+    params.push(after.occurred_at, after.subject_id);
+    boundary = ` AND (m.published_at,m.id)<(coalesce((SELECT p.published_at FROM mentions p
+      WHERE p.workspace_id=$1 AND p.id=$${n+4}::uuid AND date_trunc('milliseconds',p.published_at)=$${n+3}::timestamptz),
+      $${n+3}::timestamptz),$${n+4}::uuid)`;
+  }
+  const { rows } = await db.query<{ id: string }>(
+    `SELECT m.id FROM mentions m WHERE ${predicate.sql}${boundary}
+      ORDER BY m.published_at DESC, m.id DESC LIMIT $${n+1}::int OFFSET $${n+2}::int`, params);
+  return { ids: rows.map(row => row.id), total };
 }

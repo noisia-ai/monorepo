@@ -11,6 +11,26 @@ import { studyJourney } from "./study-chat.mjs";
 import { guided } from "./guided.mjs";
 import { classify, serve } from "./engine.mjs";
 
+// HTML includes the embedded hydration stream. A separate full Flight request
+// measures a navigation, not extra bytes to add to that same document.
+async function checkPageWeights(request,base,log){
+  const samples=[];
+  for(const path of ["/sources/processing","/settings/topics","/listening/topics"]){
+    for(const flight of [false,true]){
+      const response=await request.get(base+path,{headers:flight?{RSC:"1"}:{Accept:"text/html"},maxRedirects:0});
+      assert.equal(response.status(),200,path);
+      assert.match(response.headers()["content-type"],flight?/^text\/x-component/:/^text\/html/);
+      const body=await response.body();
+      assert.ok(body.includes(path.includes("settings")?"Topics and interests":path.includes("listening")?"Topics":"Processing"),"expected the authorized page");
+      const sample={path,kind:flight?"RSC":"HTML",bytes:body.length};
+      samples.push(sample);
+      log("PAGE_WEIGHT "+JSON.stringify(sample));
+      await response.dispose();
+    }
+  }
+  for(const sample of samples)assert.ok(sample.bytes<=150_000,JSON.stringify(sample));
+}
+
 export async function journey(db, browser, origin, width, dir, output) {
   const run = "ab" + randomBytes(3).toString("hex");
   const pair = browser.browserType().name() + "-" + width;
@@ -54,9 +74,24 @@ export async function journey(db, browser, origin, width, dir, output) {
     );
     assert.ok(ids.rowCount >= 4);
     for (const client of clients) client.denied.push(...ids.rows.map((r) => r.id));
+    await checkPageWeights(team.context.request,base,log);
+    await team.visit(base+"/settings/topics","Topics and questions","05-topic-settings");
+    const views=team.main.getByRole("tablist",{name:"Topic views"});
+    for(const name of ["Archived","My topics"]){
+      const tab=views.getByRole("tab",{name});
+      await team.press(tab);
+      assert.equal(await tab.getAttribute("aria-selected"),"true");
+    }
+    const registryReads = [];
+    const track = request => {
+      if (/\/(admin-mentions|governed-views)(?:\?|$)/u.test(request.url())) registryReads.push(request.url());
+    };
+    team.page.on("request", track);
     await team.visit(base + "/sources/processing", "Processing", "05-processing");
     const summary = team.main.locator("#corpus-readiness");
     await summary.getByText("Data received", { exact: true }).waitFor();
+    team.page.off("request", track);
+    assert.equal(registryReads.length, 0, "closed sections must not read the registry");
     assert.ok(
       (await summary.getByText(String(2 * size), { exact: true }).count()) >= 2,
       "expected matching rows and roots",

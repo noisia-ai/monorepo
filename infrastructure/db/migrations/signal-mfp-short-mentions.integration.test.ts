@@ -8,6 +8,7 @@ import { requestSignalWorkspaceCorpusPreparationStoreV1 } from "../signal-worksp
 import { signalWorkspaceCorpusPreparationJobV1 } from "../../../services/workers/src/workers/signal-workspace-corpus-preparation";
 import { createMassLabelingProductDatabaseFixtureV1 } from "./signal-mass-labeling-product-database.synthetic.fixture";
 import { syntheticImportedWorkspaceFixtureV1 } from "./signal-client-workspace-entry.synthetic.fixture";
+import { readRegistryReadiness } from "../signal-workspace-corpus-readiness";
 import { refreshRegistryFacets } from "../signal-registry-facets";
 import { loadSignalWorkspaceMentionsV1 } from "../signal-workspace-topics-serving";
 
@@ -41,8 +42,19 @@ test("short replies return to Mentions before the next classification, with the 
     assert.equal(original[0].batch.excluded_count, 3);
     assert.equal(original[0].paths.find((path: { mention_id: string }) => path.mention_id === short).ingestion_disposition, "excluded");
     assert.equal(await refreshRegistryFacets(scoped, f.workspace_id), true);
+    const summary = () => readRegistryReadiness({queryable:scoped,workspace_id:f.workspace_id});
+    const priorSummary = await summary();
+    assert.equal(priorSummary.projection.included_roots, 1);
+    // An older worker can acknowledge the facets without refreshing readiness.
+    // Its receipt must never be reused after expiry or across revisions.
+    await scoped.query(`UPDATE public.signal_registry_facets SET readiness=jsonb_set(readiness,'{records_read}','99'),
+      readiness_until=now()-interval '1 second' WHERE workspace_id=$1`,[f.workspace_id]);
+    assert.equal((await summary()).records_read,priorSummary.records_read);
+    await scoped.query(`UPDATE public.signal_registry_facets SET readiness_until=NULL,readiness_revision=revision-1 WHERE workspace_id=$1`,[f.workspace_id]);
+    assert.equal((await summary()).records_read,priorSummary.records_read);
     assert.deepEqual((await read()).items.map(item => item.mention_id), [ordinary]);
     assert.equal((await scoped.query(migration)).rowCount, 2);
+    assert.equal((await summary()).projection.included_roots, 3);
     const restored = await read();
     assert.equal(restored.total_count, 2);
     const item = restored.items.find(row => row.mention_id === short);

@@ -8,7 +8,8 @@ import { useMemo, useRef, useState } from "react";
 import { AdminResourceSection, AdminStatus } from "@/components/admin/AdminWorkspacePrimitives";
 import type { SignalGovernedViewsProductPreflightV1 } from "@/lib/data-os/signal-governed-view-orchestrator";
 
-export function GovernedViewsManager({ initial, workspaceId }: {
+export function GovernedViewsManager({ initial, workspaceId, onChanged }: {
+  onChanged?: () => void;
   initial: SignalGovernedViewsProductPreflightV1;
   workspaceId: string;
 }) {
@@ -40,7 +41,7 @@ export function GovernedViewsManager({ initial, workspaceId }: {
       const payload = await response.json() as { message?: string };
       if (!response.ok) throw new Error(payload.message ?? t("errors.operation"));
       keys.current.delete(identity);
-      router.refresh();
+      if (onChanged) onChanged(); else router.refresh();
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : t("errors.operation"));
     } finally {
