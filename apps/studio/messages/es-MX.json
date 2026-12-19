@@ -203,7 +203,7 @@
     "restore": "Reincorporar",
     "failed": "No se pudo cargar esta vista.",
     "retry": "Reintentar",
-    "empty": "No hay menciones con estos filtros.",
+    "empty": "No hay tópicos que mostrar en este periodo y con estos filtros. Si las conversaciones se acaban de subir, sus tópicos aparecen aquí cuando termina el procesamiento.",
     "noQuotes": "No hay menciones disponibles para leer.",
     "loading": "Cargando tópicos…",
     "moreQuotes": "Ver más",
