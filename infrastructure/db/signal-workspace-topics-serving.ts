@@ -1,3 +1,4 @@
+import {mapStatusAfterAccess} from "./signal-map-status";
 import {orderDigest,queryMode,queryNeighbors,rankedSql,searchSql,type QueryTransport} from "./mention-search";
 import { studioMonitoringAggregate, monitoringMetadata, monitoringRootsCtes, monitoringRollupCtes, nativeMonitoringCtesV1, nativeMonitoringAggregateV1, nativeMonitoringWindowsCtesV1,
   nativeMonitoringCurrentWindowAggregateV1, nativeMonitoringPreviousWindowAggregateV1 } from "./signal-workspace-monitoring-sql";
@@ -724,7 +725,7 @@ export async function brandProgress(args: {database:Database;workspace_id:string
         (SELECT count(*)::int FROM signal_studies WHERE workspace_id=$1 AND status='completed' AND NOT receipt ? 'discarded') published,
         (SELECT max(completed_at)::text FROM signal_studies WHERE workspace_id=$1 AND status='completed' AND NOT receipt ? 'discarded') latest
       FROM progress`,[args.workspace_id,args.from,args.through,scope.timezone]);
-    return result.rows[0]!;
+    return {...result.rows[0]!,processing_status:await mapStatusAfterAccess(client,args.workspace_id)};
   });
 }
 

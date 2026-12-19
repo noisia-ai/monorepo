@@ -154,6 +154,7 @@ function periodFilter(value: Period | undefined, first: number, segment: Segment
 export const signalListeningEditsInternalsV1 = { finalMap, EFFECTIVE, pairs, outOfSubject };
 
 export type SignalListeningMapV1 = {
+  map_status?:import("./signal-map-status").SignalMapStatus;
   contract_version: "signal-listening-map-v1"; workspace_id: string; cycle_id: string | null; round: number | null; completed_at: string | null;
   /** Whether this person may correct mentions and merge topics. */
   can_edit: boolean;
