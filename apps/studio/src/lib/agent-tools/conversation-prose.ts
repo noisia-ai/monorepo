@@ -6,9 +6,11 @@
 const opaque=/^[{[]|```|\p{Sc}|[\u0000-\u0008\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\ufeff]|(?:https?:\/\/)|\b(?:USD|MXN|EUR|dollars?|cents?|centavos?|d[oó]lares?|micro_usd|api[_ -]?key|prompt|tokens?|sk-[\w-]+|[0-9a-f-]{32,})\b/iu;
 const money="(?:pesos?|price[sd]?|estimates?|estimated|estimaci[oó]n|estimad[oa]s?|cuesta[n]?|costar[aá]?|gastos?|tarifas?|precios?|cost[oes]?s?|budget|presupuesto|cotiza\\w*|spend|spent|importe|monto|tope)";
 const amount=new RegExp(`\\b${money}\\b[^\\n.;!?]{0,16}?\\d*[.,]\\d+|\\d*[.,]\\d+[^\\n;!?]{0,12}?\\b${money}\\b`,"iu");
+export const TEAM_PROSE_MAX=6000;
 export function teamProse(raw:string) {
   const text=raw.trim().normalize("NFKC");
-  if(!text || text.length>2400 || opaque.test(text) || amount.test(text))return;
+  // Length is not a safety rule: a full account of a turn is welcome. The cap only stops a runaway reply.
+  if(!text || text.length>TEAM_PROSE_MAX || opaque.test(text) || amount.test(text))return;
   return text;
 }
 

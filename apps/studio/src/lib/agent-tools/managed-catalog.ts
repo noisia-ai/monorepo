@@ -155,7 +155,15 @@ export async function onboardingCall(event: { id: string; name: string; input: u
     }
     const data = valid.data as Record<string, unknown>;
     const base = draft.revision;
-    if ("base" in data && base!==data.base) return reject("base_vieja",{revision:base});
+    if ("base" in data && base!==data.base) {
+      // Several writes sent together read the same revision, and the first one to land makes the rest look stale.
+      // A brief write is still sound when none of the fields it writes changed after the revision it read.
+      const read=data.base, answers=data.respuestas;
+      const untouched=def.name==="brief.escribir_seccion" && typeof read==="number" && read<base && typeof answers==="object" && answers!==null
+        && Object.keys(answers).every(campo=>(draft.sheet["brief."+campo]?.seq??0)<=read);
+      if(!untouched)return reject("base_vieja",{revision:base});
+      data.base=base;
+    }
     if(def.name==="marca.proponer_valores"){
       for(const {campo,valor} of data.cambios as {campo:string;valor:unknown}[]){
         const f=proposalFields.find(x=>x.key===campo);

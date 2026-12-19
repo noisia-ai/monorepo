@@ -514,3 +514,35 @@ test("a turn that ends without words still tells the person what it kept", async
     assert.equal(teamProse(text), text);
   }
 });
+
+test("what the brief already says goes to the empty fields of the brand card, as a proposal from the person's notes", async () => {
+  const { brandSheetFromBrief, countriesNamedIn } = await import("./sheet-from-brief");
+  const { closingWithoutWords, copiedToSheet } = await import("./closing");
+  const { applyBrandOnboardingSheetChangesV1 } = await import("@noisia/db");
+  const agent = (value: string | string[], seq = 5) => ({ value, source: "agent" as const, seq });
+  const brief = { name: { value: "Synthetic dairy", source: "person" as const, seq: 2 },
+    "brief.markets": agent("México, con una planta en Tulancingo y tiendas en Pachuca; también Guatemala"),
+    "brief.industry": agent("Alimentos y bebidas, lácteos y quesos"), "brief.competitors": agent("Lácteos El Mirador; Quesos Sierra Alta") };
+  const changes = brandSheetFromBrief(brief);
+  assert.deepEqual(changes.map(change => change.key), ["countries", "industry", "competitors"]);
+  assert.deepEqual(changes[0]!.value, ["MX", "GT"]);
+  assert.deepEqual(changes[2]!.value, ["Lácteos El Mirador", "Quesos Sierra Alta"]);
+  // Each carries the person's own words as its evidence.
+  assert.equal(changes[2]!.evidence?.quote, "Lácteos El Mirador; Quesos Sierra Alta");
+  // Applied as a proposal from the call, it is what the fallback closing counts for the sheet.
+  const applied = applyBrandOnboardingSheetChangesV1(brief, "call", changes, 9);
+  assert.deepEqual(applied.applied, ["countries", "industry", "competitors"]);
+  assert.match(closingWithoutWords("en-US", { name: brief.name }, applied.sheet), /I saved 3 answers for the brief .* I proposed 3 values for the brand sheet\./u);
+  assert.match(copiedToSheet("es-MX", 3), /pasé a la ficha de la marca 3 datos/u);
+  assert.match(copiedToSheet("en-US", 1), /passed 1 value from your notes/u);
+  // A field that already has a value is left alone, whoever put it there, and so is one a person emptied on purpose.
+  assert.deepEqual(brandSheetFromBrief({ ...brief, countries: agent(["US"]), competitors: { value: [], source: "person", seq: 7 } }).map(change => change.key), ["industry"]);
+  assert.deepEqual(brandSheetFromBrief({ ...brief, countries: { value: ["US"], source: "person", seq: 7 }, industry: agent("Retail"), competitors: agent(["A"]) }), []);
+  // Nothing in the brief, nothing proposed; a market with no country in it proposes no country.
+  assert.deepEqual(brandSheetFromBrief({ name: brief.name }), []);
+  assert.deepEqual(brandSheetFromBrief({ "brief.markets": agent("Todo el norte y el Bajío") }), []);
+  // Countries by name in either language, in the order named; a town that shares a country's name is not a country.
+  assert.deepEqual(countriesNamedIn("United States, Reino Unido y Guinea Ecuatorial"), ["US", "GB", "GQ"]);
+  assert.deepEqual(countriesNamedIn("Tiendas en Guadalupe y Granada, Nuevo León"), []);
+  assert.deepEqual(countriesNamedIn("EE. UU. y Canadá"), ["US", "CA"]);
+});
