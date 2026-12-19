@@ -706,6 +706,10 @@ test("0091 semantic context authority is append-only, drift-aware, idempotent, a
   assert.ok(fork>0 && next>fork);
   await pool.query("ALTER TABLE signal_governance_control_operations ADD COLUMN brand_context_preparation jsonb");
   await pool.query(preparation.slice(fork,next));
+  // The current proposal writer always binds this nullable origin. These
+  // historical operator requests predate composed operations, so it stays null.
+  await pool.query(`ALTER TABLE signal_semantic_context_proposal_runs
+    ADD COLUMN brand_context_preparation_operation_id uuid REFERENCES signal_governance_control_operations(id) ON DELETE RESTRICT`);
   await exerciseSimpleCreationV1();
   await exerciseArchivedAccountingAdversarialV1();
   const migration0105Client=new pg.Client({connectionString:DB_URL,ssl:false});await migration0105Client.connect();
