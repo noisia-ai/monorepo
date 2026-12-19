@@ -136,6 +136,11 @@ export async function sources(team, db, scope, base, run) {
   await main.getByText("I prepared the source plan.",{exact:true}).waitFor();
   await assert.rejects(second.read());
   await upload(team,path,day,run,run);
+  await visit(path,"Imports","04-history");
+  await main.getByRole("link",{name:"Continue to Processing"}).waitFor();
+  await main.getByText("Demo "+run,{exact:true}).first().waitFor();
+  assert.doesNotMatch(await main.innerText(),/0 failed attempts|0 duplicate attempts|Primary brand|counts describe received files/u);
+  await team.snap("04-next");
   const batches = await db.query(
     `SELECT status,record_count,duplicate_count,connector_run_id IS NOT NULL api,
     acquisition_slot_id slot FROM import_batches WHERE workspace_id=$1 ORDER BY api`,
@@ -186,7 +191,7 @@ async function upload({page,press,ready,button},path,day,run,prefix){
     assert.fail("CSV confirmation failed " + confirmation.status() + " " + code);
   }
   await dialog
-    .getByText(/Completed/)
+    .getByText("Done",{exact:true})
     .first()
     .waitFor({ timeout: Math.max(1, deadline - Date.now()) });
   await ready(path, "Imports", "04-csv");
