@@ -607,20 +607,20 @@ export async function reviewSignalAcquisitionQueryVersionV1(args: {
   decision: "approved" | "rejected"; evidence: string;
 }) {
   assertAuthority(args.workspace,args.actor);
-  const provided = safeEvidence(args.evidence);
-  // The ledger still requires a non-empty audit reason. Only the original
-  // operator can omit it, never the operator who copied a plan or ran generation.
-  const evidence = provided || "Approved by the author of this search version";
+  const evidence = safeEvidence(args.evidence);
+  const decisionBasis = evidence ? "provided" : "author";
   const operation = await beginSignalProductOperationV1<{
     slot_key: string;query_version: number;decision: "approved" | "rejected";
   }>({ ...args,action: "review-acquisition-query",input: {
     slot_key: args.slotKey,query_version: args.queryVersion,decision: args.decision,
-    evidence_hash: sha256(provided)
+    evidence_hash: sha256(evidence)
   }});
   if (operation.replay) return operation.replay;
   await args.queryable.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[
     `signal-acquisition-plan:${args.workspace.id}`
   ]);
+  // Saving an advanced edit of an agent draft creates a new operator
+  // version. That editor is the author of the new version only.
   const target = await args.queryable.query<{ id:string; authored:boolean }>(`
     SELECT query.id::text,
       (query.origin_kind='operator' AND query.origin_reference_id IS NULL AND query.carried_from_query_version_id IS NULL
@@ -633,21 +633,21 @@ export async function reviewSignalAcquisitionQueryVersionV1(args: {
     FOR SHARE OF query,slot,plan
   `,[args.workspace.id,args.slotKey,args.queryVersion,args.actor.id]);
   if (!target.rows[0]) throw new SignalAcquisitionPlanError("query_review_target_unavailable",409);
-  if(!provided && (args.decision!=="approved" || target.rows[0].authored!==true))
+  if(!evidence && (args.decision!=="approved" || target.rows[0].authored!==true))
     throw new SignalAcquisitionPlanError("query_review_evidence_required",422);
   const decidedAt = new Date().toISOString();
   const eventHash = sha256(stable({
     contract_version:"signal-acquisition-query-review-v1",workspace_id:args.workspace.id,
-    query_version_id:target.rows[0].id,decision:args.decision,evidence_hash:sha256(evidence),
+    query_version_id:target.rows[0].id,decision:args.decision,decision_basis:decisionBasis,evidence_hash:sha256(evidence),
     actor_id:args.actor.id,operation_id:operation.operationId
   }));
   await args.queryable.query(`
     INSERT INTO signal_acquisition_query_review_events(
       workspace_id,query_version_id,operation_id,decision,evidence,evidence_hash,
-      decided_by_user_id,decided_at,event_hash
-    ) VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7::uuid,$8::timestamptz,$9)
+      decided_by_user_id,decided_at,event_hash,decision_basis
+    ) VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7::uuid,$8::timestamptz,$9,$10)
   `,[args.workspace.id,target.rows[0].id,operation.operationId,args.decision,evidence,
-    sha256(evidence),args.actor.id,decidedAt,eventHash]);
+    sha256(evidence),args.actor.id,decidedAt,eventHash,decisionBasis]);
   const result={slot_key:args.slotKey,query_version:args.queryVersion,decision:args.decision};
   await completeSignalProductOperationV1({queryable:args.queryable,workspaceId:args.workspace.id,
     key:operation.key,result});
