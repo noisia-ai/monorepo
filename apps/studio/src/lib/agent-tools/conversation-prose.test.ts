@@ -45,3 +45,18 @@ test("price, cost and budget stay ordinary topics without an amount",()=>{
   for(const line of ["El tope es 0.30","Monto: 0,25","spend 1.20","0.0312 de costo","Presupuesto restante 2.5"])
     assert.equal(teamProse(line),undefined);
 });
+
+test("a full account of a turn is shown; only a runaway reply is cut by length", async () => {
+  const { TEAM_PROSE_MAX } = await import("./conversation-prose");
+  const sentence = "I wrote the decision and the scope from your notes. ";
+  // The closings that were dropped measured 2,457 and 2,481 characters.
+  const closing = sentence.repeat(49).trim();
+  assert.ok(closing.length > 2400 && closing.length < 2600);
+  assert.equal(teamProse(closing), closing);
+  const filler = (length: number) => "So it goes. ".repeat(600).slice(0, length - 1) + ".";
+  assert.equal(teamProse(filler(TEAM_PROSE_MAX)), filler(TEAM_PROSE_MAX));
+  assert.equal(teamProse(filler(TEAM_PROSE_MAX + 1)), undefined);
+  // Length is the only rule that moved: a long reply with a link or an amount is still dropped whole.
+  assert.equal(teamProse(closing + " See https://example.test/page"), undefined);
+  assert.equal(teamProse(closing + " The estimate is 2.25."), undefined);
+});

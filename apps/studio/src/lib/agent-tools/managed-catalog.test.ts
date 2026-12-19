@@ -190,12 +190,20 @@ test("the whole brief and all its gaps each take one call", async () => {
   const written = await run("brief.escribir_seccion", { respuestas: { company: "Example", competitors: ["A", "B"] }, base: 1, brief: "Brief", origen: "agente" });
   assert.equal(written.error, undefined);
   assert.deepEqual([ctx.draft.sheet["brief.company"]?.value, ctx.draft.sheet["brief.competitors"]?.value], ["Example", "A; B"]);
+  // Writes sent together share the revision they read. One that touches other fields still lands; one that would
+  // write over a field changed since then is told the revision is stale.
+  const together = await run("brief.escribir_seccion", { respuestas: { industry: "Synthetic goods" }, base: 1, brief: "Brief", origen: "agente" });
+  assert.equal(together.error, undefined);
+  assert.equal(ctx.draft.sheet["brief.industry"]?.value, "Synthetic goods");
+  const stale = (await run("brief.escribir_seccion", { respuestas: { company: "Another" }, base: 1, brief: "Brief", origen: "agente" })).data as { codigo: string };
+  assert.equal(stale.codigo, "base_vieja");
+  assert.equal(ctx.draft.sheet["brief.company"]?.value, "Example");
   const unknown = (await run("brief.escribir_seccion", { respuestas: { no_such_field: "x" }, base: ctx.draft.revision, brief: "Brief", origen: "agente" })).data as { codigo: string };
   assert.equal(unknown.codigo, "campo_no_admitido");
   const base = ctx.draft.revision;
   const gaps = await run("brief.marcar_hueco", { brief: "Brief", base, huecos: [{ campo: "industry", motivo: "ausente" }, { campo: "markets", motivo: "sin_soporte" }] });
   assert.equal(gaps.error, undefined);
-  assert.deepEqual(memory.gaps, { "brief.industry": "ausente", "brief.markets": "sin_soporte" });
+  assert.deepEqual(memory.gaps, { "brief.markets": "sin_soporte" });
   assert.equal(ctx.draft.revision, base + 1);
 });
 test("brief lists and selections follow the active section, with repairable failures",async()=>{

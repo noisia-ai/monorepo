@@ -29,3 +29,10 @@ export function closingWithoutWords(locale: string, before: Sheet, after: Sheet)
       : "I did not propose values for the brand sheet: fill in the card, or ask me to propose them from your notes."));
   return parts.join(" ");
 }
+
+/** Said after the agent's own closing when the conversation itself passed values from the brief to the brand card. */
+export function copiedToSheet(locale: string, n: number) {
+  return locale === "es-MX"
+    ? "También pasé a la ficha de la marca " + (n === 1 ? "1 dato" : n + " datos") + " que ya venían en tus notas. Confírmalos o cámbialos en la tarjeta."
+    : "I also passed " + (n === 1 ? "1 value" : n + " values") + " from your notes to the brand sheet. Confirm or change them on the card.";
+}

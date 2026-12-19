@@ -117,8 +117,12 @@ test("the onboarding profile proposes what a person wrote without asking for a w
   assert.match(prose, /Pasar a la ficha lo que la persona ya dijo es justo el trabajo, no una repetición/u);
   assert.match(prose, /Hazlo por iniciativa propia, sin esperar a que te lo pida/u);
   // A closing the guard would drop never reaches the person, so the profile asks for a short one without links.
-  assert.match(prose, /Mantén ese cierre corto, de menos de 1,500 caracteres/u);
+  assert.match(prose, /Mantén ese cierre en menos de 3,000 caracteres/u);
   assert.match(prose, /No pongas enlaces ni direcciones web en el mensaje/u);
+  // The skill the profile loads says the same: a rule there that asked for a source on every proposal won over the profile.
+  const skill = readFileSync(join(root, "skills", "noisia-brief", "SKILL.md"), "utf8");
+  assert.match(skill, /Lo que la persona escribió en la conversación y las notas de una llamada son evidencia válida por sí mismas, también para la ficha de la marca/u);
+  assert.doesNotMatch(skill, /Vincula cada propuesta con una fuente ya resuelta/u);
   const changes = (profile("alta").tools.find((t) => t.name === "marca__proponer_valores") as unknown as {
     input_schema: { properties: { cambios: { description: string } } } }).input_schema.properties.cambios.description;
   assert.match(changes, /Un valor que la persona escribió en la conversación no necesita fuente ni cita/u);
