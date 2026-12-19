@@ -1061,7 +1061,7 @@
       "attention": "Interaction metrics are not yet available for these conversations.",
       "highlights": "There are no highlighted conversations for this period yet. You can explore the mentions."
     },
-    "finishedStudies": { "title": "Studies", "help": "Open a study to read its motives, with their definition and the quotes that hold them.", "empty": "There are no finished studies for this brand yet.", "loading": "Loading the studies…", "loadingStudy": "Loading the study…", "unavailable": "It could not be opened. Try again in a moment.", "directional": "Directional reading: it points to where to look.", "lean": { "trigger": "More trigger than barrier", "barrier": "More barrier than trigger" } },
+    "finishedStudies": { "title": "Studies", "help": "Open a study to read its motives, with their definition and the quotes that hold them.", "empty": "There are no finished studies for this brand yet.", "emptyTeam": "There are no finished studies for this brand yet. A study starts from an approved brief.", "openBriefs": "Open briefs", "loading": "Loading the studies…", "loadingStudy": "Loading the study…", "unavailable": "It could not be opened. Try again in a moment.", "directional": "Directional reading: it points to where to look.", "lean": { "trigger": "More trigger than barrier", "barrier": "More barrier than trigger" } },
     "attributeFilters": { "brandMarkets": "The brand's markets", "otherCountries": "Other countries", "applying": "Applying the filter… With many mentions it takes about a minute.", "countryLabel": "Country", "allCountries": "All countries", "noCountry": "No country", "focusLabel": "Relevance", "focus": { "default": "About the category", "all": "Everything, in passing too", "about": "Only confirmed as about it", "passing": "Only in passing", "other_sense": "Only in another sense", "undetermined": "Only undetermined" }, "focusDefaultHelp": "By default, mentions that only name the category in passing or in another sense are not shown, and neither are comments that do not name it and came in with the publication they comment on. Everything is shown with “Everything, in passing too”.", "focusUndeterminedHelp": "“Only undetermined” shows the mentions that name the category and have not been judged yet. Comments that do not name it are shown with “Everything, in passing too”.", "focusNotAsked": "Relevance has not been calculated for this brand yet: for now all its mentions count as undetermined. The ones that name the category are shown; if the brand has no category terms yet, all of them are. Comments that do not name it are shown with “Everything, in passing too”.", "behind": "The country and the relevance of the mentions are being brought up to date; in a moment they will reflect the latest." },
     "workspaceTopics": {
       "selectedInterests": "Selected interests",
@@ -1218,39 +1218,39 @@
     "subtitle": "What people are saying, how it changes, and which conversations explain it.",
     "status": { "beta": "Beta" },
     "emptyWorkspace": {
-      "subtitle": "Signal for {brand}, without requiring a study.",
+      "subtitle": "What people say about {brand}.",
       "source": {
-        "status": "Workspace ready",
-        "eyebrow": "First setup",
-        "title": "Connect a source to start listening.",
-        "body": "Each mention is saved once. Monitoring and studies can use the same conversations.",
-        "action": "Configure brand data",
-        "firstTitle": "Register a source",
-        "firstBody": "Upload a CSV or connect a source directly to the brand.",
-        "secondTitle": "Define who it represents",
-        "secondBody": "Separate the brand, competitors, category, and references before calculating metrics."
+        "status": "No data yet",
+        "eyebrow": "First step",
+        "title": "There are no conversations for this brand yet.",
+        "body": "When its files are uploaded and processed, this screen fills in. Each mention is saved once and serves both listening and studies.",
+        "action": "Go to sources",
+        "firstTitle": "Upload the files",
+        "firstBody": "Choose the search each file belongs to and upload its CSV.",
+        "secondTitle": "Let it process",
+        "secondBody": "The text is prepared and the topics are found. This screen fills in when that finishes."
       },
       "population": {
-        "status": "Classification pending",
-        "eyebrow": "Data is already connected",
-        "title": "Signal does not have a published population for this view yet.",
-        "body": "You do not need to upload the source again. Review topics and publish a complete classification; Signal keeps the latest stable version visible until the replacement completes.",
-        "action": "Manage topics",
-        "firstTitle": "Source preserved",
-        "firstBody": "The operational corpus remains registered and is not treated as missing.",
-        "secondTitle": "Coherent publication",
-        "secondBody": "The new classification appears when the full compatible population is ready."
+        "status": "Topics pending",
+        "eyebrow": "The data is already here",
+        "title": "The topics for this brand are not ready yet.",
+        "body": "Nothing needs to be uploaded again. When the topic map is finished and reviewed, this screen shows it.",
+        "action": "Review topics",
+        "firstTitle": "The files are safe",
+        "firstBody": "Everything uploaded stays saved while the topics are prepared.",
+        "secondTitle": "It appears all at once",
+        "secondBody": "The new topics show here when the whole map is ready, not in pieces."
       },
       "empty": {
-        "status": "Empty result",
-        "eyebrow": "Source registered",
-        "title": "The current population has no visible mentions.",
-        "body": "The source exists, but this scope and period do not produce a publishable result. Review the import and included population without registering the brand again.",
-        "action": "Review brand data",
-        "firstTitle": "Verify the population",
-        "firstBody": "Confirm that the import completed and that the operational scope contains included mentions.",
-        "secondTitle": "Keep scope explicit",
-        "secondBody": "Brand, competitor, and category views use their approved attributions."
+        "status": "Nothing to show",
+        "eyebrow": "The data is already here",
+        "title": "There are no mentions to show for this period.",
+        "body": "The files are saved, but none of their mentions fall in what this screen shows. Check that the import finished and what it brought.",
+        "action": "Review sources",
+        "firstTitle": "Check the import",
+        "firstBody": "Confirm that every file finished and brought mentions.",
+        "secondTitle": "Check what is included",
+        "secondBody": "Brand, competitors and category each show only their own mentions."
       }
     },
     "a11y": { "skip": "Skip to content" },

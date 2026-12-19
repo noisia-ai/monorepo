@@ -475,3 +475,68 @@ test("a late response cannot restore Mentions before Next commits the new route"
     assert.equal(isEvidenceVisible(), false);
   } finally { await app.close(); globalThis.fetch = saved; }
 });
+
+async function mountEmpty(module: "study" | "monitoring", manageTopicsHref: string | null) {
+  const element = document.createElement("div"); document.body.appendChild(element);
+  const root: Root = createRoot(element);
+  await act(async () => root.render(createElement(AppRouterContext.Provider, { value: router }, createElement(NextIntlClientProvider,
+    { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>, createElement(SignalV2BrandMonitoring,
+      { activeModule: module, activeStudy: null, brandName: "Synthetic QA", brandRoute: "demo",
+        canRefreshInsights: false, emptyWorkspace: true, emptyWorkspaceReason: "source_missing", initialData: base, initialMention: null,
+        initialMentions: null, initialSettings: null, initialTopicsNarratives: null, initialTriggersBarriers: null, legacyOutputId: null,
+        manageTopicsHref, strategicStudies: [], userName: "Synthetic operator", workspaceOptions: [], workspaceSubjectId: "brand",
+        viewKey: "all_conversations" })))));
+  return { element, async close() { await act(async () => root.unmount()); element.remove(); } };
+}
+
+test("Studies with nothing to serve lists the brand's studies under Studies and sends the team to the briefs, not to connect a source", async () => {
+  const saved = globalThis.fetch;
+  const reads: string[] = [];
+  globalThis.fetch = async input => { reads.push(String(input)); return Response.json({ studies: [] }); };
+  browser.history.replaceState(null, "", "/brands/demo/studies");
+  const app = await mountEmpty("study", "/brands/demo/settings/topics");
+  try {
+    await until(() => app.element.textContent?.includes("A study starts from an approved brief.") ?? false);
+    const text = app.element.textContent ?? "";
+    assert.doesNotMatch(text, /no conversations|Go to sources|No data yet/u);
+    assert.equal(app.element.querySelector("h1")?.textContent, "Studies");
+    const action = [...app.element.querySelectorAll("a")].find(link => link.textContent?.includes("Open briefs"));
+    assert.equal(action?.getAttribute("href"), "/brands/demo/briefs");
+    assert.match(text, /Drafts/u);
+    assert.deepEqual(reads, ["/api/data-os/signal/workspace/studies"]);
+  } finally { await app.close(); globalThis.fetch = saved; }
+});
+
+test("a client reads that there are no studies yet, without the team's next step or its drafts", async () => {
+  const saved = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ studies: [] });
+  const { SignalFinishedStudies } = await import("../../components/signal-v2/SignalFinishedStudies");
+  const element = document.createElement("div"); document.body.appendChild(element);
+  const root: Root = createRoot(element);
+  await act(async () => root.render(createElement(AppRouterContext.Provider, { value: router }, createElement(NextIntlClientProvider,
+    { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
+    createElement(SignalFinishedStudies, { workspaceId: "workspace", base: "/brands/demo/studies", briefsHref: "/brands/demo/briefs" })))));
+  try {
+    await until(() => element.textContent?.includes("There are no finished studies for this brand yet.") ?? false);
+    assert.doesNotMatch(element.textContent ?? "", /approved brief|Open briefs|Drafts/u);
+  } finally { await act(async () => root.unmount()); element.remove(); globalThis.fetch = saved; }
+});
+
+test("an empty listening page names what is missing, and only who can act gets the steps and the action", async () => {
+  browser.history.replaceState(null, "", "/brands/demo/listening");
+  const team = await mountEmpty("monitoring", "/brands/demo/settings/topics");
+  try {
+    await settle();
+    assert.match(team.element.textContent ?? "", /There are no conversations for this brand yet\./u);
+    assert.match(team.element.textContent ?? "", /Upload the files/u);
+    const action = [...team.element.querySelectorAll("a")].find(link => link.textContent?.includes("Go to sources"));
+    assert.equal(action?.getAttribute("href"), "/brands/demo/sources/searches");
+  } finally { await team.close(); }
+  const reader = await mountEmpty("monitoring", null);
+  try {
+    await settle();
+    assert.match(reader.element.textContent ?? "", /There are no conversations for this brand yet\./u);
+    assert.doesNotMatch(reader.element.textContent ?? "", /Upload the files|Go to sources/u);
+    assert.equal(reader.element.querySelector(".signal-v2-empty-workspace__steps"), null);
+  } finally { await reader.close(); }
+});

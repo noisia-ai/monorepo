@@ -1596,6 +1596,12 @@ export function SignalV2BrandMonitoring({
             manageStudies={prepareStudy}
             surface="consumers" studyBase={appBrandSlug?appBrandPath(appBrandSlug,"deliverables"):undefined} refreshFailed={Boolean(error)} manageTopicsHref={manageTopicsHref} teamView={teamView} workspaceTimezone={data.workspace.timezone}
             onApplyFilter={loadFilter} onRefresh={readNativeTopics} onOpenMentions={() => void navigateToModule("mentions")} />
+        ) : emptyWorkspace && currentModule === "study" && appBrandSlug ? (
+          // Studies has its own list and its own empty state: Monitoring's «no data yet» does not speak for it.
+          <UiPage title={t("finishedStudies.title")} subtitle={t("finishedStudies.help")}>
+            <SignalFinishedStudies key={data.workspace.id} workspaceId={data.workspace.id} base={appBrandPath(appBrandSlug,"deliverables")}
+              briefsHref={appBrandPath(appBrandSlug,"briefs")} timezone={data.workspace.timezone} team={teamView}/>
+          </UiPage>
         ) : emptyWorkspace ? (
           <SignalV2EmptyWorkspace
             brandName={brandName}
@@ -2106,9 +2112,9 @@ export function SignalV2BrandMonitoring({
         {currentModule === "monitoring" ? <SignalListeningMetrics workspaceId={data.workspace.id} topicNames={nativeTopicNames} query={cut.query} key={data.workspace.id + cut.query + data.read_scope?.scope_digest} /> : null}
         </div>
         )}
-        {currentModule==="study" && appBrandSlug && !nativeConsumers ?
+        {currentModule==="study" && appBrandSlug && !nativeConsumers && !emptyWorkspace ?
           <SignalFinishedStudies key={data.workspace.id} workspaceId={data.workspace.id} base={appBrandPath(appBrandSlug,"deliverables")}
-            timezone={data.workspace.timezone} team={teamView}/> : null}
+            briefsHref={appBrandPath(appBrandSlug,"briefs")} timezone={data.workspace.timezone} team={teamView}/> : null}
         </UiSectionTitleProvider>
       </WorkspaceMain>
 
@@ -2200,7 +2206,8 @@ function SignalV2EmptyWorkspace({
             </Link>
           ) : null}
         </div>
-        <ol className="signal-v2-empty-workspace__steps">
+        {/* The steps are things to do: a reader who cannot do them only gets what is missing. */}
+        {canManage ? <ol className="signal-v2-empty-workspace__steps">
           <li>
             <span>1</span>
             <div>
@@ -2215,7 +2222,7 @@ function SignalV2EmptyWorkspace({
               <p>{t(`emptyWorkspace.${contentKey}.secondBody`)}</p>
             </div>
           </li>
-        </ol>
+        </ol> : null}
       </section>
     </div>
   );
