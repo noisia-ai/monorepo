@@ -1,6 +1,12 @@
 import { CSV_BYTES, openGzipCsv } from "@noisia/query-engine/src/workspace-csv";
 
-const columns = ["date", "published at", "published_at", "created at", "created_at", "created", "time"];
+// Match normalizeKey and pick in sentione-csv-ingest, including aliases
+// that are empty for some rows and the last occurrence of a repeated key.
+const columns = ["date", "published at", "created at", "created", "time"];
+function normalizeHeader(value:string) {
+  return value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+    .replace(/[_-]+/g," ").replace(/\s+/g," ");
+}
 const stamp = /^(\d{4}-\d\d-\d\d)(?:[T ](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?([Zz]|[+-]\d\d:?\d\d)?)?$/u;
 
 // This is a suggestion. Ingestion remains authoritative for row validity and DST.
@@ -16,22 +22,31 @@ export async function previewImport(file: File, timezone: string, signal: AbortS
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let from = "", to = "", records = 0, invalid = false;
-  let header = true, dateColumn = -1, priority = Infinity, separator = "";
-  let index = 0, cell = "", value = "", quoted = false, present = false;
+  const dateColumns = new Map<number, number>();
+  const values: string[] = [];
+  let header = true, separator = "";
+  let index = 0, cell = "", quoted = false, present = false, closed = false;
   function finishCell() {
     if (header) {
-      const rank = columns.indexOf(cell.trim().toLowerCase());
-      if (rank >= 0 && rank < priority) { priority = rank; dateColumn = index; }
-    } else if (index === dateColumn) value = cell.trim();
+      const rank = columns.indexOf(normalizeHeader(cell));
+      if (rank >= 0) {
+        for (const [prior, priority] of dateColumns) if (rank === priority) dateColumns.delete(prior);
+        dateColumns.set(index, rank);
+      }
+    } else {
+      const rank = dateColumns.get(index);
+      if (rank !== undefined) values[rank] = cell.trim();
+    }
     index++;
     cell = "";
   }
   function finishRow() {
-    if (!present) { cell = ""; return; }
+    if (!present) { cell = ""; index = 0; values.length = 0; return; }
     finishCell();
     if (header) header = false;
     else {
       records++;
+      const value = values.find(Boolean) ?? "";
       const match = stamp.exec(value);
       let day = match?.[1] ?? "";
       if (day && new Date(day+"T00:00:00Z").toJSON()?.slice(0,10) !== day) day = "";
@@ -43,7 +58,7 @@ export async function previewImport(file: File, timezone: string, signal: AbortS
       if (!from || day < from) from = day;
       if (day > to) to = day;
     }
-    value = "";
+    values.length = 0;
     present = false;
     index = 0;
   }
@@ -52,12 +67,20 @@ export async function previewImport(file: File, timezone: string, signal: AbortS
   function consume(chunk: string) {
     for (let i=0; i<chunk.length; i++) {
       const ch = chunk.charAt(i);
-      if (!quoted && (ch === "\n" || ch === "\r")) { finishRow(); continue; }
-      if (ch !== " ") present = true;
-      if (ch === '"') { quoted = !quoted; continue; }
+      if (!quoted && (ch === "\n" || ch === "\r")) { closed = false; finishRow(); continue; }
+      if (ch === '"') {
+        if (closed) present = true;
+        quoted = !quoted;
+        closed = !quoted;
+        continue;
+      }
+      closed = false;
       if (!quoted && !separator && ",;\t".includes(ch)) separator = ch;
       if (!quoted && ch === separator) finishCell();
-      else if ((header || dateColumn === index) && cell.length < 64) cell += ch;
+      else {
+        if (!present && ch.trim()) present = true;
+        if ((header || dateColumns.has(index)) && cell.length < 64) cell += ch;
+      }
     }
   }
   try {
