@@ -32,6 +32,8 @@ async function start(t) {
         KINDE_ISSUER_URL: "https://127.0.0.1:1",
         KINDE_CLIENT_ID: "synthetic",
         KINDE_CLIENT_SECRET: "synthetic",
+        REDIS_URL: "redis://127.0.0.1:1",
+        KINDE_POST_LOGIN_ALLOWED_URL_REGEX: "^http://127[.]0[.]0[.]1:" + port + "/",
         KINDE_SITE_URL: origin,
         KINDE_POST_LOGIN_REDIRECT_URL: origin + "/auth/continue",
         KINDE_POST_LOGOUT_REDIRECT_URL: origin,
