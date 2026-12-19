@@ -58,9 +58,13 @@ test("0084-0089 Acquisition Plan supports query evidence and import-scoped strat
     await admin.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
     const directory=resolve(process.cwd(),"../../infrastructure/db/migrations");
     const files=(await readdir(directory)).filter((file)=>/^\d{4}_.+\.sql$/u.test(file)).sort();
-    for(const file of files)await admin.query(await readFile(join(directory,file),"utf8"));
-    await admin.query(await readFile(join(directory,"0088_signal_acquisition_query_evidence_v2.sql"),"utf8"));
-    await admin.query(await readFile(join(directory,"0089_signal_acquisition_strategic_authority.sql"),"utf8"));
+    for (const file of files) {
+      const sql = await readFile(join(directory,file),"utf8");
+      await admin.query(sql);
+      // Replay at the cutover. Replaying 0089 after 0153 would revert
+      // the list of permitted actions for subsequent brand mutations.
+      if (/^008[89]_/.test(file)) await admin.query(sql);
+    }
   }finally{await admin.end();}
 
   const userId=randomUUID();
@@ -79,8 +83,10 @@ test("0084-0089 Acquisition Plan supports query evidence and import-scoped strat
   process.env.NOISIA_DATA_OS_SERVING_ENABLED="true";
   process.env.NOISIA_SIGNAL_WORKSPACE_API_ENABLED="true";
   const {POST:createBrand}=await import("@/app/api/brands/route");
+  const creationKey = randomUUID();
   const brandResponse=await createBrand(new Request("http://localhost/api/brands",{
-    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+    method:"POST",headers:{"Content-Type":"application/json", "Idempotency-Key": creationKey },body:JSON.stringify({
+      preparation: { idempotency_key: creationKey },
       organization_name:`Acquisition ${suffix}`,slug:`brand-${suffix}`,
       name:`Synthetic acquisition ${suffix}`,display_name:`Synthetic acquisition ${suffix}`,
       industry:"Synthetic category",industry_sub:"Synthetic subcategory",countries:["MX"],
@@ -322,7 +328,8 @@ test("0084-0089 Acquisition Plan supports query evidence and import-scoped strat
     WHERE workspace_id=$1::uuid AND status='draft'`,[workspace.id])).rows[0]!.status,"draft");
   const {PATCH:updateBrand}=await import("@/app/api/brands/[id]/route");
   const updateBrandResponse=await updateBrand(new Request("http://localhost/brands",{
-    method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+    method:"PATCH",headers:{"Content-Type":"application/json","Idempotency-Key":`update-${suffix}`},body:JSON.stringify({
+      preparation: { idempotency_key: `update-${suffix}` },
       organization_id:orgId,slug:`brand-${suffix}`,name:`Synthetic acquisition ${suffix}`,
       display_name:`Synthetic acquisition ${suffix}`,industry:"Synthetic category updated",
       industry_sub:"Synthetic subcategory",countries:["MX"],
