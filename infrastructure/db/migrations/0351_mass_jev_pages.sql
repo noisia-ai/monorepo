@@ -1,9 +1,13 @@
 -- Transient response journal on the existing private, RLS-protected ledger.
 -- Clear bytes in the same statement that installs the verified object reference.
+SET lock_timeout = '5s';
 ALTER TABLE signal_labeling_calls
- ADD COLUMN jev_checkpoint text CHECK (octet_length(jev_checkpoint) <= 8388608),
- ADD COLUMN jev_attempts integer CHECK (jev_attempts >= 0),
- ADD COLUMN jev_throttled integer CHECK (jev_throttled >= 0);
+ ADD COLUMN jev_checkpoint text,
+ ADD COLUMN jev_attempts integer,
+ ADD COLUMN jev_throttled integer,
+ ADD CONSTRAINT jev_journal_bounds CHECK (
+   octet_length(jev_checkpoint) <= 8388608 AND jev_attempts >= 0 AND jev_throttled >= 0
+ ) NOT VALID;
 ALTER TABLE signal_labeling_calls ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON signal_labeling_calls FROM PUBLIC;
 DO $$
@@ -15,5 +19,5 @@ BEGIN
   END IF;
  END LOOP;
 END $$;
-CREATE INDEX signal_labeling_pending_page_v1 ON signal_labeling_calls(run_id,created_at,id)
- WHERE NOT results_applied;
+-- Validate in a different transaction after releasing the DDL lock (0359).
+RESET lock_timeout;

@@ -180,14 +180,18 @@ export function createMassLabelingRuntimeStoreV1(
 
 export const SIGNAL_MASS_LABELING_JEV_JOB_V1 = "signal-mass-labeling-jev-v1";
 let runtimeProvider: JevProviderV1 | undefined;
-let paced:Promise<JevProviderV1>|undefined;
+export function cachedJevProviderV1(create:()=>Promise<JevProviderV1>){
+  let cached:Promise<JevProviderV1>|undefined;
+  return ()=>cached??=create().catch(error=>{cached=undefined;throw error;});
+}
+let paced=cachedJevProviderV1(pacedProvider);
 let connection:import("ioredis").Redis|undefined;
 async function pacedProvider(){
   const url=process.env.REDIS_URL;
   if(!url)throw Error("jev_rate_limiter_unavailable");
   const settings=readListeningJevSettingsV1();
   const {default:Redis}=await import("ioredis");
-  const redis=connection=new Redis(url,{maxRetriesPerRequest:2,tls:url.startsWith("rediss://")?{}:undefined});
+  const redis=connection??=new Redis(url,{maxRetriesPerRequest:2,tls:url.startsWith("rediss://")?{}:undefined});
   const limiter=createJevAccountRateLimiter(settings,(script,keys,values)=>redis.eval(script,keys.length,...keys,...values));
   return createMassPacedProviderV1(process.env.TYPESAFE_API_KEY??"",limiter,Math.min(65536,settings.input_tokens_per_second));
 }
@@ -232,7 +236,7 @@ export async function signalMassLabelingJevJobV1(job: {
   const outcome = await processMassLabelingProductPageV2({
     database: pool, run_id: job.data.run_id,
     store: options.store ?? createMassLabelingRuntimeStoreV1(pool, { product_v2: fast }),
-    provider: fast ? await (paced??=pacedProvider()) : options.provider ?? runtimeProvider!,
+    provider: fast ? await paced() : options.provider ?? runtimeProvider!,
   });
   return outcome;
 }
@@ -328,7 +332,7 @@ export function startMassLabelingJevDrainerV1(options: { job?: (job: { data: { r
       closed=true;
       clearInterval(timer);
       if (active) await active;
-      connection?.disconnect();connection=undefined;paced=undefined;
+      connection?.disconnect();connection=undefined;paced=cachedJevProviderV1(pacedProvider);
     },
   };
 }

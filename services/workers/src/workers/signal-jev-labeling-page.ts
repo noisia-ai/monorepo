@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { setMaxListeners } from "node:events";
 import { llmCostMicroUsdV1, type FacetInput, type LlmPriceV1, type LlmUsageV1 } from "@noisia/query-engine";
 import type { createSignalLabelingStoreV1, LabelingRunV1, LabelingCallV1, LabelingCallProposalV1 } from "@noisia/db";
@@ -54,7 +55,18 @@ export async function processJevLabelingPageV1<Input extends FacetInput,Result>(
     const fast=Boolean(store.dispatch && store.checkpoint);
     const limit=fast?1000:200;
     const dispatch=coalesce<string>(ids=>store.dispatch!(run,ids));
-    const journal=coalesce<{id:string;raw:string|null;attempts:number;throttled:number}>(rows=>store.checkpoint!(run,rows));
+    type Entry={id:string;raw:string|null;attempts:number;throttled:number;rejected?:boolean};
+    const writeJournal=coalesce<Entry>(rows=>store.checkpoint!(run,rows));
+    async function journal(entry:Entry){
+      for(let retry=0;;retry++){
+        try{return await writeJournal(entry);}
+        catch(error){
+          console.warn("[mass-labeling] checkpoint write failed",{call:entry.id,retry});
+          if(retry===2)throw error;
+          await delay(25*2**retry);
+        }
+      }
+    }
     const pending=(await store.calls(run)).filter(call=>!call.results_applied);
     if(hooks.fail_on_error&&pending.some(call=>call.status==="unknown"&&!call.raw_body)){
       await store.fail(run,"labeling_outcome_unknown");return {status:"outcome_unknown"};
@@ -66,7 +78,21 @@ export async function processJevLabelingPageV1<Input extends FacetInput,Result>(
       if(proposals.length)calls=(await store.reserve(run,proposals)).slice(0,limit);
     }
     const reserved=run.error_code?[]:calls.filter(call=>call.status==="reserved"&&!call.raw_body);
-    if(reserved.length)await store.markSubmitting(run,reserved);
+    if(reserved.length&&!fast)await store.markSubmitting(run,reserved);
+    // Check policy after acquiring a rate slot, including HTTP retries.
+    let slots=0,checking:Promise<void>|undefined;
+    async function authorizeSend(){
+      while(!slots){
+        cancellation.signal.throwIfAborted();
+        checking??=store.markSubmitting(run!,reserved).then(()=>{slots=64;}).catch(error=>{
+          leaseError??=error;cancellation.abort();throw error;
+        }).finally(()=>{checking=undefined;});
+        await checking;
+      }
+      cancellation.signal.throwIfAborted();
+      slots--;
+    }
+    const deferred=new Set<string>();
     const rawPage:Array<{call:LabelingCallV1<Input>;raw:string}>=[];
     for(const call of calls){
       const staged=(call as typeof call & {jev_checkpoint?:string}).jev_checkpoint;
@@ -83,26 +109,32 @@ export async function processJevLabelingPageV1<Input extends FacetInput,Result>(
         let sent=false;
         try{
           const raw=await provider.evaluate(call.request as JevRequestV1,{signal:cancellation.signal,
-            ...(fast?{beforeSend:async()=>{await dispatch(call.id);sent=true;}}:{})});
+            ...(fast?{beforeSend:async()=>{await authorizeSend();if(!sent)await dispatch(call.id);sent=true;}}:{})});
           const encoded=JSON.stringify(raw);
           if(fast){
             if(!sent)throw Error("jev_dispatch_missing");
+            rawPage.push({call,raw:encoded});
             await journal({id:call.id,raw:encoded,attempts:raw.attempts??1,throttled:raw.throttled??0});
-          }else if(hooks.durable_raw_per_response)await store.persistRaw(run,call,encoded);
-          rawPage.push({call,raw:encoded});
+          }else{
+            if(hooks.durable_raw_per_response)await store.persistRaw(run,call,encoded);
+            rawPage.push({call,raw:encoded});
+          }
         }catch(error){
           const failure=jevProviderErrorV1(error);
           if(fast){
             if(sent && failure.evidence.attempts!==undefined){
-              try{await journal({id:call.id,raw:null,attempts:failure.evidence.attempts,throttled:failure.evidence.throttled??0});}
-              catch(writeError){leaseError=writeError;cancellation.abort();return;}
-            }else{leaseError=error;cancellation.abort();return;}
+              const rejected=failure.outcome==="definitely_not_sent";
+              try{await journal({id:call.id,raw:null,attempts:failure.evidence.attempts,
+                throttled:failure.evidence.throttled??0,rejected});}
+              catch(writeError){leaseError??=writeError;cancellation.abort();return;}
+              if(rejected){deferred.add(call.id);continue;}
+            }else{leaseError??=error;cancellation.abort();return;}
           }
           errors.push({call,unknown:failure.outcome!=="definitely_not_sent",code:failure.code,transport:true});
         }
       }
     }));
-    try{if(rawPage.length&&(fast?!leaseError:!hooks.durable_raw_per_response))await store.persistRawPage(run,rawPage);}
+    try{if(rawPage.length&&(fast||!hooks.durable_raw_per_response))await store.persistRawPage(run,rawPage);}
     catch(error){if(hooks.fail_on_error){await store.markFailed(run,rawPage.map(page=>page.call),true);
       await store.fail(run,"labeling_outcome_unknown");}throw error;}
     if(renewal)await renewal;
@@ -116,6 +148,7 @@ export async function processJevLabelingPageV1<Input extends FacetInput,Result>(
     const latencies:number[]=[];
     const byId=new Map(rawPage.map(page=>[page.call.id,page.raw]));
     for(const call of calls){
+      if(deferred.has(call.id))continue;
       const rawText=byId.get(call.id)??call.raw_body;
       if(!rawText){if(!errors.some(error=>error.call.id===call.id))errors.push({call,unknown:call.status!=="failed",
         code:call.status==="failed"?"jev_definitely_not_sent":"jev_outcome_unknown"});continue;}
@@ -144,7 +177,7 @@ export async function processJevLabelingPageV1<Input extends FacetInput,Result>(
     if(hooks.fail_on_error&&errors.length)await store.fail(run,errors.some(error=>error.unknown)?"labeling_outcome_unknown":errors[0]!.code);
     if(hooks.fail_on_error&&errors.some(error=>error.transport))throw new Error(errors.find(error=>error.transport)!.code);
     latencies.sort((a,b)=>a-b);
-    return {status:await store.finish(run),roots:calls.length,labeled:results.filter(page=>page.results.some(hooks.labeled)).length,
+    return {status:await store.finish(run),roots:calls.length-deferred.size,labeled:results.filter(page=>page.results.some(hooks.labeled)).length,
       unresolved_billing_requests:errors.filter(error=>error.unknown).length,
       settled_micro_usd:settlement.reduce((sum,page)=>sum+page.settled_micro_usd,0),
       p50_ms:latencies[Math.ceil(latencies.length*0.5)-1]??null,p95_ms:latencies[Math.ceil(latencies.length*0.95)-1]??null};

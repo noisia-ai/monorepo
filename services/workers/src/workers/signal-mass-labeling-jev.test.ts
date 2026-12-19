@@ -546,3 +546,70 @@ test("a throttled request takes a second slot and records both counters",async()
   assert.equal(slots,2);assert.ok(paused>=1000);
   assert.equal(raw.attempts,1);assert.equal(raw.throttled,1);
 });
+
+function fastFixture(count:number){
+  const f=fixture(count,true);
+  f.store.markSubmitting=async()=>{};
+  f.store.dispatch=async(_,ids)=>{for(const call of f.calls)if(ids.includes(call.id))call.status="submitting";};
+  f.store.checkpoint=async(_,entries)=>{
+    for(const entry of entries){
+      const call=f.calls.find(v=>v.id===entry.id)!;
+      if(entry.rejected)call.status="reserved";
+      else Object.assign(call,{jev_checkpoint:entry.raw});
+    }
+  };
+  f.store.persistRawPage=async(_,rows)=>{for(const row of rows)row.call.raw_body=row.raw;};
+  f.store.finish=async()=>f.calls.some(c=>!c.results_applied)?"running":"completed";
+  return f;
+}
+for(const code of [429,529,503])test("explicit rejection defers the same reservation "+code,async()=>{
+  const f=fastFixture(1);
+  const waits:number[]=[];
+  let rejected=true;
+  const provider=createMassPacedProviderV1("synthetic",{
+    async acquire(tokens){return {id:"test",estimated_input_tokens:tokens};},
+    async throttle(ms){waits.push(ms);},async observe(){},
+  },65536,async(_,init)=>rejected?Response.json({processed:false},{status:code}):
+    new Response(f.response(JSON.parse(String(init?.body))).body));
+  const page=()=>processMassLabelingJevV1({run_id:f.run.id,store:f.store,provider});
+  assert.equal((await page()).roots,0);
+  assert.equal(f.calls[0]!.status,"reserved");
+  assert.equal(f.results.length,0);
+  if(code!==503){
+    await page();
+    assert.deepEqual(waits.slice(0,6),[1000,2000,4000,8000,16000,30000]);
+  }
+  rejected=false;
+  assert.equal((await page()).status,"completed");
+  assert.equal(f.calls.length,1);
+  assert.equal(f.results.length,1);
+});
+test("an ambiguous 503 never reopens a reservation",async()=>{
+  const f=fastFixture(1);
+  const provider=createMassPacedProviderV1("synthetic",createLocalJevRateLimiterV1({
+    requests_per_second:72,input_tokens_per_second:90000}),65536,async()=>new Response("",{status:503}));
+  await processMassLabelingJevV1({run_id:f.run.id,store:f.store,provider});
+  assert.equal(f.calls[0]!.status,"unknown");
+});
+test("a policy pause fences the next 64 sends and retains all in-flight receipts",async()=>{
+  const f=fastFixture(140);let reads=0,sent=0,writes=0;
+  f.store.markSubmitting=async()=>{if(++reads>1)throw Error("policy_paused");};
+  const checkpoint=f.store.checkpoint!;
+  f.store.checkpoint=async(run,rows)=>{if(!writes++)throw Error("db_retry");await checkpoint(run,rows);};
+  await assert.rejects(processMassLabelingJevV1({run_id:f.run.id,store:f.store,provider:{
+    async evaluate(request,options){await options!.beforeSend!();sent++;await delay(3);return f.response(request);}
+  }}),/policy_paused/);
+  assert.equal(sent,64);
+  assert.equal(f.calls.filter(c=>c.raw_body).length,64);
+  assert.equal(f.calls.filter(c=>c.status==="reserved").length,76);
+});
+test("a rejected limiter initialization is not cached",async()=>{
+  const {cachedJevProviderV1}=await import("./signal-mass-labeling-jev");
+  let tries=0;
+  const cached=cachedJevProviderV1(async()=>{
+    if(++tries===1)throw Error("unavailable");
+    return {async evaluate(){throw Error("unused");}};
+  });
+  await assert.rejects(cached(),/unavailable/);
+  assert.equal(await cached(),await cached());assert.equal(tries,2);
+});

@@ -11,9 +11,9 @@ export class JevFatalErrorV1 extends Error {
 }
 export type JevPacedResultV1 =
   | { ok: true; response: JevResponseV1; raw_body: string; latency_ms: number; attempts: number; throttled: number }
-  | { ok: false; code: string; attempts: number; throttled: number; http_status?: number };
+  | { ok: false; code: string; attempts: number; throttled: number; http_status?: number; raw_body?:string; not_processed?:boolean };
 export type JevPacedClientV1 = {
-  evaluate(request: JevRequestV1, options?: { signal?: AbortSignal }): Promise<JevPacedResultV1>;
+  evaluate(request: JevRequestV1, options?: { signal?: AbortSignal; beforeSend?:()=>Promise<void> }): Promise<JevPacedResultV1>;
 };
 
 export function jevRetryAfterMsV1(value: string, now: number): number | undefined {
@@ -100,21 +100,33 @@ export function createJevPacedClientV1(options: {
   const maxAttempts = options.max_attempts ?? 4, maxThrottles = options.max_throttles ?? 20, timeout = options.timeout_ms ?? 60_000;
   const pause = options.sleep ?? ((ms: number, signal?: AbortSignal) => sleep(ms, undefined, { signal }));
   let consecutiveRejections = 0, cooldownStartedAt = -1;
-  return { estimator, async evaluate(request, { signal } = {}) {
+  return { estimator, async evaluate(request, { signal, beforeSend } = {}) {
     const body = JSON.stringify(request), bytes = Buffer.byteLength(body);
     let attempts = 0, throttled = 0, lastCode = "jev_transport_unknown", lastStatus: number | undefined;
     while (attempts < maxAttempts && throttled <= maxThrottles) {
+      const rejected = () => ({ok:false as const,code:lastCode,attempts,throttled,http_status:lastStatus});
+      if(signal?.aborted && throttled && !attempts)return rejected();
       signal?.throwIfAborted();
       let reservation: JevRateReservation;
       try { reservation = await options.limiter.acquire(estimator.estimate(bytes), signal); }
-      catch (error) { if (signal?.aborted) throw error; throw new JevFatalErrorV1("jev_rate_limiter_unavailable"); }
+      catch (error) { if (throttled && !attempts) return rejected(); if (signal?.aborted) throw error; throw new JevFatalErrorV1("jev_rate_limiter_unavailable"); }
+      try {
+        signal?.throwIfAborted();
+        await beforeSend?.();
+      } catch(error) {
+        if(throttled && !attempts)return rejected();
+        throw error;
+      }
       const controller = new AbortController(), timer = setTimeout(() => controller.abort(), timeout); timer.unref?.();
       const started = performance.now();
       let response: Response, text: string;
       try {
         response = await (options.fetch ?? fetch)(ENDPOINT, { method: "POST", redirect: "error", signal: controller.signal,
           headers: { Authorization: `Bearer ${options.api_key}`, "Content-Type": "application/json" }, body });
-        text = await readBounded(response);
+        if (response.status === 429 || response.status === 529) {
+          void response.body?.cancel().catch(()=>undefined);
+          text = "";
+        } else text = await readBounded(response);
       } catch {
         attempts++; lastCode = "jev_transport_unknown"; lastStatus = undefined;
         if (attempts < maxAttempts) await pause(250 * 2 ** attempts + Math.floor(Math.random() * 250), signal);
@@ -132,13 +144,18 @@ export function createJevPacedClientV1(options: {
         const backoff = Math.min(120_000, Math.max(requested ?? 0, Math.min(30_000, 1000 * 2 ** Math.min(consecutiveRejections - 1, 5))));
         lastCode = `jev_http_${response.status}`;
         // The pause is shared: every process on the account waits, not only this request.
-        try { await options.limiter.throttle(backoff); } catch { throw new JevFatalErrorV1("jev_rate_limiter_unavailable"); }
+        try { await options.limiter.throttle(backoff); } catch { if(beforeSend && !attempts)return rejected(); throw new JevFatalErrorV1("jev_rate_limiter_unavailable"); }
         continue;
       }
       if ([401, 402, 403].includes(response.status)) throw new JevFatalErrorV1(`jev_http_${response.status}`, response.status);
       if (response.status !== 200) {
         attempts++; lastCode = `jev_http_${response.status}`;
         if (response.status < 500) break;
+        try {
+          const body = JSON.parse(text);
+          if (body?.processed === false && body.usage == null && body.answers == null)
+            return {ok:false,code:lastCode,attempts,throttled,http_status:lastStatus,not_processed:true};
+        } catch { /* A proxy error is not proof of a rejected request. */ }
         if (attempts < maxAttempts) await pause(250 * 2 ** attempts + Math.floor(Math.random() * 250), signal);
         continue;
       }
@@ -152,7 +169,7 @@ export function createJevPacedClientV1(options: {
         return { ok: true, response: parsed, raw_body: text, latency_ms, attempts, throttled };
       } catch {
         // A malformed 200 was billed. Asking again here would pay again; the root is reported instead.
-        lastCode = "jev_response_invalid"; break;
+        return {ok:false,code:"jev_response_invalid",attempts,throttled,http_status:200,raw_body:text};
       }
     }
     return { ok: false, code: lastCode, attempts, throttled, ...(lastStatus === undefined ? {} : { http_status: lastStatus }) };

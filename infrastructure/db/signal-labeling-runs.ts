@@ -660,23 +660,30 @@ export function createSignalLabelingStoreV1<
         Number(policy.daily_cap_micro_usd)
     )
       fail("labeling_daily_cap_exhausted");
-    return policy;
+    const room=Math.min(
+      effectiveRunCap===null ? Infinity : Number(effectiveRunCap)-spent,
+      policy.max_execution_micro_usd===null ? Infinity : Number(policy.max_execution_micro_usd)-spent,
+      policy.daily_cap_micro_usd===null ? Infinity : Number(policy.daily_cap_micro_usd)-Number(exposure.total_micro_usd));
+    return {policy,room};
   }
   return {
     ...(options.storeJevPage ? {
       async dispatch(run:LabelingRunV1, ids:string[]) {
-        const sent=await db.query(`UPDATE signal_labeling_calls c SET status='submitting',updated_at=now()
+        const sent=await db.query(`UPDATE signal_labeling_calls c SET status='submitting',stop_reason=NULL,updated_at=now()
           FROM signal_labeling_runs r WHERE r.id=$1 AND r.lease_token=$2 AND r.lease_until>now()
-          AND r.status='running' AND c.run_id=r.id AND c.status='reserved' AND c.id=ANY($3::uuid[])`,
+          AND r.status='running' AND r.error_code IS NULL AND c.run_id=r.id AND c.status='reserved' AND c.id=ANY($3::uuid[])`,
           [run.id,run.lease_token,ids]);
         if(sent.rowCount!==ids.length)fail("labeling_submission_conflict");
       },
-      async checkpoint(run:LabelingRunV1, rows:Array<{id:string;raw:string|null;attempts:number;throttled:number}>) {
+      async checkpoint(run:LabelingRunV1, rows:Array<{id:string;raw:string|null;attempts:number;throttled:number;rejected?:boolean}>) {
         const saved=await db.query(`UPDATE signal_labeling_calls c SET jev_checkpoint=x.raw,
-          jev_attempts=x.attempts,jev_throttled=x.throttled,updated_at=now()
-          FROM jsonb_to_recordset($2::jsonb) x(id uuid,raw text,attempts int,throttled int)
-          WHERE c.run_id=$1 AND c.id=x.id AND c.status='submitting' AND c.jev_checkpoint IS NULL
-            AND c.raw_sha256 IS NULL`,[run.id,JSON.stringify(rows)]);
+          jev_attempts=x.attempts,jev_throttled=x.throttled,updated_at=now(),
+          status=CASE WHEN x.rejected THEN 'reserved' ELSE c.status END,
+          stop_reason=CASE WHEN x.rejected THEN 'definitely_not_sent' ELSE c.stop_reason END
+          FROM jsonb_to_recordset($2::jsonb) x(id uuid,raw text,attempts int,throttled int,rejected boolean)
+          WHERE c.run_id=$1 AND c.id=x.id AND c.raw_sha256 IS NULL
+            AND ((c.status='submitting' AND (c.jev_checkpoint IS NULL OR c.jev_checkpoint=x.raw))
+              OR (x.rejected AND c.status='reserved' AND c.stop_reason='definitely_not_sent'))`,[run.id,JSON.stringify(rows)]);
         if(saved.rowCount!==rows.length)fail("labeling_raw_conflict");
       },
     } : {}),
@@ -725,7 +732,7 @@ export function createSignalLabelingStoreV1<
           [run.id],
         );
         await c.query(
-          `UPDATE signal_labeling_runs SET error_code=$2,status=CASE WHEN EXISTS(SELECT 1 FROM signal_labeling_calls WHERE run_id=$1 AND (status='submitted' OR raw_storage_key IS NOT NULL AND NOT results_applied)) THEN 'running' ELSE 'failed' END,updated_at=now() WHERE id=$1`,
+          `UPDATE signal_labeling_runs SET error_code=$2,status=CASE WHEN EXISTS(SELECT 1 FROM signal_labeling_calls WHERE run_id=$1 AND (status='submitted' OR (raw_storage_key IS NOT NULL OR jev_checkpoint IS NOT NULL) AND NOT results_applied)) THEN 'running' ELSE 'failed' END,updated_at=now() WHERE id=$1`,
           [run.id, code],
         );
       });
@@ -773,9 +780,22 @@ export function createSignalLabelingStoreV1<
           )
         ).rows;
         const known = new Set(existing.map(e=>e.custom_id));
-        const fresh = proposals.filter(p=>!known.has(p.custom_id));
-        const amount = fresh.reduce((n, p) => n + p.reserved_micro_usd, 0);
-        const policy = await authority(c, run, amount);
+        const requested = proposals.filter(p=>!known.has(p.custom_id));
+        const amount = options.storeJevPage ? requested[0]?.reserved_micro_usd ?? 0
+          : requested.reduce((n, p) => n + p.reserved_micro_usd, 0);
+        const {policy,room} = await authority(c, run, amount);
+        // The cursor advances only over the affordable prefix, under the same budget lock.
+        let left=room;
+        const fresh:typeof requested=[];
+        for(const proposal of requested){
+          if(proposal.reserved_micro_usd>left)break;
+          left-=proposal.reserved_micro_usd;
+          fresh.push(proposal);
+        }
+        if(fresh.length<requested.length){
+          const accepted=new Set(fresh.map(p=>p.custom_id));
+          proposals=proposals.slice(0,proposals.findIndex(p=>!known.has(p.custom_id)&&!accepted.has(p.custom_id)));
+        }
         if (fresh.length)
           await c.query(
             `INSERT INTO signal_labeling_calls(run_id,workspace_id,provider,model,transport,custom_id,request_digest,request,inputs,reserved_micro_usd,retry_depth,budget_date,budget_timezone)

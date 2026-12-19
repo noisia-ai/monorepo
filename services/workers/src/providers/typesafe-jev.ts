@@ -136,20 +136,17 @@ export function createMassPacedProviderV1(api_key:string,limiter:JevAccountRateL
         Math.min(maxTokens,Math.ceil(bytes*history.ratio())+2);
     },
   };
+  // Cooldown belongs to the account client, not to a single evaluation.
+  const client=createJevPacedClientV1({api_key,limiter,estimator,max_input_tokens_per_request:maxTokens,
+    max_attempts:1,max_throttles:4,fetch:transport});
   return { max_concurrency:64, async evaluate(request,options){
-    let started=false,body:string|undefined;
-    const client=createJevPacedClientV1({api_key,limiter,estimator,max_input_tokens_per_request:maxTokens,
-      max_attempts:1,max_throttles:4,fetch:async(url,init)=>{
-        if(!started){await options?.beforeSend?.();started=true;}
-        const response=await transport(url,init);
-        if(response.status!==200)return response;
-        body=await readBounded(response);
-        return new Response(body,{status:200});
-      }});
     const result=await client.evaluate(request,options);
-    if(!result.ok && body===undefined)throw new JevProviderErrorV1(result.code,"outcome_unknown",{
-      attempts:result.attempts,throttled:result.throttled,http_status:result.http_status});
-    return {body:result.ok?result.raw_body:body!,http_status:200,latency_ms:result.ok?result.latency_ms:0,
+    if(result.ok)return {body:result.raw_body,http_status:200,latency_ms:result.latency_ms,
       attempts:result.attempts,throttled:result.throttled};
+    if(result.raw_body!==undefined)return {body:result.raw_body,http_status:200,latency_ms:0,
+      attempts:result.attempts,throttled:result.throttled};
+    const rejected=result.not_processed || result.http_status===429 || result.http_status===529;
+    throw new JevProviderErrorV1(result.code,rejected?"definitely_not_sent":"outcome_unknown",{
+      attempts:result.attempts,throttled:result.throttled,http_status:result.http_status});
   }};
 }

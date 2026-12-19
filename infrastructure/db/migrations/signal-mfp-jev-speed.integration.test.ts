@@ -15,10 +15,13 @@ import { createJevPageStorageV1 } from "../../../services/workers/src/workers/si
 import { createMassPacedProviderV1,type JevRequestV1 } from "../../../services/workers/src/providers/typesafe-jev";
 import { createLocalJevRateLimiterV1 } from "../../../services/workers/src/providers/jev-paced-client";
 
+// Explicit, isolated manual benchmark. Never activate the long run in Actions.
+const manual=process.env.JEV_BENCH_89K==="true" && !process.env.CI && !process.env.GITHUB_ACTIONS;
 function database(schema:string){
   const target=new URL(process.env.DATABASE_URL!);
-  assert.equal(process.env.GITHUB_ACTIONS,"true");
+  assert.ok(process.env.GITHUB_ACTIONS==="true" || manual);
   assert.equal(process.env.NOISIA_MFP_PG_CI,"true");
+  assert.ok(!target.search && !target.hash && ["postgresql:","postgres:"].includes(target.protocol));
   assert.equal(target.host,"127.0.0.1:5432");
   assert.equal(target.pathname,"/noisia_mfp_ci");
   assert.match(schema,/^jev_[a-f0-9]{32}$/u);
@@ -137,6 +140,13 @@ async function execute(s:Scenario,kill=false){
     assert.fail("incomplete ledger");
   }finally{await db.end();}
 }
+async function waitForKill(child:ReturnType<typeof fork>){
+  return new Promise((resolve,reject)=>{
+    const deadline=setTimeout(()=>{child.kill("SIGKILL");reject(Error("JEV crash test timed out"));},60_000);
+    child.once("error",error=>{clearTimeout(deadline);reject(error);});
+    child.once("exit",(_,signal)=>{clearTimeout(deadline);resolve(signal);});
+  });
+}
 async function measure(count:number,fast:boolean,limited:boolean,kill=false){
   const run:LabelingRunV1={id:randomUUID(),workspace_id:randomUUID(),actor_user_id:randomUUID(),kind:"mass_labeling",identity,
     labeler_digest:labelerDigestV1(identity),entity_context_digest:entityContextDigestV1(context),entity_context_version_no:1,context,
@@ -148,7 +158,7 @@ async function measure(count:number,fast:boolean,limited:boolean,kill=false){
     const start=performance.now();
     if(kill){
       const child=fork(fileURLToPath(import.meta.url),[],{execArgv:["--import","tsx"],env:{...process.env,JEV_KILL_CASE:JSON.stringify(s)}});
-      const signal=await new Promise((resolve,reject)=>{child.once("error",reject);child.once("exit",(_,sig)=>resolve(sig));});
+      const signal=await waitForKill(child);
       assert.equal(signal,"SIGKILL");
       assert.equal((await db.query("SELECT count(*)::int n FROM signal_labeling_calls WHERE jev_checkpoint IS NOT NULL")).rows[0].n,500);
     }
@@ -161,20 +171,24 @@ async function measure(count:number,fast:boolean,limited:boolean,kill=false){
     console.log("P1_BENCH",JSON.stringify({count,fast,limited,kill,seconds,rps:count/seconds,objects:metrics.objects}));
     assert.equal(metrics.settled,count);assert.equal(metrics.sends,count);
     assert.equal(metrics.objects,fast?Math.ceil(count/1000):count);
-    if(fast&&!kill)assert.ok(limited?seconds<=(count===5000?180:3000)&&count/seconds>=28:count/seconds>=300);
+    if(fast&&!kill&&limited){
+      const rate=Math.min(72,Math.floor(90000/2900));
+      assert.ok(seconds<=count/rate*1.25,`Exceeded 125% of theoretical duration at ${rate} rps`);
+    }
+    if(fast&&!kill&&!limited)assert.ok(count/seconds>=300);
     return [metrics.reserved,metrics.paid];
   }finally{await db.query("DROP SCHEMA "+s.schema+" CASCADE");await db.end();}
 }
 if(process.env.JEV_KILL_CASE){
   execute(JSON.parse(process.env.JEV_KILL_CASE),true).catch(error=>{console.error(error);process.exitCode=1;});
-}else test("JEV page throughput and crash recovery on PostgreSQL 17",{skip:process.env.NOISIA_MFP_PG_CI!=="true",timeout:8000000},async()=>{
-  await measure(1000,true,false,true);
-  const open=await measure(5000,true,false);
-  const old=await measure(5000,false,true);
-  assert.deepEqual(open,old);
-  assert.deepEqual(await measure(5000,true,true),old);
-  if(process.env.GITHUB_HEAD_REF==="codex/velocidad-p1-jev"){
-    // Baseline measured in job 155590357135. Opt in to repeat both long runs.
+}else test("JEV page throughput and crash recovery on PostgreSQL 17",{skip:process.env.NOISIA_MFP_PG_CI!=="true",timeout:manual?8_000_000:750_000},async()=>{
+  if(!manual){
+    await measure(1000,true,false,true);
+    const open=await measure(5000,true,false);
+    const old=await measure(5000,false,true);
+    assert.deepEqual(open,old);
+    assert.deepEqual(await measure(5000,true,true),old);
+  }else{
     const baseline=process.env.JEV_REPEAT_BASELINE==="true"?await measure(89000,false,true):undefined;
     const current=await measure(89000,true,true);
     if(baseline)assert.deepEqual(current,baseline);
