@@ -60,19 +60,21 @@ Reglas:
 - [x] Correcciones de la revisión del auditor y pruebas con PostgreSQL desechable en CI.
 - [x] Ensayo contra UAT dentro de una transacción deshecha: migración, cerca de las cargas que ya esperaban y cuatro
       turnos con las solicitudes reales de vectores y de extensión.
-- [ ] Interruptor por marca en Ajustes de la cuenta de Noisia (segundo PR, cuando se integren los PR abiertos que
-      tocan los mismos archivos de textos).
+- [x] Segundo PR: interruptor por marca en Ajustes de la cuenta de Noisia; traspaso de respuestas hecho por el worker,
+      una vez por mapa (migración 0349), también para la pasada pedida a mano; recibo de uso de los vectores
+      (migración 0348, la función de 0344 con una rama más).
 - [ ] Prueba en UAT con una importación pequeña, después del despliegue del auditor.
 
 ## Sorpresas y descubrimientos
 
 - En UAT las cuatro marcas servidas desde un mapa tenían una carga esperando, ya preparada. Sin la cerca, el despliegue
   habría arrancado vectores, extensión y clasificación en las cuatro a la vez.
-- El traspaso de respuestas al mapa extendido no lo llamaba ninguna pantalla. Quien pide a mano la pasada después de
-  una carga vuelve a preguntar todas las menciones que ya tenían respuesta. El motor traspasa antes de preguntar; el
-  camino manual queda por corregir.
-- Los vectores no dejan recibo en `noisia_usage_events`: no hay disparador sobre sus llamadas. Tienen su propio libro
-  de reservas. Queda anotado para quien lleve Consumo.
+- El traspaso de respuestas al mapa extendido no lo llamaba ninguna pantalla. Quien pedía a mano la pasada después de
+  una carga volvía a preguntar todas las menciones que ya tenían respuesta. Corregido en el segundo PR: lo hace el
+  worker cuando el mapa extendido empieza a servir y, en todo caso, al empezar cualquier pasada sobre ese mapa.
+- Los vectores no dejaban recibo en `noisia_usage_events`. Corregido en el segundo PR con un disparador sobre sus
+  llamadas.
+- 25 archivos de prueba de Studio no los corre ninguna suite. Pasó a la cola de Codex como guardia.
 
 ## Registro de decisiones
 
@@ -88,6 +90,12 @@ Reglas:
   corpus; un error sin nombre ya no corta el turno; la corrida de vectores detenida se espera en vez de rechazarse; la
   intención se escribe antes de pedir, y sólo un rechazo cierra el paso. Pruebas con PostgreSQL en la suite de
   etiquetado (`signal-automatic-processing.assertions.ts`).
+
+- 18-dic-2026 · El traspaso de respuestas no tiene persona detrás: mueve respuestas entre mapas de la misma marca, no
+  pregunta nada y no lee derechos. Se registra por mapa (`signal_listening_carries`) para no recorrerlo dos veces. Al
+  empezar una pasada sobre el mapa, esa pasada no cuenta como algo que el traspaso deba esperar.
+- 18-dic-2026 · Por instrucción del auditor, ya no hay ensayos contra la base de UAT, ni deshechos: las sentencias se
+  prueban en el PostgreSQL desechable de CI.
 
 ## Resultado y retrospectiva
 

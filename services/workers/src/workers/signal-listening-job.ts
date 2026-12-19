@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import type { Pool } from "pg";
 import {
-  claimSignalListeningRunV1, createSignalListeningLegacySourceV1, createSignalListeningDefinitionSourceV1, createSignalCategoryFocusSourceV1, createSignalCategoryFocusCommentsSourceV1, createSignalPositionDirectionSourceV1, createSignalListeningRoundSourceV1, createSignalListeningSourceV1, createSignalStudySourceV1,
+  claimSignalListeningRunV1, ensureSignalListeningAnswersCarriedV1, createSignalListeningLegacySourceV1, createSignalListeningDefinitionSourceV1, createSignalCategoryFocusSourceV1, createSignalCategoryFocusCommentsSourceV1, createSignalPositionDirectionSourceV1, createSignalListeningRoundSourceV1, createSignalListeningSourceV1, createSignalStudySourceV1,
   finishSignalListeningRunV1, releaseSignalListeningRunV1,
   renewSignalListeningRunV1, SIGNAL_LISTENING_MAX_CLAIMS_V1, writeSignalListeningPageV1, type SignalListeningRunV1,
 } from "@noisia/db";
@@ -61,10 +61,18 @@ export function createListeningRawStoreV1(options: { url?: string; service_role_
   };
 }
 
+/** The pass cannot start yet and nothing about it went wrong: it is let go and a later turn takes it again. Each time
+ * it is taken is counted, so a pass that keeps waiting ends on its own (`listening_run_claims_exhausted`). */
+export class SignalListeningRunWaitsV1 extends Error {
+  constructor(readonly code: string) { super(code); this.name = "SignalListeningRunWaitsV1"; }
+}
+
 /** Runs one claimed run to its end: stream, pages, cap, receipt. */
 export async function processSignalListeningRunV1(args: {
   database: Database; run: SignalListeningRunV1; client: JevPacedClientV1; store_raw: ListeningRawStoreV1;
   max_in_flight: number; page_size: number; signal?: AbortSignal; lease_renewal_ms?: number;
+  /** The hand-over of answers to an extended map. The product's own; a test passes another in its place. */
+  carry?: typeof ensureSignalListeningAnswersCarriedV1;
 }): Promise<ListeningStreamReceiptV1 & { status: string; spent_micro_usd: number }> {
   const { database, run } = args;
   if (Number(run.receipt.claims ?? 0) > SIGNAL_LISTENING_MAX_CLAIMS_V1) {
@@ -72,6 +80,23 @@ export async function processSignalListeningRunV1(args: {
     throw new Error("listening_run_claims_exhausted");
   }
   const planner = (run.plan as { planner?: string }).planner;
+  // On a map that extends another, the answers its mentions already had are handed over before anything is read: a
+  // pass that started without them would ask again, and pay again, for every one. Usually done already; then it is one
+  // read. For a large map it takes minutes, so the pass says it is still at it while it lasts. If it cannot be done now
+  // (something else is asking, or it breaks), the pass does not go on without it: it is let go and taken again later.
+  const map_id = (run.plan as { map_id?: unknown }).map_id;
+  const id = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
+  if (typeof map_id === "string" && id.test(map_id) && id.test(run.workspace_id) && id.test(run.id)) {
+    const still = setInterval(() => { void renewSignalListeningRunV1(database, run).catch(() => undefined); }, args.lease_renewal_ms ?? 30_000);
+    still.unref?.();
+    let handed: Awaited<ReturnType<typeof ensureSignalListeningAnswersCarriedV1>>;
+    try { handed = await (args.carry ?? ensureSignalListeningAnswersCarriedV1)({ database, workspace_id: run.workspace_id, map_id, during_run_id: run.id }); }
+    catch (error) {
+      if (signalListeningCycleWaitsForConnectionV1(error)) throw error;
+      throw new SignalListeningRunWaitsV1("listening_carry_failed");
+    } finally { clearInterval(still); }
+    if (handed.status === "busy" || handed.status === "moved" || handed.status === "not_ready") throw new SignalListeningRunWaitsV1(`listening_carry_${handed.status}`);
+  }
   const source = planner === "listening_v1" ? await createSignalListeningSourceV1(database, run)
     : planner === "topics_round_v1" ? await createSignalListeningRoundSourceV1(database, run)
     : planner === "topics_definition_v1" ? await createSignalListeningDefinitionSourceV1(database, run)
@@ -203,8 +228,8 @@ export function startSignalListeningDrainerV1(options: { database?: Database; en
         // No connection came free in time: nothing about the pass went wrong. What it already wrote is kept and never
         // asked again, so the pass is let go and a later tick goes on with it. Each time it is taken is counted, and a
         // pass that keeps being let go ends on its own (`listening_run_claims_exhausted`).
-        if (signalListeningCycleWaitsForConnectionV1(error)) {
-          console.warn(`[listening] run ${run.id} waits: no database connection`);
+        if (signalListeningCycleWaitsForConnectionV1(error) || error instanceof SignalListeningRunWaitsV1) {
+          console.warn(`[listening] run ${run.id} waits: ${error instanceof SignalListeningRunWaitsV1 ? error.code : "no database connection"}`);
           await releaseSignalListeningRunV1(database, run).catch(() => undefined);
           return;
         }

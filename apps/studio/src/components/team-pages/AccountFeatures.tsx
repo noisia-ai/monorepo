@@ -14,7 +14,8 @@ import {UiTag} from "../ui/UiTag";
 
 import {featureKeys,defaultEnabled} from "@noisia/db/feature-keys";
 const spendingKeys=featureKeys;
-type Settings=Pick<Awaited<ReturnType<typeof readBusinessSettings>>,"organizations"|"settings"> & {available:Record<Feature,boolean>};
+export type BrandProcessing={workspace_id:string;organization_id:string;name:string;enabled:boolean};
+type Settings=Pick<Awaited<ReturnType<typeof readBusinessSettings>>,"organizations"|"settings"> & {available:Record<Feature,boolean>;brands?:BrandProcessing[]};
 
 export function byMonth(receipts:Receipt[]) {
   const groups=new Map<string,{key:string;organization:string|null;month:string;total:bigint;items:Receipt[]}>();
@@ -29,7 +30,8 @@ export function byMonth(receipts:Receipt[]) {
   return Array.from(groups.values());
 }
 
-export function AccountFeatures({initial,save}:{initial:Settings;save:(change:Change)=>Promise<boolean>}) {
+export function AccountFeatures({initial,save,saveBrand}:{initial:Settings;save:(change:Change)=>Promise<boolean>;
+  saveBrand?:(change:{workspace:string;enabled:boolean})=>Promise<boolean>}) {
   const t=useTranslations("AccountFeatures");
   const [query,search]=useState("");
   const [settings,setSettings]=useState(initial.settings);
@@ -45,6 +47,26 @@ export function AccountFeatures({initial,save}:{initial:Settings;save:(change:Ch
     }catch{setNotice(t("failed"));}
     finally{setPending(false);}
   }
+  const [brands,setBrands]=useState(initial.brands??[]);
+  async function changeBrand(workspace:string,enabled:boolean) {
+    if(!saveBrand)return;
+    setPending(true);
+    setNotice("");
+    try {
+      if(!await saveBrand({workspace,enabled}))throw Error();
+      setBrands(rows=>rows.map(row=>row.workspace_id===workspace?{...row,enabled}:row));
+      setNotice(t("saved"));
+    }catch{setNotice(t("failed"));}
+    finally{setPending(false);}
+  }
+  // One switch per brand: whether the engine processes its new mentions by itself. On unless someone turned it off.
+  const processing=(organization:string)=>{
+    const rows=brands.filter(row=>row.organization_id===organization);
+    return rows.length?<UiProperties>{rows.map(row=><UiProperty key={row.workspace_id} label={row.name} action={
+      <UiSwitch label={t("automatic.switch",{brand:row.name})} hideLabel disabled={pending||!saveBrand} checked={row.enabled}
+        onChange={enabled=>void changeBrand(row.workspace_id,enabled)}/>
+    }>{t("automatic.description")}</UiProperty>)}</UiProperties>:null;
+  };
   const options=["inherit","on","off"].map(value=>({value,label:t(value)}));
   const switches=(organization:string|null)=><UiProperties>{featureKeys.map(feature=>{
     const label=t(feature+".name");
@@ -63,7 +85,7 @@ export function AccountFeatures({initial,save}:{initial:Settings;save:(change:Ch
       <UiSection title={t("organizations")} description={t("help")}>
         <UiLabeledInput label={t("findOrganization")} value={query} onChange={search}/>
         {initial.organizations.filter(row=>row.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).map(row=>
-          <UiDisclosure key={row.id} title={row.name}>{switches(row.id)}</UiDisclosure>)}
+          <UiDisclosure key={row.id} title={row.name}>{switches(row.id)}{processing(row.id)}</UiDisclosure>)}
       </UiSection>
       <UiSection title={t("usage")}>
         <UiLinkButton href="/settings/noisia/usage">{t("usage")}</UiLinkButton>

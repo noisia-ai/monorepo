@@ -1,4 +1,4 @@
-import { advanceSignalAutomaticProcessingV1 } from "@noisia/db";
+import { advanceSignalAutomaticProcessingV1, carryOwedSignalListeningAnswersV1 } from "@noisia/db";
 import { SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1 } from "@noisia/query-engine";
 
 /** What this worker can send today, by its own keys and switches. A step whose provider is off waits for it. */
@@ -15,20 +15,31 @@ export function signalAutomaticProcessingAvailableV1(env: Readonly<Record<string
  * to the map and classified, the listening questions asked of it. It only starts steps; each one is done by the worker
  * that already does it when a person asks, under the ceiling the server sets and with the same receipt.
  *
- * It has a turn of its own: handing the answers of a real brand over to its extended map takes minutes, and the
- * requests of other brands must not wait for it. `NOISIA_AUTOMATIC_PROCESSING_ENABLED=false` turns it off for the whole
+ * The same turn hands over, to a map that began to be served, the answers its mentions already had. It has a turn of
+ * its own for that: for a real brand it takes minutes, and the requests of other brands must not wait for it. `NOISIA_AUTOMATIC_PROCESSING_ENABLED=false` turns it off for the whole
  * worker; the switch of each brand is in the database.
  */
 export function startSignalAutomaticProcessingDrainerV1(options: {
   database?: Parameters<typeof advanceSignalAutomaticProcessingV1>[0]["database"]; interval_ms?: number;
-  env?: Readonly<Record<string, string | undefined>>; advance?: typeof advanceSignalAutomaticProcessingV1 } = {}) {
+  env?: Readonly<Record<string, string | undefined>>; advance?: typeof advanceSignalAutomaticProcessingV1;
+  carry?: typeof carryOwedSignalListeningAnswersV1 } = {}) {
   let active: Promise<void> | undefined;
   const tick = async () => {
     const env = options.env ?? process.env;
+    // Off means untouched: with the worker's switch off nothing is looked at, and a brand whose own switch is off is
+    // left out of both parts of the turn.
     if (env.NOISIA_AUTOMATIC_PROCESSING_ENABLED === "false") return;
     const database = options.database ?? (await import("../db/client")).pool;
     // Deployed before its migration: nothing to look at yet.
     if (!(await database.query<{ ready: boolean }>("SELECT to_regclass('signal_automatic_processing_steps') IS NOT NULL ready")).rows[0]?.ready) return;
+    // First, a map that began to be served gets the answers its mentions already had, so what the screens say is left
+    // to ask is only what the load brought. It asks nothing of a provider. If it breaks, the rest of the turn goes on:
+    // a pass hands over by itself before it reads anything.
+    try {
+      for (const brand of await (options.carry ?? carryOwedSignalListeningAnswersV1)({ database })) {
+        if (brand.status === "carried" || brand.status === "failed") console.log(`[listening-carry] ${brand.status} ${brand.answers_carried} answers workspace ${brand.workspace_id}`);
+      }
+    } catch { console.warn("[listening-carry] turn unavailable"); }
     const steps = await (options.advance ?? advanceSignalAutomaticProcessingV1)({ database, embedding_profile: SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1,
       available: signalAutomaticProcessingAvailableV1(env) });
     for (const step of steps) {

@@ -111,6 +111,19 @@ export async function assertSignalAutomaticProcessingV1(fixture: Fixture) {
     await fixture.embed(asked.reference_id);
     made = await run();
     assert.equal(made.status, "completed");
+    // Each call that made those vectors left its usage receipt when it settled: the engine's, for this brand, with
+    // what was reserved as the estimate. Until now the vectors were in no receipt at all.
+    const receipts = (await query(`SELECT event.feature,event.workspace_id::text,event.actor_id::text,event.estimated_cents::float8 estimate,
+        event.actual_cents::float8 actual,event.paused FROM noisia_usage_events event
+      WHERE event.session_digest=sha256(convert_to('signal_workspace_embedding_calls:'||$1,'UTF8'))`, [asked.reference_id])).rows;
+    const settled = (await query("SELECT count(*)::int n FROM signal_workspace_embedding_calls WHERE run_id=$1 AND settled_micro_usd IS NOT NULL", [asked.reference_id])).rows[0]!.n as number;
+    assert.ok(settled > 0, "the run made at least one call");
+    assert.equal(receipts.length, settled, "one receipt per settled call");
+    for (const receipt of receipts) {
+      assert.deepEqual([receipt.feature, receipt.workspace_id, receipt.paused], ["motor", workspace_id, false]);
+      assert.ok(receipt.actor_id, "in the name of who the run was asked for");
+      assert.ok(receipt.estimate > 0 && receipt.actual >= 0 && receipt.actual <= receipt.estimate);
+    }
     assert.deepEqual(await turn(), [["extension", "requested", null]]);
     const added = await requests(next);
     assert.deepEqual([added.length, added[0]?.status, added[0]?.idempotency_key], [1, "queued", signalAutomaticRequestKeyV1("extension", workspace_id, next)]);

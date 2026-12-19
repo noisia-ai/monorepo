@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { SignalLabelingError } from "./signal-labeling-runs";
-import { carrySignalListeningAnswersV1 } from "./signal-listening-carry";
+import { ensureSignalListeningAnswersCarriedV1 } from "./signal-listening-carry";
 import { requestSignalListeningV1 } from "./signal-listening-configuration";
 import { enqueueMassLabelingExtensionV2 } from "./signal-mass-labeling-extension-queue";
 import { signalAutomaticCeilingMicroUsdV1 } from "./signal-spend-ceiling";
@@ -20,8 +20,9 @@ import { quoteSignalWorkspaceEmbeddingsStoreV1, requestSignalWorkspaceEmbeddings
  * 2. `extension`: the load is added to the brand's map and what is new is sent to be classified (the same request
  *    the button leaves, taken by the same worker). When the classification is complete the extended map takes the
  *    place of the one the brand is served from, as it does after the button.
- * 3. `listening`: the answers the brand's mentions already had are handed over to the extended map, and a pass asks
- *    only what is left: the mentions the load brought. The topics' counts follow from those answers.
+ * 3. `listening`: once the answers the brand's mentions already had are handed over to the extended map (the worker
+ *    does that by itself, see signal-listening-carry), a pass asks only what is left: the mentions the load brought.
+ *    The topics' counts follow from those answers.
  *
  * It repeats what a person already asked for once for that brand, in that person's name: the one who last asked for
  * the same step. Their rights are checked again by each step, exactly as when they press the button. A brand where
@@ -61,13 +62,19 @@ export async function signalAutomaticProcessingEnabledV1(queryable: Queryable, w
   return (await queryable.query<{ enabled: boolean }>("SELECT enabled FROM signal_automatic_processing_switches WHERE workspace_id=$1", [workspace_id])).rows[0]?.enabled ?? true;
 }
 
-/** The brands of an organization with their switch, for the settings of the Noisia account. */
-export async function readSignalAutomaticProcessingSwitchesV1(queryable: Queryable, organization_id: string) {
-  return (await queryable.query<{ workspace_id: string; name: string; enabled: boolean }>(`SELECT workspace.id workspace_id,COALESCE(brand.display_name,brand.name) name,
-      COALESCE(switch.enabled,true) enabled
-    FROM signal_workspaces workspace JOIN brands brand ON brand.id=workspace.brand_id
-    LEFT JOIN signal_automatic_processing_switches switch ON switch.workspace_id=workspace.id
-    WHERE workspace.organization_id=$1 ORDER BY 2,workspace.id`, [organization_id])).rows;
+/** Every brand with its switch and the organization it belongs to, for the settings of the Noisia account. Before the
+ * migration that makes the switches is applied there is nothing to show. */
+export async function readSignalAutomaticProcessingSwitchesV1(queryable: Queryable) {
+  try {
+    return (await queryable.query<{ workspace_id: string; organization_id: string; name: string; enabled: boolean }>(`SELECT workspace.id workspace_id,
+        workspace.organization_id,COALESCE(brand.display_name,brand.name) name,COALESCE(switch.enabled,true) enabled
+      FROM signal_workspaces workspace JOIN brands brand ON brand.id=workspace.brand_id
+      LEFT JOIN signal_automatic_processing_switches switch ON switch.workspace_id=workspace.id
+      ORDER BY 3,workspace.id`)).rows;
+  } catch (error) {
+    if ((error as { code?: string }).code === "42P01") return [];
+    throw error;
+  }
 }
 
 /**
@@ -158,12 +165,6 @@ const VECTORS_ACTOR = `SELECT actor_user_id FROM signal_workspace_embedding_runs
 /** Who last asked for a pass of the listening of this brand. */
 const LISTENING_ACTOR = `SELECT requested_by_user_id actor_user_id FROM signal_listening_runs WHERE workspace_id=$1 AND kind='listening'
   AND status IN('completed','cap_reached') ORDER BY created_at DESC,id DESC LIMIT 1`;
-/** The maps the brand's map was extended from, nearest first: the answers of its mentions are under one of them. */
-const ANCESTORS = `WITH RECURSIVE line AS (
-    SELECT map.extends_map_id id,1 depth FROM signal_mass_labeling_maps map WHERE map.workspace_id=$1 AND map.id=$2 AND map.extends_map_id IS NOT NULL
-    UNION ALL SELECT map.extends_map_id,line.depth+1 FROM line JOIN signal_mass_labeling_maps map ON map.workspace_id=$1 AND map.id=line.id
-      WHERE map.extends_map_id IS NOT NULL AND line.depth<16)
-  SELECT id FROM line ORDER BY depth`;
 /** The step is about to be asked for, in this person's name. Written first: whoever finds it asks again with the same key and the same person. */
 const INTEND = `INSERT INTO signal_automatic_processing_steps(workspace_id,step,target,outcome,actor_user_id) VALUES($1,$2,$3,'requested',$4)
   ON CONFLICT (workspace_id,step,target) DO NOTHING`;
@@ -193,9 +194,9 @@ export async function advanceSignalAutomaticProcessingV1(args: { database: Datab
   limit?: number;
   /** The steps it starts. They are the product's own; a test passes others in their place. */
   parts?: { quote?: typeof quoteSignalWorkspaceEmbeddingsStoreV1; vectors?: typeof requestSignalWorkspaceEmbeddingsStoreV1;
-    extension?: typeof enqueueMassLabelingExtensionV2; carry?: typeof carrySignalListeningAnswersV1; listening?: typeof requestSignalListeningV1 } }): Promise<SignalAutomaticAdvanceV1[]> {
+    extension?: typeof enqueueMassLabelingExtensionV2; carry?: typeof ensureSignalListeningAnswersCarriedV1; listening?: typeof requestSignalListeningV1 } }): Promise<SignalAutomaticAdvanceV1[]> {
   const quote = args.parts?.quote ?? quoteSignalWorkspaceEmbeddingsStoreV1, vectors = args.parts?.vectors ?? requestSignalWorkspaceEmbeddingsStoreV1,
-    extension = args.parts?.extension ?? enqueueMassLabelingExtensionV2, carry = args.parts?.carry ?? carrySignalListeningAnswersV1,
+    extension = args.parts?.extension ?? enqueueMassLabelingExtensionV2, carry = args.parts?.carry ?? ensureSignalListeningAnswersCarriedV1,
     listening = args.parts?.listening ?? requestSignalListeningV1;
   const database = args.database, profile = args.embedding_profile, done: SignalAutomaticAdvanceV1[] = [];
   const busy = async (sql: string, params: unknown[]) => (await database.query(sql, params)).rows.length > 0;
@@ -288,9 +289,11 @@ export async function advanceSignalAutomaticProcessingV1(args: { database: Datab
     if (!asks) return refuse("listening", target, "automatic_processing_actor_required", null, null);
     await database.query(INTEND, [workspace_id, "listening", target, asks]);
     try {
-      for (const ancestor of (await database.query<{ id: string }>(ANCESTORS, [workspace_id, target])).rows) {
-        await carry({ database, workspace_id, actor_user_id: asks, from_map_id: ancestor.id });
-      }
+      // Before anything is asked. Usually done already, when the map began to be served; if it could not be, the
+      // pass waits: asked first, it would pay again for every mention that already had an answer.
+      const handed = await carry({ database, workspace_id, map_id: target });
+      if (handed.status === "busy" || handed.status === "moved" || handed.status === "not_ready")
+        return result("listening", target, "waiting", handed.status === "busy" ? "listening_run_active" : handed.status === "moved" ? "listening_population_changed" : "listening_carry_unavailable");
       const run = await listening({ database, workspace_id, actor_user_id: asks, idempotency_key: signalAutomaticRequestKeyV1("listening", workspace_id, target) });
       return await requested("listening", target, run.run_id);
     } catch (error) {

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { SignalLabelingError } from "./signal-labeling-runs";
 import { SignalWorkspaceEmbeddingsError } from "./signal-workspace-embeddings";
 import { signalAutomaticCeilingMicroUsdV1 } from "./signal-spend-ceiling";
-import { advanceSignalAutomaticProcessingV1, changeSignalAutomaticProcessingV1, signalAutomaticProcessingEnabledV1, signalAutomaticRequestKeyV1,
+import { advanceSignalAutomaticProcessingV1, changeSignalAutomaticProcessingV1, readSignalAutomaticProcessingSwitchesV1, signalAutomaticProcessingEnabledV1, signalAutomaticRequestKeyV1,
   SIGNAL_AUTOMATIC_PROCESSING_CANDIDATES_SQL_V1 } from "./signal-automatic-processing";
 
 const W = "11111111-1111-4111-8111-111111111111", SERVED = "22222222-2222-4222-8222-222222222222", PREP = "33333333-3333-4333-8333-333333333333",
@@ -19,7 +19,7 @@ const on = { vectors: true, classification: true, listening: true };
 /** A database that answers each statement the turn makes by what it asks, and keeps what the turn writes, in order. */
 function world(candidates: Record<string, unknown> | Array<Record<string, unknown>>, state: { listening_busy?: boolean; classification_busy?: boolean; vectors_busy?: boolean;
   vectors_actor?: string | null; classification_actor?: string | null; listening_actor?: string | null; vectors_run?: { status: string; error_code: string | null };
-  ancestors?: string[] } = {}) {
+ } = {}) {
   const kept: unknown[][] = [], looked: unknown[][] = [];
   const query = async (sql: string, params: unknown[] = []) => {
     if (sql === SIGNAL_AUTOMATIC_PROCESSING_CANDIDATES_SQL_V1) return { rows: Array.isArray(candidates) ? candidates : [candidates] };
@@ -34,7 +34,6 @@ function world(candidates: Record<string, unknown> | Array<Record<string, unknow
     if (sql.startsWith("SELECT actor_user_id FROM signal_workspace_embedding_runs")) return { rows: state.vectors_actor ? [{ actor_user_id: state.vectors_actor }] : [] };
     if (sql.startsWith("SELECT COALESCE((SELECT run.actor_user_id")) return { rows: [{ actor_user_id: state.classification_actor === undefined ? ANA : state.classification_actor }] };
     if (sql.startsWith("SELECT requested_by_user_id")) return { rows: state.listening_actor ? [{ actor_user_id: state.listening_actor }] : [] };
-    if (sql.startsWith("WITH RECURSIVE line")) return { rows: (state.ancestors ?? [OLD]).map(id => ({ id })) };
     throw new Error("unexpected statement: " + sql.slice(0, 80));
   };
   return { database: { query, connect: async () => { throw new Error("a step opens its own connection"); } } as never, kept, looked };
@@ -179,18 +178,27 @@ test("a refusal with a name is kept; an error without one is reported for that b
   assert.deepEqual(twice.kept.filter(row => row[0] === "refused"), []);
 });
 
-test("on the extension the engine asked for, the answers follow their mentions and only what is left is asked", async () => {
-  const made = world(served, { ancestors: [OLD, OLDER], listening_actor: VERA }), order: string[] = [], sent: Array<Record<string, unknown>> = [];
+test("on the extension the engine asked for, the answers are handed over first and only what is left is asked", async () => {
+  const made = world(served, { listening_actor: VERA }), order: string[] = [], sent: Array<Record<string, unknown>> = [];
   const done = await turn(made, { quote: never("quote"), extension: never("extension"),
-    carry: async (args: { from_map_id: string; actor_user_id: string }) => { order.push("carry:" + args.from_map_id); assert.equal(args.actor_user_id, VERA); },
+    carry: async (args: Record<string, unknown>) => { order.push("carry:" + args.map_id); assert.equal("actor_user_id" in args, false); return { status: "done_before", answers_carried: 0 }; },
     listening: async (args: Record<string, unknown>) => { order.push("ask"); sent.push(args); return { run_id: RUN, replayed: false }; } });
-  // Every map the brand's map was extended from, nearest first, and the pass after them: asked before, it would pay
-  // again for every mention the brand already had answers for.
-  assert.deepEqual(order, ["carry:" + OLD, "carry:" + OLDER, "ask"]);
+  // The hand-over to the map the brand is served from, and the pass after it: asked before, it would pay again for
+  // every mention the brand already had answers for.
+  assert.deepEqual(order, ["carry:" + SERVED, "ask"]);
+  assert.equal(sent[0]!.actor_user_id, VERA);
   assert.equal(sent[0]!.idempotency_key, signalAutomaticRequestKeyV1("listening", W, SERVED));
   assert.equal("cap_micro_usd" in sent[0]!, false);
   assert.deepEqual(done, [{ workspace_id: W, step: "listening", target: SERVED, outcome: "requested", code: null }]);
   assert.deepEqual(made.kept, [["intend", "listening", SERVED, VERA], ["requested", "listening", SERVED, RUN]]);
+
+  // The hand-over could not be made yet: nothing is asked, and the next turn looks again.
+  for (const [status, reason] of [["busy", "listening_run_active"], ["moved", "listening_population_changed"], ["not_ready", "listening_carry_unavailable"]] as const) {
+    const waits = world(served);
+    assert.deepEqual(await turn(waits, { carry: async () => ({ status, answers_carried: 0 }), listening: never("listening") }),
+      [{ workspace_id: W, step: "listening", target: SERVED, outcome: "waiting", code: reason }]);
+    assert.deepEqual(waits.kept.filter(row => row[0] !== "intend"), []);
+  }
 });
 
 test("the pass waits for one in flight, and is in the name of who asked for the load when nobody asked the listening before", async () => {
@@ -199,11 +207,12 @@ test("the pass waits for one in flight, and is in the name of who asked for the 
     [{ workspace_id: W, step: "listening", target: SERVED, outcome: "waiting", code: "listening_run_active" }]);
 
   const between = world(served);
-  assert.equal((await turn(between, { carry: async () => { throw new SignalLabelingError("listening_run_active"); }, listening: never("listening") }))[0]!.outcome, "waiting");
+  assert.equal((await turn(between, { carry: async () => ({ status: "carried", answers_carried: 3 }),
+    listening: async () => { throw new SignalLabelingError("listening_run_active"); } }))[0]!.outcome, "waiting");
   assert.deepEqual(between.kept.filter(row => row[0] === "refused"), []);
 
   const first = world(served), actors: unknown[] = [];
-  await turn(first, { carry: async () => undefined, listening: async (args: { actor_user_id: string }) => { actors.push(args.actor_user_id); return { run_id: RUN }; } });
+  await turn(first, { carry: async () => ({ status: "not_needed", answers_carried: 0 }), listening: async (args: { actor_user_id: string }) => { actors.push(args.actor_user_id); return { run_id: RUN }; } });
   assert.deepEqual(actors, [ANA]);
 
   const off = world(served);
@@ -270,4 +279,14 @@ test("the migration keeps one switch per brand and one row per step and what it 
   // What already waited when this is deployed is not started by the deployment.
   assert.match(sql, /'extension', state\.input_revision::text, 'refused', 'automatic_processing_load_before_the_switch'/u);
   assert.match(sql, /WHERE state\.input_revision > \(\s+SELECT max\(family\.input_revision\)/u);
+});
+
+test("the settings read every brand with its switch, and nothing before the switches exist", async () => {
+  const rows = [{ workspace_id: W, organization_id: OLD, name: "Brand", enabled: true }];
+  let sent = "";
+  assert.deepEqual(await readSignalAutomaticProcessingSwitchesV1({ query: async (sql: string) => { sent = sql; return { rows }; } } as never), rows);
+  assert.match(sent, /COALESCE\(switch\.enabled,true\) enabled/u);
+  assert.match(sent, /JOIN brands brand ON brand\.id=workspace\.brand_id/u);
+  assert.deepEqual(await readSignalAutomaticProcessingSwitchesV1({ query: async () => { throw Object.assign(new Error("relation does not exist"), { code: "42P01" }); } } as never), []);
+  await assert.rejects(readSignalAutomaticProcessingSwitchesV1({ query: async () => { throw new Error("connection lost"); } } as never), /connection lost/u);
 });
