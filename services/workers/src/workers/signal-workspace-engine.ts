@@ -172,6 +172,13 @@ export async function signalWorkspaceEngineJobV1(job: Pick<Job<{ execution_id: s
     if (!("recovery_status" in finished)) await job.updateProgress(100).catch(() => undefined);
     return finished;
   } catch (error) { const code = safe(error);
+    // A run that stops as "the worker failed" must leave what stopped it: the kind of error, its message when it is
+    // one of our own plain codes, and where it was thrown. Never a message that could carry a word of a mention.
+    if (code === "workspace_engine_worker_failed") console.error(JSON.stringify({ event: "workspace_engine_worker_failed",
+      execution_id: lease.execution_id, phase,
+      cause: error instanceof Error ? { name: error.name, code: /^[a-z][a-z0-9_]{0,119}$/u.test(error.message) ? error.message : "unrecognized",
+        frames: (error.stack ?? "").split("\n").filter(line => /^\s+at /u.test(line)).slice(0, 6).map(line => line.trim().slice(0, 240)) }
+        : { name: typeof error } }));
     await store.fail({ database, lease, error_code: code }).catch(() => undefined); throw new Error(code);
   } finally {
     clearInterval(timer); await Promise.resolve(heartbeatPromise).catch(() => undefined);

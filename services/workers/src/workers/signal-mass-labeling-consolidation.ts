@@ -21,6 +21,8 @@ import {
   applyMassLabelingPlacementRepairV1,
   parseMassLabelingConsolidationResponseV1,
   recoverMassLabelingConsolidationResponseV1,
+  diagnoseMassLabelingConsolidationResponseV1,
+  massLabelingTopicKeyRewriteRecordV1,
   massLabelingConsolidationUsageV1,
   signalWorkspaceEmbeddingDigestV1 as digest,
   parseSignalWorkspaceInterpretationConfigurationV1,
@@ -255,10 +257,10 @@ export async function consolidateMassLabelingGroupsV1(args: {
   } catch (error) {
     if (!args.recovery_only) {
       placementRepair = await repairPlacements();
-      if (!placementRepair) throw error;
+      if (!placementRepair) throw refused(error);
       parsed = { output: placementRepair.applied.output, usage: placementRepair.applied.usage };
     } else {
-    if (!store.receiptDecision) throw error;
+    if (!store.receiptDecision) throw refused(error);
     receiptDecision = await store.receiptDecision({ database, lease, call_id: call.call_id });
     if (!receiptDecision || receiptDecision.workspace_id !== lease.workspace_id || receiptDecision.execution_id !== lease.execution_id
       || receiptDecision.call_id !== call.call_id || receiptDecision.request_digest !== batch.request_digest
@@ -272,6 +274,11 @@ export async function consolidateMassLabelingGroupsV1(args: {
     contract_version: "workspace-mass-labeling-global-receipt-decision-v1",
     decision_id: receiptDecision.decision_id, decision_digest: receiptDecision.decision_digest,
   } : null;
+  // The keys the engine rewrote go on the checkpoint, each as the model wrote it and as the map carries it. They are
+  // read from the stored answer and nothing else, so a later pass over the same answer writes the same record.
+  const topicKeyRewrites = operatorReceiptRecovery ? null : massLabelingTopicKeyRewriteRecordV1(raw);
+  if (topicKeyRewrites) console.warn(JSON.stringify({ event: "mass_consolidation_topic_keys_rewritten", execution_id: lease.execution_id,
+    call_id: call.call_id, count: topicKeyRewrites.rewrites.length }));
   const content = JSON.stringify({
     contract_version: "workspace-mass-labeling-consolidation-v1",
     workspace_id: lease.workspace_id,
@@ -283,6 +290,7 @@ export async function consolidateMassLabelingGroupsV1(args: {
     ...("localization_contract_version" in batch.configuration ? { configuration: batch.configuration } : {}),
     output,
     ...(operatorReceiptRecovery ? { operator_receipt_recovery: operatorReceiptRecovery } : {}),
+    ...(topicKeyRewrites ? { topic_key_rewrites: topicKeyRewrites } : {}),
     ...(placementRepair ? { placement_repair: { ...placementRepair.applied.receipt, call_id: placementRepair.call_id,
       raw_response: placementRepair.raw_response } } : {}),
   });
@@ -325,6 +333,19 @@ export async function consolidateMassLabelingGroupsV1(args: {
     },
   });
   return { artifact_id: artifact.artifact_id, output };
+
+  /** A paid answer that does not meet the contract stops the map, and it must say why. The log gets what the
+   * contract found: counts and the contract's own field names, never a word of the answer. The error goes on as it
+   * was thrown, so the run stops under the code it always did: the operator's recovery of a stored answer is bound
+   * to that code in the database. */
+  function refused<T>(error: T): T {
+    const cause = error instanceof Error && /^[a-z][a-z0-9_]{0,119}$/u.test(error.message) ? error.message : "unrecognized";
+    let diagnosis: Record<string, unknown>;
+    try { diagnosis = diagnoseMassLabelingConsolidationResponseV1(batch, raw); } catch { diagnosis = { diagnosis: "unavailable" }; }
+    console.error(JSON.stringify({ event: "mass_consolidation_refused", execution_id: lease.execution_id, call_id: call.call_id,
+      cause, diagnosis }));
+    return error;
+  }
 
   /** The stored answer placed some groups twice and has no other fault: ask the model, once, where each one goes.
    * The question is a pure function of that answer, so a replay finds the same call and never sends again.

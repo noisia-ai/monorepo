@@ -245,3 +245,61 @@ test("an answer with another fault, or an offline recovery, asks nothing", async
     assert.deepEqual(offline.sends, ["source"]); assert.equal(offline.calls().length, 1); assert.equal(offline.artifacts.length, 0);
   } finally { await offline.cleanup(); }
 });
+
+test("two keys spelled outside the alphabet beside one group in two topics: the paid answer is kept and one short follow-up settles it", async () => {
+  // The shape of the answer that left a real map without a catalog: ninety-nine topics, two keys written with an
+  // accent and a capital, and one group in two topics. The follow-up could not be asked because of the two keys.
+  const f = await fixture((source, groups) => { source.topics[3]!.topic_key = "temá_3"; source.topics[4]!.topic_key = "Tema_4";
+    source.topics[1]!.group_ids.push(groups[0]!); });
+  try {
+    // The run as it stopped: the long answer was paid and stored, and nothing else happened.
+    const stopped = { ...f.args.stores!, async reserve(input: Parameters<NonNullable<typeof f.args.stores>["reserve"]>[0]) {
+      if (input.placement_repair) throw new Error("stopped_before_repair");
+      return f.args.stores!.reserve(input);
+    } };
+    await assert.rejects(consolidateMassLabelingGroupsV1({ ...f.args, stores: stopped }), /stopped_before_repair/u);
+    assert.deepEqual(f.sends, ["source"]);
+    // Resume: the stored answer is read again, not asked for again, and only the short follow-up is sent.
+    const result = await consolidateMassLabelingGroupsV1(f.args);
+    assert.deepEqual(f.sends, ["source", "repair"]); assert.equal(f.calls().length, 2);
+    assert.deepEqual(result.output.topics.map(topic => topic.topic_key), ["tema_0", "tema_1", "tema_2", "tema_3", "tema_4"]);
+    assert.deepEqual(result.output.topics.map(topic => topic.name), ["Tema 0", "Tema 1", "Tema 2", "Tema 3", "Tema 4"]);
+    assert.equal(result.output.topics.flatMap(topic => topic.group_ids).length, 5);
+    // The stored answer keeps its bytes, with the keys as the model wrote them; the map carries the rewritten ones.
+    const [source] = f.calls(), stored = JSON.parse(f.artifacts[0]!.bytes.toString("utf8"));
+    assert.equal(sha(stored.raw_response), source!.response!.sha256);
+    assert.ok(stored.raw_response.includes("temá_3"));
+    assert.deepEqual(stored.output, result.output);
+    // The checkpoint says which keys the engine rewrote, and a later pass writes the same checkpoint, byte for byte.
+    assert.deepEqual(stored.topic_key_rewrites, { contract_version: "workspace-mass-labeling-topic-key-rewrite-v1", decided_by: "engine",
+      rewrites: [{ from: "temá_3", to: "tema_3" }, { from: "Tema_4", to: "tema_4" }] });
+    await consolidateMassLabelingGroupsV1(f.args);
+    assert.deepEqual(f.sends, ["source", "repair"]); assert.equal(f.calls().length, 2);
+    assert.ok(f.artifacts.every(item => item.bytes.equals(f.artifacts[0]!.bytes)));
+  } finally { await f.cleanup(); }
+  // With the keys as its only fault, the answer needs no follow-up at all.
+  const keys = await fixture(source => { source.topics[2]!.topic_key = "Tema Dos"; });
+  try {
+    const result = await consolidateMassLabelingGroupsV1(keys.args);
+    assert.deepEqual(keys.sends, ["source"]); assert.equal(keys.charges(), 1);
+    assert.deepEqual(result.output.topics.map(topic => topic.topic_key).sort(), ["tema_0", "tema_1", "tema_3", "tema_4", "tema_dos"]);
+  } finally { await keys.cleanup(); }
+});
+
+test("an answer the contract refuses stops the run as before and the log says what was found, without a word of it", async () => {
+  const f = await fixture(source => { source.topics.splice(2, 1); });
+  const written: string[] = [], original = console.error;
+  console.error = (...values: unknown[]) => { written.push(values.map(String).join(" ")); };
+  try {
+    // The error is the contract's own, as it always was: the operator's recovery of a stored answer depends on it.
+    await assert.rejects(consolidateMassLabelingGroupsV1(f.args), { message: "mass_consolidation_contract_invalid" });
+  } finally { console.error = original; await f.cleanup(); }
+  assert.equal(written.length, 1);
+  const entry = JSON.parse(written[0]!);
+  assert.equal(entry.event, "mass_consolidation_refused");
+  assert.equal(entry.cause, "mass_consolidation_contract_invalid");
+  assert.equal(entry.execution_id, id(2)); assert.equal(entry.call_id, f.calls()[0]!.call_id);
+  assert.deepEqual({ topics: entry.diagnosis.topics, missing: entry.diagnosis.groups_missing, twice: entry.diagnosis.groups_in_more_than_one_place,
+    stop_reason: entry.diagnosis.stop_reason, output: entry.diagnosis.output }, { topics: 4, missing: 1, twice: 0, stop_reason: "end_turn", output: "schema_valid" });
+  for (const word of ["Tema", "Definición", "tema_"]) assert.equal(written[0]!.includes(word), false, word);
+});
