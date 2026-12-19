@@ -4,6 +4,7 @@ import "./process-errors-install";
 
 import { isDataOsWorkerEnabled, isEngineRuntimeEnabled } from "@noisia/query-engine";
 import { startUsageDelivery } from "./workers/usage";
+import { startFirstBuilds } from "./workers/signal-first-build-job";
 import { closeWorkerDatabasePoolsV1, pool } from "./db/client";
 import {
   closeQueryEngineProducer,
@@ -65,6 +66,14 @@ const topicClassificationOutboxDrainer = dataOsWorker
   : null;
 const corpusPreparationDrainer = dataOsWorker ? startSignalWorkspaceCorpusPreparationDrainerV1() : null;
 const workspaceEmbeddingsDrainer = dataOsWorker ? startSignalWorkspaceEmbeddingsDrainerV1() : null;
+const firstBuild = dataOsWorker && process.env.NOISIA_AUTOMATIC_PROCESSING_ENABLED!=="false"
+  ? startFirstBuilds(pool, stage => {
+    if(stage==="preparation") void corpusPreparationDrainer?.drainNow();
+    if(stage==="vectors") void workspaceEmbeddingsDrainer?.drainNow();
+    if(stage==="map") void topicClassificationOutboxDrainer?.drainNow();
+    if(stage==="map" || stage==="classification") dataOsWorker.wakeClassification();
+    if(stage==="listening") dataOsWorker.wakeListening();
+  }) : null;
 const workspaceMonitoringInsightsDrainer = dataOsWorker ? startSignalWorkspaceMonitoringInsightsDrainerV1() : null;
 const topicConsolidationDrainer = dataOsWorker ? startSignalTopicConsolidationOutboxDrainerV1() : null;
 // Opt-in by NOISIA_SIGNAL_TOPIC_EDITORIAL_ENABLED; provider sends additionally
@@ -142,6 +151,7 @@ async function shutdown() {
   if (dataOsHeartbeat) clearInterval(dataOsHeartbeat);
   if (semanticResolutionHeartbeat) clearInterval(semanticResolutionHeartbeat);
   await tbHeartbeat.close();
+  await firstBuild?.close();
   await strategicStepOutboxDrainer.close();
   await semanticContextProposalOutboxDrainer.close();
   await topicEvaluationOutboxDrainer.close();
@@ -162,6 +172,7 @@ async function shutdown() {
   await queryEngineWorker.close();
   await tbAnalysisWorker.close();
   await engineAnalysisWorker?.close();
+  await dataOsWorker?.short.close();
   await dataOsWorker?.close();
   await semanticResolutionWorker?.close();
   await closeDataOsProducer();
