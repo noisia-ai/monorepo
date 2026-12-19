@@ -124,18 +124,54 @@ export async function ensureSignalListeningQuestionsV1(client: Queryable, worksp
   return new Map(rows.map(row => [row.question_digest, Number(row.id)]));
 }
 
-/** A new lease must never replay an ambiguous delivery. Pending markers
- * disappear only in the transaction that records the corresponding page. */
+/** Fence the old owner, retire its markers exactly once and retain a separate
+ * reserve. Committed answers and marker removal share one transaction. A lost
+ * acknowledgement therefore uses the ordinary cache on the next pass. */
+export async function reconcileListeningDispatchesV1(database: Pick<Database,"query">,
+  run: Pick<SignalListeningRunV1,"id"|"lease_token">) {
+  const result = await database.query<{root_id:string|null; reserve:string|null}>(`WITH owner AS MATERIALIZED (
+    SELECT id FROM signal_listening_runs WHERE id=$1 AND lease_token=$2
+      AND status='running' AND lease_until>clock_timestamp() FOR UPDATE
+  ), retired AS (
+    DELETE FROM signal_listening_dispatches d USING owner
+    WHERE d.run_id=owner.id AND d.lease_token<>$2 RETURNING d.*
+  ), settled AS (
+    INSERT INTO signal_listening_unknown_deliveries(run_id,root_id,lease_token,reserve_micro_usd,dispatched_at)
+      SELECT run_id,root_id,lease_token,reserve_micro_usd,dispatched_at FROM retired
+      RETURNING root_id,reserve_micro_usd
+  ), unknown AS (
+    SELECT root_id,reserve_micro_usd FROM settled
+    UNION ALL SELECT root_id,reserve_micro_usd FROM signal_listening_unknown_deliveries WHERE run_id=$1
+  ), recorded AS (
+    UPDATE signal_listening_runs SET roots_failed=roots_failed+(SELECT count(*) FROM settled),
+      receipt=receipt||jsonb_build_object('delivery_unknown',(SELECT count(*) FROM unknown),
+        'delivery_reserved_micro_usd',(SELECT sum(reserve_micro_usd) FROM unknown))
+      WHERE id IN (SELECT id FROM owner) AND EXISTS(SELECT FROM settled)
+  )
+  SELECT root_id,reserve_micro_usd::text reserve FROM owner LEFT JOIN unknown ON true`,[run.id,run.lease_token]);
+  if (!result.rows.length) fail("listening_run_lease_lost");
+  const blocked = new Set<string>();
+  let reserve = 0;
+  for (const row of result.rows) if (row.root_id) {
+    blocked.add(row.root_id);
+    reserve += Number(row.reserve);
+  }
+  return {blocked,reserve};
+}
+
+
 export async function markListeningDispatchV1(database: Pick<Database,"query">,
-  run: Pick<SignalListeningRunV1,"id"|"lease_token">, roots: string[]) {
+  run: Pick<SignalListeningRunV1,"id"|"lease_token">, roots: string[], reserve: number) {
+  if (!Number.isSafeInteger(reserve) || reserve<1 || new Set(roots).size!==roots.length) fail("listening_dispatch_invalid");
   const result = await database.query(`WITH owner AS MATERIALIZED (
     SELECT id,lease_token FROM signal_listening_runs
     WHERE id=$1 AND lease_token=$2 AND status='running' AND lease_until>now() FOR UPDATE
   )
-  INSERT INTO signal_listening_dispatches(run_id,root_id,lease_token)
-    SELECT owner.id,root,owner.lease_token FROM owner CROSS JOIN unnest($3::uuid[]) root
-    WHERE NOT EXISTS (SELECT 1 FROM signal_listening_dispatches WHERE run_id=$1 AND lease_token<>$2)
-    ON CONFLICT DO NOTHING`, [run.id,run.lease_token,roots]);
+  INSERT INTO signal_listening_dispatches(run_id,root_id,lease_token,reserve_micro_usd)
+    SELECT owner.id,root,owner.lease_token,$4 FROM owner CROSS JOIN unnest($3::uuid[]) root
+    WHERE NOT EXISTS (SELECT FROM signal_listening_dispatches WHERE run_id=$1 AND (lease_token<>$2 OR root_id=ANY($3)))
+      AND NOT EXISTS (SELECT FROM signal_listening_unknown_deliveries WHERE run_id=$1 AND root_id=ANY($3))`,
+    [run.id,run.lease_token,roots,reserve]);
   if (result.rowCount !== roots.length) fail("listening_delivery_unknown");
 }
 

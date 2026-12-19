@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import type { Pool } from "pg";
 import {
-  claimSignalListeningRunV1, markListeningDispatchV1, ensureSignalListeningAnswersCarriedV1, createSignalListeningLegacySourceV1, createSignalListeningDefinitionSourceV1, createSignalCategoryFocusSourceV1, createSignalCategoryFocusCommentsSourceV1, createSignalPositionDirectionSourceV1, createSignalListeningRoundSourceV1, createSignalListeningSourceV1, createSignalStudySourceV1,
+  claimSignalListeningRunV1, reconcileListeningDispatchesV1, markListeningDispatchV1, ensureSignalListeningAnswersCarriedV1, createSignalListeningLegacySourceV1, createSignalListeningDefinitionSourceV1, createSignalCategoryFocusSourceV1, createSignalCategoryFocusCommentsSourceV1, createSignalPositionDirectionSourceV1, createSignalListeningRoundSourceV1, createSignalListeningSourceV1, createSignalStudySourceV1,
   finishSignalListeningRunV1, releaseSignalListeningRunV1,
   renewSignalListeningRunV1, SIGNAL_LISTENING_MAX_CLAIMS_V1, writeSignalListeningPageV1, type SignalListeningRunV1,
 } from "@noisia/db";
@@ -105,6 +105,7 @@ export async function processSignalListeningRunV1(args: {
     : planner === "position_direction_v1" ? await createSignalPositionDirectionSourceV1(database, run)
     : planner === "study_market_v1" || planner === "study_axes_v1" || planner === "study_motives_v1" ? await createSignalStudySourceV1(database, run)
     : await createSignalListeningLegacySourceV1(database, run);
+  const unknown = await reconcileListeningDispatchesV1(database, run);
   let spent = run.spent_micro_usd, leaseLost = false, rawMs = 0, dbMs = 0, rawFailures = 0, pricedTokens = 0;
   const heartbeat = setInterval(() => {
     void renewSignalListeningRunV1(database, run).then(owned => { if (!owned) leaseLost = true; }).catch(() => undefined);
@@ -148,16 +149,21 @@ export async function processSignalListeningRunV1(args: {
   // How many more roots the remaining budget can pay for, at the observed size
   // per root with a quarter of slack. A slice is never larger than that, so a
   // small pass runs with a small cap and a large one stops exactly at its cap.
+  const reservePerRoot = () => Math.ceil((answeredRoots ? Math.max(1,answeredTokens / answeredRoots) : 2000) * 1.25 * source.input_usd_per_mtok);
   const affordableRoots = () => {
-    const perRoot = (answeredRoots ? answeredTokens / answeredRoots : 2000) * 1.25;
-    const remaining = run.cap_micro_usd - spent - Math.ceil((answeredTokens - pricedTokens) * source.input_usd_per_mtok);
-    return Math.floor(remaining / (perRoot * source.input_usd_per_mtok)) - (loadedRoots - settledRoots);
+    const remaining = run.cap_micro_usd - spent - unknown.reserve - Math.ceil((answeredTokens - pricedTokens) * source.input_usd_per_mtok);
+    return Math.floor(remaining / reservePerRoot()) - (loadedRoots - settledRoots);
   };
   const overCap = () => { if (affordableRoots() < 1) capped = true; return capped; };
   const nextSlice = async () => {
-    const items = await source.next(Math.max(1, Math.min(args.page_size, affordableRoots())));
-    loadedRoots += items.length;
-    return items;
+    for (;;) {
+      const slice = await source.next(Math.max(1, Math.min(args.page_size, affordableRoots())));
+      const items = slice.filter(item => !unknown.blocked.has(item.root_id));
+      if (items.length || !slice.length || args.signal?.aborted || leaseLost) {
+        loadedRoots += items.length;
+        return items;
+      }
+    }
   };
   const needsRescan = () => (source as { needs_rescan?: () => boolean }).needs_rescan?.() ?? false;
   let receipt!: ListeningStreamReceiptV1;
@@ -166,7 +172,7 @@ export async function processSignalListeningRunV1(args: {
     // Roots that failed stay pending; two more passes give transient failures another chance.
     for (let pass = 0; pass < 3; pass++) {
       receipt = await runListeningStreamV1({ client: metered, max_in_flight: args.max_in_flight, page_size: args.page_size,
-        next: nextSlice, before_send: roots => markListeningDispatchV1(database, run, roots), flush, should_stop: () => leaseLost || overCap(), signal: args.signal });
+        next: nextSlice, before_send: roots => markListeningDispatchV1(database, run, roots, reservePerRoot()), flush, should_stop: () => leaseLost || overCap(), signal: args.signal });
       run.pages += receipt.pages;
       passes.push(receipt);
       // Another pass serves two cases: roots that failed, and questions that were
@@ -177,7 +183,7 @@ export async function processSignalListeningRunV1(args: {
   } finally { clearInterval(heartbeat); }
   // `roots_failed`: roots that ended without an answer. `failed_attempts`: every failure of a root in any pass.
   const totals = summarizeListeningPassesV1(passes);
-  const summary = { ...receipt, ...totals, roots_per_second: totals.wall_ms ? Math.round(totals.roots_done / (totals.wall_ms / 1000) * 10) / 10 : 0 };
+  const summary = { ...receipt, ...totals, roots_failed: totals.roots_failed + unknown.blocked.size, roots_per_second: totals.wall_ms ? Math.round(totals.roots_done / (totals.wall_ms / 1000) * 10) / 10 : 0 };
   const status = receipt.stop_reason === "fatal" ? "failed" : receipt.stop_reason === "exhausted" ? "completed"
     : leaseLost ? "running" : capped ? "cap_reached" : "running";
   const stored = { stream: summary, raw_upload_ms: Math.round(rawMs), database_write_ms: Math.round(dbMs), raw_pages_failed: rawFailures,

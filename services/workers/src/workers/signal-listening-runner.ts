@@ -57,8 +57,7 @@ export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(a
   const started = performance.now(), abort = new AbortController();
   // Every request in flight listens for the same stop.
   setMaxListeners(args.max_in_flight * 2 + 16, abort.signal);
-  const onAbort = () => abort.abort();
-  args.signal?.addEventListener("abort", onAbort, { once: true });
+  // SIGTERM stops admission. Already dispatched requests still settle and flush.
   if (args.signal?.aborted) abort.abort();
 
   const queue: Item[] = [], latencies: number[] = [];
@@ -69,7 +68,7 @@ export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(a
 
   // A failed load ends the stream, but what was already answered is still written.
   const load = () => loading ??= (async () => {
-    if (args.should_stop?.()) { stopped = true; exhausted = true; return; }
+    if (args.signal?.aborted || args.should_stop?.()) { stopped = true; exhausted = true; return; }
     const t = performance.now();
     try {
       const items = await args.next();
@@ -109,7 +108,7 @@ export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(a
 
   async function worker() {
     for (;;) {
-      if (abort.signal.aborted) return;
+      if (abort.signal.aborted || args.signal?.aborted) return;
       // Backpressure: never hold more than two unwritten pages in memory.
       while (pendingFlushes >= 2 && !abort.signal.aborted) await flushChain;
       let item = queue.shift();
@@ -119,6 +118,7 @@ export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(a
         item = queue.shift();
         if (!item) { if (exhausted) return; continue; }
       }
+      if (abort.signal.aborted || args.signal?.aborted) return;
       if (queue.length < args.max_in_flight && !exhausted && !loading) void load();
       try {
         if (args.before_send) await dispatch(item.root_id);
@@ -141,7 +141,6 @@ export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(a
     await load();
     await Promise.all(Array.from({ length: args.max_in_flight }, worker));
   } catch (error) { flushError ??= error; abort.abort(); }
-  finally { args.signal?.removeEventListener("abort", onAbort); }
   // Whatever was answered and paid for is still written, even after a fatal stop.
   schedule(true);
   await flushChain;

@@ -6,17 +6,24 @@ import test from "node:test";
 import pg from "pg";
 import { proposeStudyBook, studyPackets, type BookSource } from "@noisia/query-engine";
 import { readListeningPageV1 } from "../signal-listening-configuration";
-import { changedListeningTopicsV1 } from "../signal-listening-cycle";
+import { changedListeningTopicsV1, pendingListeningTopicsV1 } from "../signal-listening-cycle";
 import { runListeningStreamV1 } from "../../../services/workers/src/workers/signal-listening-runner";
 import { agentStep, bookWriter, parallelStudySectionsV1 } from "../../../services/workers/src/workers/signal-study-job";
 
-import { markListeningDispatchV1 } from "../signal-listening";
+import { markListeningDispatchV1, reconcileListeningDispatchesV1 } from "../signal-listening";
 import type { SignalStudyV1 } from "../signal-study";
 
 const ci = process.env.NOISIA_MFP_PG_CI === "true";
 const workspace = "00000000-0000-4000-8000-000000000001";
 const map = "00000000-0000-4000-8000-000000000002";
 const ids = Array.from({length:70}, (_,i) => i+1);
+
+test("a previously distant topic entering top K needs an answer even if its question is unchanged",()=>{
+  const ids = new Map([["first",1],["new-neighbor",2]]);
+  assert.equal(changedListeningTopicsV1(ids,ids).size,0);
+  assert.deepEqual(pendingListeningTopicsV1(["new-neighbor","first","new-neighbor"],ids,new Set([1])),["new-neighbor"]);
+  assert.deepEqual(pendingListeningTopicsV1(["new-neighbor"],ids,new Set([2])),[]);
+});
 
 test("P7 | same synthetic pages, topic revisions and classified sections", { skip: !ci, timeout: 360_000 }, async () => {
   const url = new URL(process.env.DATABASE_URL!);
@@ -101,12 +108,24 @@ test("P7 | same synthetic pages, topic revisions and classified sections", { ski
     assert.ok(revised>0 && revised<=10000);
     await db.query(`CREATE TEMP TABLE signal_studies(id uuid PRIMARY KEY, lease_token uuid, state jsonb DEFAULT '{}',
       spent_micro_usd bigint DEFAULT 0, updated_at timestamptz);
-      CREATE TEMP TABLE signal_listening_runs (id uuid PRIMARY KEY, lease_token uuid, status text, lease_until timestamptz);
+      CREATE TEMP TABLE signal_listening_runs (id uuid PRIMARY KEY, lease_token uuid, status text, lease_until timestamptz,
+        roots_failed int DEFAULT 0,receipt jsonb DEFAULT '{}');
+      CREATE TEMP TABLE signal_listening_unknown_deliveries (LIKE public.signal_listening_unknown_deliveries INCLUDING ALL);
       CREATE TEMP TABLE signal_listening_dispatches (LIKE public.signal_listening_dispatches INCLUDING ALL);
       INSERT INTO signal_listening_runs VALUES ('${map}','${map}','running',now()+interval '1 minute')`);
-    await markListeningDispatchV1(db,{id:map,lease_token:map},[workspace]);
+    await markListeningDispatchV1(db,{id:map,lease_token:map},[workspace],125);
     await db.query("UPDATE signal_listening_runs SET lease_token=$1",[workspace]);
-    await assert.rejects(markListeningDispatchV1(db,{id:map,lease_token:workspace},[workspace]),/delivery_unknown/);
+    const claimed={id:map,lease_token:workspace};
+    await assert.rejects(reconcileListeningDispatchesV1(db,{id:map,lease_token:map}),/lease_lost/);
+    for(let i=0;i<2;i++){
+      const unknown=await reconcileListeningDispatchesV1(db,claimed);
+      assert.deepEqual([...unknown.blocked],[workspace]);
+      assert.equal(unknown.reserve,125);
+    }
+    assert.equal((await db.query("SELECT roots_failed FROM signal_listening_runs")).rows[0].roots_failed,1);
+    assert.equal((await db.query("SELECT * FROM signal_listening_dispatches")).rowCount,0);
+    await assert.rejects(markListeningDispatchV1(db,claimed,[workspace],125),/delivery_unknown/);
+    await markListeningDispatchV1(db,claimed,[map],125);
     await Promise.all([sections(db,rows,false),sections(db,rows,true)]);
   } finally {client.release(true);await pool.end();}
 });
