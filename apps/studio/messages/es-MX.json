@@ -6987,7 +6987,7 @@
     "error": "No se pudo abrir el estudio."
   },
   "BrandQuestions": {
-    "survey": "Encuesta CSV opcional · score o q1–q12 (0–10), o group,count (A–Z). Hasta 5,000 filas. Cada archivo tiene su propio chat.",
+    "surveyTitle": "Adjuntar encuesta (CSV)", "surveyRemove": "Quitar archivo", "survey": "Columnas: score o q1–q12 (0–10), o group,count (A–Z). Hasta 5,000 filas. Cada archivo tiene su propio chat.",
     "resumeError": "No se pudo continuar. Actualiza para consultar el paso vigente.",
     "sourceEstimate": "Listo para procesar.",
     "stepEstimate": "Listo para procesar.",
@@ -7107,6 +7107,10 @@
         "name": "Botón de ícono",
         "use": "Una acción que se muestra sólo con un ícono, siempre con un nombre para quien no lo ve."
       },
+      "attach": {
+        "name": "Adjuntar",
+        "use": "Un archivo opcional junto a la acción de una conversación. Ya elegido, su nombre ocupa el lugar del botón con una forma de quitarlo, y la nota sobre el archivo queda debajo."
+      },
       "field": {
         "name": "Campo y texto",
         "use": "Todo control va en un campo: su etiqueta, su ayuda o su error. El error sustituye a la ayuda."
@@ -7168,6 +7172,7 @@
       "edit": "Editar",
       "close": "Cerrar",
       "attach": "Adjuntar un archivo",
+      "attachHint": "CSV, hasta 5,000 filas.",
       "brand": "Marca",
       "brandPlaceholder": "El nombre que usa la gente",
       "handle": "Cuenta",

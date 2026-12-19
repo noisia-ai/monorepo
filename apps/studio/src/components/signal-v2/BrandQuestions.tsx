@@ -3,8 +3,8 @@
 import {uploadLimit} from "@/lib/agent-tools/file-limits";
 import {useEffect,useId,useRef,useState} from "react";
 import {useLocale,useTranslations} from "next-intl";
-import { UiButton,UiChipRow,UiChart,UiChartFrame,UiDisclosure,UiField,UiLinkButton,
-  UiLabeledInput,UiMessage,UiNotice,UiSection,UiSheet,UiStack,UiStep,UiTextArea } from "@/components/ui";
+import { UiAttach,UiButton,UiChipRow,UiChart,UiChartFrame,UiDisclosure,UiField,UiLinkButton,
+  UiMessage,UiNotice,UiSection,UiSheet,UiStack,UiStep,UiTextArea } from "@/components/ui";
 import type { Result } from "@/lib/agent-tools/insights/service";
 import type { Answer } from "@/lib/agent-tools/insights/tools";
 
@@ -66,25 +66,27 @@ function Conversation({ask,filters,initial,team}:{team:boolean;ask:AskBrand;filt
     }catch{set({...pending,result:{state:"unavailable"}});}
     finally{locked.current=false;}
   }
+  const action=<UiButton block={!team} variant="primary" disabled={waiting||(!paused&&question.trim().length<2)}
+    onClick={()=>void send()}>{t(paused?"continue":"ask")}</UiButton>;
   return <UiStack>
     <UiMessage author="agent">{t("intro")}</UiMessage>
     {turn?<UiMessage author="person">{turn.question}</UiMessage>:null}
     {waiting?<UiStep state="working" title={t("reading")}/>:null}
     {result?.prose?<UiMessage author="agent">{result.prose}</UiMessage>:null}
     {result?.aggregate?<UiNotice>{result.aggregate}</UiNotice>:null}
-    {team?<UiLabeledInput type="file" label={t("survey")} accept=".csv,text/csv" ref={file} disabled={paused||waiting}/>:null}
     {result?.answer?<AnswerCard value={result.answer}/>:null}
     {result?.state==="unavailable"?<UiNotice tone="error">{t("error")}</UiNotice>:null}
     {paused?<UiNotice>{t("pause")}</UiNotice>:null}
-    {!paused&&!waiting?<><UiChipRow>
+    {/* The question comes first and stays in sight on a phone. The optional file sits beside the action, as in any chat. */}
+    {!paused&&!waiting?<UiField htmlFor={id} label={t("question")}>
+      <UiTextArea id={id} rows={2} maxLength={500} value={question} onChange={edit}/>
+    </UiField>:null}
+    {team?<UiAttach ref={file} label={t("surveyTitle")} remove={t("surveyRemove")} hint={t("survey")}
+      accept=".csv,text/csv" disabled={paused||waiting}>{action}</UiAttach>:action}
+    {!paused&&!waiting?<UiChipRow>
       {(["growth","count","examples"] as const).map(key=><UiButton key={key} variant="quiet"
         onClick={()=>edit(t(key))}>{t(key)}</UiButton>)}
-    </UiChipRow>
-    <UiField htmlFor={id} label={t("question")}>
-      <UiTextArea id={id} rows={2} maxLength={500} value={question} onChange={edit}/>
-    </UiField></>:null}
-    <UiButton block variant="primary" disabled={waiting||(!paused&&question.trim().length<2)}
-      onClick={()=>void send()}>{t(paused?"continue":"ask")}</UiButton>
+    </UiChipRow>:null}
   </UiStack>;
 }
 

@@ -6987,7 +6987,7 @@
     "error": "The study could not be opened."
   },
   "BrandQuestions": {
-    "survey": "Optional survey CSV · score or q1–q12 (0–10), or group,count (A–Z). Up to 5,000 rows. Each file has its own chat.",
+    "surveyTitle": "Attach survey (CSV)", "surveyRemove": "Remove file", "survey": "Columns: score or q1–q12 (0–10), or group,count (A–Z). Up to 5,000 rows. Each file has its own chat.",
     "resumeError": "Could not resume. Refresh to check the current step.",
     "sourceEstimate": "Ready to process.",
     "stepEstimate": "Ready to process.",
@@ -7107,6 +7107,10 @@
         "name": "Icon button",
         "use": "An action shown as an icon alone, always with a name for whoever cannot see it."
       },
+      "attach": {
+        "name": "Attach",
+        "use": "An optional file beside a conversation’s action. Once chosen, its name takes the button’s place with a way to remove it, and the note about the file sits under it."
+      },
       "field": {
         "name": "Field and text",
         "use": "Every control sits in a field: its label, its help or its error. An error replaces the help."
@@ -7168,6 +7172,7 @@
       "edit": "Edit",
       "close": "Close",
       "attach": "Attach a file",
+      "attachHint": "CSV, up to 5,000 rows.",
       "brand": "Brand",
       "brandPlaceholder": "The name people use",
       "handle": "Handle",
