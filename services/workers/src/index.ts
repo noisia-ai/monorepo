@@ -137,6 +137,8 @@ const usageDelivery = startUsageDelivery(pool);
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
+  // Stop admitting new pages immediately, before waiting on other queues.
+  const paidCalls = dataOsWorker?.drainPaidCalls();
   clearInterval(keepAlive);
   clearInterval(heartbeat);
   if (dataOsHeartbeat) clearInterval(dataOsHeartbeat);
@@ -162,7 +164,7 @@ async function shutdown() {
   await queryEngineWorker.close();
   await tbAnalysisWorker.close();
   await engineAnalysisWorker?.close();
-  await dataOsWorker?.close();
+  await Promise.all([dataOsWorker?.close(),paidCalls]);
   await semanticResolutionWorker?.close();
   await closeDataOsProducer();
   await closeSignalSemanticResolutionProducer();

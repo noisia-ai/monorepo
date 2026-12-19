@@ -11,6 +11,7 @@ import {
   type MassLabelingInputV1,
 } from "@noisia/query-engine";
 import { validateJevResponseV1, type JevRawResponseV1 } from "../providers/typesafe-jev";
+import { createJevPageStorageV1 } from "./signal-labeling-receipt-storage";
 import { jevUsageV1 } from "./signal-jev-labeling-page";
 import { createWorkspaceEngineStorageV1, type WorkspaceEngineStorageV1 } from "./signal-workspace-engine-storage";
 
@@ -21,6 +22,7 @@ import { createWorkspaceEngineStorageV1, type WorkspaceEngineStorageV1 } from ".
 export async function recoverMassLabelingJevReceiptsV1(args: {
   database: Parameters<typeof createMassLabelingStoreV1>[0]["database"];
   run_id: string; storage?: WorkspaceEngineStorageV1;
+  pages?: Pick<ReturnType<typeof createJevPageStorageV1>,"get">;
 }) {
   const run = (await args.database.query<LabelingRunV1>(`SELECT run.*,labeler.identity,labeler.labeler_digest,context.context
     FROM signal_labeling_runs run JOIN signal_labeler_versions labeler ON labeler.id=run.labeler_version_id
@@ -32,13 +34,13 @@ export async function recoverMassLabelingJevReceiptsV1(args: {
   if (labelerDigestV1(run.identity) !== labelerDigestV1(massLabelingJevIdentityV2(configuration))) throw new Error("mass_labeling_identity_invalid");
   // A send already recorded as absent is searched again, after the ones never searched: the record is what storage
   // said then, and an answer found now is still recovered.
-  const calls = (await args.database.query<LabelingCallV1<MassLabelingInputV1>>(`SELECT * FROM signal_labeling_calls
+  const calls = (await args.database.query<LabelingCallV1<MassLabelingInputV1> & {raw_storage_key:string|null;raw_sha256:string|null;raw_size_bytes:string|null}>(`SELECT * FROM signal_labeling_calls
     WHERE run_id=$1 AND workspace_id=$2 AND status='unknown' AND results_applied
     ORDER BY (stop_reason IS NOT DISTINCT FROM $3),created_at,id LIMIT 200`,
     [run.id, run.workspace_id, MASS_LABELING_JEV_WORKER_LOST_REASON_V1])).rows;
   if (!calls.length) return { recovered: 0, absent: 0 };
   const storage = args.storage ?? createWorkspaceEngineStorageV1();
-  if (!storage.recoverIncomplete) throw new Error("mass_labeling_jev_recovery_storage_unavailable");
+  const pages=args.pages??createJevPageStorageV1();
   let recovered = 0, absent = 0;
   for (const call of calls) {
     if (call.inputs.length !== 1) throw new Error("mass_labeling_input_invalid");
@@ -49,7 +51,12 @@ export async function recoverMassLabelingJevReceiptsV1(args: {
       entity_context_digest: run.entity_context_digest, labeler_digest: run.labeler_digest, request });
     if (requestDigest !== call.request_digest || digest(call.request) !== digest(request)
       || call.custom_id !== `mass_${requestDigest.slice(7, 67)}`) throw new Error("mass_labeling_jev_recovery_request_invalid");
-    const stored = await storage.recoverIncomplete({ workspace_id: run.workspace_id, execution_id: run.id,
+    const pageKey=call.raw_storage_key?.startsWith("signal-jev/") ? call.raw_storage_key : null;
+    if (!pageKey && !storage.recoverIncomplete) throw new Error("mass_labeling_jev_recovery_storage_unavailable");
+    const stored = pageKey ? {
+      raw_text:await pages.get(pageKey,run.workspace_id,run.id,call.id,call.raw_sha256??"",Number(call.raw_size_bytes)),
+      storage_key:pageKey,sha256:call.raw_sha256,size_bytes:Number(call.raw_size_bytes),
+    } : await storage.recoverIncomplete!({ workspace_id: run.workspace_id, execution_id: run.id,
       name: `response-${call.id}.json`, max_bytes: 8 * 1024 * 1024 });
     if (!stored) {
       // The listing answered and holds nothing for this send: that is recorded, and nothing else changes here.
@@ -57,7 +64,7 @@ export async function recoverMassLabelingJevReceiptsV1(args: {
         actor_user_id: run.actor_user_id, call_id: call.id })).marked) absent++;
       continue;
     }
-    if (Buffer.byteLength(stored.raw_text) !== stored.size_bytes
+    if (!stored.sha256 || Buffer.byteLength(stored.raw_text) !== stored.size_bytes
       || `sha256:${createHash("sha256").update(stored.raw_text).digest("hex")}` !== stored.sha256) throw new Error("mass_labeling_jev_recovery_raw_invalid");
     const parsed = validateJevResponseV1(request, JSON.parse(stored.raw_text) as JevRawResponseV1);
     const result = mapMassLabelingJevResponseV2(input, run.context, configuration, parsed);
