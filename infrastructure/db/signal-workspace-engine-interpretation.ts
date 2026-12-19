@@ -243,8 +243,9 @@ export async function reserveSignalWorkspaceEngineInterpretationV1(args:{databas
     const owner=repair?.source_request_digest??args.request_digest;
     if(overlapping.some(row=>row.original_request_digest!==owner))return fail('workspace_engine_interpretation_unit_already_sent');
    }
+   const waveOf=!repair&&!massStage&&args.execution_token&&args.wave?.includes(args.request_digest)?args.wave:[];
    await assertSignalWorkspaceEngineInterpretationReceiptsRecoveredV1(c,args.execution_id,!!repair,null,args.retry_of_call_id?args.request_digest:null,
-    !repair&&!massStage&&args.execution_token&&args.wave?.includes(args.request_digest)?args.wave:[]);
+    waveOf,Boolean(args.retry_of_call_id)&&waveOf.length>0);
   }
   const admission=await assertSignalWorkspaceInterpretationAdmissionWithClientV1(c,{execution_id:args.execution_id,admission_operation_id:args.admission_operation_id});
   if(!admission)await assertEditorialAdmission(c,run.interpretation_revision);
