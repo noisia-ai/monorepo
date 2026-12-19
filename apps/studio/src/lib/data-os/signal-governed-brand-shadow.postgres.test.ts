@@ -3110,6 +3110,9 @@ async function semanticBaseState(client: pg.Client, workspaceId: string) {
 }
 
 async function applyMigrationsThrough(client: pg.Client, maximum: number) {
+  // Preserve each historical binding contract. Installing 0079 here
+  // would replace its invalidation triggers. The current identity reader
+  // additionally needs the competitor lifecycle field introduced in 0084.
   const files = (await readdir(migrationDir))
     .filter((file) => /^\d{4}_.+\.sql$/u.test(file) && Number(file.slice(0, 4)) <= maximum)
     .sort();
@@ -3123,6 +3126,7 @@ async function applyMigrationsThrough(client: pg.Client, maximum: number) {
       throw error;
     }
   }
+  await client.query("ALTER TABLE competitors ADD COLUMN status text NOT NULL DEFAULT 'current'");
 }
 
 async function runTransaction<T>(client: pg.Client, operation: () => Promise<T>): Promise<T> {

@@ -22,8 +22,10 @@ test("Worker uses the sealed CSV timezone and exposes timestamp failures without
     process.env.NOISIA_ENABLE_LOCAL_AUTH_OVERRIDE="true";
     process.env.NOISIA_LOCAL_AUTH_EMAIL=`timestamps-${suffix}@example.test`;
     const { POST:createBrand }=await import("@/app/api/brands/route");
+    const creationKey = randomUUID();
     const response=await createBrand(new Request("http://localhost/api/brands",{
-      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+      method:"POST",headers:{"Content-Type":"application/json", "Idempotency-Key": creationKey},body:JSON.stringify({
+        preparation: { idempotency_key: creationKey },
         organization_name:`Timestamps ${suffix}`,slug:`timestamps-${suffix}`,name:`Timestamps ${suffix}`,
         display_name:`Timestamps ${suffix}`,industry:"Retail",countries:["MX"],description:"Isolated timestamp regression.",
         brand_seed_handles:[],competitors:[],timezone:"America/Mexico_City",status:"active"

@@ -26,38 +26,14 @@ export async function signalMfpLegacyWorkspaceFixtureV1(options: {
     const { openDatabase } = await import(new URL('../../../scripts/dev-corpus/guard.mjs', import.meta.url).href);
     const pool: Pool = await openDatabase();
     const physical = await pool.connect();
-    await physical.query('BEGIN ISOLATION LEVEL READ COMMITTED');
-    await physical.query('SET LOCAL search_path=public,extensions,pg_temp');
-    const stack: string[] = [];
-    let sequence = 0;
-    const query = async (sql: string, values?: unknown[]) => {
-      if (sql.startsWith('BEGIN')) {
-        const key = `legacy_fixture_${++sequence}`;
-        stack.push(key);
-        await physical.query(`SAVEPOINT ${key}`);
-        // Keep SQL guards issued after BEGIN within the owned rollback fixture.
-        const separator = sql.indexOf(';');
-        const remainder = separator < 0 ? '' : sql.slice(separator + 1).trim();
-        return remainder ? physical.query(remainder, values) : { rows: [], rowCount: null };
-      }
-      if (sql === 'COMMIT') return physical.query(`RELEASE SAVEPOINT ${stack.pop()!}`);
-      if (sql === 'ROLLBACK') {
-        const key = stack.pop();
-        assert.ok(key, 'the synthetic fixture transaction is balanced');
-        await physical.query(`ROLLBACK TO SAVEPOINT ${key}`);
-        return physical.query(`RELEASE SAVEPOINT ${key}`);
-      }
-      return physical.query(sql, values);
-    };
-    const scoped = Object.assign(Object.create(physical) as PoolClient, { query, release: () => {} });
-    const database = { query, connect: async () => scoped } as unknown as Pool;
+    const {transaction: seeded, stack} = await beginLegacyFixtureV1(physical);
     ownerCleanup = async () => {
       assert.equal(stack.length, 0, 'product transactions are closed before physical rollback');
       await physical.query('ROLLBACK');
       physical.release();
       await pool.end();
     };
-    transaction = { database, scoped, query: query as never, cleanup: async () => {} };
+    transaction = seeded;
   }
   const { database, scoped, query } = transaction;
   const cleanup = async () => { await ownerCleanup?.(); };
@@ -114,4 +90,36 @@ export async function signalMfpLegacyWorkspaceFixtureV1(options: {
     await cleanup();
     throw error;
   }
+}
+
+/** The caller owns the physical transaction, including final rollback or
+ * visibility to the Studio child on its dedicated disposable database. */
+export async function beginLegacyFixtureV1(physical: PoolClient) {
+  await physical.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+  await physical.query('SET LOCAL search_path=public,extensions,pg_temp');
+  const stack: string[] = [];
+  let sequence = 0;
+  const query = async (sql: string, values?: unknown[]) => {
+    if (sql.startsWith('BEGIN')) {
+      const key = `legacy_fixture_${++sequence}`;
+      stack.push(key);
+      await physical.query(`SAVEPOINT ${key}`);
+      // Keep SQL guards issued after BEGIN within the owned rollback fixture.
+      const separator = sql.indexOf(';');
+      const remainder = separator < 0 ? '' : sql.slice(separator + 1).trim();
+      return remainder ? physical.query(remainder, values) : { rows: [], rowCount: null };
+    }
+    if (sql === 'COMMIT') return physical.query(`RELEASE SAVEPOINT ${stack.pop()!}`);
+    if (sql === 'ROLLBACK') {
+      const key = stack.pop();
+      assert.ok(key, 'the synthetic fixture transaction is balanced');
+      await physical.query(`ROLLBACK TO SAVEPOINT ${key}`);
+      return physical.query(`RELEASE SAVEPOINT ${key}`);
+    }
+    return physical.query(sql, values);
+  };
+  const scoped = Object.assign(Object.create(physical) as PoolClient, { query, release: () => {} });
+  const database = { query, connect: async () => scoped } as unknown as Pool;
+  const transaction: SyntheticTransactionV1 = { database, scoped, query: query as never, cleanup: async () => {} };
+  return {transaction, stack};
 }

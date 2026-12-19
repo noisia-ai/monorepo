@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -12,6 +13,7 @@ import {
   inspectSignalSemanticReviewInvariantsV1,
   listSignalSemanticAssertionHistoryV1,
   loadSignalSemanticReviewQueueV1,
+  reconcileSignalSemanticReviewProjectionV1,
   reviewSignalSemanticAssertionV1,
   SignalSemanticReviewContractError,
   supersedeSignalSemanticAssertionV1
@@ -73,7 +75,46 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
     await setup.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await applyMigrationsThrough(setup, 63);
     const fixture = await seedFixture(setup);
+    // Current readers check accepted imports and competitor lifecycle.
+    // Preserve the historical seed and the 0067 replay before continuing.
     await applyMigration(setup, "0064_signal_semantic_scope_hardening.sql");
+    // 0064 rejected approval, while 0065 allows approval without eligibility.
+    // Today's reader also needs the two read-only membership predicates.
+    const imports = await readFile(join(migrationDir, "0079_signal_workspace_async_imports.sql"), "utf8");
+    const start = imports.indexOf("CREATE OR REPLACE FUNCTION signal_mention_has_accepted_import_v1(");
+    const end = imports.indexOf("CREATE OR REPLACE FUNCTION enforce_signal_population_accepted_import_v1(");
+    assert.ok(start >= 0 && end > start);
+    await setup.query(imports.slice(start, end));
+    await setup.query("BEGIN");
+    try {
+      const unattributed = await createManualSignalSemanticAssertionV1(setup, {
+        workspace_id: fixture.workspaceId,
+        mention_id: IDS.unresolvedMention,
+        reviewer_user_id: IDS.user,
+        scope: "unattributed",
+        entity_id: null,
+        confidence: 0.5,
+        rationale: "The governed identity cannot be resolved from current context.",
+        idempotency_key: "manual-unattributed-001"
+      });
+      await assert.rejects(
+        reviewSignalSemanticAssertionV1(setup, {
+          workspace_id: fixture.workspaceId,
+          attribution_id: unattributed.assertion_id,
+          reviewer_user_id: IDS.user,
+          decision: "approve",
+          rationale: "This must remain ineligible.",
+          idempotency_key: randomUUID()
+        }),
+        (error: unknown) => error instanceof Error && "code" in error
+          && String((error as Error & { code: string }).code) === "23514"
+      );
+    } finally {
+      await setup.query("ROLLBACK");
+    }
+    await applyMigrationsThrough(setup, 67, 65);
+    await applyMigration(setup, "0067_signal_canonical_mention_governance.sql");
+    await applyMigrationsThrough(setup, 84, 68);
 
     const before = await inspectSignalSemanticReviewInvariantsV1(setup, fixture.workspaceId);
     assert.equal(before.v2_definition_count, 1);
@@ -113,6 +154,18 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
     assert.equal(retried.existing_count, applied.candidate_assertion_count);
     assert.equal(retried.candidate_digest, applied.candidate_digest);
 
+    // The queue reads the projection maintained by the worker since 0082.
+    async function refreshQueue() {
+      await setup.query(`SELECT queue_signal_semantic_review_projection_refresh_v1(
+        $1::uuid,NULL,'initial_projection_required',true)`,[fixture.workspaceId]);
+      const claim = await setup.query(`SELECT lease_token FROM claim_signal_semantic_review_projection_v1(20,900)
+        WHERE workspace_id=$1::uuid`,[fixture.workspaceId]);
+      assert.ok(claim.rows[0]?.lease_token);
+      await reconcileSignalSemanticReviewProjectionV1(setup, {
+        workspace_id: fixture.workspaceId, lease_token: claim.rows[0].lease_token
+      });
+    }
+    await refreshQueue();
     let firstPageQueryCount = 0;
     const firstPage = await loadSignalSemanticReviewQueueV1({
       query: async (text, values) => {
@@ -123,7 +176,7 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
       workspace_id: fixture.workspaceId,
       limit: 100
     });
-    assert.equal(firstPageQueryCount, 2, "queue identity context and included roots stay bounded to two reads");
+    assert.equal(firstPageQueryCount, 5, "one query each for state, page, aggregates, filtered count and identities");
     assert.equal(firstPage.records.length, 100);
     assert.ok(firstPage.page.next_cursor);
     const secondPage = await loadSignalSemanticReviewQueueV1(setup, {
@@ -208,19 +261,6 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
       rationale: "The governed identity cannot be resolved from current context.",
       idempotency_key: "manual-unattributed-001"
     });
-    await assert.rejects(
-      reviewSignalSemanticAssertionV1(setup, {
-        workspace_id: fixture.workspaceId,
-        attribution_id: unattributed.assertion_id,
-        reviewer_user_id: IDS.user,
-        decision: "approve",
-        rationale: "This must remain ineligible.",
-        idempotency_key: "approve-unattributed-001"
-      }),
-      (error: unknown) => error instanceof Error && "code" in error
-        && String((error as Error & { code: string }).code) === "23514"
-    );
-
     await assert.rejects(
       createManualSignalSemanticAssertionV1(setup, {
         workspace_id: fixture.workspaceId,
@@ -343,11 +383,6 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
       await Promise.all([concurrentA.end(), concurrentB.end()]);
     }
 
-    await applyMigration(setup, "0065_signal_semantic_resolution.sql");
-    await applyMigration(setup, "0066_signal_semantic_resolution_message_batches.sql");
-    await applyMigration(setup, "0067_signal_canonical_mention_governance.sql");
-    await applyMigration(setup, "0067_signal_canonical_mention_governance.sql");
-
     const v1PointerBeforeGovernance = await row(setup, `
       SELECT pointer.population_id::text,
         definition.membership_digest,
@@ -426,6 +461,7 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
     });
     assert.equal(reviewRequest.canonical_mention_id, IDS.primaryFromCompetitor);
     assert.equal(reviewRequest.changed, false);
+    await refreshQueue();
     const requestedReviewQueue = await loadSignalSemanticReviewQueueV1(setup, {
       workspace_id: fixture.workspaceId,
       filters: { state: "needs_context" },
@@ -566,6 +602,7 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
     await setup.query("COMMIT");
     assert.deepEqual(primaryResolution, { reconciled: false });
     assert.equal(await activeV2Memberships(setup, fixture.workspaceId, IDS.concurrentMention), 0);
+    await refreshQueue();
     const modelApprovedQueue = await loadSignalSemanticReviewQueueV1(setup, {
       workspace_id: fixture.workspaceId,
       filters: { state: "candidate_pending" },
@@ -642,6 +679,7 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
     assert.deepEqual(modelHistory.events.map((event) => event.action), ["superseded"]);
     assert.equal(correctedModelAssertion.review_status, "pending");
     assert.equal(await activeV2Memberships(setup, fixture.workspaceId, IDS.concurrentMention), 0);
+    await refreshQueue();
     const correctedQueue = await loadSignalSemanticReviewQueueV1(setup, {
       workspace_id: fixture.workspaceId,
       filters: { state: "candidate_pending" },
@@ -684,6 +722,9 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
       append_only_events: history.events.length,
       alias_resolved_to_root: aliasTarget === IDS.primaryFromCompetitor
     };
+    // The operator route continues against this fixture after this test.
+    // Its current reader uses the registry invalidation table from 0319.
+    await applyMigration(setup, "0319_registry_facets.sql");
     process.stdout.write(`${JSON.stringify({ ok: true, observed }, null, 2)}\n`);
   } finally {
     await setup.end();
@@ -996,9 +1037,9 @@ function requireDisposableLocalDatabase(databaseUrl: string) {
   assert.match(parsed.pathname, /migration[_-]smoke/u);
 }
 
-async function applyMigrationsThrough(client: pg.Client, maximum: number) {
+async function applyMigrationsThrough(client: pg.Client, maximum: number, minimum = 0) {
   const files = (await readdir(migrationDir))
-    .filter((file) => /^\d{4}_.+\.sql$/u.test(file) && Number(file.slice(0, 4)) <= maximum)
+    .filter((file) => /^\d{4}_.+\.sql$/u.test(file) && Number(file.slice(0, 4)) >= minimum && Number(file.slice(0, 4)) <= maximum)
     .sort();
   for (const file of files) await applyMigration(client, file);
 }

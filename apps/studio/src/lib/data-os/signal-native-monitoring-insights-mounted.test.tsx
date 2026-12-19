@@ -20,10 +20,10 @@ const view = {
     independent_of_page_filter: false, independent_of_page_period: true, scope_segment: "conversation", editorial_locale: "es-MX", window: null,
     comparison_window: null, calculated_through: null, context: { state: "not_available", objectives: 0, briefs: 0,
       audiences: 0, approved_assertions: 0 }, interpretation_state: "not_available", items: [] },
-  authorization: { can_request: true, provider_available: true, blocked_reason: null, max_budget_micro_usd: 2_000_000 }, run: null
+  authorization: { can_request: true, provider_available: true, blocked_reason: null }, run: null
 } as NativeMonitoringInsightsView;
 const quote = { contract_version: "signal-workspace-monitoring-insights-quote-v1", workspace_id: "workspace", request_scope: "sha256:scope", quote_digest: "sha256:quote",
-  packet_digest: "sha256:packet", scope_digest: "sha256:scope", expires_at: new Date(Date.now() + 60_000).toISOString(), reserved_micro_usd: 100_000, budget_cap_micro_usd: 2_000_000,
+  packet_digest: "sha256:packet", scope_digest: "sha256:scope", expires_at: new Date(Date.now() + 60_000).toISOString(),
   monthly_insights: { ...view.monthly_insights, candidate_hash: "sha256:packet", interpretation_state: "deterministic" } };
 function Harness({ workspaceId, segment, locale }: { workspaceId: string; segment: SignalConversationSegmentV1; locale: "es-MX" | "en-US" }) {
   const insights = useNativeMonitoringInsights(workspaceId, true, "Could not load insights", segment, locale);
@@ -71,7 +71,7 @@ test("native paid action previews an exact quote and requires confirmation befor
     assert.equal(mounted.element.querySelector("output")?.textContent, quote.packet_digest,
       "the governed deterministic packet reaches the carousel before any paid confirmation");
     await click("Confirm analysis"); await until(() => posts.length === 1);
-    assert.deepEqual(JSON.parse(posts[0]!.body as string), { quote_digest: quote.quote_digest, budget_cap_micro_usd: 2_000_000 });
+    assert.deepEqual(JSON.parse(posts[0]!.body as string), { quote_digest: quote.quote_digest });
     assert.ok((posts[0]!.headers as Record<string, string>)["Idempotency-Key"]);
   } finally { await mounted.close(); }
 });
@@ -140,9 +140,9 @@ test("changing language aborts the previous scope and requests matching editoria
     assert.match(urls[0]!, /locale=es-MX$/); assert.match(urls[1]!, /locale=en-US$/);
   } finally { await mounted.close(); }
 });
-test("a quote outside the capability scope or cap cannot create a paid intent", async () => {
-  for (const invalid of [{ ...quote, request_scope: "sha256:another" }, { ...quote, budget_cap_micro_usd: 3_000_000 },
-    { ...quote, reserved_micro_usd: 2_000_001 }, { ...quote, expires_at: "invalid" },
+test("a quote outside the capability scope or validity window cannot create a paid intent", async () => {
+  for (const invalid of [{ ...quote, request_scope: "sha256:another" }, { ...quote, workspace_id: "another" },
+    { ...quote, quote_digest: "" }, { ...quote, expires_at: "invalid" },
     { ...quote, monthly_insights: { ...quote.monthly_insights, scope_segment: "advertising" } },
     { ...quote, monthly_insights: { ...quote.monthly_insights, editorial_locale: "en-US" } },
     { ...quote, monthly_insights: { ...quote.monthly_insights, candidate_hash: "sha256:another" } }]) {
