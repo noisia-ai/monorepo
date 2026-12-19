@@ -31,3 +31,23 @@ test("stage clocks on migrated PG17 sample three times, alert once and keep rece
     console.log("P6 timings with four samples and status reads (ms)",performance.now()-start);
   }finally{await f.cleanup();}
 });
+
+test("map state is scoped and exposes only an allowlisted word before a map is ready",{
+  skip:process.env.NOISIA_MFP_PG_CI!=="true",timeout:120000
+},async()=>{
+  const {mapStatusAfterAccess}=await import("../signal-map-status");
+  const {listeningMapForReaderV1}=await import("../signal-listening-public");
+  const f=await signalMfpLegacyWorkspaceFixtureV1();
+  try{
+    const id=randomUUID();
+    await f.query(`INSERT INTO signal_pipeline_stage_timings(workspace_id,stage,run_id,status)
+      VALUES($1,'map',$2,'running')`,[f.workspace_id,id]);
+    assert.equal(await mapStatusAfterAccess(f.database,randomUUID()),"none");
+    assert.equal(await mapStatusAfterAccess(f.database,f.workspace_id),"preparing");
+    await f.query("UPDATE signal_pipeline_stage_timings SET status='failed',finished_at=clock_timestamp() WHERE workspace_id=$1 AND run_id=$2",[f.workspace_id,id]);
+    const status=await mapStatusAfterAccess(f.database,f.workspace_id);
+    const projected=listeningMapForReaderV1({contract_version:"signal-listening-map-v1",workspace_id:f.workspace_id,
+      map_status:status,cycle_id:null,round:null,completed_at:null,can_edit:false,themes:[]},false);
+    assert.deepEqual(projected,{reviewed:false,map_status:"stopped",can_edit:false,themes:[]});
+  }finally{await f.cleanup();}
+});
