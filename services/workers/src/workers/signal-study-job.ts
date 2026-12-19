@@ -2,7 +2,7 @@ import {agentStep as dispatchStep} from "@noisia/db/study-agent-step";
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import {
-  advanceSignalStudyV1, quoteSignalStudyAxesV1, beginSignalStudyAgentStepV1, chargeSignalStudyV1, claimSignalStudyV1, countSignalStudyCutV1, fixSignalStudyBaseV1, signalStudyBaseReceiptV1, countSignalStudyMarketProviderV1, countSignalStudyMarketV1, countSignalStudyStumbleV1, placeSignalStudyMarketLocalV1, placeSignalStudyMarketPagesV1, finishSignalStudyV1, getSignalStudyV1,
+  advanceSignalStudyV1, studyNeedsAnswers, quoteSignalStudyAxesV1, beginSignalStudyAgentStepV1, chargeSignalStudyV1, claimSignalStudyV1, countSignalStudyCutV1, fixSignalStudyBaseV1, signalStudyBaseReceiptV1, countSignalStudyMarketProviderV1, countSignalStudyMarketV1, countSignalStudyStumbleV1, placeSignalStudyMarketLocalV1, placeSignalStudyMarketPagesV1, finishSignalStudyV1, getSignalStudyV1,
   listSignalStudyMotivesV1, leaveSignalStudyOutsideTopicsV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyParentV1, readSignalStudyBrandAnswersV1, matchSignalStudyScopeLexiconV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, readSignalStudyPassesV1, readSignalStudyRootsV1, readSignalStudyTopicMembershipsV1,
   recordSignalStudyAgentAnswerV1, releaseSignalStudyV1, renewSignalStudyV1, requestSignalStudyRunV1, rewordSignalStudyMotivesV1, saveSignalStudyMotivesV1, setAsideSignalStudyMotivesV1,
   setSignalStudyMotiveLayersV1, settleSignalStudyRunV1, type SignalStudyV1,
@@ -18,7 +18,7 @@ import {
   describeSignalStudyMotiveLiteralV1, describeSignalStudyMotiveSupportV1, signalStudyMotiveLiteralV1, signalStudyMotivesSchemaV1, signalStudyMotiveSupportV1, signalStudyPermissionForLayerV1, signalStudyPoolSideV1, SIGNAL_STUDY_CONTRAST_SCHEMA_V1,
   type SignalStudyAxesV1, type SignalStudyGroupV1, type SignalStudyLayerPostV1, type SignalStudySampleRowV1, type SignalStudyWordingV1,
 } from "@noisia/query-engine";
-import { StudyStreamInterrupted, authorPrice, createSonnetJsonAgentV1, SonnetJsonAgentErrorV1, sonnetJsonCostMicroUsdV1, type SonnetJsonAgentV1 } from "../providers/sonnet-json-agent";
+import { SONNET_JSON_AGENT_MODEL_V1, StudyStreamInterrupted, authorPrice, createSonnetJsonAgentV1, SonnetJsonAgentErrorV1, sonnetJsonCostMicroUsdV1, type SonnetJsonAgentV1 } from "../providers/sonnet-json-agent";
 import { signalListeningCycleErrorCodeV1 } from "./signal-listening-cycle-job";
 
 type Database = Pick<Pool, "connect" | "query">;
@@ -152,7 +152,13 @@ export async function runSignalStudyPassV1(database: Database, study: SignalStud
   study.spent_micro_usd = charged.spent_micro_usd;
   return "done";
 }
-const jevPass = runSignalStudyPassV1;
+async function jevPass(...args: Parameters<typeof runSignalStudyPassV1>) {
+  const [database, study, planner, pass] = args;
+  // Always settle a recorded dispatch, even if its answers are now in the cache.
+  const runs = study.state.runs as Record<string, string> | undefined;
+  if (!runs?.[`${planner}:${pass}`] && !await studyNeedsAnswers(database, study, planner, pass)) return "done";
+  return runSignalStudyPassV1(...args);
+}
 /**
  * Runs one step of a study and says in the worker's log what it was and how long it took, with a count when the step
  * has one. Working out the cut of a large brand takes minutes before anything is asked, and it left no trace: a study
@@ -189,6 +195,17 @@ function interleave(groups: StoredGroup[], pass: "a" | "b", limit: number): Sign
   const lists = groups.map(group => pass === "a" ? group.sample : group.sample_b), rows: SignalStudySampleRowV1[] = [];
   for (let index = 0; rows.length < limit && lists.some(list => index < list.length); index++) for (const list of lists) if (index < list.length && rows.length < limit) rows.push(list[index]!);
   return rows;
+}
+
+/** Only dispatch both independent readings when both allowances fit. Wait
+ * for both receipts before releasing the lease, including on partial failure. */
+export async function writeStudyPair<T>(read: (key: "layers_a" | "layers_b") => Promise<T>, remaining: number,
+  reserve: number): Promise<[T, T]> {
+  if (remaining < Math.max(2 * AGENT_STEP_MIN_MICRO_USD, reserve)) return [await read("layers_a"), await read("layers_b")];
+  const [a, b] = await Promise.allSettled([read("layers_a"), read("layers_b")]);
+  if (a.status === "rejected") throw a.reason;
+  if (b.status === "rejected") throw b.reason;
+  return [a.value, b.value];
 }
 
 export type StudyStepOutcomeV1 = "continue" | "waiting" | "done";
@@ -277,8 +294,10 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     // goes on: nobody is waited for, the figure shows in the study's row, and a person who reads it can stop the study.
     // Said once: a study that goes on later keeps the figure it started with.
     if (study.state.quote === undefined) {
-      await advanceSignalStudyV1(database, study, "created", { quote: await timedSignalStudyStepV1(study.id, "quote of the first pass", () => quoteSignalStudyAxesV1(database, study),
-        { counted: quote => quote.cut_mentions }) });
+      const quote = await timedSignalStudyStepV1(study.id, "quote of the first pass", () => quoteSignalStudyAxesV1(database, study),
+        { counted: result => result.cut_mentions });
+      const reuse = !market && !study.state.runs && quote?.questions_to_ask === 0;
+      await advanceSignalStudyV1(database, study, reuse ? "axes_asked" : "created", { quote });
       return "continue";
     }
     if (await jevPass(database, study, "study_axes_v1", 1, AGENT_RESERVE_MICRO_USD) === "waiting") return "waiting";
@@ -549,11 +568,20 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       const named = motives.map(motive => ({ motive_key: motive.motive_key, ...wordingOf(motive) }));
       // Kept under their own names: a study made before the layer was read by post holds readings by motive under the
       // old ones, in another shape, and takes these readings again instead of failing on them.
-      const reading = async (key: "layers_a" | "layers_b") => applySignalStudyMentionLayersV1({ posts, output: await agentStep({ database, study, agent: args.agent,
-        key: key === "layers_a" ? "post_layers_a" : "post_layers_b",
-        system: system("layers"), schema: signalStudyMentionLayersSchemaV1(template),
-        payload: buildSignalStudyMentionLayersPayloadV1({ template, subject: study.subject, motives: named, posts, order: key }) }) });
-      const first = await reading("layers_a"), second = await reading("layers_b");
+      const request = (order: "layers_a" | "layers_b") => ({
+        key: "post_" + order, system: system("layers"), schema: signalStudyMentionLayersSchemaV1(template),
+        payload: buildSignalStudyMentionLayersPayloadV1({ template, subject: study.subject, motives: named, posts, order }),
+        // Same provider defaults, explicit so agentStep journals each dispatch before it leaves.
+        author: { model: SONNET_JSON_AGENT_MODEL_V1, max_tokens: 64_000 },
+      });
+      const requests = { layers_a: request("layers_a"), layers_b: request("layers_b") };
+      const reserve = Object.values(requests).reduce((total, item) => total + sonnetJsonCostMicroUsdV1({
+        input_tokens: Buffer.byteLength(item.payload + item.system + JSON.stringify(item.schema)) + 4096,
+        output_tokens: item.author.max_tokens,
+      }, authorPrice(item.author.model)), 0);
+      const reading = async (key: keyof typeof requests) => applySignalStudyMentionLayersV1({ posts,
+        output: await agentStep({ database, study, agent: args.agent, ...requests[key] }) });
+      const [first, second] = await writeStudyPair(reading, study.cap_micro_usd - study.spent_micro_usd, reserve);
       const readings=[first,second];
       const agreement = signalStudyMentionKappaV1(first, second), both = decideSignalStudyMotiveLayersV1({ template, posts, readings: [first, second] });
       // A motive the two readings leave without a layer gets a third reading of its posts, and the three decide.
@@ -626,10 +654,14 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
 /** The directional result of a study. Every number is counted here; nothing in it was written by the agent except names, definitions and layers. */
 async function buildStudyOutput(database: Database, study: SignalStudyV1): Promise<Record<string, unknown>> {
   const template = study.methodology, rules = signalStudyRulesOfV1(study);
-  const rows = await readSignalStudyAxesV1(database, study), sizes = await countSignalStudyCutV1(database, study);
+  const [rows, sizes, motives] = await Promise.all([
+    readSignalStudyAxesV1(database, study), countSignalStudyCutV1(database, study), listSignalStudyMotivesV1(database, study.id),
+  ]);
   const base = signalStudyBaseReceiptV1(study);
   const axes = new Map<string, SignalStudyAxesV1>(rows.map(row => [row.root_id, resolveSignalStudyAxesV1(study.subject, row, rules)]));
-  const motives = await listSignalStudyMotivesV1(database, study.id), memberships = await readSignalStudyMembershipsV1(database, study);
+  const [memberships, brand, passes] = await Promise.all([
+    motives.length ? readSignalStudyMembershipsV1(database, study) : [], readSignalStudyBrandAnswersV1(database, study), readSignalStudyPassesV1(database, study),
+  ]);
   const members = new Map<string, string[]>();
   for (const row of memberships) { const list = members.get(row.motive_key); if (list) list.push(row.root_id); else members.set(row.motive_key, [row.root_id]); }
   const directed = rows.filter(row => axes.get(row.root_id)!.direction !== "none"), assigned = new Set(memberships.map(row => row.root_id));
@@ -684,7 +716,6 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
   const directionShares = Object.fromEntries(Object.entries(count(directed.map(row => axes.get(row.root_id)!.direction))).map(([key, mentions]) => [key, mentions / rows.length]));
   const tooWide = rules.direction_share_max === undefined ? [] : Object.entries(directionShares).filter(([, share]) => share > rules.direction_share_max!).map(([key]) => key).sort();
   // The brand's own questions, crossed with the study's counts. Read from the answers the listening already has.
-  const brand = await readSignalStudyBrandAnswersV1(database, study);
   const brandCross = signalStudyBrandCrossV1({ questions: brand.questions, answers: brand.rows,
     posts: rows.map(row => ({ root_id: row.root_id, about_the_subject: subjectRoots.has(row.root_id), direction: axes.get(row.root_id)!.direction })) });
   return {
@@ -746,7 +777,7 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
       .map(item => ({ period: item.key.split("|")[0], direction: item.key.split("|")[1], mentions: item.mentions })).sort((a, b) => `${a.period}${a.direction}`.localeCompare(`${b.period}${b.direction}`)),
     spent_micro_usd: study.spent_micro_usd,
     // What each pass of the classifier asked and cost: the market apart from the three questions and from the motives.
-    passes: await readSignalStudyPassesV1(database, study),
+    passes,
   };
 }
 
@@ -754,23 +785,24 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
 export function startSignalStudyDrainerV1(options: { database?: Database; env?: NodeJS.ProcessEnv; interval_ms?: number; agent?: SonnetJsonAgentV1 } = {}) {
   const env = options.env ?? process.env;
   let active: Promise<void> | undefined, ready = false, agent = options.agent;
+  let previousWorkspace: string | undefined;
   const tick = async () => {
     if (env.NOISIA_SIGNAL_LISTENING_ENABLED !== "true") return;
     const database = options.database ?? (await import("../db/client")).pool;
     ready ||= Boolean((await database.query("SELECT to_regclass('signal_studies') IS NOT NULL ready")).rows[0]?.ready);
     if (!ready) return;
-    const study = await claimSignalStudyV1(database);
+    const study = await claimSignalStudyV1(database, undefined, previousWorkspace);
     if (!study) return;
+    previousWorkspace = study.workspace_id;
     agent ??= createSonnetJsonAgentV1({ apiKey: env.NOISIA_MASS_LABELING_ANTHROPIC_API_KEY ?? env.ANTHROPIC_API_KEY ?? "" });
     let owned = true;
     const beat = setInterval(() => void renewSignalStudyV1(database, study).then(result => { owned &&= result; }).catch(() => undefined), 60_000); beat.unref?.();
     try {
-      for (;;) {
-        const outcome = await stepSignalStudyV1({ database, study, agent });
-        if (outcome === "done") { console.log(`[study] ${study.id} finished`); return; }
-        if (outcome === "waiting") { await releaseSignalStudyV1(database, study); return; }
-        if (!owned) { console.warn(`[study] ${study.id} lease lost`); return; }
-      }
+      // Yield at a durable step boundary. Never release a lease mid-call.
+      const outcome = await stepSignalStudyV1({ database, study, agent });
+      if (outcome === "done") { console.log(`[study] ${study.id} finished`); return; }
+      if (!owned) { console.warn(`[study] ${study.id} lease lost`); return; }
+      await releaseSignalStudyV1(database, study);
     } catch (error) {
       const known = error instanceof Error && /^(?:study|listening)_[a-z0-9_]{1,70}$/u.test(error.message) ? error.message : null;
       // A failure that is not one of the study's own (a database hiccup, a provider outage) is tried again a few times.

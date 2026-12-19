@@ -253,14 +253,14 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
   });
 }
 
-export async function claimSignalStudyV1(database: Database, study_id?: string): Promise<SignalStudyV1 | null> {
+export async function claimSignalStudyV1(database: Database, study_id?: string, previousWorkspace?: string): Promise<SignalStudyV1 | null> {
   return (await database.query<SignalStudyV1>(`UPDATE signal_studies SET status='running',lease_token=gen_random_uuid(),lease_until=now()+${LEASE},
     started_at=COALESCE(started_at,now()),updated_at=now()
     WHERE id=(SELECT id FROM signal_studies WHERE status IN('queued','running') AND step <> 'plan_ready' AND ($1::uuid IS NULL OR id=$1)
       AND (NOT methodology ? 'author' OR coalesce((SELECT f.enabled FROM signal_workspaces w JOIN noisia_features f
         ON f.feature='studies' AND (f.organization_id IS NULL OR f.organization_id=w.organization_id)
         WHERE w.id=signal_studies.workspace_id ORDER BY f.organization_id NULLS LAST LIMIT 1),true))
-      AND (lease_until IS NULL OR lease_until<now()) ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING ${STUDY}`, [study_id ?? null])).rows[0] ?? null;
+      AND (lease_until IS NULL OR lease_until<now()) ORDER BY (workspace_id=$2::uuid),updated_at,id LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING ${STUDY}`, [study_id ?? null, previousWorkspace ?? null])).rows[0] ?? null;
 }
 export async function renewSignalStudyV1(database: Database, study: Pick<SignalStudyV1, "id" | "lease_token">) {
   return (await database.query(`UPDATE signal_studies SET lease_until=now()+${LEASE},updated_at=now() WHERE id=$1 AND lease_token=$2 AND status='running'`,
@@ -1056,15 +1056,28 @@ export async function quoteSignalStudyAxesV1(database: Database, study: SignalSt
     estimated_micro_usd: Math.ceil(input * SIGNAL_LISTENING_DEFAULT_PRICE_V1), ceiling_micro_usd: study.cap_micro_usd, quoted_at: new Date().toISOString() };
 }
 
+/** Check the live cut, never the estimate stored before a restart. For optional
+ * market questions and per-root motives use the same pending set as dispatch. */
+export async function studyNeedsAnswers(database: Database, study: SignalStudyV1, planner: SignalStudyRunPlanV1["planner"], pass: number) {
+  if (planner === "study_axes_v1" && !signalStudyCutMarketV1(study.cut)) {
+    return (await quoteSignalStudyAxesV1(database, study)).questions_to_ask !== 0;
+  }
+  const plan = { planner, study_id: study.id, pass, input_usd_per_mtok: SIGNAL_LISTENING_DEFAULT_PRICE_V1 };
+  const source = await createSignalStudySourceV1(database, {
+    id: study.id, workspace_id: study.workspace_id, plan: plan as unknown as SignalListeningRunV1["plan"],
+  });
+  return (await source.next(2048)).length > 0;
+}
+
 export type SignalStudyPoolRowV1 = { root_id: string; direction: string; target: string; use: string; direction_probability: number | null };
 /** Every root of the cut with its three answers. One read: identifiers and choices only. */
 export async function readSignalStudyAxesV1(database: Database, study: SignalStudyV1): Promise<SignalStudyPoolRowV1[]> {
   const cut = await cutOf(database, study), { ids } = await ensureSignalStudyAxesV1(database, study), n = cut.params.length;
   return (await database.query<SignalStudyPoolRowV1>(`SELECT item.root_id,direction.choice direction,target.choice target,use_.choice use,${signalStudyDirectionProbabilitySqlV1(signalStudyRulesOfV1(study))}::float8 direction_probability
     FROM (${cut.sql}) included JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id
-    JOIN ${directionAnswersSql(study, ids)} direction ON direction.question_id=$${n + 1} AND direction.root_id=item.root_id AND direction.input_sha=decode(substr(item.input_digest,8),'hex')
-    JOIN signal_listening_answers target ON target.question_id=$${n + 2} AND target.root_id=item.root_id AND target.input_sha=decode(substr(item.input_digest,8),'hex')
-    JOIN signal_listening_answers use_ ON use_.question_id=$${n + 3} AND use_.root_id=item.root_id AND use_.input_sha=decode(substr(item.input_digest,8),'hex')
+    JOIN ${directionAnswersSql(study, ids)} direction ON direction.question_id=$${n + 1} AND direction.root_id=item.root_id AND direction.workspace_id=item.workspace_id AND direction.input_sha=decode(substr(item.input_digest,8),'hex')
+    JOIN signal_listening_answers target ON target.question_id=$${n + 2} AND target.root_id=item.root_id AND target.workspace_id=item.workspace_id AND target.input_sha=decode(substr(item.input_digest,8),'hex')
+    JOIN signal_listening_answers use_ ON use_.question_id=$${n + 3} AND use_.root_id=item.root_id AND use_.workspace_id=item.workspace_id AND use_.input_sha=decode(substr(item.input_digest,8),'hex')
     ORDER BY item.root_id`, [...cut.params, ids.direction, ids.target, ids.use])).rows;
 }
 /**
