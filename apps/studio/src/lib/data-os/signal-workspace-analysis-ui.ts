@@ -273,6 +273,9 @@ export function workspaceAnalysisErrorKey(code: string) {
   if (code === "workspace_engine_interpretation_batch_capacity_exceeded") return "batchCapacity";
   // The corpus is larger than the engine may take on with the memory it was given. Nothing about the corpus is wrong.
   if (code === "workspace_engine_capacity_exceeded") return "corpusCapacity";
+  // The one answer that makes the map came back with a fault the engine could not mend. The answer is kept, and
+  // Resume reads it again without asking for another.
+  if (code === "workspace_engine_mass_consolidation_contract_invalid") return "mapContract";
   if (code === "workspace_engine_interpretation_transport_terminal_confirmed") return "transportTerminal";
   if (code === "workspace_engine_interpretation_transport_retry_exhausted") return "transportExhausted";
   if (code === "workspace_engine_interpretation_output_invalid") return "editorialInvalid";

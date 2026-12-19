@@ -22,6 +22,7 @@ import {
   parseMassLabelingConsolidationResponseV1,
   recoverMassLabelingConsolidationResponseV1,
   diagnoseMassLabelingConsolidationResponseV1,
+  massLabelingTopicKeyRewriteRecordV1,
   massLabelingConsolidationUsageV1,
   signalWorkspaceEmbeddingDigestV1 as digest,
   parseSignalWorkspaceInterpretationConfigurationV1,
@@ -274,6 +275,11 @@ export async function consolidateMassLabelingGroupsV1(args: {
     contract_version: "workspace-mass-labeling-global-receipt-decision-v1",
     decision_id: receiptDecision.decision_id, decision_digest: receiptDecision.decision_digest,
   } : null;
+  // The keys the engine rewrote go on the checkpoint, each as the model wrote it and as the map carries it. They are
+  // read from the stored answer and nothing else, so a later pass over the same answer writes the same record.
+  const topicKeyRewrites = operatorReceiptRecovery ? null : massLabelingTopicKeyRewriteRecordV1(raw);
+  if (topicKeyRewrites) console.warn(JSON.stringify({ event: "mass_consolidation_topic_keys_rewritten", execution_id: lease.execution_id,
+    call_id: call.call_id, count: topicKeyRewrites.rewrites.length }));
   const content = JSON.stringify({
     contract_version: "workspace-mass-labeling-consolidation-v1",
     workspace_id: lease.workspace_id,
@@ -285,6 +291,7 @@ export async function consolidateMassLabelingGroupsV1(args: {
     ...("localization_contract_version" in batch.configuration ? { configuration: batch.configuration } : {}),
     output,
     ...(operatorReceiptRecovery ? { operator_receipt_recovery: operatorReceiptRecovery } : {}),
+    ...(topicKeyRewrites ? { topic_key_rewrites: topicKeyRewrites } : {}),
     ...(placementRepair ? { placement_repair: { ...placementRepair.applied.receipt, call_id: placementRepair.call_id,
       raw_response: placementRepair.raw_response } } : {}),
   });

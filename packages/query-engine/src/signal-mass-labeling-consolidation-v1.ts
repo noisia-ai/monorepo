@@ -201,6 +201,27 @@ export function canonicalMassLabelingTopicKeysV1<T>(value: T): T {
   return changed ? { ...value, topics: next } : value;
 }
 
+export const MASS_LABELING_TOPIC_KEY_REWRITE_CONTRACT_V1 = "workspace-mass-labeling-topic-key-rewrite-v1" as const;
+export type MassLabelingTopicKeyRewriteRecordV1 = {
+  contract_version: typeof MASS_LABELING_TOPIC_KEY_REWRITE_CONTRACT_V1; decided_by: "engine";
+  /** In the order of the stored answer, which is also the order that settles two keys that would collide. */
+  rewrites: Array<{ from: string; to: string }>;
+};
+/** What the map's checkpoint says about the keys the engine rewrote: each key as the model wrote it and as the map
+ * carries it. A pure function of the stored answer, so every later reading of that answer gives the same record,
+ * the same keys and the same numbers on the ones that collided. Null when no key was rewritten, or when the stored
+ * bytes are not an answer at all. */
+export function massLabelingTopicKeyRewriteRecordV1(raw: string): MassLabelingTopicKeyRewriteRecordV1 | null {
+  let answer: unknown;
+  try { answer = parseMassLabelingConsolidationEnvelopeV1(raw).value; } catch { return null; }
+  const keys = (value: unknown) => value && typeof value === "object" && Array.isArray((value as { topics?: unknown }).topics)
+    ? (value as { topics: Array<{ topic_key?: unknown } | null> }).topics.map(topic => topic?.topic_key) : [];
+  const before = keys(answer), after = keys(canonicalMassLabelingTopicKeysV1(answer));
+  const rewrites = before.flatMap((from, index) => typeof from === "string" && typeof after[index] === "string" && from !== after[index]
+    ? [{ from, to: after[index] as string }] : []);
+  return rewrites.length ? { contract_version: MASS_LABELING_TOPIC_KEY_REWRITE_CONTRACT_V1, decided_by: "engine", rewrites } : null;
+}
+
 export function validateMassLabelingConsolidationOutputV1(
   groups: MassLabelingSourceGroupV1[],
   value: unknown,

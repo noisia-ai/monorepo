@@ -270,8 +270,12 @@ test("two keys spelled outside the alphabet beside one group in two topics: the 
     assert.equal(sha(stored.raw_response), source!.response!.sha256);
     assert.ok(stored.raw_response.includes("temá_3"));
     assert.deepEqual(stored.output, result.output);
+    // The checkpoint says which keys the engine rewrote, and a later pass writes the same checkpoint, byte for byte.
+    assert.deepEqual(stored.topic_key_rewrites, { contract_version: "workspace-mass-labeling-topic-key-rewrite-v1", decided_by: "engine",
+      rewrites: [{ from: "temá_3", to: "tema_3" }, { from: "Tema_4", to: "tema_4" }] });
     await consolidateMassLabelingGroupsV1(f.args);
     assert.deepEqual(f.sends, ["source", "repair"]); assert.equal(f.calls().length, 2);
+    assert.ok(f.artifacts.every(item => item.bytes.equals(f.artifacts[0]!.bytes)));
   } finally { await f.cleanup(); }
   // With the keys as its only fault, the answer needs no follow-up at all.
   const keys = await fixture(source => { source.topics[2]!.topic_key = "Tema Dos"; });

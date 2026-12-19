@@ -4,6 +4,7 @@ import test from "node:test";
 import { buildMassLabelingConsolidationRequestV1, buildMassLabelingPlacementRepairRequestV1 as build,
   applyMassLabelingPlacementRepairV1 as apply, parseMassLabelingConsolidationResponseV1 as parse,
   canonicalMassLabelingTopicKeysV1 as canonical, diagnoseMassLabelingConsolidationResponseV1 as diagnose,
+  massLabelingTopicKeyRewriteRecordV1 as rewriteRecord,
   MASS_LABELING_PLACEMENT_REPAIR_PROMPT_V1 } from "./signal-mass-labeling-consolidation-v1";
 import { SIGNAL_WORKSPACE_MASS_LABELING_PRODUCT_CONFIGURATION_V2 as configuration } from "./signal-workspace-interpretation-v1";
 
@@ -148,6 +149,13 @@ test("a topic key spelled outside the alphabet is rewritten the same way by ever
   }
   // With no other fault there is nothing to ask.
   assert.equal(build({ batch: f.batch, raw_response: f.raw, source_call_id: call }), null);
+  // The record for the checkpoint is read from the stored answer alone: the same every time, and none when no key changed.
+  const record = rewriteRecord(f.raw);
+  assert.deepEqual(record, { contract_version: "workspace-mass-labeling-topic-key-rewrite-v1", decided_by: "engine",
+    rewrites: [{ from: "synthetic_tópico_3", to: "synthetic_topico_3" }, { from: "syntheticTopic_4", to: "synthetictopic_4" }] });
+  assert.deepEqual(rewriteRecord(f.raw), record);
+  assert.equal(rewriteRecord(fixture(() => undefined).raw), null);
+  assert.equal(rewriteRecord("not an answer"), null);
   // An answer whose keys are all well formed is returned as it came, the same object.
   const whole = { topics: [{ topic_key: "one" }, { topic_key: "two_2" }], excluded_groups: [] };
   assert.equal(canonical(whole), whole);
