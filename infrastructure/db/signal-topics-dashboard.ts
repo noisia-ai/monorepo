@@ -1,3 +1,4 @@
+import {mapStatusAfterAccess} from "./signal-map-status";
 import { topicAmountSql as amount, topicFactStamp, requestTopicFacts } from "./signal-topic-facts";
 import type { Pool } from "pg";
 import { listeningWords, mapHandle } from "./signal-listening-public";
@@ -62,6 +63,7 @@ export type TopicExcerpt = {
   url: string | null;
 };
 export type TopicDashboard = Pair & {
+  map_status?:import("./signal-map-status").SignalMapStatus;
   groups: TopicGroup[];
   preview?: { topic: TopicRow; mentions: TopicExcerpt[]; more: boolean };
   editable: boolean;
@@ -303,6 +305,7 @@ export async function readTopicsDashboard(q: DashboardQuery, output?: {
     const caps = await shared.authorize(client, q, "view");
     const map = await edits.finalMap(client, q.workspace_id);
     const result: TopicDashboard = {
+      map_status:map ? "ready" : await mapStatusAfterAccess(client,q.workspace_id),
       editable: (!q.readOnly && caps.can_edit_topics),
       first: null,
       last: null,
