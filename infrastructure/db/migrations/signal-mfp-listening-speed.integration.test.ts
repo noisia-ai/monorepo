@@ -22,28 +22,36 @@ test("P7 | same synthetic pages, topic revisions and classified sections", { ski
   const url = new URL(process.env.DATABASE_URL!);
   assert.equal(url.hostname,"127.0.0.1");
   assert.equal(url.pathname,"/noisia_mfp_ci");
-  const db = new pg.Pool({ connectionString:url.href, max:1, idleTimeoutMillis:0 });
+  const pool = new pg.Pool({connectionString:url.href,max:1});
+  const client = await pool.connect();
+  const db = {query:client.query.bind(client),connect:pool.connect.bind(pool)};
   try {
     assert.match((await db.query("SHOW server_version")).rows[0].server_version,/^17\./);
     const index = (await db.query("SELECT indexdef FROM pg_indexes WHERE schemaname='public' AND indexname='signal_listening_page_answers_v1'")).rows[0].indexdef;
+    // A benchmark query must never fall through to a similarly named live schema table.
+    await db.query("SET search_path TO pg_temp,pg_catalog");
     // Session-local projections isolate the benchmark from the rest of the migrated fixtures.
     await db.query(`
       CREATE TEMP TABLE signal_mass_labeling_items AS SELECT '${workspace}'::uuid workspace_id,'${map}'::uuid map_id,
         n ordinal,md5(n::text)::uuid root_id,'sha256:'||repeat('a',64) input_digest,repeat('sample ',48) AS text,
         jsonb_build_array(jsonb_build_object('topic_key',(n%70+1)::text,'similarity',0.9)) candidates
-        FROM generate_series(1,100000) n;
+        FROM generate_series(1,100000) AS seed(n);
       CREATE UNIQUE INDEX ON signal_mass_labeling_items(map_id,ordinal);
       CREATE TEMP TABLE signal_mass_labeling_root_segments AS SELECT map_id,root_id,false hashtag_only FROM signal_mass_labeling_items;
       CREATE UNIQUE INDEX ON signal_mass_labeling_root_segments(map_id,root_id);
       CREATE TEMP TABLE signal_mass_labeling_category_matches AS SELECT workspace_id,1 policy_revision,root_id,true matched FROM signal_mass_labeling_items;
       CREATE UNIQUE INDEX ON signal_mass_labeling_category_matches(workspace_id,policy_revision,root_id);
       CREATE TEMP TABLE signal_listening_answers AS SELECT workspace_id,root_id,q::bigint question_id,decode(repeat('a',64),'hex') input_sha,
-        0.9::real probability,'individual'::text choice FROM signal_mass_labeling_items CROSS JOIN generate_series(1,4) q;
+        0.9::real probability,'individual'::text choice FROM signal_mass_labeling_items CROSS JOIN generate_series(1,4) AS questions(q);
       CREATE UNIQUE INDEX ON signal_listening_answers(question_id,root_id);
       CREATE INDEX ON signal_listening_answers(workspace_id,root_id);
       ANALYZE signal_mass_labeling_items; ANALYZE signal_mass_labeling_root_segments;
       ANALYZE signal_mass_labeling_category_matches; ANALYZE signal_listening_answers;
     `);
+    const counts = (await db.query(`SELECT
+      (SELECT count(*)::int FROM pg_temp.signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2) roots,
+      (SELECT count(*)::int FROM pg_temp.signal_listening_answers WHERE workspace_id=$1) answers`,[workspace,map])).rows[0];
+    assert.deepEqual(counts,{roots:100000,answers:400000});
     const measure = async (after:boolean) => {
       let cursor=0;
       const receipt=await runListeningStreamV1({
@@ -56,6 +64,7 @@ test("P7 | same synthetic pages, topic revisions and classified sections", { ski
               LEFT JOIN signal_mass_labeling_root_segments segment ON segment.map_id=item.map_id AND segment.root_id=item.root_id
               LEFT JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id AND lexical.policy_revision=$5::int AND lexical.root_id=item.root_id
               WHERE item.workspace_id=$1 AND item.map_id=$2 AND item.ordinal>$3 ORDER BY item.ordinal LIMIT $4`,[workspace,map,cursor,1000,1])).rows;
+          assert.equal(rows.length,1000);
           if(!after){
             const answers=await db.query(`SELECT root_id,question_id::text,probability,choice,encode(input_sha,'hex') input_sha
               FROM signal_listening_answers WHERE workspace_id=$1 AND root_id=ANY($2::uuid[]) AND question_id=ANY($3::bigint[])`,
@@ -99,10 +108,10 @@ test("P7 | same synthetic pages, topic revisions and classified sections", { ski
     await db.query("UPDATE signal_listening_runs SET lease_token=$1",[workspace]);
     await assert.rejects(markListeningDispatchV1(db,{id:map,lease_token:workspace},[workspace]),/delivery_unknown/);
     await Promise.all([sections(db,rows,false),sections(db,rows,true)]);
-  } finally {await db.end();}
+  } finally {client.release(true);await pool.end();}
 });
 
-async function sections(db:pg.Pool,rows:BookSource[],parallel:boolean) {
+async function sections(db:Pick<pg.Pool,"query"|"connect">,rows:BookSource[],parallel:boolean) {
   const start=performance.now();
   const id=parallel?map:workspace;
   const author={model:"claude-sonnet-4-6" as const,max_tokens:4096,instructions:"Read the synthetic group"};
