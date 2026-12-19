@@ -350,23 +350,24 @@ export async function stageFamilyPageV1(client: Client, input: FamilyPageV1) {
   const {workspace_id, parent_id, preparation_id, target_id, first_ordinal, page_size} = input;
   if (!Number.isSafeInteger(page_size) || page_size<1 || page_size>5000 ||
       !Number.isSafeInteger(first_ordinal) || first_ordinal<1) fail("mass_labeling_extension_invalid",422);
-  const cursor = (await client.query<{through_ordinal:number;next_offset:number;parent_id:string;preparation_id:string}>(`
-    SELECT through_ordinal,ordinal_offset+cardinality(roots) next_offset,parent_id,preparation_id
+  const cursor = (await client.query<{through_ordinal:number;next_offset:number;parent_id:string;preparation_id:string;start_offset:number}>(`
+    SELECT through_ordinal,ordinal_offset+cardinality(roots) next_offset,parent_id,preparation_id,
+      first_value(ordinal_offset) OVER (ORDER BY after_ordinal) start_offset
     FROM signal_mass_labeling_family_pages WHERE workspace_id=$1 AND target_id=$2 ORDER BY after_ordinal DESC LIMIT 1`,
     [workspace_id,target_id])).rows[0];
-  if(cursor && (cursor.parent_id!==parent_id || cursor.preparation_id!==preparation_id))
+  if(cursor && (cursor.parent_id!==parent_id || cursor.preparation_id!==preparation_id || cursor.start_offset!==first_ordinal-1))
     fail("mass_labeling_extension_incomplete");
   const after=cursor?.through_ordinal??0;
   const offset=cursor?.next_offset??first_ordinal-1;
-  const page=(await client.query<{through_ordinal:number;kept:number}>(`
+  const page=(await client.query<{through_ordinal:number;kept:number;pending:string[]}>(`
     WITH bounds AS (
       SELECT least(root_count,$5::int+$6::int) stop FROM signal_mass_labeling_maps
       WHERE workspace_id=$1 AND id=$2 AND root_count>$5
     ), kept AS (
-      SELECT i.ordinal,i.root_id,i.source_id FROM signal_family_items_v1 i
+      SELECT i.ordinal,i.root_id,CASE WHEN r.root_id IS NULL THEN $4::uuid ELSE i.source_id END source_id FROM signal_family_items_v1 i
       JOIN signal_corpus_preparation_items a ON a.workspace_id=i.workspace_id AND a.run_id=$3
         AND a.root_id=i.root_id AND a.disposition='eligible' AND a.fingerprint=i.root_fingerprint
-      JOIN signal_mass_labeling_results r ON r.workspace_id=i.workspace_id AND r.map_id=i.source_id
+      LEFT JOIN signal_mass_labeling_results r ON r.workspace_id=i.workspace_id AND r.map_id=i.source_id
         AND r.root_id=i.root_id AND r.status<>'error'
       WHERE i.workspace_id=$1 AND i.map_id=$2 AND i.ordinal>$5 AND i.ordinal<=$5+$6
     )
@@ -374,7 +375,26 @@ export async function stageFamilyPageV1(client: Client, input: FamilyPageV1) {
       after_ordinal,through_ordinal,ordinal_offset,roots,sources)
     SELECT $1,$2,$3,$4,$5,stop,$7,ARRAY(SELECT root_id FROM kept ORDER BY ordinal),
       ARRAY(SELECT source_id FROM kept ORDER BY ordinal) FROM bounds
-    RETURNING through_ordinal,cardinality(roots) kept`,
+    RETURNING through_ordinal,cardinality(roots) kept,ARRAY(SELECT root_id FROM kept WHERE source_id=$4 ORDER BY ordinal) pending`,
     [workspace_id,parent_id,preparation_id,target_id,after,page_size,offset])).rows[0];
-  return {done:!page,through:page?.through_ordinal??after,next_offset:offset+(page?.kept??0)};
+  return {done:!page,pending:page?.pending??[],through:page?.through_ordinal??after,next_offset:offset+(page?.kept??0)};
+}
+
+/** Private writer. Run after topics, in the same transaction as the header.
+ * Re-read every committed page so a restart cannot strand pending roots. */
+export async function writePendingFamilyItemsV1(client: Client, workspace: string, target: string) {
+  return (await client.query(`INSERT INTO signal_mass_labeling_items
+      (workspace_id,map_id,root_id,ordinal,input_digest,root_fingerprint,chunk_index,chunk_sha256,text,candidates)
+    SELECT p.workspace_id,p.target_id,s.root_id,p.ordinal_offset+s.pos,i.input_digest,i.root_fingerprint,
+      i.chunk_index,i.chunk_sha256,i.text,i.candidates
+    FROM signal_mass_labeling_family_pages p
+    CROSS JOIN LATERAL unnest(p.roots,p.sources) WITH ORDINALITY s(root_id,source_id,pos)
+    JOIN signal_family_items_v1 i ON i.workspace_id=p.workspace_id AND i.map_id=p.parent_id AND i.root_id=s.root_id
+    WHERE p.workspace_id=$1 AND p.target_id=$2 AND s.source_id=p.target_id`,[workspace,target])).rowCount;
+}
+
+/** Only unpublished pages can be discarded. A published target is sealed. */
+export async function discardFamilyPagesV1(client: Client, workspace: string, target: string) {
+  return (await client.query(`DELETE FROM signal_mass_labeling_family_pages
+    WHERE workspace_id=$1 AND target_id=$2`,[workspace,target])).rowCount;
 }
