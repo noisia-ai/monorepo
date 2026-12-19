@@ -8,7 +8,7 @@ if (process.env.GITHUB_ACTIONS !== "true" || process.env.NOISIA_MFP_PG_CI !== "t
 if (!process.argv.includes("--studio")) {
   execFileSync(process.execPath, ["--import", "tsx", resolve(process.argv[1]!), "--studio"], {
     stdio: "inherit",
-    env: { ...process.env, NOISIA_STUDIO_DB_POOL_MAX: "1", TSX_TSCONFIG_PATH: resolve("apps/studio/tsconfig.json") },
+    env: { ...process.env, TSX_TSCONFIG_PATH: resolve("apps/studio/tsconfig.json") },
   });
 } else {
   main().catch((error) => {
@@ -19,7 +19,10 @@ if (!process.argv.includes("--studio")) {
 
 async function main() {
   const { openDatabase } = await import("./guard.mjs");
+  // The guard already binds Studio to its verified pool. Limit that same pool
+  // before importing Studio so every read sees the temporary tables, then close it once.
   const database=await openDatabase();
+  database.options.max=1;
   try { await benchmark(1_000_000); }
   finally { await database.end(); }
 }
@@ -34,10 +37,12 @@ async function benchmark(roots:number) {
   const { refreshRegistryFacets } = await import("../../infrastructure/db/signal-registry-facets");
   const { pool } = await import("../../apps/studio/src/lib/db");
   const { loadWorkspaceCorpusReadinessForActorV1 } = await import("../../apps/studio/src/lib/data-os/workspace-corpus-readiness");
+  assert.equal(pool.options.max,1);
   const client = await pool.connect();
-  const f = await seed(client);
+  let f: Awaited<ReturnType<typeof seed>>;
   try {
     await client.query("BEGIN");
+    f = await seed(client);
     const batch = await processingBatch(client, f, "synthetic finalization", "initial.csv");
     await addRoots(client, f, batch, 1);
     assert.equal((await complete(client,batch,1)).rows[0].accepted,true);
@@ -55,7 +60,7 @@ async function benchmark(roots:number) {
         source_system,text_hash,text_clean,text_length,published_at,platform,inclusion_status,quality_score)
       SELECT id,id,$1,$2,$3,'listening_csv',repeat('a',64),'Synthetic text',14,
         '2026-08-01 12:00:00.000123+00'::timestamptz,'web','included',7
-      FROM (SELECT md5(n::text)::uuid AS id FROM generate_series(1,$4::int) n) inputs`,
+      FROM (SELECT gen_random_uuid() AS id FROM generate_series(1,$4::int) n) inputs`,
       [f.workspace,f.source,batch.id,roots]);
     await client.query(`INSERT INTO signal_mention_import_memberships(workspace_id,data_source_id,import_batch_id,mention_id,ingestion_disposition)
         SELECT workspace_id,data_source_id,source_file_id,id,'included' FROM mentions;
@@ -129,33 +134,33 @@ async function benchmark(roots:number) {
     assert.equal(page.records.length, 50);
     assert.ok(page.records.every(r => r.attribution.length > 0), "hydration retains source attribution");
     assert.equal(page.total_count, roots);
-    await operators.loadSignalAdminMentionOperatorSummariesV1({
+    const summaries = await operators.loadSignalAdminMentionOperatorSummariesV1({
       workspaceId: f.workspace,
       mentionIds: page.records.map((r) => r.subject_id),
     });
+    assert.equal(summaries.size, page.records.length);
     return page;
   };
-  try {
-    const measure = async <T>(label:string, ceiling:number, job:()=>Promise<T>) => {
-      const start = performance.now();
-      const value = await job();
-      const ms = performance.now()-start;
-      console.log("REGISTRY_MILLION", label, Math.round(ms));
-      assert.ok(ms<=ceiling, label+" exceeded "+ceiling+" ms");
-      return value;
-    };
-    const summary = await measure("readiness",500,()=>loadWorkspaceCorpusReadinessForActorV1({
-      workspaceId:f.workspace, actorUserId:f.actor,
-    }));
-    assert.equal(summary.records_read,roots);
-    assert.equal(summary.projection.linked_roots,roots);
-    const first = await measure("first",800,()=>ledger(null));
-    assert.ok(first.page.next_cursor);
-    const next = await measure("next",800,()=>ledger(first.page.next_cursor));
-    const keys = [...first.records,...next.records].map(row=>row.subject_id);
-    assert.equal(new Set(keys).size,100);
-    assert.deepEqual(keys,[...keys].sort().reverse());
-    await pool.query("UPDATE signal_retention_policies SET effective_from=effective_from WHERE workspace_id=$1",[f.workspace]);
-    assert.equal((await pool.query("SELECT revision>built_revision AS stale FROM public.signal_registry_facets WHERE workspace_id=$1",[f.workspace])).rows[0].stale,true);
-  } finally { await pool.end(); }
+
+  const measure = async <T>(label:string, ceiling:number, job:()=>Promise<T>) => {
+    const start = performance.now();
+    const value = await job();
+    const ms = performance.now()-start;
+    console.log("REGISTRY_MILLION", label, Math.round(ms));
+    assert.ok(ms<=ceiling, label+" exceeded "+ceiling+" ms");
+    return value;
+  };
+  const summary = await measure("readiness",500,()=>loadWorkspaceCorpusReadinessForActorV1({
+    workspaceId:f.workspace, actorUserId:f.actor,
+  }));
+  assert.equal(summary.records_read,roots);
+  assert.equal(summary.projection.linked_roots,roots);
+  const first = await measure("first",800,()=>ledger(null));
+  assert.ok(first.page.next_cursor);
+  const next = await measure("next",800,()=>ledger(first.page.next_cursor));
+  const keys = [...first.records,...next.records].map(row=>row.subject_id);
+  assert.equal(new Set(keys).size,100);
+  assert.deepEqual(keys,[...keys].sort().reverse());
+  await pool.query("UPDATE signal_retention_policies SET effective_from=effective_from WHERE workspace_id=$1",[f.workspace]);
+  assert.equal((await pool.query("SELECT revision>built_revision AS stale FROM public.signal_registry_facets WHERE workspace_id=$1",[f.workspace])).rows[0].stale,true);
 }
