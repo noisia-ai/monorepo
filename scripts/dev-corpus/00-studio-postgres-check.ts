@@ -23,6 +23,10 @@ function run(file: string, url: string, env: Record<string, string>) {
   const result = spawnSync(process.execPath, ["--import", "tsx", "--test", "--test-reporter=tap", file], {
     cwd: studio, encoding: "utf8", timeout: 300_000, maxBuffer: 8_388_608,
     env: {
+      // Storage tests intercept fetch and supply their own in-memory bytes.
+      // A non-listening loopback URL keeps any missed transport local.
+      SUPABASE_URL: "http://127.0.0.1:1", SUPABASE_SERVICE_ROLE_KEY: randomBytes(16).toString("hex"),
+      SUPABASE_STORAGE_BUCKET_IMPORTS: "isolated-test",
       PATH: process.env.PATH, NODE_ENV: "test", DATABASE_URL: url, DATABASE_SSL: "false",
       NOISIA_DATA_OS_ENABLED: "true", NOISIA_DATA_OS_SERVING_ENABLED: "true",
       NOISIA_SIGNAL_WORKSPACE_API_ENABLED: "true", ...env,
@@ -63,9 +67,9 @@ async function main() {
     return connectionString;
   }
   try {
-    const imports = await create("noisia_national_import_test", true);
     const manual = await create("noisia_manual_import_test", true);
     for (const file of studioTests().postgres) {
+      const imports = await create("noisia_national_import_test", true);
       const key = file.split("/").pop()!.split(".")[0]!;
       const scenario = history[key];
       if (scenario) {
@@ -108,6 +112,7 @@ async function main() {
         run(file, imports, { NOISIA_NATIONAL_IMPORT_TEST_APPROVED: "true" });
       }
     }
+    const imports = await create("noisia_national_import_test", true);
     run("src/lib/data/admin-source-capture-scopes.test.tsx", imports, { ADMIN_SOURCE_SCOPES_TEST_DATABASE_URL: imports });
     const semantic = await create("noisia_migration_smoke");
     run("../../infrastructure/db/migrations/signal-semantic-review.integration.test.ts", semantic, {

@@ -12,6 +12,7 @@ import {
   inspectSignalSemanticReviewInvariantsV1,
   listSignalSemanticAssertionHistoryV1,
   loadSignalSemanticReviewQueueV1,
+  reconcileSignalSemanticReviewProjectionV1,
   reviewSignalSemanticAssertionV1,
   SignalSemanticReviewContractError,
   supersedeSignalSemanticAssertionV1
@@ -117,6 +118,18 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
     assert.equal(retried.existing_count, applied.candidate_assertion_count);
     assert.equal(retried.candidate_digest, applied.candidate_digest);
 
+    // The queue reads the projection maintained by the worker since 0082.
+    async function refreshQueue() {
+      await setup.query(`SELECT queue_signal_semantic_review_projection_refresh_v1(
+        $1::uuid,NULL,'initial_projection_required',true)`,[fixture.workspaceId]);
+      const claim = await setup.query(`SELECT lease_token FROM claim_signal_semantic_review_projection_v1(20,900)
+        WHERE workspace_id=$1::uuid`,[fixture.workspaceId]);
+      assert.ok(claim.rows[0]?.lease_token);
+      await reconcileSignalSemanticReviewProjectionV1(setup, {
+        workspace_id: fixture.workspaceId, lease_token: claim.rows[0].lease_token
+      });
+    }
+    await refreshQueue();
     let firstPageQueryCount = 0;
     const firstPage = await loadSignalSemanticReviewQueueV1({
       query: async (text, values) => {
@@ -127,7 +140,7 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
       workspace_id: fixture.workspaceId,
       limit: 100
     });
-    assert.equal(firstPageQueryCount, 2, "queue identity context and included roots stay bounded to two reads");
+    assert.equal(firstPageQueryCount, 5, "one query each for state, page, aggregates, filtered count and identities");
     assert.equal(firstPage.records.length, 100);
     assert.ok(firstPage.page.next_cursor);
     const secondPage = await loadSignalSemanticReviewQueueV1(setup, {
@@ -425,6 +438,7 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
     });
     assert.equal(reviewRequest.canonical_mention_id, IDS.primaryFromCompetitor);
     assert.equal(reviewRequest.changed, false);
+    await refreshQueue();
     const requestedReviewQueue = await loadSignalSemanticReviewQueueV1(setup, {
       workspace_id: fixture.workspaceId,
       filters: { state: "needs_context" },
@@ -565,6 +579,7 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
     await setup.query("COMMIT");
     assert.deepEqual(primaryResolution, { reconciled: false });
     assert.equal(await activeV2Memberships(setup, fixture.workspaceId, IDS.concurrentMention), 0);
+    await refreshQueue();
     const modelApprovedQueue = await loadSignalSemanticReviewQueueV1(setup, {
       workspace_id: fixture.workspaceId,
       filters: { state: "candidate_pending" },
@@ -641,6 +656,7 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
     assert.deepEqual(modelHistory.events.map((event) => event.action), ["superseded"]);
     assert.equal(correctedModelAssertion.review_status, "pending");
     assert.equal(await activeV2Memberships(setup, fixture.workspaceId, IDS.concurrentMention), 0);
+    await refreshQueue();
     const correctedQueue = await loadSignalSemanticReviewQueueV1(setup, {
       workspace_id: fixture.workspaceId,
       filters: { state: "candidate_pending" },

@@ -60,7 +60,7 @@ test("corpus readiness counts accepted canonical evidence once and partitions ri
       Created: "2026-08-01T12:00:00Z", "Added to system": "2026-08-01T12:01:00Z",
       "Content of posts": content, Language: "en", Country: "MX" });
     const shared = row("shared", "This shared canonical fixture has enough source text for inclusion."),
-      excluded = row("excluded", "Tiny");
+      excluded = row("excluded", ""); // Only a missing body and title are excluded now.
     const ingest = async (context: typeof fixture, connector: typeof first, rows: Record<string, string>[], complete = true) => {
       const quote = (value: string) => `"${value.replaceAll('"', '""')}"`;
       const bytes = new TextEncoder().encode(`${SENTIONE_CSV_47_HEADERS_V1.join(";")}\n${rows.map(item =>
@@ -101,7 +101,7 @@ test("corpus readiness counts accepted canonical evidence once and partitions ri
       contract_version: "signal-workspace-corpus-readiness-v1", workspace_id: fixture.workspace.id, state: "received",
       observed_at: current.observed_at,
       accepted_files: 2, records_read: 4, dispositions: { included: 1, excluded: 1, duplicates: 2 },
-      projection: { observations: 3, linked_roots: 2, included_roots: 1, excluded_roots: 1, roots_with_text: 2 },
+      projection: { observations: 3, linked_roots: 2, included_roots: 1, excluded_roots: 1, roots_with_text: 1 },
       eligibility: { rights_eligible_roots: 1, rights_blocked_roots: 0, semantic_eligible_roots: 0, semantic_pending_roots: 1 },
       reconciliation_errors: []
     });

@@ -319,7 +319,8 @@ test("0084-0089 Acquisition Plan supports query evidence and import-scoped strat
     WHERE workspace_id=$1::uuid AND status='draft'`,[workspace.id])).rows[0]!.status,"draft");
   const {PATCH:updateBrand}=await import("@/app/api/brands/[id]/route");
   const updateBrandResponse=await updateBrand(new Request("http://localhost/brands",{
-    method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+    method:"PATCH",headers:{"Content-Type":"application/json","Idempotency-Key":`update-${suffix}`},body:JSON.stringify({
+      preparation: { idempotency_key: `update-${suffix}` },
       organization_id:orgId,slug:`brand-${suffix}`,name:`Synthetic acquisition ${suffix}`,
       display_name:`Synthetic acquisition ${suffix}`,industry:"Synthetic category updated",
       industry_sub:"Synthetic subcategory",countries:["MX"],
