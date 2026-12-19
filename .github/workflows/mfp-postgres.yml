@@ -19,6 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         suite: [labeling, engine, remaining]
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -108,6 +109,7 @@ jobs:
   migrated-schema:
     needs: postgres-suites
     if: always()
+    timeout-minutes: 30
     runs-on: ubuntu-latest
     steps:
       - name: Require every migrated database suite
