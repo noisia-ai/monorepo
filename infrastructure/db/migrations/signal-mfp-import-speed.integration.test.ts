@@ -127,7 +127,13 @@ else test("Import throughput, trigger profile and duplicate-safe process restart
       const other=await setup.query(`EXPLAIN (ANALYZE,FORMAT JSON)
         UPDATE mentions SET sentiment_score=CASE WHEN sentiment_score=0.5 THEN 0 ELSE 0.5 END WHERE source_file_id=$1`,[large.id]);
       const plan=other.rows[0]["QUERY PLAN"][0];
-      console.log("P5_OTHER_COLUMN",JSON.stringify({ms:plan["Execution Time"],triggers:plan.Triggers}));
+      const projection=plan.Triggers.find((trigger:Record<string,string>)=>trigger["Trigger Name"]==="mass_labeling_serving_text");
+      assert.equal(projection?.Calls,1);
+      assert.ok(Number.isFinite(projection.Time));
+      const rows=plan.Plan.Plans[0]["Actual Rows"];
+      assert.ok(rows>=99000 && rows<=100000);
+      assert.equal(rows,(await setup.query("SELECT count(*)::int n FROM mentions WHERE source_file_id=$1",[large.id])).rows[0].n);
+      console.log("P5_OTHER_COLUMN",JSON.stringify({rows,ms:plan["Execution Time"],statement_ms:projection.Time,triggers:plan.Triggers}));
     } finally {await setup.query("ROLLBACK");}
     assert.ok(result.total<180_000,`Import including closure took ${result.total} ms`);
   }finally{setup.release();await cleanup();}
