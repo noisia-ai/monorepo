@@ -71,7 +71,7 @@ for (const locale of ["es-MX", "en-US"]) {
       progress: { percent: 42, records_processed: 0 }, final_counts: null, observed: null } as Props["result"];
     assert.match(render({ result, busy: true }), /42/u);
   });
-  test(`${locale}: receipts distinguish transfer, reading and new mentions without raw country codes`,()=>{
+  test(`${locale}: receipts distinguish transfer, reading and included mentions without raw country codes`,()=>{
     const result = { id:"local",status:"processing",phase:"processing",failure:null,
       progress:{percent:6,records_processed:500,total:1000},final_counts:null,observed:null } as unknown as NonNullable<Props["result"]>;
     const reading=render({result});
@@ -81,7 +81,7 @@ for (const locale of ["es-MX", "en-US"]) {
       observed:{countries:["PRIVATE_COUNTRY"],period:null,languages:[],warnings:[],platforms:[]}}});
     assert.ok(completed.includes(messages.ImportReceipts.done));
     assert.ok(completed.includes(messages.ImportReceipts.why));
-    assert.match(completed,/7,530.*2,816/);
+    assert.match(completed,locale==="es-MX" ? /7,530 menciones incluidas.*2,816/ : /7,530 mentions included.*2,816/);
     assert.doesNotMatch(completed,/PRIVATE_COUNTRY/);
   });
   test(`${locale}: date failures explain the correction in the upload result and shared history notice`, () => {

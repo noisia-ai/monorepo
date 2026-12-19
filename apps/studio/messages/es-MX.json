@@ -7,7 +7,7 @@
     "of": "Leyendo menciones ({count, number} de {total, number})",
     "read": "Leyendo menciones ({count, number})",
     "done": "Listo",
-    "included": "{count, plural, one {# mención nueva} other {# menciones nuevas}}",
+    "included": "{count, plural, one {# mención incluida} other {# menciones incluidas}}",
     "repeated": "{count, plural, one {# ya estaba} other {# ya estaban}}",
     "excluded": "{count, plural, one {# excluida} other {# excluidas}}",
     "why": "Una mención cuenta una sola vez, aunque se repita en este archivo o ya esté en otra carga de la marca."
