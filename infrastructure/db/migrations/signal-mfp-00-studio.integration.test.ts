@@ -5,7 +5,7 @@ import pg from "pg";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 
 // Migration-history tests rebuild public, so they must never use the main
@@ -85,17 +85,33 @@ test("all Studio database suites run against isolated PostgreSQL 17 databases", 
       } else if (key === "workspace-topic-prototypes") {
         const imports = await create("noisia_national_import_test",true);
         // Retired by #675. While present it needs a completed embedding.
-        const { signalMfpLegacyWorkspaceFixtureV1 } = await import(
+        const { signalMfpLegacyWorkspaceFixtureV1, beginLegacyFixtureV1 } = await import(
           "./signal-mfp-legacy-workspace.synthetic.fixture"
         );
         const database = new pg.Pool({connectionString: imports});
         const scoped = await database.connect();
         const dir = mkdtempSync(resolve(tmpdir(), "studio-fixture-"));
         try {
+          const { transaction, stack } = await beginLegacyFixtureV1(scoped);
+          const fixture = await signalMfpLegacyWorkspaceFixtureV1({transaction});
+          const {createSignalTopicStoreV1} = await import("../signal-topic-catalog");
+          const {createSignalTopicInputSchemaV1} = await import("@noisia/query-engine");
+          const {quoteSignalWorkspaceTopicPrototypesV1,requestSignalWorkspaceTopicPrototypesV1} =
+            await import("../signal-workspace-topic-prototypes-management");
+          const {embedSyntheticRunV1} = await import("./signal-client-workspace-entry.synthetic.fixture");
+          await fixture.catalog();
+          await createSignalTopicStoreV1({pool:fixture.database,...fixture.access,idempotency_key:randomUUID(),
+            input:createSignalTopicInputSchemaV1.parse({label:"Synthetic interest",
+              definition:"Invented catalog topic for the isolated Studio service test."})});
+          const quote=await quoteSignalWorkspaceTopicPrototypesV1(fixture.access);
+          const request=await requestSignalWorkspaceTopicPrototypesV1({...fixture.access,idempotency_key:randomUUID(),
+            plan_digest:quote.plan_digest,quote_digest:quote.quote_digest,
+            hard_cap_micro_usd:quote.required_cap_micro_usd??quote.estimated_upper_micro_usd,
+            provider_available:true,max_run_cost_micro_usd:5_000_000});
+          await embedSyntheticRunV1(transaction,request.run_id);
+          assert.equal(stack.length, 0);
+          await scoped.query("COMMIT");
           const query = scoped.query.bind(scoped);
-          const fixture = await signalMfpLegacyWorkspaceFixtureV1({
-            transaction: {database, scoped, query, cleanup: async () => {}},
-          });
           const mention = (await query("SELECT text_clean FROM mentions WHERE workspace_id=$1 LIMIT 1",
             [fixture.workspace_id])).rows[0].text_clean;
           const target = resolve(dir, "target.json");

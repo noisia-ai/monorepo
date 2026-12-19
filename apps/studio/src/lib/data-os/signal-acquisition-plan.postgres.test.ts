@@ -58,9 +58,13 @@ test("0084-0089 Acquisition Plan supports query evidence and import-scoped strat
     await admin.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public");
     const directory=resolve(process.cwd(),"../../infrastructure/db/migrations");
     const files=(await readdir(directory)).filter((file)=>/^\d{4}_.+\.sql$/u.test(file)).sort();
-    for(const file of files)await admin.query(await readFile(join(directory,file),"utf8"));
-    await admin.query(await readFile(join(directory,"0088_signal_acquisition_query_evidence_v2.sql"),"utf8"));
-    await admin.query(await readFile(join(directory,"0089_signal_acquisition_strategic_authority.sql"),"utf8"));
+    for (const file of files) {
+      const sql = await readFile(join(directory,file),"utf8");
+      await admin.query(sql);
+      // Replay at the cutover. Replaying 0089 after 0153 would revert
+      // the list of permitted actions for subsequent brand mutations.
+      if (/^008[89]_/.test(file)) await admin.query(sql);
+    }
   }finally{await admin.end();}
 
   const userId=randomUUID();
