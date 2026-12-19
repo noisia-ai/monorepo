@@ -684,12 +684,30 @@ export async function loadWorkspaceImportV1(args: {
   return row?.data_source_id===args.sourceId ? operatorImport(row) : null;
 }
 
+// A matching name alone says nothing about the contents. Keep source and slot boundaries
+// even when the list is paginated. A successful replacement can itself follow several retries.
+export const RESOLVED_IMPORT_SQL=`EXISTS (
+  WITH RECURSIVE replacements AS (
+    SELECT later.id,later.status FROM import_batches later
+    WHERE later.workspace_id=batch.workspace_id AND later.data_source_id=batch.data_source_id
+      AND later.acquisition_slot_id IS NOT DISTINCT FROM batch.acquisition_slot_id
+      AND later.connector_run_id IS NULL AND later.created_at>=batch.created_at AND later.id<>batch.id
+      AND (later.supersedes_import_batch_id=batch.id OR
+        (batch.source_file_hash IS NOT NULL AND later.source_file_hash=batch.source_file_hash))
+    UNION
+    SELECT later.id,later.status FROM replacements prev JOIN import_batches later ON later.supersedes_import_batch_id=prev.id
+    WHERE later.workspace_id=batch.workspace_id AND later.data_source_id=batch.data_source_id
+      AND later.acquisition_slot_id IS NOT DISTINCT FROM batch.acquisition_slot_id AND later.connector_run_id IS NULL
+  ) SELECT 1 FROM replacements WHERE status='completed'
+)`;
+
 export async function listWorkspaceImportsV1(args: {
   workspaceId: string;sourceId: string | null;slotKey?: string | null;
   cursor?: string | null;limit?: number;acquisitionOnly?: boolean;queryable?: SignalBrandPolicyQueryable;
 }) {
   const result = await (args.queryable ?? pool).query<WorkspaceImportRow>(`
-    SELECT batch.*,source.source_key,source.name AS source_name,batch.capture_period_start::text AS capture_period_start,
+    SELECT batch.*,CASE WHEN batch.status='failed' THEN ${RESOLVED_IMPORT_SQL} ELSE false END AS resolved,
+      source.source_key,source.name AS source_name,batch.capture_period_start::text AS capture_period_start,
       batch.capture_period_end::text AS capture_period_end,
       outbox.status AS outbox_status,outbox.attempt_count AS outbox_attempt_count,
       slot.slot_key AS acquisition_slot_key,query.query_version AS acquisition_query_version,
@@ -773,6 +791,7 @@ async function loadWorkspaceImportInternalV1(workspaceId: string,importBatchId: 
 }
 
 type WorkspaceImportRow = {
+  resolved?:boolean;
   id: string;workspace_id: string;data_source_id: string;status: WorkspaceAsyncImportStatusV1;
   source_key?: string;source_name?: string;
   ingestion_phase: string;source_file_name: string | null;source_file_hash: string | null;
@@ -824,6 +843,7 @@ function operatorImport(row: WorkspaceImportRow) {
     status: row.status,
     phase: row.ingestion_phase,
     source_file_name: row.source_file_name,
+    ...(row.resolved ? {resolved:true} : {}),
     source_file_hash: completed && row.source_file_hash ? `sha256:${row.source_file_hash}` : null,
     supersedes_import_batch_id: row.supersedes_import_batch_id,
     acquisition: ["signal-acquisition-import-v1","signal-acquisition-import-v2"]
