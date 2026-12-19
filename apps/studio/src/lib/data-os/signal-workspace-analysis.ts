@@ -138,11 +138,16 @@ async function confirmIncrementalQuote(access: Awaited<ReturnType<typeof authori
   if (!state) throw new SignalWorkspaceEngineError("workspace_incremental_editorial_quote_required", 409);
   verifyIncrementalEditorialQuote(await incrementalQuoteSource(access, body.action, body.run_id, state), body.quote_reference, body.confirmed);
 }
-export function workspaceAnalysisRunViewV1(run: SignalWorkspaceEngineStatusV1["latest_run"], budget?: SignalWorkspaceEngineInterpretationBudgetV1): WorkspaceAnalysisRun | null {
+/** `team` is whether the reader may ask for processing. Which failure a stopped run had is the team's to read: for
+ * every other reader it is taken off here, on the server, whatever the store returned. Left out, the reader is not
+ * the team. */
+export function workspaceAnalysisRunViewV1(run: SignalWorkspaceEngineStatusV1["latest_run"], budget?: SignalWorkspaceEngineInterpretationBudgetV1,
+  team = false): WorkspaceAnalysisRun | null {
   if (!run) return null;
   if (run.claude_cap_micro_usd !== 0 && !budget) throw new SignalWorkspaceEngineError("workspace_analysis_budget_unavailable", 503);
   const unknown = Boolean(run.error_code && /outcome_unknown/u.test(run.error_code)) || (budget?.unknown_reserved_micro_usd ?? 0) > 0;
-  return { ...run, outcome_unknown: unknown, transport_recovery_eligible: run.transport_recovery_eligible === true,
+  const { failure_cause_code, ...rest } = run;
+  return { ...rest, ...(team && failure_cause_code !== undefined ? { failure_cause_code } : {}), outcome_unknown: unknown, transport_recovery_eligible: run.transport_recovery_eligible === true,
     retryable: run.status === "failed" && !unknown && run.is_current
       && isSignalWorkspaceEngineRetryableErrorV1(run.error_code, run),
     claude_cost: { hard_cap_micro_usd: run.claude_cap_micro_usd,
@@ -234,7 +239,8 @@ async function loadAuthorizedWorkspaceAnalysisV1(args: Access & { idempotencyKey
   await Promise.all([...new Set(runs.map(run => run!.execution_id))].map(async execution_id => {
     budgets.set(execution_id, await readWorkspaceAnalysis(() => loadSignalWorkspaceEngineInterpretationBudgetV1({ ...access, execution_id })));
   }));
-  const view = (run: SignalWorkspaceEngineStatusV1["latest_run"]) => workspaceAnalysisRunViewV1(run, run ? budgets.get(run.execution_id) : undefined);
+  const view = (run: SignalWorkspaceEngineStatusV1["latest_run"]) => workspaceAnalysisRunViewV1(run, run ? budgets.get(run.execution_id) : undefined,
+    access.capabilities.can_request_processing);
   const admission = loadedAdmission ? { ...loadedAdmission, provider_available: workspaceAnalysisAdmissionProviderAvailableV1(process.env, access.massEnabled) } : null;
   const latest = view(raw.latest_run);
   const global_receipt_replay = access.massEnabled && latest?.status === "failed" && latest.is_current

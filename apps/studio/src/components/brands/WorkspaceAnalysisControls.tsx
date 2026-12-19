@@ -272,7 +272,7 @@ export function WorkspaceAnalysisControls({
           {unknown ? (
             <p role="status">{t("unknown")}</p>
           ) : run?.status === "failed" ? (
-            <p role="alert">{t(`errors.${workspaceAnalysisErrorKey(run.error_code ?? "failed")}`)}</p>
+            <p role="alert">{t(`errors.${workspaceAnalysisErrorKey(run.error_code ?? "failed", run.failure_cause_code)}`)}</p>
           ) : null}
 
           {status && analysis.pending && !status.decisions.recovery?.recorded ? (

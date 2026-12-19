@@ -56,7 +56,7 @@ const fields = [
   "expected_history_cut_digest", "expected_interpretation_unit_count", "expected_interpretation_units", "expected_numeric_checkpoint_digest",
   "expected_roots", "expected_target_unit_digest", "expected_unit_count", "expected_unit_digest",
   "expected_units", "expires_at", "explanation", "extends_map_id",
-  "extension", "factor", "failed", "failed_at",
+  "extension", "factor", "failed", "failed_at", "failure_cause_code",
   "fallback", "field", "file_name", "fit_checkpoint_digest",
   "fit_completed", "full_text_bytes", "generation_authority_digest", "generation_id",
   "generation_key", "generation_ref", "global_receipt_replay", "governance_digest",

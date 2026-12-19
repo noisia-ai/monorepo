@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { workspaceEngineFailureCauseV1 } from "./signal-workspace-engine-failure-cause";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -292,7 +293,15 @@ test("an answer the contract refuses stops the run as before and the log says wh
   console.error = (...values: unknown[]) => { written.push(values.map(String).join(" ")); };
   try {
     // The error is the contract's own, as it always was: the operator's recovery of a stored answer depends on it.
-    await assert.rejects(consolidateMassLabelingGroupsV1(f.args), { message: "mass_consolidation_contract_invalid" });
+    await assert.rejects(consolidateMassLabelingGroupsV1(f.args), (error: Error) => {
+      assert.equal(error.message, "mass_consolidation_contract_invalid");
+      // The same error carries, for the run's summary, which failure it was and what the contract counted.
+      assert.deepEqual(workspaceEngineFailureCauseV1(error), { contract_version: "workspace-engine-failure-cause-v1",
+        code: "mass_consolidation_contract_invalid", counts: { topics: 4, excluded_groups: 0, source_groups: 5, topic_keys_rewritten: 0,
+          duplicate_topic_keys: 0, groups_in_more_than_one_place: 0, groups_missing: 1, groups_unknown: 0, insufficient_groups_in_a_topic: 0,
+          topics_without_localization: 0, localization_differs_from_name: 0 } });
+      return true;
+    });
   } finally { console.error = original; await f.cleanup(); }
   assert.equal(written.length, 1);
   const entry = JSON.parse(written[0]!);

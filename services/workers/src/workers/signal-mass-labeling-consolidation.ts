@@ -11,6 +11,7 @@ import {
   failSignalWorkspaceEngineInterpretationV1,
   persistSignalWorkspaceEngineArtifactV1,
   readSignalWorkspaceMassLabelingGlobalReceiptDecisionV1,
+  SIGNAL_WORKSPACE_ENGINE_FAILURE_CAUSE_CONTRACT_V1,
   type SignalWorkspaceEngineDatabaseV1,
   type SignalWorkspaceEngineLeaseV1,
   type SignalWorkspaceEngineInterpretationCallV1,
@@ -31,6 +32,12 @@ import {
 import { sendMassLabelingConsolidationV1 } from "../providers/mass-labeling-consolidation";
 import { WorkspaceInterpretationTransportErrorV1 } from "../providers/workspace-interpretation";
 import type { WorkspaceEngineStorageV1 } from "./signal-workspace-engine-storage";
+import { carryWorkspaceEngineFailureCauseV1 } from "./signal-workspace-engine-failure-cause";
+
+// The counts of the contract's diagnosis that the run's summary keeps.
+const FAILURE_COUNTS = ["excluded_groups", "source_groups", "groups_in_more_than_one_place", "groups_missing", "groups_unknown",
+  "insufficient_groups_in_a_topic", "topics_without_localization", "localization_differs_from_name", "topic_keys_rewritten", "topics",
+  "duplicate_topic_keys"];
 
 const stores = {
   verifySources: verifyMassLabelingSourceCheckpointsV1,
@@ -48,6 +55,13 @@ const sha = (bytes: Uint8Array | string) =>
 const invalid = (): never => {
   throw new Error("workspace_engine_mass_consolidation_invalid");
 };
+/** Whether an error of this stage is the contract refusing a paid answer, or its follow-up. Anything else
+ * (transport, storage, the ledger, the lease) is not a refusal, and is not written down as one. */
+export function massConsolidationFailureV1(error: unknown): { refusal: boolean; cause: string } {
+  const cause = error instanceof Error && /^[a-z][a-z0-9_]{0,119}$/u.test(error.message) ? error.message : "unrecognized";
+  return { cause, refusal: !(error instanceof WorkspaceInterpretationTransportErrorV1)
+    && /^(?:workspace_engine_)?mass_consolidation_(?:contract_invalid|response_capacity_exceeded|placement_repair_invalid|repair_invalid|repair_unavailable)$/u.test(cause) };
+}
 
 /** This stage shares the active engine lease and its budget, while its request
  * seal and raw receipt identify the global summary protocol independently. */
@@ -256,7 +270,8 @@ export async function consolidateMassLabelingGroupsV1(args: {
     parsed = parseMassLabelingConsolidationResponseV1(batch, raw);
   } catch (error) {
     if (!args.recovery_only) {
-      placementRepair = await repairPlacements();
+      try { placementRepair = await repairPlacements(); }
+      catch (failure) { throw refused(failure); }
       if (!placementRepair) throw refused(error);
       parsed = { output: placementRepair.applied.output, usage: placementRepair.applied.usage };
     } else {
@@ -335,16 +350,19 @@ export async function consolidateMassLabelingGroupsV1(args: {
   return { artifact_id: artifact.artifact_id, output };
 
   /** A paid answer that does not meet the contract stops the map, and it must say why. The log gets what the
-   * contract found: counts and the contract's own field names, never a word of the answer. The error goes on as it
-   * was thrown, so the run stops under the code it always did: the operator's recovery of a stored answer is bound
-   * to that code in the database. */
+   * contract found, and the error carries the cause to the run's summary: a code and counts, never a word of the
+   * answer. The error goes on as it was thrown, so the run stops under the code it always did: the operator's
+   * recovery of a stored answer is bound to that code in the database. A send that did not arrive, storage that did
+   * not answer or a budget with no room is not the contract refusing an answer, and is not written down as one. */
   function refused<T>(error: T): T {
-    const cause = error instanceof Error && /^[a-z][a-z0-9_]{0,119}$/u.test(error.message) ? error.message : "unrecognized";
+    const { refusal, cause } = massConsolidationFailureV1(error);
+    if (!refusal) return error;
     let diagnosis: Record<string, unknown>;
     try { diagnosis = diagnoseMassLabelingConsolidationResponseV1(batch, raw); } catch { diagnosis = { diagnosis: "unavailable" }; }
     console.error(JSON.stringify({ event: "mass_consolidation_refused", execution_id: lease.execution_id, call_id: call.call_id,
       cause, diagnosis }));
-    return error;
+    return carryWorkspaceEngineFailureCauseV1(error, { contract_version: SIGNAL_WORKSPACE_ENGINE_FAILURE_CAUSE_CONTRACT_V1, code: cause,
+      counts: Object.fromEntries(Object.entries(diagnosis).filter(([name, count]) => FAILURE_COUNTS.includes(name) && typeof count === "number")) });
   }
 
   /** The stored answer placed some groups twice and has no other fault: ask the model, once, where each one goes.
