@@ -51,7 +51,8 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   let body: unknown;
   try { body = analysisRequest(await request.json(), workspaceId, loaded.session.appUser.id); }
   catch { return topicResponse({ error: "workspace_analysis_request_invalid" }, 422); }
-  try { return topicResponse(analysisView(await requestWorkspaceAnalysisForActorV1({ workspaceId,
-    actorUserId: loaded.session.appUser.id, idempotencyKey: key, body }), loaded.session.appUser.id, { key, body }), 202); }
+  try { const status = await requestWorkspaceAnalysisForActorV1({ workspaceId,
+    actorUserId: loaded.session.appUser.id, idempotencyKey: key, body }, true);
+    return topicResponse(status === null ? { accepted: true } : analysisView(status, loaded.session.appUser.id, { key, body }), 202); }
   catch (error) { return topicError(error, "workspace_analysis_request_rejected"); }
 }

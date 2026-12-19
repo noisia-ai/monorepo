@@ -257,7 +257,10 @@ async function loadAuthorizedWorkspaceAnalysisV1(args: Access & { idempotencyKey
   if (!validWorkspaceAnalysisStatus(result)) throw new SignalWorkspaceEngineError("workspace_analysis_status_invalid", 503);
   return result;
 }
-export async function requestWorkspaceAnalysisForActorV1(args: Access & { idempotencyKey: string; body: unknown }): Promise<WorkspaceAnalysisStatus> {
+type AnalysisCommand = Access & { idempotencyKey: string; body: unknown };
+export function requestWorkspaceAnalysisForActorV1(args: AnalysisCommand): Promise<WorkspaceAnalysisStatus>;
+export function requestWorkspaceAnalysisForActorV1(args: AnalysisCommand, acknowledgeStart: true): Promise<WorkspaceAnalysisStatus|null>;
+export async function requestWorkspaceAnalysisForActorV1(args: AnalysisCommand, acknowledgeStart=false): Promise<WorkspaceAnalysisStatus|null> {
   if (!requestKeyPattern.test(args.idempotencyKey) || !validateWorkspaceAnalysisRequestV1(args.body)) throw new SignalWorkspaceEngineError("workspace_analysis_request_invalid", 422);
   const access = await authorize(args, true);
   if (args.body.action === "start") {
@@ -267,7 +270,7 @@ export async function requestWorkspaceAnalysisForActorV1(args: Access & { idempo
       expected_catalog_digest: args.body.expected_catalog_digest, claude_cap_micro_usd: args.body.claude_cap_micro_usd ?? null,
       discovery_sample_cap: args.body.discovery_sample_cap ?? null, discovery_sample_seed: args.body.discovery_sample_seed ?? null }) : undefined;
     if (intentDigest && await replaySignalWorkspaceDiscoveryRequestV1({ ...access, idempotency_key: args.idempotencyKey, request_intent_digest: intentDigest }))
-      return loadWorkspaceAnalysisForActorV1({ ...args, idempotencyKey: args.idempotencyKey });
+      return acknowledgeStart ? null : loadWorkspaceAnalysisForActorV1({ ...args, idempotencyKey: args.idempotencyKey });
     let productConfiguration = SIGNAL_WORKSPACE_MASS_LABELING_PRODUCT_CONFIGURATION_V2;
     if (access.massEnabled) {
       if (!workspaceAnalysisAdmissionProviderAvailableV1(process.env, access.massEnabled)) throw new SignalWorkspaceEngineError("workspace_analysis_interpretation_unavailable", 422);
@@ -295,8 +298,12 @@ export async function requestWorkspaceAnalysisForActorV1(args: Access & { idempo
       [args.body.embedding_run_id, args.workspaceId])).rows[0];
       if (!embedded) throw new SignalWorkspaceEngineError("workspace_engine_complete_embeddings_required");
       engineConfiguration = signalWorkspaceMassLabelingConfigV3(embedded.counts.eligible_roots);
-      try { await assertAnthropicProviderAccessV1({api_key:workspaceAnalysisAnthropicApiKeyV1(access.massEnabled),enabled:policy.available}); }
-      catch { throw new SignalWorkspaceEngineError("workspace_analysis_interpretation_unavailable",422); }
+      // Synchronous callers keep the existing preflight. HTTP commands
+      // acknowledge only the commit and defer the network probe to the worker.
+      if(!acknowledgeStart){
+        try { await assertAnthropicProviderAccessV1({api_key:workspaceAnalysisAnthropicApiKeyV1(access.massEnabled),enabled:policy.available}); }
+        catch { throw new SignalWorkspaceEngineError("workspace_analysis_interpretation_unavailable",422); }
+      }
     }
     await beginSignalWorkspaceEngineV1({ ...access, idempotency_key: args.idempotencyKey,
       embedding_run_id: args.body.embedding_run_id, expected_context_digest: args.body.expected_context_digest,
@@ -306,6 +313,7 @@ export async function requestWorkspaceAnalysisForActorV1(args: Access & { idempo
       engine_config: engineConfiguration, interpretation_config: {
         call_configuration: massEnabled ? productConfiguration : SIGNAL_WORKSPACE_INTERPRETATION_MULTILINGUAL_CONFIGURATION_V1,
         budget_timezone: policy.budget_timezone, daily_cap_micro_usd: policy.daily_cap_micro_usd } });
+    if(acknowledgeStart)return null;
   } else if (args.body.action === "prepare_incremental_editorial") {
     await requestSignalWorkspaceIncrementalEditorialPreparationV1({ ...access, numeric_execution_id: args.body.run_id,
       expected_source_digest: args.body.expected_source_digest, idempotency_key: args.idempotencyKey });

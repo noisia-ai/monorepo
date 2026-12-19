@@ -14,6 +14,7 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
   const current = useRef(data); current.current = data;
   const [pending, setPending] = useState<ScreenPending | null>(null);
   const pendingRef = useRef(pending); pendingRef.current = pending;
+  const [acceptedKey,setAcceptedKey] = useState<string|null>(null);
   const [checkedKey, setCheckedKey] = useState<string | null>(null);
   const [reading, setReading] = useState(!data), [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,7 +27,7 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
   const forget = useCallback(() => {
     const old = pendingRef.current;
     if (old) try { sessionStorage.removeItem(workspaceAnalysisStorageKey(old.workspace_id, old.request_scope)); } catch { /* Read-only state remains available. */ }
-    pendingRef.current = null; setPending(null); setCheckedKey(null); rejectedKey.current = null;
+    pendingRef.current = null; setPending(null); setAcceptedKey(null); setCheckedKey(null); rejectedKey.current = null;
   }, []);
   const revoke = useCallback(() => {
     epoch.current++; reader.current?.abort(); writer.current?.abort();
@@ -76,7 +77,7 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
   useEffect(() => {
     const lifecycleEpoch = epoch;
     epoch.current++; reader.current?.abort(); writer.current?.abort(); reader.current = null; writer.current = null;
-    pendingRef.current = null; setPending(null); setCheckedKey(null); rejectedKey.current = null;
+    pendingRef.current = null; setPending(null); setAcceptedKey(null); setCheckedKey(null); rejectedKey.current = null;
     current.current = null; setSnapshot(null); setVerifiedVersion(null); setSubmitting(false); setError(null);
     return () => { lifecycleEpoch.current++; reader.current?.abort(); writer.current?.abort(); };
   }, [workspaceId]);
@@ -136,6 +137,8 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
       if (!response.ok) {
         if (response.status < 500) rejectedKey.current = request.key;
         setError(response.status >= 500 ? "request" : value && typeof value === "object" && "error" in value && typeof value.error === "string" ? value.error : "request");
+      } else if(response.status===202 && request.body.action==="start" && value && typeof value==="object" && "accepted" in value && value.accepted===true){
+        setAcceptedKey(request.key);
       } else if (expectedVersion === version.current) { accept(value, expectedVersion, request.key); }
     } catch { if (!controller.signal.aborted && ticket === epoch.current) setError("request"); }
     finally {
@@ -200,7 +203,7 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
       || body.action === "retry_incremental_editorial" && !data.decisions.retry_editorial) return;
     await submit(body);
   }, [canRevokeIncremental, canSubmitIncremental, data, submit]);
-  return { data, pending, reading, submitting, error, canStart, canRetry, canRetryProgress, canRetryNumeric, canRetryDelivery, canReplay,
+  return { data, pending, accepted: pending?.key===acceptedKey, reading, submitting, error, canStart, canRetry, canRetryProgress, canRetryNumeric, canRetryDelivery, canReplay,
     canAuthorizeAdmission, canRevokeAdmission, submitAdmission, canSubmitIncremental, canRevokeIncremental, submitIncremental,
     read, start, retry, retryProgress, retryNumeric, retryDelivery, replay, verified: verifiedVersion === catalogVersion };
 }

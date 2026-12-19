@@ -11,7 +11,7 @@ import {
   type SignalWorkspaceEngineDatabaseV1, type SignalWorkspaceEngineCursorV1, type SignalWorkspaceEngineGuideCursorV1,
   type SignalWorkspaceEngineLeaseV1, assertSignalWorkspaceMassLabelingRecoveryReadyV1, readSignalWorkspaceMassLabelingNativeReplayV2
 } from "@noisia/db";
-import { type SignalWorkspaceEngineChunkV1 as WireChunk, type SignalWorkspaceEngineGuideV1 as WireGuide } from "@noisia/query-engine";
+import { assertAnthropicProviderAccessV1, type SignalWorkspaceEngineChunkV1 as WireChunk, type SignalWorkspaceEngineGuideV1 as WireGuide } from "@noisia/query-engine";
 import { hashWorkspaceEngineFileV1, spoolSignalWorkspaceEngineInputV1 } from "./signal-workspace-engine-files";
 import { runWorkspaceEngineProcessV1, validateWorkspaceEngineOutputV1 } from "./signal-workspace-engine-process";
 import { readWorkspaceEngineInterpretationEvidenceV1 } from "./signal-workspace-engine-evidence";
@@ -74,6 +74,16 @@ export async function signalWorkspaceEngineJobV1(job: Pick<Job<{ execution_id: s
   };
   const timer = setInterval(() => { void heartbeat().catch(() => undefined); }, 15000); timer.unref();
   try {
+    // The credential probe can take 15s. Keep it off the HTTP path and
+    // never require provider availability for receipt-only recovery.
+    if(lease.snapshot.mass_labeling_product && !recoveryOnly && !options.stores){
+      try{
+        await assertAnthropicProviderAccessV1({
+          api_key:process.env.NOISIA_MASS_LABELING_ANTHROPIC_API_KEY||process.env.ANTHROPIC_API_KEY||"",
+          enabled:process.env.NOISIA_WORKSPACE_INTERPRETATION_ENABLED==="true",
+        });
+      }catch{throw new Error("workspace_engine_interpretation_unavailable");}
+    }
     const recoveryCheckpoint=recoveryOnly?await store.checkpoint({database,lease}):null;
     if(recoveryOnly&&(!lease.snapshot.interpretation_config||!nativeReplay&&!(Number(lease.snapshot.claude_cap_micro_usd)>0)
       ||!["workspace-bertopic-mass-labeling-v1","workspace-bertopic-mass-labeling-v2","workspace-bertopic-mass-labeling-v3"].includes(String(lease.snapshot.engine_config.profile_version))
@@ -91,6 +101,7 @@ export async function signalWorkspaceEngineJobV1(job: Pick<Job<{ execution_id: s
         roots: s.expected_roots, chunks: s.expected_chunks, guides: s.expected_guides, dimensions: 1024, config: s.engine_config },
       chunks: allChunks(lease), guides: allGuides(lease), onProgress: async counts => {
         if (heartbeatError) throw heartbeatError;
+        if(counts.chunks && counts.guides===0)await store.heartbeat({database,lease,phase:"exporting",export_progress:counts});
         await job.updateProgress({ phase, processed_chunks: counts.chunks, processed_roots: counts.roots }).catch(() => undefined);
       } });
     const inputHash = await hashWorkspaceEngineFileV1(join(inputDir, "manifest.json"));
@@ -171,7 +182,7 @@ export async function signalWorkspaceEngineJobV1(job: Pick<Job<{ execution_id: s
 
   async function* allChunks(active: SignalWorkspaceEngineLeaseV1): AsyncGenerator<WireChunk[]> {
     let after: SignalWorkspaceEngineCursorV1 | null = null;
-    for (;;) { const page = await store.chunks({ database, lease: active, after, limit: 128 });
+    for (;;) { const page = await store.chunks({ database, lease: active, after, limit: 5000 });
       if (!page.done && (!page.items.length || JSON.stringify(page.next_cursor) === JSON.stringify(after))) throw new Error("workspace_engine_page_stalled");
       yield page.items.map(row => ({ ...row, expected_chunks: row.expected_root_chunks }));
       if (page.done) return; after = page.next_cursor;

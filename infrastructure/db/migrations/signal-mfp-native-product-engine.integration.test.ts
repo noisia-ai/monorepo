@@ -34,7 +34,7 @@ const hash = (value: string | Buffer) => `sha256:${createHash("sha256").update(v
 
 /** Runs in its own process so Studio aliases resolve exactly as they do in the
  * normal brand-creation service, and every external transport is synthetic. */
-const variants = ["current", "legacy", "receipt_recovery", "placement_repair"] as const;
+const variants = ["current", "legacy", "receipt_recovery", "placement_repair", "start_before", "start_after"] as const;
 for (const variant of variants) test(`the native product engine worker admits a new client study without a private operator (${variant})`, {
   skip: process.env.NOISIA_MFP_PG_CI !== "true", timeout: 600_000,
 }, async () => {
@@ -46,6 +46,7 @@ for (const variant of variants) test(`the native product engine worker admits a 
     assert.equal(child.status, 0, child.stdout + child.stderr);
     assert.match(child.stdout, /# pass 1\b/u); // Each child runs one variant and skips the others.
     assert.match(child.stdout, new RegExp(`# skipped ${variants.length - 1}\\b`, "u")); assert.match(child.stdout, /native_product_engine_signal_ready/u);
+    if(variant.startsWith("start_"))console.log(child.stdout.match(/P2_START[^\n]+/u)?.[0]);
     return;
   }
   const configuration = variant === "legacy" ? legacyConfiguration : currentConfiguration;
@@ -133,6 +134,17 @@ for (const variant of variants) test(`the native product engine worker admits a 
     const prep = await requestSignalWorkspaceCorpusPreparationStoreV1({ ...access, idempotency_key: randomUUID() });
     const prepJob = (await database.query("SELECT worker_job_id FROM signal_corpus_preparation_runs WHERE id=$1", [prep.run_id])).rows[0]!.worker_job_id;
     await signalWorkspaceCorpusPreparationJobV1({ id: prepJob, data: { run_id: prep.run_id }, updateProgress: async () => {} }, { database, page_size: 80 });
+    // Repeat synthetic text assets, with unique root identities. This exercises
+    // 100k references without timing import or making 100k distinct embeddings.
+    const benchmarkStart=variant==="start_before"||variant==="start_after";
+    if(benchmarkStart){
+      const copied=await client.query(`INSERT INTO signal_corpus_preparation_items
+        (workspace_id,run_id,root_id,asset_sha256,chunk_policy_version,disposition,root_metadata,provenance,semantic_eligible,fingerprint)
+        SELECT workspace_id,run_id,gen_random_uuid(),asset_sha256,chunk_policy_version,disposition,root_metadata,provenance,semantic_eligible,fingerprint
+        FROM signal_corpus_preparation_items CROSS JOIN generate_series(1,1249)
+        WHERE run_id=$1 AND disposition='eligible'`,[prep.run_id]);
+      assert.equal(copied.rowCount,99920);
+    }
     const quote = await quoteSignalWorkspaceEmbeddingsStoreV1({ ...access, profile: SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1 });
     const embedded = await requestSignalWorkspaceEmbeddingsStoreV1({ ...access, profile: SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1,
       preparation_run_id: quote.preparation_run_id, quote_digest: quote.quote_digest, idempotency_key: randomUUID(),
@@ -148,6 +160,38 @@ for (const variant of variants) test(`the native product engine worker admits a 
       engine_config: preflight.engine_configuration!, parent_execution_id: null, claude_cap_micro_usd: 30_000_000,
       idempotency_key: randomUUID(), interpretation_config: { call_configuration: configuration,
         daily_cap_micro_usd: 100_000_000, budget_timezone: "America/Mexico_City" } };
+    if(benchmarkStart){
+      assert.equal(quote.eligible_roots,100000);
+      process.env.NOISIA_WORKSPACE_INTERPRETATION_ENABLED="true";
+      process.env.ANTHROPIC_API_KEY="synthetic-test-key";
+      globalThis.fetch=async (url,init)=>{
+        assert.equal(variant,"start_before");assert.equal(String(url),"https://api.anthropic.com/v1/models");
+        assert.equal(init?.method,"GET");return new Response("{}");
+      };
+      const {requestWorkspaceAnalysisForActorV1}=await import(new URL("../../../apps/studio/src/lib/data-os/signal-workspace-analysis.ts",import.meta.url).href);
+      const command={database,workspaceId:workspace,actorUserId:systemActor,idempotencyKey:randomUUID(),
+        body:{action:"start",embedding_run_id:embedded.run_id,expected_catalog_digest:preflight.expected_catalog_digest,
+          expected_context_digest:preflight.expected_context_digest,claude_cap_micro_usd:30000000}};
+      const start=performance.now();
+      if(variant==="start_before"){
+        // Reproduce the retired synchronous scan and full status projection.
+        await client.query(`SELECT count(*) FROM signal_corpus_preparation_items item
+          JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=item.chunk_policy_version
+          CROSS JOIN LATERAL jsonb_array_elements(asset.chunks->'chunks') chunk
+          LEFT JOIN signal_workspace_chunk_embeddings cache ON cache.workspace_id=item.workspace_id AND cache.config_digest=$3 AND cache.chunk_sha256=chunk->>'sha256'
+          WHERE item.run_id=$1 AND item.workspace_id=$2 AND item.disposition='eligible' AND cache.chunk_sha256 IS NULL`,
+          [prep.run_id,workspace,SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1.config_digest]);
+        await requestWorkspaceAnalysisForActorV1(command);
+      }else assert.equal(await requestWorkspaceAnalysisForActorV1(command,true),null);
+      const elapsed=performance.now()-start;
+      console.log("P2_START",variant,elapsed);
+      if(variant==="start_after")assert.ok(elapsed<=2000);
+      assert.equal((await client.query(`SELECT 1 FROM signal_topic_catalog_executions e
+        JOIN signal_topic_classification_outbox o ON e.id=o.execution_id
+        WHERE e.workspace_id=$1 AND e.status='queued' AND e.denominator=100000`,[workspace])).rowCount,1);
+      console.log("native_product_engine_signal_ready");
+      return;
+    }
     const unapprovedConfiguration = { ...configuration, consolidation_prompt_digest: hash("unapproved editorial prompt") };
     await assert.rejects(beginSignalWorkspaceEngineV1({ ...startArguments, idempotency_key: randomUUID(),
       interpretation_config: { ...startArguments.interpretation_config, call_configuration: unapprovedConfiguration } }), /workspace_engine_interpretation_config_invalid/u);
@@ -180,6 +224,7 @@ for (const variant of variants) test(`the native product engine worker admits a 
     process.env.NOISIA_WORKSPACE_INTERPRETATION_ENABLED = "true";
     process.env.ANTHROPIC_API_KEY = "synthetic-native-product-test-key";
     globalThis.fetch = async (url, init) => {
+      if(String(url)==="https://api.anthropic.com/v1/models"&&init?.method==="GET")return new Response("{}");
       assert.equal(String(url), "https://api.anthropic.com/v1/messages"); assert.equal(init?.method, "POST");
       assert.equal(new Headers(init?.headers).get("x-api-key"), "synthetic-native-product-test-key");
       const body = JSON.parse(String(init?.body)), packet = JSON.parse(body.messages[0].content);

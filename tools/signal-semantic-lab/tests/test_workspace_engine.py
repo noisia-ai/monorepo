@@ -22,6 +22,56 @@ from signal_semantic_lab.workspace_engine import (
 WORKSPACE = "00000000-0000-4000-8000-000000000099"
 
 
+def test_sample_profile_disabled_and_seeded_recovery(tmp_path):
+    import os
+    import resource
+    import sys
+    import time
+    from signal_semantic_lab.workspace_engine import sampled_root_profile, stratified_root_indices
+
+    started = time.perf_counter()
+    large = os.getenv("NOISIA_P2_MILLION") == "1"
+    n, cap = (1_000_000, 100_000) if large else (20_000, 6000)
+    strata = np.arange(n) % 91
+    selected = stratified_root_indices(strata, cap)
+    assert len(selected) == cap and len(np.unique(strata[selected])) == 91
+    words = "montaña carretera ventana comida bosque verano mercado teatro música escuela".split()
+    groups = np.arange(n) % len(words)
+    # A boundary group comprises exactly 0.1% of roots in the million-row run.
+    if large:
+        groups[:1000] = len(words)
+        words.append("invierno")
+    basis = np.eye(len(words), 1024, dtype=np.float32)
+    guides = [{"guide_key": str(i), "role": "topic_positive"} for i in range(len(words))]
+
+    def vectors(ids):
+        # Deterministic, low-amplitude variation independent of sample order.
+        values = basis[groups[ids]]
+        rng = np.random.default_rng(int(ids[0]))
+        values += rng.standard_normal(values.shape, dtype=np.float32) * .003
+        return values
+
+    def texts(ids):
+        return [words[groups[i]] + " ejemplo sintético" for i in ids]
+
+    args = strata, vectors, texts, guides, basis, tmp_path
+    with pytest.raises(WorkspaceEngineError, match="sample_profile_disabled"):
+        sampled_root_profile(*args)
+    labels, _ = sampled_root_profile(*args, enabled=True, cap=cap)
+    recovered = set()
+    for i in range(len(words)):
+        group = labels[groups == i]
+        assigned, counts = np.unique(group[group >= 0], return_counts=True)
+        if len(counts) and counts.max() >= .9 * len(group):
+            recovered.add(assigned[counts.argmax()])
+    elapsed = time.perf_counter() - started
+    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+    print("P2", n, "roots", elapsed, "seconds", rss, "bytes", len(recovered), "/", len(words))
+    assert len(recovered) / len(words) >= .95
+    if large:
+        assert elapsed <= 900 and rss <= 4 * 1024 ** 3
+
+
 def sha(value: bytes) -> str:
     return "sha256:" + hashlib.sha256(value).hexdigest()
 
