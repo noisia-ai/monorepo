@@ -3,3 +3,9 @@ packages:
   - "services/*"
   - "packages/*"
   - "infrastructure/db"
+
+# Resolve JSX through the same declarations in every workspace. Runtime
+# versions remain the responsibility of each application.
+overrides:
+  "@types/react": "19.3.3"
+  "@types/react-dom": "19.3.0"
