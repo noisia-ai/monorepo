@@ -35,7 +35,7 @@ function fake(first = contents, second = first, interpretations = true, extra = 
     async query(sql) {
       commands.push(sql);
       assert.match(sql, /^(?:BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY|SELECT\s|SET LOCAL |ROLLBACK)/);
-      if (sql.includes("pg_get_functiondef")) return { rows: [{ first_debit: true, interpretations }] };
+      if (sql.includes("pg_get_functiondef")) return { rows: [{ first_debit: true, interpretations, journal_columns: 0, journal_validated: null, measured_import: false }] };
       if (sql.includes("pg_catalog.pg_trigger")) return { rows: extra.map(name => ({ name })) };
       if (sql.includes("pg_catalog.pg_class"))
         return { rows: [{ name: "users" }, { name: 'foreign"identifier' }, ...extra.map(name => ({ name }))] };
@@ -111,6 +111,10 @@ test("target, key, deployment references and actual schema marker must match bef
   await assert.rejects(read(exports, "0345"));
   await assert.rejects(read([...exports,"signal_automatic_processing_steps"], "0347"));
   await assert.rejects(read(exports, "9999"));
+  const through349 = [...exports, "signal_automatic_processing_switches", "signal_automatic_processing_steps",
+    "signal_automatic_processing_turns", "usage_vectors", "signal_listening_carries"];
+  assert.equal((await read(through349, "0349")).migration.through, "0349");
+  await assert.rejects(read(through349, "0351"));
 });
 
 test("a missing object, changed catalog, unsafe path or truncated stream never yields a partial inventory", async () => {
