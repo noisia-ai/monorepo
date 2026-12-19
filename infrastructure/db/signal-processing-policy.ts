@@ -112,7 +112,8 @@ export async function admitSignalProcessingWithClientV1(client: Pick<PoolClient,
     const result = (await client.query<{ result: SignalProcessingAdmitResultV1 }>(
       "SELECT admit_signal_processing_v1($1::uuid,$2::uuid,$3,$4::uuid,$5,$6,$7::bigint,$8::boolean) result",
       [args.workspace_id, args.actor_user_id, args.action, args.target_id, args.idempotency_key, args.request_digest,
-        args.execution_cap_micro_usd, args.automatic ?? false])).rows[0]?.result;
+        // Reserved first-build keys always get the stricter check under the policy lock.
+        args.execution_cap_micro_usd, args.idempotency_key.startsWith("first-build-") || (args.automatic ?? false)])).rows[0]?.result;
     if (!result) throw new SignalProcessingPolicyError("processing_admission_missing");
     return { ...result, receipt: { ...result.receipt, execution_cap_micro_usd: result.receipt.execution_cap_micro_usd === null ? null : String(result.receipt.execution_cap_micro_usd) } };
   } catch (error) {

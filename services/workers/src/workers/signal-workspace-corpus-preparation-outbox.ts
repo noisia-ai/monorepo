@@ -29,7 +29,8 @@ type Options = {
 
 export async function drainSignalWorkspaceCorpusPreparationV1(options: Options = {}) {
   const database = options.database ?? (await import("../db/client")).pool;
-  const queue = options.queue ?? (await import("../queues/data-os")).dataOsProducer;
+  const lanes = options.queue ? null : await import("../queues/data-os");
+  const queue = options.queue ?? lanes!.dataOsShortProducer;
   const store = options.stores ?? stores;
   // This scans only opted-in input revisions/deadlines, never the whole corpus.
   const scheduled = await store.schedule({ database, limit: 10 });
@@ -37,7 +38,7 @@ export async function drainSignalWorkspaceCorpusPreparationV1(options: Options =
   const result = { scheduled, claimed: claimed.length, dispatched: 0, recovered: 0, failed: 0 };
   for (const row of claimed) {
     try {
-      const prior = await queue.getJob(row.worker_job_id);
+      const prior = await queue.getJob(row.worker_job_id) ?? await lanes?.dataOsProducer.getJob(row.worker_job_id);
       if (prior) {
         const state = await prior.getState();
         // A retained terminal Redis job is not proof of a completed PG run.
