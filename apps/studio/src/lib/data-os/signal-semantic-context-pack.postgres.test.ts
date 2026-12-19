@@ -148,7 +148,7 @@ test("0091 semantic context authority is append-only, drift-aware, idempotent, a
       SELECT g.*, NULL::jsonb AS publication_counts FROM public.signal_semantic_context_generations g;
     CREATE OR REPLACE FUNCTION fixture_0096.signal_brand_context_automatic_generation_v1(uuid)
       RETURNS boolean LANGUAGE sql STABLE STRICT AS 'SELECT false'`);
-  const historicalPath="SET search_path=fixture_0096,public,extensions,pg_temp";
+  let historicalPath="SET search_path=fixture_0096,public,extensions,pg_temp";
   pool.on("connect",client=>{ void client.query(historicalPath); });
   await pool.query(historicalPath);
   const historicalV1=await seedHistoricalV1Publication();
@@ -183,6 +183,12 @@ test("0091 semantic context authority is append-only, drift-aware, idempotent, a
   // Stop shadowing the table before applying 0097. Subsequent assertions
   // read the new publication fields produced by PostgreSQL itself.
   await pool.query("ALTER VIEW fixture_0096.signal_semantic_context_generations RENAME TO pre_publication_generations");
+  // Policy discovery checks information_schema against current_schema().
+  // Return public to first place as soon as the 0096 view is retired.
+  historicalPath="SET search_path=public,fixture_0096,extensions,pg_temp";
+  const seededClients=await Promise.all(Array.from({length:pool.totalCount},()=>pool.connect()));
+  try { await Promise.all(seededClients.map(client=>client.query(historicalPath))); }
+  finally { for (const client of seededClients) client.release(); }
   const migrationClient=new pg.Client({connectionString:DB_URL,ssl:false});await migrationClient.connect();
   try{await migrationClient.query(migration0097);await migrationClient.query(migration0098);}
   finally{await migrationClient.end();}
@@ -3212,11 +3218,36 @@ async function exerciseAutomaticDispositionV1(){
     runtime:{queue_configured:true,worker_alive:true,recovery_alive:true}});
   assert.equal(runtimePreflight.readiness,"ready");
   assert.ok(terminalPreflightConfiguration.platform_hard_cap_micro_usd !== null, "fixture requires an explicit cap");
+  // At 0105 a provider receipt wasn't composed with a processing admission.
+  // Supply the later receipt shape for this synthetic run only. Use the actual
+  // source and actor predicates, leaving every 0105 deferred trigger in place.
+  const directory=resolve(process.cwd(),"../../infrastructure/db/migrations");
+  const actorSql=await readFile(resolve(directory,"0157_signal_brand_context_prototype_admission.sql"),"utf8");
+  const actorStart=actorSql.indexOf("CREATE FUNCTION signal_brand_context_composed_append_actor_v1(");
+  const actorEnd=actorSql.indexOf("CREATE OR REPLACE FUNCTION validate_signal_semantic_context_element_operation_v2(",actorStart);
+  assert.ok(actorStart>0 && actorEnd>actorStart);
+  await pool.query(await readFile(resolve(directory,"0166_signal_brand_context_source_authority_digest.sql"),"utf8"));
+  await pool.query(`ALTER TABLE signal_semantic_context_proposal_runs ADD COLUMN processing_admission_id uuid;
+    ALTER TABLE signal_semantic_context_proposal_runs ALTER COLUMN processing_admission_id SET DEFAULT gen_random_uuid()`);
   const started=await startSignalSemanticContextProposalRunV1({pool,workspace:dbWorkspace,actor:dbActor,
     idempotency_key:"automatic-policy-run",generation_key:draft.generation_key,
     preflight_digest:runtimePreflight.preflight_digest,confirmation:SIGNAL_SEMANTIC_CONTEXT_PROPOSAL_CONFIRMATION,
     hard_cap_micro_usd:terminalPreflightConfiguration.platform_hard_cap_micro_usd,
     configuration:terminalPreflightConfiguration,runtime:{queue_configured:true,worker_alive:true,recovery_alive:true}});
+  await pool.query(`ALTER TABLE signal_semantic_context_proposal_runs ALTER COLUMN processing_admission_id DROP DEFAULT`);
+  await pool.query(`CREATE TABLE signal_brand_context_processing_receipts AS
+    SELECT gen_random_uuid() id,run.workspace_id,w.organization_id,w.brand_id,run.created_by_user_id actor_user_id,
+      run.generation_id,run.id semantic_run_id,run.processing_admission_id semantic_admission_id
+    FROM signal_semantic_context_proposal_runs run JOIN signal_workspaces w ON w.id=run.workspace_id
+    WHERE run.workspace_id=$1::uuid AND run.run_key=$2`,[fixture.workspace.id,started.run_key]);
+  await pool.query(`CREATE TABLE signal_processing_admissions AS
+    SELECT semantic_admission_id id,id brand_context_processing_receipt_id,'brand_context_proposal'::text AS action,
+      semantic_run_id target_id,actor_user_id,workspace_id,organization_id,brand_id
+    FROM signal_brand_context_processing_receipts`);
+  await pool.query(actorSql.slice(actorStart,actorEnd));
+  const sources=await pool.query(`SELECT signal_brand_context_processing_source_current_v1(generation_id) valid
+    FROM signal_brand_context_processing_receipts`);
+  assert.deepEqual(sources.rows,[{valid:true}]);
   let calls=0;
   const completed=await processSignalSemanticContextProposalRunV1({pool,
     run_id:(await pool.query<{id:string}>(`SELECT id::text FROM signal_semantic_context_proposal_runs
