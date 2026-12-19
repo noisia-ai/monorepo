@@ -207,14 +207,6 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8)`, [workspace_id, one.map_id, newcomer, foreign.run_id, foreign.call_id, foreign.status, JSON.stringify(foreign.probabilities), foreign.error_code]),
       /mass_labeling_result_lineage_invalid/);
     await query("ROLLBACK TO SAVEPOINT foreign_call"); await query("RELEASE SAVEPOINT foreign_call");
-    // The inherited fast path must reject the same forgery in its statement trigger.
-    await query("SAVEPOINT fake_inherited");
-    await assert.rejects(query(`INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,inherited)
-      VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,true)`, [workspace_id,one.map_id,newcomer,foreign.run_id,foreign.call_id,foreign.status,
-        JSON.stringify(foreign.probabilities),foreign.error_code]),/mass_labeling_result_lineage_invalid/);
-    await query("ROLLBACK TO SAVEPOINT fake_inherited");
-    await query("RELEASE SAVEPOINT fake_inherited");
-
     // A digest shared with the selection needs no hand-over, even with page size one.
     let writes=0;
     const observed=Object.assign(Object.create(database),{connect:async()=>Object.assign(Object.create(scoped),{release(){},
@@ -290,6 +282,11 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
     await refuses(()=>query("SET CONSTRAINTS family_items_complete IMMEDIATE"),/family_items_incomplete/);
     assert.ok(Number(await writePendingFamilyItemsV1(scoped,workspace_id,probe.map_id))>=1);
     await query("SET CONSTRAINTS family_items_complete IMMEDIATE");
+    // This child has no physical results. The unrelated call is a real one
+    // and is not in its unique index, so the statement guard itself must fire.
+    await refuses(()=>query(`INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,inherited)
+      VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,true)`, [workspace_id,probe.map_id,newcomer,foreign.run_id,foreign.call_id,foreign.status,
+        JSON.stringify(foreign.probabilities),foreign.error_code]),/mass_labeling_result_lineage_invalid/);
     assert.equal((await query(`SELECT 1 FROM signal_mass_labeling_items i WHERE i.map_id=$1 AND i.root_id=$2
       AND NOT EXISTS(SELECT FROM signal_family_results_v1 r WHERE r.map_id=i.map_id AND r.root_id=i.root_id)`,[probe.map_id,newcomer])).rowCount,1);
     await query("ROLLBACK TO SAVEPOINT family_probe");
