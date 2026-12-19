@@ -524,11 +524,14 @@ test("compressed receipt readback validates the page digest, tenant, run and cal
   });
   const key=await storage.put("workspace","run",[{id:"a",raw:"one"},{id:"b",raw:"two"}]);
   assert.equal(writes,1);assert.equal(bytes[0],31);
-  assert.equal(await storage.get(key,"workspace","run","b"),"two");
-  await assert.rejects(storage.get(key,"other","run","b"),/receipt_invalid/);
-  await assert.rejects(storage.get(key,"workspace","other","b"),/receipt_invalid/);
-  await assert.rejects(storage.get(key,"workspace","run","c"),/receipt_invalid/);
-  await assert.rejects(storage.get(key.replace(/[a-f0-9]{64}/u,"0".repeat(64)),"workspace","run","b"),/receipt_invalid/);
+  const sha="sha256:"+createHash("sha256").update("two").digest("hex");
+  assert.equal(await storage.get(key,"workspace","run","b",sha,3),"two");
+  await assert.rejects(storage.get(key,"workspace","run","b","sha256:"+"a".repeat(64),3),/receipt_invalid/);
+  await assert.rejects(storage.get(key,"workspace","run","b",sha,4),/receipt_invalid/);
+  await assert.rejects(storage.get(key,"other","run","b",sha,3),/receipt_invalid/);
+  await assert.rejects(storage.get(key,"workspace","other","b",sha,3),/receipt_invalid/);
+  await assert.rejects(storage.get(key,"workspace","run","c",sha,3),/receipt_invalid/);
+  await assert.rejects(storage.get(key.replace(/[a-f0-9]{64}/u,"0".repeat(64)),"workspace","run","b",sha,3),/receipt_invalid/);
 });
 
 test("a throttled request takes a second slot and records both counters",async()=>{
@@ -612,4 +615,25 @@ test("a rejected limiter initialization is not cached",async()=>{
   });
   await assert.rejects(cached(),/unavailable/);
   assert.equal(await cached(),await cached());assert.equal(tries,2);
+});
+
+test("shutdown drains all 64 in-flight calls and leaves unsent reservations resumable",async()=>{
+  const f=fastFixture(140),stop=new AbortController();
+  let sent=0;
+  const page=()=>processMassLabelingJevV1({run_id:f.run.id,store:f.store,drain:sent===0?stop.signal:undefined,provider:{
+    async evaluate(request,options){
+      await options!.beforeSend!();
+      if(++sent===64)stop.abort("SIGTERM");
+      await delay(5);
+      assert.equal(options!.signal?.aborted,false);
+      return f.response(request);
+    }
+  }});
+  await page();
+  assert.equal(sent,64);
+  assert.equal(f.calls.filter(c=>c.status==="reserved").length,76);
+  assert.equal(f.calls.filter(c=>c.results_applied).length,64);
+  await page();
+  assert.equal(sent,140);
+  assert.equal(f.calls.filter(c=>c.results_applied).length,140);
 });

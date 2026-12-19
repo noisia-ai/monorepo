@@ -25,7 +25,7 @@ export const jevUsageV1 = (usage:JevResponseV1["usage"]):LlmUsageV1 => ({...usag
  * JEV requests remain individual. A consumer may bound work through durable persistence. */
 export async function processJevLabelingPageV1<Input extends FacetInput,Result>(args:{
   run_id:string;store:ReturnType<typeof createSignalLabelingStoreV1<Input,Result>>;provider:JevProviderV1;
-  lease_renewal_ms?:number;hooks:{
+  drain?:AbortSignal;lease_renewal_ms?:number;hooks:{
     price(run:LabelingRunV1):LlmPriceV1;
     propose(run:LabelingRunV1,inputs:Input[]):LabelingCallProposalV1<Input>[];
     map(run:LabelingRunV1,call:LabelingCallV1<Input>,parsed:JevResponseV1):Result[];
@@ -106,6 +106,9 @@ export async function processJevLabelingPageV1<Input extends FacetInput,Result>(
         const call=reserved[nextCall++];
         if(!call)return;
         if(fast&&cancellation.signal.aborted)return;
+        // A fast reservation is still reserved until beforeSend. Stop taking
+        // new work, keeping the dispatched calls and their heartbeat alive.
+        if(fast&&args.drain?.aborted){deferred.add(call.id);continue;}
         let sent=false;
         try{
           const raw=await provider.evaluate(call.request as JevRequestV1,{signal:cancellation.signal,

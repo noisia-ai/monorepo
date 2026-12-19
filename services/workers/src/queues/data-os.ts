@@ -98,6 +98,7 @@ export async function closeDataOsProducer() {
 }
 
 export function startDataOsWorker() {
+  const drain = new AbortController();
   const worker = new Worker(
     dataOsQueueName,
     async (job) => {
@@ -122,7 +123,7 @@ export function startDataOsWorker() {
       if (job.name === SIGNAL_TOPIC_EDITORIAL_GLOBAL_ADVANCE_JOB_V2) return signalTopicEditorialGlobalAdvanceJobV2(job);
       if (job.name === SIGNAL_CONCEPT_MEMBERSHIP_JOB_V1) return signalConceptMembershipJobV1(job);
       if (job.name === SIGNAL_MENTION_FACETS_JOB_V1) return signalMentionFacetsJobV1(job);
-      if (job.name === SIGNAL_MASS_LABELING_JEV_JOB_V1) return signalMassLabelingJevJobV1(job);
+      if (job.name === SIGNAL_MASS_LABELING_JEV_JOB_V1) return signalMassLabelingJevJobV1(job,{drain:drain.signal});
       if (job.name === SIGNAL_MENTION_FACETS_JEV_JOB_V1) return signalMentionFacetsJevJobV1(job);
       if (job.name === SIGNAL_WORKSPACE_INTEREST_DECISION_BATCH_JOB_V1) return signalWorkspaceInterestDecisionBatchJobV1(job);
       if (job.name === SIGNAL_WORKSPACE_INTEREST_DECISION_PREPARATION_JOB_V1) return signalWorkspaceInterestDecisionPreparationJobV1(job);
@@ -181,16 +182,20 @@ export function startDataOsWorker() {
   const preparationDrainerV2 = startSignalWorkspaceInterestDecisionPreparationDrainerV2();
   const materializationDrainerV2 = startSignalWorkspaceInterestDecisionMaterializationDrainerV2();
   const retryDrainerV2 = startSignalWorkspaceInterestDecisionRetryDrainerV2();
+  let draining:Promise<void>|undefined;
+  const drainPaidCalls=()=>draining??=(async()=>{
+    drain.abort();
+    await Promise.all([massLabelingDrainer.close(),listeningDrainer.close()]);
+  })();
   worker.on("closed", () => {
     void facetsDrainer.close();
     void facetsJevDrainer.close();
-    void massLabelingDrainer.close();
+    void drainPaidCalls();
     void massLabelingExtensionDrainer.close();
     void mentionAttributesDrainer.close();
     void topicFactsDrainer.close();
     void exportsDrainer.close();
     void monitoringAggregatesDrainer.close();
-    void listeningDrainer.close();
     void listeningCycleDrainer.close();
     void studyDrainer.close();
     void membershipDrainer.close();
@@ -203,7 +208,7 @@ export function startDataOsWorker() {
     void materializationDrainerV2.close();
     void retryDrainerV2.close();
   });
-  return Object.assign(worker,{wakeListening:listeningDrainer.wake,wakeClassification:massLabelingDrainer.wake});
+  return Object.assign(worker,{drainPaidCalls,wakeListening:listeningDrainer.wake,wakeClassification:massLabelingDrainer.wake});
 }
 
 export function startDataOsHeartbeat() {
