@@ -622,24 +622,33 @@ function salvageSignalWorkspaceInterpretationV1(args: {
   return { interpretations: validateSignalWorkspaceInterpretationResultV1(batch, { interpretations }), insufficient };
 }
 
-export type SignalWorkspaceInterpretationInsufficiencyReasonV1 = "missing_general_citations" | "repair_invalid";
+export type SignalWorkspaceInterpretationInsufficiencyReasonV1 = "missing_general_citations" | "repair_invalid" | "envelope_invalid";
 /** The one reading of a stored decision. `missing_general_citations` is the
- * exact case an operator could always declare; `repair_invalid` is every other
- * answer that was refused twice, which only the engine declares. */
+ * exact case an operator could always declare. The other two are the engine's:
+ * `repair_invalid` when at least one group could not be read, and the decision
+ * is recorded under the first of them; `envelope_invalid` when every group
+ * could be read and only what wrapped them was wrong. No group is lost then,
+ * and the decision, which must still sit on a group of the batch, sits on the
+ * first one without saying anything about it. A group that came with one whole
+ * entry and another that is not counts as unreadable: which of the two the
+ * model meant is not for the engine to guess. */
 export function recoverSignalWorkspaceInterpretationDecisionV1(args: {
   batch: SignalWorkspaceInterpretationBatchV1; original_response: string; repair_response: string;
   unit_key: string; reason: SignalWorkspaceInterpretationInsufficiencyReasonV1;
 }): SignalWorkspaceInterpretationV1[] {
   if (args.reason === "missing_general_citations") return recoverSignalWorkspaceInterpretationInsufficiencyV1(args);
-  if (args.reason !== "repair_invalid") return fail("insufficiency_decision_invalid");
+  if (args.reason !== "repair_invalid" && args.reason !== "envelope_invalid") return fail("insufficiency_decision_invalid");
   const salvaged = salvageSignalWorkspaceInterpretationV1(args);
-  if (args.unit_key !== (salvaged.insufficient[0] ?? args.batch.clusters[0]!.cluster_id)) return fail("insufficiency_decision_invalid");
+  // The first decisions the engine took were all recorded as `repair_invalid`, also when no group was lost.
+  if (args.reason === "envelope_invalid" && salvaged.insufficient.length
+    || args.unit_key !== (salvaged.insufficient[0] ?? args.batch.clusters[0]!.cluster_id)) return fail("insufficiency_decision_invalid");
   return salvaged.interpretations;
 }
 /** What the engine declares by itself when an answer and its repair were both
  * refused. It names the group the decision is recorded under: the one that the
- * operator's exact case fits, or else the first group that could not be read
- * (the first of the batch when every group could, and only the envelope was wrong). */
+ * operator's exact case fits, or else the first group that could not be read.
+ * When every group could be read the reason says so, and the group named is
+ * only where the decision sits. */
 export function decideSignalWorkspaceInterpretationInsufficiencyV1(args: {
   batch: SignalWorkspaceInterpretationBatchV1; original_response: string; repair_response: string;
 }): { reason: SignalWorkspaceInterpretationInsufficiencyReasonV1; unit_key: string; interpretations: SignalWorkspaceInterpretationV1[] } {
@@ -650,8 +659,8 @@ export function decideSignalWorkspaceInterpretationInsufficiencyV1(args: {
     } catch (error) { if (!(error instanceof SignalWorkspaceInterpretationErrorV1)) throw error; }
   }
   const salvaged = salvageSignalWorkspaceInterpretationV1(args);
-  return { reason: "repair_invalid", unit_key: salvaged.insufficient[0] ?? args.batch.clusters[0]!.cluster_id,
-    interpretations: salvaged.interpretations };
+  return { reason: salvaged.insufficient.length ? "repair_invalid" : "envelope_invalid",
+    unit_key: salvaged.insufficient[0] ?? args.batch.clusters[0]!.cluster_id, interpretations: salvaged.interpretations };
 }
 
 /** Offline recovery of a sealed four-group original with one exact repeated
