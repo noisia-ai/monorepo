@@ -242,5 +242,5 @@ export function startSignalListeningDrainerV1(options: { database?: Database; en
   const start = () => { active ??= tick().catch(() => console.warn("[listening] drainer unavailable")).finally(() => { active = undefined; }); };
   const timer = setInterval(start, options.interval_ms ?? 5000); timer.unref?.();
   start();
-  return { async close() { clearInterval(timer); stop.abort(); if (active) await active; await redis?.quit().catch(() => undefined); } };
+  return { wake:start, async close() { clearInterval(timer); stop.abort(); if (active) await active; await redis?.quit().catch(() => undefined); } };
 }

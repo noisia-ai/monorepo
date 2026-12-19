@@ -40,11 +40,11 @@ test("production Worker evaluations reserve numeric capacity within the same tot
     const second = await import(${JSON.stringify(second)});
     try {
       assert.equal(first.pool === second.pool, true, 'separate production module evaluations must reuse one pool');
-      assert.equal(first.pool.options.max, 4);
+      assert.equal(first.pool.options.max, 12);
       assert.equal(first.numericPool === second.numericPool, true);
       assert.notEqual(first.pool, first.numericPool);
       assert.equal(first.numericPool.options.max, 1);
-      assert.equal(first.pool.options.max + first.numericPool.options.max, 5);
+      assert.equal(first.pool.options.max + first.numericPool.options.max, 13);
       assert.equal(first.pool.options.connectionTimeoutMillis, 10000);
       assert.equal(first.pool.options.idleTimeoutMillis, 10000);
       assert.equal(first.pool.options.statement_timeout, 600000);
@@ -59,8 +59,8 @@ test("production Worker evaluations reserve numeric capacity within the same tot
         assert.deepEqual(sent, ['SET statement_timeout=600000']);
         await pool.options.onConnect({ query: async () => { throw new Error('private database URL and SQL'); } });
       }
-      // The size of the shared lane: four, or what the environment says when it is a number from 2 to 16.
-      assert.deepEqual([undefined, '', '6', ' 2 ', '16', '1', '17', '4.5', 'many', '-3'].map(value => first.workerPoolMaxV1(value)), [4, 4, 6, 2, 16, 4, 4, 4, 4, 4]);
+      // The size of the shared lane: twelve, or what the environment says when it is a number from 2 to 16.
+      assert.deepEqual([undefined, '', '6', ' 2 ', '16', '1', '17', '4.5', 'many', '-3'].map(value => first.workerPoolMaxV1(value)), [12, 12, 6, 2, 16, 12, 12, 12, 12, 12]);
       for (const pool of [first.pool, first.numericPool]) {
         assert.doesNotThrow(() => pool.emit('error', Object.assign(new Error('private database URL and SQL'), {code:'ECONNRESET'})));
       }

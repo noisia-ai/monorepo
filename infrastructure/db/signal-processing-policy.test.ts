@@ -203,3 +203,12 @@ test("every new modeled check and foreign key has the same explicit SQL identity
     }
   }
 });
+
+test("an automatic first build cannot request a manual admission",async()=>{
+  const client={async query(_sql:string,params:unknown[]){
+    assert.equal(params[7],true);
+    throw new Error("processing_forbidden");
+  }} as unknown as PoolClient;
+  await assert.rejects(admitSignalProcessingWithClientV1(client,{...request,
+    idempotency_key:"first-build-"+target,automatic:false}),{code:"processing_forbidden"});
+});

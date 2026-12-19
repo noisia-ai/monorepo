@@ -14,6 +14,7 @@ import { SIGNAL_MENTION_FACETS_JEV_JOB_V1, signalMentionFacetsJevJobV1, startMen
 import { SIGNAL_WORKSPACE_INCREMENTAL_EDITORIAL_EVIDENCE_JOB_V1 } from '@noisia/db';
 import { signalWorkspaceIncrementalEditorialEvidenceJobV1 } from '../workers/signal-workspace-incremental-editorial-evidence-job';
 import { Queue, Worker } from "bullmq";
+import { shortLaneName, startShortLane } from "./data-os-lanes";
 
 import {
   DATA_OS_QUEUE_NAME,
@@ -93,11 +94,22 @@ export const DATA_OS_HEARTBEAT_TTL_SECONDS = 45;
 export const dataOsQueueName = resolveQueueName(DATA_OS_QUEUE_NAME);
 export const dataOsProducer = new Queue(dataOsQueueName, { connection: redisConnection });
 
+export const dataOsShortProducer = new Queue(shortLaneName(dataOsQueueName), { connection: redisConnection });
+
 export async function closeDataOsProducer() {
+  await dataOsShortProducer.close();
   await dataOsProducer.close();
 }
 
 export function startDataOsWorker() {
+  // Keep accepting earlier short receipts on the original lane through a rolling upgrade.
+  const short = startShortLane(dataOsQueueName, redisConnection, async job => {
+    if(job.name===SIGNAL_WORKSPACE_CORPUS_PREPARATION_JOB_NAME) return signalWorkspaceCorpusPreparationJobV1(job);
+    if(job.name===SIGNAL_WORKSPACE_ENGINE_PROGRESS_JOB_V1) return signalWorkspaceEngineProgressJobV1(job);
+    if(job.name===SIGNAL_WORKSPACE_TOPIC_PROJECTION_JOB_NAME) return signalWorkspaceTopicProjectionJobV1(job);
+    throw new Error("unsupported_short_job");
+  });
+  short.on("error",()=>console.warn("[data-os-short] queue unavailable"));
   const worker = new Worker(
     dataOsQueueName,
     async (job) => {
@@ -203,7 +215,7 @@ export function startDataOsWorker() {
     void materializationDrainerV2.close();
     void retryDrainerV2.close();
   });
-  return worker;
+  return Object.assign(worker,{ short, wakeClassification:massLabelingDrainer.wake, wakeListening:listeningDrainer.wake });
 }
 
 export function startDataOsHeartbeat() {
