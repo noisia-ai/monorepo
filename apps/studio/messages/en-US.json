@@ -6987,7 +6987,7 @@
     "error": "The study could not be opened."
   },
   "BrandQuestions": {
-    "survey": "Optional survey CSV · score or q1–q12 (0–10), or group,count (A–Z). Up to 5,000 rows. Each file has its own chat.",
+    "surveyTitle": "Attach a survey (CSV)", "survey": "Columns: score or q1–q12 (0–10), or group,count (A–Z). Up to 5,000 rows. Each file has its own chat.",
     "resumeError": "Could not resume. Refresh to check the current step.",
     "sourceEstimate": "Ready to process.",
     "stepEstimate": "Ready to process.",

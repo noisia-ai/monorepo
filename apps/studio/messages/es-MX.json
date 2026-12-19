@@ -6987,7 +6987,7 @@
     "error": "No se pudo abrir el estudio."
   },
   "BrandQuestions": {
-    "survey": "Encuesta CSV opcional · score o q1–q12 (0–10), o group,count (A–Z). Hasta 5,000 filas. Cada archivo tiene su propio chat.",
+    "surveyTitle": "Adjuntar una encuesta (CSV)", "survey": "Columnas: score o q1–q12 (0–10), o group,count (A–Z). Hasta 5,000 filas. Cada archivo tiene su propio chat.",
     "resumeError": "No se pudo continuar. Actualiza para consultar el paso vigente.",
     "sourceEstimate": "Listo para procesar.",
     "stepEstimate": "Listo para procesar.",

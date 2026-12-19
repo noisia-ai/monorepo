@@ -72,19 +72,22 @@ function Conversation({ask,filters,initial,team}:{team:boolean;ask:AskBrand;filt
     {waiting?<UiStep state="working" title={t("reading")}/>:null}
     {result?.prose?<UiMessage author="agent">{result.prose}</UiMessage>:null}
     {result?.aggregate?<UiNotice>{result.aggregate}</UiNotice>:null}
-    {team?<UiLabeledInput type="file" label={t("survey")} accept=".csv,text/csv" ref={file} disabled={paused||waiting}/>:null}
     {result?.answer?<AnswerCard value={result.answer}/>:null}
     {result?.state==="unavailable"?<UiNotice tone="error">{t("error")}</UiNotice>:null}
     {paused?<UiNotice>{t("pause")}</UiNotice>:null}
-    {!paused&&!waiting?<><UiChipRow>
-      {(["growth","count","examples"] as const).map(key=><UiButton key={key} variant="quiet"
-        onClick={()=>edit(t(key))}>{t(key)}</UiButton>)}
-    </UiChipRow>
-    <UiField htmlFor={id} label={t("question")}>
+    {/* The question comes first and stays in sight on a phone; what helps to write it, and the optional file, follow. */}
+    {!paused&&!waiting?<UiField htmlFor={id} label={t("question")}>
       <UiTextArea id={id} rows={2} maxLength={500} value={question} onChange={edit}/>
-    </UiField></>:null}
+    </UiField>:null}
     <UiButton block variant="primary" disabled={waiting||(!paused&&question.trim().length<2)}
       onClick={()=>void send()}>{t(paused?"continue":"ask")}</UiButton>
+    {!paused&&!waiting?<UiChipRow>
+      {(["growth","count","examples"] as const).map(key=><UiButton key={key} variant="quiet"
+        onClick={()=>edit(t(key))}>{t(key)}</UiButton>)}
+    </UiChipRow>:null}
+    {team?<UiDisclosure title={t("surveyTitle")}>
+      <UiLabeledInput type="file" label={t("survey")} accept=".csv,text/csv" ref={file} disabled={paused||waiting}/>
+    </UiDisclosure>:null}
   </UiStack>;
 }
 

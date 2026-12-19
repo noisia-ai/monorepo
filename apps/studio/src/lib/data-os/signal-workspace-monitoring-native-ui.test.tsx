@@ -246,7 +246,13 @@ test("the question to the agent is in sight on Overview: it is not behind a clos
     { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
     createElement(BrandQuestions, { ask: async () => ({ state: "unavailable" as const }), team: true,
       filters: { slug: "synthetic", start: "2026-09-01", end: "2026-09-24" } as never })));
-  assert.doesNotMatch(html, /<details|<summary/u);
+  // Only the optional survey file is tucked away; the question and its field are outside any disclosure.
+  assert.equal(html.split("<details").length - 1, 1);
+  assert.match(html, /<details[^>]*><summary>Attach a survey \(CSV\)<\/summary>/u);
+  assert.ok(html.indexOf("<textarea") < html.indexOf("<details"));
+  // The field comes before the suggestions and the file, so it is in sight on a phone.
+  assert.ok(html.indexOf("<textarea") < html.indexOf("Which topics grew this month?"));
+  assert.ok(html.indexOf("Which topics grew this month?") < html.indexOf('type="file"'));
   assert.match(html, /id="ask-noisia"/u);
   // The box has one name, its heading: a label on the sheet and another on the conversation said it three times.
   assert.equal(html.split("Ask about this brand").length - 1, 1);
