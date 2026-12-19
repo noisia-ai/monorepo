@@ -13,7 +13,7 @@ import type { SignalBrandMonitoringV1 } from "../signal-v2/brand-monitoring";
 const require = createRequire(import.meta.url);
 const imageModule = require("next/image");
 Object.assign(imageModule, imageModule.default);
-const { SignalV2BrandMonitoring, nativeWorkspaceNavigationQueryV1 } = await import("../../components/signal-v2/SignalV2BrandMonitoring");
+const { SignalV2BrandMonitoring, nativeWorkspaceNavigationQueryV1, signalFigureCountV1 } = await import("../../components/signal-v2/SignalV2BrandMonitoring");
 import { buildNativeSignalMonitoringV1 } from "./signal-workspace-monitoring-native";
 Object.assign(globalThis, { React });
 // Deliberately synthetic empty monitoring contract, with imported volume below.
@@ -253,4 +253,28 @@ test("the question to the agent is in sight on Overview: it is not behind a clos
   assert.match(html, /<h[23][^>]*>Ask about this brand/u);
   assert.match(html, /<textarea/u);
   assert.match(html, /Which topics grew this month\?/u);
+});
+
+test("Overview says each figure once: a single total stays on its chart, several get the strip", async () => {
+  // Only the mentions total is known: no strip of one card above a chart that repeats it.
+  const single = await render("en-US");
+  assert.doesNotMatch(single, /ui-figures/u);
+  assert.equal(single.match(/<strong[^>]*>3<\/strong>/gu)?.length, 1);
+  assert.match(single, /ui-value-line/u);
+  // Several figures: the strip carries them and the chart under it does not repeat the selected one.
+  const several = await render("en-US", false);
+  assert.match(several, /ui-figures/u);
+  assert.doesNotMatch(several, /ui-value-line/u);
+  assert.equal(signalFigureCountV1(true), 1);
+  assert.equal(signalFigureCountV1(true, { interactions: null, views: null }), 1);
+  assert.equal(signalFigureCountV1(true, { interactions: 40, views: null }), 2);
+  assert.equal(signalFigureCountV1(false), 4);
+  assert.equal(signalFigureCountV1(false, { interactions: 40, views: 900 }), 6);
+});
+
+test("a card alone on the dashboard takes the whole row", async () => {
+  const css = await readFile(new URL("../../components/ui/ui.css", import.meta.url), "utf8");
+  assert.match(css, /\.ui-dashboard > :only-child \{ grid-column: 1 \/ -1; \}/u);
+  // It comes after the span rules of every width, so it wins at equal weight.
+  assert.ok(css.lastIndexOf(".ui-dashboard > :only-child") > css.lastIndexOf(".ui-dashboard > [data-span=wide]"));
 });
