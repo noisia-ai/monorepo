@@ -126,17 +126,25 @@ test("short replies return to Mentions before the next classification, with the 
     assert.deepEqual((await read()).items, [], "an inactive source cannot disclose restored text");
     assert.equal(await exportStatus(database,actor,submitted.ticket,proof),null);
     // A local relation isolates ordering and deletion from immutable import rows.
-    await scoped.query("CREATE TEMP TABLE mentions (id uuid,workspace_id uuid,published_at timestamptz)");
-    await scoped.query(`INSERT INTO mentions VALUES
-      ($2,$1,'2026-01-01 01:01:01.000005Z'),($3,$1,'2026-01-01 01:01:01.000004Z'),($4,$1,NULL)`,
-      [f.workspace_id,short,ordinary,blank]);
-    const where={sql:"m.workspace_id=$1::uuid",params:[f.workspace_id]};
-    const first=await registryPageKeys(scoped,where,1,0);
-    assert.equal(first.total,2);
-    const occurred_at=first.instants!.get(short!)!;
-    assert.match(occurred_at,/000005Z$/);
-    await scoped.query("DELETE FROM pg_temp.mentions WHERE id=$1",[short]);
-    assert.deepEqual((await registryPageKeys(scoped,where,1,0,{occurred_at,subject_id:short!})).ids,[ordinary]);
+    await scoped.query("BEGIN");
+    try {
+      // The product fixture puts public first. Keep both the fixture and the
+      // real unqualified paging query inside this connection's temp schema.
+      await scoped.query("SET LOCAL search_path=pg_temp,pg_catalog");
+      await scoped.query("CREATE TEMP TABLE mentions (id uuid,workspace_id uuid,published_at timestamptz)");
+      await scoped.query(`INSERT INTO pg_temp.mentions VALUES
+        ($2,$1,'2026-01-01 01:01:01.000005Z'),($3,$1,'2026-01-01 01:01:01.000004Z'),($4,$1,NULL)`,
+        [f.workspace_id,short,ordinary,blank]);
+      const where={sql:"m.workspace_id=$1::uuid",params:[f.workspace_id]};
+      const first=await registryPageKeys(scoped,where,1,0);
+      assert.equal(first.total,2);
+      const occurred_at=first.instants!.get(short!)!;
+      assert.match(occurred_at,/000005Z$/);
+      await scoped.query("DELETE FROM pg_temp.mentions WHERE id=$1",[short]);
+      assert.deepEqual((await registryPageKeys(scoped,where,1,0,{occurred_at,subject_id:short!})).ids,[ordinary]);
+    } finally {
+      await scoped.query("ROLLBACK");
+    }
   } finally {
     scoped.release();
     await cleanup();
