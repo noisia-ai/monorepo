@@ -33,8 +33,10 @@ export function signalStudyMotiveLeanV1(motive: { mentions_with_trigger_signal: 
  * the order of their weight, with their definition and the quotes that hold them — and none of the counts of the cut it
  * was read from: those are the team's.
  */
-export function SignalFinishedStudies({ workspaceId, base, team=false, readerId, timezone="UTC" }: {
-  workspaceId:string;base?:string;team?:boolean;readerId?:string;timezone?:string
+export function SignalFinishedStudies({ workspaceId, base, briefsHref, team=false, readerId, timezone="UTC" }: {
+  workspaceId:string;base?:string;
+  /** Where the team starts a study. With it, the empty list names that next step instead of ending in «none yet». */
+  briefsHref?:string;team?:boolean;readerId?:string;timezone?:string
 }) {
   const words=useTranslations("StudyPages");
   const [drafts,setDrafts]=useState<Study[]>([]);
@@ -118,7 +120,9 @@ export function SignalFinishedStudies({ workspaceId, base, team=false, readerId,
       <UiSection>
         {studies === null ? <UiList loading items={[]} label={t("loading")} />
           : failed ? <UiNotice tone="error">{t("unavailable")}</UiNotice>
-          : !studies.length ? <UiEmpty>{t("empty")}</UiEmpty>
+          : !studies.length ? team && briefsHref
+            ? <UiEmpty action={<UiLinkButton href={briefsHref}>{t("openBriefs")}</UiLinkButton>}>{t("emptyTeam")}</UiEmpty>
+            : <UiEmpty>{t("empty")}</UiEmpty>
           : <UiList preview label={t("title")} items={studies.map(study => ({
             id: study.id, title: studyCard(study).name,
             ...(base?{href:base+"/"+encodeURIComponent(study.id),trailing:<UiTag tone="positive">{words("published")}</UiTag>}:{}),
