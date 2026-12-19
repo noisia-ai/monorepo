@@ -203,7 +203,7 @@
     "restore": "Reincorporar",
     "failed": "No se pudo cargar esta vista.",
     "retry": "Reintentar",
-    "empty": "No hay menciones con estos filtros.",
+    "empty": "No hay tópicos que mostrar en este periodo y con estos filtros. Si las conversaciones se acaban de subir, sus tópicos aparecen aquí cuando termina el procesamiento.",
     "noQuotes": "No hay menciones disponibles para leer.",
     "loading": "Cargando tópicos…",
     "moreQuotes": "Ver más",
@@ -1061,7 +1061,7 @@
       "attention": "Las métricas de interacción todavía no están disponibles para estas conversaciones.",
       "highlights": "Todavía no hay conversaciones destacadas para este periodo. Puedes explorar las menciones."
     },
-    "finishedStudies": { "title": "Estudios", "help": "Abre un estudio para leer sus motivos, con su definición y las citas que los sostienen.", "empty": "Todavía no hay estudios terminados para esta marca.", "loading": "Cargando los estudios…", "loadingStudy": "Cargando el estudio…", "unavailable": "No se pudo abrir. Vuelve a intentarlo en un momento.", "directional": "Lectura direccional: señala hacia dónde mirar.", "lean": { "trigger": "Más impulso que freno", "barrier": "Más freno que impulso" } },
+    "finishedStudies": { "title": "Estudios", "help": "Abre un estudio para leer sus motivos, con su definición y las citas que los sostienen.", "empty": "Todavía no hay estudios terminados para esta marca.", "emptyTeam": "Esta marca todavía no tiene estudios terminados. Un estudio se inicia desde un brief aprobado.", "openBriefs": "Abrir briefs", "loading": "Cargando los estudios…", "loadingStudy": "Cargando el estudio…", "unavailable": "No se pudo abrir. Vuelve a intentarlo en un momento.", "directional": "Lectura direccional: señala hacia dónde mirar.", "lean": { "trigger": "Más impulso que freno", "barrier": "Más freno que impulso" } },
     "attributeFilters": { "brandMarkets": "Mercados de la marca", "otherCountries": "Otros países", "applying": "Aplicando el filtro… Con muchas menciones tarda cerca de un minuto.", "countryLabel": "País", "allCountries": "Todos los países", "noCountry": "Sin país", "focusLabel": "Relevancia", "focus": { "default": "Lo que trata de la categoría", "all": "Todo, también lo de paso", "about": "Sólo lo confirmado que trata", "passing": "Sólo lo de paso", "other_sense": "Sólo en otro sentido", "undetermined": "Sólo sin determinar" }, "focusDefaultHelp": "Por omisión no se muestran las menciones que sólo nombran la categoría de paso o en otro sentido, ni los comentarios que no la nombran y llegaron por la publicación que comentan. Todo se ve con «Todo, también lo de paso».", "focusUndeterminedHelp": "«Sólo sin determinar» muestra las menciones que nombran la categoría y todavía no se han juzgado. Los comentarios que no la nombran se ven con «Todo, también lo de paso».", "focusNotAsked": "La relevancia todavía no se ha calculado para esta marca: por ahora todas sus menciones cuentan como sin determinar. Se muestran las que nombran la categoría; si la marca aún no tiene términos de categoría, se muestran todas. Los comentarios que no la nombran se ven con «Todo, también lo de paso».", "behind": "El país y la relevancia de las menciones se están poniendo al día; en un momento reflejarán lo más reciente." },
     "workspaceTopics": {
       "selectedInterests": "Intereses seleccionados",
@@ -1218,39 +1218,39 @@
     "subtitle": "Qué se está diciendo, cómo cambia y qué conversaciones lo explican.",
     "status": { "beta": "Beta" },
     "emptyWorkspace": {
-      "subtitle": "Signal para {brand}, sin depender de un estudio.",
+      "subtitle": "Lo que la gente dice de {brand}.",
       "source": {
-        "status": "Workspace listo",
-        "eyebrow": "Primer ingreso",
-        "title": "Conecta una fuente para empezar a escuchar.",
-        "body": "Cada mención se guarda una sola vez. Monitoreo y los estudios pueden usar las mismas conversaciones.",
-        "action": "Configurar datos de la marca",
-        "firstTitle": "Registra una fuente",
-        "firstBody": "Carga un CSV o conecta una fuente directamente a la marca.",
-        "secondTitle": "Define a quién pertenece",
-        "secondBody": "Separa marca principal, competidores, categoría y referencias antes de calcular métricas."
+        "status": "Aún sin datos",
+        "eyebrow": "Primer paso",
+        "title": "Todavía no hay conversaciones de esta marca.",
+        "body": "Cuando se suban y procesen sus archivos, esta pantalla se llena. Cada mención se guarda una sola vez y sirve para la escucha y para los estudios.",
+        "action": "Ir a fuentes",
+        "firstTitle": "Sube los archivos",
+        "firstBody": "Elige la búsqueda de cada archivo y sube su CSV.",
+        "secondTitle": "Deja que se procese",
+        "secondBody": "Se prepara el texto y se encuentran los tópicos. Esta pantalla se llena al terminar."
       },
       "population": {
-        "status": "Clasificación pendiente",
-        "eyebrow": "Los datos ya están conectados",
-        "title": "Signal todavía no tiene una población publicada para esta vista.",
-        "body": "No necesitas volver a cargar la fuente. Revisa los tópicos y publica una clasificación completa; Signal seguirá mostrando la última versión estable mientras termina el reemplazo.",
-        "action": "Gestionar tópicos",
-        "firstTitle": "Fuente conservada",
-        "firstBody": "El corpus operativo sigue registrado y no se interpreta como ausente.",
-        "secondTitle": "Publicación coherente",
-        "secondBody": "La nueva clasificación aparecerá cuando toda la población compatible esté lista."
+        "status": "Tópicos pendientes",
+        "eyebrow": "Los datos ya están aquí",
+        "title": "Los tópicos de esta marca todavía no están listos.",
+        "body": "No hay que volver a subir nada. Cuando el mapa de tópicos esté terminado y revisado, esta pantalla lo muestra.",
+        "action": "Revisar tópicos",
+        "firstTitle": "Los archivos están a salvo",
+        "firstBody": "Todo lo subido se conserva mientras se preparan los tópicos.",
+        "secondTitle": "Aparece completo",
+        "secondBody": "Los tópicos nuevos se muestran aquí cuando todo el mapa está listo, no por partes."
       },
       "empty": {
-        "status": "Resultado vacío",
-        "eyebrow": "Fuente registrada",
-        "title": "La población actual no contiene menciones visibles.",
-        "body": "La fuente existe, pero este alcance y periodo no producen un resultado publicable. Revisa la importación y la población incluida sin volver a registrar la marca.",
-        "action": "Revisar datos de la marca",
-        "firstTitle": "Verifica la población",
-        "firstBody": "Confirma que la importación terminó y que hay menciones incluidas en el alcance operativo.",
-        "secondTitle": "Mantén el alcance explícito",
-        "secondBody": "Marca, competencia y categoría se calculan con sus atribuciones aprobadas."
+        "status": "Nada que mostrar",
+        "eyebrow": "Los datos ya están aquí",
+        "title": "No hay menciones que mostrar en este periodo.",
+        "body": "Los archivos están guardados, pero ninguna de sus menciones entra en lo que muestra esta pantalla. Revisa que la importación terminó y qué trajo.",
+        "action": "Revisar fuentes",
+        "firstTitle": "Revisa la importación",
+        "firstBody": "Confirma que cada archivo terminó y trajo menciones.",
+        "secondTitle": "Revisa qué se incluye",
+        "secondBody": "Marca, competidores y categoría muestran cada uno sólo sus menciones."
       }
     },
     "a11y": { "skip": "Saltar al contenido" },
@@ -2582,7 +2582,7 @@
     "eyebrow": "Operación",
     "title": "Equipo y accesos",
     "subtitle": "Invita personas, asigna roles y controla el acceso por organización.",
-    "directory": { "title": "Directorio y acceso", "subtitle": "Usuarios, invitaciones, roles y organizaciones en una sola superficie operativa.", "tabsLabel": "Vistas de equipo" },
+    "directory": { "title": "Directorio y acceso", "subtitle": "Personas, invitaciones pendientes, roles y organizaciones.", "tabsLabel": "Vistas de equipo" },
     "drawer": { "close": "Cerrar panel" },
     "invite": {
       "title": "Invitar persona",
@@ -2727,7 +2727,7 @@
       "data": { "eyebrow": "Operación", "title": "Datos", "subtitle": "Cobertura, frescura y calidad de las fuentes por marca." },
       "reports": { "eyebrow": "Operación", "title": "Reportes", "subtitle": "Versiones estratégicos y revisiones pendientes por marca." },
       "team": { "eyebrow": "Operación", "title": "Equipo y accesos", "subtitle": "Usuarios, roles y acceso por organización." },
-      "settings": { "eyebrow": "Administración", "title": "Configuración", "subtitle": "Preferencias, acceso y contrato operativo del Admin." },
+      "settings": { "eyebrow": "Administración", "title": "Configuración", "subtitle": "Tu idioma y tu acceso." },
       "themes": { "eyebrow": "Investigación temática", "title": "Themes", "subtitle": "Estudios temáticos internos que no dependen de una marca." },
       "study": { "eyebrow": "Estudio", "title": "Workspace de análisis", "subtitle": "Cargando la superficie operativa del estudio." },
       "studyWizard": { "eyebrow": "Configuración del estudio", "title": "Nuevo estudio", "subtitle": "Define la pregunta, población y metodología del análisis." }
@@ -4890,10 +4890,10 @@
     },
     "globalSettings": {
       "account": "Ajustes de Noisia",
-      "eyebrow": "Administración", "title": "Configuración", "subtitle": "Preferencias, acceso y contrato operativo del Admin.",
-      "general": { "title": "General", "subtitle": "Preferencias y acceso del operador.", "language": "Idioma", "languageHint": "Cambia el idioma de Studio y Signal para tu usuario." },
+      "eyebrow": "Administración", "title": "Configuración", "subtitle": "Tu idioma y tu acceso.",
+      "general": { "title": "General", "subtitle": "Cómo ves la aplicación y qué puedes hacer en ella.", "language": "Idioma", "languageHint": "Cambia el idioma de toda la aplicación para ti." },
       "serving": {"title": "Origen de los datos", "subtitle": "Datos que se muestran al cliente.", "readMode": "Lectura", "readModeHint": "Fuente de la conversación visible.", "scope": "Alcance", "brand": "Marca", "scopeHint": "El cliente ve la conversación de su marca.", "rollback": "Volver a la versión previa", "rollbackValue": "La configuración conserva los datos.", "exploration": "Comparación con competidores", "deferred": "Disponible cuando se defina la conversación de la categoría."},
-      "permissions": { "title": "Permisos", "subtitle": "La navegación sigue el rol; cada ruta también autoriza server-side.", "role": "Rol actual", "team": "Administración de equipo", "manage": "Gestionar equipo" }
+      "permissions": { "title": "Tu rol", "subtitle": "Tu rol decide qué puedes abrir y cambiar.", "role": "Rol actual", "team": "Administración de equipo", "manage": "Gestionar equipo" }
     }
   },
   "ClientBrandContextProcessing": {

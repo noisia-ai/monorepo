@@ -77,8 +77,10 @@ const message = (interpretations: Entry[]) => Buffer.from(JSON.stringify({
 }));
 
 /** `size` groups make batches of four and a last one of a single group. Eight batches travel in one wave.
- * `refused` says which batches come back refused twice, and which of their groups cannot be named. */
-function world(size = 13, refused: Array<[batch: number, groups: number[]]> = [[1, [0]], [3, [0]]]) {
+ * `refused` says which batches come back refused twice, and which of their groups cannot be named.
+ * `cut` says which batches get a message that stops before its end: as their first answer, as their repair, or both. */
+function world(size = 13, refused: Array<[batch: number, groups: number[]]> = [[1, [0]], [3, [0]]],
+  cut: Record<number, "original" | "repair" | "both"> = {}) {
   const groups = Array.from({ length: size }, (_, n) => group(n + 1));
   const context = { workspace_id: id(1), execution_id: id(2), context_digest: sha("context"),
     data: { interests: [], brand_os: { context_digest: sha("context"), seeds: [], locale: { primary_locale: "es-MX" } } } };
@@ -103,6 +105,7 @@ function world(size = 13, refused: Array<[batch: number, groups: number[]]> = [[
   const checkpoints: Checkpoint[] = [], done = new Set<string>(), exceptions = new Map<string, Exception & { resolved: boolean }>();
   const decisions: SignalWorkspaceEngineInsufficiencyDecisionV1[] = [], sent: string[] = [], waves: number[] = [];
   const materialized: Array<{ cluster_id: string; status: string; name: string | null }> = [];
+  const shares: Array<{ units: number; insufficient: number } | undefined> = [];
   let next = 100, completed = 0, crashOnDecidedCheckpoint = false;
   const storeBytes = (bytes: Buffer) => {
     const storage_key = `fixture/${sha(bytes).slice(7)}`; files.set(storage_key, bytes);
@@ -113,8 +116,15 @@ function world(size = 13, refused: Array<[batch: number, groups: number[]]> = [[
     get: async a => { const bytes = files.get(a.stored.storage_key)!; assert.equal(sha(bytes), a.stored.sha256);
       await writeFile(a.destination, bytes, { flag: "wx" }); },
   };
-  const answer = (batch: SignalWorkspaceInterpretationBatchV1) => message(batch.clusters.flatMap(g =>
-    !lost.includes(g.cluster_id) ? [named(g)] : batch.editorial_repair ? twice(g) : [unnamed(g)]));
+  const answer = (batch: SignalWorkspaceInterpretationBatchV1) => {
+    const stopped = cut[plan.findIndex(item => item.clusters[0]!.cluster_id === batch.clusters[0]!.cluster_id)];
+    // A message the provider ended at the output limit: complete and metered, and its text is not a whole answer.
+    if (stopped === "both" || stopped === (batch.editorial_repair ? "repair" : "original")) return Buffer.from(JSON.stringify({
+      id: "msg_synthetic", model: configuration.model, type: "message", role: "assistant", stop_reason: "max_tokens",
+      usage: { input_tokens: 100, output_tokens: 10 }, content: [{ type: "text", text: "{\"interpretations\":[{\"cluster_id\":\"gui" }] }));
+    return message(batch.clusters.flatMap(g =>
+      !lost.includes(g.cluster_id) ? [named(g)] : batch.editorial_repair ? twice(g) : [unnamed(g)]));
+  };
   const text = (call: SignalWorkspaceEngineInterpretationCallV1) => files.get(call.response!.storage_key)!.toString();
   const record: NonNullable<Stores["systemInsufficiency"]> = async a => {
     const exception = [...exceptions.values()].find(item => item.exception_id === a.exception_id)!;
@@ -226,10 +236,11 @@ function world(size = 13, refused: Array<[batch: number, groups: number[]]> = [[
       for await (const proposal of a.proposals) materialized.push(...JSON.parse(proposal.body).interpretations);
       return { contract_version: "workspace-topic-materialization-v1", execution_id: lease.execution_id, output_catalog_profile_id: id(8),
         output_catalog_revision: 1, topic_count: materialized.length, discovered_topic_count: materialized.length,
-        mapping_digest: sha("mapping"), interpretation_units_digest: sha("units"), mapping: [], replayed: false };
+        mapping_digest: sha("mapping"), interpretation_units_digest: sha("units"), replayed: false,
+        mapping: materialized.map(row => ({ unit_key: row.cluster_id, status: row.status })) as never };
     },
     persist: async () => ({ artifact_id: id(9), replayed: false }),
-    complete: async () => { completed++; return { execution_id: lease.execution_id, model_version_id: id(12),
+    complete: async a => { completed++; shares.push(a.interpretation_share); return { execution_id: lease.execution_id, model_version_id: id(12),
       output_catalog_profile_id: id(8), topic_count: materialized.length }; },
     completePartial: async () => { throw Error("unexpected partial completion"); },
   };
@@ -248,7 +259,7 @@ function world(size = 13, refused: Array<[batch: number, groups: number[]]> = [[
       });
     } finally { await rm(directory, { recursive: true, force: true }); }
   }
-  return { groups, plan, lost, refused, calls, batches, checkpoints, done, exceptions, decisions, sent, waves, materialized, run,
+  return { groups, plan, lost, refused, shares, calls, batches, checkpoints, done, exceptions, decisions, sent, waves, materialized, run,
     completed: () => completed, crashNext: () => { crashOnDecidedCheckpoint = true; } };
 }
 
@@ -334,4 +345,27 @@ test("many groups the model cannot name, in one wave and in the next, still leav
   assert.equal(w.calls.size, 15);
   assertMap(w);
   assert.equal(w.materialized.filter(row => row.status === "coherent").length, 28);
+  // The run is finished with the count of what was lost: 9 of 37 here.
+  assert.deepEqual(w.shares, [{ units: 37, insufficient: 9 }]);
+});
+
+test("an answer cut at the output limit gets its one repair and, cut again, does not stop the map either", async () => {
+  // Seventeen groups, five batches, one wave. The second batch is refused at first and its repair is cut: its three
+  // readable groups are kept from the first answer. The third is cut both times: nothing of it can be read. The
+  // fourth is cut at first and whole in its repair: nothing is lost and nothing is declared.
+  const w = world(17, [[1, [0]]], { 1: "repair", 2: "both", 3: "original" });
+  await w.run(true);
+  assert.equal(w.completed(), 1);
+  assert.equal(w.materialized.length, 17);
+  assert.deepEqual(w.materialized.filter(row => row.status === "insufficient").map(row => row.cluster_id).sort(),
+    [w.lost[0]!, ...w.plan[2]!.clusters.map(g => g.cluster_id)].sort());
+  assert.equal(w.materialized.filter(row => row.status === "coherent" && row.name === "Opiniones sobre el sabor").length, 12);
+  assert.equal(w.decisions.length, 2);
+  for (const decision of w.decisions) { assert.equal(decision.provenance, "system"); assert.equal(decision.reason, "repair_invalid"); }
+  assert.equal([...w.exceptions.values()].filter(item => !item.resolved).length, 0);
+  // Five first answers and one repair for each of the three batches that needed it.
+  assert.equal(w.sent.length, 8);
+  // Resume has nothing left to ask for the batches that were cut.
+  const calls = w.calls.size;
+  assert.equal(calls, 8);
 });

@@ -128,6 +128,9 @@ async function SignalV2WorkspaceContent({
       ? (await loadClientBrandWorkspaceEntryV1(session.appUser, workspace.slug))?.navigation.topicsHref ?? null
       : null;
   const query = {...await searchParams};
+  // The app's Studies page with nothing to serve from Signal is still the Studies page: it lists the brand's studies
+  // and drafts under Studies, instead of drawing Monitoring's empty state and asking for a source the brand may have.
+  const studiesPage = Boolean(app && activeReportKey);
   const listening = app && !activeReportKey && ["monitoring","topics","mentions"].includes(activeModule);
   const readStudyLinks = async () => {
     if (preview || listening) return [];
@@ -305,7 +308,7 @@ async function SignalV2WorkspaceContent({
     const workspaceOptions = preview ? [] : await listSignalWorkspaceOptionsForUser(session.appUser);
     return (
       <SignalV2BrandMonitoring
-        activeModule={activeModule}
+        activeModule={studiesPage ? "study" : activeModule}
         activeStudy={null}
         brandName={workspace.name}
         coverageHelp={coverageHelp}
@@ -349,7 +352,7 @@ async function SignalV2WorkspaceContent({
     const workspaceOptions = preview ? [] : await listSignalWorkspaceOptionsForUser(session.appUser);
     return (
       <SignalV2BrandMonitoring
-        activeModule={activeModule}
+        activeModule={studiesPage ? "study" : activeModule}
         activeStudy={null}
         brandName={workspace.name}
         coverageHelp={coverageHelp}
