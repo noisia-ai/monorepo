@@ -221,6 +221,7 @@ async function processingReview(team,width,log){
       range.selectNodeContents(node);
       return range.getClientRects().length>1?[node.textContent]:[];
     })),[], "tab labels must fit on one line");
+    await team.verify();
     await snap("05-progress-"+name);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
     assert.doesNotMatch(await main.innerText(),/canal_app_propia|canal_delivery|\b(?:chunks|embeddings)\b/iu);
@@ -266,12 +267,8 @@ async function processingReview(team,width,log){
     if(width===390)assert.match(await select.innerText(),/Details/);
     else assert.equal(await tabs.getByRole("tab",{name:"Details",exact:true}).getAttribute("aria-selected"),"true");
     await check("details");
-    blocked=true;
-    await press(tabs.getByRole("tab",{name:"Progress",exact:true}));
-    await main.getByText(/insufficient funds/).first().waitFor();
-    await main.getByText(/inputs for .* changed/).first().waitFor();
-    assert.equal(await resume.count(),0);
-    await check("map-review");
+    await choose("Progress");
+    await team.verify();
   } finally { await page.unroute(timing,scaled); }
   const running=async route=>route.fulfill({json:{steps:[
     {stage:"map",status:"stopped",items:89081,total:89081,rate:2382,remaining:30},

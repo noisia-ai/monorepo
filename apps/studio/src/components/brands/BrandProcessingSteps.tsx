@@ -59,8 +59,8 @@ export function BrandProcessingSteps({ overview,details,brandId, workspaceId, ca
       <div key={id} role="tabpanel" hidden id={"processing-"+id} aria-label={t(`clock.tabs.${id}`)}/>) : null}
     <div role={divided && desktop?"tabpanel":undefined} aria-label={divided && desktop?t(`clock.tabs.${panel}`):undefined} id={"processing-"+panel}>
     <UiStack>
-    {panel==="overview" || panel==="classify" ? <PipelineClock key={workspaceId} workspaceId={workspaceId}
-      classify={panel==="classify"} open={divided && panel==="overview"?show:undefined} /> : null}
+    <div hidden={panel!=="overview" && panel!=="classify"}><PipelineClock key={workspaceId} workspaceId={workspaceId}
+      classify={panel==="classify"} open={divided && panel==="overview"?show:undefined} /></div>
     {divided ? <div hidden={panel!=="overview" && panel!=="prepare"}>
       <WorkspaceCorpusReadinessPanel singleRefresh initial={null} workspaceId={workspaceId} showProcessingControls={panel==="prepare"} />
     </div> : null}
