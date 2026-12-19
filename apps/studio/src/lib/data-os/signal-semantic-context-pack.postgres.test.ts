@@ -1980,7 +1980,11 @@ async function exerciseOrdinaryEditingV1(){
     workspace:fixture.otherWorkspace,actor:fixture.actor,idempotencyKey:"ordinary-cross-workspace",
     generationKey:draft.generation_key,elementKey:"ordinary-target",expectedVersion:inheritedAgain.element.element_version,
     stateToken:inheritedAgain.element.state_token,action:"save",values:values(inheritedAgain.element)})),
-  /semantic_context_draft_not_found|cross-workspace|not_found/u);
+  (error:unknown)=>error instanceof Error && (error as pg.DatabaseError).code==="23514"
+    && error.message==="Brand context edit source is not current automatic publication.");
+  assert.equal(await scalar(`SELECT count(*)::int count FROM signal_semantic_context_element_versions
+    WHERE workspace_id=$1::uuid AND element_key='ordinary-target'`,[fixture.otherWorkspace.id]),0,
+    "the rejected edit created no element in the other workspace");
   const explicitLocale=await transaction((queryable)=>editSignalSemanticContextElementV1({queryable,
     workspace:fixture.workspace,actor:fixture.actor,idempotencyKey:"ordinary-explicit-locale",
     generationKey:draft.generation_key,elementKey:"ordinary-target",expectedVersion:inheritedAgain.element.element_version,
