@@ -141,11 +141,11 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string,
   // What the conversation says after the agent is in the language the person is writing in, as the agent's answer is.
   const language = messageLanguage(said.at(-1) ?? text, locale);
   const copied = fromBrief.length ? (await deps.append({ ...args, idempotency_key: "managed:" + digest([args.idempotency_key, "sheet-from-brief"]),
-    events: [], sheet: { source: "call", changes: fromBrief } })).sheet.applied.length : 0;
+    events: [], sheet: { source: "call", changes: fromBrief } })).sheet.applied : [];
   // The prose guard can drop the agent's whole closing. The person is still told what the turn kept.
   const closing = answer.mensaje || closingWithoutWords(language, sheet, (await read()).conversation.sheet);
   await action("message", [{ author: "agent", kind: "message", payload: { text: closing } }]);
   // The agent's own closing was written before the card got these values, so it cannot mention them.
-  if (answer.mensaje && copied) await action("sheet-from-brief-note", [{ author: "agent", kind: "message", payload: { text: copiedToSheet(language, copied) } }]);
+  if (answer.mensaje && copied.length) await action("sheet-from-brief-note", [{ author: "agent", kind: "message", payload: { text: copiedToSheet(language, copied) } }]);
   return answer.estado === "pista";
 }
