@@ -93,11 +93,12 @@ test("storage recovery follows verified ancestry and rejects broken ownership", 
     const client=await pool.connect();
     try {
       await client.query("BEGIN");
+      await client.query("SET LOCAL search_path = pg_temp, public, extensions");
       await client.query(`CREATE TEMP TABLE import_batches(
         id uuid,workspace_id uuid,data_source_id uuid,status text,ingestion_phase text,
         storage_source_import_batch_id uuid,supersedes_import_batch_id uuid,
         storage_bucket text,storage_object_key text,expected_file_size_bytes bigint,
-        storage_part_count integer,storage_part_size_bytes bigint,upload_protocol text,source_file_name text
+        storage_part_count integer,storage_part_size_bytes bigint,upload_protocol text,source_file_name text,connector_run_id uuid
       ) ON COMMIT DROP`);
       const owner=randomUUID(),middle=randomUUID(),leaf=randomUUID();
       const object=`workspace-imports/${workspace.id}/${owner}/chain.csv`;

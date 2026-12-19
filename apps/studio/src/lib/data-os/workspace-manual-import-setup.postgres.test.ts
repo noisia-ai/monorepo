@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import test from "node:test";
+import test, { after } from "node:test";
 
 const enabled = process.env.NOISIA_MANUAL_IMPORT_SETUP_TEST_APPROVED === "true";
+
+after(async () => {
+  if (enabled) await (await import("@/lib/db")).pool.end();
+});
 
 test("new brand manual setup is atomic, scoped, repeatable and accepts a real upload contract without a query", {
   skip: !enabled, timeout: 120_000
@@ -118,17 +122,19 @@ test("new brand manual setup is atomic, scoped, repeatable and accepts a real up
   const { withSignalAcquisitionTransactionV1, reconcileSignalAcquisitionPlanDraftV1 } = await import("./signal-acquisition-plan");
   await withSignalAcquisitionTransactionV1(queryable => reconcileSignalAcquisitionPlanDraftV1({ ...context,
     queryable, expectedCurrentVersion: null, expectedBrandOsRevision: null, idempotencyKey: randomUUID() }));
+  // A draft no longer blocks setup. An incompatible category still must
+  // leave the dataset and the current plan untouched.
   const beforeRejectedSetup = (await pool.query<{ count: number }>(
     "SELECT count(*)::int count FROM data_sources WHERE workspace_id=$1::uuid", [workspace.id])).rows[0]!.count;
-  await assert.rejects(prepareWorkspaceManualImportInTransactionV1({ ...context, input: { ...input, source_name: "Not persisted" },
-    idempotencyKey: randomUUID() }), /existing_acquisition_draft_requires_resolution/u);
+  await assert.rejects(prepareWorkspaceManualImportInTransactionV1({ ...context, input: { ...input, source_name: "Not persisted", category_name: "Incompatible category" },
+    idempotencyKey: randomUUID() }), /category_identity_conflict/u);
   assert.equal((await pool.query<{ count: number }>(
     "SELECT count(*)::int count FROM data_sources WHERE workspace_id=$1::uuid", [workspace.id])).rows[0]!.count, beforeRejectedSetup);
   const withDraft = await loadWorkspaceManualImportSetupV1({ ...context, queryable: pool });
   assert.equal(withDraft.ready_for_import, true);
   assert.equal(withDraft.needs_plan_update, false);
   assert.deepEqual(withDraft.slots, prepared.slots);
-  await pool.end();
+
 });
 
 test("a setup begun on Searches is finished by the import setup: its draft becomes the plan and its connector is the source", {

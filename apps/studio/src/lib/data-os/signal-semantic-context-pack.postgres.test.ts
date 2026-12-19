@@ -697,6 +697,15 @@ test("0091 semantic context authority is append-only, drift-aware, idempotent, a
   try{await migration0103Client.query(migration0103);}finally{await migration0103Client.end();}
   const migration0104Client=new pg.Client({connectionString:DB_URL,ssl:false});await migration0104Client.connect();
   try{await migration0104Client.query(migration0104);}finally{await migration0104Client.end();}
+  // Editing a draft now passes through the 0153 helper. Its draft path
+  // returns the same key. Keep the historical publication triggers intact.
+  const preparation=await readFile(resolve(process.cwd(),
+    "../../infrastructure/db/migrations/0153_signal_brand_context_preparation.sql"),"utf8");
+  const fork=preparation.indexOf("CREATE FUNCTION fork_signal_brand_context_for_edit_v1(");
+  const next=preparation.indexOf("CREATE FUNCTION validate_signal_brand_context_carried_row_v1(");
+  assert.ok(fork>0 && next>fork);
+  await pool.query("ALTER TABLE signal_governance_control_operations ADD COLUMN brand_context_preparation jsonb");
+  await pool.query(preparation.slice(fork,next));
   await exerciseSimpleCreationV1();
   await exerciseArchivedAccountingAdversarialV1();
   const migration0105Client=new pg.Client({connectionString:DB_URL,ssl:false});await migration0105Client.connect();
@@ -1741,7 +1750,7 @@ async function exerciseLocaleAuthorityV1(){
     generationKey:staleDraft.generation_key,elementKeys:["locale-stale"],disposition:"global",locale:null,
     reason:"semantic_boundary",rationale:"A stale generation cannot receive locale authority.",
     confirmation:SIGNAL_SEMANTIC_CONTEXT_LOCALE_DECISION_CONFIRMATION_V1})),
-  /semantic_context_authority_drift/u);
+  /brand_os_snapshot_stale/u);
 }
 
 async function exerciseDirectLocaleAuthorityMatrixV1(){
@@ -3904,25 +3913,25 @@ async function exerciseMutationAuthorityDriftV2(){
     generationKey:draft.generation_key,elementKey:"drift-target",reason:"operator_correction",
     rationale:"A stale authority must block correction.",correction:{canonical_key:"drift-target",
       display_text:"Drift target",scope:"primary_brand",relation_kind:null,
-      relation_target_key:null}})),/semantic_context_authority_drift/u);
+      relation_target_key:null}})),/brand_os_snapshot_stale/u);
   await assert.rejects(transaction((queryable)=>annotateSignalSemanticContextElementV2({queryable,
     workspace:fixture.workspace,actor:fixture.actor,idempotencyKey:"v2-drift-annotation-blocked",
     generationKey:draft.generation_key,elementKey:"drift-target",annotationKey:"drift-annotation",
     annotationType:"uncertain",reason:"insufficient_context",rationale:"Stale authority blocks review.",
-    relatedElementKeys:[]})),/semantic_context_authority_drift/u);
+    relatedElementKeys:[]})),/brand_os_snapshot_stale/u);
   await assert.rejects(transaction((queryable)=>resolveSignalSemanticContextAnnotationV1({queryable,
     workspace:fixture.workspace,actor:fixture.actor,idempotencyKey:"v2-drift-resolution-blocked",
     generationKey:draft.generation_key,elementKey:"drift-target",annotationKey:"drift-open-annotation",
     resolution:"not_supported",reason:"insufficient_context",
     rationale:"A stale authority cannot seal a new resolution basis.",
     confirmation:SIGNAL_SEMANTIC_CONTEXT_ANNOTATION_RESOLUTION_CONFIRMATION_V1})),
-  /semantic_context_authority_drift/u);
+  /brand_os_snapshot_stale/u);
   await assert.rejects(transaction((queryable)=>mergeSignalSemanticContextElementsV2({queryable,
     workspace:fixture.workspace,actor:fixture.actor,idempotencyKey:"v2-drift-merge-blocked",
     generationKey:draft.generation_key,targetElementKey:"drift-target",sourceElementKeys:["drift-source"],
     reason:"duplicate_same_concept",rationale:"Stale authority blocks merge.",targetCorrection:{
       canonical_key:"drift-target",display_text:"Drift target",scope:"primary_brand",
-      relation_kind:null,relation_target_key:null}})),/semantic_context_authority_drift/u);
+      relation_kind:null,relation_target_key:null}})),/brand_os_snapshot_stale/u);
   assert.equal(await scalar(`SELECT count(*)::int count FROM signal_semantic_context_element_versions
     WHERE workspace_id=$1::uuid`,[fixture.workspace.id]),versionsBefore);
   assert.equal(await scalar(`SELECT count(*)::int count FROM signal_governance_control_operations

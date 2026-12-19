@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -76,7 +77,42 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
     const fixture = await seedFixture(setup);
     // Current readers check accepted imports and competitor lifecycle.
     // Preserve the historical seed and the 0067 replay before continuing.
-    await applyMigrationsThrough(setup, 67, 64);
+    await applyMigration(setup, "0064_signal_semantic_scope_hardening.sql");
+    // 0064 rejected approval, while 0065 allows approval without eligibility.
+    // Today's reader also needs the two read-only membership predicates.
+    const imports = await readFile(join(migrationDir, "0079_signal_workspace_async_imports.sql"), "utf8");
+    const start = imports.indexOf("CREATE OR REPLACE FUNCTION signal_mention_has_accepted_import_v1(");
+    const end = imports.indexOf("CREATE OR REPLACE FUNCTION enforce_signal_population_accepted_import_v1(");
+    assert.ok(start >= 0 && end > start);
+    await setup.query(imports.slice(start, end));
+    await setup.query("BEGIN");
+    try {
+      const unattributed = await createManualSignalSemanticAssertionV1(setup, {
+        workspace_id: fixture.workspaceId,
+        mention_id: IDS.unresolvedMention,
+        reviewer_user_id: IDS.user,
+        scope: "unattributed",
+        entity_id: null,
+        confidence: 0.5,
+        rationale: "The governed identity cannot be resolved from current context.",
+        idempotency_key: "manual-unattributed-001"
+      });
+      await assert.rejects(
+        reviewSignalSemanticAssertionV1(setup, {
+          workspace_id: fixture.workspaceId,
+          attribution_id: unattributed.assertion_id,
+          reviewer_user_id: IDS.user,
+          decision: "approve",
+          rationale: "This must remain ineligible.",
+          idempotency_key: randomUUID()
+        }),
+        (error: unknown) => error instanceof Error && "code" in error
+          && String((error as Error & { code: string }).code) === "23514"
+      );
+    } finally {
+      await setup.query("ROLLBACK");
+    }
+    await applyMigrationsThrough(setup, 67, 65);
     await applyMigration(setup, "0067_signal_canonical_mention_governance.sql");
     await applyMigrationsThrough(setup, 84, 68);
 
@@ -225,19 +261,6 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
       rationale: "The governed identity cannot be resolved from current context.",
       idempotency_key: "manual-unattributed-001"
     });
-    await assert.rejects(
-      reviewSignalSemanticAssertionV1(setup, {
-        workspace_id: fixture.workspaceId,
-        attribution_id: unattributed.assertion_id,
-        reviewer_user_id: IDS.user,
-        decision: "approve",
-        rationale: "This must remain ineligible.",
-        idempotency_key: "approve-unattributed-001"
-      }),
-      (error: unknown) => error instanceof Error && "code" in error
-        && String((error as Error & { code: string }).code) === "23514"
-    );
-
     await assert.rejects(
       createManualSignalSemanticAssertionV1(setup, {
         workspace_id: fixture.workspaceId,
@@ -699,6 +722,9 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
       append_only_events: history.events.length,
       alias_resolved_to_root: aliasTarget === IDS.primaryFromCompetitor
     };
+    // The operator route continues against this fixture after this test.
+    // Its current reader uses the registry invalidation table from 0319.
+    await applyMigration(setup, "0319_registry_facets.sql");
     process.stdout.write(`${JSON.stringify({ ok: true, observed }, null, 2)}\n`);
   } finally {
     await setup.end();
