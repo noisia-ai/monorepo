@@ -19,3 +19,11 @@ for(const locale of ["en-US","es-MX"])test("shared catalog excludes team copy in
   assert.equal(body.Mfp.fullEstimate,undefined);
   assert.doesNotMatch(JSON.stringify(body),/claude-|micro_?usd|\b(?:USD|tokens?|budget|costs?|costos?|presupuesto|pricing|prompt)\b|κ|\{(?:processed|classified|analyzed|spent)\b|hard_?cap|provider_balance/iu);
 });
+
+test("opening a dictionary as a document never renders JSON",async()=>{
+  const response=await GET(new Request("http://localhost/messages/en-US",{headers:{accept:"text/html"}}),
+    {params:Promise.resolve({locale:"en-US"})});
+  assert.equal(response.status,303);
+  assert.equal(response.headers.get("location"),"/link-unavailable");
+  assert.equal(await response.text(),"");
+});
