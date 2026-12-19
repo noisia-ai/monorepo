@@ -8,7 +8,9 @@ import { requestSignalWorkspaceCorpusPreparationStoreV1 } from "../signal-worksp
 import { signalWorkspaceCorpusPreparationJobV1 } from "../../../services/workers/src/workers/signal-workspace-corpus-preparation";
 import { createMassLabelingProductDatabaseFixtureV1 } from "./signal-mass-labeling-product-database.synthetic.fixture";
 import { syntheticImportedWorkspaceFixtureV1 } from "./signal-client-workspace-entry.synthetic.fixture";
-import { refreshRegistryFacets } from "../signal-registry-facets";
+import { readRegistryReadiness } from "../signal-workspace-corpus-readiness";
+import { buildSignalMentionDrillDownPlanV1, parseSignalAnalyticsQueryParamsV1 } from "@noisia/query-engine";
+import { registryPageKeys, refreshRegistryFacets } from "../signal-registry-facets";
 import { loadSignalWorkspaceMentionsV1 } from "../signal-workspace-topics-serving";
 
 test("short replies return to Mentions before the next classification, with the same rights and receipts", {
@@ -41,10 +43,22 @@ test("short replies return to Mentions before the next classification, with the 
     assert.equal(original[0].batch.excluded_count, 3);
     assert.equal(original[0].paths.find((path: { mention_id: string }) => path.mention_id === short).ingestion_disposition, "excluded");
     assert.equal(await refreshRegistryFacets(scoped, f.workspace_id), true);
+    const summary = () => readRegistryReadiness({queryable:scoped,workspace_id:f.workspace_id});
+    const priorSummary = await summary();
+    assert.equal(priorSummary.projection.included_roots, 1);
+    // An older worker can acknowledge the facets without refreshing readiness.
+    // Its receipt must never be reused after expiry or across revisions.
+    await scoped.query(`UPDATE public.signal_registry_facets SET readiness=jsonb_set(readiness,'{records_read}','99'),
+      readiness_until=now()-interval '1 second' WHERE workspace_id=$1`,[f.workspace_id]);
+    assert.equal((await summary()).records_read,priorSummary.records_read);
+    await scoped.query(`UPDATE public.signal_registry_facets SET readiness_until=NULL,readiness_revision=revision-1 WHERE workspace_id=$1`,[f.workspace_id]);
+    assert.equal((await summary()).records_read,priorSummary.records_read);
     assert.deepEqual((await read()).items.map(item => item.mention_id), [ordinary]);
     assert.equal((await scoped.query(migration)).rowCount, 2);
     const restored = await read();
     assert.equal(restored.total_count, 2);
+    // Both exclusions changed, but the blank reply is still excluded.
+    assert.equal((await summary()).projection.included_roots, restored.total_count);
     const item = restored.items.find(row => row.mention_id === short);
     assert.equal(item?.text_snippet, "ok");
     assert.equal(item?.resolution_state, null);
@@ -94,4 +108,26 @@ test("short replies return to Mentions before the next classification, with the 
     scoped.release();
     await cleanup();
   }
+});
+
+test("only an unfiltered workspace day range can take its total from the registry", async () => {
+  const workspace = randomUUID();
+  const params = new URLSearchParams({ start: "2026-08-01", end: "2026-08-31", timezone: "UTC", granularity: "day", compare: "none" });
+  const { filter } = parseSignalAnalyticsQueryParamsV1(params);
+  const read = async (search: boolean) => {
+    const { predicate } = buildSignalMentionDrillDownPlanV1({
+      workspace_id: workspace, workspace_canonical: true, metric_key: "conversation.volume",
+      filter: search ? { ...filter, text_search: "synthetic" } : filter,
+    });
+    const db = { query: async (sql: string, values: unknown[]) => {
+      if (sql.includes("jsonb_each_text")) {
+        assert.deepEqual(values, [workspace, "UTC", "2026-08-01", "2026-08-31"]);
+        return { rows: [{ total: 25 }] };
+      }
+      return { rows: sql.includes("count(*)") ? [{ total: 3 }] : [] };
+    } } as unknown as Parameters<typeof registryPageKeys>[0];
+    return (await registryPageKeys(db, predicate, 50, 0)).total;
+  };
+  assert.equal(await read(false), 25);
+  assert.equal(await read(true), 3);
 });
