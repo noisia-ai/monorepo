@@ -76,15 +76,16 @@ const message = (interpretations: Entry[]) => Buffer.from(JSON.stringify({
   usage: { input_tokens: 100, output_tokens: 10 }, content: [{ type: "text", text: JSON.stringify({ interpretations }) }],
 }));
 
-function world() {
-  // Thirteen groups make four batches: three of four groups and one of a single group. They travel in one wave.
-  const groups = Array.from({ length: 13 }, (_, n) => group(n + 1));
+/** `size` groups make batches of four and a last one of a single group. Eight batches travel in one wave.
+ * `refused` says which batches come back refused twice, and which of their groups cannot be named. */
+function world(size = 13, refused: Array<[batch: number, groups: number[]]> = [[1, [0]], [3, [0]]]) {
+  const groups = Array.from({ length: size }, (_, n) => group(n + 1));
   const context = { workspace_id: id(1), execution_id: id(2), context_digest: sha("context"),
     data: { interests: [], brand_os: { context_digest: sha("context"), seeds: [], locale: { primary_locale: "es-MX" } } } };
   const plan = [...batchSignalWorkspaceInterpretationV1(context, groups, configuration)];
-  assert.deepEqual(plan.map(batch => batch.clusters.length), [4, 4, 4, 1]);
-  // The second batch has one group that cannot be named among three that can; the last batch is that group alone.
-  const lost = [plan[1]!.clusters[0]!.cluster_id, plan[3]!.clusters[0]!.cluster_id];
+  assert.deepEqual(plan.map(batch => batch.clusters.length), [...Array.from({ length: (size - 1) / 4 }, () => 4), 1]);
+  // By default the second batch has one group that cannot be named among three that can, and the last batch is that group alone.
+  const lost = refused.flatMap(([batch, picked]) => picked.map(index => plan[batch]!.clusters[index]!.cluster_id));
   const lease: SignalWorkspaceEngineLeaseV1 = {
     workspace_id: context.workspace_id, execution_id: context.execution_id, execution_token: id(3), input_digest: sha("snapshot"),
     snapshot: {
@@ -247,22 +248,24 @@ function world() {
       });
     } finally { await rm(directory, { recursive: true, force: true }); }
   }
-  return { groups, plan, lost, calls, batches, checkpoints, done, exceptions, decisions, sent, waves, materialized, run,
+  return { groups, plan, lost, refused, calls, batches, checkpoints, done, exceptions, decisions, sent, waves, materialized, run,
     completed: () => completed, crashNext: () => { crashOnDecidedCheckpoint = true; } };
 }
 
 function assertMap(w: ReturnType<typeof world>) {
   assert.equal(w.completed(), 1);
-  assert.equal(w.done.size, 13);
-  assert.equal(w.materialized.length, 13);
-  // Only the two groups that could not be named are without a topic. Their three neighbours keep theirs.
+  assert.equal(w.done.size, w.groups.length);
+  assert.equal(w.materialized.length, w.groups.length);
+  // Only the groups that could not be named are without a topic. Their neighbours keep theirs.
   assert.deepEqual(w.materialized.filter(row => row.status === "insufficient").map(row => row.cluster_id).sort(), [...w.lost].sort());
   for (const row of w.materialized) {
     if (w.lost.includes(row.cluster_id)) assert.equal(row.name, null);
     else { assert.equal(row.status, "coherent"); assert.equal(row.name, "Opiniones sobre el sabor"); }
   }
   assert.equal([...w.exceptions.values()].filter(item => !item.resolved).length, 0);
-  assert.equal(w.decisions.length, 2);
+  // One decision for each refused batch, however many of its groups were lost.
+  assert.equal(w.decisions.length, w.refused.length);
+  assert.equal(new Set(w.decisions.map(decision => decision.exception_id)).size, w.refused.length);
   for (const decision of w.decisions) {
     assert.equal(decision.provenance, "system");
     assert.equal(decision.reason, "repair_invalid");
@@ -317,4 +320,18 @@ test("a decision the engine took before a crash is used again, not taken twice",
   assert.equal(w.calls.size, calls + 1);
   assert.equal(w.sent.length, sends + 1);
   assertMap(w);
+});
+
+test("many groups the model cannot name, in one wave and in the next, still leave a whole map", async () => {
+  // Thirty-seven groups: ten batches, eight in the first wave and two in the second. Five batches come back refused
+  // twice: three in the first wave, one of them with two lost groups and one with all four, and both of the second.
+  const w = world(37, [[1, [0]], [3, [1, 2]], [6, [0, 1, 2, 3]], [8, [3]], [9, [0]]]);
+  assert.equal(w.lost.length, 9);
+  await w.run(true);
+  assert.deepEqual(w.waves, [...Array.from({ length: 8 }, () => 8), 2, 2]);
+  // Ten first answers and one repair for each refused batch. No batch is asked a third time.
+  assert.equal(w.sent.length, 15);
+  assert.equal(w.calls.size, 15);
+  assertMap(w);
+  assert.equal(w.materialized.filter(row => row.status === "coherent").length, 28);
 });
