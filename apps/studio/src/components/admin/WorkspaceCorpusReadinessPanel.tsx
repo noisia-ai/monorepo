@@ -111,9 +111,9 @@ export function WorkspaceCorpusReadinessPanel({
               ) : loading ? (
                 <UiTag><span aria-hidden="true">{t("loading")}</span></UiTag>
               ) : null}
-              <UiButton disabled={loading} onClick={() => void refresh()} type="button">
+              {!showProcessingControls || error ? <UiButton disabled={loading} onClick={() => void refresh()} type="button">
                 {t(error ? "retry" : "refresh")}
-              </UiButton>
+              </UiButton> : null}
             </UiChipRow>
           }
         >

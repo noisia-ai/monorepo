@@ -5,7 +5,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import { BrandProcessingSteps } from "../../components/brands/BrandProcessingSteps";
+import { BrandProcessingSteps, ProcessingTimeline } from "../../components/brands/BrandProcessingSteps";
 import { TopicsManager } from "../../components/brands/TopicsManager";
 import { buildAppNavigation } from "../navigation/app-navigation";
 import type { SignalTopicsManagementProductV1 } from "./signal-topics-management";
@@ -26,6 +26,13 @@ for (const locale of ["es-MX", "en-US"]) {
   const render = (node: React.ReactNode) => renderToStaticMarkup(<AppRouterContext.Provider value={router as never}>
     <NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">{node}</NextIntlClientProvider></AppRouterContext.Provider>);
   // What each step is called on screen, in the order the steps are done.
+  test(`${locale}: the clock shows stopped steps, a direct action and grouped figures`,()=>{
+    const html=render(<ProcessingTimeline rows={[{stage:"map",status:"stopped",items:89081,total:89081,rate:2382,remaining:null,cause:null}]} open={()=>{}}/>);
+    assert.ok(html.includes(new Intl.NumberFormat(locale).format(89081)));
+    assert.ok(html.includes(messages.AdminWorkspace.topics.clock.stopped));
+    assert.match(html,/role="alert"/u);
+    assert.match(html,/ui-table/u);
+  });
   const steps = [messages.LabelingStudySettings.title, messages.AdminWorkspace.topics.analysis.title, messages.StudyLabeling.title];
 
   test(`${locale}: the processing of a brand is one walk, in order, with the product's own steps`, () => {

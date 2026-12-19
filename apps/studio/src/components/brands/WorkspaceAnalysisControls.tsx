@@ -317,6 +317,7 @@ export function WorkspaceAnalysisControls({
                 onClick={() => void analysis.start()}
               >
                 {analysis.submitting ? t("submitting")
+                : run?.status==="failed" && analysis.canStart ? t("retry")
                 : !unknown && !recoveryFailure && preflight?.state === "ready" && status?.decisions.start && !governedBudget ? t("startWithCap") : t("start")}
               </UiButton>
             ) : null}

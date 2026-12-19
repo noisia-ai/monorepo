@@ -368,9 +368,9 @@ export function WorkspaceCorpusPreparationPanel({
               )}
             </UiButton>
           ) : null}
-          <UiButton disabled={reading || submitting} onClick={() => void read()} type="button">
+          {!data?.is_current ? <UiButton disabled={reading || submitting} onClick={() => void read()} type="button">
             {t("actions.refresh")}
-          </UiButton>
+          </UiButton> : null}
         </UiChipRow>
         {canProcess && data?.latest_completed ? (
           <WorkspaceCorpusEmbeddingsControls
