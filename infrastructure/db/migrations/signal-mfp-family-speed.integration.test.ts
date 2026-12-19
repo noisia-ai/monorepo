@@ -31,7 +31,7 @@ test("P3 | copy versus private family pages, cold statistics and crash recovery"
       INSERT INTO signal_mass_labeling_maps VALUES('${workspace}','${parent}',100000,null,null)`);
     const ddl=await readFile(new URL("./0352_signal_family_pages.sql",import.meta.url),"utf8");
     await q(ddl.slice(ddl.indexOf("CREATE VIEW"),ddl.indexOf("REVOKE ALL ON FUNCTION"))
-      .replace("search_path=public,extensions,pg_temp","search_path="+schema+",public,extensions,pg_temp"));
+      .replaceAll("search_path=public,extensions,pg_temp","search_path="+schema+",public,extensions,pg_temp"));
     await q(`CREATE TABLE population AS SELECT n,md5(n::text)::uuid root_id,
       'sha256:'||repeat(md5(n::text),2) digest FROM generate_series(1,110000) n;
       INSERT INTO signal_corpus_preparation_items SELECT '${workspace}','${prep}',root_id,'eligible',digest FROM population`);
@@ -92,7 +92,9 @@ test("P3 | copy versus private family pages, cold statistics and crash recovery"
           process.kill(process.pid,'SIGKILL');
         `],{cwd:new URL("../",import.meta.url),stdio:"inherit"});
         await new Promise<void>((resolve,reject)=>{
-          child.once("error",reject);
+          const timer=setTimeout(()=>{child.kill("SIGKILL");reject(new Error("family benchmark timeout"));},60000);
+          child.once("exit",()=>clearTimeout(timer));
+          child.once("error",error=>{clearTimeout(timer);reject(error);});
           child.once("exit",(_,signal)=>signal==="SIGKILL"?resolve():reject(new Error("unexpected benchmark child exit")));
         });
         assert.equal((await q("SELECT count(*)::int n FROM signal_mass_labeling_family_pages")).rows[0].n,1);
