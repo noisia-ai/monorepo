@@ -20,10 +20,10 @@ La columna de ausencia describe el arranque con la función indicada activa. Las
 | Studio | `NOISIA_AGENT_TOOLS_ENABLED` | Interruptor general | Sin herramientas, brief asistido ni preguntas |
 | Studio | `NOISIA_AGENT_ENABLED` | Opcional con herramientas | No inicia sesiones administradas |
 | Studio | `ANTHROPIC_API_KEY` | Herramientas con agente administrado o preguntas activas | No arranca esa configuración |
-| Studio | `NOISIA_AGENT_ID` | Agente administrado | No arranca sin identidad |
+| Studio | `NOISIA_AGENT_<PERFIL>_ID` | ALTA con agente administrado, ANALISTA con preguntas, ESTUDIO con estudios, CLIENTE con preguntas o estudios, FUENTES con brief, fuentes y conectores | Identidades distintas por perfil |
 | Studio | `NOISIA_AGENT_ENVIRONMENT_ID` | Agente administrado | No arranca sin entorno |
-| Studio | `NOISIA_AGENT_VERSION` | Agente administrado, entero positivo | No arranca sin versión válida |
-| Studio | `NOISIA_AGENT_BUDGET_CENTS` | Agente administrado, entero de 1 a 10000 | No arranca sin tope válido |
+| Studio | `NOISIA_AGENT_<PERFIL>_VERSION` | Agente administrado, entero positivo | No arranca sin versión válida |
+| Studio | `NOISIA_AGENT_BUDGET_CENTS` | Agente administrado, entero de 1 a 10000, mínimo 4 con estudios o preguntas | No arranca sin tope válido |
 | Studio | `NOISIA_AGENT_MODEL` | Opcional | Usa la versión de Sonnet fijada en managed-transport. Un modelo incompatible bloquea el arranque con el agente activo |
 | Studio | `NOISIA_AGENT_BRIEF_ENABLED` | Opcional con el agente administrado | No hay sesión de brief compartido |
 | Studio | `NOISIA_AGENT_SOURCES_ENABLED` | Opcional con brief y conectores | Sin planificación asistida de fuentes |

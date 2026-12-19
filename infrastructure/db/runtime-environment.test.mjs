@@ -18,11 +18,24 @@ test("inactive providers require nothing and unrelated settings stay separate",(
 
 test("managed sessions require their identity, release, transport and valid automatic budget",()=>{
   const on={...studio,NOISIA_AGENT_ENABLED:"true",NOISIA_AGENT_TOOLS_ENABLED:"true"};
-  assert.throws(()=>validateRuntime("studio",on),/ANTHROPIC_API_KEY.*NOISIA_AGENT_ID.*NOISIA_AGENT_ENVIRONMENT_ID.*NOISIA_AGENT_VERSION.*NOISIA_AGENT_BUDGET_CENTS/);
-  const ready={...on,ANTHROPIC_API_KEY:"synthetic",NOISIA_AGENT_ID:"test",NOISIA_AGENT_ENVIRONMENT_ID:"test",
-    NOISIA_AGENT_VERSION:"2",NOISIA_AGENT_BUDGET_CENTS:"10"};
+  assert.throws(()=>validateRuntime("studio",on),/ANTHROPIC_API_KEY.*NOISIA_AGENT_ENVIRONMENT_ID.*NOISIA_AGENT_BUDGET_CENTS.*NOISIA_AGENT_ALTA_ID.*NOISIA_AGENT_ALTA_VERSION/);
+  const ready={...on,ANTHROPIC_API_KEY:"synthetic",NOISIA_AGENT_ALTA_ID:"test",NOISIA_AGENT_ENVIRONMENT_ID:"test",
+    NOISIA_AGENT_ALTA_VERSION:"2",NOISIA_AGENT_BUDGET_CENTS:"10"};
   validateRuntime("studio",ready);
-  for(const name of ["NOISIA_AGENT_MODEL","NOISIA_AGENT_VERSION","NOISIA_AGENT_BUDGET_CENTS"])
+  const all={...ready,NOISIA_AGENT_INSIGHTS_ENABLED:"true",NOISIA_AGENT_STUDIES_ENABLED:"true",
+    NOISIA_AGENT_BRIEF_ENABLED:"true",NOISIA_AGENT_SOURCES_ENABLED:"true",NOISIA_CONNECTORS_ENABLED:"true",
+    ...Object.fromEntries(["ALTA","FUENTES","ANALISTA","ESTUDIO","CLIENTE","REDACTOR"].flatMap(name=>[
+      ["NOISIA_AGENT_"+name+"_ID","fixture-"+name],["NOISIA_AGENT_"+name+"_VERSION","7"]]))};
+  validateRuntime("studio",all);
+  for (const profile of ["ALTA","FUENTES","ANALISTA","ESTUDIO","CLIENTE"]) {
+    for (const suffix of ["ID","VERSION"]) {
+      const name="NOISIA_AGENT_"+profile+"_"+suffix;
+      assert.throws(()=>validateRuntime("studio",{...all,[name]:""}),new RegExp(name));
+    }
+  }
+  assert.throws(()=>validateRuntime("studio",{...all,NOISIA_AGENT_CLIENTE_ID:"fixture-ANALISTA"}),/duplicate/);
+  assert.throws(()=>validateRuntime("studio",{...all,NOISIA_AGENT_BUDGET_CENTS:"3"}),/invalid NOISIA_AGENT_BUDGET_CENTS/);
+  for(const name of ["NOISIA_AGENT_MODEL","NOISIA_AGENT_ALTA_VERSION","NOISIA_AGENT_BUDGET_CENTS"])
     assert.throws(()=>validateRuntime("studio",{...ready,[name]:"10001.7"}),new RegExp(name));
 });
 
