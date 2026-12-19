@@ -61,6 +61,7 @@ export async function journey(db, browser, origin, width, dir, output) {
       (await summary.getByText(String(2 * size), { exact: true }).count()) >= 2,
       "expected matching rows and roots",
     );
+    await processingReview(team, width, log);
     for (const client of clients) await client.visit(base + "/sources/processing", "404", "05-denied");
     log("5 map");
     for (const who of actors) {
@@ -122,4 +123,53 @@ export async function journey(db, browser, origin, width, dir, output) {
   } finally {
     await Promise.all(actors.map((who) => who.context.close()));
   }
+}
+
+async function processingReview(team,width,log){
+  const {main,press,page,snap}=team;
+  const tabs=main.getByRole("tablist",{name:"Processing times",exact:true});
+  await tabs.waitFor({timeout:15000});
+  await main.getByRole("table",{name:"Processing times"}).waitFor();
+  const height=await main.evaluate(node=>node.scrollHeight);
+  log("PROCESSING_HEIGHT "+height);
+  assert.ok(width===390 || height<=3000);
+  const check=async name=>{
+    assert.deepEqual(await tabs.getByRole("tab").evaluateAll(nodes => nodes.flatMap(node => {
+      const range=document.createRange();
+      range.selectNodeContents(node);
+      return range.getClientRects().length>1?[node.textContent]:[];
+    })),[], "tab labels must fit on one line");
+    await snap("05-progress-"+name);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
+    assert.doesNotMatch(await main.innerText(),/canal_app_propia|canal_delivery|\b(?:chunks|embeddings)\b/iu);
+  };
+  await check("initial");
+  for(const name of ["Settings","Listen","Classify","Map","Prepare","Progress"]){
+    const tab=tabs.getByRole("tab",{name,exact:true});
+    await press(tab);
+    await page.waitForFunction(id=>Boolean(document.getElementById(id)),await tab.getAttribute("aria-controls"));
+    await check(name);
+  }
+  // Keep the real route check above. Rehearse wide counts and a full timeline
+  // separately; this is a layout fixture, not a synthetic processing request.
+  const timing="**/topics/timings";
+  const scaled=async route=>route.fulfill({json:{steps:["import","preparation","vectors","map","classification","listening","study"].map((stage,i)=>({
+    stage,items:i===0?110696:89081,total:i===0?110696:89081,rate:12500,remaining:null,
+    status:i===6?"stopped":"completed",cause:null,
+  }))}});
+  await page.route(timing,scaled);
+  try {
+    await page.reload({waitUntil:"domcontentloaded"});
+    await main.getByText("89,081 / 89,081",{exact:true}).first().waitFor();
+    const scaledHeight=await main.evaluate(node=>node.scrollHeight);
+    log("PROCESSING_SCALED_HEIGHT "+scaledHeight);
+    assert.ok(width===390 || scaledHeight<=3000);
+    await check("scale");
+    const review=main.getByRole("alert").getByRole("button");
+    await press(review);
+    await page.locator("#processing-details").waitFor();
+    assert.equal(await tabs.getByRole("tab",{name:"Details",exact:true}).getAttribute("aria-selected"),"true");
+    await check("details");
+    await press(tabs.getByRole("tab",{name:"Progress",exact:true}));
+  } finally { await page.unroute(timing,scaled); }
 }
