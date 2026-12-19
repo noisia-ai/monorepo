@@ -176,6 +176,14 @@ test("coverage uses unsorted rows, civil dates and the declared zone, including 
     assert.equal((await previewImport(file,"UTC",new AbortController().signal)).from,"2025-12-02");
   }
 });
+test("coverage selects the first non-empty normalized date alias on each populated row",async()=>{
+  const {previewImport}=await import("./workspace-import-preview");
+  const csv = 'id,Date,Públished   at,created-at\n1,,,2026-02-02\n,,,\n""," ","",""\n2,,2026-03-02,2025-01-01\n3,2026-04-02,,2027-01-01\n';
+  assert.deepEqual(await previewImport(new File([csv],"dates.csv"),"UTC",new AbortController().signal),
+    {from:"2026-02-02",to:"2026-04-02",records:3});
+  await assert.rejects(previewImport(new File(['id,created_at\n"present",\n'],"missing.csv"),"UTC",new AbortController().signal));
+});
+
 test("never substitutes today's date when a file changes or cannot be read",async()=>{
   const {previewImport}=await import("./workspace-import-preview");
   for(const text of ["date\n2026-02-30","body\nx","created\n2026-01-01\ninvalid"]){
