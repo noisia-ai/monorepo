@@ -1598,7 +1598,7 @@ export function SignalV2BrandMonitoring({
             onApplyFilter={loadFilter} onRefresh={readNativeTopics} onOpenMentions={() => void navigateToModule("mentions")} />
         ) : emptyWorkspace && currentModule === "study" && appBrandSlug ? (
           // Studies has its own list and its own empty state: Monitoring's «no data yet» does not speak for it.
-          <UiPage title={t("finishedStudies.title")} subtitle={t("finishedStudies.help")}>
+          <UiPage title={t("finishedStudies.title")}>
             <SignalFinishedStudies key={data.workspace.id} workspaceId={data.workspace.id} base={appBrandPath(appBrandSlug,"deliverables")}
               briefsHref={appBrandPath(appBrandSlug,"briefs")} timezone={data.workspace.timezone} team={teamView}/>
           </UiPage>
@@ -2178,9 +2178,10 @@ function SignalV2EmptyWorkspace({
 }) {
   const t = useTranslations("SignalV2");
   const contentKey = reason === "source_missing" ? "source" : reason === "empty_result" ? "empty" : "population";
-  const actionHref = reason === "population_unavailable" && manageTopicsHref
-    ? manageTopicsHref
-    : sourcesHref ?? `/go/brand/${workspaceSubjectId}`;
+  // The action is named after where it leads: without a topics page to open, «topics pending» leads to the sources.
+  const toTopics = reason === "population_unavailable" && manageTopicsHref;
+  const actionHref = toTopics ? manageTopicsHref : sourcesHref ?? `/go/brand/${workspaceSubjectId}`;
+  const actionKey = toTopics || reason !== "population_unavailable" ? contentKey : "empty";
   return (
     <div className="signal-v2-empty-workspace">
       <SignalV2ModuleHeader
@@ -2194,14 +2195,15 @@ function SignalV2EmptyWorkspace({
           <Database aria-hidden="true" size={22} weight="duotone" />
           <small>{t(`emptyWorkspace.${contentKey}.eyebrow`)}</small>
           <h2>{t(`emptyWorkspace.${contentKey}.title`)}</h2>
-          <p>{t(`emptyWorkspace.${contentKey}.body`)}</p>
+          {/* Who cannot act is told what is missing, and is not asked to do anything about it. */}
+          <p>{t(`emptyWorkspace.${contentKey}.${canManage ? "body" : "readerBody"}`)}</p>
           {canManage ? (
             <Link
               className="signal-v2-primary-link"
               href={actionHref}
               prefetch={false}
             >
-              {t(`emptyWorkspace.${contentKey}.action`)}
+              {t(`emptyWorkspace.${actionKey}.action`)}
               <ArrowRight aria-hidden="true" size={15} weight="bold" />
             </Link>
           ) : null}

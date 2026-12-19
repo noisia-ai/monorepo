@@ -20,9 +20,12 @@ Object.assign(globalThis, { window: browser, self: browser, document: browser.do
 const require = createRequire(import.meta.url);
 const { AppRouterContext } = require("next/dist/shared/lib/app-router-context.shared-runtime");
 const router = { back() {}, forward() {}, refresh() {}, push() {}, replace() {}, prefetch() {} };
+const { PathnameContext, SearchParamsContext } = require("next/dist/shared/lib/hooks-client-context.shared-runtime");
 const imageModule = require("next/image");
 Object.assign(imageModule, imageModule.default);
 const { SignalV2BrandMonitoring, readSignalModule, ModuleChunkPending } = await import("../../components/signal-v2/SignalV2BrandMonitoring");
+const { SignalAppShellProvider } = await import("../../components/signal-v2/SignalAppShellContext");
+const { buildAppNavigation } = await import("../navigation/app-navigation");
 // Compile the real lazy modules before measuring navigation under concurrent CI load.
 await Promise.all([
   import("../../components/signal-v2/SignalV2Mentions"),
@@ -476,16 +479,25 @@ test("a late response cannot restore Mentions before Next commits the new route"
   } finally { await app.close(); globalThis.fetch = saved; }
 });
 
-async function mountEmpty(module: "study" | "monitoring", manageTopicsHref: string | null) {
+type EmptyReason = "source_missing" | "population_unavailable" | "empty_result";
+async function mountEmpty(module: "study" | "monitoring", manageTopicsHref: string | null,
+  options: { reason?: EmptyReason; canRefreshInsights?: boolean; client?: boolean } = {}) {
   const element = document.createElement("div"); document.body.appendChild(element);
   const root: Root = createRoot(element);
+  const page = createElement(SignalV2BrandMonitoring,
+    { activeModule: module, activeStudy: null, brandName: "Synthetic QA", brandRoute: "demo",
+      canRefreshInsights: options.canRefreshInsights ?? false, emptyWorkspace: true,
+      emptyWorkspaceReason: options.reason ?? "source_missing", initialData: base, initialMention: null,
+      initialMentions: null, initialSettings: null, initialTopicsNarratives: null, initialTriggersBarriers: null, legacyOutputId: null,
+      manageTopicsHref, strategicStudies: [], userName: "Synthetic operator", workspaceOptions: [], workspaceSubjectId: "brand",
+      viewKey: "all_conversations" });
+  // A client reads the page inside the app's shell, which is what tells the page who is reading.
+  const shell = options.client ? buildAppNavigation({ role: "client_viewer", brand: { name: "Synthetic QA", slug: "demo" } }) : null;
+  if (options.client) assert.equal(shell?.audience, "client");
   await act(async () => root.render(createElement(AppRouterContext.Provider, { value: router }, createElement(NextIntlClientProvider,
-    { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>, createElement(SignalV2BrandMonitoring,
-      { activeModule: module, activeStudy: null, brandName: "Synthetic QA", brandRoute: "demo",
-        canRefreshInsights: false, emptyWorkspace: true, emptyWorkspaceReason: "source_missing", initialData: base, initialMention: null,
-        initialMentions: null, initialSettings: null, initialTopicsNarratives: null, initialTriggersBarriers: null, legacyOutputId: null,
-        manageTopicsHref, strategicStudies: [], userName: "Synthetic operator", workspaceOptions: [], workspaceSubjectId: "brand",
-        viewKey: "all_conversations" })))));
+    { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
+    shell ? createElement(PathnameContext.Provider, { value: "/brands/demo/studies" }, createElement(SearchParamsContext.Provider,
+      { value: new URLSearchParams() }, createElement(SignalAppShellProvider, { value: { brandSlug: "demo", navigation: shell } } as never, page))) : page))));
   return { element, async close() { await act(async () => root.unmount()); element.remove(); } };
 }
 
@@ -499,6 +511,8 @@ test("Studies with nothing to serve lists the brand's studies under Studies and 
     await until(() => app.element.textContent?.includes("A study starts from an approved brief.") ?? false);
     const text = app.element.textContent ?? "";
     assert.doesNotMatch(text, /no conversations|Go to sources|No data yet/u);
+    // The help on how to read a study belongs to a list that has studies.
+    assert.doesNotMatch(text, /Open a study to read/u);
     assert.equal(app.element.querySelector("h1")?.textContent, "Studies");
     const action = [...app.element.querySelectorAll("a")].find(link => link.textContent?.includes("Open briefs"));
     assert.equal(action?.getAttribute("href"), "/brands/demo/briefs");
@@ -507,36 +521,53 @@ test("Studies with nothing to serve lists the brand's studies under Studies and 
   } finally { await app.close(); globalThis.fetch = saved; }
 });
 
-test("a client reads that there are no studies yet, without the team's next step or its drafts", async () => {
+test("a client on the empty Studies page reads that there are no studies yet, without the team's next step or its drafts", async () => {
   const saved = globalThis.fetch;
   globalThis.fetch = async () => Response.json({ studies: [] });
-  const { SignalFinishedStudies } = await import("../../components/signal-v2/SignalFinishedStudies");
-  const element = document.createElement("div"); document.body.appendChild(element);
-  const root: Root = createRoot(element);
-  await act(async () => root.render(createElement(AppRouterContext.Provider, { value: router }, createElement(NextIntlClientProvider,
-    { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
-    createElement(SignalFinishedStudies, { workspaceId: "workspace", base: "/brands/demo/studies", briefsHref: "/brands/demo/briefs" })))));
+  browser.history.replaceState(null, "", "/brands/demo/studies");
+  const app = await mountEmpty("study", null, { client: true });
   try {
-    await until(() => element.textContent?.includes("There are no finished studies for this brand yet.") ?? false);
-    assert.doesNotMatch(element.textContent ?? "", /approved brief|Open briefs|Drafts/u);
-  } finally { await act(async () => root.unmount()); element.remove(); globalThis.fetch = saved; }
+    await until(() => app.element.textContent?.includes("There are no finished studies for this brand yet.") ?? false);
+    assert.equal(app.element.querySelector("h1")?.textContent, "Studies");
+    assert.doesNotMatch(app.element.textContent ?? "", /approved brief|Open briefs|Drafts|Runs/u);
+    assert.equal([...app.element.querySelectorAll("a")].some(link => link.getAttribute("href")?.includes("/briefs")), false);
+  } finally { await app.close(); globalThis.fetch = saved; }
 });
 
-test("an empty listening page names what is missing, and only who can act gets the steps and the action", async () => {
+test("an empty listening page names what is missing, and only who can act gets the steps, the action and the things to check", async () => {
   browser.history.replaceState(null, "", "/brands/demo/listening");
-  const team = await mountEmpty("monitoring", "/brands/demo/settings/topics");
+  const team = await mountEmpty("monitoring", "/brands/demo/settings/topics", { reason: "empty_result" });
   try {
     await settle();
-    assert.match(team.element.textContent ?? "", /There are no conversations for this brand yet\./u);
-    assert.match(team.element.textContent ?? "", /Upload the files/u);
-    const action = [...team.element.querySelectorAll("a")].find(link => link.textContent?.includes("Go to sources"));
+    assert.match(team.element.textContent ?? "", /There are no mentions to show for this period\./u);
+    assert.match(team.element.textContent ?? "", /Check that the import finished/u);
+    const action = [...team.element.querySelectorAll("a")].find(link => link.textContent?.includes("Review sources"));
     assert.equal(action?.getAttribute("href"), "/brands/demo/sources/searches");
   } finally { await team.close(); }
-  const reader = await mountEmpty("monitoring", null);
+  const reader = await mountEmpty("monitoring", null, { reason: "empty_result" });
   try {
     await settle();
-    assert.match(reader.element.textContent ?? "", /There are no conversations for this brand yet\./u);
-    assert.doesNotMatch(reader.element.textContent ?? "", /Upload the files|Go to sources/u);
+    const text = reader.element.textContent ?? "";
+    assert.match(text, /There is nothing to show for this period yet\./u);
+    assert.doesNotMatch(text, /Check|import|Review sources|Upload/u);
     assert.equal(reader.element.querySelector(".signal-v2-empty-workspace__steps"), null);
   } finally { await reader.close(); }
+});
+
+test("the action of an empty page is named after where it leads", async () => {
+  browser.history.replaceState(null, "", "/brands/demo/listening");
+  const topics = await mountEmpty("monitoring", "/brands/demo/settings/topics", { reason: "population_unavailable" });
+  try {
+    await settle();
+    const action = [...topics.element.querySelectorAll("a")].find(link => link.textContent?.includes("Review topics"));
+    assert.equal(action?.getAttribute("href"), "/brands/demo/settings/topics");
+  } finally { await topics.close(); }
+  // Topics are pending, but this reader has no topics page to open: the action leads to the sources and says so.
+  const sources = await mountEmpty("monitoring", null, { reason: "population_unavailable", canRefreshInsights: true });
+  try {
+    await settle();
+    assert.equal([...sources.element.querySelectorAll("a")].some(link => link.textContent?.includes("Review topics")), false);
+    const action = [...sources.element.querySelectorAll("a")].find(link => link.textContent?.includes("Review sources"));
+    assert.equal(action?.getAttribute("href"), "/brands/demo/sources/searches");
+  } finally { await sources.close(); }
 });

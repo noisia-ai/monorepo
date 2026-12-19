@@ -50,6 +50,14 @@ export function signalWorkspaceModuleHref(
   return search ? `${pathname}?${search}` : pathname;
 }
 
+/**
+ * The section an empty workspace is drawn under. The app's Studies page stays Studies when Signal has nothing to
+ * serve: read as Monitoring, it drew Monitoring's «no data yet» over the brand's list of studies.
+ */
+export function signalEmptyWorkspaceModule<Module extends string>(studiesPage: boolean, activeModule: Module) {
+  return studiesPage ? "study" as const : activeModule;
+}
+
 export function isSignalWorkspaceStudyPathname(pathname: string) {
   return pathname.endsWith("/reports/triggers-barriers") || pathname.endsWith("/studies");
 }

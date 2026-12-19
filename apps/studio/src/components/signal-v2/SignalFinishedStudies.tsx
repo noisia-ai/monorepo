@@ -123,12 +123,12 @@ export function SignalFinishedStudies({ workspaceId, base, briefsHref, team=fals
           : !studies.length ? team && briefsHref
             ? <UiEmpty action={<UiLinkButton href={briefsHref}>{t("openBriefs")}</UiLinkButton>}>{t("emptyTeam")}</UiEmpty>
             : <UiEmpty>{t("empty")}</UiEmpty>
-          : <UiList preview label={t("title")} items={studies.map(study => ({
+          : <><span className="ui-secondary">{t("help")}</span><UiList preview label={t("title")} items={studies.map(study => ({
             id: study.id, title: studyCard(study).name,
             ...(base?{href:base+"/"+encodeURIComponent(study.id),trailing:<UiTag tone="positive">{words("published")}</UiTag>}:{}),
             description: describe(study),
             expanded: open === study.id, onToggle: () => setOpen(study.id)
-          }))} />}
+          }))} /></>}
       </UiSection>
       {team&&base?<UiSection title={words("drafts")} actions={<UiLinkButton href={base+"/runs"}>{words("runs")}</UiLinkButton>}>
         {drafts.length===0?words("noDrafts"):
