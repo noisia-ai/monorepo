@@ -4151,7 +4151,7 @@
         "inclusionPending": "{count} con inclusión pendiente."
       },
       "corpusEmbeddings": {
-        "title": "Preparar para comparar",
+        "title": "Comparación de textos",
         "body": "Compara el sentido de las conversaciones para encontrar tópicos.",
         "loading": "Consultando la preparación para analizar…",
         "lastKnown": "Último estado recibido",

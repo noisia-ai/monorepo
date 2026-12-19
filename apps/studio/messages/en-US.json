@@ -4151,7 +4151,7 @@
         "inclusionPending": "{count} with pending inclusion."
       },
       "corpusEmbeddings": {
-        "title": "Prepare for comparison",
+        "title": "Text comparison",
         "body": "Compare the meaning of the conversations to find topics.",
         "loading": "Checking analysis preparation…",
         "lastKnown": "Last received status",
