@@ -2582,7 +2582,7 @@
     "eyebrow": "Operations",
     "title": "Team & access",
     "subtitle": "Invite people, assign roles, and control access by organization.",
-    "directory": { "title": "Directory & access", "subtitle": "Users, invitations, roles, and organizations in one operational surface.", "tabsLabel": "Team views" },
+    "directory": { "title": "Directory & access", "subtitle": "People, pending invitations, roles and organizations.", "tabsLabel": "Team views" },
     "drawer": { "close": "Close panel" },
     "invite": {
       "title": "Invite person",
@@ -2727,7 +2727,7 @@
       "data": { "eyebrow": "Operations", "title": "Data", "subtitle": "Source coverage, freshness, and quality by brand." },
       "reports": { "eyebrow": "Operations", "title": "Reports", "subtitle": "Strategic versions and pending reviews by brand." },
       "team": { "eyebrow": "Operations", "title": "Team & access", "subtitle": "Users, roles, and access by organization." },
-      "settings": { "eyebrow": "Administration", "title": "Settings", "subtitle": "Admin preferences, access, and operational contract." },
+      "settings": { "eyebrow": "Administration", "title": "Settings", "subtitle": "Your language and your access." },
       "themes": { "eyebrow": "Thematic research", "title": "Themes", "subtitle": "Internal thematic studies that do not depend on a brand." },
       "study": { "eyebrow": "Study", "title": "Analysis workspace", "subtitle": "Loading the study's operational surface." },
       "studyWizard": { "eyebrow": "Study setup", "title": "New study", "subtitle": "Define the question, population, and methodology." }
@@ -4890,10 +4890,10 @@
     },
     "globalSettings": {
       "account": "Noisia settings",
-      "eyebrow": "Administration", "title": "Settings", "subtitle": "Admin preferences, access, and operational contract.",
-      "general": { "title": "General", "subtitle": "Operator preferences and access.", "language": "Language", "languageHint": "Change Studio and Signal language for your user." },
+      "eyebrow": "Administration", "title": "Settings", "subtitle": "Your language and your access.",
+      "general": { "title": "General", "subtitle": "How you see the app and what you can do in it.", "language": "Language", "languageHint": "Changes the language of the whole app for you." },
       "serving": {"title": "Data source", "subtitle": "Data shown to clients.", "readMode": "Reader", "readModeHint": "Source of the visible conversation.", "scope": "Scope", "brand": "Brand", "scopeHint": "Clients see their own brand’s conversation.", "rollback": "Restore previous version", "rollbackValue": "Configuration preserves existing data.", "exploration": "Competitor comparison", "deferred": "Available when the category conversation is defined."},
-      "permissions": { "title": "Permissions", "subtitle": "Navigation follows role; every route still authorizes server-side.", "role": "Current role", "team": "Team administration", "manage": "Manage team" }
+      "permissions": { "title": "Your role", "subtitle": "Your role decides what you can open and change.", "role": "Current role", "team": "Team administration", "manage": "Manage team" }
     }
   },
   "ClientBrandContextProcessing": {

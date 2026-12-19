@@ -2582,7 +2582,7 @@
     "eyebrow": "Operación",
     "title": "Equipo y accesos",
     "subtitle": "Invita personas, asigna roles y controla el acceso por organización.",
-    "directory": { "title": "Directorio y acceso", "subtitle": "Usuarios, invitaciones, roles y organizaciones en una sola superficie operativa.", "tabsLabel": "Vistas de equipo" },
+    "directory": { "title": "Directorio y acceso", "subtitle": "Personas, invitaciones pendientes, roles y organizaciones.", "tabsLabel": "Vistas de equipo" },
     "drawer": { "close": "Cerrar panel" },
     "invite": {
       "title": "Invitar persona",
@@ -2727,7 +2727,7 @@
       "data": { "eyebrow": "Operación", "title": "Datos", "subtitle": "Cobertura, frescura y calidad de las fuentes por marca." },
       "reports": { "eyebrow": "Operación", "title": "Reportes", "subtitle": "Versiones estratégicos y revisiones pendientes por marca." },
       "team": { "eyebrow": "Operación", "title": "Equipo y accesos", "subtitle": "Usuarios, roles y acceso por organización." },
-      "settings": { "eyebrow": "Administración", "title": "Configuración", "subtitle": "Preferencias, acceso y contrato operativo del Admin." },
+      "settings": { "eyebrow": "Administración", "title": "Configuración", "subtitle": "Tu idioma y tu acceso." },
       "themes": { "eyebrow": "Investigación temática", "title": "Themes", "subtitle": "Estudios temáticos internos que no dependen de una marca." },
       "study": { "eyebrow": "Estudio", "title": "Workspace de análisis", "subtitle": "Cargando la superficie operativa del estudio." },
       "studyWizard": { "eyebrow": "Configuración del estudio", "title": "Nuevo estudio", "subtitle": "Define la pregunta, población y metodología del análisis." }
@@ -4890,10 +4890,10 @@
     },
     "globalSettings": {
       "account": "Ajustes de Noisia",
-      "eyebrow": "Administración", "title": "Configuración", "subtitle": "Preferencias, acceso y contrato operativo del Admin.",
-      "general": { "title": "General", "subtitle": "Preferencias y acceso del operador.", "language": "Idioma", "languageHint": "Cambia el idioma de Studio y Signal para tu usuario." },
+      "eyebrow": "Administración", "title": "Configuración", "subtitle": "Tu idioma y tu acceso.",
+      "general": { "title": "General", "subtitle": "Cómo ves la aplicación y qué puedes hacer en ella.", "language": "Idioma", "languageHint": "Cambia el idioma de toda la aplicación para ti." },
       "serving": {"title": "Origen de los datos", "subtitle": "Datos que se muestran al cliente.", "readMode": "Lectura", "readModeHint": "Fuente de la conversación visible.", "scope": "Alcance", "brand": "Marca", "scopeHint": "El cliente ve la conversación de su marca.", "rollback": "Volver a la versión previa", "rollbackValue": "La configuración conserva los datos.", "exploration": "Comparación con competidores", "deferred": "Disponible cuando se defina la conversación de la categoría."},
-      "permissions": { "title": "Permisos", "subtitle": "La navegación sigue el rol; cada ruta también autoriza server-side.", "role": "Rol actual", "team": "Administración de equipo", "manage": "Gestionar equipo" }
+      "permissions": { "title": "Tu rol", "subtitle": "Tu rol decide qué puedes abrir y cambiar.", "role": "Rol actual", "team": "Administración de equipo", "manage": "Gestionar equipo" }
     }
   },
   "ClientBrandContextProcessing": {
