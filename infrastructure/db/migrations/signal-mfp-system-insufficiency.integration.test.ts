@@ -152,6 +152,13 @@ for(const mode of ["together","alone","interrupted"] as const)test(mode==="alone
      await refused("reason_of_the_engine_by_a_person",()=>insert("operator","repair_invalid"),/insufficiency_decision/);
      await refused("unknown_provenance",()=>insert("worker","repair_invalid"),/insufficiency_decision/);
      await refused("person_on_a_running_run",()=>insert("operator","missing_general_citations"),/workspace_engine_insufficiency_decision_invalid/);
+     // The reason that says no group was lost is the engine's too, and no other word is a reason.
+     await refused("envelope_reason_by_a_person",()=>insert("operator","envelope_invalid"),/insufficiency_decision/);
+     await refused("unknown_reason",()=>insert("system","another_reason"),/workspace_insufficiency_decision_reason/);
+     await query("SAVEPOINT envelope_reason_by_the_engine");
+     await insert("system","envelope_invalid");
+     assert.deepEqual((await query(`SELECT reason,provenance FROM ${table} WHERE execution_id=$1`,[lease.execution_id])).rows,[{reason:"envelope_invalid",provenance:"system"}]);
+     await query("ROLLBACK TO SAVEPOINT envelope_reason_by_the_engine");await query("RELEASE SAVEPOINT envelope_reason_by_the_engine");
      // The engine decides only while a worker holds the run. A lease that has run out is no lease.
      await refused("lease_run_out",async()=>{
       await query("UPDATE signal_topic_catalog_executions SET execution_expires_at=clock_timestamp()-interval '1 minute' WHERE id=$1",[lease.execution_id]);
@@ -215,9 +222,13 @@ for(const mode of ["together","alone","interrupted"] as const)test(mode==="alone
       storage_key:`workspace-engine/${access.workspace_id}/${lease.execution_id}/materialization.json`,sha256:sha(materializedRaw),size_bytes:Buffer.byteLength(materializedRaw),media_type:"application/json",metadata:{
        contract_version:"workspace-topic-materialization-v1",execution_id:lease.execution_id,interpretation_units_digest:signalWorkspaceInterpretationUniverseDigestV1(groupKeys),
        output_catalog_profile_id:materialized.output_catalog_profile_id,output_catalog_revision:materialized.output_catalog_revision,topic_count:materialized.topic_count,mapping_digest:materialized.mapping_digest}}});
+     // The count the worker reports is read from what the materializer returned: one entry for each group of the run.
+     const share={units:materialized.mapping.length,insufficient:engine.signalWorkspaceInsufficientUnitsV1(materialized.mapping)};
+     assert.deepEqual(share,{units:3,insufficient:1});
+     assert.deepEqual(materialized.mapping.map(item=>item.unit_key).sort(),[...groupKeys].sort());
      await assert.rejects(engine.completeSignalWorkspaceEngineAnalysisV1({database,lease,materialization_artifact_id:materialization.artifact_id,
       interpretation_share:{units:4,insufficient:1}}),/workspace_engine_materialization_invalid/,"a count that is not this run's is refused");
-     await engine.completeSignalWorkspaceEngineAnalysisV1({database,lease,materialization_artifact_id:materialization.artifact_id,interpretation_share:{units:3,insufficient:1}});
+     await engine.completeSignalWorkspaceEngineAnalysisV1({database,lease,materialization_artifact_id:materialization.artifact_id,interpretation_share:share});
      const ended=(await query("SELECT status,result_summary->'interpretation_insufficiency' share FROM signal_topic_catalog_executions WHERE id=$1",[lease.execution_id])).rows[0]!;
      assert.equal(ended.status,"ready");
      assert.deepEqual(ended.share,{units:3,insufficient:1,engine_decisions:1,review_required:true});

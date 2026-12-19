@@ -71,16 +71,16 @@ const twice = (g: SignalWorkspaceInterpretationClusterV1): Entry[] => [
   { ...unnamed(g), name: "Opiniones mezcladas", definition: "Dos conversaciones inventadas en un mismo grupo." },
   { ...unnamed(g), citations: g.representatives.slice(0, 24).map((_, r) => `r${r + 1}`) },
 ];
-const message = (interpretations: Entry[]) => Buffer.from(JSON.stringify({
+const message = (interpretations: Entry[], beside: Record<string, unknown> = {}) => Buffer.from(JSON.stringify({
   id: "msg_synthetic", model: configuration.model, type: "message", role: "assistant", stop_reason: "end_turn",
-  usage: { input_tokens: 100, output_tokens: 10 }, content: [{ type: "text", text: JSON.stringify({ interpretations }) }],
+  usage: { input_tokens: 100, output_tokens: 10 }, content: [{ type: "text", text: JSON.stringify({ interpretations, ...beside }) }],
 }));
 
 /** `size` groups make batches of four and a last one of a single group. Eight batches travel in one wave.
  * `refused` says which batches come back refused twice, and which of their groups cannot be named.
  * `cut` says which batches get a message that stops before its end: as their first answer, as their repair, or both. */
 function world(size = 13, refused: Array<[batch: number, groups: number[]]> = [[1, [0]], [3, [0]]],
-  cut: Record<number, "original" | "repair" | "both"> = {}) {
+  cut: Record<number, "original" | "repair" | "both" | "wrapped"> = {}) {
   const groups = Array.from({ length: size }, (_, n) => group(n + 1));
   const context = { workspace_id: id(1), execution_id: id(2), context_digest: sha("context"),
     data: { interests: [], brand_os: { context_digest: sha("context"), seeds: [], locale: { primary_locale: "es-MX" } } } };
@@ -128,6 +128,8 @@ function world(size = 13, refused: Array<[batch: number, groups: number[]]> = [[
     if (stopped === "both" || stopped === (batch.editorial_repair ? "repair" : "original")) return Buffer.from(JSON.stringify({
       id: "msg_synthetic", model: configuration.model, type: "message", role: "assistant", stop_reason: "max_tokens",
       usage: { input_tokens: 100, output_tokens: 10 }, content: [{ type: "text", text: "{\"interpretations\":[{\"cluster_id\":\"gui" }] }));
+    // Every group whole, and a word beside them that the answer may not carry: only what wraps them is wrong.
+    if (stopped === "wrapped") return message(batch.clusters.map(named), { note: "synthetic remark beside the answer" });
     return message(batch.clusters.flatMap(g =>
       !lost.includes(g.cluster_id) ? [named(g)] : batch.editorial_repair ? twice(g) : [unnamed(g)]));
   };
@@ -416,4 +418,20 @@ test("Resume after a wave that was interrupted sends what was left as a wave and
   assert.equal(w.sent.length, 5);
   assert.equal([...w.calls.values()].filter(call => call.retry_of_call_id).length, 1);
   assertMap(w);
+});
+
+test("when every group can be read and only the envelope is wrong, no group is lost and the decision says so", async () => {
+  const w = world(9, [], { 1: "wrapped" });
+  await w.run(true);
+  assert.equal(w.completed(), 1);
+  assert.equal(w.sent.length, 4);
+  assert.equal(w.materialized.length, 9);
+  assert.equal(w.materialized.filter(row => row.status === "coherent" && row.name === "Opiniones sobre el sabor").length, 9);
+  assert.equal(w.decisions.length, 1);
+  assert.equal(w.decisions[0]!.reason, "envelope_invalid");
+  assert.equal(w.decisions[0]!.provenance, "system");
+  // The decision sits on the first group of its batch and takes nothing from it.
+  assert.equal(w.decisions[0]!.unit_key, w.plan[1]!.clusters[0]!.cluster_id);
+  assert.deepEqual(w.shares, [{ units: 9, insufficient: 0 }]);
+  assert.equal([...w.exceptions.values()].filter(item => !item.resolved).length, 0);
 });

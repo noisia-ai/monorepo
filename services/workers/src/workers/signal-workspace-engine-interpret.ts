@@ -15,7 +15,7 @@ import {
   readSignalWorkspaceEngineInterpretationRecoveryCallsV1, registerSignalWorkspaceEngineInterpretationUnitsV1,
   recordSignalWorkspaceEngineInterpretationRecoveryReviewV1, pauseSignalWorkspaceEngineInterpretationRecoveryV1,
   readSignalWorkspaceEngineInsufficiencyDecisionsV1, recordSignalWorkspaceEngineSystemInsufficiencyDecisionV1,
-  SIGNAL_WORKSPACE_INTERPRETATION_REVIEW_SHARE_V1,
+  SIGNAL_WORKSPACE_INTERPRETATION_REVIEW_SHARE_V1, signalWorkspaceInsufficientUnitsV1,
   type SignalWorkspaceEngineInterpretationCallV1,
   type SignalWorkspaceEngineDatabaseV1, type SignalWorkspaceEngineLeaseV1, type SignalWorkspaceEngineFitArgsV1,
 } from "@noisia/db";
@@ -256,7 +256,7 @@ export async function interpretWorkspaceEngineV1(args: {
   if (!pilot) return store.complete({ database, lease, materialization_artifact_id: artifact.artifact_id });
   // A map that ends with many groups without a topic says so: in the run's summary and in the log. A prompt or a
   // provider that fails over and over must not pass for a map that went well.
-  const insufficient = mapping.filter(item => item.status === "insufficient").length, units = args.clusters.length;
+  const units = args.clusters.length, insufficient = Math.min(units, signalWorkspaceInsufficientUnitsV1(mapping));
   const review = insufficient * SIGNAL_WORKSPACE_INTERPRETATION_REVIEW_SHARE_V1.denominator > units * SIGNAL_WORKSPACE_INTERPRETATION_REVIEW_SHARE_V1.numerator;
   console[review ? "warn" : "info"](JSON.stringify({ event: "workspace_interpretation_insufficient_share", execution_id: lease.execution_id,
     units, insufficient, engine_decisions: insufficiencyDecisions.filter(decision => decision.provenance === "system").length,
@@ -327,9 +327,10 @@ export async function interpretWorkspaceEngineV1(args: {
 
   /** Say in the log why the validator refused a complete answer. The code is the validator's own, and the call is
    * an identifier: nothing of the answer, of a mention or of a client is written. */
-  function refused(phase:"original"|"repair",call:SignalWorkspaceEngineInterpretationCallV1,response:{diagnostic_code?:string}){
+  function refused(phase:"original"|"repair",call:SignalWorkspaceEngineInterpretationCallV1,response:{error_code:string|null;diagnostic_code?:string}){
     console.warn(JSON.stringify({event:"workspace_interpretation_refused",execution_id:lease.execution_id,call_id:call.call_id,phase,
-      diagnostic_code:response.diagnostic_code??"workspace_engine_interpretation_output_invalid"}));
+      error_code:response.error_code??"workspace_engine_interpretation_output_invalid",
+      diagnostic_code:response.diagnostic_code??response.error_code??"workspace_engine_interpretation_output_invalid"}));
   }
 
   /** A batch whose answer and whose one repair were both refused does not stop the map. The engine declares it
