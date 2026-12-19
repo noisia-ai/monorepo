@@ -26,7 +26,7 @@ export function readerMessages(messages:AbstractIntlMessages):AbstractIntlMessag
       }
       // These labels describe the collection window and the consequences of
       // a bad decision in the brief. They carry no operational measures.
-      const field=path+"."+key;
+      const field=path?path+"."+key:key;
       const sharedLabel=["SignalV2.dataScope.coverage","SignalV2.triggersBarriers.dataScope.coverage",
         "SignalV2.coverage","Briefs.fields.cost_of_error"].includes(field);
       if((depth===0 && !shared.has(key)) || (depth===1 && !sharedAdmin.has(key)) || (!sharedLabel && internal.test(key)))continue;
