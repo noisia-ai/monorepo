@@ -172,11 +172,13 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       const cells=main.locator(".ui-table__row").first().locator("td:visible");
       const first=main.locator(".ui-table__row").first();
       assert.equal(await first.locator("th:visible").count(),1);
-      assert.equal(await cells.count(),width<980?1:3);
+      assert.equal(await cells.count(),2,"period and status stay visible at every width");
+      await main.getByText("Fuente · CSV",{exact:true}).waitFor();
+      assert.ok((await first.innerText()).includes("15"));
       if(width>=980)assert.equal(await main.getByRole("columnheader",{name:"Sobre",exact:true}).count()>0,true);
       assert.equal(await first.locator("button:visible, a:visible").count(),1);
       if(width<980){
-        assert.equal(await first.locator(".ui-table__label:visible").count(),0);
+        assert.deepEqual(await first.locator(".ui-table__label:visible").allTextContents(),["Periodo"]);
         assert.ok((await first.getByRole("button").boundingBox()).height>=44);
       }
       const references=main.getByRole("table",{name:"Marcas de referencia"});
@@ -195,8 +197,13 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         await page.keyboard.press("Escape");
         await page.getByRole("dialog").waitFor({state:"hidden"});
       }
-      assert.equal(await main.locator("summary").filter({hasText:"13 sin consulta"}).count(),0);
+      const pendingSearches=main.locator("summary").filter({hasText:"13 sin consulta"});
+      assert.equal(await pendingSearches.count(),1);
+      assert.equal(await pendingSearches.evaluate(node=>node.parentElement.open),false);
+      await press(pendingSearches);
+      assert.equal(await main.getByRole("button",{name:"Escribir consulta",exact:true}).count(),13);
       await capture("empty");
+      await press(pendingSearches);
       await press(main.getByText("Espacio 0",{exact:true}));
       const panel=page.getByRole("dialog");
       await panel.getByText("Ejemplo.csv").waitFor();
