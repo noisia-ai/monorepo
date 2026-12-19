@@ -25,6 +25,7 @@ function fake(kept: SignalStudyV1) {
   const calls: Call[] = [];
   const query = async (sql: string, params: unknown[] = []) => {
     calls.push({ sql, params });
+    if(sql.startsWith("SELECT EXISTS(") && sql.includes("eligible CROSS JOIN LATERAL"))return {rows:[{missing:true}]};
     if (sql.includes("FROM signal_studies WHERE id=$1")) return { rows: [kept] };
     if (sql.includes("FROM signal_listening_configurations")) return { rows: [{ configuration }] };
     if (sql.includes("FROM signal_listening_questions")) return { rows: (params[1] as string[]).map((digest, index) => ({ id: String(11 + index), question_digest: digest })) };
@@ -76,7 +77,7 @@ test("a study of position reads support and opposition as one direction, whereve
     + "FROM signal_listening_answers support JOIN signal_listening_answers opposition ON opposition.question_id=14 AND opposition.root_id=support.root_id "
     + "AND opposition.workspace_id=support.workspace_id AND opposition.input_sha=support.input_sha "
     // Post by post, after the post: the planner may not start from the answers and work the cut out for each of them.
-    + "WHERE support.question_id=11 AND support.root_id=item.root_id OFFSET 0) direction ON direction.question_id=";
+    + "WHERE support.question_id=11 AND support.root_id=item.root_id AND support.workspace_id=item.workspace_id OFFSET 0) direction ON direction.question_id=";
   for (const [name, call] of Object.entries(now)) {
     const sql = call.sql.replace(/\s+/gu, " ");
     assert.ok(sql.includes(`JOIN ${derived}`), `${name} reads the two answers`);
@@ -116,4 +117,23 @@ test("the stance of the brand is frozen in the study when it is made, and only a
   // A study counted again keeps the stance it was made with: its questions are compiled with the stance of its source.
   assert.match(source, /compileSignalStudyAxesV1\(template, source\.subject, source\.cut\.market, source\.cut\.stance\)/u);
   assert.match(source, /\["direction", "opposition", "target", "use", "market"\] as const/u);
+});
+
+test("pending probes keep their cut and question filters in a single unsorted EXISTS",async()=>{
+  for(const position of [true,false]){
+    const kept=study(position);
+    for(const planner of ["study_axes_v1","study_motives_v1"]){
+      const pool=fake(kept);
+      const source=await createSignalStudySourceV1(pool.database,{id:kept.id,workspace_id:kept.workspace_id,
+        plan:{planner,study_id:kept.id,input_usd_per_mtok:0.05,pass:1} as never});
+      const n=pool.calls.length;
+      assert.equal(await source.needsAnswers(),true);
+      assert.equal(pool.calls.length,n+1);
+      const call=pool.calls[n]!;
+      assert.match(call.sql,/a.workspace_id=\$1 AND a.root_id=eligible.root_id/u);
+      assert.match(call.sql,/a.input_sha=decode/u);
+      assert.ok(!call.sql.includes("ORDER BY item.root_id LIMIT"));
+      assert.equal(call.params[0],kept.workspace_id);
+    }
+  }
 });

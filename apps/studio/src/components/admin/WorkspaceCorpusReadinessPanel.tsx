@@ -103,7 +103,7 @@ export function WorkspaceCorpusReadinessPanel({
       <UiSheet>
         <UiSection
           title={t("title")}
-          description={t("body")}
+          description={data?.stale?t("stale"):t("body")}
           actions={
             <UiChipRow>
               {data ? (

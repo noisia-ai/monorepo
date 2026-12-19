@@ -136,7 +136,7 @@ export async function refreshRegistryFacets(db: Reader, workspaceId: string) {
   const receipt = await db.query(ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL, [[workspaceId]]);
   if (!receipt.rows[0]) return false;
   // Pin the next policy transition before reading the aggregates. A policy
-  // edit or a concurrent import changes the revision and loses the CAS below.
+  // change during the read keeps the saved revision behind and due for another refresh.
   const readiness = await loadSignalWorkspaceCorpusReadinessStoreV1({queryable:db, workspace_id:workspaceId});
   const dates = (await db.query(`SELECT w.timezone, jsonb_object_agg(day, roots) AS days
     FROM signal_workspaces w CROSS JOIN LATERAL (
@@ -153,13 +153,16 @@ export async function refreshRegistryFacets(db: Reader, workspaceId: string) {
       AND n_mod_since_analyze >= 10000 AND n_mod_since_analyze >= n_live_tup / 10`);
   if (stale.rows.length) await db.query("ANALYZE (SKIP_LOCKED) public.signal_mention_attributions");
   const saved = await db.query(
-    `UPDATE public.signal_registry_facets SET governed=NULL,facets=$3::jsonb,receipt=$4::jsonb,rights_digest=$5,built_revision=revision,
-      readiness=$6,readiness_revision=revision,readiness_until=$7,root_dates=$8
-    WHERE workspace_id=$1 AND revision=$2 AND (built_revision<revision OR readiness_revision IS DISTINCT FROM revision OR readiness_until<=now())`,
+    `UPDATE public.signal_registry_facets SET governed=NULL,facets=$3::jsonb,receipt=$4::jsonb,rights_digest=$5,built_revision=$2,
+      readiness=CASE WHEN revision=$2 THEN $6::jsonb ELSE $6::jsonb || '{"stale":true}'::jsonb END,
+      readiness_revision=$2,readiness_until=$7,root_dates=$8
+    WHERE workspace_id=$1 AND revision>=$2 AND built_revision<=$2 AND coalesce(readiness_revision,0)<=$2
+      AND (built_revision<$2 OR readiness_revision IS DISTINCT FROM $2 OR readiness_until<=now())
+    RETURNING revision=$2 AS current`,
     [workspaceId, pending.rows[0]!.revision, JSON.stringify(values), JSON.stringify(receipt.rows[0]), digest,
       JSON.stringify(readiness), pending.rows[0]!.until, JSON.stringify(dates ?? null)],
   );
-  if (saved.rowCount === 1) {
+  if (saved.rows[0]?.current) {
     await db.query("INSERT INTO public.signal_studio_pending(workspace_id,coverage) VALUES ($1,true),($1,false)",[workspaceId]);
   }
   return saved.rowCount === 1;
@@ -206,21 +209,23 @@ export async function registryPageKeys(
       WHERE key::date BETWEEN $3::date AND $4::date) total
     FROM public.signal_registry_facets WHERE workspace_id=$1 AND revision=built_revision AND readiness_revision=revision
       AND root_dates->>'timezone'=$2 AND root_dates ? 'days'`, [workspace, timezone, start, end])).rows[0] : null;
+  const eligible = `(${predicate.sql}) AND m.published_at IS NOT NULL`;
   const total = saved?.total ?? (await db.query<{ total:number }>(
-    `SELECT count(*)::int AS total FROM mentions m WHERE ${predicate.sql}`,predicate.params)).rows[0]!.total;
+    `SELECT count(*)::int AS total FROM mentions m WHERE ${eligible}`,predicate.params)).rows[0]!.total;
   if (total === 0) return { ids: [], total };
   const params = [...predicate.params,limit + 1,after ? 0 : offset];
-  // The wire cursor is millisecond precision. Recover the original microseconds
+  // For legacy millisecond cursors only, recover the original microseconds
   // under the same workspace and snapshot, even when many timestamps tie.
   let boundary = "";
   if (after) {
     params.push(after.occurred_at, after.subject_id);
     boundary = ` AND (m.published_at,m.id)<(coalesce((SELECT p.published_at FROM mentions p
-      WHERE p.workspace_id=$1 AND p.id=$${n+4}::uuid AND date_trunc('milliseconds',p.published_at)=$${n+3}::timestamptz),
+      WHERE p.workspace_id=$1 AND p.id=$${n+4}::uuid AND $${n+3}::timestamptz=date_trunc('milliseconds',$${n+3}::timestamptz) AND date_trunc('milliseconds',p.published_at)=$${n+3}::timestamptz),
       $${n+3}::timestamptz),$${n+4}::uuid)`;
   }
-  const { rows } = await db.query<{ id: string }>(
-    `SELECT m.id FROM mentions m WHERE ${predicate.sql}${boundary}
+  const { rows } = await db.query<{ id: string; instant:string }>(
+    `SELECT m.id,to_char(m.published_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') instant
+      FROM mentions m WHERE ${eligible}${boundary}
       ORDER BY m.published_at DESC, m.id DESC LIMIT $${n+1}::int OFFSET $${n+2}::int`, params);
-  return { ids: rows.map(row => row.id), total };
+  return { ids: rows.map(row => row.id), total, instants:new Map(rows.map(row=>[row.id,row.instant])) };
 }

@@ -4206,6 +4206,7 @@
         "errors": { "load": "No pudimos consultar la preparación para analizar.", "refresh": "No pudimos actualizar el estado. Conservamos el último resultado disponible.", "quote": "No pudimos preparar el análisis. Revisa los ajustes.", "forbidden": "Tu acceso ya no permite consultar esta preparación.", "storage": "No pudimos conservar la solicitud en este navegador. Habilita el almacenamiento de la sesión antes de iniciar una ejecución.", "cap": "El límite debe cubrir la estimación sin superar el máximo permitido. Usa hasta seis decimales.", "stale": "Cambiaron los datos o la configuración. Calcula una nueva estimación antes de iniciar.", "failed": "La preparación se interrumpió. El avance confirmado se conserva; consulta el estado antes de continuar.", "rejected": "La solicitud no se aceptó. Actualiza el estado y calcula otra estimación.", "permissions": "Cambió el permiso de uso o acceso. Revisa los permisos de esta marca antes de continuar.", "provider": "La ejecución con el proveedor está deshabilitada. Esta solicitud no inició otra ejecución." }
       },
       "corpusReadiness": {
+        "stale": "Cifras anteriores mientras se actualiza la última importación.",
         "title": "Datos recibidos",
         "body": "Archivos, filas y menciones únicas de esta marca.",
         "states": {

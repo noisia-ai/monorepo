@@ -45,12 +45,33 @@ test("short replies return to Mentions before the next classification, with the 
     assert.equal(await refreshRegistryFacets(scoped, f.workspace_id), true);
     const summary = () => readRegistryReadiness({queryable:scoped,workspace_id:f.workspace_id});
     const priorSummary = await summary();
+    // Simulate an import committing between the aggregate and the publish.
+    await scoped.query("UPDATE signal_registry_facets SET revision=revision+1 WHERE workspace_id=$1",[f.workspace_id]);
+    let bumped=false;
+    const overlap={query:async(sql:string,values:unknown[])=>{
+      if(sql.includes("UPDATE public.signal_registry_facets SET governed") && !bumped){
+        bumped=true;
+        await scoped.query("UPDATE signal_registry_facets SET revision=revision+1 WHERE workspace_id=$1",[f.workspace_id]);
+      }
+      return scoped.query(sql,values);
+    }} as unknown as typeof scoped;
+    assert.equal(await refreshRegistryFacets(overlap,f.workspace_id),true);
+    assert.equal((await summary()).stale,true);
+    assert.equal(await refreshRegistryFacets(scoped,f.workspace_id),true);
+    assert.equal((await summary()).stale,undefined);
     assert.equal(priorSummary.projection.included_roots, 1);
     // An older worker can acknowledge the facets without refreshing readiness.
     // Its receipt must never be reused after expiry or across revisions.
     await scoped.query(`UPDATE public.signal_registry_facets SET readiness=jsonb_set(readiness,'{records_read}','99'),
       readiness_until=now()-interval '1 second' WHERE workspace_id=$1`,[f.workspace_id]);
-    assert.equal((await summary()).records_read,priorSummary.records_read);
+    let aggregates=0;
+    const samePool={query:async(sql:string,values:unknown[])=>{
+      if(sql.includes("WITH accepted AS"))aggregates++;
+      return scoped.query(sql,values);
+    }} as unknown as typeof scoped;
+    const callers=await Promise.all(Array.from({length:10},()=>readRegistryReadiness({queryable:samePool,workspace_id:f.workspace_id})));
+    assert.ok(callers.every(row=>row.records_read===priorSummary.records_read));
+    assert.equal(aggregates,1);
     await scoped.query(`UPDATE public.signal_registry_facets SET readiness_until=NULL,readiness_revision=revision-1 WHERE workspace_id=$1`,[f.workspace_id]);
     assert.equal((await summary()).records_read,priorSummary.records_read);
     assert.deepEqual((await read()).items.map(item => item.mention_id), [ordinary]);
@@ -104,6 +125,18 @@ test("short replies return to Mentions before the next classification, with the 
     await scoped.query("UPDATE data_sources SET status='inactive' WHERE id=$1", [f.source_id]);
     assert.deepEqual((await read()).items, [], "an inactive source cannot disclose restored text");
     assert.equal(await exportStatus(database,actor,submitted.ticket,proof),null);
+    // A local relation isolates ordering and deletion from immutable import rows.
+    await scoped.query("CREATE TEMP TABLE mentions (id uuid,workspace_id uuid,published_at timestamptz)");
+    await scoped.query(`INSERT INTO mentions VALUES
+      ($2,$1,'2026-01-01 01:01:01.000005Z'),($3,$1,'2026-01-01 01:01:01.000004Z'),($4,$1,NULL)`,
+      [f.workspace_id,short,ordinary,blank]);
+    const where={sql:"m.workspace_id=$1::uuid",params:[f.workspace_id]};
+    const first=await registryPageKeys(scoped,where,1,0);
+    assert.equal(first.total,2);
+    const occurred_at=first.instants!.get(short!)!;
+    assert.match(occurred_at,/000005Z$/);
+    await scoped.query("DELETE FROM pg_temp.mentions WHERE id=$1",[short]);
+    assert.deepEqual((await registryPageKeys(scoped,where,1,0,{occurred_at,subject_id:short!})).ids,[ordinary]);
   } finally {
     scoped.release();
     await cleanup();

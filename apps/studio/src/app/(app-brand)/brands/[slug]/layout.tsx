@@ -1,3 +1,4 @@
+import { StudioMessages } from "@/i18n/StudioMessages";
 import type { ReactNode } from "react";
 
 import { AppShell } from "@/components/workspace/AppShell";
@@ -20,11 +21,11 @@ export default async function AppBrandLayout({
   const { slug } = await params;
   const { navigation, session } = await requireBrandAccess(slug);
   return (
-    <AppShell
+    <StudioMessages team={session.appUser.userType==="noisia_internal"}><AppShell
       navigation={navigation}
       user={{ email: session.appUser.email, fullName: session.appUser.fullName }}
     >
       {children}
-    </AppShell>
+    </AppShell></StudioMessages>
   );
 }

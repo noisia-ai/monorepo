@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {GET} from "../app/messages/[locale]/route";
+
+for(const locale of ["en-US","es-MX"])test("shared catalog excludes team copy in "+locale,async()=>{
+  const response=await GET(new Request("http://localhost/messages/"+locale),{params:Promise.resolve({locale})});
+  const body=await response.json();
+  assert.ok(body.TopicsV4 && body.Controls && body.App);
+  assert.equal(body.AdminWorkspace.topics.analysis,undefined);
+  assert.equal(body.StudyLabeling,undefined);
+  assert.doesNotMatch(JSON.stringify(body),/claude-|micro_?usd|\b(?:USD|tokens?|budget|costs?|costos?|presupuesto|pricing|prompt)\b|κ/iu);
+});
