@@ -13,8 +13,13 @@ export function runtimeRequirements(service, env) {
     // Studio also supports creating the invitation without email.
     if (env.RESEND_API_KEY?.trim()) requireGroup("invitations","RESEND_API_KEY");
     if (on("NOISIA_AGENT_TOOLS_ENABLED","NOISIA_AGENT_ENABLED")) {
-      requireGroup("managed-agent","ANTHROPIC_API_KEY","NOISIA_AGENT_ID","NOISIA_AGENT_ENVIRONMENT_ID",
-        "NOISIA_AGENT_VERSION","NOISIA_AGENT_BUDGET_CENTS");
+      requireGroup("managed-agent","ANTHROPIC_API_KEY","NOISIA_AGENT_ENVIRONMENT_ID","NOISIA_AGENT_BUDGET_CENTS");
+      const profile=name=>requireGroup("agent-"+name,"NOISIA_AGENT_"+name+"_ID","NOISIA_AGENT_"+name+"_VERSION");
+      profile("ALTA");
+      if (on("NOISIA_AGENT_INSIGHTS_ENABLED")) profile("ANALISTA");
+      if (on("NOISIA_AGENT_STUDIES_ENABLED")) profile("ESTUDIO");
+      if (on("NOISIA_AGENT_INSIGHTS_ENABLED") || on("NOISIA_AGENT_STUDIES_ENABLED")) profile("CLIENTE");
+      if (on("NOISIA_AGENT_BRIEF_ENABLED","NOISIA_AGENT_SOURCES_ENABLED","NOISIA_CONNECTORS_ENABLED")) profile("FUENTES");
     }
     if (on("NOISIA_AGENT_TOOLS_ENABLED","NOISIA_AGENT_INSIGHTS_ENABLED"))
       requireGroup("brand-questions","ANTHROPIC_API_KEY");
@@ -46,10 +51,19 @@ export function validateRuntime(service, env) {
     const missing=names.filter(name=>!env[name]?.trim());
     if (missing.length) errors.push(feature+" missing "+missing.join(", "));
   }
-  if (required.has("NOISIA_AGENT_VERSION")) {
-    for (const name of ["NOISIA_AGENT_VERSION","NOISIA_AGENT_BUDGET_CENTS"]) {
+  if (required.has("NOISIA_AGENT_BUDGET_CENTS")) {
+    const ids=["ALTA","ANALISTA","ESTUDIO","CLIENTE","FUENTES","REDACTOR"].map(name=>"NOISIA_AGENT_"+name+"_ID");
+    for (const name of ids) {
+      const id=env[name]?.trim();
+      if (required.has(name) && id && ids.some(other=>other!==name && env[other]?.trim()===id))
+        errors.push("managed-agent duplicate "+name);
+    }
+    // Same minimum as the intent reserve in study-intent.ts plus one cent.
+    const minimum=required.has("NOISIA_AGENT_ESTUDIO_ID") || required.has("NOISIA_AGENT_ANALISTA_ID") ? 4 : 1;
+    for (const name of required) {
+      if (!name.endsWith("_VERSION") && name!=="NOISIA_AGENT_BUDGET_CENTS") continue;
       const n=Number(env[name]);
-      if (env[name]?.trim() && (!Number.isSafeInteger(n) || n<1 || (name.endsWith("CENTS") && n>10000)))
+      if (env[name]?.trim() && (!Number.isSafeInteger(n) || n<1 || (name.endsWith("CENTS") && (n<minimum || n>10000))))
         errors.push("managed-agent invalid "+name);
     }
     if (env.NOISIA_AGENT_MODEL && env.NOISIA_AGENT_MODEL!=="claude-sonnet-5-5")
