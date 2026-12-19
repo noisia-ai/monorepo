@@ -1139,6 +1139,10 @@ export async function checkpointSignalWorkspaceEngineInterpretationV1(args:{data
  * without a look: a prompt or a provider that fails over and over would otherwise leave a whole map of empty groups
  * that says it went well. */
 export const SIGNAL_WORKSPACE_INTERPRETATION_REVIEW_SHARE_V1={numerator:1,denominator:4} as const;
+/** The groups a materialization left without a topic, counted from what the materializer itself returned. */
+export function signalWorkspaceInsufficientUnitsV1(mapping:ReadonlyArray<{status:string}>):number{
+  return mapping.filter(item=>item.status==='insufficient').length;
+}
 export async function completeSignalWorkspaceEngineAnalysisV1(args:{database:SignalWorkspaceEngineDatabaseV1;lease:SignalWorkspaceEngineLeaseV1;
   materialization_artifact_id:string;
   /** How many of the interpreted groups were left without a topic, as the worker read it from what it materialized. */
@@ -1169,7 +1173,10 @@ export async function completeSignalWorkspaceEngineAnalysisV1(args:{database:Sig
     const share=args.interpretation_share;
     if(share&&(!Number.isSafeInteger(share.units)||!Number.isSafeInteger(share.insufficient)||share.insufficient<0
       ||share.insufficient>share.units||share.units!==coverage.unit_count))return fail('workspace_engine_materialization_invalid');
-    // How many of them the engine declared by itself is counted here, from its own decisions.
+    // `engine_decisions` is how many times the engine decided for a batch in this run, counted from its own rows. It
+    // is not a count of lost groups: one decision may leave several groups without a topic, or none (the reason
+    // `envelope_invalid`), and decisions of earlier attempts of the same run are counted too. The groups without a
+    // topic are `insufficient`, which also has the ones the model itself called insufficient.
     const declared=share?natural((await client.query<{n:string}>(`SELECT count(*)::text n FROM signal_workspace_interpretation_insufficiency_decisions
       WHERE workspace_id=$1::uuid AND execution_id=$2::uuid AND provenance='system'`,[run.workspace_id,run.id])).rows[0]!.n):0;
     const result={...run.result_summary,phase:'complete',interpreted_units:coverage.unit_count,materialized_topics:natural(profile.topic_count),

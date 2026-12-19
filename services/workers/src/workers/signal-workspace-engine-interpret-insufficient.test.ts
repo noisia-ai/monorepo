@@ -71,16 +71,16 @@ const twice = (g: SignalWorkspaceInterpretationClusterV1): Entry[] => [
   { ...unnamed(g), name: "Opiniones mezcladas", definition: "Dos conversaciones inventadas en un mismo grupo." },
   { ...unnamed(g), citations: g.representatives.slice(0, 24).map((_, r) => `r${r + 1}`) },
 ];
-const message = (interpretations: Entry[]) => Buffer.from(JSON.stringify({
+const message = (interpretations: Entry[], beside: Record<string, unknown> = {}) => Buffer.from(JSON.stringify({
   id: "msg_synthetic", model: configuration.model, type: "message", role: "assistant", stop_reason: "end_turn",
-  usage: { input_tokens: 100, output_tokens: 10 }, content: [{ type: "text", text: JSON.stringify({ interpretations }) }],
+  usage: { input_tokens: 100, output_tokens: 10 }, content: [{ type: "text", text: JSON.stringify({ interpretations, ...beside }) }],
 }));
 
 /** `size` groups make batches of four and a last one of a single group. Eight batches travel in one wave.
  * `refused` says which batches come back refused twice, and which of their groups cannot be named.
  * `cut` says which batches get a message that stops before its end: as their first answer, as their repair, or both. */
 function world(size = 13, refused: Array<[batch: number, groups: number[]]> = [[1, [0]], [3, [0]]],
-  cut: Record<number, "original" | "repair" | "both"> = {}) {
+  cut: Record<number, "original" | "repair" | "both" | "wrapped"> = {}) {
   const groups = Array.from({ length: size }, (_, n) => group(n + 1));
   const context = { workspace_id: id(1), execution_id: id(2), context_digest: sha("context"),
     data: { interests: [], brand_os: { context_digest: sha("context"), seeds: [], locale: { primary_locale: "es-MX" } } } };
@@ -106,6 +106,12 @@ function world(size = 13, refused: Array<[batch: number, groups: number[]]> = [[
   const decisions: SignalWorkspaceEngineInsufficiencyDecisionV1[] = [], sent: string[] = [], waves: number[] = [];
   const materialized: Array<{ cluster_id: string; status: string; name: string | null }> = [];
   const shares: Array<{ units: number; insufficient: number } | undefined> = [];
+  const reviewed = new Set<string>();
+  // The ledger's own rule, as the database keeps it: a first request that is neither answered and kept, nor answered
+  // and set down for repair, nor known to have never left, is unaccounted for.
+  const unaccounted = () => [...calls.values()].filter(call => !call.editorial_repair && call.state !== "definitely_not_sent"
+    && !reviewed.has(call.call_id) && !batches.get(call.call_id)!.clusters.every(g => done.has(g.cluster_id)));
+  const inTheAir = () => [...calls.values()].some(call => ["in_flight", "response_persisted", "outcome_unknown"].includes(call.state));
   let next = 100, completed = 0, crashOnDecidedCheckpoint = false;
   const storeBytes = (bytes: Buffer) => {
     const storage_key = `fixture/${sha(bytes).slice(7)}`; files.set(storage_key, bytes);
@@ -122,6 +128,8 @@ function world(size = 13, refused: Array<[batch: number, groups: number[]]> = [[
     if (stopped === "both" || stopped === (batch.editorial_repair ? "repair" : "original")) return Buffer.from(JSON.stringify({
       id: "msg_synthetic", model: configuration.model, type: "message", role: "assistant", stop_reason: "max_tokens",
       usage: { input_tokens: 100, output_tokens: 10 }, content: [{ type: "text", text: "{\"interpretations\":[{\"cluster_id\":\"gui" }] }));
+    // Every group whole, and a word beside them that the answer may not carry: only what wraps them is wrong.
+    if (stopped === "wrapped") return message(batch.clusters.map(named), { note: "synthetic remark beside the answer" });
     return message(batch.clusters.flatMap(g =>
       !lost.includes(g.cluster_id) ? [named(g)] : batch.editorial_repair ? twice(g) : [unnamed(g)]));
   };
@@ -165,20 +173,28 @@ function world(size = 13, refused: Array<[batch: number, groups: number[]]> = [[
       checkpointed_unit_keys: batches.get(call.call_id)!.clusters.map(g => g.cluster_id).filter(key => done.has(key)),
       is_global_consolidation: false })),
     registerUnits: async () => ({ replayed: false }),
-    recoveryReview: async () => ({ replayed: false }),
+    recoveryReview: async a => { reviewed.add(a.call_id); return { replayed: false }; },
     pauseRecovery: async a => ({ execution_id: lease.execution_id, status: "failed", recovery_status: a.reason,
       recovered_units: done.size, pending_units: groups.length - done.size }),
     reserve: async a => {
       const old = calls.get(keys.get(a.idempotency_key) ?? "");
       if (old) return old;
       if ("wave" in a && Array.isArray(a.wave) && a.wave.length) waves.push(a.wave.length);
+      const wave = "wave" in a && Array.isArray(a.wave) ? a.wave as string[] : [];
+      // A repair waits for every other request of the run to be accounted for. A new request waits for them too,
+      // unless they travel with it as one wave. A successor is refused while anything is in the air.
+      if (a.editorial_repair ? unaccounted().length
+        : unaccounted().some(call => call.request_digest !== a.request_digest && !(wave.includes(a.request_digest) && wave.includes(call.request_digest))))
+        throw Error("workspace_engine_interpretation_receipt_recovery_required");
+      if ((a.editorial_repair || a.retry_of_call_id) && inTheAir()) throw Error("workspace_engine_interpretation_outcome_unknown");
+      if (a.retry_of_call_id) assert.ok(["definitely_not_sent", "terminal_confirmed"].includes(calls.get(a.retry_of_call_id)!.state));
       const batch = a.editorial_repair
         ? buildSignalWorkspaceInterpretationRepairBatchV1(batches.get(a.editorial_repair.source_call_id)!, a.editorial_repair)
         : plan.find(item => item.request_digest === a.request_digest)!;
       assert.equal(batch.request_digest, a.request_digest);
       const call: SignalWorkspaceEngineInterpretationCallV1 = {
         call_id: id(next++), workspace_id: lease.workspace_id, execution_id: lease.execution_id, attempt_token: id(next++),
-        retry_of_call_id: null, state: "reserved", reserved_micro_usd: batch.reserved_micro_usd, settled_micro_usd: null,
+        retry_of_call_id: a.retry_of_call_id ?? null, state: "reserved", reserved_micro_usd: batch.reserved_micro_usd, settled_micro_usd: null,
         request_digest: batch.request_digest, interpretation_revision_digest: null,
         editorial_repair: batch.editorial_repair ?? null, response: null,
       };
@@ -259,7 +275,24 @@ function world(size = 13, refused: Array<[batch: number, groups: number[]]> = [[
       });
     } finally { await rm(directory, { recursive: true, force: true }); }
   }
-  return { groups, plan, lost, refused, shares, calls, batches, checkpoints, done, exceptions, decisions, sent, waves, materialized, run,
+  /** The state a run leaves when it is stopped in the middle of its first wave: every batch reserved together, and
+   * then each one answered, still reserved and never sent, or ended at the provider without an answer. */
+  async function interrupt(left: Array<"answered" | "reserved" | "terminal">) {
+    const wave = plan.map(batch => batch.request_digest);
+    for (const [index, batch] of plan.entries()) {
+      const call = await stores.reserve({ database: {} as Args["database"], workspace_id: lease.workspace_id, execution_id: lease.execution_id,
+        actor_user_id: id(7), execution_token: lease.execution_token, idempotency_key: batch.batch_key, request_digest: batch.request_digest,
+        configuration, reserved_micro_usd: batch.reserved_micro_usd, budget_timezone: "UTC", daily_cap_micro_usd: 10_000_000,
+        unit_keys: batch.clusters.map(g => g.cluster_id), wave });
+      if (left[index] === "terminal") call.state = "terminal_confirmed";
+      if (left[index] === "answered") {
+        call.response = { ...storeBytes(answer(batch)), http_status: 200, provider_request_id: "req_synthetic", complete: true };
+        call.state = "settled"; call.settled_micro_usd = 450;
+      }
+    }
+    waves.length = 0;
+  }
+  return { groups, plan, lost, refused, shares, interrupt, calls, batches, checkpoints, done, exceptions, decisions, sent, waves, materialized, run,
     completed: () => completed, crashNext: () => { crashOnDecidedCheckpoint = true; } };
 }
 
@@ -368,4 +401,37 @@ test("an answer cut at the output limit gets its one repair and, cut again, does
   // Resume has nothing left to ask for the batches that were cut.
   const calls = w.calls.size;
   assert.equal(calls, 8);
+});
+
+test("Resume after a wave that was interrupted sends what was left as a wave and repairs after it", async () => {
+  // Four batches were reserved together and the worker was stopped. The second had its answer, refused, and waits
+  // for its repair. The first and the last were never sent. The third ended at the provider without an answer.
+  // The ledger refuses the repair while the other three are unaccounted for, so asking for it first stopped every
+  // Resume at the same place.
+  const w = world();
+  await w.interrupt(["reserved", "answered", "terminal", "reserved"]);
+  assert.equal(w.calls.size, 4);
+  await w.run(true);
+  // The three that had no answer are sent, the third through its one successor; the answer that was already paid
+  // is not asked for again. Then one repair for each of the two refused batches.
+  assert.equal(w.calls.size, 7);
+  assert.equal(w.sent.length, 5);
+  assert.equal([...w.calls.values()].filter(call => call.retry_of_call_id).length, 1);
+  assertMap(w);
+});
+
+test("when every group can be read and only the envelope is wrong, no group is lost and the decision says so", async () => {
+  const w = world(9, [], { 1: "wrapped" });
+  await w.run(true);
+  assert.equal(w.completed(), 1);
+  assert.equal(w.sent.length, 4);
+  assert.equal(w.materialized.length, 9);
+  assert.equal(w.materialized.filter(row => row.status === "coherent" && row.name === "Opiniones sobre el sabor").length, 9);
+  assert.equal(w.decisions.length, 1);
+  assert.equal(w.decisions[0]!.reason, "envelope_invalid");
+  assert.equal(w.decisions[0]!.provenance, "system");
+  // The decision sits on the first group of its batch and takes nothing from it.
+  assert.equal(w.decisions[0]!.unit_key, w.plan[1]!.clusters[0]!.cluster_id);
+  assert.deepEqual(w.shares, [{ units: 9, insufficient: 0 }]);
+  assert.equal([...w.exceptions.values()].filter(item => !item.resolved).length, 0);
 });

@@ -440,7 +440,15 @@ for (const scenario of cases)
         reservations.push(a.request_digest);
         const old = calls.get(requestKeys.get(a.idempotency_key) ?? "");
         if (old) return old;
-        assert.ok(a.editorial_repair);
+        if (!a.editorial_repair) {
+          // The batch that was never asked travels in one wave with the one that still waits for its repair.
+          assert.equal(scenario.invalidRepair, true, "only this scenario leaves a batch that was never asked");
+          const fresh = seed(plan.find((batch) => batch.request_digest === a.request_digest)!, false, a.idempotency_key);
+          fresh.state = "reserved";
+          fresh.response = null;
+          fresh.settled_micro_usd = null;
+          return fresh;
+        }
         assert.equal(a.editorial_repair.source_call_id, last.call_id);
         assert.ok(reviews.has(last.call_id));
         const original = plan[2]!,
@@ -580,7 +588,8 @@ for (const scenario of cases)
               ...a,
               api_key: "synthetic-key-for-unit-test",
               fetch_impl: async () =>
-                new Response(raw(a.batch, scenario.invalidRepair, "mixed", scenario.invalidRepair), {
+                // In the scenario of the repair that is refused, a first answer is whole and only repairs are not.
+                new Response(raw(a.batch, scenario.invalidRepair && Boolean(a.batch.editorial_repair), "mixed", scenario.invalidRepair), {
                   status: 200,
                 }),
             }),
@@ -674,17 +683,19 @@ for (const scenario of cases)
         run(false),
         /workspace_engine_interpretation_output_invalid/u,
       );
-      assert.equal(sent.length, 1);
-      assert.equal(calls.size, initialCalls + 1);
-      assert.equal(checkpointed.size, 8);
+      // What was left of the wave goes out as a wave: the batch that had never been asked is sent and kept, and the
+      // repair follows when the wave closes. Without the store that lets the engine decide, the run stops there.
+      assert.equal(sent.length, 2);
+      assert.equal(calls.size, initialCalls + 2);
+      assert.equal(checkpointed.size, 12);
       assert.equal(completed, 0);
       assert.equal(quarantines.size, 1);
       await assert.rejects(
         run(true),
         /workspace_engine_interpretation_output_invalid/u,
       );
-      assert.equal(sent.length, 1);
-      assert.equal(calls.size, initialCalls + 1);
+      assert.equal(sent.length, 2);
+      assert.equal(calls.size, initialCalls + 2);
       return;
     }
     await run(false);
