@@ -9,9 +9,9 @@
     "./agents/alta.md": {
       "kind": "agent",
       "id": "agent_01EADdP9eMj1X8MZ576wmUUE",
-      "version": "7",
-      "hash": "c25083d7d1f7561ed635698166031291",
-      "stamp": "7"
+      "version": "8",
+      "hash": "d0341619ca0fb71d4b258a6ab552fafd",
+      "stamp": "8"
     },
     "./agents/analista.md": {
       "kind": "agent",
@@ -57,9 +57,8 @@
     "./skills/noisia-brief": {
       "kind": "skill",
       "id": "skill_01JNJjQpjAUnjnB2cpvtxM8w",
-      "version": "skver_018b7ZPUJYYc79bJ2L75niME",
-      "hash": "03231044f2321806dad557dc265b29f9",
-      "stamp": "skver_018b7ZPUJYYc79bJ2L75niME"
+      "version": "skver_01DNkKsdTxKYiP1nRGjojre9",
+      "hash": "e9b9fd39415d4176a3178c2e562d8607"
     },
     "./skills/noisia-consultas": {
       "kind": "skill",
