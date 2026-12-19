@@ -248,7 +248,9 @@ test("the question to the agent is in sight on Overview: it is not behind a clos
       filters: { slug: "synthetic", start: "2026-09-01", end: "2026-09-24" } as never })));
   assert.doesNotMatch(html, /<details|<summary/u);
   assert.match(html, /id="ask-noisia"/u);
-  assert.match(html, /Ask about this brand/u);
+  // The box has one name, its heading: a label on the sheet and another on the conversation said it three times.
+  assert.equal(html.split("Ask about this brand").length - 1, 1);
+  assert.match(html, /<h[23][^>]*>Ask about this brand/u);
   assert.match(html, /<textarea/u);
   assert.match(html, /Which topics grew this month\?/u);
 });
