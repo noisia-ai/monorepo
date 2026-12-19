@@ -223,27 +223,46 @@ export async function advanceCorpusPreparationV1(args:{
   database:SignalWorkspaceCorpusPreparationDatabaseV1; lease:SignalWorkspaceCorpusPreparationLeaseV1;
   limit?:number; prepare:(text:string,hash:string)=>SignalCorpusTextChunksV1;
 }){
-  return transaction(args.database,async client=>{
-    const run=await lockedLease(client,args.lease);
-    if(run.phase!=="chunking"||run.cursor_root_id!==args.lease.cursor)
+  const lease={...args.lease};
+  const check = async (client:PoolClient) => {
+    const run=await lockedLease(client,lease);
+    if(run.phase!=="chunking"||run.cursor_root_id!==lease.cursor)
       return fail("corpus_preparation_checkpoint_conflict");
-    const limit=Math.max(1,Math.min(5000,Math.trunc(args.limit??5000)));
+    return run;
+  };
+  const limit=Math.max(1,Math.min(5000,Math.trunc(args.limit??5000)));
+  const {page,assets}=await transaction(args.database,async client=>{
+    const run=await check(client);
     const page=await readPage(client,run,limit,true);
     const hashes=[...new Set(page.items.map(item=>item.asset_sha256))];
-    if(hashes.length){
-      const assets=await client.query<{text_sha256:string;full_text:string}>(`
-        SELECT text_sha256,full_text FROM signal_corpus_text_assets
+    const assets=hashes.length ? (await client.query<{text_sha256:string;full_text:string}>(`
+      SELECT text_sha256,full_text FROM signal_corpus_text_assets
+      WHERE workspace_id=$1 AND chunk_policy_version=$2 AND text_sha256=ANY($3::text[])
+        AND chunks IS NULL ORDER BY text_sha256`,[run.workspace_id,SIGNAL_CORPUS_CHUNK_POLICY_V1,hashes])).rows : [];
+    return {page,assets};
+  });
+  // Release the connection and both run locks before CPU work or serialization.
+  const updates=assets.map(({full_text,text_sha256})=>{
+    const chunks=args.prepare(full_text,text_sha256);
+    validateSignalCorpusTextChunksV1(full_text,text_sha256,chunks);
+    return {text_sha256,chunks};
+  });
+  const payload=JSON.stringify(updates);
+  return transaction(args.database,async client=>{
+    // Authority, policy, revision, live token and cursor can all change in the gap.
+    const run=await check(client);
+    if(updates.length){
+      const locked=await client.query<{text_sha256:string;chunks:SignalCorpusTextChunksV1|null}>(`
+        SELECT text_sha256,chunks FROM signal_corpus_text_assets
         WHERE workspace_id=$1 AND chunk_policy_version=$2 AND text_sha256=ANY($3::text[])
-          AND chunks IS NULL ORDER BY text_sha256 FOR UPDATE`,[run.workspace_id,SIGNAL_CORPUS_CHUNK_POLICY_V1,hashes]);
-      const updates=assets.rows.map(({full_text,text_sha256})=>{
-        const chunks=args.prepare(full_text,text_sha256);
-        validateSignalCorpusTextChunksV1(full_text,text_sha256,chunks);
-        return {text_sha256,chunks};
-      });
+        ORDER BY text_sha256 FOR UPDATE`,[run.workspace_id,SIGNAL_CORPUS_CHUNK_POLICY_V1,updates.map(row=>row.text_sha256)]);
+      if(locked.rows.length!==updates.length || locked.rows.some((row,i)=>row.text_sha256!==updates[i]!.text_sha256 ||
+        (row.chunks!==null&&!isDeepStrictEqual(row.chunks,updates[i]!.chunks))))
+        return fail("corpus_preparation_chunk_integrity_failed",422);
       await client.query(`UPDATE signal_corpus_text_assets a SET chunks=u.chunks,prepared_at=clock_timestamp()
         FROM jsonb_to_recordset($3::jsonb) u(text_sha256 text,chunks jsonb)
         WHERE a.workspace_id=$1 AND a.chunk_policy_version=$2 AND a.text_sha256=u.text_sha256 AND a.chunks IS NULL`,
-        [run.workspace_id,SIGNAL_CORPUS_CHUNK_POLICY_V1,JSON.stringify(updates)]);
+        [run.workspace_id,SIGNAL_CORPUS_CHUNK_POLICY_V1,payload]);
     }
     // Include the cached suffix on the last page, and count shared assets once per root.
     const range=(await client.query<{last:string|null;roots:number;missing:number;chunks:number}>(`
@@ -260,7 +279,7 @@ export async function advanceCorpusPreparationV1(args:{
     await client.query(`UPDATE signal_corpus_preparation_runs SET cursor_root_id=$2,counts=$3,
       execution_expires_at=clock_timestamp()+interval '120 seconds',updated_at=clock_timestamp() WHERE id=$1`,
       [run.id,cursor,JSON.stringify(counts)]);
-    return {lease:{...args.lease,cursor},done:page.done,prepared:hashes.length};
+    return {lease:{...lease,cursor},done:page.done,prepared:updates.length};
   });
 }
 
