@@ -682,8 +682,9 @@ export function createSignalLabelingStoreV1<
           stop_reason=CASE WHEN x.rejected THEN 'definitely_not_sent' ELSE c.stop_reason END
           FROM jsonb_to_recordset($2::jsonb) x(id uuid,raw text,attempts int,throttled int,rejected boolean)
           WHERE c.run_id=$1 AND c.id=x.id AND c.raw_sha256 IS NULL
+            AND EXISTS(SELECT 1 FROM signal_labeling_runs r WHERE r.id=c.run_id AND r.lease_token=$3)
             AND ((c.status='submitting' AND (c.jev_checkpoint IS NULL OR c.jev_checkpoint=x.raw))
-              OR (x.rejected AND c.status='reserved' AND c.stop_reason='definitely_not_sent'))`,[run.id,JSON.stringify(rows)]);
+              OR (x.rejected AND c.status='reserved' AND c.stop_reason='definitely_not_sent'))`,[run.id,JSON.stringify(rows),run.lease_token]);
         if(saved.rowCount!==rows.length)fail("labeling_raw_conflict");
       },
     } : {}),

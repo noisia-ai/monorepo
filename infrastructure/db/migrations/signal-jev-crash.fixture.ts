@@ -37,6 +37,20 @@ async function submit(){
   await assert.rejects(ledger.reserve(owner,proposals.slice(1)),/labeling_cap_exhausted/);
   await ledger.markSubmitting(owner,page);
   await ledger.dispatch!(owner,[page[0]!.id]);
+  // An explicit rejection reuses the same reservation next page. Simulate
+  // the lost acknowledgment of a journal commit as well as an old writer.
+  const rejection=[{id:page[0]!.id,raw:null,attempts:0,throttled:5,rejected:true}];
+  await ledger.checkpoint!(owner,rejection);
+  await ledger.checkpoint!(owner,rejection);
+  assert.equal(await ledger.finish(owner),"running");
+  await ledger.release(owner);
+  const successor=await ledger.claim(owner.id);
+  assert.ok(successor);
+  const retry=await ledger.calls(successor);
+  assert.deepEqual(retry.map(c=>[c.id,c.status]),[[page[0]!.id,"reserved"]]);
+  await ledger.markSubmitting(successor,retry);
+  await ledger.dispatch!(successor,[page[0]!.id]);
+  await assert.rejects(ledger.checkpoint!(owner,rejection),/labeling_raw_conflict/);
   // Mimic the irreversible transport boundary, then die before any response.
   await database.query("INSERT INTO synthetic_jev_sends VALUES($1)",[page[0]!.id]);
   process.kill(process.pid,"SIGKILL");

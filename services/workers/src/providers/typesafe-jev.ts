@@ -138,7 +138,7 @@ export function createMassPacedProviderV1(api_key:string,limiter:JevAccountRateL
   };
   // Cooldown belongs to the account client, not to a single evaluation.
   const client=createJevPacedClientV1({api_key,limiter,estimator,max_input_tokens_per_request:maxTokens,
-    max_attempts:1,max_throttles:4,fetch:transport});
+    max_attempts:1,max_throttles:4,retain_invalid_response:true,fetch:transport});
   return { max_concurrency:64, async evaluate(request,options){
     const result=await client.evaluate(request,options);
     if(result.ok)return {body:result.raw_body,http_status:200,latency_ms:result.latency_ms,

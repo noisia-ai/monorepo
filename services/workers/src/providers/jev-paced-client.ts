@@ -93,6 +93,7 @@ async function readBounded(response: Response): Promise<string> {
 export function createJevPacedClientV1(options: {
   api_key: string; limiter: JevAccountRateLimiter; max_input_tokens_per_request: number;
   fetch?: typeof fetch; timeout_ms?: number; max_attempts?: number; max_throttles?: number;
+  retain_invalid_response?: boolean;
   estimator?: ReturnType<typeof createJevTokenEstimatorV1>; sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }): JevPacedClientV1 & { estimator: ReturnType<typeof createJevTokenEstimatorV1> } {
   if (!options.api_key.trim()) throw new JevFatalErrorV1("jev_configuration_invalid");
@@ -169,7 +170,7 @@ export function createJevPacedClientV1(options: {
         return { ok: true, response: parsed, raw_body: text, latency_ms, attempts, throttled };
       } catch {
         // A malformed 200 was billed. Asking again here would pay again; the root is reported instead.
-        return {ok:false,code:"jev_response_invalid",attempts,throttled,http_status:200,raw_body:text};
+        return {ok:false,code:"jev_response_invalid",attempts,throttled,http_status:200,...(options.retain_invalid_response?{raw_body:text}:{})};
       }
     }
     return { ok: false, code: lastCode, attempts, throttled, ...(lastStatus === undefined ? {} : { http_status: lastStatus }) };

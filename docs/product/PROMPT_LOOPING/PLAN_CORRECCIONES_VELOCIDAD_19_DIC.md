@@ -14,10 +14,10 @@ Aplicar 0351 con límite de espera de cinco segundos. Ejecutar 0358 fuera de tra
 
 La prueba larga sólo se habilita fuera de CI. Usar desde la raíz una base desechable PostgreSQL 17 ya migrada llamada noisia_mfp_ci en 127.0.0.1, puerto 5432. DATABASE_URL debe apuntar a esa base. La prueba crea y retira su esquema aleatorio. El transporte y los objetos son sintéticos. Para repetir también la referencia anterior añadir JEV_REPEAT_BASELINE=true.
 
-\`\`\`sh
+```sh
 NOISIA_MFP_PG_CI=true JEV_BENCH_89K=true node --import tsx --test infrastructure/db/migrations/signal-mfp-jev-speed.integration.test.ts
-\`\`\`
+```
 
 ## Resultado y retrospectiva
 
-Las líneas P1_BENCH de CI contienen tiempos, llamadas por segundo y objetos. El auditor recibe los resultados de cada PR y los límites de la medición en el registro local PROGRESO.md.
+El ensayo de muerte también repite una confirmación perdida de rechazo explícito, reutiliza una sola reserva y verifica que el arriendo anterior no pueda reabrir el nuevo envío. Las líneas P1_BENCH de CI contienen tiempos, llamadas por segundo y objetos. El auditor recibe los resultados de cada PR y los límites de la medición en el registro local PROGRESO.md.
