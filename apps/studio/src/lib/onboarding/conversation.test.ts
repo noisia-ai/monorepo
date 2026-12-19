@@ -533,8 +533,17 @@ test("what the brief already says goes to the empty fields of the brand card, as
   const applied = applyBrandOnboardingSheetChangesV1(brief, "call", changes, 9);
   assert.deepEqual(applied.applied, ["countries", "industry", "competitors"]);
   assert.match(closingWithoutWords("en-US", { name: brief.name }, applied.sheet), /I saved 3 answers for the brief .* I proposed 3 values for the brand sheet\./u);
-  assert.match(copiedToSheet("es-MX", 3), /pasé a la ficha de la marca 3 datos/u);
-  assert.match(copiedToSheet("en-US", 1), /passed 1 value from your notes/u);
+  // The note names what it passed, so it stands beside an agent's closing that says it proposed none of them.
+  assert.equal(copiedToSheet("es-MX", applied.applied), "También pasé de tus notas a la ficha de la marca: países, industria y competidores. Confirma o cambia en la tarjeta lo que haga falta.");
+  assert.equal(copiedToSheet("en-US", ["competitors"]), "I also passed from your notes to the brand sheet: competitors. Confirm or change anything on the card.");
+  assert.match(copiedToSheet("es-MX", ["countries", "industry"]), /: países e industria\./u);
+  // A field with no name here is still counted, and one value is spoken of as one, as in the fallback closing.
+  assert.equal(copiedToSheet("es-MX", ["description"]), "También pasé a la ficha de la marca 1 dato que ya venía en tus notas. Confírmalo o cámbialo en la tarjeta.");
+  assert.equal(copiedToSheet("en-US", ["description"]), "I also passed 1 value from your notes to the brand sheet. Confirm or change it on the card.");
+  assert.match(copiedToSheet("en-US", ["countries", "description"]), /passed 2 values from your notes to the brand sheet\. Confirm or change them/u);
+  const one = { name: brief.name, "brief.markets": agent("México"), industry: agent("Lácteos") };
+  assert.match(closingWithoutWords("es-MX", { name: brief.name }, one), /Guardé 1 respuesta del brief .* Aparecerá como propuesta mía .* Propuse 1 dato para la ficha de la marca\. Revísalo junto/u);
+  assert.match(closingWithoutWords("en-US", { name: brief.name }, one), /I saved 1 answer for the brief .* It will appear as my proposal .* I proposed 1 value for the brand sheet\. Check it beside/u);
   // A field that already has a value is left alone, whoever put it there, and so is one a person emptied on purpose.
   assert.deepEqual(brandSheetFromBrief({ ...brief, countries: agent(["US"]), competitors: { value: [], source: "person", seq: 7 } }).map(change => change.key), ["industry"]);
   assert.deepEqual(brandSheetFromBrief({ ...brief, countries: { value: ["US"], source: "person", seq: 7 }, industry: agent("Retail"), competitors: agent(["A"]) }), []);
