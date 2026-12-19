@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1 as profile } from "@noisia/query-engine";
-import { extendMassLabelingMapV1, loadMassLabelingLoadRequestV2, previewMassLabelingExtensionV1 } from "../signal-mass-labeling-extension";
+import { carrySignalListeningAnswersV1, ensureSignalListeningAnswersCarriedV1 } from "../signal-listening-carry";
+import { familyCopySqlV1, stageFamilyPageWithRetryV1, sweepFamilyPagesV1, stageFamilyPageV1, discardFamilyPagesV1, writePendingFamilyItemsV1, extendMassLabelingMapV1, loadMassLabelingLoadRequestV2, previewMassLabelingExtensionV1 } from "../signal-mass-labeling-extension";
 import { enqueueMassLabelingExtensionV2, runMassLabelingExtensionRequestV2 } from "../signal-mass-labeling-extension-queue";
 import { requestMassLabelingExtensionV2 } from "../signal-mass-labeling-extension-request";
 import { loadMassLabelingPendingInputV1 } from "../signal-mass-labeling-product-estimate";
@@ -206,6 +207,44 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8)`, [workspace_id, one.map_id, newcomer, foreign.run_id, foreign.call_id, foreign.status, JSON.stringify(foreign.probabilities), foreign.error_code]),
       /mass_labeling_result_lineage_invalid/);
     await query("ROLLBACK TO SAVEPOINT foreign_call"); await query("RELEASE SAVEPOINT foreign_call");
+    // A digest shared with the selection needs no hand-over, even with page size one.
+    let writes=0;
+    const observed=Object.assign(Object.create(database),{connect:async()=>Object.assign(Object.create(scoped),{release(){},
+      query:(sql:string,values?:unknown[])=>{
+        if(sql.startsWith("UPDATE signal_listening_answers"))writes++;
+        return query(sql,values);
+      }})}) as Pool;
+    const handover=await carrySignalListeningAnswersV1({...access,database:observed,from_map_id:one.map_id,page:1});
+    assert.ok(handover.roots_with_the_same_text>0);
+    assert.deepEqual([handover.answers_carried,writes],[0,0]);
+    await query("SAVEPOINT automatic_carry");
+    const auto=await ensureSignalListeningAnswersCarriedV1({database:observed,workspace_id,map_id:one.map_id,during_run_id:randomUUID(),page:1});
+    assert.deepEqual([auto.status,auto.answers_carried,writes],["carried",0,0]);
+    await query("ROLLBACK TO SAVEPOINT automatic_carry");
+
+    // Inherited interest receipts are historical, scoped by the exact definition.
+    await query("SAVEPOINT historical_interest");
+    for(const definition of ["First meaning","Later meaning"]){
+      await query(`INSERT INTO signal_mass_labeling_study_policies(workspace_id,revision,category,lexicon_terms,
+        candidate_language,interests,lexicon_provenance,created_by_user_id)
+        SELECT $1,coalesce(max(revision),0)+1,'Synthetic','{}','en',$2,'analyst',$3
+        FROM signal_mass_labeling_study_policies WHERE workspace_id=$1`,
+        [workspace_id,JSON.stringify([{key:"synthetic_history",name:"History",definition,active:true}]),actor_user_id]);
+      if(definition==="First meaning")await query(`INSERT INTO signal_mass_labeling_study_interest_results(workspace_id,map_id,
+        interest_key,definition_digest,root_id,input_digest,probability,request_digest,response_digest,usage,created_by_user_id)
+        SELECT workspace_id,map_id,'synthetic_history',signal_labeling_digest_v1('{"name":"History","definition":"First meaning"}'::jsonb),
+          root_id,input_digest,0.6,input_digest,input_digest,'{"input_tokens":1,"output_tokens":1}',$2
+        FROM signal_mass_labeling_items WHERE map_id=$1 AND ordinal=1`,[first,actor_user_id]);
+    }
+    await measurePhysicalFamilyCopy(fixture,one.map_id);
+    const copyReceipt=`INSERT INTO signal_mass_labeling_study_interest_results(workspace_id,map_id,`+INTEREST+`,inherited)
+      SELECT workspace_id,$2,`+INTEREST+`,true FROM signal_mass_labeling_study_interest_results
+      WHERE map_id=$1 AND interest_key='synthetic_history'`;
+    assert.equal((await query(copyReceipt,[first,one.map_id])).rowCount,1);
+    await assert.rejects(query(copyReceipt.replace("SELECT workspace_id,$2,interest_key,definition_digest",
+      "SELECT workspace_id,$2,interest_key,signal_labeling_digest_v1('{}'::jsonb)"),[first,one.map_id]),/study_interest_receipt_invalid/);
+    await query("ROLLBACK TO SAVEPOINT historical_interest");
+    await query("RELEASE SAVEPOINT historical_interest");
     // Nothing of the map it extends was touched.
     assert.deepEqual(await items(query, first), original);
     assert.deepEqual((await query(`SELECT ${RESULT} FROM signal_mass_labeling_results WHERE map_id=$1 ORDER BY root_id`, [first])).rows, firstResults);
@@ -216,6 +255,70 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
     const leaving = kept[0]!, staying = kept.slice(1);
     await query("UPDATE mentions SET inclusion_status='excluded' WHERE workspace_id=$1 AND id=$2", [workspace_id, leaving]);
     const second = await load(fixture, "Synthetic fixture E: a customer describes a folding yellow bicycle and a missed repair appointment.");
+    // Capture a real header and its new item from the compatibility writer,
+    // then replay publication with private pages inside a rollback-only scope.
+    await query("SAVEPOINT family_probe");
+    const probe=await extendMassLabelingMapV1({...access,copy_page:2});
+    const {header,added,prep}= (await query(`SELECT to_jsonb(m) header,to_jsonb(i) added,m.preparation_run_id prep
+      FROM signal_mass_labeling_maps m JOIN signal_mass_labeling_items i ON i.map_id=m.id
+      WHERE m.id=$1 AND i.root_id=$2`,[probe.map_id,second])).rows[0]!;
+    await query("ROLLBACK TO SAVEPOINT family_probe");
+    const stage={workspace_id,parent_id:one.map_id,preparation_id:prep,target_id:probe.map_id,first_ordinal:2,page_size:1};
+    const publish=()=>query("INSERT INTO signal_mass_labeling_maps SELECT * FROM jsonb_populate_record(null::signal_mass_labeling_maps,$1)",[header]);
+    const refuses=async(fn:()=>Promise<unknown>,error:RegExp)=>{
+      await query("SAVEPOINT refused");
+      await assert.rejects(fn(),error);
+      await query("ROLLBACK TO SAVEPOINT refused");
+      await query("RELEASE SAVEPOINT refused");
+    };
+    // Cause a real trigger rejection on the first attempt. The next transaction
+    // must start with the original cursor and a fresh authority check.
+    let attempts=0;
+    const race=Object.assign(Object.create(database),{connect:async()=>Object.assign(Object.create(scoped),{release(){},
+      query:(sql:string,values?:unknown[])=>{
+        if(sql.includes("INSERT INTO signal_mass_labeling_family_pages") && ++attempts===1)
+          sql=sql.replace("ARRAY(SELECT root_id FROM kept ORDER BY ordinal)","ARRAY[gen_random_uuid()]");
+        return query(sql,values);
+      }})}) as Pool;
+    const initial=await stageFamilyPageWithRetryV1(race,actor_user_id,stage);
+    assert.equal(attempts,2);
+    const fakeTarget=randomUUID();
+    const forge=(roots:string,sources:string)=>query(`INSERT INTO signal_mass_labeling_family_pages
+      SELECT workspace_id,$2,parent_id,preparation_id,after_ordinal,through_ordinal,ordinal_offset,
+        ${roots},${sources},now()-interval '2 days'
+      FROM signal_mass_labeling_family_pages WHERE target_id=$1`,[probe.map_id,fakeTarget]);
+    await refuses(()=>forge("ARRAY[gen_random_uuid()]","ARRAY[$2::uuid]"),/family_lineage_invalid/);
+    await refuses(()=>forge("roots","ARRAY[parent_id]"),/family_lineage_invalid/);
+    await forge("roots","ARRAY[$2::uuid]");
+    assert.equal(await sweepFamilyPagesV1(scoped,workspace_id,fakeTarget),0);
+    assert.equal(await sweepFamilyPagesV1(scoped,workspace_id),1);
+    assert.equal(await sweepFamilyPagesV1(scoped,workspace_id),0);
+    assert.deepEqual(initial.pending,[newcomer]);
+    await refuses(publish,/family_coverage_incomplete/);
+    await refuses(()=>query("INSERT INTO signal_mass_labeling_family_pages SELECT * FROM signal_mass_labeling_family_pages WHERE target_id=$1",
+      [probe.map_id]),/family_cursor_conflict/);
+    assert.equal(await discardFamilyPagesV1(scoped,workspace_id,probe.map_id),1);
+    for(let n=0;n<extended.length;n++)await stageFamilyPageV1(scoped,stage);
+    assert.equal((await stageFamilyPageV1(scoped,stage)).done,true);
+    await publish();
+    await refuses(()=>discardFamilyPagesV1(scoped,workspace_id,probe.map_id),/family_page_sealed/);
+    await refuses(()=>query("INSERT INTO signal_mass_labeling_family_pages SELECT * FROM signal_mass_labeling_family_pages WHERE target_id=$1 LIMIT 1",
+      [probe.map_id]),/family_page_sealed/);
+    await query(`INSERT INTO signal_mass_labeling_topics(workspace_id,map_id,topic_key,definition_digest,group_ids,centroid)
+      SELECT workspace_id,$2,topic_key,definition_digest,group_ids,centroid FROM signal_mass_labeling_topics WHERE map_id=$1`,[one.map_id,probe.map_id]);
+    await query("INSERT INTO signal_mass_labeling_items SELECT * FROM jsonb_populate_record(null::signal_mass_labeling_items,$1)",[added]);
+    await refuses(()=>query("SET CONSTRAINTS family_items_complete IMMEDIATE"),/family_items_incomplete/);
+    assert.ok(Number(await writePendingFamilyItemsV1(scoped,workspace_id,probe.map_id))>=1);
+    await query("SET CONSTRAINTS family_items_complete IMMEDIATE");
+    // This child has no physical results. The unrelated call is a real one
+    // and is not in its unique index, so the statement guard itself must fire.
+    await refuses(()=>query(`INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,inherited)
+      VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,true)`, [workspace_id,probe.map_id,newcomer,foreign.run_id,foreign.call_id,foreign.status,
+        JSON.stringify(foreign.probabilities),foreign.error_code]),/mass_labeling_result_lineage_invalid/);
+    assert.equal((await query(`SELECT 1 FROM signal_mass_labeling_items i WHERE i.map_id=$1 AND i.root_id=$2
+      AND NOT EXISTS(SELECT FROM signal_family_results_v1 r WHERE r.map_id=i.map_id AND r.root_id=i.root_id)`,[probe.map_id,newcomer])).rowCount,1);
+    await query("ROLLBACK TO SAVEPOINT family_probe");
+    await query("RELEASE SAVEPOINT family_probe");
     const two = await extendMassLabelingMapV1({ ...access, copy_page: 2 });
     assert.deepEqual([two.extends_map_id, two.family_map_id, two.replayed, two.root_count], [one.map_id, first, false, original.length + 1]);
     assert.deepEqual({ copied: two.extension.copied, new: two.extension.new, changed: two.extension.changed, retired: two.extension.retired },
@@ -244,4 +347,67 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
   } finally {
     await query("ROLLBACK TO SAVEPOINT map_extension"); await query("RELEASE SAVEPOINT map_extension");
   }
+}
+
+/** The outer fixture already owns an uncommitted synthetic family and policy.
+ * Only the historical seed is bulk loaded. Every measured write has the real
+ * PG17 foreign keys, projections and both 0352 lineage triggers enabled. */
+async function measurePhysicalFamilyCopy({query,workspace_id,map_id}:Fixture, child:string) {
+  assert.equal(process.env.NOISIA_MFP_PG_CI,"true");
+  assert.equal(process.env.GITHUB_ACTIONS,"true");
+  await query("SAVEPOINT physical_copy");
+  await query("SET LOCAL statement_timeout='90s'");
+  const prep=(await query("SELECT preparation_run_id FROM signal_mass_labeling_maps WHERE id=$1",[child])).rows[0].preparation_run_id;
+  await query(`CREATE TEMP TABLE family_seed AS SELECT n,gen_random_uuid() root,gen_random_uuid() call_id,
+    'sha256:'||repeat(md5(n::text),2) digest FROM generate_series(1,100000) n`);
+  await query("SET LOCAL session_replication_role=replica");
+  await query(`INSERT INTO mentions(id,workspace_id,data_source_id,canonical_mention_id,provider_record_id,external_id,source_system,
+      source_file_id,text_hash,text_raw,text_clean,text_clean_sha256,text_length,published_at,platform,resolved_platform,language,inclusion_status)
+    SELECT s.root,$1,m.data_source_id,s.root,s.root::text,s.root::text,'synthetic',m.source_file_id,s.digest,
+      'synthetic','synthetic','sha256:'||encode(sha256(convert_to('synthetic','UTF8')),'hex'),9,'2026-10-01','synthetic','synthetic','en','included'
+    FROM family_seed s CROSS JOIN (SELECT data_source_id,source_file_id FROM mentions WHERE workspace_id=$1 LIMIT 1) m`,[workspace_id]);
+  await query(`INSERT INTO signal_corpus_preparation_items(workspace_id,run_id,root_id,asset_sha256,
+      chunk_policy_version,disposition,root_metadata,provenance,fingerprint)
+    SELECT $1,$2,s.root,p.asset_sha256,p.chunk_policy_version,'eligible','{}','[]',s.digest FROM family_seed s
+    CROSS JOIN (SELECT asset_sha256,chunk_policy_version FROM signal_corpus_preparation_items
+      WHERE workspace_id=$1 AND run_id=$2 AND disposition='eligible' LIMIT 1) p`,[workspace_id,prep]);
+  await query(`INSERT INTO signal_mass_labeling_items(workspace_id,map_id,root_id,ordinal,input_digest,root_fingerprint,
+      chunk_index,chunk_sha256,text,candidates)
+    SELECT $1,$2,s.root,100000+s.n,s.digest,s.digest,0,s.digest,'synthetic',i.candidates
+    FROM family_seed s CROSS JOIN (SELECT candidates FROM signal_mass_labeling_items WHERE map_id=$2 LIMIT 1) i`,[workspace_id,map_id]);
+  await query(`INSERT INTO signal_labeling_calls(id,run_id,workspace_id,provider,model,transport,custom_id,request_digest,
+      request,inputs,status,reserved_micro_usd,budget_date,budget_timezone)
+    SELECT s.call_id,r.run_id,$1,'typesafe','synthetic','sync',s.call_id::text,s.digest,'{}',
+      jsonb_build_array(jsonb_build_object('root_id',s.root,'map_id',$2::uuid,'input_digest',s.digest,'candidates',i.candidates)),
+      'reserved',0,current_date,'UTC' FROM family_seed s
+    JOIN signal_mass_labeling_items i ON i.map_id=$2 AND i.root_id=s.root
+    CROSS JOIN (SELECT run_id FROM signal_mass_labeling_results WHERE map_id=$2 LIMIT 1) r`,[workspace_id,map_id]);
+  await query(`INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities)
+    SELECT $1,$2,s.root,r.run_id,s.call_id,r.status,r.probabilities FROM family_seed s
+    CROSS JOIN (SELECT run_id,status,probabilities FROM signal_mass_labeling_results WHERE map_id=$2 AND status<>'error' LIMIT 1) r`,[workspace_id,map_id]);
+  await query(`INSERT INTO signal_mass_labeling_study_interest_results(workspace_id,map_id,interest_key,definition_digest,
+      root_id,input_digest,probability,request_digest,response_digest,usage,created_by_user_id)
+    SELECT $1,$2,r.interest_key,r.definition_digest,s.root,s.digest,0.6,s.digest,s.digest,r.usage,r.created_by_user_id
+    FROM family_seed s CROSS JOIN (SELECT * FROM signal_mass_labeling_study_interest_results
+      WHERE map_id=$2 AND interest_key='synthetic_history' LIMIT 1) r`,[workspace_id,map_id]);
+  await query("SET LOCAL session_replication_role=origin");
+  assert.equal((await query("SHOW session_replication_role")).rows[0].session_replication_role,"origin");
+  assert.equal((await query(`SELECT tgname FROM pg_trigger WHERE tgenabled='O' AND tgname IN
+    ('mass_labeling_inherited_interest_check','mass_labeling_inherited_result_check')
+    AND tgrelid IN ('public.signal_mass_labeling_results'::regclass,'public.signal_mass_labeling_study_interest_results'::regclass)`)).rowCount,2);
+  await query("ANALYZE mentions; ANALYZE signal_corpus_preparation_items; ANALYZE signal_mass_labeling_items; ANALYZE signal_mass_labeling_results; ANALYZE signal_labeling_calls; ANALYZE signal_mass_labeling_study_interest_results");
+  const times={items:0,results:0,interests:0};
+  const offset=Number((await query("SELECT max(ordinal) n FROM signal_mass_labeling_items WHERE map_id=$1",[child])).rows[0].n);
+  for(const stage of ["items","results","interests"] as const) {
+    const start=performance.now();
+    for(let pos=0;pos<100000;pos+=5000){
+      const range=stage==="items"?[workspace_id,map_id,child,prep,100000+pos,offset,pos,5000]:[workspace_id,map_id,child,100000+pos,5000];
+      assert.equal((await query(familyCopySqlV1[stage],range)).rowCount,5000);
+    }
+    times[stage]=Math.round(performance.now()-start);
+    if(stage==="items")await query("ANALYZE signal_mass_labeling_items; ANALYZE signal_mass_labeling_topic_probabilities");
+  }
+  console.log("P3 migrated copy 100000 ms",JSON.stringify(times));
+  await query("ROLLBACK TO SAVEPOINT physical_copy");
+  await query("RELEASE SAVEPOINT physical_copy");
 }
