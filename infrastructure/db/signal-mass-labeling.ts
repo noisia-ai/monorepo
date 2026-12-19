@@ -84,7 +84,15 @@ export async function createMassLabelingMapV1(args: {
   consolidation_artifact_id: string; consolidation_raw: string;
   source_checkpoints:MassLabelingSourceCheckpointV1[];
   catalog: Array<Omit<MassLabelingTopicV1, "definition_digest">>;
+  /** Told how long each stage of the write took, in milliseconds, with its counts. Nothing else is passed. */
+  observe?: (stage: "verified" | "chunks" | "topics" | "scores" | "items", ms: number, detail?: Record<string, number>) => void;
 }) {
+  let mark = performance.now();
+  const stage = (name: "verified" | "chunks" | "topics" | "scores" | "items", detail?: Record<string, number>) => {
+    const now = performance.now();
+    args.observe?.(name, Math.round(now - mark), detail);
+    mark = now;
+  };
   if (!args.catalog.length || args.catalog.length > 200) fail("mass_labeling_catalog_invalid", 422);
   const topicKeys = new Set<string>(), groupKeys = new Set<string>();
   const catalog = args.catalog.map(topic => {
@@ -202,6 +210,7 @@ export async function createMassLabelingMapV1(args: {
     const replay = (await client.query<{id: string}>(`SELECT id FROM signal_mass_labeling_maps
       WHERE workspace_id=$1 AND map_digest=$2`, [args.workspace_id, mapDigest])).rows[0];
     if (replay) return {map_id: replay.id, map_digest: mapDigest, replayed: true};
+    stage("verified");
     await client.query("DROP TABLE IF EXISTS pg_temp.mass_chunks,pg_temp.mass_assignments,pg_temp.mass_scores,pg_temp.mass_topic_vectors,pg_temp.mass_map_items,pg_temp.mass_map_roots,pg_temp.mass_batch_chunks,pg_temp.mass_root_vectors,pg_temp.mass_candidate_catalog");
     await client.query(`CREATE TEMP TABLE mass_chunks ON COMMIT DROP AS
       SELECT item.root_id,item.fingerprint,asset.full_text,(chunk.ordinality-1)::int chunk_index,
@@ -224,6 +233,7 @@ export async function createMassLabelingMapV1(args: {
     if ((await client.query(`SELECT 1 FROM mass_assignments assignment LEFT JOIN mass_chunks chunk USING(root_id,chunk_index)
       WHERE chunk.root_id IS NULL OR chunk.chunk_sha256 IS DISTINCT FROM assignment.chunk_sha256 LIMIT 1`)).rows.length)
       fail("mass_labeling_assignment_lineage_invalid");
+    stage("chunks", {chunks: c.chunks, roots: c.roots});
     const mapId = randomUUID();
     await client.query(`INSERT INTO signal_mass_labeling_maps(id,workspace_id,source_engine_execution_id,preparation_run_id,
       input_revision,embedding_config_digest,map_digest,entity_context_digest,assignments_artifact_id,assignments_digest,catalog,root_count,created_by_user_id,consolidation_artifact_id,consolidation_digest)
@@ -238,10 +248,13 @@ export async function createMassLabelingMapV1(args: {
       JOIN mass_chunks chunk USING(root_id,chunk_index)
       GROUP BY topic.topic_key,topic.definition_digest,topic.group_ids`, [args.workspace_id, mapId, JSON.stringify(catalog)]);
     if (topicCount.rowCount !== catalog.length) fail("mass_labeling_empty_topic");
+    stage("topics", {topics: catalog.length});
     // Keep the original Voyage space, top-eight order and chunk tie breakers.
-    await prepareMassLabelingMapScoresV1(client, mapId);
-    await insertMassLabelingMapItemsV1(client, { workspace_id: args.workspace_id, map_id: mapId,
+    const scored = await prepareMassLabelingMapScoresV1(client, mapId);
+    stage("scores", {batches: scored.batch_count, slowest_batch_ms: scored.maximum_batch_ms, root_vectors_ms: scored.aggregate_ms});
+    const written = await insertMassLabelingMapItemsV1(client, { workspace_id: args.workspace_id, map_id: mapId,
       catalog, map_digest: mapDigest, expected_roots: c.roots });
+    stage("items", {batches: written.batch_count, slowest_batch_ms: written.maximum_batch_ms, slowest_prepare_ms: written.maximum_prepare_ms});
     return {map_id: mapId, map_digest: mapDigest, replayed: false, root_count: c.roots, topic_count: catalog.length};
   });
 }
