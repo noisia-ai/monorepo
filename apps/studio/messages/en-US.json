@@ -203,7 +203,7 @@
     "restore": "Restore topic",
     "failed": "We couldn’t load this view.",
     "retry": "Retry",
-    "empty": "There are no mentions for these filters.",
+    "empty": "There are no topics to show for this period and these filters. If the conversations were just uploaded, their topics appear here when processing finishes.",
     "noQuotes": "No mentions available to read.",
     "loading": "Loading topics…",
     "moreQuotes": "Show more",
