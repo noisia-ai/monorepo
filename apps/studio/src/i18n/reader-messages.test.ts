@@ -6,6 +6,9 @@ for(const locale of ["en-US","es-MX"])test("shared catalog excludes team copy in
   const response=await GET(new Request("http://localhost/messages/"+locale),{params:Promise.resolve({locale})});
   const body=await response.json();
   assert.ok(body.TopicsV4 && body.Controls && body.App);
+  assert.ok(body.SignalV2.dataScope.coverage && body.Listening.map.title && body.Listening.metrics.title);
+  assert.ok(body.Briefs.fields.cost_of_error.label);
+  assert.equal(body.Listening.run,undefined);
   assert.equal(body.AdminWorkspace.topics.analysis,undefined);
   assert.equal(body.StudyLabeling,undefined);
   assert.doesNotMatch(JSON.stringify(body),/claude-|micro_?usd|\b(?:USD|tokens?|budget|costs?|costos?|presupuesto|pricing|prompt)\b|κ/iu);
