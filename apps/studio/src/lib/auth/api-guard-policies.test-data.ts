@@ -101,6 +101,7 @@ export const apiGuardPolicies = {
     "GET signal/[outputId]/overview",
   ],
   team: [
+    "GET data-os/signal/[workspaceId]/topics/timings",
     "GET data-os/signal/[workspaceId]/acquisition-plan/connectors",
     "POST data-os/signal/[workspaceId]/acquisition-plan/connectors",
     "GET data-os/signal/[workspaceId]/topics/analysis/incremental-quote",

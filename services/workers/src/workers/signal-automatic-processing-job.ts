@@ -1,4 +1,5 @@
 import { advanceSignalAutomaticProcessingV1, carryOwedSignalListeningAnswersV1 } from "@noisia/db";
+import { samplePipelineStages } from "@noisia/db/signal-pipeline-stage-timings";
 import { SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1 } from "@noisia/query-engine";
 
 /** What this worker can send today, by its own keys and switches. A step whose provider is off waits for it. */
@@ -50,8 +51,17 @@ export function startSignalAutomaticProcessingDrainerV1(options: {
   const start = () => {
     if (!active) active = tick().catch(() => console.warn("[automatic-processing] turn unavailable")).finally(() => { active = undefined; });
   };
+  // Sampling stays independent of the automatic spending switch and slow turns.
+  let sampling:Promise<void>|undefined;
+  const sample=()=>{
+    if(sampling)return;
+    sampling=(async()=>samplePipelineStages(options.database??(await import("../db/client")).pool))()
+      .catch(()=>console.warn("[pipeline] sampling unavailable")).finally(()=>{sampling=undefined;});
+  };
+  const sampler=setInterval(sample,15000);
+  sampler.unref();
   const timer = setInterval(start, options.interval_ms ?? 60_000);
   timer.unref?.();
   start();
-  return { async close() { clearInterval(timer); if (active) await active; } };
+  return { async close() { clearInterval(timer); clearInterval(sampler); await sampling; if (active) await active; } };
 }
