@@ -12,6 +12,8 @@ COPY packages/query-engine/package.json packages/query-engine/package.json
 COPY packages/methodologies/package.json packages/methodologies/package.json
 COPY packages/types/package.json packages/types/package.json
 RUN pnpm install --frozen-lockfile --filter @noisia/studio... --filter @noisia/workers...
+COPY packages/ui-tokens/tokens.json packages/ui-tokens/
+COPY apps/studio/postcss.config.mjs apps/studio/
 COPY apps/studio/src apps/studio/src
 COPY apps/studio/messages apps/studio/messages
 COPY apps/studio/public apps/studio/public
@@ -20,6 +22,7 @@ COPY apps/studio/start-mfp-dev-test.sh apps/studio/start-mfp-dev-test.sh
 COPY services/workers/src services/workers/src
 COPY services/workers/tsconfig.json services/workers/tsconfig.json
 COPY infrastructure/db/*.ts infrastructure/db/
+COPY infrastructure/db/runtime-environment.mjs infrastructure/db/
 COPY infrastructure/db/schema infrastructure/db/schema
 COPY infrastructure/db/seeds/connection.ts infrastructure/db/seeds/connection.ts
 COPY packages/query-engine/src packages/query-engine/src
