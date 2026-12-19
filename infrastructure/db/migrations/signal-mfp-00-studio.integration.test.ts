@@ -84,7 +84,7 @@ test("all Studio database suites run against isolated PostgreSQL 17 databases", 
         run(file, await create("noisia_manual_import_test",true), { NOISIA_MANUAL_IMPORT_SETUP_TEST_APPROVED: "true" });
       } else if (key === "workspace-topic-prototypes") {
         const imports = await create("noisia_national_import_test",true);
-        // Retired by #675. While present it needs a completed embedding.
+        // Exercise the persistent ledger independently of the retired Studio panel.
         const { signalMfpLegacyWorkspaceFixtureV1, beginLegacyFixtureV1 } = await import(
           "./signal-mfp-legacy-workspace.synthetic.fixture"
         );
