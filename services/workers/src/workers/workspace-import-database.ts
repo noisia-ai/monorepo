@@ -1,6 +1,10 @@
 import { setTimeout } from "node:timers/promises";
 import type { Pool, QueryResultRow } from "pg";
 
+// One writer per file. The ingester rejects larger requests by silently
+// falling back to 500, and the VALUES encoder binds one parameter per cell.
+export const workspaceCsvTuning = { chunkSize: 1000, insertConcurrency: 1 } as const;
+
 export function createWorkspaceImportDatabase(
   database: Pick<Pool, "connect" | "query">,
   options: { acquisitionAttempts?: number; retryDelayMs?: number } = {}

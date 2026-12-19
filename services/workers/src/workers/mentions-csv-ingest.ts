@@ -15,7 +15,7 @@ import { pool as workerPool } from "../db/client";
 import { advanceCorpusRevision } from "./corpus-revision";
 import { reconcileListeningDataOs } from "./listening-data-os";
 import { completePreviouslyAcceptedWorkspaceImport } from "./workspace-import-duplicate";
-import { createWorkspaceImportDatabase } from "./workspace-import-database";
+import { createWorkspaceImportDatabase, workspaceCsvTuning } from "./workspace-import-database";
 import {completeWorkspaceImport,WorkspaceImportClosureReconciledError,WorkspaceImportClosureUnresolvedError} from "./workspace-import-completion";
 import {refreshWorkspaceImportStatisticsV1} from "./workspace-import-statistics";
 
@@ -165,7 +165,7 @@ export async function ingestMentionsCsvJob(job: Job<IngestMentionsCsvJobData>) {
       sourceTimezone: legacySourceTimezone(existing.processing_metrics),
       entityLabel: job.data.entityLabel ?? null,
       stream: webStream,
-      tuning: { insertConcurrency: 1 },
+      tuning: workspaceCsvTuning,
       onProgress: async (progress) => {
         const pct = progress.record_count > 0 ? Math.min(90, 10 + Math.floor(progress.record_count / 5000)) : 10;
         await job.updateProgress(pct);
@@ -326,7 +326,7 @@ async function ingestWorkspaceAsyncImportJob(
       sourceTimezone: existing.capture_timezone,
       entityLabel: job.data.entityLabel ?? null,
       stream:second.stream,
-      tuning: { insertConcurrency: 1 },
+      tuning: workspaceCsvTuning,
       onProgress: async (progress,bytes) => {
         parsedBytes=bytes;
         const processedBytes=second.storedBytes?.()??bytes;

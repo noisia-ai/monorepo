@@ -170,7 +170,11 @@ async function inspectSentinels(client:pg.Client){
       'history_attempt_trigger',EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='trg_signal_semantic_resolution_item_attempts_append_only' AND NOT tgisinternal),
       'history_event_trigger',EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='trg_signal_semantic_resolution_run_events_append_only' AND NOT tgisinternal),
       'import_invalidation_trigger',EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='trg_semantic_review_projection_import' AND NOT tgisinternal),
-      'merge_invalidation_trigger',EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='trg_semantic_review_projection_canonical_merge' AND NOT tgisinternal)
+      'merge_invalidation_trigger',EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='mentions'::regclass
+        AND NOT tgisinternal AND tgenabled IN ('O','A') AND (
+          tgname='trg_semantic_review_projection_canonical_merge'
+          OR (tgname='mass_labeling_serving_text' AND tgfoid=to_regprocedure('refresh_import_mention_projections_v1()'))
+        ))
     ) AS checks,
     (SELECT count(*)::int FROM signal_workspace_data_plane_migration_ledger
       WHERE ordinal=82 AND migration_name=$1 AND checksum_sha256=$2 AND disposition='applied') ledger_count
