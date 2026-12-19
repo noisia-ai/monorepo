@@ -48,6 +48,15 @@ const sha = (bytes: Uint8Array | string) =>
 const invalid = (): never => {
   throw new Error("workspace_engine_mass_consolidation_invalid");
 };
+/** Whether an error of this stage is the contract refusing a paid answer, or its follow-up, and the code the run is
+ * stopped under when it is. The contract's own errors come without the engine's prefix and are given it, so the
+ * run says which one it was. Anything else (transport, storage, the ledger, the lease) is not a refusal. */
+export function massConsolidationFailureV1(error: unknown): { refusal: boolean; cause: string; code: string } {
+  const cause = error instanceof Error && /^[a-z][a-z0-9_]{0,119}$/u.test(error.message) ? error.message : "unrecognized";
+  const refusal = !(error instanceof WorkspaceInterpretationTransportErrorV1)
+    && /^(?:workspace_engine_)?mass_consolidation_(?:contract_invalid|response_capacity_exceeded|placement_repair_invalid|repair_invalid|repair_unavailable|invalid)$/u.test(cause);
+  return { refusal, cause, code: !refusal ? cause : cause.startsWith("workspace_engine_") ? cause : `workspace_engine_${cause}` };
+}
 
 /** This stage shares the active engine lease and its budget, while its request
  * seal and raw receipt identify the global summary protocol independently. */
@@ -257,7 +266,7 @@ export async function consolidateMassLabelingGroupsV1(args: {
   } catch (error) {
     if (!args.recovery_only) {
       try { placementRepair = await repairPlacements(); }
-      catch (failure) { refused(failure); throw failure; }
+      catch (failure) { throw refused(failure); }
       if (!placementRepair) throw refused(error);
       parsed = { output: placementRepair.applied.output, usage: placementRepair.applied.usage };
     } else {
@@ -338,10 +347,12 @@ export async function consolidateMassLabelingGroupsV1(args: {
   /** A paid answer that does not meet the contract stops the map, and it must say why. The run is told with a code
    * of its own, not as a worker that failed for no reason, and the log gets what the contract found: counts and the
    * contract's own field names, never a word of the answer. */
-  function refused(error: unknown): Error {
-    const cause = error instanceof Error && /^[a-z][a-z0-9_]{0,119}$/u.test(error.message) ? error.message : "unrecognized";
-    const code = /^workspace_engine_[a-z_]{1,100}$/u.test(cause) ? cause
-      : /^mass_consolidation_[a-z_]{1,80}$/u.test(cause) ? `workspace_engine_${cause}` : "workspace_engine_mass_consolidation_invalid";
+  function refused(error: unknown): unknown {
+    const failure = massConsolidationFailureV1(error);
+    // A send that did not arrive, storage that did not answer, a budget with no room: those are not the contract
+    // refusing an answer. They keep their own error and their own code, and are not written down as a refusal.
+    if (!failure.refusal) return error;
+    const { cause, code } = failure;
     let diagnosis: Record<string, unknown>;
     try { diagnosis = diagnoseMassLabelingConsolidationResponseV1(batch, raw); } catch { diagnosis = { diagnosis: "unavailable" }; }
     console.error(JSON.stringify({ event: "mass_consolidation_refused", execution_id: lease.execution_id, call_id: call.call_id,

@@ -176,7 +176,11 @@ const topicKeyPattern = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/u;
  * brand without a map. So a key outside the alphabet is rewritten inside it, always the same way: accents off, lower
  * case, anything else to an underscore, and a number at the end if that key is already taken. Keys that are already
  * well formed are never touched, and nothing else of the answer is. Two well-formed keys that are the same are
- * still a fault. The stored answer keeps its bytes; every reader of it applies this before the contract. */
+ * still a fault. The stored answer keeps its bytes; every reader of it applies this before the contract.
+ *
+ * This is version 1 of the rewriting, and what it gives is sealed in stored checkpoints: in the map's keys and in the
+ * record `workspace-mass-labeling-topic-key-rewrite-v1`. It must not change. Another way of rewriting is another
+ * function and another version of the record, and a reader picks the function by the version the checkpoint names. */
 export function canonicalMassLabelingTopicKeysV1<T>(value: T): T {
   if (!value || typeof value !== "object" || !Array.isArray((value as { topics?: unknown }).topics)) return value;
   const topics = (value as unknown as { topics: unknown[] }).topics;
@@ -514,7 +518,9 @@ function recoverNativeConsolidationV2(batch: MassLabelingConsolidationBatchV1, r
     configuration: batch.configuration, category_context: batch.category_context });
   if (digest(rebuilt) !== digest(batch) || !("category_lexicon_contract_version" in batch.configuration)) return fail();
   const envelope = parseMassLabelingConsolidationEnvelopeV1(raw);
-  const checked = catalog.safeParse(envelope.value);
+  // The operator's recovery reads the keys as every other reader does. An answer whose keys were all well formed,
+  // which is every answer recovered this way so far, is read exactly as before.
+  const checked = catalog.safeParse(canonicalMassLabelingTopicKeysV1(envelope.value));
   if (!checked.success) return fail();
   const output = checked.data;
   const original = structuredClone(output);

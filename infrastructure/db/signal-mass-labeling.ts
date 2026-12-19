@@ -114,7 +114,8 @@ export async function createMassLabelingMapV1(args: {
     ||operator.contract_version!=="workspace-mass-labeling-global-receipt-decision-v1"||!uuid.test(operator.decision_id)))fail("mass_labeling_consolidation_invalid");
   const placementRepair=consolidation.placement_repair;
   if(operator&&placementRepair)fail("mass_labeling_consolidation_invalid");
-  // What the checkpoint says about rewritten topic keys is what the stored answer gives, no more and no less.
+  // What the checkpoint says about rewritten topic keys is what the stored answer gives, no more and no less. One
+  // version of the rewriting exists; a record that names another version is not one this reader can check.
   if(!operator&&digest((consolidation as {topic_key_rewrites?:unknown}).topic_key_rewrites??null)!==digest(massLabelingTopicKeyRewriteRecordV1(consolidation.raw_response)))
     fail("mass_labeling_consolidation_invalid");
   let parsed=operator||placementRepair?null:parseMassLabelingConsolidationResponseV1(batch,consolidation.raw_response);
