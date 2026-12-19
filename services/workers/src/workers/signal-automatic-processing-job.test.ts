@@ -88,23 +88,38 @@ test("a pass hands the answers over to its map before it reads anything, keeps i
   const run = { id: RUN, lease_token: "lease", workspace_id: W, plan: { planner: "listening_v1", configuration_id: "44444444-4444-4444-8444-444444444444", map_id: MAP },
     receipt: { claims: 1 }, cap_micro_usd: 1_000_000, spent_micro_usd: 0, pages: 0 } as never;
   const GOES_ON = /listening_plan_invalid|after the hand-over/u;
-  const start = (carry: (args: Record<string, unknown>) => Promise<unknown>) => {
+  const start = (carry: (args: Record<string, unknown>) => Promise<unknown>, onRenew?: () => void) => {
     const sent: string[] = [];
     // What comes after the hand-over ends the test (the plan here is not a whole one): the source is not what is looked at.
-    const query = async (sql: string) => { sent.push(sql); if (sql.startsWith("UPDATE signal_listening_runs SET lease_until")) return { rows: [{}], rowCount: 1 }; throw new Error("after the hand-over"); };
+    const query = async (sql: string) => {
+      sent.push(sql);
+      if (!sql.startsWith("UPDATE signal_listening_runs SET lease_until")) throw new Error("after the hand-over");
+      onRenew?.();
+      return { rows: [{}], rowCount: 1 };
+    };
     const database = { query, connect: async () => ({ query, release() {} }) } as never;
     return { sent, done: processSignalListeningRunV1({ database, run, client: {} as never, store_raw: (async () => "") as never, max_in_flight: 1, page_size: 1,
       lease_renewal_ms: 5, carry: carry as never }) };
   };
   // Done: asked for this map and this pass, and while it lasted the pass said it was still at it.
   const asked: Array<Record<string, unknown>> = [];
-  const long = start(async args => { asked.push(args); await new Promise(resolve => setTimeout(resolve, 40)); return { status: "carried", answers_carried: 9 }; });
-  await assert.rejects(long.done, GOES_ON);
-  assert.deepEqual(asked.map(args => [args.workspace_id, args.map_id, args.during_run_id]), [[W, MAP, RUN]]);
-  const renewed = long.sent.filter(sql => sql.startsWith("UPDATE signal_listening_runs SET lease_until")).length;
-  assert.ok(renewed >= 2, "a hand-over that takes longer than the lease does not lose the pass to another worker");
-  const first = long.sent.findIndex(sql => !sql.startsWith("UPDATE signal_listening_runs SET lease_until"));
-  assert.ok(first === -1 || first >= 2, "and nothing else is read before it ends");
+  // Complete on lease writes, not on a race between a timer and a loaded CI runner.
+  let count = 0, release!: () => void;
+  const handover = new Promise<void>(resolve => { release = resolve; });
+  const timeout = setTimeout(release, 5000);
+  try {
+    const long = start(async args => {
+      asked.push(args);
+      await handover;
+      return { status: "carried", answers_carried: 9 };
+    }, () => { if (++count === 2) release(); });
+    await assert.rejects(long.done, GOES_ON);
+    assert.deepEqual(asked.map(args => [args.workspace_id, args.map_id, args.during_run_id]), [[W, MAP, RUN]]);
+    const renewed = long.sent.filter(sql => sql.startsWith("UPDATE signal_listening_runs SET lease_until")).length;
+    assert.ok(renewed >= 2, "a hand-over that takes longer than the lease does not lose the pass to another worker");
+    const first = long.sent.findIndex(sql => !sql.startsWith("UPDATE signal_listening_runs SET lease_until"));
+    assert.ok(first === -1 || first >= 2, "and nothing else is read before it ends");
+  } finally { clearTimeout(timeout); }
   // It could not be done now: the pass does not go on, and says it waits.
   for (const status of ["busy", "moved", "not_ready"]) {
     const waits = start(async () => ({ status, answers_carried: 0 }));
