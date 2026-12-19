@@ -1184,6 +1184,10 @@ export async function applySignalListeningPlacementsV1<R extends { placement: ob
 type RoundRow = { ordinal: number; root_id: string; input_digest: string; text: string; candidates: string[] | null };
 /** Question identity includes the wording and configuration. Reordering the
  * nearest centroids alone is not a new question. */
+export function pendingListeningTopicsV1(candidates: string[], ids: ReadonlyMap<string, number>, done?: ReadonlySet<number>) {
+  return [...new Set(candidates)].filter(key => ids.has(key) && !done?.has(ids.get(key)!));
+}
+
 export function changedListeningTopicsV1(current: ReadonlyMap<string, number>, previous: ReadonlyMap<string, number>) {
   return new Set([...current].filter(([key,id]) => previous.get(key) !== id).map(([key]) => key));
 }
@@ -1280,8 +1284,9 @@ export async function createSignalListeningRoundSourceV1(database: Database, run
           const inherited = [...(before ?? [])].flatMap(source => heirs.get(source) ?? []);
           // A placement is a decision on the answer of the chosen topic, so every topic offered must be answered on its own too.
           const plan = placements.get(row.root_id), placementId = plan ? placementIds.get(plan.question.question_digest) : undefined;
-          const pending = [...new Set([...(row.candidates ?? []).filter(key => changed.has(key)), ...inherited, ...(plan?.options ?? [])])]
-            .filter(topic_key => questions.has(topic_key) && ids.has(topic_key) && !done?.has(ids.get(topic_key)!));
+          // An unchanged question can enter this root's top K for the first time.
+          const pending = pendingListeningTopicsV1([...(row.candidates ?? []), ...inherited, ...(plan?.options ?? [])], ids, done)
+            .filter(key => questions.has(key));
           const choosing = pairs.filter(pair => before?.has(pair.left) && before.has(pair.right) && !done?.has(pair.question_id));
           const placed = plan && (placementId === undefined || !done?.has(placementId)) ? [plan.question] : [];
           if (!pending.length && !choosing.length && !placed.length) continue;
