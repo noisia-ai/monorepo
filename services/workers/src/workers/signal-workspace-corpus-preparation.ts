@@ -33,6 +33,12 @@ type Options = {
   page_size?: number;
 };
 
+/** Hysteresis avoids oscillation at the slow-page threshold. */
+export function nextPreparationLimit(current:number, elapsedMs:number, maximum:number){
+  const target=elapsedMs>1500?Math.floor(current/2):elapsedMs<750?current+Math.ceil(current/4):current;
+  return Math.max(1,Math.min(maximum,5000,target));
+}
+
 /** Only prepares sealed workspace text. No provider, study corpus, classification,
  * population promotion, or serving work is dispatched from this handler. */
 export async function signalWorkspaceCorpusPreparationJobV1(
@@ -51,7 +57,8 @@ export async function signalWorkspaceCorpusPreparationJobV1(
   let pages = 0;
   try {
     if (lease.phase === "snapshotting") lease = await store.snapshot({ database, lease });
-    let limit=options.page_size??5000;
+    const maximum=Math.max(1,Math.min(5000,Math.trunc(options.page_size??5000)));
+    let limit=maximum;
     while(!options.stores){
       const started=performance.now();
       const step=await advanceCorpusPreparationV1({database,lease,limit,prepare:prepareWorkspaceCorpusTextChunksV1});
@@ -59,7 +66,7 @@ export async function signalWorkspaceCorpusPreparationJobV1(
       pages++;
       await job.updateProgress({phase:"chunking",pages_completed_this_attempt:pages}).catch(()=>undefined);
       if(step.done)break;
-      if(performance.now()-started>1500)limit=Math.max(1,Math.floor(limit/2));
+      limit=nextPreparationLimit(limit,performance.now()-started,maximum);
     }
     while(options.stores) {
       const page = await store.readPage({ database, lease, limit: options.page_size });
