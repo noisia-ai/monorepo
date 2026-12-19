@@ -155,7 +155,7 @@ export async function completeWorkspaceImport(
   try {
     await queryWithin(client, "BEGIN", undefined, operationTimeout);
     begun = true;
-    await queryWithin(client, "SELECT set_config('statement_timeout',$1,true),set_config('lock_timeout',$2,true)",
+    await queryWithin(client, "SELECT set_config('statement_timeout',$1,true),set_config('lock_timeout',$2,true),set_config('work_mem','64MB',true),set_config('jit','off',true)",
       [`${statementTimeout}ms`, `${lockTimeout}ms`], operationTimeout);
     // Match the native function's batch advisory -> row order, including when
     // another completion/recovery is already operating on this same batch.

@@ -41,6 +41,6 @@ END $$;
 DROP TRIGGER mass_labeling_category_text ON mentions;
 DROP TRIGGER mass_labeling_serving_text ON mentions;
 DROP TRIGGER trg_semantic_review_projection_canonical_merge ON mentions;
-CREATE TRIGGER import_mention_projections AFTER UPDATE ON mentions
+CREATE TRIGGER mass_labeling_serving_text AFTER UPDATE ON mentions
  REFERENCING OLD TABLE AS prior_mentions NEW TABLE AS updated_mentions
  FOR EACH STATEMENT EXECUTE FUNCTION refresh_import_mention_projections_v1();

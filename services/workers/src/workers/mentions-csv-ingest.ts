@@ -356,7 +356,6 @@ async function ingestWorkspaceAsyncImportJob(
       throw new Error("Workspace import storage changed during ingestion.");
     }
     if(stored) await (await openConnector()).stream.cancel();
-  if(stats.record_count>=50000) await refreshWorkspaceImportStatisticsV1(pool,job.data.importBatchId);
     const closureStartedAt=performance.now();
     const completion = await completeWorkspaceImport(pool, {
       workspaceId: ingestion.workspaceId,

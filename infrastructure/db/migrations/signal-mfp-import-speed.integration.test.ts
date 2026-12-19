@@ -36,7 +36,6 @@ async function run(database:pg.Pool,job:Job,crash=false){
       if(crash&&progressRecords>=6000)process.kill(process.pid,"SIGKILL");
     }});
   assert.deepEqual(parsed.stats,{record_count:job.count,included_count:job.count*0.99,excluded_count:0,duplicate_count:job.count/100});
-  if(parsed.stats.record_count>=50000) await refreshWorkspaceImportStatisticsV1(worker,job.id);
   const end=performance.now();
   const receipt=await completeWorkspaceImport(worker,{...scope,workerJobId:job.job,fileHash:parsed.fileHash,
     verifiedHash:verified.fileHash,verifiedBytes:verified.sizeBytes,expectedBytes:Buffer.byteLength(content),
@@ -91,6 +90,11 @@ else test("Import throughput, trigger profile and duplicate-safe process restart
     const resumed=await run(database,restart);
     assert.ok(resumed.resumed>0);
     assert.equal((await setup.query("SELECT count(*)::int n FROM mentions WHERE source_file_id=$1",[restart.id])).rows[0].n,11880);
+    database.on("connect",client=>{ void client.query("SET track_functions='pl'"); });
+    const clients=await Promise.all([database.connect(),database.connect(),database.connect()]);
+    for(const client of clients){await client.query("SET track_functions='pl'");client.release();}
     await run(database,await prepare("large",100000));
+    await setup.query("SELECT pg_sleep(1.1)");
+    console.log("P5_FUNCTIONS",JSON.stringify((await setup.query("SELECT funcname,calls,total_time,self_time FROM pg_stat_user_functions ORDER BY self_time DESC LIMIT 12")).rows));
   }finally{setup.release();await cleanup();}
 });
