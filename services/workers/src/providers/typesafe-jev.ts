@@ -120,7 +120,22 @@ import {createJevPacedClientV1,createJevTokenEstimatorV1} from "./jev-paced-clie
 /** Only retry explicit throttles. Ambiguous transports must be reconciled,
  * and even a malformed 200 needs the original body for usage settlement. */
 export function createMassPacedProviderV1(api_key:string,limiter:JevAccountRateLimiter,maxTokens:number,transport=fetch):JevProviderV1 {
-  const estimator=createJevTokenEstimatorV1({max_tokens:maxTokens,initial_tokens_per_byte:1});
+  const history=createJevTokenEstimatorV1({max_tokens:maxTokens,initial_tokens_per_byte:1});
+  // The account already holds back 10%. After warmup use the highest
+  // observed ratio in the rolling window, rounded up, plus framing bytes.
+  // Keep the initial conservative reservation while learning.
+  let observations=0;
+  const estimator={
+    ratio:history.ratio,
+    learn(bytes:number,tokens:number){
+      history.learn(bytes,tokens);
+      if(bytes>0&&tokens>0)observations++;
+    },
+    estimate(bytes:number){
+      return observations<16 ? history.estimate(bytes) :
+        Math.min(maxTokens,Math.ceil(bytes*history.ratio())+2);
+    },
+  };
   return { max_concurrency:64, async evaluate(request,options){
     let started=false,body:string|undefined;
     const client=createJevPacedClientV1({api_key,limiter,estimator,max_input_tokens_per_request:maxTokens,

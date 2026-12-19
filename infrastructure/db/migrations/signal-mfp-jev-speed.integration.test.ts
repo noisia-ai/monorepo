@@ -121,6 +121,7 @@ async function execute(s:Scenario,kill=false){
       };
     }
     const simulate=async(request:JevRequestV1)=>{
+      if(!fast&&s.limited)await limiter.acquire(2900);
       await Promise.all([sleep(60),db.query("INSERT INTO sends VALUES(md5($1))",[JSON.stringify(request)])]);
       return response(request);
     };
@@ -166,7 +167,7 @@ async function measure(count:number,fast:boolean,limited:boolean,kill=false){
 }
 if(process.env.JEV_KILL_CASE){
   execute(JSON.parse(process.env.JEV_KILL_CASE),true).catch(error=>{console.error(error);process.exitCode=1;});
-}else test("JEV page throughput and crash recovery on PostgreSQL 17",{skip:process.env.NOISIA_MFP_PG_CI!=="true",timeout:6000000},async()=>{
+}else test("JEV page throughput and crash recovery on PostgreSQL 17",{skip:process.env.NOISIA_MFP_PG_CI!=="true",timeout:8000000},async()=>{
   await measure(1000,true,false,true);
   const open=await measure(5000,true,false);
   const old=await measure(5000,false,true);
