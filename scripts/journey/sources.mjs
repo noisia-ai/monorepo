@@ -121,14 +121,14 @@ export async function sources(team, db, scope, base, run) {
   const reused=(await db.query("SELECT remote_id FROM study_agent_sessions WHERE workspace_id=$1 AND feature='connectors'",[scope.workspace])).rows;
   assert.deepEqual(reused,[{remote_id:claimed.remote_id}]);
   await visit(base + "/sources/searches", "Searches", "03-searches");
-  for (const label of ["Primary brand", "Rival " + run, "Retail"])
+  for (const label of ["Demo "+run, "Rival " + run, "Retail"])
     await main.getByText(label).first().waitFor();
   assert.doesNotMatch(await main.innerText(),/\bVersion 1\b|0 collecting|0 waiting for files|\bspaces?\b/iu);
   await team.snap("03-searches-ready");
   const path = base + "/sources/imports";
   await visit(path, "Imports", "03-plan");
   await press(button("Continue to upload"));
-  await button("Import").last().waitFor();
+  await main.getByText("Rival "+run,{exact:true}).first().waitFor();
   const day = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
   // Manual setup responds before the optional plan transaction commits.
   await until(async () => (await connector.connectorStatus(db, scope)).slots.length === 3,
@@ -165,6 +165,11 @@ export async function sources(team, db, scope, base, run) {
 }
 
 async function upload({page,press,ready,button},path,day,run,prefix){
+  const slot=page.locator("summary").filter({hasText:"Rival "+run}).last();
+  if(page.viewportSize().width===390){
+    await slot.waitFor();
+    if(!await slot.evaluate(el=>el.parentElement.open))await press(slot);
+  }
   await press(button("Import").last());
   const dialog = page.getByRole("dialog");
   await dialog.getByText("Import into Rival " + run).waitFor();

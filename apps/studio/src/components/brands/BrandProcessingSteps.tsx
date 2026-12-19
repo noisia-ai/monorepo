@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import { useDesktopWidth } from "../ui/useUiIndexSelection";
+import { UiSelectField } from "../ui/primitives/inputs";
+import { WorkspaceCorpusReadinessPanel } from "../admin/WorkspaceCorpusReadinessPanel";
 import { UiTabs } from "../ui/UiTabs";
 import { UiTable } from "../ui/UiTable";
 import { UiButton } from "../ui/UiButton";
@@ -26,8 +29,8 @@ import { WorkspaceAnalysisControls } from "./WorkspaceAnalysisControls";
 const panels=["overview","prepare","map","classify","listen","configure","details"] as const;
 type Panel=typeof panels[number];
 
-export function BrandProcessingSteps({ overview,preparation,details,brandId, workspaceId, catalogVersion, signalHref, onAccessDenied, onCatalogAvailable, onAssociationsAvailable }: {
-  overview?:ReactNode; preparation?:ReactNode; details?:ReactNode;
+export function BrandProcessingSteps({ overview,details,brandId, workspaceId, catalogVersion, signalHref, onAccessDenied, onCatalogAvailable, onAssociationsAvailable }: {
+  overview?:boolean; details?:ReactNode;
   brandId: string; workspaceId: string;
   /** The version of the brand's catalog of topics the analysis is asked for. */
   catalogVersion: string; signalHref: string;
@@ -36,6 +39,7 @@ export function BrandProcessingSteps({ overview,preparation,details,brandId, wor
   onAssociationsAvailable?: (receipt: string) => unknown;
 }) {
   const t = useTranslations("AdminWorkspace.topics");
+  const desktop=useDesktopWidth();
   const [panel,setPanel]=useState<Panel>("overview");
   const [opened,setOpened]=useState<Panel[]>([]);
   const show=(id:Panel)=>{setOpened(visited=>visited.includes(id)?visited:[...visited,id]);setPanel(id);};
@@ -47,13 +51,19 @@ export function BrandProcessingSteps({ overview,preparation,details,brandId, wor
   if (denied) return <UiNotice tone="error">{t("requestErrors.forbidden")}</UiNotice>;
   const divided=Boolean(overview);
   return <UiStack>
-    {divided ? <UiTabs label={t("clock.title")} value={panel} onChange={show}
-      items={panels.map(id=>({id,label:t(`clock.tabs.${id}`),panelId:"processing-"+id}))} /> : null}
-    <div role={divided?"tabpanel":undefined} id={"processing-"+panel}>
+    {divided ? desktop ? <UiTabs label={t("clock.title")} value={panel} onChange={show}
+      items={panels.map(id=>({id,label:t(`clock.tabs.${id}`),panelId:"processing-"+id}))} />
+      : <UiSelectField label={t("clock.title")} value={panel} onChange={id=>show(id as Panel)}
+        options={panels.map(value=>({value,label:t(`clock.tabs.${value}`)}))}/> : null}
+    {divided && desktop ? panels.filter(id=>id!==panel).map(id=>
+      <div key={id} role="tabpanel" hidden id={"processing-"+id} aria-label={t(`clock.tabs.${id}`)}/>) : null}
+    <div role={divided && desktop?"tabpanel":undefined} aria-label={divided && desktop?t(`clock.tabs.${panel}`):undefined} id={"processing-"+panel}>
     <UiStack>
-    {panel==="overview" ? <><PipelineClock key={workspaceId} workspaceId={workspaceId} open={divided?show:undefined} />
-      {overview}</> : null}
-    {opened.includes("prepare")?<div hidden={panel!=="prepare"}>{preparation}</div>:null}
+    {panel==="overview" || panel==="classify" ? <PipelineClock key={workspaceId} workspaceId={workspaceId}
+      classify={panel==="classify"} open={divided && panel==="overview"?show:undefined} /> : null}
+    {divided ? <div hidden={panel!=="overview" && panel!=="prepare"}>
+      <WorkspaceCorpusReadinessPanel singleRefresh initial={null} workspaceId={workspaceId} showProcessingControls={panel==="prepare"} />
+    </div> : null}
     {panel==="details"?details:null}
     <div hidden={divided && panel!=="configure"}>
     <LabelingStudySettings inactive={divided && panel!=="configure"} workspaceId={workspaceId} onAccessDenied={deny}
@@ -76,10 +86,10 @@ type Step = {
   stage:"import"|"preparation"|"vectors"|"map"|"extension"|"classification"|"listening"|"map_review"|"study";
   provider_stop?:"provider_balance"|"provider_access"|null;
   status:"queued"|"running"|"completed"|"stopped";
-  items:number;total:number|null;rate:number|null;remaining:number|null;
+  items:number|null;trial?:"testing"|"passed"|"failed"|null;total:number|null;rate:number|null;remaining:number|null;
   cause:"provider"|"database"|"storage"|"waiting"|null;
 };
-export function PipelineClock({workspaceId,open}:{workspaceId:string;open?:(panel:Panel)=>void}){
+export function PipelineClock({workspaceId,open,classify}:{workspaceId:string;classify?:boolean;open?:(panel:Panel)=>void}){
   const [rows,setRows]=useState<Step[]>([]);
   const t=useTranslations("AdminWorkspace.topics.clock");
   const [pause,setPause]=useState<{stage:Step["stage"];code:"policy"|"quote"|"ceiling"|"failed"|"expired"|"changed"|"attempts_exhausted"|"clock_missing"|"provider_balance"|"provider_access"}|null>(null);
@@ -115,15 +125,8 @@ export function PipelineClock({workspaceId,open}:{workspaceId:string;open?:(pane
     };
     void refresh();
     return ()=>{controller.abort();clearTimeout(next);};
-  },[url,revision]);
-  return <UiStack>
-    {pause?<UiNotice tone="error">
-      {t(`pause.${pause.code}`,{stage:t(pause.stage)})}
-      {["policy","quote","ceiling","expired","attempts_exhausted"].includes(pause.code) ? <UiButton disabled={pending} onClick={()=>void resume()}>{t("pause.resume")}</UiButton> : null}
-      {failed?t("pause.error"):null}
-    </UiNotice>:null}
-    <ProcessingTimeline rows={rows} open={open} />
-  </UiStack>;
+  },[workspaceId]);
+  return <ProcessingTimeline rows={classify?rows.filter(row=>row.stage==="classification"):rows} open={open} />;
 }
 
 export function ProcessingTimeline({rows,open}:{rows:Step[];open?:(panel:Panel)=>void}){
@@ -134,27 +137,33 @@ export function ProcessingTimeline({rows,open}:{rows:Step[];open?:(panel:Panel)=
   const time=(s:number)=>new Date(Date.now()+1000*s).toLocaleTimeString(locale,{hour:"2-digit",minute:"2-digit"});
   const path=["import","preparation","vectors","map","classification","listening","study"] as const;
   const action={import:"prepare",preparation:"prepare",vectors:"prepare",map:"map",extension:"classify",classification:"classify",
-    listening:"listen",map_review:"listen",study:"details"} as const;
-  const current=rows.find(r=>r.status==="running") ?? rows.find(r=>r.status==="queued")
-    ?? rows.find(r=>r.status==="stopped") ?? rows[rows.length-1]!;
-  const next=current.stage==="extension"?"classification":current.stage==="map_review"?undefined:path[path.indexOf(current.stage)+1];
+    listening:"listen",study:"details"} as const;
+  const current=rows.find(r=>r.status==="stopped") ?? rows.find(r=>r.status==="running")
+    ?? rows.find(r=>r.status==="queued") ?? rows[rows.length-1]!;
+  const next=current.stage==="extension"?"classification":path[path.indexOf(current.stage)+1];
+  const stopped=current.status==="stopped";
+  const target=current.status==="completed" && next?next:current.stage;
+  const trial=rows.find(r=>r.stage==="classification")?.trial;
+  const progress=(row:Step)=>{
+    if(row.items==null || (row.status==="stopped" && (row.total==null || row.items>=row.total)))return "—";
+    return number.format(row.items)+(row.total!=null?" / "+number.format(row.total):"");
+  };
   return <UiSheet><UiSection title={t("title")}>
     <UiStack>
-      <UiNotice tone={current.status==="stopped"?"warning":"info"}>
-        {t(current.stage)} · {t(current.status)}
-        {current.remaining!=null?" · "+t("end")+" "+time(current.remaining):null}
-        {next && current.status!=="stopped"?" · "+t("next",{stage:t(next)}):null}
+      <UiNotice tone={stopped?"error":"info"}>
+        {stopped?t("interrupted",{stage:t(current.stage)}):t(current.stage)+" · "+t(current.status)}
+        {current.status==="running" && current.remaining!=null?" · "+t("end")+" "+time(current.remaining):null}
+        {open ? <UiButton variant="primary" onClick={()=>open(action[target])}>
+          {t(stopped?"review":current.status==="completed" && next?"next":"open",{stage:t(target)})}
+        </UiButton> : null}
       </UiNotice>
-      {rows.filter(r=>r.status==="stopped").map(row=><UiNotice key={row.stage} tone="error">
-        {t(row.provider_stop?`pause.${row.provider_stop}`:"interrupted",{stage:t(row.stage)})}
-        {open && !row.provider_stop?<UiButton onClick={()=>open(action[row.stage])}>{t("review",{stage:t(row.stage)})}</UiButton>:null}
-      </UiNotice>)}
+      {trial?<UiNotice>{t(`trial.${trial}`)}</UiNotice>:null}
       <UiTable label={t("title")} columns={[{label:t("stage")},{label:t("state"),summary:true},
         {label:t("progress"),numeric:true},{label:t("rate"),numeric:true},{label:t("end")}]}
         rows={rows.map(row=>({key:row.stage,cells:[t(row.stage),
-          row.cause?t(row.status)+" · "+t("late",{cause:t(row.cause)}):t(row.status),
-          row.total!=null?number.format(row.items)+" / "+number.format(row.total):number.format(row.items),
-          row.rate==null?"—":number.format(row.rate),row.remaining==null?"—":time(row.remaining)]}))}/>
+          row.cause && row.status==="running"?t(row.status)+" · "+t(`delay.${row.cause}`):t(row.status),
+          progress(row),row.status!=="running" || row.rate==null?"—":number.format(row.rate),
+          row.status!=="running" || row.remaining==null?"—":time(row.remaining)]}))}/>
     </UiStack>
   </UiSection></UiSheet>;
 }

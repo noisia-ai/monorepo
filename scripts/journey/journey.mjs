@@ -196,12 +196,26 @@ export async function journey(db, browser, origin, width, dir, output) {
 async function processingReview(team,width,log){
   const {main,press,page,snap}=team;
   const tabs=main.getByRole("tablist",{name:"Processing times",exact:true});
-  await tabs.waitFor({timeout:15000});
+  const select=main.getByRole("combobox",{name:"Processing times",exact:true});
+  const choose=async name=>{
+    if(width===390){
+      await press(select);
+      await press(page.getByRole("option",{name,exact:true}));
+      await page.getByRole("listbox").waitFor({state:"hidden"});
+    }else{
+      const tab=tabs.getByRole("tab",{name,exact:true});
+      await press(tab);
+      await page.locator("#"+await tab.getAttribute("aria-controls")).waitFor();
+    }
+  };
+  await (width===390?select:tabs).waitFor({timeout:15000});
   await main.getByRole("table",{name:"Processing times"}).waitFor();
   const height=await main.evaluate(node=>node.scrollHeight);
   log("PROCESSING_HEIGHT "+height);
   assert.ok(width===390 || height<=3000);
   const check=async name=>{
+    if(width===1440)assert.ok(await tabs.getByRole("tab").evaluateAll(nodes=>
+      nodes.length===7 && nodes.every(node=>document.getElementById(node.getAttribute("aria-controls")))));
     assert.deepEqual(await tabs.getByRole("tab").evaluateAll(nodes => nodes.flatMap(node => {
       const range=document.createRange();
       range.selectNodeContents(node);
@@ -213,9 +227,7 @@ async function processingReview(team,width,log){
   };
   await check("initial");
   for(const name of ["Settings","Listen","Classify","Map","Prepare","Progress"]){
-    const tab=tabs.getByRole("tab",{name,exact:true});
-    await press(tab);
-    await page.waitForFunction(id=>Boolean(document.getElementById(id)),await tab.getAttribute("aria-controls"));
+    await choose(name);
     await check(name);
   }
   // Keep the real route check above. Rehearse wide counts and a full timeline
@@ -251,7 +263,8 @@ async function processingReview(team,width,log){
     const review=main.getByRole("alert").getByRole("button");
     await press(review);
     await page.locator("#processing-details").waitFor();
-    assert.equal(await tabs.getByRole("tab",{name:"Details",exact:true}).getAttribute("aria-selected"),"true");
+    if(width===390)assert.match(await select.innerText(),/Details/);
+    else assert.equal(await tabs.getByRole("tab",{name:"Details",exact:true}).getAttribute("aria-selected"),"true");
     await check("details");
     blocked=true;
     await press(tabs.getByRole("tab",{name:"Progress",exact:true}));
@@ -260,4 +273,20 @@ async function processingReview(team,width,log){
     assert.equal(await resume.count(),0);
     await check("map-review");
   } finally { await page.unroute(timing,scaled); }
+  const running=async route=>route.fulfill({json:{steps:[
+    {stage:"map",status:"stopped",items:89081,total:89081,rate:2382,remaining:30},
+    {stage:"listening",status:"queued",items:0,total:null},
+    {stage:"classification",status:"running",items:1240,total:89081,rate:248,remaining:355,trial:"passed"}
+  ]}});
+  await page.route(timing,running);
+  try{
+    await page.reload({waitUntil:"domcontentloaded"});
+    await main.getByText("1,240 / 89,081",{exact:true}).waitFor();
+    assert.doesNotMatch(await main.innerText(),/89,081 \/ 89,081|2,382/);
+    await main.getByRole("button",{name:"Review Topic map",exact:true}).waitFor();
+    await check("stopped");
+    await choose("Classify");
+    await main.getByText(/Initial test of up to 1,000 mentions passed/).waitFor();
+    await check("rate");
+  } finally { await page.unroute(timing,running); }
 }

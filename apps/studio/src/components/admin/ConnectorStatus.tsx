@@ -1,4 +1,5 @@
 "use client";
+import { isPrimaryBrandSlot } from "@/lib/data-os/workspace-acquisition-slot-view";
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {UiMessage} from "../ui/UiFeedback";
@@ -88,7 +89,7 @@ export function ConnectorStatus({workspace,brandName,children}:{workspace:string
       {notice?<UiNotice tone={notice==="error"?"error":"success"}>{t(notice)}</UiNotice>:null}
       {prepared ? <UiNotice tone="success">{t("planReady")}</UiNotice> : null}
       {slots===null?<UiSkeleton/>:!slots.length?<UiNotice>{t("pending")}</UiNotice>:null}
-      <UiStack>{slots?.map(s=><UiDisclosure key={s.id} title={((s.slot_key??s.id)==="primary-brand" && brandName ? brandName : s.label)+" · "+t("state."+s.status)}>
+      <UiStack>{slots?.map(s=><UiDisclosure key={s.id} title={(isPrimaryBrandSlot(s.slot_key??s.id) && brandName ? brandName : s.label)+" · "+t("state."+s.status)}>
         {details(s)}
       </UiDisclosure>)}</UiStack>
     </UiSection>

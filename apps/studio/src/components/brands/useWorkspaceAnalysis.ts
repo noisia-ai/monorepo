@@ -20,14 +20,14 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
   const [error, setError] = useState<string | null>(null);
   const version = useRef(catalogVersion); version.current = catalogVersion;
   const [verifiedVersion, setVerifiedVersion] = useState<string | null>(data ? catalogVersion : null);
-  const epoch = useRef(0), rejectedKey = useRef<string | null>(null);
+  const epoch = useRef(0);
   const reader = useRef<AbortController | null>(null), writer = useRef<AbortController | null>(null);
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/topics/analysis`;
 
   const forget = useCallback(() => {
     const old = pendingRef.current;
     if (old) try { sessionStorage.removeItem(workspaceAnalysisStorageKey(old.workspace_id, old.request_scope)); } catch { /* Read-only state remains available. */ }
-    pendingRef.current = null; setPending(null); setAcceptedKey(null); setCheckedKey(null); rejectedKey.current = null;
+    pendingRef.current = null; setPending(null); setAcceptedKey(null); setCheckedKey(null);
   }, []);
   const revoke = useCallback(() => {
     epoch.current++; reader.current?.abort(); writer.current?.abort();
@@ -45,8 +45,8 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
     current.current = next; setSnapshot(next); setVerifiedVersion(expectedVersion);
     if (confirmedKey && confirmedKey === pendingRef.current?.key && next.decisions.recovery?.key === confirmedKey) {
       setCheckedKey(confirmedKey);
-      const { confirmed, recorded } = next.decisions.recovery;
-      if (confirmed || !recorded && rejectedKey.current === confirmedKey) forget();
+      const { confirmed } = next.decisions.recovery;
+      if (confirmed) forget();
     }
     if (!pendingRef.current) {
       try {
@@ -56,7 +56,7 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
       } catch { /* Never create a replacement request when storage cannot be read. */ }
     }
   }, [forget, workspaceId]);
-  const read = useCallback(async () => {
+  const read = useCallback(async (rejection?:string) => {
     reader.current?.abort(); const controller = new AbortController(); reader.current = controller;
     const ticket = epoch.current, expectedVersion = version.current;
     const request = pendingRef.current?.workspace_id === workspaceId ? pendingRef.current : null;
@@ -69,7 +69,7 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
       if (!response.ok) throw new Error("load");
       const value: unknown = await response.json();
       if (controller.signal.aborted || ticket !== epoch.current || expectedVersion !== version.current) return;
-      accept(value, expectedVersion, request?.key); setError(null);
+      accept(value, expectedVersion, request?.key); setError(rejection ?? null);
     } catch { if (!controller.signal.aborted && ticket === epoch.current) setError("load"); }
     finally { if (reader.current === controller) { reader.current = null; setReading(false); } }
   }, [accept, endpoint, revoke, workspaceId]);
@@ -77,7 +77,7 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
   useEffect(() => {
     const lifecycleEpoch = epoch;
     epoch.current++; reader.current?.abort(); writer.current?.abort(); reader.current = null; writer.current = null;
-    pendingRef.current = null; setPending(null); setAcceptedKey(null); setCheckedKey(null); rejectedKey.current = null;
+    pendingRef.current = null; setPending(null); setAcceptedKey(null); setCheckedKey(null);
     current.current = null; setSnapshot(null); setVerifiedVersion(null); setSubmitting(false); setError(null);
     return () => { lifecycleEpoch.current++; reader.current?.abort(); writer.current?.abort(); };
   }, [workspaceId]);
@@ -123,9 +123,10 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
     if (!parseScreenPending(request, workspaceId, status.request_scope)) { setError("request"); return; }
     try { sessionStorage.setItem(workspaceAnalysisStorageKey(workspaceId, status.request_scope), JSON.stringify(request)); }
     catch { setError("storage"); return; }
-    pendingRef.current = request; setPending(request); setCheckedKey(null); rejectedKey.current = null;
+    pendingRef.current = request; setPending(request); setCheckedKey(null);
     const controller = new AbortController(); writer.current = controller;
     const ticket = epoch.current, expectedVersion = version.current;
+    let rejection:string|undefined;
     setSubmitting(true); setError(null);
     try {
       const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": request.key },
@@ -135,17 +136,18 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
       const value: unknown = await response.json().catch(() => null);
       if (controller.signal.aborted || ticket !== epoch.current) return;
       if (!response.ok) {
-        if (response.status < 500) rejectedKey.current = request.key;
-        setError(response.status >= 500 ? "request" : value && typeof value === "object" && "error" in value && typeof value.error === "string" ? value.error : "request");
+        rejection=analysisRejection(response.status,value);
+        if(rejection) forget();
+        setError(rejection ?? "request");
       } else if(response.status===202 && request.body.action==="start" && value && typeof value==="object" && "accepted" in value && value.accepted===true){
         setAcceptedKey(request.key);
       } else if (expectedVersion === version.current) { accept(value, expectedVersion, request.key); }
     } catch { if (!controller.signal.aborted && ticket === epoch.current) setError("request"); }
     finally {
       if (writer.current === controller) { writer.current = null; setSubmitting(false); }
-      if (!controller.signal.aborted && ticket === epoch.current) void read();
+      if (!controller.signal.aborted && ticket === epoch.current) void read(rejection);
     }
-  }, [accept, disabled, endpoint, error, read, revoke, verifiedVersion, workspaceId]);
+  }, [accept, disabled, endpoint, error, forget, read, revoke, verifiedVersion, workspaceId]);
 
   const confirmed = pending && checkedKey === pending.key;
   const retryRun = pending && (pending.body.action === "retry_incremental_delivery" || pending.body.action === "retry_numeric" || isWorkspaceAdmissionAction(pending.body) || isWorkspaceIncrementalEditorialAction(pending.body)) ? null : confirmed ? data?.request_run ?? null : !pending ? data?.latest_run ?? null : null;
@@ -206,4 +208,11 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
   return { data, pending, accepted: pending?.key===acceptedKey, reading, submitting, error, canStart, canRetry, canRetryProgress, canRetryNumeric, canRetryDelivery, canReplay,
     canAuthorizeAdmission, canRevokeAdmission, submitAdmission, canSubmitIncremental, canRevokeIncremental, submitIncremental,
     read, start, retry, retryProgress, retryNumeric, retryDelivery, replay, verified: verifiedVersion === catalogVersion };
+}
+
+/** Only an uncertain delivery keeps the original request for replay. */
+export function analysisRejection(status:number, body:unknown) {
+  if(body && typeof body==="object" && "error" in body && typeof body.error==="string" && body.error.trim())
+    return body.error;
+  return status<500 && status!==408?"workspace_analysis_request_rejected":undefined;
 }

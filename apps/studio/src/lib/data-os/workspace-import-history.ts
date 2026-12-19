@@ -1,5 +1,6 @@
 import { pool } from "@/lib/db";
-import { RESOLVED_IMPORT_SQL, listWorkspaceImportsV1, WorkspaceAsyncImportError } from "./workspace-async-import";
+import { RESOLVED_IMPORT_SQL } from "@noisia/db/signal-import-replacement";
+import { listWorkspaceImportsV1, WorkspaceAsyncImportError } from "./workspace-async-import";
 
 export type WorkspaceImportHistoryCountersV1 = {
   attempt_count: number; completed_count: number; failed_count: number; already_imported_count: number;
