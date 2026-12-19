@@ -257,7 +257,11 @@ export function workspaceAnalysisCanReplay(status: WorkspaceAnalysisStatus, requ
 export function workspaceAnalysisUsesGovernedBudget(status: WorkspaceAnalysisStatus | null | undefined) {
   return status?.governed_enabled ?? status?.discovery_enabled ?? false;
 }
-export function workspaceAnalysisErrorKey(code: string) {
+export function workspaceAnalysisErrorKey(code: string, cause?: string | null) {
+  // The run stopped as "the worker failed", and its summary says which failure it was: the one answer that makes the
+  // map came back with a fault the engine could not mend. The answer is kept, and Resume reads it again.
+  if (code === "workspace_engine_worker_failed" && (cause === "mass_consolidation_contract_invalid"
+    || cause === "mass_consolidation_response_capacity_exceeded")) return "mapContract";
   if (code === "workspace_analysis_category_required") return "categoryRequired";
   if (["workspace_incremental_editorial_source_changed", "workspace_incremental_editorial_source_stale",
     "workspace_incremental_editorial_preparation_source_changed", "workspace_incremental_editorial_preparation_source_stale"].includes(code)) return "changed";
