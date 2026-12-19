@@ -161,6 +161,15 @@ async function benchmark(roots:number) {
   const keys = [...first.records,...next.records].map(row=>row.subject_id);
   assert.equal(new Set(keys).size,100);
   assert.deepEqual(keys,[...keys].sort().reverse());
-  await pool.query("UPDATE signal_retention_policies SET effective_from=effective_from WHERE workspace_id=$1",[f.workspace]);
+  // An activated policy is immutable. Retiring it is a real, permitted transition.
+  assert.equal(summary.eligibility.rights_eligible_roots,roots);
+  const retired = await pool.query(`UPDATE signal_retention_policies
+    SET status='retired',effective_to=clock_timestamp(),updated_at=clock_timestamp()
+    WHERE workspace_id=$1 AND status='active'`,[f.workspace]);
+  assert.equal(retired.rowCount,1);
   assert.equal((await pool.query("SELECT revision>built_revision AS stale FROM public.signal_registry_facets WHERE workspace_id=$1",[f.workspace])).rows[0].stale,true);
+  const after = await loadWorkspaceCorpusReadinessForActorV1({workspaceId:f.workspace, actorUserId:f.actor});
+  assert.equal(after.eligibility.rights_eligible_roots,0);
+  assert.equal(after.eligibility.rights_blocked_roots,roots);
+  console.log("REGISTRY_RETIRED",after.eligibility.rights_blocked_roots);
 }
