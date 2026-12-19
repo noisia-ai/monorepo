@@ -21,7 +21,8 @@ test("P4 | first dispatch, snapshot and chunking",{
       CREATE TEMP TABLE signal_corpus_preparation_runs(LIKE public.signal_corpus_preparation_runs INCLUDING ALL);
       CREATE TEMP TABLE signal_corpus_preparation_items(LIKE public.signal_corpus_preparation_items INCLUDING ALL);
       CREATE TEMP TABLE signal_corpus_text_assets(LIKE public.signal_corpus_text_assets INCLUDING ALL);
-      CREATE TEMP TABLE import_batches(id uuid,workspace_id uuid,created_at timestamptz,status text,imported_by_user_id uuid);
+      CREATE TEMP TABLE import_batches(id uuid,workspace_id uuid,created_at timestamptz,status text,imported_by_user_id uuid,
+        processing_started_at timestamptz,updated_at timestamptz,completed_at timestamptz);
       CREATE TEMP TABLE users(id uuid,status text,user_type text,primary_role text,organization_id uuid);
       CREATE TEMP TABLE signal_workspaces(id uuid,status text,organization_id uuid,brand_id uuid);
       CREATE TEMP TABLE brands(id uuid,status text,organization_id uuid);
@@ -31,13 +32,26 @@ test("P4 | first dispatch, snapshot and chunking",{
       INSERT INTO brands(id,status,organization_id) VALUES('${workspace}','active','${workspace}');
       INSERT INTO signal_workspaces(id,status,organization_id,brand_id) VALUES('${workspace}','active','${workspace}','${workspace}');
       INSERT INTO users(id,status,user_type,primary_role,organization_id) VALUES('${actor}','active','noisia_internal','analyst','${workspace}');
-      INSERT INTO import_batches VALUES(gen_random_uuid(),'${workspace}',now(),'completed','${actor}');
+      INSERT INTO import_batches VALUES(gen_random_uuid(),'${workspace}',now()-interval '4 months','completed','${actor}',NULL,now(),now()-interval '4 months');
       INSERT INTO signal_corpus_preparation_input_state(workspace_id) VALUES('${workspace}');`);
     assert.equal((await database.query("SELECT 'brands'::regclass='pg_temp.brands'::regclass AS isolated")).rows[0].isolated,true);
     const clock=performance.now();
     assert.equal(await store.scheduleSignalWorkspaceCorpusPreparationV1({database}),0);
     await new Promise(resolve=>setTimeout(resolve,3200));
-    assert.equal(await store.scheduleSignalWorkspaceCorpusPreparationV1({database}),1);
+    for(let tick=0;tick<3;tick++){
+      assert.equal(await store.scheduleSignalWorkspaceCorpusPreparationV1({database}),0,"old completed inputs stay dormant even when updated");
+    }
+    assert.equal((await database.query("SELECT count(*) FROM signal_corpus_preparation_runs")).rows[0].count,"0");
+    await database.query("UPDATE import_batches SET completed_at=now()");
+    const stuck=randomUUID();
+    await database.query(`INSERT INTO import_batches VALUES($1,$2,now()-interval '2 hours','processing',$3,
+      now()-interval '1 hour',now())`,[stuck,workspace,randomUUID()]);
+    assert.equal(await store.scheduleSignalWorkspaceCorpusPreparationV1({database}),0,"recent progress coalesces the import");
+    await database.query("UPDATE import_batches SET updated_at=now()-interval '31 minutes' WHERE id=$1",[stuck]);
+    assert.equal(await store.scheduleSignalWorkspaceCorpusPreparationV1({database}),1,"stuck load cannot block completed inputs");
+    assert.equal(await store.scheduleSignalWorkspaceCorpusPreparationV1({database}),0,"only one active preparation");
+    assert.equal((await database.query("SELECT status FROM import_batches WHERE id=$1",[stuck])).rows[0].status,"processing");
+    assert.equal((await database.query("SELECT actor_user_id FROM signal_corpus_preparation_runs")).rows[0].actor_user_id,actor);
     const run=(await database.query("SELECT id,status FROM signal_corpus_preparation_runs")).rows[0];
     assert.equal(run.status,"queued");
     const queued=Math.round(performance.now()-clock);
