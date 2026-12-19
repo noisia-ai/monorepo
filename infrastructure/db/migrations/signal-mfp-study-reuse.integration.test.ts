@@ -52,11 +52,13 @@ test("100k classified roots finish from listening answers without a second run",
     await query(`INSERT INTO mentions(id,workspace_id,published_at) SELECT root_id,workspace_id,now() FROM signal_mass_labeling_items;
       INSERT INTO signal_mass_labeling_root_segments(map_id,root_id,hashtag_only) SELECT map_id,root_id,false FROM signal_mass_labeling_items;
       INSERT INTO signal_mass_labeling_category_matches(workspace_id,root_id,policy_revision,matched) SELECT workspace_id,root_id,1,true FROM signal_mass_labeling_items`);
-    await query(`INSERT INTO signal_listening_answers(question_id,root_id,workspace_id,input_sha,choice,probability)
+    // v3.9 reads the probability of the selected direction, not the binary score.
+    await query(`INSERT INTO signal_listening_answers(question_id,root_id,workspace_id,input_sha,choice,probability,probabilities)
       SELECT q.id,root_id,workspace_id,decode(substr(input_digest,8),'hex'),
         CASE WHEN q.id=$1 THEN $6 WHEN q.id=$3 THEN (CASE WHEN ordinal<=10000 THEN 'trigger' ELSE 'none' END)
           WHEN q.id=$4 THEN 'category' WHEN q.id=$5 THEN (CASE WHEN ordinal<=2 THEN 'literal' ELSE 'figurative_or_ironic' END) END,
-        CASE WHEN q.id=$2 THEN 0 ELSE 1 END
+        CASE WHEN q.id=$2 THEN 0 ELSE 1 END,
+        CASE WHEN q.id=$3 THEN jsonb_build_object('trigger', (ordinal<=10000)::int, 'none', (ordinal>10000)::int) END
       FROM signal_mass_labeling_items CROSS JOIN unnest(ARRAY[$1,$2,$3,$4,$5]::bigint[]) q(id)`,
       [questions.get(base.voice.question_digest), questions.get(base.promotion.question_digest), ids.direction, ids.target, ids.use, SIGNAL_LISTENING_CONSUMER_CUT_V1.voice]);
     await query(`CREATE UNIQUE INDEX ON signal_listening_answers(question_id,root_id);
@@ -83,6 +85,7 @@ test("100k classified roots finish from listening answers without a second run",
     assert.equal(result.status, "completed");
     assert.equal((result.output?.cut as { answered: number }).answered, 100000);
     assert.equal((result.output?.directed as { mentions: number }).mentions, 10000);
+    assert.equal((result.output?.directed as { about_the_subject: number }).about_the_subject, 2);
     assert.deepEqual(result.output?.passes, {});
     assert.equal(result.spent_micro_usd, 0);
     assert.equal((await query("SELECT 1 FROM signal_listening_runs")).rowCount, 0);
