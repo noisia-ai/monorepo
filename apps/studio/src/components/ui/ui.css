@@ -516,10 +516,16 @@
 }
 
 /* Literal syntax is data. Keep punctuation and operators intact. */
+.ui-input__control[data-literal],
 .ui-message[data-literal] {
-  font: var(--ui-text-sm)/var(--ui-leading-body) var(--ui-font-literal);
+  font-family: var(--ui-font-literal);
   font-variant-ligatures: none;
   font-feature-settings: "liga" 0, "clig" 0, "calt" 0;
+}
+
+/* Editors retain the system field size, including the phone minimum. */
+.ui-message[data-literal] {
+  font-size: var(--ui-text-sm);
 }
 
 .ui-message__author {
