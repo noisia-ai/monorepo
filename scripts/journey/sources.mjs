@@ -123,6 +123,8 @@ export async function sources(team, db, scope, base, run) {
   await visit(base + "/sources/searches", "Searches", "03-searches");
   for (const label of ["Primary brand", "Rival " + run, "Retail"])
     await main.getByText(label).first().waitFor();
+  assert.doesNotMatch(await main.innerText(),/\bVersion 1\b|0 collecting|0 waiting for files|\bspaces?\b/iu);
+  await team.snap("03-searches-ready");
   const path = base + "/sources/imports";
   await visit(path, "Imports", "03-plan");
   await press(button("Continue to upload"));

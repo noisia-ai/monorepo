@@ -171,7 +171,9 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       assert.doesNotMatch(await main.innerText(),/Plan de adquisición|lineage|queries|v2 ·/);
       const cells=main.locator(".ui-table__row").first().locator("td:visible");
       const first=main.locator(".ui-table__row").first();
-      assert.equal(await cells.count(),width<980?1:4);
+      assert.equal(await first.locator("th:visible").count(),1);
+      assert.equal(await cells.count(),width<980?1:3);
+      if(width>=980)assert.equal(await main.getByRole("columnheader",{name:"Sobre",exact:true}).count()>0,true);
       assert.equal(await first.locator("button:visible, a:visible").count(),1);
       if(width<980){
         assert.equal(await first.locator(".ui-table__label:visible").count(),0);
@@ -193,7 +195,7 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         await page.keyboard.press("Escape");
         await page.getByRole("dialog").waitFor({state:"hidden"});
       }
-      await press(main.getByText("13 sin consulta"));
+      assert.equal(await main.locator("summary").filter({hasText:"13 sin consulta"}).count(),0);
       await capture("empty");
       await press(main.getByText("Espacio 0",{exact:true}));
       const panel=page.getByRole("dialog");
