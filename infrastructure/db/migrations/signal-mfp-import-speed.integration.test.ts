@@ -112,9 +112,9 @@ else test("Import throughput, trigger profile and duplicate-safe process restart
     const resumed=await run(database,restart);
     assert.ok(resumed.resumed>0);
     assert.equal((await setup.query("SELECT count(*)::int n FROM mentions WHERE source_file_id=$1",[restart.id])).rows[0].n,11880);
-    database.on("connect",client=>{ void client.query("SET track_functions='pl'"); });
+    database.on("connect",client=>{ void client.query("SET track_functions='pl'; SET statement_timeout='150s'"); });
     const clients=await Promise.all([database.connect(),database.connect(),database.connect()]);
-    for(const client of clients){await client.query("SET track_functions='pl'");client.release();}
+    for(const client of clients){await client.query("SET track_functions='pl'; SET statement_timeout='150s'");client.release();}
     const large=await prepare("large",100000);
     const result=await run(database,large);
     await setup.query("SELECT pg_sleep(1.1)");
@@ -125,7 +125,7 @@ else test("Import throughput, trigger profile and duplicate-safe process restart
     await setup.query("BEGIN");
     try {
       const other=await setup.query(`EXPLAIN (ANALYZE,FORMAT JSON)
-        UPDATE mentions SET quality_score=CASE WHEN quality_score=7 THEN 6 ELSE 7 END WHERE source_file_id=$1`,[large.id]);
+        UPDATE mentions SET sentiment_score=CASE WHEN sentiment_score=0.5 THEN 0 ELSE 0.5 END WHERE source_file_id=$1`,[large.id]);
       const plan=other.rows[0]["QUERY PLAN"][0];
       console.log("P5_OTHER_COLUMN",JSON.stringify({ms:plan["Execution Time"],triggers:plan.Triggers}));
     } finally {await setup.query("ROLLBACK");}
