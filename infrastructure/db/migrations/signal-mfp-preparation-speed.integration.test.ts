@@ -114,6 +114,23 @@ test("P4 | first dispatch, snapshot and chunking",{
         assert.ok(claim);
         let lease=await store.snapshotSignalWorkspaceCorpusPreparationV1({database,lease:claim});
         const snapshot=Math.round(performance.now()-start);
+        if(mode==="after"&&fresh===100000){
+          // This pool has a single connection. A competing owner takes over
+          // after the read, before the old worker can commit any chunk.
+          let preparedOutside=false;
+          const competing={query:database.query.bind(database),connect:async()=>{
+            if(preparedOutside)await database.query("UPDATE signal_corpus_preparation_runs SET execution_token=gen_random_uuid() WHERE id=$1",[runId]);
+            return database.connect();
+          }};
+          await assert.rejects(store.advanceCorpusPreparationV1({database:competing,lease,limit:1,prepare:(text,hash)=>{
+            assert.equal(database.idleCount,1);
+            preparedOutside=true;
+            return prepare(text,hash);
+          }}),/corpus_preparation_lease_lost/);
+          assert.ok(preparedOutside);
+          assert.equal((await database.query("SELECT 1 FROM signal_corpus_text_assets WHERE chunks IS NOT NULL LIMIT 1")).rowCount,0);
+          await database.query("UPDATE signal_corpus_preparation_runs SET execution_token=$2 WHERE id=$1",[runId,lease.execution_token]);
+        }
         for(;;){
           pages++;
           if(mode==="after"){
