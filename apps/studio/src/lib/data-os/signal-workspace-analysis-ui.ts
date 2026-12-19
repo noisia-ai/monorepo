@@ -271,6 +271,8 @@ export function workspaceAnalysisErrorKey(code: string) {
   // The budget of the day had no room: a pause, resumed when a day has room.
   if (code === "workspace_engine_interpretation_daily_cap_exceeded") return "dailyBudgetPaused";
   if (code === "workspace_engine_interpretation_batch_capacity_exceeded") return "batchCapacity";
+  // The corpus is larger than the engine may take on with the memory it was given. Nothing about the corpus is wrong.
+  if (code === "workspace_engine_capacity_exceeded") return "corpusCapacity";
   if (code === "workspace_engine_interpretation_transport_terminal_confirmed") return "transportTerminal";
   if (code === "workspace_engine_interpretation_transport_retry_exhausted") return "transportExhausted";
   if (code === "workspace_engine_interpretation_output_invalid") return "editorialInvalid";

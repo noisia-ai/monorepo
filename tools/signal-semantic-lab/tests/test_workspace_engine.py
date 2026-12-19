@@ -756,3 +756,18 @@ def test_pilot_terms_keep_wordless_group_and_explain_empty_representation(real_r
         model = load(output / lane["model_file"])
         assert all(word.strip() for words in model.topic_representations_.values() for word, _score in words)
         assert len(read_lines(output / lane["assignments_file"])) == manifest["records"]["rows"]
+
+
+def test_the_machine_says_how_much_it_holds_and_the_sealed_floor_is_never_lowered(monkeypatch):
+    from signal_semantic_lab.workspace_engine import _memory_budget
+
+    sealed = DEFAULT_WORKSPACE_ENGINE_CONFIG["memory_budget_bytes"]
+    monkeypatch.delenv("NOISIA_WORKSPACE_ENGINE_MEMORY_BUDGET_BYTES", raising=False)
+    assert _memory_budget(sealed) == sealed == 4_294_967_296
+    # The worker's container holds more: a corpus of 231,986 chunks, refused under the floor, fits.
+    monkeypatch.setenv("NOISIA_WORKSPACE_ENGINE_MEMORY_BUDGET_BYTES", str(12 * 1024**3))
+    lower_bound = 231_986 * 1024 * 4 * 4 + 350 * 1024**2 * 4
+    assert sealed < lower_bound <= _memory_budget(sealed)
+    for unusable in ["1024", "0", "-5", "12GiB", "1e9", " 1", ""]:
+        monkeypatch.setenv("NOISIA_WORKSPACE_ENGINE_MEMORY_BUDGET_BYTES", unusable)
+        assert _memory_budget(sealed) == sealed

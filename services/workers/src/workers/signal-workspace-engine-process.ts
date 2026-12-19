@@ -78,6 +78,35 @@ export async function validateWorkspaceEngineOutputV1(args: {
 
 /** No shell, provider secrets, DB credentials or untrusted log text cross into
  * the numerical subprocess. A failed lease heartbeat stops computation. */
+/** How much of the end of the process's error stream is looked at for the code it names. */
+const STDERR_TAIL = 16 * 1024;
+/**
+ * The reason the engine gives when it stops by itself. It prints one line of JSON with the code on its error stream
+ * (`{"error_code":"workspace_engine_capacity_exceeded"}`); libraries it loads may print other things around it, so the
+ * last line that is that JSON is the one read. Only a code in the engine's own shape is taken: anything else, or
+ * nothing at all (killed for memory, a crash before it could speak), is the general failure, as before.
+ */
+export function signalWorkspaceEngineExitCodeV1(stderrTail: string): string {
+  for (const line of stderrTail.split("\n").reverse()) {
+    const text = line.trim();
+    if (!text.startsWith("{") || !text.endsWith("}")) continue;
+    try {
+      const code = (JSON.parse(text) as { error_code?: unknown }).error_code;
+      if (typeof code === "string" && /^workspace_engine_[a-z_]{1,64}$/u.test(code)) return code;
+    } catch { /* not the line that names the code */ }
+  }
+  return "workspace_engine_process_failed";
+}
+/**
+ * What the machine this worker runs on can hold, said to the engine. The profile of a run seals 4 GiB as a floor; the
+ * engine refuses a corpus whose vectors and text, four times over, do not fit under the larger of the two. 12 GiB
+ * unless the worker is told otherwise: about 600 thousand chunks.
+ */
+export function signalWorkspaceEngineMemoryBudgetV1(env: Readonly<Record<string, string | undefined>> = process.env): string {
+  const raw = env.NOISIA_WORKSPACE_ENGINE_MEMORY_BUDGET_BYTES ?? "";
+  return /^[1-9][0-9]{0,14}$/u.test(raw) ? raw : String(12 * 1024 ** 3);
+}
+
 export async function runWorkspaceEngineProcessV1(args: {
   python: string; module_root: string; storage_root: string; input_directory: string; output_directory: string;
   mode?: "full_fit" | "incremental_numeric";
@@ -118,7 +147,8 @@ export async function runWorkspaceEngineProcessV1(args: {
       PATH: dirname(python), LANG: "C.UTF-8", PYTHONPATH: moduleRoot, PYTHONUNBUFFERED: "1",
       PYTHONDONTWRITEBYTECODE: "1", NUMBA_NUM_THREADS: "1", OMP_NUM_THREADS: "1",
       OPENBLAS_NUM_THREADS: "1", MKL_NUM_THREADS: "1", TOKENIZERS_PARALLELISM: "false",
-      HF_HUB_OFFLINE: "1", TRANSFORMERS_OFFLINE: "1"
+      HF_HUB_OFFLINE: "1", TRANSFORMERS_OFFLINE: "1",
+      NOISIA_WORKSPACE_ENGINE_MEMORY_BUDGET_BYTES: signalWorkspaceEngineMemoryBudgetV1()
     }, stdio: ["ignore", "pipe", "pipe"] });
     let stopped = false, heartbeatPending = false, forced: ReturnType<typeof setTimeout> | undefined;
     const stop = () => { if (stopped) return; stopped = true; child.kill("SIGTERM");
@@ -129,12 +159,19 @@ export async function runWorkspaceEngineProcessV1(args: {
       heartbeatPending = true;
       Promise.resolve(args.heartbeat?.()).catch(stop).finally(() => { heartbeatPending = false; });
     }, 15000);
-    // Consume both streams without retaining raw text or allowing pipe backpressure.
-    child.stdout.resume(); child.stderr.resume();
+    // Consume both streams without allowing pipe backpressure. Of what the process says on its error stream only the
+    // end is kept, and only to find the code it names when it stops: the text itself is never stored or logged.
+    child.stdout.resume();
+    let tail = "";
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk: string) => { tail = (tail + chunk).slice(-STDERR_TAIL); });
     child.once("error", () => { stopped = true; });
     child.once("close", (code) => {
       clearTimeout(timer); clearInterval(heartbeat); if (forced) clearTimeout(forced);
-      if (stopped || code !== 0) reject(new Error("workspace_engine_process_failed")); else resolve();
+      // Stopped by us (time ran out, the lease was lost) or killed: there is no reason of its own to read.
+      if (stopped) reject(new Error("workspace_engine_process_failed"));
+      else if (code !== 0) reject(new Error(signalWorkspaceEngineExitCodeV1(tail)));
+      else resolve();
     });
   });
   await args.heartbeat?.();
