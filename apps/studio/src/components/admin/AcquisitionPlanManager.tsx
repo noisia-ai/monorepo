@@ -1,5 +1,8 @@
 "use client";
-import {inspectGzipCsv} from "@noisia/query-engine/src/workspace-csv";
+import {previewImport} from "../../lib/data-os/workspace-import-preview";
+import {UiFileDrop} from "../ui/UiFileDrop";
+import {UiHiddenField} from "../ui/UiField";
+import {UiPeriod} from "../ui/UiPeriod";
 import {ConnectorStatus,type Slot as Capture} from "./ConnectorStatus";
 import {UiTable} from "../ui/UiTable";
 import {UiLinkButton} from "../ui/UiButton";
@@ -776,13 +779,6 @@ export function AcquisitionPlanManager({
     const key=crypto.randomUUID();
     try {
       const compressed=/\.csv\.gz$/iu.test(file.name);
-      if(compressed){
-        try{await inspectGzipCsv(file,()=>uploadCancelled.current || revoked.current);}
-        catch{
-          if(!uploadCancelled.current && !revoked.current){setError(spaces("invalidGzip"));return;}
-        }
-        if(uploadCancelled.current || revoked.current)throw new DOMException("Upload aborted","AbortError");
-      }
       const created=await postJson<ImportCreatePayload>(
         `/api/data-os/signal/${workspaceId}/acquisition-plan/imports`,{
           source_key:sourceKey,slot_key:slot.slotKey,query_evidence:queryEvidence,
@@ -2430,23 +2426,29 @@ export function ImportForm({
     isIanaTimezone(timezone) ? timezone : DEFAULT_WORKSPACE_TIMEZONE,
   );
   const selected = queries[0] ?? null;
-  const defaults = selected?.default_period;
+  const [file,setFile] = useState<File|null>(null);
+  const [coverage,setCoverage] = useState<Awaited<ReturnType<typeof previewImport>>|null>(null);
+  const [unreadable,setUnreadable] = useState(false);
+  useEffect(()=>{
+    if(!file)return;
+    const controller=new AbortController();
+    void previewImport(file,fileTimezone,controller.signal).then(value=>{
+      if(!controller.signal.aborted)setCoverage(value);
+    },()=>{
+      if(!controller.signal.aborted)setUnreadable(true);
+    });
+    return ()=>controller.abort();
+  },[file,fileTimezone]);
   const progressPercent =
     result?.failure?.code === "content_already_accepted" ? null : result?.progress.percent;
   return (
     <form
-      onDragOver={event=>event.preventDefault()}
-      onDrop={event=>{
-        event.preventDefault();
-        const input=event.currentTarget.querySelector<HTMLInputElement>('input[type="file"]');
-        const files=event.dataTransfer.files;
-        if(!input||input.disabled||busy||files.length!==1||!/\.csv(?:\.gz)?$/iu.test(files[0]?.name??""))return;
-        input.files=files;
-        input.dispatchEvent(new Event("change",{bubbles:true}));
-      }}
       onSubmit={(event) => {
         event.preventDefault();
-        onSubmit(new FormData(event.currentTarget));
+        if(!coverage?.from || !coverage.to || busy || !readyForImport)return;
+        const data=new FormData(event.currentTarget);
+        if(coverage.records)data.set("preview_records",String(coverage.records));
+        onSubmit(data);
       }}
     >
       <UiStack>
@@ -2541,37 +2543,30 @@ export function ImportForm({
             </UiStack>
           </div>
         ) : null}
-        <UiLabeledInput
+        <UiFileDrop
           label={t("fields.file")}
-          hint={spaces("drop")+" · "+t(simple ? "manualImport.fileHelp" : "fields.fileHelp")}
+          hint={t(simple ? "manualImport.fileHelp" : "fields.fileHelp")}
+          idle={spaces("drop")} active={spaces("releaseFile")}
           accept=".csv,.csv.gz,text/csv,application/gzip,application/x-gzip"
-          disabled={!readyForImport}
-          name="file"
-          required
-          type="file"
+          disabled={busy||!readyForImport}
+          name="file" required
+          onFile={value=>{if(value!==file){setCoverage(null);setUnreadable(false);setFile(value);}}}
         />
-        <UiFormGrid>
-          <UiLabeledInput
-            label={t("fields.captureStart")}
-            defaultValue={defaults?.start ?? ""}
-            name="period_start"
-            required
-            type="date"
-          />
-          <UiLabeledInput
-            label={t("fields.captureEnd")}
-            defaultValue={defaults?.end ?? ""}
-            name="period_end"
-            required
-            type="date"
-          />
-        </UiFormGrid>
+        <UiHiddenField name="period_start" value={coverage?.from ?? ""}/>
+        <UiHiddenField name="period_end" value={coverage?.to ?? ""}/>
+        {unreadable ? <UiNotice tone="error">{spaces(file?.name.endsWith(".gz")?"invalidGzip":"invalidDates")}</UiNotice>
+          : coverage ? <UiStack>
+            <span>{coverage.records ? spaces("fileCoverage",{count:coverage.records}) : spaces("manualDates")}</span>
+            <UiPeriod value={coverage} earliest={coverage.from} today={new Date().toISOString().slice(0,10)}
+              timezone={fileTimezone} exactDates phone={window.matchMedia("(max-width: 800px)").matches}
+              onApply={period=>setCoverage({...coverage,...period})}/>
+          </UiStack> : file ? <span role="status">{spaces("readingDates")}</span> : null}
         <WorkspaceTimezoneField
           ariaLabel={t("fields.fileTimezone")}
           disabled={busy}
           hint={t("fields.fileTimezoneHelp")}
           label={t("fields.fileTimezone")}
-          onChange={setFileTimezone}
+          onChange={zone=>{if(zone!==fileTimezone){setCoverage(null);setUnreadable(false);setFileTimezone(zone);}}}
           value={fileTimezone}
         />
         {result ? (
@@ -2638,7 +2633,7 @@ export function ImportForm({
           </UiButton>
         ) : null}
         {error ? <UiNotice tone="error">{error}</UiNotice> : null}
-        <UiButton variant="primary" disabled={busy||!readyForImport} type="submit">
+        <UiButton variant="primary" disabled={busy||!readyForImport||!coverage?.from||!coverage.to} type="submit">
           <UploadSimple aria-hidden size={15} />
           {busy ? t("actions.uploading") : t("actions.importCsv")}
         </UiButton>

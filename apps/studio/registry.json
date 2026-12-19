@@ -170,6 +170,11 @@
           "type": "registry:file"
         },
         {
+          "path": "src/components/ui/UiFileDrop.tsx",
+          "target": "src/components/ui/UiFileDrop.tsx",
+          "type": "registry:file"
+        },
+        {
           "path": "src/components/ui/UiFilterBar.tsx",
           "target": "src/components/ui/UiFilterBar.tsx",
           "type": "registry:file"
