@@ -52,13 +52,18 @@ function competitorsNamedIn(text: string) {
  * the same thing again on the card. These are proposals to confirm, from the person's own words, and only for a field
  * of the card that is still empty: nothing a person or anyone else already put there is touched.
  */
-export function brandSheetFromBrief(sheet: BrandOnboardingSheetV1, engagementKind?: string | null): BrandOnboardingSheetChangeV1[] {
+export function brandSheetFromBrief(sheet: BrandOnboardingSheetV1, engagementKind?: string | null,
+  personMessages: readonly string[] = []): BrandOnboardingSheetChangeV1[] {
   const empty = (key: string) => !sheet[key] || (sheet[key]!.source !== "person" && !filled(sheet[key]!.value));
   const wanted: Array<[string, unknown, string]> = [];
   const markets = said(sheet, "brief.markets"), industry = said(sheet, "brief.industry"), competitors = said(sheet, "brief.competitors");
-  if (empty("countries") && markets) {
-    const codes = countriesNamedIn(markets);
-    if (codes.length) wanted.push(["countries", codes, markets]);
+  if (empty("countries")) {
+    // The brief's markets are where the study looks, and an agent may leave them open when the notes only say where
+    // the brand sells. The card asks where the brand is, so the person's own notes answer it too. A short message is
+    // a name or a reply, not notes, and a country in a brand's name is not a market.
+    const notes = personMessages.filter(message => message.trim().length >= 60);
+    const from = [markets, ...notes].find(text => text && countriesNamedIn(text).length);
+    if (from) wanted.push(["countries", countriesNamedIn(from), from]);
   }
   if (empty("industry") && industry) {
     const named = closestIndustry(industry) ?? industry.split(/[,;.\n]/u)[0]!.trim();

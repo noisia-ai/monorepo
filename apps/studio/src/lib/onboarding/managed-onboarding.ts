@@ -11,7 +11,7 @@ import { onboardingPaid } from "@/lib/agent-tools/managed-paid";
 import { currentBriefTemplate } from "@/lib/engagements/brief";
 import { canCreateBrandOrTheme } from "@/lib/auth/roles";
 import { readWholeOnboardingConversation, type OnboardingDeps } from "./conversation-service";
-import { closingWithoutWords, copiedToSheet } from "./closing";
+import { closingWithoutWords, copiedToSheet, messageLanguage } from "./closing";
 import { brandSheetFromBrief } from "./sheet-from-brief";
 import { ONBOARDING_BRAND_FIELDS } from "./field-catalog";
 
@@ -136,13 +136,16 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string,
   }
   // What the brief now says and the card also asks for goes to the card, as a proposal, before the next card is drawn.
   const written = (await read()).conversation;
-  const fromBrief = written.brand_id ? [] : brandSheetFromBrief(written.sheet, String(written.sheet["engagement.kind"]?.value ?? "brand_study"));
+  const said = now.events.flatMap(e => e.kind === "message" && e.author === "person" && typeof e.payload.text === "string" ? [e.payload.text] : []);
+  const fromBrief = written.brand_id ? [] : brandSheetFromBrief(written.sheet, String(written.sheet["engagement.kind"]?.value ?? "brand_study"), said);
+  // What the conversation says after the agent is in the language the person is writing in, as the agent's answer is.
+  const language = messageLanguage(said.at(-1) ?? text, locale);
   const copied = fromBrief.length ? (await deps.append({ ...args, idempotency_key: "managed:" + digest([args.idempotency_key, "sheet-from-brief"]),
     events: [], sheet: { source: "call", changes: fromBrief } })).sheet.applied.length : 0;
   // The prose guard can drop the agent's whole closing. The person is still told what the turn kept.
-  const closing = answer.mensaje || closingWithoutWords(locale, sheet, (await read()).conversation.sheet);
+  const closing = answer.mensaje || closingWithoutWords(language, sheet, (await read()).conversation.sheet);
   await action("message", [{ author: "agent", kind: "message", payload: { text: closing } }]);
   // The agent's own closing was written before the card got these values, so it cannot mention them.
-  if (answer.mensaje && copied) await action("sheet-from-brief-note", [{ author: "agent", kind: "message", payload: { text: copiedToSheet(locale, copied) } }]);
+  if (answer.mensaje && copied) await action("sheet-from-brief-note", [{ author: "agent", kind: "message", payload: { text: copiedToSheet(language, copied) } }]);
   return answer.estado === "pista";
 }
