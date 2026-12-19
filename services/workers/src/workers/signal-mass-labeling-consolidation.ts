@@ -21,6 +21,7 @@ import {
   applyMassLabelingPlacementRepairV1,
   parseMassLabelingConsolidationResponseV1,
   recoverMassLabelingConsolidationResponseV1,
+  diagnoseMassLabelingConsolidationResponseV1,
   massLabelingConsolidationUsageV1,
   signalWorkspaceEmbeddingDigestV1 as digest,
   parseSignalWorkspaceInterpretationConfigurationV1,
@@ -254,11 +255,12 @@ export async function consolidateMassLabelingGroupsV1(args: {
     parsed = parseMassLabelingConsolidationResponseV1(batch, raw);
   } catch (error) {
     if (!args.recovery_only) {
-      placementRepair = await repairPlacements();
-      if (!placementRepair) throw error;
+      try { placementRepair = await repairPlacements(); }
+      catch (failure) { refused(failure); throw failure; }
+      if (!placementRepair) throw refused(error);
       parsed = { output: placementRepair.applied.output, usage: placementRepair.applied.usage };
     } else {
-    if (!store.receiptDecision) throw error;
+    if (!store.receiptDecision) throw refused(error);
     receiptDecision = await store.receiptDecision({ database, lease, call_id: call.call_id });
     if (!receiptDecision || receiptDecision.workspace_id !== lease.workspace_id || receiptDecision.execution_id !== lease.execution_id
       || receiptDecision.call_id !== call.call_id || receiptDecision.request_digest !== batch.request_digest
@@ -325,6 +327,20 @@ export async function consolidateMassLabelingGroupsV1(args: {
     },
   });
   return { artifact_id: artifact.artifact_id, output };
+
+  /** A paid answer that does not meet the contract stops the map, and it must say why. The run is told with a code
+   * of its own, not as a worker that failed for no reason, and the log gets what the contract found: counts and the
+   * contract's own field names, never a word of the answer. */
+  function refused(error: unknown): Error {
+    const cause = error instanceof Error && /^[a-z][a-z0-9_]{0,119}$/u.test(error.message) ? error.message : "unrecognized";
+    const code = /^workspace_engine_[a-z_]{1,100}$/u.test(cause) ? cause
+      : /^mass_consolidation_[a-z_]{1,80}$/u.test(cause) ? `workspace_engine_${cause}` : "workspace_engine_mass_consolidation_invalid";
+    let diagnosis: Record<string, unknown>;
+    try { diagnosis = diagnoseMassLabelingConsolidationResponseV1(batch, raw); } catch { diagnosis = { diagnosis: "unavailable" }; }
+    console.error(JSON.stringify({ event: "mass_consolidation_refused", execution_id: lease.execution_id, call_id: call.call_id,
+      error_code: code, cause, diagnosis }));
+    return error instanceof Error && error.message === code ? error : new Error(code);
+  }
 
   /** The stored answer placed some groups twice and has no other fault: ask the model, once, where each one goes.
    * The question is a pure function of that answer, so a replay finds the same call and never sends again.

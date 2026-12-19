@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { buildMassLabelingConsolidationRequestV1, buildMassLabelingPlacementRepairRequestV1 as build,
   applyMassLabelingPlacementRepairV1 as apply, parseMassLabelingConsolidationResponseV1 as parse,
+  canonicalMassLabelingTopicKeysV1 as canonical, diagnoseMassLabelingConsolidationResponseV1 as diagnose,
   MASS_LABELING_PLACEMENT_REPAIR_PROMPT_V1 } from "./signal-mass-labeling-consolidation-v1";
 import { SIGNAL_WORKSPACE_MASS_LABELING_PRODUCT_CONFIGURATION_V2 as configuration } from "./signal-workspace-interpretation-v1";
 
@@ -132,4 +133,73 @@ test("nothing is asked when groups in two places are not the answer's only fault
   assert.throws(() => build({ batch: f.batch, raw_response: f.raw, source_call_id: "not-a-call" }), /placement_repair_invalid/u);
   const changed = structuredClone(f.batch); changed.category_context!.terms.push("changed");
   assert.throws(() => build({ batch: changed, raw_response: f.raw, source_call_id: call }), /placement_repair_invalid/u);
+});
+
+test("a topic key spelled outside the alphabet is rewritten the same way by every reader, and nothing else is", () => {
+  // The shape that left a real map without a catalog: one key with an accent and one with a capital among valid ones.
+  const f = fixture(output => { output.topics[3]!.topic_key = "synthetic_tópico_3"; output.topics[4]!.topic_key = "syntheticTopic_4"; });
+  const before = JSON.parse(JSON.parse(f.raw).content[0].text) as Output;
+  const { output } = parse(f.batch, f.raw);
+  assert.deepEqual(output.topics.map(topic => topic.topic_key), ["synthetic_0", "synthetic_1", "synthetic_2", "synthetic_topico_3", "synthetictopic_4"]);
+  for (const topic of output.topics) {
+    const source = before.topics.find(item => item.group_ids[0] === topic.group_ids[0])!;
+    assert.equal(topic.name, source.name); assert.equal(topic.definition, source.definition);
+    assert.deepEqual(topic.localization, source.localization); assert.deepEqual(topic.group_ids, source.group_ids);
+  }
+  // With no other fault there is nothing to ask.
+  assert.equal(build({ batch: f.batch, raw_response: f.raw, source_call_id: call }), null);
+  // An answer whose keys are all well formed is returned as it came, the same object.
+  const whole = { topics: [{ topic_key: "one" }, { topic_key: "two_2" }], excluded_groups: [] };
+  assert.equal(canonical(whole), whole);
+  const rewritten = (keys: unknown[]) => (canonical({ topics: keys.map(topic_key => ({ topic_key })) }) as { topics: Array<{ topic_key: unknown }> })
+    .topics.map(topic => topic.topic_key);
+  // Accents, capitals, spaces and signs; a key that would not start with a letter; a key with nothing left.
+  assert.deepEqual(rewritten(["Año Nuevo", "PRECIO-alto", "9_lives", "¡¿", "ok_key"]), ["ano_nuevo", "precio_alto", "t_9_lives", "t", "ok_key"]);
+  // A rewritten key never takes one that is in use: the well-formed key keeps its place and the other gets a number.
+  assert.deepEqual(rewritten(["café", "cafe", "Cafe", "cafe_2"]), ["cafe_3", "cafe", "cafe_4", "cafe_2"]);
+  // Too long a key is cut to the contract's length.
+  assert.equal((rewritten(["Á" + "a".repeat(200)])[0] as string).length, 120);
+  // What is not a key is left for the contract to refuse.
+  assert.deepEqual(rewritten([7, null, "fine"]), [7, null, "fine"]);
+  assert.equal(canonical(null), null); assert.deepEqual(canonical({ placements: [] }), { placements: [] });
+  // Two well-formed keys that are the same are still a fault.
+  const twin = fixture(output => { output.topics[2]!.topic_key = "synthetic_3"; });
+  assert.throws(() => parse(twin.batch, twin.raw), /contract_invalid/u);
+});
+
+test("keys outside the alphabet beside a group in two topics leave only the placement to ask about", () => {
+  // The doubled group sits in a topic whose key is rewritten, so the places are offered and applied under the same key.
+  const f = fixture((output, group) => { output.topics[1]!.topic_key = "Synthetic Uno"; output.topics[4]!.topic_key = "synthetic_cuatró";
+    output.topics[1]!.group_ids.push(group(0)); });
+  assert.throws(() => parse(f.batch, f.raw), /contract_invalid/u);
+  const repair = build({ batch: f.batch, raw_response: f.raw, source_call_id: call })!;
+  assert.deepEqual(repair.conflicts, [{ group_id: f.group(0), options: ["topic:synthetic_0", "topic:synthetic_uno"] }]);
+  for (const option of repair.conflicts[0]!.options) {
+    const applied = apply({ batch: f.batch, raw_response: f.raw, source_call_id: call, repair_raw_response: answer([{ group_id: f.group(0), option }]) });
+    // A topic left without a group goes, as in any repair; the others are there under their rewritten keys.
+    assert.deepEqual(applied.output.topics.map(topic => topic.topic_key).sort(), [...(option === "topic:synthetic_0" ? ["synthetic_0"] : []),
+      "synthetic_2", "synthetic_3", "synthetic_cuatro", "synthetic_uno"]);
+    assert.deepEqual(applied.receipt.removed_topic_keys, option === "topic:synthetic_0" ? [] : ["synthetic_0"]);
+    assert.equal(applied.output.topics.find(topic => topic.group_ids.includes(f.group(0)))!.topic_key, option.slice("topic:".length));
+    assert.equal(applied.output.topics.flatMap(topic => topic.group_ids).length, 5);
+  }
+});
+
+test("the diagnosis of a refused answer counts what the contract found and repeats no word of the answer", () => {
+  const f = fixture((output, group) => { output.topics[3]!.topic_key = "synthetic_tópico_3"; output.topics[1]!.group_ids.push(group(0));
+    output.topics.splice(2, 1); output.topics[0]!.group_ids.push(group(5)); output.topics[0]!.name = ""; });
+  const report = diagnose(f.batch, f.raw);
+  assert.deepEqual({ envelope: report.envelope, output: report.output, stop_reason: report.stop_reason, topics: report.topics,
+    excluded_groups: report.excluded_groups, source_groups: report.source_groups, rewritten: report.topic_keys_rewritten,
+    twice: report.groups_in_more_than_one_place, missing: report.groups_missing, unknown: report.groups_unknown,
+    insufficient: report.insufficient_groups_in_a_topic, lexicon: report.category_lexicon },
+    { envelope: "ok", output: "schema_invalid", stop_reason: "end_turn", topics: 4, excluded_groups: 1, source_groups: 6, rewritten: 1,
+      twice: 2, missing: 1, unknown: 0, insufficient: 1, lexicon: "ok" });
+  assert.deepEqual(report.schema_issues, { "topics.[].name :: too_small": 1, "topics.[].name :: custom": 1 });
+  const written = JSON.stringify(report);
+  for (const word of ["Synthetic", "synthetic_", "sintétic", "tópico", "No text"]) assert.equal(written.includes(word), false, word);
+  // What is not an answer at all is told apart from an answer the contract refuses.
+  assert.equal(diagnose(f.batch, "not json").envelope, "not_json");
+  const cut = JSON.parse(f.raw); cut.stop_reason = "max_tokens"; cut.content[0].text = cut.content[0].text.slice(0, 40);
+  assert.deepEqual([diagnose(f.batch, JSON.stringify(cut)).stop_reason, diagnose(f.batch, JSON.stringify(cut)).output], ["max_tokens", "not_json"]);
 });
