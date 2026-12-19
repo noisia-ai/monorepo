@@ -2,8 +2,8 @@ import {createHash,randomUUID} from "node:crypto";
 import type {PoolClient} from "pg";
 import {buildSignalWorkspaceInterpretationBatchV1,buildSignalWorkspaceInterpretationRepairBatchV1,
  parseSignalWorkspaceInterpretationConfigurationV1,parseSignalWorkspaceInterpretationEditorialRepairV1,
- recoverSignalWorkspaceInterpretationInsufficiencyV1,signalWorkspaceEmbeddingDigestV1 as digest,
- type SignalWorkspaceInterpretationBatchV1} from "@noisia/query-engine";
+ recoverSignalWorkspaceInterpretationDecisionV1,decideSignalWorkspaceInterpretationInsufficiencyV1,signalWorkspaceEmbeddingDigestV1 as digest,
+ type SignalWorkspaceInterpretationBatchV1,type SignalWorkspaceInterpretationInsufficiencyReasonV1} from "@noisia/query-engine";
 import {withSignalWorkspaceEngineTransactionV1,withSignalWorkspaceEngineLeaseV1,loadSignalWorkspaceEngineInputIdentityV1,
  type SignalWorkspaceEngineDatabaseV1,type SignalWorkspaceEngineLeaseV1} from "./signal-workspace-engine";
 import {loadSignalWorkspaceCapabilitiesStoreV1} from "./signal-workspace-capabilities";
@@ -11,7 +11,9 @@ import {signalWorkspaceFeatureEnabledV1} from "./signal-workspace-features";
 
 export type SignalWorkspaceEngineInsufficiencyDecisionV1={decision_id:string;workspace_id:string;execution_id:string;exception_id:string;unit_key:string;
  original_call_id:string;repair_call_id:string;original_response_sha256:string;repair_response_sha256:string;input_digest:string;fit_checkpoint_digest:string;
- reason:"missing_general_citations";created_by_user_id:string;created_at:string};
+ reason:SignalWorkspaceInterpretationInsufficiencyReasonV1;
+ /** Who decided: a person (`operator`) or the engine itself while it held the run (`system`). */
+ provenance:"operator"|"system";created_by_user_id:string;created_at:string};
 export type SignalWorkspaceEngineOperatorInsufficiencyV1={contract_version:"workspace-interpretation-operator-insufficiency-v1";decision_id:string;original_response:string;repair_response:string};
 type Binding={original_call_id:string;repair_call_id:string;original_response_sha256:string;repair_response_sha256:string;
  original_request_digest:string;repair_request_digest:string;unit_manifest:string[];call_configuration:unknown};
@@ -19,16 +21,20 @@ function fail(code="workspace_engine_insufficiency_decision_invalid"):never {thr
 const sha=(text:string)=>`sha256:${createHash("sha256").update(text).digest("hex")}`;
 const decisionSelect=`SELECT decision.id decision_id,decision.workspace_id,decision.execution_id,decision.exception_id,decision.unit_key,
  decision.original_call_id,decision.repair_call_id,decision.original_response_sha256,decision.repair_response_sha256,
- decision.input_digest,decision.fit_checkpoint_digest,decision.reason,decision.created_by_user_id,decision.created_at::text
+ decision.input_digest,decision.fit_checkpoint_digest,decision.reason,decision.provenance,decision.created_by_user_id,decision.created_at::text
  FROM signal_workspace_interpretation_insufficiency_decisions decision`;
-function proof(binding:Binding,args:{batch:SignalWorkspaceInterpretationBatchV1;unit_key:string;original_response:string;repair_response:string}){
+function bound(binding:Binding,args:{batch:SignalWorkspaceInterpretationBatchV1;unit_key?:string;original_response:string;repair_response:string}){
  if(sha(args.original_response)!==binding.original_response_sha256||sha(args.repair_response)!==binding.repair_response_sha256
-  ||!binding.unit_manifest.includes(args.unit_key)||args.batch.request_digest!==binding.repair_request_digest
+  ||args.unit_key!==undefined&&!binding.unit_manifest.includes(args.unit_key)||args.batch.request_digest!==binding.repair_request_digest
   ||args.batch.editorial_repair?.source_call_id!==binding.original_call_id
   ||args.batch.editorial_repair.source_request_digest!==binding.original_request_digest
   ||args.batch.editorial_repair.source_response_sha256!==binding.original_response_sha256
   ||digest(args.batch.configuration)!==digest(parseSignalWorkspaceInterpretationConfigurationV1(binding.call_configuration)))fail();
- return recoverSignalWorkspaceInterpretationInsufficiencyV1(args);
+}
+function proof(binding:Binding,args:{batch:SignalWorkspaceInterpretationBatchV1;unit_key:string;original_response:string;repair_response:string;
+ reason:SignalWorkspaceInterpretationInsufficiencyReasonV1}){
+ bound(binding,args);
+ return recoverSignalWorkspaceInterpretationDecisionV1(args);
 }
 export async function recordSignalWorkspaceEngineInsufficiencyDecisionV1(args:{database:SignalWorkspaceEngineDatabaseV1;workspace_id:string;actor_user_id:string;execution_id:string;
  exception_id:string;unit_key:string;original_response_sha256:string;repair_response_sha256:string;reason:"missing_general_citations";
@@ -54,13 +60,49 @@ export async function recordSignalWorkspaceEngineInsufficiencyDecisionV1(args:{d
    ||args.batch.context.workspace_id!==args.workspace_id||args.batch.context.execution_id!==args.execution_id||args.batch.context.context_digest!==run.context_digest
    ||args.reason!=="missing_general_citations")fail();
   proof(binding,args);
-  const prior=(await client.query<SignalWorkspaceEngineInsufficiencyDecisionV1>(`${decisionSelect} WHERE decision.exception_id=$1 AND decision.unit_key=$2`,[args.exception_id,args.unit_key])).rows[0];
-  if(prior){if(prior.workspace_id!==args.workspace_id||prior.execution_id!==args.execution_id||prior.created_by_user_id!==args.actor_user_id
+  // One decision for one batch: what the engine or a person already declared for it is not declared again for another group.
+  const prior=(await client.query<SignalWorkspaceEngineInsufficiencyDecisionV1>(`${decisionSelect} WHERE decision.exception_id=$1 ORDER BY decision.id`,[args.exception_id])).rows[0];
+  if(prior){if(prior.unit_key!==args.unit_key||prior.workspace_id!==args.workspace_id||prior.execution_id!==args.execution_id||prior.created_by_user_id!==args.actor_user_id
    ||prior.original_response_sha256!==args.original_response_sha256||prior.repair_response_sha256!==args.repair_response_sha256||prior.reason!==args.reason)fail();return{...prior,replayed:true};}
   const id=randomUUID();await client.query(`INSERT INTO signal_workspace_interpretation_insufficiency_decisions(id,workspace_id,execution_id,exception_id,unit_key,
    original_call_id,repair_call_id,original_response_sha256,repair_response_sha256,input_digest,fit_checkpoint_digest,reason,created_by_user_id)
    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,[id,args.workspace_id,args.execution_id,args.exception_id,args.unit_key,binding.original_call_id,binding.repair_call_id,
     args.original_response_sha256,args.repair_response_sha256,run.input_digest,run.fit_checkpoint_digest,args.reason,args.actor_user_id]);
+  return{...(await client.query<SignalWorkspaceEngineInsufficiencyDecisionV1>(`${decisionSelect} WHERE decision.id=$1`,[id])).rows[0]!,replayed:false};
+ });
+}
+/** The engine declares by itself what an operator used to declare by hand: the answer for a batch and its one repair
+ * were both refused, and the map goes on without the groups that could not be read. Only a worker can call this: it
+ * asks for the lease of the run, and the table's guard asks for it again. No session of a person holds one, so this
+ * is not a way around the administrator the operator's decision needs. It is taken in the name of who asked for the
+ * analysis, and it is recorded as the engine's (`provenance`), so that it can be told from a person's and undone. */
+export async function recordSignalWorkspaceEngineSystemInsufficiencyDecisionV1(args:{database:SignalWorkspaceEngineDatabaseV1;lease:SignalWorkspaceEngineLeaseV1;
+ exception_id:string;batch:SignalWorkspaceInterpretationBatchV1;original_response:string;repair_response:string}):Promise<SignalWorkspaceEngineInsufficiencyDecisionV1&{replayed:boolean}>{
+ return withSignalWorkspaceEngineLeaseV1({database:args.database,lease:args.lease,full:true},async(client,run)=>{
+  const fit=(run.result_summary.fit_checkpoint as {checkpoint_digest?:unknown}|undefined)?.checkpoint_digest;
+  if(typeof fit!=="string"||!await signalWorkspaceFeatureEnabledV1({queryable:client,workspace_id:run.workspace_id,feature:"mass_labeling"}))fail("workspace_engine_insufficiency_forbidden");
+  const binding=(await client.query<Binding>(`SELECT exception.original_call_id,exception.repair_call_id,exception.original_response_sha256,exception.repair_response_sha256,
+    exception.original_request_digest,exception.repair_request_digest,exception.unit_manifest,repair.call_configuration
+   FROM signal_workspace_interpretation_exceptions exception JOIN engine_cost_events repair ON repair.id=exception.repair_call_id
+   WHERE exception.id=$1 AND exception.workspace_id=$2 AND exception.execution_id=$3`,[args.exception_id,run.workspace_id,run.id])).rows[0];
+  if(!binding||args.batch.context.workspace_id!==run.workspace_id||args.batch.context.execution_id!==run.id
+   ||args.batch.context.context_digest!==run.input_snapshot.context_digest)fail();
+  bound(binding!,args);
+  const prior=(await client.query<SignalWorkspaceEngineInsufficiencyDecisionV1>(`${decisionSelect} WHERE decision.exception_id=$1 ORDER BY decision.id`,[args.exception_id])).rows;
+  if(prior.length){
+   // One decision for one batch. Whoever took it, it is read again from the same two answers.
+   const kept=prior[0]!;
+   if(prior.length!==1||kept.workspace_id!==run.workspace_id||kept.execution_id!==run.id||kept.created_by_user_id!==run.actor_user_id
+    ||kept.original_response_sha256!==binding!.original_response_sha256||kept.repair_response_sha256!==binding!.repair_response_sha256)fail();
+   proof(binding!,{...args,unit_key:kept.unit_key,reason:kept.reason});
+   return{...kept,replayed:true};
+  }
+  const decided=decideSignalWorkspaceInterpretationInsufficiencyV1(args);
+  if(!binding!.unit_manifest.includes(decided.unit_key))fail();
+  const id=randomUUID();await client.query(`INSERT INTO signal_workspace_interpretation_insufficiency_decisions(id,workspace_id,execution_id,exception_id,unit_key,
+   original_call_id,repair_call_id,original_response_sha256,repair_response_sha256,input_digest,fit_checkpoint_digest,reason,provenance,created_by_user_id)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'system',$13)`,[id,run.workspace_id,run.id,args.exception_id,decided.unit_key,binding!.original_call_id,binding!.repair_call_id,
+    binding!.original_response_sha256,binding!.repair_response_sha256,run.input_digest,fit,decided.reason,run.actor_user_id]);
   return{...(await client.query<SignalWorkspaceEngineInsufficiencyDecisionV1>(`${decisionSelect} WHERE decision.id=$1`,[id])).rows[0]!,replayed:false};
  });
 }
@@ -98,7 +140,7 @@ export async function verifySignalWorkspaceEngineInsufficiencyCheckpointWithClie
  if(!record||!binding)fail("workspace_engine_insufficiency_checkpoint_invalid");
  let batch=buildSignalWorkspaceInterpretationBatchV1(packet.context,packet.clusters,parseSignalWorkspaceInterpretationConfigurationV1(binding.call_configuration));
  batch=buildSignalWorkspaceInterpretationRepairBatchV1(batch,parseSignalWorkspaceInterpretationEditorialRepairV1(packet.editorial_repair));
- const interpretations=proof(binding,{batch,unit_key:record.unit_key,original_response:operator.original_response,repair_response:operator.repair_response});
+ const interpretations=proof(binding,{batch,unit_key:record.unit_key,reason:record.reason,original_response:operator.original_response,repair_response:operator.repair_response});
  if(digest(interpretations)!==digest(packet.interpretations))fail("workspace_engine_insufficiency_checkpoint_invalid");
  return{decision:record,interpretations};
 }

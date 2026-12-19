@@ -14,7 +14,7 @@ import {
   completeSignalWorkspaceEngineAnalysisWithExceptionsV1,
   readSignalWorkspaceEngineInterpretationRecoveryCallsV1, registerSignalWorkspaceEngineInterpretationUnitsV1,
   recordSignalWorkspaceEngineInterpretationRecoveryReviewV1, pauseSignalWorkspaceEngineInterpretationRecoveryV1,
-  readSignalWorkspaceEngineInsufficiencyDecisionsV1,
+  readSignalWorkspaceEngineInsufficiencyDecisionsV1, recordSignalWorkspaceEngineSystemInsufficiencyDecisionV1,
   type SignalWorkspaceEngineInterpretationCallV1,
   type SignalWorkspaceEngineDatabaseV1, type SignalWorkspaceEngineLeaseV1, type SignalWorkspaceEngineFitArgsV1,
 } from "@noisia/db";
@@ -22,7 +22,7 @@ import { batchSignalWorkspaceInterpretationV1, signalWorkspaceInterpretationUniv
   signalWorkspaceEmbeddingDigestV1, buildSignalWorkspaceInterpretationRepairBatchV1, buildSignalWorkspaceInterpretationBatchV1,
   parseSignalWorkspaceInterpretationConfigurationV1,
   validateSignalWorkspaceInterpretationResultV1, parseSignalWorkspaceInterpretationEditorialRepairV1,
-  SignalWorkspaceInterpretationErrorV1, recoverSignalWorkspaceInterpretationInsufficiencyV1,
+  SignalWorkspaceInterpretationErrorV1, recoverSignalWorkspaceInterpretationDecisionV1,
   type SignalWorkspaceInterpretationBatchV1, type SignalWorkspaceInterpretationClusterV1 } from "@noisia/query-engine";
 import { sendWorkspaceInterpretationV1, recoverWorkspaceInterpretationExactDuplicateReceiptV1 } from "../providers/workspace-interpretation";
 import { executeWorkspaceInterpretationBatchV1 } from "./signal-workspace-interpretation-batch";
@@ -57,6 +57,7 @@ const stores = {
   recoveryReview: recordSignalWorkspaceEngineInterpretationRecoveryReviewV1,
   pauseRecovery: pauseSignalWorkspaceEngineInterpretationRecoveryV1,
   insufficiencyDecisions: readSignalWorkspaceEngineInsufficiencyDecisionsV1,
+  systemInsufficiency: recordSignalWorkspaceEngineSystemInsufficiencyDecisionV1,
 };
 const sha = (bytes: Uint8Array | string) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 const fail = (code: string): never => { throw new Error(code); };
@@ -108,8 +109,8 @@ export async function interpretWorkspaceEngineV1(args: {
   fit: Omit<SignalWorkspaceEngineFitArgsV1, "database" | "lease">;
   clusters: SignalWorkspaceInterpretationClusterV1[]; directory: string; storage: WorkspaceEngineStorageV1;
   heartbeat: (phase: "interpreting" | "materializing") => Promise<void>;
-  stores?: Omit<typeof stores, "recoveryCalls" | "registerUnits" | "recoveryReview" | "pauseRecovery" | "insufficiencyDecisions">
-    & Partial<Pick<typeof stores, "recoveryCalls" | "registerUnits" | "recoveryReview" | "pauseRecovery" | "insufficiencyDecisions">>; send?: typeof sendWorkspaceInterpretationV1;
+  stores?: Omit<typeof stores, "recoveryCalls" | "registerUnits" | "recoveryReview" | "pauseRecovery" | "insufficiencyDecisions" | "systemInsufficiency">
+    & Partial<Pick<typeof stores, "recoveryCalls" | "registerUnits" | "recoveryReview" | "pauseRecovery" | "insufficiencyDecisions" | "systemInsufficiency">>; send?: typeof sendWorkspaceInterpretationV1;
   recovery_only?:boolean; api_key?: string; provider_enabled?: boolean; authorization_expires_at?: string;
 }) {
   const store = args.stores ?? stores, { database, lease, storage } = args;
@@ -253,6 +254,7 @@ export async function interpretWorkspaceEngineV1(args: {
       if (call.state !== "settled" || call.editorial_repair || !call.response?.complete
         || call.request_digest !== batch.request_digest || call.response.sha256 !== response.receipt_sha256)
         return fail("workspace_engine_interpretation_repair_unavailable");
+      refused("original",call,response);
       if (pilot) {
         if (!store.recoveryReview) return fail("workspace_engine_interpretation_receipt_recovery_required");
         await store.recoveryReview({database,lease,call_id:call.call_id,request_digest:originalBatch.request_digest,
@@ -269,18 +271,54 @@ export async function interpretWorkspaceEngineV1(args: {
           ||originalCall.state!=="settled"||call.state!=="settled"||!originalCall.response?.complete||!call.response?.complete
           ||originalCall.response.sha256!==originalResponse.receipt_sha256||call.response.sha256!==response.receipt_sha256)
           return fail("workspace_engine_interpretation_repair_invalid");
+        refused("repair",call,response);
         const unitKeys=originalBatch.clusters.map(item=>item.cluster_id);
-        await store.quarantine({database,lease,original_call_id:originalCall.call_id,repair_call_id:call.call_id,
+        const exception=await store.quarantine({database,lease,original_call_id:originalCall.call_id,repair_call_id:call.call_id,
           original_request_digest:originalCall.request_digest,repair_request_digest:call.request_digest,
           original_response_sha256:originalCall.response.sha256,repair_response_sha256:call.response.sha256,
           batch_digest:signalWorkspaceEmbeddingDigestV1(originalBatch),unit_keys:unitKeys,
           validator_version:"workspace-interpretation-validator-v1"});
-        if (pilot) return fail("workspace_engine_interpretation_output_invalid");
+        if (pilot) {
+          const declared=await declareInsufficient(batch,originalCall,call,exception.exception_id);
+          if(!declared)return fail("workspace_engine_interpretation_output_invalid");
+          return checkpointResponse(batch,call,{...response,outcome:"validated",error_code:null,
+            interpretations:declared.interpretations},declared.packet);
+        }
         for(const key of unitKeys)isolatedUnits.add(key);
         return unitKeys;
       }
     }
     return checkpointResponse(batch,call,response);
+  }
+
+  /** Say in the log why the validator refused a complete answer. The code is the validator's own, and the call is
+   * an identifier: nothing of the answer, of a mention or of a client is written. */
+  function refused(phase:"original"|"repair",call:SignalWorkspaceEngineInterpretationCallV1,response:{diagnostic_code?:string}){
+    console.warn(JSON.stringify({event:"workspace_interpretation_refused",execution_id:lease.execution_id,call_id:call.call_id,phase,
+      diagnostic_code:response.diagnostic_code??"workspace_engine_interpretation_output_invalid"}));
+  }
+
+  /** A batch whose answer and whose one repair were both refused does not stop the map. The engine declares it
+   * itself, under its lease: the groups that can still be read are kept, the others are insufficient, and the two
+   * answers stay in the checkpoint as its evidence. Nothing is sent again. Without the store that records the
+   * decision (a caller that brings its own stores), the batch stays apart as before. */
+  async function declareInsufficient(repairBatch:SignalWorkspaceInterpretationBatchV1,
+    originalCall:SignalWorkspaceEngineInterpretationCallV1,repairCall:SignalWorkspaceEngineInterpretationCallV1,exception_id:string){
+    if(!store.systemInsufficiency)return null;
+    await args.heartbeat("interpreting");
+    const original_response=await readSettledReceipt(originalCall),repair_response=await readSettledReceipt(repairCall);
+    const decision=await store.systemInsufficiency({database,lease,exception_id,batch:repairBatch,original_response,repair_response});
+    if(decision.original_call_id!==originalCall.call_id||decision.repair_call_id!==repairCall.call_id
+      ||decision.original_response_sha256!==originalCall.response?.sha256||decision.repair_response_sha256!==repairCall.response?.sha256)
+      return fail("workspace_engine_interpretation_insufficiency_decision_invalid");
+    if(!insufficiencyDecisions.some(known=>known.decision_id===decision.decision_id))insufficiencyDecisions.push(decision);
+    const packet:OperatorInsufficiencyPacketV1={contract_version:"workspace-interpretation-operator-insufficiency-v1",
+      decision_id:decision.decision_id,original_response,repair_response};
+    // The reason is a fixed code and the group is an identifier: neither is a mention nor a client's word.
+    console.warn(JSON.stringify({event:"workspace_interpretation_declared_insufficient",execution_id:lease.execution_id,
+      exception_id,decision_id:decision.decision_id,reason:decision.reason,provenance:decision.provenance,unit_key:decision.unit_key}));
+    return{packet,interpretations:recoverSignalWorkspaceInterpretationDecisionV1({batch:repairBatch,original_response,repair_response,
+      unit_key:decision.unit_key,reason:decision.reason})};
   }
 
   async function checkpointResponse(batch:SignalWorkspaceInterpretationBatchV1,
@@ -447,16 +485,21 @@ export async function interpretWorkspaceEngineV1(args: {
               repair_response: await readSettledReceipt(result.call),
             };
             result = { ...result, response: { ...result.response, outcome: "validated", error_code: null,
-              interpretations: recoverSignalWorkspaceInterpretationInsufficiencyV1({ batch: effective,
+              interpretations: recoverSignalWorkspaceInterpretationDecisionV1({ batch: effective,
                 original_response: operatorInsufficiency.original_response,
-                repair_response: operatorInsufficiency.repair_response, unit_key: decision.unit_key }) } };
+                repair_response: operatorInsufficiency.repair_response, unit_key: decision.unit_key, reason: decision.reason }) } };
           } else {
             if (decisions.length) return fail("workspace_engine_interpretation_insufficiency_decision_invalid");
-            await store.quarantine({database,lease,original_call_id:originalResult.call.call_id,repair_call_id:result.call.call_id,
+            const exception = await store.quarantine({database,lease,original_call_id:originalResult.call.call_id,repair_call_id:result.call.call_id,
               original_request_digest:batch.request_digest,repair_request_digest:effective.request_digest,
               original_response_sha256:originalResult.call.response.sha256,repair_response_sha256:result.call.response.sha256,
               batch_digest:signalWorkspaceEmbeddingDigestV1(batch),unit_keys:keys,validator_version:"workspace-pilot-reference-validator-v2"});
-            return fail("workspace_engine_interpretation_output_invalid");
+            // A run that stopped here before the engine could decide goes on from the two stored answers.
+            const declared = await declareInsufficient(effective, originalResult.call, result.call, exception.exception_id);
+            if (!declared) return fail("workspace_engine_interpretation_output_invalid");
+            operatorInsufficiency = declared.packet;
+            result = { ...result, response: { ...result.response, outcome: "validated", error_code: null,
+              interpretations: declared.interpretations } };
           }
         }
       }
@@ -531,9 +574,9 @@ export async function interpretWorkspaceEngineV1(args: {
               || sha(packet.operator_insufficiency.original_response) !== decision.original_response_sha256
               || sha(packet.operator_insufficiency.repair_response) !== decision.repair_response_sha256)
               throw new Error();
-            const recovered = recoverSignalWorkspaceInterpretationInsufficiencyV1({ batch,
+            const recovered = recoverSignalWorkspaceInterpretationDecisionV1({ batch,
               original_response: packet.operator_insufficiency.original_response,
-              repair_response: packet.operator_insufficiency.repair_response, unit_key: decision.unit_key });
+              repair_response: packet.operator_insufficiency.repair_response, unit_key: decision.unit_key, reason: decision.reason });
             if (signalWorkspaceEmbeddingDigestV1(recovered) !== signalWorkspaceEmbeddingDigestV1(packet.interpretations)) throw new Error();
           } else if (item.insufficiency_decision_id) throw new Error();
           validateSignalWorkspaceInterpretationResultV1(batch, { interpretations: packet.interpretations });

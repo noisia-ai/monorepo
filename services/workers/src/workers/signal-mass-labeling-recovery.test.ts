@@ -315,7 +315,7 @@ for (const scenario of cases)
       original_call_id: last.call_id, repair_call_id: existingRepair!.call_id,
       original_response_sha256: last.response!.sha256,
       repair_response_sha256: scenario.operatorInsufficient === "wrong_hash" ? sha("foreign") : existingRepair!.response!.sha256,
-      input_digest: lease.input_digest, fit_checkpoint_digest: sha("fit"), reason: "missing_general_citations" as const,
+      input_digest: lease.input_digest, fit_checkpoint_digest: sha("fit"), reason: "missing_general_citations" as const, provenance: "operator" as const,
       created_by_user_id: id(7), created_at: "2026-11-07T00:00:00.000Z",
     } : null;
     const storage: WorkspaceEngineStorageV1 = {

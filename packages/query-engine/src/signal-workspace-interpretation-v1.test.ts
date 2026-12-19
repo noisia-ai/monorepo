@@ -414,3 +414,73 @@ test("multilingual editorial profiles validate English canonical wording and ret
   assert.equal(JSON.parse(historical.request_body).max_tokens,8192);
   assert.deepEqual(buildSignalWorkspaceInterpretationBatchV1(context, [group]).request_body, historical.request_body);
 });
+
+test("the engine's own decision keeps every group it can read and leaves the others without a topic", async () => {
+  const { SIGNAL_WORKSPACE_MASS_LABELING_EDITORIAL_CONFIGURATION_V1: pilot,
+    decideSignalWorkspaceInterpretationInsufficiencyV1: decide,
+    recoverSignalWorkspaceInterpretationDecisionV1: recover } = await import("./signal-workspace-interpretation-v1.js");
+  const groups = [cluster(1, "guided"), cluster(2, "guided"), cluster(3, "guided")].map(group => ({ ...group,
+    representatives: Array.from({ length: 30 }, (_, index) => cluster(index + 10, "guided").representatives[0]!) }));
+  const original = buildSignalWorkspaceInterpretationBatchV1(context, groups, pilot);
+  const whole = (group: typeof groups[number]) => ({ ...answer(group), status: "coherent", citations: ["r2"],
+    inclusion: [{ text: "Condition", citations: ["r1"] }], exclusion: [] });
+  const empty = (group: typeof groups[number]) => ({ cluster_id: group.cluster_id, cluster_digest: group.cluster_digest,
+    status: "mixed", name: null, definition: null, citations: [] as string[], inclusion: [], exclusion: [] });
+  const envelope = (value: unknown, extra: Record<string, unknown> = {}) => JSON.stringify({
+    model: pilot.model, type: "message", role: "assistant", stop_reason: "end_turn",
+    usage: { input_tokens: 100, output_tokens: 10 }, content: [{ type: "text", text: JSON.stringify(value) }], ...extra });
+  const bind = (original_response: string, repair_response: string) => ({ original_response, repair_response,
+    batch: buildSignalWorkspaceInterpretationRepairBatchV1(original, {
+      source_call_id: context.workspace_id, source_response_sha256: sha(original_response), diagnostic: "output_invalid" }) });
+
+  // The shape that stopped a real map: "mixed" with no name at first, and two half entries for that group in the repair.
+  const first = envelope({ interpretations: [whole(groups[0]!), empty(groups[1]!), whole(groups[2]!)] });
+  const second = envelope({ interpretations: [{ ...whole(groups[0]!), definition: "Definition from the repair" },
+    { ...empty(groups[1]!), name: "A name with nothing under it", definition: "A definition with nothing under it" },
+    { ...empty(groups[1]!), citations: ["r1", "r2"] }, whole(groups[2]!)] });
+  const args = bind(first, second), decided = decide(args);
+  assert.equal(decided.reason, "repair_invalid");
+  assert.equal(decided.unit_key, groups[1]!.cluster_id);
+  assert.deepEqual(decided.interpretations.map(item => item.status), ["coherent", "insufficient", "coherent"]);
+  assert.deepEqual(decided.interpretations[1], { cluster_id: groups[1]!.cluster_id, cluster_digest: groups[1]!.cluster_digest,
+    status: "insufficient", name: null, definition: null, inclusion: [], exclusion: [], citations: [] });
+  // A neighbour is read from the repair before the original.
+  assert.equal(decided.interpretations[0]!.definition, "Definition from the repair");
+  // Whoever reads the stored decision again gets the same result, and only for the group it was recorded under.
+  assert.deepEqual(recover({ ...args, unit_key: decided.unit_key, reason: decided.reason }), decided.interpretations);
+  assert.throws(() => recover({ ...args, unit_key: groups[0]!.cluster_id, reason: "repair_invalid" }), /insufficiency_decision_invalid/u);
+  assert.throws(() => recover({ ...args, unit_key: decided.unit_key, reason: "another" as never }), /insufficiency_decision_invalid/u);
+  // The two answers are the evidence: another original, or a batch that is not this repair, is refused.
+  assert.throws(() => decide({ ...args, original_response: first + " " }), /insufficiency_decision_invalid/u);
+  assert.throws(() => decide({ ...args, batch: original }), /insufficiency_decision_invalid/u);
+
+  // A group whose repair cannot be read is still read from the original when it was whole there.
+  const fromOriginal = decide(bind(envelope({ interpretations: [whole(groups[0]!), empty(groups[1]!), whole(groups[2]!)], note: "extra" }),
+    envelope({ interpretations: [{ ...whole(groups[0]!), citations: ["r99"] }, empty(groups[1]!), whole(groups[2]!)] })));
+  assert.deepEqual(fromOriginal.interpretations.map(item => item.status), ["coherent", "insufficient", "coherent"]);
+
+  // An answer that is not a finished message with one block of JSON holds nothing: every group is insufficient.
+  for (const broken of [envelope({ interpretations: [] }, { stop_reason: "max_tokens" }), "not json",
+    envelope({}, { content: [{ type: "text", text: "{\"interpretations\":" }] }),
+    envelope({}, { content: [{ type: "text", text: "{}" }, { type: "text", text: "{}" }] })]) {
+    const nothing = decide(bind(broken, broken));
+    assert.equal(nothing.reason, "repair_invalid");
+    assert.equal(nothing.unit_key, groups[0]!.cluster_id);
+    assert.deepEqual(nothing.interpretations.map(item => item.status), ["insufficient", "insufficient", "insufficient"]);
+  }
+
+  // Every group can be read and only the envelope was wrong: nothing is lost, and the decision sits on the first group.
+  const wrapped = decide(bind(envelope({ interpretations: groups.map(whole), note: "extra" }),
+    envelope({ interpretations: groups.map(whole), note: "extra" })));
+  assert.equal(wrapped.reason, "repair_invalid");
+  assert.equal(wrapped.unit_key, groups[0]!.cluster_id);
+  assert.deepEqual(wrapped.interpretations.map(item => item.status), ["coherent", "coherent", "coherent"]);
+
+  // The exact case an operator could always declare keeps its own reason.
+  const lacking = (group: typeof groups[number]) => ({ ...whole(group), status: "mixed", citations: [] as string[] });
+  const strictOutput = { interpretations: [lacking(groups[0]!), whole(groups[1]!), whole(groups[2]!)] };
+  const strict = decide(bind(envelope(strictOutput), envelope(strictOutput)));
+  assert.equal(strict.reason, "missing_general_citations");
+  assert.equal(strict.unit_key, groups[0]!.cluster_id);
+  assert.deepEqual(strict.interpretations.map(item => item.status), ["insufficient", "coherent", "coherent"]);
+});

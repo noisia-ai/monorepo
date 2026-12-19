@@ -574,6 +574,86 @@ export function recoverSignalWorkspaceInterpretationInsufficiencyV1(args: {
   return decodeSignalWorkspaceInterpretationInsufficiencyDecisionV1(batch, parse(args.repair_response), args.unit_key);
 }
 
+/** What is left of a group whose answer and whose one repair were both refused.
+ *
+ * Each group is read on its own, from the repair first and from the original
+ * after it: the one entry that names it, if that entry passes the ordinary
+ * validator by itself. A group with no such entry is insufficient: no name, no
+ * definition, its mentions without a topic. The validator is not relaxed: every
+ * entry that is kept has passed it, and the whole result passes it again. A
+ * group that cannot be read never takes its neighbours with it. */
+function salvageSignalWorkspaceInterpretationV1(args: {
+  batch: SignalWorkspaceInterpretationBatchV1; original_response: string; repair_response: string;
+}): { interpretations: SignalWorkspaceInterpretationV1[]; insufficient: string[] } {
+  const { batch } = args;
+  const configuration = parseSignalWorkspaceInterpretationConfigurationV1(batch.configuration);
+  const source = batch.editorial_repair;
+  if (!("representative_count" in configuration) || !source
+    || source.source_response_sha256 !== `sha256:${createHash("sha256").update(args.original_response).digest("hex")}`)
+    return fail("insufficiency_decision_invalid");
+  const original = buildSignalWorkspaceInterpretationBatchV1(batch.context, batch.clusters, batch.configuration);
+  if (signalWorkspaceEmbeddingDigestV1(batch) !== signalWorkspaceEmbeddingDigestV1(buildSignalWorkspaceInterpretationRepairBatchV1(original, source)))
+    return fail("insufficiency_decision_invalid");
+  // Anything that is not a finished message with one text block of JSON holds nothing to keep.
+  const entries = (raw: string): unknown[] => {
+    try {
+      const body = JSON.parse(raw);
+      if (!body || typeof body !== "object" || body.stop_reason !== "end_turn" || !Array.isArray(body.content)) return [];
+      const texts = body.content.filter((block: unknown) => !!block && typeof block === "object" && (block as { type?: unknown }).type === "text");
+      if (texts.length !== 1 || typeof texts[0].text !== "string") return [];
+      const answer = JSON.parse(texts[0].text);
+      return answer && typeof answer === "object" && Array.isArray(answer.interpretations) ? answer.interpretations : [];
+    } catch { return []; }
+  };
+  const read = (cluster: SignalWorkspaceInterpretationClusterV1, values: unknown[]) => {
+    const mine = values.filter(value => !!value && typeof value === "object" && (value as { cluster_id?: unknown }).cluster_id === cluster.cluster_id);
+    if (mine.length !== 1) return null;
+    try { return decodeSignalWorkspaceInterpretationProviderResultV1({ ...batch, clusters: [cluster] }, { interpretations: mine })[0] ?? null; }
+    catch { return null; }
+  };
+  const repaired = entries(args.repair_response), first = entries(args.original_response), insufficient: string[] = [];
+  const interpretations = batch.clusters.map(cluster => {
+    const kept = read(cluster, repaired) ?? read(cluster, first);
+    if (kept) return kept;
+    insufficient.push(cluster.cluster_id);
+    return { cluster_id: cluster.cluster_id, cluster_digest: cluster.cluster_digest, status: "insufficient" as const,
+      name: null, definition: null, inclusion: [], exclusion: [], citations: [] };
+  });
+  return { interpretations: validateSignalWorkspaceInterpretationResultV1(batch, { interpretations }), insufficient };
+}
+
+export type SignalWorkspaceInterpretationInsufficiencyReasonV1 = "missing_general_citations" | "repair_invalid";
+/** The one reading of a stored decision. `missing_general_citations` is the
+ * exact case an operator could always declare; `repair_invalid` is every other
+ * answer that was refused twice, which only the engine declares. */
+export function recoverSignalWorkspaceInterpretationDecisionV1(args: {
+  batch: SignalWorkspaceInterpretationBatchV1; original_response: string; repair_response: string;
+  unit_key: string; reason: SignalWorkspaceInterpretationInsufficiencyReasonV1;
+}): SignalWorkspaceInterpretationV1[] {
+  if (args.reason === "missing_general_citations") return recoverSignalWorkspaceInterpretationInsufficiencyV1(args);
+  if (args.reason !== "repair_invalid") return fail("insufficiency_decision_invalid");
+  const salvaged = salvageSignalWorkspaceInterpretationV1(args);
+  if (args.unit_key !== (salvaged.insufficient[0] ?? args.batch.clusters[0]!.cluster_id)) return fail("insufficiency_decision_invalid");
+  return salvaged.interpretations;
+}
+/** What the engine declares by itself when an answer and its repair were both
+ * refused. It names the group the decision is recorded under: the one that the
+ * operator's exact case fits, or else the first group that could not be read
+ * (the first of the batch when every group could, and only the envelope was wrong). */
+export function decideSignalWorkspaceInterpretationInsufficiencyV1(args: {
+  batch: SignalWorkspaceInterpretationBatchV1; original_response: string; repair_response: string;
+}): { reason: SignalWorkspaceInterpretationInsufficiencyReasonV1; unit_key: string; interpretations: SignalWorkspaceInterpretationV1[] } {
+  for (const cluster of args.batch.clusters) {
+    try {
+      return { reason: "missing_general_citations", unit_key: cluster.cluster_id,
+        interpretations: recoverSignalWorkspaceInterpretationInsufficiencyV1({ ...args, unit_key: cluster.cluster_id }) };
+    } catch (error) { if (!(error instanceof SignalWorkspaceInterpretationErrorV1)) throw error; }
+  }
+  const salvaged = salvageSignalWorkspaceInterpretationV1(args);
+  return { reason: "repair_invalid", unit_key: salvaged.insufficient[0] ?? args.batch.clusters[0]!.cluster_id,
+    interpretations: salvaged.interpretations };
+}
+
 /** Offline recovery of a sealed four-group original with one exact repeated
  * object. The ordinary provider decoder still validates every retained field. */
 export function decodeSignalWorkspaceInterpretationExactDuplicateV1(
