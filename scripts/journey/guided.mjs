@@ -44,7 +44,7 @@ async function agent({schema,payload,author}){
     assert.equal(input.brief.questions[0],"What brings people back and what makes them leave?");
     output={motives:input.task==="consolidate"?input.data.readings[0]:motives.map(m=>({...m,target:"category",
       evidence:input.data.extracts.filter(e=>e.text.includes(m.key)).slice(0,3).map(e=>e.id)}))};
-  }else if(schema.properties.posts && !author && input.posts.length>1){
+  }else if(schema.properties.posts && model==="claude-sonnet-4-6" && input.posts.length>1){
     output={posts:input.posts.map(p=>({id:p.id,proof:p.text,use:"literal",normative_proof:"",
       layer:motives.find(m=>m.key===p.motive).layer}))};
   }else assert.fail("unexpected study request");
