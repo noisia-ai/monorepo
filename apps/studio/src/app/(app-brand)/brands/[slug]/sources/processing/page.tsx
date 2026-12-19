@@ -33,14 +33,8 @@ export default async function ProcessingPage({ params }: { params: Promise<{ slu
     signalWorkspaceFeatureEnabledV1({ queryable: pool, workspace_id: scoped.id, feature: "mass_labeling" }),
   ]) : [null, false];
   const showProcessing = Boolean(topics?.capabilities.can_view && topics.capabilities.can_request_processing && massLabeling);
-  return (
-    <UiPage title={t("mentions.title")}>
-      <WorkspaceCorpusReadinessPanel initial={null} workspaceId={workspace.workspaceId} />
-      {showProcessing && topics ? (
-        <BrandProcessingSteps brandId={brand.id} workspaceId={workspace.workspaceId}
-          catalogVersion={`${topics.profile?.id ?? "empty"}:${topics.profile?.version ?? 0}`}
-          signalHref={appBrandPath(slug, "knowledge-topics")} />
-      ) : null}
+  const preparation = <WorkspaceCorpusReadinessPanel singleRefresh initial={null} workspaceId={workspace.workspaceId} />;
+  const details = <>
       <ServingStatus />
       <LazyGovernancePreparation workspaceId={workspace.workspaceId} />
       <UiSheet>
@@ -54,6 +48,16 @@ export default async function ProcessingPage({ params }: { params: Promise<{ slu
             coverageThrough={workspace.coverageThrough} workspaceId={workspace.workspaceId} />
         </UiDisclosure>
       </UiSheet>
+  </>;
+  return (
+    <UiPage title={t("mentions.title")}>
+      {showProcessing && topics ? (
+        <BrandProcessingSteps brandId={brand.id} workspaceId={workspace.workspaceId}
+          overview={<WorkspaceCorpusReadinessPanel initial={null} workspaceId={workspace.workspaceId} showProcessingControls={false} />}
+          preparation={preparation} details={details}
+          catalogVersion={`${topics.profile?.id ?? "empty"}:${topics.profile?.version ?? 0}`}
+          signalHref={appBrandPath(slug, "knowledge-topics")} />
+      ) : <>{preparation}{details}</>}
     </UiPage>
   );
 }
