@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { resolve, join, relative } from "node:path";
-import { readFile, readdir, cp, mkdir, writeFile, symlink } from "node:fs/promises";
+import { access, readFile, readdir, cp, mkdir, writeFile, symlink } from "node:fs/promises";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
 import { randomUUID,randomBytes } from "node:crypto";
@@ -95,6 +95,9 @@ export async function build(dir) {
       },
     });
   }
+  // A missing clock or analysis route silently freezes the progress panel in the browser.
+  for (const reader of ["topics/timings", "topics/analysis", "topics/analysis/incremental-quote", "labeling", "study-stance", "brand-context/processing-quote"])
+    await access(join(dir, "src/app/api/data-os/signal/[workspaceId]", reader, "route.ts"));
   for (const file of ["node_modules", "public", "study-kit"])
     await symlink(join(studio, file), join(dir, file), "dir");
   const aliases = {
