@@ -238,3 +238,17 @@ test("native SPA navigation retains the server-normalized conversation segment a
   assert.equal(nativeWorkspaceNavigationQueryV1(undefined, "topics").has("conversation_segment"), false);
   assert.equal(nativeWorkspaceNavigationQueryV1({ conversation_segment: "advertising" }, "mentions").get("conversation_segment"), "advertising");
 });
+
+test("the question to the agent is in sight on Overview: it is not behind a closed disclosure", async () => {
+  const { BrandQuestions } = await import("../../components/signal-v2/BrandQuestions");
+  const messages = JSON.parse(await readFile(new URL("../../../messages/en-US.json", import.meta.url), "utf8"));
+  const html = renderToStaticMarkup(createElement(NextIntlClientProvider,
+    { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
+    createElement(BrandQuestions, { ask: async () => ({ state: "unavailable" as const }), team: true,
+      filters: { slug: "synthetic", start: "2026-09-01", end: "2026-09-24" } as never })));
+  assert.doesNotMatch(html, /<details|<summary/u);
+  assert.match(html, /id="ask-noisia"/u);
+  assert.match(html, /Ask about this brand/u);
+  assert.match(html, /<textarea/u);
+  assert.match(html, /Which topics grew this month\?/u);
+});
