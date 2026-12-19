@@ -1,5 +1,5 @@
 type State = "ok" | "error" | "unknown";
-type Probe = { database(): Promise<void>; heartbeat(): Promise<string | null> };
+type Probe = { database(): Promise<void>; heartbeat(): Promise<(string | null)[]> };
 
 async function bounded<T>(probe: () => Promise<T>, timeout: number) {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -22,9 +22,12 @@ export async function checkDependencies(probes: Probe, now = Date.now, timeout =
   ]);
   let worker: State = "unknown";
   if (redis.status === "fulfilled") {
-    // startQueryEngineHeartbeat writes epoch milliseconds every 15s with a 45s TTL.
-    const age = now() - Number(redis.value);
-    worker = redis.value && /^\d{13}$/.test(redis.value) && age >= 0 && age < 45000 ? "ok" : "error";
+    // Signal requires both Data OS consumers and both recovery loops.
+    const time = now();
+    worker = redis.value.length === 6 && redis.value.every(value => {
+      const age = time - Number(value);
+      return value !== null && /^\d{13}$/.test(value) && age >= 0 && age < 45000;
+    }) ? "ok" : "error";
   }
   return {
     database: database.status === "fulfilled" ? "ok" : "error",
@@ -38,13 +41,27 @@ async function database() {
   await pool.query("select 1");
 }
 
+export async function heartbeatKeys() {
+  const [{ queryWorkerHeartbeatKey }, { resolveDataOsQueueName, resolveSemanticResolutionQueueName },
+    { resolveTbAnalysisQueueName }] = await Promise.all([
+    import("@/lib/queue/query-engine"), import("@/lib/queue/data-os"), import("@noisia/query-engine"),
+  ]);
+  const data = resolveDataOsQueueName();
+  const semantic = resolveSemanticResolutionQueueName();
+  return [
+    queryWorkerHeartbeatKey(),
+    `noisia:worker-alive:${data}`,
+    `noisia:worker-alive:${semantic}`,
+    `noisia:worker-alive:${resolveTbAnalysisQueueName()}`,
+    `noisia:drainer-alive:${data}:semantic-context-proposal-outbox`,
+    `noisia:drainer-alive:${semantic}:child-outbox`,
+  ];
+}
+
 async function heartbeat() {
   const url = process.env.REDIS_URL;
   if (!url) throw new Error("redis");
-  const [{ default: Redis }, { queryWorkerHeartbeatKey }] = await Promise.all([
-    import("ioredis"),
-    import("@/lib/queue/query-engine"),
-  ]);
+  const [{ default: Redis }, keys] = await Promise.all([import("ioredis"), heartbeatKeys()]);
   const redis = new Redis(url, {
     lazyConnect: true,
     connectTimeout: 900,
@@ -58,7 +75,7 @@ async function heartbeat() {
   });
   try {
     await redis.connect();
-    return await redis.get(queryWorkerHeartbeatKey());
+    return await redis.mget(...keys);
   } finally {
     redis.disconnect();
   }
