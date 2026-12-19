@@ -71,16 +71,16 @@ const twice = (g: SignalWorkspaceInterpretationClusterV1): Entry[] => [
   { ...unnamed(g), name: "Opiniones mezcladas", definition: "Dos conversaciones inventadas en un mismo grupo." },
   { ...unnamed(g), citations: g.representatives.slice(0, 24).map((_, r) => `r${r + 1}`) },
 ];
-const message = (interpretations: Entry[]) => Buffer.from(JSON.stringify({
+const message = (interpretations: Entry[], beside: Record<string, unknown> = {}) => Buffer.from(JSON.stringify({
   id: "msg_synthetic", model: configuration.model, type: "message", role: "assistant", stop_reason: "end_turn",
-  usage: { input_tokens: 100, output_tokens: 10 }, content: [{ type: "text", text: JSON.stringify({ interpretations }) }],
+  usage: { input_tokens: 100, output_tokens: 10 }, content: [{ type: "text", text: JSON.stringify({ interpretations, ...beside }) }],
 }));
 
 /** `size` groups make batches of four and a last one of a single group. Eight batches travel in one wave.
  * `refused` says which batches come back refused twice, and which of their groups cannot be named.
  * `cut` says which batches get a message that stops before its end: as their first answer, as their repair, or both. */
 function world(size = 13, refused: Array<[batch: number, groups: number[]]> = [[1, [0]], [3, [0]]],
-  cut: Record<number, "original" | "repair" | "both"> = {}) {
+  cut: Record<number, "original" | "repair" | "both" | "wrapped"> = {}) {
   const groups = Array.from({ length: size }, (_, n) => group(n + 1));
   const context = { workspace_id: id(1), execution_id: id(2), context_digest: sha("context"),
     data: { interests: [], brand_os: { context_digest: sha("context"), seeds: [], locale: { primary_locale: "es-MX" } } } };
@@ -106,6 +106,25 @@ function world(size = 13, refused: Array<[batch: number, groups: number[]]> = [[
   const decisions: SignalWorkspaceEngineInsufficiencyDecisionV1[] = [], sent: string[] = [], waves: number[] = [];
   const materialized: Array<{ cluster_id: string; status: string; name: string | null }> = [];
   const shares: Array<{ units: number; insufficient: number } | undefined> = [];
+  const reviewed = new Set<string>();
+  // The ledger's own rule, state by state as the database keeps it. A first request is accounted for when its groups
+  // are kept, or, for a repair only, when it was set down for repair. Otherwise it holds back whatever comes next,
+  // unless it travels in the same wave and is reserved, in flight or answered; or ended without an answer and is the
+  // one being retried; or ended without an answer in this wave and has its successor (or, while a successor of this
+  // wave is being reserved, is waiting for its own). A request that never left holds nothing back.
+  const live = ["reserved", "in_flight", "response_persisted", "settled"];
+  function heldBack(asked: { digest: string; repair: boolean; retry: boolean; wave: string[]; send?: string }) {
+    const wave = !asked.repair && asked.wave.includes(asked.digest) ? asked.wave : [];
+    return [...calls.values()].some(call => {
+      if (call.editorial_repair || call.call_id === asked.send || call.state === "definitely_not_sent") return false;
+      if (wave.includes(call.request_digest) && live.includes(call.state)) return false;
+      if (asked.retry && call.state === "terminal_confirmed" && call.request_digest === asked.digest) return false;
+      if (wave.includes(call.request_digest) && call.state === "terminal_confirmed" && ((asked.retry && !asked.send)
+        || [...calls.values()].some(next => next.retry_of_call_id === call.call_id && live.includes(next.state)))) return false;
+      return !(batches.get(call.call_id)!.clusters.every(g => done.has(g.cluster_id)) || asked.repair && reviewed.has(call.call_id));
+    });
+  }
+  const inTheAir = () => [...calls.values()].some(call => ["in_flight", "response_persisted", "outcome_unknown"].includes(call.state));
   let next = 100, completed = 0, crashOnDecidedCheckpoint = false;
   const storeBytes = (bytes: Buffer) => {
     const storage_key = `fixture/${sha(bytes).slice(7)}`; files.set(storage_key, bytes);
@@ -122,6 +141,8 @@ function world(size = 13, refused: Array<[batch: number, groups: number[]]> = [[
     if (stopped === "both" || stopped === (batch.editorial_repair ? "repair" : "original")) return Buffer.from(JSON.stringify({
       id: "msg_synthetic", model: configuration.model, type: "message", role: "assistant", stop_reason: "max_tokens",
       usage: { input_tokens: 100, output_tokens: 10 }, content: [{ type: "text", text: "{\"interpretations\":[{\"cluster_id\":\"gui" }] }));
+    // Every group whole, and a word beside them that the answer may not carry: only what wraps them is wrong.
+    if (stopped === "wrapped") return message(batch.clusters.map(named), { note: "synthetic remark beside the answer" });
     return message(batch.clusters.flatMap(g =>
       !lost.includes(g.cluster_id) ? [named(g)] : batch.editorial_repair ? twice(g) : [unnamed(g)]));
   };
@@ -165,27 +186,45 @@ function world(size = 13, refused: Array<[batch: number, groups: number[]]> = [[
       checkpointed_unit_keys: batches.get(call.call_id)!.clusters.map(g => g.cluster_id).filter(key => done.has(key)),
       is_global_consolidation: false })),
     registerUnits: async () => ({ replayed: false }),
-    recoveryReview: async () => ({ replayed: false }),
+    recoveryReview: async a => { reviewed.add(a.call_id); return { replayed: false }; },
     pauseRecovery: async a => ({ execution_id: lease.execution_id, status: "failed", recovery_status: a.reason,
       recovered_units: done.size, pending_units: groups.length - done.size }),
     reserve: async a => {
       const old = calls.get(keys.get(a.idempotency_key) ?? "");
       if (old) return old;
       if ("wave" in a && Array.isArray(a.wave) && a.wave.length) waves.push(a.wave.length);
+      const wave = "wave" in a && Array.isArray(a.wave) ? a.wave as string[] : [];
+      // A successor is refused when its request ended without an answer twice, and while anything is in the air.
+      if (a.retry_of_call_id) {
+        assert.ok(["definitely_not_sent", "terminal_confirmed"].includes(calls.get(a.retry_of_call_id)!.state));
+        if ([...calls.values()].filter(call => call.request_digest === a.request_digest && call.state === "terminal_confirmed").length > 1)
+          throw Error("workspace_engine_interpretation_transport_retry_exhausted");
+      }
+      if (heldBack({ digest: a.request_digest, repair: Boolean(a.editorial_repair), retry: Boolean(a.retry_of_call_id), wave }))
+        throw Error("workspace_engine_interpretation_receipt_recovery_required");
+      if ((a.editorial_repair || a.retry_of_call_id) && inTheAir()) throw Error("workspace_engine_interpretation_outcome_unknown");
       const batch = a.editorial_repair
         ? buildSignalWorkspaceInterpretationRepairBatchV1(batches.get(a.editorial_repair.source_call_id)!, a.editorial_repair)
         : plan.find(item => item.request_digest === a.request_digest)!;
       assert.equal(batch.request_digest, a.request_digest);
       const call: SignalWorkspaceEngineInterpretationCallV1 = {
         call_id: id(next++), workspace_id: lease.workspace_id, execution_id: lease.execution_id, attempt_token: id(next++),
-        retry_of_call_id: null, state: "reserved", reserved_micro_usd: batch.reserved_micro_usd, settled_micro_usd: null,
+        retry_of_call_id: a.retry_of_call_id ?? null, state: "reserved", reserved_micro_usd: batch.reserved_micro_usd, settled_micro_usd: null,
         request_digest: batch.request_digest, interpretation_revision_digest: null,
         editorial_repair: batch.editorial_repair ?? null, response: null,
       };
       calls.set(call.call_id, call); batches.set(call.call_id, batch); keys.set(a.idempotency_key, call.call_id);
       return call;
     },
-    sent: async a => { const call = calls.get(a.call_id)!; assert.equal(call.state, "reserved"); call.state = "in_flight";
+    sent: async a => { const call = calls.get(a.call_id)!; assert.equal(call.state, "reserved");
+      // The same rule holds again when a request is about to leave.
+      if (heldBack({ digest: call.request_digest, repair: Boolean(call.editorial_repair), retry: Boolean(call.retry_of_call_id),
+        wave: "wave" in a && Array.isArray(a.wave) ? a.wave as string[] : [], send: call.call_id }))
+        throw Error("workspace_engine_interpretation_receipt_recovery_required");
+      // And the database's own rule for a successor: it leaves only when nothing else of the run is in the air.
+      if (call.retry_of_call_id && calls.get(call.retry_of_call_id)!.state === "terminal_confirmed" && inTheAir())
+        throw Error("Provider terminal transport requires exact current checkpoint and no unresolved calls.");
+      call.state = "in_flight";
       sent.push(call.call_id); return { call, send_authorized: true }; },
     response: async a => { const call = calls.get(a.call_id)!; call.response = { ...a.response, complete: a.response.complete ?? true };
       call.state = "response_persisted"; return call; },
@@ -259,7 +298,40 @@ function world(size = 13, refused: Array<[batch: number, groups: number[]]> = [[
       });
     } finally { await rm(directory, { recursive: true, force: true }); }
   }
-  return { groups, plan, lost, refused, shares, calls, batches, checkpoints, done, exceptions, decisions, sent, waves, materialized, run,
+  /** The state a run leaves when it is stopped in the middle of a wave: the batches of that wave reserved together,
+   * and then each one answered, still reserved and never sent, or ended at the provider without an answer. Batches
+   * of the plan beyond `left` were never asked. */
+  async function interrupt(left: Array<"answered" | "reserved" | "terminal">) {
+    const wave = plan.slice(0, left.length).map(batch => batch.request_digest);
+    // As in the run: the whole wave is reserved first, and what became of each request comes after.
+    const reservedCalls = [];
+    for (const batch of plan.slice(0, left.length)) reservedCalls.push(await stores.reserve({ database: {} as Args["database"],
+      workspace_id: lease.workspace_id, execution_id: lease.execution_id, actor_user_id: id(7), execution_token: lease.execution_token,
+      idempotency_key: batch.batch_key, request_digest: batch.request_digest, configuration, reserved_micro_usd: batch.reserved_micro_usd,
+      budget_timezone: "UTC", daily_cap_micro_usd: 10_000_000, unit_keys: batch.clusters.map(g => g.cluster_id), wave }));
+    for (const [index, call] of reservedCalls.entries()) {
+      if (left[index] === "terminal") call.state = "terminal_confirmed";
+      if (left[index] === "answered") {
+        call.response = { ...storeBytes(answer(plan[index]!)), http_status: 200, provider_request_id: "req_synthetic", complete: true };
+        call.state = "settled"; call.settled_micro_usd = 450;
+      }
+    }
+    waves.length = 0;
+  }
+  /** The successor a run reserved for a request that ended without an answer, before it was stopped again. */
+  async function successor(index: number, ended = false) {
+    const batch = plan[index]!, prior = [...calls.values()].find(call => call.request_digest === batch.request_digest)!;
+    const call = await stores.reserve({ database: {} as Args["database"], workspace_id: lease.workspace_id, execution_id: lease.execution_id,
+      actor_user_id: id(7), execution_token: lease.execution_token, idempotency_key: `${batch.batch_key}:retry:${prior.call_id}`,
+      request_digest: batch.request_digest, configuration, reserved_micro_usd: batch.reserved_micro_usd, budget_timezone: "UTC",
+      daily_cap_micro_usd: 10_000_000, unit_keys: batch.clusters.map(g => g.cluster_id), retry_of_call_id: prior.call_id,
+      // Reserved as the worker reserves it: with the wave it travels in.
+      wave: plan.map(item => item.request_digest) });
+    if (ended) call.state = "terminal_confirmed";
+    waves.length = 0;
+    return call;
+  }
+  return { groups, plan, lost, refused, shares, interrupt, successor, calls, batches, checkpoints, done, exceptions, decisions, sent, waves, materialized, run,
     completed: () => completed, crashNext: () => { crashOnDecidedCheckpoint = true; } };
 }
 
@@ -368,4 +440,83 @@ test("an answer cut at the output limit gets its one repair and, cut again, does
   // Resume has nothing left to ask for the batches that were cut.
   const calls = w.calls.size;
   assert.equal(calls, 8);
+});
+
+test("Resume after a wave that was interrupted sends what was left as a wave and repairs after it", async () => {
+  // Four batches were reserved together and the worker was stopped. The second had its answer, refused, and waits
+  // for its repair. The first and the last were never sent. The third ended at the provider without an answer.
+  // The ledger refuses the repair while the other three are unaccounted for, so asking for it first stopped every
+  // Resume at the same place.
+  const w = world();
+  await w.interrupt(["reserved", "answered", "terminal", "reserved"]);
+  assert.equal(w.calls.size, 4);
+  await w.run(true);
+  // The three that had no answer are sent, the third through its one successor; the answer that was already paid
+  // is not asked for again. Then one repair for each of the two refused batches.
+  assert.equal(w.calls.size, 7);
+  assert.equal(w.sent.length, 5);
+  assert.equal([...w.calls.values()].filter(call => call.retry_of_call_id).length, 1);
+  assertMap(w);
+});
+
+test("when every group can be read and only the envelope is wrong, no group is lost and the decision says so", async () => {
+  const w = world(9, [], { 1: "wrapped" });
+  await w.run(true);
+  assert.equal(w.completed(), 1);
+  assert.equal(w.sent.length, 4);
+  assert.equal(w.materialized.length, 9);
+  assert.equal(w.materialized.filter(row => row.status === "coherent" && row.name === "Opiniones sobre el sabor").length, 9);
+  assert.equal(w.decisions.length, 1);
+  assert.equal(w.decisions[0]!.reason, "envelope_invalid");
+  assert.equal(w.decisions[0]!.provenance, "system");
+  // The decision sits on the first group of its batch and takes nothing from it.
+  assert.equal(w.decisions[0]!.unit_key, w.plan[1]!.clusters[0]!.cluster_id);
+  assert.deepEqual(w.shares, [{ units: 9, insufficient: 0 }]);
+  assert.equal([...w.exceptions.values()].filter(item => !item.resolved).length, 0);
+});
+
+test("a request left without an answer does not hold back the batches that were never asked", async () => {
+  // Two batches of four were reserved and the worker was stopped: the first ended at the provider without an answer
+  // and the second never left. The other two were never asked. A new request is refused while the first is
+  // unaccounted for, so its successor is reserved before anything new, and the wave then goes out whole.
+  const w = world();
+  await w.interrupt(["terminal", "reserved"]);
+  await w.run(true);
+  assert.equal([...w.calls.values()].filter(call => call.retry_of_call_id).length, 1);
+  // Two left, one successor, two never asked, and the repair of each of the two refused batches.
+  assert.equal(w.calls.size, 7);
+  assert.equal(w.sent.length, 6);
+  assertMap(w);
+});
+
+test("two requests left without an answer do not wait for each other", async () => {
+  const w = world();
+  await w.interrupt(["terminal", "reserved", "terminal", "reserved"]);
+  await w.run(true);
+  assert.equal([...w.calls.values()].filter(call => call.retry_of_call_id).length, 2);
+  assert.equal(w.calls.size, 8);
+  assert.equal(w.sent.length, 6);
+  assertMap(w);
+});
+
+test("a second Resume uses the successor the first one reserved, and asks for no other", async () => {
+  const w = world();
+  await w.interrupt(["terminal", "reserved", "reserved", "reserved"]);
+  const kept = await w.successor(0);
+  await w.run(true);
+  const successors = [...w.calls.values()].filter(call => call.retry_of_call_id);
+  assert.deepEqual(successors.map(call => call.call_id), [kept.call_id]);
+  assert.ok(w.sent.includes(kept.call_id));
+  assertMap(w);
+});
+
+test("a request that ended twice without an answer stops the run under its own code before anything is sent", async () => {
+  const w = world();
+  await w.interrupt(["terminal", "reserved", "reserved", "reserved"]);
+  await w.successor(0, true);
+  await assert.rejects(w.run(true), /workspace_engine_interpretation_transport_retry_exhausted/u);
+  // The ledger refuses to send past it, so nothing of the wave leaves and nothing more is reserved.
+  assert.equal(w.sent.length, 0);
+  assert.equal(w.calls.size, 5);
+  assert.equal(w.completed(), 0);
 });
