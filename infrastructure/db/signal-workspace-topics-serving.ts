@@ -1134,6 +1134,7 @@ async function projectionContext(client: PoolClient, reader: Args) {
 // Called only by the queue, in the same repeatable-read transaction as the
 // marker consumption. A concurrent append stays visible after this commits.
 export async function refreshStudioMap(client: PoolClient, workspace_id: string, database: Database) {
+  const before = (await client.query<{roots:number}>("SELECT count(*)::int roots FROM public.signal_studio_roots WHERE workspace_id=$1",[workspace_id])).rows[0]!.roots;
   await client.query("DELETE FROM public.signal_studio_maps WHERE workspace_id=$1",[workspace_id]);
   if (!(await client.query(`SELECT 1 FROM signal_mass_labeling_selections s
     JOIN public.signal_registry_facets f USING(workspace_id)
@@ -1180,7 +1181,10 @@ export async function refreshStudioMap(client: PoolClient, workspace_id: string,
     LEFT JOIN monitoring_emotions e ON e.root_id=p.root_id
     ORDER BY p.published_at,p.root_id`,
     [...populationParams(args,ctx),ctx.mass_study_policy?.revision??0]);
-  if ((written.rowCount ?? 0) >= 10000) await client.query("ANALYZE (SKIP_LOCKED) public.signal_studio_roots");
+  // A rebuild writes again the rows it deleted. The table is analyzed when the workspace's share of it changed by more
+  // than a fifth, which a first build always does, and not for every rebuild of a map of the same size.
+  const roots = written.rowCount ?? 0;
+  if (roots >= 10000 && Math.abs(roots - before) * 5 > before) await client.query("ANALYZE (SKIP_LOCKED) public.signal_studio_roots");
 
   // Warm the existing opening aggregate in this snapshot. The public reader
   // still checks its full state key, effective rights and the caller's access.
