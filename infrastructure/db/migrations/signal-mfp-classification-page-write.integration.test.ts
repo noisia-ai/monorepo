@@ -115,7 +115,7 @@ test("a page of classification answers reads the stored tables by their key, wha
     await client.query(`INSERT INTO signal_mass_labeling_root_segments(workspace_id,map_id,root_id,hashtag_only)
       SELECT workspace_id,map_id,root_id,false FROM signal_mass_labeling_items WHERE map_id=$1`, [map]);
     await client.query(`INSERT INTO signal_mass_labeling_topic_probabilities(workspace_id,map_id,root_id,concept_key,candidate_ordinal)
-      SELECT workspace_id,map_id,root_id,'t'||ordinal,ordinal FROM signal_mass_labeling_items CROSS JOIN generate_series(0,7) ordinal WHERE map_id=$1`, [map]);
+      SELECT item.workspace_id,item.map_id,item.root_id,'t'||candidate,candidate FROM signal_mass_labeling_items item CROSS JOIN generate_series(0,7) candidate WHERE item.map_id=$1`, [map]);
     await client.query(`INSERT INTO signal_labeling_calls(id,run_id,workspace_id,custom_id,request_digest,request,inputs,results,status,results_applied,
         raw_sha256,settled_micro_usd,reserved_micro_usd,usage)
       SELECT gen_random_uuid(),$1,$2,'call-'||item.ordinal,'request-'||item.ordinal,jsonb_build_object('state',item.text),
