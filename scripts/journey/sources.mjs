@@ -186,7 +186,7 @@ async function upload({page,press,ready,button},path,day,run,prefix){
     assert.fail("CSV confirmation failed " + confirmation.status() + " " + code);
   }
   await dialog
-    .getByText(/Completed/)
+    .getByText("Done",{exact:true})
     .first()
     .waitFor({ timeout: Math.max(1, deadline - Date.now()) });
   await ready(path, "Imports", "04-csv");
