@@ -219,7 +219,11 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
         assert.equal(await nextTopicRefresh(tx,exclude),undefined,"a page of a run under way rebuilds nothing");
       }
       // A marker that has waited long enough is served even so, and a coverage marker never waits.
-      assert.equal((await nextTopicRefresh(tx,exclude,0))?.step,"refreshStudioMap");
+      await check.query("SAVEPOINT waited");
+      await check.query("UPDATE public.signal_studio_pending SET changed_at=now()-interval '16 minutes' WHERE workspace_id=$1",[f.workspace]);
+      assert.equal((await nextTopicRefresh(tx,exclude))?.step,"refreshStudioMap");
+      await check.query("ROLLBACK TO SAVEPOINT waited");
+      assert.equal(await nextTopicRefresh(tx,exclude),undefined);
       await check.query("INSERT INTO public.signal_studio_pending(workspace_id,coverage) VALUES($1,true)",[f.workspace]);
       assert.equal((await nextTopicRefresh(tx,exclude))?.step,"refreshGovernedCoverage");
       // The run is over: the map is rebuilt, once, for all of them.
