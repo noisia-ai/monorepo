@@ -6,6 +6,7 @@ import {
   signalWorkspaceEmbeddingDigestV1,
   decodeSignalWorkspaceInterpretationProviderResultV1,
   decodeSignalWorkspaceInterpretationExactDuplicateV1,
+  SignalWorkspaceInterpretationErrorV1,
   type SignalWorkspaceInterpretationBatchV1,
   type SignalWorkspaceInterpretationUsageV1,
   type SignalWorkspaceInterpretationV1,
@@ -21,6 +22,9 @@ export type WorkspaceInterpretationResponseV1 = {
   interpretations: SignalWorkspaceInterpretationV1[] | null;
   outcome: "validated" | "known_response_invalid" | "outcome_unknown";
   error_code: string | null;
+  /** Why the validator refused a complete answer: one of its own fixed codes, never a word of the answer.
+   * `error_code` stays the one code the rest of the engine decides on; this one is for whoever reads the log. */
+  diagnostic_code?: string;
 };
 export type WorkspaceInterpretationSendDecisionV1 = boolean | "daily_authority_expired" | "admission_revoked" | "admission_changed";
 /** Fixed codes only: no payload, credentials, remote error strings or headers. */
@@ -84,7 +88,10 @@ export function validateWorkspaceInterpretationReceiptV1(
   try {
     result.interpretations = decodeSignalWorkspaceInterpretationProviderResultV1(batch, JSON.parse(texts[0].text));
     return { ...result, outcome: "validated" };
-  } catch { return { ...result, error_code: "workspace_engine_interpretation_output_invalid" }; }
+  } catch (error) {
+    return { ...result, error_code: "workspace_engine_interpretation_output_invalid",
+      diagnostic_code: error instanceof SignalWorkspaceInterpretationErrorV1 ? error.code : "workspace_engine_interpretation_output_json_invalid" };
+  }
 }
 /** Called only by exception recovery after the operator has loaded a settled
  * original and its sealed repair. This never sends or replaces provider bytes. */
