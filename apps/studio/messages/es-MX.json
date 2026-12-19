@@ -694,6 +694,7 @@
     "eyebrow": "Knowledge Base",
     "title": "Bases de conocimiento",
     "fieldTitle": "Título",
+    "automaticTitle": "Contexto inicial de la marca",
     "fieldTitlePlaceholder": "Brief always-on, campaña Q3, research competitivo...",
     "type": "Tipo",
     "content": "Contenido",
