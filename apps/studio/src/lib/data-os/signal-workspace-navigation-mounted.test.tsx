@@ -481,7 +481,7 @@ test("a late response cannot restore Mentions before Next commits the new route"
 
 type EmptyReason = "source_missing" | "population_unavailable" | "empty_result";
 async function mountEmpty(module: "study" | "monitoring", manageTopicsHref: string | null,
-  options: { reason?: EmptyReason; canRefreshInsights?: boolean; client?: boolean } = {}) {
+  options: { reason?: EmptyReason; canRefreshInsights?: boolean; client?: boolean; team?: boolean } = {}) {
   const element = document.createElement("div"); document.body.appendChild(element);
   const root: Root = createRoot(element);
   const page = createElement(SignalV2BrandMonitoring,
@@ -492,8 +492,9 @@ async function mountEmpty(module: "study" | "monitoring", manageTopicsHref: stri
       manageTopicsHref, strategicStudies: [], userName: "Synthetic operator", workspaceOptions: [], workspaceSubjectId: "brand",
       viewKey: "all_conversations" });
   // A client reads the page inside the app's shell, which is what tells the page who is reading.
-  const shell = options.client ? buildAppNavigation({ role: "client_viewer", brand: { name: "Synthetic QA", slug: "demo" } }) : null;
-  if (options.client) assert.equal(shell?.audience, "client");
+  const shell = options.client || options.team
+    ? buildAppNavigation({ role: options.client ? "client_viewer" : "noisia_admin", brand: { name: "Synthetic QA", slug: "demo" } }) : null;
+  if (shell) assert.equal(shell.audience, options.client ? "client" : "team");
   await act(async () => root.render(createElement(AppRouterContext.Provider, { value: router }, createElement(NextIntlClientProvider,
     { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
     shell ? createElement(PathnameContext.Provider, { value: "/brands/demo/studies" }, createElement(SearchParamsContext.Provider,
@@ -501,24 +502,29 @@ async function mountEmpty(module: "study" | "monitoring", manageTopicsHref: stri
   return { element, async close() { await act(async () => root.unmount()); element.remove(); } };
 }
 
-test("Studies with nothing to serve lists the brand's studies under Studies and sends the team to the briefs, not to connect a source", async () => {
+test("Studies with nothing to serve lists the brand's studies under Studies and points the team to the one button that starts a study", async () => {
   const saved = globalThis.fetch;
   const reads: string[] = [];
   globalThis.fetch = async input => { reads.push(String(input)); return Response.json({ studies: [] }); };
   browser.history.replaceState(null, "", "/brands/demo/studies");
-  const app = await mountEmpty("study", "/brands/demo/settings/topics");
+  // The team's study actions read the address of the page as a browser gives it.
+  Object.assign(globalThis, { location: browser.location });
+  const app = await mountEmpty("study", "/brands/demo/settings/topics", { team: true });
   try {
-    await until(() => app.element.textContent?.includes("A study starts from an approved brief.") ?? false);
+    await until(() => app.element.textContent?.includes("Start the first one with \u00abNew study\u00bb.") ?? false);
     const text = app.element.textContent ?? "";
     assert.doesNotMatch(text, /no conversations|Go to sources|No data yet/u);
     // The help on how to read a study belongs to a list that has studies.
     assert.doesNotMatch(text, /Open a study to read/u);
     assert.equal(app.element.querySelector("h1")?.textContent, "Studies");
-    const action = [...app.element.querySelectorAll("a")].find(link => link.textContent?.includes("Open briefs"));
-    assert.equal(action?.getAttribute("href"), "/brands/demo/briefs");
+    // One way in: the button the text names is on the page once, beside the title, and nothing sends the team elsewhere.
+    const start = [...app.element.querySelectorAll("button")].filter(button => button.textContent === "New study");
+    assert.equal(start.length, 1);
+    assert.ok(app.element.querySelector("h1")?.closest("header")?.contains(start[0]!));
+    assert.equal([...app.element.querySelectorAll("a")].some(link => link.textContent?.includes("Open briefs")), false);
     assert.match(text, /Drafts/u);
     assert.deepEqual(reads, ["/api/data-os/signal/workspace/studies"]);
-  } finally { await app.close(); globalThis.fetch = saved; }
+  } finally { await app.close(); globalThis.fetch = saved; Reflect.deleteProperty(globalThis, "location"); }
 });
 
 test("a client on the empty Studies page reads that there are no studies yet, without the team's next step or its drafts", async () => {
@@ -529,8 +535,7 @@ test("a client on the empty Studies page reads that there are no studies yet, wi
   try {
     await until(() => app.element.textContent?.includes("There are no finished studies for this brand yet.") ?? false);
     assert.equal(app.element.querySelector("h1")?.textContent, "Studies");
-    assert.doesNotMatch(app.element.textContent ?? "", /approved brief|Open briefs|Drafts|Runs/u);
-    assert.equal([...app.element.querySelectorAll("a")].some(link => link.getAttribute("href")?.includes("/briefs")), false);
+    assert.doesNotMatch(app.element.textContent ?? "", /Start the first|New study|Drafts|Runs/u);
   } finally { await app.close(); globalThis.fetch = saved; }
 });
 
