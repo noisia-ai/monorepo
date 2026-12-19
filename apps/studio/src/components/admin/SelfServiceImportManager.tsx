@@ -8,6 +8,7 @@ import { UiSkeleton } from "../ui/UiEmpty";
 import { UiNotice } from "../ui/UiFeedback";
 import { UiChipRow } from "../ui/UiTag";
 import { UiField, UiTextInput } from "../ui/UiField";
+import { draftSourceName } from "@/lib/data-os/draft-source-name";
 import type { WorkspaceManualImportSetupV1 } from "@/lib/data-os/workspace-manual-import-setup";
 
 import { AcquisitionPlanManager } from "@/components/admin/AcquisitionPlanManager";
@@ -104,17 +105,10 @@ function ScopedImportManager({
       // pick an arbitrary source or submit its key as authority.
       let existing:string|null=null;
       if(!next.sources.length && (next.plan_state==="draft" || next.plan_state==="ready")){
-        const response=await fetch(`/api/data-os/signal/${workspaceId}/sources`,{cache:"no-store",signal:controller.signal});
+        const result = await draftSourceName(workspaceId, controller.signal);
         if(!alive.current || controller.signal.aborted || ticket!==epoch.current)return;
-        if([401,403,404].includes(response.status)){clearAccess();return;}
-        if(!response.ok)throw Error();
-        const payload=await response.json();
-        if(!alive.current || controller.signal.aborted || ticket!==epoch.current)return;
-        if(payload.workspace_id!==workspaceId || !Array.isArray(payload.sources))throw Error();
-        const manual=payload.sources.filter((row:Record<string,unknown>)=>
-          row.source_contract_version==="signal-data-source-connector-v1" && row.provider==="sentione"
-          && row.connection_method==="manual-csv" && row.status==="active");
-        if(manual.length===1 && typeof manual[0].name==="string")existing=manual[0].name.trim();
+        if(result.denied){clearAccess();return;}
+        existing = result.name;
       }
       setDraftSource(existing);
       denied.current = false;
