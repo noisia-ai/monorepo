@@ -203,7 +203,7 @@ El resaltado cubre el renglón entero. Al tocar y al mover el foco desde la apli
 
 ### 5.4 Ancho de la hoja y columnas
 
-`UiPage` alinea a la izquierda título, acciones y cuerpo en una sola columna. Los índices y tablas ocupan todo el espacio por omisión. En `UiTable` el nombre absorbe el espacio libre, el extracto recibe 32 % y el texto se limita a 420 px y las columnas de estado y acción conservan el ancho necesario. En pantalla estrecha cada fila es una ficha.
+`UiPage` alinea a la izquierda título, acciones y cuerpo en una sola columna. Los índices y tablas ocupan todo el espacio por omisión. En `UiTable` el nombre absorbe el espacio libre y el resto de las columnas conserva el ancho necesario. Para un extracto largo, abrir la ficha con el detalle. En una fila con detalle, `summary` conserva el estado visible y `continuation` distingue una fila que continúa la anterior. En pantalla estrecha cada fila es una ficha.
 
 Usar `measure="form"` para lectura y captura de datos, incluidas Importaciones (720 px con la hoja), y `settings` para ajustes y Consumo (960 px). En `conversation` la conversación ocupa hasta 720 px y la ficha hasta 420 px con 24 px de separación desde 980 px. En `review` el brief ocupa hasta 720 px con un resumen de 320 px y 12 px de separación desde 1280 px. Al apilar se conserva el ancho de lectura. Los límites incluyen el encabezado, se reducen al ancho disponible y nunca centran la página.
 

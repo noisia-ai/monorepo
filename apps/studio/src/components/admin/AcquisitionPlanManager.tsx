@@ -937,7 +937,7 @@ export function AcquisitionPlanManager({
         const pending=group.filter(r=>!r.version&&!r.capture?.query);
         const prepared=group.filter(r=>r.version||r.capture?.query);
         return <UiSheet key={scope}><UiSection title={spaces(scope)}>
-          {prepared.length?<UiTable label={spaces(scope)} columns={["space","query","channel","period","state"].map(k=>({label:spaces(k),summary:k==="state",detail:["query","channel","period"].includes(k)}))}
+          {prepared.length?<UiTable label={spaces(scope)} columns={["space","versionHeading","channel","period","state"].map(k=>({label:spaces(k),summary:k==="state",detail:["versionHeading","channel","period"].includes(k)}))}
             rows={prepared.map(row=>{
               const {entry,version,capture,source,status,count}=row;
               const period=version?.default_period;
