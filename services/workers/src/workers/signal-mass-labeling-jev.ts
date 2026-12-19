@@ -65,6 +65,7 @@ export function processMassLabelingJevV1(args: {
   provider: JevProviderV1;
   lease_renewal_ms?: number;
   recovery_only?: boolean;
+  drain?: AbortSignal;
 }) {
   return processJevLabelingPageV1<MassLabelingInputV1, MassLabelingResultV1>({
     ...args,
@@ -167,7 +168,7 @@ export function createMassLabelingRuntimeStoreV1(
       }
     },
     loadRaw: async (args) =>
-      args.storage_key.startsWith("signal-jev/") ? pages.get(args.storage_key,args.workspace_id,args.run_id,args.call_id) : readSignalLabelingReceiptV1({
+      args.storage_key.startsWith("signal-jev/") ? pages.get(args.storage_key,args.workspace_id,args.run_id,args.call_id,args.raw_sha256,args.size_bytes) : readSignalLabelingReceiptV1({
         storage,
         workspace_id: args.workspace_id,
         run_id: args.run_id,
@@ -201,6 +202,7 @@ export async function signalMassLabelingJevJobV1(job: {
   database?: Parameters<typeof createMassLabelingStoreV1>[0]["database"];
   store?: Store;
   provider?: JevProviderV1;
+  drain?: AbortSignal;
   provider_preflight?: { api_key?: string; fetch_impl?: typeof fetch };
 } = {}) {
   if (
@@ -234,7 +236,7 @@ export async function signalMassLabelingJevJobV1(job: {
   const fast=run.request_version==="mass-labeling-jev-v2"&&!options.provider&&!options.store;
   if (!options.provider&&!fast) runtimeProvider ??= createTypesafeJevClientV1({ enabled: process.env.NOISIA_JEV_PROVIDER_ENABLED !== "false" });
   const outcome = await processMassLabelingProductPageV2({
-    database: pool, run_id: job.data.run_id,
+    database: pool, run_id: job.data.run_id, drain: options.drain,
     store: options.store ?? createMassLabelingRuntimeStoreV1(pool, { product_v2: fast }),
     provider: fast ? await paced() : options.provider ?? runtimeProvider!,
   });
@@ -257,6 +259,7 @@ export function massLabelingPageGoesOnV1(outcome: { status: string; roots?: numb
   return outcome.status === "running" && (outcome.roots ?? 0) > 0;
 }
 export function startMassLabelingJevDrainerV1(options: { job?: (job: { data: { run_id: string } }) => Promise<{ status: string; roots?: number }> } = {}) {
+  const drain=new AbortController();
   let active: Promise<void> | undefined,closed=false;
   const tick = async () => {
     if (
@@ -308,7 +311,9 @@ export function startMassLabelingJevDrainerV1(options: { job?: (job: { data: { r
     for (;;) {
       const run = (await pool.query<{ id: string }>(MASS_LABELING_NEXT_RUN_SQL_V1)).rows[0];
       if (!run) return;
-      const outcome = await (options.job ?? signalMassLabelingJevJobV1)({ data: { run_id: run.id } });
+      if (closed) return;
+      const job = { data:{run_id:run.id} };
+      const outcome = await (options.job ? options.job(job) : signalMassLabelingJevJobV1(job,{drain:drain.signal}));
       if (closed || !massLabelingPageGoesOnV1(outcome)) return;
       if(Date.now()>=until){
         setImmediate(start);
@@ -330,6 +335,7 @@ export function startMassLabelingJevDrainerV1(options: { job?: (job: { data: { r
   return {
     async close() {
       closed=true;
+      drain.abort();
       clearInterval(timer);
       if (active) await active;
       connection?.disconnect();connection=undefined;paced=cachedJevProviderV1(pacedProvider);
