@@ -331,3 +331,4 @@
 0354_signal_pipeline_stage_timings.sql
 0358_jev_pending_concurrent.sql
 0359_jev_journal_validation.sql
+0360_signal_system_insufficiency_decisions.sql
