@@ -386,18 +386,23 @@ export async function writeMassLabelingResultsV1(client: PoolClient, run: Labeli
     return {map_id: input.map_id, root_id: input.root_id, call_id: page.call.id, status: result.status,
       probabilities: result.probabilities ?? {}, error_code: result.error_code ?? null};
   });
-  await client.query(`INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code)
-    SELECT $1,value.map_id,value.root_id,$2,value.call_id,value.status,value.probabilities,value.error_code
-    FROM jsonb_to_recordset($3::jsonb) value(map_id uuid,root_id uuid,call_id uuid,status text,probabilities jsonb,error_code text)
-    ON CONFLICT(map_id,root_id) DO NOTHING`, [run.workspace_id, run.id, JSON.stringify(rows)]);
-  const inconsistent = await client.query(`SELECT 1 FROM jsonb_to_recordset($3::jsonb)
-    value(map_id uuid,root_id uuid,call_id uuid,status text,probabilities jsonb,error_code text)
-    LEFT JOIN signal_mass_labeling_results result ON result.map_id=value.map_id AND result.root_id=value.root_id
-    WHERE result.workspace_id IS DISTINCT FROM $1::uuid OR result.run_id IS DISTINCT FROM $2::uuid
-      OR ROW(result.call_id,result.status,result.probabilities,result.error_code)
-         IS DISTINCT FROM ROW(value.call_id,value.status,value.probabilities,value.error_code) LIMIT 1`,
-    [run.workspace_id, run.id, JSON.stringify(rows)]);
-  if (inconsistent.rows.length) fail("mass_labeling_result_conflict");
+  // The page is written and checked in one statement, and nothing of it is joined to the table: the insert finds
+  // what is already there by the primary key, and only the rows it did not write are read again, each by that key.
+  // A map that is being classified is new to the table's statistics, and a check that leans on them reads far more
+  // than the page as the table grows. On a first pass there is no row to read again at all.
+  const inconsistent = (await client.query<{conflicts:number}>(`WITH incoming AS MATERIALIZED (
+      SELECT value.map_id,value.root_id,value.call_id,value.status,value.probabilities,value.error_code
+      FROM jsonb_to_recordset($3::jsonb) value(map_id uuid,root_id uuid,call_id uuid,status text,probabilities jsonb,error_code text)),
+     written AS (INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code)
+      SELECT $1,i.map_id,i.root_id,$2,i.call_id,i.status,i.probabilities,i.error_code FROM incoming i
+      ON CONFLICT(map_id,root_id) DO NOTHING RETURNING map_id,root_id)
+     SELECT count(*)::int conflicts FROM incoming i
+      WHERE NOT EXISTS(SELECT 1 FROM written w WHERE w.map_id=i.map_id AND w.root_id=i.root_id)
+        AND (SELECT ROW(result.workspace_id,result.run_id,result.call_id,result.status,result.probabilities,result.error_code)
+          FROM signal_mass_labeling_results result WHERE result.map_id=i.map_id AND result.root_id=i.root_id)
+         IS DISTINCT FROM ROW($1::uuid,$2::uuid,i.call_id,i.status,i.probabilities,i.error_code)`,
+    [run.workspace_id, run.id, JSON.stringify(rows)])).rows[0]!;
+  if (inconsistent.conflicts) fail("mass_labeling_result_conflict");
   if(run.identity.params.request_version==="mass-labeling-jev-v2"){
     const configuration=massLabelingConfigurationV2(run.identity.params);
     const interests=pages.flatMap(page=>{
@@ -410,25 +415,38 @@ export async function writeMassLabelingResultsV1(client: PoolClient, run: Labeli
           definition_digest:massLabelingStudyInterestDigestV1(interest),probability:answer.noul,call_id:page.call.id};
       });
     });
-    if(interests.length)await client.query(`INSERT INTO signal_mass_labeling_study_interest_results(workspace_id,map_id,
-      interest_key,definition_digest,root_id,input_digest,probability,request_digest,response_digest,usage,created_by_user_id)
-      SELECT $1,r.map_id,r.interest_key,r.definition_digest,r.root_id,r.input_digest,r.probability,
-        receipt.request_digest,receipt.raw_sha256,receipt.usage,$3
-      FROM jsonb_to_recordset($2::jsonb) r(map_id uuid,interest_key text,definition_digest text,root_id uuid,
-        input_digest text,probability double precision,call_id uuid)
-      JOIN signal_labeling_calls receipt ON receipt.id=r.call_id AND receipt.workspace_id=$1 AND receipt.run_id=$4
-        AND receipt.status='settled' AND receipt.results_applied
-      ON CONFLICT DO NOTHING`,[run.workspace_id,JSON.stringify(interests),run.actor_user_id,run.id]);
     if(interests.length){
-      const conflict=await client.query(`SELECT 1 FROM jsonb_to_recordset($2::jsonb) r(map_id uuid,interest_key text,
-        definition_digest text,root_id uuid,input_digest text,probability double precision,call_id uuid)
-        JOIN signal_labeling_calls receipt ON receipt.id=r.call_id AND receipt.workspace_id=$1 AND receipt.run_id=$3
-        LEFT JOIN signal_mass_labeling_study_interest_results stored ON stored.workspace_id=$1 AND stored.map_id=r.map_id
-          AND stored.interest_key=r.interest_key AND stored.definition_digest=r.definition_digest AND stored.root_id=r.root_id
-        WHERE ROW(stored.input_digest,stored.probability,stored.request_digest,stored.response_digest,stored.usage)
-          IS DISTINCT FROM ROW(r.input_digest,r.probability,receipt.request_digest,receipt.raw_sha256,receipt.usage) LIMIT 1`,
-        [run.workspace_id,JSON.stringify(interests),run.id]);
-      if(conflict.rowCount)fail("mass_labeling_interest_result_conflict");
+      // One statement writes the page's answers and says whether any of them was already there with another content.
+      // It must not cost more as the table grows, and it must not lean on what the planner believes about the table:
+      // a map that is being classified is new, the table's statistics know nothing of it yet, and a join of the page
+      // against the stored rows was planned as if the workspace had one row. It then read every row of the workspace
+      // for each row of the page, and each page took longer than the one before.
+      // So nothing is joined to the table here. The insert finds what is already there by the primary key, as any
+      // insert does. Only the rows it did not write are looked at again, each by its whole primary key, one at a time.
+      // On a first pass that is no row at all.
+      const written=(await client.query<{settled:number;conflicts:number}>(`WITH incoming AS MATERIALIZED (
+        SELECT r.map_id,r.interest_key,r.definition_digest,r.root_id,r.input_digest,r.probability,
+          receipt.request_digest,receipt.raw_sha256 response_digest,receipt.usage
+        FROM jsonb_to_recordset($2::jsonb) r(map_id uuid,interest_key text,definition_digest text,root_id uuid,
+          input_digest text,probability double precision,call_id uuid)
+        JOIN signal_labeling_calls receipt ON receipt.id=r.call_id AND receipt.workspace_id=$1 AND receipt.run_id=$4
+          AND receipt.status='settled' AND receipt.results_applied),
+       written AS (INSERT INTO signal_mass_labeling_study_interest_results(workspace_id,map_id,
+          interest_key,definition_digest,root_id,input_digest,probability,request_digest,response_digest,usage,created_by_user_id)
+        SELECT $1,i.map_id,i.interest_key,i.definition_digest,i.root_id,i.input_digest,i.probability,
+          i.request_digest,i.response_digest,i.usage,$3 FROM incoming i
+        ON CONFLICT DO NOTHING RETURNING map_id,interest_key,definition_digest,root_id)
+       SELECT (SELECT count(*)::int FROM incoming) settled,
+        (SELECT count(*)::int FROM incoming i
+          WHERE NOT EXISTS(SELECT 1 FROM written w WHERE w.map_id=i.map_id AND w.interest_key=i.interest_key
+            AND w.definition_digest=i.definition_digest AND w.root_id=i.root_id)
+          AND (SELECT ROW(stored.workspace_id,stored.input_digest,stored.probability,stored.request_digest,stored.response_digest,stored.usage)
+            FROM signal_mass_labeling_study_interest_results stored WHERE stored.map_id=i.map_id AND stored.interest_key=i.interest_key
+              AND stored.definition_digest=i.definition_digest AND stored.root_id=i.root_id)
+           IS DISTINCT FROM ROW($1::uuid,i.input_digest,i.probability,i.request_digest,i.response_digest,i.usage)) conflicts`,
+        [run.workspace_id,JSON.stringify(interests),run.actor_user_id,run.id])).rows[0]!;
+      // An answer whose receipt is not settled and applied is not written, and that is a conflict too, as it was.
+      if(written.settled!==interests.length||written.conflicts)fail("mass_labeling_interest_result_conflict");
     }
   }
 }
