@@ -193,13 +193,13 @@ export async function registryPageKeys(
   after?: { occurred_at: string; subject_id: string },
 ) {
   const n = predicate.params.length;
-  const [workspace, timezone, start, end] = predicate.params;
+  const [workspace, timezone, start, endTimezone, end] = predicate.params;
   // Only this exact unfiltered predicate has a matching daily series. A new
   // dimension, policy or filter always falls back to counting the real set.
-  const simple = predicate.sql === [
+  const simple = n === 5 && timezone === endTimezone && predicate.sql === [
     "(m.workspace_id = $1::uuid)", "(m.canonical_mention_id = m.id)",
     "((m.published_at AT TIME ZONE $2)::date >= $3::date)",
-    "((m.published_at AT TIME ZONE $2)::date <= $4::date)",
+    "((m.published_at AT TIME ZONE $4)::date <= $5::date)",
   ].join("\n        AND ");
   const saved = simple ? (await db.query<{ total: number }>(`
     SELECT (SELECT coalesce(sum(value::bigint),0)::int FROM jsonb_each_text(root_dates->'days')
