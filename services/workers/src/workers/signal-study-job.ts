@@ -1,3 +1,4 @@
+import { pollListeningLanesV1 } from "./signal-listening-runner";
 import {agentStep as dispatchStep} from "@noisia/db/study-agent-step";
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
@@ -30,6 +31,61 @@ const LAYER_READINGS_RESERVE_MICRO_USD = AGENT_STEP_MIN_MICRO_USD + 1_000_000;
 type StoredGroup = SignalStudyGroupV1 & { centroid: number[]; sample_b: SignalStudySampleRowV1[] };
 type StoredMotive = { motive_key: string; wording: SignalStudyWordingV1; group_keys: string[] };
 type Answers = Record<string, { output: unknown } | undefined>;
+
+type BookCall = Parameters<typeof proposeStudyBook>[3];
+type BookRequest = Parameters<BookCall>[1];
+
+/** Only independent first drafts run together. Keep the engine's validation,
+ * repair and ordered consolidation, including its original receipt keys. */
+export function parallelStudySectionsV1(packets: BookPacket[], call: BookCall,
+  available: () => number, reserve: (key: string, request: BookRequest) => number): BookCall {
+  const ready = new Map<string, { payload: string; result: PromiseSettledResult<unknown> }>();
+  const take = (key: string, payload: string) => {
+    const cached = ready.get(key)!;
+    if (cached.payload !== payload) throw new Error("study_section_mismatch");
+    ready.delete(key);
+    if (cached.result.status === "rejected") throw cached.result.reason;
+    return cached.result.value;
+  };
+  let cursor = 0;
+  return async (key, request) => {
+    if (ready.has(key)) return take(key, request.payload);
+    if (cursor >= packets.length || key !== "read_" + packets[cursor]!.stratum) return call(key, request);
+    const envelope = JSON.parse(request.payload);
+    const batch: Array<[string, BookRequest]> = [];
+    let room = available();
+    while (cursor < packets.length && batch.length < 4) {
+      const data = packets[cursor]!, task = "read_" + data.stratum;
+      const draft = { ...request, payload: JSON.stringify({ ...envelope, task, data }) };
+      const amount = reserve(task, draft);
+      if (amount > room) break;
+      room -= amount;
+      batch.push([task, draft]);
+      cursor++;
+    }
+    if (!batch.length) throw new Error("study_cap_reached");
+    // Do not release the lease on a sibling failure until every receipt is durable.
+    const results = await Promise.allSettled(batch.map(([task, draft]) => call(task, draft)));
+    for (const [index, result] of results.entries()) {
+      const [task, draft] = batch[index]!;
+      ready.set(task, { payload: draft.payload, result });
+    }
+    // A failed section is repaired under its own key, never a sibling's.
+    return take(key, request.payload);
+  };
+}
+
+export function bookWriter(database: Database, study: SignalStudyV1, agent: SonnetJsonAgentV1,
+  packets: BookPacket[], prefix: string): BookCall {
+  const { model, max_tokens } = study.methodology.author!;
+  const price = authorPrice(model);
+  return parallelStudySectionsV1(packets, (key, request) =>
+    agentStep({ database, study, agent, key: prefix + key, author: { model, max_tokens }, ...request }),
+    () => study.cap_micro_usd - study.spent_micro_usd,
+    (key, request) => (study.state.answers as Answers | undefined)?.[prefix + key]?.output != null ? 0 :
+      sonnetJsonCostMicroUsdV1({ input_tokens: Buffer.byteLength(request.payload + request.system + JSON.stringify(request.schema)) + 4096,
+        output_tokens: max_tokens }, price));
+}
 
 /** One judgment of the agent inside a study: stored and charged before anything is built on it, and never asked twice. */
 export async function agentStep(args: { database: Database; study: SignalStudyV1; agent: SonnetJsonAgentV1; key: string; system: string; payload: string; schema: unknown; author?: Parameters<SonnetJsonAgentV1>[0]["author"] }): Promise<unknown> {
@@ -313,8 +369,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     }
     const packets=studyPackets(sources,author.sample_size);
     const brief={subject:study.subject,market:study.cut.market,objective:redactSignalStudyTextV1(study.name,study.subject),questions:template.axes.map(a=>a.text),...author.brief};
-    const plan=await proposeStudyBook(template,brief,packets,(key,request)=>agentStep({database,study,
-      agent:args.agent,key:"book_"+key,author:{model:author.model,max_tokens:author.max_tokens},...request}));
+    const plan=await proposeStudyBook(template,brief,packets,bookWriter(database,study,args.agent,packets,"book_"));
     await advanceSignalStudyV1(database,study,"plan_ready",{agent_plan:{...plan,revision:1},
       book_packets:packets,pool_roots:sources.length,
       residual_estimate: residualEstimate(template, sources.length)});
@@ -446,8 +501,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
           const author=template.author;
           const extra=await proposeStudyBook(template,{subject:study.subject,market:study.cut.market,
             objective:redactSignalStudyTextV1(study.name,study.subject),...author.brief,existing:current.motives,task:"Only propose missing mechanisms."},
-            packets,(key,request)=>agentStep({database,study,agent:args.agent,key:"net_"+key,
-              author:{model:author.model,max_tokens:author.max_tokens},...request})).catch((error:unknown)=>{
+            packets,bookWriter(database,study,args.agent,packets,"net_")).catch((error:unknown)=>{
               if(error instanceof Error && /^study_(book_(schema|duplicate|evidence|dominance)|agent_refused|agent_answer_(invalid|truncated))$/u.test(error.message))
                 return {motives:[]};
               throw error;
@@ -753,7 +807,7 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
 /** Runs queued studies. Off unless `NOISIA_SIGNAL_LISTENING_ENABLED=true`. */
 export function startSignalStudyDrainerV1(options: { database?: Database; env?: NodeJS.ProcessEnv; interval_ms?: number; agent?: SonnetJsonAgentV1 } = {}) {
   const env = options.env ?? process.env;
-  let active: Promise<void> | undefined, ready = false, agent = options.agent;
+  let ready = false, agent = options.agent;
   const tick = async () => {
     if (env.NOISIA_SIGNAL_LISTENING_ENABLED !== "true") return;
     const database = options.database ?? (await import("../db/client")).pool;
@@ -785,10 +839,7 @@ export function startSignalStudyDrainerV1(options: { database?: Database; env?: 
       await finishSignalStudyV1(database, study, { status: "failed", error_code: code }).catch(() => undefined);
     } finally { clearInterval(beat); }
   };
-  const start = () => { active ??= tick().catch(() => console.warn("[study] drainer unavailable")).finally(() => { active = undefined; }); };
-  const timer = setInterval(start, options.interval_ms ?? 10_000); timer.unref?.();
-  start();
-  return { async close() { clearInterval(timer); if (active) await active; } };
+  return pollListeningLanesV1(2, options.interval_ms ?? 10_000, tick, "study");
 }
 
 /** Estimate one reading per potential residual cluster plus consolidation.

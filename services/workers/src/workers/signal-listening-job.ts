@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import type { Pool } from "pg";
 import {
-  claimSignalListeningRunV1, ensureSignalListeningAnswersCarriedV1, createSignalListeningLegacySourceV1, createSignalListeningDefinitionSourceV1, createSignalCategoryFocusSourceV1, createSignalCategoryFocusCommentsSourceV1, createSignalPositionDirectionSourceV1, createSignalListeningRoundSourceV1, createSignalListeningSourceV1, createSignalStudySourceV1,
+  claimSignalListeningRunV1, reconcileListeningDispatchesV1, markListeningDispatchV1, ensureSignalListeningAnswersCarriedV1, createSignalListeningLegacySourceV1, createSignalListeningDefinitionSourceV1, createSignalCategoryFocusSourceV1, createSignalCategoryFocusCommentsSourceV1, createSignalPositionDirectionSourceV1, createSignalListeningRoundSourceV1, createSignalListeningSourceV1, createSignalStudySourceV1,
   finishSignalListeningRunV1, releaseSignalListeningRunV1,
   renewSignalListeningRunV1, SIGNAL_LISTENING_MAX_CLAIMS_V1, writeSignalListeningPageV1, type SignalListeningRunV1,
 } from "@noisia/db";
@@ -10,7 +10,7 @@ import { mapSignalListeningAnswersV1, signalListeningCostMicroUsdV1, type Signal
 import { createJevAccountRateLimiter, type JevAccountRateLimiter } from "../providers/jev-account-rate-limit";
 import { createJevPacedClientV1, createLocalJevRateLimiterV1, type JevPacedClientV1 } from "../providers/jev-paced-client";
 import { signalListeningCycleErrorCodeV1, signalListeningCycleErrorDetailV1, signalListeningCycleWaitsForConnectionV1 } from "./signal-listening-cycle-job";
-import { runListeningStreamV1, summarizeListeningPassesV1, type ListeningStreamPageV1, type ListeningStreamReceiptV1 } from "./signal-listening-runner";
+import { pollListeningLanesV1, runListeningStreamV1, summarizeListeningPassesV1, type ListeningStreamPageV1, type ListeningStreamReceiptV1 } from "./signal-listening-runner";
 
 type Database = Pick<Pool, "connect" | "query">;
 export type ListeningRawStoreV1 = (args: { workspace_id: string; run_id: string; page_no: number; content: Buffer; sha256: string }) => Promise<string>;
@@ -105,6 +105,7 @@ export async function processSignalListeningRunV1(args: {
     : planner === "position_direction_v1" ? await createSignalPositionDirectionSourceV1(database, run)
     : planner === "study_market_v1" || planner === "study_axes_v1" || planner === "study_motives_v1" ? await createSignalStudySourceV1(database, run)
     : await createSignalListeningLegacySourceV1(database, run);
+  const unknown = await reconcileListeningDispatchesV1(database, run);
   let spent = run.spent_micro_usd, leaseLost = false, rawMs = 0, dbMs = 0, rawFailures = 0, pricedTokens = 0;
   const heartbeat = setInterval(() => {
     void renewSignalListeningRunV1(database, run).then(owned => { if (!owned) leaseLost = true; }).catch(() => undefined);
@@ -126,6 +127,7 @@ export async function processSignalListeningRunV1(args: {
     }
     const started = performance.now();
     const written = await writeSignalListeningPageV1({ database, run, page_no: run.pages + page.page_no, model: source.model,
+      dispatched: [...page.done, ...page.failed].map(entry => entry.item.root_id),
       questions: page.done.flatMap(entry => entry.item.questions),
       answers: page.done.flatMap(entry => mapSignalListeningAnswersV1(entry.item, entry.response)), raw,
       roots_done: page.done.length, roots_failed: page.failed.length, input_tokens: tokens,
@@ -147,16 +149,21 @@ export async function processSignalListeningRunV1(args: {
   // How many more roots the remaining budget can pay for, at the observed size
   // per root with a quarter of slack. A slice is never larger than that, so a
   // small pass runs with a small cap and a large one stops exactly at its cap.
+  const reservePerRoot = () => Math.ceil((answeredRoots ? Math.max(1,answeredTokens / answeredRoots) : 2000) * 1.25 * source.input_usd_per_mtok);
   const affordableRoots = () => {
-    const perRoot = (answeredRoots ? answeredTokens / answeredRoots : 2000) * 1.25;
-    const remaining = run.cap_micro_usd - spent - Math.ceil((answeredTokens - pricedTokens) * source.input_usd_per_mtok);
-    return Math.floor(remaining / (perRoot * source.input_usd_per_mtok)) - (loadedRoots - settledRoots);
+    const remaining = run.cap_micro_usd - spent - unknown.reserve - Math.ceil((answeredTokens - pricedTokens) * source.input_usd_per_mtok);
+    return Math.floor(remaining / reservePerRoot()) - (loadedRoots - settledRoots);
   };
   const overCap = () => { if (affordableRoots() < 1) capped = true; return capped; };
   const nextSlice = async () => {
-    const items = await source.next(Math.max(1, Math.min(args.page_size, affordableRoots())));
-    loadedRoots += items.length;
-    return items;
+    for (;;) {
+      const slice = await source.next(Math.max(1, Math.min(args.page_size, affordableRoots())));
+      const items = slice.filter(item => !unknown.blocked.has(item.root_id));
+      if (items.length || !slice.length || args.signal?.aborted || leaseLost) {
+        loadedRoots += items.length;
+        return items;
+      }
+    }
   };
   const needsRescan = () => (source as { needs_rescan?: () => boolean }).needs_rescan?.() ?? false;
   let receipt!: ListeningStreamReceiptV1;
@@ -165,7 +172,7 @@ export async function processSignalListeningRunV1(args: {
     // Roots that failed stay pending; two more passes give transient failures another chance.
     for (let pass = 0; pass < 3; pass++) {
       receipt = await runListeningStreamV1({ client: metered, max_in_flight: args.max_in_flight, page_size: args.page_size,
-        next: nextSlice, flush, should_stop: () => leaseLost || overCap(), signal: args.signal });
+        next: nextSlice, before_send: roots => markListeningDispatchV1(database, run, roots, reservePerRoot()), flush, should_stop: () => leaseLost || overCap(), signal: args.signal });
       run.pages += receipt.pages;
       passes.push(receipt);
       // Another pass serves two cases: roots that failed, and questions that were
@@ -176,7 +183,7 @@ export async function processSignalListeningRunV1(args: {
   } finally { clearInterval(heartbeat); }
   // `roots_failed`: roots that ended without an answer. `failed_attempts`: every failure of a root in any pass.
   const totals = summarizeListeningPassesV1(passes);
-  const summary = { ...receipt, ...totals, roots_per_second: totals.wall_ms ? Math.round(totals.roots_done / (totals.wall_ms / 1000) * 10) / 10 : 0 };
+  const summary = { ...receipt, ...totals, roots_failed: totals.roots_failed + unknown.blocked.size, roots_per_second: totals.wall_ms ? Math.round(totals.roots_done / (totals.wall_ms / 1000) * 10) / 10 : 0 };
   const status = receipt.stop_reason === "fatal" ? "failed" : receipt.stop_reason === "exhausted" ? "completed"
     : leaseLost ? "running" : capped ? "cap_reached" : "running";
   const stored = { stream: summary, raw_upload_ms: Math.round(rawMs), database_write_ms: Math.round(dbMs), raw_pages_failed: rawFailures,
@@ -196,18 +203,20 @@ export function signalListeningRunErrorCodeV1(error: unknown) {
 /** Polls for queued runs. Off unless `NOISIA_SIGNAL_LISTENING_ENABLED=true`. */
 export function startSignalListeningDrainerV1(options: { database?: Database; env?: NodeJS.ProcessEnv; interval_ms?: number } = {}) {
   const env = options.env ?? process.env;
-  let active: Promise<void> | undefined, ready = false, limiter: JevAccountRateLimiter | undefined, client: JevPacedClientV1 | undefined;
+  let ready = false, limiter: JevAccountRateLimiter | undefined, client: JevPacedClientV1 | undefined;
   let redis: { quit(): Promise<unknown> } | undefined;
   const stop = new AbortController();
-  const tick = async () => {
+  const settings = readListeningJevSettingsV1(env);
+  const lanes = Math.min(2, settings.max_in_flight);
+  const tick = async (lane: number) => {
     if (env.NOISIA_SIGNAL_LISTENING_ENABLED !== "true" || env.NOISIA_JEV_PROVIDER_ENABLED === "false") return;
     const database = options.database ?? (await import("../db/client")).pool;
     ready ||= Boolean((await database.query("SELECT to_regclass('signal_listening_runs') IS NOT NULL ready")).rows[0]?.ready);
     if (!ready) return;
-    const settings = readListeningJevSettingsV1(env);
     if (!client) {
       if (env.REDIS_URL) {
         const { default: Redis } = await import("ioredis");
+        if (client) return;
         const connection = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 2, tls: env.REDIS_URL.startsWith("rediss://") ? {} : undefined });
         redis = connection;
         limiter = createJevAccountRateLimiter(settings, (script, keys, values) => connection.eval(script, keys.length, ...keys, ...values));
@@ -215,13 +224,14 @@ export function startSignalListeningDrainerV1(options: { database?: Database; en
       client = createJevPacedClientV1({ api_key: env.TYPESAFE_API_KEY ?? "", limiter,
         max_input_tokens_per_request: Math.min(65_536, settings.input_tokens_per_second) });
     }
+    const width = Math.floor((settings.max_in_flight + lane) / lanes);
     for (;;) {
       if (stop.signal.aborted) return;
       const run = await claimSignalListeningRunV1(database);
       if (!run) return;
       try {
         const outcome = await processSignalListeningRunV1({ database, run, client, store_raw: createListeningRawStoreV1(),
-          max_in_flight: settings.max_in_flight, page_size: settings.page_size, signal: stop.signal });
+          max_in_flight: width, page_size: settings.page_size, signal: stop.signal });
         console.log(`[listening] run ${run.id} ${outcome.status}: ${outcome.roots_done} roots, ${outcome.roots_per_second}/s, ${outcome.spent_micro_usd} micro USD`);
         if (outcome.status === "running") return;
       } catch (error) {
@@ -239,8 +249,6 @@ export function startSignalListeningDrainerV1(options: { database?: Database; en
       }
     }
   };
-  const start = () => { active ??= tick().catch(() => console.warn("[listening] drainer unavailable")).finally(() => { active = undefined; }); };
-  const timer = setInterval(start, options.interval_ms ?? 5000); timer.unref?.();
-  start();
-  return { async close() { clearInterval(timer); stop.abort(); if (active) await active; await redis?.quit().catch(() => undefined); } };
+  const poller = pollListeningLanesV1(lanes, options.interval_ms ?? 5000, tick, "listening");
+  return { async close() { stop.abort(); await poller.close(); await redis?.quit().catch(() => undefined); } };
 }
