@@ -5,6 +5,8 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 
 import pg from "pg";
+import {readSignalBrandOsCanonicalSnapshotV1, signalBrandOsCanonicalSnapshotHashV1}
+  from "../../../../../infrastructure/db/signal-brand-os-snapshot";
 
 import { SIGNAL_SEMANTIC_CONTEXT_PROPOSAL_CONFIRMATION,
   SIGNAL_SEMANTIC_CONTEXT_PROPOSAL_OUTPUT_CONTRACT_VERSION_V3,
@@ -403,10 +405,15 @@ test("0091 semantic context authority is append-only, drift-aware, idempotent, a
   const historyBefore=await pool.query(`SELECT brand_os_digest,knowledge_digest,pack_digest
     FROM signal_semantic_context_generations WHERE workspace_id=$1::uuid`,[fixture.workspace.id]);
 
+  await pool.query(`UPDATE brands SET description='Changed synthetic context' WHERE id=$1::uuid`,[fixture.workspace.subject.id]);
+  const updatedSnapshot=await readSignalBrandOsCanonicalSnapshotV1({queryable:pool,
+    brand_id:fixture.workspace.subject.id,organization_id:fixture.workspace.organizationId});
+  assert.ok(updatedSnapshot);
   await pool.query(`UPDATE brand_os_profiles SET status='retired' WHERE id=$1::uuid`,[fixture.profileId]);
   await pool.query(`INSERT INTO brand_os_profiles(id,organization_id,brand_id,name,status,version,metadata)
-    VALUES($1::uuid,$2::uuid,$3::uuid,'Profile v2','active',2,jsonb_build_object('snapshot_hash',$4::text))`,
-  [randomUUID(),fixture.workspace.organizationId,fixture.workspace.subject.id,digest("brand-os-v2")]);
+    VALUES($1::uuid,$2::uuid,$3::uuid,'Profile v2','active',2,$4::jsonb)`,
+  [randomUUID(),fixture.workspace.organizationId,fixture.workspace.subject.id,
+    JSON.stringify({snapshot_hash:signalBrandOsCanonicalSnapshotHashV1(updatedSnapshot),countries:updatedSnapshot.countries})]);
   readiness=await loadSignalSemanticContextReadinessV1({queryable:pool,workspace:fixture.workspace,
     actor:fixture.actor});
   assert.equal(readiness.ready_for_context_aware_discovery,false);
@@ -4843,11 +4850,11 @@ async function seedFixture(){const suffix=randomUUID().slice(0,8);const orgId=ra
   [[brandId,otherBrandId]]);const workspaceRow=workspaces.rows.find((row)=>row.brand_id===brandId)!;
   const otherRow=workspaces.rows.find((row)=>row.brand_id===otherBrandId)!;
   await pool.query(`UPDATE signal_workspaces SET timezone='America/Mexico_City' WHERE id=$1::uuid`,[workspaceRow.id]);
-  const profileId=randomUUID(),otherProfileId=randomUUID(),productId=randomUUID();const brandOsDigest=digest("brand-os-v1");
+  const profileId=randomUUID(),otherProfileId=randomUUID(),productId=randomUUID();
   await pool.query(`INSERT INTO brand_os_profiles(id,organization_id,brand_id,name,status,version,metadata)
     VALUES($1::uuid,$2::uuid,$3::uuid,'Profile v1','active',1,jsonb_build_object('snapshot_hash',$4::text)),
       ($5::uuid,$6::uuid,$7::uuid,'Other profile','active',1,jsonb_build_object('snapshot_hash',$8::text))`,
-  [profileId,orgId,brandId,brandOsDigest,otherProfileId,otherOrgId,otherBrandId,digest("other-brand-os")]);
+  [profileId,orgId,brandId,digest("initial"),otherProfileId,otherOrgId,otherBrandId,digest("other-brand-os")]);
   await pool.query(`INSERT INTO brand_os_products(id,brand_os_profile_id,name,status)
     VALUES($1::uuid,$2::uuid,'Smart speaker','active')`,[productId,profileId]);
   const sourceId=randomUUID(),chunkId=randomUUID();
@@ -4856,6 +4863,11 @@ async function seedFixture(){const suffix=randomUUID().slice(0,8);const orgId=ra
       'Private fixture narrative','{}'::jsonb,'active')`,[sourceId,orgId,brandId]);
   await pool.query(`INSERT INTO knowledge_chunks(id,knowledge_source_id,chunk_index,chunk_text)
     VALUES($1::uuid,$2::uuid,0,'Private fixture block')`,[chunkId,sourceId]);
+  const snapshot = await readSignalBrandOsCanonicalSnapshotV1({queryable:pool,brand_id:brandId,organization_id:orgId});
+  assert.ok(snapshot);
+  const brandOsDigest = signalBrandOsCanonicalSnapshotHashV1(snapshot);
+  await pool.query(`UPDATE brand_os_profiles SET metadata=$2::jsonb WHERE id=$1::uuid`,
+    [profileId,JSON.stringify({snapshot_hash:brandOsDigest,countries:snapshot.countries})]);
   const planId=randomUUID(),planDigest=digest("plan"),identityDigest=digest("identity");
   const planOperationKey=digest("plan-operation-key");
   const brief={contract_version:"signal-acquisition-brief-v1",objective:"Understand governed context",
