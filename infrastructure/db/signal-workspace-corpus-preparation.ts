@@ -536,7 +536,12 @@ export async function scheduleSignalWorkspaceCorpusPreparationV1(args:{database:
       ORDER BY created_at DESC,id DESC LIMIT 1) last ON true
     WHERE state.updated_at<=clock_timestamp()-interval '3 seconds'
       AND coalesce(last.actor_user_id,source.imported_by_user_id) IS NOT NULL
-      AND NOT EXISTS(SELECT 1 FROM import_batches b WHERE b.workspace_id=state.workspace_id AND b.status IN ('queued','processing','running'))
+      -- Coalesce live loads, but an abandoned import must not starve the
+      -- completed ones. Closure itself can take 25 min. Snapshot reads only
+      -- completed batches and a late completion advances the input revision.
+      AND NOT EXISTS(SELECT 1 FROM import_batches b WHERE b.workspace_id=state.workspace_id
+        AND b.status IN ('queued','processing','running')
+        AND greatest(b.created_at,b.processing_started_at,b.updated_at)>statement_timestamp()-interval '30 minutes')
       AND NOT EXISTS(SELECT 1 FROM signal_corpus_preparation_runs active WHERE active.workspace_id=state.workspace_id AND active.status IN('queued','running'))
       AND (last.input_revision IS DISTINCT FROM state.input_revision
         OR last.policy_valid_until IS NOT NULL AND last.policy_valid_until<=clock_timestamp())

@@ -21,7 +21,8 @@ test("P4 | first dispatch, snapshot and chunking",{
       CREATE TEMP TABLE signal_corpus_preparation_runs(LIKE public.signal_corpus_preparation_runs INCLUDING ALL);
       CREATE TEMP TABLE signal_corpus_preparation_items(LIKE public.signal_corpus_preparation_items INCLUDING ALL);
       CREATE TEMP TABLE signal_corpus_text_assets(LIKE public.signal_corpus_text_assets INCLUDING ALL);
-      CREATE TEMP TABLE import_batches(id uuid,workspace_id uuid,created_at timestamptz,status text,imported_by_user_id uuid);
+      CREATE TEMP TABLE import_batches(id uuid,workspace_id uuid,created_at timestamptz,status text,imported_by_user_id uuid,
+        processing_started_at timestamptz,updated_at timestamptz);
       CREATE TEMP TABLE users(id uuid,status text,user_type text,primary_role text,organization_id uuid);
       CREATE TEMP TABLE signal_workspaces(id uuid,status text,organization_id uuid,brand_id uuid);
       CREATE TEMP TABLE brands(id uuid,status text,organization_id uuid);
@@ -37,7 +38,15 @@ test("P4 | first dispatch, snapshot and chunking",{
     const clock=performance.now();
     assert.equal(await store.scheduleSignalWorkspaceCorpusPreparationV1({database}),0);
     await new Promise(resolve=>setTimeout(resolve,3200));
-    assert.equal(await store.scheduleSignalWorkspaceCorpusPreparationV1({database}),1);
+    const stuck=randomUUID();
+    await database.query(`INSERT INTO import_batches VALUES($1,$2,now()-interval '2 hours','processing',$3,
+      now()-interval '1 hour',now())`,[stuck,workspace,randomUUID()]);
+    assert.equal(await store.scheduleSignalWorkspaceCorpusPreparationV1({database}),0,"recent progress coalesces the import");
+    await database.query("UPDATE import_batches SET updated_at=now()-interval '31 minutes' WHERE id=$1",[stuck]);
+    assert.equal(await store.scheduleSignalWorkspaceCorpusPreparationV1({database}),1,"stuck load cannot block completed inputs");
+    assert.equal(await store.scheduleSignalWorkspaceCorpusPreparationV1({database}),0,"only one active preparation");
+    assert.equal((await database.query("SELECT status FROM import_batches WHERE id=$1",[stuck])).rows[0].status,"processing");
+    assert.equal((await database.query("SELECT actor_user_id FROM signal_corpus_preparation_runs")).rows[0].actor_user_id,actor);
     const run=(await database.query("SELECT id,status FROM signal_corpus_preparation_runs")).rows[0];
     assert.equal(run.status,"queued");
     const queued=Math.round(performance.now()-clock);
