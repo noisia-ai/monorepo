@@ -286,6 +286,23 @@ for(const authorization of ["rotation","scoped","scoped-scale","scoped-funding",
     const firstRoot=(await query("SELECT root_id FROM signal_mass_labeling_items WHERE map_id=$1 ORDER BY ordinal LIMIT 1",[map.map_id])).rows[0]!.root_id;
     await query("UPDATE mentions SET text_clean='#synthetic' WHERE workspace_id=$1 AND id=$2",[access.workspace_id,firstRoot]);
     assert.equal((await query("SELECT conversation_segment FROM signal_mass_labeling_root_segments WHERE map_id=$1 AND root_id=$2",[map.map_id,firstRoot])).rows[0]!.conversation_segment,"hashtags");
+    const roots=(await query("SELECT root_id FROM signal_mass_labeling_items WHERE map_id=$1 ORDER BY ordinal LIMIT 4",[map.map_id])).rows.map(r=>r.root_id);
+    assert.ok(roots.length>=3);
+    const edited=roots.slice(1);
+    await query(`UPDATE signal_mass_labeling_category_matches SET matched=NOT
+      signal_mass_labeling_category_matches_v1('#synthetic',signal_mass_labeling_default_lexicon_v1(workspace_id))
+      WHERE workspace_id=$1 AND policy_revision=0 AND root_id=ANY($2::uuid[])`,[access.workspace_id,edited]);
+    const editedRows=await query(`UPDATE mentions SET text_clean='#synthetic',canonical_mention_id=$3
+      WHERE workspace_id=$1 AND id=ANY($2::uuid[])`,[access.workspace_id,edited,firstRoot]);
+    assert.equal(editedRows.rowCount,edited.length);
+    assert.equal((await query(`SELECT count(*)::int n FROM signal_mass_labeling_root_segments s
+      JOIN signal_mass_labeling_category_matches c USING(workspace_id,root_id)
+      WHERE s.map_id=$1 AND s.root_id=ANY($2::uuid[]) AND c.policy_revision=0
+      AND s.conversation_segment='hashtags'
+      AND c.matched=signal_mass_labeling_category_matches_v1('#synthetic',signal_mass_labeling_default_lexicon_v1(s.workspace_id))`,
+      [map.map_id,edited])).rows[0]!.n,edited.length);
+    assert.deepEqual((await query("SELECT status,full_rebuild_required,last_reason FROM signal_semantic_review_projection_state WHERE workspace_id=$1",
+      [access.workspace_id])).rows,[{status:"stale",full_rebuild_required:true,last_reason:"canonical_merge_changed"}]);
     await query("ROLLBACK TO SAVEPOINT projected_text_change");await query("RELEASE SAVEPOINT projected_text_change");
     if(localization){
       await importMassLabelingR13V1({...access,map_id:map.map_id,translations:[{topic_key:"bicycle_repairs",...localization}]});

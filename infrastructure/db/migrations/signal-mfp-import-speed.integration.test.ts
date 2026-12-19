@@ -58,7 +58,7 @@ async function child(){
   try{await run(pool,JSON.parse(process.env.P5_JOB!),true);}finally{await pool.end();}
 }
 if(process.env.P5_JOB)child().catch(e=>{console.error(e);process.exitCode=1;});
-else test("Import throughput, trigger profile and duplicate-safe process restart",{skip:process.env.NOISIA_MFP_PG_CI!=="true",timeout:2400000},async()=>{
+else test("Import throughput, trigger profile and duplicate-safe process restart",{skip:process.env.NOISIA_MFP_PG_CI!=="true",timeout:480000},async()=>{
   const {database,cleanup}=await createMassLabelingProductDatabaseFixtureV1();
   const setup=await database.connect();
   try{
@@ -82,10 +82,32 @@ else test("Import throughput, trigger profile and duplicate-safe process restart
         reads:plan.Plan["Shared Read Blocks"],triggers:plan.Triggers}));
     }finally{await setup.query("ROLLBACK");}
     await run(database,small);
+    // One transaction, multiple statements. The same watermark must receive
+    // all removals/additions exactly once, even for mixed transitions.
+    await setup.query("BEGIN");
+    try {
+      const {population_id,ids}= (await setup.query(`SELECT population_id,(array_agg(id ORDER BY id))[1:4] ids
+        FROM signal_population_memberships WHERE workspace_id=$1 AND membership_status='included' AND removed_at IS NULL
+        GROUP BY population_id HAVING count(*)>=4 LIMIT 1`,[small.workspace])).rows[0]!;
+      await setup.query(`INSERT INTO signal_data_watermarks(workspace_id,population_id,source_key,
+        corpus_revision,accepted_at,materialized_at) VALUES($1,$2,'fixture:import',0,now(),now())`,[small.workspace,population_id]);
+      await setup.query("UPDATE signal_population_memberships SET removed_at=now() WHERE id=ANY($1::uuid[])",[ids.slice(0,2)]);
+      await setup.query(`UPDATE signal_population_memberships SET removed_at=CASE WHEN removed_at IS NULL THEN now() END
+        WHERE id=ANY($1::uuid[])`,[ids]);
+      await setup.query("DELETE FROM signal_population_memberships WHERE id=ANY($1::uuid[])",[ids]);
+      assert.deepEqual((await setup.query(`SELECT scope->'eligible_added_count' added,scope->'eligible_removed_count' removed,
+        scope->'deleted_count' deleted,affected_from=affected_through same_day FROM signal_data_invalidations
+        WHERE population_id=$1 AND source_key='operational-population-membership' AND scope->>'deleted_count'='2'`,
+        [population_id])).rows,[{added:2,removed:6,deleted:2,same_day:true}]);
+    } finally {await setup.query("ROLLBACK");}
     const restart=await prepare("restart",12000);
     const processUnderTest=fork(fileURLToPath(import.meta.url),[],{execArgv:["--import","tsx"],
       env:{...process.env,P5_DATABASE:database.options.database,P5_JOB:JSON.stringify(restart)}});
-    const signal=await new Promise((resolve,reject)=>{processUnderTest.once("error",reject);processUnderTest.once("exit",(_,sig)=>resolve(sig));});
+    const signal=await new Promise((resolve,reject)=>{
+      const deadline=setTimeout(()=>{processUnderTest.kill("SIGKILL");reject(Error("restart_timeout"));},90000);
+      processUnderTest.once("error",err=>{clearTimeout(deadline);reject(err);});
+      processUnderTest.once("exit",(_,sig)=>{clearTimeout(deadline);resolve(sig);});
+    });
     assert.equal(signal,"SIGKILL");
     const resumed=await run(database,restart);
     assert.ok(resumed.resumed>0);
@@ -93,8 +115,20 @@ else test("Import throughput, trigger profile and duplicate-safe process restart
     database.on("connect",client=>{ void client.query("SET track_functions='pl'"); });
     const clients=await Promise.all([database.connect(),database.connect(),database.connect()]);
     for(const client of clients){await client.query("SET track_functions='pl'");client.release();}
-    await run(database,await prepare("large",100000));
+    const large=await prepare("large",100000);
+    const result=await run(database,large);
     await setup.query("SELECT pg_sleep(1.1)");
     console.log("P5_FUNCTIONS",JSON.stringify((await setup.query("SELECT funcname,calls,total_time,self_time FROM pg_stat_user_functions ORDER BY self_time DESC LIMIT 12")).rows));
+    const profile=await setup.query("SELECT calls,total_time FROM pg_stat_user_functions WHERE funcname='invalidate_signal_population_membership_change'");
+    console.log("P5_MEMBERSHIP",JSON.stringify(profile.rows));
+    assert.ok(Number(profile.rows[0]?.calls)>0 && Number(profile.rows[0]?.calls)<1000);
+    await setup.query("BEGIN");
+    try {
+      const other=await setup.query(`EXPLAIN (ANALYZE,FORMAT JSON)
+        UPDATE mentions SET quality_score=CASE WHEN quality_score=7 THEN 6 ELSE 7 END WHERE source_file_id=$1`,[large.id]);
+      const plan=other.rows[0]["QUERY PLAN"][0];
+      console.log("P5_OTHER_COLUMN",JSON.stringify({ms:plan["Execution Time"],triggers:plan.Triggers}));
+    } finally {await setup.query("ROLLBACK");}
+    assert.ok(result.total<180_000,`Import including closure took ${result.total} ms`);
   }finally{setup.release();await cleanup();}
 });
