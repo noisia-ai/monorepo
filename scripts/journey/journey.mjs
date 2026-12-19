@@ -284,6 +284,9 @@ async function processingReview(team,width,log){
     await check("stopped");
     await choose("Classify");
     await main.getByText(/Initial test of up to 1,000 mentions passed/).waitFor();
+    await main.getByRole("button",{name:"Refresh classification"}).waitFor();
+    await team.verify();
+    assert.doesNotMatch(await main.innerText(),/Classification completed|Classification is not available/);
     await check("rate");
   } finally { await page.unroute(timing,running); }
 }

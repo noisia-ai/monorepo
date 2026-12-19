@@ -54,12 +54,14 @@ export function StudyLabelingControls({
   signalHref,
   refreshSignal,
   onAccessDenied,
+  clockActive = false,
   disabled = false,
 }: {
   workspaceId: string;
   signalHref: string;
   refreshSignal?: string;
   onAccessDenied?: () => void;
+  clockActive?: boolean;
   disabled?: boolean;
 }) {
   const t = useTranslations("StudyLabeling");
@@ -71,6 +73,7 @@ export function StudyLabelingControls({
   const stop=providerBlock(data?.run?.error_code);
   const active = ["queued", "running"].includes(data?.run?.status ?? "");
   const smokeReady = data?.run?.status === "completed" && data.run.smoke_root_limit !== null;
+  // A previous completed receipt can outlive the start of the next classification.
   const ready = data?.run?.status === "completed" && data.run.smoke_root_limit === null;
   const blocked = disabled || !data?.enabled || !data.can_request_processing || !data.provider_available || mutation.busy || resource.loading || Boolean(resource.error);
   const send = async (body?: Record<string, unknown>) => { if (await mutation.send(body)) await resource.read(); };
@@ -94,8 +97,8 @@ export function StudyLabelingControls({
           <UiStack>
             {!data && resource.loading ? <p role="status">{t("loading")}</p> : null}
             {data && !data.map ? <p>{t("prepareMap")}</p> : null}
-            {data && !data.provider_available ? <p role="status">{t("providerUnavailable")}</p> : null}
-            {data?.map ? (
+            {data && !clockActive && !data.provider_available ? <p role="status">{t("providerUnavailable")}</p> : null}
+            {data?.map && !(clockActive && ready) ? (
               <>
                 <p>{t("population", { roots: data.map.root_count, topics: data.map.topic_count })}</p>
                 {load === "preparing" ? <p role="status">{t("load.preparing")}</p> : null}

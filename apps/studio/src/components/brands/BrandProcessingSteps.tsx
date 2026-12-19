@@ -46,6 +46,8 @@ export function BrandProcessingSteps({ overview,details,brandId, workspaceId, ca
   const [settingsReady, setSettingsReady] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [denied, setDenied] = useState(false);
+  const rows=usePipelineSteps(workspaceId,denied);
+  const classification=rows.find(row=>row.stage==="classification")?.status;
   const deny = () => { setDenied(true); onAccessDenied?.(); };
   // The server answered that this person may no longer do this: nothing of it stays on screen.
   if (denied) return <UiNotice tone="error">{t("requestErrors.forbidden")}</UiNotice>;
@@ -59,8 +61,9 @@ export function BrandProcessingSteps({ overview,details,brandId, workspaceId, ca
       <div key={id} role="tabpanel" hidden id={"processing-"+id} aria-label={t(`clock.tabs.${id}`)}/>) : null}
     <div role={divided && desktop?"tabpanel":undefined} aria-label={divided && desktop?t(`clock.tabs.${panel}`):undefined} id={"processing-"+panel}>
     <UiStack>
-    <div hidden={panel!=="overview" && panel!=="classify"}><PipelineClock key={workspaceId} workspaceId={workspaceId}
-      classify={panel==="classify"} open={divided && panel==="overview"?show:undefined} /></div>
+    <div hidden={panel!=="overview" && panel!=="classify"}><ProcessingTimeline
+      rows={panel==="classify"?rows.filter(row=>row.stage==="classification"):rows}
+      open={divided && panel==="overview"?show:undefined} /></div>
     {divided ? <div hidden={panel!=="overview" && panel!=="prepare"}>
       <WorkspaceCorpusReadinessPanel singleRefresh initial={null} workspaceId={workspaceId} showProcessingControls={panel==="prepare"} />
     </div> : null}
@@ -72,7 +75,8 @@ export function BrandProcessingSteps({ overview,details,brandId, workspaceId, ca
     {!divided || opened.includes("map") ? <div hidden={divided && panel!=="map"}><WorkspaceAnalysisControls brandId={brandId} workspaceId={workspaceId} catalogVersion={catalogVersion} disabled={!settingsReady}
       onCatalogAvailable={onCatalogAvailable} onAssociationsAvailable={onAssociationsAvailable} signalHref={signalHref} /></div> : null}
     {!divided || opened.includes("classify") ? <div hidden={divided && panel!=="classify"}><StudyLabelingControls workspaceId={workspaceId} signalHref={signalHref}
-      disabled={!settingsReady} refreshSignal={String(refresh)} onAccessDenied={deny} /></div> : null}
+      clockActive={classification==="queued" || classification==="running"}
+      disabled={!settingsReady} refreshSignal={refresh+":"+(classification??"")} onAccessDenied={deny} /></div> : null}
     {(!divided || opened.includes("configure") || opened.includes("listen")) ? <div hidden={divided && panel!=="configure" && panel!=="listen"}>
       <ListeningQuestions mode={!divided?"all":panel==="listen"?"run":"edit"} refreshSignal={String(refresh)} workspaceId={workspaceId} onAccessDenied={deny} />
     </div> : null}
@@ -89,24 +93,11 @@ type Step = {
   items:number|null;trial?:"testing"|"passed"|"failed"|null;total:number|null;rate:number|null;remaining:number|null;
   cause:"provider"|"database"|"storage"|"waiting"|null;
 };
-export function PipelineClock({workspaceId,open,classify}:{workspaceId:string;classify?:boolean;open?:(panel:Panel)=>void}){
-  const [rows,setRows]=useState<Step[]>([]);
-  const t=useTranslations("AdminWorkspace.topics.clock");
-  const [pause,setPause]=useState<{stage:Step["stage"];code:"policy"|"quote"|"ceiling"|"failed"|"expired"|"changed"|"attempts_exhausted"|"clock_missing"|"provider_balance"|"provider_access"}|null>(null);
-  const [pending,setPending]=useState(false);
-  const [failed,setFailed]=useState(false);
-  const [revision,reload]=useState(0);
-  const url=`/api/data-os/signal/${encodeURIComponent(workspaceId)}/topics/timings`;
-  async function resume(){
-    setPending(true);
-    try {
-      const response=await fetch(url,{method:"POST",headers:{"X-Noisia-Action":"resume"}});
-      setFailed(!response.ok);
-      if(response.ok){setPause(null);reload(value=>value+1);}
-    } catch {setFailed(true);}
-    finally {setPending(false);}
-  }
+function usePipelineSteps(workspaceId:string,denied:boolean):Step[]{
+  const [snapshot,setSnapshot]=useState<{workspaceId:string;rows:Step[]}>();
   useEffect(()=>{
+    if(denied)return;
+    const setRows=(rows:Step[])=>setSnapshot({workspaceId,rows});
     const controller=new AbortController();
     let next:ReturnType<typeof setTimeout>;
     const refresh=async()=>{
@@ -125,8 +116,8 @@ export function PipelineClock({workspaceId,open,classify}:{workspaceId:string;cl
     };
     void refresh();
     return ()=>{controller.abort();clearTimeout(next);};
-  },[workspaceId]);
-  return <ProcessingTimeline rows={classify?rows.filter(row=>row.stage==="classification"):rows} open={open} />;
+  },[workspaceId,denied]);
+  return snapshot?.workspaceId===workspaceId?snapshot.rows:[];
 }
 
 export function ProcessingTimeline({rows,open}:{rows:Step[];open?:(panel:Panel)=>void}){
