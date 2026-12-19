@@ -96,7 +96,7 @@ export async function advanceFirstBuild(database:Database, dispatch:FirstBuildDi
   }
   if(!["ready","completed"].includes(row.status)) return stop(actions[row.stage]);
   const next=stages[stages.indexOf(row.stage)+1]!;
-  const request={...row,next,idempotency_key:"first-build-"+signalAutomaticRequestKeyV1("extension",row.workspace_id,`first/${row.batch_id}/${next}`)};
+  const request={...row,next,idempotency_key:(next==="study"?"":"first-build-")+signalAutomaticRequestKeyV1("extension",row.workspace_id,`first/${row.batch_id}/${next}`)};
   try {
     if(!await authorized(database,row)) return stop("Revisa el procesamiento automático y los permisos de quien importó el archivo.");
     if(next==="study") await draft(database,request);
