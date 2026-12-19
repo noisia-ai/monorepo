@@ -546,3 +546,26 @@ test("what the brief already says goes to the empty fields of the brand card, as
   assert.deepEqual(countriesNamedIn("Tiendas en Guadalupe y Granada, Nuevo León"), []);
   assert.deepEqual(countriesNamedIn("EE. UU. y Canadá"), ["US", "CA"]);
 });
+
+test("the brand's country is read from the person's notes when the brief leaves its markets open", async () => {
+  const { brandSheetFromBrief } = await import("./sheet-from-brief");
+  const { messageLanguage } = await import("./closing");
+  const name = { value: "Synthetic honey", source: "person" as const, seq: 2 };
+  const notes = "Notas de la llamada: producen y venden miel en México y Estados Unidos, con apiarios en Guanajuato y una tienda en León.";
+  // No markets in the brief: the notes say where the brand is.
+  const fromNotes = brandSheetFromBrief({ name }, "brand_study", ["Synthetic honey of Canada", notes]);
+  assert.deepEqual(fromNotes.map(change => [change.key, change.value]), [["countries", ["MX", "US"]]]);
+  assert.equal(fromNotes[0]!.evidence?.quote, notes);
+  // The brief's own markets come first; a short message, like the brand's name, is never read for a country.
+  const markets = { value: "Guatemala", source: "agent" as const, seq: 5 };
+  assert.deepEqual(brandSheetFromBrief({ name, "brief.markets": markets }, "brand_study", [notes])[0]!.value, ["GT"]);
+  assert.deepEqual(brandSheetFromBrief({ name }, "brand_study", ["Synthetic honey of Canada"]), []);
+  // Markets that name no country fall back to the notes; a country the person already set stays.
+  assert.deepEqual(brandSheetFromBrief({ name, "brief.markets": { ...markets, value: "Todo el Bajío" } }, "brand_study", [notes])[0]!.value, ["MX", "US"]);
+  assert.deepEqual(brandSheetFromBrief({ name, countries: { value: ["CA"], source: "person", seq: 3 } }, "brand_study", [notes]), []);
+  // The conversation's own notes follow the language the person writes in; without a signal, the screen's.
+  assert.equal(messageLanguage(notes, "en-US"), "es-MX");
+  assert.equal(messageLanguage("Call notes: they make and sell honey in Mexico and the United States, with a shop in the city.", "es-MX"), "en-US");
+  assert.equal(messageLanguage("KFC", "es-MX"), "es-MX");
+  assert.equal(messageLanguage(undefined, "en-US"), "en-US");
+});

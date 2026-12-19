@@ -36,3 +36,14 @@ export function copiedToSheet(locale: string, n: number) {
     ? "También pasé a la ficha de la marca " + (n === 1 ? "1 dato" : n + " datos") + " que ya venían en tus notas. Confírmalos o cámbialos en la tarjeta."
     : "I also passed " + (n === 1 ? "1 value" : n + " values") + " from your notes to the brand sheet. Confirm or change them on the card.";
 }
+
+const SPANISH = /[ñ¿¡áéíóú]|\b(?:el|la|los|las|de|del|que|con|para|una|por|es|en|y|se|su|sus|al|lo)\b/giu;
+const ENGLISH = /\b(?:the|and|of|to|in|is|for|with|that|this|it|are|on|as|at|be|or|from|by)\b/giu;
+/**
+ * The language a person is writing in, for what the conversation itself says after the agent. The agent answers in
+ * the language of the last message, so a note in the screen's language beside it would read as two voices.
+ */
+export function messageLanguage(text: string | undefined, screen: string): "es-MX" | "en-US" {
+  const spanish = text?.match(SPANISH)?.length ?? 0, english = text?.match(ENGLISH)?.length ?? 0;
+  return spanish === english ? (screen === "es-MX" ? "es-MX" : "en-US") : spanish > english ? "es-MX" : "en-US";
+}
