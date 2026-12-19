@@ -137,7 +137,6 @@ export async function interpretWorkspaceEngineV1(args: {
     database,execution:lease,config,batch,actor_user_id:context.actor_user_id,directory:args.directory,storage,stores:dispatchStores,
     recovery_only:args.recovery_only||Boolean(recoveryCall),recovery_call:recoveryCall,send:args.send,api_key:args.api_key,provider_enabled:args.provider_enabled,authorization_expires_at:args.authorization_expires_at,
   });};
-  const needsRepair=new Set<string>();
   let pendingRepair=false;
   let recoveredCalls:Awaited<ReturnType<typeof readSignalWorkspaceEngineInterpretationRecoveryCallsV1>>=[];
   const rank=new Map<string,number>();
@@ -191,9 +190,14 @@ export async function interpretWorkspaceEngineV1(args: {
   }
   const repairs:SignalWorkspaceInterpretationBatchV1[]=[];
 
-  // Complete already metered invalid receipts before unrelated new sends.
-  for(const batch of pendingPlan)if(needsRepair.has(batch.request_digest))await processBatch(batch);
-  const fresh=pendingPlan.filter(batch=>!needsRepair.has(batch.request_digest));
+  // A run that was interrupted in the middle of a wave leaves, side by side, answers that are paid and still need
+  // their repair and requests that were reserved and never answered. The ledger refuses a repair while another
+  // request of the run is unaccounted for, and refuses a new request while a paid one is, unless they travel as one
+  // wave. So what is left of the interrupted wave goes out again as a wave, first in the plan: the requests that
+  // have an answer are replayed from it and not sent, the others are sent, and the repairs follow when the wave
+  // closes, as in a wave that was never interrupted. Asking for the repairs first, alone, stopped every Resume at
+  // the same place. Outside a map nothing is left waiting for repair here and the order is the plan's, as before.
+  const fresh=pendingPlan;
   await runInterpretationWavesV1(fresh,pilot?8:1,async (batch,peers)=>{
     await processBatch(batch,peers.length>1);
   },async ()=>{
@@ -206,15 +210,27 @@ export async function interpretWorkspaceEngineV1(args: {
     // Reserve the complete wave under the existing DB caps before allowing
     // the first network request. A partial reservation is replayable by key.
     for(const batch of peers){
-      const receipt=store.reserve({database,workspace_id:lease.workspace_id,execution_id:lease.execution_id,
+      const reservation={database,workspace_id:lease.workspace_id,execution_id:lease.execution_id,
         actor_user_id:context.actor_user_id,execution_token:lease.execution_token,
         idempotency_key:batch.batch_key,request_digest:batch.request_digest,configuration:config.call_configuration,
         reserved_micro_usd:batch.reserved_micro_usd,budget_timezone:config.budget_timezone,
         daily_cap_micro_usd:config.daily_cap_micro_usd,unit_keys:batch.clusters.map(group=>group.cluster_id),wave,
         ...(lease.interpretation_revision_digest?{interpretation_revision_digest:lease.interpretation_revision_digest}:{}),
-        ...(lease.interpretation_admission?{admission_operation_id:lease.interpretation_admission.operation_id}:{})});
+        ...(lease.interpretation_admission?{admission_operation_id:lease.interpretation_admission.operation_id}:{})};
+      let receipt=store.reserve(reservation);
       reserved.set(batch.request_digest,receipt);
-      await receipt;
+      let call=await receipt;
+      // A request whose last attempt ended without an answer gets its successor here, one at a time and before
+      // anything of the wave is in the air: the ledger refuses a successor while another call is in flight, so
+      // asking for it once the wave had started lost the race against its own peers. The same limits apply as
+      // when a batch asks for it alone, and the ledger checks them again.
+      for(let attempts=0,terminals=0;call.state==="definitely_not_sent"||call.state==="terminal_confirmed";){
+        if(++attempts>128)return fail("workspace_engine_interpretation_retry_unavailable");
+        if(call.state==="terminal_confirmed"&&++terminals>1)return fail("workspace_engine_interpretation_transport_retry_exhausted");
+        receipt=store.reserve({...reservation,idempotency_key:`${batch.batch_key}:retry:${call.call_id}`,retry_of_call_id:call.call_id});
+        reserved.set(batch.request_digest,receipt);
+        call=await receipt;
+      }
     }
   });
   proposals.sort((a,b)=>(rank.get(a.artifact_id)??-1)-(rank.get(b.artifact_id)??-1));
@@ -442,7 +458,6 @@ export async function interpretWorkspaceEngineV1(args: {
             outcome: "needs_repair",
             validator_version: "workspace-pilot-reference-validator-v2",
           });
-          needsRepair.add(batch.request_digest);
           pendingRepair = true;
           continue;
         }

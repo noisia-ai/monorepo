@@ -18,10 +18,13 @@ const sha=(text:string)=>`sha256:${createHash("sha256").update(text).digest("hex
 // The two answers have the shape of the receipts that stopped a real map: "mixed" with no name at first, and two
 // half entries for that one group in the repair. Every text is invented.
 //
-// It runs twice. Once with the lost group and its neighbour in one batch: the neighbour keeps the topic the repair
-// gave it. And once with the lost group alone in its batch while the neighbour's batch, reserved in the same wave,
-// has not been sent: a call that is still pending for another batch does not hold the engine's decision back.
-for(const alone of [false,true])test(alone?"the engine decides for one batch while the call for another is still pending"
+// It runs three times. With the lost group and its neighbour in one batch: the neighbour keeps the topic the repair
+// gave it. With the lost group alone in its batch while the neighbour's batch has been reserved and not sent: a call
+// that is still pending for another batch does not hold the engine's decision back. And as a wave that was
+// interrupted, both batches reserved together and only the lost one answered: the ledger refuses the repair until
+// the neighbour is accounted for, which is why what is left of a wave goes out again as a wave before any repair.
+for(const mode of ["together","alone","interrupted"] as const)test(mode==="alone"?"the engine decides for one batch while the call for another is still pending"
+ :mode==="interrupted"?"after an interrupted wave the ledger takes the repair only once the other batch is accounted for"
  :"the engine's own insufficiency decision needs a worker's live lease and keeps the group that can be read",{
  skip:process.env.NOISIA_MFP_PG_CI!=="true",timeout:300_000,
 },async()=>{
@@ -60,7 +63,7 @@ for(const alone of [false,true])test(alone?"the engine decides for one batch whi
      });
      clusterDigests[firstPacket.clusters[0].cluster_id]=firstPacket.clusters[0].cluster_digest;
      const selected=clusters[0]!.cluster_id,brother=clusters[1]!.cluster_id;
-     const lot=alone?[clusters[0]!]:clusters;
+     const alone=mode!=="together",lot=alone?[clusters[0]!]:clusters;
      const originalBatch=buildSignalWorkspaceInterpretationBatchV1(firstPacket.context,lot,configuration);
      const reference=String(configuration.model)==="claude-opus-5"?clusters.find(cluster=>cluster.cluster_id!==selected)!.representatives[0]!.ref_id:"r1";
      const whole=(cluster:typeof clusters[number],name:string)=>({cluster_id:cluster.cluster_id,cluster_digest:cluster.cluster_digest,status:"coherent",name,
@@ -73,29 +76,56 @@ for(const alone of [false,true])test(alone?"the engine decides for one batch whi
      const repairRaw=envelope(lot.flatMap<unknown>(cluster=>cluster.cluster_id!==selected?[whole(cluster,"Repaired coherent sibling")]
       :[{...empty(cluster),name:"Synthetic name with nothing under it",definition:"Synthetic definition with nothing under it."},{...empty(cluster),citations:[reference]}]));
      const reserve={...access,execution_token:lease.execution_token,configuration,budget_timezone:fixture.budget.timezone,daily_cap_micro_usd:30_000_000,unit_keys:lot.map(c=>c.cluster_id)};
-     const paid=async(batch:typeof originalBatch,body:string)=>{
-      const call=await money.reserveSignalWorkspaceEngineInterpretationV1({...reserve,idempotency_key:batch.batch_key,request_digest:batch.request_digest,reserved_micro_usd:batch.reserved_micro_usd,
-       ...(batch.editorial_repair?{editorial_repair:batch.editorial_repair}:{})});
+     const neighbour=alone?buildSignalWorkspaceInterpretationBatchV1(firstPacket.context,[clusters[1]!],configuration):null;
+     const wave=neighbour?[originalBatch.request_digest,neighbour.request_digest]:[];
+     const paid=async(batch:typeof originalBatch,body:string,unit_keys=reserve.unit_keys)=>{
+      const call=await money.reserveSignalWorkspaceEngineInterpretationV1({...reserve,unit_keys,idempotency_key:batch.batch_key,request_digest:batch.request_digest,reserved_micro_usd:batch.reserved_micro_usd,
+       ...(batch.editorial_repair?{editorial_repair:batch.editorial_repair}:{wave})});
       const token={database,call_id:call.call_id,attempt_token:call.attempt_token};
-      await money.markSignalWorkspaceEngineInterpretationSentV1({...token,execution_token:lease.execution_token});
+      await money.markSignalWorkspaceEngineInterpretationSentV1({...token,execution_token:lease.execution_token,wave});
       await money.persistSignalWorkspaceEngineInterpretationResponseV1({...token,response:{storage_key:`workspace-engine/${access.workspace_id}/${lease.execution_id}/raw-${call.call_id}.json`,sha256:sha(body),size_bytes:Buffer.byteLength(body),http_status:200,provider_request_id:null}});
       await money.settleSignalWorkspaceEngineInterpretationV1({...token,usage:{input_tokens:100,output_tokens:50,cache_read_input_tokens:0,cache_creation_input_tokens:0}});return call;
      };
+     // The neighbour's batch answered and kept, as a batch of its own.
+     const keepNeighbour=async()=>{
+      const entry=whole(clusters[1]!,"Repaired coherent sibling"),call=await paid(neighbour!,envelope([entry]),[brother]);
+      const neighbourBody=JSON.stringify({contract_version:"workspace-engine-interpretation-result-v1",execution_id:lease.execution_id,context:neighbour!.context,clusters:neighbour!.clusters,
+       interpretations:decodeSignalWorkspaceInterpretationProviderResultV1(neighbour!,{interpretations:[entry]})});
+      const saved=await engine.checkpointSignalWorkspaceEngineInterpretationV1({database,lease,call_id:call.call_id,unit_keys:[brother],
+       artifact:{artifact_key:"neighbour.json",artifact_type:"engine_proposals" as const,title:"Synthetic neighbour checkpoint",storage_key:`workspace-engine/${access.workspace_id}/${lease.execution_id}/neighbour.json`,
+        sha256:sha(neighbourBody),size_bytes:Buffer.byteLength(neighbourBody),media_type:"application/json",metadata:{}}});
+      return{artifact_id:saved.artifact_id,body:neighbourBody,interpreted_units:saved.interpreted_units};
+     };
+     const reserveNeighbour=()=>money.reserveSignalWorkspaceEngineInterpretationV1({...reserve,unit_keys:[brother],idempotency_key:neighbour!.batch_key,
+      request_digest:neighbour!.request_digest,reserved_micro_usd:neighbour!.reserved_micro_usd,wave});
+     if(mode==="interrupted"){
+      // The wave as the worker reserves it: both batches before anything is sent.
+      await money.reserveSignalWorkspaceEngineInterpretationV1({...reserve,idempotency_key:originalBatch.batch_key,request_digest:originalBatch.request_digest,
+       reserved_micro_usd:originalBatch.reserved_micro_usd,wave});
+      assert.equal((await reserveNeighbour()).state,"reserved");
+     }
      const original=await paid(originalBatch,originalRaw);
      await recordSignalWorkspaceEngineInterpretationRecoveryReviewV1({database,lease,call_id:original.call_id,request_digest:originalBatch.request_digest,response_sha256:sha(originalRaw),
       unit_keys:reserve.unit_keys,outcome:"needs_repair",validator_version:"pilot30-v1"});
      const batch=buildSignalWorkspaceInterpretationRepairBatchV1(originalBatch,{source_call_id:original.call_id,source_response_sha256:sha(originalRaw),diagnostic:"output_invalid"});
+     let kept:Awaited<ReturnType<typeof keepNeighbour>>|null=null;
+     if(mode==="interrupted"){
+      // The worker stopped here. The paid answer waits for its repair and the neighbour was never sent.
+      await assert.rejects(money.reserveSignalWorkspaceEngineInterpretationV1({...reserve,idempotency_key:batch.batch_key,request_digest:batch.request_digest,
+       reserved_micro_usd:batch.reserved_micro_usd,editorial_repair:batch.editorial_repair!}),/workspace_engine_interpretation_receipt_recovery_required/,
+       "the repair alone, with the neighbour unaccounted for, is what stopped every Resume");
+      kept=await keepNeighbour();
+      assert.equal(kept.interpreted_units,2);
+     }
      const repair=await paid(batch,repairRaw);
      const exception=await engine.quarantineSignalWorkspaceEngineInterpretationBatchV1({database,lease,original_call_id:original.call_id,repair_call_id:repair.call_id,
       original_request_digest:originalBatch.request_digest,repair_request_digest:batch.request_digest,original_response_sha256:sha(originalRaw),repair_response_sha256:sha(repairRaw),
       batch_digest:digest(originalBatch),unit_keys:reserve.unit_keys,validator_version:"pilot30-v1"});
-     // The neighbour's batch, reserved with the refused one as one wave and not sent yet.
-     const neighbour=alone?buildSignalWorkspaceInterpretationBatchV1(firstPacket.context,[clusters[1]!],configuration):null;
-     const waiting=neighbour?await money.reserveSignalWorkspaceEngineInterpretationV1({...reserve,unit_keys:[brother],idempotency_key:neighbour.batch_key,
-      request_digest:neighbour.request_digest,reserved_micro_usd:neighbour.reserved_micro_usd,wave:[originalBatch.request_digest,neighbour.request_digest]}):null;
+     // The neighbour's batch reserved after the refused one, as its wave, and not sent yet.
+     const waiting=mode==="alone"?await reserveNeighbour():null;
      const pending=async()=>(await query(`SELECT count(*)::int n FROM engine_cost_events WHERE catalog_execution_id=$1
        AND workspace_contract='workspace-engine-interpretation-v1' AND call_state IN('reserved','in_flight','response_persisted','outcome_unknown')`,[lease.execution_id])).rows[0]!.n;
-     assert.equal(await pending(),alone?1:0);
+     assert.equal(await pending(),mode==="alone"?1:0);
      const table="signal_workspace_interpretation_insufficiency_decisions";
      const run=(await query(`SELECT actor_user_id,input_digest,result_summary#>>'{fit_checkpoint,checkpoint_digest}' fit FROM signal_topic_catalog_executions WHERE id=$1`,[lease.execution_id])).rows[0]!;
      const ledger=async()=>(await query("SELECT jsonb_agg(to_jsonb(receipt) ORDER BY receipt.id) body FROM engine_cost_events receipt WHERE catalog_execution_id=$1",[lease.execution_id])).rows[0]!.body;
@@ -139,7 +169,7 @@ for(const alone of [false,true])test(alone?"the engine decides for one batch whi
      await assert.rejects(decide({repair_response:repairRaw+" "}),/insufficiency_decision_invalid/);
      await assert.rejects(decide({lease:{...lease,execution_token:randomUUID()}}),/workspace_engine_lease_conflict/);
      const decision=await decide();
-     assert.equal(await pending(),alone?1:0,"the other batch's call was still pending when the engine decided");
+     assert.equal(await pending(),mode==="alone"?1:0,"the other batch's call was still pending when the engine decided");
      assert.equal(decision.provenance,"system");assert.equal(decision.reason,"repair_invalid");assert.equal(decision.unit_key,selected);
      assert.equal(decision.created_by_user_id,run.actor_user_id);assert.equal(decision.replayed,false);
      const again=await decide();
@@ -161,26 +191,18 @@ for(const alone of [false,true])test(alone?"the engine decides for one batch whi
      const tampered=JSON.stringify({...packet,interpretations:interpretations.map(item=>item.cluster_id===selected?{...item,status:"coherent",name:"Altered name",definition:"Altered definition."}:item)});
      await assert.rejects(engine.checkpointSignalWorkspaceEngineInterpretationV1(checkpointArgs(tampered,"bad-system.json")),/insufficiency.*invalid/);
      const body=JSON.stringify(packet),checkpoint=await engine.checkpointSignalWorkspaceEngineInterpretationV1(checkpointArgs(body,"system-recovery.json"));
-     assert.equal(checkpoint.interpreted_units,alone?2:3);
+     assert.equal(checkpoint.interpreted_units,mode==="alone"?2:3);
      assert.equal((await engine.readSignalWorkspaceEngineInterpretationExceptionsV1({database,lease})).length,0,"the batch no longer stands apart");
      assert.equal((await engine.readSignalWorkspaceEngineInterpretationCheckpointsV1({database,lease})).items.find(item=>item.artifact_id===checkpoint.artifact_id)!.insufficiency_decision_id,decision.decision_id);
      // Nothing was asked of the provider again: the two answers already paid for are all the decision used.
      assert.deepEqual(await ledger(),beforeLedger);
      const sources=[first,{artifact_id:checkpoint.artifact_id,body}];
-     if(neighbour&&waiting){
+     if(kept)sources.push(kept);
+     if(waiting){
       // The neighbour's batch goes on as if nothing had happened beside it.
-      const entry=whole(clusters[1]!,"Repaired coherent sibling"),neighbourRaw=envelope([entry]);
-      const token={database,call_id:waiting.call_id,attempt_token:waiting.attempt_token};
-      await money.markSignalWorkspaceEngineInterpretationSentV1({...token,execution_token:lease.execution_token});
-      await money.persistSignalWorkspaceEngineInterpretationResponseV1({...token,response:{storage_key:`workspace-engine/${access.workspace_id}/${lease.execution_id}/raw-${waiting.call_id}.json`,sha256:sha(neighbourRaw),size_bytes:Buffer.byteLength(neighbourRaw),http_status:200,provider_request_id:null}});
-      await money.settleSignalWorkspaceEngineInterpretationV1({...token,usage:{input_tokens:100,output_tokens:50,cache_read_input_tokens:0,cache_creation_input_tokens:0}});
-      const neighbourBody=JSON.stringify({contract_version:"workspace-engine-interpretation-result-v1",execution_id:lease.execution_id,context:neighbour.context,clusters:neighbour.clusters,
-       interpretations:decodeSignalWorkspaceInterpretationProviderResultV1(neighbour,{interpretations:[entry]})});
-      const saved=await engine.checkpointSignalWorkspaceEngineInterpretationV1({database,lease,call_id:waiting.call_id,unit_keys:[brother],
-       artifact:{artifact_key:"neighbour.json",artifact_type:"engine_proposals" as const,title:"Synthetic neighbour checkpoint",storage_key:`workspace-engine/${access.workspace_id}/${lease.execution_id}/neighbour.json`,
-        sha256:sha(neighbourBody),size_bytes:Buffer.byteLength(neighbourBody),media_type:"application/json",metadata:{}}});
-      assert.equal(saved.interpreted_units,3);
-      sources.push({artifact_id:saved.artifact_id,body:neighbourBody});
+      kept=await keepNeighbour();
+      assert.equal(kept.interpreted_units,3);
+      sources.push(kept);
      }
      const materialized=await materializeSignalWorkspaceEngineTopicsV1({database,lease,proposals:(async function*(){yield* sources;})()});
      assert.equal(materialized.topic_count,3);
