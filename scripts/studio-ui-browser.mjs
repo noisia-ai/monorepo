@@ -699,7 +699,7 @@ processChecks({browser,origin,studio,css,output},{
     "@/app/actions/brief-review":`export async function reviewAction(id,input){
       window.shareCommand=input;
       const links=input.action==="share"?[{email:input.email,key:"opaque",revision:1}]:[];
-      const team={proposals:[],links,recipients:[{email:"demo@example.test",editable:true}],url:links.length?"#brief="+"a".repeat(43):undefined};
+      const team={mayShare:!window.restricted,proposals:[],links,recipients:[{email:"demo@example.test",editable:true}],url:links.length?"#brief="+"a".repeat(43):undefined};
       return {result:{revision:1,answers:{company:"Ejemplo"},fields:[{key:"company",kind:"text"}],canEdit:false,
         team:location.search.includes("client")?undefined:team}}}`,
     "@/lib/auth/app-guards":`export async function requireBrandSection(){if(location.search.includes("client"))throw Error("team only");return {brand:{slug:"demo",id:"brand",workspace:{id:"workspace",status:"active"}},session:{appUser:{id:"actor",userType:"noisia_internal"}}}}`,
@@ -764,6 +764,14 @@ processChecks({browser,origin,studio,css,output},{
     await press(panel.getByRole("button",{name:"Revocar"}));
     await panel.getByText(/#brief=/).waitFor({state:"detached"});
     assert.equal(await page.evaluate(()=>window.shareCommand.action),"revoke");
+    await page.keyboard.press("Escape");
+    await panel.waitFor({state:"hidden"});
+    await page.evaluate(()=>window.restricted=true);
+    await press(main.locator(".ui-review-side").getByRole("button",{name:"Más acciones"}));
+    await press(page.getByRole("menuitem",{name:"Compartir",exact:true}));
+    await panel.getByText(/Tu rol no permite compartir/).waitFor();
+    assert.equal(await create.count(),0);
+    assert.equal(await panel.getByRole("combobox").count(),0);
     await page.keyboard.press("Escape");
     await panel.waitFor({state:"hidden"});
     // Three proposals, one with no quote behind it: only the two verified ones can be accepted together.

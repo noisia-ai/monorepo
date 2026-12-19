@@ -27,8 +27,8 @@ const CHARGE_UNKNOWN = ["agent_outcome_unknown", "agent_settle_failed"];
 
 /**
  * Asks the agent to propose the brand's listening setup from the approved
- * brief. The cost is shown before asking, the answer comes back with what it
- * cost, and nothing reaches the brand until the person ticks it and applies.
+ * brief. A single gesture obtains a fresh estimate and runs only within
+ * the limit. The person chooses what to apply.
  */
 export function BrandOsProposal({
   approved,
@@ -96,26 +96,29 @@ export function BrandOsProposal({
     if(busy || unknown || !approved)return;
     const current=session.current;
     setBusy("estimate");
-    const estimate=await post<BrandOsProposalEstimate>("/estimate");
-    if(current!==session.current)return;
-    setEstimate(estimate);
-    if(!estimate?.allowed || !estimate.reference){setBusy(null);return;}
-    setBrandHasCategory(estimate.brand_has_category);
-    setBusy("run");
-    const answer = await post<BrandOsProposalResult>("", {
-      headers: { "Idempotency-Key": attempt }, body: { revision: estimate.revision, reference: estimate.reference }
-    });
-    if (answer) {
-      setResult(answer);
-      setApplied(null);
-      // Nothing starts ticked. A verified quote says the passage is in the brief, not that the
-      // proposal follows from it: the person reads each one and ticks what they agree with.
-      setSelection({ category: false, stance: false, lexicon_terms: [], topics: [], questions: [] });
-      // When the agent proposed a category that can be accepted, the field starts empty: leaving the agent's unticked must
-      // not save, unseen, a category nobody chose. Otherwise it starts from what the brand was filed under.
-      if (!wroteCategory) setOwnCategory(answer.proposal.category?.verified ? "" : estimate.category_hint??"");
+    try {
+      const estimate=await post<BrandOsProposalEstimate>("/estimate");
+      if(current!==session.current)return;
+      setEstimate(estimate);
+      if(!estimate?.allowed || !estimate.reference)return;
+      setBrandHasCategory(estimate.brand_has_category);
+      setBusy("run");
+      const answer = await post<BrandOsProposalResult>("", {
+        headers: { "Idempotency-Key": attempt }, body: { revision: estimate.revision, reference: estimate.reference }
+      });
+      if (current === session.current && answer) {
+        setResult(answer);
+        setApplied(null);
+        // Nothing starts ticked. A verified quote says the passage is in the brief, not that the
+        // proposal follows from it: the person reads each one and ticks what they agree with.
+        setSelection({ category: false, stance: false, lexicon_terms: [], topics: [], questions: [] });
+        // When the agent proposed a category that can be accepted, the field starts empty: leaving the agent's unticked must
+        // not save, unseen, a category nobody chose. Otherwise it starts from what the brand was filed under.
+        if (!wroteCategory) setOwnCategory(answer.proposal.category?.verified ? "" : estimate.category_hint??"");
+      }
+    } finally {
+      setBusy(null);
     }
-    setBusy(null);
   }
 
   async function apply() {
