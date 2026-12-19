@@ -24,7 +24,7 @@ export default async function BrandImportsPage({ params }: { params: Promise<{ s
     <UiPage title={t("data.title")}>
       {session.appUser.userType==="noisia_internal" ? <AgentContinuation slug={slug} feature="connectors"/> : null}
       {identity.workspaceId && session.appUser.userType==="noisia_internal" && await featureEnabled("connectors",organizationId)
-        ? <ConnectorStatus key={identity.workspaceId} workspace={identity.workspaceId}/> : null}
+        ? <ConnectorStatus brandName={identity.brandName} key={identity.workspaceId} workspace={identity.workspaceId}/> : null}
       {identity.workspaceId ? (
         <SelfServiceImportManager
           surface="imports"
