@@ -6738,6 +6738,9 @@
     "agentName": "Noisia",
     "sent": "{count, plural, =0 {enviada vacía} one {# dato en la ficha} other {# datos en la ficha}}",
     "entry": {
+      "discardWarning": "Se cerrará esta conversación y se perderán los datos sin enviar.",
+      "keep": "Conservar",
+      "discardNow": "Descartar conversación",
       "discard": "Descartar",
       "startTitle": "Empieza con el nombre de la marca",
       "start": "Nueva marca",
