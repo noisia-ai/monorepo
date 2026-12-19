@@ -27,7 +27,15 @@ for (const file of files) {
     const triggers = Array.from(sql.matchAll(
       /^CREATE\s+(?:OR REPLACE\s+)?TRIGGER\s+([a-z_][a-z0-9_]*)\b/gim
     ), match => match[1]);
-    markers.push({version, tables, triggers});
+    // A trigger reused by a later migration is not a new presence marker.
+    const indexes = Array.from(sql.matchAll(
+      /^CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+(?:IF NOT EXISTS\s+)?([a-z_][a-z0-9_]*)\b/gim
+    ), match => match[1]);
+    const replaced = new Set(Array.from(sql.matchAll(
+      /^DROP\s+TRIGGER\s+(?:IF EXISTS\s+)?([a-z_][a-z0-9_]*)\b/gim
+    ), match => match[1]));
+    markers.push({version, tables, indexes, triggers: triggers.filter(name =>
+      !replaced.has(name) && !markers.some(entry => entry.triggers.includes(name)))});
   }
 }
 const sha = (value) => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
@@ -87,7 +95,13 @@ async function database(client, env) {
     position('step_estimate' IN pg_catalog.pg_get_functiondef('public.record_noisia_usage()'::regprocedure)) > 0 AS first_debit,
     EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgname='usage_metric_interpretation'
       AND tgrelid='public.metric_interpretation_runs'::regclass AND tgenabled IN ('O','A')
-      AND tgfoid='public.record_noisia_usage()'::regprocedure) AS interpretations`);
+      AND tgfoid='public.record_noisia_usage()'::regprocedure) AS interpretations,
+    (SELECT count(*) FROM pg_catalog.pg_attribute WHERE attrelid='public.signal_labeling_calls'::regclass
+      AND NOT attisdropped AND attname IN ('jev_checkpoint','jev_attempts','jev_throttled'))::int AS journal_columns,
+    (SELECT convalidated FROM pg_catalog.pg_constraint WHERE conrelid='public.signal_labeling_calls'::regclass
+      AND conname='jev_journal_bounds') AS journal_validated,
+    EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgrelid='public.import_batches'::regclass
+      AND tgname='signal_pipeline_clock' AND pg_get_triggerdef(oid) LIKE '%progress_record_count%') AS measured_import`);
   const through = env.RELEASE_APPLIED_THROUGH;
   check(marker.first_debit && marker.interpretations === (through >= "0344"));
   // The release branch can be ahead of the database. Compare both sides of
@@ -101,9 +115,21 @@ async function database(client, env) {
     WHERE n.nspname='public' AND c.relkind IN ('r','p') AND NOT c.relispartition ORDER BY c.relname`);
   check(rows.length > 0);
   const tables = new Set(rows.map(row => row.name));
+  const indexes = new Set((await client.query(`SELECT c.relname AS name FROM pg_catalog.pg_index i
+    JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid WHERE c.relnamespace='public'::regnamespace
+    AND i.indisvalid AND i.indisready`)).rows.map(row => row.name));
   for (const entry of markers) {
     const expected = entry.version <= through;
-    check(!expected || entry.tables.length + entry.triggers.length > 0);
+    if (entry.version === "0351") {
+      check(marker.journal_columns === (expected ? 3 : 0) && (marker.journal_validated !== null) === expected);
+    } else if (entry.version === "0359") {
+      check((marker.journal_validated === true) === expected);
+    } else if (entry.version === "0362") {
+      check(marker.measured_import === expected);
+    } else {
+      check(!expected || entry.tables.length + entry.triggers.length + entry.indexes.length > 0);
+    }
+    check(entry.indexes.every(name => indexes.has(name) === expected));
     check(entry.tables.every(name => tables.has(name) === expected));
     check(entry.triggers.every(name => triggers.has(name) === expected));
   }
