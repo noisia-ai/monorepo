@@ -1135,8 +1135,14 @@ export async function checkpointSignalWorkspaceEngineInterpretationV1(args:{data
     return{...saved,interpreted_units:coverage.unit_count};
   });
 }
+/** A map in which more than this share of the groups came out without a topic is finished, but not to be taken as good
+ * without a look: a prompt or a provider that fails over and over would otherwise leave a whole map of empty groups
+ * that says it went well. */
+export const SIGNAL_WORKSPACE_INTERPRETATION_REVIEW_SHARE_V1={numerator:1,denominator:4} as const;
 export async function completeSignalWorkspaceEngineAnalysisV1(args:{database:SignalWorkspaceEngineDatabaseV1;lease:SignalWorkspaceEngineLeaseV1;
-  materialization_artifact_id:string}):Promise<{execution_id:string;model_version_id:string|null;output_catalog_profile_id:string;topic_count:number}>{
+  materialization_artifact_id:string;
+  /** How many of the interpreted groups were left without a topic, as the worker read it from what it materialized. */
+  interpretation_share?:{units:number;insufficient:number}}):Promise<{execution_id:string;model_version_id:string|null;output_catalog_profile_id:string;topic_count:number}>{
   return transaction(args.database,async client=>{
     // Match catalog/projection lock order before requireLease locks input state.
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`signal-taxonomy:${args.lease.workspace_id}:topic`]);
@@ -1160,7 +1166,15 @@ export async function completeSignalWorkspaceEngineAnalysisV1(args:{database:Sig
     if(!profile||profile.version!==materialization.output_catalog_revision||natural(profile.topic_count)!==materialization.topic_count
       ||profile.metadata.source_engine_execution_id!==run.id||profile.metadata.source_interpretation_units_digest!==coverage.unit_digest
       ||profile.metadata.source_mapping_digest!==materialization.mapping_digest)return fail('workspace_engine_materialization_invalid');
+    const share=args.interpretation_share;
+    if(share&&(!Number.isSafeInteger(share.units)||!Number.isSafeInteger(share.insufficient)||share.insufficient<0
+      ||share.insufficient>share.units||share.units!==coverage.unit_count))return fail('workspace_engine_materialization_invalid');
+    // How many of them the engine declared by itself is counted here, from its own decisions.
+    const declared=share?natural((await client.query<{n:string}>(`SELECT count(*)::text n FROM signal_workspace_interpretation_insufficiency_decisions
+      WHERE workspace_id=$1::uuid AND execution_id=$2::uuid AND provenance='system'`,[run.workspace_id,run.id])).rows[0]!.n):0;
     const result={...run.result_summary,phase:'complete',interpreted_units:coverage.unit_count,materialized_topics:natural(profile.topic_count),
+      ...(share?{interpretation_insufficiency:{units:share.units,insufficient:share.insufficient,engine_decisions:declared,
+        review_required:share.insufficient*SIGNAL_WORKSPACE_INTERPRETATION_REVIEW_SHARE_V1.denominator>share.units*SIGNAL_WORKSPACE_INTERPRETATION_REVIEW_SHARE_V1.numerator}}:{}),
       analysis_checkpoint:{materialization_artifact_id:args.materialization_artifact_id,output_catalog_profile_id:materialization.output_catalog_profile_id,
         output_catalog_revision:profile.version,interpretation_units_digest:coverage.unit_digest,mapping_digest:materialization.mapping_digest},semantic_approval:'none'};
     await client.query(`UPDATE signal_topic_catalog_executions SET status='ready',progress=100,result_summary=$2::jsonb,execution_token=NULL,

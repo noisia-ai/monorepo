@@ -15,6 +15,7 @@ import {
   readSignalWorkspaceEngineInterpretationRecoveryCallsV1, registerSignalWorkspaceEngineInterpretationUnitsV1,
   recordSignalWorkspaceEngineInterpretationRecoveryReviewV1, pauseSignalWorkspaceEngineInterpretationRecoveryV1,
   readSignalWorkspaceEngineInsufficiencyDecisionsV1, recordSignalWorkspaceEngineSystemInsufficiencyDecisionV1,
+  SIGNAL_WORKSPACE_INTERPRETATION_REVIEW_SHARE_V1,
   type SignalWorkspaceEngineInterpretationCallV1,
   type SignalWorkspaceEngineDatabaseV1, type SignalWorkspaceEngineLeaseV1, type SignalWorkspaceEngineFitArgsV1,
 } from "@noisia/db";
@@ -236,7 +237,24 @@ export async function interpretWorkspaceEngineV1(args: {
   const artifact = await store.persist({ database, lease, artifact: { ...stored, artifact_key: "materialization.json",
     artifact_type: "engine_proposals", title: "Editable topic catalog", metadata } });
   await args.heartbeat("materializing");
-  return store.complete({ database, lease, materialization_artifact_id: artifact.artifact_id });
+  if (!pilot) return store.complete({ database, lease, materialization_artifact_id: artifact.artifact_id });
+  // A map that ends with many groups without a topic says so: in the run's summary and in the log. A prompt or a
+  // provider that fails over and over must not pass for a map that went well.
+  const insufficient = mapping.filter(item => item.status === "insufficient").length, units = args.clusters.length;
+  const review = insufficient * SIGNAL_WORKSPACE_INTERPRETATION_REVIEW_SHARE_V1.denominator > units * SIGNAL_WORKSPACE_INTERPRETATION_REVIEW_SHARE_V1.numerator;
+  console[review ? "warn" : "info"](JSON.stringify({ event: "workspace_interpretation_insufficient_share", execution_id: lease.execution_id,
+    units, insufficient, engine_decisions: insufficiencyDecisions.filter(decision => decision.provenance === "system").length,
+    review_required: review }));
+  return store.complete({ database, lease, materialization_artifact_id: artifact.artifact_id, interpretation_share: { units, insufficient } });
+
+  /** A complete, metered answer that cannot be used: one the validator refused, or, in a map, a message that did not
+   * reach its end (cut at the output limit, say). Both get the one repair, and after it the engine's own decision:
+   * no answer for one batch stops the map. An answer of unknown outcome or cost is not one of these. It was never
+   * settled, and it still waits to be reconciled before anything else is sent. */
+  function knownRefusal(response:{outcome:string;error_code:string|null},call:SignalWorkspaceEngineInterpretationCallV1){
+    return response.outcome==="known_response_invalid"&&(response.error_code==="workspace_engine_interpretation_output_invalid"
+      ||pilot&&response.error_code==="workspace_engine_interpretation_response_invalid"&&call.response?.http_status===200);
+  }
 
   async function processBatch(originalBatch:SignalWorkspaceInterpretationBatchV1,deferRepair=false){
     await args.heartbeat("interpreting");
@@ -249,7 +267,7 @@ export async function interpretWorkspaceEngineV1(args: {
       // One new editorial request may correct a complete, metered but invalid
       // result. It never replaces the original receipt, restarts numerical fit,
       // retries unknown transport, or recursively repairs a second bad answer.
-      if (response.outcome !== "known_response_invalid" || response.error_code !== "workspace_engine_interpretation_output_invalid")
+      if (!knownRefusal(response, call))
         return fail(response.error_code ?? "workspace_engine_interpretation_output_invalid");
       if (call.state !== "settled" || call.editorial_repair || !call.response?.complete
         || call.request_digest !== batch.request_digest || call.response.sha256 !== response.receipt_sha256)
@@ -267,7 +285,7 @@ export async function interpretWorkspaceEngineV1(args: {
       await args.heartbeat("interpreting");
       ({ call, response } = await executeBatch(batch));
       if (!response.interpretations || response.outcome !== "validated") {
-        if(response.outcome!=="known_response_invalid"||response.error_code!=="workspace_engine_interpretation_output_invalid"
+        if(!knownRefusal(response,call)
           ||originalCall.state!=="settled"||call.state!=="settled"||!originalCall.response?.complete||!call.response?.complete
           ||originalCall.response.sha256!==originalResponse.receipt_sha256||call.response.sha256!==response.receipt_sha256)
           return fail("workspace_engine_interpretation_repair_invalid");

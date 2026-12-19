@@ -3,7 +3,7 @@ import {createHash,randomUUID} from "node:crypto";
 import test from "node:test";
 import type {Pool} from "pg";
 import {buildSignalWorkspaceInterpretationBatchV1,buildSignalWorkspaceInterpretationRepairBatchV1,
- signalWorkspaceEmbeddingDigestV1 as digest,signalWorkspaceInterpretationReferenceIdV1,recoverSignalWorkspaceInterpretationDecisionV1,
+ signalWorkspaceEmbeddingDigestV1 as digest,signalWorkspaceInterpretationUniverseDigestV1,decodeSignalWorkspaceInterpretationProviderResultV1,signalWorkspaceInterpretationReferenceIdV1,recoverSignalWorkspaceInterpretationDecisionV1,
  SIGNAL_WORKSPACE_MASS_LABELING_EDITORIAL_CONFIGURATION_V1 as configuration} from "@noisia/query-engine";
 import {seedSignalTopicEditorialRenewalSourceV1,createSignalTopicEditorialRenewalSyntheticSavesV1} from "./signal-topic-editorial-renewal.synthetic.fixture";
 import * as engine from "../signal-workspace-engine";
@@ -17,7 +17,12 @@ const sha=(text:string)=>`sha256:${createHash("sha256").update(text).digest("hex
 //
 // The two answers have the shape of the receipts that stopped a real map: "mixed" with no name at first, and two
 // half entries for that one group in the repair. Every text is invented.
-test("the engine's own insufficiency decision needs a worker's live lease and keeps the group that can be read",{
+//
+// It runs twice. Once with the lost group and its neighbour in one batch: the neighbour keeps the topic the repair
+// gave it. And once with the lost group alone in its batch while the neighbour's batch, reserved in the same wave,
+// has not been sent: a call that is still pending for another batch does not hold the engine's decision back.
+for(const alone of [false,true])test(alone?"the engine decides for one batch while the call for another is still pending"
+ :"the engine's own insufficiency decision needs a worker's live lease and keeps the group that can be read",{
  skip:process.env.NOISIA_MFP_PG_CI!=="true",timeout:300_000,
 },async()=>{
  const {openDatabase}=await import(new URL("../../../scripts/dev-corpus/guard.mjs",import.meta.url).href);
@@ -55,7 +60,8 @@ test("the engine's own insufficiency decision needs a worker's live lease and ke
      });
      clusterDigests[firstPacket.clusters[0].cluster_id]=firstPacket.clusters[0].cluster_digest;
      const selected=clusters[0]!.cluster_id,brother=clusters[1]!.cluster_id;
-     const originalBatch=buildSignalWorkspaceInterpretationBatchV1(firstPacket.context,clusters,configuration);
+     const lot=alone?[clusters[0]!]:clusters;
+     const originalBatch=buildSignalWorkspaceInterpretationBatchV1(firstPacket.context,lot,configuration);
      const reference=String(configuration.model)==="claude-opus-5"?clusters.find(cluster=>cluster.cluster_id!==selected)!.representatives[0]!.ref_id:"r1";
      const whole=(cluster:typeof clusters[number],name:string)=>({cluster_id:cluster.cluster_id,cluster_digest:cluster.cluster_digest,status:"coherent",name,
       definition:"Synthetic bounded group evidence.",inclusion:[{text:"Synthetic included condition",citations:[reference]}],exclusion:[],citations:[reference]});
@@ -63,10 +69,10 @@ test("the engine's own insufficiency decision needs a worker's live lease and ke
       definition:null as string|null,inclusion:[],exclusion:[],citations:[] as string[]});
      const envelope=(interpretations:unknown[])=>JSON.stringify({type:"message",role:"assistant",model:configuration.model,stop_reason:"end_turn",
       usage:{input_tokens:100,output_tokens:50},content:[{type:"text",text:JSON.stringify({interpretations})}]});
-     const originalRaw=envelope(clusters.map(cluster=>cluster.cluster_id===selected?empty(cluster):whole(cluster,"Original coherent sibling")));
-     const repairRaw=envelope(clusters.flatMap<unknown>(cluster=>cluster.cluster_id!==selected?[whole(cluster,"Repaired coherent sibling")]
+     const originalRaw=envelope(lot.map(cluster=>cluster.cluster_id===selected?empty(cluster):whole(cluster,"Original coherent sibling")));
+     const repairRaw=envelope(lot.flatMap<unknown>(cluster=>cluster.cluster_id!==selected?[whole(cluster,"Repaired coherent sibling")]
       :[{...empty(cluster),name:"Synthetic name with nothing under it",definition:"Synthetic definition with nothing under it."},{...empty(cluster),citations:[reference]}]));
-     const reserve={...access,execution_token:lease.execution_token,configuration,budget_timezone:fixture.budget.timezone,daily_cap_micro_usd:30_000_000,unit_keys:clusters.map(c=>c.cluster_id)};
+     const reserve={...access,execution_token:lease.execution_token,configuration,budget_timezone:fixture.budget.timezone,daily_cap_micro_usd:30_000_000,unit_keys:lot.map(c=>c.cluster_id)};
      const paid=async(batch:typeof originalBatch,body:string)=>{
       const call=await money.reserveSignalWorkspaceEngineInterpretationV1({...reserve,idempotency_key:batch.batch_key,request_digest:batch.request_digest,reserved_micro_usd:batch.reserved_micro_usd,
        ...(batch.editorial_repair?{editorial_repair:batch.editorial_repair}:{})});
@@ -83,6 +89,13 @@ test("the engine's own insufficiency decision needs a worker's live lease and ke
      const exception=await engine.quarantineSignalWorkspaceEngineInterpretationBatchV1({database,lease,original_call_id:original.call_id,repair_call_id:repair.call_id,
       original_request_digest:originalBatch.request_digest,repair_request_digest:batch.request_digest,original_response_sha256:sha(originalRaw),repair_response_sha256:sha(repairRaw),
       batch_digest:digest(originalBatch),unit_keys:reserve.unit_keys,validator_version:"pilot30-v1"});
+     // The neighbour's batch, reserved with the refused one as one wave and not sent yet.
+     const neighbour=alone?buildSignalWorkspaceInterpretationBatchV1(firstPacket.context,[clusters[1]!],configuration):null;
+     const waiting=neighbour?await money.reserveSignalWorkspaceEngineInterpretationV1({...reserve,unit_keys:[brother],idempotency_key:neighbour.batch_key,
+      request_digest:neighbour.request_digest,reserved_micro_usd:neighbour.reserved_micro_usd,wave:[originalBatch.request_digest,neighbour.request_digest]}):null;
+     const pending=async()=>(await query(`SELECT count(*)::int n FROM engine_cost_events WHERE catalog_execution_id=$1
+       AND workspace_contract='workspace-engine-interpretation-v1' AND call_state IN('reserved','in_flight','response_persisted','outcome_unknown')`,[lease.execution_id])).rows[0]!.n;
+     assert.equal(await pending(),alone?1:0);
      const table="signal_workspace_interpretation_insufficiency_decisions";
      const run=(await query(`SELECT actor_user_id,input_digest,result_summary#>>'{fit_checkpoint,checkpoint_digest}' fit FROM signal_topic_catalog_executions WHERE id=$1`,[lease.execution_id])).rows[0]!;
      const ledger=async()=>(await query("SELECT jsonb_agg(to_jsonb(receipt) ORDER BY receipt.id) body FROM engine_cost_events receipt WHERE catalog_execution_id=$1",[lease.execution_id])).rows[0]!.body;
@@ -126,6 +139,7 @@ test("the engine's own insufficiency decision needs a worker's live lease and ke
      await assert.rejects(decide({repair_response:repairRaw+" "}),/insufficiency_decision_invalid/);
      await assert.rejects(decide({lease:{...lease,execution_token:randomUUID()}}),/workspace_engine_lease_conflict/);
      const decision=await decide();
+     assert.equal(await pending(),alone?1:0,"the other batch's call was still pending when the engine decided");
      assert.equal(decision.provenance,"system");assert.equal(decision.reason,"repair_invalid");assert.equal(decision.unit_key,selected);
      assert.equal(decision.created_by_user_id,run.actor_user_id);assert.equal(decision.replayed,false);
      const again=await decide();
@@ -138,7 +152,7 @@ test("the engine's own insufficiency decision needs a worker's live lease and ke
      // The group that could not be named has no topic; its neighbour keeps the one the repair gave it.
      const interpretations=recoverSignalWorkspaceInterpretationDecisionV1({batch,original_response:originalRaw,repair_response:repairRaw,unit_key:decision.unit_key,reason:decision.reason});
      assert.equal(interpretations.find(item=>item.cluster_id===selected)!.status,"insufficient");
-     assert.equal(interpretations.find(item=>item.cluster_id===brother)!.name,"Repaired coherent sibling");
+     if(!alone)assert.equal(interpretations.find(item=>item.cluster_id===brother)!.name,"Repaired coherent sibling");
      const packet={contract_version:"workspace-engine-interpretation-result-v1",execution_id:lease.execution_id,context:batch.context,clusters:batch.clusters,editorial_repair:batch.editorial_repair,
       interpretations,operator_insufficiency:{contract_version:"workspace-interpretation-operator-insufficiency-v1",decision_id:decision.decision_id,original_response:originalRaw,repair_response:repairRaw}};
      const checkpointArgs=(body:string,key:string)=>({database,lease,call_id:repair.call_id,unit_keys:reserve.unit_keys,insufficiency_decision_id:decision.decision_id,insufficiency_packet:body,
@@ -147,15 +161,44 @@ test("the engine's own insufficiency decision needs a worker's live lease and ke
      const tampered=JSON.stringify({...packet,interpretations:interpretations.map(item=>item.cluster_id===selected?{...item,status:"coherent",name:"Altered name",definition:"Altered definition."}:item)});
      await assert.rejects(engine.checkpointSignalWorkspaceEngineInterpretationV1(checkpointArgs(tampered,"bad-system.json")),/insufficiency.*invalid/);
      const body=JSON.stringify(packet),checkpoint=await engine.checkpointSignalWorkspaceEngineInterpretationV1(checkpointArgs(body,"system-recovery.json"));
-     assert.equal(checkpoint.interpreted_units,3);
+     assert.equal(checkpoint.interpreted_units,alone?2:3);
      assert.equal((await engine.readSignalWorkspaceEngineInterpretationExceptionsV1({database,lease})).length,0,"the batch no longer stands apart");
      assert.equal((await engine.readSignalWorkspaceEngineInterpretationCheckpointsV1({database,lease})).items.find(item=>item.artifact_id===checkpoint.artifact_id)!.insufficiency_decision_id,decision.decision_id);
-     const materialized=await materializeSignalWorkspaceEngineTopicsV1({database,lease,proposals:(async function*(){yield first;yield{artifact_id:checkpoint.artifact_id,body};})()});
+     // Nothing was asked of the provider again: the two answers already paid for are all the decision used.
+     assert.deepEqual(await ledger(),beforeLedger);
+     const sources=[first,{artifact_id:checkpoint.artifact_id,body}];
+     if(neighbour&&waiting){
+      // The neighbour's batch goes on as if nothing had happened beside it.
+      const entry=whole(clusters[1]!,"Repaired coherent sibling"),neighbourRaw=envelope([entry]);
+      const token={database,call_id:waiting.call_id,attempt_token:waiting.attempt_token};
+      await money.markSignalWorkspaceEngineInterpretationSentV1({...token,execution_token:lease.execution_token});
+      await money.persistSignalWorkspaceEngineInterpretationResponseV1({...token,response:{storage_key:`workspace-engine/${access.workspace_id}/${lease.execution_id}/raw-${waiting.call_id}.json`,sha256:sha(neighbourRaw),size_bytes:Buffer.byteLength(neighbourRaw),http_status:200,provider_request_id:null}});
+      await money.settleSignalWorkspaceEngineInterpretationV1({...token,usage:{input_tokens:100,output_tokens:50,cache_read_input_tokens:0,cache_creation_input_tokens:0}});
+      const neighbourBody=JSON.stringify({contract_version:"workspace-engine-interpretation-result-v1",execution_id:lease.execution_id,context:neighbour.context,clusters:neighbour.clusters,
+       interpretations:decodeSignalWorkspaceInterpretationProviderResultV1(neighbour,{interpretations:[entry]})});
+      const saved=await engine.checkpointSignalWorkspaceEngineInterpretationV1({database,lease,call_id:waiting.call_id,unit_keys:[brother],
+       artifact:{artifact_key:"neighbour.json",artifact_type:"engine_proposals" as const,title:"Synthetic neighbour checkpoint",storage_key:`workspace-engine/${access.workspace_id}/${lease.execution_id}/neighbour.json`,
+        sha256:sha(neighbourBody),size_bytes:Buffer.byteLength(neighbourBody),media_type:"application/json",metadata:{}}});
+      assert.equal(saved.interpreted_units,3);
+      sources.push({artifact_id:saved.artifact_id,body:neighbourBody});
+     }
+     const materialized=await materializeSignalWorkspaceEngineTopicsV1({database,lease,proposals:(async function*(){yield* sources;})()});
      assert.equal(materialized.topic_count,3);
      assert.equal(materialized.mapping.find(item=>item.unit_key===selected)!.status,"insufficient");
      assert.equal(materialized.mapping.find(item=>item.unit_key===brother)!.status,"coherent");
-     // Nothing was asked of the provider again: the two answers already paid for are all the decision used.
-     assert.deepEqual(await ledger(),beforeLedger);
+     // The run ends saying how much of the map was left without a topic: one group in three here, over the quarter
+     // that asks for a look before the map is taken as good.
+     const materializedRaw=JSON.stringify(materialized);
+     const materialization=await engine.persistSignalWorkspaceEngineArtifactV1({database,lease,artifact:{artifact_key:"materialization.json",artifact_type:"engine_proposals",title:"Synthetic complete materialization",
+      storage_key:`workspace-engine/${access.workspace_id}/${lease.execution_id}/materialization.json`,sha256:sha(materializedRaw),size_bytes:Buffer.byteLength(materializedRaw),media_type:"application/json",metadata:{
+       contract_version:"workspace-topic-materialization-v1",execution_id:lease.execution_id,interpretation_units_digest:signalWorkspaceInterpretationUniverseDigestV1(groupKeys),
+       output_catalog_profile_id:materialized.output_catalog_profile_id,output_catalog_revision:materialized.output_catalog_revision,topic_count:materialized.topic_count,mapping_digest:materialized.mapping_digest}}});
+     await assert.rejects(engine.completeSignalWorkspaceEngineAnalysisV1({database,lease,materialization_artifact_id:materialization.artifact_id,
+      interpretation_share:{units:4,insufficient:1}}),/workspace_engine_materialization_invalid/,"a count that is not this run's is refused");
+     await engine.completeSignalWorkspaceEngineAnalysisV1({database,lease,materialization_artifact_id:materialization.artifact_id,interpretation_share:{units:3,insufficient:1}});
+     const ended=(await query("SELECT status,result_summary->'interpretation_insufficiency' share FROM signal_topic_catalog_executions WHERE id=$1",[lease.execution_id])).rows[0]!;
+     assert.equal(ended.status,"ready");
+     assert.deepEqual(ended.share,{units:3,insufficient:1,engine_decisions:1,review_required:true});
      complete=true;throw stop;
     }}}),error=>{if(error!==stop)console.error(error);return error===stop;});
   assert.ok(complete);
