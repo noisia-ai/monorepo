@@ -529,12 +529,15 @@ export async function scheduleSignalWorkspaceCorpusPreparationV1(args:{database:
   const candidates=(await args.database.query<{workspace_id:string;actor_user_id:string;input_revision:string}>(`
     SELECT state.workspace_id,coalesce(last.actor_user_id,source.imported_by_user_id) actor_user_id,state.input_revision::text
     FROM signal_corpus_preparation_input_state state
-    JOIN LATERAL (SELECT imported_by_user_id FROM import_batches
+    JOIN LATERAL (SELECT imported_by_user_id,completed_at FROM import_batches
       WHERE workspace_id=state.workspace_id AND status='completed'
-      ORDER BY created_at DESC,id DESC LIMIT 1) source ON true
+      ORDER BY completed_at DESC NULLS LAST,created_at DESC,id DESC LIMIT 1) source ON true
     LEFT JOIN LATERAL (SELECT * FROM signal_corpus_preparation_runs WHERE workspace_id=state.workspace_id
       ORDER BY created_at DESC,id DESC LIMIT 1) last ON true
     WHERE state.updated_at<=clock_timestamp()-interval '3 seconds'
+      -- Only a recent completion can bootstrap a workspace. Keep policy
+      -- expiry and revision refreshes active for previously prepared data.
+      AND (last.id IS NOT NULL OR source.completed_at BETWEEN statement_timestamp()-interval '24 hours' AND statement_timestamp())
       AND coalesce(last.actor_user_id,source.imported_by_user_id) IS NOT NULL
       -- Coalesce live loads, but an abandoned import must not starve the
       -- completed ones. Closure itself can take 25 min. Snapshot reads only
