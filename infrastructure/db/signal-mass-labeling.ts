@@ -7,7 +7,7 @@ import {massLabelingRequestPolicyWithClientV1,admitMassLabelingScopedWithClientV
 import {createHash, randomUUID} from "node:crypto";
 import type {PoolClient} from "pg";
 import {labelerDigestV1, signalWorkspaceEmbeddingDigestV1 as digest,
-  buildMassLabelingConsolidationRequestV1,parseMassLabelingConsolidationResponseV1,type MassLabelingSourceGroupV1,
+  buildMassLabelingConsolidationRequestV1,parseMassLabelingConsolidationResponseV1,massLabelingTopicKeyRewriteRecordV1,type MassLabelingSourceGroupV1,
   type SignalWorkspaceInterpretationConfigurationV1,type SignalTopicLocalizationV1,type LabelerIdentity} from "@noisia/query-engine";
 import {massLabelingJevIdentityV1, type MassLabelingInputV1, type MassLabelingResultV1} from "@noisia/query-engine/src/signal-mass-labeling-jev-v1";
 import {loadSignalWorkspaceCapabilitiesStoreV1} from "./signal-workspace-capabilities";
@@ -114,6 +114,9 @@ export async function createMassLabelingMapV1(args: {
     ||operator.contract_version!=="workspace-mass-labeling-global-receipt-decision-v1"||!uuid.test(operator.decision_id)))fail("mass_labeling_consolidation_invalid");
   const placementRepair=consolidation.placement_repair;
   if(operator&&placementRepair)fail("mass_labeling_consolidation_invalid");
+  // What the checkpoint says about rewritten topic keys is what the stored answer gives, no more and no less.
+  if(!operator&&digest((consolidation as {topic_key_rewrites?:unknown}).topic_key_rewrites??null)!==digest(massLabelingTopicKeyRewriteRecordV1(consolidation.raw_response)))
+    fail("mass_labeling_consolidation_invalid");
   let parsed=operator||placementRepair?null:parseMassLabelingConsolidationResponseV1(batch,consolidation.raw_response);
   if(consolidation.source_groups_digest!==batch.source_groups_digest||parsed&&digest(parsed.output)!==digest(consolidation.output))
     fail("mass_labeling_consolidation_invalid");
