@@ -17,7 +17,13 @@ test("100k classified roots finish from listening answers without a second run",
   const pool: Pool = await openDatabase();
   const raw = await pool.connect();
   const query = raw.query.bind(raw);
-  const database = { query, connect: async () => ({ query, release() {} }) } as unknown as Pool;
+  // Like the map-detail fixture, keep the synthetic tables first even inside
+  // the helper's transaction. Lease checks, locks, writes and commits run as-is.
+  const scoped = (sql: string, params?: unknown[]) => query(
+    sql === "SET LOCAL search_path=public,extensions,pg_temp"
+      ? "SET LOCAL search_path=pg_temp,public,extensions"
+      : sql, params);
+  const database = { query, connect: async () => ({ query: scoped, release() {} }) } as unknown as Pool;
   try {
     await query("SET search_path=pg_temp,public,extensions; SET jit=off");
     for (const table of ["signal_studies", "signal_study_motives", "signal_listening_configurations",
