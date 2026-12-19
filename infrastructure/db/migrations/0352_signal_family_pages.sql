@@ -12,9 +12,10 @@ CREATE TABLE signal_mass_labeling_family_pages (
  ordinal_offset integer NOT NULL CHECK(ordinal_offset>=0),
  roots uuid[] NOT NULL,
  sources uuid[] NOT NULL,
+ staged_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  PRIMARY KEY(workspace_id,target_id,after_ordinal),
- FOREIGN KEY(workspace_id,parent_id) REFERENCES signal_mass_labeling_maps(workspace_id,id),
- FOREIGN KEY(workspace_id,preparation_id) REFERENCES signal_corpus_preparation_runs(workspace_id,id),
+ FOREIGN KEY(workspace_id,parent_id) REFERENCES signal_mass_labeling_maps(workspace_id,id) ON DELETE RESTRICT,
+ FOREIGN KEY(workspace_id,preparation_id) REFERENCES signal_corpus_preparation_runs(workspace_id,id) ON DELETE RESTRICT,
  CHECK(cardinality(roots)=cardinality(sources) AND cardinality(roots)<=5000 AND target_id<>parent_id)
 );
 ALTER TABLE signal_mass_labeling_family_pages ENABLE ROW LEVEL SECURITY;
@@ -211,6 +212,16 @@ CREATE FUNCTION validate_signal_inherited_interests_v1() RETURNS trigger
 BEGIN
  IF NOT EXISTS(SELECT FROM incoming WHERE inherited) THEN RETURN NULL; END IF;
  IF EXISTS(
+   WITH definitions AS MATERIALIZED (
+     SELECT DISTINCT workspace_id,interest_key,definition_digest FROM incoming WHERE inherited
+   )
+   SELECT FROM definitions n WHERE NOT EXISTS(
+     SELECT FROM signal_mass_labeling_study_policies policy
+     CROSS JOIN LATERAL jsonb_array_elements(policy.interests) interest
+     WHERE policy.workspace_id=n.workspace_id AND interest->>'key'=n.interest_key
+       AND signal_labeling_digest_v1(jsonb_build_object('name',interest->>'name','definition',interest->>'definition'))=n.definition_digest)
+ ) THEN RAISE EXCEPTION 'study_interest_receipt_invalid' USING ERRCODE='23514'; END IF;
+ IF EXISTS(
    SELECT FROM incoming n WHERE n.inherited AND NOT EXISTS(
      SELECT FROM signal_mass_labeling_maps m
      JOIN signal_mass_labeling_study_interest_results p ON p.workspace_id=m.workspace_id AND p.map_id=m.extends_map_id
@@ -218,10 +229,6 @@ BEGIN
      JOIN signal_mass_labeling_items child ON child.workspace_id=m.workspace_id AND child.map_id=m.id
        AND child.root_id=n.root_id AND child.input_digest=n.input_digest
      WHERE m.workspace_id=n.workspace_id AND m.id=n.map_id AND p.input_digest=n.input_digest
-       AND EXISTS(SELECT FROM signal_mass_labeling_study_policies policy
-         CROSS JOIN LATERAL jsonb_array_elements(policy.interests) interest
-         WHERE policy.workspace_id=n.workspace_id AND interest->>'key'=n.interest_key
-         AND signal_labeling_digest_v1(jsonb_build_object('name',interest->>'name','definition',interest->>'definition'))=n.definition_digest)
        AND p.probability=n.probability AND p.request_digest=n.request_digest AND p.response_digest=n.response_digest
        AND p.usage=n.usage AND p.created_by_user_id=n.created_by_user_id AND p.created_at=n.created_at
    )
