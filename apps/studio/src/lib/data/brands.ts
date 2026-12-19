@@ -1,5 +1,6 @@
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 
+import { byListName } from "@/lib/navigation/app-list-paging";
 import {
   brandKnowledgeSources,
   brands,
@@ -74,6 +75,8 @@ export async function listBrandsForUser(appUser: AppUser, filters: BrandFilters 
     return organizationMatch && industryMatch && statusMatch;
   });
 
+  // The query has no order of its own: a person reads the list by name, and its pages must not repeat or skip a brand.
+  filtered.sort(byListName(row => row.displayName ?? row.name, row => row.slug + row.id));
   const page = paginate(filtered, filters.page, filters.pageSize);
 
   // Enrich each brand with corpus stats so the list card can show counts
