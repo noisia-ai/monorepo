@@ -14,13 +14,15 @@ import { signalOperationalReadMode } from "@/lib/data-os/signal-operational-read
 import { isAppLocale } from "@/i18n/locales";
 
 export default async function AdminSettingsPage() {
-  const [t, sessionT, localeValue, session] = await Promise.all([
+  const [t, team, sessionT, localeValue, session] = await Promise.all([
     getTranslations("AdminWorkspace"),
+    getTranslations("Team"),
     getTranslations("Session"),
     getLocale(),
     requireStudioUser("/settings")
   ]);
   const locale = isAppLocale(localeValue) ? localeValue : "es-MX";
+  const role = session.appUser.primaryRole;
   return (
     <UiPage
       title={t("globalSettings.title")}
@@ -53,8 +55,9 @@ export default async function AdminSettingsPage() {
                 ) : null
               }
             >
-              <UiTag>{session.appUser.primaryRole}</UiTag>
-              {t("globalSettings.permissions.subtitle")}
+              {/* A person reads the name of their role and what it lets them do, not its key. */}
+              <UiTag>{team.has(`roles.${role}`) ? team(`roles.${role}`) : role}</UiTag>
+              {team.has(`roleCatalog.descriptions.${role}`) ? team(`roleCatalog.descriptions.${role}`) : t("globalSettings.permissions.subtitle")}
             </UiProperty>
           </UiProperties>
         </UiSection>
