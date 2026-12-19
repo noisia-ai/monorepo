@@ -6814,7 +6814,7 @@
       "save": "Guardar",
       "cancel": "Cancelar"
     },
-    "evidence": { "date": "Registrada el {date}", "open": "Abrir fuente" },
+    "evidence": { "date": "Añadida a la ficha el {date}", "open": "Abrir fuente" },
     "sources": {
       "person": "Tú",
       "call": "Llamada",

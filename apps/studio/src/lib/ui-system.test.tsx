@@ -285,6 +285,7 @@ test("the pieces work: an optional field opens, evidence opens with a tap, a swi
     const tag = piece("Tag").querySelector("button.ui-tag--opens")!;
     assert.equal(piece("Tag").querySelector(".ui-evidence"), null);
     await click(tag);
+    assert.equal(piece("Tag").querySelector(".ui-evidence q"), null);
     assert.deepEqual([tag.getAttribute("aria-expanded"), piece("Tag").querySelector(".ui-evidence")?.textContent], ["true", "“We sell in Mexico and Colombia.”"]);
     await click(tag);
     assert.equal(piece("Tag").querySelector(".ui-evidence"), null);
