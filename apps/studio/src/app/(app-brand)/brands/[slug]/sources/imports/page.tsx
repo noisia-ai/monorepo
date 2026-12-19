@@ -21,13 +21,15 @@ export default async function BrandImportsPage({ params }: { params: Promise<{ s
   const identity = await getAdminBrandWorkspaceIdentity(session.appUser, id);
   if (!identity) notFound();
   return (
-    <UiPage measure="form" title={t("data.title")}>
+    <UiPage title={t("data.title")}>
       {session.appUser.userType==="noisia_internal" ? <AgentContinuation slug={slug} feature="connectors"/> : null}
       {identity.workspaceId && session.appUser.userType==="noisia_internal" && await featureEnabled("connectors",organizationId)
-        ? <ConnectorStatus key={identity.workspaceId} workspace={identity.workspaceId}/> : null}
+        ? <ConnectorStatus brandName={identity.brandName} key={identity.workspaceId} workspace={identity.workspaceId}/> : null}
       {identity.workspaceId ? (
         <SelfServiceImportManager
           surface="imports"
+          brandName={identity.brandName}
+          processingHref={session.appUser.userType==="noisia_internal" ? appBrandPath(slug,"sources-mentions") : undefined}
           topicsHref={appBrandPath(slug, "knowledge-setup")}
           brandId={id}
           timezone={identity.timezone ?? "UTC"}
