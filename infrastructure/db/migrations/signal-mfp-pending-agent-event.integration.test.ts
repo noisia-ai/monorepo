@@ -13,7 +13,7 @@ test("a signed receipt arriving before the session is retained once, never match
   try {
     const count = async () => (await database.query(
       "SELECT remote_id FROM agent_session_events WHERE event_id=$1", [event.id])).rows;
-    const matched = async () => (await database.query(
+    const matched = async (db: Pick<typeof database, "query"> = database) => (await db.query(
       "SELECT FROM agent_session_events e JOIN study_agent_sessions j USING(remote_id) WHERE e.event_id=$1",
       [event.id])).rowCount;
     assert.deepEqual(await count(), []);
@@ -23,14 +23,24 @@ test("a signed receipt arriving before the session is retained once, never match
     assert.deepEqual(await count(), [{remote_id: event.remote}]);
     const client = await database.connect();
     try {
+      await client.query("BEGIN");
       const f = await seed(client);
       await client.query(`INSERT INTO study_agent_sessions(
         workspace_id,organization_id,brand_id,actor_id,thread,revision,remote_id,journal)
         VALUES ($1,$2,$3,$4,repeat('f',64),1,$5,'{}')`,
         [f.workspace, f.organization, f.brand, f.actor, event.remote]);
-    } finally { client.release(); }
-    assert.equal(await matched(), 1);
+      assert.equal(await matched(client), 1);
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+    assert.equal(await matched(), 0);
   } finally {
-    await database.end();
+    // The two concurrent deliveries used separate pool connections. Only
+    // their random receipt lives outside the rolled-back session fixture.
+    try {
+      await database.query("DELETE FROM agent_session_events WHERE event_id=$1 AND remote_id=$2",
+        [event.id, event.remote]);
+    } finally { await database.end(); }
   }
 });
