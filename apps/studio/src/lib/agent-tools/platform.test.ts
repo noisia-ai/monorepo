@@ -113,6 +113,12 @@ test("the onboarding profile proposes what a person wrote without asking for a w
   assert.match(prose, /Enlaza con una fuente devuelta cada propuesta que venga de la web\./u);
   // The wording that made the agent hold the card back: a quote the tool has no place for, and a source for everything.
   assert.doesNotMatch(prose, /citando un tramo literal|Enlaza cada propuesta con una fuente devuelta/u);
+  // The reason, not only the rule: the card creates the brand, and an empty field is typed again by hand.
+  assert.match(prose, /Pasar a la ficha lo que la persona ya dijo es justo el trabajo, no una repetición/u);
+  assert.match(prose, /Hazlo por iniciativa propia, sin esperar a que te lo pida/u);
+  // A closing the guard would drop never reaches the person, so the profile asks for a short one without links.
+  assert.match(prose, /Mantén ese cierre corto, de menos de 1,500 caracteres/u);
+  assert.match(prose, /No pongas enlaces ni direcciones web en el mensaje/u);
   const changes = (profile("alta").tools.find((t) => t.name === "marca__proponer_valores") as unknown as {
     input_schema: { properties: { cambios: { description: string } } } }).input_schema.properties.cambios.description;
   assert.match(changes, /Un valor que la persona escribió en la conversación no necesita fuente ni cita/u);

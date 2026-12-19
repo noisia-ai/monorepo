@@ -487,3 +487,30 @@ test("the first brief of a brand starts from what the agent drafted on the conve
   assert.equal(briefDraftFromOnboardingSheet(template, { ...(sheet as object), "engagement.kind": entry("brand_report", "person") } as never), null);
   assert.equal(briefDraftFromOnboardingSheet(template, { name: entry("Synthetic Fryers", "person") } as never), null);
 });
+
+test("a turn that ends without words still tells the person what it kept", async () => {
+  const { closingWithoutWords } = await import("./closing");
+  const { teamProse } = await import("../agent-tools/conversation-prose");
+  const person = { value: "Synthetic", source: "person", seq: 2 };
+  const before = { name: person, "brief.company": { value: "Old", source: "agent", seq: 3 } };
+  const agent = (seq: number) => ({ value: "x", source: "agent", seq });
+  const both = { ...before, countries: agent(5), industry: agent(5), "brief.decision": agent(6), "brief.period": agent(6), "brief.markets": agent(6) };
+  // Counts only what changed in the turn and is not the person's: three brief answers and two sheet values.
+  assert.equal(closingWithoutWords("en-US", before, both),
+    "I saved 3 answers for the brief from your message. They will appear as my proposals in the first brief you open for this brand. "
+    + "I proposed 2 values for the brand sheet. Check them beside this chat.");
+  assert.match(closingWithoutWords("es-MX", before, both), /^Guardé 3 respuestas del brief .* Propuse 2 datos para la ficha de la marca\./u);
+  // Only the brief: it says the sheet was not proposed and how to get it. One answer is singular.
+  const onlyBrief = closingWithoutWords("en-US", before, { ...before, "brief.decision": agent(6) });
+  assert.match(onlyBrief, /^I saved 1 answer for the brief/u);
+  assert.match(onlyBrief, /I did not propose values for the brand sheet/u);
+  assert.match(closingWithoutWords("es-MX", before, { ...before, countries: agent(5) }), /^Propuse 1 dato para la ficha de la marca\./u);
+  // Nothing kept is said as such, in both languages.
+  assert.match(closingWithoutWords("en-US", before, before), /could not save anything/u);
+  assert.match(closingWithoutWords("es-MX", before, before), /no pude guardar nada/u);
+  // Every text it can produce passes the guard that dropped the agent's own closing.
+  for (const locale of ["en-US", "es-MX"]) for (const after of [before, both, { ...before, "brief.decision": agent(6) }, { ...before, countries: agent(5) }]) {
+    const text = closingWithoutWords(locale, before, after);
+    assert.equal(teamProse(text), text);
+  }
+});
