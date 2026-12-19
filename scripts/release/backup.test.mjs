@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import test from "node:test";
-import { checkTarget, inventory } from "./backup.mjs";
+import { checkTarget, inventory, latestMigration } from "./backup.mjs";
 
 const env = {
   RELEASE_TARGET: "promote-uat",
@@ -27,7 +27,7 @@ const file = {
 };
 const contents = [file, { ...file, id: "second", name: "private/duplicate.csv" }, { bucket: "empty", id: null }];
 
-function fake(first = contents, second = first, interpretations = true) {
+function fake(first = contents, second = first, interpretations = true, extra = []) {
   let reads = 0;
   const commands = [];
   return {
@@ -35,9 +35,10 @@ function fake(first = contents, second = first, interpretations = true) {
     async query(sql) {
       commands.push(sql);
       assert.match(sql, /^(?:BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY|SELECT\s|SET LOCAL |ROLLBACK)/);
-      if (sql.includes("pg_get_functiondef")) return { rows: [{ first_debit: true, interpretations }] };
+      if (sql.includes("pg_get_functiondef")) return { rows: [{ first_debit: true, interpretations, journal_columns: 0, journal_validated: null, measured_import: false, decision_origin: false, page_recovery: false, old_projection_functions: 2 }] };
+      if (sql.includes("pg_catalog.pg_trigger")) return { rows: extra.map(name => ({ name })) };
       if (sql.includes("pg_catalog.pg_class"))
-        return { rows: [{ name: "users" }, { name: 'foreign"identifier' }] };
+        return { rows: [{ name: "users" }, { name: 'foreign"identifier' }, ...extra.map(name => ({ name }))] };
       if (sql.startsWith("SELECT count")) return { rows: [{ n: "9007199254740993" }] };
       if (sql.includes("storage.buckets")) return { rows: reads++ ? second : first };
       return { rows: [] };
@@ -102,6 +103,18 @@ test("target, key, deployment references and actual schema marker must match bef
   assert.equal(db.commands.at(-1), "ROLLBACK");
   const result = await inventory(fake([], [], false), { ...env, RELEASE_APPLIED_THROUGH: "0343" }, assert.fail);
   assert.equal(result.migration.through, "0343");
+  const clips = ["study_publication_clips", "withdraw_study_clip"];
+  const exports = [...clips, "signal_conversation_exports"];
+  const read = (list, through) => inventory(fake([], [], true, list), { ...env, RELEASE_APPLIED_THROUGH: through }, assert.fail);
+  assert.equal((await read(exports, "0346")).migration.through, "0346");
+  await assert.rejects(read(clips, "0346"));
+  await assert.rejects(read(exports, "0345"));
+  await assert.rejects(read([...exports,"signal_automatic_processing_steps"], "0347"));
+  await assert.rejects(read(exports, "9999"));
+  const through349 = [...exports, "signal_automatic_processing_switches", "signal_automatic_processing_steps",
+    "signal_automatic_processing_turns", "usage_vectors", "signal_listening_carries"];
+  assert.equal((await read(through349, "0349")).migration.through, "0349");
+  await assert.rejects(read(through349, "0351"));
 });
 
 test("a missing object, changed catalog, unsafe path or truncated stream never yields a partial inventory", async () => {
@@ -142,7 +155,7 @@ if (process.env.NOISIA_MFP_PG_CI === "true")
     try {
       const status = (
         await client.query(
-          "SELECT current_setting('server_version_num')::integer / 10000 AS major, EXISTS (SELECT FROM pg_trigger WHERE tgname='usage_metric_interpretation') AS latest",
+          "SELECT current_setting('server_version_num')::integer / 10000 AS major",
         )
       ).rows[0];
       assert.equal(status.major, 17);
@@ -154,7 +167,7 @@ if (process.env.NOISIA_MFP_PG_CI === "true")
             return client.query(sql);
           },
         },
-        { ...env, RELEASE_APPLIED_THROUGH: status.latest ? "0344" : "0343" },
+        { ...env, RELEASE_APPLIED_THROUGH: latestMigration },
         async () => new Response("abc"),
       );
       assert.ok(result.counts.length > 300);

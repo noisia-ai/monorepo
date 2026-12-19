@@ -10,12 +10,33 @@ const identifier = (name) => '"' + name.replaceAll('"', '""') + '"';
 // Display only known schema names. Out-of-band tables can be named after a tenant.
 const knownTables = new Set();
 const migrations = new URL("../../infrastructure/db/migrations/", import.meta.url);
-for (const file of readdirSync(migrations).filter((name) => /^\d{4}_[a-z0-9_-]+\.sql$/i.test(name))) {
+const files = readdirSync(migrations).filter(name => /^\d{4}_[a-z0-9_-]+\.sql$/i.test(name)).sort();
+export const latestMigration = files.at(-1).slice(0, 4);
+const markers = [];
+for (const file of files) {
   const sql = readFileSync(new URL(file, migrations), "utf8");
+  const version = file.slice(0,4);
+  const tables = [];
   for (const match of sql.matchAll(
     /\bCREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"?public"?\.)?"?([a-z_][a-z0-9_]*)"?/gi,
-  ))
+  )) {
     knownTables.add(match[1]);
+    tables.push(match[1]);
+  }
+  if (version > "0344") {
+    const triggers = Array.from(sql.matchAll(
+      /^CREATE\s+(?:OR REPLACE\s+)?TRIGGER\s+([a-z_][a-z0-9_]*)\b/gim
+    ), match => match[1]);
+    // A trigger reused by a later migration is not a new presence marker.
+    const indexes = Array.from(sql.matchAll(
+      /^CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+(?:IF NOT EXISTS\s+)?([a-z_][a-z0-9_]*)\b/gim
+    ), match => match[1]);
+    const replaced = new Set(Array.from(sql.matchAll(
+      /^DROP\s+TRIGGER\s+(?:IF EXISTS\s+)?([a-z_][a-z0-9_]*)\b/gim
+    ), match => match[1]));
+    markers.push({version, tables, indexes, triggers: triggers.filter(name =>
+      !replaced.has(name) && !markers.some(entry => entry.triggers.includes(name)))});
+  }
 }
 const sha = (value) => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
 function pathSegment(value) {
@@ -40,7 +61,8 @@ export function checkTarget(env) {
   check(env.SUPABASE_URL === "https://" + ref + ".supabase.co" && env.SUPABASE_SERVICE_ROLE_KEY?.trim());
   check(env.BACKUP_INVENTORY_KEY?.length >= 32 && env.BACKUP_INVENTORY_KEY !== env.SUPABASE_SERVICE_ROLE_KEY);
   check(sha(env.RELEASE_STUDIO_SHA) && sha(env.RELEASE_WORKER_SHA));
-  check(["0343", "0344"].includes(env.RELEASE_APPLIED_THROUGH));
+  check(files.some(file => file.slice(0,4) === env.RELEASE_APPLIED_THROUGH) &&
+    env.RELEASE_APPLIED_THROUGH >= "0343");
   return url;
 }
 
@@ -73,13 +95,57 @@ async function database(client, env) {
     position('step_estimate' IN pg_catalog.pg_get_functiondef('public.record_noisia_usage()'::regprocedure)) > 0 AS first_debit,
     EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgname='usage_metric_interpretation'
       AND tgrelid='public.metric_interpretation_runs'::regclass AND tgenabled IN ('O','A')
-      AND tgfoid='public.record_noisia_usage()'::regprocedure) AS interpretations`);
-  const through = marker.interpretations ? "0344" : "0343";
-  check(marker.first_debit && through === env.RELEASE_APPLIED_THROUGH);
+      AND tgfoid='public.record_noisia_usage()'::regprocedure) AS interpretations,
+    (SELECT count(*) FROM pg_catalog.pg_attribute WHERE attrelid='public.signal_labeling_calls'::regclass
+      AND NOT attisdropped AND attname IN ('jev_checkpoint','jev_attempts','jev_throttled'))::int AS journal_columns,
+    (SELECT convalidated FROM pg_catalog.pg_constraint WHERE conrelid='public.signal_labeling_calls'::regclass
+      AND conname='jev_journal_bounds') AS journal_validated,
+    EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgrelid='public.import_batches'::regclass
+      AND tgname='signal_pipeline_clock' AND pg_get_triggerdef(oid) LIKE '%progress_record_count%') AS measured_import,
+    EXISTS (SELECT FROM pg_catalog.pg_attribute
+      WHERE attrelid='public.signal_workspace_interpretation_insufficiency_decisions'::regclass
+        AND attname='provenance' AND NOT attisdropped) AS decision_origin,
+    position('signal-jev/' IN pg_catalog.pg_get_functiondef(
+      'public.guard_signal_mass_labeling_jev_recovery_v1()'::regprocedure)) > 0 AS page_recovery,
+    (SELECT count(*)::int FROM pg_catalog.pg_proc WHERE pronamespace='public'::regnamespace AND pronargs=0
+      AND proname IN ('refresh_signal_mass_labeling_serving_text_v1','refresh_signal_mass_labeling_category_text_v1')) AS old_projection_functions`);
+  const through = env.RELEASE_APPLIED_THROUGH;
+  check(marker.first_debit && marker.interpretations === (through >= "0344"));
+  // The release branch can be ahead of the database. Compare both sides of
+  // the declared cut and reject a partial application or an unknown marker.
+  const triggers = new Set((await client.query(`SELECT t.tgname AS name
+    FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
+    WHERE c.relnamespace='public'::regnamespace AND NOT t.tgisinternal AND t.tgenabled IN ('O','A')`
+  )).rows.map(row => row.name));
   const { rows } = await client.query(`SELECT c.relname AS name FROM pg_catalog.pg_class c
     JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
     WHERE n.nspname='public' AND c.relkind IN ('r','p') AND NOT c.relispartition ORDER BY c.relname`);
   check(rows.length > 0);
+  const tables = new Set(rows.map(row => row.name));
+  const indexes = new Set((await client.query(`SELECT c.relname AS name FROM pg_catalog.pg_index i
+    JOIN pg_catalog.pg_class c ON c.oid=i.indexrelid WHERE c.relnamespace='public'::regnamespace
+    AND i.indisvalid AND i.indisready`)).rows.map(row => row.name));
+  for (const entry of markers) {
+    const expected = entry.version <= through;
+    if (entry.version === "0351") {
+      check(marker.journal_columns === (expected ? 3 : 0) && (marker.journal_validated !== null) === expected);
+    } else if (entry.version === "0359") {
+      check((marker.journal_validated === true) === expected);
+    } else if (entry.version === "0360") {
+      check(marker.decision_origin === expected);
+    } else if (entry.version === "0364") {
+      check(marker.page_recovery === expected);
+    } else if (entry.version === "0365") {
+      check(marker.old_projection_functions === (expected ? 0 : 2));
+    } else if (entry.version === "0362") {
+      check(marker.measured_import === expected);
+    } else {
+      check(!expected || entry.tables.length + entry.triggers.length + entry.indexes.length > 0);
+    }
+    check(entry.indexes.every(name => indexes.has(name) === expected));
+    check(entry.tables.every(name => tables.has(name) === expected));
+    check(entry.triggers.every(name => triggers.has(name) === expected));
+  }
   const counts = [];
   for (const { name } of rows) {
     const result = await client.query("SELECT count(*)::text AS n FROM public." + identifier(name));
