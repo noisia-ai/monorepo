@@ -101,7 +101,14 @@ async function database(client, env) {
     (SELECT convalidated FROM pg_catalog.pg_constraint WHERE conrelid='public.signal_labeling_calls'::regclass
       AND conname='jev_journal_bounds') AS journal_validated,
     EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgrelid='public.import_batches'::regclass
-      AND tgname='signal_pipeline_clock' AND pg_get_triggerdef(oid) LIKE '%progress_record_count%') AS measured_import`);
+      AND tgname='signal_pipeline_clock' AND pg_get_triggerdef(oid) LIKE '%progress_record_count%') AS measured_import,
+    EXISTS (SELECT FROM pg_catalog.pg_attribute
+      WHERE attrelid='public.signal_workspace_interpretation_insufficiency_decisions'::regclass
+        AND attname='provenance' AND NOT attisdropped) AS decision_origin,
+    position('signal-jev/' IN pg_catalog.pg_get_functiondef(
+      'public.guard_signal_mass_labeling_jev_recovery_v1()'::regprocedure)) > 0 AS page_recovery,
+    (SELECT count(*)::int FROM pg_catalog.pg_proc WHERE pronamespace='public'::regnamespace AND pronargs=0
+      AND proname IN ('refresh_signal_mass_labeling_serving_text_v1','refresh_signal_mass_labeling_category_text_v1')) AS old_projection_functions`);
   const through = env.RELEASE_APPLIED_THROUGH;
   check(marker.first_debit && marker.interpretations === (through >= "0344"));
   // The release branch can be ahead of the database. Compare both sides of
@@ -124,6 +131,12 @@ async function database(client, env) {
       check(marker.journal_columns === (expected ? 3 : 0) && (marker.journal_validated !== null) === expected);
     } else if (entry.version === "0359") {
       check((marker.journal_validated === true) === expected);
+    } else if (entry.version === "0360") {
+      check(marker.decision_origin === expected);
+    } else if (entry.version === "0364") {
+      check(marker.page_recovery === expected);
+    } else if (entry.version === "0365") {
+      check(marker.old_projection_functions === (expected ? 0 : 2));
     } else if (entry.version === "0362") {
       check(marker.measured_import === expected);
     } else {
