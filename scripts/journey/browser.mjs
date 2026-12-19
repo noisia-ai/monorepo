@@ -405,7 +405,6 @@ export async function listening(actor, base, run, count, team) {
   }
   await ready(overview, "Overview", "06-overview");
   await metric();
-  await press(main.locator("#ask-noisia summary"));
   await main.locator("#ask-noisia textarea").fill("How many mentions are in the current overview?");
   await press(button("Ask"));
   if(role!=="team"){

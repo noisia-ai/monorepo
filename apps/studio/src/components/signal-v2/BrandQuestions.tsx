@@ -13,7 +13,6 @@ type Filters={slug:string;start:string;end:string;country:string;focus:string;se
 
 export function BrandQuestions({ask,filters,team=false}:{ask:AskBrand;filters:Filters;team?:boolean}){
   const t=useTranslations("BrandQuestions");
-  const [open,setOpen]=useState(false);
   const [draft,setDraft]=useState("");
   const [revision,revise]=useState(0);
   useEffect(()=>{
@@ -23,7 +22,6 @@ export function BrandQuestions({ask,filters,team=false}:{ask:AskBrand;filters:Fi
         event.preventDefault();
         setDraft(event.detail.query.trim().slice(0,500));
       }else if(location.hash!=="#ask-noisia")return;
-      setOpen(true);
       revise(n=>n+1);
     }
     show();
@@ -31,20 +29,17 @@ export function BrandQuestions({ask,filters,team=false}:{ask:AskBrand;filters:Fi
     return ()=>window.removeEventListener("noisia:ask",show);
   },[filters.slug]);
   useEffect(()=>{
-    if(!open || !revision)return;
+    if(!revision)return;
     const timer=setTimeout(()=>{
       const panel=document.getElementById("ask-noisia");
       panel?.scrollIntoView({block:"center"});
       panel?.querySelector("textarea")?.focus({preventScroll:true});
     },250);
     return ()=>clearTimeout(timer);
-  },[open,revision]);
-  return <UiSheet><UiSection>
-    <UiDisclosure id="ask-noisia" open={open} title={t("title")} onToggle={e=>{
-      setOpen(e.currentTarget.open);if(!e.currentTarget.open)setDraft("");
-    }}>
-      {open?<Conversation team={team} initial={draft} key={revision+JSON.stringify(filters)} ask={ask} filters={filters}/>:null}
-    </UiDisclosure>
+  },[revision]);
+  // Asking is how a person enters this page, so the question is in sight: it does not wait behind a closed disclosure.
+  return <UiSheet id="ask-noisia" label={t("title")}><UiSection title={t("title")}>
+    <Conversation team={team} initial={draft} key={revision+JSON.stringify(filters)} ask={ask} filters={filters}/>
   </UiSection></UiSheet>;
 }
 
