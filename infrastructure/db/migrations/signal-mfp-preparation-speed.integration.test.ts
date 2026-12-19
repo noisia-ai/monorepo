@@ -2,18 +2,20 @@ import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import test from "node:test";
 import pg from "pg";
+import {massLabelingProductCiTargetV1} from "./signal-mass-labeling-product-database.synthetic.fixture";
 import {prepareWorkspaceCorpusTextChunksV1 as prepare} from "@noisia/query-engine";
 import * as store from "../signal-workspace-corpus-preparation";
 
 test("P4 | first dispatch, snapshot and chunking",{
   skip:process.env.NOISIA_MFP_PG_CI!=="true",timeout:600_000
 },async()=>{
-  const url=new URL(process.env.DATABASE_URL!);
-  assert.equal(url.hostname,"127.0.0.1");
-  assert.equal(url.pathname,"/noisia_mfp_ci");
+  const url=massLabelingProductCiTargetV1(process.env);
   const database=new pg.Pool({connectionString:url.href,max:1,idleTimeoutMillis:0});
   const workspace=randomUUID(),actor=randomUUID();
   try{
+    // Explicit pg_temp first: the migrated database can put public ahead
+    // of temporary tables. Missing fixtures must fail, never hit real tables.
+    await database.query("SET search_path TO pg_temp,pg_catalog");
     await database.query(`
       CREATE TEMP TABLE signal_corpus_preparation_input_state(LIKE public.signal_corpus_preparation_input_state INCLUDING ALL);
       CREATE TEMP TABLE signal_corpus_preparation_runs(LIKE public.signal_corpus_preparation_runs INCLUDING ALL);
@@ -23,11 +25,15 @@ test("P4 | first dispatch, snapshot and chunking",{
       CREATE TEMP TABLE users(id uuid,status text,user_type text,primary_role text,organization_id uuid);
       CREATE TEMP TABLE signal_workspaces(id uuid,status text,organization_id uuid,brand_id uuid);
       CREATE TEMP TABLE brands(id uuid,status text,organization_id uuid);
-      INSERT INTO brands VALUES('${workspace}','active',null);
-      INSERT INTO signal_workspaces VALUES('${workspace}','active',null,'${workspace}');
-      INSERT INTO users VALUES('${actor}','active','noisia_internal','analyst',null);
+      CREATE TEMP TABLE organizations(id uuid,status text);
+      CREATE TEMP TABLE user_brand_access(id uuid,user_id uuid,brand_id uuid,revoked_at timestamptz,access_level text);
+      INSERT INTO organizations VALUES('${workspace}','active');
+      INSERT INTO brands(id,status,organization_id) VALUES('${workspace}','active','${workspace}');
+      INSERT INTO signal_workspaces(id,status,organization_id,brand_id) VALUES('${workspace}','active','${workspace}','${workspace}');
+      INSERT INTO users(id,status,user_type,primary_role,organization_id) VALUES('${actor}','active','noisia_internal','analyst','${workspace}');
       INSERT INTO import_batches VALUES(gen_random_uuid(),'${workspace}',now(),'completed','${actor}');
       INSERT INTO signal_corpus_preparation_input_state(workspace_id) VALUES('${workspace}');`);
+    assert.equal((await database.query("SELECT 'brands'::regclass='pg_temp.brands'::regclass AS isolated")).rows[0].isolated,true);
     const clock=performance.now();
     assert.equal(await store.scheduleSignalWorkspaceCorpusPreparationV1({database}),0);
     await new Promise(resolve=>setTimeout(resolve,3200));
