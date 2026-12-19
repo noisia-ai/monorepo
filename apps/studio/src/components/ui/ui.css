@@ -1804,6 +1804,8 @@
   .ui-dashboard:has(> [data-span=wide]:first-child + :not([data-span]) + :not([data-span]):last-child) > [data-span=wide] { grid-column: span 6; }
   .ui-dashboard:has(> [data-span=wide]:first-child + :not([data-span]) + :not([data-span]):last-child) > :not([data-span]) { grid-column: span 3; }
 }
+/* A card alone on the dashboard takes the row: no empty columns beside it. */
+.ui-dashboard > :only-child { grid-column: 1 / -1; }
 .ui-frame:has(> .ui-agent-rail) { padding-right: var(--ui-layout-assistant); }
 .ui-agent-rail {
   position: absolute;

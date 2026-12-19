@@ -1105,6 +1105,12 @@ export function SignalV2BrandMonitoring({
   const conversationTrend = currentConversationValue == null || previousConversationValue == null
     ? null
     : comparisonDelta(currentConversationValue, previousConversationValue);
+  const kpiAttention = nativePopulation && !nativeAttentionPending ? {
+    interactions: hasInteractionSource ? data.attention.total_interactions : null,
+    views: hasViewSource ? data.attention.total_views : null,
+  } : undefined;
+  // One figure, once: a strip needs at least two figures; a single one stays on its chart.
+  const figuresStrip = signalFigureCountV1(nativeVolumeOnly, kpiAttention) > 1;
 
   const volumeCalendar = useMemo(() => monitoringCalendar(
     nativeVolumeOnly
@@ -1796,11 +1802,8 @@ export function SignalV2BrandMonitoring({
         />
 
         <UiRefresh busy={loading}><div className="signal-v2-dashboard-stage ui-ledger">
-          <ConversationKpis
-            attention={nativePopulation && !nativeAttentionPending ? {
-              interactions:hasInteractionSource?data.attention.total_interactions:null,
-              views:hasViewSource?data.attention.total_views:null,
-            }:undefined}
+          {figuresStrip ? <ConversationKpis
+            attention={kpiAttention}
             current={data.conversation_structure.summary}
             hasComparison={hasComparison}
             nativeVolume={nativeVolumeOnly ? {
@@ -1808,7 +1811,7 @@ export function SignalV2BrandMonitoring({
               previous: data.volume.previous_value
             } : null}
             previous={data.conversation_structure.previous_summary}
-          />
+          /> : null}
           <UiDashboardGrid label={t("sections.metrics")}>
           <MetricCard
             span="wide"
@@ -1825,11 +1828,11 @@ export function SignalV2BrandMonitoring({
               roles: formatNumber(nativeSourceCoverage.content_type_known),
               threads: formatNumber(nativeSourceCoverage.thread_id_known), total: formatNumber(data.volume.current_value ?? 0)
             }))}
-            metric={currentConversationValue}
+            metric={figuresStrip ? undefined : currentConversationValue}
             title={t("cards.volume.titleByUnit", {
               unit: t(`cards.volume.units.${effectiveConversationMetric}`)
             })}
-            trend={conversationTrend}
+            trend={figuresStrip ? undefined : conversationTrend}
           >
             {(nativeVolumeOnly ? data.volume.points : data.conversation_structure.points).length > 0 ? (
               <UiChart
@@ -2510,6 +2513,12 @@ function NavLink({
       pendingIconClassName="signal-v2-nav__pending"
     />
   );
+}
+
+/** How many figures the strip above the charts would draw. */
+export function signalFigureCountV1(volumeOnly: boolean,
+  attention?: { interactions: number | null; views: number | null }) {
+  return (volumeOnly ? 1 : 4) + (attention ? [attention.interactions, attention.views].filter(value => value !== null).length : 0);
 }
 
 function ConversationKpis({
