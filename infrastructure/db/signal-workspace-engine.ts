@@ -32,7 +32,10 @@ export const SIGNAL_WORKSPACE_ENGINE_RETRYABLE_ERRORS_V1 = [
   "workspace_engine_interpretation_receipt_recovery_required",
   "workspace_engine_storage_transport_failed", "workspace_engine_storage_unavailable", "topic_queue_unavailable",
   // The budget of the day had no room: a pause. The run keeps what it paid for and is resumed when a day has room.
-  "workspace_engine_interpretation_daily_cap_exceeded"
+  "workspace_engine_interpretation_daily_cap_exceeded",
+  // The map's one answer did not meet its contract. Resume reads the same stored answer again and asks for nothing,
+  // so it costs nothing where the fault is still there and goes on where the engine has since learned to mend it.
+  "workspace_engine_mass_consolidation_contract_invalid"
 ] as const;
 export const isSignalWorkspaceEngineRetryableErrorV1 = (code: string | null,
   evidence?: { storage_recovery_eligible?: boolean; interpretation_evidence_recovery_eligible?: boolean; editorial_repair_recovery_eligible?: boolean;

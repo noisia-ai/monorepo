@@ -21,6 +21,8 @@ import {
   applyMassLabelingPlacementRepairV1,
   parseMassLabelingConsolidationResponseV1,
   recoverMassLabelingConsolidationResponseV1,
+  diagnoseMassLabelingConsolidationResponseV1,
+  massLabelingTopicKeyRewriteRecordV1,
   massLabelingConsolidationUsageV1,
   signalWorkspaceEmbeddingDigestV1 as digest,
   parseSignalWorkspaceInterpretationConfigurationV1,
@@ -46,6 +48,15 @@ const sha = (bytes: Uint8Array | string) =>
 const invalid = (): never => {
   throw new Error("workspace_engine_mass_consolidation_invalid");
 };
+/** Whether an error of this stage is the contract refusing a paid answer, or its follow-up, and the code the run is
+ * stopped under when it is. The contract's own errors come without the engine's prefix and are given it, so the
+ * run says which one it was. Anything else (transport, storage, the ledger, the lease) is not a refusal. */
+export function massConsolidationFailureV1(error: unknown): { refusal: boolean; cause: string; code: string } {
+  const cause = error instanceof Error && /^[a-z][a-z0-9_]{0,119}$/u.test(error.message) ? error.message : "unrecognized";
+  const refusal = !(error instanceof WorkspaceInterpretationTransportErrorV1)
+    && /^(?:workspace_engine_)?mass_consolidation_(?:contract_invalid|response_capacity_exceeded|placement_repair_invalid|repair_invalid|repair_unavailable|invalid)$/u.test(cause);
+  return { refusal, cause, code: !refusal ? cause : cause.startsWith("workspace_engine_") ? cause : `workspace_engine_${cause}` };
+}
 
 /** This stage shares the active engine lease and its budget, while its request
  * seal and raw receipt identify the global summary protocol independently. */
@@ -254,11 +265,12 @@ export async function consolidateMassLabelingGroupsV1(args: {
     parsed = parseMassLabelingConsolidationResponseV1(batch, raw);
   } catch (error) {
     if (!args.recovery_only) {
-      placementRepair = await repairPlacements();
-      if (!placementRepair) throw error;
+      try { placementRepair = await repairPlacements(); }
+      catch (failure) { throw refused(failure); }
+      if (!placementRepair) throw refused(error);
       parsed = { output: placementRepair.applied.output, usage: placementRepair.applied.usage };
     } else {
-    if (!store.receiptDecision) throw error;
+    if (!store.receiptDecision) throw refused(error);
     receiptDecision = await store.receiptDecision({ database, lease, call_id: call.call_id });
     if (!receiptDecision || receiptDecision.workspace_id !== lease.workspace_id || receiptDecision.execution_id !== lease.execution_id
       || receiptDecision.call_id !== call.call_id || receiptDecision.request_digest !== batch.request_digest
@@ -272,6 +284,11 @@ export async function consolidateMassLabelingGroupsV1(args: {
     contract_version: "workspace-mass-labeling-global-receipt-decision-v1",
     decision_id: receiptDecision.decision_id, decision_digest: receiptDecision.decision_digest,
   } : null;
+  // The keys the engine rewrote go on the checkpoint, each as the model wrote it and as the map carries it. They are
+  // read from the stored answer and nothing else, so a later pass over the same answer writes the same record.
+  const topicKeyRewrites = operatorReceiptRecovery ? null : massLabelingTopicKeyRewriteRecordV1(raw);
+  if (topicKeyRewrites) console.warn(JSON.stringify({ event: "mass_consolidation_topic_keys_rewritten", execution_id: lease.execution_id,
+    call_id: call.call_id, count: topicKeyRewrites.rewrites.length }));
   const content = JSON.stringify({
     contract_version: "workspace-mass-labeling-consolidation-v1",
     workspace_id: lease.workspace_id,
@@ -283,6 +300,7 @@ export async function consolidateMassLabelingGroupsV1(args: {
     ...("localization_contract_version" in batch.configuration ? { configuration: batch.configuration } : {}),
     output,
     ...(operatorReceiptRecovery ? { operator_receipt_recovery: operatorReceiptRecovery } : {}),
+    ...(topicKeyRewrites ? { topic_key_rewrites: topicKeyRewrites } : {}),
     ...(placementRepair ? { placement_repair: { ...placementRepair.applied.receipt, call_id: placementRepair.call_id,
       raw_response: placementRepair.raw_response } } : {}),
   });
@@ -325,6 +343,22 @@ export async function consolidateMassLabelingGroupsV1(args: {
     },
   });
   return { artifact_id: artifact.artifact_id, output };
+
+  /** A paid answer that does not meet the contract stops the map, and it must say why. The run is told with a code
+   * of its own, not as a worker that failed for no reason, and the log gets what the contract found: counts and the
+   * contract's own field names, never a word of the answer. */
+  function refused(error: unknown): unknown {
+    const failure = massConsolidationFailureV1(error);
+    // A send that did not arrive, storage that did not answer, a budget with no room: those are not the contract
+    // refusing an answer. They keep their own error and their own code, and are not written down as a refusal.
+    if (!failure.refusal) return error;
+    const { cause, code } = failure;
+    let diagnosis: Record<string, unknown>;
+    try { diagnosis = diagnoseMassLabelingConsolidationResponseV1(batch, raw); } catch { diagnosis = { diagnosis: "unavailable" }; }
+    console.error(JSON.stringify({ event: "mass_consolidation_refused", execution_id: lease.execution_id, call_id: call.call_id,
+      error_code: code, cause, diagnosis }));
+    return error instanceof Error && error.message === code ? error : new Error(code);
+  }
 
   /** The stored answer placed some groups twice and has no other fault: ask the model, once, where each one goes.
    * The question is a pure function of that answer, so a replay finds the same call and never sends again.

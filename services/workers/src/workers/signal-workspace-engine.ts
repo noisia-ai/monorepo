@@ -32,8 +32,24 @@ type Options = { database?: SignalWorkspaceEngineDatabaseV1; stores?: typeof sto
   native_replay?: typeof readSignalWorkspaceMassLabelingNativeReplayV2;
   recovery_preflight?: typeof assertSignalWorkspaceMassLabelingRecoveryReadyV1 };
 const name = /^[a-z][a-z0-9_.-]{0,100}$/u;
-const safe = (error: unknown) => error instanceof Error && /^workspace_engine_[a-z_]{1,100}$/u.test(error.message)
+/** The code a run is stopped under: the error's own when it is one of the engine's, or "the worker failed". */
+export const signalWorkspaceEngineFailureCodeV1 = (error: unknown) => error instanceof Error && /^workspace_engine_[a-z_]{1,100}$/u.test(error.message)
   ? error.message : "workspace_engine_worker_failed";
+const safe = signalWorkspaceEngineFailureCodeV1;
+// A line of a stack that is a call site and nothing else: where, a file, a line and a column.
+const callSite = /^ {4}at (?:async )?(?:new )?(?:[A-Za-z0-9_$.<>[\]]+(?: \[as [A-Za-z0-9_$]+\])? )?\(?(?:file:\/\/|node:)?[A-Za-z0-9_@/.+~%:-]+:\d+:\d+\)?$/u;
+/** What stopped a run that ends as "the worker failed", for the log: the kind of error, its message only when it is
+ * one of our own plain codes, and where it was thrown. A message can carry anything, a word of a mention too, and a
+ * stack begins with the message: so the message is cut off the stack first, and then only lines that are call sites
+ * and nothing else are kept. */
+export function signalWorkspaceEngineFailureCauseV1(error: unknown): { name: string; code?: string; frames?: string[] } {
+  if (!(error instanceof Error)) return { name: typeof error };
+  const stack = typeof error.stack === "string" ? error.stack : "";
+  const trace = error.message && stack.includes(error.message) ? stack.slice(stack.indexOf(error.message) + error.message.length) : stack;
+  return { name: /^[A-Za-z][A-Za-z0-9_$]{0,60}$/u.test(error.name) ? error.name : "Error",
+    code: /^[a-z][a-z0-9_]{0,119}$/u.test(error.message) ? error.message : "unrecognized",
+    frames: trace.split("\n").filter(line => callSite.test(line)).slice(0, 6).map(line => line.trim().slice(0, 240)) };
+}
 
 /** One existing outbox job consumes a complete current manifest and persists
  * immutable fitted artifacts. Interpretation and approval remain separate facts. */
@@ -172,6 +188,10 @@ export async function signalWorkspaceEngineJobV1(job: Pick<Job<{ execution_id: s
     if (!("recovery_status" in finished)) await job.updateProgress(100).catch(() => undefined);
     return finished;
   } catch (error) { const code = safe(error);
+    // A run that stops as "the worker failed" must leave what stopped it: the kind of error, its message when it is
+    // one of our own plain codes, and where it was thrown. Never a message that could carry a word of a mention.
+    if (code === "workspace_engine_worker_failed") console.error(JSON.stringify({ event: "workspace_engine_worker_failed",
+      execution_id: lease.execution_id, phase, cause: signalWorkspaceEngineFailureCauseV1(error) }));
     await store.fail({ database, lease, error_code: code }).catch(() => undefined); throw new Error(code);
   } finally {
     clearInterval(timer); await Promise.resolve(heartbeatPromise).catch(() => undefined);

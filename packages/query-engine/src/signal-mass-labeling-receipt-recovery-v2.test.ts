@@ -34,3 +34,17 @@ test("V2 rejects unsupported editorial changes and incomplete or ambiguous cover
  for(const mutate of mutations){const output=structuredClone(f.output);mutate(output);const raw=JSON.stringify({...f.envelope,content:[{type:'text',text:JSON.stringify(output)}]});assert.throws(()=>build({batch:f.batch,raw_response:raw,call_id:f.call_id}));}
  const batch=structuredClone(f.batch);batch.source_groups[0]!.status='coherent';assert.throws(()=>build({batch,raw_response:f.raw,call_id:f.call_id}));
 });
+
+test("V2 reads a key spelled outside the alphabet as every other reader does, and an answer with well-formed keys as before",()=>{
+ const f=fixture(),plain=build({batch:f.batch,raw_response:f.raw,call_id:f.call_id});
+ // The fixture's own answer has well-formed keys: its decision is the one it always was.
+ assert.deepEqual(plain,f.decision);
+ // The same answer with a kept topic's key written with an accent and a capital used to be beyond this recovery.
+ const output=structuredClone(f.output),kept=output.topics[3]!.topic_key;
+ output.topics[3]!.topic_key=kept.charAt(0).toUpperCase()+kept.slice(1)+"_é";
+ const raw=JSON.stringify({...f.envelope,content:[{type:'text',text:JSON.stringify(output)}]});
+ const decision=build({batch:f.batch,raw_response:raw,call_id:f.call_id}),recovered=recover(f.batch,raw,decision);
+ assert.equal(recovered.output.topics.length,2);
+ assert.ok(recovered.output.topics.some(topic=>topic.topic_key===kept+"_e"));
+ assert.ok(recovered.output.topics.every(topic=>/^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/u.test(topic.topic_key)));
+});
