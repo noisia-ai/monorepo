@@ -1,23 +1,33 @@
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { advanceFirstBuild,readFirstBuildForTeam,type FirstBuildDispatch } from "../signal-first-build";
+import {seed,sha} from "./signal-import-finalization.synthetic.fixture";
 import { signalMfpLegacyWorkspaceFixtureV1 } from "./signal-mfp-legacy-workspace.synthetic.fixture";
+
+type Fixture=Awaited<ReturnType<typeof signalMfpLegacyWorkspaceFixtureV1>>;
+export async function firstBuildImport(f:Fixture,owner:Awaited<ReturnType<typeof seed>>,size:number) {
+  const id=randomUUID();
+  await f.query(`INSERT INTO import_batches(id,workspace_id,data_source_id,source_system,source_file_name,source_file_hash,status,
+    record_count,included_count,excluded_count,duplicate_count,imported_by_user_id)
+    VALUES($1,$2,$3,'synthetic','first-test.csv',$4,'completed',$5,$5,0,0,$6)`,
+    [id,owner.workspace,owner.source,sha(id),size,owner.actor]);
+  return id;
+}
 
 // Disposable PG only. Synthetic executors replace long worker/provider jobs. The trigger, queue,
 // workspace permissions, durable receipts, SQL aggregation and clock are the production implementations.
 export async function syntheticFirstBuild(size:number, failAt?:string) {
   const f=await signalMfpLegacyWorkspaceFixtureV1();
   try {
-    const {workspace_id:ws,actor_user_id:actor,database:db,query}=f;
-    const batch=randomUUID(),map=randomUUID();
+    const {database:db,query}=f;
+    const owner=await seed(f.scoped);
+    const {workspace:ws,actor}=owner;
+    const map=randomUUID();
     await query(`INSERT INTO signal_workspace_features(workspace_id,feature,enabled_by)
       VALUES($1,'mass_labeling',$2) ON CONFLICT DO NOTHING`,[ws,actor]);
     await query(`CREATE TEMP TABLE synthetic_text AS SELECT gen_random_uuid() AS root_id,
       'synthetic text '||i AS body FROM generate_series(1,$1::int) i`,[size]);
-    await query(`INSERT INTO import_batches(id,study_corpus_id,workspace_id,data_source_id,source_system,source_file_name,source_file_hash,status,
-      record_count,included_count,excluded_count,duplicate_count,imported_by_user_id)
-      SELECT $2,study_corpus_id,workspace_id,data_source_id,source_system,'first-test.csv',repeat('a',64),'completed',$3,$3,0,0,$4
-      FROM import_batches WHERE workspace_id=$1 AND status='completed' LIMIT 1`,[ws,batch,size,actor]);
+    const batch=await firstBuildImport(f,owner,size);
     const seen=new Set<string>(),ids=[batch];
     const dispatch:FirstBuildDispatch=async req=>{
       assert.equal(req.workspace_id,ws);

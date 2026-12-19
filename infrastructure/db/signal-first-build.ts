@@ -13,15 +13,18 @@ export type FirstBuildRequest = FirstBuild & { next: FirstBuildStage; idempotenc
 export type FirstBuildDispatch = (request: FirstBuildRequest) =>
   Promise<{ run_id: string; map_id?: string } | "materializing">;
 
-const actions: Record<FirstBuildStage,string> = {
-  import:"Revisa la importación y los permisos del equipo.",
-  preparation:"Revisa el archivo de origen y reanuda la preparación.",
-  vectors:"Revisa la disponibilidad y el límite de procesamiento antes de continuar los vectores.",
-  map:"Revisa la categoría, el léxico y el límite antes de reanudar el mapa.",
-  classification:"Revisa la prueba del mapa y su límite antes de reanudar la clasificación.",
-  listening:"Revisa las preguntas y la selección del mapa antes de reanudar la escucha.",
-  study:"Comprueba las respuestas de escucha antes de preparar el estudio."
-};
+type Stop = "policy" | "quote" | "ceiling" | "expired" | "failed";
+
+// Service errors are projected to closed codes. Infrastructure errors (including
+// timeouts, a missing provider on one replica and lease conflicts) stay retryable.
+export function dispatchStop(error: unknown): Stop | null {
+  const code = error instanceof Error ? String("code" in error ? error.code : error.message) : "";
+  if (/lease|timeout|unavailable|run_active|busy|in_progress/.test(code)) return null;
+  if (/_(cap|budget|ceiling)(_|$)/.test(code)) return "ceiling";
+  if (/policy|forbidden|not_allowed|permissions_required|unauthorized/.test(code)) return "policy";
+  if (/quote|first_build_(map_changed|selection_changed|vectors_changed)|idempotency_conflict/.test(code)) return "quote";
+  return null;
+}
 
 // Team-only, unpublished draft. Freeze the exact run's evidence, never answers from a later configuration.
 async function draft(database: Database, row: FirstBuildRequest) {
@@ -65,55 +68,100 @@ export async function readFirstBuildForTeam(database: Database, workspace_id:str
   [workspace_id,actor_user_id])).rows[0] ?? null;
 }
 
-// One lease per workspace. No transaction stays open while a service admits a job.
-// The terminal trigger wakes only the matching receipt. Recheck after admission as the job may already be finished.
-export async function advanceFirstBuild(database:Database, dispatch:FirstBuildDispatch):Promise<{stage:FirstBuildStage;stopped?:string}|null> {
-  const row=(await database.query<FirstBuild & {status:string; finished:boolean; stale:boolean}>(`WITH candidate AS (
+export async function readBuildPause(db: Pick<Pool,"query">, workspace: string) {
+  if (!(await db.query("SELECT to_regclass('public.signal_first_builds') IS NOT NULL ready")).rows[0]?.ready) return null;
+  return (await db.query<{stage:FirstBuildStage;code:Stop}>(`SELECT stopped_stage AS stage,stopped AS code
+    FROM public.signal_first_builds WHERE workspace_id=$1 AND stopped IS NOT NULL`,[workspace])).rows[0] ?? null;
+}
+
+export async function resumeFirstBuild(database:Database,workspace_id:string,actor_user_id:string) {
+  const client=await database.connect();
+  try {
+    await client.query("BEGIN");
+    const caps=await loadSignalWorkspaceCapabilitiesStoreV1({queryable:client,workspace_id,actor_user_id,lock_authority:true});
+    if(!caps.can_request_processing || !caps.can_edit_topics) {
+      await client.query("ROLLBACK");
+      return false;
+    }
+    // Keep the original run and request key. A failed provider receipt cannot be
+    // retried by this button: its native stage must reconcile it first.
+    const result=await client.query(`UPDATE public.signal_first_builds b
+      SET stopped=NULL,stopped_stage=NULL,since=clock_timestamp(),attempts=0,due_at=clock_timestamp()
+      WHERE workspace_id=$1 AND stopped IS NOT NULL AND draft IS NULL AND lease IS NULL
+        AND EXISTS(SELECT 1 FROM users WHERE id=$2 AND status='active' AND user_type='noisia_internal')
+        AND NOT EXISTS(SELECT 1 FROM signal_pipeline_stage_timings t WHERE t.workspace_id=b.workspace_id
+          AND t.stage=b.stage AND t.run_id=b.run_id AND t.finished_at IS NOT NULL AND t.status NOT IN ('completed','ready'))`,
+    [workspace_id,actor_user_id]);
+    await client.query("COMMIT");
+    return result.rowCount===1;
+  } catch(error) {
+    await client.query("ROLLBACK").catch(()=>undefined);
+    throw error;
+  } finally {client.release();}
+}
+
+type Clock = {status:string|null;finished:boolean;expired:boolean;items:string|null};
+type Outcome = {stage:FirstBuildStage;stopped?:Stop;waiting?:true};
+
+// Claim first, then join the clock. A missing clock cannot monopolize the head of the queue.
+export async function advanceFirstBuild(database:Database,dispatch:FirstBuildDispatch):Promise<Outcome|null> {
+  const row=(await database.query<FirstBuild & Clock>(`WITH candidate AS (
     SELECT workspace_id FROM signal_first_builds WHERE stopped IS NULL AND draft IS NULL
       AND due_at<=clock_timestamp() AND (lease IS NULL OR lease_until<clock_timestamp())
     ORDER BY due_at,workspace_id FOR UPDATE SKIP LOCKED LIMIT 1
-  ) UPDATE signal_first_builds b SET lease=gen_random_uuid(),lease_until=clock_timestamp()+interval '10 minutes'
-    FROM candidate c,signal_pipeline_stage_timings t
-    WHERE b.workspace_id=c.workspace_id AND t.workspace_id=b.workspace_id AND t.stage=b.stage AND t.run_id=b.run_id
-    RETURNING b.*,t.status,t.finished_at IS NOT NULL finished,
-      t.finished_at<clock_timestamp()-interval '10 minutes' stale`)).rows[0];
+  ), claimed AS (
+    UPDATE signal_first_builds b SET lease=gen_random_uuid(),lease_until=clock_timestamp()+interval '10 minutes'
+    FROM candidate c WHERE b.workspace_id=c.workspace_id RETURNING b.*
+  ) SELECT b.*,t.status,t.items,t.finished_at IS NOT NULL finished,
+    (b.since<clock_timestamp()-interval '2 hours' AND (b.last_items IS NULL OR b.last_items=t.items)) expired
+    FROM claimed b LEFT JOIN signal_pipeline_stage_timings t
+      ON t.workspace_id=b.workspace_id AND t.stage=b.stage AND t.run_id=b.run_id`)).rows[0];
   if(!row) return null;
   const key=[row.workspace_id,row.lease];
-  const release = (delay:number) => database.query(`UPDATE signal_first_builds SET lease=NULL,lease_until=NULL,
-    due_at=clock_timestamp()+$3*interval '1 second' WHERE workspace_id=$1 AND lease=$2`,[...key,delay]);
-  const stop = async (reason:string) => {
-    await database.query("UPDATE signal_first_builds SET stopped=$3,lease=NULL,lease_until=NULL WHERE workspace_id=$1 AND lease=$2",[...key,reason]);
-    return {stage:row.stage,stopped:reason};
-  }
-  if(!row.finished) {
-    // Do not overwrite a concurrent terminal wake with the safety poll.
+  const wait = async (clock=false):Promise<Outcome> => {
     await database.query(`UPDATE signal_first_builds b SET lease=NULL,lease_until=NULL,
-      due_at=CASE WHEN EXISTS(SELECT FROM signal_pipeline_stage_timings t WHERE t.workspace_id=b.workspace_id
+      since=CASE WHEN $3 AND last_items IS DISTINCT FROM $4::bigint THEN clock_timestamp() ELSE since END,
+      last_items=CASE WHEN $3 THEN $4::bigint ELSE last_items END,
+      attempts=least(9,attempts+1),due_at=CASE WHEN $3 AND EXISTS(
+        SELECT FROM signal_pipeline_stage_timings t WHERE t.workspace_id=b.workspace_id
         AND t.run_id=b.run_id AND t.stage=b.stage AND t.finished_at IS NOT NULL)
-        THEN clock_timestamp() ELSE clock_timestamp()+interval '30 seconds' END
-      WHERE workspace_id=$1 AND lease=$2`,key);
-    return null;
-  }
-  if(!["ready","completed"].includes(row.status)) return stop(actions[row.stage]);
+        THEN clock_timestamp() ELSE clock_timestamp()+least(300,power(2,attempts))*interval '1 second' END
+      WHERE workspace_id=$1 AND lease=$2`,[...key,clock,row.items]);
+    return {stage:row.stage,waiting:true};
+  };
+  const stop = async (stage:FirstBuildStage,reason:Stop):Promise<Outcome> => {
+    await database.query(`UPDATE signal_first_builds SET stopped=$3,stopped_stage=$4,lease=NULL,lease_until=NULL
+      WHERE workspace_id=$1 AND lease=$2`,[...key,reason,stage]);
+    return {stage,stopped:reason};
+  };
+  if(!row.finished) return row.status && row.expired ? stop(row.stage,"expired") : wait(true);
+  if(!["ready","completed"].includes(row.status!)) return stop(row.stage,row.status==="cap_reached"?"ceiling":"failed");
   const next=stages[stages.indexOf(row.stage)+1]!;
   const request={...row,next,idempotency_key:(next==="study"?"":"first-build-")+signalAutomaticRequestKeyV1("extension",row.workspace_id,`first/${row.batch_id}/${next}`)};
+  let receipt:Awaited<ReturnType<FirstBuildDispatch>>;
   try {
-    if(!await authorized(database,row)) return stop("Revisa el procesamiento automático y los permisos de quien importó el archivo.");
-    if(next==="study") await draft(database,request);
-    else {
-      const receipt=await dispatch(request);
-      if(receipt==="materializing") {
-        if(row.stale) return stop(actions[row.stage]);
-        await release(1);
-        return {stage:row.stage};
-      }
-      await database.query(`UPDATE signal_first_builds SET stage=$3,run_id=$4,map_id=coalesce($5,map_id),
-        due_at=clock_timestamp(),since=clock_timestamp(),lease=NULL,lease_until=NULL WHERE workspace_id=$1 AND lease=$2`,
-      [...key,next,receipt.run_id,receipt.map_id??null]);
+    if(!await authorized(database,row)) return stop(next,"policy");
+    if(next==="study") {
+      await draft(database,request);
+      return {stage:next};
     }
-    return {stage:next};
+    if(next==="classification" && !(await database.query(
+      "UPDATE signal_first_builds SET dispatch_key=$3 WHERE workspace_id=$1 AND lease=$2 AND lease_until>clock_timestamp()",
+      [...key,request.idempotency_key])).rowCount) return null;
+    receipt=await dispatch(request);
+  } catch (error) {
+    const reason=dispatchStop(error);
+    return reason ? stop(next,reason) : wait();
+  }
+  if(receipt==="materializing") return row.expired ? stop(next,"expired") : wait();
+  try {
+    const saved=await database.query(`UPDATE signal_first_builds SET stage=$3,run_id=$4,dispatch_key=NULL,map_id=coalesce($5,map_id),
+      due_at=clock_timestamp(),since=clock_timestamp(),attempts=0,last_items=NULL,lease=NULL,lease_until=NULL
+      WHERE workspace_id=$1 AND lease=$2`,[...key,next,receipt.run_id,receipt.map_id??null]);
+    return saved.rowCount ? {stage:next} : null;
   } catch {
-    // Never retry an uncertain provider outcome or include a provider's text in a status.
-    return stop(actions[next]);
+    // A lost acknowledgement is never a provider rejection. If COMMIT succeeded
+    // the lease fence makes this a no-op. Otherwise replay the same key.
+    return wait();
   }
 }

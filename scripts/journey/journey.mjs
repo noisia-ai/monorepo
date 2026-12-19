@@ -188,14 +188,28 @@ async function processingReview(team,width,log){
   // Keep the real route check above. Rehearse wide counts and a full timeline
   // separately; this is a layout fixture, not a synthetic processing request.
   const timing="**/topics/timings";
-  const scaled=async route=>route.fulfill({json:{steps:["import","preparation","vectors","map","classification","listening","study"].map((stage,i)=>({
+  let paused=true;
+  const scaled=async route=>{
+    if(route.request().method()==="POST"){
+      assert.equal(route.request().headers()["x-noisia-action"],"resume");
+      paused=false;
+      return route.fulfill({json:{resumed:true}});
+    }
+    return route.fulfill({json:{pause:paused?{stage:"preparation",code:"policy"}:null,steps:["import","preparation","vectors","map","classification","listening","study"].map((stage,i)=>({
     stage,items:i===0?110696:89081,total:i===0?110696:89081,rate:12500,remaining:null,
     status:i===6?"stopped":"completed",cause:null,
   }))}});
+  };
   await page.route(timing,scaled);
   try {
     await page.reload({waitUntil:"domcontentloaded"});
     await main.getByText("89,081 / 89,081",{exact:true}).first().waitFor();
+    const resume=main.getByRole("button",{name:"Resume processing",exact:true});
+    await resume.waitFor();
+    await check("paused");
+    await press(resume);
+    await resume.waitFor({state:"hidden"});
+    assert.equal(paused,false);
     const scaledHeight=await main.evaluate(node=>node.scrollHeight);
     log("PROCESSING_SCALED_HEIGHT "+scaledHeight);
     assert.ok(width===390 || scaledHeight<=3000);

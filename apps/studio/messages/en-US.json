@@ -3310,6 +3310,7 @@
     "monitoringJourney": {"label": "Monitoring journey", "title": "Your brand monitoring", "body": "Manage context and topics; review received data and its preparation.", "steps": {"brand-os": "Brand context", "topics": "Topics and interests", "data": "Import mentions", "signal": "Signal"}},
     "topics": {
       "clock": {
+        "pause": {"policy": "{stage} paused. Check automatic processing permissions before continuing.", "quote": "{stage} paused. Check the latest inputs and try again.", "ceiling": "{stage} reached its limit. Review this step to continue.", "expired": "{stage} stopped reporting progress. Check the step before continuing.", "failed": "{stage} failed. Resume it from its own controls.", "resume": "Resume processing", "error": " Open the interrupted step to check its status."},
         "tabs": {"overview": "Progress", "prepare": "Prepare", "map": "Map", "classify": "Classify", "listen": "Listen", "configure": "Settings", "details": "Details"}, "next": "Next · {stage}", "interrupted": "{stage} stopped. Check this step before continuing.", "review": "Review {stage}",
         "title": "Processing times",
         "ready": "Ready for review around {time}",

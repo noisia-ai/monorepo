@@ -35,12 +35,12 @@ function databaseSslConfig() {
 const WORKER_STATEMENT_TIMEOUT_MS = 600_000;
 /**
  * Sessions of the shared lane. Two starved a long job: it held one for a slow read while a pass, a heartbeat and a
- * drainer waited for the other, and the wait ended a run that had nothing wrong. Twelve by default; the environment may
- * set another number (`NOISIA_WORKER_DB_POOL_MAX`, 2 to 16) where the pooler allows more or fewer. Anything else is twelve.
+ * drainer waited for the other, and the wait ended a run that had nothing wrong. Four by default; the environment may
+ * set another number (`NOISIA_WORKER_DB_POOL_MAX`, 2 to 16) where the pooler allows more or fewer. Anything else is four.
  */
 export function workerPoolMaxV1(value: string | undefined = process.env.NOISIA_WORKER_DB_POOL_MAX): number {
   const asked = value === undefined || !/^\d{1,2}$/u.test(value.trim()) ? Number.NaN : Number(value.trim());
-  return Number.isSafeInteger(asked) && asked >= 2 && asked <= 16 ? asked : 12;
+  return Number.isSafeInteger(asked) && asked >= 2 && asked <= 16 ? asked : 4;
 }
 function createWorkerPool(max: number, lane: "control" | "numeric") {
   return new pg.Pool({

@@ -3310,6 +3310,7 @@
     "monitoringJourney": {"label": "Recorrido de monitorización", "title": "Monitorización de tu marca", "body": "Gestiona el contexto y los tópicos; revisa los datos recibidos y su preparación.", "steps": {"brand-os": "Contexto de marca", "topics": "Tópicos e intereses", "data": "Importar menciones", "signal": "Signal"}},
     "topics": {
       "clock": {
+        "pause": {"policy": "{stage} en pausa. Revisa los permisos del procesamiento automático antes de continuar.", "quote": "{stage} en pausa. Revisa los datos actuales y vuelve a intentarlo.", "ceiling": "{stage} llegó a su límite. Revisa este paso para continuar.", "expired": "{stage} dejó de informar avances. Revisa este paso antes de continuar.", "failed": "{stage} falló. Reanuda desde los controles de ese paso.", "resume": "Reanudar procesamiento", "error": " Abre el paso interrumpido para comprobar su estado."},
         "tabs": {"overview": "Avance", "prepare": "Preparar", "map": "Mapa", "classify": "Clasificar", "listen": "Escucha", "configure": "Configuración", "details": "Detalles"}, "next": "Sigue · {stage}", "interrupted": "Se detuvo {stage}. Revisa esta etapa antes de continuar.", "review": "Revisar {stage}",
         "title": "Tiempos de procesamiento",
         "ready": "Listo para revisar cerca de las {time}",

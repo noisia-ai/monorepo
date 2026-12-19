@@ -80,27 +80,49 @@ type Step = {
 };
 export function PipelineClock({workspaceId,open}:{workspaceId:string;open?:(panel:Panel)=>void}){
   const [rows,setRows]=useState<Step[]>([]);
+  const t=useTranslations("AdminWorkspace.topics.clock");
+  const [pause,setPause]=useState<{stage:Step["stage"];code:"policy"|"quote"|"ceiling"|"failed"|"expired"}|null>(null);
+  const [pending,setPending]=useState(false);
+  const [failed,setFailed]=useState(false);
+  const [revision,reload]=useState(0);
+  const url=`/api/data-os/signal/${encodeURIComponent(workspaceId)}/topics/timings`;
+  async function resume(){
+    setPending(true);
+    try {
+      const response=await fetch(url,{method:"POST",headers:{"X-Noisia-Action":"resume"}});
+      setFailed(!response.ok);
+      if(response.ok){setPause(null);reload(value=>value+1);}
+    } catch {setFailed(true);}
+    finally {setPending(false);}
+  }
   useEffect(()=>{
     const controller=new AbortController();
     let next:ReturnType<typeof setTimeout>;
     const refresh=async()=>{
       try{
-        const response=await fetch(`/api/data-os/signal/${encodeURIComponent(workspaceId)}/topics/timings`,
+        const response=await fetch(url,
           {cache:"no-store",signal:controller.signal});
         if(!response.ok){
-          setRows([]);
+          setRows([]);setPause(null);
           if([401,403,404].includes(response.status))return;
         }else{
           const body=await response.json();
-          if(!controller.signal.aborted)setRows(body.steps??[]);
+          if(!controller.signal.aborted){setRows(body.steps??[]);setPause(body.pause??null);}
         }
       }catch{if(!controller.signal.aborted)setRows([]);}
       if(!controller.signal.aborted)next=setTimeout(refresh,30000);
     };
     void refresh();
     return ()=>{controller.abort();clearTimeout(next);};
-  },[workspaceId]);
-  return <ProcessingTimeline rows={rows} open={open} />;
+  },[url,revision]);
+  return <UiStack>
+    {pause?<UiNotice tone="error">
+      {t(`pause.${pause.code}`,{stage:t(pause.stage)})}
+      {pause.code!=="failed" ? <UiButton disabled={pending} onClick={()=>void resume()}>{t("pause.resume")}</UiButton> : null}
+      {failed?t("pause.error"):null}
+    </UiNotice>:null}
+    <ProcessingTimeline rows={rows} open={open} />
+  </UiStack>;
 }
 
 export function ProcessingTimeline({rows,open}:{rows:Step[];open?:(panel:Panel)=>void}){

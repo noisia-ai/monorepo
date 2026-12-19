@@ -17,7 +17,7 @@ export function startFirstBuilds(database:Parameters<typeof advanceFirstBuild>[0
       const result=await advanceFirstBuild(database,dispatch);
       if(!result) break;
       if(result.stopped) console.warn("[first-build]",result.stage,result.stopped);
-      else wake(result.stage);
+      else if(!result.waiting) wake(result.stage);
     }
   }
   function start(){

@@ -5,11 +5,16 @@ export type SignalMapStatus = "preparing" | "stopped" | "ready" | "none";
 // For the three readers *inside* their authorized transaction. A readable catalog is still
 // ready when a later attempt stops. The team home instead needs the latest attempt.
 export async function mapStatusAfterAccess(client:Pick<PoolClient,"query">,workspace:string):Promise<SignalMapStatus> {
+  const installed=(await client.query(`SELECT to_regclass('public.signal_first_builds') IS NOT NULL build,
+    to_regclass('public.signal_pipeline_stage_timings') IS NOT NULL clock`)).rows[0];
+  if(installed?.build && (await client.query(
+    "SELECT 1 FROM public.signal_first_builds WHERE workspace_id=$1 AND stopped IS NOT NULL",[workspace])).rows.length)
+    return "stopped";
   const latest=await client.query<{status:string;served:boolean}>(`WITH recent AS (
-    (SELECT status,queued_at AS at FROM signal_pipeline_stage_timings
+    ${installed?.clock ? `(SELECT status,queued_at AS at FROM signal_pipeline_stage_timings
       WHERE workspace_id=$1 AND stage IN ('preparation','vectors','map','classification','extension','listening')
       ORDER BY queued_at DESC LIMIT 1)
-    UNION ALL
+    UNION ALL` : ""}
     (SELECT status,created_at AS at FROM signal_listening_cycles WHERE workspace_id=$1 ORDER BY created_at DESC LIMIT 1)
     UNION ALL
     (SELECT status,created_at AS at FROM signal_topic_catalog_executions
