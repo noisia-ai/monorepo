@@ -40,7 +40,8 @@ export async function nextTopicRefresh(database: Database, delays: TopicDelay[] 
       SELECT workspace_id,'rebuildTopicFacts' step,0 priority,min(changed_at) since FROM signal_map_refresh_queue
       GROUP BY workspace_id
       UNION ALL
-      SELECT workspace_id,'refreshRegistryFacets',2,changed_at FROM public.signal_registry_facets WHERE built_revision<revision
+      SELECT workspace_id,'refreshRegistryFacets',2,changed_at FROM public.signal_registry_facets
+      WHERE built_revision<revision OR readiness_revision IS DISTINCT FROM revision OR readiness_until<=now()
       UNION ALL
       SELECT workspace_id,CASE WHEN coverage THEN 'refreshGovernedCoverage' ELSE 'refreshStudioMap' END,
         3,min(changed_at) FROM public.signal_studio_pending GROUP BY workspace_id,coverage

@@ -5,11 +5,10 @@ import { appBrandPath } from "@/lib/navigation/app-navigation";
 import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
-import { TopicsManager } from "@/components/brands/TopicsManager";
+import { TopicsManagerLoader } from "@/components/brands/TopicsManagerLoader";
 import { requireStudioUser } from "@/lib/auth/guards";
 import { getAdminBrandWorkspaceIdentity } from "@/lib/data/admin-workspace";
 import { resolveSignalWorkspaceForUser } from "@/lib/data-os/signal-workspace";
-import { loadSignalTopicsManagementProductV1 } from "@/lib/data-os/signal-topics-management";
 import { signalWorkspaceFeatureEnabledV1 } from "@noisia/db";
 import { pool } from "@/lib/db";
 
@@ -30,7 +29,6 @@ export default async function BrandKnowledgeSetupPage({ params }: { params: Prom
     workspaceId: identity.workspaceId,
   });
   if (!workspace) notFound();
-  const initial = await loadSignalTopicsManagementProductV1({ workspace, actor: session.appUser });
   const [mfpEnabled, massLabelingEnabled] = await Promise.all([
     signalWorkspaceFeatureEnabledV1({
       queryable: pool,
@@ -51,14 +49,13 @@ export default async function BrandKnowledgeSetupPage({ params }: { params: Prom
       crumbs={identity.brandName + " · " + t("eyebrow")}
       actions={<UiLinkButton href={appBrandPath(slug, "sources")}>{t("back")}</UiLinkButton>}
     >
-      <TopicsManager
+      <TopicsManagerLoader key={`${session.appUser.id}:${workspace.id}`}
         navigation={{ dataHref: appBrandPath(slug, "imports"), signalHref: appBrandPath(slug, "knowledge-topics"),
           brandOsHref: appBrandPath(slug, "brand-context"), processingHref: appBrandPath(slug, "sources-mentions") }}
         showProcessing={false}
         massLabelingEnabled={massLabelingEnabled}
         mfpEnabled={mfpEnabled}
         brandId={id}
-        initial={initial}
         workspaceId={workspace.id}
         actorId={session.appUser.id}
       />

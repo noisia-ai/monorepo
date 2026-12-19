@@ -1,13 +1,11 @@
-import { Suspense } from "react";
 import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
-import { AdminBrandMentionsManager } from "@/components/admin/AdminBrandMentionsManager";
+import { UiSheet } from "@/components/ui/UiSheet";
+import { RegistryDetails } from "@/components/admin/RegistryDetails";
 import { WorkspaceCorpusReadinessPanel } from "@/components/admin/WorkspaceCorpusReadinessPanel";
 import { LazyGovernancePreparation } from "@/components/admin/LazyGovernancePreparation";
 import { ServingStatus } from "@/components/team-pages/Settings";
-import GovernedViews from "@/components/team-pages/GovernedViews";
 import { UiPage } from "@/components/ui/primitives/surfaces";
-import { UiDisclosure, UiSheet } from "@/components/ui/UiSheet";
 import { BrandProcessingSteps } from "@/components/brands/BrandProcessingSteps";
 import { requireBrandSection } from "@/lib/auth/app-guards";
 import { getAdminBrandRegistryHeader } from "@/lib/data/admin-workspace";
@@ -38,15 +36,8 @@ export default async function ProcessingPage({ params }: { params: Promise<{ slu
       <ServingStatus />
       <LazyGovernancePreparation workspaceId={workspace.workspaceId} />
       <UiSheet>
-        <UiDisclosure title={t("governedViews.title")}>
-          <Suspense fallback={null}>
-            <GovernedViews params={Promise.resolve({ id: brand.id })} />
-          </Suspense>
-        </UiDisclosure>
-        <UiDisclosure title={t("mentions.title")}>
-          <AdminBrandMentionsManager coverageFrom={workspace.coverageFrom}
-            coverageThrough={workspace.coverageThrough} workspaceId={workspace.workspaceId} />
-        </UiDisclosure>
+        <RegistryDetails key={workspace.workspaceId} coverageFrom={workspace.coverageFrom}
+          coverageThrough={workspace.coverageThrough} workspaceId={workspace.workspaceId} />
       </UiSheet>
   </>;
   return (

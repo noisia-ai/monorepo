@@ -1273,13 +1273,17 @@ export async function loadSignalWorkspaceCanonicalMentionsV1(args: {
     });
     // Restrict the optimization to the unsegmented volume predicate. The engine
     // rechecks the full filter on hydration within the same repeatable snapshot.
-    if (decoded || args.subjectIds || metricKey !== "conversation.volume" ||
+    if (args.subjectIds || metricKey !== "conversation.volume" ||
         args.sort && (args.sort.field !== "published" || args.sort.direction !== "desc")) return read(plan);
     const keys = await registryPageKeys(queryable, plan.predicate,
       Math.max(1, Math.min(100, Math.floor(args.limit ?? 50))),
-      Math.max(0, Math.min(100_000, Math.floor(args.offset ?? 0))));
-    if (!keys.ids.length) return read(plan);
-    const page = await read(buildSignalMentionDrillDownPlanV1({ ...pageArgs, offset: 0, subject_ids: keys.ids }));
+      Math.max(0, Math.min(100_000, Math.floor(args.offset ?? 0))), decoded?.sort);
+    if (!keys.ids.length) return {
+      contract_version: SIGNAL_BACKEND_CONTRACT_VERSION, metric_key: metricKey, filters_hash: filtersHash,
+      total_count: keys.total, records: [],
+      page: { limit: args.limit ?? 50, offset: args.offset ?? 0, next_cursor: null, next_offset: null },
+    };
+    const page = await read(buildSignalMentionDrillDownPlanV1({ ...pageArgs, cursor: undefined, offset: 0, subject_ids: keys.ids }));
     if (page.total_count !== keys.ids.length) return read(plan);
     return { ...page, total_count: keys.total };
   });

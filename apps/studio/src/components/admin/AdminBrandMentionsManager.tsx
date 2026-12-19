@@ -265,6 +265,7 @@ export function AdminBrandMentionsManager({
   const [records, setRecords] = useState<AdminMentionListRecord[]>([]);
   const [operatorFacets, setOperatorFacets] = useState<AdminMentionOperatorFacetsV1 | null>(null);
   const [totalCount, setTotalCount] = useState(0);
+  const pageKeys = useRef(new Map<string, string>());
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [selectedRecords, setSelectedRecords] = useState<Map<string, AdminMentionListRecord>>(new Map());
   const [isLoading, setIsLoading] = useState(true);
@@ -355,7 +356,20 @@ export function AdminBrandMentionsManager({
 
     void (async () => {
       try {
-        const url = `/api/data-os/signal/${workspaceId}/admin-mentions?${buildParams()}`;
+        const params = buildParams();
+        const position = Number(params.get("offset"));
+        const key = (start: number) => {
+          const copy = new URLSearchParams(params);
+          copy.delete("cursor");
+          copy.set("offset", String(start));
+          return workspaceId + ":" + refreshKey + ":" + copy.toString();
+        };
+        const cursor = pageKeys.current.get(key(position));
+        if (cursor) {
+          params.set("cursor", cursor);
+          params.delete("offset");
+        }
+        const url = `/api/data-os/signal/${workspaceId}/admin-mentions?${params}`;
         const { body, ok } = await fetchSharedSignalJson<MentionListResponse | { message?: string }>(url);
         if (controller.signal.aborted) return;
         if (!ok || !body || !("records" in body)) {
@@ -365,7 +379,10 @@ export function AdminBrandMentionsManager({
         setRecords(body.records);
         setOperatorFacets(body.operator_facets);
         setTotalCount(body.total_count);
-        setNextOffset(body.page.next_offset);
+        if (!position) pageKeys.current.clear();
+        const next = position + body.records.length;
+        if (body.page.next_cursor) pageKeys.current.set(key(next), body.page.next_cursor);
+        setNextOffset(body.page.next_offset == null ? null : next);
       } catch (loadError) {
         if (controller.signal.aborted || requestId !== requestSequence.current) return;
         setError(loadError instanceof Error ? loadError.message : t("mentions.loadError"));
