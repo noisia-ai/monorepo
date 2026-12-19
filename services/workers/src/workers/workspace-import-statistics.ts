@@ -23,7 +23,7 @@ export const WORKSPACE_IMPORT_ANALYZED_TABLES_V1 = [
  * import: the rows are in, and stale statistics are slow, not wrong. A table
  * that could not be analyzed is named in the log and the rest still are.
  */
-export async function refreshWorkspaceImportStatisticsV1(database: Pick<Pool, "query">, importBatchId: string): Promise<{ analyzed: string[]; skipped: string[] }> {
+async function analyzeImport(database: Pick<Pool, "query">, importBatchId: string): Promise<{ analyzed: string[]; skipped: string[] }> {
   const analyzed: string[] = [], skipped: string[] = [];
   for (const table of WORKSPACE_IMPORT_ANALYZED_TABLES_V1) {
     try { await database.query(`ANALYZE ${table}`); analyzed.push(table); }
@@ -33,4 +33,35 @@ export async function refreshWorkspaceImportStatisticsV1(database: Pick<Pool, "q
     }
   }
   return { analyzed, skipped };
+}
+
+
+// ANALYZE takes a table-level maintenance lock. Concurrent closures use the
+// next pass together, never a pass started before their own commit.
+type Stats = Awaited<ReturnType<typeof analyzeImport>>;
+type Pending = { batch: string; resolve: (value: Stats) => void; reject: (reason: unknown) => void };
+const queues = new WeakMap<Pick<Pool, "query">, Pending[]>();
+export function refreshWorkspaceImportStatisticsV1(database: Pick<Pool, "query">, importBatchId: string): Promise<Stats> {
+  return new Promise((resolve, reject) => {
+    const pending = queues.get(database);
+    const request = { batch: importBatchId, resolve, reject };
+    if (pending) {
+      pending.push(request);
+      return;
+    }
+    const queue = [request];
+    queues.set(database, queue);
+    queueMicrotask(async () => {
+      while (queue.length) {
+        const group = queue.splice(0);
+        try {
+          const result = await analyzeImport(database, group[0]!.batch);
+          for (const waiter of group) waiter.resolve(result);
+        } catch (error) {
+          for (const waiter of group) waiter.reject(error);
+        }
+      }
+      queues.delete(database);
+    });
+  });
 }

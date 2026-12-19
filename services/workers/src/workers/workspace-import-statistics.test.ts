@@ -28,3 +28,16 @@ test("a table that cannot be analyzed never fails the import: it is named and th
     assert.deepEqual((warnings[0]![1] as { table: string; importBatchId: string }).table, "mention_query_sources");
   } finally { console.warn = warn; }
 });
+
+test("four concurrent closures share a pass, a later commit waits for a fresh one",async()=>{
+  let calls=0,release!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const database={query:async()=>{if(++calls===1)await gate;return {rows:[]};}} as unknown as Parameters<typeof refreshWorkspaceImportStatisticsV1>[0];
+  const first=Array.from({length:4},(_,i)=>refreshWorkspaceImportStatisticsV1(database,String(i)));
+  await Promise.resolve();
+  assert.equal(calls,1);
+  const later=refreshWorkspaceImportStatisticsV1(database,"later");
+  release();
+  await Promise.all([...first,later]);
+  assert.equal(calls,2*WORKSPACE_IMPORT_ANALYZED_TABLES_V1.length);
+});

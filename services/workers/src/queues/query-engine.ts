@@ -59,8 +59,7 @@ export async function enqueueWorkspaceImportJobV1(
 }
 
 export function startQueryEngineWorker() {
-  // TODO mejora-futura: mover concurrency a env por ambiente y agregar
-  // BullMQ dashboard cuando Railway quede conectado.
+  // File imports use one writer per file. Leave the pool in charge of checkout.
   return new Worker(
     queryEngineQueueName,
     async (job) => {
@@ -116,7 +115,7 @@ export function startQueryEngineWorker() {
     },
     {
       connection: redisConnection,
-      concurrency: 2
+      concurrency: 4
     }
   );
 }

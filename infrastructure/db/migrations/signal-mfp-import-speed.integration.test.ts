@@ -7,10 +7,10 @@ import {createMassLabelingProductDatabaseFixtureV1,massLabelingProductCiTargetV1
 import {seed,processingBatch} from "./signal-import-finalization.synthetic.fixture";
 import {createSignalSentioneCsvIngester} from "../sentione-csv-ingest";
 import {completeWorkspaceImport} from "../../../services/workers/src/workers/workspace-import-completion";
-import {createWorkspaceImportDatabase} from "../../../services/workers/src/workers/workspace-import-database";
+import {createWorkspaceImportDatabase,workspaceCsvTuning} from "../../../services/workers/src/workers/workspace-import-database";
 import {refreshWorkspaceImportStatisticsV1} from "../../../services/workers/src/workers/workspace-import-statistics";
 
-const chunkSize=500;
+const {chunkSize}=workspaceCsvTuning;
 type Job={workspace:string;source:string;id:string;job:string;name:string;count:number};
 function csv(name:string,count:number){
   const rows=["id;text;date;platform"];
@@ -30,12 +30,13 @@ async function run(database:pg.Pool,job:Job,crash=false){
   const scope={workspaceId:job.workspace,dataSourceId:job.source,importBatchId:job.id};
   let processedBytes=0,progressRecords=0;
   const parsed=await ingester.ingestSentioneCsvStream({...scope,sourceFileName:job.name+".csv",
-    stream:new Blob([content]).stream(),tuning:{chunkSize,insertConcurrency:1},
+    stream:new Blob([content]).stream(),tuning:workspaceCsvTuning,
     async onProgress(stats,bytes){
       processedBytes=bytes;progressRecords=stats.record_count;
       if(crash&&progressRecords>=6000)process.kill(process.pid,"SIGKILL");
     }});
   assert.deepEqual(parsed.stats,{record_count:job.count,included_count:job.count*0.99,excluded_count:0,duplicate_count:job.count/100});
+  if(parsed.stats.record_count>=50000) await refreshWorkspaceImportStatisticsV1(worker,job.id);
   const end=performance.now();
   const receipt=await completeWorkspaceImport(worker,{...scope,workerJobId:job.job,fileHash:parsed.fileHash,
     verifiedHash:verified.fileHash,verifiedBytes:verified.sizeBytes,expectedBytes:Buffer.byteLength(content),
