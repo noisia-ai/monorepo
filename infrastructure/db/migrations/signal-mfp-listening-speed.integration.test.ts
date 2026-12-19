@@ -18,7 +18,7 @@ const workspace = "00000000-0000-4000-8000-000000000001";
 const map = "00000000-0000-4000-8000-000000000002";
 const ids = Array.from({length:70}, (_,i) => i+1);
 
-test("P7 | same synthetic pages, topic revisions and classified sections", { skip: !ci }, async () => {
+test("P7 | same synthetic pages, topic revisions and classified sections", { skip: !ci, timeout: 360_000 }, async () => {
   const url = new URL(process.env.DATABASE_URL!);
   assert.equal(url.hostname,"127.0.0.1");
   assert.equal(url.pathname,"/noisia_mfp_ci");
@@ -120,22 +120,43 @@ async function sections(db:Pick<pg.Pool,"query"|"connect">,rows:BookSource[],par
   await db.query("INSERT INTO signal_studies(id,lease_token) VALUES ($1,$1)",[id]);
   const packets=studyPackets(rows,100);
   const sent=new Set<string>();
+  // Four simultaneous drafts must actually reach the transport before it
+  // returns any answer. Keep PostgreSQL, dispatch and settlement on the wall
+  // clock; model only the synthetic provider's 75 s drafts and 600 s join.
+  let release!:()=>void;
+  const allDrafts=new Promise<void>(resolve=>{release=resolve;});
+  let drafts=0,active=0,peak=0,rounds=0,joins=0;
+  const deadline=setTimeout(release,10_000);
+  deadline.unref();
   const agent=async ({payload}:{payload:string})=>{
     const {task}=JSON.parse(payload);
     assert.ok(!sent.has(task));
     sent.add(task);
-    await sleep(task==="consolidate"?600000:75000);
+    if(task==="consolidate"){
+      assert.deepEqual([drafts,active],[4,0]);
+      joins++;
+    }else{
+      if(active===0)rounds++;
+      drafts++;
+      peak=Math.max(peak,++active);
+      if(drafts===4)release();
+      if(parallel)await allDrafts;
+      active--;
+    }
     return {model:author.model,output:{motives:[]},usage:{input_tokens:100,output_tokens:10}};
   };
   await proposeStudyBook(study.methodology,{},packets,parallel?bookWriter(db,study,agent,packets,"book_"):
     (key,request)=>agentStep({database:db,study,agent,key:"book_"+key,author,...request}));
+  clearTimeout(deadline);
+  assert.deepEqual([drafts,peak,rounds,joins],[4,parallel?4:1,parallel?1:4,1]);
   const elapsed=Math.round(performance.now()-start);
+  const projected=elapsed+rounds*75_000+joins*600_000;
   const stored=(await db.query("SELECT state,spent_micro_usd FROM signal_studies WHERE id=$1",[id])).rows[0];
   assert.equal(sent.size,5);
   assert.equal(Number(stored.spent_micro_usd),2250);
   for(const key of sent) assert.ok(stored.state.answers["book_"+key].output);
-  console.log("P7 sections",parallel?"after":"before",elapsed,sent.size);
-  if(parallel) assert.ok(elapsed<=720000);
+  console.log("P7 sections",parallel?"after":"before",JSON.stringify({elapsed,projected,peak,receipts:sent.size}));
+  if(parallel) assert.ok(projected<=720000);
 }
 
 test("P7 | a failed sibling is attributed to its own section and waits for the rest",async()=>{
@@ -171,14 +192,14 @@ test("P7 | interrupt a writer after a durable section and resume from its receip
   const start=(saved:string[])=>spawn(process.execPath,["--import","tsx","-e",script,JSON.stringify(saved)],
     {cwd:new URL("../../../",import.meta.url),stdio:["ignore","pipe","inherit"]});
   const child=start([]);
-  const [receipt]=await once(child.stdout!,"data");
+  const deadline=AbortSignal.timeout(30_000);
   const exit=once(child,"exit");
-  child.kill("SIGKILL");
+  const [receipt]=await once(child.stdout!,"data",{signal:deadline}).finally(()=>child.kill("SIGKILL"));
   assert.equal((await exit)[1],"SIGKILL");
   assert.equal(String(receipt).trim(),"read_a");
   const resumed=start(["read_a"]);
   let sent="";
   resumed.stdout!.on("data",chunk=>{sent+=chunk;});
-  assert.equal((await once(resumed,"exit"))[0],0);
+  assert.equal((await once(resumed,"exit",{signal:AbortSignal.timeout(30_000)}).finally(()=>resumed.kill("SIGKILL")))[0],0);
   assert.equal(sent.trim(),"read_b");
 });
