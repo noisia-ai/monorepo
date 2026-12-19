@@ -258,6 +258,7 @@ export function SignalV2BrandMonitoring({
   const coverageText = useMemo(() => coverageHelp && createTranslator({ locale, messages: coverageHelp }), [locale, coverageHelp]);
   const [data, setData] = useState(initialData);
   const navLabels = useTranslations("App.nav.brand");
+  const studyPages = useTranslations("StudyPages");
   const appShell = useContext(SignalAppShellContext);
   const appBrandSlug = brandRoute ?? appShell?.brandSlug ?? null;
   /** In the single app a client is told apart by the navigation the server built; outside it nothing changes. */
@@ -1548,7 +1549,8 @@ export function SignalV2BrandMonitoring({
         <UiSectionTitleProvider section={appBrandSlug ? appBrandSectionForModule(pendingModule ?? currentModule) : null}
           accessory={appShell?.clientPreview !== undefined && currentModule !== "study" ?
             <ListeningPreviewSwitch workspaceId={data.workspace.id} active={appShell.clientPreview} /> : null}>
-        {currentModule === "study" && (!nativeConsumers || topicsNarrativesData?.source === "workspace_imported" || initialModuleState === "failed") ? prepareStudy : null}
+        {/* An empty workspace draws Studies as a page of its own, with these actions beside its title. */}
+        {currentModule === "study" && !emptyWorkspace && (!nativeConsumers || topicsNarrativesData?.source === "workspace_imported" || initialModuleState === "failed") ? prepareStudy : null}
         {currentModule==="topics" && appBrandSlug && (!pendingModule || pendingModule === "topics") ? (
           <TopicDashboardPage brandName={brandName} calendar={calendar} key={data.workspace.id} workspaceId={data.workspace.id} timezone={data.workspace.timezone} mentionsPath={routes.mentions} />
         ) : initialModuleState === "failed" ? (
@@ -1598,9 +1600,9 @@ export function SignalV2BrandMonitoring({
             onApplyFilter={loadFilter} onRefresh={readNativeTopics} onOpenMentions={() => void navigateToModule("mentions")} />
         ) : emptyWorkspace && currentModule === "study" && appBrandSlug ? (
           // Studies has its own list and its own empty state: Monitoring's «no data yet» does not speak for it.
-          <UiPage title={t("finishedStudies.title")} subtitle={t("finishedStudies.help")}>
+          <UiPage title={t("finishedStudies.title")} actions={prepareStudy ?? undefined}>
             <SignalFinishedStudies key={data.workspace.id} workspaceId={data.workspace.id} base={appBrandPath(appBrandSlug,"deliverables")}
-              briefsHref={appBrandPath(appBrandSlug,"briefs")} timezone={data.workspace.timezone} team={teamView}/>
+              startLabel={prepareStudy ? studyPages("create") : undefined} timezone={data.workspace.timezone} team={teamView}/>
           </UiPage>
         ) : emptyWorkspace ? (
           <SignalV2EmptyWorkspace
@@ -2114,7 +2116,7 @@ export function SignalV2BrandMonitoring({
         )}
         {currentModule==="study" && appBrandSlug && !nativeConsumers && !emptyWorkspace ?
           <SignalFinishedStudies key={data.workspace.id} workspaceId={data.workspace.id} base={appBrandPath(appBrandSlug,"deliverables")}
-            briefsHref={appBrandPath(appBrandSlug,"briefs")} timezone={data.workspace.timezone} team={teamView}/> : null}
+            startLabel={prepareStudy ? studyPages("create") : undefined} timezone={data.workspace.timezone} team={teamView}/> : null}
         </UiSectionTitleProvider>
       </WorkspaceMain>
 
@@ -2178,9 +2180,10 @@ function SignalV2EmptyWorkspace({
 }) {
   const t = useTranslations("SignalV2");
   const contentKey = reason === "source_missing" ? "source" : reason === "empty_result" ? "empty" : "population";
-  const actionHref = reason === "population_unavailable" && manageTopicsHref
-    ? manageTopicsHref
-    : sourcesHref ?? `/go/brand/${workspaceSubjectId}`;
+  // The action is named after where it leads: without a topics page to open, «topics pending» leads to the sources.
+  const toTopics = reason === "population_unavailable" && manageTopicsHref;
+  const actionHref = toTopics ? manageTopicsHref : sourcesHref ?? `/go/brand/${workspaceSubjectId}`;
+  const actionKey = toTopics || reason !== "population_unavailable" ? contentKey : "empty";
   return (
     <div className="signal-v2-empty-workspace">
       <SignalV2ModuleHeader
@@ -2194,14 +2197,15 @@ function SignalV2EmptyWorkspace({
           <Database aria-hidden="true" size={22} weight="duotone" />
           <small>{t(`emptyWorkspace.${contentKey}.eyebrow`)}</small>
           <h2>{t(`emptyWorkspace.${contentKey}.title`)}</h2>
-          <p>{t(`emptyWorkspace.${contentKey}.body`)}</p>
+          {/* Who cannot act is told what is missing, and is not asked to do anything about it. */}
+          <p>{t(`emptyWorkspace.${contentKey}.${canManage ? "body" : "readerBody"}`)}</p>
           {canManage ? (
             <Link
               className="signal-v2-primary-link"
               href={actionHref}
               prefetch={false}
             >
-              {t(`emptyWorkspace.${contentKey}.action`)}
+              {t(`emptyWorkspace.${actionKey}.action`)}
               <ArrowRight aria-hidden="true" size={15} weight="bold" />
             </Link>
           ) : null}

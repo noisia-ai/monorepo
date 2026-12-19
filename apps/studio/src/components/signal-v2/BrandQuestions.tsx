@@ -38,7 +38,7 @@ export function BrandQuestions({ask,filters,team=false}:{ask:AskBrand;filters:Fi
     return ()=>clearTimeout(timer);
   },[revision]);
   // Asking is how a person enters this page, so the question is in sight: it does not wait behind a closed disclosure.
-  return <UiSheet id="ask-noisia" label={t("title")}><UiSection title={t("title")}>
+  return <UiSheet id="ask-noisia"><UiSection title={t("title")}>
     <Conversation team={team} initial={draft} key={revision+JSON.stringify(filters)} ask={ask} filters={filters}/>
   </UiSection></UiSheet>;
 }
@@ -66,7 +66,7 @@ function Conversation({ask,filters,initial,team}:{team:boolean;ask:AskBrand;filt
     }catch{set({...pending,result:{state:"unavailable"}});}
     finally{locked.current=false;}
   }
-  return <UiStack as="section" label={t("title")}>
+  return <UiStack>
     <UiMessage author="agent">{t("intro")}</UiMessage>
     {turn?<UiMessage author="person">{turn.question}</UiMessage>:null}
     {waiting?<UiStep state="working" title={t("reading")}/>:null}
