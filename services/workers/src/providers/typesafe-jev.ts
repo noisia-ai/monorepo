@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto';
 
 import type { JevRequestV1, JevResponseV1 } from '@noisia/query-engine/src/signal-mention-facets-jev-v1';
 export type { JevRequestV1, JevResponseV1 } from '@noisia/query-engine/src/signal-mention-facets-jev-v1';
-export type JevRawResponseV1 = { body: string; http_status: number; latency_ms: number };
+export type JevRawResponseV1 = { body: string; http_status: number; latency_ms: number; attempts?:number; throttled?:number };
 export type JevOutcomeV1 = 'definitely_not_sent' | 'outcome_unknown' | 'known_response_invalid';
 export class JevProviderErrorV1 extends Error {
   constructor(readonly code: string, readonly outcome: JevOutcomeV1,
-    readonly evidence: { response_digest?: string; usage?: JevResponseV1['usage']; http_status?: number } = {}) {
+    readonly evidence: { response_digest?: string; usage?: JevResponseV1['usage']; http_status?: number; attempts?:number; throttled?:number } = {}) {
     super(code); this.name = 'JevProviderErrorV1';
   }
 }
@@ -33,7 +33,7 @@ async function readBounded(response: Response): Promise<string> {
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 }
-export type JevProviderV1 = { readonly max_concurrency?: number; evaluate(request: JevRequestV1, options?: { signal?: AbortSignal }): Promise<JevRawResponseV1> };
+export type JevProviderV1 = { readonly max_concurrency?: number; evaluate(request: JevRequestV1, options?: { signal?: AbortSignal; beforeSend?:()=>Promise<void> }): Promise<JevRawResponseV1> };
 /** One attempt only. Callers persist submitting before invoking this client. Raw responses
  * are returned without JSON parsing so the shared ledger can persist them first. */
 export function createTypesafeJevClientV1(options: {
@@ -112,4 +112,41 @@ export function validateJevResponseV1(request: JevRequestV1, raw: JevRawResponse
     }
     return json as JevResponseV1;
   } catch { throw new JevProviderErrorV1('jev_response_invalid', 'known_response_invalid', { response_digest, usage, http_status: raw.http_status }); }
+}
+
+import type { JevAccountRateLimiter } from "./jev-account-rate-limit";
+import {createJevPacedClientV1,createJevTokenEstimatorV1} from "./jev-paced-client";
+
+/** Only retry explicit throttles. Ambiguous transports must be reconciled,
+ * and even a malformed 200 needs the original body for usage settlement. */
+export function createMassPacedProviderV1(api_key:string,limiter:JevAccountRateLimiter,maxTokens:number,transport=fetch):JevProviderV1 {
+  const history=createJevTokenEstimatorV1({max_tokens:maxTokens,initial_tokens_per_byte:1});
+  // The account already holds back 10%. After warmup use the highest
+  // observed ratio in the rolling window, rounded up, plus framing bytes.
+  // Keep the initial conservative reservation while learning.
+  let observations=0;
+  const estimator={
+    ratio:history.ratio,
+    learn(bytes:number,tokens:number){
+      history.learn(bytes,tokens);
+      if(bytes>0&&tokens>0)observations++;
+    },
+    estimate(bytes:number){
+      return observations<16 ? history.estimate(bytes) :
+        Math.min(maxTokens,Math.ceil(bytes*history.ratio())+2);
+    },
+  };
+  // Cooldown belongs to the account client, not to a single evaluation.
+  const client=createJevPacedClientV1({api_key,limiter,estimator,max_input_tokens_per_request:maxTokens,
+    max_attempts:1,max_throttles:4,retain_invalid_response:true,fetch:transport});
+  return { max_concurrency:64, async evaluate(request,options){
+    const result=await client.evaluate(request,options);
+    if(result.ok)return {body:result.raw_body,http_status:200,latency_ms:result.latency_ms,
+      attempts:result.attempts,throttled:result.throttled};
+    if(result.raw_body!==undefined)return {body:result.raw_body,http_status:200,latency_ms:0,
+      attempts:result.attempts,throttled:result.throttled};
+    const rejected=result.not_processed || result.http_status===429 || result.http_status===529;
+    throw new JevProviderErrorV1(result.code,rejected?"definitely_not_sent":"outcome_unknown",{
+      attempts:result.attempts,throttled:result.throttled,http_status:result.http_status});
+  }};
 }

@@ -13,6 +13,7 @@ concurrency:
 
 jobs:
   verify:
+    timeout-minutes: 25
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -313,7 +313,7 @@ export async function continueMassLabelingV1(args: {
  * walked the workspace's mentions in order and rescanned every item without a
  * call for each one, which grew with labeled x pending and passed the
  * statement limit on a map of 68 thousand roots. */
-export const massLabelingItemPageSqlV1 = `WITH scope AS MATERIALIZED (
+const itemPageSql = (size:200|1000) => `WITH scope AS MATERIALIZED (
     SELECT mass.map_id,mass.smoke_root_limit,map.map_digest
     FROM signal_mass_labeling_runs mass JOIN signal_mass_labeling_maps map ON map.id=mass.map_id
     WHERE mass.run_id=$1::uuid AND mass.workspace_id=$2::uuid
@@ -324,7 +324,7 @@ export const massLabelingItemPageSqlV1 = `WITH scope AS MATERIALIZED (
       AND ((SELECT smoke_root_limit FROM scope) IS NULL OR item.ordinal<=(SELECT smoke_root_limit FROM scope))
       AND NOT EXISTS(SELECT 1 FROM signal_mass_labeling_call_roots call WHERE call.run_id=$1::uuid AND call.root_id=item.root_id)
       AND NOT EXISTS(SELECT 1 FROM signal_mass_labeling_results result WHERE result.map_id=item.map_id AND result.root_id=item.root_id)
-    ORDER BY item.root_id LIMIT 200
+    ORDER BY item.root_id LIMIT ${size}
   )
   SELECT page.root_id,page.input_digest,page.text,NULL::text title,mention.platform,
     mention.content_type,NULL::text author,mention.published_at::text,mention.language,page.chunk_index,
@@ -333,6 +333,7 @@ export const massLabelingItemPageSqlV1 = `WITH scope AS MATERIALIZED (
   JOIN mentions mention ON mention.workspace_id=page.workspace_id AND mention.id=page.root_id
   ORDER BY page.root_id`;
 
+export const massLabelingItemPageSqlV1=itemPageSql(200);
 export function createMassLabelingStoreV1(options: Omit<Parameters<typeof createSignalLabelingStoreV1>[0], "adapter">) {
   return createSignalLabelingStoreV1<MassLabelingInputV1, MassLabelingResultV1>({...options, adapter: {
     kind: "mass_labeling", policy_action: "mass_labeling_jev", feature: "mass_labeling",
@@ -341,7 +342,7 @@ export function createMassLabelingStoreV1(options: Omit<Parameters<typeof create
     // Every call is answered while the page runs: the next page has nothing to wait for.
     page_rest_seconds: 0,
     inputs: async (client, run) => {
-      const rows=(await client.query<MassLabelingInputV1>(massLabelingItemPageSqlV1,[run.id,run.workspace_id])).rows;
+      const rows=(await client.query<MassLabelingInputV1>(options.storeJevPage ? itemPageSql(1000) : massLabelingItemPageSqlV1,[run.id,run.workspace_id])).rows;
       if(run.identity.params.request_version!=="mass-labeling-jev-v2"||!rows.length)return rows;
       const map=await mapCurrent(client,run.workspace_id,rows[0]!.map_id);
       const imported=(await client.query<{topic_key:string;localization:SignalTopicLocalizationV1}>(

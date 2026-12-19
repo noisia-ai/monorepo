@@ -21,7 +21,7 @@ import { loadMassLabelingConsumerEvidenceV1, loadSignalWorkspaceTopicsOverviewV1
 /** Exercises the normal native admission and unified transport over a real,
  * invented-data map supplied by the existing migrated PostgreSQL fixture. */
 export async function assertMassLabelingProductNativeV2(args: {
-  database: LabelingDatabaseV1; query: PoolClient["query"]; workspace_id: string; actor_user_id: string; map_id: string; concurrent_recovery?: boolean; foreign_actor_id?: string;
+  database: LabelingDatabaseV1; query: PoolClient["query"]; workspace_id: string; actor_user_id: string; map_id: string; crash?:boolean; concurrent_recovery?: boolean; foreign_actor_id?: string;
 }) {
   const interests = [{ key: "travel", name: "Travel", definition: "Travel and tourism", active: true },
     ...(args.concurrent_recovery ? [{ key: "equipment", name: "Equipment", definition: "Bicycle equipment and maintenance", active: true }] : [])];
@@ -71,6 +71,10 @@ export async function assertMassLabelingProductNativeV2(args: {
   assert.equal(recorded.identity.params.category, "bicycles");
   assert.equal(recorded.identity.params.interests.length, interests.length);
   await args.query("SET CONSTRAINTS ALL IMMEDIATE"); await args.query("SET CONSTRAINTS ALL DEFERRED");
+  if(args.crash){
+    const { assertJevCrash }=await import("./signal-jev-crash.fixture");
+    return assertJevCrash(args.database,admitted.run_id);
+  }
   const scopeBefore = (await args.query(`SELECT run.processing_admission_id,run.cap_micro_usd::text,run.budget_micro_usd::text,
     run.request_digest,run.membership_snapshot,mass.smoke_root_limit,to_jsonb(admission) admission
     FROM signal_labeling_runs run JOIN signal_mass_labeling_runs mass ON mass.run_id=run.id

@@ -29,15 +29,16 @@ import {persistSignalWorkspaceEngineArtifactV1,failSignalWorkspaceEngineV1,retry
 import {jevUsageV1} from "../../../services/workers/src/workers/signal-jev-labeling-page";
 import {validateJevResponseV1} from "../../../services/workers/src/providers/typesafe-jev";
 
-for(const authorization of ["rotation","scoped","scoped-scale","scoped-funding","product","product-recovery"] as const) test(`mass labeling seals full population, bills once, and serves probability pages with live tenant/rights fences (${authorization})`, {
+for(const authorization of ["rotation","scoped","scoped-scale","scoped-funding","product","product-recovery","product-kill"] as const) test(`mass labeling seals full population, bills once, and serves probability pages with live tenant/rights fences (${authorization})`, {
   skip: process.env.NOISIA_MFP_PG_CI !== "true", timeout: 600_000,
 }, async () => {
-  const localization=(authorization==="rotation"||authorization==="product"||authorization==="product-recovery")?{original_language:"pt-BR",
+  const crash=authorization==="product-kill";
+  const localization=(crash||authorization==="rotation"||authorization==="product"||authorization==="product-recovery")?{original_language:"pt-BR",
     original:{name:"Reparos de bicicletas",definition:"Experiências reparando bicicletas."},
     en:{name:"Bicycle repairs",definition:"Experiences repairing bicycles."},
     es:{name:"Reparaciones de bicicletas",definition:"Experiencias reparando bicicletas."}}:undefined;
   const scaledRecovery=authorization==="product-recovery";
-  const scopedMode=authorization!=="rotation"&&authorization!=="product"&&!scaledRecovery,rootCount=authorization==="scoped-funding"||scaledRecovery?1002:authorization==="scoped-scale"?200:3;
+  const scopedMode=!crash&&authorization!=="rotation"&&authorization!=="product"&&!scaledRecovery,rootCount=authorization==="scoped-funding"||scaledRecovery?1002:authorization==="scoped-scale"?200:3;
   const {openDatabase} = await import(new URL("../../../scripts/dev-corpus/guard.mjs", import.meta.url).href);
   const admin: Pool = await openDatabase();
   let isolated: Awaited<ReturnType<typeof createMassLabelingConcurrencyDatabaseV1>> | null = null;
@@ -45,7 +46,7 @@ for(const authorization of ["rotation","scoped","scoped-scale","scoped-funding",
   const flag = process.env.NOISIA_MASS_LABELING_ENABLED;
   process.env.NOISIA_MASS_LABELING_ENABLED = "true";
   try {
-    isolated=scaledRecovery||authorization==="product"?await createMassLabelingConcurrencyDatabaseV1(admin):null;
+    isolated=crash||scaledRecovery||authorization==="product"?await createMassLabelingConcurrencyDatabaseV1(admin):null;
     const pool:Pool=isolated?.pool??admin, raw = await pool.connect();
     releaseRaw=async()=>{await raw.query("ROLLBACK").catch(()=>undefined);raw.release();};
     await raw.query("BEGIN");
@@ -247,6 +248,13 @@ for(const authorization of ["rotation","scoped","scoped-scale","scoped-funding",
     await assert.rejects(createMassLabelingMapV1({...mapArgs,source_checkpoints:[]}),/mass_labeling_source_checkpoint_invalid/);
     const map = await createMassLabelingMapV1(mapArgs);
     await assertMassLabelingServingProjectionV1(scoped.query,access.workspace_id,map.map_id);
+    if(crash){
+      assert.equal(stack.length,0);
+      await raw.query("COMMIT");
+      await assertMassLabelingProductNativeV2({...access,database:pool,query:pool.query.bind(pool),
+        map_id:map.map_id,crash:true});
+      return;
+    }
     if(authorization==="product"||scaledRecovery){
       if(scaledRecovery){
         assert.equal(stack.length,0);
