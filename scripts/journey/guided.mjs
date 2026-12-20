@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
-import {claimSignalStudyV1, getSignalStudyV1, releaseSignalStudyV1, finishSignalStudyV1} from "../../infrastructure/db/signal-study.ts";
+import {supplementStudyBook} from "../../packages/query-engine/src/signal-study-book.ts";
+import {advanceSignalStudyV1,claimSignalStudyV1, getSignalStudyV1, releaseSignalStudyV1, finishSignalStudyV1} from "../../infrastructure/db/signal-study.ts";
 import {claimSignalListeningRunV1} from "../../infrastructure/db/signal-listening.ts";
 import {stepSignalStudyV1} from "../../services/workers/src/workers/signal-study-job.ts";
 import {processSignalListeningRunV1} from "../../services/workers/src/workers/signal-listening-job.ts";
@@ -121,11 +122,44 @@ export async function guided(db,team,base,engagement,run){
     assert.equal(payload.studies.find(s=>s.id===id).book.motives.length,2);
     assert.doesNotMatch(JSON.stringify(payload),/"(?:residual|estimate_basis|(?:cap|spent|estimated)_micro_usd)":/u);
   }
+  await visit(path,"Studies","07-review-notice");
+  const notice=team.main.getByRole("status").filter({hasText:"Your plan is ready for review"});
+  await notice.waitFor();
+  await snap("07-plan-alert");
+  await press(notice.getByRole("link",{name:"Review plan"}));
+  await team.ready(path+"/runs","Runs","07-review-link");
   await visit(path+"/runs","Runs","07-plan");
+  await team.main.getByRole("status").filter({hasText:"Your plan is ready for review"}).waitFor();
+  assert.doesNotMatch(await team.main.innerText(),/Working · plan ready/i);
   await button("Measure plan").waitFor();
   await snap("07-measure-estimate");
   const [accepted]=await Promise.all([page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/"+id)),press(button("Measure plan"))]);
   assert.equal(accepted.status(),200);
+  // A tiny corpus cannot form another residual cluster. Simulate only the
+  // suggestion, using the worker's real lease, comparison and handoff.
+  const lease=await claimSignalStudyV1(db,id);
+  assert.equal(lease.step,"plan_approved");
+  try{
+    const current=lease.state.agent_plan;
+    const suggestion={...current.motives[0],key:"window",name:"Delivery window",definition:"A parcel arrives during the selected window."};
+    const next=supplementStudyBook(current,lease.state.book_history,[suggestion]);
+    assert.deepEqual(next.proposed,["window"]);
+    await advanceSignalStudyV1(db,lease,"plan_ready",{agent_plan:next});
+  }finally{await releaseSignalStudyV1(db,lease);}
+  const secondPage=await visit(path+"/runs","Runs","07-second-review");
+  assert.match(await secondPage.text(),/New suggestions · Delivery window/);
+  await team.main.getByText("New suggestions · Delivery window",{exact:true}).waitFor();
+  const table=team.main.getByRole("table",{name:"Similarity"});
+  await table.waitFor();
+  assert.equal(await table.locator("tbody tr").count(),3);
+  assert.match(await table.innerText(),/Suggested · Delivery window/);
+  await snap("07-similarity");
+  await press(team.main.getByLabel("Motive",{exact:true}));
+  await press(page.getByRole("option",{name:"Suggested · Delivery window"}));
+  await press(button("Remove motive"));
+  assert.equal(await table.locator("tbody tr").count(),1);
+  const [second]=await Promise.all([page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/"+id)),press(button("Measure plan"))]);
+  assert.equal(second.status(),200);
   const result=await drain(db,id,"published");
   assert.equal(result.status,"completed");
   assert.equal(result.output.cut.corpus_mentions,40);
@@ -136,5 +170,21 @@ export async function guided(db,team,base,engagement,run){
   assert.ok(result.spent_micro_usd>0 && result.spent_micro_usd<=result.cap_micro_usd);
 
   await visit(path+"/runs","Runs","07-finished");
+  const manage=await visit(path+"/manage","Prepare & publish","07-prepare-direct");
+  assert.ok((await manage.text()).includes("/online?study="+id));
+  const link=team.main.locator('a[href$="/online?study='+id+'"]');
+  await link.waitFor();
+  assert.match(await link.innerText(),/Ready to write/);
+  await visit(path,"Studies","07-unpublished");
+  const row=team.main.locator('a[href$="/studies/'+id+'"]');
+  await row.waitFor();
+  assert.match(await row.innerText(),/Ready to write/);
+  assert.doesNotMatch(await row.innerText(),/Published/);
+  await press(row);
+  await page.waitForURL(u=>u.pathname===path+"/"+id);
+  await press(team.main.getByRole("link",{name:"Prepare & publish",exact:true}));
+  await page.waitForURL(u=>u.pathname===path+"/online" && u.searchParams.get("study")===id);
+  await team.main.getByText(/There is not enough verified evidence for two chapters/).waitFor();
+  await snap("07-open-finished");
   return result;
 }

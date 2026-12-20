@@ -12,16 +12,15 @@ import { UiButton } from "../ui/UiButton";
 
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { studyBriefChoiceV1, studyCanDiscardV1, studyContinueKindV1, studyControlBodyV1, studyCreateInputSchemaV1, studyCreatedLabelV1, studyFormCategoryFromV1, studyFormFromBriefV1, studyNamesFromTextV1, studyPeriodFromDaysV1, studyNeedsNewOneV1, type StudyContinueKindV1, type StudyQuoteV1, studyStepKeyV1 } from "@/lib/data-os/signal-study-api";
+import { studyBriefChoiceV1, studyCanDiscardV1, studyContinueKindV1, studyControlBodyV1, studyCreateInputSchemaV1, studyCreatedLabelV1, studyFormCategoryFromV1, studyFormFromBriefV1, studyNamesFromTextV1, studyPeriodFromDaysV1, studyNeedsNewOneV1, type StudyContinueKindV1, studyStepKeyV1 } from "@/lib/data-os/signal-study-api";
 import { signalStudyStopReasonV1 } from "@/lib/data-os/signal-listening-stop-reason";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
 import { signalPlatformNameV1, signalPublishedDayV1 } from "../signal-v2/signal-display-text";
 
 type Wording = { name: string; definition: string };
-type StudyRow = { book?:import("@noisia/query-engine").StudyBook;estimate_basis?:{mentions:number;price:number;residual?:number}; id: string; name: string; status: "queued" | "running" | "completed" | "failed" | "canceled"; step: string; spent_micro_usd: number;
-  cap_micro_usd: number; created_at: string; error_code: string | null; methodology_key: string; output: StudyOutput | null;
+type StudyRow = { book?:import("@noisia/query-engine").StudyBook|null; id: string; name: string; status: "queued" | "running" | "completed" | "failed" | "canceled"; step: string; created_at: string; error_code: string | null; output?: StudyOutput | null;
   /** Said by the server: whether the study can go on and why, whether it can be canceled, and what its first pass should cost. */
-  can_continue?: StudyContinueKindV1 | null; can_cancel?: boolean; can_discard?: boolean; quote?: StudyQuoteV1 | null };
+  can_continue?: StudyContinueKindV1 | null; can_cancel?: boolean; can_discard?: boolean };
 type StudyOutput = { priorities?:Array<{key:string;score:number}>;status: string; cut: { mentions: number; corpus_mentions: number };
   directed: { mentions: number; about_the_subject: number; with_a_motive: number; without_a_motive: number };
   layer_stability: { kappa: number | null } | null;
@@ -87,13 +86,14 @@ function StudyControl({
   );
 }
 export function Studies({
-  mode="all",onCreated,present=content=>content,
+  mode="all",initial,onCreated,present=content=>content,
   brandId,
   workspaceId,
   timezone = "UTC",
   onAccessDenied,
   onPromoted,
 }: {
+  initial?:List;
   mode?:"all"|"runs"|"create";onCreated?:()=>void;
   /** The dialog may unmount. Form data and the original submission stay with this workspace. */
   present?:(content:React.ReactElement|null)=>React.ReactElement|null;
@@ -148,7 +148,10 @@ export function Studies({
       .catch(() => undefined);
     return () => { live = false; };
   }, [brandId]);
-  const list = resource.data?.workspace_id === workspaceId ? resource.data : null;
+  const loaded=resource.data??(resource.error?null:initial);
+  const list = loaded?.workspace_id === workspaceId ? loaded : null;
+  const pages=useTranslations("StudyPages");
+  const reviewing=(row:StudyRow)=>row.status==="running" && row.step==="plan_ready";
   const guided = Boolean(list?.guidedEnabled && guidedChoice);
   const chosenBrief = briefs.find(item => item.id === brief) ?? null;
   // Choosing a brief fills what the brief already says. It reads the revision the study will start from, and it never
@@ -233,6 +236,8 @@ export function Studies({
         >
           <UiStack>
             {mode!=="create"&&<>
+            {list.guidedEnabled && list.can_run && list.studies.some(reviewing) &&
+              <UiNotice tone="success">{pages("reviewPlan")}</UiNotice>}
             {list.guidedEnabled && list.can_run && list.studies.map(study=>study.book ?
               <StudyPlan key={study.id+":"+study.book.revision} book={study.book} name={study.name}
                 endpoint={endpoint+"/"+study.id} onDone={()=>void resource.read()} onDenied={onAccessDenied}/> : null)}
@@ -244,8 +249,8 @@ export function Studies({
                 rows={list.studies.map(study=>({key:study.id,cells:[
                   study.name,
                   <>
-                        {t(studyStatusKeyV1(study))}
-                        {study.status === "running" ? ` · ${t(studyStepKeyV1(study))}` : ""}
+                        {reviewing(study)?pages("reviewPlan"):t(studyStatusKeyV1(study))}
+                        {study.status === "running" && !reviewing(study) ? ` · ${t(studyStepKeyV1(study))}` : ""}
                         {studyContinueKindV1(study) && list.can_run ? (
                           <>{" "}<StudyControl action="continue" kind={studyContinueKindV1(study)!} endpoint={`${endpoint}/${study.id}`}
               onAccessDenied={onAccessDenied} onDone={() => void resource.read()} /></>

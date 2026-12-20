@@ -5636,6 +5636,10 @@
   },
   "StudyStance": {"label": "How people talk about the subject", "kind": {"consumption": "It is consumed: something people buy, use or choose", "position": "People take a position: a matter they support or oppose"}, "note": {"unset": "Nobody has set it: it is read as something people consume.", "agent": "The agent proposed it when it read the brief.", "human": "A person set it."}, "help": "Studies will use it to ask about pulls and brakes; what was already counted does not change. It is saved when chosen.", "error": "It could not be saved. Try again."},
   "StudyPages": {
+    "ready": "Ready to write",
+    "reviewPlan": "Your plan is ready for review",
+    "review": "Review plan",
+    "registry": "Strategic reports",
     "team": "Team only", "classification": "Current classification for the brand",
     "noDrafts": "No drafts",
     "back": "Back to studies",
@@ -5651,6 +5655,10 @@
     "priorityHint": "Priority out of 100 combines weight, how specific the motive is to the brand and how much can change. Adjust the selection below.",
     "selectPriority": "Select suggested motives",
     "plan": {
+      "additions": "New suggestions · {names}",
+      "similarity": "Similarity",
+      "similarityHint": "Shared words in the saved definitions. Save your changes to update the comparison.",
+      "compare": "Compare with",
       "proposed": "Suggested · {name}",
       "method": "Method",
       "classic": "Automatic",
@@ -6962,6 +6970,7 @@
     "configuration": "Writing is unavailable. Check the recipe settings.",
     "changed": "This revision changed. Reopen the study to see the latest version.",
     "invalid": "The draft did not meet the study requirements. Nothing was published.",
+    "filesAfterPublication": "PDF and editable PPTX files become available when you publish this edition.",
     "editionLanguage": "Edition language",
     "retryWriting": "Retry",
     "rejection": {

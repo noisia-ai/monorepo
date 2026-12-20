@@ -1,5 +1,6 @@
 import {after} from "next/server";
 import {pool} from "@/lib/db";
+import {availableStudies} from "@noisia/db/study-revisions";
 import {readyStudy} from "@noisia/db/agent-platform";
 import {clientPause} from "@noisia/db/study-agent";
 import {revalidatePath} from "next/cache";
@@ -22,10 +23,22 @@ async function scope(slug:string){
     actor:session.appUser.id,team:navigation.audience==="team" && canApproveAnalysis(session.appUser.primaryRole)}};
 }
 
-export default async function Page({params}:{params:Promise<{slug:string}>}){
+export default async function Page({params,searchParams}:{params:Promise<{slug:string}>;searchParams:Promise<{study?:string|string[];prepare?:string}>}){
   const {slug}=await params;
   const {s}=await scope(slug);
   const {team}=s;
+  const {study,prepare}=await searchParams;
+  let initialStudy:string|undefined;
+  let catalog=false;
+  if(team && study!==undefined){
+    if(typeof study!=="string" || !command.safeParse({op:"select",study}).success)notFound();
+    initialStudy=study;
+  }else if(team && prepare==="1"){
+    // Never pick the newest of several alternatives on the editor's behalf.
+    const options=await availableStudies(pool,s);
+    if(options.length===1 && !options[0]!.published)initialStudy=options[0]!.id;
+    catalog=options.length>1;
+  }
   const access=await studyChatEnabled(s) ? studyAccess(team) : undefined;
   const recipient=access?.release;
   const pause=recipient ? await clientPause(pool,s).catch(()=>null) : null;
@@ -62,5 +75,5 @@ export default async function Page({params}:{params:Promise<{slug:string}>}){
       return view;
     }catch(error){return reportStudyFailure(error,input.data.op,actor.team);}
   }
-  return <OnlineStudy ready={team && access?.ask?ready:undefined} release={pause?release:undefined} key={slug} team={team} act={act} ask={access?.ask?ask:undefined}/>;
+  return <OnlineStudy catalog={catalog} initialStudy={initialStudy} ready={team && access?.ask?ready:undefined} release={pause?release:undefined} key={slug+":"+(catalog?"catalog":initialStudy)} team={team} act={act} ask={access?.ask?ask:undefined}/>;
 }

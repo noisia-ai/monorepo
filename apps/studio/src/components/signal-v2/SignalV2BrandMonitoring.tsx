@@ -1397,7 +1397,7 @@ export function SignalV2BrandMonitoring({
   const prepareStudy = appBrandSlug && appShell?.navigation.audience === "team" && teamView ? (
     <StudyActions base={appBrandPath(appBrandSlug,"deliverables")} workspaceId={data.workspace.id}
       brandId={workspaceSubjectId} timezone={data.workspace.timezone}
-      manage={appBrandPath(appBrandSlug,"deliverables-manage")} manageLabel={navLabels("deliverables-manage")}/>
+      manage={appBrandPath(appBrandSlug,"deliverables")+"/online?prepare=1"} manageLabel={navLabels("deliverables-manage")}/>
   ) : null;
   const navigateAppBrandSection = (key: AppBrandSectionKey) => {
     if (emptyWorkspace || activeModule === "study" || activeStudy) return undefined;
