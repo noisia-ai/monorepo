@@ -1,11 +1,17 @@
 import test from "node:test";
+import { existsSync } from "node:fs";
 import assert from "node:assert/strict";
 import { chromium, webkit } from "playwright";
 import { gallery, settled } from "./stories.mjs";
 
 const engines = process.env.STUDIO_BROWSER ? [process.env.STUDIO_BROWSER] : ["chromium", "webkit"];
 for (const engine of engines) test(engine + " 30 story snaps at 390", async t => {
-  const browser = await (engine === "webkit" ? webkit : chromium).launch();
+  // On GPU-less Linux, drawing the first SVG via emulated GL stalls WebKit.
+  // Use Skia's native CPU backend there, preserving the same frames and budgets.
+  const cpu = engine === "webkit" && process.platform === "linux" && !existsSync("/dev/dri");
+  const browser = await (engine === "webkit" ? webkit : chromium).launch(cpu ? {
+    env: { ...process.env, WEBKIT_SKIA_ENABLE_CPU_RENDERING: "1" },
+  } : {});
   try {
     const page = await gallery(t, browser);
     await settled(page, 0);
@@ -89,7 +95,7 @@ for (const engine of engines) test(engine + " 30 story snaps at 390", async t =>
     const { frames, maxLive, violations } = await page.evaluate(() => window.stats);
     const slow = frames.filter(ms => ms > 34).length;
     const maximum = Math.max(...frames);
-    console.log(JSON.stringify({ engine, count, down, frames: frames.length, slow, maximum, maxLive, baseline, final }));
+    console.log(JSON.stringify({ engine, cpu, count, down, frames: frames.length, slow, maximum, maxLive, baseline, final }));
     assert.equal(count, 30);
     assert.equal(down, 20);
     assert.deepEqual(violations, []);
