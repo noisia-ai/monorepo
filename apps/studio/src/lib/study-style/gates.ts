@@ -8,10 +8,15 @@ type Input = Parameters<Gate>[0] & {
   exports?: Surface[];
   approvals?: Partial<Record<(typeof approvalSteps)[number], boolean>>;
 };
-type Binding = { rules: Rule[]; hit?: (ids: string[]) => void };
+type Binding = { rules: Rule[]; hit?: (ids: string[]) => void; checked?: (doc: Input["document"]) => void };
 const themeRules = new WeakMap<object, Binding>();
-export function bindRules<T extends object>(theme: T, rules: Rule[], hit?: Binding["hit"]) {
-  themeRules.set(theme, { rules, hit });
+export function bindRules<T extends object>(
+  theme: T,
+  rules: Rule[],
+  hit?: Binding["hit"],
+  checked?: Binding["checked"],
+) {
+  themeRules.set(theme, { rules, hit, checked });
   return theme;
 }
 function strings(value: unknown, fields?: RegExp): string[] {
@@ -124,10 +129,12 @@ export function gatesFor(rules: readonly Rule[]): Gate[] {
 // Gate inputs are synchronous. Keep private rules off the public JSON and never use a process-wide current study.
 export const ruleGates: Gate[] = [
   (input: Input) => {
-    const binding = input.resolved && themeRules.get(input.resolved.theme);
+    const binding =
+      (input.rules && themeRules.get(input.rules)) ?? (input.resolved && themeRules.get(input.resolved.theme));
     if (!binding && !input.rules) throw Error("study_rules_required");
     const results = gatesFor(input.rules ?? binding!.rules).flatMap((gate) => gate(input));
     if (results.length) binding?.hit?.([...new Set(results.map((r) => r.id.slice(6)))]);
+    else binding?.checked?.(input.document);
     return results;
   },
 ];

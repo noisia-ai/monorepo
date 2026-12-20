@@ -98,3 +98,22 @@ export async function contactSheet(files: Buffer[]) {
     ),
   );
 }
+
+// The sealed page accepts raster data only. Keep the approved SVG in storage
+// and rasterize in an offline image context, never as executable markup.
+export async function sealedAsset(source: string) {
+  if (!source.startsWith("data:image/svg+xml;base64,")) return source;
+  return offline((page) =>
+    page.evaluate(async (src) => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      const factor = Math.min(1920 / image.naturalWidth, 1080 / image.naturalHeight);
+      canvas.width = Math.max(1, Math.round(image.naturalWidth * factor));
+      canvas.height = Math.max(1, Math.round(image.naturalHeight * factor));
+      canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/png");
+    }, source),
+  );
+}

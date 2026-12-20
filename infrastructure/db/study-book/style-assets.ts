@@ -102,6 +102,11 @@ export async function proposeRule(db: PoolClient, s: StyleScope, rule: unknown, 
     [s.studyId, JSON.stringify(rule), s.actorId, JSON.stringify(corrections)],
   );
 }
+// Both the pinned edition and the study agent publish into the same workspace.
+const publishedStudy = `EXISTS(SELECT FROM study_example_publications p
+    LEFT JOIN study_revisions r ON r.id=p.revision_id
+    LEFT JOIN study_spec_revisions spec ON spec.id=p.spec_revision_id AND spec.workspace_id=p.workspace_id
+    WHERE p.workspace_id=st.workspace_id AND coalesce(r.study_id,spec.study_id)=st.id AND p.withdrawn_at IS NULL)`;
 export async function recentScenes(db: PoolClient, s: StyleScope, industry: string, market: string) {
   // Never give a provider another brand's prompts or images. Compare categorical attributes only.
   return (
@@ -111,8 +116,7 @@ export async function recentScenes(db: PoolClient, s: StyleScope, industry: stri
     FROM study_style_assets a JOIN signal_studies st ON st.id=a.study_id JOIN signal_workspaces w ON w.id=st.workspace_id
     WHERE a.kind='photo' AND a.study_id<>$4 AND a.created_at >= now()-interval '90 days'
       AND ((w.brand_id=$1 AND w.organization_id=$5) OR (a.metadata->>'industry'=$2 AND a.metadata->>'market'=$3))
-      AND EXISTS(SELECT FROM study_example_publications p
-      JOIN study_revisions r ON r.id=p.revision_id WHERE r.study_id=a.study_id AND p.withdrawn_at IS NULL)
+      AND ${publishedStudy}
     ORDER BY a.created_at DESC,a.key LIMIT 30`,
       [s.brandId, industry, market, s.studyId, s.organizationId],
     )
@@ -161,9 +165,7 @@ export async function comparisonPhotos(db: PoolClient, s: StyleScope, scene: str
       `SELECT DISTINCT ON (a.study_id,a.metadata->>'scene') a.file
     FROM study_style_assets a JOIN signal_studies st ON st.id=a.study_id JOIN signal_workspaces w ON w.id=st.workspace_id
     WHERE w.organization_id=$1 AND w.brand_id=$2 AND a.kind='photo'
-      AND ((a.study_id=$3 AND a.metadata->>'scene'<>$4) OR EXISTS (
-        SELECT FROM study_example_publications p JOIN study_revisions r ON r.id=p.revision_id
-        WHERE r.study_id=st.id AND p.withdrawn_at IS NULL))
+      AND ((a.study_id=$3 AND a.metadata->>'scene'<>$4) OR ${publishedStudy})
     ORDER BY a.study_id,a.metadata->>'scene',a.created_at DESC LIMIT 29`,
       [s.organizationId, s.brandId, s.studyId, scene],
     )

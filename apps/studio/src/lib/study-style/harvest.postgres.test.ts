@@ -1,0 +1,230 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import pg from "pg";
+import { syntheticDocument, syntheticResolvedPage } from "../study-spec/fixtures";
+import { act, loadScreen } from "./settings";
+import { harvest } from "./harvest";
+import { styleRuntime } from "./index";
+import { changeLayer } from "./layers";
+
+const port = Number(process.env.NOISIA_STYLE_THROWAWAY_PORT);
+const sql = (name: string) =>
+  readFileSync(new URL("../../../../../infrastructure/db/migrations/" + name + ".sql", import.meta.url), "utf8");
+
+test(
+  "real publication boundary, scoped corrections, decisions, hits and quarterly review",
+  { skip: !port },
+  async () => {
+    const db = new pg.Pool({ host: "127.0.0.1", port, user: "postgres", database: "style_throwaway", ssl: false });
+    const conn = await db.connect();
+    const pool = {
+      connect: async () => ({
+        query: (q: string, args: unknown[]) =>
+          conn.query(
+            (
+              {
+                BEGIN: "SAVEPOINT nested",
+                COMMIT: "RELEASE SAVEPOINT nested",
+                ROLLBACK: "ROLLBACK TO SAVEPOINT nested",
+              } as Record<string, string>
+            )[q] ?? q,
+            args,
+          ),
+        release: () => {},
+      }),
+    } as unknown as pg.Pool;
+    const actorId = randomUUID(),
+      brandId = randomUUID(),
+      organizationId = randomUUID(),
+      studyId = randomUUID(),
+      workspaceId = randomUUID();
+    const brand = { actorId, organizationId, brandId },
+      scope = { ...brand, studyId, workspaceId };
+    const other = { ...brand, brandId: randomUUID() },
+      analyst = { ...brand, actorId: randomUUID() };
+    try {
+      await conn.query(`BEGIN;
+      CREATE SCHEMA style_review; SET LOCAL search_path=style_review,pg_catalog;
+      CREATE TABLE users(id uuid PRIMARY KEY,primary_role text,user_type text DEFAULT 'noisia_internal',status text DEFAULT 'active',organization_id uuid);
+      CREATE TABLE organizations(id uuid PRIMARY KEY,status text DEFAULT 'active',display_name text,legal_name text);
+      CREATE TABLE brands(id uuid PRIMARY KEY,organization_id uuid,name text,status text DEFAULT 'active');
+      CREATE TABLE user_brand_access(id uuid,brand_id uuid,user_id uuid,revoked_at timestamptz,access_level text);
+      CREATE TABLE signal_workspaces(id uuid PRIMARY KEY,organization_id uuid,brand_id uuid,status text DEFAULT 'active');
+      CREATE TABLE signal_studies(id uuid PRIMARY KEY,workspace_id uuid,name text);
+      CREATE TABLE study_theme_layers(organization_id uuid,brand_id uuid,revision int,settings jsonb);
+      CREATE TABLE study_spec_revisions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),workspace_id uuid,study_id uuid,
+        revision int,document jsonb,UNIQUE(workspace_id,study_id,revision));
+      CREATE TABLE study_example_publications(workspace_id uuid,brand_id uuid,organization_id uuid,published_by uuid,
+        spec_revision_id uuid,published_at timestamptz DEFAULT clock_timestamp(),withdrawn_at timestamptz);`);
+      const units = sql("0390_study_agent_units");
+      await conn.query(
+        units.slice(units.indexOf("CREATE TABLE study_corrections"), units.indexOf("CREATE TABLE study_agent_reviews")),
+      );
+      await conn.query(sql("0391_study_style_layers"));
+      await conn.query(sql("0392_study_rule_proposals"));
+      await conn.query("INSERT INTO users VALUES($1,'noisia_admin'),($2,'analyst')", [actorId, analyst.actorId]);
+      await conn.query("INSERT INTO organizations(id,legal_name) VALUES($1,'Agencia Sintética')", [organizationId]);
+      await conn.query("INSERT INTO brands VALUES($1,$2,'Marca Sintética'),($3,$2,'Marca Sintética')", [
+        brandId,
+        organizationId,
+        other.brandId,
+      ]);
+      await conn.query("INSERT INTO signal_workspaces VALUES($1,$2,$3)", [workspaceId, organizationId, brandId]);
+      await conn.query("INSERT INTO signal_studies VALUES($1,$2,'Estudio')", [studyId, workspaceId]);
+      await conn.query(
+        "INSERT INTO study_spec_revisions(workspace_id,study_id,revision,document) VALUES($1,$2,1,$3),($1,$2,2,$3)",
+        [workspaceId, studyId, JSON.stringify(syntheticDocument)],
+      );
+      await conn.query(
+        `INSERT INTO study_corrections(workspace_id,study_id,actor_id,turn_key,revision,slide,reason,scope)
+       VALUES($1,$2,$3,'a',1,'s01','Máximo de 10 láminas','desde_ahora'),
+        ($1,$2,$3,'b',1,'s02','MÁXIMO  DE 10 LÁMINAS.','desde_ahora'),
+        ($1,$2,$3,'c',1,'s02','Aclarar el título','este_estudio'),
+        ($1,$2,$3,'d',2,'s01','Edición posterior','desde_ahora')`,
+        [workspaceId, studyId, actorId],
+      );
+      const later: (() => Promise<void>)[] = [];
+      const api = styleRuntime(
+        async () => pool,
+        (work) => later.push(work),
+      );
+      const gate = async () => {
+        const rules = await api.studyRules(scope);
+        const input = {
+          document: syntheticDocument,
+          role: "team" as const,
+          rules,
+          resolved: structuredClone(syntheticResolvedPage),
+        };
+        return api.ruleGates[0]!(input);
+      };
+      const global = { actorId };
+      const pending = async () => (await loadScreen(pool, global)).review;
+      const run = async () => {
+        for (const job of later.splice(0)) await job();
+      };
+      await changeLayer(pool, global, "noisia", 1, { rules: [] }, "Start with no checks");
+      assert.deepEqual(await gate(), []);
+      await run();
+      assert.equal((await pending()).length, 0);
+      assert.deepEqual(await gate(), []);
+      assert.equal(later.length, 1);
+      await conn.query(
+        `INSERT INTO study_example_publications SELECT workspace_id,$1,$2,$3,id FROM study_spec_revisions WHERE revision=1`,
+        [brandId, organizationId, actorId],
+      );
+      await conn.query(
+        `INSERT INTO study_corrections(workspace_id,study_id,actor_id,turn_key,revision,slide,reason,scope)
+       VALUES($1,$2,$3,'late',1,'s01','Anotación posterior','desde_ahora')`,
+        [workspaceId, studyId, actorId],
+      );
+      await harvest(pool, scope, {
+        ...syntheticDocument,
+        edition: { ...syntheticDocument.edition, language: "en-US" },
+      });
+      await harvest(pool, { ...scope, actorId: analyst.actorId }, syntheticDocument);
+      assert.equal((await pending()).length, 0);
+      await run();
+      await harvest(pool, scope, syntheticDocument);
+      const items = await pending();
+      assert.equal(items.length, 2);
+      const mark = items.find((r) => !r.studyOnly)!,
+        local = items.find((r) => r.studyOnly)!;
+      assert.equal(mark.count, 2);
+      assert.equal((await loadScreen(pool, brand)).review.length, 2);
+      assert.equal((await loadScreen(pool, analyst)).review.length, 0);
+      assert.equal((await loadScreen(pool, other)).review.length, 0);
+      const approve = {
+        layer: "marca",
+        text: "Máximo de 9 láminas",
+        example: "Cierre en la novena lámina",
+        check: { kind: "limit", gate: "max_laminas", params: { max: 9 } },
+      };
+      const command = { action: "review", id: mark.id, approve };
+      assert.equal((await act(pool, analyst, "es-MX", command)).error, "study_forbidden");
+      assert.equal((await act(pool, other, "es-MX", command)).error, "theme_changed");
+      assert.equal((await act(pool, brand, "es-MX", { ...command, id: local.id })).error, "study_forbidden");
+      assert.equal(
+        (await act(pool, brand, "es-MX", { ...command, approve: { ...approve, layer: "noisia" } })).error,
+        "study_forbidden",
+      );
+      await changeLayer(pool, global, "noisia", 2, { locks: ["rules"] }, "Locked");
+      assert.equal((await act(pool, global, "es-MX", command)).error, "locked");
+      assert.equal((await pending()).length, 2);
+      await changeLayer(pool, global, "noisia", 3, { locks: [] }, "Unlocked");
+      assert.ok((await act(pool, global, "es-MX", command)).screen);
+      assert.equal((await act(pool, global, "es-MX", command)).error, "theme_changed");
+      assert.ok((await act(pool, brand, "es-MX", { action: "review", id: local.id, approve: null })).screen);
+      assert.deepEqual(
+        (
+          await conn.query("SELECT status FROM study_rule_proposals WHERE decided_by=$1 ORDER BY status", [actorId])
+        ).rows.map((r) => r.status),
+        ["descartada", "editada"],
+      );
+      await harvest(pool, scope, syntheticDocument);
+      assert.equal((await pending()).length, 0);
+      assert.equal((await gate())[0]?.id, "regla:" + mark.rule.id);
+      await conn.query("UPDATE study_style_layers SET created_at=now()-interval '91 days' WHERE scope='brand'");
+      await changeLayer(pool, brand, "marca", 1, { tokens: { firma: "Marca Sintética" } }, "Signature only");
+      assert.equal((await loadScreen(pool, global)).quarter?.inactive.length, 1);
+      await run();
+      assert.equal((await loadScreen(pool, global)).quarter?.inactive.length, 0);
+      assert.ok((await loadScreen(pool, brand)).active[1]?.hits[mark.rule.id]);
+      await conn.query(
+        "UPDATE study_example_publications SET withdrawn_at=clock_timestamp(),published_at=clock_timestamp()",
+      );
+      await harvest(pool, scope, syntheticDocument);
+      assert.equal((await pending()).length, 0);
+      await conn.query("UPDATE study_example_publications SET withdrawn_at=NULL");
+      await harvest(pool, scope, syntheticDocument);
+      const [last] = await pending();
+      assert.ok(last);
+      const { text, layer, check, example } = last.rule;
+      assert.ok(
+        (await act(pool, global, "es-MX", { action: "review", id: last.id, approve: { text, layer, check, example } }))
+          .screen,
+      );
+      assert.equal(
+        (await conn.query("SELECT status FROM study_rule_proposals WHERE id=$1", [last.id])).rows[0].status,
+        "aprobada",
+      );
+      // The agent can also submit a suggestion directly. It cannot attach
+      // fabricated provenance, choose an actor, or bypass approval.
+      const tool = api.styleTools["reglas.proponer"]!;
+      const proposal = {
+        id: "advice",
+        text: "Cierra con una frase.",
+        status: "aprobada",
+        layer: "estudio",
+        check: { kind: "prompt" },
+      };
+      await assert.rejects(tool({ reglas: [proposal], corrections: [local.id] }, scope));
+      await tool({ reglas: [proposal] }, scope);
+      const [manual] = await pending();
+      assert.equal(manual!.rule.status, "propuesta");
+      assert.equal(manual!.count, 0);
+      assert.ok(
+        (
+          await act(pool, brand, "es-MX", {
+            action: "review",
+            id: manual!.id,
+            approve: {
+              layer: "estudio",
+              text: proposal.text,
+              check: proposal.check,
+              example: "",
+            },
+          })
+        ).screen,
+      );
+      assert.ok((await api.studyRules(scope)).some((rule) => rule.id === "advice" && rule.status === "aprobada"));
+      assert.ok(!(await api.studyRules(brand)).some((rule) => rule.id === "advice"));
+    } finally {
+      await conn.query("ROLLBACK");
+      conn.release();
+      await db.end();
+    }
+  },
+);

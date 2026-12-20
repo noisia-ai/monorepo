@@ -9,6 +9,10 @@ import {
 } from "@noisia/db/study-book/style-assets";
 import { billing, pausedWork, readPause } from "@noisia/db/study-book/style-usage";
 import { assetIdSchema } from "../study-spec/ref";
+import { proposals, quarterlyLayers } from "@noisia/db/study-book/style-harvest";
+import { quarterlyReview, reviewCommand, reviewProposal } from "./harvest";
+import { checkedRule } from "./rules";
+import { previewSlides, sealedTheme } from "./preview";
 import { suggestStyle } from "./config-agent";
 import {
   DescendantContrast,
@@ -77,11 +81,23 @@ export async function loadScreen(pool: Store, scope: StyleScope) {
           change: changes.parse(JSON.parse(c.file.toString())),
         }))
       : [];
-    return { admin, active, logos, marks, pending, pauses: await pausedWork(db, scope) };
+    const review = admin
+      ? (await proposals(db, scope)).map(({ id, study, brand, count, rule, study_only }) => ({
+          id,
+          study,
+          brand,
+          count,
+          rule: checkedRule.parse(rule),
+          studyOnly: study_only,
+        }))
+      : [];
+    const quarter = admin && !scope.brandId ? quarterlyReview(await quarterlyLayers(db)) : null;
+    return { admin, active, logos, marks, pending, review, quarter, pauses: await pausedWork(db, scope) };
   });
 }
 export type Screen = Awaited<ReturnType<typeof loadScreen>>;
 const command = z.discriminatedUnion("action", [
+  reviewCommand,
   z.object({ action: z.literal("continue"), id: z.string().uuid() }).strict(),
   z.object({ action: z.literal("logo"), key: assetIdSchema }).strict(),
   z.object({ action: z.literal("confirm"), key: assetIdSchema }).strict(),
@@ -127,7 +143,8 @@ export async function act(pool: Store, scope: StyleScope, locale: string, raw: u
     }
     const args = input.action === "continue" ? command.parse({ ...resume?.pending, action: "suggest" }) : input;
     if (args.action === "continue") throw Error("invalid");
-    if (args.action === "logo" || args.action === "confirm") {
+    if (args.action === "review") await reviewProposal(pool, scope, args);
+    else if (args.action === "logo" || args.action === "confirm") {
       if (!scope.brandId) throw Error("study_forbidden");
       if (args.action === "logo") await styleTransaction(pool, scope, (db) => approveLogo(db, scope, args.key));
       else {
@@ -166,7 +183,12 @@ export async function act(pool: Store, scope: StyleScope, locale: string, raw: u
           locale,
         );
         if (!admin && (proposal.cambios.rules || proposal.cambios.locks)) throw Error("study_forbidden");
-        return { proposal, pauses: await styleTransaction(pool, scope, (db) => pausedWork(db, scope)) };
+        const theme = await sealedTheme(pool, scope, proposal.preview.theme);
+        const slides = await previewSlides(theme, locale);
+        return {
+          proposal: { ...proposal, slides },
+          pauses: await styleTransaction(pool, scope, (db) => pausedWork(db, scope)),
+        };
       }
       await changeLayer(pool, scope, args.layer, args.revision, args.change, args.reason);
     }
@@ -177,7 +199,9 @@ export async function act(pool: Store, scope: StyleScope, locale: string, raw: u
     if (code === "cap")
       return { error: code, pauses: await styleTransaction(pool, scope, (db) => pausedWork(db, scope)) };
     return {
-      error: ["contrast", "locked", "theme_changed", "study_forbidden", "rule_kind"].includes(code) ? code : "invalid",
+      error: ["contrast", "locked", "theme_changed", "study_forbidden", "rule_kind", "duplicate_rule"].includes(code)
+        ? code
+        : "invalid",
     };
   }
 }
