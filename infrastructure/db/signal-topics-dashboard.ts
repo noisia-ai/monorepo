@@ -1,3 +1,4 @@
+import { studyReadLimits } from "./study-read-limits";
 import {mapStatusAfterAccess} from "./signal-map-status";
 import { topicAmountSql as amount, topicFactStamp, requestTopicFacts } from "./signal-topic-facts";
 import type { Pool } from "pg";
@@ -33,6 +34,7 @@ export type DashboardQuery = {
   preview?: string | readonly string[];
   /** Suppress even the maintenance hint for a read-only assistant call. */
   readOnly?: boolean;
+  studyLimits?: boolean;
   /** Pick the largest positive change inside the authorized snapshot. */
   previewGrowth?: boolean;
   /** Only the implicit period is anchored to the last visible civil day. */
@@ -301,6 +303,7 @@ export async function readTopicsDashboard(q: DashboardQuery, output?: {
     touch: string | undefined;
   const dashboard = await shared.transaction(q.database, async (client) => {
     await client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    if (q.studyLimits) await client.query(studyReadLimits);
     await client.query("SET LOCAL jit=off");
     const caps = await shared.authorize(client, q, "view");
     const map = await edits.finalMap(client, q.workspace_id);

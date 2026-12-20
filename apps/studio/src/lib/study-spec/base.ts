@@ -2,7 +2,13 @@ import { z } from "zod";
 import type { Locale } from "./format";
 
 export const countrySchema = z.string().regex(/^[A-Z]{2}$/);
-export const periodSchema = z.object({ from: z.string().date(), to: z.string().date() }).strict().refine(p => p.from <= p.to);
+export const periodSchema = z.object({ from: z.string().date(), to: z.string().date() }).strict().refine(p => {
+  const years=Number(process.env.NOISIA_STUDY_MAX_PERIOD_YEARS);
+  const end=new Date(p.from);
+  end.setUTCFullYear(end.getUTCFullYear()+(Number.isSafeInteger(years) && years>0 ? years : 3));
+  // Both civil endpoints are included.
+  return p.from<=p.to && Date.parse(p.to)<end.getTime();
+});
 export const focusSchema = z.enum(["trata", "de_paso", "todo"]);
 export const baseSchema = z.object({
   label: z.enum(["conversacion_recolectada", "menciones_del_motivo", "resenas", "busquedas", "anuncios", "respuestas_ia", "contexto"]),

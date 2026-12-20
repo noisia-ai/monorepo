@@ -2,7 +2,7 @@ import { readStudy, type Motive } from "@noisia/db/study-book/data-study";
 import { topicDirectory } from "@noisia/db/study-book/data-topics";
 import { unsupported } from "@noisia/db/study-book/data-scope";
 import type { F } from "../study-spec/tools";
-import { base,code,dataset,dim,filters,label,num,slug } from "./project";
+import { base,code,dataset,dim,filters,label,num,slugger } from "./project";
 import type { Session } from "./scope";
 
 export async function fixed(c:Session,f:F,monthly=false,quotes=false) {
@@ -21,6 +21,7 @@ export async function studyOutput(c:Session,name:string,f:F & {motivo?:string;di
   const {motives,b,series}=await fixed(c,f,name==="estudio.motivo_por_mes");
   const rows=f.motivo ? motives.filter(row=>row.motivo.k===f.motivo) : motives;
   if (f.motivo && !rows.length) unsupported();
+  const slug=slugger();
   const directionColumns=[num("up"),num("down"),num("tension"),num("saldo","count")];
   switch(name) {
     case "estudio.motivos":

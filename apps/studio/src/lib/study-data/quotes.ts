@@ -11,7 +11,7 @@ export async function quotes(c:Session,f:Input<"citas.candidatas">) {
   if (!current) unsupported();
   const rows=await readQuotes(c.db,c.s,current.m,f.pais,f.direccion);
   const items=rows.slice(0,f.n).map(row=>{
-    const id="c_"+digest([c.ref,row.pos]).slice(0,12);
+    const id="c_"+digest([c.ref,b,row,current.motivo]).slice(0,12);
     c.internal[id]={root:row.root,writer:row.writer,position:row.pos};
     const signal={up:"de impulso",down:"de freno",tension:"de tensión"}[row.direction];
     return {id,text:row.text,network:row.network,date:row.date,url:row.url,motive:f.motivo,

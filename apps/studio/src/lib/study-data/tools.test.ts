@@ -31,8 +31,10 @@ const names=Object.keys(cases) as (keyof typeof cases)[];
 const text={name:"Tiempo",definition:"Tiempo de espera",notes:"privado"};
 function fixture() {
   const writes:unknown[][]=[];
-  const source={mentions:48,trigger:28};
+  const queries:string[]=[];
+  const source={mentions:48,trigger:28,industry:"Servicios",root:"original"};
   const client={release(){},async query(sql:string,p:unknown[]=[]) {
+    queries.push(sql);
     const rows=(...values:unknown[])=>({rowCount:values.length,rows:values});
     if (sql.includes("workspace.status workspace_status")) return rows({workspace_status:"active",brand_status:"active",
       actor_status:p[1]==="blocked"?"suspended":"active",user_type:actor.userType,primary_role:actor.primaryRole});
@@ -54,23 +56,23 @@ function fixture() {
     if (sql.includes("question_digest=ANY")) return rows(...(p[1] as string[]).map((question_digest,i)=>({question_digest,id:i+1})));
     if (sql.includes("WITH members AS")) return rows({key:"private_key",month:"2026-01",up:28,down:20,tension:0});
     if (sql.includes("WITH originals AS")) return rows({text:"Texto sintético",direction:"up",pos:0,network:"Foro",
-      url:"https://example.invalid/demo",writer:"Persona privada",country:"MX",date:"2026-01-12",root:"original"});
+      url:"https://example.invalid/demo",writer:"Persona privada",country:"MX",date:"2026-01-12",root:source.root});
     if (sql.includes("FROM signal_listening_cycles cycle")) return rows({id:"loop",base_map_id:"map"});
     if (sql.includes("closing_merges")) return rows({id:"round",catalog:[{topic_key:"internal_topic",localization:{en:text,es:text,original:text}}]});
     if (sql.includes("signal_listening_human_edits")) return rows();
-    if (sql.includes("b.industry")) return rows({industry:"Servicios",competitors:["Competidor ficticio"]});
+    if (sql.includes("b.industry")) return rows({industry:source.industry,competitors:["Competidor ficticio"]});
     if (sql.includes("jsonb_each(b.answers)")) return rows({answers:{industry:"Servicios"},questions:["¿Qué importa?"]});
     if (sql.includes("q.label='voice'")) return rows({id:"1"});
     if (sql.includes("WITH collected AS")) return rows({key:"Foro",mentions:source.mentions,anterior:15});
     if (sql.includes("INTO study_refs")) {writes.push(p);return rows({});}
     if (sql.includes("FROM study_refs")) return rows(...writes.map(v=>({ref_id:v[4],kind:v[5],tool:v[6],
       tool_version:v[7],params:JSON.parse(String(v[8])),snapshot:v[9],internal:v[10]})));
-    if (/^(?:BEGIN|COMMIT|ROLLBACK)/.test(sql) || sql.includes("FOR SHARE")) return rows();
+    if (/^(?:BEGIN|COMMIT|ROLLBACK|SET LOCAL)/.test(sql) || sql.includes("FOR SHARE")) return rows();
     throw Error("privado");
   }};
   const database={connect:async()=>client} as unknown as StudyDataContext["database"];
   const ctx:StudyDataContext={scope,actor,database,locale:"es-MX"};
-  return {ctx,writes,source};
+  return {ctx,writes,source,queries};
 }
 test("catalog is closed by default, never lists client tools or pending readers",()=>{
   const tools=studyDataTools(actor,scope);
@@ -150,4 +152,76 @@ test("a monthly direction tally that disagrees with the stored study is never pr
   source.trigger++;
   await assert.rejects(run("estudio.motivo_por_mes",study,ctx),{code:"filtro_no_disponible"});
   assert.equal(writes.length,0);
+});
+
+test("inclusive periods respect the configurable calendar bound",async()=>{
+  const {periodSchema}=await import("../study-spec/base");
+  const valid=(to:string)=>periodSchema.safeParse({from:"2024-02-29",to}).success;
+  assert.ok(valid("2027-02-28"));
+  assert.ok(!valid("2027-03-01"));
+  const previous=process.env.NOISIA_STUDY_MAX_PERIOD_YEARS;
+  try {
+    process.env.NOISIA_STUDY_MAX_PERIOD_YEARS="1";
+    assert.ok(!valid("2025-03-01"));
+    process.env.NOISIA_STUDY_MAX_PERIOD_YEARS="invalid";
+    assert.ok(!valid("2027-03-01"));
+  } finally {
+    if(previous===undefined) delete process.env.NOISIA_STUDY_MAX_PERIOD_YEARS;
+    else process.env.NOISIA_STUDY_MAX_PERIOD_YEARS=previous;
+  }
+});
+test("a changed snapshot gets a new stable key without replacing prior data",async()=>{
+  const {ctx,source}=fixture();
+  const read=()=>run("corpus.total",{agrupar_por:"nada"},ctx);
+  const old=await read();
+  source.mentions++;
+  const latest=await read();
+  assert.notEqual(old.ref,latest.ref);
+  assert.equal((await read()).ref,latest.ref);
+  assert.equal(old.rows[0]?.mentions,48);
+});
+test("only HTTP link values can include the article UUID",()=>{
+  const id="12345678-abcd-abcd-abcd-123456789abc";
+  for (const key of ["url","src","href","link"]) {
+    safePacket({[key]:"https://example.invalid/"+id});
+    assert.throws(()=>safePacket({[key]:id}));
+  }
+  assert.throws(()=>safePacket({text:"https://example.invalid/"+id}));
+});
+test("collisions and long labels keep distinct local keys",async()=>{
+  const {slugger}=await import("./project");
+  const slug=slugger();
+  assert.deepEqual(["A","Á","a_2","Á"].map(slug),["a","a_2","a_2_2","a_2"]);
+  assert.equal(slug("x".repeat(90)).length,80);
+  assert.ok(slug("x".repeat(91)).endsWith("_2"));
+});
+test("a full page of escaped, multilingual mentions fits with jsonb headroom",async()=>{
+  const {fitMention}=await import("./mentions");
+  const items=Array.from({length:50},()=>fitMention({
+    id:"m_000000000001",text:"🌊\n\u0001".repeat(700),network:"Red",date:"2026-04-01",
+    focus:"trata",url:"https://example.invalid/"+"a".repeat(2200),tags:{topics:[]},
+  }));
+  assert.ok(Buffer.byteLength(JSON.stringify(items))<220000);
+  assert.ok(items.every(i=>i.text.length>0 && !Buffer.from(i.text).toString().includes("�")));
+});
+test("a large snapshot is rejected before the database with an accurate error",async()=>{
+  const {ctx,source,writes}=fixture();
+  source.industry="a".repeat(224000);
+  await assert.rejects(run("marca.ficha",{marca:"cliente"},ctx),{code:"instantanea_demasiado_grande"});
+  assert.equal(writes.length,0);
+});
+test("the real plan reader orders aggregate inputs by revision",async()=>{
+  const {ctx,queries}=fixture();
+  await run("estudio.plan",study,ctx);
+  assert.ok(queries.some(sql=>/jsonb_object_agg\(k,v ORDER BY l\.brief_revision/.test(sql)));
+});
+test("a changed internal quote binding versions both the quote and packet",async()=>{
+  const {ctx,source}=fixture();
+  const read=()=>run("citas.candidatas",{...study,motivo:"m01",n:1},ctx);
+  const old=await read();
+  source.root="replacement";
+  const changed=await read();
+  assert.notEqual(old.items[0]!.id,changed.items[0]!.id);
+  assert.notEqual(old.ref,changed.ref);
+  assert.deepEqual(changed,await read());
 });

@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
+import { scoped } from "./data-scope";
+import { readMentions } from "./data-mentions";
 import { readCorpus } from "./data-corpus";
 import { readStudy } from "./data-study";
 import { readTopics } from "./data-topics";
@@ -39,6 +41,40 @@ test("migrated study references and readers on a classified synthetic brand",{
         SELECT w,'sha256:'||repeat('f',64),'synthetic','choice','{}','voice' FROM cuts WHERE slot=1 RETURNING id
     ) INSERT INTO signal_listening_answers(workspace_id,question_id,root_id,input_sha,probability,choice,run_id)
       SELECT w,voice.id,root,decode(substr(asset,8),'hex'),1,'individual',listen FROM labeled CROSS JOIN voice WHERE w=$1`,[s.workspace]);
+    // Check each operation in its own rolled-back savepoint, even on a
+    // pre-0386 schema. No DDL, trigger bypass or mutation survives the probe.
+    const accepted:string[]=[];
+    await client.query("BEGIN");
+    try {
+      await client.query(`INSERT INTO study_refs(workspace_id,brand_id,study_id,scope,ref_id,kind,tool,
+        tool_version,params,snapshot,internal,base,digest,created_by_user)
+        VALUES($1,$2,$3,'study','q_000000000099','dato','corpus.total',1,'{}','{}','{}','{}',$4,$5)`,
+        [s.workspace,s.brand,s.study,digest("probe"),s.actor]);
+      for (const sql of [
+        "UPDATE study_refs SET tool_version=2 WHERE ref_id='q_000000000099'",
+        "DELETE FROM study_refs WHERE ref_id='q_000000000099'",
+        "TRUNCATE study_refs",
+        `INSERT INTO study_refs(workspace_id,brand_id,study_id,scope,ref_id,kind,tool,
+          tool_version,params,snapshot,internal,base,digest,created_by_user)
+          SELECT w,brand,$1,'study','q_000000000098','dato','corpus.total',1,'{}','{}','{}','{}',$2,actor FROM cuts WHERE slot=2`,
+      ]) {
+        await client.query("SAVEPOINT probe");
+        try {
+          await client.query(sql,sql.startsWith("INSERT")?[s.study,digest("bad")]:[]);
+          accepted.push(sql.split(" ")[0]!);
+        } catch(e) { assert.match(String(e),/study_refs_(immutable|scope_mismatch)/); }
+        await client.query("ROLLBACK TO SAVEPOINT probe");
+      }
+    } finally { await client.query("ROLLBACK"); }
+    await client.query("UPDATE signal_workspaces SET timezone='America/Mexico_City' WHERE id=$1",[s.workspace]);
+    const limits=await scoped(pool,s,async db=>(await db.query(`SELECT current_setting('statement_timeout') AS statement,
+      current_setting('idle_in_transaction_session_timeout') AS idle`)).rows[0]);
+    assert.deepEqual(limits,{statement:"15s",idle:"15s"});
+    await client.query(`INSERT INTO signal_mass_labeling_attribute_states
+      (workspace_id,map_id,sources_digest,mentions,countries,country_sources,category_focus,focus_asked,refreshed_at)
+      SELECT workspace_id,map_id,'synthetic',count(*),'["MX","US"]',jsonb_build_object('provider',count(*)),
+        jsonb_build_object('about',count(*)),true,clock_timestamp()
+      FROM signal_mass_labeling_root_attributes WHERE workspace_id=$1 GROUP BY workspace_id,map_id`,[s.workspace]);
     await seedTopicRefresh(pool);
     const exclude=(await client.query("SELECT id FROM signal_workspaces WHERE id<>$1",[s.workspace])).rows
       .map(r=>({workspace_id:r.id,step:"queue" as const,cooling:true}));
@@ -58,7 +94,15 @@ test("migrated study references and readers on a classified synthetic brand",{
     for (const key of forbiddenKeys) assert.ok(!JSON.stringify(result).includes('"'+key+'":'));
     const filters={periodo:{from:"2026-09-01",to:"2026-11-30"},pais:"MX",foco:"trata" as const};
     assert.ok((await readCorpus(pool,s,{...filters,voz:"individual"},"nada"))[0]!.mentions>0);
+    assert.ok((await readCorpus(pool,s,filters,"consulta")).length>0);
     assert.equal((await readCorpus(pool,s,{...filters,voz:"media"},"nada"))[0]!.mentions,0);
+    const page=await readMentions(pool,s,{...filters,limite:50,orden:"fecha"});
+    assert.ok(page.items.length>0);
+    const dates=await client.query(`SELECT id,(published_at AT TIME ZONE 'America/Mexico_City')::date::text AS local_day,
+      (published_at AT TIME ZONE 'UTC')::date::text AS utc_day FROM mentions
+      WHERE workspace_id=$1 AND id=ANY($2::uuid[])`,[s.workspace,page.items.map(hit=>hit.root)]);
+    assert.ok(dates.rows.some(r=>r.local_day!==r.utc_day));
+    for (const hit of page.items) assert.equal(hit.date,dates.rows.find(r=>r.id===hit.root)?.local_day);
     assert.ok((await readTopics(pool,s,filters)).length>0);
     assert.deepEqual((await readPlan(pool,s,[])).answers,{});
     assert.ok(await readBrand(pool,s));
@@ -76,5 +120,6 @@ test("migrated study references and readers on a classified synthetic brand",{
     await assert.rejects(getRefs(pool,{...s,study:undefined},[entry.ref_id]));
     await assert.rejects(putRef(pool,s,{...entry,ref_id:"q_000000000002",snapshot:{body:"x".repeat(262144)}}));
     assert.equal(Number((await before()).refs),Number(baseline.refs)+1);
+    assert.deepEqual(accepted,[],"the migrated schema must reject mutations and a foreign study");
   } finally {client.release();await pool.end();}
 });

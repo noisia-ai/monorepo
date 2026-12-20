@@ -1,4 +1,4 @@
-import { canonical,getRefs,rerunInputs,type Entry } from "@noisia/db/study-book/data-refs";
+import { canonical,getRefs,type Entry } from "@noisia/db/study-book/data-refs";
 import { datasetSchema } from "../study-spec/dataset";
 import { dataToolNameSchema,quoteSchema } from "../study-spec/tools";
 import type { StudyDocument } from "../study-spec/layers";
@@ -49,21 +49,28 @@ export async function refresh(document:StudyDocument,ctx:StudyDataContext,option
   try {
     const scope=teamScope(ctx.actor,ctx.scope);
     const ids=[...new Set(JSON.stringify(document).match(/[qc]_[0-9a-f]{12}/g) ?? [])];
-    const old=references(await getRefs(ctx.database,scope,ids),options.role);
-    const inputs=await rerunInputs(ctx.database,scope,ids);
-    const fresh:Entry[]=[];
-    const seen=new Set<string>();
-    for (const row of inputs) {
+    const saved=await getRefs(ctx.database,scope,ids);
+    const old=references(saved,options.role);
+    const current:References={};
+    const cache=new Map<string,Entry[]>();
+    for (const row of saved) {
       const key=canonical([row.tool,row.params,row.tool_version]);
-      if (seen.has(key)) continue;
-      seen.add(key);
       const locale=row.params.locale;
       if (row.tool_version!==1 || locale!=="es-MX" && locale!=="en-US") throw Error("referencia_cambiada");
-      const {entries}=await evaluate(dataToolNameSchema.parse(row.tool),row.params.input,{...ctx,locale});
-      fresh.push(...entries);
+      let entries=cache.get(key);
+      if (!entries) {
+        entries=(await evaluate(dataToolNameSchema.parse(row.tool),row.params.input,{...ctx,locale})).entries;
+        cache.set(key,entries);
+      }
+      // For comparison only, bind the new revision to the original pointer.
+      // A quote must still refer to the same verified source and position.
+      const match=entries.find(e=>e.kind===row.kind && (row.kind==="dato" ||
+        canonical(e.internal[e.ref_id])===canonical(row.internal[row.ref_id])));
+      if (!match) throw Error("referencia_cambiada");
+      const value=references([match],options.role)[match.ref_id];
+      if (!value || typeof value==="string") throw Error("referencia_cambiada");
+      current[row.ref_id]="rows" in value ? {...value,ref:row.ref_id} : {...value,id:row.ref_id};
     }
-    const current=references(fresh,options.role);
-    if (ids.some(id=>!current[id])) throw Error("referencia_cambiada");
     return changes(document,{...old,...assets},{...current,...assets},options);
   } catch (e) { throw publicError(e); }
 }

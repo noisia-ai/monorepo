@@ -1,6 +1,6 @@
 import { readCorpus } from "@noisia/db/study-book/data-corpus";
 import { unsupported } from "@noisia/db/study-book/data-scope";
-import { base,code,dataset,dim,label,num,slug,type Input } from "./project";
+import { base,code,dataset,dim,label,num,slugger,type Input } from "./project";
 import type { Session } from "./scope";
 
 export async function corpus(c:Session,f:Input<"corpus.total">) {
@@ -8,6 +8,7 @@ export async function corpus(c:Session,f:Input<"corpus.total">) {
   if (group==="marca" || f.marca) unsupported();
   const buckets=await readCorpus(c.db,c.s,{...f,periodo:f.periodo ?? c.period},group);
   const columns=group==="nada"?[]:[dim(group,group==="mes")];
+  const slug=slugger();
   const rows=buckets.map(({key,mentions,anterior},index)=>{
     const local=group==="consulta"?code("c",index):slug(key);
     if (group==="consulta") c.internal[local]=key;

@@ -22,7 +22,7 @@ export async function readTopics(database:Pick<Pool,"connect"|"query">,s:StudySc
   const timezone = await scoped(database,s,async (_,ctx)=>ctx.timezone);
   const board = await readTopicsDashboard({database,workspace_id:s.workspace,actor_user_id:s.actor,timezone,
     range:f.periodo,compare:previous(f.periodo),networks:f.red ? [f.red] : undefined,
-    countries:f.pais ? [f.pais] : undefined,passing:f.foco==="todo",language:f.idioma,readOnly:true});
+    countries:f.pais ? [f.pais] : undefined,passing:f.foco==="todo",language:f.idioma,readOnly:true,studyLimits:true});
   if (board.map_status!=="ready") unsupported();
   const audience=await scoped(database,s,async (client,ctx)=>{
     // The dashboard has no voice or processing-license argument. Re-bin only
@@ -48,7 +48,7 @@ export async function readTopics(database:Pick<Pool,"connect"|"query">,s:StudySc
         AND ($9::text IS NULL OR f.lang=$9)
     ) SELECT k.key,day::text AS day,platform network,count(*)::int n,day>=$4::date current_period
       FROM population CROSS JOIN LATERAL unnest(array_append(topic_keys,NULL::text)) k(key)
-      GROUP BY k.key,day,platform ORDER BY day`,params);
+      GROUP BY k.key,day,platform ORDER BY day,platform,k.key`,params);
     const periods=[0,0];
     const bins=new Map<string,{now:number;before:number;days:Map<string,number>;networks:Map<string,number>}>();
     for (const {key,day,network,n,current_period} of result.rows) {

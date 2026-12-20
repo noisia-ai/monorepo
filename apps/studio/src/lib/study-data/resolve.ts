@@ -1,3 +1,4 @@
+import {digest} from "@noisia/db/study-book/data-refs";
 import {createHmac,timingSafeEqual} from "node:crypto";
 import {baseText} from "../study-spec/base";
 import type {ChartSpec} from "../study-spec/chart";
@@ -35,7 +36,7 @@ const labels:Record<string,[string,string]>={
   definicion:["Definición","Definition"],traduccion:["Traducción","Translation"],consulta:["Consulta","Query"],
 };
 function hidden(row:Row,columns:Column[]) {
-  if (typeof row.mentions==="number") return row.mentions<5;
+  if (typeof row.mentions==="number") return small(row.mentions);
   return columns.some(col=>col.unit==="mentions" && small(row[col.name]));
 }
 function suppress(row:Row,columns:Column[]) {
@@ -56,15 +57,34 @@ function suppress(row:Row,columns:Column[]) {
   }
   return safe;
 }
-function prepare(data:Dataset,locale:Locale,limit=200) {
+function additive(col:Column) {
+  return col.type==="integer" && (
+    (col.unit==="mentions" && /^(mentions|anterior|up|down|tension|dia_.+|red_.+)$/.test(col.name)) ||
+    (["count","views","interactions"].includes(col.unit ?? "") && /^(count|views|interactions|roots)$/.test(col.name))
+  );
+}
+function prepare(data:Dataset,locale:Locale,limit=200,highlight?:string) {
   const kept:Row[]=[],other:Row[]=[];
   for (const row of data.rows) (hidden(row,data.columns)?other:kept).push(row);
-  if (kept.length+Number(!!other.length)>limit) other.push(...kept.splice(limit-1));
+  if (kept.length+Number(!!other.length)>limit) {
+    const reserved=new Set<Row>();
+    for (const key of ["cliente",highlight]) {
+      if (!key) continue;
+      const match=kept.find(row=>Object.values(row).some(cell=>cell && typeof cell==="object" && cell.k===key));
+      if (match) reserved.add(match);
+    }
+    // A focus and the client take precedence over an undersized visual limit.
+    const slots=Math.max(0,limit-1-reserved.size);
+    const chosen=new Set([...reserved,...kept.filter(row=>!reserved.has(row)).slice(0,slots)]);
+    const visible=kept.filter(row=>chosen.has(row));
+    other.push(...kept.filter(row=>!chosen.has(row)));
+    kept.splice(0,kept.length,...visible);
+  }
   if (other.length) {
     const group:Row={};
     for (const col of data.columns) {
       if (col.role==="dimension") group[col.name]={k:"otros",l:locale==="es-MX"?"Otros":"Other"};
-      else if (col.type==="ratio" || data.columns.some(c=>c.name==="motivo" || c.name==="topico") || other.some(r=>typeof r[col.name]!=="number")) group[col.name]=null;
+      else if (!additive(col) || data.columns.some(c=>c.name==="motivo" || c.name==="topico") || other.some(r=>typeof r[col.name]!=="number")) group[col.name]=null;
       else {
         const value=other.reduce((total,r)=>total+Number(r[col.name]),0);
         group[col.name]=col.unit==="mentions" && small(value)?null:value;
@@ -75,12 +95,13 @@ function prepare(data:Dataset,locale:Locale,limit=200) {
       for (const col of data.columns) if (col.role==="measure") group[col.name]=null;
     kept.push(group);
   }
-  return {kept,grouped:!!other.length};
+  return {kept,other};
 }
 
 export function resolveDocument(document:StudyDocument,refs:References,options:Options) {
   const {locale,theme,role}=options;
   const vence=Date.now()+5*60*1000;
+  const derivedRefs:Record<string,Dataset>={};
   const charts=new Map<string,ResolvedChart>();
   let bases=new Set<string>();
   function source(ref:string) {
@@ -126,7 +147,7 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
         return order==="desc"?right-left:left-right;
       });
     }
-    const {kept,grouped}=prepare({...data,rows},locale,spec?.options?.limit);
+    const {kept,other}=prepare({...data,rows},locale,spec?.options?.limit,spec?.options?.highlight?.key);
     const columns=data.columns.map(({name,role,type,unit})=>{
       const col={name,role,type,...(unit?{unit}:{})};
       const key=col.name;
@@ -135,7 +156,15 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
       return {...col,label};
     });
     const flags=data.flags?.slice() ?? [];
-    if (grouped && !flags.includes("agrupado_otros")) flags.push("agrupado_otros");
+    if (other.length) {
+      if (!flags.includes("agrupado_otros")) flags.push("agrupado_otros");
+      if (role==="team") {
+        const group=kept.at(-1)!;
+        const members=other.map(row=>data.rows.indexOf(row)).sort((a,b)=>a-b);
+        const id="q_"+digest({ref,members,group}).slice(0,12);
+        derivedRefs[id]={ref:id,base:data.base,columns:data.columns,rows:[group],total_rows:1,flags};
+      }
+    }
     const drill:Record<string,string>={};
     const displayed=kept.map((row,i)=>{
       const fila=data.rows.indexOf(row);
@@ -239,5 +268,5 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     assertClientSafe({page,stories});
     if (findings.some(f=>f.severidad==="bloquea")) throw Error("publicacion_no_disponible");
   }
-  return {page,...(stories?{stories}:{}),findings};
+  return {page,...(stories?{stories}:{}),findings,...(Object.keys(derivedRefs).length?{derivedRefs}:{})};
 }

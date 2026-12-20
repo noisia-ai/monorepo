@@ -58,7 +58,7 @@ export function readCorpus(database:Database,s:StudyScope,f:Filters,group:Group)
         AND ($7::text IS NULL OR lower(r.platform)=lower($7)) AND ($8::text IS NULL OR r.lang=$8)
         AND ($9::text IS NULL OR r.attribute_country=$9)
     ), aligned AS (
-      SELECT c.*,d>=$4::date present,CASE WHEN d<$4 THEN d+($4::date-$6::date) ELSE d END day
+      SELECT c.*,d>=$4::date present,CASE WHEN d<$4 THEN d+($4::date-$6::date) ELSE d END AS day
         ${byQuery ? ",q.source" : ""} FROM collected c
       ${byQuery ? `LEFT JOIN LATERAL (SELECT DISTINCT coalesce(a.query_iteration_id,a.query_pack_id,a.import_batch_id)::text source
          FROM mentions m JOIN mention_query_sources a ON a.mention_id=m.id

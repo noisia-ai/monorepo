@@ -1,3 +1,4 @@
+import { studyReadLimits } from "./study-read-limits";
 import {mapStatusAfterAccess} from "./signal-map-status";
 import {orderDigest,queryMode,queryNeighbors,rankedSql,searchSql,type QueryTransport} from "./mention-search";
 import { studioMonitoringAggregate, monitoringMetadata, monitoringRootsCtes, monitoringRollupCtes, nativeMonitoringCtesV1, nativeMonitoringAggregateV1, nativeMonitoringWindowsCtesV1,
@@ -53,6 +54,7 @@ const sentimentPredicates = {
 type MentionSentiment = keyof typeof sentimentPredicates;
 export type SignalWorkspaceMentionsArgsV1 = Omit<Args, "include_unselected"> & {
   known_collected?: string;
+  studyLimits?: boolean;
   embed?: QueryTransport;
   topic?: string; author?: string; language?: string; sentiment?: MentionSentiment; search_query?: string | null; platforms?: string[]; sort_direction?: "asc" | "desc";
   /** Also read what is kept per mention of the map the brand is served from: each mention then says its country and its
@@ -2198,6 +2200,7 @@ export async function readMentionCut(args: SignalWorkspaceMentionsArgsV1, sink?:
     conversation_segment: args.conversation_segment,
     imported_fallback: args.imported_fallback };
   return transaction(args.database, async client => {
+    if (args.studyLimits) await client.query(studyReadLimits);
     const ctx = await mentionsContext(client, access);
     if (!ctx.native) return null;
     if (!ctx.generation && !ctx.imported) return fail("workspace_mentions_generation_unavailable", 404);

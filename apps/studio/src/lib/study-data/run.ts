@@ -16,6 +16,7 @@ const messages:Record<string,string>={
   entrada_invalida:"Revisa los campos, los límites y las claves locales de la consulta.",
   filtro_no_disponible:"Ese filtro no está disponible en este corte. Usa el periodo original o pide estudio.cruce cuando esté disponible.",
   referencia_cambiada:"La referencia cambió. Actualiza las cifras antes de publicar.",
+  instantanea_demasiado_grande:"La lectura excede el tamaño permitido. Acota el periodo o pide menos columnas.",
   demasiadas_filas:"Acota el periodo o selecciona un motivo para ver hasta doscientas filas.",
   no_disponible:"Esta herramienta aún no está disponible.",
 };
@@ -58,14 +59,16 @@ export async function evaluate(name:DataToolName,input:unknown,ctx:StudyDataCont
   const c:Session={...current,ref,internal:{}};
   const output=await dispatch(c,name,p);
   const packet=dataTools[name].output.parse(output);
+  if (!packet || typeof packet!=="object" || !("ref" in packet)) throw Error("no_disponible");
+  packet.ref=reference(name,{...params,revision:digest([packet,c.internal])},current);
   safePacket(packet);
   const entries:Entry[]=[];
   function store(id:string,snapshot:unknown,internal:Record<string,unknown>,kind:Entry["kind"]) {
-    if (Buffer.byteLength(JSON.stringify(snapshot))>262144) throw Error("demasiadas_filas");
+    if (Buffer.byteLength(JSON.stringify(snapshot))>Math.floor(262144*0.85)) throw Error("instantanea_demasiado_grande");
     entries.push({ref_id:id,tool:name,tool_version:version,kind,params,snapshot,internal,base:output.base,
       digest:digest({snapshot,internal,base:output.base}),created_by_turn:ctx.turn});
   }
-  store(ref,packet,c.internal,"dato");
+  store(packet.ref,packet,c.internal,"dato");
   if (name==="citas.candidatas" && "items" in output) {
     for (const quote of output.items) store(quote.id,quote,{[quote.id]:c.internal[quote.id]},"cita");
   }

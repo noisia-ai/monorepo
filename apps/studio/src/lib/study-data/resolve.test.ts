@@ -133,3 +133,44 @@ test("reference lines must resolve a pointer, including in the story chart",()=>
   assert.deepEqual(scene.spec.options?.reference_line,{y:1200});
   assert.match(result.page.slides[2]!.footnote,/Conversación recolectada/);
 });
+
+test("a zero count is citable",()=>{
+  const refs=structuredClone(syntheticRefs);
+  refs.q_000000000001.rows[0]!.mentions=0;
+  assert.match(JSON.stringify(resolve(refs).page.slides[1]),/"value":0/);
+});
+test("the id gate excludes links and requires a standalone id",()=>{
+  const resolved=structuredClone(syntheticResolvedPage);
+  const slide=resolved.slides[0]!;
+  slide.title="secuenciaq_000000000001x";
+  slide.image="https://example.invalid/12345678-abcd-1234-abcd-123456789abc";
+  const ids=()=>privacyGates({document:syntheticDocument,resolved,role:"client"}).filter(f=>["exclusion_cliente","id_interno"].includes(f.id));
+  assert.deepEqual(ids(),[]);
+  slide.title="folio q_000000000001.";
+  assert.ok(ids().some(f=>f.id==="id_interno"));
+});
+test("reserve focus and client, with an independently citable counts-only remainder",()=>{
+  const doc=structuredClone(syntheticDocument),refs=structuredClone(syntheticRefs);
+  const block=doc.page.slides[8]!.blocks[0]!;
+  assert.ok("chart" in block);
+  block.chart.options={sort:"desc",limit:3,highlight:{key:"foco"}};
+  const data=refs.q_000000000005;
+  data.columns.push({name:"nps",role:"measure",type:"integer",unit:"count",format:"entero"},
+    {name:"promedio",role:"measure",type:"number",unit:"stars",format:"entero"},
+    {name:"cuota",role:"measure",type:"ratio",unit:"percent",format:"pct1"});
+  data.rows=["primero","segundo","foco","cliente"].map((k,i)=>({
+    red:{k,l:k},mentions:80-i,nps:15,promedio:4,cuota:0.2,
+  }));
+  data.total_rows=4;
+  const out=resolve(refs,doc);
+  const table=out.page.slides[8]!.blocks[0]!.chart!.table;
+  assert.deepEqual(table.rows.map(r=>r.red && "k" in r.red && r.red.k),["foco","cliente","otros"]);
+  assert.ok(table.flags?.includes("agrupado_otros"));
+  assert.deepEqual(table.rows[2],{red:{k:"otros",l:"Otros"},mentions:{value:159,text:"159"},nps:null,promedio:null,cuota:null});
+  const [derived]=Object.values(out.derivedRefs!);
+  assert.match(derived!.ref,/^q_[a-f0-9]{12}$/);
+  assert.notEqual(derived!.ref,data.ref);
+  assert.equal(derived!.rows[0]?.mentions,159);
+  assert.ok(!JSON.stringify(out.page).includes(derived!.ref));
+  assert.ok(!resolveDocument(doc,refs,{...options,role:"client"}).derivedRefs);
+});

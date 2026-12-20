@@ -1,5 +1,5 @@
 import type { Finding,Gate } from "../study-spec/gates";
-import { assertClientSafe,mentionsToolOrProvider } from "../study-spec/privacy";
+import { assertClientSafe,internalId,isLinkValue,mentionsToolOrProvider } from "../study-spec/privacy";
 import { issue,small,tablesOf,texts } from "./gates-numbers";
 import type { ResolvedTable } from "../study-spec/resolved";
 
@@ -17,7 +17,7 @@ export const privacyGates:Gate=input=>{
     })) report("celda_menor_5",at,"Agrupa las celdas pequeñas en otros.");
   }
   const check=(value:unknown,at:string)=>{
-    if (/[qcam]_[\da-f]{12}|[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|\bt[\da-f]{32}\b/i.test(JSON.stringify(value)))
+    if (internalId.test(JSON.stringify(value,(key,v)=>isLinkValue(key,v)?undefined:v)))
       report("id_interno",at,"Aparece un identificador interno.");
     if (input.role==="client") {
       try { assertClientSafe(value); } catch { report("exclusion_cliente",at,"El contenido no se puede publicar."); }

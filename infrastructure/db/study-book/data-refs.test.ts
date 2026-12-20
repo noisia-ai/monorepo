@@ -24,6 +24,7 @@ test("all storage paths fail closed before any unauthorized table access",async(
 test("a mention cursor is bound to the actor, workspace, study, selection, ordering and native cut",()=>{
   const filter:Search={orden:"fecha",limite:50,periodo:{from:"2026-01-01",to:"2026-02-01"}};
   const {next}=mentionPage(scope,filter,"first");
+  assert.ok(next);
   const again={...filter,cursor:next};
   assert.equal(mentionPage(scope,again,"first").offset,50);
   for (const field of ["workspace","brand","actor","organization","study"])
@@ -33,4 +34,22 @@ test("a mention cursor is bound to the actor, workspace, study, selection, order
   assert.throws(()=>mentionPage(scope,{...again,pais:"MX"},"first"));
   assert.throws(()=>mentionPage(scope,{...again,cursor:"60."+next.split(".")[1]},"first"));
   assert.throws(()=>mentionPage(scope,{...filter,limite:51},"first"));
+});
+test("the cursor stops before scanning more than ten thousand rows",()=>{
+  const f:Search={orden:"fecha",limite:50,periodo:{from:"2026-01-01",to:"2026-02-01"}};
+  for(let n=0;n<199;n++) f.cursor=mentionPage(scope,f,"cut").next;
+  assert.equal(mentionPage(scope,f,"cut").next,undefined);
+  const cursor="10000."+digest(["cut","o","w","b","a","s", {...f,cursor:undefined},10000]).slice(0,24);
+  assert.throws(()=>mentionPage(scope,{...f,cursor},"cut"));
+});
+test("scoped reads and writes set both local limits before authorization",async()=>{
+  const visited:string[]=[];
+  const pool={connect:async()=>({query:async(sql:string)=>{visited.push(sql);return {rows:[]};},release(){}})} as unknown as Database;
+  for(const action of [()=>getRefs(pool,scope,[]),()=>putRef(pool,scope,{} as Entry)]) {
+    visited.length=0;
+    await assert.rejects(action());
+    const setup=visited.slice(1,visited.findIndex(s=>s.includes("FROM"))).join(" ");
+    assert.match(setup,/SET LOCAL statement_timeout\s*=\s*'15s'/);
+    assert.match(setup,/SET LOCAL idle_in_transaction_session_timeout\s*=\s*'15s'/);
+  }
 });
