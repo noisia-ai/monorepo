@@ -1,0 +1,235 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { message, metered, object, type Services } from "./config-agent";
+import { bakePhoto, contactSheet } from "./media";
+import type { resolveStyle } from "./layers";
+
+// House photography, synchronized with the editorial guide. Scene data is never written to disk.
+export const STYLE = {
+  photograph:
+    "A real documentary photograph, taken on location by a photojournalist on 35mm film, for the page of a consumer research study. Candid: the people are caught in the middle of the moment, not posing and not looking at the camera. It must read as an honest photograph of real people in a real place: never a cutout on a blank background, never a digital illustration, never a stock photo.",
+  person:
+    "The people are ordinary people, not models and not attractive stock faces: plain, everyday faces with lines, pores, stubble, glasses or freckles, uneven hair, everyday clothes, and the age, build and hair written in the moment. They are the only things in the frame with full tone and a little muted, natural color. Their faces and bodies carry the emotion named in the moment below, which comes from the study and is not always worry. When a face is visible it is natural and asymmetrical, mid-expression, never retouched. A soft luminous haze wraps the people and fades the lower edges of the frame into light. Anaglyph chromatic split on the edges of the people only: a coral-red fringe (#D91441) on one side and a cyan fringe (#009CA8) on the other, like a slightly misregistered print.",
+  place:
+    "Around them, the real place where the moment happens, sharp enough to be recognized but pushed far back. The whole place is black and white, including the ground, the sky, plants and other bystanders far back; only the main people keep color. The place is very high-key and low contrast, washed toward white so it almost melts into the paper, as if the exposure were set for the people. The time of day still reads in the direction and quality of the light (hard midday sun, low golden sun, blue dusk, a single lamp), but even a night scene stays pale. Real architecture, furniture and objects with natural perspective. The edges of the frame fade to white.",
+  finish:
+    "Fine photochemical grain over the whole frame. Editorial and specific: the distance, placement, number of people and energy of the photograph come from the moment below, not from a template.",
+  never:
+    "Never: text, letters, numbers, logos, brand names, readable documents, labels or screens (a screen shows only a soft blur), watermarks, celebrities or public figures, children. No one looks into the camera. No stock-photo gestures: no hand on the forehead, no head in the hands, no one staring at a letter in despair, unless the moment asks for it. No plastic skin, no perfectly symmetrical faces. No person isolated on a white or transparent background. No fictional characters, costumes or third-party intellectual property.",
+  portrait:
+    "Vertical 2:3 frame. Use the camera distance and the placement written in the moment; do not default to one person standing off-center. Keep heads, faces and hands well inside the frame.",
+  cover:
+    "Horizontal 3:2 frame. Use the camera distance and the placement written in the moment. Keep the people and the action inside the central band of the frame: it will be cropped to 16:9 and to 1.85:1.",
+  divider: "All people and action on the right half of the horizontal frame. Only pale surroundings in the left third.",
+  study: "Study",
+  residents: "The people look like everyday residents of",
+  moment: "The emotion is",
+  end: "No readable signs, logos, labels or text anywhere.",
+} as const;
+const word = z.string().trim().min(1).max(100);
+const text = z.string().trim().min(3).max(800);
+const coord = z.number().int().min(0).max(1920);
+export const sceneSchema = z
+  .object({
+    key: word,
+    shape: z.enum(["cover", "divider", "portrait"]),
+    finding: text,
+    people: z.number().int().positive().max(50),
+    face: z.enum(["visible", "profile", "hidden"]),
+    emotion: word,
+    camera: word,
+    light: word,
+    setting: z.enum(["inside", "outside"]),
+    brief: text,
+    place: text,
+    boxes: z
+      .array(z.tuple([coord, coord, coord, coord]))
+      .min(1)
+      .max(5),
+  })
+  .strict();
+export const imagePlan = z
+  .object({ title: text, dek: text, market: word, industry: word, scenes: z.array(sceneSchema).min(1).max(15) })
+  .strict();
+type Plan = z.infer<typeof imagePlan>;
+type Scene = z.infer<typeof sceneSchema>;
+export type Traits = Pick<Scene, "people" | "face" | "emotion" | "camera" | "light" | "setting"> & {
+  phone: boolean;
+  paper: boolean;
+};
+export function traits(s: Scene): Traits {
+  const { people, face, emotion, camera, light, setting } = s;
+  return {
+    people,
+    face,
+    emotion,
+    camera,
+    light,
+    setting,
+    phone: /phone.{0,25}ear/i.test(s.brief),
+    paper: /(paper|letter).{0,25}hand|hold.{0,20}(paper|letter)/i.test(s.brief),
+  };
+}
+const forbidden =
+  /\b(?:children|child|teen(?:ager)?s?|kids?|infants?|bab(?:y|ies)|minors?|niñ[oa]s?|menor(?:es)?|celebrity|celebrities|public figure|costumes?|mascots?|characters?|logo[s]?|brand(?:ed)?|legible|readable|watermarks?|text|lettering|disfraz|marcas?|texto|looking (?:at|into) the camera|hand on (?:the |his |her )?forehead|head in (?:the |his |her )?hands|(?:[0-9]|1[0-7])[ -]year[ -]old)\b/iu;
+export function checkScenes(plan: Plan, previous: Traits[] = [], related: Traits[] = []) {
+  if (new Set(plan.scenes.map((s) => s.key)).size !== plan.scenes.length) throw Error("duplicate_scene");
+  for (const s of plan.scenes) {
+    const description = [s.brief, s.place, s.camera, s.light, s.emotion]
+      .join(" ")
+      .replaceAll(STYLE.end, "")
+      .replace(
+        /\b(?:no|without) (?:prints, letters or |readable |visible )?(?:logos?|labels?|text|children|brands?)\b/gi,
+        "",
+      );
+    if (forbidden.test(description)) throw Error("unsafe_brief");
+  }
+  const current = plan.scenes.map(traits);
+  const distinct = (rows: Traits[], k: keyof Traits) =>
+    new Set(rows.map((s) => String(s[k]).toLowerCase().trim())).size;
+  const varied = ["emotion", "light", "camera"] as const;
+  if (
+    current.length > 1 &&
+    (varied.some((k) => distinct(current, k) < current.length) ||
+      distinct(current, "people") < 2 ||
+      distinct(current, "setting") < 2)
+  )
+    throw Error("repeated_scene");
+  // Historical repetition is a prompt for variety. It can never veto a new study.
+  const similar = current.some((scene) =>
+    related.some((prior) => varied.every((key) => scene[key].trim().toLowerCase() === prior[key].trim().toLowerCase())),
+  );
+  const all = [...previous, ...current];
+  return (
+    similar ||
+    all.some((t) => all.filter((v) => v.emotion.toLowerCase() === t.emotion.toLowerCase()).length > 2) ||
+    all.filter((t) => t.face === "visible").length <= all.length / 2 ||
+    all.filter((t) => t.people === 1).length > all.length / 2 ||
+    all.filter((t) => t.phone).length > 2 ||
+    all.filter((t) => t.paper).length > 3
+  );
+}
+export function promptBlocks(plan: Plan, s: Scene, style: ReturnType<typeof resolveStyle>, retry = false) {
+  const [a, b] = style.settings.fringe ?? ["#D91441", "#009CA8"];
+  return [
+    STYLE.photograph,
+    STYLE.person.replace("#D91441", a).replace("#009CA8", b),
+    STYLE.place,
+    STYLE.finish + " " + style.theme.image.style,
+    STYLE[s.shape],
+    STYLE.never,
+    STYLE.study + ": " + plan.title + ". " + plan.dek,
+    STYLE.residents + " " + plan.market + ".",
+    `${s.camera}. ${s.people} adults, faces ${s.face}. ${s.brief}. Plain clothes with no prints, letters or logos. All objects unmarked, bottles with no labels, screens blurred. ${STYLE.moment} ${s.emotion}: ${s.finding}.` +
+      (retry
+        ? " Reframe with natural hands, candid faces, flawless perspective, blank surfaces and clear white copy space."
+        : ""),
+    `${s.setting}, ${s.light}. ${s.place.replace(STYLE.end, "")} ${STYLE.end}`,
+  ];
+}
+export async function generate(
+  services: Services,
+  style: ReturnType<typeof resolveStyle>,
+  plan: Plan,
+  key: string,
+  history: { published: Traits[]; related: Traits[]; photos?: Buffer[] },
+  bake = bakePhoto,
+  resume?: { attempt: number; png?: string },
+) {
+  if (style.theme.image.no_photos || !style.theme.image.count) return { warning: "disabled" } as const;
+  const suggestVariety = checkScenes(plan, history.published, history.related);
+  const scene = plan.scenes.find((s) => s.key === key);
+  if (!scene) throw Error("unknown_scene");
+  const { env } = services;
+  if (!env.OPENAI_API_KEY || !env.ANTHROPIC_API_KEY) throw Error("unavailable");
+  const model = env.STUDY_IMAGE_MODEL ?? "gpt-image-2.6-sunburst";
+  const size = scene.shape === "portrait" ? "1024x1536" : "1536x1024";
+  const reserve = Number(env.NOISIA_STUDY_IMAGE_MICRO_USD ?? 200000);
+  const cap = Math.min(
+    Number(env.NOISIA_STUDY_AGENT_CAP_MICRO_USD),
+    Number(env.NOISIA_STUDY_IMAGE_CAP_MICRO_USD ?? reserve * 15),
+  );
+  for (let attempt = resume?.attempt ?? 0; attempt < 2; attempt++) {
+    const blocks = promptBlocks(plan, scene, style, !!attempt);
+    if (suggestVariety)
+      blocks[8] += " Vary the candid gesture and arrangement of people. Avoid phones and paper props.";
+    const prompt = blocks.join("\n\n");
+    try {
+      const png =
+        (attempt === resume?.attempt ? resume.png : undefined) ??
+        (await metered(
+          services,
+          { kind: "image", scene: key, model, reserve, cap, pending: { plan, attempt } },
+          async (charge) => {
+            const response = await services.fetch("https://api.openai.com/v1/images/generations", {
+              method: "POST",
+              redirect: "error",
+              signal: AbortSignal.timeout(400000),
+              headers: { Authorization: "Bearer " + env.OPENAI_API_KEY, "Content-Type": "application/json" },
+              body: JSON.stringify({
+                model,
+                size,
+                prompt,
+                quality: "high",
+                output_format: "png",
+                background: "opaque",
+                n: 1,
+              }),
+            });
+            if (!response.ok) {
+              if (response.status >= 400 && response.status < 500) charge(0);
+              throw Error("generation_failed");
+            }
+            charge(reserve);
+            return z
+              .object({ data: z.array(z.object({ b64_json: z.string().min(4).max(20000000) })).length(1) })
+              .parse(await response.json()).data[0]!.b64_json;
+          },
+        ));
+      const file = await bake(png, scene.shape, scene.boxes);
+      const sheet = history.photos ? await contactSheet([file, ...history.photos]) : undefined;
+      const reviewed = await message(
+        services,
+        "review",
+        `Check this documentary study photograph for readable text, letters,
+logos, watermarks, public figures, children, costumes, camera gaze, stock faces or gestures, hands, anatomy,
+perspective and natural light. Reject any defect. Require ${STYLE[scene.shape]}`,
+        [
+          { type: "image", source: { type: "base64", media_type: "image/png", data: png } },
+          ...(sheet ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: sheet } }] : []),
+          {
+            type: "text",
+            text: "Does the photo pass every check? In the contact sheet, reject a duplicate pose, framing or scene in the first tile.",
+          },
+        ],
+        object({ pass: { type: "boolean" } }),
+        key,
+        { plan, attempt, png },
+      );
+      if (!z.object({ pass: z.literal(true) }).safeParse(reviewed).success) throw Error("unsafe_photo");
+      return {
+        file,
+        metadata: {
+          prompt,
+          model,
+          size,
+          scene: key,
+          market: plan.market,
+          industry: plan.industry,
+          traits: traits(scene),
+          styleHash: createHash("sha256")
+            .update(JSON.stringify({ ...STYLE, fringe: style.settings.fringe }))
+            .digest("hex"),
+
+          date: new Date().toISOString(),
+          attempt: attempt + 1,
+        },
+      };
+    } catch (error) {
+      if (["cap", "theme_changed", "limit", "study_forbidden", "invalid_price"].includes((error as Error).message))
+        throw error;
+      if (!attempt) await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+  return { warning: "without_photo" } as const;
+}

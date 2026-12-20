@@ -1,0 +1,150 @@
+import { createRequire } from "node:module";
+import { resolve, join } from "node:path";
+import { mkdir, readFile } from "node:fs/promises";
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+import { chromium, webkit } from "playwright";
+
+const studio = resolve("apps/studio"),
+  require = createRequire(join(studio, "package.json"));
+const out = process.env.RUNNER_TEMP ? resolve(process.env.RUNNER_TEMP, "studio-ui") : resolve(".data", "study-style");
+await mkdir(out, { recursive: true });
+const css = (
+  await Promise.all(
+    ["app/globals", "app/signal-v2/signal-v2", "app/workspace-shell", "components/ui/tokens", "components/ui/ui"].map(
+      async (n) => {
+        const from = join(studio, "src", n + ".css"),
+          source = await readFile(from, "utf8");
+        return n.endsWith("tokens")
+          ? (await require("postcss")([require("@tailwindcss/postcss")({ base: studio })]).process(source, { from }))
+              .css
+          : source;
+      },
+    ),
+  )
+).join("\n");
+const bundle = await build({
+  bundle: true,
+  write: false,
+  jsx: "automatic",
+  tsconfig: join(studio, "tsconfig.json"),
+  define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
+  plugins: [
+    {
+      name: "next-image-cjs",
+      setup(builder) {
+        builder.onResolve({ filter: /^next\/image$/ }, () => ({ path: "image", namespace: "next" }));
+        builder.onLoad({ filter: /.*/, namespace: "next" }, () => ({
+          resolveDir: studio,
+          contents: 'export {Image as default} from "next/dist/client/image-component"',
+        }));
+      },
+    },
+  ],
+  stdin: {
+    resolveDir: studio,
+    loader: "tsx",
+    contents: `
+   import {createRoot} from "react-dom/client";
+   import {NextIntlClientProvider} from "next-intl";
+   import {StyleSettings} from "./src/lib/study-style/StyleSettings";
+   import en from "./messages/en-US.json";
+   import es from "./messages/es-MX.json";
+   const locale=document.documentElement.lang;
+   const messages=locale==="en-US"?en:es;
+   const words=messages.StudyStyle;
+   const local=(layer)=>({layer,tokens:{firma:"Agencia Sintética",logo:"ninguno"},rules:[],locks:["logo","firma"],revision:2});
+   const theme={logo:"ninguno",firma:"Agencia Sintética",backgrounds:true,image:{style:locale==="en-US"?"Documentary":"Documental",count:1},palette:{
+     ink:"#172236",background:"#fafbfe",muted:"#525c71",up:"#386182",down:"#843f64"}};
+   const row=layer=>({layer,local:local(layer),effective:{theme,settings:{},locks:["logo","firma"],rules:[{
+     layer,id:"close",text:locale==="es-MX"?"Cierra con una recomendación.":"End with a recommendation.",check:{kind:"gate"}}]},hits:{},
+     history:[1,2].reverse().map(revision=>({revision,reason:words.manual,date:"2026-12-01"}))});
+   const initial={admin:!window.brand,active:(window.brand?["organizacion","marca"]:["noisia"]).map(row),logos:[],marks:[],pending:[],pauses:[]};
+   const action=async input=>{
+     if(input.action==="suggest")return {error:"cap",pauses:[{id:"synthetic",layer:input.layer,name:null}]};
+     if(input.action==="continue"&&input.id==="synthetic")return {pauses:[],proposal:{capa:window.brand?"marca":"noisia",cambios:{tokens:{firma:"Marca Sintética"}},explicacion:"Marca Sintética",ejemplos:[],
+       preview:{...initial.active[0].effective,theme:{...theme,firma:"Marca Sintética"}}}};
+     if(input.action==="apply")return {screen:initial};
+     throw Error("unexpected action");
+   };
+   createRoot(document.getElementById("root")).render(<NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
+     <main className="ui-frame-main"><StyleSettings initial={initial} action={action} locale={locale} words={words}/></main>
+   </NextIntlClientProvider>);
+ `,
+  },
+});
+for (const engine of [chromium, webkit]) {
+  const browser = await engine.launch();
+  try {
+    for (const width of [390, 1440])
+      for (const brand of [true, false]) {
+        const page = await browser.newPage({
+          viewport: { width, height: width === 390 ? 844 : 1000 },
+          hasTouch: width === 390,
+          offline: true,
+          reducedMotion: "reduce",
+        });
+        const errors = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        page.on("console", (m) => {
+          if (m.type() === "error") console.error(m.text().slice(0, 400));
+        });
+        await page.route("**/*", (route) => route.abort());
+        const locale = brand ? "es-MX" : "en-US";
+        await page.setContent(
+          '<html lang="' +
+            locale +
+            '"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div></body></html>',
+        );
+        await page.addStyleTag({ content: css });
+        await page.evaluate((b) => {
+          window.brand = b;
+        }, brand);
+        await page.addScriptTag({ content: bundle.outputFiles[0].text });
+        const words = require("./messages/" + locale + ".json").StudyStyle;
+        await page
+          .getByRole("heading", { name: words.title, exact: true })
+          .waitFor({ timeout: 5000 })
+          .catch((e) => {
+            throw errors[0] ?? e;
+          });
+        const click = async (loc) => (width === 390 ? loc.tap() : loc.click());
+        if (brand) {
+          await page.getByText(words.study_forbidden).waitFor();
+          assert.equal(await page.getByLabel(words.ask).count(), 0);
+          await click(page.getByRole("tab", { name: words.marca, exact: true }));
+        }
+        const check = async () => {
+          await page.evaluate(() =>
+            Promise.all(
+              document
+                .getAnimations()
+                .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+                .map((a) => a.finished.catch(() => {})),
+            ),
+          );
+          assert.ok(
+            await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1),
+            "horizontal overflow at " + width,
+          );
+        };
+        await check();
+        const name = ["style", engine.name(), brand ? "brand" : "global", width].join("-");
+        await page.screenshot({ path: join(out, name + ".png"), fullPage: true });
+        await page.getByLabel(words.ask).fill("Marca Sintética");
+        await click(page.getByRole("button", { name: words.suggest }));
+        await check();
+        await click(page.getByRole("button", { name: words.continue, exact: true }));
+        await click(page.getByRole("button", { name: words.apply }));
+        await page.getByText(words.saved).waitFor();
+        await click(page.locator("summary").first());
+        await check();
+        await click(page.getByRole("button", { name: words.revert }));
+        assert.deepEqual(errors, []);
+        console.log("ok", name);
+        await page.close();
+      }
+  } finally {
+    await browser.close();
+  }
+}
