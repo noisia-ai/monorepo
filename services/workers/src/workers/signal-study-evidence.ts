@@ -27,7 +27,7 @@ export function placement(row: Pick<Evidence, "country" | "country_source">, lab
   { country?: string; country_source: CountrySource } {
   const code = label ? label.brand ?? label.provider ?? label.page : row.country;
   const source = label?.brand ? "brand" : label?.provider ? "provider" : label?.page ? "page" : row.country_source;
-  const single = countries.length === 1 && label && (label.answer === "in_market" || chosen);
+  const single = countries.length === 1 && label && (label.answer === "in_market" || (chosen && label.answer !== "elsewhere"));
   const country = countryCode(code ?? (single ? countries[0]! : ""));
   if (!country) return { country_source: "unknown" };
   return { country, country_source: code ? source === "provider" ? "provider" : source === "page" ? "local_sign" : "label"
@@ -57,7 +57,9 @@ export function layerProofs(study: string, motive: { motive_key: string; layer: 
 
 export function quoteCandidate(study: string, motive: string, row: Evidence, direction: string, place = placement(row)) {
   if (direction !== "trigger" && direction !== "barrier" && direction !== "mixed") return null;
-  if (!row.text || !row.voice || row.voice === "media" || row.voice === "brand_official" || !link(row.url)) return null;
+  // Consumer voices only. An unknown voice (older templates do not ask it) is kept, as before.
+  if (!row.text || row.voice === "media" || row.voice === "brand_official" || row.voice === "retail_promo"
+    || row.voice === "institution" || !link(row.url)) return null;
   const quote = pickSignalStudyVerbatimV1(row.text, 280);
   if (!quote || [...quote].length < 60 || !safeGuidedQuote(quote, row.text)) return null;
   const verbatim: Verbatim = { quote, ...origin(study, row, row.url), direction, ...place,

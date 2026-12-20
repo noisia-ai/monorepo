@@ -205,7 +205,7 @@ export function studyAgentContext(pool: Database, s: PublicationScope) {
       JOIN brand_engagements e ON e.id=l.engagement_id AND e.brand_id=$2 AND e.status<>'archived'
       WHERE s.workspace_id=$1 AND s.base_map_id=$3 AND s.methodology ? 'author'
         AND s.cut=$4::jsonb AND s.lexicon_revision=$5 AND c.configuration_digest=$6
-        AND s.methodology->>'version' IN ($7,'agent-v1') AND s.methodology->>'key'=$8
+        AND s.methodology->>'version'=$7 AND s.methodology->>'key'=$8
       ORDER BY s.created_at DESC,s.id`,
         [
           s.workspace,

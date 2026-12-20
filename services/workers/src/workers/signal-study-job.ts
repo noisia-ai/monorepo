@@ -858,7 +858,10 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
   const brandCross = signalStudyBrandCrossV1({ questions: brand.questions, answers: brand.rows,
     posts: rows.map(row => ({ root_id: row.root_id, about_the_subject: subjectRoots.has(row.root_id), direction: axes.get(row.root_id)!.direction })) });
   return {
-    contract_version: "signal-study-output-v1", features: ["quotes_v2", "layer_proofs", "quotes_by_country", ...(both ? ["both_directions"] : []),
+    contract_version: "signal-study-output-v1", features: [...(motiveRows.some(motive => motive.verbatims.length) ? ["quotes_v2"] : []),
+      ...(motiveRows.some(motive => motive.layer_proofs.length) ? ["layer_proofs"] : []),
+      ...(Object.values(verbatims_by_country).some(byMotive => Object.values(byMotive).some(quotes => quotes.length)) ? ["quotes_by_country"] : []),
+      ...(both ? ["both_directions"] : []),
       ...(subjects ? ["subjects"] : []), ...(topic_direction ? ["topic_direction"] : [])],
     ...(subjects ? { subjects } : {}), ...(topic_direction ? { topic_direction } : {}), status: rules.output_status, generated_at: new Date().toISOString(),
     methodology: { key: template.key, version: template.version }, subject: study.subject,
