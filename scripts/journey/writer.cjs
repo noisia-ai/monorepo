@@ -9,7 +9,8 @@ module.exports=function author(body){
   const data=JSON.parse(body.messages[0].content);
   assert.deepEqual(data.questions,["What brings people back and what makes them leave?","How do delivery times affect repeat orders?"]);
   const chat=data.subject==="Parcel delivery";
-  if(!chat)assert.equal(data.subject,"Delivery services");
+  if(chat)assert.equal(data.language,"es-MX");
+  else assert.equal(data.subject,"Delivery services");
   assert.equal(data.chapters.length,2);
   const chapters=data.chapters.map(({key,name,balance,evidence,percentages})=>{
     assert.ok(["delivery","service"].includes(key));
@@ -39,6 +40,7 @@ module.exports=function author(body){
   const key=data.chapters[0].evidence[0];
   const call=(calls.get(key)??0)+1;
   calls.set(key,call);
+  assert.equal(data.language,call===1?"es-MX":"en-US");
   if(call===1)return new Response(null,{status:529});
   if(call===3||call===6){
     assert.deepEqual(data.violations,[{field:"summary",rule:"unsupported_number",fragment:"139"}]);

@@ -104,15 +104,23 @@ export function availableStudies(pool:Database,s:PublicationScope){
 async function load(db:PoolClient,s:PublicationScope,study:string){
   const source=await material(db,s,study);
   if(!source)return null;
-  const budget=(await db.query<Budget>(`SELECT spent_micro_usd::float8 spent,cap_micro_usd::float8 cap
-    FROM signal_studies WHERE workspace_id=$1 AND id=$2`,[s.workspace,study])).rows[0]!;
+  // Resolve the editorial default outside material(): changing a brand's market
+  // must not invalidate the evidence digest or translate a saved revision.
+  const context=(await db.query<Budget & {countries:unknown}>(`SELECT
+    st.spent_micro_usd::float8 spent,st.cap_micro_usd::float8 cap,
+    coalesce(st.cut#>'{market,countries}',to_jsonb(b.countries)) countries
+    FROM signal_studies st JOIN brands b ON b.id=$3 AND b.organization_id=$4
+    WHERE st.workspace_id=$1 AND st.id=$2`,[s.workspace,study,s.brand,s.organization])).rows[0];
+  if(!context)return null;
+  const {countries,...budget}=context;
+  const defaultLanguage:Language=Array.isArray(countries) && countries.includes("MX")?"es-MX":"en-US";
   const job=(await db.query<Job>(`SELECT id job,attempt,language,source_digest,status,
     CASE WHEN status='rejected' THEN receipt->'violations' END AS violations FROM study_writing_jobs
     WHERE workspace_id=$1 AND study_id=$2 ORDER BY attempt DESC LIMIT 1`,[s.workspace,study])).rows[0];
   if(job && job.status!=="rejected" && job.source_digest!==source.cut)return null;
   const version=(await db.query<Version>(`SELECT id,job_id,revision,document,manifest FROM study_revisions
     WHERE workspace_id=$1 AND study_id=$2 ORDER BY revision DESC LIMIT 1`,[s.workspace,study])).rows[0];
-  return {source,job,version,budget};
+  return {source,job,version,budget,defaultLanguage};
 }
 
 export function readStudyDraft(pool:Database,s:PublicationScope,study:string){

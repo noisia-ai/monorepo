@@ -334,3 +334,11 @@ test("rejection diagnostics retain only the field and rule and never enter the r
     assert.doesNotMatch(JSON.stringify(reader.StudyExample),/unsupported_number|retryWriting|unsupported_quote/);
   }
 });
+
+test("a shared motive name stays literal in a Spanish edition",()=>{
+  const spanish=measure(source,"es-MX");
+  assert.deepEqual(spanish.chapters.map(ch=>ch.name),facts.chapters.map(ch=>ch.name));
+  const chapters=story.chapters.map((ch,n)=>({...ch,finding:spanish.chapters[n]!.name+" influye en la decisión de volver"}));
+  assert.deepEqual(validateStory(spanish,{...story,chapters}).chapters,chapters);
+  assert.notEqual(spanish.digest,facts.digest);
+});

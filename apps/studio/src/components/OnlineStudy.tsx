@@ -166,8 +166,11 @@ export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boo
       {team && view?.kind==="offer" && <UiSheet><UiSection title={t("writing")}>
         <UiStack>
           {view.problem && <UiNotice tone="warning">{t("rejection."+view.problem)}</UiNotice>}
+          <UiSelectField label={t("editionLanguage")} value={view.language} disabled={busy}
+            options={[{value:"es-MX",label:"Español (México)"},{value:"en-US",label:"English (US)"}]}
+            onChange={language=>{if(language==="es-MX"||language==="en-US")void submit({op:"select",study:view.study,language});}}/>
           {view.paused?<UiNotice tone="warning">{t("paused")}</UiNotice>:null}
-          <UiButton variant="primary" busy={busy} disabled={busy} onClick={()=>void submit({op:"write",study:view.study,offer:view.offer,resume:view.paused})}>{t(view.paused?"resume":"write")}</UiButton>
+          <UiButton variant="primary" busy={busy} disabled={busy} onClick={()=>void submit({op:"write",study:view.study,language:view.language,offer:view.offer,resume:view.paused})}>{t(view.paused?"resume":"write")}</UiButton>
         </UiStack>
       </UiSection></UiSheet>}
       {reader && current && <UiSheet>

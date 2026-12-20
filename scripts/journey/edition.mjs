@@ -55,10 +55,22 @@ export async function publish(team,db,scope,study){
   await press(button("Journey"));
   await button("Continue").waitFor();
   assert.equal((await readStudyDraft(db,s,study.id)).job,undefined);
+  const language=main.getByLabel("Edition language");
+  assert.equal(draft.defaultLanguage,"es-MX");
+  assert.match(await language.innerText(),/Español/);
   await snap("07-author-estimate");
   const jobs=async()=> (await db.query(`SELECT status,spent_micro_usd::int spent FROM study_writing_jobs
     WHERE workspace_id=$1 AND study_id=$2 ORDER BY attempt`,[s.workspace,study.id])).rows;
   for(const [i,message] of [/Writing could not start\. Reopen the study to try again\./,/draft used figures that are not in the evidence/,/reconcile the receipt/].entries()){
+    if(i===1){
+      assert.equal((await readStudyDraft(db,s,study.id)).job.language,"es-MX");
+      await press(language);
+      await press(page.getByRole("option",{name:"English (US)"}));
+      await language.filter({hasText:"English"}).waitFor();
+      assert.equal((await jobs()).length,1);
+      await snap("07-author-language");
+    }
+    if(i===2)assert.match(await language.innerText(),/English/);
     await press(button("Continue"));
     await main.getByText(message).waitFor();
     assert.doesNotMatch(await main.innerText(),/before billing|USD\s*\d|\$\d/u);
@@ -101,6 +113,7 @@ export async function publish(team,db,scope,study){
   await main.getByText("Preview · Revision 1",{exact:true}).waitFor();
   const first=await readStudyDraft(db,s,study.id);
   assert.equal(first.version.revision,1);
+  assert.equal(first.job.language,"en-US");
   assert.equal(await reserveWriting(db,s,{study:study.id,language:"en-US",cut:draft.source.cut,
     estimate:1,pricing:{model:"claude-opus-5-5",cap:10}}),null);
   await snap("07-preview");

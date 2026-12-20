@@ -6962,6 +6962,7 @@
     "configuration": "Writing is unavailable. Check the recipe settings.",
     "changed": "This revision changed. Reopen the study to see the latest version.",
     "invalid": "The draft did not meet the study requirements. Nothing was published.",
+    "editionLanguage": "Edition language",
     "retryWriting": "Retry",
     "rejection": {
       "internal_detail": "The draft included internal details. Nothing was published.",

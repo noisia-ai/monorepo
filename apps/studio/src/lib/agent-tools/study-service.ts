@@ -298,7 +298,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
   if (call.op === "componer") {
     const rewrite = call.seccion === undefined ? undefined : { id: m.head!, chapter: call.seccion };
     check(!rewrite || (m.head && call.revision === m.shown), "revision_cambio");
-    let view = await draft(s, { op: "select", study }, language, rewrite);
+    let view = await draft(s, { op: "select", study }, rewrite);
     if(ctx.resumeWriting)check(view?.kind==="offer","revision_cambio");
     if (view?.kind === "offer") {
       check(view.estimate !== undefined);
@@ -328,8 +328,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
       await reserve("escribir",view.estimate,bound);
       view = await draft(
         s,
-        { op: "write", study, offer: view.offer, resume: view.paused },
-        language,
+        { op: "write", study, language: view.language, offer: view.offer, resume: view.paused },
         rewrite,
       );
     }
@@ -502,7 +501,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
     );
   }
   check(call.op === "publicar" && m.verified === m.head, "revision_cambio");
-  const published = await draft(s, { op: "publish", study, revision: m.head }, language);
+  const published = await draft(s, { op: "publish", study, revision: m.head });
   check(published?.kind === "done", "revision_cambio");
   return answer("publicado", t("Study published.", "Estudio publicado."), parent.revision);
 }
