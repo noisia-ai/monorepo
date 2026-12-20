@@ -141,6 +141,20 @@ export async function deleteRemote(client: Anthropic, id: string) {
   }
 }
 
+export function answerContent(result:import("./managed-turn").Result,tool?:string) {
+  const content=[{ type:"text" as const,text:JSON.stringify(result.data) }];
+  if(!result.images?.length) return content;
+  if(result.error || !/^(?:pagina__renderizar|historias__renderizar|exploracion__(?:crear|ajustar|agregar|guardar))$/.test(tool??"") ||
+     result.images.length>4) throw Error("invalid_tool_images");
+  return [...content,...result.images.map(data=>{
+    const png=Buffer.from(data,"base64");
+    if(png.length<33 || png.length>5*1024*1024 || png.toString("base64")!==data ||
+       png.subarray(0,16).toString("hex")!=="89504e470d0a1a0a0000000d49484452" ||
+       !png.readUInt32BE(16) || png.readUInt32BE(16)>1280 || !png.readUInt32BE(20))throw Error("invalid_tool_images");
+    return {type:"image" as const,source:{type:"base64" as const,media_type:"image/png" as const,data}};
+  })];
+}
+
 export function managedTransport(
   client: Anthropic,
   spec: SessionCreateParams,
@@ -180,7 +194,7 @@ export function managedTransport(
       if (person?.type !== "user.message") throw Error("delivery_unknown");
       return person.id;
     },
-    async answer(id, ref, result) {
+    async answer(id, ref, result,tool) {
       try {
         if (result.permission) {
           await sessions.events.send(id, {
@@ -193,7 +207,7 @@ export function managedTransport(
             {
               type: "user.custom_tool_result",
               custom_tool_use_id: ref,
-              content: [{ type: "text", text: JSON.stringify(result.data) }],
+              content: answerContent(result,tool),
               is_error: result.error,
             },
           ],

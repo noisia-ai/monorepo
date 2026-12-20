@@ -1,3 +1,6 @@
+import {composerEnabled,ongoing} from "../study-agent/catalog";
+import {context} from "../study-agent/units";
+import {runTool} from "../study-agent/compose";
 import { currentStudyOffer } from "./study-guards";
 import { studyContinuation } from "./file-continuation";
 import {sessionTransport} from "./workspace-file";
@@ -238,6 +241,13 @@ export async function studyChat(
       const herramienta = event.name.replace("__", ".");
       const m: NonNullable<ToolMemory["study"]> = (memory.study ??= {});
       if(m.writingPause?.turn===turn)return refuse;
+      if(s.team && composerEnabled() && !ongoing.has(event.name)){
+        if(!m.study || !/^(?:estilo\.(catalogo|tema)|pagina\.(leer|renderizar)|historias\.renderizar|compuertas\.correr|corpus\.|marca\.|menciones\.|citas\.|topicos\.|estudio\.)/u.test(herramienta))return refuse;
+        try{
+          const ctx=context(pool,{...s,study:m.study},actor,language);
+          return await runTool(ctx,herramienta,event.input,digest([turn,event.id]));
+        }catch{return refuse;}
+      }
       const runner = toolConversation(state, {
         actor: async () => actor,
         access: async () => ({
@@ -251,6 +261,9 @@ export async function studyChat(
           directory: [],
           study: {
             run: async (input) => {
+              if(composerEnabled() && s.team && !resume && input.op==="ejecutar" && input.accion==="estado" &&
+                m.study && before?.tools?.study?.study===m.study && (await authority.review())?.action==="escribir")
+                input={op:"componer",accion:"escribir"};
               if (input.op==="ejecutar" && protectedAction(input))
                 check(before?.tools?.study?.planKey && before.tools.study.planKey===m.planKey,"revision_cambio");
               if (input.op==="componer" && protectedAction(input))
@@ -265,7 +278,7 @@ export async function studyChat(
               const decision=restricted?await authority.review():undefined;
               return studyStep(
                 {
-                  scope: s,
+                  scope: s,actor,
                   memory: m,
                   language,
                   text: req.text,

@@ -1,3 +1,6 @@
+import {ledger} from "@noisia/db/study-book/composition-units";
+import {shouldCompose,context,schedule} from "../study-agent/units";
+import type {Actor} from "./contract";
 import { isDeepStrictEqual } from "node:util";
 import {
   brandBriefRevisionForStudyV1,
@@ -50,6 +53,7 @@ export type StudyMemory = {
   result?: { turn: string; answer: StudyAnswer; cards?:StudyAnswer[]; steps: string[] };
 };
 type Input = {
+  actor?:Actor;
   scope: PublicationScope;
   token?: string;
   language: Language;
@@ -296,6 +300,12 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
   const study = m.study;
   check(study, "sin_datos");
   if (call.op === "componer") {
+    if(await shouldCompose(()=>ledger(pool,{...s,study}).legacy())){
+      check(ctx.actor && !ctx.resumeWriting && call.seccion===undefined,"requiere_envio");
+      if(call.accion==="cotizar")return answer("cotizado",t("Ready to compose.","Listo para componer."));
+      await schedule(pool,context(pool,{...s,study},ctx.actor,language),{request:"start"});
+      return answer("en_cola",t("Composition queued.","Composición en cola."));
+    }
     const rewrite = call.seccion === undefined ? undefined : { id: m.head!, chapter: call.seccion };
     check(!rewrite || (m.head && call.revision === m.shown), "revision_cambio");
     let view = await draft(s, { op: "select", study }, rewrite);

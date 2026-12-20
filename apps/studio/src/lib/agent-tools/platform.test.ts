@@ -27,6 +27,7 @@ test("the deployed catalogs match the active contracts and isolate the recipient
     NOISIA_AGENT_BRIEF_ENABLED: "true",
     NOISIA_AGENT_STUDIES_ENABLED: "true",
   });
+  process.env.NOISIA_STUDY_AGENT_ENABLED="true";
   const actor = {
     id: "synthetic",
     userType: "noisia_internal",
@@ -39,7 +40,7 @@ test("the deployed catalogs match the active contracts and isolate the recipient
   for (const id of profiles) {
     const definition = profile(id);
     assert.ok(definition.description.trim());
-    assert.equal(definition.model, id === "redactor" ? "claude-opus-5-5" : "claude-sonnet-5-5");
+    assert.equal(definition.model, id === "redactor" || id === "estudio" ? "claude-opus-5-5" : "claude-sonnet-5-5");
     assert.deepEqual(definition.mcp_servers, []);
     for (const path of definition.skills) assert.ok(existsSync(join(root, "agents", path, "SKILL.md")));
     assert.equal(definition.multiagent, undefined);
@@ -65,7 +66,7 @@ test("the deployed catalogs match the active contracts and isolate the recipient
     if (id === "alta") assert.deepEqual(custom, JSON.parse(JSON.stringify(onboardingTools(actor))));
     if (id === "estudio") {
       assert.deepEqual(
-        custom.filter((t) => t.name.startsWith("estudio__")),
+        custom.filter(t=>!["memoria__anotar","archivo__incorporar"].includes(t.name)),
         JSON.parse(JSON.stringify(studyTools(actor))),
       );
     }
