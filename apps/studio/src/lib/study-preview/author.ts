@@ -20,6 +20,14 @@ export type Story=z.infer<typeof schema>;
 const fold=(s:string)=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
 export type Rule=NonNullable<ReturnType<typeof proseRule>>|"structure"|"length"|"grounding"|"duplicate";
 export type Violation={field:string;rule:Rule;fragment:string};
+export function writingDiagnostics(issues:Violation[]){
+  return issues.map(({field,rule})=>({field,rule}));
+}
+export function rejectionRule(input:unknown):Rule|undefined{
+  const rule=z.enum(["internal_detail","unsupported_number","unsupported_quote","amount","structure","length","grounding","duplicate"]);
+  const parsed=z.array(z.object({rule})).safeParse(input);
+  return parsed.success?parsed.data[0]?.rule:undefined;
+}
 class InvalidStory extends Error{
   constructor(readonly issues:Violation[]){
     super(issues.some(i=>i.rule==="grounding")?"unsupported_finding":

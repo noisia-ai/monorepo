@@ -6962,6 +6962,17 @@
     "configuration": "No se puede redactar. Revisa la configuración de la receta.",
     "changed": "La revisión cambió. Abre el estudio de nuevo para ver la versión vigente.",
     "invalid": "El borrador no cumplió los requisitos del estudio. No se publicó nada.",
+    "retryWriting": "Reintentar",
+    "rejection": {
+      "internal_detail": "El borrador incluyó detalles internos. No se publicó nada.",
+      "unsupported_number": "El borrador usó cifras que no están en los datos. No se publicó nada.",
+      "unsupported_quote": "El borrador entrecomilló texto que no corresponde a un motivo verificado. No se publicó nada.",
+      "amount": "El borrador incluyó un monto. No se publicó nada.",
+      "structure": "El borrador quedó incompleto o usó un formato inesperado. No se publicó nada.",
+      "length": "Una sección quedó fuera de la extensión requerida. No se publicó nada.",
+      "grounding": "Un hallazgo no corresponde a su pregunta, motivo o dirección medida. No se publicó nada.",
+      "duplicate": "El borrador repitió un hallazgo o una recomendación. No se publicó nada."
+    },
     "preview": "Vista previa · Revisión {n}",
     "heading": "Pregunta de portada",
     "summary": "Hallazgo principal",

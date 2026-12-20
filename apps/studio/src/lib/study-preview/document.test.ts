@@ -1,4 +1,6 @@
 import test from "node:test";
+import en from "../../../messages/en-US.json";
+import es from "../../../messages/es-MX.json";
 import assert from "node:assert/strict";
 import {measure,type StudySource} from "./evidence";
 import {type Violation,editable,prepareWriting,readWriting,revise,validateStory} from "./author";
@@ -315,5 +317,20 @@ test("one correction uses only the unused reservation, with redacted feedback an
     assert.equal(sends,twice?2:1);
     assert.deepEqual(receipts,twice?["r1",mode==="lost"?"unknown":"r2"]:["r1"]);
     assert.equal(outcome,mode==="valid"?"written":mode==="lost"?"unknown":"rejected");
+  }
+});
+
+test("rejection diagnostics retain only the field and rule and never enter the reader dictionary",async()=>{
+  const {writingDiagnostics,rejectionRule}=await import("./author");
+  const {readerMessages}=await import("../../i18n/reader-messages");
+  const saved=writingDiagnostics([{field:"chapters.0.limit",rule:"unsupported_number",fragment:"88711"}]);
+  assert.deepEqual(saved,[{field:"chapters.0.limit",rule:"unsupported_number"}]);
+  assert.equal(rejectionRule(saved),"unsupported_number");
+  assert.equal(rejectionRule([{rule:"private prose"}]),undefined);
+  for(const lang of ["en-US","es-MX"] as const){
+    const dict=lang==="en-US"?en:es;
+    assert.ok(dict.StudyExample.rejection.unsupported_number);
+    const reader=readerMessages(dict,lang);
+    assert.doesNotMatch(JSON.stringify(reader.StudyExample),/unsupported_number|retryWriting|unsupported_quote/);
   }
 });
