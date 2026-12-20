@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { ResolvedChart } from "../../lib/study-spec/resolved";
 import type { ResolvedTheme } from "../../lib/study-spec/theme";
 import { chartOptions, entrance } from "../../lib/study-page/options";
-import { label, number, ms, ink, type Surface } from "../../lib/study-page/chart-data";
+import { points, publicLabel, label, number, ms, ink, type Surface } from "../../lib/study-page/chart-data";
 import { validateResolvedChart } from "../../lib/study-page/gates-chart";
 import { UiChart, type Plot } from "./UiChart";
 import { UiEmpty } from "./UiEmpty";
@@ -26,13 +26,18 @@ export type StudyChartProps = {
 function StudyNumbers({ chart, active, static: fixed, onDrill }: StudyChartProps) {
   const t = useTranslations("StudyPage");
   const locale = useLocale();
-  const { rows, columns, base, drill } = chart.table;
+  const visible=points(chart,locale==="es-MX"?"es-MX":"en-US",t("other"));
+  const rows=visible.map(p=>p.row);
+  const columns=chart.table.columns.map(c=>({...c,label:publicLabel(c.label)}));
+  const base=publicLabel(chart.table.base);
+  const drill=chart.table.drill;
   const [progress, setProgress] = useState(1);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active || fixed || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
       setProgress(1);
       return;
     }
+    setProgress(0);
     const start = performance.now();
     let frame = requestAnimationFrame(tick);
     function tick(time: number) {
@@ -41,13 +46,13 @@ function StudyNumbers({ chart, active, static: fixed, onDrill }: StudyChartProps
       if (next < 1) frame = requestAnimationFrame(tick);
     }
     return () => cancelAnimationFrame(frame);
-  }, [active, fixed, rows]);
+  }, [active, fixed, rows.length]);
   function fraction(i: number) {
     const delay = ms("chart-stagger") / ms("chart-enter");
     return 1 - (1 - Math.min(1, Math.max(0, progress * (1 + (rows.length - 1) * delay) - i * delay))) ** 3;
   }
   function open(i: number) {
-    const token = drill?.[i];
+    const token = drill?.[visible[i]!.index];
     return onDrill && token && !fixed ? () => onDrill(token) : undefined;
   }
   if (chart.type === "kpi") return <UiMetrics>{rows.map((row, i) => {
@@ -55,7 +60,7 @@ function StudyNumbers({ chart, active, static: fixed, onDrill }: StudyChartProps
     const title = label(row[chart.encoding.label!]) || columns.find(c => c.name === chart.encoding.value)?.label || chart.title;
     const n = number(value);
     return <div key={i} className="tw:tabular-nums">
-      <UiMetric label={title} headline={n === null || fraction(i) === 1 ? label(value) :
+      <UiMetric label={title} headline={fixed || n === null || fraction(i) === 1 ? label(value) :
         (fraction(i) * n).toLocaleString(locale, { maximumFractionDigits: 0 })} footer={base}/>
       {open(i) && <UiButton onClick={open(i)}>{t("drill")}</UiButton>}
     </div>;
@@ -63,7 +68,7 @@ function StudyNumbers({ chart, active, static: fixed, onDrill }: StudyChartProps
   // Studio limits each table to seven columns. Repeat the row header for the continuation.
   const sections = columns.length <= 7 ? [columns] : [columns.slice(0, 5), [columns[0]!, ...columns.slice(5)]];
   return <>{sections.map((fields, part) =>
-    <UiTable key={part} label={chart.title} columns={fields.map(c => ({ label: c.label, numeric: c.role === "measure" }))}
+    <UiTable key={part} label={publicLabel(chart.title)} columns={fields.map(c => ({ label: c.label, numeric: c.role === "measure" }))}
       rows={rows.map((row, i) => ({ key: String(i), onOpen: open(i), cells: fields.map(c => {
         const v = row[c.name], n = number(v);
         const max = Math.max(1, ...rows.map(r => Math.abs(number(r[c.name]) ?? 0)));
@@ -101,22 +106,28 @@ export function UiStudyChart({ chart, surface = "page", active = true, static: f
     return () => { observer.disconnect(); query.removeEventListener?.("change", measure); };
   }, [valid, numbers]);
   const other = t("other"), drillLabel = t("drill");
-  const plot = useMemo<Plot | undefined>(() => {
+  const drill = useRef(onDrill);
+  drill.current=onDrill;
+  const canDrill=!!onDrill && !fixed;
+  const plot = useMemo<Plot | null | undefined>(() => {
     if (!valid || numbers || !box.width || !box.height) return;
-    const option = chartOptions(chart, { ...box, locale, surface, theme, other, reducedMotion: fixed });
+    let option;
+    try { option = chartOptions(chart, { ...box, locale, surface, theme, other, reducedMotion: fixed }); }
+    catch { return null; }
     const tokens = chart.table.drill;
-    return { kind: "configured", option, initial: entrance(option),
-      drill: tokens && onDrill && !fixed ? {
-        label: drillLabel, has: i => !!tokens[i], open: i => { if (tokens[i]) onDrill(tokens[i]); },
+    const extra = chart.type==="sankey" || chart.type==="map" || chart.type==="funnel" ? chart.type : undefined;
+    return { kind: "configured", option, extra, initial: entrance(option),
+      drill: tokens && canDrill ? {
+        label: drillLabel, has: i => !!tokens[i], open: i => { if (tokens[i]) drill.current?.(tokens[i]); },
       } : undefined };
-  }, [valid, numbers, box, chart, locale, surface, theme, other, fixed, onDrill, drillLabel]);
-  if (!valid) return <UiEmpty>{t(validation.error === "empty" ? "empty" : "unavailable")}</UiEmpty>;
+  }, [valid, numbers, box, chart, locale, surface, theme, other, fixed, canDrill, drillLabel]);
+  if (!valid || plot===null) return <UiEmpty>{t("empty")}</UiEmpty>;
   return <div data-study-chart={chart.type} data-surface={surface} data-active={active}
     className="tw:flex tw:flex-col tw:min-w-0 tw:w-full tw:h-full tw:tabular-nums">
     {chart.table.flags?.includes("base_chica") && <span className="ui-secondary">{t("small")}</span>}
     {numbers ? <StudyNumbers chart={chart} active={active} static={fixed} onDrill={onDrill}/> :
       <div ref={ref} className="tw:flex-1 tw:min-h-0 tw:min-w-0">
-        {plot && <UiChart label={chart.title} plot={plot} fill active={active} static={fixed}
+        {plot && <UiChart label={publicLabel(chart.title)} plot={plot} fill active={active} static={fixed}
           renderer={box.mobile || surface === "story" ? "svg" : "canvas"}/>}
       </div>}
   </div>;

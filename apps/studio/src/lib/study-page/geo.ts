@@ -1,7 +1,6 @@
 import geography from "./geo/mx-states.json";
 
-export const mapName = "mx-states";
-export const regions = new Set(Object.keys(geography.estados));
+export { mapName } from "./regions";
 
 // Pitch Kit supplies already projected, simplified rings. Keep islands as
 // independent polygons and reverse screen Y for the geographic coordinate plane.

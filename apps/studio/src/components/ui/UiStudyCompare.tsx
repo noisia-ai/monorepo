@@ -1,5 +1,6 @@
 import { useLocale, useTranslations } from "next-intl";
 import { blockChart, records, safeAsset, tableRows, type BlockProps } from "../../lib/study-page/blocks";
+import { validateResolvedChart } from "../../lib/study-page/gates-chart";
 import { UiStudyChart } from "./UiStudyChart";
 import { UiEmpty } from "./UiEmpty";
 import { UiQuote } from "./UiQuote";
@@ -11,6 +12,7 @@ export function UiStudyCompare(props: BlockProps) {
   const t = useTranslations("StudyPage");
   const chart = blockChart(block);
   if (chart) {
+    if (poster && validateResolvedChart(chart,"page")!=="ok") return <UiEmpty>{t("empty")}</UiEmpty>;
     const h = mode === "read" ? Math.max(300, Math.min(720, chart.table.rows.length * 44)) : height;
     return <div data-chart-slot={chart.type} style={{ width: "100%", height: !poster && (chart.type === "kpi" || chart.type === "table") ? "auto" : mode === "read" ? h : "100%", minWidth: 0 }}>
       {poster ? <div data-poster="" style={{width:"100%",height:"100%"}}

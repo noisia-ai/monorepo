@@ -45,12 +45,19 @@ const bundle = await build({
       const c = example(type);
       return [type,{...c,table:{...c.table,drill:{0:"signed-test"}}}];
     }));
-    window.show = (type,active=true) => {
+    charts.limit={...charts.bar,options:{sort:"asc",limit:3,highlight:{key:"m01"}}};
+    charts.small={...charts.bar,table:{...charts.bar.table,rows:charts.bar.table.rows.map((r,i)=>
+      i===0?{...r,mentions:{value:3,text:"3"}}:r)}};
+    charts.reference={...charts.bar,options:{reference_line:{y:180}}};
+    charts.quarter={...charts.line,table:{...charts.line.table,rows:charts.line.table.rows.map((r,i)=>
+      i===0?{...r,mes:{k:"2026-Q1",l:"Q1"}}:r)}};
+    charts.kpi=example("kpi");
+    window.show = (type,active=true,fixed=false) => {
       const chart = charts[type];
       root.render(<NextIntlClientProvider locale={locale} timeZone="UTC" messages={locale==="es-MX"?es:en}>
         <h1>{chart.title}</h1>
         <div className="tw:h-96">
-          <UiStudyChart chart={chart} surface={surface} active={active} onDrill={drill}/>
+          <UiStudyChart chart={{...chart}} surface={surface} active={active} static={fixed} onDrill={token=>drill(token)}/>
         </div>
         <p>{chart.table.base}</p>
       </NextIntlClientProvider>);
@@ -122,8 +129,15 @@ for (const width of [390,1440]) test("study charts · " + width, async t => {
   await tip.waitFor();
   assert.match(await tip.textContent(), /300.*Menciones del motivo/);
   assert.equal(await tip.locator("button").textContent(), phone ? "Ver menciones" : "View mentions");
-  if (!phone) await tip.locator("button").click();
+  assert.equal(await page.locator("body").getAttribute("data-drill"), null);
+  if (phone) await tip.locator("button").tap();
+  else await tip.locator("button").click();
   assert.equal(await page.locator("body").getAttribute("data-drill"), "ok");
+  if (!phone) {
+    await page.locator("body").evaluate(body=>delete body.dataset.drill);
+    await page.mouse.click(x,y);
+    assert.equal(await page.locator("body").getAttribute("data-drill"),"ok");
+  }
   await page.mouse.move(0,0);
   await page.locator("h1").click();
   await page.waitForTimeout(400);
@@ -155,6 +169,22 @@ for (const reduce of [true,false]) test("reactivation and motion preference · "
   assert.ok(reduce ? first === final : first < final, JSON.stringify({first,final}));
   await page.waitForTimeout(1000);
   assert.equal((await bar.boundingBox()).width, final);
+  await page.evaluate(()=>window.show("bar",true));
+  await page.waitForTimeout(90);
+  assert.equal((await bar.boundingBox()).width,final,"a new callback cannot replay the entrance");
+  await page.setViewportSize({width:375,height:844});
+  await page.waitForTimeout(120);
+  assert.ok((await bar.boundingBox()).width>300,"resizing cannot replay the entrance");
+  await page.evaluate(()=>window.show("kpi",false));
+  const kpi=page.locator("[data-study-chart=kpi] .ui-kpi");
+  await kpi.waitFor();
+  assert.equal(await kpi.textContent(),"2");
+  await page.evaluate(()=>window.show("kpi",true));
+  await page.locator("[data-study-chart=kpi][data-active=true]").waitFor();
+  assert.equal(await kpi.textContent(),reduce ? "2" : "0");
+  await page.evaluate(()=>window.show("kpi",true,true));
+  await page.waitForTimeout(40);
+  assert.equal(await kpi.textContent(),"2");
 });
 
 for (const width of [1440,390]) test("live page · " + width, async t => {
@@ -316,3 +346,29 @@ async function compareStudy(pptx,pdf,count) {
     assert.ok(Math.max(...scores)<=2);
   } finally { await rm(cwd,{recursive:true,force:true}); }
 }
+
+test("audit examples · evidence and touch",async t=>{
+  const page=await open(t,390,"reduce");
+  await page.locator("[data-plot] svg path").first().waitFor();
+  for(const [id,type] of [[1,"limit"],[4,"small"],[7,"reference"],[9,"bar"]]) {
+    await page.evaluate(type=>window.show(type),type);
+    await page.waitForTimeout(300);
+    if (id===9) {
+      const box=await page.locator("[data-plot]").boundingBox();
+      await page.touchscreen.tap(box.x+box.width*.25,box.y+box.height*.107);
+      await page.locator(".ui-chart-tip").waitFor();
+      await page.waitForTimeout(100);
+    }
+    const labels=await page.locator("[data-plot] svg text").allTextContents();
+    if (id===1) {
+      assert.ok(labels.includes("Facilidad") && labels.includes("Otros"));
+      assert.ok(!labels.includes("1,000"));
+    }
+    if (id===4) assert.ok(labels.includes("Otros") && !labels.includes("Facilidad"));
+    if (id===7) assert.ok(!labels.includes("180"));
+    if (id===9) assert.equal(await page.locator("body").getAttribute("data-drill"),null);
+    await page.screenshot({path:join(destination,engine.name()+"-audit-"+id+".png")});
+  }
+  await page.evaluate(()=>window.show("quarter"));
+  await page.getByText("Sin datos para mostrar").waitFor();
+});

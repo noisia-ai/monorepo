@@ -198,6 +198,8 @@ Cada una está construida como interruptor. El valor por omisión es el recomend
 
 ## Sorpresas y descubrimientos
 
+- P2a · La revisión de #794 encontró que al recortar las barras, la vista sumaba las medidas restantes sin conocer su unidad ni su formato. El total de la dona tenía el mismo problema. La vista ahora conserva únicamente el valor ya resuelto del grupo y suprime el total inferido. En el recorrido de #798, la secuencia USD7 aparecía por azar en el diccionario comprimido de inglés. Se comprobó la ausencia de importes en el contenido descomprimido. Los controles ahora nombran la lámina a la que llevan.
+
 - P2a · Cuando LibreOffice sustituyó Product Sans, la lámina de cierre cambió un 2,143 %. El comparador ahora señala las fuentes de Studio a Fontconfig y mide cada par de páginas con la misma función que el recorrido de presentaciones. El máximo bajó a 0,892 %. Las etiquetas de meses, los íconos en citas y el contraste de celdas se corrigieron a partir de las mediciones del DOM.
 
 - P2a · Una lámina puede caber completa y aun así solapar un rótulo dentro del SVG. Se corrigieron el espacio de las cifras negativas y las etiquetas del pastel. La prueba de lectura a 390 mide también los textos dentro de cada gráfica.
@@ -221,6 +223,8 @@ Cada una está construida como interruptor. El valor por omisión es el recomend
 
 ## Registro de decisiones
 
+- P2a · Según la revisión del auditor en #799, las correcciones de gráfica van en ese PR. Las filas pequeñas se proyectan antes de validar la superficie. Sin una referencia del grupo se muestra un guion. El detalle conserva el índice original y se abre con el botón en dispositivos táctiles. Los lectores ven un estado vacío si falta una fecha válida. El agente recibe el hallazgo.
+
 - P2a · El documento acepta imágenes rasterizadas ya incrustadas y falla si queda una URL de recurso por resolver. La galería de equipo ejecuta React DOM en Node fuera del grafo de React Server Components, con ejemplos fijos y sin credenciales. El PDF y el PPTX se crean en Chromium sin red. No hay persistencia nueva ni se usa 0387.
 
 - P2a · La galería exige cuenta del equipo y carga sólo datos sintéticos. Los bloques reutilizan las piezas de Studio. El HTML libre se reconstruye con una lista cerrada, el navegador lo aísla y el documento sellado conserva el texto editable.
@@ -242,6 +246,8 @@ Cada una está construida como interruptor. El valor por omisión es el recomend
 - 20 dic. Fundador: el agente no se detiene a pedir aprobación (decisión 5 → `automatico`); fotos con la API de OpenAI de Pitch Kit (decisión 8); el clip de video viejo se esconde, no se borra. Decisión 6 queda en su valor por omisión (sólo el equipo edita).
 
 ## Resultado y retrospectiva
+
+P2a · El auditor integró #794 en 008c568d4. #798 y #799 completan la página y la exportación. Las pruebas de la revisión cubren también la separación entre toque y apertura, el redimensionamiento, la reactivación del KPI, las referencias por fecha y la detección de observaciones repetidas.
 
 P2a · Chromium y WebKit midieron en verde los once controles de forma en lectura e impresión, tanto para las doce láminas de P0 como para las cuarenta muestras. En dos corridas locales el documento de veinte láminas, con arranque de Chromium, validación y capturas a 1280, tardó 1,98 y 2,05 segundos. El PDF y el PPTX contienen las mismas doce láminas con sus títulos y texto editable en la presentación.
 

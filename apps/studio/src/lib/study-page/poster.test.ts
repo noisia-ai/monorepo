@@ -20,3 +20,14 @@ for (const type of Object.keys(charts) as ChartType[]) test("sealed SVG · " + t
     assertClientSafe(svg);
   }
 });
+
+test("the small runtime lists match the canonical locale and Mexico resources",async()=>{
+  const {otherLabel}=await import("./chart-data");
+  const {regions}=await import("./regions");
+  const {mexico}=await import("./geo");
+  assert.deepEqual(regions,new Set(mexico().features.map(f=>f.properties.name)));
+  for (const locale of ["en-US","es-MX"] as const) {
+    const catalog=locale==="en-US" ? await import("../../../messages/en-US.json") : await import("../../../messages/es-MX.json");
+    assert.equal(otherLabel(locale),catalog.default.StudyPage.other);
+  }
+});
