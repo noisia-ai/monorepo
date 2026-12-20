@@ -70,6 +70,11 @@ test("migrated study references and readers on a classified synthetic brand",{
     const limits=await scoped(pool,s,async db=>(await db.query(`SELECT current_setting('statement_timeout') AS statement,
       current_setting('idle_in_transaction_session_timeout') AS idle`)).rows[0]);
     assert.deepEqual(limits,{statement:"15s",idle:"15s"});
+    await client.query(`INSERT INTO signal_mass_labeling_attribute_states
+      (workspace_id,map_id,sources_digest,mentions,countries,country_sources,category_focus,focus_asked,refreshed_at)
+      SELECT workspace_id,map_id,'synthetic',count(*),'["MX","US"]',jsonb_build_object('provider',count(*)),
+        jsonb_build_object('about',count(*)),true,clock_timestamp()
+      FROM signal_mass_labeling_root_attributes WHERE workspace_id=$1 GROUP BY workspace_id,map_id`,[s.workspace]);
     await seedTopicRefresh(pool);
     const exclude=(await client.query("SELECT id FROM signal_workspaces WHERE id<>$1",[s.workspace])).rows
       .map(r=>({workspace_id:r.id,step:"queue" as const,cooling:true}));
