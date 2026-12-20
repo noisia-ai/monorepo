@@ -1,4 +1,5 @@
-import {safeAsset} from "../study-page/blocks";
+import {sanitizeFree} from "../study-page/free";
+import {checkBlock,safeAsset} from "../study-page/blocks";
 import {digest} from "@noisia/db/study-book/data-refs";
 import {createHmac,timingSafeEqual} from "node:crypto";
 import {baseText} from "../study-spec/base";
@@ -208,7 +209,7 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     if ("chart" in b) {
       out.chart=chart(b.chart);
       charts.set(id+"/"+b.id,out.chart);
-    } else if ("html" in b) out.html=text(b.html,true);
+    } else if ("html" in b) out.html=text(sanitizeFree(b.html),true);
     else {
       if (b.variant) out.variant=b.variant;
       out.text=Object.fromEntries(Object.entries(b.text ?? {}).map(([k,v])=>[k,text(v)]));
@@ -223,6 +224,8 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
         else out.tables[k]=table(v);
       }
     }
+    try { checkBlock(out); }
+    catch (error) { throw Object.assign(error as Error,{lamina:id,bloque:b.id}); }
     return out;
   }
   function mark(id:string) {

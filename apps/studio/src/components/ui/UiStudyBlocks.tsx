@@ -1,7 +1,7 @@
 import { useTranslations } from "next-intl";
 import { ArrowRight, CheckCircle, Stack, BookOpen, Compass, Lightbulb, ListNumbers, Path } from "@phosphor-icons/react/ssr";
 import { components } from "../../lib/study-spec/components";
-import { checkBlock, records, safeAsset, tableRows, type BlockProps } from "../../lib/study-page/blocks";
+import { records, safeAsset, tableRows, type BlockProps } from "../../lib/study-page/blocks";
 import { UiStudyCompare } from "./UiStudyCompare";
 import { UiStudyFree } from "./UiStudyFree";
 import { UiStudyEvidence } from "./UiStudyEvidence";
@@ -18,7 +18,6 @@ export function UiStudyBlocks(props: BlockProps) {
   const { component: id, text, values } = block;
   const read = mode === "read";
   const { palette } = theme;
-  checkBlock(block);
   const table = Object.values(block.tables)[0];
   const rows = table ? tableRows(table) : [];
   const groups = records(block);

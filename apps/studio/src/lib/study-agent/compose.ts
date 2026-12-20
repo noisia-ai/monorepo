@@ -20,7 +20,6 @@ import { session, teamScope, type StudyDataContext } from "../study-data/scope";
 import { references } from "../study-data/refresh";
 import { runStudyDataTool } from "../study-data/run";
 import { assetForStudy, loadStudyTheme, studyRules, styleTools } from "../study-style";
-import { sanitizeFree } from "../study-page/free";
 import { library, composerEnabled } from "./catalog";
 import { inspect, blocked, type Sources, problem } from "./gates";
 import { renderPage, renderStories, visualChecks } from "./render";
@@ -139,8 +138,6 @@ export function patch(d: Draft, changes: Patch[]) {
       (d.stale ??= []).push({ slide: p.lamina, scenes });
   }
   d.page = pageSchema.parse(d.page);
-  for (const slide of d.page.slides)
-    for (const b of slide.blocks) if (b.component === "free") sanitizeFree(b.html);
 }
 const reject = (findings: Finding[]): Result => ({ error: true, data: { estado: "rechazada", findings } });
 const saved = (r: Revision): Result => ({

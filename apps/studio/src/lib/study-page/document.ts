@@ -3,7 +3,8 @@ import React, { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import { UiStudySlide } from "../../components/ui/UiStudySlide";
-import { resolvedPageSchema, type ResolvedPage } from "../study-spec/resolved";
+import { safePage } from "./snapshot";
+import type { ResolvedPage } from "../study-spec/resolved";
 import { assertClientSafe } from "../study-spec/privacy";
 import { chartPoster } from "./poster";
 import { safeAsset } from "./blocks";
@@ -33,8 +34,7 @@ const styles = [
 
 type Options = { mode: "print" | "read"; slides?: readonly string[]; width?: number };
 export function renderStudyDocument(input: ResolvedPage, { mode, slides, width = 390 }: Options): string {
-  const page = resolvedPageSchema.parse(input);
-  assertClientSafe(page);
+  const page = safePage(input);
   if (!Number.isFinite(width) || width < 280 || width > 4096) throw Error("invalid_viewport");
   const {language, theme} = page;
   const selection = new Set(slides ?? page.slides.map(s => s.id));

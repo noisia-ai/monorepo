@@ -1,8 +1,25 @@
+import { Component, type ReactNode } from "react";
+import { useTranslations } from "next-intl";
+import { UiEmpty } from "./UiEmpty";
 import { layouts } from "../../lib/study-spec/page";
 import { components, type Area } from "../../lib/study-spec/components";
 import type { ResolvedSlide } from "../../lib/study-spec/resolved";
 import { safeAsset, type StudyRender } from "../../lib/study-page/blocks";
 import { UiStudyBlocks } from "./UiStudyBlocks";
+
+function EmptyStudyContent() {
+  const t = useTranslations("StudyPage");
+  return <UiEmpty>{t("empty")}</UiEmpty>;
+}
+
+export class StudyBoundary extends Component<{content:object;children:ReactNode}> {
+  state = { failed:false };
+  static getDerivedStateFromError() { return {failed:true}; }
+  componentDidUpdate(previous:Readonly<{content:object}>) {
+    if (this.state.failed && previous.content !== this.props.content) this.setState({failed:false});
+  }
+  render() { return this.state.failed ? <EmptyStudyContent/> : this.props.children; }
+}
 
 type Props = StudyRender & { slide: ResolvedSlide; index: number; total: number };
 export function UiStudySlide({slide,index,total,...render}: Props) {
@@ -32,7 +49,7 @@ export function UiStudySlide({slide,index,total,...render}: Props) {
   const groups = areas.map(area => blocks.filter(block => block.area === area));
   const weights = groups.map(group => group.reduce((sum, b) => sum + components[b.component].height[b.area],0));
   if (groups.flat().length !== blocks.length || Math.max(...weights) > 12 ||
-    (rows && weights.reduce((a,b) => a+b,0) > 12)) throw Error("study_area_overflow");
+    (rows && weights.reduce((a,b) => a+b,0) > 12)) return <EmptyStudyContent/>;
   const sum = (values: number[]) => values.reduce((a,b) => a+b,0);
   const count = weights.filter(Boolean).length;
   const gap = 24;
@@ -69,8 +86,10 @@ export function UiStudySlide({slide,index,total,...render}: Props) {
               gridColumn:!read && !rows ? i + 1 : undefined,
               gridTemplateRows:read || hero ? undefined : group.map(b => `minmax(0,${components[b.component].height[b.area]}fr)`).join(" ") }}>
               {group.map(b => <div key={b.id} data-block={b.id} data-component={b.component} style={{minWidth:0, minHeight:0}}>
-                <UiStudyBlocks {...render} block={b} width={w} logos={logos}
-                  height={(h - gap * (group.length-1)) * components[b.component].height[b.area] / weights[i]!}/>
+                <StudyBoundary content={b}>
+                  <UiStudyBlocks {...render} block={b} width={w} logos={logos}
+                    height={(h - gap * (group.length-1)) * components[b.component].height[b.area] / weights[i]!}/>
+                </StudyBoundary>
               </div>)}
             </div>;
           })}

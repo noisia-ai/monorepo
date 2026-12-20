@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { ResolvedPage } from "../../lib/study-spec/resolved";
-import { UiStudySlide } from "./UiStudySlide";
+import { StudyBoundary, UiStudySlide } from "./UiStudySlide";
 import { UiButton } from "./UiButton";
 import { UiChipRow } from "./UiTag";
 import { UiPeriodChange } from "./UiMotion";
@@ -24,8 +24,11 @@ function ReadingSlide({page,index,onDrill}: Pick<Props,"page"|"onDrill"> & {inde
     observer.observe(node.current);
     return () => observer.disconnect();
   },[]);
-  return <div ref={node}><UiStudySlide slide={page.slides[index]!} index={index} total={page.slides.length}
-    mode="read" theme={page.theme} onDrill={onDrill} active={active}/></div>;
+  const slide = page.slides[index]!;
+  return <div ref={node}><StudyBoundary content={slide}>
+    <UiStudySlide slide={slide} index={index} total={page.slides.length}
+      mode="read" theme={page.theme} onDrill={onDrill} active={active}/>
+  </StudyBoundary></div>;
 }
 
 export function UiStudyPage({page,mode,onDrill,initialSlide}: Props) {

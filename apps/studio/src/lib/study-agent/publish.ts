@@ -7,7 +7,6 @@ import { resolveDocument } from "../study-data/resolve";
 import type { StudyDataContext } from "../study-data/scope";
 import { studyDocumentSchema, type StudyDocument } from "../study-spec/layers";
 import { assertClientSafe } from "../study-spec/privacy";
-import { resolvedPageSchema } from "../study-spec/resolved";
 import { gateNotes } from "./notices";
 import { inspect, type Sources } from "./gates";
 import { exporters, posters, visualChecks } from "./render";
@@ -25,11 +24,7 @@ export function freeze(d: StudyDocument, src: Sources, addPosters = posters) {
   assertClientSafe(resolved);
   return resolved;
 }
-export function safePage(raw: unknown) {
-  const page = resolvedPageSchema.parse(raw);
-  assertClientSafe(page);
-  return page;
-}
+export { safePage } from "../study-page/snapshot";
 export class PublicationGates extends Error {
   constructor(readonly issues: string[]) {
     super("gates");

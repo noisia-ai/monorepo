@@ -2,7 +2,6 @@ import { datasetFor, numberGates, texts, type References } from "../study-data/g
 import { privacyGates } from "../study-data/gates-privacy";
 import { resolveDocument } from "../study-data/resolve";
 import { chartGates } from "../study-page/gates-chart";
-import { checkBlock } from "../study-page/blocks";
 import { storyGates } from "../study-stories/gates";
 import { ruleGates } from "../study-style";
 import type { ResolvedPage } from "../study-spec/resolved";
@@ -81,13 +80,6 @@ export function textGates(document: StudyDocument, page?: ResolvedPage) {
       if (seen.has(phrase)) findings.push(problem("frase_repetida", at, "Evita repetir una frase en la página."));
       seen.add(phrase);
     }
-    for (const block of resolved?.blocks ?? []) {
-      try {
-        checkBlock(block);
-      } catch {
-        findings.push({ ...problem("limite_campo", at, "Ajusta el contenido al contrato."), bloque: block.id });
-      }
-    }
   }
   return findings;
 }
@@ -139,6 +131,13 @@ export function inspect(document: StudyDocument, s: Sources, full = false) {
     }
     return { page, stories, findings };
   } catch (error) {
+    if (error instanceof Error && "lamina" in error && "bloque" in error) {
+      findings.push({
+        ...problem("limite_campo", String(error.lamina), "Ajusta el contenido al contrato."),
+        bloque: String(error.bloque),
+      });
+      return { findings };
+    }
     const small = error instanceof Error && error.message === "celda_menor_5";
     findings.push(
       ...numberGates(s.refs)(input),
