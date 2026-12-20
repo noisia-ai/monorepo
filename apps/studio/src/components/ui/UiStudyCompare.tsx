@@ -21,7 +21,7 @@ export function UiStudyCompare(props: BlockProps) {
     </div>;
   }
   const data = Object.values(block.tables)[0];
-  const brands = brandMarks(block, !!poster);
+  const brands = brandMarks(block, mode === "print" || !!poster);
   const rows = data ? tableRows(data) : [];
   const count = brands.length;
   if (!count) return <UiEmpty>{t("empty")}</UiEmpty>;

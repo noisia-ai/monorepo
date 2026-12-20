@@ -11,7 +11,7 @@ export function UiStudyEvidence({ block, mode, theme, poster }: BlockProps) {
   const t = useTranslations("StudyPage");
   const entries = [...evidenceBySuffix(block)].sort(([a],[b]) => Number(a)-Number(b))
     .flatMap(([suffix,{photos,quotes}]) => Array.from({length:Math.max(photos.length,quotes.length)},(_,i) => ({
-      suffix, quote:quotes[i], photo:safeAsset(photos[i], !!poster),
+      suffix, quote:quotes[i], photo:safeAsset(photos[i], mode === "print" || !!poster),
     })));
   const size = entries.length;
   if (!size) return <UiEmpty>{t("empty")}</UiEmpty>;

@@ -71,7 +71,7 @@ export function UiStudyBlocks(props: BlockProps) {
   return <div style={{display:"grid", gap:"var(--ui-space-4)", gridTemplateColumns:read ? "1fr" : `repeat(${count},minmax(0,1fr))`, alignContent:"center",height:"100%"}}>
     {items.map(({suffix,title,body:copy,extra}) => {
       const entry = evidence.get(suffix);
-      const src = safeAsset(entry?.photos[0], !!poster);
+      const src = safeAsset(entry?.photos[0], mode === "print" || !!poster);
       return <UiSheet key={suffix}><UiSection><UiStack gap={4}>
         {src && <img src={src} alt={title ?? ""} referrerPolicy="no-referrer" style={{width:"100%",height:read ? 160 : 148,objectFit:"cover"}}/>}
         {extra.length > 0 && <strong style={{fontSize:read ? 32 : 44, lineHeight:1.3,color:palette.up}}>{extra.join(" · ")}</strong>}

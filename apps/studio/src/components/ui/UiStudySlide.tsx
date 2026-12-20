@@ -26,13 +26,14 @@ export function UiStudySlide({slide,index,total,...render}: Props) {
   const { mode, theme, poster } = render;
   const { palette } = theme;
   const read = mode === "read";
+  const sealed = mode === "print" || !!poster;
   const { layout, blocks } = slide;
   const areas: Area[] = layouts[layout];
   const hero = blocks.find(b => ["cover","chapter_divider","closing"].includes(b.component));
-  const background = safeAsset(slide.background, !!poster);
-  const art = safeAsset(slide.image ?? (hero && Object.values(hero.assets)[0]), !!poster);
+  const background = safeAsset(slide.background, sealed);
+  const art = safeAsset(slide.image ?? (hero && Object.values(hero.assets)[0]), sealed);
   const cards = blocks.filter(b => b.component === "brand_cards");
-  const logos = cards.every(b => brandMarks(b, !!poster).every(item => item.mark));
+  const logos = cards.every(b => brandMarks(b, sealed).every(item => item.mark));
   const rows = layout === "rows";
   const ratios = layout === "main_side" ? [2,1] : areas.map(() => 1);
   const width = read ? (render.width ?? 390) - 40 : 1700;
@@ -62,9 +63,9 @@ export function UiStudySlide({slide,index,total,...render}: Props) {
     <div className="frame tw:[&_.ui-quote__source_.ui-source-icon_svg]:size-[0.75em]" style={{ display:"flex", flexDirection:"column", boxSizing:"border-box", position:"relative",
       height:read ? "auto" : "100%", padding:read ? "32px 20px" : "68px 110px 60px", gap:read ? 20 : 24 }}>
       <header style={{display:"flex",alignItems:"center",justifyContent:"space-between",minHeight:read ? 0 : 34,fontSize:read ? 16 : 24}}>
-        {theme.logo === "noisia" ? <strong>noisia</strong> : safeAsset(theme.logo, !!poster) ?
+        {theme.logo === "noisia" ? <strong>noisia</strong> : safeAsset(theme.logo, sealed) ?
           <img alt={theme.firma} src={theme.logo} height={32} referrerPolicy="no-referrer"/> : null}
-        {safeAsset(theme.co_brand ?? undefined, !!poster) && <img alt="" src={theme.co_brand!} height={32} referrerPolicy="no-referrer"/>}
+        {safeAsset(theme.co_brand ?? undefined, sealed) && <img alt="" src={theme.co_brand!} height={32} referrerPolicy="no-referrer"/>}
       </header>
       {art && <img className="cover-art" alt="" src={art} referrerPolicy="no-referrer" style={read ?
         { width:"100%",maxHeight:320,objectFit:"cover" } :
