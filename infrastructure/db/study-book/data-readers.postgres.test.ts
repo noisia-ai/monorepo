@@ -39,6 +39,31 @@ test("migrated study references and readers on a classified synthetic brand",{
         SELECT w,'sha256:'||repeat('f',64),'synthetic','choice','{}','voice' FROM cuts WHERE slot=1 RETURNING id
     ) INSERT INTO signal_listening_answers(workspace_id,question_id,root_id,input_sha,probability,choice,run_id)
       SELECT w,voice.id,root,decode(substr(asset,8),'hex'),1,'individual',listen FROM labeled CROSS JOIN voice WHERE w=$1`,[s.workspace]);
+    // Check each operation in its own rolled-back savepoint, even on a
+    // pre-0386 schema. No DDL, trigger bypass or mutation survives the probe.
+    const accepted:string[]=[];
+    await client.query("BEGIN");
+    try {
+      await client.query(`INSERT INTO study_refs(workspace_id,brand_id,study_id,scope,ref_id,kind,tool,
+        tool_version,params,snapshot,internal,base,digest,created_by_user)
+        VALUES($1,$2,$3,'study','q_000000000099','dato','corpus.total',1,'{}','{}','{}','{}',$4,$5)`,
+        [s.workspace,s.brand,s.study,digest("probe"),s.actor]);
+      for (const sql of [
+        "UPDATE study_refs SET tool_version=2 WHERE ref_id='q_000000000099'",
+        "DELETE FROM study_refs WHERE ref_id='q_000000000099'",
+        "TRUNCATE study_refs",
+        `INSERT INTO study_refs(workspace_id,brand_id,study_id,scope,ref_id,kind,tool,
+          tool_version,params,snapshot,internal,base,digest,created_by_user)
+          SELECT w,brand,$1,'study','q_000000000098','dato','corpus.total',1,'{}','{}','{}','{}',$2,actor FROM cuts WHERE slot=2`,
+      ]) {
+        await client.query("SAVEPOINT probe");
+        try {
+          await client.query(sql,sql.startsWith("INSERT")?[s.study,digest("bad")]:[]);
+          accepted.push(sql.split(" ")[0]!);
+        } catch(e) { assert.match(String(e),/study_refs_(immutable|scope_mismatch)/); }
+        await client.query("ROLLBACK TO SAVEPOINT probe");
+      }
+    } finally { await client.query("ROLLBACK"); }
     await seedTopicRefresh(pool);
     const exclude=(await client.query("SELECT id FROM signal_workspaces WHERE id<>$1",[s.workspace])).rows
       .map(r=>({workspace_id:r.id,step:"queue" as const,cooling:true}));
@@ -76,5 +101,6 @@ test("migrated study references and readers on a classified synthetic brand",{
     await assert.rejects(getRefs(pool,{...s,study:undefined},[entry.ref_id]));
     await assert.rejects(putRef(pool,s,{...entry,ref_id:"q_000000000002",snapshot:{body:"x".repeat(262144)}}));
     assert.equal(Number((await before()).refs),Number(baseline.refs)+1);
+    assert.deepEqual(accepted,[],"the migrated schema must reject mutations and a foreign study");
   } finally {client.release();await pool.end();}
 });
