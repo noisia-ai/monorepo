@@ -96,3 +96,40 @@ for (const id of [...gatesByGroup.cifras,...gatesByGroup.privacidad]) test("reje
   const input={document,resolved,role:"client" as const};
   assert.ok([...numberGates(refs)(input),...privacyGates(input)].some(f=>f.id===id));
 });
+test("order by the encoded measure before limiting, preserving original detail row indexes",()=>{
+  const doc=structuredClone(syntheticDocument);
+  const refs=structuredClone(syntheticRefs);
+  const block=doc.page.slides[8]!.blocks[0]!;
+  assert.ok("chart" in block);
+  const data=refs.q_000000000005;
+  data.rows.forEach((row,i)=>{row.mentions=[10,90,20][i]!;});
+  const previous=process.env.NOISIA_STUDY_DRILL_HMAC_KEY;
+  process.env.NOISIA_STUDY_DRILL_HMAC_KEY="synthetic".repeat(5);
+  try {
+    for (const [sort,expected,other,index] of [["desc",90,30,1],["asc",10,110,0],["none",10,110,0]] as const) {
+      block.chart.options={sort,limit:2};
+      const result=resolveDocument(doc,refs,{...options,drill:true});
+      const t=result.page.slides[8]!.blocks[0]!.chart!.table;
+      assert.deepEqual(t.rows.map(row=>row.mentions),[expected,other].map(value=>({value,text:String(value)})));
+      assert.ok(verifyDrill(t.drill!["0"]!,{ref:data.ref,fila:index,rol:"team"}));
+      assert.equal(t.drill!["1"],undefined);
+    }
+    assert.equal(data.rows[0]!.mentions,10);
+  } finally {
+    if (previous===undefined) delete process.env.NOISIA_STUDY_DRILL_HMAC_KEY;
+    else process.env.NOISIA_STUDY_DRILL_HMAC_KEY=previous;
+  }
+});
+test("reference lines must resolve a pointer, including in the story chart",()=>{
+  const document=structuredClone(syntheticDocument),b=document.page.slides[2]!.blocks[0]!;
+  assert.ok("chart" in b);
+  b.chart.options={reference_line:{y:42}};
+  assert.throws(()=>resolveDocument(document,syntheticRefs,{...options,role:"client"}),/cifra_tecleada/);
+  assert.ok(numberGates(syntheticRefs)({document,role:"team"}).some(f=>f.id==="cifra_tecleada"));
+  b.chart.options.reference_line={y:"q_000000000001.mentions"};
+  const result=resolve(syntheticRefs,document);
+  const scene=result.stories!.stories[1]!.scenes[1]!;
+  assert.ok(scene.type==="chart");
+  assert.deepEqual(scene.spec.options?.reference_line,{y:1200});
+  assert.match(result.page.slides[2]!.footnote,/Conversación recolectada/);
+});

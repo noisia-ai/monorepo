@@ -82,6 +82,9 @@ export function numberGates(refs:References):Gate {
       if (typeof x==="string" && /^[qca]_[\da-f]{12}$/.test(x) && !Object.hasOwn(refs,x))
         report("ref_resuelve",id,"Falta una referencia guardada.");
       if (x && typeof x==="object") {
+        if ("reference_line" in x && x.reference_line && typeof x.reference_line==="object" &&
+            Object.values(x.reference_line).some(v=>typeof v==="number"))
+          report("cifra_tecleada",id,"La línea de referencia necesita un puntero.");
         if ("ref" in x && "field" in x) {
           try { check(toPointer(x as {ref:string;field:string}),id); } catch { report("ref_resuelve",id,"Falta un valor de historia."); }
         }

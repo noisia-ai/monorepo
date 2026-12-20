@@ -110,9 +110,23 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     }
     return t;
   }
-  function table(ref:string,limit?:number):ResolvedTable {
+  function table(ref:string,spec?:ChartSpec):ResolvedTable {
     const {data,base}=source(ref);
-    const {kept,grouped}=prepare(data,locale,limit);
+    const order=spec?.options?.sort;
+    let rows=data.rows;
+    if (spec && (order==="asc" || order==="desc")) {
+      const {value,y,x,size}=spec.encoding;
+      const key=[value,y,x,size].find(k=>data.columns.some(c=>c.name===k && c.role==="measure"));
+      if (!key) throw Error("ref_resuelve");
+      // Never reorder the source. Its original row number is part of the signature.
+      rows=[...rows].sort((a,b)=>{
+        const left=a[key],right=b[key];
+        if (typeof left!=="number") return typeof right==="number"?1:0;
+        if (typeof right!=="number") return -1;
+        return order==="desc"?right-left:left-right;
+      });
+    }
+    const {kept,grouped}=prepare({...data,rows},locale,spec?.options?.limit);
     const columns=data.columns.map(({name,role,type,unit})=>{
       const col={name,role,type,...(unit?{unit}:{})};
       const key=col.name;
@@ -123,7 +137,7 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     const flags=data.flags?.slice() ?? [];
     if (grouped && !flags.includes("agrupado_otros")) flags.push("agrupado_otros");
     const drill:Record<string,string>={};
-    const rows=kept.map((row,i)=>{
+    const displayed=kept.map((row,i)=>{
       const fila=data.rows.indexOf(row);
       if (options.drill && fila>=0) drill[i]=vence+"."+sign({ref,fila,rol:role,vence});
       const safe=suppress(row,data.columns);
@@ -132,19 +146,20 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
         return [col.name,typeof value==="number"?{value,text:formatRef(value,col.format,locale)}:value];
       }));
     });
-    return {base,columns,rows,...(flags.length?{flags}:{}),...(Object.keys(drill).length?{drill}:{})};
+    return {base,columns,rows:displayed,...(flags.length?{flags}:{}),...(Object.keys(drill).length?{drill}:{})};
   }
   function chart(spec:ChartSpec):ResolvedChart {
     const {title,data,options,...rest}=spec;
     if (!("ref" in data)) throw Error("ref_resuelve");
-    const result:ResolvedChart={...rest,title:text(title.text),table:table(data.ref,options?.limit)};
+    const result:ResolvedChart={...rest,title:text(title.text),table:table(data.ref,spec)};
     if (options) {
       const {reference_line,...other}=options;
       result.options=other;
       if (reference_line) {
         const line:Record<string,number>={};
         for (const [k,v] of Object.entries(reference_line)) {
-          const n=typeof v==="string"?pointer(v).value:v;
+          if (typeof v==="number") throw Error("cifra_tecleada");
+          const n=v===undefined?null:pointer(v).value;
           if (n==null) throw Error("ref_resuelve");
           line[k]=n;
         }

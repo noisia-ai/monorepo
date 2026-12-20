@@ -9,6 +9,19 @@ export type Search = Filters & {texto?:string; orden:"fecha"|"engagement"|"proba
 type Hit = { root:string; text:string; date:string; network:string; writer:string|null; url:string|null;
   country:string|null; source:string|null; focus:string; direction:Direction|null; interactions:number|null; views:number|null };
 
+// No native cursor leaves the server. A page is valid only for this reader,
+// filter set and population, even when two workspaces have the same volume.
+export function mentionPage(s:StudyScope,f:Search,population:string) {
+  if (!Number.isInteger(f.limite) || f.limite<1 || f.limite>50) unsupported();
+  const {cursor,...filters} = f;
+  const hash = (n:number)=>digest([population,s.organization,s.workspace,s.brand,s.actor,s.study,filters,n]).slice(0,24);
+  const offset = cursor===undefined ? 0 : Number(cursor.split(".")[0]);
+  if (!Number.isSafeInteger(offset) || offset<0 || offset>1000000 ||
+    cursor!==undefined && cursor!==offset+"."+hash(offset)) unsupported();
+  const next=offset+f.limite;
+  return {offset,next:next+"."+hash(next)};
+}
+
 export async function readMentions(database:Database,s:StudyScope,f:Search) {
   const timezone = await scoped(database,s,async (_,ctx)=>ctx.timezone);
   const args:SignalWorkspaceMentionsArgsV1 = {
@@ -23,11 +36,7 @@ export async function readMentions(database:Database,s:StudyScope,f:Search) {
   if (!page.mention_attributes?.current || !page.filters.category_focus) unsupported();
   const studyFilter = !!(f.motive || f.direccion || f.marca || f.orden==="probabilidad");
   if (studyFilter && !s.study || f.marca && f.marca!=="cliente") unsupported();
-  const {cursor,...filters} = f;
-  const hash = (n:number)=>digest([page.scope_digest,s.actor,s.study,filters,n]).slice(0,24);
-  const offset = cursor===undefined ? 0 : Number(cursor.split(".")[0]);
-  if (!Number.isSafeInteger(offset) || offset<0 || offset>1000000 ||
-    cursor!==undefined && cursor!==offset+"."+hash(offset)) unsupported();
+  const {offset,next}=mentionPage(s,f,page.scope_digest);
   let hits:Hit[]|undefined;
   await readMentionCut({...args,expected_scope_digest:page.scope_digest},async (db,map,sql,params)=>{
     const ctx = await authorizeStudyScope(db,s);
@@ -56,6 +65,5 @@ export async function readMentions(database:Database,s:StudyScope,f:Search) {
     hits = result.rows;
   },page.search_order);
   if (!hits) deny();
-  const next = offset+f.limite;
-  return {items:hits.slice(0,f.limite),...(hits.length>f.limite ? {cursor:next+"."+hash(next)} : {})};
+  return {items:hits.slice(0,f.limite),...(hits.length>f.limite ? {cursor:next} : {})};
 }
