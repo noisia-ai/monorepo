@@ -7,6 +7,7 @@ import en from "../../../messages/en-US.json";
 import es from "../../../messages/es-MX.json";
 import { UiStoryChart, posterSource } from "../../components/ui/UiStoryChart";
 import { UiStoryScenes } from "../../components/ui/UiStoryScenes";
+import { chartPoster } from "../study-page/poster";
 import type { Locale } from "../study-spec/format";
 import type { Finding } from "../study-spec/gates";
 import type { ResolvedScene, ResolvedStories } from "../study-spec/resolved";
@@ -26,7 +27,12 @@ function sheet() {
 }
 
 export function storyDocument(scene: ResolvedScene, language: Locale, css = sheet()) {
-  if (scene.type === "chart" && !posterSource(scene.poster)) throw Error("missing_story_poster");
+  if (language !== "en-US" && language !== "es-MX") throw Error("invalid_story_language");
+  if (scene.type === "chart") {
+    const poster = scene.poster ?? chartPoster(scene.spec, { surface: "story", width: 912, height: 853, locale: language });
+    if (!posterSource(poster)) throw Error("missing_story_poster");
+    scene = { ...scene, poster };
+  }
   const { StudyStories, UiSystem } = language === "es-MX" ? es : en;
   const provider = { locale: language, timeZone: "UTC", messages: { StudyStories, UiSystem: { panel: UiSystem.panel } },
     children: scene.type === "chart" ? createElement(UiStoryChart, { scene, active: false }) : createElement(UiStoryScenes, { scene, active: false }) };
@@ -38,23 +44,19 @@ export function storyDocument(scene: ResolvedScene, language: Locale, css = shee
 
 // Bound Chromium memory across concurrent tool calls. Release only after close.
 let available: Promise<void> = Promise.resolve();
-export async function renderStoryScenes(resolved: ResolvedStories, { stories, language = "en-US", width = 540 }: Options = {}) {
+export async function renderStoryScenes(resolved: ResolvedStories, { stories, language = "en-US", width = 1080 }: Options = {}) {
   if (language !== "en-US" && language !== "es-MX") throw Error("invalid_story_language");
   if (width !== 540 && width !== 1080) throw Error("invalid_story_size");
   const selected = resolved.stories.filter(s => !stories || stories.includes(s.id));
   if (!selected.length || (stories && (stories.length > 2 || selected.length !== stories.length)))
     throw Error("invalid_story_selection");
-  const previous = available;
-  let release!: () => void;
-  const slot = new Promise<void>(resolve => { release = resolve; });
-  available = previous.then(() => slot);
   let timer: ReturnType<typeof setTimeout>;
   let expired = false;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => { expired = true; reject(Error("story_render_timeout")); }, 60000);
   });
-  try {
-    await Promise.race([previous, deadline]);
+  const job = available.then(async () => {
+    if (expired) throw Error("story_render_timeout");
     const browser = await chromium.launch({ headless: true, timeout: 15000, env: { LANG: "en_US.UTF-8" },
       args: ["--disable-background-networking", "--disable-dev-shm-usage"] }).catch(() => { throw Error("chromium_unavailable"); });
     try {
@@ -87,8 +89,10 @@ export async function renderStoryScenes(resolved: ResolvedStories, { stories, la
       }
       return results;
     }
-  } finally {
-    clearTimeout(timer!);
-    release();
-  }
+  });
+  // A timed-out caller can leave while launch or close finishes. Keep the slot
+  // occupied until cleanup, and never launch a job that expired in the queue.
+  available = job.then(() => {}, () => {});
+  try { return await Promise.race([job, deadline]); }
+  finally { clearTimeout(timer!); }
 }

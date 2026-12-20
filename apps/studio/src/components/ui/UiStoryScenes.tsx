@@ -20,7 +20,7 @@ const stack: CSSProperties = { display: "grid", gap: unit(30), minWidth: 0 };
 const row: CSSProperties = { display: "flex", gap: unit(26), alignItems: "center", flexWrap: "wrap" };
 const bubble: CSSProperties = { background: "var(--ui-color-work)", padding: unit(34), borderRadius: unit(46) };
 export const sourceText = (s: string) => s
-  .replace(/(?:[\p{L}\p{N}._%+-]+)?@[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*/gu, "")
+  .replace(/(?:[\p{L}\p{N}.!#$%&'*+\/=?^_`{|}~-]+)?@[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*/gu, "")
   .replace(/\s+([.,!?])/g, "$1").trim();
 
 export function readableScene(s: ResolvedScene, base: string): string {

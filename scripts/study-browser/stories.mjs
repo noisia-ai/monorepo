@@ -153,16 +153,16 @@ async function inspectChart(page, width, shot) {
 
 async function checkRender() {
   const data = structuredClone(syntheticResolvedStories);
-  for (const s of data.stories.flatMap(story => story.scenes)) if (s.type === "chart") s.poster = posters[s.spec.type];
+  for (const s of data.stories.flatMap(story => story.scenes)) if (s.type === "chart") delete s.poster;
   const results = await renderStoryScenes(data, { language: "es-MX" });
   assert.equal(results.length, data.stories.flatMap(s => s.scenes).length);
   for (const { scene, image, findings } of results) {
     assert.deepEqual(findings, [], scene + " " + JSON.stringify(findings));
-    assert.deepEqual([image.readUInt32BE(16), image.readUInt32BE(20)], [540, 960]);
+    assert.deepEqual([image.readUInt32BE(16), image.readUInt32BE(20)], [1080, 1920]);
     await writeFile(join(output, "scene-" + scene.replace("/", "-") + ".png"), image);
   }
-  const [high] = await renderStoryScenes(data, { width: 1080, stories: ["a"] });
-  assert.deepEqual([high.image.readUInt32BE(16), high.image.readUInt32BE(20)], [1080, 1920]);
+  const [compact] = await renderStoryScenes(data, { width: 540, stories: ["a"] });
+  assert.deepEqual([compact.image.readUInt32BE(16), compact.image.readUInt32BE(20)], [540, 960]);
   const long = structuredClone(data);
   for (const s of long.stories.flatMap(s => s.scenes)) {
     const words = n => "Conversación de la marca ".repeat(12).slice(0, n);
@@ -200,8 +200,11 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
       await page.waitForTimeout(900);
       await shot("cover");
       assert.equal(await page.getByRole("progressbar").getAttribute("aria-valuenow"), "0");
+      const historySize = () => page.evaluate(() => history.length);
+      const initialHistory = await historySize();
       const initialProgress = await progress();
       await page.waitForFunction(before => document.querySelector(".ui-story-meter > div").style.transform !== before, initialProgress);
+      assert.equal(await page.getByRole("progressbar").getAttribute("aria-valuenow"), "0");
       await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
       await page.waitForSelector('[data-paused="true"]');
       const hidden = await progress();
@@ -240,21 +243,33 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
       await inspectChart(page, width, shot);
       await page.keyboard.press("j");
       await settled(page, 2);
-      await page.goBack();
+      assert.ok(page.url().endsWith("/3"));
+      assert.equal(await historySize(), initialHistory);
+      await page.keyboard.press("k");
       await settled(page, 1);
       assert.ok(page.url().endsWith("/2"));
       await page.getByRole("button", { name: "Historia 2 de 8" }).click();
       await page.locator("dialog[open]").getByRole("button", { name: /^8\./ }).click();
       await settled(page, 7);
+      assert.equal(await historySize(), initialHistory + 1);
+      await page.goBack();
+      await settled(page, 1);
+      assert.ok(page.url().endsWith("/2"));
+      await page.goForward();
+      await settled(page, 7);
+      assert.ok(page.url().endsWith("/8"));
       await tap(width / 2 + 100);
       await tap(width / 2 + 100);
       await page.getByText("Volver al inicio").waitFor();
       await page.waitForTimeout(1000);
       await shot("closing");
+      await page.locator('[role="progressbar"][aria-valuenow="3"][aria-valuemax="3"]').waitFor();
       await page.keyboard.press("PageDown");
       await settled(page, 7);
       await page.getByText("Volver al inicio").click();
       await settled(page, 0);
+      assert.equal(await historySize(), initialHistory + 1);
+      assert.ok(page.url().endsWith("/1"));
       await tap(width / 2 + 100);
       await tap(width / 2 + 100);
       await page.getByRole("button", { name: "Evidencia" }).click();
@@ -282,7 +297,10 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
       await still.evaluate(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp", repeat: true })));
       await still.keyboard.up("PageUp");
       await settled(still, 1);
-      await still.keyboard.press("PageDown");
+      await still.keyboard.down("PageDown");
+      await settled(still, 2);
+      await still.evaluate(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown", repeat: true })));
+      await still.keyboard.up("PageDown");
       await settled(still, 2);
       assert.equal(await still.locator(".ui-story-player").getAttribute("data-scene"), "0");
       assert.equal(await still.locator("[aria-hidden=false] [data-story-canvas]").evaluate(e => e.getAnimations({subtree:true}).length), 0);
@@ -318,6 +336,34 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
         }
         assert.equal(seen.size, 14);
       }
+      await still.goto(origin + "/ui/study");
+      await still.goto(origin + path + "/1?demo=1");
+      await settled(still, 0);
+      const dialog = still.getByRole("dialog");
+      assert.equal(await dialog.getAttribute("aria-modal"), "true");
+      await still.keyboard.press("Tab");
+      assert.ok(await dialog.getByRole("link").evaluate(el => document.activeElement === el));
+      await still.keyboard.press("Shift+Tab");
+      assert.ok(await dialog.getByRole("button").last().evaluate(el => document.activeElement === el && !!el.getAttribute("aria-label")));
+      await still.keyboard.press("Tab");
+      assert.ok(await dialog.getByRole("link").evaluate(el => document.activeElement === el));
+      await dialog.focus();
+      for (let i = 1; i < 4; i++) {
+        await still.keyboard.press("ArrowRight");
+        await still.waitForSelector('[data-scene="' + i + '"]');
+        if (i === 2) assert.equal(await still.locator("[data-figure] span").textContent(), "1,200");
+      }
+      if (width === 390) await still.touchscreen.tap(300, 370);
+      else await still.mouse.click(width / 2 + 100, 370);
+      await settled(still, 1);
+      for (let i = 2; i <= 6; i++) {
+        await still.keyboard.press("PageDown");
+        await settled(still, i);
+      }
+      assert.ok(still.url().endsWith("/7?demo=1"));
+      assert.equal(await still.locator("article[aria-hidden=true] img[data-story-still]").count(), 2);
+      await still.goBack();
+      assert.equal(still.url(), origin + "/ui/study");
       const guest = await gallery(t, browser, width, true, "1?client");
       await guest.getByText("404").waitFor();
     } finally { await browser.close(); }

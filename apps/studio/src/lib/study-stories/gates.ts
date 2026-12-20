@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import { validateChart, type ChartSpec } from "../study-spec/chart";
 import { validateResolvedChart } from "../study-page/gates-chart";
-import type { Dataset } from "../study-spec/dataset";
+import { columnSchema, type Dataset } from "../study-spec/dataset";
 import type { Gate, Finding, gatesByGroup } from "../study-spec/gates";
 import { storiesSchema, type Scene, type StudyDocument } from "../study-spec/layers";
 import { parsePointer, strayDigits, toPointer, type RefValue } from "../study-spec/ref";
@@ -62,15 +62,16 @@ function present({ tables, points }: Bindings, item: RefValue, value: ResolvedVa
   });
 }
 
-// The public projection omits source formats. Reuse the public chart gate there.
-// During composition a server caller can also supply the original datasets.
+// The public projection is sufficient for display checks only. Composition
+// needs the original column formats to enforce percentage and small-base rules.
 function mobile(spec: ChartSpec, chart: ResolvedChart, document: StudyDocument, datasets?: Record<string, Dataset>) {
   if (!("ref" in spec.data) || validateResolvedChart(chart, "story") !== "ok") return false;
   const source = datasets?.[spec.data.ref];
-  if (datasets && !source) return false;
-  if (source) return validateChart(spec, source, { surface: "story", literals: document.plan.literals }) === "ok";
-  if (spec.type === "map" && (document.edition.markets.length !== 1 || document.edition.markets[0] !== "MX")) return false;
-  return !extraNumber(spec.title.text, document.plan.literals);
+  if (!source || !chart.table.columns.every(c => {
+    const column = source.columns.find(item => item.name === c.name);
+    return column && column.type === c.type && column.role === c.role && column.unit === c.unit && columnSchema.safeParse(column).success;
+  })) return false;
+  return validateChart(spec, source, { surface: "story", literals: document.plan.literals }) === "ok";
 }
 
 function copyFields(s: Scene | ResolvedScene) {
@@ -179,7 +180,9 @@ export const storyGates = ({ document, resolved, stories, datasets }: Input): Fi
       else if ("note" in s && s.note && refs.some((v, k) => !present(sources, v, shown[k]!, s.note)))
         issue("nota_con_base", "Use the base of the page value.");
       if (s.type === "quote" || s.type === "post") {
-        if (!sources.quotes.some(q => q.text.trim() === s.text.trim() && q.network === s.platform && (!s.meta || s.meta === q.date) &&
+        const meta = "meta" in original ? original.meta : undefined;
+        if (!sources.quotes.some(q => q.text.trim() === s.text.trim() && q.network === s.platform &&
+          (!meta || meta === q.date) && (!s.meta || s.meta === q.date) &&
           (!s.translation || q.translation === s.translation) && (s.type !== "post" || !s.url || s.url === q.url)))
           issue("cita_en_pagina", "Use a published quotation and source from the page.");
       }
@@ -190,7 +193,7 @@ export const storyGates = ({ document, resolved, stories, datasets }: Input): Fi
           isDeepStrictEqual(table.rows, s.spec.table.rows) && isDeepStrictEqual(table.columns, s.spec.table.columns) && table.base === s.spec.table.base))
           issue("cifra_en_pagina", "Use a chart backed by a page reference.");
         if (!spec || spec.type !== s.spec.type || !isDeepStrictEqual(spec.encoding, s.spec.encoding) || !mobile(spec, s.spec, document, datasets))
-          issue("limites_moviles", "Choose a supported story chart within its mobile limits.");
+          issue("limites_moviles", "Supply the source dataset and check the story chart against mobile limits.");
         if (s.note !== s.spec.table.base) issue("nota_con_base", "Use the chart base.");
       }
     }

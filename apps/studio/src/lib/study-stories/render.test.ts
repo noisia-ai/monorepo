@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import React, { createElement } from "react";
+import { chromium } from "playwright";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import { syntheticResolvedStories } from "../study-spec/fixtures";
@@ -29,6 +30,9 @@ for (const locale of ["en-US", "es-MX"] as const) {
         assert.doesNotMatch(html, /_echarts_instance_|data-study-chart/);
         const draft = renderToStaticMarkup(createElement(UiStoryChart, { scene: { ...scene, poster: undefined }, active: false }));
         assert.match(draft, /ui-skeleton/);
+        const generated = storyDocument({ ...scene, poster: undefined }, locale);
+        assert.match(generated, /<img [^>]*src="data:image\/svg\+xml/);
+        assert.doesNotMatch(generated, /ui-skeleton/);
         assert.doesNotMatch(draft, /<img|data-study-chart/);
         assert.throws(() => storyDocument({ ...scene, poster: "<svg><script/></svg>" }, locale), /missing_story_poster/);
       }
@@ -44,6 +48,7 @@ for (const locale of ["en-US", "es-MX"] as const) {
     assert.ok(html.includes(messages.StudyStories.evidence));
     assert.equal(html.match(/data-story-canvas="/g)?.length, 1);
     assert.match(html, /data-story-still/);
+    assert.doesNotMatch(html, /role="feed"[^>]*aria-live/);
     assert.doesNotMatch(html, /example\.invalid/);
   });
 }
@@ -59,6 +64,28 @@ test("untrusted text stays text, attribution stays off canvas", async () => {
   post.url = "https://example.invalid/post";
   assert.equal(resolvedStoriesSchema.safeParse(data).success, true);
   assert.equal(sourceText("Correo a.b+test@example.invalid. Y @test."), "Correo. Y.");
+  assert.equal(sourceText("Escribe a o'brien+tag@ejemplo.com.mx."), "Escribe a.");
   await assert.rejects(renderStoryScenes(syntheticResolvedStories, { language: "fr" as "en-US" }), /invalid_story_language/);
   await assert.rejects(renderStoryScenes(syntheticResolvedStories, { stories: ["a", "b", "c"] }), /invalid_story_selection/);
+});
+
+test("the total deadline includes waiting and launch, and a late browser is closed", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let launched!: () => void;
+  const pending = new Promise<void>(resolve => { launched = resolve; });
+  const close = t.mock.fn(async () => {});
+  const launch = t.mock.method(chromium, "launch", async () => {
+    await pending;
+    return { close };
+  });
+  const first = renderStoryScenes(syntheticResolvedStories);
+  const queued = renderStoryScenes(syntheticResolvedStories);
+  await Promise.resolve();
+  assert.equal(launch.mock.callCount(), 1);
+  t.mock.timers.tick(60_000);
+  await Promise.all([first, queued].map(job => assert.rejects(job, /story_render_timeout/)));
+  launched();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(close.mock.callCount(), 1);
+  assert.equal(launch.mock.callCount(), 1);
 });
