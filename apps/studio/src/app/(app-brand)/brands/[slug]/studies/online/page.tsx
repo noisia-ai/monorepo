@@ -1,3 +1,17 @@
+import {z} from "zod";
+import {ledger} from "@noisia/db/study-book/composition-units";
+import {reviews} from "@noisia/db/study-book/composition-reviews";
+import {revisionStore} from "@noisia/db/study-book/composition-revisions";
+import {studyPublication} from "@noisia/db/study-publication";
+import {composerEnabled} from "@/lib/study-agent/catalog";
+import {context,schedule,shouldCompose} from "@/lib/study-agent/units";
+import {sources} from "@/lib/study-agent/compose";
+import {publish,safePage} from "@/lib/study-agent/publish";
+import {linkedPage,drill} from "@/lib/study-agent/drill";
+import {studyDocumentSchema} from "@/lib/study-spec/layers";
+import {resolveDocument} from "@/lib/study-data/resolve";
+import {digest} from "@/lib/agent-tools/contract";
+import type {OnlineView} from "@/components/OnlineStudy";
 import {after} from "next/server";
 import {pool} from "@/lib/db";
 import {availableStudies} from "@noisia/db/study-revisions";
@@ -55,25 +69,102 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
       revalidatePath(`/brands/${slug}/studies/online`);
     }
   }
-  async function ask(raw:unknown){
+  async function ask(raw:unknown,selected?:string){
     "use server";
     const {s,user}=await scope(slug);
     try{
       const actor={id:user.id,status:user.status,organizationId:user.organizationId,primaryRole:user.primaryRole,userType:user.userType};
       after(()=>cleanStudyChats().catch(()=>{}));
-      return await studyChat(s,actor,await getLocale()==="es-MX"?"es-MX":"en-US",raw);
+      return await studyChat(s,actor,await getLocale()==="es-MX"?"es-MX":"en-US",raw,selected);
     }catch{return null;}
   }
-  async function act(raw:unknown){
+  async function detail(token:string,link?:string){
     "use server";
-    const input=command.safeParse(raw);
-    if(!input.success)return null;
-    const {s:actor}=await scope(slug);
     try{
-      const view = await deliverStudy(actor,input.data);
+      const {s}=await scope(slug);
+      return await drill(pool,s,token,link);
+    }catch{return undefined;}
+  }
+  async function act(raw:unknown):Promise<OnlineView>{
+    "use server";
+    const {s:actor,user}=await scope(slug);
+    const input=z.union([command,z.object({op:z.literal("unit"),study:z.string().uuid(),
+      request:z.enum(["start","approve","continue","dismiss"]),expected:z.string().length(64),reason:z.string().trim().min(1).max(300).optional()}).strict()]).safeParse(raw);
+    if(!input.success)return null;
+    const cmd=input.data;
+    try{
+      if("study" in cmd){
+        if(!actor.team)return null;
+        const bound={...actor,study:cmd.study},book=ledger(pool,bound);
+        if(await shouldCompose(book.legacy)){
+          const who={id:user.id,status:user.status,organizationId:user.organizationId,primaryRole:user.primaryRole,userType:user.userType};
+          const prior=(await book.state()).at(-1);
+          const ctx=context(pool,bound,who,prior?.language??(await getLocale()==="es-MX"?"es-MX":"en-US"));
+          const store=revisionStore(pool,bound);
+
+          const head=await store.read();
+          const stamp=digest([bound,prior?.key,prior?.status,head?.id]);
+          if(cmd.op==="publish"){
+            try{
+              const result=await publish(ctx,cmd.revision);
+              if(result.kind==="changed")return result;
+              return {kind:"done"};
+            }catch(error){
+              if(!(error instanceof Error) || !["review_cap","review_required"].includes(error.message))throw error;
+            }
+          }else if(cmd.op==="unit"){
+            if(cmd.expected!==stamp)return null;
+            if(cmd.request==="dismiss"){
+              if(!head || !cmd.reason)return null;
+              await reviews(pool,bound).dismiss(head.revision,cmd.reason);
+            }else if(cmd.request==="continue" && prior?.instruction==="review-publication"){
+              await book.resumePublication(prior.key);
+            }else await schedule(pool,ctx,{request:cmd.request,expected:prior?.key});
+          }else if(cmd.op==="select"){
+            if(prior?.actor_id===actor.actor)await schedule(pool,ctx,{request:"wake",expected:prior.key});
+          }else return null;
+          const last=(await book.state()).at(-1);
+          const done=last?.name==="listo" && last.status==="done";
+          const doc=studyDocumentSchema.safeParse(head?.document);
+          const state=last?.status==="done"&&!done?"running":last?.status??"new";
+          const agent={kind:"agent" as const,study:cmd.study,state,late:!!last?.late,eta:last?.eta_seconds??0,
+            step:last?.name,expected:digest([bound,last?.key,last?.status,head?.id])};
+          if(last?.status==="approval" && head){
+            const draft=head.document as import("@/lib/study-agent/compose").Draft;
+            const summary=last.name==="plan"?draft.plan.questions.map(q=>q.text):last.name==="lista"?
+              draft.story_list?.items.map(item=>item.question):Object.values(draft.findings?.three??{});
+            return {...agent,summary};
+          }
+          if(last?.status==="failed" && head){
+            const issues=await reviews(pool,bound).open(head.revision);
+            return {...agent,summary:issues,high:issues.length>0};
+          }
+          if(!done || !head || !doc.success)return agent;
+          const {refs,theme}=await sources(ctx,doc.data,"client");
+          const page=safePage(resolveDocument(doc.data,refs,{role:"client",theme,locale:doc.data.edition.language}).page);
+          const issues=await reviews(pool,bound).open(head.revision);
+          return {...agent,page,revision:head.id,summary:issues,high:issues.length>0};
+        }
+      }
+      if(cmd.op==="unit")return null;
+      if(composerEnabled() && (cmd.op==="read" || cmd.op==="download")){
+        const result=await studyPublication(pool,actor,{op:"read",token:cmd.token});
+        if(result?.kind==="reader" && result.spec){
+          if(cmd.op==="download"){
+            const format=cmd.format??"pdf";
+            if(format==="clip")return null;
+            const file=await studyPublication(pool,actor,{op:"read",token:cmd.token,download:format,expectedRevision:result.spec.revision});
+            return file?.kind==="reader" && file.file?{kind:"download",file:file.file.toString("base64"),format}:null;
+          }
+          const {study,revision,page:rawPage}=result.spec;
+          const {page}=await linkedPage(pool,{...actor,study,revision,token:cmd.token},rawPage);
+          return page?{kind:"spec",page}:null;
+        }
+      }
+      const view = await deliverStudy(actor,cmd);
       if(view?.kind==="offer") return {kind:view.kind,study:view.study,offer:view.offer,language:view.language,paused:view.paused,problem:view.problem};
       return view;
-    }catch(error){return reportStudyFailure(error,input.data.op,actor.team);}
+    }catch(error){return cmd.op==="unit"?null:reportStudyFailure(error,cmd.op,actor.team);}
   }
-  return <OnlineStudy catalog={catalog} initialStudy={initialStudy} ready={team && access?.ask?ready:undefined} release={pause?release:undefined} key={slug+":"+(catalog?"catalog":initialStudy)} team={team} act={act} ask={access?.ask?ask:undefined}/>;
+  return <OnlineStudy detail={composerEnabled()?detail:undefined} catalog={catalog} initialStudy={initialStudy} ready={team && access?.ask?ready:undefined} release={pause?release:undefined} key={slug+":"+(catalog?"catalog":initialStudy)} team={team} act={act} ask={access?.ask?ask:undefined}/>;
 }

@@ -1,3 +1,6 @@
+import {safePage,publish} from "../study-agent/publish";
+import {revisionStore} from "@noisia/db/study-book/composition-revisions";
+import {composerEnabled} from "../study-agent/catalog";
 import {ledger} from "@noisia/db/study-book/composition-units";
 import {shouldCompose,context,schedule} from "../study-agent/units";
 import type {Actor} from "./contract";
@@ -156,6 +159,18 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
   }
   if (call.op === "leer") {
     const result = await studyPublication(pool, s, { op: "read", token: ctx.token });
+    if(result?.kind==="reader" && result.spec){
+      const page=safePage(result.spec.page);
+      const choices=page.slides;
+      const chapter=[...new Set(choices.flatMap(sl=>sl.chapter?[sl.chapter]:[]))][(call.capitulo??1)-1];
+      const i=call.parte==="conclusion"?choices.length-1:call.parte==="apertura"?0:choices.findIndex(sl=>call.parte==="capitulo"?
+        !!chapter && sl.chapter===chapter:sl.blocks.some(b=>b.component==="recommendations" && call.parte==="acciones"));
+      const slide=choices[i];
+      check(slide,"sin_datos");
+      const texto=[slide.title,...slide.blocks.flatMap(b=>[...Object.values(b.text),...Object.values(b.values).map(v=>v.text)]),slide.footnote].filter(Boolean).join(" · ").slice(0,2000);
+      check(visibleProse(texto),"sin_acceso");
+      return {estado:"lectura",texto,pagina:i+1};
+    }
     const reader = present(result);
     check(result?.kind === "reader" && reader?.kind === "reader", "sin_acceso");
     return readPage(reader, result.edition.manifest.recipe, call);
@@ -389,6 +404,15 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
         : t("Access revoked.", "Acceso revocado."),
       call.revision,
     );
+  }
+  if(composerEnabled() && call.op==="publicar" && ctx.actor){
+    const head=await revisionStore(pool,{...s,study}).read();
+    if(head){
+      check(m.head===head.id && call.revision===head.revision,"revision_cambio");
+      const result=await publish(context(pool,{...s,study},ctx.actor,language),head.id);
+      if(result.kind==="changed")return answer("cambio",t("Data changed on slides ","Cambiaron los datos en las láminas ")+result.slides.join(", "));
+      return answer("publicado",t("Study published.","Estudio publicado."),head.revision);
+    }
   }
   const record = await readStudyDraft(pool, s, study);
   check(m.head && record?.version?.id === m.head && record.job, "revision_cambio");

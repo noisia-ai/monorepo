@@ -1,3 +1,4 @@
+import { blocking, reviewCurrent } from "./reviewer";
 import { runStudyDataTool } from "../study-data/run";
 import { ledger, type Unit } from "@noisia/db/study-book/composition-units";
 import { revisionStore, type Scope } from "@noisia/db/study-book/composition-revisions";
@@ -183,7 +184,12 @@ function transport(
     },
   };
 }
-export async function unitTurn(db: Pool, ctx: StudyDataContext, u: Unit) {
+export async function unitTurn(
+  db: Pool,
+  ctx: StudyDataContext,
+  u: Unit,
+  independent?: Awaited<ReturnType<typeof reviewCurrent>>,
+) {
   const s = scope(ctx),
     storage = studyJournal(db, s, u.thread),
     settings = managedSettings("estudio");
@@ -193,7 +199,9 @@ export async function unitTurn(db: Pool, ctx: StudyDataContext, u: Unit) {
     storage,
     profile: u.thread,
     key: u.key,
-    text: u.instruction,
+    text: independent
+      ? JSON.stringify({ unit: JSON.parse(u.instruction), independent_review: independent })
+      : u.instruction,
     discardProse: true,
     unit: { cents: Number(u.reserved) / 10000 },
     limitCents: settings.cents,
@@ -291,9 +299,11 @@ export async function drive(
   while (composerEnabled() && pending) {
     const { u, rules } = pending;
     const timer = setInterval(() => void book.heartbeat(u).catch(() => {}), 30000);
-    let actual: number | null = null;
+    let actual: number | null = 0;
     try {
-      const result = await unitTurn(db, ctx, u);
+      const independent = u.name === "revision" ? await reviewCurrent(ctx) : undefined;
+      actual = null;
+      const result = await unitTurn(db, ctx, u, independent);
       actual = result.actual;
       if (result.paused) {
         await book.finish(u, "paused", actual, digest(u.key));
@@ -307,12 +317,17 @@ export async function drive(
         !(await validateStage(ctx, studyDocumentSchema.parse(d), u.name === "listo"))
       )
         throw Error("revision_incompleta");
+      if (["revision", "listo"].includes(u.name) && blocking(await reviewCurrent(ctx)))
+        throw Error("review_required");
       const approval = sequence(d).find((step) => step.name === u.name)?.approval;
       const wait = approval && approvalMode(rules, approval) === "una_vez";
       await book.finish(u, wait ? "approval" : "done", actual);
       if (wait || u.name === "listo") return;
-    } catch {
-      await book.finish(u, "failed", actual);
+    } catch (error) {
+      const tranche = Number(process.env.NOISIA_STUDY_REVIEWER_CAP_MICRO_USD);
+      if (error instanceof Error && error.message === "review_cap" && Number.isSafeInteger(tranche) && tranche > 0)
+        await book.finish(u, "paused", actual, "review:" + tranche);
+      else await book.finish(u, "failed", actual);
       return;
     } finally {
       clearInterval(timer);

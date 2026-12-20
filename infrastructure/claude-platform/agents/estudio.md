@@ -3760,6 +3760,1043 @@
       }
     },
     {
+      "name": "exploracion__crear",
+      "description": "Dibuja una gráfica con una referencia.",
+      "type": "custom",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "spec": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "bar",
+                  "diverging",
+                  "lollipop",
+                  "line",
+                  "area",
+                  "small_multiples",
+                  "scatter",
+                  "bubble",
+                  "pie",
+                  "waffle",
+                  "heatmap",
+                  "sankey",
+                  "funnel",
+                  "treemap",
+                  "table",
+                  "map",
+                  "kpi",
+                  "slope",
+                  "timeline"
+                ]
+              },
+              "variant": {
+                "type": "string"
+              },
+              "data": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string",
+                        "pattern": "^q_[0-9a-f]{12}$"
+                      }
+                    },
+                    "required": [
+                      "ref"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "tool": {
+                        "type": "string",
+                        "enum": [
+                          "corpus.total",
+                          "corpus.fuentes",
+                          "topicos.mapa",
+                          "topicos.direccion",
+                          "estudio.motivos",
+                          "estudio.motivo_por_mes",
+                          "estudio.motivo_por_red",
+                          "estudio.motivo_por_capa",
+                          "estudio.motivo_por_marca",
+                          "estudio.motivo_por_topico",
+                          "estudio.cruce",
+                          "menciones.buscar",
+                          "menciones.muestra",
+                          "citas.candidatas",
+                          "citas.captura",
+                          "engagement.resumen",
+                          "sentimiento.resumen",
+                          "busquedas.serie",
+                          "resenas.buscar",
+                          "anuncios.buscar",
+                          "geo.preguntar",
+                          "contexto.investigar",
+                          "marca.ficha",
+                          "estudio.plan"
+                        ]
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "tool",
+                      "params"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "encoding": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "y": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "label": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "color": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "size": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "series": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "panel": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "time": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "value": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  }
+                },
+                "additionalProperties": false
+              },
+              "options": {
+                "type": "object",
+                "properties": {
+                  "sort": {
+                    "type": "string",
+                    "enum": [
+                      "desc",
+                      "asc",
+                      "none"
+                    ]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200
+                  },
+                  "highlight": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_-]+$",
+                        "maxLength": 80
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "reference_line": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "y": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              },
+              "title": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "datos",
+                      "hallazgo"
+                    ]
+                  }
+                },
+                "required": [
+                  "text",
+                  "kind"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "type",
+              "data",
+              "encoding",
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "destino": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "spec",
+          "destino"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "exploracion__ajustar",
+      "description": "Ajusta y vuelve a dibujar la gráfica.",
+      "type": "custom",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "spec": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "bar",
+                  "diverging",
+                  "lollipop",
+                  "line",
+                  "area",
+                  "small_multiples",
+                  "scatter",
+                  "bubble",
+                  "pie",
+                  "waffle",
+                  "heatmap",
+                  "sankey",
+                  "funnel",
+                  "treemap",
+                  "table",
+                  "map",
+                  "kpi",
+                  "slope",
+                  "timeline"
+                ]
+              },
+              "variant": {
+                "type": "string"
+              },
+              "data": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string",
+                        "pattern": "^q_[0-9a-f]{12}$"
+                      }
+                    },
+                    "required": [
+                      "ref"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "tool": {
+                        "type": "string",
+                        "enum": [
+                          "corpus.total",
+                          "corpus.fuentes",
+                          "topicos.mapa",
+                          "topicos.direccion",
+                          "estudio.motivos",
+                          "estudio.motivo_por_mes",
+                          "estudio.motivo_por_red",
+                          "estudio.motivo_por_capa",
+                          "estudio.motivo_por_marca",
+                          "estudio.motivo_por_topico",
+                          "estudio.cruce",
+                          "menciones.buscar",
+                          "menciones.muestra",
+                          "citas.candidatas",
+                          "citas.captura",
+                          "engagement.resumen",
+                          "sentimiento.resumen",
+                          "busquedas.serie",
+                          "resenas.buscar",
+                          "anuncios.buscar",
+                          "geo.preguntar",
+                          "contexto.investigar",
+                          "marca.ficha",
+                          "estudio.plan"
+                        ]
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "tool",
+                      "params"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "encoding": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "y": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "label": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "color": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "size": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "series": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "panel": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "time": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "value": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  }
+                },
+                "additionalProperties": false
+              },
+              "options": {
+                "type": "object",
+                "properties": {
+                  "sort": {
+                    "type": "string",
+                    "enum": [
+                      "desc",
+                      "asc",
+                      "none"
+                    ]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200
+                  },
+                  "highlight": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_-]+$",
+                        "maxLength": 80
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "reference_line": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "y": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              },
+              "title": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "datos",
+                      "hallazgo"
+                    ]
+                  }
+                },
+                "required": [
+                  "text",
+                  "kind"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "type",
+              "data",
+              "encoding",
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "destino": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "spec",
+          "destino"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "exploracion__agregar",
+      "description": "Inserta la gráfica en la lámina indicada.",
+      "type": "custom",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "spec": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "bar",
+                  "diverging",
+                  "lollipop",
+                  "line",
+                  "area",
+                  "small_multiples",
+                  "scatter",
+                  "bubble",
+                  "pie",
+                  "waffle",
+                  "heatmap",
+                  "sankey",
+                  "funnel",
+                  "treemap",
+                  "table",
+                  "map",
+                  "kpi",
+                  "slope",
+                  "timeline"
+                ]
+              },
+              "variant": {
+                "type": "string"
+              },
+              "data": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string",
+                        "pattern": "^q_[0-9a-f]{12}$"
+                      }
+                    },
+                    "required": [
+                      "ref"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "tool": {
+                        "type": "string",
+                        "enum": [
+                          "corpus.total",
+                          "corpus.fuentes",
+                          "topicos.mapa",
+                          "topicos.direccion",
+                          "estudio.motivos",
+                          "estudio.motivo_por_mes",
+                          "estudio.motivo_por_red",
+                          "estudio.motivo_por_capa",
+                          "estudio.motivo_por_marca",
+                          "estudio.motivo_por_topico",
+                          "estudio.cruce",
+                          "menciones.buscar",
+                          "menciones.muestra",
+                          "citas.candidatas",
+                          "citas.captura",
+                          "engagement.resumen",
+                          "sentimiento.resumen",
+                          "busquedas.serie",
+                          "resenas.buscar",
+                          "anuncios.buscar",
+                          "geo.preguntar",
+                          "contexto.investigar",
+                          "marca.ficha",
+                          "estudio.plan"
+                        ]
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "tool",
+                      "params"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "encoding": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "y": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "label": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "color": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "size": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "series": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "panel": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "time": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "value": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  }
+                },
+                "additionalProperties": false
+              },
+              "options": {
+                "type": "object",
+                "properties": {
+                  "sort": {
+                    "type": "string",
+                    "enum": [
+                      "desc",
+                      "asc",
+                      "none"
+                    ]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200
+                  },
+                  "highlight": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_-]+$",
+                        "maxLength": 80
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "reference_line": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "y": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              },
+              "title": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "datos",
+                      "hallazgo"
+                    ]
+                  }
+                },
+                "required": [
+                  "text",
+                  "kind"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "type",
+              "data",
+              "encoding",
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "destino": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "spec",
+          "destino"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "exploracion__guardar",
+      "description": "Guarda la gráfica por nombre en la marca.",
+      "type": "custom",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "spec": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "bar",
+                  "diverging",
+                  "lollipop",
+                  "line",
+                  "area",
+                  "small_multiples",
+                  "scatter",
+                  "bubble",
+                  "pie",
+                  "waffle",
+                  "heatmap",
+                  "sankey",
+                  "funnel",
+                  "treemap",
+                  "table",
+                  "map",
+                  "kpi",
+                  "slope",
+                  "timeline"
+                ]
+              },
+              "variant": {
+                "type": "string"
+              },
+              "data": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ref": {
+                        "type": "string",
+                        "pattern": "^q_[0-9a-f]{12}$"
+                      }
+                    },
+                    "required": [
+                      "ref"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "tool": {
+                        "type": "string",
+                        "enum": [
+                          "corpus.total",
+                          "corpus.fuentes",
+                          "topicos.mapa",
+                          "topicos.direccion",
+                          "estudio.motivos",
+                          "estudio.motivo_por_mes",
+                          "estudio.motivo_por_red",
+                          "estudio.motivo_por_capa",
+                          "estudio.motivo_por_marca",
+                          "estudio.motivo_por_topico",
+                          "estudio.cruce",
+                          "menciones.buscar",
+                          "menciones.muestra",
+                          "citas.candidatas",
+                          "citas.captura",
+                          "engagement.resumen",
+                          "sentimiento.resumen",
+                          "busquedas.serie",
+                          "resenas.buscar",
+                          "anuncios.buscar",
+                          "geo.preguntar",
+                          "contexto.investigar",
+                          "marca.ficha",
+                          "estudio.plan"
+                        ]
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "tool",
+                      "params"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "encoding": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "y": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "label": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "color": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "size": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "series": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "panel": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "time": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  },
+                  "value": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z][a-zA-Z0-9_]*$",
+                    "maxLength": 64
+                  }
+                },
+                "additionalProperties": false
+              },
+              "options": {
+                "type": "object",
+                "properties": {
+                  "sort": {
+                    "type": "string",
+                    "enum": [
+                      "desc",
+                      "asc",
+                      "none"
+                    ]
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200
+                  },
+                  "highlight": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string",
+                        "pattern": "^[a-zA-Z0-9_-]+$",
+                        "maxLength": 80
+                      }
+                    },
+                    "required": [
+                      "key"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "reference_line": {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      "y": {
+                        "anyOf": [
+                          {
+                            "type": "number"
+                          },
+                          {
+                            "type": "string"
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              },
+              "title": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "datos",
+                      "hallazgo"
+                    ]
+                  }
+                },
+                "required": [
+                  "text",
+                  "kind"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "type",
+              "data",
+              "encoding",
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "destino": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          }
+        },
+        "required": [
+          "spec",
+          "destino"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
+      "name": "correccion__anotar",
+      "description": "Anota la razón de la corrección del equipo.",
+      "type": "custom",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "lamina": {
+            "type": "string",
+            "pattern": "^s\\d{2,3}$"
+          },
+          "porque": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "alcance": {
+            "type": "string",
+            "enum": [
+              "este_estudio",
+              "desde_ahora"
+            ]
+          }
+        },
+        "required": [
+          "lamina",
+          "porque",
+          "alcance"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      }
+    },
+    {
       "name": "reglas__proponer",
       "description": "Propón una regla de estilo sin aplicarla.",
       "type": "custom",

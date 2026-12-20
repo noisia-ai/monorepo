@@ -55,13 +55,11 @@ export function composerTools(actor: Actor): CustomTool[] {
   const inputs = { ...styleToolInputs, ...compositionTools };
   return [
     ...data.map((t) => ({ ...t, type: "custom" as const })),
-    ...Object.entries(inputs)
-      .filter(([k]) => !k.startsWith("exploracion.") && k !== "correccion.anotar")
-      .map(([name, schema]) => ({
-        name: wireName(name),
-        description: descriptions[name as keyof typeof inputs],
-        type: "custom" as const,
-        input_schema: { ...zodToJsonSchema(schema, { $refStrategy: "none" }), type: "object" as const },
-      })),
+    ...Object.entries(inputs).map(([name, schema]) => ({
+      name: wireName(name),
+      description: descriptions[name as keyof typeof inputs],
+      type: "custom" as const,
+      input_schema: { ...zodToJsonSchema(schema, { $refStrategy: "none" }), type: "object" as const },
+    })),
   ];
 }

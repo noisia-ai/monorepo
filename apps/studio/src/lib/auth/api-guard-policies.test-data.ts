@@ -61,6 +61,7 @@ export const apiGuardPolicies = {
     "GET data-os/signal/[workspaceId]/studies",
     "POST data-os/signal/[workspaceId]/studies",
     "GET data-os/signal/[workspaceId]/studies/[studyId]",
+    "POST data-os/signal/[workspaceId]/studies/[studyId]/drill",
     "POST data-os/signal/[workspaceId]/studies/[studyId]",
     "POST data-os/signal/[workspaceId]/studies/[studyId]/promotions",
     "GET data-os/signal/[workspaceId]/study-stance",

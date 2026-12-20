@@ -1,3 +1,4 @@
+import { library as explorations } from "@noisia/db/study-book/composition-explorations";
 import { ledger } from "@noisia/db/study-book/composition-units";
 import { z } from "zod";
 import { getRefs } from "@noisia/db/study-book/data-refs";
@@ -282,7 +283,9 @@ export async function runTool(ctx: StudyDataContext, name: string, input: unknow
   const s = scope(ctx);
   await revisionStore(ctx.database, s).read();
   if (dataToolNameSchema.safeParse(name).success) return { data: await runStudyDataTool(name, input, ctx) };
-  if (name === "estilo.catalogo") return { data: library() };
+  if (name === "estilo.catalogo")
+    return { data: { ...library(), saved: await explorations(ctx.database, s).list() } };
+  if (name.startsWith("exploracion.") || name === "correccion.anotar") return explore(ctx, name, input, key);
   if (Object.hasOwn(styleTools, name)) {
     const parsed =
       name === "reglas.proponer"
@@ -291,4 +294,58 @@ export async function runTool(ctx: StudyDataContext, name: string, input: unknow
     return { data: await styleTools[name]!(parsed, ctx.scope) };
   }
   return compose(await runtime(ctx), name, input, key);
+}
+
+async function explore(ctx: StudyDataContext, name: string, input: unknown, key: string): Promise<Result> {
+  const env = await runtime(ctx),
+    head = await env.store.read();
+  requireState(head);
+  const d = studyDocumentSchema.parse(head.document);
+  const lib = explorations(ctx.database, scope(ctx));
+  if (name === "correccion.anotar") {
+    const a = tools[name].parse(input);
+    requireState(d.page.slides.some((s) => s.id === a.lamina));
+    await lib.note(key, head.revision, a.lamina, a.porque, a.alcance);
+    return { data: { estado: "anotada" } };
+  }
+  const { spec, destino } = tools["exploracion.crear"].parse(input);
+  requireState("ref" in spec.data);
+  const block = { id: "b1", area: "main" as const, component: "chart" as const, chart: spec };
+  const slide = {
+    id: "s01",
+    layout: "full" as const,
+    title: spec.title.text,
+    title_kind: spec.title.kind,
+    blocks: [block],
+  };
+  const preview = studyDocumentSchema.parse({
+    ...d,
+    page: { slides: [slide] },
+    story_list: undefined,
+    stories: undefined,
+    stale: undefined,
+  });
+  const { page, findings } = inspect(preview, await env.sources(preview));
+  if (!page || blocked(findings)) return reject(findings);
+  if (name === "exploracion.guardar") {
+    await lib.save(key, destino, spec);
+    return { data: { estado: "guardada", nombre: destino } };
+  }
+  if (name === "exploracion.agregar") {
+    const target = d.page.slides.find((sl) => sl.id === destino);
+    const slot =
+      target &&
+      Array.from({ length: 9 }, (_, i) => "b" + (i + 1)).find((id) => !target.blocks.some((b) => b.id === id));
+    if (target && !slot) throw Error("limite_campo");
+    const change = target
+      ? {
+          op: "agregar",
+          lamina: destino,
+          bloque: slot,
+          valor: { ...block, id: slot, area: target.blocks[0]!.area },
+        }
+      : { op: "agregar", lamina: destino, valor: { ...slide, id: destino } };
+    return compose(env, "pagina.guardar", { base_revision: head.revision, cambios: [change] }, key);
+  }
+  return renderPage(page, [slide.id]);
 }

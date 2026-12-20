@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+import { studyPublication } from "../study-publication";
+import { reviews } from "./composition-reviews";
+import { chartRows } from "./composition-drill";
 // The migrated-schema job discovers study-book database tests by data-*.postgres.test.ts.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -84,6 +88,101 @@ test(
       assert.equal(v.pause_key, "paused");
       assert.equal(Number(v.allowance), 40000);
       assert.equal(await book.claim(resume), undefined);
+      await book.finish(v, "paused", 4000, "review:30000");
+      const review = reviews(pool, s);
+      const claim = { signature: "synthetic", revision: 2, batch: 0, reserved: 30000, cap: 30000 };
+      const first = await review.reserve(claim);
+      assert.ok("ticket" in first);
+      await assert.rejects(review.reserve(claim), /review_unknown/);
+      await assert.rejects(review.reserve({ ...claim, batch: 1 }), /review_cap/);
+      await review.settle(first.ticket, 180, [{ severidad: "alto", detalle: "base" }]);
+      assert.deepEqual(await review.open(2), ["base"]);
+      await review.dismiss(2, "synthetic dismissal");
+      const cached = await review.reserve(claim);
+      assert.ok("findings" in cached && cached.dismissed_by === s.actor);
+      const second = { ...claim, batch: 1 };
+      await assert.rejects(review.reserve(second), /review_cap/);
+      const resumed = (await book.claim({ ...resume, expected: v.key }))!;
+      assert.equal(resumed.pause_key, null);
+      assert.equal(Number(resumed.allowance), 40000);
+      assert.equal(await book.claim({ ...resume, expected: v.key }), undefined);
+      const invalid = await review.reserve(second);
+      assert.ok("ticket" in invalid);
+      await review.settle(invalid.ticket, 180, undefined);
+      const next = await review.reserve(second);
+      assert.ok("ticket" in next && next.ticket.signature !== invalid.ticket.signature);
+      await assert.rejects(review.reserve(second), /review_unknown/);
+      await assert.rejects(review.reserve({ ...claim, batch: 2 }), /review_cap/);
+      await review.settle(next.ticket, 180, []);
+      assert.ok("findings" in (await review.reserve(second)));
+      const uncertain = await review.reserve({ ...claim, batch: 2 });
+      assert.ok("ticket" in uncertain);
+      await review.settle(uncertain.ticket, null, undefined);
+      await assert.rejects(review.reserve({ ...claim, batch: 2 }), /review_unknown/);
+      await book.finish(resumed, "done", 1000);
+      const ready = (await book.claim({
+        ...opts,
+        request: "next",
+        expected: resumed.key,
+        next: () => ({ name: "listo", eta: 1, instruction: "test" }),
+      }))!;
+      await book.finish(ready, "done", 0);
+      await book.pausePublication(2, 30000);
+      const paused = (await book.state()).at(-1)!;
+      assert.equal(paused.status, "paused");
+      await assert.rejects(review.reserve({ ...claim, batch: 3 }), /review_cap/);
+      await assert.rejects(book.resumePublication(ready.key), /revision_cambio/);
+      await book.resumePublication(paused.key);
+      await assert.rejects(book.resumePublication(paused.key), /revision_cambio/);
+      const granted = await review.reserve({ ...claim, batch: 3 });
+      assert.ok("ticket" in granted);
+      await review.settle(granted.ticket, 100, []);
+      Object.assign(process.env, {
+        NOISIA_AGENT_ENABLED: "true",
+        NOISIA_AGENT_STUDIES_ENABLED: "true",
+        NOISIA_STUDY_AGENT_ENABLED: "true",
+      });
+      const id = (await store.read())!.id;
+      const resolved = { page: { slides: [] } },
+        snapshot = Buffer.from(JSON.stringify(resolved));
+      const edition = {
+        snapshot,
+        fingerprint: createHash("sha256").update(snapshot).digest("hex"),
+        manifest: {
+          kit: "study-agent-v1",
+          theme: "resolved",
+          recipe: [],
+          html: null,
+          document: "synthetic",
+          language: "es-MX",
+          version: 3,
+        },
+      };
+      const spec = {
+        id,
+        study: s.study,
+        resolved,
+        pdf: Buffer.from("%PDF-synthetic"),
+        pptx: Buffer.from([80, 75, 3, 4]),
+      };
+      assert.equal(await studyPublication(pool, s, { op: "publish", edition, spec: { ...spec, id: a.id } }), null);
+      assert.equal((await studyPublication(pool, s, { op: "publish", edition, spec }))?.kind, "done");
+      const reader = await studyPublication(pool, s, { op: "read" });
+      assert.ok(reader?.kind === "reader" && !reader.clip);
+      assert.deepEqual(reader.spec?.page, resolved.page);
+      assert.deepEqual((await chartRows(pool, { ...s, revision: id })).rows, []);
+      assert.equal(
+        await studyPublication(pool, { ...s, team: false }, { op: "read", token: "unauthorized" }),
+        null,
+      );
+      for (const download of ["pdf", "pptx"] as const) {
+        const result = await studyPublication(pool, s, { op: "read", download });
+        assert.ok(result?.kind === "reader");
+        assert.deepEqual(result.file, spec[download]);
+      }
+      assert.equal((await studyPublication(pool, s, { op: "withdraw", expectedRevision: id }))?.kind, "done");
+      assert.equal((await studyPublication(pool, s, { op: "read" }))?.kind, "empty");
+      await assert.rejects(chartRows(pool, { ...s, revision: id }));
     } finally {
       client.release();
       await pool.end();
