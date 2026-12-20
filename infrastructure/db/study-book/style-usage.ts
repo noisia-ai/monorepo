@@ -1,3 +1,4 @@
+import { signalContinuedCeilingMicroUsdV1, SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1 } from "../signal-spend-ceiling";
 import type { PoolClient } from "pg";
 import { styleTransaction, type Store, type StyleScope } from "./style-layers";
 
@@ -7,6 +8,7 @@ export type Call = {
   scene?: string;
   reserve: number;
   cap: number;
+  pending?: Record<string, unknown>;
 };
 export type Billing = {
   reserve: (call: Call) => Promise<string>;
@@ -30,7 +32,30 @@ async function receipt(
     [id, s.studyId ?? id, model, s.actorId, s.organizationId, s.brandId, s.workspaceId, estimate, spent, paused],
   );
 }
-export function billing(pool: Store, s: StyleScope): Billing {
+// Keep requests (including an already paid image awaiting review) and all amounts off the client.
+const pendingScope = `actor_id=$1 AND organization_id IS NOT DISTINCT FROM $2 AND brand_id IS NOT DISTINCT FROM $3
+  AND paused AND resumed_at IS NULL`;
+export async function pausedWork(db: PoolClient, s: StyleScope) {
+  return (
+    await db.query<{ id: string; layer: string; name: string | null }>(
+      `SELECT c.id, coalesce(c.pending->>'layer','marca') layer,
+      (SELECT st.name FROM signal_studies st WHERE st.id=c.study_id) name
+      FROM study_style_calls c WHERE ${pendingScope} ORDER BY created_at DESC LIMIT 20`,
+      [s.actorId, s.organizationId, s.brandId],
+    )
+  ).rows;
+}
+export async function readPause(db: PoolClient, s: StyleScope, id: string) {
+  const [row] = (
+    await db.query<{ study_id: string | null; kind: string; scene: string | null; pending: Record<string, unknown> }>(
+      `SELECT study_id,kind,scene,pending FROM study_style_calls WHERE ${pendingScope} AND id=$4`,
+      [s.actorId, s.organizationId, s.brandId, id],
+    )
+  ).rows;
+  if (!row) throw Error("theme_changed");
+  return row;
+}
+export function billing(pool: Store, s: StyleScope, resumeId?: string): Billing {
   return {
     async reserve(call) {
       const { kind, cap, reserve, scene, model } = call;
@@ -45,31 +70,88 @@ export function billing(pool: Store, s: StyleScope): Billing {
           ]);
           const [totals] = (
             await db.query(
-              `SELECT sum(coalesce(spent,reserved)) total,
-          count(*) FILTER (WHERE kind=$3) attempts, count(*) FILTER (WHERE kind=$3 AND scene=$4) takes FROM study_style_calls WHERE
+              `SELECT sum(coalesce(spent,reserved)) total,max(continued_ceiling) ceiling,
+          count(*) FILTER (WHERE kind=$3) attempts, count(*) FILTER (WHERE kind=$3 AND scene=$4) takes FROM study_style_calls WHERE NOT paused AND
           (study_id=$1 OR ($1::uuid IS NULL AND study_id IS NULL AND actor_id=$2 AND created_at>=date_trunc('day',now())))`,
               [s.studyId, s.actorId, kind, scene],
             )
           ).rows;
+          const spent = Number(totals.total);
+          const needed = spent + reserve;
+          let ceiling = Math.max(cap, Number(totals.ceiling));
           if (
-            Number(totals.total) + reserve > cap ||
             (kind === "image" && (Number(totals.attempts) >= 15 || Number(totals.takes) >= 2)) ||
-            (kind === "logo" && Number(totals.attempts) >= 40)
+            (kind === "logo" && Number(totals.attempts) >= 40) ||
+            needed > SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1
           ) {
             await receipt(db, s, crypto.randomUUID(), model, reserve, 0, true);
+            return "limit";
+          }
+          if (resumeId) {
+            const claim = await db.query(
+              `UPDATE study_style_calls SET resumed_at=clock_timestamp(),pending=NULL
+                WHERE ${pendingScope} AND id=$4 AND study_id IS NOT DISTINCT FROM $5 AND kind=$6
+                  AND scene IS NOT DISTINCT FROM $7 RETURNING id`,
+              [s.actorId, s.organizationId, s.brandId, resumeId, s.studyId, kind, scene],
+            );
+            if (!claim.rowCount) throw Error("theme_changed");
+            if (needed > ceiling)
+              ceiling = signalContinuedCeilingMicroUsdV1({
+                spent_micro_usd: spent,
+                estimated_micro_usd: reserve,
+                remaining_micro_usd: reserve,
+              });
+          }
+          if (needed > ceiling) {
+            const existing = await db.query(
+              `SELECT FROM study_style_calls WHERE ${pendingScope} AND study_id IS NOT DISTINCT FROM $4
+               AND kind=$5 AND scene IS NOT DISTINCT FROM $6 AND pending=$7::jsonb`,
+              [s.actorId, s.organizationId, s.brandId, s.studyId, kind, scene, JSON.stringify(call.pending ?? {})],
+            );
+            if (existing.rowCount) return null;
+            const pause = crypto.randomUUID();
+            await db.query(
+              `INSERT INTO study_style_calls(id,actor_id,study_id,kind,model,scene,reserved,spent,
+                settled_at,organization_id,brand_id,paused,pending)
+              VALUES($1,$2,$3,$4,$5,$6,$7,0,clock_timestamp(),$8,$9,true,$10)`,
+              [
+                pause,
+                s.actorId,
+                s.studyId,
+                kind,
+                model,
+                scene,
+                reserve,
+                s.organizationId,
+                s.brandId,
+                JSON.stringify(call.pending ?? {}),
+              ],
+            );
+            await receipt(db, s, pause, model, reserve, 0, true);
             return null;
           }
-          return (
-            await db.query<{ id: string }>(
-              `INSERT INTO study_style_calls(actor_id,study_id,kind,model,scene,reserved)
-          VALUES($1,$2,$3,$4,$5,$6) RETURNING id`,
-              [s.actorId, s.studyId, kind, model, scene, reserve],
-            )
-          ).rows[0]!.id;
+          const row = await db.query<{ id: string }>(
+            `INSERT INTO study_style_calls(actor_id,study_id,kind,model,scene,reserved,organization_id,brand_id,continued_ceiling)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+            [
+              s.actorId,
+              s.studyId,
+              kind,
+              model,
+              scene,
+              reserve,
+              s.organizationId,
+              s.brandId,
+              resumeId && ceiling > cap ? ceiling : null,
+            ],
+          );
+          return row.rows[0]!.id;
         },
         true,
       );
       if (!id) throw Error("cap");
+      if (id === "limit") throw Error("limit");
+      resumeId = undefined;
       return id;
     },
     async settle(id, spent) {

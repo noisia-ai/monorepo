@@ -44,6 +44,14 @@ CREATE TABLE study_style_calls (
   reserved bigint NOT NULL CHECK(reserved>=0),
   spent bigint CHECK(spent>=0),
   settled_at timestamptz,
+  organization_id uuid REFERENCES organizations(id),
+  brand_id uuid REFERENCES brands(id),
+  paused boolean NOT NULL DEFAULT false,
+  pending jsonb CHECK (jsonb_typeof(pending)='object'),
+  resumed_at timestamptz,
+  continued_ceiling bigint CHECK(continued_ceiling>0),
+  CHECK ((pending IS NOT NULL) = (paused AND resumed_at IS NULL)),
+  CHECK (NOT paused OR (spent=0 AND settled_at IS NOT NULL)),
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX study_style_calls_budget ON study_style_calls (study_id,actor_id,created_at);

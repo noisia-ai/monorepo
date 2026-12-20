@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { approveLogo, brandCard, candidates, getAsset, saveAsset } from "./style-assets";
-import { billing } from "./style-usage";
+import { billing, pausedWork, readPause } from "./style-usage";
 import {
   layerRows,
   legacyLayers,
@@ -160,7 +160,13 @@ test(
       await assert.rejects(getAsset(db, { ...other, organizationId: randomUUID() }, asset), /asset_missing/);
 
       const ledger = billing(tx, scope);
-      const call = { kind: "configuration" as const, model: "synthetic", reserve: 300, cap: 400 };
+      const call = {
+        kind: "configuration" as const,
+        model: "synthetic",
+        reserve: 300,
+        cap: 400,
+        pending: { layer: "marca", request: "Marca Sintética" },
+      };
       const first = await ledger.reserve(call);
       await ledger.settle(first, 150);
       await ledger.settle(first, 250);
@@ -170,6 +176,19 @@ test(
         { actual_cents: 0.015, paused: false },
         { actual_cents: 0, paused: true },
       ]);
+      const [paused] = await pausedWork(db, scope);
+      assert.ok(paused);
+      assert.deepEqual(Object.keys(paused).sort(), ["id", "layer", "name"]);
+      assert.deepEqual(await pausedWork(db, other), []);
+      await assert.rejects(readPause(db, { ...scope, actorId: randomUUID() }, paused.id), /theme_changed/);
+      assert.deepEqual((await readPause(db, scope, paused.id)).pending, call.pending);
+      await assert.rejects(billing(tx, other, paused.id).reserve(call), /theme_changed/);
+      const resumed = await billing(tx, scope, paused.id).reserve(call);
+      assert.deepEqual(await pausedWork(db, scope), []);
+      await assert.rejects(billing(tx, scope, paused.id).reserve(call), /theme_changed/);
+      await ledger.settle(resumed, 150);
+      await ledger.settle(await ledger.reserve(call), 100);
+      assert.equal((await db.query("SELECT count(*)::int n FROM noisia_usage_events")).rows[0].n, 4);
       await db.query("UPDATE users SET status='suspended'");
       await assert.rejects(ledger.reserve(call), /study_forbidden/);
     } finally {

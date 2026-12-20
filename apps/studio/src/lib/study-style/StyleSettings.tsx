@@ -109,7 +109,11 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
     try {
       const result = await action(input);
       if (result.error) setNotice(result.error);
-      if (result.proposal) show(result.proposal);
+      if (result.pauses) setScreen({ ...screen, pauses: result.pauses });
+      if (result.proposal) {
+        select(result.proposal.capa);
+        show(result.proposal);
+      }
       if (result.screen) {
         setScreen(result.screen);
         clear();
@@ -192,6 +196,16 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
                 </UiButton>
               </UiChipRow>
               {notice && <UiNotice tone={notice === "saved" ? "success" : "error"}>{t(notice)}</UiNotice>}
+              {screen.pauses
+                .filter((p) => p.layer === layer)
+                .map((p) => (
+                  <UiChipRow key={p.id}>
+                    {p.name ?? t("cap")}
+                    <UiButton disabled={pending} onClick={() => send({ action: "continue", id: p.id })}>
+                      {t("continue")}
+                    </UiButton>
+                  </UiChipRow>
+                ))}
               {proposal && (
                 <UiStack>
                   <UiMessage author="agent" name={t("preview")}>

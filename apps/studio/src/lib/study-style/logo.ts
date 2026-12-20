@@ -2,7 +2,7 @@ import { get } from "node:https";
 import { lookup } from "node:dns/promises";
 import { isIPv4 } from "node:net";
 import { createElement, type ComponentType } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderIcon } from "./svg-render";
 import { z } from "zod";
 import { offline } from "./media";
 
@@ -130,7 +130,7 @@ export async function simpleMark(name: string) {
   const component = Reflect.get(icons, key) as ComponentType<{ color: string }>;
   const color = Reflect.get(icons, key + "Hex");
   if (!/^#[0-9a-f]{6}$/i.test(color)) return;
-  return renderToStaticMarkup(createElement(component, { color: "#ffffff" })).replace(
+  return renderIcon(createElement(component, { color: "#ffffff" })).replace(
     /<title>.*?<\/title>/,
     `<rect width="24" height="24" fill="${color}"/>`,
   );

@@ -28,6 +28,7 @@ export async function message(
   content: unknown,
   schema: object,
   scene?: string,
+  pending?: Record<string, unknown>,
 ) {
   const author = kind === "configuration";
   const model = author ? "claude-sonnet-5-5" : "claude-sonnet-4-6";
@@ -45,7 +46,7 @@ export async function message(
   const cap = Number(author ? env.NOISIA_STUDY_STYLE_AGENT_CAP_MICRO_USD : env.NOISIA_STUDY_AGENT_CAP_MICRO_USD);
   const reserve = Math.ceil(((author ? Buffer.byteLength(body) : 12000) + 4096) * input + max_tokens * output);
   if (!env.ANTHROPIC_API_KEY || !(input > 0 && output > 0)) throw Error("unavailable");
-  return metered(services, { kind, model, cap, reserve, scene }, async (charge) => {
+  return metered(services, { kind, model, cap, reserve, scene, pending }, async (charge) => {
     const response = await services.fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       body,
@@ -169,6 +170,8 @@ palabras_vetadas (words), fuentes_minimas (min), cierre_con_recomendaciones or a
 Noisia layer only, plan/tres_frases/historias take automatico or una_vez). Never report billing or implementation details.`,
     JSON.stringify(data),
     format,
+    undefined,
+    { layer, request: data.request },
   );
   const result = proposal.parse(raw);
   if (result.capa !== layer) throw Error("wrong_layer");

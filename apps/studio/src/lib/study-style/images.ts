@@ -131,6 +131,7 @@ export async function generate(
   key: string,
   history: { published: Traits[]; related: Traits[]; photos?: Buffer[] },
   bake = bakePhoto,
+  resume?: { attempt: number; png?: string },
 ) {
   if (style.theme.image.no_photos || !style.theme.image.count) return { warning: "disabled" } as const;
   checkScenes(plan, history.published, history.related);
@@ -145,34 +146,40 @@ export async function generate(
     Number(env.NOISIA_STUDY_AGENT_CAP_MICRO_USD),
     Number(env.NOISIA_STUDY_IMAGE_CAP_MICRO_USD ?? reserve * 15),
   );
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = resume?.attempt ?? 0; attempt < 2; attempt++) {
     const prompt = promptBlocks(plan, scene, style, !!attempt).join("\n\n");
     try {
-      const png = await metered(services, { kind: "image", scene: key, model, reserve, cap }, async (charge) => {
-        const response = await services.fetch("https://api.openai.com/v1/images/generations", {
-          method: "POST",
-          redirect: "error",
-          signal: AbortSignal.timeout(400000),
-          headers: { Authorization: "Bearer " + env.OPENAI_API_KEY, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model,
-            size,
-            prompt,
-            quality: "high",
-            output_format: "png",
-            background: "opaque",
-            n: 1,
-          }),
-        });
-        if (!response.ok) {
-          if (response.status >= 400 && response.status < 500) charge(0);
-          throw Error("generation_failed");
-        }
-        charge(reserve);
-        return z
-          .object({ data: z.array(z.object({ b64_json: z.string().min(4).max(20000000) })).length(1) })
-          .parse(await response.json()).data[0]!.b64_json;
-      });
+      const png =
+        (attempt === resume?.attempt ? resume.png : undefined) ??
+        (await metered(
+          services,
+          { kind: "image", scene: key, model, reserve, cap, pending: { plan, attempt } },
+          async (charge) => {
+            const response = await services.fetch("https://api.openai.com/v1/images/generations", {
+              method: "POST",
+              redirect: "error",
+              signal: AbortSignal.timeout(400000),
+              headers: { Authorization: "Bearer " + env.OPENAI_API_KEY, "Content-Type": "application/json" },
+              body: JSON.stringify({
+                model,
+                size,
+                prompt,
+                quality: "high",
+                output_format: "png",
+                background: "opaque",
+                n: 1,
+              }),
+            });
+            if (!response.ok) {
+              if (response.status >= 400 && response.status < 500) charge(0);
+              throw Error("generation_failed");
+            }
+            charge(reserve);
+            return z
+              .object({ data: z.array(z.object({ b64_json: z.string().min(4).max(20000000) })).length(1) })
+              .parse(await response.json()).data[0]!.b64_json;
+          },
+        ));
       const file = await bake(png, scene.shape, scene.boxes);
       const sheet = history.photos ? await contactSheet([file, ...history.photos]) : undefined;
       const reviewed = await message(
@@ -191,6 +198,7 @@ perspective and natural light. Reject any defect. Require ${STYLE[scene.shape]}`
         ],
         object({ pass: { type: "boolean" } }),
         key,
+        { plan, attempt, png },
       );
       if (!z.object({ pass: z.literal(true) }).safeParse(reviewed).success) throw Error("unsafe_photo");
       return {
@@ -212,7 +220,8 @@ perspective and natural light. Reject any defect. Require ${STYLE[scene.shape]}`
         },
       };
     } catch (error) {
-      if ((error as Error).message === "cap") throw error;
+      if (["cap", "theme_changed", "limit", "study_forbidden", "invalid_price"].includes((error as Error).message))
+        throw error;
       if (!attempt) await new Promise((resolve) => setTimeout(resolve, 500));
     }
   }

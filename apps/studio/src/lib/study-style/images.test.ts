@@ -92,6 +92,15 @@ test("one shot, one retry after review, every call has a reservation and receipt
   assert.equal(photo.metadata?.styleHash.length, 64);
   assert.equal(images, 2);
   assert.deepEqual(events, Array(2).fill(["image", "settled image", "review", "settled review"]).flat());
+  // A paused visual check reuses the paid image, including on the last allowed attempt.
+  events.length = 0;
+  const reviewed = await generate(services, style, plan, "a", history, async () => Buffer.from("saved"), {
+    attempt: 1,
+    png: "cG5n",
+  });
+  assert.equal(reviewed.file?.toString(), "saved");
+  assert.deepEqual(events, ["review", "settled review"]);
+  assert.equal(images, 2);
   style.theme.image.no_photos = true;
   assert.deepEqual(await generate(services, style, plan, "a", history), { warning: "disabled" });
   assert.equal(images, 2);

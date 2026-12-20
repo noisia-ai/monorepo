@@ -37,7 +37,10 @@ export async function uploadStudyPhoto(pool: Store, scope: Scope, file: Buffer, 
     saveAsset(db, scope, { kind: "upload", file, mime, metadata: { remoteFile } }),
   );
 }
-export function createStyleTools(store: () => Promise<Store>): Record<string, Handler> {
+export function createStyleTools(
+  store: () => Promise<Store>,
+  resume?: { id: string; attempt: number; png?: string },
+): Record<string, Handler> {
   const handler =
     (run: (data: unknown, s: Scope, pool: Store, rows: ReturnType<typeof snapshot>[]) => Promise<unknown>): Handler =>
     async (data, s) => {
@@ -133,11 +136,19 @@ export function createStyleTools(store: () => Promise<Store>): Record<string, Ha
           .find((p) => p.scenes.some((scene) => scene.key === escena));
       if (!plan) return { warning: "scene_plan_required", schema: "image_style.scenes" };
       const past = await styleTransaction(pool, s, (db) => recentScenes(db, s, plan.industry, plan.market));
-      const result = await generate({ env: process.env, fetch, billing: billing(pool, s) }, style, plan, escena, {
-        photos: await styleTransaction(pool, s, (db) => comparisonPhotos(db, s, escena)),
-        published: past.map((p) => p.traits),
-        related: past.filter((p) => p.related).map((p) => p.traits),
-      });
+      const result = await generate(
+        { env: process.env, fetch, billing: billing(pool, s, resume?.id) },
+        style,
+        plan,
+        escena,
+        {
+          photos: await styleTransaction(pool, s, (db) => comparisonPhotos(db, s, escena)),
+          published: past.map((p) => p.traits),
+          related: past.filter((p) => p.related).map((p) => p.traits),
+        },
+        undefined,
+        resume,
+      );
       if (!result.file) return { warning: result.warning };
       return styleTransaction(pool, s, (db) =>
         saveAsset(db, s, { kind: "photo", mime: "image/jpeg", file: result.file, metadata: result.metadata }),

@@ -7,7 +7,7 @@ import {
   candidates,
   pendingChanges,
 } from "@noisia/db/study-book/style-assets";
-import { billing } from "@noisia/db/study-book/style-usage";
+import { billing, pausedWork, readPause } from "@noisia/db/study-book/style-usage";
 import { assetIdSchema } from "../study-spec/ref";
 import { suggestStyle } from "./config-agent";
 import { changes, changeLayer, layerName, levels, resolveStyle, snapshot, type Layer, type Snapshot } from "./layers";
@@ -67,11 +67,12 @@ export async function loadScreen(pool: Store, scope: StyleScope) {
           change: changes.parse(JSON.parse(c.file.toString())),
         }))
       : [];
-    return { active, logos, marks, pending };
+    return { active, logos, marks, pending, pauses: await pausedWork(db, scope) };
   });
 }
 export type Screen = Awaited<ReturnType<typeof loadScreen>>;
 const command = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("continue"), id: z.string().uuid() }).strict(),
   z.object({ action: z.literal("logo"), key: assetIdSchema }).strict(),
   z.object({ action: z.literal("confirm"), key: assetIdSchema }).strict(),
   z.object({ action: z.literal("suggest"), layer: layerName, request: z.string().trim().min(1).max(2000) }).strict(),
@@ -87,7 +88,35 @@ const command = z.discriminatedUnion("action", [
 ]);
 export async function act(pool: Store, scope: StyleScope, locale: string, raw: unknown) {
   try {
-    const args = command.parse(raw);
+    const input = command.parse(raw);
+    const resume =
+      input.action === "continue"
+        ? await styleTransaction(pool, scope, (db) => readPause(db, scope, input.id))
+        : undefined;
+    if (input.action === "continue" && resume?.study_id) {
+      const { brandId, organizationId } = scope;
+      if (!brandId || !organizationId || !resume.scene || !["image", "review"].includes(resume.kind))
+        throw Error("study_forbidden");
+      const { createStyleTools } = await import("./tools");
+      const { imagePlan } = await import("./images");
+      const { attempt, plan, png } = z
+        .object({
+          attempt: z.number().int().min(0).max(1),
+          plan: imagePlan,
+          png: z.string().max(20_000_000).optional(),
+        })
+        .strict()
+        .parse(resume.pending);
+      if ((resume.kind === "review") !== !!png) throw Error("invalid");
+      const result = await createStyleTools(async () => pool, { id: input.id, attempt, png })["imagen.generar"]!(
+        { escena: resume.scene, plan },
+        { actorId: scope.actorId, studyId: resume.study_id, brandId, organizationId },
+      );
+      if (typeof result !== "string") throw Error("invalid");
+      return { screen: await loadScreen(pool, scope) };
+    }
+    const args = input.action === "continue" ? command.parse({ ...resume?.pending, action: "suggest" }) : input;
+    if (args.action === "continue") throw Error("invalid");
     if (args.action === "logo" || args.action === "confirm") {
       if (!scope.brandId) throw Error("study_forbidden");
       if (args.action === "logo") await styleTransaction(pool, scope, (db) => approveLogo(db, scope, args.key));
@@ -110,20 +139,26 @@ export async function act(pool: Store, scope: StyleScope, locale: string, raw: u
       if (args.action === "suggest") {
         const rows = await styleTransaction(pool, scope, (db) => layerRows(db, scope));
         const proposal = await suggestStyle(
-          { billing: billing(pool, scope), env: process.env, fetch },
+          {
+            billing: billing(pool, scope, input.action === "continue" ? input.id : undefined),
+            env: process.env,
+            fetch,
+          },
           rows.map(snapshot),
           args.layer,
           args.request,
           locale,
         );
-        return { proposal };
+        return { proposal, pauses: await styleTransaction(pool, scope, (db) => pausedWork(db, scope)) };
       }
       await changeLayer(pool, scope, args.layer, args.revision, args.change, args.reason);
     }
     return { screen: await loadScreen(pool, scope) };
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
-    return { error: ["cap", "contrast", "locked", "theme_changed"].includes(code) ? code : "invalid" };
+    if (code === "cap")
+      return { error: code, pauses: await styleTransaction(pool, scope, (db) => pausedWork(db, scope)) };
+    return { error: ["contrast", "locked", "theme_changed"].includes(code) ? code : "invalid" };
   }
 }
 export type StyleAction = (input: z.infer<typeof command>) => ReturnType<typeof act>;

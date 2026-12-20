@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderIcon } from "./svg-render";
 import {
   Coins,
   MagnifyingGlass,
@@ -52,8 +52,8 @@ export function icon(term: string, color: string) {
     );
   const entry = terms.find(([, words]) => words.split(" ").includes(word));
   const svg = network
-    ? renderToStaticMarkup(createElement(SignalSourceIcon, { platform: word, size: 16 }))
-    : renderToStaticMarkup(createElement(entry?.[0] ?? Question, { size: 16, color }));
+    ? renderIcon(createElement(SignalSourceIcon, { platform: word, size: 16 }))
+    : renderIcon(createElement(entry?.[0] ?? Question, { size: 16, color }));
   return {
     family: network ? "SignalSourceIcon" : "Phosphor",
     meaning: network ? word : (entry?.[1].split(" ")[0] ?? "unknown"),

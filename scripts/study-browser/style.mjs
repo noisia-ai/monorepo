@@ -59,9 +59,10 @@ const bundle = await build({
    const row=layer=>({layer,local:local(layer),effective:{theme,settings:{},locks:["logo","firma"],rules:[{
      layer,id:"close",text:locale==="es-MX"?"Cierra con una recomendación.":"End with a recommendation.",check:{kind:"gate"}}]},hits:{},
      history:[1,2].reverse().map(revision=>({revision,reason:words.manual,date:"2026-12-01"}))});
-   const initial={active:(window.brand?["organizacion","marca"]:["noisia"]).map(row),logos:[],marks:[],pending:[]};
+   const initial={active:(window.brand?["organizacion","marca"]:["noisia"]).map(row),logos:[],marks:[],pending:[],pauses:[]};
    const action=async input=>{
-     if(input.action==="suggest")return {proposal:{capa:input.layer,cambios:{tokens:{firma:"Marca Sintética"}},explicacion:"Marca Sintética",ejemplos:[],
+     if(input.action==="suggest")return {error:"cap",pauses:[{id:"synthetic",layer:input.layer,name:null}]};
+     if(input.action==="continue"&&input.id==="synthetic")return {pauses:[],proposal:{capa:initial.active[0].layer,cambios:{tokens:{firma:"Marca Sintética"}},explicacion:"Marca Sintética",ejemplos:[],
        preview:{...initial.active[0].effective,theme:{...theme,firma:"Marca Sintética"}}}};
      if(input.action==="apply")return {screen:initial};
      throw Error("unexpected action");
@@ -129,6 +130,7 @@ for (const engine of [chromium, webkit]) {
         await page.getByLabel(words.ask).fill("Marca Sintética");
         await click(page.getByRole("button", { name: words.suggest }));
         await check();
+        await click(page.getByRole("button", { name: words.continue, exact: true }));
         await click(page.getByRole("button", { name: words.apply }));
         await page.getByText(words.saved).waitFor();
         await click(page.locator("summary").first());
