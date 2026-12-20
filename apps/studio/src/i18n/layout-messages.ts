@@ -4,17 +4,18 @@ import {isInternalRole} from "../lib/auth/roles";
 import {readerMessages} from "./reader-messages";
 
 export type Audience = {userType:string; primaryRole:string};
-const shell=["App","UiSystem","Session","Controls","Nav","Unauthorized","ClientWorkspaceEntry"];
+const shell=["BrandQuestions","TopicsV4","App","UiSystem","Session","Controls","Nav","Unauthorized","ClientWorkspaceEntry"];
 const study=["StudyPages","Studies","StudyExample","BrandQuestions","ConversationExport"];
 const operations=["BrandProgress","BrandContextPreparation","ClientProcessing","ClientBrandContextProcessing",
   "Mfp","StudyLabeling","StudyStance","Listening","LabelingStudySettings","ClassicProcessingPolicy","AdminActions"];
 const scopes={
-  root:shell,
-  workspace:[...shell,...study,"SignalV2","TopicsV4","Listening","Briefs","BriefReview"],
-  brand:[...shell,"BrandProgress","Briefs","BriefReview","BrandAccess","Engagements","Brands","BrandOs","BrandDetail","BrandEdit"],
+  root:["App","Controls","Session","Unauthorized","Nav","UiSystem"],
+  workspace:[...shell,...study,"SignalV2","Listening","Mfp"],
+  brand:[...shell,"BrandProgress","Briefs","BriefReview","Engagements"],
   settings:[...shell,...operations,"BrandAccess","BrandOs","BrandDetail","BrandEdit","CompetitorManager",
     "KnowledgeBaseManager","Team","AccountFeatures","ConnectorStatus"],
-  sources:[...shell,...operations,"ImportReceipts","SearchSpaces","ConnectorStatus","BrandOs","BrandEdit","AccountFeatures"],
+  sources:[...shell,"ClientBrandContextProcessing","Listening","LabelingStudySettings","StudyLabeling","StudyStance",
+    "SignalV2","ConversationExport","ImportReceipts","SearchSpaces","ConnectorStatus","BrandOs"],
   studies:[...shell,...operations,...study,"Engagements","Briefs","BriefReview","SignalV2","NewStudy","NewStudyPage"],
 };
 export type Scope = keyof typeof scopes | "all";
@@ -23,13 +24,19 @@ function subset(all:AbstractIntlMessages,scope:Scope){
   if(scope==="all")return all;
   const selected=Object.fromEntries(Object.entries(all).filter(([k])=>scopes[scope].includes(k)));
   if(["settings","studies","sources"].includes(scope) && typeof all.AdminWorkspace==="object"){
-    const groups=Object.entries(all.AdminWorkspace).filter(([key])=>{
-      if(key==="data")return scope==="sources";
-      if(key==="brandOs")return scope==="settings";
-      if(key==="topics")return scope!=="studies";
-      return true;
-    });
-    selected.AdminWorkspace=Object.fromEntries(groups);
+    const {data,topics={},brandOs={},reports={}}=all.AdminWorkspace;
+    const fields=(node:AbstractIntlMessages|string|undefined,skip:string[])=>
+      typeof node==="object"?Object.fromEntries(Object.entries(node).filter(([k])=>!skip.includes(k))):{};
+    const common=Object.fromEntries(Object.entries(all.AdminWorkspace).filter(([name])=>
+      ["actions","states","feedback","loading","a11y"].includes(name)));
+    if(scope==="settings")selected.AdminWorkspace={...common,brandOs,topics,
+      data:typeof data==="object"?{corpusEmbeddings:data.corpusEmbeddings??{}}:{}};
+    if(scope==="studies")selected.AdminWorkspace={...common,reports};
+    if(scope==="sources"){
+      selected.AdminWorkspace={...common,topics:fields(topics,["consolidation","definedInterestDecision","preparation","computation"]),
+        data:fields(data,["discoveryReview","semanticReview"])};
+      selected.SignalV2=fields(selected.SignalV2,["monthlyInsights","triggersBarriers","topicsNarratives","finishedStudies","cards"]);
+    }
   }
   return selected;
 }

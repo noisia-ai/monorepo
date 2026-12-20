@@ -61,3 +61,11 @@ test("team layouts fail back to reader leaves and a client cannot request the te
     assert.equal(calls,0);
   }
 });
+
+test("the agent notice is available in each brand section",async()=>{
+  const dictionary=async()=>({BrandQuestions:{title:"Questions"}});
+  for(const scope of ["brand","workspace","sources","settings","studies"] as const){
+    const payload=await layoutMessages(scope,{userType:"noisia_internal",primaryRole:"analyst"},dictionary,dictionary);
+    assert.equal(JSON.parse(gunzipSync(Buffer.from(payload,"base64")).toString()).BrandQuestions.title,"Questions");
+  }
+});
