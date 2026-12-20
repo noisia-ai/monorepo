@@ -1,7 +1,9 @@
 import test from "node:test";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import assert from "node:assert/strict";
 import { JevFatalErrorV1, type JevPacedClientV1, type JevPacedResultV1 } from "../providers/jev-paced-client";
-import { runListeningStreamV1, summarizeListeningPassesV1, type ListeningStreamPageV1 } from "./signal-listening-runner";
+import { pollListeningLanesV1, runListeningStreamV1, summarizeListeningPassesV1, type ListeningStreamPageV1 } from "./signal-listening-runner";
 
 type Item = { root_id: string; request: { model: string; state: string; questions: Record<string, never> } };
 const items = (count: number, from = 0): Item[] => Array.from({ length: count }, (_, index) => ({ root_id: `root-${from + index}`,
@@ -100,4 +102,88 @@ test("over several passes, the roots that ended without an answer and the attemp
   // One pass: the two numbers are the same.
   assert.deepEqual((({ roots_failed, failed_attempts }) => [roots_failed, failed_attempts])(summarizeListeningPassesV1([pass(9, 1)])), [1, 1]);
   assert.deepEqual(summarizeListeningPassesV1([]), { roots_done: 0, roots_failed: 0, failed_attempts: 0, input_tokens: 0, pages: 0, requests: 0, throttled: 0, wall_ms: 0, load_ms: 0, flush_ms: 0 });
+});
+
+test("SIGTERM drains dispatched calls and resumption sends only outstanding roots", async () => {
+  const stop = new AbortController();
+  const saved = new Set<string>(), sent: string[] = [];
+  const run = async (signal?: AbortSignal) => {
+    const pending = items(8).filter(item => !saved.has(item.root_id));
+    const receipt = await runListeningStreamV1<Item>({
+      signal, max_in_flight: 2, page_size: 8, next: async () => pending.splice(0),
+      before_send: async roots => { sent.push(...roots); },
+      client: { async evaluate(_request, options) {
+        if (signal) stop.abort("SIGTERM");
+        await new Promise(resolve => setImmediate(resolve));
+        assert.ok(!options?.signal?.aborted);
+        return answer();
+      } },
+      async flush(page) { for(const entry of page.done) saved.add(entry.item.root_id); },
+    });
+    return receipt.stop_reason;
+  };
+  assert.equal(await run(stop.signal),"stopped");
+  assert.equal(saved.size,2);
+  assert.equal(await run(),"exhausted");
+  assert.equal(saved.size,8);
+  assert.equal(new Set(sent).size,8);
+  assert.equal(sent.length,8);
+});
+
+test("a process receiving SIGTERM flushes before exit and resumes at the next root", {timeout:30_000}, async () => {
+  const script = `
+    const {runListeningStreamV1}=require("./src/workers/signal-listening-runner.ts");
+    const stop=new AbortController();
+    process.once("SIGTERM",()=>stop.abort());
+    const cursor=Number(process.argv[1]);
+    const items=["a","b","c","d"].slice(cursor).map(root_id=>({root_id,request:{}}));
+    let sent=0;
+    runListeningStreamV1({max_in_flight:1,page_size:4,signal:stop.signal,next:async()=>items.splice(0),
+      client:{async evaluate(_,options){
+        if(!cursor && ++sent===2) {
+          const wait=setInterval(()=>{},1000);
+          process.kill(process.pid,"SIGTERM");
+          await new Promise(resolve=>stop.signal.addEventListener("abort",resolve,{once:true}));
+          clearInterval(wait);
+          if(options.signal.aborted)throw Error("paid call interrupted");
+        }
+        return {ok:true,response:{usage:{input_tokens:1}},attempts:1,throttled:0,latency_ms:1};
+      }},
+      flush:async page=>process.stdout.write(page.done.map(e=>e.item.root_id).join(""))
+    }).catch(()=>{process.exitCode=1});
+  `;
+  const execute = async (offset:number) => {
+    const child=spawn(process.execPath,["--import","tsx","-e",script,String(offset)],{
+      cwd:new URL("../../",import.meta.url),stdio:["ignore","pipe","inherit"]});
+    let result="";
+    child.stdout.on("data",chunk=>{result+=chunk;});
+    const [code]=await once(child,"close",{signal:AbortSignal.timeout(12000)}).finally(()=>child.kill("SIGKILL"));
+    assert.equal(code,0);
+    return result;
+  };
+  const partial=await execute(0);
+  assert.equal(partial,"ab");
+  assert.equal(partial+await execute(partial.length),"abcd");
+});
+
+test("a study continuation fills both lanes before the normal poll and close fences new work",async()=>{
+  let calls=0;
+  let release!:()=>void, filled!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const started=new Promise<void>(resolve=>{filled=resolve;});
+  const lanes=pollListeningLanesV1(2,60_000,async()=>{
+    if(++calls===1)return "continue";
+    if(calls===3)filled();
+    await gate;
+  },"fixture");
+  const timeout=setTimeout(filled,3000);
+  await started;
+  clearTimeout(timeout);
+  lanes.wake();
+  const count=calls;
+  release();
+  await lanes.close();
+  lanes.wake();
+  assert.equal(count,3);
+  assert.equal(calls,3);
 });

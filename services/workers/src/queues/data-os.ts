@@ -203,7 +203,7 @@ export function startDataOsWorker() {
     void materializationDrainerV2.close();
     void retryDrainerV2.close();
   });
-  return worker;
+  return Object.assign(worker,{wakeListening:listeningDrainer.wake,wakeClassification:massLabelingDrainer.wake});
 }
 
 export function startDataOsHeartbeat() {
