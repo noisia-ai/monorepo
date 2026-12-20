@@ -9,7 +9,8 @@ module.exports=function author(body){
   const data=JSON.parse(body.messages[0].content);
   assert.deepEqual(data.questions,["What brings people back and what makes them leave?","How do delivery times affect repeat orders?"]);
   const chat=data.subject==="Parcel delivery";
-  if(!chat)assert.equal(data.subject,"Delivery services");
+  if(chat)assert.equal(data.language,"es-MX");
+  else assert.equal(data.subject,"Delivery services");
   assert.equal(data.chapters.length,2);
   const chapters=data.chapters.map(({key,name,balance,evidence,percentages})=>{
     assert.ok(["delivery","service"].includes(key));
