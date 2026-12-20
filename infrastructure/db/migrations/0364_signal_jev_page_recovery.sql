@@ -30,4 +30,11 @@ BEGIN
  RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION guard_signal_mass_labeling_jev_recovery_v1() FROM PUBLIC;
+DO $$ DECLARE role_name text; BEGIN
+  FOREACH role_name IN ARRAY ARRAY['anon','authenticated'] LOOP
+    IF EXISTS (SELECT FROM pg_roles WHERE rolname=role_name) THEN
+      EXECUTE format('REVOKE ALL ON FUNCTION guard_signal_mass_labeling_jev_recovery_v1() FROM %I', role_name);
+    END IF;
+  END LOOP;
+END $$;
 RESET lock_timeout;

@@ -93,6 +93,7 @@ export async function processJevLabelingPageV1<Input extends FacetInput,Result>(
       slots--;
     }
     const deferred=new Set<string>();
+    const stopped=Error("jev_draining");
     const rawPage:Array<{call:LabelingCallV1<Input>;raw:string}>=[];
     for(const call of calls){
       const staged=(call as typeof call & {jev_checkpoint?:string}).jev_checkpoint;
@@ -112,7 +113,19 @@ export async function processJevLabelingPageV1<Input extends FacetInput,Result>(
         let sent=false;
         try{
           const raw=await provider.evaluate(call.request as JevRequestV1,{signal:cancellation.signal,
-            ...(fast?{beforeSend:async()=>{await authorizeSend();if(!sent)await dispatch(call.id);sent=true;}}:{})});
+            ...(fast?{beforeSend:async()=>{
+              if(args.drain?.aborted)throw stopped;
+              await authorizeSend();
+              if(args.drain?.aborted)throw stopped;
+              if(!sent){
+                await dispatch(call.id);
+                if(args.drain?.aborted){
+                  await journal({id:call.id,raw:null,attempts:0,throttled:0,rejected:true});
+                  throw stopped;
+                }
+                sent=true;
+              }
+            }}:{})});
           const encoded=JSON.stringify(raw);
           if(fast){
             if(!sent)throw Error("jev_dispatch_missing");
@@ -123,6 +136,7 @@ export async function processJevLabelingPageV1<Input extends FacetInput,Result>(
             rawPage.push({call,raw:encoded});
           }
         }catch(error){
+          if(!sent && error===stopped){deferred.add(call.id);continue;}
           const failure=jevProviderErrorV1(error);
           if(fast){
             if(sent && failure.evidence.attempts!==undefined){

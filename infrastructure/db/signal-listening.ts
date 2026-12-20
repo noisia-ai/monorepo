@@ -179,6 +179,14 @@ export async function markListeningDispatchV1(database: Pick<Database,"query">,
   if(result.rows[0].written!==roots.length)fail("listening_delivery_unknown");
 }
 
+/** Only before the first HTTP attempt, never after a transport error. */
+export async function releaseUnsentListeningDispatch(database:Queryable,run:Pick<SignalListeningRunV1,"id"|"lease_token">,root:string){
+  const result=await database.query(`DELETE FROM signal_listening_dispatches d USING signal_listening_runs r
+    WHERE d.run_id=$1 AND d.root_id=$2 AND d.lease_token=$3 AND r.id=d.run_id AND r.lease_token=$3 AND r.status='running'`,
+    [run.id,root,run.lease_token]);
+  if(result.rowCount!==1)fail("listening_run_lease_lost");
+}
+
 /** One page, one transaction: answers, the raw object reference and the run totals
  * move together. A page is identified by the run and its number, so a repeated
  * write after a lost acknowledgement changes nothing. */

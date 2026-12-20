@@ -187,6 +187,13 @@ export function cachedJevProviderV1(create:()=>Promise<JevProviderV1>){
 }
 let paced=cachedJevProviderV1(pacedProvider);
 let connection:import("ioredis").Redis|undefined;
+/** Both the BullMQ worker and the independent drainer borrow this limiter. */
+export function closeMassLabelingLimiter(){
+  connection?.disconnect();
+  connection=undefined;
+  paced=cachedJevProviderV1(pacedProvider);
+}
+
 async function pacedProvider(){
   const url=process.env.REDIS_URL;
   if(!url)throw Error("jev_rate_limiter_unavailable");
@@ -339,7 +346,7 @@ export function startMassLabelingJevDrainerV1(options: { job?: (job: { data: { r
       drain.abort();
       clearInterval(timer);
       if (active) await active;
-      connection?.disconnect();connection=undefined;paced=cachedJevProviderV1(pacedProvider);
+
     },
   };
 }

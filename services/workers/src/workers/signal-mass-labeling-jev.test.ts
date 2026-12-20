@@ -637,3 +637,22 @@ test("shutdown drains all 64 in-flight calls and leaves unsent reservations resu
   assert.equal(sent,140);
   assert.equal(f.calls.filter(c=>c.results_applied).length,140);
 });
+
+for(const phase of ["limiter","policy","dispatch"])test("shutdown while waiting on "+phase+" keeps a resumable reservation",async()=>{
+  const f=fastFixture(1),stop=new AbortController();
+  if(phase==="policy")f.store.markSubmitting=async()=>stop.abort();
+  const dispatch=f.store.dispatch!;
+  if(phase==="dispatch")f.store.dispatch=async(run,ids)=>{await dispatch(run,ids);stop.abort();};
+  let sent=0;
+  await processMassLabelingJevV1({run_id:f.run.id,store:f.store,drain:stop.signal,provider:{
+    async evaluate(request,options){
+      if(phase==="limiter")stop.abort();
+      await options!.beforeSend!();
+      sent++;
+      return f.response(request);
+    }
+  }});
+  assert.equal(stop.signal.aborted,true);
+  assert.equal(sent,0);
+  assert.equal(f.calls[0]!.status,"reserved");
+});

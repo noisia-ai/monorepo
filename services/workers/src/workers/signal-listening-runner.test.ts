@@ -113,6 +113,7 @@ test("SIGTERM drains dispatched calls and resumption sends only outstanding root
       signal, max_in_flight: 2, page_size: 8, next: async () => pending.splice(0),
       before_send: async roots => { sent.push(...roots); },
       client: { async evaluate(_request, options) {
+        await options?.beforeSend?.();
         if (signal) stop.abort("SIGTERM");
         await new Promise(resolve => setImmediate(resolve));
         assert.ok(!options?.signal?.aborted);
@@ -186,4 +187,13 @@ test("a study continuation fills both lanes before the normal poll and close fen
   lanes.wake();
   assert.equal(count,3);
   assert.equal(calls,3);
+});
+
+test("an account slot granted after shutdown cannot dispatch listening",async()=>{
+  const stop=new AbortController(),batch=items(1);
+  let sent=0,marked=0;
+  const outcome=await runListeningStreamV1<Item>({signal:stop.signal,max_in_flight:1,page_size:1,next:async()=>batch.splice(0),
+    before_send:async()=>{marked++;},async flush(){},
+    client:{async evaluate(_,options){stop.abort();await options?.beforeSend?.();sent++;return answer();}}});
+  assert.deepEqual([sent,marked,outcome.stop_reason],[0,0,"stopped"]);
 });

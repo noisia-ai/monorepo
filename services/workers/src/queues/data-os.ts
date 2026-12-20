@@ -185,28 +185,19 @@ export function startDataOsWorker() {
   let draining:Promise<void>|undefined;
   const drainPaidCalls=()=>draining??=(async()=>{
     drain.abort();
-    await Promise.all([massLabelingDrainer.close(),listeningDrainer.close()]);
+    // Stop every independent poller on this turn. One failed close must not
+    // let shutdown race a receipt still being persisted on another lane.
+    const results=await Promise.allSettled([
+      facetsDrainer,facetsJevDrainer,massLabelingDrainer,massLabelingExtensionDrainer,
+      mentionAttributesDrainer,topicFactsDrainer,exportsDrainer,monitoringAggregatesDrainer,
+      listeningDrainer,listeningCycleDrainer,studyDrainer,membershipDrainer,hybridMembershipDrainer,
+      batchDrainer,preparationDrainer,materializationDrainer,batchDrainerV2,preparationDrainerV2,
+      materializationDrainerV2,retryDrainerV2
+    ].map(async poller=>poller.close()));
+    if(results.some(result=>result.status==="rejected"))throw Error("data_os_drain_failed");
   })();
-  worker.on("closed", () => {
-    void facetsDrainer.close();
-    void facetsJevDrainer.close();
-    void drainPaidCalls();
-    void massLabelingExtensionDrainer.close();
-    void mentionAttributesDrainer.close();
-    void topicFactsDrainer.close();
-    void exportsDrainer.close();
-    void monitoringAggregatesDrainer.close();
-    void listeningCycleDrainer.close();
-    void studyDrainer.close();
-    void membershipDrainer.close();
-    void hybridMembershipDrainer.close();
-    void batchDrainer.close();
-    void preparationDrainer.close();
-    void materializationDrainer.close();
-    void batchDrainerV2.close();
-    void preparationDrainerV2.close();
-    void materializationDrainerV2.close();
-    void retryDrainerV2.close();
+  worker.on("closed",()=>{
+    void drainPaidCalls().catch(()=>console.warn("[data-os] drain failed"));
   });
   return Object.assign(worker,{drainPaidCalls,wakeListening:listeningDrainer.wake,wakeClassification:massLabelingDrainer.wake});
 }

@@ -11,6 +11,8 @@ import {
   startQueryEngineHeartbeat,
   startQueryEngineWorker
 } from "./queues/query-engine";
+import { stopPaidWork } from "./shutdown";
+import { closeMassLabelingLimiter } from "./workers/signal-mass-labeling-jev";
 import { closeDataOsProducer, startDataOsHeartbeat, startDataOsWorker } from "./queues/data-os";
 import {
   closeSignalSemanticResolutionProducer,
@@ -138,7 +140,10 @@ async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   // Stop admitting new pages immediately, before waiting on other queues.
-  const paidCalls = dataOsWorker?.drainPaidCalls();
+  const paidCalls = dataOsWorker && stopPaidWork(dataOsWorker,closeMassLabelingLimiter).catch(()=>{
+    console.error("[data-os] failed to drain all calls");
+    process.exitCode=1;
+  });
   clearInterval(keepAlive);
   clearInterval(heartbeat);
   if (dataOsHeartbeat) clearInterval(dataOsHeartbeat);
@@ -164,7 +169,7 @@ async function shutdown() {
   await queryEngineWorker.close();
   await tbAnalysisWorker.close();
   await engineAnalysisWorker?.close();
-  await Promise.all([dataOsWorker?.close(),paidCalls]);
+  await paidCalls;
   await semanticResolutionWorker?.close();
   await closeDataOsProducer();
   await closeSignalSemanticResolutionProducer();
@@ -174,7 +179,7 @@ async function shutdown() {
   await redisConnection.quit();
   await usageDelivery?.close();
   await closeWorkerDatabasePoolsV1();
-  process.exit(0);
+  process.exit(process.exitCode ?? 0);
 }
 
 process.on("SIGINT", shutdown);
