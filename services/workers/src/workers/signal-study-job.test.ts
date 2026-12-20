@@ -127,14 +127,18 @@ test("a dropped layer holds its allowance, retries once and never spends through
     return {rowCount:1};
   }} as never;
   const author={model:"claude-sonnet-4-6" as const,max_tokens:layerTokens([{text:"example"}])};
-  item.cap_micro_usd=120000;
+  assert.equal(author.max_tokens,16_000);
+  item.cap_micro_usd=900_000;
   const run=()=>agentStep({database,study:item,key:"post_layers_a",payload:"{}",schema:{},system:"rules",author,
     agent:async()=>{sent++;throw new StudyStreamInterrupted("fixture");}});
   await assert.rejects(run(),(error:Error & {retryBeforeStart?:boolean})=>error.retryBeforeStart===true);
   assert.equal(item.spent_micro_usd,0);
-  assert.ok(studyRemaining(item)<item.cap_micro_usd);
+  const held=(answers["post_layers_a:unknown:1"] as {reserve:number}).reserve;
+  assert.equal(studyRemaining(item),item.cap_micro_usd-held);
+  item.cap_micro_usd=2*held-1;
   await assert.rejects(run(),/study_cap_reached/);
-  item.cap_micro_usd=500000;
+  assert.equal(sent,1);
+  item.cap_micro_usd=2*held;
   await assert.rejects(run(),(error:Error & {retryBeforeStart?:boolean})=>error.message==="study_author_delivery_unknown" && !error.retryBeforeStart);
   await assert.rejects(run(),/delivery_unknown/);
   assert.equal(sent,2);

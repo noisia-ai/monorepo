@@ -1320,7 +1320,7 @@
       "status": "Published analysis",
       "subtitle": "See what drives decisions, what gets in the way and the evidence for each finding.",
     "publishedCut": "Published cut",
-    "releaseScope": "Version coverage: {start} – {end}",
+    "releaseScope": "Version dates: {start} – {end}",
     "periodStatus": {
       "updating": "Updating all Decision Field data for {period}…",
       "applied": "Period applied: {period}. Findings, evidence, matrix, detail, and series use this window."
@@ -1332,7 +1332,7 @@
         "eyebrow": "Published study data",
         "body": "Changing the dates filters the evidence from this brand’s published study. The conclusions stay the same.",
         "mentions": "Coded mentions",
-        "coverage": "Published coverage",
+        "coverage": "Published dates",
         "open": "Open mentions"
       },
       "filters": {
@@ -1701,7 +1701,7 @@
       "nextMonth": "Next month",
       "last30": "Last 30 days",
       "last90": "Last 90 days",
-      "allCoverage": "All coverage",
+      "allCoverage": "All dates",
       "from": "From",
       "to": "To",
       "equalWindow": "The comparison automatically uses the preceding window with the same number of days.",
@@ -1728,7 +1728,7 @@
       "eyebrow": "Live data scope",
       "body": "Brand Monitoring reads this workspace's approved primary-brand mentions. Studies do not change the population visible to the client.",
       "mentions": "Included mentions",
-      "coverage": "Available coverage",
+      "coverage": "Available dates",
       "open": "Open mentions"
     },
     "topicsNarratives": {

@@ -133,15 +133,19 @@ test("short replies return to Mentions before the next classification, with the 
       await scoped.query("SET LOCAL search_path=pg_temp,pg_catalog");
       await scoped.query("CREATE TEMP TABLE mentions (id uuid,workspace_id uuid,published_at timestamptz)");
       await scoped.query(`INSERT INTO pg_temp.mentions VALUES
-        ($2,$1,'2026-01-01 01:01:01.000005Z'),($3,$1,'2026-01-01 01:01:01.000004Z'),($4,$1,NULL)`,
-        [f.workspace_id,short,ordinary,blank]);
+        ($2,$1,'2026-01-01 01:01:01.000005Z'),($3,$1,'2026-01-01 01:01:01.000004Z'),($4,$1,NULL),($5,$1,NULL)`,
+        [f.workspace_id,short,ordinary,blank,other]);
       const where={sql:"m.workspace_id=$1::uuid",params:[f.workspace_id]};
       const first=await registryPageKeys(scoped,where,1,0);
-      assert.equal(first.total,2);
+      assert.equal(first.total,4);
       const occurred_at=first.instants!.get(short!)!;
       assert.match(occurred_at,/000005Z$/);
       await scoped.query("DELETE FROM pg_temp.mentions WHERE id=$1",[short]);
-      assert.deepEqual((await registryPageKeys(scoped,where,1,0,{occurred_at,subject_id:short!})).ids,[ordinary]);
+      const undated=[blank!,other!].sort().reverse();
+      const second=await registryPageKeys(scoped,where,1,0,{occurred_at,subject_id:short!});
+      assert.deepEqual(second.ids,[ordinary,undated[0]]);
+      assert.deepEqual((await registryPageKeys(scoped,where,1,0,{occurred_at:second.instants!.get(ordinary!)!,subject_id:ordinary!})).ids,undated);
+      assert.deepEqual((await registryPageKeys(scoped,where,1,0,{occurred_at:null,subject_id:undated[0]!})).ids,[undated[1]]);
     } finally {
       await scoped.query("ROLLBACK");
     }

@@ -331,6 +331,7 @@ export async function reconcileStudyDispatch(args: {
           updated_at=now()
         WHERE id=$1 AND workspace_id=$2 AND status IN ('completed','failed','canceled')
           AND state->'answers' ? $3 AND NOT (state->'answers' ?| $7::text[])
+          AND $6::bigint BETWEEN 0 AND (state->'answers'->$3::text->>'reserve')::bigint
           AND (state->'answers' ? $8 OR (error_code='study_author_delivery_unknown' AND NOT (state->'answers' ? $9)))
           AND NOT EXISTS(SELECT FROM jsonb_each(state->'answers') e WHERE e.value->>'receipt'=$10)`,
         [args.study_id,args.workspace_id,dispatch,marker,json({receipt,cost_micro_usd:cost,actor:args.actor_user_id}),
@@ -345,7 +346,7 @@ export async function reconcileStudyDispatch(args: {
       const marker={receipt,cost_micro_usd:cost,actor:args.actor_user_id};
       const job=await client.query(`UPDATE study_writing_jobs SET status='rejected',
         spent_micro_usd=$4,receipt=$5,settled_at=clock_timestamp()
-        WHERE workspace_id=$1 AND study_id=$2 AND attempt=$3 AND
+        WHERE workspace_id=$1 AND study_id=$2 AND attempt=$3 AND $4::bigint BETWEEN 0 AND reserved_micro_usd AND
           (status='unknown' OR (status='dispatched' AND dispatched_at<clock_timestamp()-interval '3 minutes'))
           AND EXISTS(SELECT FROM users WHERE id=$6 AND user_type='noisia_internal' AND status='active')`,
         [args.workspace_id,args.study_id,Number(edition[1]),cost,marker,args.actor_user_id]);
@@ -365,6 +366,7 @@ export async function reconcileStudyDispatch(args: {
         spent_micro_usd=spent_micro_usd+$6::bigint,error_code='study_review_unreachable',updated_at=now()
       WHERE id=$1 AND workspace_id=$2 AND status='failed' AND error_code='study_author_delivery_unknown'
         AND state->'answers' ? $3::text AND NOT (state->'answers' ?| $7::text[])
+        AND $6::bigint BETWEEN 0 AND (state->'answers'->$3::text->>'reserve')::bigint
         AND NOT EXISTS (SELECT FROM jsonb_each(state->'answers') e WHERE e.value->>'receipt'=$8)`,
       [args.study_id,args.workspace_id,dispatch,dispatch.replace(":sent:",":settled:"),
         json({receipt,cost_micro_usd:cost,actor:args.actor_user_id}),cost,

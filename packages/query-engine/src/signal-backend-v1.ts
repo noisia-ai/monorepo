@@ -170,7 +170,7 @@ export type SignalDrillDownCursorV1 = {
   filters_hash: string;
   direction: "next";
   sort: {
-    occurred_at: string;
+    occurred_at: string | null;
     subject_id: string;
   };
 };
@@ -684,7 +684,7 @@ export function validateSignalDrillDownCursorV1(input: unknown): SignalDrillDown
     filters_hash: hashValue(value.filters_hash, "filters_hash"),
     direction: "next",
     sort: {
-      occurred_at: isoInstantValue(sort.occurred_at, "sort.occurred_at"),
+      occurred_at: sort.occurred_at===null ? null : isoInstantValue(sort.occurred_at, "sort.occurred_at"),
       subject_id: uuidValue(sort.subject_id, "sort.subject_id")
     }
   };

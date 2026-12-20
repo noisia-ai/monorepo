@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {readerMessages} from "./reader-messages";
+import keys from "./reader-keys.json";
+import {layoutMessages} from "./layout-messages";
+import {gunzipSync} from "node:zlib";
 import {GET} from "../app/messages/[locale]/route";
+
+const forbidden=/κ|micro_?usd|hard_?cap|provider_balance|\b(?:claude|anthropic|voyage|typesafe|jev|senti\s?one|rapidapi|openai|kappa|haiku|sonnet|opus|USD|tokens?|prompts?|providers?|proveedor(?:es)?|procesad[oa]s?|procesamiento|procesar|process(?:ed|ing)?|analizad[oa]s?|analy[sz]ed|colas?|queu(?:e[ds]?|ing)|costs?|cost[oe]s?|budget|presupuestos?|prices?|precios?|pricing|spending|paid|pagad[oa]s?|topes?|caps?|ceilings?|estimad[oa]s?|estimaci[oó]n|estimat\w*|muestras?|sampl\w*|coberturas?|coverage|corridas?|ejecuci[oó]n|runs?|funnel|embudo|reservations?|cotizaci[oó]n|quotes?|saldos?)\b|\{(?:eligible|classified|spent|reserved|sample|price|analyzed|processed)\b/iu;
+test("new leaves and subtrees under an allowed name stay private",()=>{
+  assert.deepEqual(readerMessages({TopicsV4:{newKey:"secret"},Listening:{map:{title:{secret:"leak"}}}}),{});
+});
 
 for(const locale of ["en-US","es-MX"])test("shared catalog excludes team copy in "+locale,async()=>{
   const response=await GET(new Request("http://localhost/messages/"+locale),{params:Promise.resolve({locale})});
@@ -12,11 +21,21 @@ for(const locale of ["en-US","es-MX"])test("shared catalog excludes team copy in
   assert.equal(body.AdminWorkspace.topics.analysis,undefined);
   assert.equal(body.StudyLabeling,undefined);
   assert.equal(body.AdminWorkspace.brandOs.semanticContext,undefined);
-  assert.equal(body.AdminWorkspace.data.acquisition.generation,undefined);
+  assert.equal(body.AdminWorkspace.data?.acquisition,undefined);
+  assert.equal(body.AdminWorkspace.data?.import?.fileHelp,undefined);
+  const seen:string[]=[];
+  function check(value:unknown,path:string) {
+    if(typeof value==="string"){
+      seen.push(path);
+      assert.doesNotMatch(value,forbidden,path);
+    }else for(const [key,child] of Object.entries(value as Record<string,unknown>))check(child,path?path+"."+key:key);
+  }
+  check(body,"");
+  assert.deepEqual(seen.sort(),keys);
   assert.equal(body.Studies.stopped,undefined);
   assert.equal(body.SignalV2.workspaceTopics.consumers.teamBase,undefined);
   assert.equal(body.SignalV2.topicsNarratives.insights.sampleMeta,undefined);
-  assert.equal(body.Mfp.fullEstimate,undefined);
+  assert.equal(body.Mfp?.fullEstimate,undefined);
   assert.doesNotMatch(JSON.stringify(body),/claude-|micro_?usd|\b(?:USD|tokens?|budget|costs?|costos?|presupuesto|pricing|prompt)\b|κ|\{(?:processed|classified|analyzed|spent)\b|hard_?cap|provider_balance/iu);
 });
 
@@ -26,4 +45,19 @@ test("opening a dictionary as a document never renders JSON",async()=>{
   assert.equal(response.status,303);
   assert.equal(response.headers.get("location"),"/link-unavailable");
   assert.equal(await response.text(),"");
+});
+
+test("team layouts fail back to reader leaves and a client cannot request the team dictionary",async()=>{
+  const messages={Listening:{map:{title:"Map"},run:"private"}};
+  const reader=async()=>messages;
+  const team={userType:"noisia_internal",primaryRole:"analyst"};
+  const decode=(data:string)=>JSON.parse(gunzipSync(Buffer.from(data,"base64")).toString());
+  assert.deepEqual(decode(await layoutMessages("workspace",team,reader,reader)),messages);
+  const projected=readerMessages(messages);
+  assert.deepEqual(decode(await layoutMessages("workspace",team,async()=>{throw Error("unavailable");},reader)),projected);
+  for(const user of [{...team,userType:"client"},{...team,primaryRole:"client_admin"},undefined]){
+    let calls=0;
+    assert.deepEqual(decode(await layoutMessages("workspace",user,async()=>{calls++;return messages;},reader)),projected);
+    assert.equal(calls,0);
+  }
 });

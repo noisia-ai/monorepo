@@ -193,7 +193,7 @@ export async function registryPageKeys(
   predicate: { sql: string; params: unknown[] },
   limit: number,
   offset: number,
-  after?: { occurred_at: string; subject_id: string },
+  after?: { occurred_at: string|null; subject_id: string },
 ) {
   const n = predicate.params.length;
   const [workspace, timezone, start, endTimezone, end] = predicate.params;
@@ -201,15 +201,15 @@ export async function registryPageKeys(
   // dimension, policy or filter always falls back to counting the real set.
   const simple = n === 5 && timezone === endTimezone && predicate.sql === [
     "(m.workspace_id = $1::uuid)", "(m.canonical_mention_id = m.id)",
-    "((m.published_at AT TIME ZONE $2)::date >= $3::date)",
-    "((m.published_at AT TIME ZONE $4)::date <= $5::date)",
+    "(m.published_at IS NULL OR ((m.published_at AT TIME ZONE $2)::date >= $3::date AND (m.published_at AT TIME ZONE $4)::date <= $5::date))",
   ].join("\n        AND ");
   const saved = simple ? (await db.query<{ total: number }>(`
     SELECT (SELECT coalesce(sum(value::bigint),0)::int FROM jsonb_each_text(root_dates->'days')
-      WHERE key::date BETWEEN $3::date AND $4::date) total
+      WHERE key::date BETWEEN $3::date AND $4::date) + (SELECT count(*)::int FROM mentions m
+        WHERE m.workspace_id=$1 AND m.canonical_mention_id=m.id AND m.published_at IS NULL) total
     FROM public.signal_registry_facets WHERE workspace_id=$1 AND revision=built_revision AND readiness_revision=revision
       AND root_dates->>'timezone'=$2 AND root_dates ? 'days'`, [workspace, timezone, start, end])).rows[0] : null;
-  const eligible = `(${predicate.sql}) AND m.published_at IS NOT NULL`;
+  const eligible = `(${predicate.sql})`;
   const total = saved?.total ?? (await db.query<{ total:number }>(
     `SELECT count(*)::int AS total FROM mentions m WHERE ${eligible}`,predicate.params)).rows[0]!.total;
   if (total === 0) return { ids: [], total };
@@ -219,13 +219,14 @@ export async function registryPageKeys(
   let boundary = "";
   if (after) {
     params.push(after.occurred_at, after.subject_id);
-    boundary = ` AND (m.published_at,m.id)<(coalesce((SELECT p.published_at FROM mentions p
+    boundary = ` AND ((m.published_at,m.id)<(coalesce((SELECT p.published_at FROM mentions p
       WHERE p.workspace_id=$1 AND p.id=$${n+4}::uuid AND $${n+3}::timestamptz=date_trunc('milliseconds',$${n+3}::timestamptz) AND date_trunc('milliseconds',p.published_at)=$${n+3}::timestamptz),
-      $${n+3}::timestamptz),$${n+4}::uuid)`;
+      $${n+3}::timestamptz),$${n+4}::uuid)
+      OR (m.published_at IS NULL AND ($${n+3}::timestamptz IS NOT NULL OR m.id<$${n+4}::uuid)))`;
   }
-  const { rows } = await db.query<{ id: string; instant:string }>(
+  const { rows } = await db.query<{ id: string; instant:string|null }>(
     `SELECT m.id,to_char(m.published_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') instant
       FROM mentions m WHERE ${eligible}${boundary}
-      ORDER BY m.published_at DESC, m.id DESC LIMIT $${n+1}::int OFFSET $${n+2}::int`, params);
+      ORDER BY m.published_at DESC NULLS LAST, m.id DESC LIMIT $${n+1}::int OFFSET $${n+2}::int`, params);
   return { ids: rows.map(row => row.id), total, instants:new Map(rows.map(row=>[row.id,row.instant])) };
 }

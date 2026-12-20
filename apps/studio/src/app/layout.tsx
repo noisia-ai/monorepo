@@ -31,7 +31,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       </head>
       <body className="ui-studio">
         <NextIntlClientProvider messages={null}>
-          <StudioMessages>{children}</StudioMessages>
+          <StudioMessages scope="root">{children}</StudioMessages>
         </NextIntlClientProvider>
       </body>
     </html>

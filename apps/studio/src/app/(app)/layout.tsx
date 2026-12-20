@@ -16,7 +16,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   navigation.assistantEnabled = process.env.NOISIA_AGENT_TOOLS_ENABLED === "true";
   navigation.preference = await navigationPreference(session.appUser.id);
   return (
-    <StudioMessages team={session.appUser.userType==="noisia_internal"}><AppShell
+    <StudioMessages scope="all" user={session.appUser}><AppShell
       navigation={navigation}
       user={{ email: session.appUser.email, fullName: session.appUser.fullName }}
     >

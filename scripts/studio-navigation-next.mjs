@@ -16,8 +16,7 @@ const require=createRequire(join(studio,"package.json"));
 const output=resolve(process.env.RUNNER_TEMP||".data","studio-ui");
 const root=resolve("scripts");
 const from="/brands/demo/listening";
-const messages=JSON.parse(await readFile(join(studio,"messages/es-MX.json"),"utf8"));
-const marks=messages.App.nav.brand;
+const marks=JSON.parse(await readFile(join(studio,"messages/es-MX.json"),"utf8")).App.nav.brand;
 const routes=[["listening","knowledge"],["listening/mentions","knowledge-mentions"],
   ["listening/topics","knowledge-topics"],["briefs","briefs"],["studies","deliverables"]];
 
@@ -111,9 +110,6 @@ test("Listening hands non-listening links to the real App Router", {timeout:4200
         const url=new URL(route.request().url());
         if(url.origin!==origin)return route.abort();
         if(!url.pathname.startsWith("/api/"))return route.continue();
-        // The destination layout loads the internal actor's dictionary after navigation.
-        if(url.pathname==="/api/team/messages" && url.searchParams.get("locale")==="es-MX")
-          return route.fulfill({json:messages});
         if(url.pathname.endsWith("/triggers-barriers"))legacy.push(url.pathname);
         if(url.pathname.endsWith("/mentions"))return route.fulfill({json:await loadNativeSignalMentionsV1()});
         if(mode==="failure" && url.pathname.endsWith("/topics-narratives/monitoring"))return route.fulfill({status:404,json:{}});

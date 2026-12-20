@@ -373,6 +373,8 @@ test("drill-down cursors round-trip and remain bound to metric and filter scope"
   assert.equal(decoded.metric_key, cursor.metric_key);
   assert.equal(decoded.filters_hash, cursor.filters_hash);
   assert.equal(decoded.sort.occurred_at, "2026-05-30T18:34:56.000Z");
+  const undated = encodeSignalDrillDownCursorV1({...decoded,sort:{...decoded.sort,occurred_at:null}});
+  assert.equal(decodeSignalDrillDownCursorV1(undated).sort.occurred_at,null);
   const micro = encodeSignalDrillDownCursorV1({...decoded,sort:{...decoded.sort,occurred_at:"2026-05-30T12:34:56.001005-06:00"}});
   assert.equal(decodeSignalDrillDownCursorV1(micro).sort.occurred_at,"2026-05-30T18:34:56.001005Z");
   expectContractError(() => decodeSignalDrillDownCursorV1("not-a-cursor"), "invalid_filter");

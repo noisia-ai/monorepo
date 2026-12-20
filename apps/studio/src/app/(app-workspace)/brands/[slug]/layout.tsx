@@ -10,5 +10,5 @@ export default async function ListeningFrame({children,params}:{
   const {slug}=await params;
   const {navigation,session}=await requireBrandAccess(slug);
   const person=session.appUser.fullName??session.appUser.email;
-  return <StudioMessages team={session.appUser.userType==="noisia_internal"}><SignalAppShellProvider value={{brandSlug:slug,navigation,person}}>{children}</SignalAppShellProvider></StudioMessages>;
+  return <StudioMessages scope="workspace" user={session.appUser}><SignalAppShellProvider value={{brandSlug:slug,navigation,person}}>{children}</SignalAppShellProvider></StudioMessages>;
 }

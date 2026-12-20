@@ -2,7 +2,7 @@ import { StudioMessages } from "@/i18n/StudioMessages";
 import type { ReactNode } from "react";
 
 import { AppShell } from "@/components/workspace/AppShell";
-import { requireBrandAccess } from "@/lib/auth/app-guards";
+import { brandFrame } from "./brand-frame";
 
 export const dynamic = "force-dynamic";
 
@@ -19,9 +19,9 @@ export default async function AppBrandLayout({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const { navigation, session } = await requireBrandAccess(slug);
+  const { navigation, session } = await brandFrame(slug);
   return (
-    <StudioMessages team={session.appUser.userType==="noisia_internal"}><AppShell
+    <StudioMessages scope="brand" user={session.appUser}><AppShell
       navigation={navigation}
       user={{ email: session.appUser.email, fullName: session.appUser.fullName }}
     >

@@ -49,7 +49,7 @@ export function studyRemaining(study:SignalStudyV1) {
 // bounded by the supplied excerpt. Also send this limit to the provider.
 export function layerTokens(posts:ReadonlyArray<{text:string}>) {
   const expected=512+posts.reduce((n,p)=>n+128+Math.ceil(Buffer.byteLength(p.text)/2),0);
-  return Math.min(64_000,Math.max(4096,expected));
+  return Math.min(64_000,Math.max(16_000,expected));
 }
 
 
@@ -62,7 +62,6 @@ export async function agentStep(args: { database: Database; study: SignalStudyV1
     input_tokens:Buffer.byteLength(args.payload+args.system+JSON.stringify(args.schema))+4096,
     output_tokens:args.author.max_tokens
   },price):AGENT_STEP_MIN_MICRO_USD;
-  if (studyRemaining(study) < reserve) throw new Error("study_cap_reached");
   // A restarted worker can retry a pre-send interruption or a recorded refusal.
   // A connection lost after dispatch is not evidence of a zero-dollar call.
   const prior = (study.state.answers ?? {}) as Answers;
@@ -72,6 +71,7 @@ export async function agentStep(args: { database: Database; study: SignalStudyV1
   // or an unsafely abandoned dispatch still requires reconciliation.
   const retryLayer=layerKey.test(key) && sent.length===1 && !!prior[key+":unknown:1"];
   if(args.author && outstanding.length && !retryLayer)throw new Error("study_author_delivery_unknown");
+  if (studyRemaining(study) < reserve) throw new Error("study_cap_reached");
   // Manual continuation resets the worker attempt counter, never the receipt sequence.
   const attempt=await beginSignalStudyAgentStepV1(database, study, key);
   const dispatch = sent.length + 1;
@@ -96,8 +96,11 @@ export async function agentStep(args: { database: Database; study: SignalStudyV1
       },
       async settle(_,result,charge){
         if(result.kind==="unknown"){
-          await record("unknown",{attempt,message_id:result.request,reserve,status:"unknown"});
-          if(layerKey.test(key) && dispatch===1 && attempt<MAX_AGENT_ATTEMPTS)
+          const unknown={attempt,message_id:result.request,reserve,status:"unknown"};
+          await record("unknown",unknown);
+          // SQL persists the receipt but does not mutate this claim's snapshot.
+          study.state.answers=Object.assign(study.state.answers ?? {},{[key+":unknown:"+dispatch]:unknown});
+          if(layerKey.test(key) && dispatch===1 && attempt<MAX_AGENT_ATTEMPTS && studyRemaining(study)>=reserve)
             throw Object.assign(Error("study_author_delivery_unknown"),{retryBeforeStart:true});
           throw Error("study_author_delivery_unknown");
         }
