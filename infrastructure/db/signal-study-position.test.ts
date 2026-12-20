@@ -50,7 +50,7 @@ test("a study of consumers reads its direction with the statements and parameter
   // Digests taken on develop before studies of position existed, with template r16b-v3.12. The template new studies are
   // made with gives the same ones: nothing of a study of consumers moved.
   const before = { pool: "37a09bba362f6d8434fb0a880f90461d993bc7578db51bc043b86449f0c8e73e", members: "4f9c44c2afe85c13ed174bd7ef3cc3ef4c3984a96ca3482f069c1976a7a28ebe", motives: "233f5bb7e870478cc0462b3e09dee0e262c16640bf1e5d5f3c9311a932f63420" };
-  for (const template of [SIGNAL_STUDY_TB_TEMPLATE_V3_12, SIGNAL_STUDY_TB_TEMPLATE_V3_13]) {
+  for (const template of [SIGNAL_STUDY_TB_TEMPLATE_V3_12, SIGNAL_STUDY_TB_TEMPLATE_V3_13, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1]) {
     const now = await statements(study(false, template));
     // Check each workspace predicate separately; preserve the original consumer SQL fingerprint.
     let sql = now.pool.sql;
@@ -62,7 +62,7 @@ test("a study of consumers reads its direction with the statements and parameter
     assert.deepEqual({ pool: digest({ ...now.pool, sql }), members: digest(now.members), motives: digest(now.motives) }, before, template.version);
     for (const call of Object.values(now)) assert.match(call.sql, /JOIN signal_listening_answers direction ON direction\.question_id=/u);
   }
-  assert.equal(SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_13);
+  assert.equal(SIGNAL_STUDY_DEFAULT_TEMPLATE_V1.named_targets, true);
   assert.deepEqual(signalStudyRulesOfV1(study(false)), SIGNAL_STUDY_TB_TEMPLATE_V3_13.rules);
 });
 

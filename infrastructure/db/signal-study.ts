@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
-  reviseStudyBook, type StudyBook,
+  reviseStudyBook, studyTarget, type StudyBook,
   redactSignalStudyTextV1, compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalListeningMarketQuestionV1, signalStudyAskedTextV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, SIGNAL_STUDY_PARENT_CHARS_V1, signalStudyPositionDirectionSqlV1, signalStudyPositionRulesV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
   signalStudyCutMarketV1, signalStudyCutMarketOfRequestV1, type SignalStudyBrandQuestionV1, signalStudyLocalTermsV1, signalStudyMarketModeV1, signalStudyPageSqlV1, validateSignalStudyCountriesV1, SIGNAL_STUDY_PAGE_PATTERN_V1, type SignalStudyCutMarketV1, type SignalStudyMarketV1,
   validateSignalListeningConfigurationV1, validateSignalStudyLexiconV1, validateSignalStudySubjectV1, validateSignalStudyTemplateV1,
@@ -1126,16 +1126,17 @@ export async function studyNeedsAnswers(database: Database, study: SignalStudyV1
   } finally {clearInterval(timer);}
 }
 
-export type SignalStudyPoolRowV1 = { root_id: string; direction: string; target: string; use: string; direction_probability: number | null };
+export type SignalStudyPoolRowV1 = { root_id: string; subject_key?: string; direction: string; target: string; use: string; direction_probability: number | null };
 /** Every root of the cut with its three answers. One read: identifiers and choices only. */
 export async function readSignalStudyAxesV1(database: Database, study: SignalStudyV1): Promise<SignalStudyPoolRowV1[]> {
   const cut = await cutOf(database, study), { ids } = await ensureSignalStudyAxesV1(database, study), n = cut.params.length;
-  return (await database.query<SignalStudyPoolRowV1>(`SELECT item.root_id,direction.choice direction,target.choice target,use_.choice use,${signalStudyDirectionProbabilitySqlV1(signalStudyRulesOfV1(study))}::float8 direction_probability
+  const rows = (await database.query<SignalStudyPoolRowV1>(`SELECT item.root_id,direction.choice direction,target.choice target,use_.choice use,${signalStudyDirectionProbabilitySqlV1(signalStudyRulesOfV1(study))}::float8 direction_probability
     FROM (${cut.sql}) included JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id
     JOIN ${directionAnswersSql(study, ids)} direction ON direction.question_id=$${n + 1} AND direction.root_id=item.root_id AND direction.workspace_id=item.workspace_id AND direction.input_sha=decode(substr(item.input_digest,8),'hex')
     JOIN signal_listening_answers target ON target.question_id=$${n + 2} AND target.root_id=item.root_id AND target.workspace_id=item.workspace_id AND target.input_sha=decode(substr(item.input_digest,8),'hex')
     JOIN signal_listening_answers use_ ON use_.question_id=$${n + 3} AND use_.root_id=item.root_id AND use_.workspace_id=item.workspace_id AND use_.input_sha=decode(substr(item.input_digest,8),'hex')
     ORDER BY item.root_id`, [...cut.params, ids.direction, ids.target, ids.use])).rows;
+  return study.methodology.named_targets ? rows.map(row => ({ ...row, ...studyTarget(row.target, study.subject) })) : rows;
 }
 /**
  * The brand's own questions with options, as the configuration the study was made with has them, and the answer each
@@ -1348,10 +1349,10 @@ export type SignalStudyMarketLabelV1 = { root_id: string;
   elsewhere_sure: boolean | null };
 /** The label of the market on every post of the cut before its market: the country the provider gives, the country of
  * its page, and what its writer says where it was asked. Identifiers and choices only. */
-export async function readSignalStudyMarketLabelsV1(database: Database, study: SignalStudyV1): Promise<SignalStudyMarketLabelV1[]> {
+export async function readSignalStudyMarketLabelsV1(database: Database, study: SignalStudyV1, inCut = false): Promise<SignalStudyMarketLabelV1[]> {
   const market = signalStudyCutMarketV1(study.cut);
   if (!market) return [];
-  const { market: _market, ...without } = study.cut, before = await cutOf(database, { ...study, cut: without }), n = before.params.length;
+  const { market: _market, ...without } = study.cut, before = await cutOf(database, inCut ? study : { ...study, cut: without }), n = before.params.length;
   const asked = compileSignalStudyAxesV1(study.methodology, study.subject, market).market!;
   const id = (await shared.questionIds(database, study.workspace_id, [asked.question_digest])).get(asked.question_digest);
   const brand = await readSignalStudyBrandMarketV1(database, study);
@@ -1362,6 +1363,48 @@ export async function readSignalStudyMarketLabelsV1(database: Database, study: S
     JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=included.root_id
     ${placeSql(n, "included.root_id", brand ? { question: n + 6, countries: n + 7 } : undefined)}`, [...before.params, ...marketParams(study, market, id), ...brandParams(brand)])).rows;
 }
+// Rank countries on the whole cut, including roots without a direction or a
+// usable quote. Without a market only the map and provider place the roots.
+export async function studyCountryTotals(database: Database, study: SignalStudyV1) {
+  const cut = await cutOf(database, study);
+  return (await database.query<{ country: string; mentions: number }>(
+    `SELECT coalesce(a.country,upper(trim(m.country))) AS country,count(*)::int AS mentions
+     FROM (${cut.sql}) included
+     JOIN mentions m ON m.workspace_id=$1 AND m.id=included.root_id
+     LEFT JOIN signal_mass_labeling_root_attributes a ON a.workspace_id=$1 AND a.map_id=$2 AND a.root_id=included.root_id
+     WHERE a.country IS NOT NULL OR m.country IS NOT NULL GROUP BY 1`, cut.params)).rows;
+}
+
+export type SignalStudyEvidenceV1 = {
+    root_id: string; text: string | null; url: string | null; platform: string | null; published_at: string | null;
+    author: string | null; language: string | null; engagement: number | null; voice: string | null;
+    country: string | null; country_source: "brand" | "page" | "provider" | null; category_focus: string | null;
+  };
+
+/** Private evidence only. Keep the period and network for aggregates even if
+ * a root no longer permits an excerpt. Never substitute a different source. */
+export async function signalStudyEvidenceReaderV1(database: Database, study: SignalStudyV1) {
+  const voice = compileSignalListeningConfigurationV1(await studyConfiguration(database, study)).base.voice.question_digest;
+  const voiceId = (await shared.questionIds(database, study.workspace_id, [voice])).get(voice);
+  return async (ids: string[]) => (await database.query<SignalStudyEvidenceV1>(`SELECT i.root_id,m.platform,m.published_at::text,trim(m.language) AS language,
+      CASE WHEN allowed.ok THEN i.text END AS text,CASE WHEN allowed.ok THEN m.url END AS url,
+      CASE WHEN allowed.ok THEN m.source_author_label END AS author,voice.choice AS voice,
+      COALESCE(a.country,upper(trim(m.country))) AS country,
+      COALESCE(a.country_source,CASE WHEN m.country IS NOT NULL THEN 'provider' END) AS country_source,
+      a.category_focus,CASE WHEN totals.amount ~ '^[0-9]+([.][0-9]+)?$' THEN totals.amount::float8 END AS engagement
+    FROM signal_mass_labeling_items i
+    JOIN mentions m ON m.workspace_id=i.workspace_id AND m.id=i.root_id
+    LEFT JOIN signal_studio_roots r ON r.workspace_id=i.workspace_id AND r.root_id=i.root_id
+    LEFT JOIN signal_mass_labeling_root_attributes a ON a.workspace_id=i.workspace_id AND a.map_id=i.map_id AND a.root_id=i.root_id
+    LEFT JOIN signal_listening_answers voice ON voice.workspace_id=i.workspace_id AND voice.root_id=i.root_id
+      AND voice.question_id=$4 AND voice.input_sha=decode(substr(i.input_digest,8),'hex')
+    CROSS JOIN LATERAL (SELECT r.metrics AND r.evidence AND r.llm AND r.text_valid AND m.canonical_mention_id=m.id
+      AND i.text=m.text_clean AS ok) allowed
+    CROSS JOIN LATERAL (SELECT coalesce(r.interactions::text,m.engagement->>'engagement_total',m.engagement->>'interactions',m.engagement->>'engagement') amount) totals
+    WHERE i.workspace_id=$1 AND i.map_id=$2 AND i.root_id=ANY($3::uuid[])`,
+    [study.workspace_id, study.base_map_id, ids, voiceId ?? -1])).rows;
+}
+
 /** The classified text of the given roots, their vector and what is needed to show a verbatim. */
 export async function readSignalStudyRootsV1(database: Database, study: Pick<SignalStudyV1, "workspace_id" | "base_map_id">, root_ids: string[], options: { vectors: boolean }) {
   return (await database.query<{ root_id: string; text: string; vector: number[] | null; url: string | null; platform: string | null; published_at: string | null }>(
