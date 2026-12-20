@@ -110,7 +110,8 @@ export async function settled(page, index) {
 async function inspectChart(page, width, shot) {
   const plot = page.locator("[data-plot]");
   await plot.locator("svg text").first().waitFor();
-  await page.waitForTimeout(1100);
+  // Wait for the staggered entrance and discard any mouse hover before tapping.
+  await page.waitForTimeout(1350);
   const box = await plot.boundingBox();
   const gap = box.width * 30 / 1080 * 1.8;
   const hit = async row => {
@@ -200,13 +201,25 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
       await page.waitForSelector('[data-scene="1"]');
       await tap(width / 2 - 100);
       await page.waitForSelector('[data-scene="0"]');
-      await page.mouse.move(width / 2, 390);
-      await page.mouse.down();
+      const touch = width === 390 && engine === "chromium" ? await page.context().newCDPSession(page) : null;
+      if (touch) await touch.send("Input.dispatchTouchEvent", {
+        type: "touchStart", touchPoints: [{ x: width / 2, y: 390 }],
+      });
+      else {
+        await page.mouse.move(width / 2, 390);
+        await page.mouse.down();
+      }
       await page.waitForSelector('[data-paused="true"]');
       const held = await progress();
       await page.waitForTimeout(220);
       assert.equal(await progress(), held);
-      await page.mouse.up();
+      if (touch) {
+        await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await touch.detach();
+      } else {
+        await page.mouse.up();
+        await page.mouse.move(0, 0);
+      }
       await page.waitForSelector('[data-paused="false"]');
       await page.locator(".ui-story-scroll").evaluate(el => el.scrollBy({ top: el.clientHeight * 3, behavior: "smooth" }));
       await settled(page, 1);

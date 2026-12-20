@@ -21,6 +21,24 @@ export function UiStoryChart({ scene, active, onDrill, theme }: {
   scene: ChartScene; active: boolean; onDrill?: (token: string) => void; theme?: ResolvedTheme;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const [aligned, setAligned] = useState(false);
+  // Selection changes halfway through a snap. Keep the poster until the selected
+  // slot arrives so initializing the engine does not block the rest of the scroll.
+  useEffect(() => {
+    if (!active) { setAligned(false); return; }
+    const slot = host.current?.closest("article[data-slot]");
+    const scroller = slot?.parentElement;
+    if (!slot || !scroller) { setAligned(true); return; }
+    const arrived = () => {
+      if (Math.abs(slot.getBoundingClientRect().top - scroller.getBoundingClientRect().top) > 1) return;
+      scroller.removeEventListener("scroll", arrived);
+      setAligned(true);
+    };
+    scroller.addEventListener("scroll", arrived, { passive: true });
+    arrived();
+    return () => scroller.removeEventListener("scroll", arrived);
+  }, [active]);
+  const live = active && aligned;
   const explicit = useRef(false);
   const [painted, setPainted] = useState<ChartScene>();
   const drill = useCallback((token: string) => {
@@ -28,11 +46,11 @@ export function UiStoryChart({ scene, active, onDrill, theme }: {
     // tooltip action requests mentions, including when activated from a keyboard.
     if (explicit.current) onDrill?.(token);
   }, [onDrill]);
-  const ready = active && painted === scene;
+  const ready = live && painted === scene;
   const src = !ready && posterSource(scene.poster);
   useEffect(() => {
     const node = host.current;
-    if (!active || !node) { setPainted(undefined); return; }
+    if (!live || !node) { setPainted(undefined); return; }
     // The chart engine is lazy. A shell (or an empty SVG) is not a painted chart.
     const observer = new MutationObserver(check);
     function check() {
@@ -45,14 +63,14 @@ export function UiStoryChart({ scene, active, onDrill, theme }: {
     observer.observe(node, { childList: true, subtree: true, attributes: true, attributeFilter: ["d", "data-plot-ready"] });
     check();
     return () => observer.disconnect();
-  }, [scene, active]);
+  }, [scene, live]);
 
   return <StoryCanvas type="chart" active={false} label={[scene.focus, scene.spec.title, scene.note].join(" ")}>
     <strong style={{ fontSize: scene.focus.length > 60 ? "5cqw" : "6.1cqw", lineHeight: 1.12 }}>{scene.focus}</strong>
     <div ref={host} data-interactive="" data-story-plot="" style={{ position: "relative", height: "79cqw", flex: "none" }}>
       {!ready && (src ? <img style={layer} src={src} alt="" /> :
         <div style={layer}><UiSkeleton lines={7} /></div>)}
-      {active && <div style={layer} onClickCapture={event => {
+      {live && <div style={layer} onClickCapture={event => {
         explicit.current = !!(event.target as Element).closest("button, tr");
       }} onClick={() => { explicit.current = false; }}>
         <UiStudyChart chart={scene.spec} surface="story" active={active} onDrill={onDrill ? drill : undefined} theme={theme} />
