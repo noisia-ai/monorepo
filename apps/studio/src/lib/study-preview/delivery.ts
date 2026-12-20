@@ -8,7 +8,7 @@ import {clipStep,studyPublication,type PublicationScope} from "@noisia/db/study-
 import {availableStudies,editStudyDraft,readStudyDraft,reserveWriting,correctWriting,settleWriting,writingBudget} from "@noisia/db/study-revisions";
 import {pool} from "@/lib/db";
 import {featureEnabled} from "@/lib/business-features";
-import {editable,editionSchema,prepareWriting,writeEdition,revise} from "./author";
+import {editable,editionSchema,prepareWriting,writeEdition,revise,writingDiagnostics,rejectionRule,type Violation} from "./author";
 import {measure} from "./evidence";
 import {renderStudy} from "./render";
 import {freezeStudy,present,type StudyCommand,type StudyView} from "./publication";
@@ -21,7 +21,10 @@ const unavailable=(reason:Reason)=>({kind:"unavailable" as const,reason});
 type DraftCommand=Extract<StudyCommand,{study:string}>;
 
 export async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language,rewrite?:{id:string;chapter:0|1|2}):Promise<StudyView>{
+  if(!s.team)return null;
   const {study}=cmd;
+  const rejected=(issues:Violation[]):StudyView=>({kind:"unavailable",reason:"invalid",
+    problem:rejectionRule(issues),retry:rewrite?undefined:study});
   const record=await readStudyDraft(pool,s,study);
   if(!record)return unavailable("insufficient");
   const language=record.job?.language??locale;
@@ -59,7 +62,7 @@ export async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language,
   if(!budget.possible)return unavailable("hardLimit");
   const offer=createHash("sha256").update(JSON.stringify([study,facts.digest,plan,record.budget,previousJob])).digest("hex");
   if(cmd.op==="select" || offer!==cmd.offer || cmd.resume!==budget.paused)
-    return {kind:"offer",study,offer,estimate:plan.estimate,paused:budget.paused};
+    return {kind:"offer",study,offer,estimate:plan.estimate,paused:budget.paused,problem:rejectionRule(record.job?.violations)};
   const key=process.env.ANTHROPIC_API_KEY;
   return writeEdition<string,StudyView>(facts,plan,{
     async dispatch(estimate){
@@ -68,19 +71,20 @@ export async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language,
       if(!job)throw Object.assign(Error("reservation_conflict"),{code:"23505"});
       return job;
     },
-    async correct(job,result,charge,reserve){
+    async correct(job,result,charge,reserve,issues){
       const next=await correctWriting(pool,s,study,job,{charge,model:result.model,request:result.request,
-        usage:result.usage,pricing:plan.pricing},reserve);
-      return next?{next}:{done:unavailable("invalid")};
+        usage:result.usage,pricing:plan.pricing,violations:writingDiagnostics(issues)},reserve);
+      return next?{next}:{done:rejected(issues)};
     },
     send:body=>fetch("https://api.anthropic.com/v1/messages",{
       method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(120000),
       headers:{"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"},body:JSON.stringify(body)
     }),
-    async settle(job,result,charge){
+    async settle(job,result,charge,issues){
       const receipt=result.kind==="unknown"?null:result.kind==="unused"?
         {charge:0,model:plan.pricing.model,unused:true,status:result.status}:
-        {charge:charge!,model:result.model,request:result.request,usage:result.usage,pricing:plan.pricing};
+        {charge:charge!,model:result.model,request:result.request,usage:result.usage,pricing:plan.pricing,
+          ...(result.kind==="billed"?{violations:writingDiagnostics(issues)}:{})};
       let version=null;
       if(result.kind==="written"){
         try{version={document:result.value,manifest:renderStudy(facts,result.value).manifest};}
@@ -91,8 +95,8 @@ export async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language,
       }
       const saved=await settleWriting(pool,s,study,job,receipt,version);
       if(saved)return draft(s,{op:"select",study},language);
-      return unavailable(result.kind==="unknown"?"unknown":result.kind==="unused"?"refused":
-        result.kind==="billed"?"invalid":"changed");
+      if(result.kind==="billed")return rejected(issues);
+      return unavailable(result.kind==="unknown"?"unknown":result.kind==="unused"?"refused":"changed");
     }
   });
 }

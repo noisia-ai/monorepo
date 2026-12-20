@@ -25,7 +25,7 @@ export async function authorized(db:PoolClient,s:PublicationScope,paid=false,loc
 
 const hash=(data:unknown)=>createHash("sha256").update(JSON.stringify(data)).digest("hex");
 type Version={id:string;job_id:string;revision:number;document:unknown;manifest:Record<string,unknown>};
-type Job={job:string;attempt:number;language:Language;source_digest:string;status:string};
+type Job={violations?:unknown;job:string;attempt:number;language:Language;source_digest:string;status:string};
 type Original={url:string;text:string;platform:string;published_at:string};
 
 // The exact brief revision that fed the guided book. Never use the most
@@ -106,7 +106,8 @@ async function load(db:PoolClient,s:PublicationScope,study:string){
   if(!source)return null;
   const budget=(await db.query<Budget>(`SELECT spent_micro_usd::float8 spent,cap_micro_usd::float8 cap
     FROM signal_studies WHERE workspace_id=$1 AND id=$2`,[s.workspace,study])).rows[0]!;
-  const job=(await db.query<Job>(`SELECT id job,attempt,language,source_digest,status FROM study_writing_jobs
+  const job=(await db.query<Job>(`SELECT id job,attempt,language,source_digest,status,
+    CASE WHEN status='rejected' THEN receipt->'violations' END AS violations FROM study_writing_jobs
     WHERE workspace_id=$1 AND study_id=$2 ORDER BY attempt DESC LIMIT 1`,[s.workspace,study])).rows[0];
   if(job && job.status!=="rejected" && job.source_digest!==source.cut)return null;
   const version=(await db.query<Version>(`SELECT id,job_id,revision,document,manifest FROM study_revisions

@@ -6962,6 +6962,17 @@
     "configuration": "Writing is unavailable. Check the recipe settings.",
     "changed": "This revision changed. Reopen the study to see the latest version.",
     "invalid": "The draft did not meet the study requirements. Nothing was published.",
+    "retryWriting": "Retry",
+    "rejection": {
+      "internal_detail": "The draft included internal details. Nothing was published.",
+      "unsupported_number": "The draft used figures that are not in the evidence. Nothing was published.",
+      "unsupported_quote": "The draft quoted text that was not a verified motive name. Nothing was published.",
+      "amount": "The draft included a monetary amount. Nothing was published.",
+      "structure": "The draft was incomplete or used an unexpected format. Nothing was published.",
+      "length": "A section was outside the required length. Nothing was published.",
+      "grounding": "A finding did not match its question, motive or measured direction. Nothing was published.",
+      "duplicate": "The draft repeated a finding or recommendation. Nothing was published."
+    },
     "preview": "Preview · Revision {n}",
     "heading": "Cover question",
     "summary": "Main finding",

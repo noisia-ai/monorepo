@@ -58,7 +58,7 @@ export default async function Page({params}:{params:Promise<{slug:string}>}){
     const {s:actor}=await scope(slug);
     try{
       const view = await deliverStudy(actor,input.data,await getLocale()==="es-MX"?"es-MX":"en-US");
-      if(view?.kind==="offer") return {kind:view.kind,study:view.study,offer:view.offer,paused:view.paused};
+      if(view?.kind==="offer") return {kind:view.kind,study:view.study,offer:view.offer,paused:view.paused,problem:view.problem};
       return view;
     }catch(error){return reportStudyFailure(error,input.data.op,actor.team);}
   }

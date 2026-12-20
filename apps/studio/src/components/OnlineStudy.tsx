@@ -159,9 +159,13 @@ export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boo
         <UiStack>{view.studies.length?view.studies.map(study=><UiButton key={study.id} disabled={busy}
           onClick={()=>void submit({op:"select",study:study.id})}>{study.name}</UiButton>):<UiNotice>{t("none")}</UiNotice>}</UiStack>
       </UiSection></UiSheet>}
-      {team && view?.kind==="unavailable" && <UiNotice tone="warning">{t(view.reason)}</UiNotice>}
+      {team && view?.kind==="unavailable" && <UiNotice tone="warning">
+        {view.problem?t("rejection."+view.problem):t(view.reason)}
+        {view.retry && <UiButton disabled={busy} onClick={()=>void submit({op:"select",study:view.retry!})}>{t("retryWriting")}</UiButton>}
+      </UiNotice>}
       {team && view?.kind==="offer" && <UiSheet><UiSection title={t("writing")}>
         <UiStack>
+          {view.problem && <UiNotice tone="warning">{t("rejection."+view.problem)}</UiNotice>}
           {view.paused?<UiNotice tone="warning">{t("paused")}</UiNotice>:null}
           <UiButton variant="primary" busy={busy} disabled={busy} onClick={()=>void submit({op:"write",study:view.study,offer:view.offer,resume:view.paused})}>{t(view.paused?"resume":"write")}</UiButton>
         </UiStack>

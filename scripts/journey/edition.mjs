@@ -58,15 +58,22 @@ export async function publish(team,db,scope,study){
   await snap("07-author-estimate");
   const jobs=async()=> (await db.query(`SELECT status,spent_micro_usd::int spent FROM study_writing_jobs
     WHERE workspace_id=$1 AND study_id=$2 ORDER BY attempt`,[s.workspace,study.id])).rows;
-  for(const [i,message] of [/Writing could not start\. Reopen the study to try again\./,/did not meet the study requirements/,/reconcile the receipt/].entries()){
+  for(const [i,message] of [/Writing could not start\. Reopen the study to try again\./,/draft used figures that are not in the evidence/,/reconcile the receipt/].entries()){
     await press(button("Continue"));
     await main.getByText(message).waitFor();
     assert.doesNotMatch(await main.innerText(),/before billing|USD\s*\d|\$\d/u);
     if(i===0)assert.deepEqual(await jobs(),[{status:"rejected",spent:0}]);
     await snap("07-attempt-"+(i+1));
     assert.equal((await jobs()).length,[1,3,4][i]);
-    await press(button("Back to study list"));
-    await press(button("Journey"));
+    if(i===1){
+      await press(button("Retry"));
+      await button("Continue").waitFor();
+      assert.equal((await jobs()).length,3,"Retry opens the offer without spending");
+    }else{
+      if(i===2)assert.equal(await button("Retry").count(),0);
+      await press(button("Back to study list"));
+      await press(button("Journey"));
+    }
   }
   await main.getByText(/reconcile the receipt/).waitFor();
   assert.equal(await button("Continue").count(),0);
@@ -204,6 +211,9 @@ export async function publish(team,db,scope,study){
     assert.equal(repair.pricing.correction_of,original.id);
     assert.ok(original.spent+repair.reserved<=original.reserved);
     assert.notEqual(original.receipt.request,repair.receipt.request);
+    assert.deepEqual(original.receipt.violations,[{field:"summary",rule:"unsupported_number"}]);
+    if(status==="rejected")assert.deepEqual(repair.receipt.violations,original.receipt.violations);
+    else assert.equal(repair.receipt.violations,undefined);
     assert.equal(await correctWriting(db,s,study.id,original.id,original.receipt,1),null);
     assert.equal(await settleWriting(db,s,study.id,repair.id,repair.receipt,null),false);
     assert.doesNotMatch(JSON.stringify([original.receipt,repair.receipt]),/invented reading/);
