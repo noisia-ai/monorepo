@@ -64,6 +64,7 @@ test("migrated study references and readers on a classified synthetic brand",{
         await client.query("ROLLBACK TO SAVEPOINT probe");
       }
     } finally { await client.query("ROLLBACK"); }
+    if(accepted.length) console.log("Accepted before protection",accepted);
     await seedTopicRefresh(pool);
     const exclude=(await client.query("SELECT id FROM signal_workspaces WHERE id<>$1",[s.workspace])).rows
       .map(r=>({workspace_id:r.id,step:"queue" as const,cooling:true}));
@@ -83,6 +84,7 @@ test("migrated study references and readers on a classified synthetic brand",{
     for (const key of forbiddenKeys) assert.ok(!JSON.stringify(result).includes('"'+key+'":'));
     const filters={periodo:{from:"2026-09-01",to:"2026-11-30"},pais:"MX",foco:"trata" as const};
     assert.ok((await readCorpus(pool,s,{...filters,voz:"individual"},"nada"))[0]!.mentions>0);
+    assert.ok((await readCorpus(pool,s,filters,"consulta")).length>0);
     assert.equal((await readCorpus(pool,s,{...filters,voz:"media"},"nada"))[0]!.mentions,0);
     assert.ok((await readTopics(pool,s,filters)).length>0);
     assert.deepEqual((await readPlan(pool,s,[])).answers,{});
