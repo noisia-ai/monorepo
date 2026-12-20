@@ -10,11 +10,21 @@ import {
 import { billing, pausedWork, readPause } from "@noisia/db/study-book/style-usage";
 import { assetIdSchema } from "../study-spec/ref";
 import { suggestStyle } from "./config-agent";
-import { changes, changeLayer, layerName, levels, resolveStyle, snapshot, type Layer, type Snapshot } from "./layers";
+import {
+  DescendantContrast,
+  changes,
+  changeLayer,
+  layerName,
+  levels,
+  readStyle,
+  snapshot,
+  type Layer,
+  type Snapshot,
+} from "./layers";
 
 const image = (file: Buffer) => "data:image/svg+xml;base64," + file.toString("base64");
 export async function loadScreen(pool: Store, scope: StyleScope) {
-  return styleTransaction(pool, scope, async (db) => {
+  return styleTransaction(pool, scope, async (db, admin) => {
     const history = await layerRows(db, scope, true);
     const latest = history.filter((r, i) => history.findIndex((x) => x.scope === r.scope) === i);
     const snapshots = latest.map(snapshot);
@@ -29,7 +39,7 @@ export async function loadScreen(pool: Store, scope: StyleScope) {
           rules: [],
         };
         const relevant = snapshots.filter((row) => layer !== "organizacion" || row.layer !== "marca");
-        const effective = resolveStyle(relevant);
+        const effective = readStyle(relevant);
         const logo = effective.theme.logo;
         return {
           layer,
@@ -67,7 +77,7 @@ export async function loadScreen(pool: Store, scope: StyleScope) {
           change: changes.parse(JSON.parse(c.file.toString())),
         }))
       : [];
-    return { active, logos, marks, pending, pauses: await pausedWork(db, scope) };
+    return { admin, active, logos, marks, pending, pauses: await pausedWork(db, scope) };
   });
 }
 export type Screen = Awaited<ReturnType<typeof loadScreen>>;
@@ -137,7 +147,13 @@ export async function act(pool: Store, scope: StyleScope, locale: string, raw: u
     } else {
       if (!(scope.brandId ? ["organizacion", "marca"] : ["noisia"]).includes(args.layer)) throw Error("wrong_layer");
       if (args.action === "suggest") {
-        const rows = await styleTransaction(pool, scope, (db) => layerRows(db, scope));
+        const { rows, admin } = await styleTransaction(
+          pool,
+          scope,
+          async (db, admin) => ({ rows: await layerRows(db, scope), admin }),
+          false,
+          args.layer === "organizacion",
+        );
         const proposal = await suggestStyle(
           {
             billing: billing(pool, scope, input.action === "continue" ? input.id : undefined),
@@ -149,16 +165,20 @@ export async function act(pool: Store, scope: StyleScope, locale: string, raw: u
           args.request,
           locale,
         );
+        if (!admin && (proposal.cambios.rules || proposal.cambios.locks)) throw Error("study_forbidden");
         return { proposal, pauses: await styleTransaction(pool, scope, (db) => pausedWork(db, scope)) };
       }
       await changeLayer(pool, scope, args.layer, args.revision, args.change, args.reason);
     }
     return { screen: await loadScreen(pool, scope) };
   } catch (error) {
+    if (error instanceof DescendantContrast) return { error: "contrast", brand: error.brandName };
     const code = error instanceof Error ? error.message : "";
     if (code === "cap")
       return { error: code, pauses: await styleTransaction(pool, scope, (db) => pausedWork(db, scope)) };
-    return { error: ["contrast", "locked", "theme_changed"].includes(code) ? code : "invalid" };
+    return {
+      error: ["contrast", "locked", "theme_changed", "study_forbidden", "rule_kind"].includes(code) ? code : "invalid",
+    };
   }
 }
 export type StyleAction = (input: z.infer<typeof command>) => ReturnType<typeof act>;

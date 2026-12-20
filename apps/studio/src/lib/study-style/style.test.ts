@@ -9,10 +9,18 @@ import { syntheticDocument, syntheticResolvedPage, syntheticResolvedStories } fr
 import { approvalMode, type Rule } from "../study-spec/theme";
 import { resolvedPageSchema } from "../study-spec/resolved";
 import { assertClientSafe } from "../study-spec/privacy";
+import { act } from "./settings";
 import { styleRuntime } from "./index";
 import { gatesFor, bindRules, ruleGates } from "./gates";
 import { checkedRule } from "./rules";
-import { prepareRevision, resolveStyle, type Snapshot } from "./layers";
+import {
+  prepareRevision,
+  resolveStyle,
+  readStyle,
+  validateDescendants,
+  DescendantContrast,
+  type Snapshot,
+} from "./layers";
 import { suggestStyle, type Services } from "./config-agent";
 import { background } from "./backgrounds";
 import { allowedUrl, cleanSvg, loadSvg, logoCandidates } from "./logo";
@@ -140,6 +148,85 @@ test("each recommendation needs its own precedent or open territory", () => {
   resolved.slides.at(-1)!.blocks[0]!.text.answer = "Primera frase. Segunda frase.";
   assert.equal(gate({ ...input, resolved }).length, 1);
 });
+test("descendant contrast is checked by brand and historical bad palettes keep their policy", () => {
+  const parent: Snapshot = {
+    ...org,
+    tokens: { ...org.tokens, palette: { background: "#ffffff", ink: "#111111", muted: "#222222" } },
+  };
+  const child: Snapshot = { ...brand, tokens: { palette: { ink: "#fafafa" } } };
+  const broken = [parent, child];
+  assert.throws(() => resolveStyle(broken), /contrast/);
+  assert.deepEqual(readStyle(broken).theme.palette, resolveStyle([parent]).theme.palette);
+  assert.equal(readStyle(broken).theme.logo, "ninguno");
+  assert.ok(readStyle(broken).locks.includes("firma"));
+  const row = {
+    id: "a",
+    organization_id: "agency",
+    brand_id: "brand",
+    brand_name: "Marca Sintética",
+    study_id: null,
+    scope: "brand" as const,
+    reason: "design",
+    created_at: new Date(),
+    hits: {},
+    locks: [],
+    revision: 1,
+    tokens: child.tokens,
+    rules: [],
+  };
+  assert.throws(
+    () => validateDescendants([parent], [row]),
+    (e) => e instanceof DescendantContrast && e.brandName === "Marca Sintética",
+  );
+  assert.doesNotThrow(() => validateDescendants([parent], [{ ...row, tokens: { palette: { ink: "#112233" } } }]));
+});
+test("a shared edit rolls back when another brand would lose contrast", async () => {
+  const commands: string[] = [];
+  const row = { id: "id", revision: 1, locks: [], rules: [], tokens: {}, scope: "noisia" };
+  const child = {
+    ...row,
+    scope: "brand",
+    organization_id: "org",
+    brand_id: "child",
+    brand_name: "Marca Sintética",
+    tokens: { palette: { ink: "#222222" } },
+  };
+  const connection = {
+    release() {},
+    async query(query: string) {
+      commands.push(query.split(" ")[0]!);
+      if (query.startsWith("WITH scoped")) return { rows: [row] };
+      if (query.startsWith("SELECT l.*")) return { rows: [child] };
+      if (query.includes("FROM users")) return { rowCount: 1, rows: [{ primary_role: "noisia_admin" }] };
+      return { rowCount: 1, rows: [] };
+    },
+  };
+  const pool = { connect: async () => connection } as unknown as Parameters<typeof act>[0];
+  const response = await act(pool, { actorId: "team" }, "es-MX", {
+    action: "apply",
+    layer: "noisia",
+    revision: 1,
+    reason: "Fondo oscuro",
+    change: { tokens: { palette: { ink: "#ffffff", background: "#121212", muted: "#efefef" } } },
+  });
+  assert.deepEqual(response, { error: "contrast", brand: "Marca Sintética" });
+  assert.ok(commands.includes("INSERT"));
+  assert.equal(commands.at(-1), "ROLLBACK");
+  assert.ok(!commands.includes("COMMIT"));
+});
+test("a prompt cannot replace an inherited gate or limit", () => {
+  const root: Snapshot = { layer: "noisia", tokens: {}, rules: seed, locks: [], revision: 1 };
+  const prompt: Rule = {
+    id: "closing",
+    layer: "marca",
+    status: "aprobada",
+    check: { kind: "prompt" },
+    text: "Otra guía",
+  };
+  assert.throws(() => prepareRevision([root], "marca", { rules: [prompt] }), /rule_kind/);
+  const active = readStyle([root, { ...brand, rules: [prompt] }]).rules;
+  assert.equal(active.find((r) => r.id === "closing")?.check.kind, "gate");
+});
 test("configuration returns only a proposal, rejects invalid layers, locks and contrast and pays at most once per dispatch", async () => {
   let calls = 0,
     receipts = 0;
@@ -188,6 +275,25 @@ test("configuration returns only a proposal, rejects invalid layers, locks and c
 });
 test("external marks are bounded before parsing or navigation", async () => {
   const host = "marca.example";
+  const upload = "https://upload.wikimedia.org/wikipedia/commons/4/4a/Commons-logo.svg";
+  assert.throws(() => allowedUrl(upload, "upload.wikimedia.org"), /host/);
+  for (const bad of [
+    "https://bad.invalid/wikipedia/commons/4/4a/mark.svg",
+    upload + "?url=test",
+    upload.replace("commons/", "other/"),
+  ]) {
+    let calls = 0;
+    const candidate = await logoCandidates(
+      { name: "Marca Sintética" },
+      async () => {
+        calls++;
+        return Response.json({ query: { pages: [{ imageinfo: [{ url: bad }] }] } });
+      },
+      async () => undefined,
+    );
+    assert.equal(candidate.step, 4);
+    assert.equal(calls, 1);
+  }
   assert.throws(() => allowedUrl("https://otro.example/mark.svg", host));
   assert.throws(() => allowedUrl("https://127.0.0.1/mark.svg", "127.0.0.1"));
   await assert.rejects(
@@ -214,11 +320,13 @@ test(
     const remote = await logoCandidates({ name: "Marca Sintética" }, async (url) => {
       if (url.pathname === "/w/api.php")
         return Response.json({
-          query: { pages: [{ imageinfo: [{ url: "https://commons.wikimedia.org/synthetic.svg" }] }] },
+          query: {
+            pages: [{ imageinfo: [{ url: "https://upload.wikimedia.org/wikipedia/commons/4/4a/Commons-logo.svg" }] }],
+          },
         });
       return new Response(svg);
     });
-    assert.equal(remote.source, "https://commons.wikimedia.org/synthetic.svg");
+    assert.equal(remote.source, "https://upload.wikimedia.org/wikipedia/commons/4/4a/Commons-logo.svg");
     assert.match(result.svg!, /viewBox="10 5 30 16"/);
     await assert.rejects(cleanSvg(svg.replace("<rect ", '<rect fill="url(https://other.example)" ')));
   },

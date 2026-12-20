@@ -93,6 +93,8 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
   const [request, setRequest] = useState("");
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState("");
+  const [affected, setAffected] = useState<string | null>();
+  const editable = screen.admin || layer === "marca";
   const [proposal, show] = useState<Awaited<ReturnType<StyleAction>>["proposal"]>();
   const [manual, edit] = useState<Changes>({});
   const t = (key: string) => words[key] ?? key;
@@ -108,7 +110,10 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
     setNotice("");
     try {
       const result = await action(input);
-      if (result.error) setNotice(result.error);
+      if (result.error) {
+        setNotice(result.error);
+        setAffected(result.brand);
+      }
       if (result.pauses) setScreen({ ...screen, pauses: result.pauses });
       if (result.proposal) {
         select(result.proposal.capa);
@@ -170,135 +175,151 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
               <UiProperty label={t("locks")}>{lockList(effective.locks)}</UiProperty>
             </UiProperties>
           </UiSection>
-          <UiSection title={t("customize")}>
-            <UiStack>
-              <UiField label={t("ask")} htmlFor="style-request">
-                <UiTextArea
-                  id="style-request"
-                  rows={2}
-                  value={request}
-                  maxLength={2000}
-                  placeholder={t("hint")}
-                  disabled={pending}
-                  onChange={(v) => {
-                    setRequest(v);
-                    show(undefined);
-                  }}
-                />
-              </UiField>
-              <UiChipRow>
-                <UiButton
-                  busy={pending}
-                  disabled={!request.trim()}
-                  onClick={() => send({ action: "suggest", layer, request })}
-                >
-                  {t("suggest")}
-                </UiButton>
-              </UiChipRow>
-              {notice && <UiNotice tone={notice === "saved" ? "success" : "error"}>{t(notice)}</UiNotice>}
-              {screen.pauses
-                .filter((p) => p.layer === layer)
-                .map((p) => (
-                  <UiChipRow key={p.id}>
-                    {p.name ?? t("cap")}
-                    <UiButton disabled={pending} onClick={() => send({ action: "continue", id: p.id })}>
-                      {t("continue")}
-                    </UiButton>
-                  </UiChipRow>
-                ))}
-              {proposal && (
-                <UiStack>
-                  <UiMessage author="agent" name={t("preview")}>
-                    {proposal.explicacion}
-                  </UiMessage>
-                  <Summary
-                    style={proposal.preview}
-                    t={t}
-                    logo={
-                      screen.marks.find((m) => m.key === source)?.url ??
-                      (source === effective.theme.logo ? view.logo : null)
-                    }
+          {editable ? (
+            <UiSection title={t("customize")}>
+              <UiStack>
+                <UiField label={t("ask")} htmlFor="style-request">
+                  <UiTextArea
+                    id="style-request"
+                    rows={2}
+                    value={request}
+                    maxLength={2000}
+                    placeholder={t("hint")}
+                    disabled={pending}
+                    onChange={(v) => {
+                      setRequest(v);
+                      show(undefined);
+                    }}
                   />
-                  {patchLabels(proposal.cambios, t).join(", ")}
-                  {proposal.cambios.locks && lockList(proposal.cambios.locks)}
-                  {proposal.cambios.rules?.map((r) => (
-                    <UiMessage key={r.id}>{r.text}</UiMessage>
+                </UiField>
+                <UiChipRow>
+                  <UiButton
+                    busy={pending}
+                    disabled={!request.trim()}
+                    onClick={() => send({ action: "suggest", layer, request })}
+                  >
+                    {t("suggest")}
+                  </UiButton>
+                </UiChipRow>
+                {notice && (
+                  <UiNotice tone={notice === "saved" ? "success" : "error"}>
+                    {t(notice)}
+                    {notice === "contrast" && affected ? " " + affected : ""}
+                  </UiNotice>
+                )}
+                {screen.pauses
+                  .filter((p) => p.layer === layer)
+                  .map((p) => (
+                    <UiChipRow key={p.id}>
+                      {p.name ?? t("cap")}
+                      <UiButton disabled={pending} onClick={() => send({ action: "continue", id: p.id })}>
+                        {t("continue")}
+                      </UiButton>
+                    </UiChipRow>
                   ))}
-                  {proposal.ejemplos.map((v, i) => (
-                    <UiMessage key={i}>{v}</UiMessage>
-                  ))}
-                  <UiChipRow>
-                    <UiButton
-                      disabled={pending}
-                      variant="primary"
-                      onClick={() => apply(proposal.cambios, proposal.explicacion)}
-                    >
-                      {t("apply")}
-                    </UiButton>
-                    <UiButton variant="quiet" onClick={() => show(undefined)}>
-                      {t("cancel")}
-                    </UiButton>
-                  </UiChipRow>
-                </UiStack>
-              )}
-              <UiDisclosure title={t("manual")}>
-                <UiFormGrid>
-                  <UiField label={t("logo")} htmlFor="style-logo">
-                    <UiSelectOne
-                      id="style-logo"
-                      value={manual.tokens?.logo ?? effective.theme.logo}
-                      replaceOnly
-                      onChange={(logo) => onToken({ logo })}
-                      words={{ remove: () => t("cancel"), custom: (v) => v, empty: t("none") }}
-                      options={[
-                        { value: "noisia", label: t("noisia") },
-                        { value: "ninguno", label: t("ninguno") },
-                        ...screen.marks.map((m) => ({ value: m.key, label: m.name })),
-                      ]}
+                {proposal && (
+                  <UiStack>
+                    <UiMessage author="agent" name={t("preview")}>
+                      {proposal.explicacion}
+                    </UiMessage>
+                    <Summary
+                      style={proposal.preview}
+                      t={t}
+                      logo={
+                        screen.marks.find((m) => m.key === source)?.url ??
+                        (source === effective.theme.logo ? view.logo : null)
+                      }
                     />
-                  </UiField>
-                  <UiField label={t("firma")} htmlFor="style-sign">
-                    <UiTextInput
-                      id="style-sign"
-                      maxLength={70}
-                      value={manual.tokens?.firma ?? effective.theme.firma}
-                      onChange={(firma) => onToken({ firma })}
-                    />
-                  </UiField>
-                  {colors.map((k) => (
-                    <UiField key={k} label={t(k)} htmlFor={"style-" + k}>
-                      <UiTextInput
-                        id={"style-" + k}
-                        value={manual.tokens?.palette?.[k] ?? effective.theme.palette[k]}
-                        maxLength={7}
-                        onChange={(value) => onToken({ palette: { ...manual.tokens?.palette, [k]: value } })}
+                    {patchLabels(proposal.cambios, t).join(", ")}
+                    {proposal.cambios.locks && lockList(proposal.cambios.locks)}
+                    {proposal.cambios.rules?.map((r) => (
+                      <UiMessage key={r.id}>{r.text}</UiMessage>
+                    ))}
+                    {proposal.ejemplos.map((v, i) => (
+                      <UiMessage key={i}>{v}</UiMessage>
+                    ))}
+                    <UiChipRow>
+                      <UiButton
+                        disabled={pending}
+                        variant="primary"
+                        onClick={() => apply(proposal.cambios, proposal.explicacion)}
+                      >
+                        {t("apply")}
+                      </UiButton>
+                      <UiButton variant="quiet" onClick={() => show(undefined)}>
+                        {t("cancel")}
+                      </UiButton>
+                    </UiChipRow>
+                  </UiStack>
+                )}
+                <UiDisclosure title={t("manual")}>
+                  <UiFormGrid>
+                    <UiField label={t("logo")} htmlFor="style-logo">
+                      <UiSelectOne
+                        id="style-logo"
+                        value={manual.tokens?.logo ?? effective.theme.logo}
+                        replaceOnly
+                        onChange={(logo) => onToken({ logo })}
+                        words={{ remove: () => t("cancel"), custom: (v) => v, empty: t("none") }}
+                        options={[
+                          { value: "noisia", label: t("noisia") },
+                          { value: "ninguno", label: t("ninguno") },
+                          ...screen.marks.map((m) => ({ value: m.key, label: m.name })),
+                        ]}
                       />
                     </UiField>
-                  ))}
-                  <UiSwitch
-                    label={t("no_photos")}
-                    checked={manual.tokens?.image?.no_photos ?? effective.theme.image.no_photos}
-                    onChange={(no_photos) => onToken({ image: { no_photos } })}
-                  />
-                </UiFormGrid>
-                <UiSection title={t("locks")} description={t("lockHint")}>
-                  <UiFormGrid>
-                    {["logo", "firma", "palette", "image", "rules", "backgrounds"].map((k) => (
-                      <UiSwitch
-                        key={k}
-                        label={t(k)}
-                        checked={locks.includes(k)}
-                        onChange={(on) => edit({ ...manual, locks: on ? [...locks, k] : locks.filter((v) => v !== k) })}
+                    <UiField label={t("firma")} htmlFor="style-sign">
+                      <UiTextInput
+                        id="style-sign"
+                        maxLength={70}
+                        value={manual.tokens?.firma ?? effective.theme.firma}
+                        onChange={(firma) => onToken({ firma })}
                       />
+                    </UiField>
+                    {colors.map((k) => (
+                      <UiField key={k} label={t(k)} htmlFor={"style-" + k}>
+                        <UiTextInput
+                          id={"style-" + k}
+                          value={manual.tokens?.palette?.[k] ?? effective.theme.palette[k]}
+                          maxLength={7}
+                          onChange={(value) => onToken({ palette: { ...manual.tokens?.palette, [k]: value } })}
+                        />
+                      </UiField>
                     ))}
+                    <UiSwitch
+                      label={t("no_photos")}
+                      checked={manual.tokens?.image?.no_photos ?? effective.theme.image.no_photos}
+                      onChange={(no_photos) => onToken({ image: { no_photos } })}
+                    />
                   </UiFormGrid>
-                </UiSection>
-                <UiButton disabled={pending || !Object.keys(manual).length} onClick={() => apply(manual, t("manual"))}>
-                  {t("save")}
-                </UiButton>
-              </UiDisclosure>
-            </UiStack>
-          </UiSection>
+                  {screen.admin && (
+                    <UiSection title={t("locks")} description={t("lockHint")}>
+                      <UiFormGrid>
+                        {["logo", "firma", "palette", "image", "rules", "backgrounds"].map((k) => (
+                          <UiSwitch
+                            key={k}
+                            label={t(k)}
+                            checked={locks.includes(k)}
+                            onChange={(on) =>
+                              edit({ ...manual, locks: on ? [...locks, k] : locks.filter((v) => v !== k) })
+                            }
+                          />
+                        ))}
+                      </UiFormGrid>
+                    </UiSection>
+                  )}
+                  <UiButton
+                    disabled={pending || !Object.keys(manual).length}
+                    onClick={() => apply(manual, t("manual"))}
+                  >
+                    {t("save")}
+                  </UiButton>
+                </UiDisclosure>
+              </UiStack>
+            </UiSection>
+          ) : (
+            <UiNotice>{t("study_forbidden")}</UiNotice>
+          )}
           <UiSection title={t("rules")}>
             <UiList
               label={t("rules")}
@@ -320,6 +341,7 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
                   title={t("revision") + " " + r.revision + " · " + date(r.date)}
                   description={r.reason}
                   actions={
+                    editable &&
                     r.revision !== local.revision && (
                       <UiButton disabled={pending} onClick={() => apply(r.revision, t("revert") + " " + r.revision)}>
                         {t("revert")}
@@ -342,17 +364,19 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
               </UiSection>
             ))}
           {layer === "marca" &&
-            screen.pending.map((p) => (
-              <UiSection key={p.key} title={p.name} description={patchLabels(p.change, t).join(", ")}>
-                {p.change.rules?.map((r) => (
-                  <UiMessage key={r.id}>{r.text}</UiMessage>
-                ))}
-                {p.change.locks && lockList(p.change.locks)}
-                <UiButton disabled={pending} onClick={() => send({ action: "confirm", key: p.key })}>
-                  {t("apply")}
-                </UiButton>
-              </UiSection>
-            ))}
+            screen.pending
+              .filter((p) => screen.admin || (!p.change.rules && !p.change.locks))
+              .map((p) => (
+                <UiSection key={p.key} title={p.name} description={patchLabels(p.change, t).join(", ")}>
+                  {p.change.rules?.map((r) => (
+                    <UiMessage key={r.id}>{r.text}</UiMessage>
+                  ))}
+                  {p.change.locks && lockList(p.change.locks)}
+                  <UiButton disabled={pending} onClick={() => send({ action: "confirm", key: p.key })}>
+                    {t("apply")}
+                  </UiButton>
+                </UiSection>
+              ))}
         </UiSheet>
       </UiStack>
     </UiPage>

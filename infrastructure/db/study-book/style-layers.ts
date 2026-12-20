@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { Pool, PoolClient } from "pg";
 import { NOISIA_TEAM_ROLES_SQL_V1 } from "../brand-common";
 
@@ -20,13 +21,20 @@ export type LayerRow = {
   created_at: Date;
   hits: Record<string, string>;
 };
+export type ChildRow = LayerRow & {
+  organization_id: string;
+  brand_id: string | null;
+  study_id: string | null;
+  brand_name: string | null;
+};
 export type Store = Pick<Pool, "connect">;
 
 export async function styleTransaction<T>(
   pool: Store,
   s: StyleScope,
-  run: (db: PoolClient) => Promise<T>,
+  run: (db: PoolClient, admin: boolean) => Promise<T>,
   paid = false,
+  adminOnly = false,
 ) {
   const db = await pool.connect();
   try {
@@ -38,9 +46,10 @@ export async function styleTransaction<T>(
       [s.actorId],
     );
     if (!user.rowCount) throw forbidden;
+    const admin = user.rows[0].primary_role === "noisia_admin";
+    if (adminOnly && !admin) throw forbidden;
     if (!s.brandId) {
-      if (s.organizationId || s.studyId || s.workspaceId || user.rows[0].primary_role !== "noisia_admin")
-        throw forbidden;
+      if (s.organizationId || s.studyId || s.workspaceId || !admin) throw forbidden;
     } else {
       if (
         !s.organizationId ||
@@ -78,7 +87,7 @@ export async function styleTransaction<T>(
           throw forbidden;
       }
     }
-    const output = await run(db);
+    const output = await run(db, admin);
     await db.query("COMMIT");
     return output;
   } catch (error) {
@@ -106,6 +115,29 @@ export async function layerRows(db: PoolClient, s: StyleScope, history = false) 
     ) active_hits),'{}') hits
     FROM scoped l WHERE position <= $4 ORDER BY array_position(ARRAY['noisia','organization','brand','study'],scope),revision DESC`,
       [s.organizationId, s.brandId, s.studyId, history ? 50 : 1],
+    )
+  ).rows;
+}
+
+// Called under the parent's exclusive advisory lock. Only explicit overrides
+// can change contrast, so uncustomized brands need no separate resolution.
+export async function descendantLayers(db: PoolClient, s: StyleScope, level: Level) {
+  if (level === "study") return [];
+  const organizationId = level === "noisia" ? null : s.organizationId;
+  const brandId = level === "brand" ? s.brandId : null;
+  if ((level !== "noisia" && !organizationId) || (level === "brand" && !brandId)) throw Error("study_forbidden");
+  return (
+    await db.query<ChildRow>(
+      `SELECT l.*, '{}'::jsonb AS hits, coalesce(b.name,(
+      SELECT name FROM brands WHERE organization_id=l.organization_id ORDER BY id LIMIT 1)) brand_name
+     FROM (SELECT DISTINCT ON (scope,organization_id,brand_id,study_id) *
+       FROM study_style_layers WHERE scope<>'noisia'
+        AND ($1::uuid IS NULL OR (organization_id=$1 AND scope<>'organization'))
+        AND ($2::uuid IS NULL OR (brand_id=$2 AND scope='study'))
+       ORDER BY scope,organization_id,brand_id,study_id,revision DESC) l
+     LEFT JOIN brands b ON b.id=l.brand_id AND b.organization_id=l.organization_id
+     ORDER BY array_position(ARRAY['organization','brand','study'],l.scope),l.id`,
+      [organizationId, brandId],
     )
   ).rows;
 }
@@ -218,6 +250,22 @@ export async function saveRevision(
   const latest = await layerRows(db, s);
   if ((latest.find((l) => l.scope === level)?.revision ?? 0) !== expected) throw Error("theme_changed");
   const next = build(latest);
+  const previous = latest.find((l) => l.scope === level);
+  // Also guard restores and direct database callers. A token-only edit keeps the same policy.
+  if (
+    (level === "organization" ||
+      level === "noisia" ||
+      !isDeepStrictEqual(next.rules, previous?.rules ?? []) ||
+      !isDeepStrictEqual(next.locks, previous?.locks ?? [])) &&
+    !(
+      await db.query(
+        `SELECT FROM users WHERE id=$1 AND primary_role='noisia_admin'
+        AND user_type='noisia_internal' AND status='active' FOR SHARE`,
+        [s.actorId],
+      )
+    ).rowCount
+  )
+    throw Error("study_forbidden");
   for (const key of [next.tokens.logo, next.tokens.co_brand]) {
     if (typeof key !== "string" || !key.startsWith("a_")) continue;
     if (

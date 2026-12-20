@@ -14,7 +14,7 @@ import {
 import { billing } from "@noisia/db/study-book/style-usage";
 import { compositionTools, styleToolInputs, type Handler, type Scope } from "../study-spec/tools";
 import { assetIdSchema } from "../study-spec/ref";
-import { changes, prepareRevision, resolveStyle, snapshot } from "./layers";
+import { changes, prepareRevision, readStyle, snapshot } from "./layers";
 import { checkedRule } from "./rules";
 import { background } from "./backgrounds";
 import { metered } from "./config-agent";
@@ -53,7 +53,7 @@ export function createStyleTools(
     "estilo.tema": handler(async (data, s, pool, rows) => {
       const { cambios } = z.object({ cambios: changes.optional() }).strict().parse(data);
       if (!cambios) {
-        const { theme, settings } = resolveStyle(rows);
+        const { theme, settings } = readStyle(rows);
         return {
           ...theme,
           contact: settings.contact,
@@ -83,7 +83,7 @@ export function createStyleTools(
     "icono.buscar": handler(async (data, s, pool, rows) => {
       const { termino } = styleToolInputs["icono.buscar"].parse(data);
       const { icon } = await import("./icons");
-      const { svg, ...info } = icon(termino, resolveStyle(rows).theme.palette.ink);
+      const { svg, ...info } = icon(termino, readStyle(rows).theme.palette.ink);
       const asset = await styleTransaction(pool, s, (db) =>
         saveAsset(db, s, { kind: "icon", mime: "image/svg+xml", file: Buffer.from(svg), metadata: info }),
       );
@@ -91,7 +91,7 @@ export function createStyleTools(
     }),
     "fondo.generar": handler(async (data, s, pool, rows) => {
       const { lamina } = styleToolInputs["fondo.generar"].parse(data);
-      const svg = background(resolveStyle(rows), Number(lamina.slice(1)));
+      const svg = background(readStyle(rows), Number(lamina.slice(1)));
       if (!svg) return null;
       return styleTransaction(pool, s, (db) =>
         saveAsset(db, s, { kind: "background", mime: "image/svg+xml", file: Buffer.from(svg), metadata: { lamina } }),
@@ -118,7 +118,7 @@ export function createStyleTools(
       const { escena, plan: explicit } = styleToolInputs["imagen.generar"]
         .extend({ plan: imagePlan.optional() })
         .parse(data);
-      const style = resolveStyle(rows);
+      const style = readStyle(rows);
       if (style.theme.image.no_photos || !style.theme.image.count) return { warning: "disabled" };
       const existing = await styleTransaction(pool, s, (db) => savedPhoto(db, s, escena));
       if (existing) return existing;

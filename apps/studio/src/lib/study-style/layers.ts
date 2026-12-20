@@ -1,6 +1,8 @@
 import { z } from "zod";
 import {
   layerRows,
+  descendantLayers,
+  type ChildRow,
   saveRevision,
   styleTransaction,
   type LayerRow,
@@ -96,12 +98,50 @@ export function resolveStyle(layers: readonly Snapshot[]) {
   }
   return { theme, settings, rules: effectiveRules(base), locks: [...locked] };
 }
+// An invalid historical palette must never drop the white-label mark, rules or locks.
+export function readStyle(rows: readonly Snapshot[]): ReturnType<typeof resolveStyle> {
+  try {
+    return resolveStyle(rows);
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== "contrast" || !rows.length) throw error;
+    const parents = rows.slice(0, -1);
+    const parent = readStyle(parents);
+    const sanitized = rows.map((row) => ({ ...row, tokens: { ...row.tokens, palette: undefined } }));
+    const resolved = resolveStyle(sanitized);
+    return { ...resolved, theme: { ...resolved.theme, palette: parent.theme.palette } };
+  }
+}
+
+export class DescendantContrast extends Error {
+  constructor(readonly brandName: string | null) {
+    super("contrast");
+  }
+}
+export function validateDescendants(base: Snapshot[], children: ChildRow[]) {
+  const organizations = new Map<string, Snapshot[]>();
+  const brands = new Map<string, Snapshot[]>();
+  for (const child of children) {
+    const inherited =
+      (child.brand_id ? brands.get(child.brand_id) : undefined) ?? organizations.get(child.organization_id) ?? base;
+    const branch = [...inherited, snapshot(child)];
+    try {
+      effectiveRules(branch, true);
+      resolveStyle(branch);
+    } catch (error) {
+      if (error instanceof Error && error.message === "contrast") throw new DescendantContrast(child.brand_name);
+      throw error;
+    }
+    if (child.scope === "organization") organizations.set(child.organization_id, branch);
+    if (child.scope === "brand") brands.set(child.brand_id!, branch);
+  }
+}
+
 export function prepareRevision(rows: Snapshot[], layer: Layer, raw: unknown, replace = false) {
   const patch = changes.parse(raw);
   const current = rows.find((r) => r.layer === layer);
   if (!replace && patch.tokens?.legacyLogo !== undefined) throw Error("invalid_token");
   const parents = rows.filter((r) => layerOrder.indexOf(r.layer) < layerOrder.indexOf(layer));
-  const locked = resolveStyle(parents).locks;
+  const locked = readStyle(parents).locks;
   const previous = replace ? {} : (current?.tokens ?? {});
   const next = { ...previous, ...patch.tokens };
   for (const k of ["palette", "image"] as const) {
@@ -131,6 +171,7 @@ export function prepareRevision(rows: Snapshot[], layer: Layer, raw: unknown, re
     if ((key === "palette" || key === "palette.series") && current?.tokens.accent !== candidate.tokens.accent)
       throw Error("locked");
   }
+  effectiveRules([...parents, candidate], true);
   const preview = resolveStyle([...parents, candidate]);
   return { candidate, preview };
 }
@@ -143,25 +184,40 @@ export async function changeLayer(
   change: Changes | number,
   reason: string,
 ) {
-  return styleTransaction(pool, scope, async (db) => {
-    const restore =
-      typeof change === "number"
-        ? (await layerRows(db, scope, true)).find((r) => r.scope === levels[layer] && r.revision === change)
-        : null;
-    return saveRevision(db, scope, levels[layer], expected, (rows) => {
-      if (typeof change === "number" && !restore) throw Error("invalid_revision");
-      const { candidate } = prepareRevision(
-        rows.map(snapshot),
-        layer,
-        restore ? { tokens: restore.tokens, rules: restore.rules, locks: restore.locks } : change,
-        !!restore,
-      );
-      return {
-        tokens: candidate.tokens,
-        rules: candidate.rules,
-        locks: candidate.locks ?? [],
-        reason: reason.trim().slice(0, 500),
-      };
-    });
-  });
+  const adminOnly =
+    layer === "noisia" ||
+    layer === "organizacion" ||
+    (typeof change !== "number" && (change.locks !== undefined || change.rules !== undefined));
+  return styleTransaction(
+    pool,
+    scope,
+    async (db) => {
+      const restore =
+        typeof change === "number"
+          ? (await layerRows(db, scope, true)).find((r) => r.scope === levels[layer] && r.revision === change)
+          : null;
+      const base: Snapshot[] = [];
+      const revision = await saveRevision(db, scope, levels[layer], expected, (rows) => {
+        if (typeof change === "number" && !restore) throw Error("invalid_revision");
+        const latest = rows.map(snapshot);
+        const { candidate } = prepareRevision(
+          latest,
+          layer,
+          restore ? { tokens: restore.tokens, rules: restore.rules, locks: restore.locks } : change,
+          !!restore,
+        );
+        base.push(...latest.filter((r) => layerOrder.indexOf(r.layer) < layerOrder.indexOf(layer)), candidate);
+        return {
+          tokens: candidate.tokens,
+          rules: candidate.rules,
+          locks: candidate.locks ?? [],
+          reason: reason.trim().slice(0, 500),
+        };
+      });
+      validateDescendants(base, await descendantLayers(db, scope, levels[layer]));
+      return revision;
+    },
+    false,
+    adminOnly,
+  );
 }

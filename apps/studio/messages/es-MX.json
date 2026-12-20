@@ -467,6 +467,8 @@
     "approveLogo": "Aprobar para esta marca",
     "cap": "Trabajo en pausa. Puedes continuar o editar a mano.",
     "continue": "Continuar",
+    "study_forbidden": "Sólo una persona administradora puede cambiar la organización, las reglas o los candados.",
+    "rule_kind": "Conserva el tipo de la regla heredada o crea una regla aparte.",
     "contrast": "Elige colores de texto con mayor contraste sobre el fondo.",
     "locked": "Una capa anterior tiene un candado en este ajuste.",
     "theme_changed": "Alguien cambió esta capa. Actualiza para ver la última versión.",

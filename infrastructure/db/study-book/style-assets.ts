@@ -107,11 +107,14 @@ export async function recentScenes(db: PoolClient, s: StyleScope, industry: stri
   return (
     await db.query(
       `SELECT a.metadata->'traits' traits,
-    (w.brand_id=$1 OR (a.metadata->>'industry'=$2 AND a.metadata->>'market'=$3)) related
+    (w.brand_id=$1 AND w.organization_id=$5) related
     FROM study_style_assets a JOIN signal_studies st ON st.id=a.study_id JOIN signal_workspaces w ON w.id=st.workspace_id
-    WHERE a.kind='photo' AND a.study_id<>$4 AND EXISTS(SELECT FROM study_example_publications p
-      JOIN study_revisions r ON r.id=p.revision_id WHERE r.study_id=a.study_id AND p.withdrawn_at IS NULL)`,
-      [s.brandId, industry, market, s.studyId],
+    WHERE a.kind='photo' AND a.study_id<>$4 AND a.created_at >= now()-interval '90 days'
+      AND ((w.brand_id=$1 AND w.organization_id=$5) OR (a.metadata->>'industry'=$2 AND a.metadata->>'market'=$3))
+      AND EXISTS(SELECT FROM study_example_publications p
+      JOIN study_revisions r ON r.id=p.revision_id WHERE r.study_id=a.study_id AND p.withdrawn_at IS NULL)
+    ORDER BY a.created_at DESC,a.key LIMIT 30`,
+      [s.brandId, industry, market, s.studyId, s.organizationId],
     )
   ).rows;
 }

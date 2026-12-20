@@ -1,7 +1,7 @@
 import type { Handler, Scope } from "../study-spec/tools";
 import { capaNoisiaBase, resolveLayers, type Rule } from "../study-spec/theme";
 import { layerRows, recordRuleHits, styleTransaction } from "@noisia/db/study-book/style-layers";
-import { levels, resolveStyle, snapshot } from "./layers";
+import { levels, readStyle, snapshot } from "./layers";
 import { bindRules, ruleGates as checks } from "./gates";
 import { createStyleTools } from "./tools";
 
@@ -16,7 +16,7 @@ export function styleRuntime(open: typeof store | undefined) {
     if (open) {
       const pool = await open();
       const rows = await styleTransaction(pool, scope, (db) => layerRows(db, scope));
-      const { theme, rules } = resolveStyle(rows.map(snapshot));
+      const { theme, rules } = readStyle(rows.map(snapshot));
       const { after } = await import("next/server");
       const hit = (ids: string[]) => {
         const items = rules

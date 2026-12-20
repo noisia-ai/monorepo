@@ -49,8 +49,11 @@ test("ten ordered blocks, white-label colors and diversity across studies", () =
   assert.match(blocks[1]!, /#123456/);
   assert.match(blocks[4]!, /right half/);
   assert.match(blocks[9]!, /text anywhere\.$/);
-  assert.throws(() => checkScenes(plan, [], plan.scenes.map(traits)), /repeated/);
-  assert.throws(() => checkScenes(plan, [...plan.scenes, ...plan.scenes].map(traits)), /repeated/);
+  assert.equal(checkScenes(plan, [], plan.scenes.map(traits)), true);
+  assert.equal(checkScenes(plan, [...plan.scenes, ...plan.scenes].map(traits)), true);
+  const duplicate = structuredClone(plan);
+  duplicate.scenes[1]!.emotion = duplicate.scenes[0]!.emotion;
+  assert.throws(() => checkScenes(duplicate), /repeated/);
   const unsafe = structuredClone(plan);
   unsafe.scenes[0]!.brief = "Children outside";
   assert.throws(() => checkScenes(unsafe), /unsafe/);
@@ -90,6 +93,7 @@ test("one shot, one retry after review, every call has a reservation and receipt
   const photo = await generate(services, style, plan, "a", history, async () => Buffer.from("photo"));
   assert.equal(photo.file?.toString(), "photo");
   assert.equal(photo.metadata?.styleHash.length, 64);
+  assert.equal(Object.hasOwn(photo.metadata!, "cost"), false);
   assert.equal(images, 2);
   assert.deepEqual(events, Array(2).fill(["image", "settled image", "review", "settled review"]).flat());
   // A paused visual check reuses the paid image, including on the last allowed attempt.

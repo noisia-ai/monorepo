@@ -44,7 +44,7 @@ export const checkedRule = ruleSchema
       ctx.addIssue({ code: "custom", message: "invalid_method" });
   });
 
-export function effectiveRules(layers: readonly ThemeLayer[]) {
+export function effectiveRules(layers: readonly ThemeLayer[], strict = false) {
   const active = new Map<string, Rule>();
   const locked = new Set<string>();
   for (const level of layerOrder)
@@ -52,6 +52,11 @@ export function effectiveRules(layers: readonly ThemeLayer[]) {
       for (const r of l.rules) {
         if (r.status !== "aprobada" || locked.has("rules") || locked.has("rules." + r.id)) continue;
         if (r.layer !== level) throw Error("wrong_layer");
+        const inherited = active.get(r.id);
+        if (inherited && inherited.check.kind !== r.check.kind) {
+          if (strict) throw Error("rule_kind");
+          continue;
+        }
         active.set(r.id, checkedRule.parse(r));
       }
       l.locks?.forEach((key) => locked.add(key));

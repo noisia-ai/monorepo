@@ -467,6 +467,8 @@
     "approveLogo": "Approve for this brand",
     "cap": "Work paused. You can continue or edit by hand.",
     "continue": "Continue",
+    "study_forbidden": "Only an administrator can change the organization, rules or locks.",
+    "rule_kind": "Keep the inherited rule type or create a separate rule.",
     "contrast": "Choose text colors with more contrast against the background.",
     "locked": "A previous layer locked this setting.",
     "theme_changed": "Someone changed this layer. Reload to see the latest version.",

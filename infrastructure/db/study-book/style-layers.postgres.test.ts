@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { approveLogo, brandCard, candidates, getAsset, saveAsset } from "./style-assets";
+import { recentScenes, proposeRule, approveLogo, brandCard, candidates, getAsset, saveAsset } from "./style-assets";
 import { billing, pausedWork, readPause } from "./style-usage";
 import {
+  descendantLayers,
   layerRows,
   legacyLayers,
   legacyRevision,
@@ -122,6 +123,22 @@ test(
           release: () => {},
         }),
       } as unknown as pg.Pool;
+      await assert.rejects(
+        styleTransaction(tx, scope, async () => assert.fail("restricted"), false, true),
+        /study_forbidden/,
+      );
+      await assert.rejects(
+        saveRevision(db, scope, "organization", 2, () => rows[1]!),
+        /study_forbidden/,
+      );
+      for (const change of [{ locks: ["logo"] }, { rules: [{ id: "closing" }] }]) {
+        await assert.rejects(
+          saveRevision(db, scope, "brand", 7, () => ({ ...original, ...change })),
+          /study_forbidden/,
+        );
+      }
+      await db.query("UPDATE users SET primary_role='noisia_admin'");
+      assert.equal(await styleTransaction(tx, scope, async (_, admin) => admin, false, true), true);
       const base = rows[0]!;
       await recordRuleHits(tx, scope, [{ layer: base.id, rule: "closing" }]);
       await saveRevision(db, { actorId }, "noisia", 1, () => ({ ...base, tokens: { firma: "Agencia Sintética" } }));
@@ -159,6 +176,49 @@ test(
       await saveRevision(db, scope, "organization", 2, () => ({ ...rows[1]!, tokens: { logo: asset } }));
       assert.match(await getAsset(db, other, asset), /^data:image\/svg/);
       await assert.rejects(getAsset(db, { ...other, organizationId: randomUUID() }, asset), /asset_missing/);
+
+      assert.deepEqual(
+        (await descendantLayers(db, { actorId }, "noisia")).map((r) => r.scope),
+        ["organization", "brand"],
+      );
+      assert.deepEqual(
+        (await descendantLayers(db, scope, "organization")).map((r) => r.brand_name),
+        [name],
+      );
+      assert.deepEqual(await descendantLayers(db, other, "brand"), []);
+      const rule = { id: "long", text: Array.from({ length: 300 }, () => randomUUID()).join(" ") };
+      await proposeRule(db, study, rule);
+      await proposeRule(db, study, rule);
+      assert.equal((await db.query("SELECT FROM study_rule_proposals")).rowCount, 1);
+      await db.query(`CREATE TABLE study_revisions(id uuid,study_id uuid);
+        CREATE TABLE study_example_publications(revision_id uuid,withdrawn_at timestamptz)`);
+      const pastStudy = randomUUID(),
+        otherWorkspace = randomUUID();
+      await db.query("INSERT INTO signal_workspaces VALUES($1,$2,$3)", [otherWorkspace, randomUUID(), randomUUID()]);
+      await db.query("INSERT INTO signal_studies VALUES($1,$2,'Marca Sintética')", [pastStudy, otherWorkspace]);
+      await db.query("INSERT INTO study_revisions VALUES($1,$1)", [pastStudy]);
+      await db.query("INSERT INTO study_example_publications VALUES($1,NULL)", [pastStudy]);
+      const photo = (market: string, index: number) =>
+        saveAsset(
+          db,
+          { ...study, studyId: pastStudy },
+          {
+            kind: "photo",
+            mime: "image/jpeg",
+            file: Buffer.from("photo"),
+            metadata: { market, industry: "sector", traits: { index } },
+          },
+        );
+      await photo("elsewhere", 0);
+      assert.equal((await recentScenes(db, study, "sector", "market")).length, 0);
+      await photo("market", 1);
+      assert.equal((await recentScenes(db, study, "sector", "market")).length, 1);
+      await db.query("UPDATE study_style_assets SET created_at=now()-interval '91 days' WHERE kind='photo'");
+      assert.equal((await recentScenes(db, study, "sector", "market")).length, 0);
+      for (let i = 2; i <= 33; i++) await photo("market", i);
+      const history = await recentScenes(db, study, "sector", "market");
+      assert.equal(history.length, 30);
+      assert.equal(history[0].related, false);
 
       const source = { actor: actorId, organization: organizationId, brand: brandId };
       const edition = (logo = "faro", accent = "ink", icons = "research") => ({

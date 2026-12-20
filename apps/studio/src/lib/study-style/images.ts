@@ -87,24 +87,27 @@ export function checkScenes(plan: Plan, previous: Traits[] = [], related: Traits
   const current = plan.scenes.map(traits);
   const distinct = (rows: Traits[], k: keyof Traits) =>
     new Set(rows.map((s) => String(s[k]).toLowerCase().trim())).size;
-  for (const rows of [current, [...current, ...related]]) {
-    if (
-      rows.length > 1 &&
-      (["emotion", "light", "camera"].some((k) => distinct(rows, k as keyof Traits) < rows.length) ||
-        distinct(rows, "people") < 2 ||
-        distinct(rows, "setting") < 2)
-    )
-      throw Error("repeated_scene");
-  }
-  const all = [...previous, ...current];
+  const varied = ["emotion", "light", "camera"] as const;
   if (
+    current.length > 1 &&
+    (varied.some((k) => distinct(current, k) < current.length) ||
+      distinct(current, "people") < 2 ||
+      distinct(current, "setting") < 2)
+  )
+    throw Error("repeated_scene");
+  // Historical repetition is a prompt for variety. It can never veto a new study.
+  const similar = current.some((scene) =>
+    related.some((prior) => varied.every((key) => scene[key].trim().toLowerCase() === prior[key].trim().toLowerCase())),
+  );
+  const all = [...previous, ...current];
+  return (
+    similar ||
     all.some((t) => all.filter((v) => v.emotion.toLowerCase() === t.emotion.toLowerCase()).length > 2) ||
     all.filter((t) => t.face === "visible").length <= all.length / 2 ||
     all.filter((t) => t.people === 1).length > all.length / 2 ||
     all.filter((t) => t.phone).length > 2 ||
     all.filter((t) => t.paper).length > 3
-  )
-    throw Error("repeated_scene");
+  );
 }
 export function promptBlocks(plan: Plan, s: Scene, style: ReturnType<typeof resolveStyle>, retry = false) {
   const [a, b] = style.settings.fringe ?? ["#D91441", "#009CA8"];
@@ -134,7 +137,7 @@ export async function generate(
   resume?: { attempt: number; png?: string },
 ) {
   if (style.theme.image.no_photos || !style.theme.image.count) return { warning: "disabled" } as const;
-  checkScenes(plan, history.published, history.related);
+  const suggestVariety = checkScenes(plan, history.published, history.related);
   const scene = plan.scenes.find((s) => s.key === key);
   if (!scene) throw Error("unknown_scene");
   const { env } = services;
@@ -147,7 +150,10 @@ export async function generate(
     Number(env.NOISIA_STUDY_IMAGE_CAP_MICRO_USD ?? reserve * 15),
   );
   for (let attempt = resume?.attempt ?? 0; attempt < 2; attempt++) {
-    const prompt = promptBlocks(plan, scene, style, !!attempt).join("\n\n");
+    const blocks = promptBlocks(plan, scene, style, !!attempt);
+    if (suggestVariety)
+      blocks[8] += " Vary the candid gesture and arrangement of people. Avoid phones and paper props.";
+    const prompt = blocks.join("\n\n");
     try {
       const png =
         (attempt === resume?.attempt ? resume.png : undefined) ??
@@ -214,7 +220,7 @@ perspective and natural light. Reject any defect. Require ${STYLE[scene.shape]}`
           styleHash: createHash("sha256")
             .update(JSON.stringify({ ...STYLE, fringe: style.settings.fringe }))
             .digest("hex"),
-          cost: reserve,
+
           date: new Date().toISOString(),
           attempt: attempt + 1,
         },

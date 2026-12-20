@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Billing, Call } from "@noisia/db/study-book/style-usage";
-import { changes, layerName, prepareRevision, resolveStyle, type Layer, type Snapshot } from "./layers";
+import { changes, layerName, prepareRevision, readStyle, type Layer, type Snapshot } from "./layers";
 export type Services = { billing: Billing; fetch: typeof fetch; env: Record<string, string | undefined> };
 
 export async function metered<T>(
@@ -155,7 +155,7 @@ export async function suggestStyle(
     locale,
     layer,
     current: scope.find((r) => r.layer === layer),
-    effective: resolveStyle(scope),
+    effective: readStyle(scope),
     request: z.string().trim().min(1).max(2000).parse(request),
   };
   const raw = await message(

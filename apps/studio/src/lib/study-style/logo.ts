@@ -8,11 +8,13 @@ import { offline } from "./media";
 
 const limit = 512 * 1024;
 export const commons = "commons.wikimedia.org";
+const uploads = "upload.wikimedia.org";
 export type Download = (url: URL) => Promise<Response>;
 export function allowedUrl(raw: string, domain?: string) {
   const url = new URL(raw);
   if (
     url.protocol !== "https:" ||
+    url.hostname === uploads ||
     url.port ||
     url.username ||
     url.password ||
@@ -69,6 +71,9 @@ const download: Download = async (url) => {
 };
 export async function loadSvg(raw: string, domain?: string, request: Download = download) {
   const url = allowedUrl(raw, domain);
+  return fetchSvg(url, request);
+}
+async function fetchSvg(url: URL, request: Download) {
   const response = await request(url);
   if (response.status !== 200 || response.redirected || Number(response.headers.get("content-length")) > limit)
     throw Error("invalid_response");
@@ -163,8 +168,18 @@ export async function logoCandidates(card: BrandCard, request: Download = downlo
     const raw = await reply.text();
     if (Buffer.byteLength(raw) > limit) throw Error("size");
     const source = z.string().url().parse(JSON.parse(raw)?.query?.pages?.[0]?.imageinfo?.[0]?.url);
-    // Search results are untrusted, including redirects to a third-party media host.
-    return { step: 1, source, svg: await loadSvg(source, card.domain, request), name: card.name };
+    // Only a Commons API result can authorize a direct Wikimedia file.
+    const file = new URL(source);
+    if (
+      file.origin !== "https://" + uploads ||
+      file.username ||
+      file.password ||
+      !/^\/wikipedia\/commons\/[a-f0-9]\/[a-f0-9]{2}\/[^/]+\.svg$/i.test(file.pathname) ||
+      file.search ||
+      file.hash
+    )
+      throw Error("host");
+    return { step: 1, source, svg: await fetchSvg(file, request), name: card.name };
   } catch {
     /* No licensed source inside the allowlist. */
   }

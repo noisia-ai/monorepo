@@ -8,9 +8,9 @@ CREATE TABLE study_rule_proposals (
   created_by uuid NOT NULL REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   decided_by uuid REFERENCES users(id),
-  CHECK ((status='propuesta')=(decided_by IS NULL)),
-  UNIQUE(study_id,rule)
+  CHECK ((status='propuesta')=(decided_by IS NULL))
 );
+CREATE UNIQUE INDEX study_rule_proposals_unique ON study_rule_proposals(study_id, md5(rule::text));
 CREATE TABLE brand_logo_assets (
   brand_id uuid NOT NULL REFERENCES brands(id),
   name text NOT NULL,

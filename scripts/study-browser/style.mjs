@@ -59,10 +59,10 @@ const bundle = await build({
    const row=layer=>({layer,local:local(layer),effective:{theme,settings:{},locks:["logo","firma"],rules:[{
      layer,id:"close",text:locale==="es-MX"?"Cierra con una recomendación.":"End with a recommendation.",check:{kind:"gate"}}]},hits:{},
      history:[1,2].reverse().map(revision=>({revision,reason:words.manual,date:"2026-12-01"}))});
-   const initial={active:(window.brand?["organizacion","marca"]:["noisia"]).map(row),logos:[],marks:[],pending:[],pauses:[]};
+   const initial={admin:!window.brand,active:(window.brand?["organizacion","marca"]:["noisia"]).map(row),logos:[],marks:[],pending:[],pauses:[]};
    const action=async input=>{
      if(input.action==="suggest")return {error:"cap",pauses:[{id:"synthetic",layer:input.layer,name:null}]};
-     if(input.action==="continue"&&input.id==="synthetic")return {pauses:[],proposal:{capa:initial.active[0].layer,cambios:{tokens:{firma:"Marca Sintética"}},explicacion:"Marca Sintética",ejemplos:[],
+     if(input.action==="continue"&&input.id==="synthetic")return {pauses:[],proposal:{capa:window.brand?"marca":"noisia",cambios:{tokens:{firma:"Marca Sintética"}},explicacion:"Marca Sintética",ejemplos:[],
        preview:{...initial.active[0].effective,theme:{...theme,firma:"Marca Sintética"}}}};
      if(input.action==="apply")return {screen:initial};
      throw Error("unexpected action");
@@ -109,7 +109,11 @@ for (const engine of [chromium, webkit]) {
             throw errors[0] ?? e;
           });
         const click = async (loc) => (width === 390 ? loc.tap() : loc.click());
-        if (brand) await click(page.getByRole("tab", { name: words.marca, exact: true }));
+        if (brand) {
+          await page.getByText(words.study_forbidden).waitFor();
+          assert.equal(await page.getByLabel(words.ask).count(), 0);
+          await click(page.getByRole("tab", { name: words.marca, exact: true }));
+        }
         const check = async () => {
           await page.evaluate(() =>
             Promise.all(
