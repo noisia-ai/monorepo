@@ -1,0 +1,294 @@
+import { ledger } from "@noisia/db/study-book/composition-units";
+import { z } from "zod";
+import { getRefs } from "@noisia/db/study-book/data-refs";
+import { revisionStore, type Scope, type Revision } from "@noisia/db/study-book/composition-revisions";
+import {
+  compositionTools as tools,
+  dataTools,
+  dataToolNameSchema,
+  styleToolInputs,
+  type Patch,
+} from "../study-spec/tools";
+import { studyDocumentSchema, type StudyDocument } from "../study-spec/layers";
+import { pageSchema, type Slide, type Block } from "../study-spec/page";
+import { approvalMode, type ApprovalStep } from "../study-spec/theme";
+import { gates, type Finding } from "../study-spec/gates";
+import { session, teamScope, type StudyDataContext } from "../study-data/scope";
+import { references } from "../study-data/refresh";
+import { runStudyDataTool } from "../study-data/run";
+import { assetForStudy, loadStudyTheme, studyRules, styleTools } from "../study-style";
+import { sanitizeFree } from "../study-page/free";
+import { library, composerEnabled } from "./catalog";
+import { inspect, blocked, type Sources, problem } from "./gates";
+import { renderPage, renderStories, visualChecks } from "./render";
+import type { Result } from "../agent-tools/managed-turn";
+
+export type Draft = Omit<StudyDocument, "findings"> & Partial<Pick<StudyDocument, "findings">>;
+export type Store = ReturnType<typeof revisionStore>;
+export type Runtime = {
+  store: Store;
+  edition: StudyDocument["edition"];
+  sources: (draft: Draft) => Promise<Sources>;
+};
+export function scope(ctx: StudyDataContext): Scope {
+  const s = teamScope(ctx.actor, ctx.scope);
+  if (!s.study || !composerEnabled()) throw Error("acceso_denegado");
+  return { ...s, study: s.study };
+}
+export async function sources(
+  ctx: StudyDataContext,
+  draft: Draft,
+  role: "team" | "client" = "team",
+): Promise<Sources> {
+  const s = scope(ctx),
+    json = JSON.stringify(draft);
+  const ids = [...new Set(json.match(/[qc]_[0-9a-f]{12}/g) ?? [])];
+  const [theme, rules, rows] = await Promise.all([
+    loadStudyTheme(ctx.scope),
+    studyRules(ctx.scope),
+    getRefs(ctx.database, s, ids),
+  ]);
+  const refs = references(rows, role);
+  for (const asset of new Set(json.match(/a_[0-9a-f]{12}/g) ?? []))
+    refs[asset] = await assetForStudy(ctx.database, ctx.scope, asset);
+  const done = new Set(
+    (await ledger(ctx.database, s).state()).filter((u) => u.status === "done").map((u) => u.name),
+  );
+  return {
+    theme,
+    rules,
+    refs,
+    approvals: { plan: done.has("plan"), tres_frases: done.has("hallazgos"), historias: done.has("lista") },
+  };
+}
+export async function runtime(ctx: StudyDataContext): Promise<Runtime> {
+  const store = revisionStore(ctx.database, scope(ctx));
+  const { info, locale, period } = await session(ctx);
+  const edition = {
+    language: locale,
+    markets: info.countries.filter((c) => /^[A-Z]{2}$/.test(c)),
+    period: { from: info.start ?? period.from, to: info.end ?? period.to },
+    verbs: locale === "es-MX" ? { up: "Motiva", down: "Desmotiva" } : { up: "Motivates", down: "Discourages" },
+  };
+  return { store, edition, sources: (d) => sources(ctx, d) };
+}
+function requireState(ok: unknown): asserts ok {
+  if (!ok) throw Error("revision_cambio");
+}
+function modify<T extends Slide | Block>(list: T[], id: string, p: Patch, value: T | undefined) {
+  const i = list.findIndex((item) => item.id === id);
+  requireState(p.op === "agregar" ? i === -1 : i >= 0);
+  if (p.op === "quitar") {
+    list.splice(i, 1);
+    return;
+  }
+  if (p.op === "mover") {
+    requireState(!value);
+    value = list.splice(i, 1)[0];
+  }
+  requireState(value && value.id === id);
+  const at = p.posicion ?? list.length;
+  requireState(at <= list.length);
+  if (p.op === "reemplazar") list[i] = value;
+  else list.splice(at, 0, value);
+}
+export function patch(d: Draft, changes: Patch[]) {
+  for (const p of changes) {
+    const slides = d.page.slides;
+    if (p.bloque) {
+      const parent = slides.find((slide) => slide.id === p.lamina);
+      requireState(parent && (!p.valor || "component" in p.valor));
+      modify(parent.blocks, p.bloque, p, p.valor);
+    } else {
+      requireState(!p.valor || "blocks" in p.valor);
+      modify(slides, p.lamina, p, p.valor);
+    }
+    const scenes = d.stories?.stories.flatMap((st) =>
+      st.scenes.flatMap((scene, i) => (scene.from_slide === p.lamina ? [st.id + "/" + (i + 1)] : [])),
+    );
+    if (scenes?.length && !d.stale?.some((t) => t.slide === p.lamina))
+      (d.stale ??= []).push({ slide: p.lamina, scenes });
+  }
+  d.page = pageSchema.parse(d.page);
+  for (const slide of d.page.slides)
+    for (const b of slide.blocks) if (b.component === "free") sanitizeFree(b.html);
+}
+const reject = (findings: Finding[]): Result => ({ error: true, data: { estado: "rechazada", findings } });
+const saved = (r: Revision): Result => ({
+  data: { revision: r.revision, stale: (r.document as Draft).stale ?? [] },
+});
+const writable = new Set([
+  "plan.proponer",
+  "hallazgos.guardar",
+  "pagina.guardar",
+  "historias.lista",
+  "historias.guardar",
+]);
+function matches(d: Draft) {
+  const items = d.story_list?.items;
+  return (
+    items &&
+    items.length === d.stories?.stories.length &&
+    d.stories.stories.every((story, i) => {
+      const item = items[i];
+      return (
+        item &&
+        item.id === story.id &&
+        item.kind === story.kind &&
+        item.scenes.length === story.scenes.length &&
+        story.scenes.every(
+          (s, j) => s.type === item.scenes[j]?.type && s.from_slide === item.scenes[j]?.from_slide,
+        )
+      );
+    })
+  );
+}
+export async function compose(env: Runtime, name: string, input: unknown, key: string): Promise<Result> {
+  try {
+    if (!Object.hasOwn(tools, name)) throw Error("herramienta");
+    const request = { name, input };
+    if (writable.has(name)) {
+      const prior = await env.store.replay(key, request);
+      if (prior) return saved(prior);
+    }
+    const call = tools[name as keyof typeof tools].parse(input);
+    const current = await env.store.read("revision" in call ? call.revision : undefined);
+    const revision = current?.revision ?? 0;
+    if (name === "pagina.leer") {
+      if (!current) return { data: { revision: 0 } };
+      const { laminas } = tools["pagina.leer"].parse(input);
+      const d = current.document as Draft;
+      return {
+        data: {
+          revision,
+          document: laminas ? { ...d, page: { slides: d.page.slides.filter((s) => laminas.includes(s.id)) } } : d,
+        },
+      };
+    }
+    if (!writable.has(name)) {
+      requireState(current && "revision" in call && revision === call.revision);
+      const d = studyDocumentSchema.parse(current.document);
+      const { page, stories, findings } = inspect(d, await env.sources(d), name === "compuertas.correr");
+      if (!page) return reject(findings);
+      if (name === "pagina.renderizar") {
+        const a = tools[name].parse(input);
+        return renderPage(page, a.laminas, a.modo);
+      }
+      if (name === "historias.renderizar" && stories && !d.stale?.length)
+        return renderStories(page, stories, tools[name].parse(input).historias);
+      requireState(name === "compuertas.correr");
+      const a = tools[name].parse(input);
+      if (["todas", "forma", "historias"].includes(a.grupo))
+        findings.push(...(await visualChecks(page, stories, a.laminas)));
+      return { data: { revision, findings: findings.filter((f) => a.grupo === "todas" || a.grupo === f.grupo) } };
+    }
+    let d: Draft;
+    if (name === "plan.proponer") {
+      requireState(!current);
+      const plan = tools[name].parse(input);
+      requireState(
+        plan.chapters.length &&
+          new Set(plan.chapters.map((c) => c.id)).size === plan.chapters.length &&
+          plan.chapters.every((c) =>
+            c.proof.every(
+              (p) =>
+                (!("estudio" in p.params) || p.params.estudio === "actual") &&
+                dataTools[p.tool].available &&
+                dataTools[p.tool].input.safeParse(p.params).success,
+            ),
+          ),
+      );
+      d = {
+        version: "study-agent-v1",
+        edition: env.edition,
+        plan: { ...plan, status: "propuesto" },
+        page: { slides: [] },
+      };
+    } else {
+      requireState(current && "base_revision" in call && call.base_revision === revision);
+      d = structuredClone(current.document) as Draft;
+      const previous = await env.sources(d);
+      requireState(d.plan.status === "aprobado" || previous.approvals?.plan);
+      if (name === "hallazgos.guardar") {
+        const { claims, three } = tools[name].parse(input);
+        requireState(claims.every((c) => d.plan.chapters.some((ch) => ch.id === c.chapter)));
+        d.findings = { claims, three };
+      } else {
+        requireState(
+          d.findings &&
+            (approvalMode(previous.rules, "tres_frases") === "automatico" || previous.approvals?.tres_frases),
+        );
+        if (name === "pagina.guardar") patch(d, tools[name].parse(input).cambios);
+        else if (name === "historias.lista") {
+          const { items } = tools[name].parse(input);
+          requireState(
+            items.length &&
+              items.every(
+                (it) =>
+                  d.findings!.claims.some((c) => c.id === it.claim) &&
+                  it.scenes.every((sc) => d.page.slides.some((s) => s.id === sc.from_slide)),
+              ),
+          );
+          d.story_list = { items, status: "propuesta" };
+          delete d.stories;
+        } else {
+          requireState(
+            name === "historias.guardar" &&
+              (d.story_list?.status === "aprobada" ||
+                previous.approvals?.historias ||
+                approvalMode(previous.rules, "historias") === "automatico"),
+          );
+          d.stories = tools[name].parse(input).cambios;
+          requireState(matches(d));
+          delete d.stale;
+        }
+      }
+    }
+    const s = await env.sources(d);
+    const auto = (step: ApprovalStep) => approvalMode(s.rules, step) === "automatico";
+    if (auto("plan")) d.plan.status = "aprobado";
+    if (d.story_list && auto("historias")) d.story_list.status = "aprobada";
+    if (d.findings) {
+      const check = { ...d, findings: d.findings, stories: d.stale?.length ? undefined : d.stories };
+      const findings = inspect(check, s).findings;
+      if (blocked(findings)) return reject(findings);
+      if (d.page.slides.length) studyDocumentSchema.parse(check);
+    }
+    return saved(
+      await env.store.save({ base: revision, key, origin: "turno", reason: name, document: d, input: request }),
+    );
+  } catch (e) {
+    if (e instanceof z.ZodError) {
+      return reject(
+        e.issues.map((i) => {
+          const g = gates.find(
+            (t) =>
+              t.id === i.message ||
+              (t.id === "em_dash" && i.message === "Invalid text" && JSON.stringify(input).includes("—")),
+          );
+          return problem(
+            g?.id ?? "limite_campo",
+            i.path.join(".") || "documento",
+            "Revisa el valor y el contrato del campo.",
+            g?.grupo ?? "texto",
+          );
+        }),
+      );
+    }
+    return { error: true, data: { estado: "revision_cambio", accion: "pagina.leer" } };
+  }
+}
+export async function runTool(ctx: StudyDataContext, name: string, input: unknown, key: string): Promise<Result> {
+  const s = scope(ctx);
+  await revisionStore(ctx.database, s).read();
+  if (dataToolNameSchema.safeParse(name).success) return { data: await runStudyDataTool(name, input, ctx) };
+  if (name === "estilo.catalogo") return { data: library() };
+  if (Object.hasOwn(styleTools, name)) {
+    const parsed =
+      name === "reglas.proponer"
+        ? tools[name].parse(input)
+        : styleToolInputs[name as keyof typeof styleToolInputs].parse(input);
+    return { data: await styleTools[name]!(parsed, ctx.scope) };
+  }
+  return compose(await runtime(ctx), name, input, key);
+}

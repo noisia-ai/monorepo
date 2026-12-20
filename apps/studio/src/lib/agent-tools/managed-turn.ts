@@ -17,12 +17,12 @@ export type RemoteEvent =
   | { kind: "person"; id: string }
   | { kind: "ack"; id: string; ref: string }
   | { kind: "idle"; id: string; reason: string; pending: string[] };
-export type Result = { clue?: boolean; data: unknown; permission?: "allow" | "deny"; error?: boolean };
+export type Result = { images?:string[]; clue?: boolean; data: unknown; permission?: "allow" | "deny"; error?: boolean };
 export type ManagedTransport = {
   create(): Promise<string>;
   raise?(id: string, totalCents: number): Promise<void>;
   send(id: string, text: string): Promise<string>;
-  answer(id: string, event: string, result: Result): Promise<void>;
+  answer(id: string, event: string, result: Result, tool?:string): Promise<void>;
   events(id: string, signal?: AbortSignal): AsyncIterable<RemoteEvent>;
   cost(id: string): Promise<string | null>;
 };
@@ -47,7 +47,7 @@ type Journal = {
   reviewSpent?: number;
   reviewCeiling?: number;
   recipient?: string;
-  usageReceipt?: {turn:string;profile:string;version:number;estimate:number|null;actual:number|null;paused:boolean};
+  usageReceipt?: {model?:string;turn:string;profile:string;version:number;estimate:number|null;actual:number|null;paused:boolean};
   tools?: ToolMemory;
   profile: string;
   limitCents: number;
@@ -89,6 +89,7 @@ type Authority = {
   continuation:boolean;
 };
 type Args = {
+  unit?:{cents:number};
   reviewer?:{tranche:number;run():Promise<Review>};
   meter?: Pick<ReturnType<typeof import("./managed-transport").managedSettings>, "profile" | "version">;
   storage: ReturnType<typeof onboardingJournal>;
@@ -132,6 +133,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
     // reports its own actual cost, including after a reconnect.
     const estimated = args.meter.profile === "alta" ? null : attempt?.reservedCents ?? journal.limitCents;
     journal.usageReceipt={turn:digest([turn,cumulative,paused]),profile:args.meter.profile,version:args.meter.version,
+      ...(args.meter.profile==="estudio" && (args.unit || process.env.NOISIA_STUDY_AGENT_ENABLED==="true")?{model:"claude-opus-5-5"}:{}),
       estimate:estimated,actual:delta?delta.receipt/10000:null,paused};
   }
   let tail = Promise.resolve();
@@ -175,7 +177,8 @@ export async function managedTurn(args: Args): Promise<Finish> {
     if (target === undefined) {
       const spent = await api.cost(journal.remote);
       if (spent === null || !/^(0|[1-9][0-9]*)$/u.test(spent)) throw Error("budget_invalid");
-      target = Math.max(journal.ceiling ?? journal.limitCents, Number(spent)) + journal.limitCents;
+      target = args.unit ? Number(spent)+args.unit.cents :
+        Math.max(journal.ceiling ?? journal.limitCents, Number(spent)) + journal.limitCents;
     }
     if (!Number.isSafeInteger(target)) throw Error("budget_invalid");
     journal.raising = { key, target };
@@ -228,6 +231,22 @@ export async function managedTurn(args: Args): Promise<Finish> {
     // Provider cost is cumulative. Store the baseline at reservation time so
     // a replay after later turns never bills the whole session as one read.
     const openingCents = Object.keys(journal.attempts).length === 0 ? "0" : (journal.lastCents ?? null);
+    if(args.unit){
+      if(openingCents===null || !Number.isSafeInteger(args.unit.cents) || args.unit.cents<1 ||
+          args.unit.cents>args.limitCents)throw Error("budget_invalid");
+      const target=Number(openingCents)+args.unit.cents;
+      const ceiling=journal.ceiling??(Object.keys(journal.attempts).length?journal.limitCents:args.unit.cents);
+      if(!Number.isSafeInteger(target) || target<ceiling)throw Error("budget_invalid");
+      if(target>ceiling){
+        if(!api.raise)throw Error("budget_invalid");
+        journal.raising={key,target};
+        await save();
+        await args.authorize();
+        await api.raise(id,target);
+        delete journal.raising;
+      }
+      journal.ceiling=target;
+    }
     const reservedCents=Math.max(0,(journal.ceiling??journal.limitCents)-Number(openingCents??0));
     if (!Number.isSafeInteger(reservedCents)) throw Error("budget_invalid");
     delete journal.recoverable;
@@ -327,7 +346,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
         await args.authorize();
         if (entry.sent) return;
         try {
-          await api.answer(id, event.id, entry.result);
+          await api.answer(id, event.id, entry.result,event.name);
           break;
         } catch {
           if (attempt === 2) {
@@ -338,6 +357,8 @@ export async function managedTurn(args: Args): Promise<Finish> {
         }
       }
       entry.sent = true;
+      // Acknowledged images and tables need not grow the session journal forever.
+      if (entry.result.images || args.unit) entry.result={data:null};
       await save();
     }
   }

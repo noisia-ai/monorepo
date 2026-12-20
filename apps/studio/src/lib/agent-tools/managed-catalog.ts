@@ -1,3 +1,4 @@
+import { composerEnabled,composerTools,ongoing } from "../study-agent/catalog";
 import { publicSource } from "./public-source";
 export { publicSource } from "./public-source";
 import { COUNTRY_CATALOG } from "@/lib/country-catalog";
@@ -108,10 +109,12 @@ export function consultationTool(): CustomTool {
     input_schema: { ...zodToJsonSchema(schema, { $refStrategy: "none" }), type: "object" } };
 }
 export function studyTools(actor:Actor):CustomTool[]{
-  return catalog(actor).filter(t=>t.nombre.startsWith("estudio.")).map(t=>({
+  const legacy=catalog(actor).filter(t=>t.nombre.startsWith("estudio.")).map<CustomTool>(t=>({
     name:wire(t.nombre),description:t.title,type:"custom",
     input_schema:{...zodToJsonSchema(t.entrada,{$refStrategy:"none"}),type:"object"}
   }));
+  if(!composerEnabled() || !legacy.length || actor.userType==="client")return legacy;
+  return [...legacy.filter(t=>ongoing.has(t.name)),...composerTools(actor)];
 }
 
 export type ToolMemory = {

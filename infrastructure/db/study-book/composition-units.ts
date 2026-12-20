@@ -1,0 +1,164 @@
+import { transaction, latest, type Scope } from "./composition-revisions";
+import type { Database } from "./data-scope";
+import type { PoolClient } from "pg";
+
+export type Unit = {
+  key: string;
+  name: string;
+  attempt: number;
+  actor_id: string;
+  status: "running" | "done" | "approval" | "paused" | "failed";
+  instruction: string;
+  language: "es-MX" | "en-US";
+  thread: string;
+  lease: string;
+  pause_key: string | null;
+  eta_seconds: number;
+  revision: number;
+  stale: boolean;
+  reserved: string;
+  actual: string | null;
+  allowance: string;
+  late: boolean;
+};
+export type Budget = { cap: number; turn: number };
+export function allocation(rows: Unit[], limits: Budget, extend = false) {
+  const { turn, cap } = limits;
+  const spent = rows.reduce((n, u) => n + Number(u.actual ?? u.reserved), 0);
+  const allowance = Math.max(cap, ...rows.map((u) => Number(u.allowance))) + (extend ? cap : 0);
+  if (![turn, cap, spent, allowance].every((v) => Number.isSafeInteger(v) && v >= 0) || !turn || !cap)
+    throw Error("budget_invalid");
+  return { allowance, amount: Math.max(0, Math.floor(Math.min(turn, allowance - spent) / 10000) * 10000) };
+}
+async function history(db: PoolClient, s: Scope) {
+  return (
+    await db.query<Unit>(
+      `SELECT *, heartbeat_at < clock_timestamp()-interval '10 minutes' stale,
+    clock_timestamp()+eta_seconds*interval '1 second'>min(started_at) OVER()+interval '3 hours' late
+    FROM study_agent_units WHERE study_id=$1 AND workspace_id=$2 ORDER BY started_at,key`,
+      [s.study, s.workspace],
+    )
+  ).rows;
+}
+type Next = { name: string; eta: number; instruction: string };
+export function ledger(database: Database, s: Scope) {
+  function scoped<T>(work: (db: PoolClient) => Promise<T>) {
+    return transaction(database, s, work);
+  }
+  return {
+    state: () => scoped((db) => history(db, s)),
+    legacy: () =>
+      scoped(
+        async (db) =>
+          !!(
+            await db.query("SELECT FROM study_revisions WHERE workspace_id=$1 AND study_id=$2 LIMIT 1", [
+              s.workspace,
+              s.study,
+            ])
+          ).rowCount,
+      ),
+    async claim(opts: {
+      request: "start" | "wake" | "continue" | "approve" | "next";
+      expected?: string;
+      thread: string;
+      language: Unit["language"];
+      limits: Budget;
+      next: (rows: Unit[], document: unknown) => Next | undefined;
+    }) {
+      return scoped(async (db) => {
+        const rows = await history(db, s),
+          last = rows.at(-1);
+        if (last && (last.actor_id !== s.actor || last.thread !== opts.thread || last.language !== opts.language))
+          throw Error("study_changed");
+        if ((!last && opts.request !== "start") || (last && opts.request === "start")) return;
+        if (last && opts.expected !== last.key) return;
+        if (last?.status === "running") {
+          if (!last.stale || opts.request !== "wake") return;
+          const refreshed = await db.query<Unit>(
+            `UPDATE study_agent_units SET lease=gen_random_uuid(), heartbeat_at=clock_timestamp()
+            WHERE key=$1 AND lease=$2 RETURNING *`,
+            [last.key, last.lease],
+          );
+          return refreshed.rows[0];
+        }
+        const head = await latest(db, s);
+        if (last?.status === "approval") {
+          if (opts.request !== "approve" || last.revision !== head?.revision) return;
+          await db.query("UPDATE study_agent_units SET status='done' WHERE key=$1", [last.key]);
+          last.status = "done";
+        } else if (last && (last.status === "paused" || last.status === "failed")) {
+          if (opts.request !== "continue") return;
+          await db.query("UPDATE study_agent_units SET status='failed' WHERE key=$1", [last.key]);
+        } else if (last && !["next", "wake"].includes(opts.request)) return;
+        const next = opts.next(rows, head?.document);
+        if (!next) return;
+        const attempt = 1 + rows.filter((u) => u.name === next.name).length;
+        const key = `estudio:${s.study}:unidad:${next.name}:${attempt}`;
+        const extra = opts.request === "continue" && !allocation(rows, opts.limits).amount;
+        const { amount, allowance } = allocation(rows, opts.limits, extra);
+        const status = amount ? "running" : "paused";
+        const row = (
+          await db.query<Unit>(
+            `INSERT INTO study_agent_units(workspace_id,study_id,actor_id,name,attempt,key,
+          status,revision,eta_seconds,reserved,allowance,thread,instruction,pause_key,language)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+            [
+              s.workspace,
+              s.study,
+              s.actor,
+              next.name,
+              attempt,
+              key,
+              status,
+              head?.revision ?? 0,
+              next.eta,
+              amount,
+              allowance,
+              opts.thread,
+              next.instruction,
+              last?.status === "paused" ? last.pause_key : null,
+              opts.language,
+            ],
+          )
+        ).rows[0];
+        return row;
+      });
+    },
+    heartbeat: (u: Unit) =>
+      scoped(async (db) => {
+        if (
+          !(
+            await db.query(
+              `UPDATE study_agent_units SET heartbeat_at=clock_timestamp()
+        WHERE key=$1 AND lease=$2 AND status='running' AND study_id=$3 AND actor_id=$4`,
+              [u.key, u.lease, s.study, s.actor],
+            )
+          ).rowCount
+        )
+          throw Error("lease_changed");
+      }),
+    finish: (u: Unit, status: Unit["status"], actual: number | null, pause?: string) =>
+      scoped(async (db) => {
+        const head = await latest(db, s);
+        const result = await db.query(
+          `UPDATE study_agent_units SET status=$3,actual=$4,revision=$5,pause_key=$6,
+        finished_at=clock_timestamp(),heartbeat_at=clock_timestamp() WHERE key=$1 AND lease=$2 AND status='running'
+        AND study_id=$7 AND actor_id=$8`,
+          [u.key, u.lease, status, actual, head?.revision ?? 0, pause ?? null, s.study, s.actor],
+        );
+        if (!result.rowCount) throw Error("lease_changed");
+      }),
+    tables: () =>
+      scoped(
+        async (db) =>
+          (
+            await db.query<{ snapshot: unknown }>(
+              `SELECT snapshot FROM study_refs
+      WHERE study_id=$1 AND workspace_id=$2 AND brand_id=$3 AND scope='study' AND kind='dato' AND snapshot ? 'rows'
+        AND octet_length(snapshot::text)<500000 ORDER BY ref_id LIMIT 16`,
+              [s.study, s.workspace, s.brand],
+            )
+          ).rows,
+      ),
+  };
+}
