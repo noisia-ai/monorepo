@@ -223,6 +223,8 @@ Cada una está construida como interruptor. El valor por omisión es el recomend
 
 ## Registro de decisiones
 
+- P2a · Tras la revisión de #798, la lectura viva monta hasta doce láminas por página, el tamaño del ejemplo de referencia. Conserva la numeración y el ancla al cambiar de página. Los documentos sellados mantienen la selección completa. El bloque libre conserva las referencias de caracteres en los nodos de texto para que el navegador las interprete una sola vez.
+
 - P2a · Según la revisión del auditor en #799, las correcciones de gráfica van en ese PR. Las filas pequeñas se proyectan antes de validar la superficie. Sin una referencia del grupo se muestra un guion. El detalle conserva el índice original y se abre con el botón en dispositivos táctiles. Los lectores ven un estado vacío si falta una fecha válida. El agente recibe el hallazgo.
 
 - P2a · El documento acepta imágenes rasterizadas ya incrustadas y falla si queda una URL de recurso por resolver. La galería de equipo ejecuta React DOM en Node fuera del grafo de React Server Components, con ejemplos fijos y sin credenciales. El PDF y el PPTX se crean en Chromium sin red. No hay persistencia nueva ni se usa 0387.

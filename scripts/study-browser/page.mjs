@@ -224,13 +224,36 @@ for (const width of [1440,390]) test("live page · " + width, async t => {
   }
   await page.screenshot({fullPage:true,path:join(destination,engine.name()+"-reading-"+width+".png")});
   await page.getByRole("button",{name:width===390?"Biblioteca":"Library",exact:true}).click();
+  const next = read.getByRole("button",{name:width===390?"Página siguiente":"Next page"}).last();
+  const previous = read.getByRole("button",{name:width===390?"Página anterior":"Previous page"}).first();
+  const seen = [];
+  for (let start=1; start<=40; start+=12) {
+    if (start>1) await next.click();
+    const id = "s"+String(start).padStart(2,"0");
+    await read.locator("#"+id).waitFor();
+    if (start>1) await page.waitForFunction(id => location.hash === "#"+id,id);
+    assert.equal(await read.locator("[data-block]").count(),Math.min(12,41-start));
+    await page.waitForTimeout(500);
+    const overflow = await read.locator("[data-slide]").evaluateAll(slides =>
+      slides.filter(s => s.scrollWidth > s.clientWidth+1).map(s => s.querySelector("[data-component]").dataset.component));
+    assert.deepEqual(overflow,[]);
+    seen.push(...await read.locator("[data-slide]").evaluateAll(nodes=>nodes.map(n=>n.id)));
+    const suffix = start===1 ? "" : "-s"+start;
+    await page.screenshot({fullPage:true,path:join(destination,engine.name()+"-library-"+width+suffix+".png")});
+  }
+  assert.deepEqual(seen,libraryPage.slides.map(s=>s.id));
+  assert.equal(await next.isDisabled(),true);
+  await previous.click();
+  await read.locator("#s25").waitFor();
+  assert.equal(await read.locator("#s40").count(),0);
+  await page.getByRole("button",{name:width===390?"Presentar":"Present",exact:true}).click();
+  await host.locator("#s25").waitFor();
+  await host.focus();
+  await page.keyboard.press("End");
+  await host.locator("#s40").waitFor();
+  await page.getByRole("button",{name:width===390?"Leer":"Read",exact:true}).click();
   await read.locator("#s40").waitFor();
-  assert.equal(await read.locator("[data-block]").count(),40);
-  await page.waitForTimeout(500);
-  const overflow = await read.locator("[data-slide]").evaluateAll(slides =>
-    slides.filter(s => s.scrollWidth > s.clientWidth+1).map(s => s.querySelector("[data-component]").dataset.component));
-  assert.deepEqual(overflow,[]);
-  await page.screenshot({fullPage:true,path:join(destination,engine.name()+"-library-"+width+".png")});
+  assert.equal(await read.locator("[data-slide]").count(),4);
   await page.getByRole("button",{name:width===390?"Estudio":"Study",exact:true}).click();
   await page.getByRole("button",{name:width===390?"Vista de impresión":"Print preview",exact:true}).click();
   const print=page.frameLocator("iframe");
@@ -250,6 +273,17 @@ const { formGates } = requireStudio("./src/lib/study-page/gates-form.ts");
 const { gatesByGroup, findingSchema } = requireStudio("./src/lib/study-spec/gates.ts");
 const { syntheticResolvedPage } = requireStudio("./src/lib/study-spec/fixtures.ts");
 const { libraryPage } = requireStudio("./src/lib/study-page/samples.ts");
+
+test("sealed free text decodes references once without creating elements", async t => {
+  const page = await browser.newPage({offline:true,serviceWorkers:"block"});
+  t.after(()=>page.close());
+  const input = structuredClone(syntheticResolvedPage);
+  input.slides[10].blocks[0].html = "<p>R&amp;D &lt;delivery&gt; &#169; &#xA9; &#60;img&#62; &amp;lt;</p>";
+  await page.setContent(renderStudyDocument(input,{mode:"print",slides:["s11"]}));
+  const free = page.locator("[data-free]");
+  assert.equal(await free.textContent(),"R&D <delivery> © © <img> &lt;");
+  assert.equal(await free.locator("img, delivery").count(),0);
+});
 
 for (const mode of ["read","print"]) test("offline geometry · "+mode, async t=>{
   const viewport = mode === "read" ? {width:390,height:844} : {width:1920,height:1080};
