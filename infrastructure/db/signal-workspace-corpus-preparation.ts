@@ -548,14 +548,22 @@ export async function scheduleSignalWorkspaceCorpusPreparationV1(args:{database:
   const candidates=(await args.database.query<{workspace_id:string;actor_user_id:string;input_revision:string}>(`
     SELECT state.workspace_id,coalesce(last.actor_user_id,source.imported_by_user_id) actor_user_id,state.input_revision::text
     FROM signal_corpus_preparation_input_state state
-    JOIN LATERAL (SELECT imported_by_user_id FROM import_batches
+    JOIN LATERAL (SELECT imported_by_user_id,coalesce(completed_at,updated_at,created_at) AS closed_at FROM import_batches
       WHERE workspace_id=state.workspace_id AND status='completed'
-      ORDER BY created_at DESC,id DESC LIMIT 1) source ON true
+      ORDER BY closed_at DESC NULLS LAST,created_at DESC,id DESC LIMIT 1) source ON true
     LEFT JOIN LATERAL (SELECT * FROM signal_corpus_preparation_runs WHERE workspace_id=state.workspace_id
       ORDER BY created_at DESC,id DESC LIMIT 1) last ON true
     WHERE state.updated_at<=clock_timestamp()-interval '3 seconds'
+      -- Only a recent completion can bootstrap a workspace. Keep policy
+      -- expiry and revision refreshes active for previously prepared data.
+      AND (last.id IS NOT NULL OR source.closed_at BETWEEN statement_timestamp()-interval '24 hours' AND statement_timestamp())
       AND coalesce(last.actor_user_id,source.imported_by_user_id) IS NOT NULL
-      AND NOT EXISTS(SELECT 1 FROM import_batches b WHERE b.workspace_id=state.workspace_id AND b.status IN ('queued','processing','running'))
+      -- Coalesce live loads, but an abandoned import must not starve the
+      -- completed ones. Allow 45 minutes (25 for closure + 20 margin). Read only
+      -- completed batches and a late completion advances the input revision.
+      AND NOT EXISTS(SELECT 1 FROM import_batches b WHERE b.workspace_id=state.workspace_id
+        AND b.status IN ('queued','processing','running')
+        AND greatest(b.created_at,b.processing_started_at,b.updated_at)>statement_timestamp()-interval '45 minutes')
       AND NOT EXISTS(SELECT 1 FROM signal_corpus_preparation_runs active WHERE active.workspace_id=state.workspace_id AND active.status IN('queued','running'))
       AND (last.input_revision IS DISTINCT FROM state.input_revision
         OR last.policy_valid_until IS NOT NULL AND last.policy_valid_until<=clock_timestamp())
