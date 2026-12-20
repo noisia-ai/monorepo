@@ -307,6 +307,7 @@ for(const authorization of ["rotation","scoped","scoped-scale","scoped-funding",
       await query(`INSERT INTO signal_mass_labeling_study_policies(workspace_id,revision,category,lexicon_terms,
         candidate_language,interests,lexicon_provenance,created_by_user_id)
         VALUES($1,1,'Synthetic',ARRAY['violet'],'en','[]','analyst',$2)`,[access.workspace_id,access.actor_user_id]);
+      await query("UPDATE mentions SET text_clean='#fixture' WHERE workspace_id=$1 AND id=$2",[access.workspace_id,second]);
       const before=await projections(roots);
       assert.ok(before.some(row=>row.policy_revision===1));
       await query(`UPDATE mentions SET sentiment_score=CASE WHEN sentiment_score=0.5 THEN 0 ELSE 0.5 END
@@ -315,9 +316,18 @@ for(const authorization of ["rotation","scoped","scoped-scale","scoped-funding",
       await query(`UPDATE mentions SET text_clean=CASE WHEN id=$3 THEN 'violet' ELSE text_clean END
         WHERE workspace_id=$1 AND id=ANY($2::uuid[])`,[access.workspace_id,roots,second]);
       assert.deepEqual(await projections([first,third]),before.filter(row=>row.root_id!==second));
-      const changed=(await projections([second])).find(row=>row.policy_revision===1);
-      assert.equal(changed?.matched,true);
-      assert.notEqual(changed?.category_version,before.find(row=>row.root_id===second&&row.policy_revision===1)?.category_version);
+      const changed=await projections([second]);
+      const expectedDefault=(await query(`SELECT signal_mass_labeling_category_matches_v1(
+        'violet',signal_mass_labeling_default_lexicon_v1($1)) matched`,[access.workspace_id])).rows[0]!.matched;
+      assert.deepEqual(changed.map(row=>row.policy_revision),[0,1]);
+      for(const row of changed){
+        const prior=before.find(p=>p.root_id===second&&p.policy_revision===row.policy_revision);
+        assert.equal(prior?.hashtag_only,true);
+        assert.equal(row.hashtag_only,false);
+        assert.notEqual(row.segment_version,prior?.segment_version);
+        assert.notEqual(row.category_version,prior?.category_version);
+        assert.equal(row.matched,row.policy_revision===0?expectedDefault:true);
+      }
       const preMerge=await projections(roots);
       await query("UPDATE mentions SET canonical_mention_id=$3 WHERE workspace_id=$1 AND id=$2",[access.workspace_id,third,first]);
       assert.deepEqual(await projections(roots),preMerge,"merge invalidates review, leaving both text projections intact");
