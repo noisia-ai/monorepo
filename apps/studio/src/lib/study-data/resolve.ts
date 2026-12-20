@@ -8,12 +8,12 @@ import {datasetSchema,type Column,type Dataset,type Row} from "../study-spec/dat
 import {formatRef,type Format,type Locale} from "../study-spec/format";
 import type {StudyDocument} from "../study-spec/layers";
 import type {Block} from "../study-spec/page";
-import {assertClientSafe} from "../study-spec/privacy";
-import {markers,parsePointer,resolvePointer,toPointer} from "../study-spec/ref";
+import {assertClientSafe,mentionsToolOrProvider} from "../study-spec/privacy";
+import {markers,parsePointer,resolvePointer,strayDigits,toPointer} from "../study-spec/ref";
 import {resolvedPageSchema,resolvedStoriesSchema,type ResolvedBlock,type ResolvedChart,type ResolvedPage,
   type ResolvedTable,type ResolvedValue} from "../study-spec/resolved";
 import {quoteSchema} from "../study-spec/tools";
-import {datasetFor,numberGates,small,type References} from "./gates-numbers";
+import {datasetFor,freeText,numberGates,small,type References} from "./gates-numbers";
 import {privacyGates} from "./gates-privacy";
 import {quoteForRole} from "./project";
 
@@ -133,6 +133,24 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     }
     return t;
   }
+  function freeHtml(raw:string) {
+    const html=sanitizeFree(raw);
+    // Only literal markers in a single text node are references. Decoding
+    // entities first could let encoded braces impersonate a resolved value.
+    for (const node of html.split(/<[^>]*>/)) {
+      if (!node) continue;
+      let prose=node;
+      for (const m of markers(node)) prose=prose.replace(m.raw," ");
+      const visible=freeText(prose);
+      if (visible.includes("{{") || visible.includes("}}") || strayDigits(visible,document.plan.literals).length) throw Error("cifra_tecleada");
+    }
+    const resolved=text(html,true);
+    // Check both individual nodes and words split by inline formatting.
+    const joined=resolved.replace(/<\/?(?:b|i|em|strong|span|small)\b[^>]*>/g,"");
+    if (mentionsToolOrProvider(freeText(resolved)) || mentionsToolOrProvider(freeText(joined)))
+      throw Error("herramienta_o_proveedor");
+    return resolved;
+  }
   function table(ref:string,spec?:ChartSpec):ResolvedTable {
     const {data,base}=source(ref);
     const order=spec?.options?.sort;
@@ -209,7 +227,7 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     if ("chart" in b) {
       out.chart=chart(b.chart);
       charts.set(id+"/"+b.id,out.chart);
-    } else if ("html" in b) out.html=text(sanitizeFree(b.html),true);
+    } else if ("html" in b) out.html=freeHtml(b.html);
     else {
       if (b.variant) out.variant=b.variant;
       out.text=Object.fromEntries(Object.entries(b.text ?? {}).map(([k,v])=>[k,text(v)]));

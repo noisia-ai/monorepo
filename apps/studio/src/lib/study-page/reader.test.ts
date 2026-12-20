@@ -59,12 +59,12 @@ test("13 · the resolved free block contains only allowed markup",()=>{
   assert.equal(free('<p class="study-lead other">Safe<img src="https://example.invalid"></p>'),'<p class="study-lead">Safe</p>');
 });
 test("14 · visible digits require an actual reference even across markup or entities",()=>{
-  for (const text of ["42","&#52;&#x32;","<strong>4</strong>2","&#123;&#123;ref:q_000000000001.mentions}}"])
-    assert.throws(()=>free("<p>"+text+"</p>"));
+  for (const text of ["42","&#52;&#x32;","&lt;42&gt;","٤٢","<strong>4</strong>2","&#123;&#123;ref:q_000000000001.mentions}}"])
+    assert.throws(()=>free("<p>"+text+"</p>"),/cifra_tecleada|Invalid marker/);
   assert.equal(free("<h2>Valor &#169; {{ref:q_000000000001.mentions}}</h2>"),"<h2>Valor &#169; 1,200</h2>");
 });
 test("14 · providers and tool names are rejected in sanitized visible text",()=>{
-  for (const text of ["Anthropic","Anthr<b>opic</b>","Anthr&#111;pic","corpus.total"])
+  for (const text of ["Anthropic","Anthr<b>opic</b>","Anthr&#111;pic","corpus.total","corpus&period;total","corpus&lowbar;&UnderBar;total","Anthr&#x6f;pic"])
     assert.throws(()=>free("<p>"+text+"</p>"),/herramienta_o_proveedor/);
 });
 const voice=page.slides[4]!.blocks[0]!.quotes.voice![0]!;
