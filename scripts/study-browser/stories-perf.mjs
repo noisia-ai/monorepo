@@ -8,6 +8,8 @@ for (const engine of engines) test(engine + " 30 story snaps at 390", async t =>
   const browser = await (engine === "webkit" ? webkit : chromium).launch();
   try {
     const page = await gallery(t, browser);
+    await settled(page, 0);
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     const cdp = engine === "chromium" ? await page.context().newCDPSession(page) : null;
     async function memory() {
       if (cdp) await cdp.send("HeapProfiler.collectGarbage");
@@ -43,10 +45,11 @@ for (const engine of engines) test(engine + " 30 story snaps at 390", async t =>
             if (stable === 3) { clearTimeout(timer); resolve(); }
             else requestAnimationFrame(tick);
           }
-          const timer = setTimeout(() => reject(Error("snap did not settle at " + index)), 5000);
+          const timer = setTimeout(() => reject(Error(JSON.stringify({ index, keyboard, active: root.dataset.active,
+            height: node.clientHeight, top: node.scrollTop, frames: window.stats.frames.length }))), 5000);
           requestAnimationFrame(now => {
             last = now;
-            if (keyboard) window.dispatchEvent(new KeyboardEvent("keydown", { key: dy > 0 ? "PageDown" : "PageUp", cancelable: true }));
+            if (keyboard) node.dispatchEvent(new KeyboardEvent("keydown", { key: dy > 0 ? "PageDown" : "PageUp", bubbles: true, cancelable: true }));
             else node.scrollBy({ top: dy * node.clientHeight, behavior: "smooth" });
             requestAnimationFrame(tick);
           });

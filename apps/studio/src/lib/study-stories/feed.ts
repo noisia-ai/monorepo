@@ -83,10 +83,16 @@ export function useStoryFeed({ durations, initialStory, onActiveChange, sheet, h
   useLayoutEffect(() => {
     const node = scroller.current;
     if (!node || preview) return;
-    const align = () => { node.scrollTop = current.current * node.clientHeight; };
+    let height = node.clientHeight;
+    node.scrollTop = current.current * height;
     const scroll = () => select(storyIndex(node.scrollTop, node.clientHeight, count));
-    align();
-    const observer = new ResizeObserver(align);
+    // The observer delivers an initial notification even without a resize. Writing
+    // scrollTop then cancels a first smooth step on WebKit.
+    const observer = new ResizeObserver(() => {
+      if (height === node.clientHeight) return;
+      height = node.clientHeight;
+      node.scrollTop = current.current * height;
+    });
     observer.observe(node);
     node.addEventListener("scroll", scroll, { passive: true });
     return () => { observer.disconnect(); node.removeEventListener("scroll", scroll); };
