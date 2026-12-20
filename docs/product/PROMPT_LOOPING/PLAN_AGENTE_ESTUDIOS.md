@@ -192,12 +192,15 @@ Cada una está construida como interruptor. El valor por omisión es el recomend
 - [x] P2a · Primera entrega en #794. Las tres tandas de componentes ya tienen vista de lectura, presentación e impresión. Galería privada en /ui/study-page. Queda conectar la captura sellada.
 - [x] P2a · Página en #798 sobre #794. El tercer cambio comparte el mismo árbol de React entre el render sin red, el PDF y el PPTX editable. La comparación de las doce láminas se ejecuta con `STUDY_PIXEL_CHECK=1 node --test scripts/study-browser/page.mjs` con LibreOffice y Poppler disponibles.
 - [x] 20 dic. P2a · #799 integrado en c15b11f0b. Puntos 18 a 24 de la revisión de exportación reproducidos desde 12218242a y corregidos. Las regresiones están en study-page y scripts/study-browser/page.mjs.
+- [x] 20 dic. P2a · Puntos 12 a 17 de #798 reproducidos desde 32d6b2340. Se corrigieron la carga de imágenes, el aislamiento de errores, la validación de HTML, el vínculo con la evidencia, el teclado y la impresión. Ver las pruebas del lector en study-page y scripts/study-browser.
 - [ ] P1, P2a, P2b y P4 en revisión.
 - [ ] P3 fusionado; migraciones 0385 a 0392 aplicadas en UAT; perfil `estudio` en Opus publicado con `apply.sh --yes`.
 - [ ] Primera corrida real en UAT con recibo.
 - [ ] P5 y aceptación del fundador.
 
 ## Sorpresas y descubrimientos
+
+- P2a · Los logos de marca ya se descargaban y aprobaban en el servidor, pero la composición sólo buscaba identificadores del borrador. Faltaban los del tema. Además, el lector sellado no acepta el SVG guardado.
 
 - P2a · El recorrido del PPTX convertía descripciones ocultas con clip-path en texto editable. El recorte del dominio de un correo también dejaba expuesto el nombre local. Se comprueban el XML de la lámina y la etiqueta original antes de pintar.
 
@@ -226,6 +229,8 @@ Cada una está construida como interruptor. El valor por omisión es el recomend
 
 ## Registro de decisiones
 
+- P2a · El punto 12 de #798 requiere una cabecera de respuesta. Se limita el cambio compartido en next.config.mjs al lector y la galería. El filtro y la CSP comparten el origen https://assets.noisia.ai. Los SVG aprobados se convierten a PNG sin red. No se añaden paquetes.
+
 - P2a · Dos navegadores por proceso, con 15 segundos para iniciar y 60 para renderizar. La galería en producción conserva lectura y presentación. Su vista de impresión requiere `NOISIA_STUDY_GALLERY_RENDER=1` sólo en instalaciones que incluyan las fuentes y tsx. El trabajador limita la memoria y conserva los fallos por variante durante 15 segundos.
 
 - P2a · Tras la revisión de #798, la lectura viva monta hasta doce láminas por página, el tamaño del ejemplo de referencia. Conserva la numeración y el ancla al cambiar de página. Los documentos sellados mantienen la selección completa. El bloque libre conserva las referencias de caracteres en los nodos de texto para que el navegador las interprete una sola vez.
@@ -253,6 +258,8 @@ Cada una está construida como interruptor. El valor por omisión es el recomend
 - 20 dic. Fundador: el agente no se detiene a pedir aprobación (decisión 5 → `automatico`); fotos con la API de OpenAI de Pitch Kit (decisión 8); el clip de video viejo se esconde, no se borra. Decisión 6 queda en su valor por omisión (sólo el equipo edita).
 
 ## Resultado y retrospectiva
+
+- P2a · La revisión de #798 reprodujo trece fallos en Node, cuatro en Chromium y uno en la cabecera HTTP. Pasaron las regresiones locales, incluida la conservación de la segunda columna cuando falla la primera. La mayor diferencia visual entre PDF y PPTX en las doce láminas sintéticas fue 0,892 %.
 
 P2a · En la revisión de exportación, Chromium y WebKit recuperaron la gráfica al reintentar la carga. El PPTX omitió las descripciones visualmente ocultas y conservó el subtítulo visible. El máximo frente al PDF siguió en 0,892 % por lámina.
 
