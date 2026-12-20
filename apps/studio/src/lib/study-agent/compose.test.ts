@@ -201,10 +201,10 @@ test("managed units reuse one session, attach one image, pause and resume exactl
 });
 
 test("the writing switch bypasses the legacy author for new studies only", async () => {
-  const { useComposer } = await import("./units");
+  const { shouldCompose } = await import("./units");
   let writes = 0;
   async function select(existing: boolean) {
-    if (await useComposer(async () => existing)) return "queued";
+    if (await shouldCompose(async () => existing)) return "queued";
     writes++;
     return "legacy";
   }

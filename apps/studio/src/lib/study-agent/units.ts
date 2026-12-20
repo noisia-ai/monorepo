@@ -338,6 +338,6 @@ export async function schedule(db: Pool, ctx: StudyDataContext, start: Start) {
 }
 
 // The legacy selector itself can start authoring. Decide before invoking it.
-export async function useComposer(legacy: () => Promise<boolean>) {
+export async function shouldCompose(legacy: () => Promise<boolean>) {
   return composerEnabled() && !(await legacy());
 }

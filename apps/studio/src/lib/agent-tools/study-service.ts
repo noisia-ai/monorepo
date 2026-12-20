@@ -1,5 +1,5 @@
 import {ledger} from "@noisia/db/study-book/composition-units";
-import {useComposer,context,schedule} from "../study-agent/units";
+import {shouldCompose,context,schedule} from "../study-agent/units";
 import type {Actor} from "./contract";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -300,7 +300,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
   const study = m.study;
   check(study, "sin_datos");
   if (call.op === "componer") {
-    if(await useComposer(()=>ledger(pool,{...s,study}).legacy())){
+    if(await shouldCompose(()=>ledger(pool,{...s,study}).legacy())){
       check(ctx.actor && !ctx.resumeWriting && call.seccion===undefined,"requiere_envio");
       if(call.accion==="cotizar")return answer("cotizado",t("Ready to compose.","Listo para componer."));
       await schedule(pool,context(pool,{...s,study},ctx.actor,language),{request:"start"});
