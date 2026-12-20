@@ -5636,6 +5636,10 @@
   },
   "StudyStance": {"label": "Cómo se habla del tema", "kind": {"consumption": "Se consume: es algo que la gente compra, usa o elige", "position": "Se toma postura: es un asunto que la gente apoya o rechaza"}, "note": {"unset": "Nadie lo ha fijado: se lee como algo que se consume.", "agent": "Lo propuso el agente al leer el brief.", "human": "Lo fijó una persona."}, "help": "Los estudios lo usarán para preguntar por impulsos y frenos; lo que ya se contó no cambia. Se guarda al elegir.", "error": "No se pudo guardar. Inténtalo de nuevo."},
   "StudyPages": {
+    "ready": "Listo para redactar",
+    "reviewPlan": "Tu plan está listo para revisar",
+    "review": "Revisar plan",
+    "registry": "Informes estratégicos",
     "team": "Sólo equipo", "classification": "Clasificación actual de la marca",
     "noDrafts": "Sin borradores",
     "back": "Volver a estudios",
@@ -5651,6 +5655,10 @@
     "priorityHint": "La prioridad sobre 100 combina el peso, qué tan propio es el motivo de la marca y cuánto se puede cambiar. Ajusta la selección en la tabla.",
     "selectPriority": "Seleccionar motivos sugeridos",
     "plan": {
+      "additions": "Motivos nuevos · {names}",
+      "similarity": "Similitud",
+      "similarityHint": "Palabras en común en las definiciones guardadas. Guarda los cambios para actualizar la comparación.",
+      "compare": "Comparar con",
       "proposed": "Propuesto · {name}",
       "method": "Método",
       "classic": "Automático",
@@ -6962,6 +6970,7 @@
     "configuration": "No se puede redactar. Revisa la configuración de la receta.",
     "changed": "La revisión cambió. Abre el estudio de nuevo para ver la versión vigente.",
     "invalid": "El borrador no cumplió los requisitos del estudio. No se publicó nada.",
+    "filesAfterPublication": "Al publicar esta edición podrás descargar el PDF y el PPTX editable.",
     "editionLanguage": "Idioma de la edición",
     "retryWriting": "Reintentar",
     "rejection": {

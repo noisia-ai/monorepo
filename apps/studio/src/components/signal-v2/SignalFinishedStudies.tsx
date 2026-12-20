@@ -16,7 +16,7 @@ type Motive = { motive_key: string; wording: { original?: Wording; en: Wording; 
   mentions_with_trigger_signal: number; mentions_with_barrier_signal: number;
   verbatims: Array<{ quote: string; url: string; platform: string | null; published_at: string | null }> };
 type ReaderMotive = Omit<Motive, "mentions" | "mentions_with_trigger_signal" | "mentions_with_barrier_signal"> & { lean: "trigger" | "barrier" | null };
-type Study = { period?: {start_at:string;end_at:string}; id: string; name: string; status: string; completed_at: string | null; output?: { motives: (Motive | ReaderMotive)[] } | null };
+type Study = { step?:string; edition?:"published"|"ready";period?: {start_at:string;end_at:string}; id: string; name: string; status: string; completed_at: string | null; output?: { motives: (Motive | ReaderMotive)[] } | null };
 
 /** The studies a reader of the deliverables can open: the finished ones, in the order they came (newest first). */
 export function signalFinishedStudiesV1<T extends { status: string }>(studies: readonly T[]): T[] {
@@ -53,17 +53,23 @@ export function SignalFinishedStudies({ workspaceId, base, startLabel, team=fals
   useEffect(() => {
     const controller = new AbortController();
     if(readerId)return;
-    void fetch(endpoint, { cache: "no-store", signal: controller.signal }).then(async response => {
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    const refresh=()=>void fetch(endpoint, { cache: "no-store", signal: controller.signal }).then(async response => {
       // Without the listening feature there are no studies to list, and that is not a failure.
       if (controller.signal.aborted) return;
       if (!response.ok) { setFailed(response.status !== 404); setStudies([]); return; }
       const result = await response.json() as { studies: Study[] };
       if (!controller.signal.aborted) {
         setStudies(signalFinishedStudiesV1(result.studies));
-        if(team)setDrafts(result.studies.filter(row=>row.status!=="completed"));
+        if(team){
+          setDrafts(result.studies.filter(row=>row.status!=="completed"));
+          if(result.studies.some(row=>row.status==="queued" || (row.status==="running" && row.step!=="plan_ready")))
+            timer=setTimeout(refresh,10000);
+        }
       }
     }).catch(() => { if (!controller.signal.aborted) { setFailed(true); setStudies([]); } });
-    return () => controller.abort();
+    refresh();
+    return () => {clearTimeout(timer);controller.abort();};
   }, [endpoint,readerId,team]);
   useEffect(() => {
     if (!open) return;
@@ -117,13 +123,16 @@ export function SignalFinishedStudies({ workspaceId, base, startLabel, team=fals
   return <UiIndex header={null}
     panel={selected ? <UiPanel parentTitle={t("title")} key={selected.id} title={selected.name} onBack={() => setOpen(null)}>{content}</UiPanel> : null}>
     <UiSheet label={t("title")}>
+      {team && base && drafts.some(row=>row.status==="running" && row.step==="plan_ready") &&
+        <UiNotice>{words("reviewPlan")} <UiLinkButton href={base+"/runs"}>{words("review")}</UiLinkButton></UiNotice>}
       <UiSection>
         {studies === null ? <UiList loading items={[]} label={t("loading")} />
           : failed ? <UiNotice tone="error">{t("unavailable")}</UiNotice>
           : !studies.length ? <UiEmpty>{team && startLabel ? t("emptyTeam", { action: startLabel }) : t("empty")}</UiEmpty>
           : <><span className="ui-secondary">{t("help")}</span><UiList preview label={t("title")} items={studies.map(study => ({
             id: study.id, title: studyCard(study).name,
-            ...(base?{href:base+"/"+encodeURIComponent(study.id),trailing:<UiTag tone="positive">{words("published")}</UiTag>}:{}),
+            ...(base?{href:base+"/"+encodeURIComponent(study.id),trailing:team && study.edition?
+              <UiTag tone={study.edition==="published"?"positive":undefined}>{words(study.edition)}</UiTag>:undefined}:{}),
             description: describe(study),
             expanded: open === study.id, onToggle: () => setOpen(study.id)
           }))} /></>}
@@ -131,7 +140,7 @@ export function SignalFinishedStudies({ workspaceId, base, startLabel, team=fals
       {team&&base?<UiSection title={words("drafts")} actions={<UiLinkButton href={base+"/runs"}>{words("runs")}</UiLinkButton>}>
         {drafts.length===0?words("noDrafts"):
         <UiList label={words("drafts")} items={drafts.map(study=>({id:study.id,title:studyCard(study).name,
-          description:describe(study),href:base+"/runs",trailing:<UiTag>{words("draft")}</UiTag>}))}/>}
+          description:describe(study),href:base+"/runs",trailing:<UiTag>{words(study.status==="running" && study.step==="plan_ready"?"reviewPlan":"draft")}</UiTag>}))}/>}
       </UiSection>:null}
     </UiSheet>
   </UiIndex>;

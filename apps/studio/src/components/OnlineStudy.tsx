@@ -14,7 +14,7 @@ import {UiButton,UiLinkButton} from "./ui/UiButton";
 import {UiSkeleton} from "./ui/UiEmpty";
 import {UiPresentation,UiStudyVideo} from "./ui/UiPresentation";
 
-export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:AskStudy;act:(cmd:StudyCommand)=>Promise<StudyView>}){
+export function OnlineStudy({team,act,ask,release,ready,initialStudy}:{initialStudy?:string;ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:AskStudy;act:(cmd:StudyCommand)=>Promise<StudyView>}){
   const t=useTranslations("StudyExample");
   const [finished,notify]=useState(false);
   useEffect(()=>{
@@ -71,7 +71,7 @@ export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boo
       go(0);
       const token=window.location.hash.slice(1);
       if(!team && !token){setView(null);return;}
-      void act(team?{op:"read"}:{op:"read",token}).catch(()=>null).then(result=>{
+      void act(!team?{op:"read",token}:initialStudy?{op:"select",study:initialStudy}:{op:"read"}).catch(()=>null).then(result=>{
         if(seq===current)setView(result);
       });
     }
@@ -87,7 +87,7 @@ export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boo
       window.removeEventListener("pagehide",hide);
       window.removeEventListener("pageshow",restore);
     };
-  },[team,act]);
+  },[team,act,initialStudy]);
 
   const preview=view?.kind==="preview"?view:null;
   // Saving from the end of the long form otherwise leaves the new cover
@@ -163,6 +163,8 @@ export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boo
         {view.problem?t("rejection."+view.problem):t(view.reason)}
         {view.retry && <UiButton disabled={busy} onClick={()=>void submit({op:"select",study:view.retry!})}>{t("retryWriting")}</UiButton>}
       </UiNotice>}
+      {team && (view?.kind==="offer" || view?.kind==="preview" || view?.kind==="catalog") &&
+        <UiNotice>{t("filesAfterPublication")}</UiNotice>}
       {team && view?.kind==="offer" && <UiSheet><UiSection title={t("writing")}>
         <UiStack>
           {view.problem && <UiNotice tone="warning">{t("rejection."+view.problem)}</UiNotice>}

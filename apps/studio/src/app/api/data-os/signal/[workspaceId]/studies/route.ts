@@ -1,3 +1,5 @@
+import { availableStudies } from "@noisia/db/study-revisions";
+import { canApproveAnalysis } from "@/lib/auth/roles";
 import { featureEnabled } from "@/lib/business-features";
 import { studyBookEstimate, SIGNAL_STUDY_AGENT_TEMPLATE_V1 as recipe } from "@noisia/query-engine";
 import { brandBriefRevisionForStudyV1, linkStudyToBrandEngagementV1, loadBrandEngagementV1, readSignalStudiesV1, requestSignalStudyV1 } from "@noisia/db";
@@ -17,6 +19,7 @@ async function access(context: Context) {
   if ("response" in loaded) return { response: loaded.response } as const;
   return {
     access: { database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id },
+    editor: canApproveAnalysis(loaded.session.appUser.primaryRole),
     team: readsWholeListeningSetup(loaded.session.appUser),
     organization: loaded.workspace.organizationId,
     brandId: loaded.workspace.subject.type === "brand" ? loaded.workspace.subject.id : null
@@ -37,7 +40,12 @@ export async function GET(_request: Request, context: Context) {
       try { book_quote = studyBookEstimate(recipe,process.env); } catch { /* Keep existing studies readable. */ }
     }
     const visible=teamStudies(result);
-    return topicResponse({ ...visible, guidedEnabled, book_available: !!book_quote,
+    const {access,brandId,organization}=resolved;
+    const editions=new Map(brandId && resolved.editor && result.last_completed ?
+      (await availableStudies(pool,{workspace:access.workspace_id,brand:brandId,organization,actor:access.actor_user_id,team:true}))
+        .map(entry=>[entry.id,entry.published?"published":"ready"] as const):[]);
+    const studies=visible.studies.map(row=>({...row,edition:editions.get(row.id)}));
+    return topicResponse({ ...visible, studies, guidedEnabled, book_available: !!book_quote,
       latest:visible.studies.find(study => study.status === "queued" || (study.status === "running" && study.step!=="plan_ready")) ?? null });
   }
   catch (error) { return topicError(error, "studies_unavailable"); }

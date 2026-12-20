@@ -186,6 +186,7 @@ export async function session(browser, origin, width, role, run, output) {
     else assert.equal(page.url(), new URL(path, origin).href); // fragment-only navigation
     await ready(new URL(path, origin).pathname, title === "404" ? "404 · Page not found" : title, label);
     deniedDocument=undefined;
+    return response;
   };
   return { context, role, page, openSource, main, button, press, snap, visit, ready, errors, verify, denied, pendingRequests };
 }
@@ -517,13 +518,21 @@ export async function online(team, clients, base, run, db, scope, study) {
   const path = base + "/studies/online",
     title = "Online study";
   const { main, visit, button, press, page, ready } = team;
-  await visit(path, title, "07-start");
+  await visit(path+"?study="+study.id, title, "07-start");
+  await main.getByText(/PDF and editable PPTX files become available/).waitFor();
   const edition=await publish(team,db,scope,study);
   const {cover}=edition;
   const replays=[];
   for(const client of clients)client.denied.push(...edition.denied);
   await main.getByText(cover, { exact: true }).waitFor();
   await ready(path, title, "07-published");
+  const checkStatus=async(label,name)=>{
+    await visit(base+"/studies","Studies",name);
+    const row=main.locator('a[href$="/studies/'+study.id+'"]');
+    await row.waitFor();
+    assert.ok((await row.innerText()).includes(label));
+  };
+  await checkStatus("Published","07-published-list");
   await refreshAfterPublication(team,db,scope,base,run);
   await visit(path,title,"07-refreshed");
   await main.getByText(cover,{exact:true}).waitFor();
@@ -580,6 +589,7 @@ export async function online(team, clients, base, run, db, scope, study) {
   const removed=await db.query(`SELECT pdf IS NULL AND pptx IS NULL AS cleared,pdf_sha256 AS digest,pptx_sha256 AS pptx FROM study_example_publications
     WHERE workspace_id=$1 AND withdrawn_at IS NOT NULL AND pptx_sha256 IS NOT NULL AND pdf_sha256=$2`,[scope.workspace,edition.digest]);
   assert.deepEqual(removed.rows,[{cleared:true,digest:edition.digest,pptx:edition.pptx}]);
+  await checkStatus("Ready to write","07-withdrawn-list");
   for(const replay of replays)await replay();
   for (const client of clients) {
     await client.page.reload({ waitUntil: "domcontentloaded" });

@@ -52,7 +52,7 @@ export async function publish(team,db,scope,study){
   assert.ok(facts.chapters.every(ch=>ch.layer!=="unclear"));
   assert.ok(measure({...draft.source,layerPosts:[]},"en-US").chapters.every(ch=>ch.layer==="unclear"));
   const before=study.spent_micro_usd;
-  await press(button("Journey"));
+  // The study link lands directly on this offer, even with other finished studies.
   await button("Continue").waitFor();
   assert.equal((await readStudyDraft(db,s,study.id)).job,undefined);
   const language=main.getByLabel("Edition language");
@@ -116,6 +116,7 @@ export async function publish(team,db,scope,study){
   assert.equal(first.job.language,"en-US");
   assert.equal(await reserveWriting(db,s,{study:study.id,language:"en-US",cut:draft.source.cut,
     estimate:1,pricing:{model:"claude-opus-5-5",cap:10}}),null);
+  await main.getByText(/PDF and editable PPTX files become available/).waitFor();
   await snap("07-preview");
   await press(button("Edit text and color"));
   await main.getByLabel("Cover question").fill(cover);
