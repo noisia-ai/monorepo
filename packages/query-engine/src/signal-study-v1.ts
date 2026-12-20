@@ -766,11 +766,11 @@ export function studyDominantDirection(counts: { trigger: number; barrier: numbe
 export function studyHasBothDirections(balance: { trigger: number; barrier: number }, min: number,
   motives: ReadonlyArray<{ dominant_direction?: "up" | "down" | "mixed" }>) {
   if (balance.trigger < min || balance.barrier < min) return false;
-  // A failed measurement cannot be repaired by duplicating a reason, changing
-  // a count, or overriding a person's decision to discard it.
-  if (motives.filter(m => m.dominant_direction === "up").length < 2 ||
-      motives.filter(m => m.dominant_direction === "down").length < 2) throw new Error("study_direction_motives_insufficient");
-  return true;
+  // Fewer than two dominant motives on a side means the study does not claim
+  // `both_directions`; it is not a failure. The study still completes and the
+  // agent reads the motives as they were measured (founder rule: no gate stops a study).
+  return motives.filter(m => m.dominant_direction === "up").length >= 2 &&
+    motives.filter(m => m.dominant_direction === "down").length >= 2;
 }
 export type SignalStudyMotiveSupportV1 = { threshold: number; kept: string[];
   merged: Array<{ motive_key: string; into: string; overlap: number; mentions: number }>; too_small: Array<{ motive_key: string; mentions: number }> };

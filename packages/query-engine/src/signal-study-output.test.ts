@@ -27,7 +27,7 @@ test("dominance includes tension, and a sufficient base requires two genuinely m
   const base = { trigger: min_per_side, barrier: min_per_side };
   assert.equal(studyHasBothDirections(base, min_per_side, motives), true);
   assert.equal(studyHasBothDirections({ ...base, trigger: min_per_side - 1 }, min_per_side, []), false);
-  assert.throws(() => studyHasBothDirections(base, min_per_side, motives.slice(1)), /study_direction_motives_insufficient/);
+  assert.equal(studyHasBothDirections(base, min_per_side, motives.slice(1)), false);
 });
 
 test("JEV distinguishes the named target in the capped axes pass while old target answers stay separate", () => {
