@@ -1,10 +1,9 @@
 "use client";
 
-import { syntheticResolvedStories } from "../../lib/study-spec/fixtures";
-import { UiStoryScenes, UiStoryPlayer } from "./index";
-
 import { SignalSourceIcon } from "./SignalSourceIcon";
 import { UiMention } from "./UiMention";
+import { syntheticResolvedStories } from "../../lib/study-spec/fixtures";
+import { UiStoryScenes, UiStoryPlayer } from "./index";
 import { UiQuestionPicker, UiShareBar, UiSeriesKey } from "./UiQuestion";
 import { UiDashboardGrid } from "./UiMetric";
 import { UiNavigation, UiTopbar } from "./UiNavigation";

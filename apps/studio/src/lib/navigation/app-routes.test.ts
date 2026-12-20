@@ -27,6 +27,7 @@ const GLOBAL_PAGES: Record<string, "requireAppUser" | "requireTeamUser"> = {
   "/settings/noisia/usage": "requireTeamUser",
   "/ui": "requireTeamUser",
   "/ui/study": "requireTeamUser",
+  "/ui/study-stories/[[...n]]": "requireTeamUser",
   "/team": "requireTeamUser"
 };
 
