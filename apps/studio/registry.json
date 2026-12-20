@@ -361,7 +361,8 @@
       "description": "Escenas y reproductor para celular",
       "dependencies": [],
       "registryDependencies": [
-        "foundation"
+        "foundation",
+        "study"
       ],
       "files": [
         {
@@ -372,6 +373,11 @@
         {
           "path": "src/components/ui/UiStoryPlayer.tsx",
           "target": "src/components/ui/UiStoryPlayer.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiStoryChart.tsx",
+          "target": "src/components/ui/UiStoryChart.tsx",
           "type": "registry:file"
         }
       ]

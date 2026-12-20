@@ -5,6 +5,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { chromium } from "playwright";
 import en from "../../../messages/en-US.json";
 import es from "../../../messages/es-MX.json";
+import { UiStoryChart, posterSource } from "../../components/ui/UiStoryChart";
 import { UiStoryScenes } from "../../components/ui/UiStoryScenes";
 import type { Locale } from "../study-spec/format";
 import type { Finding } from "../study-spec/gates";
@@ -25,10 +26,10 @@ function sheet() {
 }
 
 export function storyDocument(scene: ResolvedScene, language: Locale, css = sheet()) {
-  if (scene.type === "chart") throw Error("story_chart_unavailable");
+  if (scene.type === "chart" && !posterSource(scene.poster)) throw Error("missing_story_poster");
   const { StudyStories, UiSystem } = language === "es-MX" ? es : en;
   const provider = { locale: language, timeZone: "UTC", messages: { StudyStories, UiSystem: { panel: UiSystem.panel } },
-    children: createElement(UiStoryScenes, { scene, active: false }) };
+    children: scene.type === "chart" ? createElement(UiStoryChart, { scene, active: false }) : createElement(UiStoryScenes, { scene, active: false }) };
   const markup = renderToStaticMarkup(createElement(NextIntlClientProvider, provider));
   return `<!doctype html><html lang="${language}"><head><meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">

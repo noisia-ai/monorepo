@@ -177,7 +177,11 @@
     "pause": "Pausar",
     "here": "Estás aquí",
     "previous": "Escena anterior",
-    "next": "Siguiente escena"
+    "next": "Siguiente escena",
+    "mentions": "Menciones",
+    "loading": "Buscando menciones…",
+    "error": "No se pudieron abrir las menciones.",
+    "empty": "No hay menciones disponibles."
   },
   "ConnectorStatus": {
     "planReady": "Plan de fuentes preparado.",
@@ -7258,6 +7262,11 @@
         "name": "Reproductor de historias",
         "use": "Vista de cliente compartida, con evidencia por historia.",
         "open": "Abrir las historias"
+      },
+      "storyChart": {
+        "name": "Gráfica en historia",
+        "use": "Vista previa de cliente con movimiento reducido mientras llega la imagen.",
+        "long": "La facilidad al elegir distingue a la marca de las demás opciones en la conversación."
       }
     },
     "demo": {

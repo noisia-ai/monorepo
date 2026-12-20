@@ -7,8 +7,8 @@ const engines = process.env.STUDIO_BROWSER ? [process.env.STUDIO_BROWSER] : ["ch
 for (const engine of engines) test(engine + " 30 story snaps at 390", async t => {
   const browser = await (engine === "webkit" ? webkit : chromium).launch();
   try {
-    const page = await gallery(t, browser);
-    await settled(page, 0);
+    const page = await gallery(t, browser, 390, false, "5");
+    await settled(page, 4);
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
     const cdp = engine === "chromium" ? await page.context().newCDPSession(page) : null;
     async function memory() {
@@ -25,7 +25,10 @@ for (const engine of engines) test(engine + " 30 story snaps at 390", async t =>
         const active = Number(root.dataset.active);
         const live = Array.from(root.querySelectorAll("[_echarts_instance_]")).filter(n => n.getAttribute("_echarts_instance_"));
         const slots = [...root.querySelectorAll("article[data-slot]")];
-        const visible = slots[active].querySelectorAll('[data-story-canvas="chart"]:not([aria-hidden=true])').length;
+        const visible = slots[active].querySelectorAll('[data-story-plot] [data-study-chart]').length;
+        for (const poster of root.querySelectorAll('article[aria-hidden=true] [data-story-plot]')) {
+          if (!poster.querySelector('img[src^="data:image/svg+xml"]')) window.stats.violations.push("missing poster");
+        }
         window.stats.maxLive = Math.max(window.stats.maxLive, live.length);
         if (live.length > visible || live.some(n => !slots[active].contains(n))) window.stats.violations.push("instance outside active scene");
         if (slots.some((slot, i) => Math.abs(i - active) > 1 && slot.childElementCount)) window.stats.violations.push("distant stage at " + active);
@@ -56,23 +59,34 @@ for (const engine of engines) test(engine + " 30 story snaps at 390", async t =>
         });
       };
     });
+    // Exercise both non-bar renderers through deep linking and the index before
+    // measuring retention. Otherwise lazy compilation only hits the final heap.
+    await page.locator('[data-study-chart="heatmap"] svg text').first().waitFor();
+    await page.locator(".ui-story-bar button").click();
+    await page.getByRole("dialog").getByRole("button", { name: /^4\./ }).click();
+    await settled(page, 3);
+    await page.locator('[data-study-chart="line"] svg text').first().waitFor();
+    const drawn = new Set();
     let count = 0, baseline, final;
-    // No loop. The index resets between walks are outside the 30 measured one-story snaps.
+    // Start every walk via the same index so the initial and final measurements include it.
     for (const [down, up] of [[7, 3], [7, 3], [6, 4]]) {
-      if (count) {
-        await page.locator(".ui-story-bar button").click();
-        await page.getByRole("dialog").getByRole("button", { name: /^1\./ }).click();
-        await settled(page, 0);
-      }
+      await page.locator(".ui-story-bar button").click();
+      await page.getByRole("dialog").getByRole("button", { name: /^1\./ }).click();
+      await settled(page, 0);
       let active = 0;
       for (let i = 0; i < down + up; i++) {
         const dy = i < down ? 1 : -1;
         active += dy;
         await page.evaluate(args => window.snap(...args), [active, dy, count % 2 === 0]);
         count++;
+        if (active >= 1 && active <= 4) {
+          const chart = page.locator('article[aria-hidden=false] [data-study-chart]');
+          await chart.locator('[_echarts_instance_] svg text').first().waitFor();
+          drawn.add(await chart.getAttribute("data-study-chart"));
+        }
         if (count === 2 || count === 30) {
           assert.equal(active, 2);
-          await page.waitForTimeout(300);
+          await page.waitForTimeout(1200);
           if (count === 2) baseline = await memory(); else final = await memory();
         }
       }
@@ -83,6 +97,8 @@ for (const engine of engines) test(engine + " 30 story snaps at 390", async t =>
     console.log(JSON.stringify({ engine, count, frames: frames.length, slow, maximum, maxLive, baseline, final }));
     assert.equal(count, 30);
     assert.deepEqual(violations, []);
+    assert.equal(maxLive, 1);
+    assert.deepEqual([...drawn].sort(), ["bar", "diverging", "heatmap", "line"]);
     assert.ok(frames.length >= 90 && maximum <= 100 && slow <= frames.length * 0.1);
     assert.ok(Math.abs(final.nodes / baseline.nodes - 1) <= 0.1);
     if (cdp) assert.ok(final.heap <= baseline.heap * 1.15);

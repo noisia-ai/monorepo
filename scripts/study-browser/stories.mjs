@@ -14,11 +14,17 @@ const origin = "https://studio.example.test";
 const path = "/ui/study-stories";
 const engine = process.env.STUDIO_BROWSER === "webkit" ? "webkit" : "chromium";
 const require = createRequire(import.meta.url);
+process.env.TSX_TSCONFIG_PATH = join(studio, "tsconfig.json");
 require("tsx/cjs");
 globalThis.React = local("react");
 const { syntheticResolvedStories } = local("./src/lib/study-spec/fixtures.ts");
 const { measureScene } = local("./src/lib/study-stories/measure.ts");
 const { renderStoryScenes } = local("./src/lib/study-stories/render.ts");
+
+const { chartPoster } = local("./src/lib/study-page/poster.ts");
+const posters = Object.fromEntries(syntheticResolvedStories.stories.flatMap(s => s.scenes)
+  .filter(s => s.type === "chart").map(s => [s.spec.type, chartPoster(s.spec,
+    { surface: "story", width: 912, height: 853, locale: "es-MX" })]));
 
 async function compile() {
   await mkdir(output, { recursive: true });
@@ -27,6 +33,11 @@ async function compile() {
     tsconfig: join(studio, "tsconfig.json"),
     define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
     plugins: [{ name: "offline-stories", setup(builder) {
+      // The real server renderer above builds the fixed SVGs outside the browser bundle.
+      builder.onResolve({ filter: /^@\/lib\/study-page\/poster$/ }, ({ path }) => ({ path, namespace: "posters" }));
+      builder.onLoad({ filter: /.*/, namespace: "posters" }, () => ({
+        contents: "const svgs=" + JSON.stringify(posters) + ";export function chartPoster(chart){return svgs[chart.type]}",
+      }));
       builder.onResolve({ filter: /^@\/lib\/(auth\/guards|data\/app-brand|business-features)$/ }, ({ path }) => ({ path, namespace: "fixture" }));
       builder.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({
         contents: path.endsWith("business-features") ? 'export function featureEnabled(){throw Error("unexpected feature")}' :
@@ -96,9 +107,52 @@ export async function settled(page, index) {
   }, index);
 }
 
+async function inspectChart(page, width, shot) {
+  const plot = page.locator("[data-plot]");
+  await plot.locator("svg text").first().waitFor();
+  await page.waitForTimeout(1100);
+  const box = await plot.boundingBox();
+  const gap = box.width * 30 / 1080 * 1.8;
+  const hit = async row => {
+    const x = box.x + box.width / 4;
+    const y = box.y + gap + (row + .5) * (box.height - 2 * gap) / 7;
+    if (width === 390) await page.touchscreen.tap(x, y);
+    else await page.mouse.move(x, y);
+  };
+  const tip = page.locator(".ui-chart-tip").first();
+  await hit(0);
+  await tip.filter({ hasText: /300.*Menciones del motivo/ }).waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  if (shot) await shot("tooltip");
+  const action = tip.getByRole("button", { name: "Ver menciones" });
+  if (width === 390) await action.tap(); else await action.click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText(/pedido ficticio/).waitFor();
+  assert.equal(await page.locator(".ui-story-player").getAttribute("data-paused"), "true");
+  const meter = page.getByRole("progressbar", { includeHidden: true });
+  const value = await meter.getAttribute("aria-valuenow");
+  await page.waitForTimeout(450);
+  assert.equal(await meter.getAttribute("aria-valuenow"), value);
+  if (shot) await shot("mentions");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await page.evaluate(() => document.activeElement?.blur());
+  if (!shot) {
+    // Re-enter with no tooltip covering the second bar.
+    await page.keyboard.press("j");
+    await settled(page, 2);
+    await page.keyboard.press("k");
+    await settled(page, 1);
+    await plot.locator("svg text").first().waitFor();
+    await hit(1);
+    await tip.filter({ hasText: /240.*Menciones del motivo/ }).waitFor();
+    assert.equal(await tip.locator("button").count(), 0);
+  }
+}
+
 async function checkRender() {
   const data = structuredClone(syntheticResolvedStories);
-  for (const story of data.stories) story.scenes = story.scenes.filter(s => s.type !== "chart");
+  for (const s of data.stories.flatMap(story => story.scenes)) if (s.type === "chart") s.poster = posters[s.spec.type];
   const results = await renderStoryScenes(data, { language: "es-MX" });
   assert.equal(results.length, data.stories.flatMap(s => s.scenes).length);
   for (const { scene, image, findings } of results) {
@@ -112,6 +166,7 @@ async function checkRender() {
     if ("note" in s) s.note = words(140);
     if (s.type === "quote" || s.type === "post") { s.text = s.translation = words(260); s.meta = words(60); }
     if (s.type === "cover") { s.title = words(90); s.subtitle = words(110); }
+    if (s.type === "chart") s.focus = words(90);
     if (s.type === "hook") s.text = words(90);
     if (s.type === "tension") s.want = s.but = words(90);
     if (s.type === "stat") { s.label = words(110); s.context = words(140); }
@@ -157,6 +212,7 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
       await settled(page, 1);
       await page.waitForTimeout(350);
       assert.equal(await player.getAttribute("data-active"), "1");
+      await inspectChart(page, width, shot);
       await page.keyboard.press("j");
       await settled(page, 2);
       await page.goBack();
@@ -192,6 +248,7 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
       assert.equal(await still.locator("[aria-hidden=false] [data-story-canvas]").evaluate(e => e.getAnimations({subtree:true}).length), 0);
       await still.keyboard.press("k");
       await settled(still, 1);
+      await inspectChart(still, width);
       await still.getByRole("button", { name: "Evidencia" }).click();
       await still.getByRole("dialog").locator("blockquote").waitFor();
       assert.equal(await still.locator("blockquote a").count(), 0);
@@ -199,14 +256,19 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
       await still.getByRole("dialog").waitFor({state:"hidden"});
       if (width === 390) {
         const seen = new Set();
-        for (const story of [0, 1, 2, 3, 6, 7]) {
+        for (const story of [0, 1, 2, 3, 4, 5, 6, 7]) {
           await still.goto(origin + path + "/" + (story + 1));
           await settled(still, story);
           const count = await still.locator(".ui-story-meter").count();
           for (let i = 0; i < count; i++) {
-            if (i) await still.touchscreen.tap(300, 370);
+            if (i) await still.touchscreen.tap(300, 150);
             await still.waitForSelector('[data-scene="' + i + '"]');
             const kind = await still.locator("[aria-hidden=false] [data-story-canvas]").getAttribute("data-story-canvas");
+            if (kind === "chart") {
+              await still.locator("[data-plot] svg text").first().waitFor();
+              await still.locator("article[aria-hidden=false] [data-story-plot] img").waitFor({state:"detached"});
+              await still.screenshot({ path: join(output, `stories-${engine}-390-chart-${story}.png`) });
+            }
             const issues = await still.evaluate(measureScene);
             assert.deepEqual(issues, [], kind + " " + issues);
             await still.evaluate(() => Promise.all(Array.from(document.images, image => image.decode())));
@@ -214,7 +276,7 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
             seen.add(kind);
           }
         }
-        assert.equal(seen.size, 13);
+        assert.equal(seen.size, 14);
       }
       const guest = await gallery(t, browser, width, true, "1?client");
       await guest.getByText("404").waitFor();

@@ -7,7 +7,8 @@ export function measureScene() {
   const issues = new Set<string>();
   const elements = [safe, ...safe.querySelectorAll<HTMLElement>("*:not(style)")];
   for (const parent of elements) {
-    if (parent instanceof SVGElement) continue;
+    // Posters and live charts overlap by design. Measure their shared frame once.
+    if (parent instanceof SVGElement || parent.closest("[data-story-plot]")) continue;
     const boxes: DOMRect[] = [];
     for (const node of parent.childNodes) {
       if (node instanceof HTMLStyleElement || node instanceof Comment) continue;

@@ -7,7 +7,7 @@ import { syntheticResolvedPage } from "../../lib/study-spec/fixtures";
 import { SignalSourceIcon } from "./SignalSourceIcon";
 import { UiMention } from "./UiMention";
 import { syntheticResolvedStories } from "../../lib/study-spec/fixtures";
-import { UiStoryScenes, UiStoryPlayer } from "./index";
+import { UiStoryScenes, UiStoryPlayer, UiStoryChart } from "./index";
 import { UiQuestionPicker, UiShareBar, UiSeriesKey } from "./UiQuestion";
 import { UiDashboardGrid } from "./UiMetric";
 import { UiNavigation, UiTopbar } from "./UiNavigation";
@@ -341,6 +341,12 @@ export function UiGallery() {
       <UiSection title={t("pieces.storyScenes.name")} description={t("pieces.storyScenes.use")}>
         <div className="tw:max-w-xs">
           <UiStoryScenes scene={{ type: "hook", from_slide: "s01", text: t("pieces.storyScenes.long") }} active={false} />
+        </div>
+      </UiSection>
+      <UiSection title={t("pieces.storyChart.name")} description={t("pieces.storyChart.use")}>
+        <div className="tw:max-w-xs">
+          <UiStoryChart active={false} scene={{ type: "chart", variant: "story", spec: exampleChart, from_slide: "s03",
+            focus: t("pieces.storyChart.long"), note: exampleChart.table.base }} />
         </div>
       </UiSection>
       <UiSection title={t("pieces.storyPlayer.name")} description={t("pieces.storyPlayer.use")}>
