@@ -1,5 +1,5 @@
 import { subjectMatrix, topicDirection } from "./signal-study-counts";
-import { layerProofs, placement, quoteCandidate, selectQuotes, type Evidence } from "./signal-study-evidence";
+import { layerProofs, placement, quoteCandidate, selectQuotes, countryQuotes, quoteCountries, type Evidence, type Verbatim } from "./signal-study-evidence";
 import { pollListeningLanesV1 } from "./signal-listening-runner";
 import {agentStep as dispatchStep} from "@noisia/db/study-agent-step";
 import { createHash } from "node:crypto";
@@ -9,7 +9,7 @@ import {
   listSignalStudyMotivesV1, leaveSignalStudyOutsideTopicsV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyParentV1, readSignalStudyBrandAnswersV1, matchSignalStudyScopeLexiconV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, readSignalStudyPassesV1, readSignalStudyRootsV1, readSignalStudyTopicMembershipsV1,
   recordSignalStudyAgentAnswerV1, releaseSignalStudyV1, renewSignalStudyV1, requestSignalStudyRunV1, rewordSignalStudyMotivesV1, saveSignalStudyMotivesV1, setAsideSignalStudyMotivesV1,
   setSignalStudyMotiveLayersV1, settleSignalStudyRunV1, type SignalStudyV1,
-  signalStudyRulesOfV1, signalStudyEvidenceReaderV1, readSignalStudyMarketLabelsV1,
+  signalStudyRulesOfV1, signalStudyEvidenceReaderV1, readSignalStudyMarketLabelsV1, studyCountryTotals,
 } from "@noisia/db";
 import {
   studySubjects, studyDominantDirection, studyHasBothDirections, signalStudyGroupUsesV1, studyPriorities, signalStudyMarketModeV1, proposeStudyBook, studyPackets, looseStudyRoots, supplementStudyBook, redactSignalStudyTextV1,
@@ -787,7 +787,13 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
   // Texts and where they were published are read once, for the roots that carry a motive.
   const meta = new Map<string, Evidence>();
   const market = signalStudyCutMarketV1(study.cut);
-  const labels = new Map((await readSignalStudyMarketLabelsV1(database, study)).map(row => [row.root_id, row]));
+  const chosen = !!market && signalStudyMarketModeV1(market) === "chosen";
+  const places = new Map((await readSignalStudyMarketLabelsV1(database, study, true)).map(label =>
+    [label.root_id, placement({ country: null, country_source: null }, label, market?.countries, chosen)]));
+  const totals = market ? Object.entries(count([...places.values()].flatMap(p => p.country ? [p.country] : [])))
+    .map(([country, mentions]) => ({ country, mentions })) : await studyCountryTotals(database, study);
+  const countries = quoteCountries(market?.countries ?? [], totals);
+  const verbatims_by_country: Record<string, Record<string, Verbatim[]>> = Object.fromEntries(countries.map(code => [code, {}]));
   const sources = (study.state.layer_sources ?? []) as Parameters<typeof layerProofs>[2];
   const needed = [...new Set([...assigned, ...subjectRoots, ...sources.map(item => item.root_id)])];
   const evidence = await signalStudyEvidenceReaderV1(database, study);
@@ -812,10 +818,11 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
     const candidates = own.flatMap(root => {
       const row = meta.get(root);
       const candidate = row && quoteCandidate(study.id, motive.motive_key, row, axes.get(root)!.direction,
-        placement(row, labels.get(root), market?.countries, !!market && signalStudyMarketModeV1(market) === "chosen"));
+        places.get(root) ?? placement(row));
       return candidate ? [candidate] : [];
     });
     const verbatims = selectQuotes(candidates, rules.verbatims_per_motive);
+    for (const [code, quotes] of countryQuotes(candidates, countries)) verbatims_by_country[code]![motive.motive_key] = quotes;
     const layer_proofs = layerProofs(study.id, motive, sources, meta);
     return { motive_key: motive.motive_key, wording: motive.wording, layer: motive.layer, permission: motive.permission, layer_record: motive.layer_record, layer_proofs,
       ...(matrix ? { by_subject: matrix(all) } : {}),
@@ -851,7 +858,7 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
   const brandCross = signalStudyBrandCrossV1({ questions: brand.questions, answers: brand.rows,
     posts: rows.map(row => ({ root_id: row.root_id, about_the_subject: subjectRoots.has(row.root_id), direction: axes.get(row.root_id)!.direction })) });
   return {
-    contract_version: "signal-study-output-v1", features: ["quotes_v2", "layer_proofs", ...(both ? ["both_directions"] : []),
+    contract_version: "signal-study-output-v1", features: ["quotes_v2", "layer_proofs", "quotes_by_country", ...(both ? ["both_directions"] : []),
       ...(subjects ? ["subjects"] : []), ...(topic_direction ? ["topic_direction"] : [])],
     ...(subjects ? { subjects } : {}), ...(topic_direction ? { topic_direction } : {}), status: rules.output_status, generated_at: new Date().toISOString(),
     methodology: { key: template.key, version: template.version }, subject: study.subject,
@@ -903,7 +910,7 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
     ...(study.state.motive_support ? { motive_support: study.state.motive_support } : {}),
     ...(study.state.motive_support_before_contrast ? { motive_support_before_contrast: study.state.motive_support_before_contrast } : {}),
     ...(study.state.motive_support_of_source ? { motive_support_of_source: study.state.motive_support_of_source } : {}), ...(study.state.literal_use ? { literal_use: study.state.literal_use } : {}),
-    motives: motiveRows, layers,
+    motives: motiveRows, layers, verbatims_by_country,
     ...(template.author?{priorities:studyPriorities(motiveRows,count(directed.map(row=>axes.get(row.root_id)!.target)),rules)}:{}),
     competitor: { mentions: directed.filter(row => axes.get(row.root_id)!.aggregate === "competitor").length,
       motives: motiveRows.filter(motive => motive.competitor_mentions > 0).map(motive => ({ motive_key: motive.motive_key, mentions: motive.competitor_mentions })) },

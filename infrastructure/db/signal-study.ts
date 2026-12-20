@@ -1349,10 +1349,10 @@ export type SignalStudyMarketLabelV1 = { root_id: string;
   elsewhere_sure: boolean | null };
 /** The label of the market on every post of the cut before its market: the country the provider gives, the country of
  * its page, and what its writer says where it was asked. Identifiers and choices only. */
-export async function readSignalStudyMarketLabelsV1(database: Database, study: SignalStudyV1): Promise<SignalStudyMarketLabelV1[]> {
+export async function readSignalStudyMarketLabelsV1(database: Database, study: SignalStudyV1, inCut = false): Promise<SignalStudyMarketLabelV1[]> {
   const market = signalStudyCutMarketV1(study.cut);
   if (!market) return [];
-  const { market: _market, ...without } = study.cut, before = await cutOf(database, { ...study, cut: without }), n = before.params.length;
+  const { market: _market, ...without } = study.cut, before = await cutOf(database, inCut ? study : { ...study, cut: without }), n = before.params.length;
   const asked = compileSignalStudyAxesV1(study.methodology, study.subject, market).market!;
   const id = (await shared.questionIds(database, study.workspace_id, [asked.question_digest])).get(asked.question_digest);
   const brand = await readSignalStudyBrandMarketV1(database, study);
@@ -1363,6 +1363,18 @@ export async function readSignalStudyMarketLabelsV1(database: Database, study: S
     JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=included.root_id
     ${placeSql(n, "included.root_id", brand ? { question: n + 6, countries: n + 7 } : undefined)}`, [...before.params, ...marketParams(study, market, id), ...brandParams(brand)])).rows;
 }
+// Rank countries on the whole cut, including roots without a direction or a
+// usable quote. Without a market only the map and provider place the roots.
+export async function studyCountryTotals(database: Database, study: SignalStudyV1) {
+  const cut = await cutOf(database, study);
+  return (await database.query<{ country: string; mentions: number }>(
+    `SELECT coalesce(a.country,upper(trim(m.country))) AS country,count(*)::int AS mentions
+     FROM (${cut.sql}) included
+     JOIN mentions m ON m.workspace_id=$1 AND m.id=included.root_id
+     LEFT JOIN signal_mass_labeling_root_attributes a ON a.workspace_id=$1 AND a.map_id=$2 AND a.root_id=included.root_id
+     WHERE a.country IS NOT NULL OR m.country IS NOT NULL GROUP BY 1`, cut.params)).rows;
+}
+
 export type SignalStudyEvidenceV1 = {
     root_id: string; text: string | null; url: string | null; platform: string | null; published_at: string | null;
     author: string | null; language: string | null; engagement: number | null; voice: string | null;

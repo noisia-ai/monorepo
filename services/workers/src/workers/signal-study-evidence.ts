@@ -23,9 +23,9 @@ function countryCode(value: string) {
 
 // Follow the frozen cut first. An answer for a set of countries cannot
 // identify which one. Only a single chosen market can resolve a local sign.
-export function placement(row: Evidence, label?: SignalStudyMarketLabelV1, countries: string[] = [], chosen = false):
+export function placement(row: Pick<Evidence, "country" | "country_source">, label?: SignalStudyMarketLabelV1, countries: string[] = [], chosen = false):
   { country?: string; country_source: CountrySource } {
-  const code = label?.brand ?? label?.provider ?? label?.page ?? row.country;
+  const code = label ? label.brand ?? label.provider ?? label.page : row.country;
   const source = label?.brand ? "brand" : label?.provider ? "provider" : label?.page ? "page" : row.country_source;
   const single = countries.length === 1 && label && (label.answer === "in_market" || chosen);
   const country = countryCode(code ?? (single ? countries[0]! : ""));
@@ -84,4 +84,20 @@ export function selectQuotes(candidates: Candidate[], limit = 12): Verbatim[] {
     selected.push(verbatim);
   }
   return selected;
+}
+
+export function quoteCountries(declared: readonly string[], totals: { country: string; mentions: number }[]) {
+  const top = totals.filter(row => countryCode(row.country))
+    .sort((a, b) => b.mentions - a.mentions || a.country.localeCompare(b.country))
+    .slice(0, 5).map(row => countryCode(row.country)!);
+  return [...new Set([...declared, ...top])];
+}
+
+export function countryQuotes(candidates: Candidate[], countries: string[]) {
+  const pools = new Map(countries.map(code => [code, [] as Candidate[]]));
+  for (const candidate of candidates) {
+    const country = candidate.verbatim.country;
+    if (country) pools.get(country)?.push(candidate);
+  }
+  return [...pools].map(([country, pool]) => [country, selectQuotes(pool, 3)] as const);
 }

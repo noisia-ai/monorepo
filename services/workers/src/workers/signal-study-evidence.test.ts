@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { layerProofs, placement, quoteCandidate, selectQuotes, type Evidence, type Verbatim } from "./signal-study-evidence";
+import { countryQuotes, quoteCountries, layerProofs, placement, quoteCandidate, selectQuotes, type Evidence, type Verbatim } from "./signal-study-evidence";
 
 const source: Evidence = {
   root_id: "private-id", text: "I save time on the way home because the shop stays open long after dinner.",
@@ -54,4 +54,17 @@ test("the proof must belong to the selected post and layer, even with identical 
   assert.deepEqual(layerProofs("study", motive, [{ ...item, layer: "social" }], meta), []);
   assert.deepEqual(layerProofs("study", motive, [item], meta), [{ proof, root_ref: candidate({})!.verbatim.root_ref,
     url: source.url, platform: source.platform, published_at: source.published_at }]);
+});
+
+test("all declared markets plus the five largest have independent three-quote pools", () => {
+  const markets = quoteCountries(["CL", "MX"], ["CO", "US", "MX", "AR", "BR", "PE", "CL"].map((country, i) => ({ country, mentions: 10 - i })));
+  assert.deepEqual(markets, ["CL", "MX", "CO", "US", "AR", "BR"]);
+  const pool = Array.from({ length: 18 }, (_, i) => candidate({ root_id: String(i), country: i < 14 ? "MX" : "CL",
+    engagement: 20 - i, text: source.text + " route " + i })!);
+  assert.ok(selectQuotes(pool).every(q => q.country === "MX"));
+  const result = Object.fromEntries(countryQuotes(pool, markets));
+  assert.deepEqual(result.CL!.map(q => q.engagement), [6, 5, 4]);
+  assert.ok(result.CL!.every(q => q.country === "CL"));
+  assert.deepEqual(result.CO, []);
+  assert.deepEqual(countryQuotes(pool.reverse(), markets), Object.entries(result));
 });
