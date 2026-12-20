@@ -110,9 +110,19 @@ test("deep client boundary covers every forbidden key and tool name", () => {
   for (const key of forbiddenKeys) assert.throws(() => assertClientSafe({ page: [{ deeper: { [key]: null } }] }), /^Error: Unsafe study output$/);
   for (const label of [...Object.keys({ ...dataTools, ...styleToolInputs, ...compositionTools }).flatMap(n => [n, wireName(n)]),
     "12345678-1234-1234-1234-123456789abc", "q_00ab00ab00ab", "a_111111111111", "c_000000000000",
-    "m_abc123", "κ", "USD 50", "$120", "20 pesos", "claude-sonnet-4-6", "OpenAI"]) {
+    "m_abc123", "κ", "claude-sonnet-4-6", "voyage-3-large"]) {
     assert.throws(() => assertClientSafe([{ html: "<p>" + label + "</p>" }]), /Unsafe study output/);
   }
+  // Prices, currencies and public assistants are study content, not leaks.
+  assertClientSafe({ quote: "Pagué $199 por el combo y antes costaba 149 pesos, ni con cupón vale USD 10",
+    prose: "Le preguntamos a ChatGPT, Gemini y Claude qué cadena recomiendan", label: "$100 a $149",
+    url: "https://news.example.com/a/12345678-1234-1234-1234-123456789abc" });
+  assert.throws(() => assertClientSafe({ note: "ver 12345678-1234-1234-1234-123456789abc" }), /Unsafe study output/);
+  assert.throws(() => assertClientSafe({ cost: 1 }), /Unsafe study output/);
+  assert.throws(() => assertClientSafe({ spentMicroUsd: 2 }), /Unsafe study output/);
+  assertClientSafe({ quote: "GPT-4 me recomendó otra cadena" });
+  assert.equal(validateText("Lo que responden ChatGPT y Gemini"), "ok");
+  assert.equal(validateText("Lo midió Sonnet"), "vocabulario_proceso");
   assert.throws(() => assertClientSafe({ sampleSize: 42 }));
   assert.throws(() => assertClientSafe({ [syntheticRefs.q_000000000001.ref]: true }));
 });

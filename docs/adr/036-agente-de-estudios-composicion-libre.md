@@ -139,7 +139,7 @@ cabe se rechaza con el área y el exceso.
 - ningún dígito fuera de un marcador o de `plan.literals`;
 - límites de caracteres del campo, medidos sobre el texto resuelto;
 - sin em dash, sin dos puntos a media frase en el título, sin eyebrow en el cuerpo;
-- sin nombres de herramientas, proveedores ni vocabulario de proceso fuera de la lámina de método;
+- sin nombres de herramientas, proveedores de Noisia ni vocabulario de proceso fuera de la lámina de método. Los precios, las monedas y los asistentes o marcas que el estudio analiza (por ejemplo en la lámina de respuestas de asistentes) son contenido y sí se muestran; la frontera con el cliente revisa claves, ids, herramientas e ids de modelo, no montos en citas;
 - las palabras vetadas de las capas de reglas.
 
 Un adjetivo de frecuencia («la mayoría», «tres veces», «casi siempre») lleva una aserción:
