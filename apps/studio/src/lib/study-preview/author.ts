@@ -1,6 +1,7 @@
 import {agentStep,studyCharge,type StepResult} from "@noisia/db/study-agent-step";
 import {z} from "zod";
-import {human,modelProse,visibleProse,type Facts} from "./evidence";
+import {human,type Facts} from "./evidence";
+import {modelProse,proseRule} from "../agent-tools/conversation-prose";
 
 // Authoring is a separate, bounded call. Never pass an output object, a raw
 // brief, a sender, a link or a provider receipt to the writer.
@@ -19,15 +20,8 @@ export type Story=z.infer<typeof schema>;
 const fold=(s:string)=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
 export function validateStory(facts:Facts,raw:unknown,origin:"author"|"editor"="author"){
   const story=schema.parse(raw);
-  const labels=[facts.subject,...facts.chapters.map(c=>c.name),...facts.questions]
-    .map(fold).filter(Boolean).sort((a,b)=>b.length-a.length);
   const prose=(value:string)=>{
-    // Product labels and questions can include units, numbers and words such as
-    // coverage. Ignore those spans only when checking model-generated copy.
-    value=fold(value);
-    for(const name of labels)
-      value=value.replaceAll(name," label ");
-    if(!visibleProse(value) || (origin==="author" && !modelProse(value)))throw Error("private_prose");
+    if(proseRule(value,facts,origin==="author"))throw Error("private_prose");
   };
   prose(story.title);prose(story.summary);
   const distinct=new Set<string>();
@@ -85,7 +79,9 @@ Choose the zero-based index of the brief question you answer. State a finding in
 (115), interpret the measured pattern (205), contrast the opposing evidence (160), and name a limitation (170).
 Propose exactly three different tests per chapter, each grounded in that finding, each with test (65) and how (150).
 Do not infer causation, invent examples or claim results for tests. No repeated prose. No technical or internal
-language. No models, prices, samples or methodology. No quotes, digits, percentages, links or markup in prose. Preserve exact motive names including any digits.
+language. Write exact motive names without quotation marks. Consumer prices, budgets and promotions are topics.
+No monetary amounts, currencies, provider names, models, prompts, internal measures, identifiers, links or markup.
+No invented quotes, percentages or figures. Only preserve numeric terms verbatim from names, questions or verified evidence.
 Measures, links and exact quotes are inserted separately by the server.`;
 
 const recipe=z.object({model:z.enum(["claude-opus-5-5","claude-sonnet-5-5"]),
@@ -129,7 +125,7 @@ export function readWriting(facts:Facts,plan:ReturnType<typeof prepareWriting>,r
       if(plan.focus){
         const {parent,chapter}=plan.focus;
         const {paragraph}=z.object({paragraph:human(chapter?205:165)}).strict().parse(raw);
-        if(!modelProse(paragraph))throw Error("private_prose");
+        if(!modelProse(paragraph,facts))throw Error("private_prose");
         const changes=editable(parent);
         if(chapter)changes.chapters[chapter-1]!.interpretation=paragraph;
         else changes.summary=paragraph;

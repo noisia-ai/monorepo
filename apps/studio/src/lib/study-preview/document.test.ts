@@ -58,7 +58,7 @@ test("unverified text, missing cuts, unsupported directions and hidden fields ca
   for(const change of [{question:1},{balance:"even"},{motive:"wrong"},{finding:"No connection"},{cost:1}]){
     assert.throws(()=>validateStory(facts,{...story,chapters:[{...story.chapters[0],...change},story.chapters[1]]}));
   }
-  for(const title of ["Unverified 99%","Claude model","Prompt text","<script>","Coverage","Muestra","Tope operativo","Internal model","Private run id"]){
+  for(const title of ["Unverified 99%","Claude model","Prompt text","<script>","Internal coverage","Muestra de 20","Tope 0.30","Internal model","Private run id"]){
     assert.throws(()=>validateStory(facts,{...story,title}));
   }
 });
@@ -238,5 +238,41 @@ test("source labels are not authored chapter headings",()=>{
   original.chapters[0]!.name="Budget";
   const revision={...edition,revision:2};
   assert.equal(compileStudy(original,revision).pages[2]!.title,"Budget");
-  assert.throws(()=>compileStudy(original,{...revision,headings:["Internal budget",null]}),/invalid_chapter_heading/);
+  assert.throws(()=>compileStudy(original,{...revision,headings:["Internal budget USD",null]}),/invalid_chapter_heading/);
+});
+
+test("a bilingual price study keeps source promotions and quoted labels but never internal data",()=>{
+  for(const language of ["en-US","es-MX"] as const){
+    const es=language==="es-MX";
+    const name=es?"Costo del combo":"Combo cost";
+    const priced=measure({...source,questions:[es?"¿Qué cambia con el 2x1?":"What changes with 2x1?"],output:{
+      ...data,motives:[{...motives[0],wording:{en:{name},es:{name}}},motives[1]]}},language);
+    const draft={...story,title:priced.questions[0],summary:es?"El costo y el precio del 2x1 caben en el presupuesto.":"The cost and price of 2x1 fit the budget.",
+      chapters:[{...story.chapters[0],finding:es?"«Costo del combo» cambia la elección.":'“Combo cost” shapes the choice.'},story.chapters[1]]};
+    const plan=prepareWriting(priced,{NOISIA_STUDY_XL_INPUT_USD_PER_MTOK:"1",NOISIA_STUDY_XL_OUTPUT_USD_PER_MTOK:"1"});
+    const response=(summary:string)=>readWriting(priced,plan,{id:"synthetic",model:plan.body.model,usage:{input_tokens:2,output_tokens:3},
+      stop_reason:"end_turn",content:[{type:"text",text:JSON.stringify({...draft,summary})}]});
+    const written=response(draft.summary);
+    assert.deepEqual(written.edition?.story,draft);
+    assert.ok(compileStudy(priced,written.edition).pages.length);
+    for(const bad of ["USD 0.40","Opus","sample of 500","28,000 processed","run id","tope 0.30","κ","MXN","micro_usd",
+      "e3184d75-8832-42a3-b0dc-55c0a5c13e18","cobertura interna","tamaño de muestra","Sale 3x1","Just 2","«inventado»","@test"]){
+      assert.equal(response(bad).edition,null,bad);
+    }
+  }
+});
+
+test("verified study terms include counts, currency vocabulary, percentages and provider subjects",()=>{
+  const first=structuredClone(facts.chapters[0]!);
+  first.name="50% discount";
+  first.quotes[0]!.text="El precio de 2 piezas no alcanza.";
+  const observed={...facts,subject:"Voyage",chapters:[first,facts.chapters[1]!],
+    questions:["Pagan en dólares en la frontera."]};
+  const draft={...story,chapters:[{...story.chapters[0],finding:"50% discount matters to buyers"},story.chapters[1]]};
+  for(const summary of ["Pagan en dólares en la frontera.","El precio de 2 piezas no alcanza.",
+    "Voyage attracts buyers.","Pen quality drives choice","Pagan en pesos o euros."])
+    assert.equal(validateStory(observed,{...draft,summary}).summary,summary);
+  for(const summary of ["Precio de 7 piezas","El precio es 2 dólares","Voyage cobra 2 pesos",
+    "Opus attracts buyers.","Discount of 2%","A 50% discount on 2% of items"])
+    assert.throws(()=>validateStory(observed,{...draft,summary}));
 });
