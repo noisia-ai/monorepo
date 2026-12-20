@@ -1,5 +1,8 @@
 "use client";
 
+import { syntheticResolvedStories } from "../../lib/study-spec/fixtures";
+import { UiStoryScenes, UiStoryPlayer } from "./index";
+
 import { SignalSourceIcon } from "./SignalSourceIcon";
 import { UiMention } from "./UiMention";
 import { UiQuestionPicker, UiShareBar, UiSeriesKey } from "./UiQuestion";
@@ -306,6 +309,17 @@ export function UiGallery() {
         <SignalSourceIcon key={platform} platform={platform} size={20}/>)}
     </div>
     {/* story pieces (P2b) */}
+    <UiSheet>
+      <UiSection title={t("pieces.storyScenes.name")} description={t("pieces.storyScenes.use")}>
+        <div className="tw:max-w-xs">
+          <UiStoryScenes scene={{ type: "hook", from_slide: "s01", text: t("pieces.storyScenes.long") }} active={false} />
+        </div>
+      </UiSection>
+      <UiSection title={t("pieces.storyPlayer.name")} description={t("pieces.storyPlayer.use")}>
+        <UiStoryPlayer resolved={syntheticResolvedStories} role="client" shared preview studyHref="/ui/study" storiesHref="/ui/study-stories" />
+        <UiLinkButton href="/ui/study-stories/1" iconAfter="arrow-right">{t("pieces.storyPlayer.open")}</UiLinkButton>
+      </UiSection>
+    </UiSheet>
     {piece("icon", <UiChipRow>{UI_ICON_NAMES.map(name => <span key={name} className="ui-doc__icon"><UiIcon name={name} size={20} />{name}</span>)}</UiChipRow>)}
   </div>;
 }

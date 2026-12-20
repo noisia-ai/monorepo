@@ -138,7 +138,21 @@
       "description": "Reads authorized external sources."
     }
   },
-  "StudyStories": {},
+  "StudyStories": {
+    "base": "Collected conversation",
+    "back": "Study",
+    "index": "Story index",
+    "evidence": "Evidence",
+    "position": "Story {n} of {total}",
+    "slide": "View in study",
+    "full": "View full study",
+    "restart": "Back to start",
+    "play": "Resume",
+    "pause": "Pause",
+    "here": "You are here",
+    "previous": "Previous scene",
+    "next": "Next scene"
+  },
   "ConnectorStatus": {
     "planReady": "Source plan prepared.",
     "retry": "Retry",
@@ -7200,6 +7214,16 @@
       "icon": {
         "name": "Icon",
         "use": "Asked for by what it means, so the set it is drawn from changes in one place."
+      },
+      "storyScenes": {
+        "name": "Story scenes",
+        "use": "Long text with reduced motion.",
+        "long": "What happens when choosing is easy and nobody tells you when your order will arrive?"
+      },
+      "storyPlayer": {
+        "name": "Story player",
+        "use": "Shared client view with evidence for each story.",
+        "open": "Open stories"
       }
     },
     "demo": {

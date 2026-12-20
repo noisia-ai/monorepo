@@ -1,0 +1,176 @@
+"use client";
+
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
+import { ArrowLeft, BookOpen, List, Play, CaretLeft, CaretRight } from "@phosphor-icons/react/ssr";
+import tokens from "../../../../../packages/ui-tokens/tokens.json";
+import { useStoryFeed } from "../../lib/study-stories/feed";
+import type { ResolvedScene, ResolvedStories } from "../../lib/study-spec/resolved";
+import { UiButton, UiLinkButton, UiIconButton } from "./UiButton";
+import { UiMetric } from "./UiMetric";
+import { UiSheet, UiStack, UiSection } from "./UiSheet";
+import { UiPanel } from "./UiIndex";
+import { UiQuote } from "./UiQuote";
+import { UiStoryScenes, readableScene, sourceText, type StoryMedia } from "./UiStoryScenes";
+
+type Props = {
+  resolved: ResolvedStories;
+  studyHref: string;
+  storiesHref: string;
+  initialStory?: number;
+  role: "client" | "team";
+  shared?: boolean;
+  media?: Record<string, StoryMedia>;
+  preview?: boolean;
+};
+type Sheet = "index" | "evidence";
+type Story = ResolvedStories["stories"][number];
+const exitMs = parseInt(tokens.motion["story-exit"]);
+
+const Stage = memo(function Stage({ scene, active, reduced, media }: {
+  scene: ResolvedScene; active: boolean; reduced: boolean; media?: StoryMedia;
+}) {
+  const [last, remember] = useState(scene);
+  const [leaving, exit] = useState<ResolvedScene>();
+  useEffect(() => {
+    if (last !== scene) {
+      if (active && !reduced) exit(last);
+      remember(scene);
+    }
+  }, [last, scene, active, reduced]);
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = window.setTimeout(() => exit(undefined), exitMs);
+    return () => window.clearTimeout(timer);
+  }, [leaving]);
+  function draw(item: ResolvedScene, play: boolean) {
+    if (item.type === "chart") return null;
+    return <UiStoryScenes scene={item} active={play} media={media} />;
+  }
+  return <div className="ui-story-stage">
+    {draw(scene, active && !reduced)}
+    {leaving && active && !reduced && <div className="ui-story-leaving" aria-hidden>{draw(leaving, false)}</div>}
+  </div>;
+});
+
+function Evidence({ story, scene, base, studyHref, shared }: {
+  story: Story; scene: ResolvedScene; base?: Extract<ResolvedScene, { type: "base" }>;
+  studyHref: string; shared: boolean;
+}) {
+  const t = useTranslations("StudyStories");
+  const notes = new Set(story.scenes.flatMap(s => "note" in s && s.note && s.type !== "base" ? [s.note] : []));
+  return <UiSheet><UiSection><UiStack>
+    {story.scenes.map((s, i) => (s.type === "quote" || s.type === "post") &&
+      <UiQuote key={i} source={sourceText(s.platform)} platform={sourceText(s.platform)} date={s.meta && sourceText(s.meta)}
+        href={!shared && s.type === "post" ? s.url : undefined}>{sourceText(s.text)}</UiQuote>)}
+    {base && <UiMetric label={t("base")} headline={base.value.text} footer={[base.note, base.networks.join(", ")].join(" · ")} />}
+    {Array.from(notes, note => <span key={note}>{note}</span>)}
+    <UiLinkButton href={studyHref + "#" + scene.from_slide} iconAfter="arrow-right">{t("slide")}</UiLinkButton>
+  </UiStack></UiSection></UiSheet>;
+}
+
+const styles = `
+.ui-story-player{position:fixed;inset:0;z-index:1000;background:var(--ui-color-work);height:100dvh;isolation:isolate}
+.ui-story-player[data-preview=true]{position:relative;z-index:auto;width:min(100%,var(--ui-layout-sample));height:auto;aspect-ratio:9/16}
+.ui-story-scroll{height:100%;overflow-y:auto;overscroll-behavior-y:contain;scroll-snap-type:y mandatory;scrollbar-width:none;overflow-anchor:none}
+.ui-story-scroll::-webkit-scrollbar{display:none}
+.ui-story-slot{height:100%;display:grid;place-items:center;scroll-snap-align:start;scroll-snap-stop:always;background:var(--ui-color-canvas);width:min(100%,56.25dvh);margin:auto;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.ui-story-stage{position:relative;width:min(100%,56.25dvh);max-height:100%}
+.ui-story-leaving{position:absolute;inset:0;pointer-events:none;animation:ui-story-out var(--ui-motion-story-exit) var(--ui-motion-ease) forwards}
+@keyframes ui-story-out{to{opacity:0}}
+.ui-story-bar,.ui-story-controls{position:absolute;left:50%;transform:translateX(-50%);width:min(100%,56.25dvh);box-sizing:border-box;display:grid;gap:var(--ui-space-2);padding:var(--ui-space-3);pointer-events:none}
+.ui-story-bar{top:env(safe-area-inset-top,0px)}
+.ui-story-controls>strong{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ui-story-controls{bottom:env(safe-area-inset-bottom,0px);padding-bottom:var(--ui-space-4)}
+.ui-story-player :is(button,a){pointer-events:auto}
+.ui-story-row{display:flex;align-items:center;justify-content:space-between;gap:var(--ui-space-1)}
+.ui-story-meter{height:var(--ui-layout-indicator);flex:1;background:var(--ui-color-fill);border-radius:var(--ui-radius-pill);overflow:hidden}
+.ui-story-meter>div{height:100%;background:var(--ui-color-teal);transform-origin:left}
+.ui-story-player .ui-panel[open]{position:fixed;inset:auto 0 0;margin:auto;max-width:var(--ui-layout-detail);z-index:1;background:var(--ui-color-canvas)}
+.ui-story-player[data-preview=true] .ui-story-scroll{overflow:hidden}
+.ui-story-player[data-preview=true] .ui-story-slot{height:auto}
+.ui-story-player[data-preview=true] .ui-story-stage{width:100%}
+`;
+
+/** The server passes the published projection only. No study, actor or mention lookup happens here. */
+export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHref, role, shared = false, preview, media }: Props) {
+  const { stories } = resolved;
+  const t = useTranslations("StudyStories");
+  const assets = useMemo(() => Object.fromEntries(Object.entries(media ?? {}).map(([key, value]) =>
+    [key, { ...value, public: shared || role === "client" }])), [media, shared, role]);
+  const [sheet, open] = useState<Sheet>();
+  const durations = useMemo(() => stories.map(story => story.scenes.map(s => parseInt(tokens.scene[s.type]))), [stories]);
+  const onActiveChange = useCallback((i: number) => {
+    if (!preview) window.history.pushState(null, "", storiesHref + "/" + (i + 1) + location.search);
+  }, [storiesHref, preview]);
+  const feed = useStoryFeed({ durations, initialStory, onActiveChange, sheet: !!sheet,
+    holdMs: parseInt(tokens.motion["story-hold"]), preview });
+  const { active, scene, paused, reduced, go } = feed;
+  const story = stories[active]!;
+  const current = story.scenes[scene]!;
+  const last = active === stories.length - 1 && scene === story.scenes.length - 1;
+  const base = stories[0]!.scenes.find(s => s.type === "base");
+  useEffect(() => {
+    if (preview) return;
+    const restore = () => {
+      if (!location.pathname.startsWith(storiesHref + "/") && location.pathname !== storiesHref) return;
+      open(undefined);
+      go(Number(location.pathname.slice(storiesHref.length + 1) || 1) - 1, "restore");
+    };
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [go, storiesHref, preview]);
+
+  return <div className="ui-story-player ui-scope" data-preview={!!preview} data-active={active} data-scene={scene}
+    data-paused={paused} data-reduced={reduced}>
+    <style>{styles}</style>
+    <div className="ui-story-scroll" role="feed" aria-label={t("index")} ref={feed.scroller}
+      inert={!!sheet || preview} {...(preview ? {} : feed.gestures)}>
+      {stories.map((item, index) => {
+        const which = index === active ? current : item.scenes[0]!;
+        if (preview && index !== active) return null;
+        return <article key={item.id} className="ui-story-slot" data-slot={index}
+          aria-hidden={index !== active} aria-label={item.title} aria-posinset={index + 1} aria-setsize={stories.length}>
+          {feed.window.includes(index) && <Stage scene={which} active={index === active} reduced={reduced}
+            media={assets[which.from_slide]} />}
+        </article>;
+      })}
+    </div>
+    {!preview && <>
+      <div className="ui-story-bar" inert={!!sheet}>
+        <div className="ui-story-row" role="progressbar" aria-label={story.title} aria-valuemin={0}
+          aria-valuemax={story.scenes.length} aria-valuenow={scene + feed.progress}>
+          {story.scenes.map((_, i) => <div className="ui-story-meter" key={i}>
+            <div style={{ transform: "scaleX(" + (i < scene || (reduced && i === scene) ? 1 : i === scene ? feed.progress : 0) + ")" }} />
+          </div>)}
+        </div>
+        <div className="ui-story-row">
+          <UiLinkButton variant="quiet" href={studyHref}><ArrowLeft />{t("back")}</UiLinkButton>
+          <UiButton variant="quiet" onClick={() => open("index")}><List />{t("position", { n: active + 1, total: stories.length })}</UiButton>
+        </div>
+      </div>
+      <div className="ui-story-controls" inert={!!sheet}>
+        <span className="tw:sr-only" aria-live="polite">{readableScene(current, t("base"))}</span>
+        <strong>{story.title}</strong>
+        <div className="ui-story-row">
+          <UiButton variant="quiet" disabled={!scene} onClick={() => feed.moveScene(-1)}><CaretLeft aria-label={t("previous")} /></UiButton>
+          {paused && !reduced ? <UiButton variant="quiet" onClick={feed.toggle}><Play aria-label={t("play")} /></UiButton>
+            : !reduced && <UiIconButton icon="paused" label={t("pause")} onClick={feed.toggle} />}
+          <UiButton onClick={() => open("evidence")}><BookOpen />{t("evidence")}</UiButton>
+          <UiButton variant="quiet" disabled={scene === story.scenes.length - 1} onClick={() => feed.moveScene(1)}>
+            <CaretRight aria-label={t("next")} /></UiButton>
+        </div>
+        {last && <div className="ui-story-row">
+          <UiLinkButton variant="primary" href={studyHref}>{t("full")}</UiLinkButton>
+          <UiButton onClick={() => go(0)}>{t("restart")}</UiButton>
+        </div>}
+      </div>
+      {sheet && <UiPanel title={t(sheet)} onClose={() => open(undefined)}>
+        {sheet === "index" ? <UiSheet>{stories.map((s, i) =>
+          <UiSection key={s.id}><UiButton variant={active === i ? "primary" : "quiet"} block
+            onClick={() => { open(undefined); go(i); }}>{i + 1}. {s.title}{i === active && " · " + t("here")}</UiButton></UiSection>)}</UiSheet>
+          : <Evidence {...{ story, scene: current, base, studyHref, shared }} />}
+      </UiPanel>}
+    </>}
+  </div>;
+}
