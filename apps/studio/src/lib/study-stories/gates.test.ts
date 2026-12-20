@@ -73,3 +73,40 @@ test("a plausible but unrelated base does not certify a value", () => {
   stat.note = "An unrelated period";
   assert.deepEqual(ids(input), ["nota_con_base"]);
 });
+
+test("numbers and quotations cannot borrow another slide's evidence", () => {
+  const input = example();
+  for (const group of [input.document.stories!, input.stories]) {
+    const chapter = group.stories[1]!;
+    chapter.scenes[1]!.from_slide = "s08";
+    chapter.scenes[3]!.from_slide = "s03";
+  }
+  assert.deepEqual(ids(input), ["una_cifra_por_pantalla", "cifra_en_pagina", "cita_en_pagina"]);
+});
+
+test("quotes trim surrounding whitespace and verify their date", () => {
+  const input = example();
+  const source = input.resolved.slides.find(s => s.id === "s05")!.blocks[0]!.quotes.voice![0]!;
+  const quote = input.stories.stories[1]!.scenes[3]!;
+  assert.ok(quote.type === "quote");
+  source.text = "  " + source.text + " ";
+  quote.meta = source.date;
+  assert.deepEqual(ids(input), []);
+  quote.meta = "2026-03-31";
+  assert.ok(ids(input).includes("cita_en_pagina"));
+});
+
+test("free numbers and calls to action in secondary copy are checked too", () => {
+  for (const type of ["base", "quote", "stat", "closing"]) {
+    const input = example();
+    const s = input.stories.stories.flatMap(story => story.scenes).find(s => s.type === type)!;
+    const text = "Tap here 54";
+    if (s.type === "base") s.networks = [text];
+    if (s.type === "quote") s.meta = text;
+    if (s.type === "stat") s.note = text;
+    if (s.type === "closing") s.contact = text;
+    const failures = ids(input);
+    assert.ok(failures.includes("sin_cta_en_lienzo"), type);
+    assert.ok(failures.includes("una_cifra_por_pantalla"), type);
+  }
+});

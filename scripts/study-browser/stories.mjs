@@ -123,17 +123,17 @@ async function inspectChart(page, width, shot) {
   const tip = page.locator(".ui-chart-tip").first();
   await hit(0);
   await tip.filter({ hasText: /300.*Menciones del motivo/ }).waitFor();
-  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.equal(await page.locator("dialog[open]").count(), 0);
   if (shot) await shot("tooltip");
   const action = tip.getByRole("button", { name: "Ver menciones" });
   if (width === 390) await action.tap(); else await action.click();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.locator("dialog[open]");
   await dialog.getByText(/pedido ficticio/).waitFor();
   assert.equal(await page.locator(".ui-story-player").getAttribute("data-paused"), "true");
-  const meter = page.getByRole("progressbar", { includeHidden: true });
-  const value = await meter.getAttribute("aria-valuenow");
+  const meter = page.locator(".ui-story-meter > div").first();
+  const value = await meter.getAttribute("style");
   await page.waitForTimeout(450);
-  assert.equal(await meter.getAttribute("aria-valuenow"), value);
+  assert.equal(await meter.getAttribute("style"), value);
   if (shot) await shot("mentions");
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
@@ -161,6 +161,8 @@ async function checkRender() {
     assert.deepEqual([image.readUInt32BE(16), image.readUInt32BE(20)], [540, 960]);
     await writeFile(join(output, "scene-" + scene.replace("/", "-") + ".png"), image);
   }
+  const [high] = await renderStoryScenes(data, { width: 1080, stories: ["a"] });
+  assert.deepEqual([high.image.readUInt32BE(16), high.image.readUInt32BE(20)], [1080, 1920]);
   const long = structuredClone(data);
   for (const s of long.stories.flatMap(s => s.scenes)) {
     const words = n => "Conversación de la marca ".repeat(12).slice(0, n);
@@ -193,10 +195,20 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
       const page = await gallery(t, browser, width);
       const player = page.locator(".ui-story-player");
       const shot = name => page.screenshot({ path: join(output, `stories-${engine}-${width}-${name}.png`) });
-      const progress = () => page.getByRole("progressbar").getAttribute("aria-valuenow");
+      const progress = () => page.locator(".ui-story-meter > div").first().evaluate(node => node.style.transform);
       const tap = x => width === 390 ? page.touchscreen.tap(x, 375) : page.mouse.click(x, 375);
       await page.waitForTimeout(900);
       await shot("cover");
+      assert.equal(await page.getByRole("progressbar").getAttribute("aria-valuenow"), "0");
+      const initialProgress = await progress();
+      await page.waitForFunction(before => document.querySelector(".ui-story-meter > div").style.transform !== before, initialProgress);
+      await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+      await page.waitForSelector('[data-paused="true"]');
+      const hidden = await progress();
+      await page.waitForTimeout(160);
+      assert.equal(await progress(), hidden);
+      await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+      await page.waitForSelector('[data-paused="false"]');
       await tap(width / 2 + 100);
       await page.waitForSelector('[data-scene="1"]');
       await tap(width / 2 - 100);
@@ -232,7 +244,7 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
       await settled(page, 1);
       assert.ok(page.url().endsWith("/2"));
       await page.getByRole("button", { name: "Historia 2 de 8" }).click();
-      await page.getByRole("dialog").getByRole("button", { name: /^8\./ }).click();
+      await page.locator("dialog[open]").getByRole("button", { name: /^8\./ }).click();
       await settled(page, 7);
       await tap(width / 2 + 100);
       await tap(width / 2 + 100);
@@ -246,7 +258,7 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
       await tap(width / 2 + 100);
       await tap(width / 2 + 100);
       await page.getByRole("button", { name: "Evidencia" }).click();
-      await page.getByRole("dialog").waitFor();
+      await page.locator("dialog[open]").waitFor();
       assert.equal(await player.getAttribute("data-paused"), "true");
       const link = page.getByRole("link", { name: "Ver en el estudio" });
       assert.equal(await link.getAttribute("href"), "/ui/study#s02");
@@ -256,17 +268,32 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
       await page.waitForURL("**/ui/study#s02");
       const still = await gallery(t, browser, width, true, "3");
       await settled(still, 2);
-      await still.waitForTimeout(4400);
+      await still.waitForTimeout(5200);
+      await still.setViewportSize({ width, height: 650 });
+      await settled(still, 2);
+      await still.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await settled(still, 2);
+      await still.keyboard.press("ArrowRight");
+      await still.waitForSelector('[data-scene="1"]');
+      assert.equal(await still.getByRole("progressbar").getAttribute("aria-valuenow"), "1");
+      await still.keyboard.press("ArrowLeft");
+      await still.waitForSelector('[data-scene="0"]');
+      await still.keyboard.down("PageUp");
+      await still.evaluate(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp", repeat: true })));
+      await still.keyboard.up("PageUp");
+      await settled(still, 1);
+      await still.keyboard.press("PageDown");
+      await settled(still, 2);
       assert.equal(await still.locator(".ui-story-player").getAttribute("data-scene"), "0");
       assert.equal(await still.locator("[aria-hidden=false] [data-story-canvas]").evaluate(e => e.getAnimations({subtree:true}).length), 0);
       await still.keyboard.press("k");
       await settled(still, 1);
       await inspectChart(still, width);
       await still.getByRole("button", { name: "Evidencia" }).click();
-      await still.getByRole("dialog").locator("blockquote").waitFor();
+      await still.locator("dialog[open]").locator("blockquote").waitFor();
       assert.equal(await still.locator("blockquote a").count(), 0);
       await still.keyboard.press("Escape");
-      await still.getByRole("dialog").waitFor({state:"hidden"});
+      await still.locator("dialog[open]").waitFor({state:"hidden"});
       if (width === 390) {
         const seen = new Set();
         for (const story of [0, 1, 2, 3, 4, 5, 6, 7]) {

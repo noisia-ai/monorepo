@@ -4,8 +4,10 @@ import React, { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import { syntheticResolvedStories } from "../study-spec/fixtures";
+import { resolvedStoriesSchema } from "../study-spec/resolved";
 import { assertClientSafe } from "../study-spec/privacy";
 import { UiStoryChart } from "../../components/ui/UiStoryChart";
+import { sourceText } from "../../components/ui/UiStoryScenes";
 import { UiStoryPlayer } from "../../components/ui/UiStoryPlayer";
 import { storyDocument, renderStoryScenes } from "./render";
 import en from "../../../messages/en-US.json";
@@ -40,7 +42,8 @@ for (const locale of ["en-US", "es-MX"] as const) {
     const html = renderToStaticMarkup(createElement(NextIntlClientProvider, provider));
     assertClientSafe(html);
     assert.ok(html.includes(messages.StudyStories.evidence));
-    assert.equal(html.match(/data-story-canvas="/g)?.length, 2);
+    assert.equal(html.match(/data-story-canvas="/g)?.length, 1);
+    assert.match(html, /data-story-still/);
     assert.doesNotMatch(html, /example\.invalid/);
   });
 }
@@ -49,5 +52,13 @@ test("untrusted text stays text, attribution stays off canvas", async () => {
     url: "https://example.invalid/post" }, "es-MX");
   assert.doesNotMatch(html, /@person|<script>|example\.invalid/);
   assert.match(html, /&lt;script&gt;/);
+  const data = structuredClone(syntheticResolvedStories);
+  const post = data.stories.flatMap(s => s.scenes).find(s => s.type === "post")!;
+  post.url = "javascript:alert(1)";
+  assert.equal(resolvedStoriesSchema.safeParse(data).success, false);
+  post.url = "https://example.invalid/post";
+  assert.equal(resolvedStoriesSchema.safeParse(data).success, true);
+  assert.equal(sourceText("Correo a.b+test@example.invalid. Y @test."), "Correo. Y.");
+  await assert.rejects(renderStoryScenes(syntheticResolvedStories, { language: "fr" as "en-US" }), /invalid_story_language/);
   await assert.rejects(renderStoryScenes(syntheticResolvedStories, { stories: ["a", "b", "c"] }), /invalid_story_selection/);
 });

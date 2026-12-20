@@ -1,24 +1,26 @@
 import { isDeepStrictEqual } from "node:util";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import { validateChart, type ChartSpec } from "../study-spec/chart";
+import { validateResolvedChart } from "../study-page/gates-chart";
 import type { Dataset } from "../study-spec/dataset";
 import type { Gate, Finding, gatesByGroup } from "../study-spec/gates";
 import { storiesSchema, type Scene, type StudyDocument } from "../study-spec/layers";
 import { parsePointer, strayDigits, toPointer, type RefValue } from "../study-spec/ref";
-import { resolvedStoriesSchema, type ResolvedPage, type ResolvedScene, type ResolvedTable, type ResolvedValue } from "../study-spec/resolved";
+import { resolvedStoriesSchema, type ResolvedChart, type ResolvedPage, type ResolvedScene, type ResolvedTable, type ResolvedValue } from "../study-spec/resolved";
 
 type Id = typeof gatesByGroup.historias[number];
 type Bindings = ReturnType<typeof bindings>;
 
-function bindings(document: StudyDocument, resolved: ResolvedPage) {
+function bindings(document: StudyDocument, resolved: ResolvedPage, id: string) {
   const tables = new Map<string, ResolvedTable[]>();
   const points = new Map<string, { value: ResolvedValue; footnote: string }[]>();
   const charts = new Map<string, ChartSpec>();
-  const quotes = resolved.slides.flatMap(s => s.blocks.flatMap(b => Object.values(b.quotes).flat()));
+  const quotes = resolved.slides.filter(s => s.id === id).flatMap(s => s.blocks.flatMap(b => Object.values(b.quotes).flat()));
   const add = (ref: string, table?: ResolvedTable) => {
     if (table) tables.set(ref, [...(tables.get(ref) ?? []), table]);
   };
   for (const slide of document.page.slides) {
+    if (slide.id !== id) continue;
     const page = resolved.slides.find(s => s.id === slide.id);
     if (!page) continue;
     for (const block of slide.blocks) {
@@ -60,32 +62,36 @@ function present({ tables, points }: Bindings, item: RefValue, value: ResolvedVa
   });
 }
 
-function mobile(spec: ChartSpec, table: ResolvedTable, document: StudyDocument) {
-  if (!("ref" in spec.data)) return false;
-  const dataset: Dataset = {
-    ref: spec.data.ref, total_rows: table.rows.length, flags: table.flags,
-    base: { label: "contexto", subject: table.base, markets: document.edition.markets, period: document.edition.period },
-    columns: table.columns.map(({ name, type, unit, role }) => ({ name, type, unit, role, format: type === "ratio" ? "pct" : "entero" })),
-    rows: table.rows.map(row => Object.fromEntries(Object.entries(row).map(([key, cell]) =>
-      [key, cell && "value" in cell ? cell.value : cell]))),
-  };
-  return validateChart(spec, dataset, { surface: "story", literals: document.plan.literals }) === "ok";
+// The public projection omits source formats. Reuse the public chart gate there.
+// During composition a server caller can also supply the original datasets.
+function mobile(spec: ChartSpec, chart: ResolvedChart, document: StudyDocument, datasets?: Record<string, Dataset>) {
+  if (!("ref" in spec.data) || validateResolvedChart(chart, "story") !== "ok") return false;
+  const source = datasets?.[spec.data.ref];
+  if (datasets && !source) return false;
+  if (source) return validateChart(spec, source, { surface: "story", literals: document.plan.literals }) === "ok";
+  if (spec.type === "map" && (document.edition.markets.length !== 1 || document.edition.markets[0] !== "MX")) return false;
+  return !extraNumber(spec.title.text, document.plan.literals);
 }
 
-function prose(s: Scene | ResolvedScene) {
+function copyFields(s: Scene | ResolvedScene) {
   switch (s.type) {
     case "split": return [s.left.label, s.right.label, s.caption, s.left.suffix, s.right.suffix];
     case "answers": return s.items.flatMap(i => [i.label, i.suffix]);
     case "hook": case "bet": case "takeaway": return [s.text];
     case "stat": return [s.label, s.context, s.suffix];
     case "cover": return [s.title, s.subtitle];
-    case "closing": return [s.answer, s.signature];
+    case "closing": return [s.answer, s.signature, s.contact];
     case "empty": return s.bubbles;
     case "tension": return [s.want, s.but];
     case "chart": return [s.focus];
-    case "post": case "quote": case "base": return [];
+    case "post": case "quote": return [s.meta];
+    case "base": return s.networks;
   }
 }
+function prose(s: Scene | ResolvedScene) {
+  return [...copyFields(s), "note" in s ? s.note : undefined];
+}
+
 function extraNumber(text: string, literals: string[]) {
   try { return text.includes("{{ref:") || strayDigits(text, literals).length > 0; }
   catch { return true; }
@@ -93,7 +99,8 @@ function extraNumber(text: string, literals: string[]) {
 
 const callToAction = /\b(?:swipe|tap here|click here|learn more|view (?:the )?(?:full )?study|desliza|toca aqu[ií]|haz clic|ver (?:el |en el )?estudio|ver m[aá]s|volver al inicio)\b|https?:\/\//iu;
 
-export const storyGates: Gate = ({ document, resolved, stories }) => {
+type Input = Parameters<Gate>[0] & { datasets?: Record<string, Dataset> };
+export const storyGates = ({ document, resolved, stories, datasets }: Input): Finding[] => {
   if (!stories && !document.stories) return [];
   const findings: Finding[] = [];
   function fail(id: Id, arreglo: string, slide = "", block?: string, detail = id as string) {
@@ -113,7 +120,7 @@ export const storyGates: Gate = ({ document, resolved, stories }) => {
     return findings;
   }
   const items = result.data.stories;
-  const sources = bindings(document, resolved);
+  const bySlide = new Map<string, Bindings>();
   const scenes = items.flatMap(item => item.scenes);
   const ms = scenes.reduce((n, s) => n + parseInt(tokens.scene[s.type]), 0);
   if (items.length < 6 || items.length > 8 || items.some(s => s.scenes.length < 3 || s.scenes.length > 5)
@@ -143,17 +150,28 @@ export const storyGates: Gate = ({ document, resolved, stories }) => {
     for (const [j, s] of item.scenes.entries()) {
       const issue = (id: Id, fix: string) => fail(id, fix, s.from_slide, item.id + "/" + (j + 1));
       const original = source?.scenes[j];
+      const sources = bySlide.get(s.from_slide) ?? bindings(document, resolved, s.from_slide);
+      bySlide.set(s.from_slide, sources);
       if (!resolved.slides.some(p => p.id === s.from_slide) || !document.page.slides.some(p => p.id === s.from_slide))
         issue("from_slide_existe", "Choose a slide on the study page.");
       if (!original || original.type !== s.type || original.from_slide !== s.from_slide) {
         issue("limites_escena", "Match the source scene and slide.");
         continue;
       }
-      if (prose(s).some(text => text && callToAction.test(text))) issue("sin_cta_en_lienzo", "Move navigation outside the canvas.");
+      if ([...prose(s), ...prose(original)].some(text => text && callToAction.test(text))) issue("sin_cta_en_lienzo", "Move navigation outside the canvas.");
       const refs = values(original) as RefValue[];
       const shown = values(s) as ResolvedValue[];
       // A split is one comparison, answers are one list. Never add another metric in prose.
-      if (prose(original).some(text => text && extraNumber(text, document.plan.literals)) ||
+      // Dates in an exact published base or quote are evidence, not added claims.
+      const page = resolved.slides.find(p => p.id === s.from_slide);
+      const published = new Set([page?.footnote, ...[...sources.tables.values()].flat().map(t => t.base)]);
+      const unbound = (item: Scene | ResolvedScene) => {
+        const note = "note" in item && item.note && !published.has(item.note) ? item.note : undefined;
+        const copy = copyFields(item);
+        if ((item.type === "post" || item.type === "quote") && sources.quotes.some(q => q.date === item.meta)) return [];
+        return [...copy, note];
+      };
+      if ([...unbound(original), ...unbound(s)].some(text => text && extraNumber(text, document.plan.literals)) ||
         (s.type !== "split" && s.type !== "answers" && shown.length > 1))
         issue("una_cifra_por_pantalla", "Keep numbers in the designated value slots.");
       if (refs.length !== shown.length || refs.some((v, k) => !present(sources, v, shown[k]!)))
@@ -161,7 +179,7 @@ export const storyGates: Gate = ({ document, resolved, stories }) => {
       else if ("note" in s && s.note && refs.some((v, k) => !present(sources, v, shown[k]!, s.note)))
         issue("nota_con_base", "Use the base of the page value.");
       if (s.type === "quote" || s.type === "post") {
-        if (!sources.quotes.some(q => q.text === s.text && q.network === s.platform &&
+        if (!sources.quotes.some(q => q.text.trim() === s.text.trim() && q.network === s.platform && (!s.meta || s.meta === q.date) &&
           (!s.translation || q.translation === s.translation) && (s.type !== "post" || !s.url || s.url === q.url)))
           issue("cita_en_pagina", "Use a published quotation and source from the page.");
       }
@@ -171,7 +189,7 @@ export const storyGates: Gate = ({ document, resolved, stories }) => {
         if (!ref || !sources.tables.get(ref)?.some(table =>
           isDeepStrictEqual(table.rows, s.spec.table.rows) && isDeepStrictEqual(table.columns, s.spec.table.columns) && table.base === s.spec.table.base))
           issue("cifra_en_pagina", "Use a chart backed by a page reference.");
-        if (!spec || spec.type !== s.spec.type || !isDeepStrictEqual(spec.encoding, s.spec.encoding) || !mobile(spec, s.spec.table, document))
+        if (!spec || spec.type !== s.spec.type || !isDeepStrictEqual(spec.encoding, s.spec.encoding) || !mobile(spec, s.spec, document, datasets))
           issue("limites_moviles", "Choose a supported story chart within its mobile limits.");
         if (s.note !== s.spec.table.base) issue("nota_con_base", "Use the chart base.");
       }

@@ -73,7 +73,7 @@ for (const engine of engines) test(engine + " 30 story snaps at 390", async t =>
     for (const walk of [[-2, 5, -1], [7, -1], [4, -2, 4, -4]]) {
       let active = count === 0 ? 4 : 0;
       await page.locator(".ui-story-bar button").click();
-      await page.getByRole("dialog").getByRole("button", { name: active ? /^5\./ : /^1\./ }).click();
+      await page.locator("dialog[open]").getByRole("button", { name: active ? /^5\./ : /^1\./ }).click();
       await settled(page, active);
       if (active) await page.locator('[data-study-chart="heatmap"] svg text').first().waitFor();
       for (const dy of walk.flatMap(n => Array(Math.abs(n)).fill(Math.sign(n)))) {
