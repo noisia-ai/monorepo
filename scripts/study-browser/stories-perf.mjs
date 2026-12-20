@@ -6,9 +6,10 @@ import { gallery, settled } from "./stories.mjs";
 
 const engines = process.env.STUDIO_BROWSER ? [process.env.STUDIO_BROWSER] : ["chromium", "webkit"];
 for (const engine of engines) test(engine + " 30 story snaps at 390", async t => {
-  // On GPU-less Linux, drawing the first SVG via emulated GL stalls WebKit.
-  // Use Skia's native CPU backend there, preserving the same frames and budgets.
-  const cpu = engine === "webkit" && process.platform === "linux" && !existsSync("/dev/dri");
+  // Hosted Linux runners can expose /dev/dri even with emulated GL. Its first
+  // SVG paint stalls WebKit. Use Skia's CPU backend for these benchmarks.
+  const cpu = engine === "webkit" && process.platform === "linux" &&
+    (process.env.GITHUB_ACTIONS === "true" || !existsSync("/dev/dri"));
   const browser = await (engine === "webkit" ? webkit : chromium).launch(cpu ? {
     env: { ...process.env, WEBKIT_SKIA_ENABLE_CPU_RENDERING: "1" },
   } : {});
