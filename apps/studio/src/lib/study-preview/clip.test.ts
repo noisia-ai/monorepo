@@ -110,7 +110,7 @@ test("the sealed consumer quote and promotion survive the clip",()=>{
   const text="El 2x1 entra en mi presupuesto y baja el costo.";
   const pages=structuredClone(reader.pages);
   pages[0]!.links![0]!.text=text;
-  pages[1]!.text[0]="Costo del 2x1";
+  pages[1]!.text[0]="Costo del 2x1 en Voyage";
   const clip=compileClip({...reader,pages},manifest);
   assert.ok(clip.piece.scenes.some(scene=>scene.type==="quote"&&scene.text===text));
 });

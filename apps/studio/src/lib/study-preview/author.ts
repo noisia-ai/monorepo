@@ -21,7 +21,7 @@ const fold=(s:string)=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
 export function validateStory(facts:Facts,raw:unknown,origin:"author"|"editor"="author"){
   const story=schema.parse(raw);
   const prose=(value:string)=>{
-    if(proseRule(value,origin==="author"?facts:undefined))throw Error("private_prose");
+    if(proseRule(value,facts,origin==="author"))throw Error("private_prose");
   };
   prose(story.title);prose(story.summary);
   const distinct=new Set<string>();

@@ -261,3 +261,18 @@ test("a bilingual price study keeps source promotions and quoted labels but neve
     }
   }
 });
+
+test("verified study terms include counts, currency vocabulary, percentages and provider subjects",()=>{
+  const first=structuredClone(facts.chapters[0]!);
+  first.name="50% discount";
+  first.quotes[0]!.text="El precio de 2 piezas no alcanza.";
+  const observed={...facts,subject:"Voyage",chapters:[first,facts.chapters[1]!],
+    questions:["Pagan en dólares en la frontera."]};
+  const draft={...story,chapters:[{...story.chapters[0],finding:"50% discount matters to buyers"},story.chapters[1]]};
+  for(const summary of ["Pagan en dólares en la frontera.","El precio de 2 piezas no alcanza.",
+    "Voyage attracts buyers.","Pen quality drives choice","Pagan en pesos o euros."])
+    assert.equal(validateStory(observed,{...draft,summary}).summary,summary);
+  for(const summary of ["Precio de 7 piezas","El precio es 2 dólares","Voyage cobra 2 pesos",
+    "Opus attracts buyers.","Discount of 2%","A 50% discount on 2% of items"])
+    assert.throws(()=>validateStory(observed,{...draft,summary}));
+});

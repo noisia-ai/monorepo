@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { visibleProse } from "../agent-tools/conversation-prose";
+import { visibleProse, sealedTerms } from "../agent-tools/conversation-prose";
 import { socialSchema } from "./social-schema";
 import type { Reader } from "./publication";
 
@@ -9,14 +9,6 @@ const themeSchema = z.object({
   icons: z.enum(["delivery", "research"]),
 });
 const date = /^\d{4}-\d{2}/u;
-function safe(text: string | undefined, max: number) {
-  return text &&
-    text.length <= max &&
-    visibleProse(text)
-    ? text
-    : undefined;
-}
-
 // Read the sealed XL pages. In particular, never re-query the mutable cut,
 // substitute the survey or infer an absolute count from rounded percentages.
 export function compileClip(reader: Reader, manifest: Record<string, unknown>) {
@@ -31,6 +23,9 @@ export function compileClip(reader: Reader, manifest: Record<string, unknown>) {
   const es = language === "es-MX";
   const t = (en: string, mx: string) => (es ? mx : en);
   const { pages } = reader;
+  const terms=sealedTerms(pages,recipe);
+  const safe=(text:string|undefined,max:number)=>
+    text && text.length<=max && visibleProse(text,terms)?text:undefined;
   const volume = pages[0]?.text.find((x) => /^\d+ (collected mentions|menciones recolectadas)$/u.test(x));
   const mentions = Number(volume?.split(" ")[0]);
   const pair = pages[recipe.indexOf("brand-cards")]?.text;
@@ -48,7 +43,7 @@ export function compileClip(reader: Reader, manifest: Record<string, unknown>) {
   const items = [0, 3].map((offset) => {
     const match = /^(\d{1,3})% (.+)$/u.exec(pair[offset + 2]!);
     const label = safe(pair[offset], 55);
-    if (!label || !match || Number(match[1]) > 100 || !visibleProse(match[2]!)) throw Error("invalid_clip_metric");
+    if (!label || !match || Number(match[1]) > 100 || !visibleProse(match[2]!,terms)) throw Error("invalid_clip_metric");
     return { value: Number(match[1]), label, base: match[2]! };
   });
   if (

@@ -469,7 +469,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
     return { ...answer("vista", built.pages[0]!.title, parent.revision), formatos };
   }
   for (const page of document.pages) {
-    check(visibleProse(page.title) && page.text.every(visibleProse), "sin_datos");
+    check(visibleProse(page.title, facts) && page.text.every(line=>visibleProse(line, facts)), "sin_datos");
     for (const tile of page.tiles) {
       const metric = tile.metric;
       if (metric)

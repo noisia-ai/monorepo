@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {teamProse,readerProse} from "./conversation-prose";
+import {teamProse,readerProse,visibleProse} from "./conversation-prose";
 
 test("no unverified amount, quote or claim ever reaches a reader",()=>{
   for(const line of ["El 95% lo pidió","Dos de cada tres.","La mitad.","«una cita inventada»","There were ８ cases.",
@@ -65,8 +65,15 @@ test("shared study display rules keep subject vocabulary but reject identifiable
   for(const line of ["cost","costo","presupuesto","budget","tope","cap","estimado","procesado","processed","precio",
     "Internal budget","Tope operativo","Cobertura","Muestra","Precio 2x1","Cost of 2x1"])
     assert.equal(teamProse(line),line);
-  for(const line of ["USD 0.40","Opus","sample of 500","28,000 processed","run id","tope 0.30","cap 10","cost 12",
+  for(const line of ["USD 0.40","Opus","sample of 500","28,000 processed","run id","tope 0.30","cap 10.25","cost 12.50",
     "tamaño de muestra","cobertura interna","κ","model_id","@handle","https://example.invalid","API key","tokens",
     "６ MXN","micro_usd","Anthropic","7f4d3037-fd33-447a-93d7-ddf8010414ae"])
-    assert.equal(teamProse(line),undefined,line);
+    assert.equal(visibleProse(line),false,line);
+});
+
+test("team chat keeps handles, providers, comparisons and ordinary id references",()=>{
+  for(const text of ["Encontré la cuenta @cuenta_ficticia en Instagram y TikTok.",
+    "Propongo conectar SentiOne para la escucha.","El viaje (voyage) de la marca",
+    "Los menores de 18 años (<18) quedan fuera.","Revisa el id de la consulta"])
+    assert.equal(teamProse(text),text);
 });
