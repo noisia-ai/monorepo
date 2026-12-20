@@ -47,7 +47,7 @@ export async function readMentions(database:Database,s:StudyScope,f:Search) {
     const rank = f.orden==="fecha" ? "m.published_at" : f.orden==="engagement" ? "r.interactions" : study!.probability;
     const result = await db.query<Hit>(`WITH visible AS (${sql})
       SELECT hit.root_id AS root,left(hit.body,2000) AS text,m.url,m.source_author_label writer,
-        (m.published_at AT TIME ZONE 'UTC')::date::text AS date,hit.platform network,hit.country,
+        (m.published_at AT TIME ZONE ${bind(timezone)})::date::text AS date,hit.platform network,hit.country,
         attr.country_source AS source,attr.category_focus AS focus,r.interactions::float8,r.views::float8,
         ${study?.direction ?? "NULL::text"} AS direction
       FROM visible hit JOIN mentions m ON m.workspace_id=$1 AND m.id=hit.root_id AND m.id=m.canonical_mention_id

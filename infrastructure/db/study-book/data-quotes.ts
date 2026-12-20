@@ -7,11 +7,11 @@ export function readQuotes(database:Database,s:StudyScope,m:Motive,country?:stri
   return scoped(database,s,async (db,ctx)=>{
     const map = await requireMap(db,s,ctx);
     const params:unknown[] = [s.workspace,map,m.key,country ?? null,direction ?? null,
-      JSON.stringify(m.verbatims.map((v,pos)=>({...v,pos})))];
+      JSON.stringify(m.verbatims.map((v,pos)=>({...v,pos}))),ctx.timezone];
     const cut = await answerCut(db,s,v=>"$"+params.push(v),true);
     const rows = await db.query<Original>(`WITH originals AS (
       SELECT i.pos,original.id root,i.quote AS text,original.platform network,original.url,
-        (original.published_at AT TIME ZONE 'UTC')::date::text AS date,attr.country,
+        (original.published_at AT TIME ZONE $7)::date::text AS date,attr.country,
         original.source_author_label writer,${cut.direction} AS direction,count(*) OVER(PARTITION BY i.pos) matches
       FROM jsonb_to_recordset($6::jsonb) i(pos int, quote text, platform text, url text, published_at timestamptz)
       JOIN mentions original ON original.workspace_id=$1 AND original.url=i.url AND original.platform=i.platform

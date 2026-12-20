@@ -5,6 +5,23 @@ import { unsupported } from "@noisia/db/study-book/data-scope";
 import { fixed } from "./study-output";
 import { base,type Input } from "./project";
 import type { Session } from "./scope";
+import type { Mention } from "../study-spec/tools";
+
+// Keep a fixed allowance for the base, cursor and array overhead. Count
+// JSON escapes and UTF-8 bytes without splitting a surrogate pair.
+export function fitMention(item:Mention):Mention {
+  const out={...item,text:""};
+  const size=()=>Buffer.byteLength(JSON.stringify(out));
+  if(size()>4000) delete out.url;
+  let left=4300-size();
+  if (Buffer.byteLength(JSON.stringify(item.text))-2<=left) return {...out,text:item.text};
+  for (const char of item.text) {
+    left-=Buffer.byteLength(JSON.stringify(char))-2;
+    if (left<0) break;
+    out.text+=char;
+  }
+  return out;
+}
 
 export async function mentions(c:Session,f:Input<"menciones.buscar">) {
   const topic=f.topico ? (await topicDirectory(c.db,c.s)).find(t=>t.key===f.topico) : undefined;
@@ -14,10 +31,10 @@ export async function mentions(c:Session,f:Input<"menciones.buscar">) {
   const items=page.items.map(row=>{
     const id="m_"+digest([c.s.workspace,c.s.brand,row.root]).slice(0,12);
     c.internal[id]={root:row.root,writer:row.writer,countrySource:row.source};
-    return {id,text:row.text,date:row.date,network:row.network,...(row.url?{url:row.url}:{}),
+    return fitMention({id,text:row.text,date:row.date,network:row.network,...(row.url?{url:row.url}:{}),
       ...(row.country?{country:row.country}:{}),focus:row.focus==="passing"?"de_paso" as const:"trata" as const,
       engagement:{interactions:row.interactions ?? undefined,views:row.views ?? undefined},
-      tags:{topics:topic?[topic.key]:[],motive:f.motivo,direction:row.direction ?? undefined,brand:f.marca}};
+      tags:{topics:topic?[topic.key]:[],motive:f.motivo,direction:row.direction ?? undefined,brand:f.marca}});
   });
   return {ref:c.ref,base:base(c,"conversacion_recolectada",f),items,...(page.cursor?{cursor:page.cursor}:{})};
 }

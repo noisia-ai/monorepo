@@ -16,7 +16,7 @@ export function readPlan(db: Database,s: StudyScope,templates: Template[]) {
     if (!s.study) deny();
     const row = (await client.query<{questions:string[]|null; answers:Record<string,string|string[]>}>(`SELECT
       st.methodology#>'{author,brief,questions}' questions, coalesce((
-        SELECT jsonb_object_agg(k,v) FROM brand_engagement_studies l
+        SELECT jsonb_object_agg(k,v ORDER BY l.brief_revision,l.engagement_id) FROM brand_engagement_studies l
         JOIN brand_engagements e ON e.id=l.engagement_id AND e.brand_id=$2 AND e.status<>'archived'
         JOIN brand_engagement_brief_revisions b ON b.engagement_id=e.id AND b.revision=l.brief_revision
         JOIN jsonb_to_recordset($4::jsonb) t(key text,version int,fields text[])

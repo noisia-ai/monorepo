@@ -3,7 +3,7 @@ import { forbiddenKeys } from "@noisia/db/study-book/forbidden";
 import { unsupported } from "@noisia/db/study-book/data-scope";
 import type { Base } from "../study-spec/base";
 import type { Column,Dataset,Row } from "../study-spec/dataset";
-import { assertClientSafe } from "../study-spec/privacy";
+import { assertClientSafe,isLinkValue } from "../study-spec/privacy";
 import type { DataToolName,dataTools,F,Quote } from "../study-spec/tools";
 import type { Session } from "./scope";
 
@@ -13,7 +13,24 @@ export const num=(name:string,unit:Column["unit"]="mentions"):Column=>({name,rol
   type:unit==="percent"?"ratio":"integer",format:unit==="percent"?"pct1":name==="saldo"?"signo":"entero"});
 export const label=(k:string,l:string)=>({k,l});
 export const code=(prefix:string,index:number)=>prefix+String(index+1).padStart(2,"0");
-export const slug=(text:string)=>text.toLowerCase().normalize("NFD").replace(/\p{M}/gu,"").replace(/[^a-z0-9_-]+/g,"_").slice(0,80);
+export function slugger(column=false) {
+  const names=new Map<string,string>(),used=new Set(["otros"]);
+  const max=column?60:80;
+  return (text:string)=>{
+    const known=names.get(text);
+    if (known) return known;
+    const stem=text.toLowerCase().normalize("NFD").replace(/\p{M}/gu,"")
+      .replace(column?/[^a-z0-9_]+/g:/[^a-z0-9_-]+/g,"_").slice(0,max) || "grupo";
+    let key=stem;
+    for (let i=2;used.has(key);i++) {
+      const suffix="_"+i;
+      key=stem.slice(0,max-suffix.length)+suffix;
+    }
+    used.add(key);
+    names.set(text,key);
+    return key;
+  };
+}
 export function filters(f:F,allowed:(keyof F)[]) {
   for (const k of ["periodo","red","pais","idioma","marca","voz","foco"] as const)
     if (f[k]!==undefined && !allowed.includes(k)) unsupported();
@@ -40,7 +57,7 @@ export function safePacket(value:unknown) {
   function visit(x:unknown,key="") {
     if (typeof x==="string") {
       if (key==="ref" && /^q_[a-f0-9]{12}$/.test(x) || key==="id" && /^[mc]_[a-f0-9]{12}$/.test(x)) return;
-      assertClientSafe(x);
+      if (!isLinkValue(key,x)) assertClientSafe(x);
     } else if (x && typeof x==="object") {
       for (const [k,v] of Object.entries(x)) {
         if (forbidden.has(k) || k.endsWith("_micro_usd")) throw Error("proyeccion_invalida");
