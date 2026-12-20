@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { charts, type ChartType, type ChartSpec } from "../study-spec/chart";
 import { syntheticRefs } from "../study-spec/fixtures";
-import { points, dateTicks } from "./chart-data";
+import { points, dateTicks, publicLabel } from "./chart-data";
 import { chartGates, validateResolvedChart } from "./gates-chart";
 import { chartOptions, ChartError, entrance } from "./options";
 import { example } from "./samples";
@@ -122,4 +122,20 @@ test("ratio measures use percentage ticks and handles are removed from labels",(
   const axis=option.yAxis as {axisLabel:{formatter:(value:number)=>string}};
   assert.equal(axis.axisLabel.formatter(.25),"25%");
   assert.doesNotMatch(JSON.stringify(option),/@persona/);
+});
+
+test("email labels are rejected in full while standalone handles stay redactable", () => {
+  assert.equal(publicLabel("Contact juan.perez@example.test today"),"–");
+  assert.equal(publicLabel("Facilidad @persona"),"Facilidad");
+  for (const field of ["title","base","column","category","value"]) {
+    const chart=structuredClone(example("bar"));
+    const email="juan.perez@example.test";
+    if (field==="title") chart.title=email;
+    if (field==="base") chart.table.base=email;
+    if (field==="column") chart.table.columns[0]!.label=email;
+    if (field==="category") chart.table.rows[0]!.motivo={k:"m01",l:email};
+    if (field==="value") chart.table.rows[0]!.mentions={value:50,text:email};
+    assert.deepEqual(validateResolvedChart(chart,"page"),{error:"private_label",suggestion:"table"},field);
+    assert.throws(()=>chartOptions(chart,layout),/private_label/);
+  }
 });

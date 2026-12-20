@@ -2,12 +2,13 @@ import { getAuthenticatedAppUser } from "@/lib/auth/session";
 import { appSessionAudience } from "@/lib/navigation/app-navigation";
 import { documentResponse } from "@/lib/navigation/document";
 import { galleryDocument } from "@/lib/study-page/gallery";
-import { documentPolicy } from "@/lib/study-page/policy";
+import { documentPolicy, galleryRenderEnabled } from "@/lib/study-page/policy";
 
 export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const headers = {"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer"};
   const unavailable = (status:number) => documentResponse(request,async()=>new Response(null,{status,headers}));
+  if (!galleryRenderEnabled()) return unavailable(404);
   try {
     const session=await getAuthenticatedAppUser();
     if (!session || appSessionAudience(session.appUser)!=="team") return unavailable(404);

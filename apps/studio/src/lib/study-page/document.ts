@@ -9,7 +9,7 @@ import { chartPoster } from "./poster";
 import { safeAsset } from "./blocks";
 import es from "../../../messages/es-MX.json";
 import en from "../../../messages/en-US.json";
-import { documentPolicy } from "./policy";
+import { assertSealedDocument, studyHead } from "./policy";
 
 // Studio preserves JSX for Next. Node's TS loader uses the classic JSX runtime.
 if (!("React" in globalThis)) Object.assign(globalThis, { React });
@@ -56,5 +56,7 @@ export function renderStudyDocument(input: ResolvedPage, { mode, slides, width =
   assertClientSafe(content);
   if (/<(?:script|iframe|form|object|embed|base)\b|\s(?:href|src)\s*=\s*["'](?!data:image\/)|\son\w+\s*=/iu.test(content))
     throw Error("unsealed_study_document");
-  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${documentPolicy}"><meta name="viewport" content="width=device-width"><style>${styles}</style></head><body>${content}</body></html>`;
+  const html = `${studyHead(language)}<style>${styles}</style></head><body>${content}</body></html>`;
+  assertSealedDocument(html);
+  return html;
 }

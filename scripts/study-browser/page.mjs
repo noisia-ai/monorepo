@@ -22,8 +22,19 @@ const css = (await Promise.all(["app/globals", "components/ui/tokens", "componen
 
 const bundle = await build({
   bundle: true, write: false, platform: "browser", jsx: "automatic", tsconfig: join(studio, "tsconfig.json"),
-  define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
+  define: { "process.env.NODE_ENV": '"production"', "process.env.NOISIA_STUDY_GALLERY_RENDER": '"1"', "process.env": "{}" },
   plugins: [{ name: "offline-study-actor", setup(builder) {
+    builder.onResolve({filter:/^\.\/chart-runtime$/}, ({path}) => ({path,namespace:"chart-loader"}));
+    builder.onLoad({filter:/.*/,namespace:"chart-loader"}, () => ({
+      resolveDir:studio, contents:`
+        import {prepareChart as load} from "./src/components/ui/chart-runtime";
+        export {init,chartTooltip} from "./src/components/ui/chart-runtime";
+        export async function prepareChart(svg,extra) {
+          if (window.failSankey && extra==="sankey") throw Error("chunk unavailable");
+          await load(svg,extra);
+        }
+      `,
+    }));
     builder.onResolve({filter:/^@\/lib\/auth\/app-guards$/}, ({path}) => ({path,namespace:"synthetic"}));
     builder.onLoad({filter:/.*/,namespace:"synthetic"}, () => ({
       contents:'export function requireTeamUser(path){if(path!=="/ui/study-page")throw Error("unexpected page")}',
@@ -52,6 +63,7 @@ const bundle = await build({
     charts.quarter={...charts.line,table:{...charts.line.table,rows:charts.line.table.rows.map((r,i)=>
       i===0?{...r,mes:{k:"2026-Q1",l:"Q1"}}:r)}};
     charts.kpi=example("kpi");
+    charts.sankey=example("sankey");
     window.show = (type,active=true,fixed=false) => {
       const chart = charts[type];
       root.render(<NextIntlClientProvider locale={locale} timeZone="UTC" messages={locale==="es-MX"?es:en}>
@@ -96,6 +108,21 @@ async function open(t, width, reducedMotion = "no-preference", gallery = false) 
   page.setDefaultTimeout(6000);
   return page;
 }
+
+test("a failed chart extension shows a localized status and allows the next chart", async t => {
+  const page = await open(t,1440,"reduce");
+  await page.locator("[data-plot-ready=true]").waitFor();
+  await page.evaluate(()=>{ window.failSankey=true; window.show("sankey"); });
+  const status = page.getByRole("status");
+  await status.waitFor({timeout:2500});
+  assert.equal(await status.textContent(),requireStudio("./messages/en-US.json").UiSystem.charts.error);
+  await page.evaluate(()=>{ window.failSankey=false; });
+  await page.getByRole("button",{name:requireStudio("./messages/en-US.json").App.loadingRetry}).click();
+  await page.locator("[data-study-chart=sankey] [data-plot-ready=true] canvas").waitFor();
+  await page.evaluate(()=>window.show("bar"));
+  await page.locator("[data-study-chart=bar] [data-plot-ready=true] canvas").waitFor();
+  assert.equal(await status.count(),0);
+});
 
 function checkLabels(node) {
   const host = node ?? document.querySelector("[data-plot]");
@@ -323,6 +350,22 @@ test("all eleven layout findings have a slide, a block and a remedy",async t=>{
     assert.ok(f.arreglo && f.bloque==="b2" && f.lamina==="s12");
   }
   assert.deepEqual(new Set(findings.map(f=>f.id)),new Set(gatesByGroup.forma));
+});
+
+if (engine===chromium) test("editable slides exclude visually clipped text and its descendants", async t => {
+  const { editableStudy }=requireStudio("./src/lib/study-preview/pptx.ts");
+  const { unzipSync, strFromU8 }=requireStudio("fflate");
+  const page = await browser.newPage({viewport:{width:1920,height:1080},offline:true});
+  t.after(()=>page.close());
+  await page.setContent(`<body style="margin:0"><deck-stage><section class="slide" style="width:1920px;height:1080px">
+    <div class="frame" style="padding:40px"><p>Visible heading</p>
+    <span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Hidden<b>description</b></span>
+    <p aria-hidden="true">Visible subtitle</p></div></section></deck-stage></body>`);
+  const files=unzipSync(await editableStudy(page,1));
+  const xml=strFromU8(files["ppt/slides/slide1.xml"]);
+  assert.match(xml,/Visible heading/);
+  assert.match(xml,/Visible subtitle/);
+  assert.doesNotMatch(xml.match(/<a:t>.*?<\/a:t>/g).join(" "),/Hidden|description/);
 });
 
 if (engine===chromium) test("sealed 20-slide render and editable exports",async t=>{

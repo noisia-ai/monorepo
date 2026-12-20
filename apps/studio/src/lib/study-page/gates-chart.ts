@@ -4,14 +4,20 @@ import type { Dataset } from "../study-spec/dataset";
 import type { Finding } from "../study-spec/gates";
 import type { ResolvedTheme } from "../study-spec/theme";
 import type { ResolvedChart } from "../study-spec/resolved";
-import { key, label, number, points, publicLabel, validDate, type Surface } from "./chart-data";
+import { hasEmail, key, label, number, points, publicLabel, validDate, type Surface } from "./chart-data";
 import { regions } from "./regions";
 
 export function validateResolvedChart(chart: ResolvedChart, surface: Surface): ChartValidation {
   const { encoding, type } = chart;
-  const table = { ...chart.table, rows:points(chart,"en-US").map(p=>p.row) };
   const fail = (error: string, suggestion: "bar" | "table" = "table") => ({ error, suggestion });
   try { assertClientSafe(chart); } catch { return fail("private_label"); }
+  // Check the original labels before redaction, sorting or suppression can
+  // turn an email address into an apparently public name.
+  if (hasEmail(chart.title) || hasEmail(chart.table.base) ||
+    chart.table.columns.some(c => hasEmail(c.label)) ||
+    chart.table.rows.some(row => Object.values(row).some(v => v && hasEmail("l" in v ? v.l : v.text))))
+    return fail("private_label");
+  const table = { ...chart.table, rows:points(chart,"en-US").map(p=>p.row) };
   if (encoding.time) {
     const seen=new Set<string>();
     for (const row of table.rows) {
@@ -73,6 +79,8 @@ export function chartGates(spec: ChartSpec, data: Dataset, context: {
   const rows=points(projection,"en-US").map(p=>Object.fromEntries(Object.entries(p.row).map(([k,v])=>[k,v && "value" in v?v.value:v])));
   const check = validateChart(spec, {...data,rows}, context);
   const shape=validateResolvedChart(projection,context.surface);
+  if (shape!=="ok" && shape.error==="private_label")
+    add("tipo_cuenta","La etiqueta contiene información privada.","Usa una etiqueta pública sin datos de contacto.");
   if (shape!=="ok" && shape.error==="duplicate_time")
     add("tipo_cuenta","Hay dos observaciones para la misma serie y fecha.","Resuelve una sola fila por serie y fecha.");
   if (shape!=="ok" && shape.error==="time_required")

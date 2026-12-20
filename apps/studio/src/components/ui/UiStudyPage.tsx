@@ -135,19 +135,20 @@ export function UiStudyPage({page,mode,onDrill,initialSlide}: Props) {
 import { syntheticResolvedPage } from "../../lib/study-spec/fixtures";
 import { libraryPage } from "../../lib/study-page/samples";
 
-export function StudyPageGallery() {
+export function StudyPageGallery({allowPrint}: {allowPrint:boolean}) {
   const locale=useLocale();
   const t = useTranslations("StudyPage");
   const [mode,select] = useState<Props["mode"]>("present");
   const [library,toggle] = useState(false);
+  const modes: Props["mode"][] = allowPrint ? ["present","read","print"] : ["present","read"];
   return <div className="ui-scope tw:min-w-0">
     <UiChipRow>
-      {(["present","read","print"] as const).map(m =>
+      {modes.map(m =>
         <UiButton key={m} variant={m === mode ? "primary" : "secondary"} onClick={() => select(m)}>{t(m)}</UiButton>)}
       <UiButton onClick={() => toggle(!library)}>{t(library ? "study" : "library")}</UiButton>
     </UiChipRow>
     <div className="tw:overflow-auto">
-      {mode === "print" ?
+      {allowPrint && mode === "print" ?
         <iframe title={t("print")} sandbox="" referrerPolicy="no-referrer" width="1920" height="1080"
           className="tw:border-0" src={`/ui/study-page/render?lang=${locale}&mode=print&example=${library ? "library" : "study"}`}/> :
         <UiStudyPage mode={mode} page={library ? libraryPage : syntheticResolvedPage}/>}

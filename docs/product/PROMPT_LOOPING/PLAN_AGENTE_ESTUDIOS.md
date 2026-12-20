@@ -191,12 +191,15 @@ Cada una está construida como interruptor. El valor por omisión es el recomend
 - [x] P2a · Gráfica compartida, variantes móviles y SVG del servidor con muestras sintéticas. La página viva y las exportaciones siguen en las dos entregas siguientes.
 - [x] P2a · Primera entrega en #794. Las tres tandas de componentes ya tienen vista de lectura, presentación e impresión. Galería privada en /ui/study-page. Queda conectar la captura sellada.
 - [x] P2a · Página en #798 sobre #794. El tercer cambio comparte el mismo árbol de React entre el render sin red, el PDF y el PPTX editable. La comparación de las doce láminas se ejecuta con `STUDY_PIXEL_CHECK=1 node --test scripts/study-browser/page.mjs` con LibreOffice y Poppler disponibles.
+- [x] 20 dic. P2a · #799 integrado en c15b11f0b. Puntos 18 a 24 de la revisión de exportación reproducidos desde 12218242a y corregidos. Las regresiones están en study-page y scripts/study-browser/page.mjs.
 - [ ] P1, P2a, P2b y P4 en revisión.
 - [ ] P3 fusionado; migraciones 0385 a 0392 aplicadas en UAT; perfil `estudio` en Opus publicado con `apply.sh --yes`.
 - [ ] Primera corrida real en UAT con recibo.
 - [ ] P5 y aceptación del fundador.
 
 ## Sorpresas y descubrimientos
+
+- P2a · El recorrido del PPTX convertía descripciones ocultas con clip-path en texto editable. El recorte del dominio de un correo también dejaba expuesto el nombre local. Se comprueban el XML de la lámina y la etiqueta original antes de pintar.
 
 - P2a · La revisión de #794 encontró que al recortar las barras, la vista sumaba las medidas restantes sin conocer su unidad ni su formato. El total de la dona tenía el mismo problema. La vista ahora conserva únicamente el valor ya resuelto del grupo y suprime el total inferido. En el recorrido de #798, la secuencia USD7 aparecía por azar en el diccionario comprimido de inglés. Se comprobó la ausencia de importes en el contenido descomprimido. Los controles ahora nombran la lámina a la que llevan.
 
@@ -223,6 +226,8 @@ Cada una está construida como interruptor. El valor por omisión es el recomend
 
 ## Registro de decisiones
 
+- P2a · Dos navegadores por proceso, con 15 segundos para iniciar y 60 para renderizar. La galería en producción conserva lectura y presentación. Su vista de impresión requiere `NOISIA_STUDY_GALLERY_RENDER=1` sólo en instalaciones que incluyan las fuentes y tsx. El trabajador limita la memoria y conserva los fallos por variante durante 15 segundos.
+
 - P2a · Tras la revisión de #798, la lectura viva monta hasta doce láminas por página, el tamaño del ejemplo de referencia. Conserva la numeración y el ancla al cambiar de página. Los documentos sellados mantienen la selección completa. El bloque libre conserva las referencias de caracteres en los nodos de texto para que el navegador las interprete una sola vez.
 
 - P2a · Según la revisión del auditor en #799, las correcciones de gráfica van en ese PR. Las filas pequeñas se proyectan antes de validar la superficie. Sin una referencia del grupo se muestra un guion. El detalle conserva el índice original y se abre con el botón en dispositivos táctiles. Los lectores ven un estado vacío si falta una fecha válida. El agente recibe el hallazgo.
@@ -248,6 +253,8 @@ Cada una está construida como interruptor. El valor por omisión es el recomend
 - 20 dic. Fundador: el agente no se detiene a pedir aprobación (decisión 5 → `automatico`); fotos con la API de OpenAI de Pitch Kit (decisión 8); el clip de video viejo se esconde, no se borra. Decisión 6 queda en su valor por omisión (sólo el equipo edita).
 
 ## Resultado y retrospectiva
+
+P2a · En la revisión de exportación, Chromium y WebKit recuperaron la gráfica al reintentar la carga. El PPTX omitió las descripciones visualmente ocultas y conservó el subtítulo visible. El máximo frente al PDF siguió en 0,892 % por lámina.
 
 P2a · El auditor integró #794 en 008c568d4. #798 y #799 completan la página y la exportación. Las pruebas de la revisión cubren también la separación entre toque y apertura, el redimensionamiento, la reactivación del KPI, las referencias por fecha y la detección de observaciones repetidas.
 
