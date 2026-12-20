@@ -114,6 +114,49 @@ export function legacyLayers(rows: LayerRow[]) {
   });
 }
 
+// Keep the pinned edition's three choices within migration 0338's catalog.
+// The caller can only update these choices, never replace rules or remove locks.
+export function legacyRevision(rows: LayerRow[], level: "brand" | "organization", settings: unknown) {
+  if (!settings || typeof settings !== "object" || Array.isArray(settings) || !Object.keys(settings).length)
+    throw Error("invalid_theme");
+  const current = rows.find((row) => row.scope === level);
+  const tokens = { ...current?.tokens };
+  const locks = new Set(
+    rows
+      .filter((row) => row.scope === "noisia" || (level === "brand" && row.scope === "organization"))
+      .flatMap((row) => row.locks),
+  );
+  for (const [key, value] of Object.entries(settings)) {
+    if (locks.has(key)) throw Error("locked");
+    switch (key) {
+      case "logo":
+        if (value !== "noisia" && value !== "faro") throw Error("invalid_theme");
+        tokens.logo = value === "faro" ? "ninguno" : "noisia";
+        if (value === "faro") {
+          if (locks.has("firma")) throw Error("locked");
+          tokens.firma = "";
+        } else if (tokens.legacyLogo === "faro" && tokens.firma === "") {
+          if (locks.has("firma")) throw Error("locked");
+          delete tokens.firma;
+        }
+        tokens.legacyLogo = value;
+        break;
+      case "accent":
+        if (value !== "ink" && value !== "teal") throw Error("invalid_theme");
+        if (locks.has("palette") || locks.has("palette.series")) throw Error("locked");
+        tokens.accent = value;
+        break;
+      case "icons":
+        if (value !== "delivery" && value !== "research") throw Error("invalid_theme");
+        tokens.icons = value;
+        break;
+      default:
+        throw Error("invalid_theme");
+    }
+  }
+  return { tokens, locks: current?.locks ?? [], rules: current?.rules ?? [], reason: "Updated study theme" };
+}
+
 export async function saveRevision(
   db: PoolClient,
   s: StyleScope,

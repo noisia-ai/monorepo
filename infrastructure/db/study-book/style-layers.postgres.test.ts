@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { billing } from "./style-usage";
-import { layerRows, legacyLayers, saveRevision, styleTransaction } from "./style-layers";
+import { layerRows, legacyLayers, legacyRevision, saveRevision, styleTransaction } from "./style-layers";
 
 const port = Number(process.env.NOISIA_STYLE_THROWAWAY_PORT);
 const sql = (file: string) => readFileSync(new URL("../migrations/" + file + ".sql", import.meta.url), "utf8");
@@ -66,6 +66,25 @@ test(
         [6, 5, 4],
       );
       assert.deepEqual((await layerRows(db, scope))[2]!.tokens, original.tokens);
+      for (const invalid of [{}, { logo: "invalid" }, { accent: 1 }, { icons: "other" }, { rules: [] }])
+        assert.throws(() => legacyRevision(rows, "brand", invalid), /invalid_theme/);
+      const locked = [{ ...rows[1]!, locks: ["logo", "palette.series"] }, original];
+      assert.throws(() => legacyRevision(locked, "brand", { logo: "noisia" }), /locked/);
+      assert.throws(() => legacyRevision(locked, "brand", { accent: "ink" }), /locked/);
+      const update = (latest: typeof rows) => legacyRevision(latest, "brand", { accent: "teal", logo: "faro" });
+      assert.equal(await saveRevision(db, scope, "brand", 6, update), 7);
+      await assert.rejects(saveRevision(db, scope, "brand", 6, update), /theme_changed/);
+      assert.deepEqual((await layerRows(db, scope))[2]!.tokens, {
+        icons: "delivery",
+        accent: "teal",
+        logo: "ninguno",
+        firma: "",
+        legacyLogo: "faro",
+      });
+      assert.deepEqual(
+        (await db.query("SELECT revision, settings FROM study_theme_layers WHERE brand_id=$1", [brandId])).rows,
+        [{ revision: 4, settings: { icons: "delivery" } }],
+      );
       const tables = (
         await db.query(`SELECT relname,relrowsecurity,
       has_table_privilege('anon',oid,'SELECT,INSERT,UPDATE,DELETE') OR

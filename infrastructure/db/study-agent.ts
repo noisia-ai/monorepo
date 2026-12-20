@@ -1,4 +1,4 @@
-import { layerRows, legacyLayers } from "./study-book/style-layers";
+import { layerRows, legacyLayers, legacyRevision, saveRevision } from "./study-book/style-layers";
 import {createHash} from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
@@ -272,4 +272,25 @@ export function clientPause(pool: Database, s: PublicationScope & {skill?:"quest
     );
     return null;
   }, release !== undefined);
+}
+
+// Operator entry point. Only the organization's administrator can change a
+// shared default. A stale layer cannot overwrite someone else's edit.
+export function saveStudyTheme(
+  pool: Database,
+  s: PublicationScope,
+  level: "organization" | "brand",
+  expected: number,
+  settings: unknown,
+) {
+  return scoped(pool, s, async (db) => {
+    if (
+      !s.team ||
+      !(await db.query("SELECT FROM users WHERE id=$1 AND primary_role='noisia_admin'", [s.actor])).rowCount
+    )
+      throw Error("study_forbidden");
+    if (level !== "organization" && level !== "brand") throw Error("study_forbidden");
+    const scope = { actorId: s.actor, organizationId: s.organization, brandId: s.brand };
+    return saveRevision(db, scope, level, expected, (rows) => legacyRevision(rows, level, settings));
+  });
 }
