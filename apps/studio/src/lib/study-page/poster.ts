@@ -1,14 +1,16 @@
 import { init } from "../../components/ui/chart-runtime";
 import type { ResolvedChart } from "../study-spec/resolved";
 import { chartOptions, type ChartLayout } from "./options";
-import en from "../../../messages/en-US.json";
-import es from "../../../messages/es-MX.json";
+// This synchronous Node entry point never ships with the reader.
+import "./register-svg";
+import "./register-sankey";
+import "./register-funnel";
+import "./register-map";
 
 export function chartPoster(chart: ResolvedChart, layout: ChartLayout): string {
   const { width, height } = layout;
   if (![width, height].every(n => Number.isFinite(n) && n > 0 && n <= 8192)) throw Error("invalid_chart_size");
-  const option = chartOptions(chart, { ...layout, reducedMotion: true,
-    other: (layout.locale === "es-MX" ? es : en).StudyPage.other });
+  const option = chartOptions(chart, { ...layout, reducedMotion: true });
   const instance = init(null, null, { renderer: "svg", ssr: true, width, height });
   try {
     instance.setOption({ ...option, tooltip: { show: false }, animation: false });

@@ -25,7 +25,7 @@ export function UiStudyBlocks(props: BlockProps) {
   const amounts = Object.values(values);
   const assets = Object.values(block.assets);
   const quotes = Object.values(block.quotes);
-  const body = read ? 16 : 20;
+  const body = read ? 16 : 24;
   if (id === "free") return <UiStudyFree block={block} sealed={!!poster}/>;
   if (id === "brand_cards" || id === "chart" || components[id].preset)
     return id === "brand_cards" || table || block.chart ? <UiStudyCompare {...props}/> : <UiEmpty>{t("empty")}</UiEmpty>;
@@ -34,13 +34,13 @@ export function UiStudyBlocks(props: BlockProps) {
   if (id === "cover" || id === "chapter_divider" || id === "closing") {
     return <div style={{ maxWidth:read ? "100%" : "64%", display:"grid", gap:"var(--ui-space-5)", alignContent:"center" }}>
       {text.brand && <strong style={{fontSize:read ? 21 : 34, color:palette.up}}>{text.brand}</strong>}
-      {(text.subtitle || text.answer) && <p style={{fontSize:read ? 22 : 42, lineHeight:1.15, margin:0}}>{text.subtitle ?? text.answer}</p>}
+      {(text.subtitle || text.answer) && <p style={{fontSize:read ? 22 : 42, lineHeight:1.3, margin:0}}>{text.subtitle ?? text.answer}</p>}
       {id === "closing" && <span>{text.signature ?? theme.firma}</span>}
     </div>;
   }
   if (id === "conversation_total") return <div style={{display:"grid", alignContent:"center", height:"100%"}}>
     {text.label && <strong>{text.label}</strong>}
-    <strong aria-label={t("total")} style={{fontSize:read ? 54 : 124, lineHeight:1.1, color:palette.up}}>
+    <strong aria-label={t("total")} style={{fontSize:read ? 54 : 124, lineHeight:1.3, color:palette.up}}>
       {values.total?.text ?? amounts[0]?.text}</strong>
   </div>;
   if (table && ["geo_table","sources_list","topic_map"].includes(id)) {
@@ -49,11 +49,11 @@ export function UiStudyBlocks(props: BlockProps) {
       rows={rows.map((row,i) => ({key:String(i), cells:row.map((value,j) =>
         ["red","network"].includes(table.columns[j]!.name) ? <span key={j}><SignalSourceIcon platform={value} size={12}/> {value}</span> : value)}))}/>;
   }
-  if (id === "chapter_dashboard") return <UiStack>
+  if (id === "chapter_dashboard") return <div style={{display:"grid",gap:"var(--ui-space-4)",height:"100%",gridTemplateRows:read ? "auto auto" : "auto minmax(0,1fr)"}}>
     <UiMetrics>{Object.entries(values).map(([k,v]) => <UiMetric key={k} headline={v.text} label={table?.columns.find(c => c.name === k)?.label ?? text.caption ?? t("total")}
       footer={table?.base}/>)}</UiMetrics>
-    {table && <UiStudyCompare {...props} block={{...block, component:table.columns.some(c => c.type === "month") ? "monthly_compare" : "brand_share"}}/>}
-  </UiStack>;
+    {table && <UiStudyCompare {...props} height={Math.max(160,(props.height ?? 690)-160)} block={{...block, component:table.columns.some(c => c.type === "month") ? "monthly_compare" : "brand_share"}}/>}
+  </div>;
   const items = Array.from({length:Math.max(groups.length, rows.length)}, (_,i) => {
     const fields = groups[i] ?? {};
     const extra = Object.entries(fields).filter(([k]) => !["label","body","caption"].includes(k)).map(([,v]) => v);
@@ -62,7 +62,7 @@ export function UiStudyBlocks(props: BlockProps) {
   if (!items.length) return <UiEmpty>{t("empty")}</UiEmpty>;
   const list = ["answers","where_to_act","next_phase","offers_list"].includes(id);
   if (list) return <UiTable label={t(id as "answers" | "where_to_act" | "next_phase" | "offers_list")}
-    columns={[{label:t("subject")},{label:t(id as "answers" | "where_to_act" | "next_phase" | "offers_list")}, ...(amounts.length ? [{label:t("figure"),numeric:true}] : [])]}
+    columns={[{label:t("subject")},{flexible:true,label:t(id as "answers" | "where_to_act" | "next_phase" | "offers_list")}, ...(amounts.length ? [{label:t("figure"),numeric:true}] : [])]}
     rows={items.map(({title,body,extra},i) => ({ key:String(i),cells:[title,body,...(amounts.length ? [extra.join(" · ")] : [])]}))}/>;
   const Icon = id === "layers_frame" ? Stack : id === "glossary" ? BookOpen : id === "method" ? Compass :
     id === "recommendations" ? Lightbulb : id === "journey" ? Path : id === "contents" ? ListNumbers :
@@ -74,9 +74,9 @@ export function UiStudyBlocks(props: BlockProps) {
       const src = safeAsset(assets[i], !!poster);
       return <UiSheet key={i}><UiSection><UiStack gap={4}>
         {src && <img src={src} alt={title ?? ""} referrerPolicy="no-referrer" style={{width:"100%",height:read ? 160 : 148,objectFit:"cover"}}/>}
-        {extra.length > 0 && <strong style={{fontSize:read ? 32 : 44, lineHeight:1.1,color:palette.up}}>{extra.join(" · ")}</strong>}
-        {title && <div style={{display:"flex", alignItems:"baseline",gap:"var(--ui-space-2)",fontSize:read ? 18 : 24,lineHeight:1.25}}>
-          <Icon size={read ? 14 : 18} color={palette.up}/><strong>{title}</strong></div>}
+        {extra.length > 0 && <strong style={{fontSize:read ? 32 : 44, lineHeight:1.3,color:palette.up}}>{extra.join(" · ")}</strong>}
+        {title && <div style={{display:"flex", alignItems:"baseline",gap:"var(--ui-space-2)",fontSize:read ? 18 : 30,lineHeight:1.25}}>
+          <Icon size={read ? 14 : 22} color={palette.up}/><strong>{title}</strong></div>}
         {copy && <p style={{fontSize:body,lineHeight:1.4,margin:0}}>{copy}</p>}
         {quotes[i]?.map((q,j) => <UiQuote key={j} platform={q.network} date={q.date} source={t("source")} href={poster ? undefined : q.url}>{q.text}</UiQuote>)}
       </UiStack></UiSection></UiSheet>;

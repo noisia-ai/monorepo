@@ -45,12 +45,19 @@ const bundle = await build({
       const c = example(type);
       return [type,{...c,table:{...c.table,drill:{0:"signed-test"}}}];
     }));
-    window.show = (type,active=true) => {
+    charts.limit={...charts.bar,options:{sort:"asc",limit:3,highlight:{key:"m01"}}};
+    charts.small={...charts.bar,table:{...charts.bar.table,rows:charts.bar.table.rows.map((r,i)=>
+      i===0?{...r,mentions:{value:3,text:"3"}}:r)}};
+    charts.reference={...charts.bar,options:{reference_line:{y:180}}};
+    charts.quarter={...charts.line,table:{...charts.line.table,rows:charts.line.table.rows.map((r,i)=>
+      i===0?{...r,mes:{k:"2026-Q1",l:"Q1"}}:r)}};
+    charts.kpi=example("kpi");
+    window.show = (type,active=true,fixed=false) => {
       const chart = charts[type];
       root.render(<NextIntlClientProvider locale={locale} timeZone="UTC" messages={locale==="es-MX"?es:en}>
         <h1>{chart.title}</h1>
         <div className="tw:h-96">
-          <UiStudyChart chart={chart} surface={surface} active={active} onDrill={drill}/>
+          <UiStudyChart chart={{...chart}} surface={surface} active={active} static={fixed} onDrill={token=>drill(token)}/>
         </div>
         <p>{chart.table.base}</p>
       </NextIntlClientProvider>);
@@ -73,6 +80,12 @@ async function open(t, width, reducedMotion = "no-preference", gallery = false) 
     if (url.origin !== "https://studio.example.test") return route.abort();
     if (/^\/fonts\/ProductSans-(Regular|Bold)\.ttf$/.test(url.pathname))
       return route.fulfill({path: join(studio, "public", url.pathname), contentType: "font/ttf"});
+    if (url.pathname === "/ui/study-page/render") {
+      assert.equal(url.searchParams.get("mode"),"print");
+      assert.equal(url.searchParams.get("example"),"study");
+      return route.fulfill({contentType:"text/html",body:renderStudyDocument({
+        ...syntheticResolvedPage,language:url.searchParams.get("lang")},{mode:"print"})});
+    }
     if (url.pathname !== "/ui/study-page") return route.abort();
     return route.fulfill({contentType: "text/html", body: '<!doctype html><html lang="' + (phone ? "es-MX" : "en-US") +
       '"><head><meta name="viewport" content="width=device-width"><style>' + css + '</style></head><body><main class="ui-scope"></main></body></html>'});
@@ -116,8 +129,15 @@ for (const width of [390,1440]) test("study charts · " + width, async t => {
   await tip.waitFor();
   assert.match(await tip.textContent(), /300.*Menciones del motivo/);
   assert.equal(await tip.locator("button").textContent(), phone ? "Ver menciones" : "View mentions");
-  if (!phone) await tip.locator("button").click();
+  assert.equal(await page.locator("body").getAttribute("data-drill"), null);
+  if (phone) await tip.locator("button").tap();
+  else await tip.locator("button").click();
   assert.equal(await page.locator("body").getAttribute("data-drill"), "ok");
+  if (!phone) {
+    await page.locator("body").evaluate(body=>delete body.dataset.drill);
+    await page.mouse.click(x,y);
+    assert.equal(await page.locator("body").getAttribute("data-drill"),"ok");
+  }
   await page.mouse.move(0,0);
   await page.locator("h1").click();
   await page.waitForTimeout(400);
@@ -135,7 +155,7 @@ for (const width of [390,1440]) test("study charts · " + width, async t => {
 
 for (const reduce of [true,false]) test("reactivation and motion preference · " + reduce, async t => {
   const page = await open(t,390,reduce ? "reduce" : "no-preference");
-  const bar = page.locator("[data-plot] svg path").first();
+  const bar = page.locator("[data-plot][data-plot-ready=true] svg path").first();
   await bar.waitFor();
   await page.evaluate(() => window.show("bar",false));
   await page.locator('[data-active="false"]').waitFor();
@@ -149,6 +169,22 @@ for (const reduce of [true,false]) test("reactivation and motion preference · "
   assert.ok(reduce ? first === final : first < final, JSON.stringify({first,final}));
   await page.waitForTimeout(1000);
   assert.equal((await bar.boundingBox()).width, final);
+  await page.evaluate(()=>window.show("bar",true));
+  await page.waitForTimeout(90);
+  assert.equal((await bar.boundingBox()).width,final,"a new callback cannot replay the entrance");
+  await page.setViewportSize({width:375,height:844});
+  await page.waitForTimeout(120);
+  assert.ok((await bar.boundingBox()).width>300,"resizing cannot replay the entrance");
+  await page.evaluate(()=>window.show("kpi",false));
+  const kpi=page.locator("[data-study-chart=kpi] .ui-kpi");
+  await kpi.waitFor();
+  assert.equal(await kpi.textContent(),"2");
+  await page.evaluate(()=>window.show("kpi",true));
+  await page.locator("[data-study-chart=kpi][data-active=true]").waitFor();
+  assert.equal(await kpi.textContent(),reduce ? "2" : "0");
+  await page.evaluate(()=>window.show("kpi",true,true));
+  await page.waitForTimeout(40);
+  assert.equal(await kpi.textContent(),"2");
 });
 
 for (const width of [1440,390]) test("live page · " + width, async t => {
@@ -188,11 +224,185 @@ for (const width of [1440,390]) test("live page · " + width, async t => {
   }
   await page.screenshot({fullPage:true,path:join(destination,engine.name()+"-reading-"+width+".png")});
   await page.getByRole("button",{name:width===390?"Biblioteca":"Library",exact:true}).click();
+  const next = read.getByRole("button",{name:width===390?"Página siguiente":"Next page"}).last();
+  const previous = read.getByRole("button",{name:width===390?"Página anterior":"Previous page"}).first();
+  const seen = [];
+  for (let start=1; start<=40; start+=12) {
+    if (start>1) await next.click();
+    const id = "s"+String(start).padStart(2,"0");
+    await read.locator("#"+id).waitFor();
+    if (start>1) await page.waitForFunction(id => location.hash === "#"+id,id);
+    assert.equal(await read.locator("[data-block]").count(),Math.min(12,41-start));
+    await page.waitForTimeout(500);
+    const overflow = await read.locator("[data-slide]").evaluateAll(slides =>
+      slides.filter(s => s.scrollWidth > s.clientWidth+1).map(s => s.querySelector("[data-component]").dataset.component));
+    assert.deepEqual(overflow,[]);
+    seen.push(...await read.locator("[data-slide]").evaluateAll(nodes=>nodes.map(n=>n.id)));
+    const suffix = start===1 ? "" : "-s"+start;
+    await page.screenshot({fullPage:true,path:join(destination,engine.name()+"-library-"+width+suffix+".png")});
+  }
+  assert.deepEqual(seen,libraryPage.slides.map(s=>s.id));
+  assert.equal(await next.isDisabled(),true);
+  await previous.click();
+  await read.locator("#s25").waitFor();
+  assert.equal(await read.locator("#s40").count(),0);
+  await page.getByRole("button",{name:width===390?"Presentar":"Present",exact:true}).click();
+  await host.locator("#s25").waitFor();
+  await host.focus();
+  await page.keyboard.press("End");
+  await host.locator("#s40").waitFor();
+  await page.getByRole("button",{name:width===390?"Leer":"Read",exact:true}).click();
   await read.locator("#s40").waitFor();
-  assert.equal(await read.locator("[data-block]").count(),40);
-  await page.waitForTimeout(500);
-  const overflow = await read.locator("[data-slide]").evaluateAll(slides =>
-    slides.filter(s => s.scrollWidth > s.clientWidth+1).map(s => s.querySelector("[data-component]").dataset.component));
-  assert.deepEqual(overflow,[]);
-  await page.screenshot({fullPage:true,path:join(destination,engine.name()+"-library-"+width+".png")});
+  assert.equal(await read.locator("[data-slide]").count(),4);
+  await page.getByRole("button",{name:width===390?"Estudio":"Study",exact:true}).click();
+  await page.getByRole("button",{name:width===390?"Vista de impresión":"Print preview",exact:true}).click();
+  const print=page.frameLocator("iframe");
+  await print.locator("#s12").waitFor();
+  assert.equal(await print.locator("section.slide").count(),12);
+  assert.equal(await print.locator("script,iframe,canvas").count(),0);
+});
+
+// Load the same Node renderer that the publication worker calls. Resolve
+// Studio's @ alias without changing the browser bundle's module graph.
+process.env.TSX_TSCONFIG_PATH = join(studio,"tsconfig.json");
+const { register } = await import("tsx/cjs/api");
+const unregister = register();
+after(unregister);
+const { renderStudyDocument } = requireStudio("./src/lib/study-page/document.ts");
+const { formGates } = requireStudio("./src/lib/study-page/gates-form.ts");
+const { gatesByGroup, findingSchema } = requireStudio("./src/lib/study-spec/gates.ts");
+const { syntheticResolvedPage } = requireStudio("./src/lib/study-spec/fixtures.ts");
+const { libraryPage } = requireStudio("./src/lib/study-page/samples.ts");
+
+test("sealed free text decodes references once without creating elements", async t => {
+  const page = await browser.newPage({offline:true,serviceWorkers:"block"});
+  t.after(()=>page.close());
+  const input = structuredClone(syntheticResolvedPage);
+  input.slides[10].blocks[0].html = "<p>R&amp;D &lt;delivery&gt; &#169; &#xA9; &#60;img&#62; &amp;lt;</p>";
+  await page.setContent(renderStudyDocument(input,{mode:"print",slides:["s11"]}));
+  const free = page.locator("[data-free]");
+  assert.equal(await free.textContent(),"R&D <delivery> © © <img> &lt;");
+  assert.equal(await free.locator("img, delivery").count(),0);
+});
+
+for (const mode of ["read","print"]) test("offline geometry · "+mode, async t=>{
+  const viewport = mode === "read" ? {width:390,height:844} : {width:1920,height:1080};
+  const page = await browser.newPage({viewport,offline:true,serviceWorkers:"block"});
+  t.after(()=>page.close());
+  const requests=[];
+  await page.route("**/*",route=>{requests.push(route.request().resourceType());return route.abort()});
+  for (const input of [syntheticResolvedPage,libraryPage]) {
+    const html = renderStudyDocument(input,{mode});
+    await page.setContent(html);
+    await page.evaluate(()=>document.fonts.ready);
+    const findings=await page.evaluate(formGates);
+    assert.deepEqual(findings,[]);
+    if (input===syntheticResolvedPage) await page.locator("#s07").screenshot({
+      path:join(destination,engine.name()+"-sealed-"+mode+".png"),
+    });
+  }
+  assert.deepEqual(requests,[]);
+});
+
+test("all eleven layout findings have a slide, a block and a remedy",async t=>{
+  const page=await browser.newPage();
+  t.after(()=>page.close());
+  await page.setContent(`<section data-slide="s12" style="width:600px;height:500px">
+    <div data-block="b2" style="width:800px;height:280px;overflow:hidden;border-left:4px solid red">
+      <div style="background:linear-gradient(red, blue);height:40px"><span style="color:#eee;background:white">Test</span>
+        <svg width="80" height="80"></svg>Word</div>
+      <div style="margin-top:100px;display:flex">
+        <div class="ui-sheet" data-brand-mark="name">Label</div>
+        <div class="ui-sheet" data-brand-mark="logo" style="position:relative;top:5px;left:-18px">Label</div>
+      </div>
+      <div data-chart-slot="bar" style="height:400px;width:300px"><div data-poster><svg width="30" height="30"></svg></div></div>
+    </div></section>`);
+  const findings = await page.evaluate(formGates);
+  for (const f of findings) {
+    findingSchema.parse(f);
+    assert.ok(f.arreglo && f.bloque==="b2" && f.lamina==="s12");
+  }
+  assert.deepEqual(new Set(findings.map(f=>f.id)),new Set(gatesByGroup.forma));
+});
+
+if (engine===chromium) test("sealed 20-slide render and editable exports",async t=>{
+  const { renderSlides }=requireStudio("./src/lib/study-page/chromium.ts");
+  const { exportStudyPdf, exportStudyPptx }=requireStudio("./src/lib/study-page/export.ts");
+  const { unzipSync, strFromU8 }=requireStudio("fflate");
+  const { extractText }=requireStudio("unpdf");
+  const study={...libraryPage,slides:libraryPage.slides.slice(0,20)};
+  const start=performance.now();
+  const result=await renderSlides(renderStudyDocument(study,{mode:"print"}));
+  t.diagnostic("20 slides including SSR, Chromium, gates and PNGs · "+Math.round(performance.now()-start)+" ms");
+  assert.equal(result.length,20);
+  for (const [i,{id,png,findings}] of result.entries()) {
+    assert.equal(id,study.slides[i].id);
+    assert.equal(png.readUInt32BE(16),1280);
+    assert.deepEqual(findings,[]);
+  }
+  const pdf=await exportStudyPdf(syntheticResolvedPage);
+  const pptx=await exportStudyPptx(syntheticResolvedPage);
+  const count=syntheticResolvedPage.slides.length;
+  assert.equal((await extractText(new Uint8Array(pdf))).totalPages,count);
+  const files=unzipSync(pptx);
+  const slides=Object.keys(files).filter(f=>/^ppt\/slides\/slide\d+\.xml$/.test(f));
+  assert.equal(slides.length,count);
+  for (let i=1;i<=count;i++) {
+    const xml=strFromU8(files["ppt/slides/slide"+i+".xml"]);
+    assert.match(xml,/<a:t>/);
+    assert.ok(xml.includes(syntheticResolvedPage.slides[i-1].title));
+  }
+  if (process.env.STUDY_PIXEL_CHECK==="1") await compareStudy(pptx,pdf,count);
+});
+
+async function compareStudy(pptx,pdf,count) {
+  const { pixelDifference } = await import("../journey/presentation.mjs");
+  const { mkdtemp,writeFile,rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { execFileSync } = await import("node:child_process");
+  const { pathToFileURL } = await import("node:url");
+  const cwd=await mkdtemp(join(tmpdir(),"study-page-"));
+  try {
+    const fonts=join(cwd,"fonts.conf");
+    await writeFile(fonts,"<fontconfig><dir>"+join(studio,"public/fonts").replaceAll("&","&amp;").replaceAll("<","&lt;")+"</dir><cachedir>"+join(cwd,"cache")+"</cachedir></fontconfig>");
+    const env={PATH:process.env.PATH,LANG:"C.UTF-8",HOME:cwd,FONTCONFIG_FILE:fonts};
+    await writeFile(join(cwd,"editable.pptx"),pptx);
+    await writeFile(join(cwd,"source.pdf"),pdf);
+    execFileSync("soffice",["-env:UserInstallation="+pathToFileURL(join(cwd,"profile")).href,"--headless","--convert-to","pdf","editable.pptx"],{cwd,env,timeout:120000});
+    for (const name of ["source","editable"])
+      execFileSync("pdftoppm",["-q","-scale-to-x","1920","-scale-to-y","1080",name+".pdf",name],{cwd,env,timeout:120000});
+    const scores=[];
+    for(let i=1;i<=count;i++) {
+      const suffix="-"+String(i).padStart(String(count).length,"0")+".ppm";
+      scores.push(pixelDifference(await readFile(join(cwd,"source"+suffix)),await readFile(join(cwd,"editable"+suffix))));
+    }
+    console.log("PPTX diff %",scores.map(x=>x.toFixed(3)).join(" "));
+    assert.ok(Math.max(...scores)<=2);
+  } finally { await rm(cwd,{recursive:true,force:true}); }
+}
+
+test("audit examples · evidence and touch",async t=>{
+  const page=await open(t,390,"reduce");
+  await page.locator("[data-plot] svg path").first().waitFor();
+  for(const [id,type] of [[1,"limit"],[4,"small"],[7,"reference"],[9,"bar"]]) {
+    await page.evaluate(type=>window.show(type),type);
+    await page.waitForTimeout(300);
+    if (id===9) {
+      const box=await page.locator("[data-plot]").boundingBox();
+      await page.touchscreen.tap(box.x+box.width*.25,box.y+box.height*.107);
+      await page.locator(".ui-chart-tip").waitFor();
+      await page.waitForTimeout(100);
+    }
+    const labels=await page.locator("[data-plot] svg text").allTextContents();
+    if (id===1) {
+      assert.ok(labels.includes("Facilidad") && labels.includes("Otros"));
+      assert.ok(!labels.includes("1,000"));
+    }
+    if (id===4) assert.ok(labels.includes("Otros") && !labels.includes("Facilidad"));
+    if (id===7) assert.ok(!labels.includes("180"));
+    if (id===9) assert.equal(await page.locator("body").getAttribute("data-drill"),null);
+    await page.screenshot({path:join(destination,engine.name()+"-audit-"+id+".png")});
+  }
+  await page.evaluate(()=>window.show("quarter"));
+  await page.getByText("Sin datos para mostrar").waitFor();
 });

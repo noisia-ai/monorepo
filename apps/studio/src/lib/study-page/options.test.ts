@@ -25,9 +25,10 @@ for (const type of Object.keys(charts) as ChartType[]) {
 }
 test("ordering, original evidence indices, grouped tail and year boundaries", () => {
   const chart = example("bar");
-  const rows = points({ ...chart, options: { sort: "asc", limit: 2 } }, "es-MX", "Otros");
+  const rows = points({ ...chart, options: { sort: "asc", limit: 3 } }, "es-MX", "Otros");
   assert.deepEqual(rows.map(r => r.index), [6,5,-1]);
-  assert.equal(rows[2]?.amount, 1000);
+  assert.equal(rows[2]?.amount, null);
+  assert.equal(rows[2]?.text, "–");
   assert.equal(rows[2]?.name, "Otros");
   assert.deepEqual(dateTicks(["2025-12","2026-01","2026-02"], "en-US"), ["Dec 25","Jan 26","Feb"]);
 });
@@ -41,4 +42,84 @@ test("the editing gate checks the original market and offers alternatives", () =
   assert.deepEqual(validateResolvedChart({ ...bar, table: { ...bar.table, rows: [...bar.table.rows, ...bar.table.rows] } }, "story"),
     { error: "limites_tipo", suggestion: "table" });
   assert.notEqual(validateResolvedChart({ ...example("pie"), type: "funnel" }, "page"), "ok");
+});
+
+test("only the resolver can assign a measure to Other, which never owns a drill token",()=>{
+  const chart=structuredClone(example("bar"));
+  chart.options={limit:3,sort:"asc",highlight:{key:"m01"}};
+  const data=points(chart,"es-MX");
+  assert.deepEqual(data.map(p=>p.index),[6,0,-1]);
+  assert.ok(data[1]!.focus);
+  for (const c of chart.table.columns.filter(c=>c.role==="measure"))
+    assert.deepEqual(data[2]!.row[c.name],{value:null,text:"–"});
+  chart.table.rows=[...chart.table.rows.slice(0,2),{motivo:{k:"otros",l:"Otros"},mentions:{value:1000,text:"1,000"}}];
+  chart.table.flags=["agrupado_otros"];
+  const last=points(chart,"es-MX").at(-1)!;
+  assert.equal(last.text,"1,000");
+  assert.equal(last.index,-1);
+  assert.equal(chartOptions(example("pie"),layout).graphic,undefined);
+});
+
+test("apply limits to the visible rows and preserve a client below the cutoff",()=>{
+  const chart=structuredClone(example("bar"));
+  chart.table.rows=[...chart.table.rows,...chart.table.rows,...chart.table.rows];
+  chart.table.rows[20]={...chart.table.rows[20],motivo:{k:"cliente",l:"Cliente"}};
+  chart.options={limit:7};
+  assert.equal(validateResolvedChart(chart,"story"),"ok");
+  assert.equal(validateResolvedChart(chart,"page"),"ok");
+  assert.ok(points(chart,"es-MX").some(p=>p.index===20));
+  assert.equal(points(chart,"es-MX").length,7);
+});
+
+test("small mention cells do not expose values, categories or evidence identifiers",()=>{
+  for (const type of ["bar","line"] as const) {
+    const chart=structuredClone(example(type));
+    chart.table.rows[0]!.mentions={value:4,text:"4"};
+    const result=points(chart,"es-MX");
+    assert.ok(!result.some(p=>p.index===0 || p.amount===4));
+    assert.equal(validateResolvedChart(chart,"story"),"ok");
+    if(type==="line") {
+      assert.equal(result[0]!.amount,null);
+      assert.equal(result[0]!.text,"");
+      assert.equal(result[0]!.index,-1);
+    } else {
+      assert.ok(!JSON.stringify(result).includes("Facilidad"));
+      assert.equal(result.at(-1)?.name,"Otros");
+    }
+  }
+});
+
+test("reject non-calendar dates and report duplicate observations per series",()=>{
+  const chart=structuredClone(example("line"));
+  for (const k of ["2026-Q1","2026-02-30","2026-13"]) {
+    chart.table.rows[0]!.mes={k,l:"Test"};
+    assert.deepEqual(validateResolvedChart(chart,"page"),{error:"time_required",suggestion:"bar"});
+  }
+  const data=structuredClone(syntheticRefs.q_000000000003);
+  data.rows.push(data.rows[0]!);
+  const spec:ChartSpec={type:"line",title:{text:"Trend",kind:"datos"},encoding:chart.encoding,data:{ref:data.ref}};
+  const findings=chartGates(spec,data,{surface:"page",lamina:"s06",bloque:"b1"});
+  assert.ok(findings.some(f=>f.id==="tipo_cuenta" && f.detalle.includes("misma serie")));
+});
+
+test("reference lines use the visible axis and the date category without an inferred label",()=>{
+  const bar=example("bar"), trend=example("line");
+  const mark=(option:ReturnType<typeof chartOptions>)=>
+    (option.series as {markLine:{label:{show:boolean};data:unknown[]}}[])[0]!.markLine;
+  const horizontal=mark(chartOptions({...bar,options:{reference_line:{y:180}}},layout));
+  assert.deepEqual(horizontal.data,[{xAxis:180}]);
+  assert.equal(horizontal.label.show,false);
+  const date=mark(chartOptions({...trend,options:{reference_line:{x:202602}}},layout));
+  assert.deepEqual(date.data,[{xAxis:1}]);
+  assert.equal(date.label.show,false);
+});
+
+test("ratio measures use percentage ticks and handles are removed from labels",()=>{
+  const chart=structuredClone(example("bar"));
+  chart.table.columns[1]!.type="ratio";
+  chart.table.rows[0]!.motivo={k:"m01",l:"Facilidad @persona"};
+  const option=chartOptions(chart,{...layout,width:1700,surface:"page"});
+  const axis=option.yAxis as {axisLabel:{formatter:(value:number)=>string}};
+  assert.equal(axis.axisLabel.formatter(.25),"25%");
+  assert.doesNotMatch(JSON.stringify(option),/@persona/);
 });

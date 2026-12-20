@@ -31,6 +31,8 @@
     "figure": "Value",
     "previous": "Previous slide",
     "next": "Next slide",
+    "previousPage": "Previous page",
+    "nextPage": "Next page",
     "exit": "Exit full screen",
     "full": "Full screen",
     "read": "Read",

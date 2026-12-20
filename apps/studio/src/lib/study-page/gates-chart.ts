@@ -4,14 +4,25 @@ import type { Dataset } from "../study-spec/dataset";
 import type { Finding } from "../study-spec/gates";
 import type { ResolvedTheme } from "../study-spec/theme";
 import type { ResolvedChart } from "../study-spec/resolved";
-import { key, label, number, type Surface } from "./chart-data";
-import { regions } from "./geo";
+import { key, label, number, points, publicLabel, validDate, type Surface } from "./chart-data";
+import { regions } from "./regions";
 
 export function validateResolvedChart(chart: ResolvedChart, surface: Surface): ChartValidation {
-  const { table, encoding, type } = chart;
+  const { encoding, type } = chart;
+  const table = { ...chart.table, rows:points(chart,"en-US").map(p=>p.row) };
   const fail = (error: string, suggestion: "bar" | "table" = "table") => ({ error, suggestion });
   try { assertClientSafe(chart); } catch { return fail("private_label"); }
-  if (table.columns.some(c => /@|https?:|www\./i.test(c.label)) ||
+  if (encoding.time) {
+    const seen=new Set<string>();
+    for (const row of table.rows) {
+      const time=key(row[encoding.time]);
+      if (!validDate(time)) return fail("time_required","bar");
+      const id=JSON.stringify([time,key(row[(type==="small_multiples" ? encoding.panel : encoding.series)!])]);
+      if (type!=="timeline" && seen.has(id)) return fail("duplicate_time");
+      seen.add(id);
+    }
+  }
+  if (table.columns.some(c => /@|https?:|www\./i.test(publicLabel(c.label))) ||
     table.rows.some(row => Object.values(row).some(v => /@|https?:|www\./i.test(label(v))))) return fail("private_label");
   if (type === "map" && table.rows.some(row => !regions.has(label(row[encoding.label!])))) return fail("market", "bar");
   if (type === "funnel" && /conversación recolectada|collected conversation|sample|muestra|procesad|analizad|processed|analyzed/i.test(
@@ -51,7 +62,21 @@ export function chartGates(spec: ChartSpec, data: Dataset, context: {
   function add(id: Finding["id"], detalle: string, arreglo: string) {
     findings.push({ id, grupo: "grafica", severidad: "bloquea", lamina, bloque, detalle, arreglo });
   }
-  const check = validateChart(spec, data, context);
+  // Project the same rows as the renderer before applying the surface
+  // limits. Keep the original reference, provenance and market for P0.
+  const projection: ResolvedChart = {
+    type:spec.type, encoding:spec.encoding, title:spec.title.text,
+    options:{limit:spec.options?.limit,sort:spec.options?.sort,highlight:spec.options?.highlight},
+    table:{base:data.base.subject,flags:data.flags,columns:data.columns.map(c=>({...c,label:c.name})),
+      rows:data.rows.map(row=>Object.fromEntries(Object.entries(row).map(([k,v])=>[k,typeof v==="number"?{value:v,text:String(v)}:v])))},
+  };
+  const rows=points(projection,"en-US").map(p=>Object.fromEntries(Object.entries(p.row).map(([k,v])=>[k,v && "value" in v?v.value:v])));
+  const check = validateChart(spec, {...data,rows}, context);
+  const shape=validateResolvedChart(projection,context.surface);
+  if (shape!=="ok" && shape.error==="duplicate_time")
+    add("tipo_cuenta","Hay dos observaciones para la misma serie y fecha.","Resuelve una sola fila por serie y fecha.");
+  if (shape!=="ok" && shape.error==="time_required")
+    add("tipo_cuenta","La fecha no identifica un mes o día.","Usa una fecha de calendario con año y mes.");
   if (check !== "ok") add(check.error === "limites_tipo" ? "limites_tipo" : "tipo_cuenta", check.error, "Try " + check.suggestion);
   if (option) {
     if (["bar", "area", "diverging"].includes(spec.type) &&

@@ -8,7 +8,7 @@ export function UiStudyFree({ block, sealed = false }: {block: ResolvedBlock; se
   const html = sanitizeFree(block.html ?? "");
   // The print document is sealed already. Keep text in the frame so the
   // editable presentation capture can measure each line.
-  if (sealed) return <div data-free="" dangerouslySetInnerHTML={{ __html: html }}/>;
+  if (sealed) return <div data-free="" style={{fontSize:"1.4em",lineHeight:1.45}} dangerouslySetInnerHTML={{ __html: html }}/>;
   const {color, font, text, space} = tokens;
   const style = `body{margin:0;color:${color.ink};font:${text.lg}/1.45 ${font.family};overflow-wrap:anywhere}
     .study-accent{color:${color["teal-text"]}}.study-muted{color:${color.muted}}.study-lead{font-size:${text.kpi}}

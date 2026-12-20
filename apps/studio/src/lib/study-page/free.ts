@@ -2,7 +2,11 @@
 // else becomes inert text. No browser parser is needed on the server.
 const tags = new Set(["div","section","span","strong","em","b","i","p","br","small","h2","h3","h4","ul","ol","li","blockquote","table","thead","tbody","tr","th","td"]);
 const classes = new Set(["study-accent","study-muted","study-lead","study-grid","study-note"]);
-const escape = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+// Preserve references in text nodes only. The HTML parser decodes these
+// once as characters, never as start tags or attribute values.
+const escape = (text: string) => text
+  .replace(/&(?!(?:[a-z][a-z0-9]*|#[0-9]+|#x[0-9a-f]+);)/gi, "&amp;")
+  .replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 export const freePolicy = "default-src 'none'; img-src data:; style-src 'unsafe-inline'";
 export function sanitizeFree(input: string) {
   if (input.length > 40000) throw Error("free_too_long");

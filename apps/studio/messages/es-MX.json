@@ -31,6 +31,8 @@
     "figure": "Cifra",
     "previous": "Lámina anterior",
     "next": "Lámina siguiente",
+    "previousPage": "Página anterior",
+    "nextPage": "Página siguiente",
     "exit": "Salir de pantalla completa",
     "full": "Pantalla completa",
     "read": "Leer",

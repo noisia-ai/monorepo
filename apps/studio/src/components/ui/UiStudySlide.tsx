@@ -21,6 +21,14 @@ export function UiStudySlide({slide,index,total,...render}: Props) {
   const ratios = layout === "main_side" ? [2,1] : areas.map(() => 1);
   const width = read ? (render.width ?? 390) - 40 : 1700;
   const height = 690;
+  const dense = blocks.some(b=>Object.values(b.tables).some(table=>table.rows.length>8));
+  // Keep the Studio table, quote and metric primitives at presentation size
+  // even when the 1920 px stage is fitted into a narrow window.
+  const typography = read ? {fontSize:"var(--ui-text-md)"} : {
+    fontSize:dense ? 18 : 26, "--ui-text-xs":dense ? "16px" : "20px",
+    "--ui-text-sm":"22px", "--ui-leading-body":"30px", "--ui-text-kpi":"44px", "--ui-leading-kpi":"54px", "--ui-space-4":"28px",
+    "--ui-space-2":dense ? "5px" : "16px",
+  };
   const groups = areas.map(area => blocks.filter(block => block.area === area));
   const weights = groups.map(group => group.reduce((sum, b) => sum + components[b.component].height[b.area],0));
   if (groups.flat().length !== blocks.length || Math.max(...weights) > 12 ||
@@ -30,12 +38,12 @@ export function UiStudySlide({slide,index,total,...render}: Props) {
   const gap = 24;
   const page = String(index + 1).padStart(2,"0") + " / " + String(total).padStart(2,"0");
   return <section className="slide" data-slide={slide.id} id={slide.id} aria-label={slide.title}
-    style={{ position:"relative", boxSizing:"border-box", width:read ? "100%" : 1920, height:read ? "auto" : 1080,
+    style={{ ...typography, position:"relative", boxSizing:"border-box", width:read ? "100%" : 1920, height:read ? "auto" : 1080,
       backgroundColor:palette.background, color:palette.ink, overflowWrap:"anywhere", fontVariantNumeric:"tabular-nums",
       breakAfter:index + 1 < total ? "page" : "auto", lineHeight:1.35 }}>
     {background && <img alt="" src={background} referrerPolicy="no-referrer"
       style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover"}}/>}
-    <div className="frame" style={{ display:"flex", flexDirection:"column", boxSizing:"border-box", position:"relative",
+    <div className="frame tw:[&_.ui-quote__source_.ui-source-icon_svg]:size-[0.75em]" style={{ display:"flex", flexDirection:"column", boxSizing:"border-box", position:"relative",
       height:read ? "auto" : "100%", padding:read ? "32px 20px" : "68px 110px 60px", gap:read ? 20 : 24 }}>
       <header style={{display:"flex",alignItems:"center",justifyContent:"space-between",minHeight:read ? 0 : 34,fontSize:read ? 16 : 24}}>
         {theme.logo === "noisia" ? <strong>noisia</strong> : safeAsset(theme.logo, !!poster) ?

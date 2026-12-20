@@ -14,3 +14,10 @@ test("only balanced inert markup and study classes survive", () => {
   assert.throws(() => sanitizeFree("<div>".repeat(25)));
   assert.throws(() => sanitizeFree("a".repeat(40001)));
 });
+
+test("preserves named and numeric character references as inert text", () => {
+  for (const text of ["R&amp;D &lt;delivery&gt; &#169; &#xA9;", "&lt;script&gt;", "&#60;img onerror=run()&#62;", "&amp;lt;"]) {
+    assert.equal(sanitizeFree("<p>"+text+"</p>"), "<p>"+text+"</p>");
+  }
+  assert.equal(sanitizeFree("A & B & C"), "A &amp; B &amp; C");
+});

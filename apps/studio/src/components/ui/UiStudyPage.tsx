@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import type { ResolvedPage } from "../../lib/study-spec/resolved";
 import { UiStudySlide } from "./UiStudySlide";
 import { UiButton } from "./UiButton";
@@ -13,6 +13,8 @@ type Props = {
   page: ResolvedPage; mode: "present" | "read" | "print";
   onDrill?: (token: string) => void; initialSlide?: string | number;
 };
+const readingPageSize = 12;
+
 function ReadingSlide({page,index,onDrill}: Pick<Props,"page"|"onDrill"> & {index:number}) {
   const node = useRef<HTMLDivElement>(null);
   const [active,setActive] = useState(false);
@@ -41,16 +43,18 @@ export function UiStudyPage({page,mode,onDrill,initialSlide}: Props) {
     if (mode === "print") return;
     const target = initialSlide ?? window.location.hash.slice(1);
     const i = typeof target === "string" ? slides.findIndex(s => s.id === target) : target;
-    if (i >= 0 && i < slides.length) {
-      setCurrent(i);
-      if (mode === "read" && i > 0) host.current?.querySelectorAll("section[data-slide]")[i]?.scrollIntoView();
-    }
+    setCurrent(i >= 0 && i < slides.length ? i : 0);
     setReady(true);
   }, [initialSlide, slides, mode]);
   useEffect(() => {
-    if (mode !== "present" || !ready || !slide) return;
+    if (mode === "print" || !ready || !slide) return;
+    if (mode === "read") {
+      if (index > 0 || window.location.hash === "#" + slide.id)
+        host.current?.querySelectorAll("section[data-slide]")[index % readingPageSize]?.scrollIntoView();
+      return;
+    }
     history.replaceState(history.state, "", "#" + slide.id);
-  },[mode,ready,slide]);
+  },[mode,ready,slide,index]);
   useEffect(() => {
     const el = canvas.current;
     if (!el || mode !== "present") return;
@@ -62,12 +66,30 @@ export function UiStudyPage({page,mode,onDrill,initialSlide}: Props) {
     document.addEventListener("fullscreenchange",toggle);
     return () => { observer.disconnect(); document.removeEventListener("fullscreenchange",toggle); };
   },[mode]);
-  function go(i:number) { setCurrent(Math.max(0,Math.min(slides.length-1,i))); }
+  function go(i:number) {
+    const target = Math.max(0,Math.min(slides.length-1,i));
+    if (mode === "read") history.replaceState(history.state, "", "#" + slides[target]!.id);
+    setCurrent(target);
+  }
   if (!slide) return <UiEmpty>{t("empty")}</UiEmpty>;
-  if (mode !== "present") return <div ref={host} data-study-mode={mode} className="ui-scope">
-    {slides.map((s,i) => mode === "read" ? <ReadingSlide key={s.id} page={page} index={i} onDrill={onDrill}/> :
-      <UiStudySlide key={s.id} slide={s} mode={mode} index={i} total={slides.length} theme={theme}/>)}
+  if (mode === "print") return <div data-study-mode={mode} className="ui-scope">
+    {slides.map((s,i) => <UiStudySlide key={s.id} slide={s} mode={mode} index={i} total={slides.length} theme={theme}/>)}
   </div>;
+  if (mode === "read") {
+    const first = index - index % readingPageSize;
+    const end = Math.min(first + readingPageSize, slides.length);
+    const pager = slides.length > readingPageSize && <UiChipRow>
+      <UiButton disabled={!first} onClick={() => go(first-readingPageSize)}>{t("previousPage")}</UiButton>
+      <span aria-live="polite">{first+1}–{end} / {slides.length}</span>
+      <UiButton disabled={end === slides.length} onClick={() => go(end)}>{t("nextPage")}</UiButton>
+    </UiChipRow>;
+    return <div ref={host} data-study-mode={mode} className="ui-scope">
+      {pager}
+      {slides.slice(first,end).map((s,i) =>
+        <ReadingSlide key={s.id} page={page} index={first+i} onDrill={onDrill}/>)}
+      {pager}
+    </div>;
+  }
   return <div ref={host} data-study-mode="present" className="ui-scope tw:w-full tw:min-w-0" tabIndex={0}
     style={{backgroundColor:theme.palette.background}}
     onKeyDown={event => {
@@ -114,6 +136,7 @@ import { syntheticResolvedPage } from "../../lib/study-spec/fixtures";
 import { libraryPage } from "../../lib/study-page/samples";
 
 export function StudyPageGallery() {
+  const locale=useLocale();
   const t = useTranslations("StudyPage");
   const [mode,select] = useState<Props["mode"]>("present");
   const [library,toggle] = useState(false);
@@ -124,7 +147,10 @@ export function StudyPageGallery() {
       <UiButton onClick={() => toggle(!library)}>{t(library ? "study" : "library")}</UiButton>
     </UiChipRow>
     <div className="tw:overflow-auto">
-      <UiStudyPage mode={mode} page={library ? libraryPage : syntheticResolvedPage}/>
+      {mode === "print" ?
+        <iframe title={t("print")} sandbox="" referrerPolicy="no-referrer" width="1920" height="1080"
+          className="tw:border-0" src={`/ui/study-page/render?lang=${locale}&mode=print&example=${library ? "library" : "study"}`}/> :
+        <UiStudyPage mode={mode} page={library ? libraryPage : syntheticResolvedPage}/>}
     </div>
   </div>;
 }

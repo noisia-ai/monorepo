@@ -1,6 +1,8 @@
 import { useLocale, useTranslations } from "next-intl";
 import { blockChart, records, safeAsset, tableRows, type BlockProps } from "../../lib/study-page/blocks";
+import { validateResolvedChart } from "../../lib/study-page/gates-chart";
 import { UiStudyChart } from "./UiStudyChart";
+import { UiEmpty } from "./UiEmpty";
 import { UiQuote } from "./UiQuote";
 import { UiSheet, UiSection, UiStack } from "./UiSheet";
 
@@ -10,6 +12,7 @@ export function UiStudyCompare(props: BlockProps) {
   const t = useTranslations("StudyPage");
   const chart = blockChart(block);
   if (chart) {
+    if (poster && validateResolvedChart(chart,"page")!=="ok") return <UiEmpty>{t("empty")}</UiEmpty>;
     const h = mode === "read" ? Math.max(300, Math.min(720, chart.table.rows.length * 44)) : height;
     return <div data-chart-slot={chart.type} style={{ width: "100%", height: !poster && (chart.type === "kpi" || chart.type === "table") ? "auto" : mode === "read" ? h : "100%", minWidth: 0 }}>
       {poster ? <div data-poster="" style={{width:"100%",height:"100%"}}
@@ -23,6 +26,7 @@ export function UiStudyCompare(props: BlockProps) {
   const references = Object.values(block.quotes);
   const marks = Object.values(block.assets).map(asset => safeAsset(asset, !!poster));
   const count = Math.max(brands.length, rows.length);
+  if (!count) return <UiEmpty>{t("empty")}</UiEmpty>;
   const show = logos !== false && marks.length === count && marks.every(Boolean);
   return <div data-brand-grid="" style={{ display:"grid", gridTemplateColumns: mode === "read" ? "1fr" : `repeat(${count}, minmax(0,1fr))`, gap:"var(--ui-space-4)" }}>
     {Array.from({length:count}, (_,i) => {

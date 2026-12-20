@@ -29,6 +29,7 @@ type Point = { name: string; value: number; color?: string; extra?: string };
 export type Plot =
   | {kind:"configured";option:EChartsCoreOption;
       drill?: { label: string; has(index: number): boolean; open(index: number): void };
+      extra?: "sankey" | "funnel" | "map";
       initial?: EChartsCoreOption}
   | MomentumPlot
   | Timeline
@@ -307,6 +308,9 @@ export function UiChart({
   const hover=useRef(onHover);hover.current=onHover;
   const drill = useRef(plot.kind === "configured" ? plot.drill : undefined);
   drill.current = plot.kind === "configured" ? plot.drill : undefined;
+  const extra = plot.kind === "configured" ? plot.extra : undefined;
+  const lastPaint = useRef<{chart:EChartsType;active:boolean} | null>(null);
+  const touch = useRef(false);
   const pick = useRef(onPick);
   pick.current = onPick;
   useEffect(() => {
@@ -324,7 +328,8 @@ export function UiChart({
       }
       if (loading) return;
       loading = true;
-      void import("./chart-runtime").then(({ init, chartTooltip }) => {
+      void import("./chart-runtime").then(async ({ init, chartTooltip, prepareChart }) => {
+        await prepareChart(!!fixed || renderer==="svg", extra);
         tooltip.current = chartTooltip;
         if (closed) return;
         instance = init(node, null, { renderer: fixed ? "svg" : renderer });
@@ -333,13 +338,14 @@ export function UiChart({
         instance.on("click", (event) => {
           pick.current?.(event.name, event.dataIndex);
           const row = (event.data as { rowIndex?: number } | undefined)?.rowIndex;
-          if (row !== undefined && drill.current?.has(row)) drill.current.open(row);
+          if (!touch.current && row !== undefined && drill.current?.has(row)) drill.current.open(row);
         });
         setChart(instance);
       });
     });
     const hide = (event: PointerEvent) => {
       if (!node.contains(event.target as Node)) instance?.dispatchAction({ type: "hideTip" });
+      else touch.current = event.pointerType === "touch";
     };
     document.addEventListener("pointerdown", hide, true);
     observer.observe(node);
@@ -347,18 +353,29 @@ export function UiChart({
       document.removeEventListener("pointerdown", hide, true);
       closed = true;
       observer.disconnect();
+      delete node.dataset.plotReady;
       instance?.dispose();
     };
-  }, [renderer, fixed]);
+  }, [renderer, fixed, extra]);
   useEffect(() => {
     if (!chart || chart.isDisposed()) return;
     const option = chartOptions(plot, locale, chart.getWidth(), chart.getHeight());
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const paint = () => {
-      const animate = active && !fixed && !motion.matches && option.animation !== false;
-      const update = parseInt(tokens.motion["chart-update"], 10);
       const initial = plot.kind === "configured" && plot.initial;
+      const entering = lastPaint.current?.chart !== chart || !lastPaint.current.active;
+      const animate = active && !fixed && !motion.matches && option.animation !== false && (!initial || entering);
+      lastPaint.current = {chart,active};
+      const update = parseInt(tokens.motion["chart-update"], 10);
       if (animate && initial) chart.setOption({ ...initial, animation: false }, { notMerge: true });
+      if (plot.kind === "configured") {
+        const node = chart.getDom();
+        const painted = () => {
+          node.dataset.plotReady = "true";
+          chart.off("rendered", painted);
+        };
+        chart.on("rendered", painted);
+      }
       chart.setOption({
         animationDuration: update, animationDurationUpdate: update,
         ...option,

@@ -2,7 +2,6 @@ import { momentumCaption } from "./momentum";
 import * as echarts from "echarts/core";
 
 import {
-  SankeyChart, FunnelChart, MapChart,
   BarChart,
   GraphChart,
   HeatmapChart,
@@ -12,7 +11,7 @@ import {
   ScatterChart,
 } from "echarts/charts";
 import {
-  GeoComponent, MarkLineComponent,
+  MarkLineComponent,
   AriaComponent,
   DatasetComponent,
   GraphicComponent,
@@ -21,18 +20,16 @@ import {
   VisualMapComponent,
   TooltipComponent,
 } from "echarts/components";
-import { mexico, mapName } from "../../lib/study-page/geo";
-import { SVGRenderer, CanvasRenderer } from "echarts/renderers";
+import { CanvasRenderer } from "echarts/renderers";
 
 import { LabelLayout, LegacyGridContainLabel } from "echarts/features";
 
 echarts.use([
   LabelLayout, LegacyGridContainLabel,
-  GeoComponent, MarkLineComponent,
+  MarkLineComponent,
   AriaComponent,
-  SankeyChart, FunnelChart, MapChart,
   BarChart,
-  SVGRenderer, CanvasRenderer,
+  CanvasRenderer,
   DatasetComponent,
   GraphicComponent,
   GraphChart,
@@ -47,7 +44,15 @@ echarts.use([
   TooltipComponent,
 ]);
 
-echarts.registerMap(mapName, mexico());
+// Keep study-only extensions out of the Signal canvas runtime.
+export async function prepareChart(svg:boolean, extra?:"sankey"|"funnel"|"map") {
+  await Promise.all([
+    svg && import("../../lib/study-page/register-svg"),
+    extra==="sankey" && import("../../lib/study-page/register-sankey"),
+    extra==="funnel" && import("../../lib/study-page/register-funnel"),
+    extra==="map" && import("../../lib/study-page/register-map"),
+  ]);
+}
 
 export { init } from "echarts/core";
 
