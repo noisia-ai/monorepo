@@ -13,7 +13,9 @@ const motives=[
 
 // Match real wire questions. The model never receives a ready-made study result.
 const classifier={
-  async evaluate(request) {
+  async evaluate(request, {beforeSend}) {
+    // Simulate taking a rate-limit slot before the durable dispatch marker.
+    await beforeSend();
     const {model,state,questions}=request;
     const answers={};
     for(const [key,q] of Object.entries(questions)){
