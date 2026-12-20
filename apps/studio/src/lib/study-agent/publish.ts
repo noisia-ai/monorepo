@@ -33,12 +33,8 @@ export async function publish(ctx: StudyDataContext, id: string) {
   const s = scope(ctx),
     db = ctx.database;
   const head = await revisionStore(db, s).read();
-  if (
-    !head ||
-    head.id !== id ||
-    !(await ledger(db, s).state()).some((u) => u.name === "listo" && u.status === "done")
-  )
-    throw Error("revision_cambio");
+  const last = (await ledger(db, s).state()).at(-1);
+  if (!head || head.id !== id || last?.name !== "listo" || last.status !== "done") throw Error("revision_cambio");
   const d = studyDocumentSchema.parse(head.document);
   const src = await sources(ctx, d, "client");
   const assets = Object.fromEntries(
@@ -50,8 +46,14 @@ export async function publish(ctx: StudyDataContext, id: string) {
   if (blocked(findings)) throw Error("gates");
   const resolved = freeze(d, src);
   const { page, stories } = resolved;
-  if (blocked(await visualChecks(page, stories)) || blocking(await review(ctx, page, head.revision)))
-    throw Error("review_required");
+  if (blocked(await visualChecks(page, stories))) throw Error("gates");
+  try {
+    if (blocking(await review(ctx, page, head.revision))) throw Error("review_required");
+  } catch (error) {
+    if (error instanceof Error && error.message === "review_cap")
+      await ledger(db, s).pausePublication(head.revision, Number(process.env.NOISIA_STUDY_REVIEWER_CAP_MICRO_USD));
+    throw error;
+  }
   const { exportStudyPdf, exportStudyPptx } = exporters();
   const [pdf, pptx] = await Promise.all([exportStudyPdf(page), exportStudyPptx(page)]);
   const snapshot = Buffer.from(JSON.stringify(resolved)),

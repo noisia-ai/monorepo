@@ -57,6 +57,53 @@ export function ledger(database: Database, s: Scope) {
             ])
           ).rowCount,
       ),
+    // A change after composition may require fresh review. Continuing grants
+    // just that review tranche. It neither calls Opus nor publishes on its own.
+    pausePublication: (revision: number, tranche: number) =>
+      scoped(async (db) => {
+        if (!Number.isSafeInteger(tranche) || tranche < 1) throw Error("budget_invalid");
+        const rows = await history(db, s),
+          last = rows.at(-1);
+        if (
+          !last ||
+          last.status !== "done" ||
+          last.name !== "listo" ||
+          (await latest(db, s))?.revision !== revision
+        )
+          throw Error("revision_cambio");
+        const attempt = last.attempt + 1;
+        await db.query(
+          `INSERT INTO study_agent_units(workspace_id,study_id,actor_id,name,attempt,key,
+      status,revision,eta_seconds,reserved,actual,allowance,thread,instruction,pause_key,language)
+      VALUES($1,$2,$3,'listo',$4,$5,'paused',$6,0,0,0,$7,$8,'review-publication',$9,$10)`,
+          [
+            s.workspace,
+            s.study,
+            s.actor,
+            attempt,
+            "estudio:" + s.study + ":unidad:listo:" + attempt,
+            revision,
+            last.allowance,
+            last.thread,
+            "review:" + tranche,
+            last.language,
+          ],
+        );
+      }),
+    resumePublication: (expected: string) =>
+      scoped(async (db) => {
+        const last = (await history(db, s)).at(-1);
+        if (
+          !last ||
+          last.key !== expected ||
+          last.status !== "paused" ||
+          last.instruction !== "review-publication"
+        )
+          throw Error("revision_cambio");
+        await db.query("UPDATE study_agent_units SET status='done',finished_at=clock_timestamp() WHERE key=$1", [
+          expected,
+        ]);
+      }),
     async claim(opts: {
       request: "start" | "wake" | "continue" | "approve" | "next";
       expected?: string;
@@ -68,6 +115,7 @@ export function ledger(database: Database, s: Scope) {
       return scoped(async (db) => {
         const rows = await history(db, s),
           last = rows.at(-1);
+        if (last?.instruction === "review-publication") return;
         if (last && (last.actor_id !== s.actor || last.thread !== opts.thread || last.language !== opts.language))
           throw Error("study_changed");
         if ((!last && opts.request !== "start") || (last && opts.request === "start")) return;
@@ -94,7 +142,9 @@ export function ledger(database: Database, s: Scope) {
         if (!next) return;
         const attempt = 1 + rows.filter((u) => u.name === next.name).length;
         const key = `estudio:${s.study}:unidad:${next.name}:${attempt}`;
-        const extra = opts.request === "continue" && !allocation(rows, opts.limits).amount;
+        // A reviewer continuation grants only that review tranche. Never pass its marker to the composer.
+        const reviewPause = last?.pause_key?.startsWith("review:");
+        const extra = opts.request === "continue" && !reviewPause && !allocation(rows, opts.limits).amount;
         const { amount, allowance } = allocation(rows, opts.limits, extra);
         const status = amount ? "running" : "paused";
         const row = (
@@ -116,7 +166,7 @@ export function ledger(database: Database, s: Scope) {
               allowance,
               opts.thread,
               next.instruction,
-              last?.status === "paused" ? last.pause_key : null,
+              last?.status === "paused" && !reviewPause ? last.pause_key : null,
               opts.language,
             ],
           )

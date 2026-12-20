@@ -69,13 +69,13 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
       revalidatePath(`/brands/${slug}/studies/online`);
     }
   }
-  async function ask(raw:unknown){
+  async function ask(raw:unknown,selected?:string){
     "use server";
     const {s,user}=await scope(slug);
     try{
       const actor={id:user.id,status:user.status,organizationId:user.organizationId,primaryRole:user.primaryRole,userType:user.userType};
       after(()=>cleanStudyChats().catch(()=>{}));
-      return await studyChat(s,actor,await getLocale()==="es-MX"?"es-MX":"en-US",raw);
+      return await studyChat(s,actor,await getLocale()==="es-MX"?"es-MX":"en-US",raw,selected);
     }catch{return null;}
   }
   async function detail(token:string,link?:string){
@@ -101,18 +101,24 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           const prior=(await book.state()).at(-1);
           const ctx=context(pool,bound,who,prior?.language??(await getLocale()==="es-MX"?"es-MX":"en-US"));
           const store=revisionStore(pool,bound);
-          if(cmd.op==="publish"){
-            const result=await publish(ctx,cmd.revision);
-            if(result.kind==="changed")return result;
-            return {kind:"done"};
-          }
+
           const head=await store.read();
           const stamp=digest([bound,prior?.key,prior?.status,head?.id]);
-          if(cmd.op==="unit"){
+          if(cmd.op==="publish"){
+            try{
+              const result=await publish(ctx,cmd.revision);
+              if(result.kind==="changed")return result;
+              return {kind:"done"};
+            }catch(error){
+              if(!(error instanceof Error) || !["review_cap","review_required"].includes(error.message))throw error;
+            }
+          }else if(cmd.op==="unit"){
             if(cmd.expected!==stamp)return null;
             if(cmd.request==="dismiss"){
               if(!head || !cmd.reason)return null;
               await reviews(pool,bound).dismiss(head.revision,cmd.reason);
+            }else if(cmd.request==="continue" && prior?.instruction==="review-publication"){
+              await book.resumePublication(prior.key);
             }else await schedule(pool,ctx,{request:cmd.request,expected:prior?.key});
           }else if(cmd.op==="select"){
             if(prior?.actor_id===actor.actor)await schedule(pool,ctx,{request:"wake",expected:prior.key});
@@ -136,7 +142,8 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           if(!done || !head || !doc.success)return agent;
           const {refs,theme}=await sources(ctx,doc.data,"client");
           const page=safePage(resolveDocument(doc.data,refs,{role:"client",theme,locale:doc.data.edition.language}).page);
-          return {...agent,page,revision:head.id};
+          const issues=await reviews(pool,bound).open(head.revision);
+          return {...agent,page,revision:head.id,summary:issues,high:issues.length>0};
         }
       }
       if(cmd.op==="unit")return null;

@@ -88,16 +88,55 @@ test(
       assert.equal(v.pause_key, "paused");
       assert.equal(Number(v.allowance), 40000);
       assert.equal(await book.claim(resume), undefined);
-      await book.finish(v, "done", 4000);
+      await book.finish(v, "paused", 4000, "review:30000");
       const review = reviews(pool, s);
       const claim = { signature: "synthetic", revision: 2, batch: 0, reserved: 30000, cap: 30000 };
-      assert.equal(await review.reserve(claim), null);
+      const first = await review.reserve(claim);
+      assert.ok("ticket" in first);
       await assert.rejects(review.reserve(claim), /review_unknown/);
       await assert.rejects(review.reserve({ ...claim, batch: 1 }), /review_cap/);
-      await review.settle(claim, 180, [{ severidad: "alto", detalle: "base" }]);
+      await review.settle(first.ticket, 180, [{ severidad: "alto", detalle: "base" }]);
       assert.deepEqual(await review.open(2), ["base"]);
       await review.dismiss(2, "synthetic dismissal");
-      assert.equal((await review.reserve(claim))?.dismissed_by, s.actor);
+      const cached = await review.reserve(claim);
+      assert.ok("findings" in cached && cached.dismissed_by === s.actor);
+      const second = { ...claim, batch: 1 };
+      await assert.rejects(review.reserve(second), /review_cap/);
+      const resumed = (await book.claim({ ...resume, expected: v.key }))!;
+      assert.equal(resumed.pause_key, null);
+      assert.equal(Number(resumed.allowance), 40000);
+      assert.equal(await book.claim({ ...resume, expected: v.key }), undefined);
+      const invalid = await review.reserve(second);
+      assert.ok("ticket" in invalid);
+      await review.settle(invalid.ticket, 180, undefined);
+      const next = await review.reserve(second);
+      assert.ok("ticket" in next && next.ticket.signature !== invalid.ticket.signature);
+      await assert.rejects(review.reserve(second), /review_unknown/);
+      await assert.rejects(review.reserve({ ...claim, batch: 2 }), /review_cap/);
+      await review.settle(next.ticket, 180, []);
+      assert.ok("findings" in (await review.reserve(second)));
+      const uncertain = await review.reserve({ ...claim, batch: 2 });
+      assert.ok("ticket" in uncertain);
+      await review.settle(uncertain.ticket, null, undefined);
+      await assert.rejects(review.reserve({ ...claim, batch: 2 }), /review_unknown/);
+      await book.finish(resumed, "done", 1000);
+      const ready = (await book.claim({
+        ...opts,
+        request: "next",
+        expected: resumed.key,
+        next: () => ({ name: "listo", eta: 1, instruction: "test" }),
+      }))!;
+      await book.finish(ready, "done", 0);
+      await book.pausePublication(2, 30000);
+      const paused = (await book.state()).at(-1)!;
+      assert.equal(paused.status, "paused");
+      await assert.rejects(review.reserve({ ...claim, batch: 3 }), /review_cap/);
+      await assert.rejects(book.resumePublication(ready.key), /revision_cambio/);
+      await book.resumePublication(paused.key);
+      await assert.rejects(book.resumePublication(paused.key), /revision_cambio/);
+      const granted = await review.reserve({ ...claim, batch: 3 });
+      assert.ok("ticket" in granted);
+      await review.settle(granted.ticket, 100, []);
       Object.assign(process.env, {
         NOISIA_AGENT_ENABLED: "true",
         NOISIA_AGENT_STUDIES_ENABLED: "true",

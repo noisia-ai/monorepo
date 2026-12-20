@@ -108,12 +108,12 @@ export function consultationTool(): CustomTool {
   return { type: "custom", name: "datos__consultar", description: "Planifica una consulta autorizada sin SQL ni identificadores.",
     input_schema: { ...zodToJsonSchema(schema, { $refStrategy: "none" }), type: "object" } };
 }
-export function studyTools(actor:Actor):CustomTool[]{
+export function studyTools(actor:Actor,legacyEdition=false):CustomTool[]{
   const legacy=catalog(actor).filter(t=>t.nombre.startsWith("estudio.")).map<CustomTool>(t=>({
     name:wire(t.nombre),description:t.title,type:"custom",
     input_schema:{...zodToJsonSchema(t.entrada,{$refStrategy:"none"}),type:"object"}
   }));
-  if(!composerEnabled() || !legacy.length || actor.userType==="client")return legacy;
+  if(legacyEdition || !composerEnabled() || !legacy.length || actor.userType==="client")return legacy;
   return [...legacy.filter(t=>ongoing.has(t.name)),...composerTools(actor)];
 }
 

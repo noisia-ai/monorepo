@@ -31,7 +31,7 @@ test("a review reserves before delivery, validates the batch, charges malformed 
     async reserve(v) {
       if (reserved + v.reserved > v.cap) throw Error("review_cap");
       reserved += v.reserved;
-      return null;
+      return { ticket: v };
     },
     async settle(_, amount) {
       receipts++;

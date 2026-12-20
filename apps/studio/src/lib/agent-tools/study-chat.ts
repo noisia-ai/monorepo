@@ -1,3 +1,4 @@
+import {studyPublication} from "@noisia/db/study-publication";
 import {ledger} from "@noisia/db/study-book/composition-units";
 import {revisionStore} from "@noisia/db/study-book/composition-revisions";
 import {composerEnabled,ongoing} from "../study-agent/catalog";
@@ -26,7 +27,7 @@ import { managedTurn } from "./managed-turn";
 import { studyTools, type ToolMemory } from "./managed-catalog";
 import {
   managedClient,
-  managedSettings,
+  managedSettings,studySettings,
   deleteRemote,
 } from "./managed-transport";
 import { drainOnboardingDeletions } from "@noisia/db";
@@ -70,6 +71,7 @@ export async function studyChat(
   actor: Actor,
   language: Language,
   raw: unknown,
+  selected?:string,
 ): Promise<StudyReply> {
   const req = request.parse(raw);
   check(
@@ -81,9 +83,19 @@ export async function studyChat(
         : actor.userType === "client" && req.token && actor.organizationId === s.organization),
     "sin_acceso",
   );
-  const tools = studyTools(actor);
+  let selection:string|undefined;
+  let legacy=false;
+  if(s.team && composerEnabled() && !req.csv){
+    if(selected)selection=z.string().uuid().parse(selected);
+    else{
+      const published=await studyPublication(pool,s,{op:"read"});
+      if(published?.kind==="reader")selection=published.spec?.study??published.legacyStudy;
+    }
+    if(selection)legacy=await ledger(pool,{...s,study:selection}).legacy();
+  }
+  const tools = studyTools(actor,legacy);
   check(tools.length > 0);
-  const config = managedSettings(s.team ? "estudio" : "cliente");
+  const config = s.team?studySettings(legacy):managedSettings("cliente");
   const {conversation,tranche}=splitBudget(config.cents,s.team);
   const sessionConfig={...config,cents:conversation};
   const linkDigest = s.team ? undefined : createHash("sha256").update(req.token!).digest("hex");
@@ -96,6 +108,7 @@ export async function studyChat(
     linkDigest,
     language,
     tools,
+    ...(selection?[selection]:[]),
     config,conversation,"read-only-v2",
     store,
     req.csv ? digest(req.csv) : null,
@@ -174,7 +187,7 @@ export async function studyChat(
   const result = await managedTurn({
     storage,
     profile,
-    meter:config,limitCents:conversation,
+    meter:{...config,legacy},limitCents:conversation,
     reviewer: !s.team?undefined:{tranche,run:()=>reviewRequest(req.text,{
       offered:currentStudyOffer(before?.tools?.study,before?.attempts),shown:before?.tools?.study?.shown
     },body=>session.messages.create(body))},
@@ -242,8 +255,10 @@ export async function studyChat(
       if (!tools.some((tool) => tool.name === event.name)) return refuse;
       const herramienta = event.name.replace("__", ".");
       const m: NonNullable<ToolMemory["study"]> = (memory.study ??= {});
+      if(selection && !m.study)m.study=selection;
       if(m.writingPause?.turn===turn)return refuse;
-      if(s.team && composerEnabled() && !ongoing.has(event.name)){
+      if(legacy && !ongoing.has(event.name) && m.study!==selection)return refuse;
+      if(s.team && !legacy && composerEnabled() && !ongoing.has(event.name)){
         if(!m.study)return refuse;
         try{
           const bound={...s,study:m.study};
@@ -285,13 +300,13 @@ export async function studyChat(
           directory: [],
           study: {
             run: async (input) => {
-              if(composerEnabled() && s.team && !resume && input.op==="ejecutar" && input.accion==="estado" &&
-                m.study && before?.tools?.study?.study===m.study && (await authority.review())?.action==="escribir")
+              if(!legacy && composerEnabled() && s.team && !resume && input.op==="ejecutar" && input.accion==="estado" &&
+                m.study && (selection??before?.tools?.study?.study)===m.study && (await authority.review())?.action==="escribir")
                 input={op:"componer",accion:"escribir"};
               if (input.op==="ejecutar" && protectedAction(input))
                 check(before?.tools?.study?.planKey && before.tools.study.planKey===m.planKey,"revision_cambio");
               if (input.op==="componer" && protectedAction(input))
-                check(before?.tools?.study?.study && before.tools.study.study===m.study,"revision_cambio");
+                check(m.study && (selection??before?.tools?.study?.study)===m.study,"revision_cambio");
               if (["publicar", "compartir", "versionar"].includes(input.op))
                 check(shownBefore && shownBefore === m.head, "revision_cambio");
               const restricted=protectedAction(input);

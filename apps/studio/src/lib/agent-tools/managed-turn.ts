@@ -91,7 +91,7 @@ type Authority = {
 type Args = {
   unit?:{cents:number};
   reviewer?:{tranche:number;run():Promise<Review>};
-  meter?: Pick<ReturnType<typeof import("./managed-transport").managedSettings>, "profile" | "version">;
+  meter?: Pick<ReturnType<typeof import("./managed-transport").managedSettings>, "profile" | "version"> & {legacy?:boolean};
   storage: ReturnType<typeof onboardingJournal>;
   api: ManagedTransport;
   profile: string;
@@ -133,7 +133,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
     // reports its own actual cost, including after a reconnect.
     const estimated = args.meter.profile === "alta" ? null : attempt?.reservedCents ?? journal.limitCents;
     journal.usageReceipt={turn:digest([turn,cumulative,paused]),profile:args.meter.profile,version:args.meter.version,
-      ...(args.meter.profile==="estudio" && (args.unit || process.env.NOISIA_STUDY_AGENT_ENABLED==="true")?{model:"claude-opus-5-5"}:{}),
+      ...(args.meter.profile==="estudio" && !args.meter.legacy && (args.unit || process.env.NOISIA_STUDY_AGENT_ENABLED==="true")?{model:"claude-opus-5-5"}:{}),
       estimate:estimated,actual:delta?delta.receipt/10000:null,paused};
   }
   let tail = Promise.resolve();

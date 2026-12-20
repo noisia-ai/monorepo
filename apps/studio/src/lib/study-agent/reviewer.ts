@@ -93,15 +93,16 @@ export async function reviewBatches(
     const claim: Claim = { revision, signature, batch: i / 4, reserved, cap };
     if (!Number.isSafeInteger(cap) || cap < 1) throw Error("review_cap");
     const cached = await store.reserve(claim);
-    if (cached) {
+    if ("findings" in cached) {
       if (!cached.dismissed_by) all.push(...issues.parse(cached.findings));
       continue;
     }
-    let actual: number | null = null;
+    let actual: number | null = 0;
     let valid: Issue[] | undefined;
     try {
       const { images } = await paint(page, ids, "print");
       if (images.length !== ids.length) throw Error("missing_frames");
+      actual = null;
       const reply = await transport({ body, images });
       if (![reply.input, reply.output].every((n) => Number.isSafeInteger(n) && n >= 0))
         throw Error("review_usage");
@@ -114,7 +115,7 @@ export async function reviewBatches(
     } catch {
       throw Error("review_invalid");
     } finally {
-      await store.settle(claim, actual, valid);
+      await store.settle(cached.ticket, actual, valid);
     }
   }
   return all;

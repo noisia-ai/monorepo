@@ -1,7 +1,7 @@
 "use client";
 
 import {StudyConversation,type AskStudy} from "./StudyConversation";
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {useTranslations} from "next-intl";
 import {UiSelectField} from "./ui/primitives/inputs";
 import type {StudyCommand,StudyView,StudyFailure} from "@/lib/study-preview/publication";
@@ -20,7 +20,7 @@ type UnitAction={op:"unit";study:string;request:"start"|"approve"|"continue"|"di
 type Hit={text:string;date:string;network:string;author?:string};
 export type OnlineView=StudyView | {kind:"spec";page:ResolvedPage} | {kind:"changed";slides:string[]}
   | {kind:"agent";study:string;state:string;step?:string;expected:string;late:boolean;eta:number;summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
-export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,detail}:{detail?:(token:string,link?:string)=>Promise<Hit[]|undefined>;catalog?:boolean;initialStudy?:string;ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:AskStudy;act:(cmd:StudyCommand|UnitAction)=>Promise<OnlineView>}){
+export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,detail}:{detail?:(token:string,link?:string)=>Promise<Hit[]|undefined>;catalog?:boolean;initialStudy?:string;ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:(input:unknown,study?:string)=>ReturnType<AskStudy>;act:(cmd:StudyCommand|UnitAction)=>Promise<OnlineView>}){
   const t=useTranslations("StudyExample");
   const [finished,notify]=useState(false);
   useEffect(()=>{
@@ -47,6 +47,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
     const id=setTimeout(()=>void act({op:"select",study:view.study}).then(next=>{if(alive)setView(next);}).catch(()=>{if(alive)say("error");}),8000);
     return ()=>{alive=false;clearTimeout(id);};
   },[act,view]);
+  const recipient=useRef("");
   const [jump,resetFrame]=useState(0);
   const [index,go]=useState(0);
   const [email,setEmail]=useState("");
@@ -86,6 +87,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       setView(undefined);
       go(0);
       const token=window.location.hash.slice(1);
+      recipient.current=team?"":token;
       if(!team && !token){setView(null);return;}
       void act(!team?{op:"read",token}:initialStudy?{op:"select",study:initialStudy}:catalog?{op:"catalog"}:{op:"read"}).catch(()=>null).then(result=>{
         if(seq===current)setView(result);
@@ -165,7 +167,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       {team && view?.kind==="failure" && <UiNotice tone="error">{t(view.reason)}</UiNotice>}
       {team && finished && <UiNotice>{t("chat.ready")}</UiNotice>}
       {team && release && <UiNotice tone="warning">{t("chat.clientPause")} <UiButton onClick={()=>void release()}>{t("chat.resume")}</UiButton></UiNotice>}
-      {ask && view && (team||view.kind==="reader"||view.kind==="spec") && <StudyConversation ask={ask} team={team}
+      {ask && view && (team||view.kind==="reader"||view.kind==="spec") && <StudyConversation ask={raw=>ask(raw,team && (view.kind==="agent" || view.kind==="preview" || view.kind==="offer")?view.study:undefined)} team={team}
         onResult={async result=>{
           if(result.published){setView(await act({op:"read"}));go(0);}
           if(!result.published && view.kind==="agent")setView(await act({op:"select",study:view.study}));
@@ -212,6 +214,11 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       </UiSection></UiSheet>}
       {view?.kind==="spec" && <UiSheet>
         <UiSection>
+          {/* The pager writes a slide fragment synchronously. Shared links own that fragment. */}
+          <div onClick={()=>{
+            if(recipient.current && view.page.slides.some(slide=>"#"+slide.id===window.location.hash))
+              history.replaceState(history.state,"","#"+recipient.current);
+          }}>
           <UiStudyPage key={jump} page={view.page} initialSlide={index} mode="read" onDrill={detail?token=>{
             const link=team?undefined:window.location.hash.slice(1);
             showDetail(undefined);
@@ -220,6 +227,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
               if(items)showDetail(items);else say("error");
             }).catch(()=>say("error"));
           }:undefined}/>
+          </div>
         </UiSection>
         {detailRows && <UiSection title={a("mentions")}><UiStack>
           {detailRows.length?detailRows.map((item,i)=><UiNotice key={i}>{item.network} · {item.date} {team?item.author:""} {item.text}</UiNotice>):<UiNotice>{a("empty")}</UiNotice>}

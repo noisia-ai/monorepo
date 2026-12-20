@@ -37,6 +37,19 @@ export function managedSettings(profile: Profile, env: Record<string, string | u
     });
 }
 
+// The previously pinned revision still owns the old editing tools. A browser
+// cannot choose a provider version, even by submitting a study identifier.
+export function studySettings(legacyEdition:boolean,env:Record<string,string|undefined>=process.env){
+  const current=managedSettings("estudio",env);
+  const previous=env.NOISIA_AGENT_ESTUDIO_LEGACY_VERSION;
+  const rollback=env.NOISIA_STUDY_AGENT_ENABLED!=="true" && !!previous;
+  if(!legacyEdition && !rollback)return current;
+  const version=Number(previous);
+  if(rollback && version===current.version)return current;
+  if(!Number.isSafeInteger(version) || version<1 || version===current.version)throw Error("legacy_profile_missing");
+  return {...current,version};
+}
+
 export function sessionSpec(
   config: ReturnType<typeof managedSettings>,
   resources: NonNullable<SessionCreateParams["resources"]> = [],

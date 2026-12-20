@@ -8,7 +8,7 @@ export type PublicationScope={actor:string;workspace:string;brand:string;organiz
 type Spec={id:string;study:string;resolved:{page:unknown;stories?:unknown};pdf:Buffer;pptx:Buffer};
 type Command={op:"publish";edition:Edition;spec?:Spec;version?:{id:string;pdf:Buffer;pptx:Buffer|null;source:string}}|{op:"share"|"revoke";email:string;clip?:string}|{op:"withdraw"}|{op:"read";token?:string;download?:"pdf"|"pptx"|"clip"};
 export type ClipState="idle"|"rendering"|"failed"|"ready";
-export type PublicationResult={kind:"empty"|"done"}|{kind:"reader";edition:Edition;spec?:{page:unknown;study:string;revision:string};hasPresentation?:true;file?:Buffer;clip?:{source:string;state:ClipState;voiceUsed:boolean}}|{kind:"link";token:string};
+export type PublicationResult={kind:"empty"|"done"}|{kind:"reader";edition:Edition;legacyStudy?:string;spec?:{page:unknown;study:string;revision:string};hasPresentation?:true;file?:Buffer;clip?:{source:string;state:ClipState;voiceUsed:boolean}}|{kind:"link";token:string};
 const digest=(token:string)=>createHash("sha256").update(token).digest("hex");
 
 // Re-evaluate the recipient and the original grant, including after a revoke/regrant.
@@ -126,7 +126,9 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command & {expectedRevis
       const file=(await db.query<{file:Buffer}>(sql,[id])).rows[0]?.file;
       return file?{kind:"reader",edition,file}:null;
     }
-    return {kind:"reader",edition,...(publication.revision_id && allowed && (s.team || clip?.state==="ready")?
+    const legacyStudy=enabled && s.team && publication.revision_id?
+      (await db.query("SELECT study_id FROM study_revisions WHERE workspace_id=$1 AND id=$2",[s.workspace,publication.revision_id])).rows[0]?.study_id:undefined;
+    return {kind:"reader",edition,...(legacyStudy?{legacyStudy}:{}),...(publication.revision_id && allowed && (s.team || clip?.state==="ready")?
        {clip:{source:s.team?digest(id):"",state:clip?.state??"idle",voiceUsed:s.team && !!clip?.voice}}:{}),...(publication.has_pptx?{hasPresentation:true as const}:{})};
   }
   if(cmd.op==="withdraw"){

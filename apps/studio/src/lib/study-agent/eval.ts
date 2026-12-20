@@ -101,8 +101,8 @@ export async function simulated() {
             page,
             rows.length,
             {
-              async reserve() {
-                return null;
+              async reserve(ticket) {
+                return { ticket };
               },
               async settle() {
                 batches++;

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { latest, transaction, type Scope } from "./composition-revisions";
 import type { Database } from "./data-scope";
 
@@ -6,36 +7,45 @@ export type Claim = Batch & { reserved: number; cap: number };
 export type ReviewRecord = { findings: unknown; dismissed_by: string | null };
 export function reviews(database: Database, s: Scope) {
   return {
-    reserve: (v: Claim) =>
+    reserve: (v: Claim): Promise<ReviewRecord | { ticket: Claim }> =>
       transaction(database, s, async (db) => {
         const head = await latest(db, s);
         if (head?.revision !== v.revision) throw Error("revision_cambio");
         const existing = (
-          await db.query<ReviewRecord>(
-            `SELECT findings,dismissed_by FROM study_agent_reviews
-        WHERE study_id=$1 AND workspace_id=$2 AND signature=$3 AND batch=$4 AND revision<=$5
-        ORDER BY revision DESC LIMIT 1`,
+          await db.query<ReviewRecord & { actual: string | null }>(
+            `SELECT findings,dismissed_by,actual FROM study_agent_reviews
+        WHERE study_id=$1 AND workspace_id=$2 AND split_part(signature,':',1)=$3 AND batch=$4 AND revision<=$5
+        ORDER BY revision DESC,created_at DESC LIMIT 1`,
             [s.study, s.workspace, v.signature, v.batch, v.revision],
           )
         ).rows[0];
-        if (existing) {
-          if (!existing.findings) throw Error("review_unknown");
-          return existing;
-        }
-        const spent = (
+        if (existing?.findings) return { findings: existing.findings, dismissed_by: existing.dismissed_by };
+        // Keep ambiguous deliveries held. A known invalid reply retains its own receipt.
+        if (existing?.actual === null) throw Error("review_unknown");
+        const ticket = { ...v, signature: v.signature + ":" + randomUUID() };
+        const budget = (
           await db.query(
-            `SELECT coalesce(sum(coalesce(actual,reserved)),0) amount FROM study_agent_reviews
+            `SELECT (SELECT coalesce(sum(split_part(pause_key,':',2)::bigint),0) FROM study_agent_units
+        WHERE study_id=$1 AND workspace_id=$2 AND status IN ('failed','done') AND pause_key ~ '^review:[0-9]+$') extra,
+        coalesce(sum(coalesce(actual,reserved)),0) amount FROM study_agent_reviews
         WHERE study_id=$1 AND workspace_id=$2`,
             [s.study, s.workspace],
           )
-        ).rows[0].amount;
-        if (!Number.isSafeInteger(v.cap) || Number(spent) + v.reserved > v.cap) throw Error("review_cap");
+        ).rows[0];
+        const allowance = v.cap + Number(budget.extra);
+        if (
+          !Number.isSafeInteger(allowance) ||
+          !Number.isSafeInteger(v.cap) ||
+          v.cap < 1 ||
+          Number(budget.amount) + v.reserved > allowance
+        )
+          throw Error("review_cap");
         await db.query(
           `INSERT INTO study_agent_reviews(workspace_id,study_id,revision,actor_id,batch,signature,reserved)
         VALUES($1,$2,$3,$4,$5,$6,$7)`,
-          [s.workspace, s.study, v.revision, s.actor, v.batch, v.signature, v.reserved],
+          [s.workspace, s.study, v.revision, s.actor, v.batch, ticket.signature, v.reserved],
         );
-        return null;
+        return { ticket };
       }),
     settle: (v: Claim, actual: number | null, findings: unknown) =>
       transaction(database, s, async (db) => {
