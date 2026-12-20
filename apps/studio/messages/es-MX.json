@@ -164,7 +164,21 @@
       "description": "Consulta fuentes externas autorizadas."
     }
   },
-  "StudyStories": {},
+  "StudyStories": {
+    "base": "Conversación recolectada",
+    "back": "Estudio",
+    "index": "Índice de historias",
+    "evidence": "Evidencia",
+    "position": "Historia {n} de {total}",
+    "slide": "Ver en el estudio",
+    "full": "Ver el estudio completo",
+    "restart": "Volver al inicio",
+    "play": "Reanudar",
+    "pause": "Pausar",
+    "here": "Estás aquí",
+    "previous": "Escena anterior",
+    "next": "Siguiente escena"
+  },
   "ConnectorStatus": {
     "planReady": "Plan de fuentes preparado.",
     "retry": "Reintentar",
@@ -7234,6 +7248,16 @@
       "icon": {
         "name": "Ícono",
         "use": "Se pide por lo que significa, así el juego del que se dibuja cambia en un solo lugar."
+      },
+      "storyScenes": {
+        "name": "Escenas de historias",
+        "use": "Texto largo con movimiento reducido.",
+        "long": "¿Qué pasa cuando elegir es fácil y nadie avisa cuándo llegará el pedido?"
+      },
+      "storyPlayer": {
+        "name": "Reproductor de historias",
+        "use": "Vista de cliente compartida, con evidencia por historia.",
+        "open": "Abrir las historias"
       }
     },
     "demo": {

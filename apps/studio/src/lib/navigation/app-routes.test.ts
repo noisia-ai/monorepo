@@ -28,6 +28,7 @@ const GLOBAL_PAGES: Record<string, "requireAppUser" | "requireTeamUser"> = {
   "/ui": "requireTeamUser",
   "/ui/study-page": "requireTeamUser",
   "/ui/study": "requireTeamUser",
+  "/ui/study-stories/[[...n]]": "requireTeamUser",
   "/team": "requireTeamUser"
 };
 

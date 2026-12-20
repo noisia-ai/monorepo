@@ -363,7 +363,18 @@
       "registryDependencies": [
         "foundation"
       ],
-      "files": []
+      "files": [
+        {
+          "path": "src/components/ui/UiStoryScenes.tsx",
+          "target": "src/components/ui/UiStoryScenes.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiStoryPlayer.tsx",
+          "target": "src/components/ui/UiStoryPlayer.tsx",
+          "type": "registry:file"
+        }
+      ]
     }
   ]
 }

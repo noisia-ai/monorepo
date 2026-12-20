@@ -1,0 +1,181 @@
+import { isDeepStrictEqual } from "node:util";
+import tokens from "../../../../../packages/ui-tokens/tokens.json";
+import { validateChart, type ChartSpec } from "../study-spec/chart";
+import type { Dataset } from "../study-spec/dataset";
+import type { Gate, Finding, gatesByGroup } from "../study-spec/gates";
+import { storiesSchema, type Scene, type StudyDocument } from "../study-spec/layers";
+import { parsePointer, strayDigits, toPointer, type RefValue } from "../study-spec/ref";
+import { resolvedStoriesSchema, type ResolvedPage, type ResolvedScene, type ResolvedTable, type ResolvedValue } from "../study-spec/resolved";
+
+type Id = typeof gatesByGroup.historias[number];
+type Bindings = ReturnType<typeof bindings>;
+
+function bindings(document: StudyDocument, resolved: ResolvedPage) {
+  const tables = new Map<string, ResolvedTable[]>();
+  const points = new Map<string, { value: ResolvedValue; footnote: string }[]>();
+  const charts = new Map<string, ChartSpec>();
+  const quotes = resolved.slides.flatMap(s => s.blocks.flatMap(b => Object.values(b.quotes).flat()));
+  const add = (ref: string, table?: ResolvedTable) => {
+    if (table) tables.set(ref, [...(tables.get(ref) ?? []), table]);
+  };
+  for (const slide of document.page.slides) {
+    const page = resolved.slides.find(s => s.id === slide.id);
+    if (!page) continue;
+    for (const block of slide.blocks) {
+      const b = page.blocks.find(item => item.id === block.id);
+      if (!b || b.component !== block.component) continue;
+      if ("chart" in block && b.chart) {
+        charts.set(slide.id + "/" + block.id, block.chart);
+        if ("ref" in block.chart.data) add(block.chart.data.ref, b.chart.table);
+      } else if ("data" in block) {
+        for (const [key, ptr] of Object.entries(block.data)) {
+          if (typeof ptr !== "string") continue;
+          if (ptr.includes(".") && b.values[key]) points.set(ptr, [...(points.get(ptr) ?? []), { value: b.values[key]!, footnote: page.footnote }]);
+          else add(ptr, b.tables[key]);
+        }
+      }
+    }
+  }
+  return { tables, points, charts, quotes };
+}
+
+function values<T extends Scene | ResolvedScene>(scene: T) {
+  if (scene.type === "split") return [scene.left.value, scene.right.value];
+  if (scene.type === "answers") return scene.items.map(i => i.value);
+  return "value" in scene && scene.value ? [scene.value] : [];
+}
+function same(a: ResolvedValue, b: ResolvedValue) { return a.value === b.value && a.text === b.text; }
+function present({ tables, points }: Bindings, item: RefValue, value: ResolvedValue, note?: string) {
+  const pointer = toPointer(item);
+  if (points.get(pointer)?.some(v => same(v.value, value) && (!note || v.footnote.includes(note)))) return true;
+  const { ref, selector, column } = parsePointer(pointer);
+  return tables.get(ref)?.some(table => {
+    if (note && table.base !== note) return false;
+    const rows = table.rows.filter(row => Object.entries(selector).every(([key, expected]) => {
+      const cell = row[key];
+      return cell && "k" in cell && cell.k === expected;
+    }));
+    const cell = rows[0]?.[column];
+    return rows.length === 1 && cell && "value" in cell && same(value, cell);
+  });
+}
+
+function mobile(spec: ChartSpec, table: ResolvedTable, document: StudyDocument) {
+  if (!("ref" in spec.data)) return false;
+  const dataset: Dataset = {
+    ref: spec.data.ref, total_rows: table.rows.length, flags: table.flags,
+    base: { label: "contexto", subject: table.base, markets: document.edition.markets, period: document.edition.period },
+    columns: table.columns.map(({ name, type, unit, role }) => ({ name, type, unit, role, format: type === "ratio" ? "pct" : "entero" })),
+    rows: table.rows.map(row => Object.fromEntries(Object.entries(row).map(([key, cell]) =>
+      [key, cell && "value" in cell ? cell.value : cell]))),
+  };
+  return validateChart(spec, dataset, { surface: "story", literals: document.plan.literals }) === "ok";
+}
+
+function prose(s: Scene | ResolvedScene) {
+  switch (s.type) {
+    case "split": return [s.left.label, s.right.label, s.caption, s.left.suffix, s.right.suffix];
+    case "answers": return s.items.flatMap(i => [i.label, i.suffix]);
+    case "hook": case "bet": case "takeaway": return [s.text];
+    case "stat": return [s.label, s.context, s.suffix];
+    case "cover": return [s.title, s.subtitle];
+    case "closing": return [s.answer, s.signature];
+    case "empty": return s.bubbles;
+    case "tension": return [s.want, s.but];
+    case "chart": return [s.focus];
+    case "post": case "quote": case "base": return [];
+  }
+}
+function extraNumber(text: string, literals: string[]) {
+  try { return text.includes("{{ref:") || strayDigits(text, literals).length > 0; }
+  catch { return true; }
+}
+
+const callToAction = /\b(?:swipe|tap here|click here|learn more|view (?:the )?(?:full )?study|desliza|toca aqu[ií]|haz clic|ver (?:el |en el )?estudio|ver m[aá]s|volver al inicio)\b|https?:\/\//iu;
+
+export const storyGates: Gate = ({ document, resolved, stories }) => {
+  if (!stories && !document.stories) return [];
+  const findings: Finding[] = [];
+  function fail(id: Id, arreglo: string, slide = "", block?: string, detail = id as string) {
+    findings.push({ id, grupo: "historias", severidad: "bloquea", lamina: slide, bloque: block, detalle: detail, arreglo });
+  }
+  const raw = storiesSchema.safeParse(document.stories);
+  const result = resolvedStoriesSchema.safeParse(stories);
+  if (!result.success || !raw.success || !resolved) {
+    const issues = [...(result.error?.issues ?? []), ...(raw.error?.issues ?? [])];
+    for (const issue of issues) {
+      const [, i, , j] = issue.path;
+      const scene = stories?.stories?.[Number(i)]?.scenes?.[Number(j)];
+      if (issue.path.includes("note")) fail("nota_con_base", "Add the source base.", scene?.from_slide);
+      fail("limites_escena", "Check the scene contract.", scene?.from_slide, undefined, issue.path.join("."));
+    }
+    if (!resolved) fail("from_slide_existe", "Resolve the study page first.");
+    return findings;
+  }
+  const items = result.data.stories;
+  const sources = bindings(document, resolved);
+  const scenes = items.flatMap(item => item.scenes);
+  const ms = scenes.reduce((n, s) => n + parseInt(tokens.scene[s.type]), 0);
+  if (items.length < 6 || items.length > 8 || items.some(s => s.scenes.length < 3 || s.scenes.length > 5)
+    || ms < 90000 || ms > 150000) fail("conteo", "Use 6–8 stories of 3–5 scenes totaling 90–150 seconds.", "", undefined, String(ms) + " ms");
+  if (items.length !== raw.data.stories.length || new Set(items.map(item => item.id)).size !== items.length)
+    fail("limites_escena", "Resolve every story once.");
+  if (scenes.filter(s => s.type === "base").length !== 1 || items[0]?.scenes[2]?.type !== "base")
+    fail("base_una_vez", "Show the complete base once, after the opening hook.");
+  for (const [i, item] of items.entries()) {
+    const expected = i === 0 ? "apertura" : i === items.length - 1 ? "cierre" : i === items.length - 2 ? "climax" : "capitulo";
+    const types = item.scenes.map(s => s.type);
+    const slide = item.scenes[0]!.from_slide;
+    if (item.kind !== expected ||
+      (expected === "apertura" && !/^cover,hook,base(,answers)?$/.test(types.join(","))) ||
+      (expected === "climax" && !types.includes("empty")) ||
+      (expected === "cierre" && types.slice(-2).join(",") !== "bet,closing") ||
+      types.some(type => ((type === "cover" || type === "answers") && i !== 0) ||
+        (type === "empty" && expected !== "climax") || (["bet","closing"].includes(type) && expected !== "cierre")))
+      fail("orden", "Follow opening, chapters, gap and closing.", slide);
+    if (expected === "capitulo" && (!types.some(t => t === "hook" || t === "tension")
+      || !types.some(t => t === "stat" || t === "split" || t === "chart")
+      || !types.some(t => t === "post" || t === "quote") || !types.includes("takeaway")))
+      fail("capitulo_completo", "Include insight, proof, voice and takeaway.", slide);
+    const source = raw.data.stories[i];
+    if (source?.id !== item.id || source.kind !== item.kind || source.scenes.length !== item.scenes.length)
+      fail("limites_escena", "Match the composed story.", slide);
+    for (const [j, s] of item.scenes.entries()) {
+      const issue = (id: Id, fix: string) => fail(id, fix, s.from_slide, item.id + "/" + (j + 1));
+      const original = source?.scenes[j];
+      if (!resolved.slides.some(p => p.id === s.from_slide) || !document.page.slides.some(p => p.id === s.from_slide))
+        issue("from_slide_existe", "Choose a slide on the study page.");
+      if (!original || original.type !== s.type || original.from_slide !== s.from_slide) {
+        issue("limites_escena", "Match the source scene and slide.");
+        continue;
+      }
+      if (prose(s).some(text => text && callToAction.test(text))) issue("sin_cta_en_lienzo", "Move navigation outside the canvas.");
+      const refs = values(original) as RefValue[];
+      const shown = values(s) as ResolvedValue[];
+      // A split is one comparison, answers are one list. Never add another metric in prose.
+      if (prose(original).some(text => text && extraNumber(text, document.plan.literals)) ||
+        (s.type !== "split" && s.type !== "answers" && shown.length > 1))
+        issue("una_cifra_por_pantalla", "Keep numbers in the designated value slots.");
+      if (refs.length !== shown.length || refs.some((v, k) => !present(sources, v, shown[k]!)))
+        issue("cifra_en_pagina", "Use the same field, selector and displayed value as the page.");
+      else if ("note" in s && s.note && refs.some((v, k) => !present(sources, v, shown[k]!, s.note)))
+        issue("nota_con_base", "Use the base of the page value.");
+      if (s.type === "quote" || s.type === "post") {
+        if (!sources.quotes.some(q => q.text === s.text && q.network === s.platform &&
+          (!s.translation || q.translation === s.translation) && (s.type !== "post" || !s.url || s.url === q.url)))
+          issue("cita_en_pagina", "Use a published quotation and source from the page.");
+      }
+      if (s.type === "chart" && original.type === "chart") {
+        const spec = "block" in original.spec ? sources.charts.get(original.spec.block) : original.spec;
+        const ref = spec && "ref" in spec.data ? spec.data.ref : undefined;
+        if (!ref || !sources.tables.get(ref)?.some(table =>
+          isDeepStrictEqual(table.rows, s.spec.table.rows) && isDeepStrictEqual(table.columns, s.spec.table.columns) && table.base === s.spec.table.base))
+          issue("cifra_en_pagina", "Use a chart backed by a page reference.");
+        if (!spec || spec.type !== s.spec.type || !isDeepStrictEqual(spec.encoding, s.spec.encoding) || !mobile(spec, s.spec.table, document))
+          issue("limites_moviles", "Choose a supported story chart within its mobile limits.");
+        if (s.note !== s.spec.table.base) issue("nota_con_base", "Use the chart base.");
+      }
+    }
+  }
+  return findings;
+};
