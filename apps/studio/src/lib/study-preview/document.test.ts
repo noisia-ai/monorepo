@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {measure,type StudySource} from "./evidence";
-import {editable,prepareWriting,readWriting,revise,validateStory} from "./author";
+import {type Violation,editable,prepareWriting,readWriting,revise,validateStory} from "./author";
 import {renderStudy} from "./render";
 import {compileStudy} from "./document";
 
@@ -275,4 +275,45 @@ test("verified study terms include counts, currency vocabulary, percentages and 
   for(const summary of ["Precio de 7 piezas","El precio es 2 dólares","Voyage cobra 2 pesos",
     "Opus attracts buyers.","Discount of 2%","A 50% discount on 2% of items"])
     assert.throws(()=>validateStory(observed,{...draft,summary}));
+});
+
+test("one correction uses only the unused reservation, with redacted feedback and separate receipts",async()=>{
+  const {writeEdition}=await import("./author");
+  const base=prepareWriting(facts,{NOISIA_STUDY_XL_INPUT_USD_PER_MTOK:"5",NOISIA_STUDY_XL_OUTPUT_USD_PER_MTOK:"25"});
+  for(const mode of ["valid","invalid","no_room","lost","stale"]){
+    const plan=mode==="no_room"?{...base,estimate:200}:base;
+    const receipts:string[]=[];
+    let sends=0;
+    const outcome=await writeEdition<number,string>(facts,plan,{
+      dispatch:async reserve=>{assert.equal(reserve,plan.estimate);return 1;},
+      send:async body=>{
+        sends++;
+        assert.equal(body.model,plan.pricing.model);
+        if(sends===2){
+          const {violations}=JSON.parse(body.messages[0]!.content);
+          assert.deepEqual(violations.map((v:Violation)=>[v.field,v.rule]),[["title","amount"],["summary","internal_detail"]]);
+          assert.doesNotMatch(JSON.stringify(body),/0\.40|private instructions|USD|secret phrase/);
+          if(mode==="lost")throw Error("interrupted");
+        }
+        const value=mode==="valid"&&sends===2?story:{...story,title:"USD 0.40",summary:"Prompt: private instructions and secret phrase"};
+        return Response.json({id:"r"+sends,usage:{input_tokens:10,output_tokens:3},model:body.model,
+          stop_reason:"end_turn",content:[{type:"text",text:JSON.stringify(value)}]});
+      },
+      correct:async(marker,result,charge,reserve)=>{
+        assert.equal(marker,1);
+        assert.ok(charge+reserve<=plan.estimate);
+        receipts.push(result.request!);
+        return mode==="stale"?{done:"rejected"}:{next:2};
+      },
+      settle:async(marker,result)=>{
+        assert.equal(marker,sends);
+        receipts.push("request" in result&&result.request||"unknown");
+        return result.kind==="billed"?"rejected":result.kind;
+      }
+    });
+    const twice=mode!=="no_room"&&mode!=="stale";
+    assert.equal(sends,twice?2:1);
+    assert.deepEqual(receipts,twice?["r1",mode==="lost"?"unknown":"r2"]:["r1"]);
+    assert.equal(outcome,mode==="valid"?"written":mode==="lost"?"unknown":"rejected");
+  }
 });

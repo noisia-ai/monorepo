@@ -144,20 +144,24 @@ export function reserveWriting(pool:Database,s:PublicationScope,args:Reservation
     const budget=writingBudget(current.budget,args.estimate,args.pricing.cap);
     if(!budget.possible || budget.paused!==Boolean(args.resume))return null;
     const attempt=(current.job?.attempt??0)+1;
+    return dispatchWriting(db,s,args,attempt,budget.cap);
+  });
+}
+
+async function dispatchWriting(db:PoolClient,s:PublicationScope,args:Reservation,attempt:number,cap:number){
     const id=(await db.query<{id:string}>(`INSERT INTO study_writing_jobs
       (workspace_id,study_id,actor_id,language,model,pricing,reserved_micro_usd,cap_micro_usd,source_digest,attempt)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING RETURNING id`,
-      [s.workspace,args.study,s.actor,args.language,args.pricing.model,{...args.pricing,parent:args.parent},args.estimate,budget.cap,args.cut,attempt])).rows[0]?.id;
-    if(!id)return null;
+      [s.workspace,args.study,s.actor,args.language,args.pricing.model,{...args.pricing,parent:args.parent},args.estimate,cap,args.cut,attempt])).rows[0]?.id;
+    if(!id)throw Error('study_receipt_conflict');
     const marker={status:"dispatch",model:args.pricing.model,attempt,reserve:args.estimate,price:args.pricing,cost_micro_usd:0};
     const saved=await db.query(`UPDATE signal_studies SET cap_micro_usd=$3,updated_at=now(),
       state=jsonb_set(jsonb_set(state,'{answers}',COALESCE(state->'answers','{}'::jsonb)),ARRAY['answers',$4::text],$5::jsonb)
       WHERE workspace_id=$1 AND id=$2 AND status='completed' AND spent_micro_usd+$6<=$3
         AND NOT COALESCE(state->'answers','{}'::jsonb) ? $4::text`,
-      [s.workspace,args.study,budget.cap,"edition_xl:sent:"+attempt,marker,args.estimate]);
+      [s.workspace,args.study,cap,"edition_xl:sent:"+attempt,marker,args.estimate]);
     if(saved.rowCount!==1)throw Error("study_receipt_conflict");
     return id;
-  });
 }
 
 type Saved={document:unknown;manifest:Record<string,unknown>};
@@ -167,11 +171,41 @@ async function append(db:PoolClient,s:PublicationScope,study:string,job:string,p
     VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[s.workspace,study,job,parent+1,parent||null,s.actor,version.document,version.manifest]);
 }
 
+type WritingReceipt={charge:number;model:string;unused?:boolean}&Record<string,unknown>;
 // Settle even if rights were revoked in flight. Store no new content without
 // a second authority and provenance check. Unknown deliveries stay reserved.
 export function settleWriting(pool:Database,s:PublicationScope,study:string,job:string,
-  receipt:({charge:number;model:string;unused?:boolean}&Record<string,unknown>)|null,version:Saved|null){
+  receipt:WritingReceipt|null,version:Saved|null){
+  return transaction(pool,s,db=>settleIn(db,s,study,job,receipt,version));
+}
+
+// Close the first dispatch and transfer only its unused allowance in one
+// transaction. Replays cannot claim an already settled or second dispatch.
+export function correctWriting(pool:Database,s:PublicationScope,study:string,job:string,
+  receipt:WritingReceipt,reserve:number){
   return transaction(pool,s,async db=>{
+    const first=(await db.query<{attempt:number;language:Language;source_digest:string;model:string;
+      reserved:number;cap:number;pricing:Reservation["pricing"] & {parent?:string;correction_of?:string}}>(`SELECT
+      attempt,language,source_digest,model,reserved_micro_usd::float8 reserved,cap_micro_usd::float8 cap,pricing
+      FROM study_writing_jobs WHERE workspace_id=$1 AND study_id=$2 AND actor_id=$3 AND id=$4 AND status='dispatched'
+      FOR UPDATE`,[s.workspace,study,s.actor,job])).rows[0];
+    if(!first||first.pricing.correction_of)return null;
+    await settleIn(db,s,study,job,receipt,null);
+    if(!s.team || receipt.unused || receipt.model!==first.model || !Number.isSafeInteger(receipt.charge) ||
+      receipt.charge<0 || !Number.isSafeInteger(reserve) || reserve<1 || reserve>first.reserved-receipt.charge ||
+      !await authorized(db,s,true) || !await businessFeature(db,"studies",s.organization))return null;
+    const current=await load(db,s,study);
+    if(!current || current.job?.job!==job || current.job.status!=="rejected" ||
+      current.source.cut!==first.source_digest || current.version?.id!==first.pricing.parent ||
+      current.budget.cap!==first.cap || current.budget.spent+reserve>first.cap)return null;
+    const pricing={...first.pricing,correction_of:job};
+    return dispatchWriting(db,s,{study,cut:first.source_digest,language:first.language,pricing,
+      estimate:reserve,parent:first.pricing.parent},first.attempt+1,first.cap);
+  });
+}
+
+async function settleIn(db:PoolClient,s:PublicationScope,study:string,job:string,
+  receipt:WritingReceipt|null,version:Saved|null){
     const held=(await db.query<{source_digest:string;attempt:number;model:string;parent:string|null}>(`SELECT source_digest,attempt,model,pricing->>'parent' AS parent
       FROM study_writing_jobs WHERE workspace_id=$1 AND study_id=$2 AND actor_id=$3 AND id=$4 AND status='dispatched' FOR UPDATE`,
       [s.workspace,study,s.actor,job])).rows[0];
@@ -198,7 +232,6 @@ export function settleWriting(pool:Database,s:PublicationScope,study:string,job:
     if(!allowed || !version)return false;
     await append(db,s,study,job,parent?.revision??0,version);
     return true;
-  });
 }
 
 export function editStudyDraft(pool:Database,s:PublicationScope,study:string,parent:string,version:Saved){

@@ -5,7 +5,7 @@ import {compileClip} from "./clip";
 import {renderClip} from "./clip-render";
 import {voiceConfig,narration,recordVoice} from "./clip-voice";
 import {clipStep,studyPublication,type PublicationScope} from "@noisia/db/study-publication";
-import {availableStudies,editStudyDraft,readStudyDraft,reserveWriting,settleWriting,writingBudget} from "@noisia/db/study-revisions";
+import {availableStudies,editStudyDraft,readStudyDraft,reserveWriting,correctWriting,settleWriting,writingBudget} from "@noisia/db/study-revisions";
 import {pool} from "@/lib/db";
 import {featureEnabled} from "@/lib/business-features";
 import {editable,editionSchema,prepareWriting,writeEdition,revise} from "./author";
@@ -61,7 +61,6 @@ export async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language,
   if(cmd.op==="select" || offer!==cmd.offer || cmd.resume!==budget.paused)
     return {kind:"offer",study,offer,estimate:plan.estimate,paused:budget.paused};
   const key=process.env.ANTHROPIC_API_KEY;
-  const body=JSON.stringify(plan.body);
   return writeEdition<string,StudyView>(facts,plan,{
     async dispatch(estimate){
       const job=await reserveWriting(pool,s,{study,language,cut:record.source.cut,estimate,
@@ -69,9 +68,14 @@ export async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language,
       if(!job)throw Object.assign(Error("reservation_conflict"),{code:"23505"});
       return job;
     },
-    send:()=>fetch("https://api.anthropic.com/v1/messages",{
+    async correct(job,result,charge,reserve){
+      const next=await correctWriting(pool,s,study,job,{charge,model:result.model,request:result.request,
+        usage:result.usage,pricing:plan.pricing},reserve);
+      return next?{next}:{done:unavailable("invalid")};
+    },
+    send:body=>fetch("https://api.anthropic.com/v1/messages",{
       method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(120000),
-      headers:{"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"},body
+      headers:{"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"},body:JSON.stringify(body)
     }),
     async settle(job,result,charge){
       const receipt=result.kind==="unknown"?null:result.kind==="unused"?

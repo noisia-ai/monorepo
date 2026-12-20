@@ -40,10 +40,14 @@ module.exports=function author(body){
   const call=(calls.get(key)??0)+1;
   calls.set(key,call);
   if(call===1)return new Response(null,{status:529});
-  if(call===2)return Response.json({model:body.model,id:"synthetic-invalid",stop_reason:"end_turn",
-    usage:{input_tokens:10,output_tokens:3},content:[{type:"text",text:"{}"}]});
-  if(call===3)throw Error("connection interrupted after send");
-  assert.equal(call,4);
+  if(call===3||call===6){
+    assert.deepEqual(data.violations,[{field:"summary",rule:"unsupported_number",fragment:"139"}]);
+    assert.doesNotMatch(JSON.stringify(data),/invented reading/);
+  }else assert.equal(data.violations,undefined);
+  if([2,3,5].includes(call))return Response.json({model:body.model,id:"synthetic-invalid-"+call,stop_reason:"end_turn",
+    usage:{input_tokens:10,output_tokens:3},content:[{type:"text",text:JSON.stringify({...story,summary:"An invented reading of 139 cases."})}]});
+  if(call===4)throw Error("connection interrupted after send");
+  assert.equal(call,6);
   return Response.json({model:body.model,id:"synthetic-author",stop_reason:"end_turn",
     usage:{input_tokens:540,output_tokens:400},content:[{type:"text",text:JSON.stringify(story)}]});
 };
