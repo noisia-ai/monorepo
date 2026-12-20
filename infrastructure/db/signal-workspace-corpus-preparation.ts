@@ -1,6 +1,5 @@
 import type { Pool, PoolClient } from "pg";
 import { createHash, randomUUID } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
 import { loadSignalWorkspaceCorpusReadinessStoreV1 } from "./signal-workspace-corpus-readiness";
 import { loadSignalWorkspaceCapabilitiesStoreV1 } from "./signal-workspace-capabilities";
 
@@ -166,6 +165,17 @@ export function validateSignalCorpusTextChunksV1(text:string,hash:string,chunks:
   }
   if(cursor!==text.length) fail("corpus_preparation_chunk_integrity_failed",422);
 }
+// A concurrent writer may add metadata. Only accept the same validated payload
+// under the same chunking policy, with every UTF-16 boundary and digest intact.
+export function sameCorpusChunksV1(stored:SignalCorpusTextChunksV1,expected:SignalCorpusTextChunksV1):boolean {
+  return stored.contract_version===expected.contract_version && stored.offset_unit===expected.offset_unit
+    && stored.max_code_units===expected.max_code_units && stored.code_units===expected.code_units
+    && stored.text_sha256===expected.text_sha256 && Array.isArray(stored.chunks)
+    && stored.chunks.length===expected.chunks.length && expected.chunks.every((chunk,i)=>{
+      const other=stored.chunks[i];
+      return other?.start===chunk.start && other.end===chunk.end && other.sha256===chunk.sha256;
+    });
+}
 /** Workspace setting `metadata.corpus_preparation.max_chunks_per_root`: absent prepares each text whole;
  * 1..64 prepares only its start, as long as that many chunks. A snapshot reads it under a shared lock
  * on the workspace row, so it cannot change under the texts the snapshot seals. */
@@ -239,6 +249,15 @@ export async function advanceCorpusPreparationV1(args:{
       SELECT text_sha256,full_text FROM signal_corpus_text_assets
       WHERE workspace_id=$1 AND chunk_policy_version=$2 AND text_sha256=ANY($3::text[])
         AND chunks IS NULL ORDER BY text_sha256`,[run.workspace_id,SIGNAL_CORPUS_CHUNK_POLICY_V1,hashes])).rows : [];
+    // A full page may need CPU time outside the transaction. Extend only
+    // the live owner, then check ownership again before committing any asset.
+    if(assets.length){
+      const renewed=await client.query(`UPDATE signal_corpus_preparation_runs
+        SET execution_expires_at=clock_timestamp()+interval '600 seconds'
+        WHERE id=$1 AND execution_token=$2 AND status='running' AND execution_expires_at>clock_timestamp()
+        RETURNING id`,[run.id,lease.execution_token]);
+      if(!renewed.rowCount)return fail("corpus_preparation_lease_lost");
+    }
     return {page,assets};
   });
   // Release the connection and both run locks before CPU work or serialization.
@@ -257,7 +276,7 @@ export async function advanceCorpusPreparationV1(args:{
         WHERE workspace_id=$1 AND chunk_policy_version=$2 AND text_sha256=ANY($3::text[])
         ORDER BY text_sha256 FOR UPDATE`,[run.workspace_id,SIGNAL_CORPUS_CHUNK_POLICY_V1,updates.map(row=>row.text_sha256)]);
       if(locked.rows.length!==updates.length || locked.rows.some((row,i)=>row.text_sha256!==updates[i]!.text_sha256 ||
-        (row.chunks!==null&&!isDeepStrictEqual(row.chunks,updates[i]!.chunks))))
+        (row.chunks!==null&&!sameCorpusChunksV1(row.chunks,updates[i]!.chunks))))
         return fail("corpus_preparation_chunk_integrity_failed",422);
       await client.query(`UPDATE signal_corpus_text_assets a SET chunks=u.chunks,prepared_at=clock_timestamp()
         FROM jsonb_to_recordset($3::jsonb) u(text_sha256 text,chunks jsonb)
@@ -341,7 +360,7 @@ export async function commitSignalWorkspaceCorpusPreparationPageV1(args:{databas
         const asset=byHash.get(entry.text_sha256);if(!asset)return fail("corpus_preparation_asset_not_found",404);
         validateSignalCorpusTextChunksV1(asset.full_text,entry.text_sha256,entry.chunks);
         if(asset.chunks===null)pending.push(entry);
-        else if(!isDeepStrictEqual(asset.chunks,entry.chunks))return fail("corpus_preparation_chunk_integrity_failed",422);
+        else if(!sameCorpusChunksV1(asset.chunks,entry.chunks))return fail("corpus_preparation_chunk_integrity_failed",422);
       }
       if(pending.length>0)await client.query(`UPDATE signal_corpus_text_assets asset SET chunks=incoming.chunks,prepared_at=clock_timestamp()
         FROM jsonb_to_recordset($3::jsonb) incoming(text_sha256 text,chunks jsonb)

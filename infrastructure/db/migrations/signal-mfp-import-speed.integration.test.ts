@@ -135,6 +135,38 @@ else test("Import throughput, trigger profile and duplicate-safe process restart
       assert.equal(rows,(await setup.query("SELECT count(*)::int n FROM mentions WHERE source_file_id=$1",[large.id])).rows[0].n);
       console.log("P5_OTHER_COLUMN",JSON.stringify({rows,ms:plan["Execution Time"],statement_ms:projection.Time,triggers:plan.Triggers}));
     } finally {await setup.query("ROLLBACK");}
+    // Same 0353 lookup before and after the index, without changing the
+    // public table or the other suites. Roll both edits back to the same row.
+    await setup.query("BEGIN");
+    try {
+      const index=await setup.query(`SELECT indisvalid,pg_get_indexdef(indexrelid) ddl FROM pg_index
+        WHERE indexrelid='public.signal_import_segments_by_root'::regclass
+        AND indrelid='public.signal_mass_labeling_root_segments'::regclass`);
+      assert.equal(index.rows[0]?.indisvalid,true);
+      assert.match(index.rows[0].ddl,/btree \(workspace_id, root_id\)/);
+      await setup.query(`CREATE TEMP TABLE projection_profile
+        (LIKE public.signal_mass_labeling_root_segments INCLUDING GENERATED INCLUDING CONSTRAINTS, PRIMARY KEY(map_id,root_id));
+        INSERT INTO projection_profile(workspace_id,map_id,root_id,hashtag_only,candidate_count)
+        SELECT md5('workspace')::uuid,md5('map')::uuid,md5(n::text)::uuid,false,1 FROM generate_series(1,100000) n;
+        ANALYZE projection_profile`);
+      const edit=async()=>{
+        await setup.query("SAVEPOINT profile_edit");
+        const report=await setup.query(`EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON)
+          UPDATE projection_profile SET hashtag_only=signal_mass_labeling_r13_hashtags_v1('#synthetic')
+          WHERE workspace_id=md5('workspace')::uuid AND root_id=md5('55000')::uuid RETURNING root_id`);
+        await setup.query("ROLLBACK TO SAVEPOINT profile_edit");
+        const plan=report.rows[0]["QUERY PLAN"][0];
+        assert.equal(plan.Plan["Actual Rows"],1);
+        return {ms:plan["Execution Time"],buffers:plan.Plan["Local Hit Blocks"]+plan.Plan["Local Read Blocks"],
+          index:plan.Plan.Plans[0]["Index Name"]};
+      };
+      const before=await edit();
+      await setup.query("CREATE INDEX profile_by_root ON projection_profile(workspace_id,root_id)");
+      const after=await edit();
+      console.log("P5_ROOT_INDEX",JSON.stringify({before,after}));
+      assert.equal(after.index,"profile_by_root");
+      assert.ok(after.buffers<before.buffers);
+    }finally{await setup.query("ROLLBACK");}
     assert.ok(result.total<180_000,`Import including closure took ${result.total} ms`);
   }finally{setup.release();await cleanup();}
 });
