@@ -1,4 +1,4 @@
-import { pool } from "@/lib/db";
+import { processingControls } from "@/lib/data-os/processing-controls";
 import { AgentContinuation } from "@/components/AgentContinuation";
 import { featureEnabled } from "@/lib/business-features";
 import { requireBrandSection } from "@/lib/auth/app-guards";
@@ -20,6 +20,8 @@ export default async function BrandImportsPage({ params }: { params: Promise<{ s
   const t = await getTranslations("AdminWorkspace");
   const identity = await getAdminBrandWorkspaceIdentity(session.appUser, id);
   if (!identity) notFound();
+  const processing = identity.workspaceId && session.appUser.userType==="noisia_internal"
+    && (await processingControls(session.appUser,identity.workspaceId)).showProcessing;
   return (
     <UiPage title={t("data.title")}>
       {session.appUser.userType==="noisia_internal" ? <AgentContinuation slug={slug} feature="connectors"/> : null}
@@ -29,7 +31,7 @@ export default async function BrandImportsPage({ params }: { params: Promise<{ s
         <SelfServiceImportManager
           surface="imports"
           brandName={identity.brandName}
-          processingHref={session.appUser.userType==="noisia_internal" ? appBrandPath(slug,"sources-mentions") : undefined}
+          processingHref={processing ? appBrandPath(slug,"sources-mentions") : undefined}
           topicsHref={appBrandPath(slug, "knowledge-setup")}
           brandId={id}
           timezone={identity.timezone ?? "UTC"}

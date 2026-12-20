@@ -1,4 +1,5 @@
 "use client";
+import { isPrimaryBrandSlot } from "@/lib/data-os/workspace-acquisition-slot-view";
 import {inspectGzipCsv} from "@noisia/query-engine/src/workspace-csv";
 import {ConnectorStatus,type Slot as Capture} from "./ConnectorStatus";
 import {UiTable} from "../ui/UiTable";
@@ -24,7 +25,7 @@ import { Button as UiButton } from "../ui/primitives/button";
 import { statusTone } from "../admin/AdminWorkspacePrimitives";
 
 import { UiReadingList } from "../ui/UiTable";
-import { useWideDetail } from "../ui/useUiIndexSelection";
+import { useDesktopWidth, useWideDetail } from "../ui/useUiIndexSelection";
 import { UiMessage, UiNotice } from "../ui/UiFeedback";
 import {
   ArrowsClockwise,
@@ -292,6 +293,7 @@ export function AcquisitionPlanManager({
   const summaryPrevious = useRef<ImportTerminalCounts | null>(null);
   const [generationPreflight,setGenerationPreflight] = useState<QueryGenerationPreflight | null>(null);
   const [generationSourceKey,setGenerationSourceKey] = useState("");
+  const desktop = useDesktopWidth();
   const wideDetail = useWideDetail();
   const [preview, setPreview] = useState<{slot:string; version:number; text?:string; failed?:boolean} | null>(null);
   const [queryDetail,setQueryDetail] = useState<QueryDetail | null>(null);
@@ -445,8 +447,8 @@ export function AcquisitionPlanManager({
   }, [drawer?.mode, monitorImportId, monitorRevision, importEndpoint, loadState, router, scopedFetch, statusReadError]);
 
   const slotViews = useMemo(() => buildSlotViews(plan?.slots ?? [], plan?.current_slots)
-    .map(slot=>surface==="imports" && slot.scope==="primary_brand" && brandName ? {...slot,label:brandName} : slot),
-    [plan?.slots, plan?.current_slots,surface,brandName]);
+    .map(slot=>isPrimaryBrandSlot(slot.scope) && brandName ? {...slot,label:brandName} : slot),
+    [plan?.slots, plan?.current_slots,brandName]);
   const activeConnectors = useMemo(
     () => connectors.filter((source) => source.status === "active" && (!preparedSourceKeys || preparedSourceKeys.includes(source.source_key))),
     [connectors, preparedSourceKeys]
@@ -898,13 +900,17 @@ export function AcquisitionPlanManager({
       const capture=captures.find(c=>c.slot_key ? c.slot_key===entry.slotKey&&c.version===version?.version : c.id===entry.slotKey&&!entry.draft);
       const summary=importSummary?.slots.find(i=>i.slot_key===entry.slotKey);
       const source=activeConnectors.find(c=>c.source_key===version?.source_key);
-      const count=summary?.included??capture?.records??0;
+      const count=summary?.included??summary?.records??capture?.records??0;
       const draft=activeQuery(entry.draft);
       const status=draft?.review && draft.review.status!=="pending"?draft.review.status
         :searchState(!!version||!!capture?.query,capture,summary,count,!!draft);
       return {entry,version,capture,source,count,status};
     });
     const current=rows.find(r=>r.entry.slotKey===historySlot);
+    const assigned=rows.filter(r=>r.version || r.capture?.query);
+    const missing=rows.filter(r=>!r.version && !r.capture?.query);
+    const channels=[...new Set(assigned.map(r=>r.source?.name??"CSV"))];
+    const shared=channels.length===1?channels[0]:null;
     const action=(row:typeof rows[number])=>{
       const {entry,capture,status,version}=row;
       if(!version&&!capture?.query)return <UiButton variant="quiet" onClick={()=>void openQuery(entry)}>{spaces("write")}</UiButton>;
@@ -916,15 +922,16 @@ export function AcquisitionPlanManager({
     return <UiStack>
       <UiSheet><UiSection title={spaces("purpose")} description={spaces("summary",{
         total:rows.length,withData:rows.filter(r=>r.count>0).length,running:rows.filter(r=>r.status==="running").length,
-        waiting:rows.filter(r=>r.status==="upload").length})}
-        actions={<UiButton variant="primary" disabled={!!busy||!canProcess} onClick={()=>void openGeneration()}>{spaces("suggest")}</UiButton>}>
-        {plan?.current_plan?.effective_from?<p>{spaces(prepared?"prepared":"since",{date:date(plan.current_plan.effective_from)})}</p>:null}
+        waiting:rows.filter(r=>r.status==="upload").length})+
+          (plan?.current_plan?.effective_from?" · "+spaces(prepared?"prepared":"since",{date:date(plan.current_plan.effective_from)}):"")}
+        actions={canProcess?<UiButton variant="primary" disabled={!!busy} onClick={()=>void openGeneration()}>{spaces("suggest")}</UiButton>:null}>
+        {shared?<UiChipRow><SignalSourceIcon platform={assigned[0]?.source?.provider??null}/>{spaces("channel")} · {shared}</UiChipRow>:null}
         {error?<UiNotice tone="error">{spaces("error")}</UiNotice>:null}
         <UiChipRow>
-          {canConfigure && <UiButton disabled={!!busy} onClick={()=>void openBrief()}>
+          {canConfigure && <UiButton variant="quiet" disabled={!!busy} onClick={()=>void openBrief()}>
             {brief && brief.status!=="missing"?t("actions.updateBrief"):t("actions.prepareBrief")}
           </UiButton>}
-          <UiLinkButton href={searchLinks.briefs}>{spaces("brief")}</UiLinkButton>
+          <UiLinkButton variant="quiet" href={searchLinks.briefs}>{spaces("brief")}</UiLinkButton>
           {!activeConnectors.length?<UiButton variant="quiet" onClick={()=>setDrawer({mode:"connector"})}>{spaces("source")}</UiButton>:null}
           {plan?.draft_plan&&plan.readiness.ready_to_promote?<UiButton onClick={()=>setDrawer({mode:"promote"})}>{spaces("apply")}</UiButton>:null}
         </UiChipRow>
@@ -939,27 +946,25 @@ export function AcquisitionPlanManager({
           </UiProperties>
         </UiSection>
       </UiSheet> : null}
+      {missing.length?<UiSheet><UiSection><UiDisclosure title={spaces("missing",{count:missing.length})}>
+        <UiProperties>{missing.map(row=><UiProperty key={row.entry.slotKey} label={row.entry.label} action={action(row)}>
+          {spaces("states.empty")}</UiProperty>)}</UiProperties>
+      </UiDisclosure></UiSection></UiSheet>:null}
       {(["primary_brand","competitor","category","reference"] as const).map(scope=>{
-        const group=rows.filter(r=>r.entry.scope===scope);
+        const group=assigned.filter(r=>r.entry.scope===scope);
         if(!group.length)return null;
-        const pending=group.filter(r=>!r.version&&!r.capture?.query);
-        const prepared=group.filter(r=>r.version||r.capture?.query);
+        const prepared=group;
         return <UiSheet key={scope}><UiSection title={spaces(scope)}>
-          {prepared.length?<UiTable label={spaces(scope)} columns={["subject","channel","period","state"].map(k=>({label:spaces(k),summary:k==="state",detail:["channel","period"].includes(k)}))}
+          {prepared.length?<UiTable label={spaces(scope)} columns={["subject",...(shared?[]:["channel"]),"period","state"].map(k=>({label:spaces(k),summary:k==="state"}))}
             rows={prepared.map(row=>{
               const {entry,version,capture,source,status,count}=row;
               const period=version?.default_period;
               return {key:entry.slotKey,onOpen:()=>openHistory(entry),cells:[
                 entry.label,
-                <UiChipRow key="source"><SignalSourceIcon platform={source?.provider??null}/>{source?.name??"CSV"}</UiChipRow>,
+                ...(shared?[]:[<UiChipRow key="source"><SignalSourceIcon platform={source?.provider??null}/>{source?.name??"CSV"}</UiChipRow>]),
                 period?date(period.start)+" – "+date(period.end):"—",
                 <UiTag key="state">{spaces("states."+status)}{status==="data"?" · "+count.toLocaleString(locale):status==="running"&&capture?.page?" · "+spaces("pages",{count:capture.page}):""}</UiTag>]};
             })}/>:null}
-          {pending.length?<UiStack gap={2}><strong>{spaces("missing",{count:pending.length})}</strong>
-            <UiProperties>
-            {pending.map(row=><UiProperty key={row.entry.slotKey} label={row.entry.label} action={action(row)}>{spaces("states.empty")}</UiProperty>)}
-            </UiProperties>
-          </UiStack>:null}
         </UiSection></UiSheet>;
       })}
       {current&&drawer?.mode==="history"?<Overlay kind="sheet" open title={current.entry.label} onOpenChange={show=>{if(!show)closeDrawer();}}>
@@ -977,7 +982,7 @@ export function AcquisitionPlanManager({
           <UiButton variant="quiet" onClick={()=>void openQuery(current.entry)}>{spaces("write")}</UiButton>
           {historyLoading?<UiSkeleton/>:null}
           {imports?.map(file=><UiProperty key={file.id} label={file.source_file_name??t("history.unnamed")}>
-            {(file.final_counts?.record_count??file.progress.records_processed).toLocaleString(locale)}
+            {importCount(file,locale)}
           </UiProperty>)}
           {historyCursor?<UiButton onClick={()=>void loadMoreHistory()}>{t("history.more")}</UiButton>:null}
           {error?<UiNotice tone="error">{spaces("error")}</UiNotice>:null}
@@ -1279,12 +1284,10 @@ export function AcquisitionPlanManager({
                         readyForImport: plan.readiness.ready_for_import,
                         hasActiveSource: activeConnectors.length > 0,
                       });
-                      return (
-                        <UiSheet key={slot.slotKey}>
-                         <UiSection>
+                      const contents=(
                           <UiStack>
                             <UiStack>
-                              <UiChipRow>{scopeIcon(slot.scope)}<UiTag>{t(`scopes.${slot.scope}`)}</UiTag></UiChipRow><UiStack gap={2}><strong>{slot.label}</strong>
+                              <UiChipRow>{scopeIcon(slot.scope)}<UiTag>{t(`scopes.${slot.scope}`)}</UiTag></UiChipRow><UiStack gap={2}>{desktop || showConfiguration?<strong>{slot.label}</strong>:null}
                                 {recent.filter(file=>file.acquisition?.slot_key===slot.slotKey && !isImportTerminal(file))
                                   .map(file=><UiStack gap={2} key={file.id}>
                                     <UiChipRow><FileCsv size={16} aria-hidden/>{file.source_file_name}
@@ -1293,10 +1296,10 @@ export function AcquisitionPlanManager({
                                   </UiStack>)}
                                 {slotImports?.completed_count ? <UiStack gap={2}>
                                   <strong>{receiptsText("summary",{files:slotImports.completed_count,records:slotImports.records})}</strong>
-                                  {slotImports.duplicates || slotImports.excluded ? <ImportNumbers included={slotImports.included}
+                                  {slotImports.duplicates || slotImports.excluded ? <ImportNumbers explain included={slotImports.included}
                                     duplicates={slotImports.duplicates} excluded={slotImports.excluded}/> : null}
                                 </UiStack> : null}
-                                {slotImports?.already_imported_count ? <UiChipRow><UiTag>{t("history.alreadyImported")}</UiTag></UiChipRow>:null}
+                                {slotImports?.already_imported_count ? <span>{receiptsText("duplicateFile",{count:slotImports.already_imported_count})}</span>:null}
                                 {slotImports?.failed_count ? <UiChipRow><UiTag tone="barrier">{t("importStates.failed")} · {slotImports.failed_count}</UiTag></UiChipRow>:null}
                                 {importSummary && !slotImports?.attempt_count && !recent.some(file=>file.acquisition?.slot_key===slot.slotKey)
                                   ? <span>{t("history.noFiles")}</span>:null}
@@ -1420,9 +1423,15 @@ export function AcquisitionPlanManager({
                             </UiChipRow>
                             {!wideDetail && shown && searchPreview}
                           </UiStack>
-                         </UiSection>
-                        </UiSheet>
                       );
+                      if(desktop===null && !showConfiguration && surface==="imports")return <UiSkeleton key={slot.slotKey}/>;
+                      if(!desktop && !showConfiguration && surface==="imports")return <UiDisclosure key={slot.slotKey}
+                        title={<UiStack gap={2}><strong>{slot.label}</strong>
+                          {slotImports?.completed_count?<span>{receiptsText("summary",{files:slotImports.completed_count,records:slotImports.records})}</span>:null}
+                          {slotImports?.failed_count?<UiTag tone="barrier">{t("importStates.failed")}</UiTag>:null}
+                          {slotImports?.processing_count || slotImports?.uploading_count?<UiTag>{receiptsText("reading")}</UiTag>:null}
+                        </UiStack>}>{contents}</UiDisclosure>;
+                      return <UiSheet key={slot.slotKey}><UiSection>{contents}</UiSection></UiSheet>;
                     })}
                   </UiFormGrid>
                   </UiStack>

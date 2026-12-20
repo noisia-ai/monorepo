@@ -58,6 +58,19 @@ export async function journey(db, browser, origin, width, dir, output) {
     }
     log("2 brief");
     await sources(team, db, scope, base, run);
+    const importsUrl="/api/data-os/signal/"+scope.workspace+"/acquisition-plan/imports";
+    const receipt=await clients[0].context.request.get(importsUrl);
+    assert.equal(receipt.status(),200);
+    const history=await receipt.json();
+    assert.equal(history.summary.totals.records,size);
+    const completed=history.imports.find(row=>row.status==="completed");
+    assert.deepEqual(completed.final_counts,{record_count:size});
+    const single=await clients[0].context.request.get(importsUrl+"/"+completed.id);
+    assert.equal(single.status(),200);
+    assert.doesNotMatch(JSON.stringify([history,await single.json()]),
+      /"(?:included|duplicates|excluded|included_count|duplicate_count|excluded_count|records_processed|job_id|processing_metrics)":/);
+    const detail=await team.context.request.get(importsUrl);
+    assert.equal((await detail.json()).summary.totals.included,size);
     assert.equal((await db.query("SELECT FROM agent_brand_memory WHERE brand_id=$1 AND remote_id='brand-'||slot::text AND retired_at IS NULL",[scope.brand])).rowCount,1);
     for (const client of clients) {
       await client.visit(base + "/sources/searches", "404", "03-denied");
@@ -196,26 +209,39 @@ export async function journey(db, browser, origin, width, dir, output) {
 async function processingReview(team,width,log){
   const {main,press,page,snap}=team;
   const tabs=main.getByRole("tablist",{name:"Processing times",exact:true});
-  await tabs.waitFor({timeout:15000});
+  const select=main.getByRole("combobox",{name:"Processing times",exact:true});
+  const choose=async name=>{
+    if(width===390){
+      await press(select);
+      await press(page.getByRole("option",{name,exact:true}));
+      await page.getByRole("listbox").waitFor({state:"hidden"});
+    }else{
+      const tab=tabs.getByRole("tab",{name,exact:true});
+      await press(tab);
+      await page.locator("#"+await tab.getAttribute("aria-controls")).waitFor();
+    }
+  };
+  await (width===390?select:tabs).waitFor({timeout:15000});
   await main.getByRole("table",{name:"Processing times"}).waitFor();
   const height=await main.evaluate(node=>node.scrollHeight);
   log("PROCESSING_HEIGHT "+height);
   assert.ok(width===390 || height<=3000);
   const check=async name=>{
+    if(width===1440)assert.ok(await tabs.getByRole("tab").evaluateAll(nodes=>
+      nodes.length===7 && nodes.every(node=>document.getElementById(node.getAttribute("aria-controls")))));
     assert.deepEqual(await tabs.getByRole("tab").evaluateAll(nodes => nodes.flatMap(node => {
       const range=document.createRange();
       range.selectNodeContents(node);
       return range.getClientRects().length>1?[node.textContent]:[];
     })),[], "tab labels must fit on one line");
+    await team.verify();
     await snap("05-progress-"+name);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
     assert.doesNotMatch(await main.innerText(),/canal_app_propia|canal_delivery|\b(?:chunks|embeddings)\b/iu);
   };
   await check("initial");
   for(const name of ["Settings","Listen","Classify","Map","Prepare","Progress"]){
-    const tab=tabs.getByRole("tab",{name,exact:true});
-    await press(tab);
-    await page.waitForFunction(id=>Boolean(document.getElementById(id)),await tab.getAttribute("aria-controls"));
+    await choose(name);
     await check(name);
   }
   // Keep the real route check above. Rehearse wide counts and a full timeline
@@ -251,13 +277,35 @@ async function processingReview(team,width,log){
     const review=main.getByRole("alert").getByRole("button");
     await press(review);
     await page.locator("#processing-details").waitFor();
-    assert.equal(await tabs.getByRole("tab",{name:"Details",exact:true}).getAttribute("aria-selected"),"true");
+    if(width===390)assert.match(await select.innerText(),/Details/);
+    else assert.equal(await tabs.getByRole("tab",{name:"Details",exact:true}).getAttribute("aria-selected"),"true");
     await check("details");
+    await choose("Progress");
     blocked=true;
-    await press(tabs.getByRole("tab",{name:"Progress",exact:true}));
+    await page.reload({waitUntil:"domcontentloaded"});
     await main.getByText(/insufficient funds/).first().waitFor();
     await main.getByText(/inputs for .* changed/).first().waitFor();
     assert.equal(await resume.count(),0);
     await check("map-review");
+    await team.verify();
   } finally { await page.unroute(timing,scaled); }
+  const running=async route=>route.fulfill({json:{steps:[
+    {stage:"map",status:"stopped",items:89081,total:89081,rate:2382,remaining:30},
+    {stage:"listening",status:"queued",items:0,total:null},
+    {stage:"classification",status:"running",items:1240,total:89081,rate:248,remaining:355,trial:"passed"}
+  ]}});
+  await page.route(timing,running);
+  try{
+    await page.reload({waitUntil:"domcontentloaded"});
+    await main.getByText("1,240 / 89,081",{exact:true}).waitFor();
+    assert.doesNotMatch(await main.innerText(),/89,081 \/ 89,081|2,382/);
+    await main.getByRole("button",{name:"Review Topic map",exact:true}).waitFor();
+    await check("stopped");
+    await choose("Classify");
+    await main.getByText(/Initial test of up to 1,000 mentions passed/).waitFor();
+    await main.getByRole("button",{name:"Refresh classification"}).waitFor();
+    await team.verify();
+    assert.doesNotMatch(await main.innerText(),/Classification completed|Classification is not available/);
+    await check("rate");
+  } finally { await page.unroute(timing,running); }
 }

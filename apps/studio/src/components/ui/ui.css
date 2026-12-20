@@ -500,6 +500,8 @@
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(max-content, 1fr);
+  max-width: 100%;
+  overflow-x: auto;
   gap: var(--ui-space-1);
   padding: var(--ui-space-1);
   border-radius: var(--ui-radius-float);

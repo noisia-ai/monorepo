@@ -5,6 +5,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { analysisRejection } from "../../components/brands/useWorkspaceAnalysis";
 import { BrandProcessingSteps, ProcessingTimeline } from "../../components/brands/BrandProcessingSteps";
 import { TopicsManager } from "../../components/brands/TopicsManager";
 import { buildAppNavigation } from "../navigation/app-navigation";
@@ -27,8 +28,12 @@ for (const locale of ["es-MX", "en-US"]) {
     <NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">{node}</NextIntlClientProvider></AppRouterContext.Provider>);
   // What each step is called on screen, in the order the steps are done.
   test(`${locale}: the clock shows stopped steps, a direct action and grouped figures`,()=>{
-    const html=render(<ProcessingTimeline rows={[{stage:"map",status:"stopped",items:89081,total:89081,rate:2382,remaining:null,cause:null}]} open={()=>{}}/>);
-    assert.ok(html.includes(new Intl.NumberFormat(locale).format(89081)));
+    const html=render(<ProcessingTimeline rows={[{stage:"map",status:"stopped",items:89081,total:89081,rate:2382,remaining:60,cause:null},
+      {stage:"listening",status:"queued",items:0,total:1000,rate:null,remaining:null,cause:null}]} open={()=>{}}/>);
+    assert.ok(!html.includes(new Intl.NumberFormat(locale).format(89081)));
+    assert.ok(!html.includes(new Intl.NumberFormat(locale).format(2382)));
+    assert.equal((html.match(/<button/g)??[]).length,1);
+    assert.ok(html.includes(messages.AdminWorkspace.topics.clock.map));
     assert.ok(html.includes(messages.AdminWorkspace.topics.clock.stopped));
     assert.match(html,/role="alert"/u);
     assert.match(html,/ui-table/u);
@@ -74,7 +79,7 @@ test("the Processing page decides on the server who sees the steps: a team perso
   assert.match(ways("noisia_admin"), /sources\/processing/u, "an administrator of the team has it in the brand's menu");
   for (const role of ["client_admin", "client_viewer"]) assert.doesNotMatch(ways(role), /sources\/processing/u, `${role} has no way to the Processing page`);
   // And within the team, what the server says the person may do, not what the browser holds.
-  assert.match(page, /const showProcessing = Boolean\(topics\?\.capabilities\.can_view && topics\.capabilities\.can_request_processing && massLabeling\);/u);
+  assert.match(source("./processing-controls.ts"), /const showProcessing = Boolean\(topics\?\.capabilities\.can_view && topics\.capabilities\.can_request_processing && massLabeling\);/u);
   assert.match(page, /\{showProcessing && topics \? \(\s+<BrandProcessingSteps /u);
   // After text and vectors, as their continuation.
   assert.ok(page.indexOf("<WorkspaceCorpusReadinessPanel") < page.indexOf("<BrandProcessingSteps"));
@@ -88,4 +93,15 @@ test("the Processing page decides on the server who sees the steps: a team perso
   assert.match(manager, /\{navigation\?\.processingHref \? \(\s+<UiLinkButton href=\{navigation\.processingHref\}>\{t\("editor\.pendingAction"\)\}<\/UiLinkButton>/u);
   // The vectors are shown open: what is being made is not behind a fold.
   assert.match(source("../../components/admin/WorkspaceCorpusEmbeddingsControls.tsx"), /<UiDisclosure open title=/u);
+});
+
+test("retry a lost response with its key, release only explicit input errors",()=>{
+  assert.equal(analysisRejection(503,null),undefined);
+  for(const status of [408,429,500,502,503,504]){
+    for(const error of ["workspace_analysis_request_rejected","workspace_analysis_category_required"])
+      assert.equal(analysisRejection(status,{error}),undefined);
+  }
+  assert.equal(analysisRejection(422,{error:"unknown"}),undefined);
+  assert.equal(analysisRejection(400,null),undefined);
+  assert.equal(analysisRejection(422,{error:"workspace_analysis_category_required"}),"workspace_analysis_category_required");
 });

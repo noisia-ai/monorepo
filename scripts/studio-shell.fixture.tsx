@@ -439,7 +439,7 @@ const showSpaces = location.pathname.endsWith("/sources/searches") && location.s
 if (showSpaces) {
     const current_slots=Array.from({length:15},(_,i)=>({slot_key:"slot"+i,scope:i===1?"reference":i?"competitor":"primary_brand",
       label:i===1?"Referencia Norte":"Espacio "+i,desired_state:"active",plan_status:"current",plan_version:1,blockers:[],warnings:[],
-      query_versions:i>1?[]:[{version:1,source_key:"csv",status:"current",review:{status:"approved"},default_period:null}]}));
+      query_versions:i>1?[]:[{version:1,source_key:"csv",status:"current",review:{status:"approved"},default_period:{start:"2026-12-01",end:"2026-12-15"}}]}));
     let decision="pending";
     window.fetch=async (url,init)=>{
       if(!team)throw Error("unexpected client access");

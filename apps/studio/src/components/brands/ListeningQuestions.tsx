@@ -172,9 +172,9 @@ export function ListeningQuestions({
                   checked={question.active}
                   onChange={(next) => edit(question.id, { active: next })}
                 />
-                {question.options.map((option,position) => (
+                {question.options.map(option => (
                   <div key={option.id}>
-                    {option.key ? <strong>{t("optionNumber",{number:position+1})}</strong> : <UiLabeledInput
+                    {option.key ? <strong>{option.definition.trim() || option.name.replaceAll("_"," ")}</strong> : <UiLabeledInput
                       label={t("optionName")}
                       maxLength={48}
                       value={option.name}

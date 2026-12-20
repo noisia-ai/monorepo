@@ -262,6 +262,7 @@ export function workspaceAnalysisErrorKey(code: string, cause?: string | null) {
   // map came back with a fault the engine could not mend. The answer is kept, and Resume reads it again.
   if (code === "workspace_engine_worker_failed" && (cause === "mass_consolidation_contract_invalid"
     || cause === "mass_consolidation_response_capacity_exceeded")) return "mapContract";
+  if (code === "workspace_analysis_request_rejected" || code === "workspace_analysis_status_unavailable") return "rejected";
   if (code === "workspace_analysis_category_required") return "categoryRequired";
   if (["workspace_incremental_editorial_source_changed", "workspace_incremental_editorial_source_stale",
     "workspace_incremental_editorial_preparation_source_changed", "workspace_incremental_editorial_preparation_source_stale"].includes(code)) return "changed";

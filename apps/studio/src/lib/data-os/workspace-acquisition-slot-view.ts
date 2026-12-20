@@ -48,3 +48,7 @@ export function groupAcquisitionBlockers(blockers: string[]) {
   }
   return [...grouped.values()];
 }
+
+export function isPrimaryBrandSlot(key: string) {
+  return key === "primary-brand" || key === "primary_brand";
+}
