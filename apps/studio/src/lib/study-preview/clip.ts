@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { modelProse, visibleProse } from "./evidence";
+import { visibleProse } from "../agent-tools/conversation-prose";
 import { socialSchema } from "./social-schema";
 import type { Reader } from "./publication";
 
@@ -12,9 +12,7 @@ const date = /^\d{4}-\d{2}/u;
 function safe(text: string | undefined, max: number) {
   return text &&
     text.length <= max &&
-    visibleProse(text) &&
-    modelProse(text) &&
-    !/escuch|listen|[:€£¥]/iu.test(text)
+    visibleProse(text)
     ? text
     : undefined;
 }
@@ -63,8 +61,8 @@ export function compileClip(reader: Reader, manifest: Record<string, unknown>) {
       channels.includes(q.network) &&
       date.test(q.date) &&
       q.text.length <= 110 &&
-      visibleProse(q.text) &&
-      !/[\d%€£¥]/u.test(q.text),
+      // Literal evidence was verified at publication. Keep its vocabulary intact.
+      !/@|https?:|(?:\d[\s.()-]*){7,}/iu.test(q.text),
   );
   const hook = safe(pages[0]?.title, 80) ?? t("What shapes the decision?", "¿Qué influye en la decisión?");
   const takeaway =

@@ -1,5 +1,5 @@
 import {editionSchema,validateStory} from "./author";
-import {visibleProse} from "./evidence";
+import {visibleProse} from "../agent-tools/conversation-prose";
 import type {Facts,Chapter,Metric} from "./evidence";
 import lock from "./kit.lock.json";
 

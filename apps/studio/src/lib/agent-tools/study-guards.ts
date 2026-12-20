@@ -1,5 +1,5 @@
 import type { Reader } from "../study-preview/publication";
-import { visibleProse } from "../study-preview/evidence";
+import { visibleProse } from "./conversation-prose";
 import { check, digest } from "./contract";
 import type { StudyAnswer, StudyCall } from "./studies";
 import type { StudyMemory } from "./study-service";
@@ -26,14 +26,7 @@ export function readPage(
   check(page !== undefined && page >= 0 && reader.pages[page], "sin_datos");
   const p = reader.pages[page]!;
   const texto = [p.title, ...p.text].join(" · ");
-  check(
-    texto.length <= 2000 &&
-      visibleProse(texto) &&
-      !/\b(?:coverage|cobertura|muestras?|costos?|estimaci(?:ón|on|ones)|estimates?|modelos?|models?|analysis count|tokens?|identificador|ids?|[a-f\d]{32,})\b/iu.test(
-        texto,
-      ),
-    "sin_acceso",
-  );
+  check(texto.length <= 2000 && visibleProse(texto), "sin_acceso");
   return { estado: "lectura", texto, pagina: page + 1 };
 }
 

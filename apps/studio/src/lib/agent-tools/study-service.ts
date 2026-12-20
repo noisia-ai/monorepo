@@ -22,7 +22,8 @@ import { pool } from "@/lib/db";
 import { isSignalListeningEnabled } from "@/lib/data-os/signal-listening-api";
 import { isSignalWorkspaceApiEnabled } from "@/lib/data-os/serving";
 import { draft } from "../study-preview/delivery";
-import { measure, visibleProse, modelProse } from "../study-preview/evidence";
+import { measure } from "../study-preview/evidence";
+import { visibleProse, modelProse } from "./conversation-prose";
 import { editionSchema, editable, revise } from "../study-preview/author";
 import { compileStudy } from "../study-preview/document";
 import { renderStudy, resolveStudyTheme } from "../study-preview/render";
@@ -410,13 +411,13 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
     const c = call.cambio;
     const changes = editable(parent);
     if (c.tipo === "lectura") {
-      check(visibleProse(c.texto) && modelProse(c.texto));
+      check(modelProse(c.texto, facts));
       changes.chapters[c.capitulo - 1]!.interpretation = c.texto;
     }
     if (c.tipo === "titulo" && !c.capitulo) changes.title = c.texto;
     const next = revise(facts, parent, changes);
     if (c.tipo === "titulo") {
-      check(visibleProse(c.texto) && modelProse(c.texto), "entrada_invalida");
+      check(modelProse(c.texto, facts), "entrada_invalida");
       if (c.capitulo) (next.headings ??= [null, null])[c.capitulo - 1] = c.texto;
     } else if (c.tipo === "tema") {
       const { layers } = await studyAgentContext(pool, s);

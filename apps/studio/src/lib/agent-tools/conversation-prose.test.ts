@@ -60,3 +60,13 @@ test("a full account of a turn is shown; only a runaway reply is cut by length",
   assert.equal(teamProse(closing + " See https://example.test/page"), undefined);
   assert.equal(teamProse(closing + " The estimate is 2.25."), undefined);
 });
+
+test("shared study display rules keep subject vocabulary but reject identifiable operations",()=>{
+  for(const line of ["cost","costo","presupuesto","budget","tope","cap","estimado","procesado","processed","precio",
+    "Internal budget","Tope operativo","Cobertura","Muestra","Precio 2x1","Cost of 2x1"])
+    assert.equal(teamProse(line),line);
+  for(const line of ["USD 0.40","Opus","sample of 500","28,000 processed","run id","tope 0.30","cap 10","cost 12",
+    "tamaño de muestra","cobertura interna","κ","model_id","@handle","https://example.invalid","API key","tokens",
+    "６ MXN","micro_usd","Anthropic","7f4d3037-fd33-447a-93d7-ddf8010414ae"])
+    assert.equal(teamProse(line),undefined,line);
+});
