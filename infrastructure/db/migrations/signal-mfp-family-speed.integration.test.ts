@@ -29,7 +29,7 @@ test("P3 | copy versus private family pages, cold statistics and crash recovery"
     await q(`CREATE TABLE signal_mass_labeling_maps(workspace_id uuid,id uuid PRIMARY KEY,root_count int,extends_map_id uuid,preparation_run_id uuid);
       CREATE TABLE signal_corpus_preparation_items(workspace_id uuid,run_id uuid,root_id uuid PRIMARY KEY,disposition text,fingerprint text);
       INSERT INTO signal_mass_labeling_maps VALUES('${workspace}','${parent}',100000,null,null)`);
-    const ddl=await readFile(new URL("./0352_signal_family_pages.sql",import.meta.url),"utf8");
+    const ddl=await readFile(new URL("./0383_signal_family_pages.sql",import.meta.url),"utf8");
     await q(ddl.slice(ddl.indexOf("CREATE VIEW"),ddl.indexOf("REVOKE ALL ON FUNCTION"))
       .replaceAll("search_path=public,extensions,pg_temp","search_path="+schema+",public,extensions,pg_temp"));
     await q(`CREATE TABLE population AS SELECT n,md5(n::text)::uuid root_id,
@@ -131,6 +131,8 @@ test("P3 | copy versus private family pages, cold statistics and crash recovery"
       assert.ok(written>=100000);
       if(id===target)assert.ok(ms<=180000&&bytes<=150000000&&written<=150000&&longest<=30000);
     }
+    const point=await q(`SELECT source_id,ordinal FROM signal_family_slot_v1($1,$2,md5('91731')::uuid)`,[workspace,target]);
+    assert.deepEqual(point.rows,[{source_id:parent,ordinal:101731}]);
     await q("SET statement_timeout='90s'");
     for(const view of ["items","results","segments","probabilities","interests"]){
       const diff=await q(`WITH old_rows AS (SELECT to_jsonb(t)-'map_id'-'source_id' v FROM signal_family_${view}_v1 t WHERE map_id=$1),

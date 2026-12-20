@@ -351,13 +351,13 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
 
 /** The outer fixture already owns an uncommitted synthetic family and policy.
  * Only the historical seed is bulk loaded. Every measured write has the real
- * PG17 foreign keys, projections and both 0352 lineage triggers enabled. */
-async function measurePhysicalFamilyCopy({query,workspace_id,map_id}:Fixture, child:string) {
+ * PG17 foreign keys, projections and the same data. Only the two 0383 validators vary between arms. */
+async function measurePhysicalFamilyCopy({query,workspace_id,map_id}:Fixture, template:string) {
   assert.equal(process.env.NOISIA_MFP_PG_CI,"true");
   assert.equal(process.env.GITHUB_ACTIONS,"true");
   await query("SAVEPOINT physical_copy");
   await query("SET LOCAL statement_timeout='90s'");
-  const prep=(await query("SELECT preparation_run_id FROM signal_mass_labeling_maps WHERE id=$1",[child])).rows[0].preparation_run_id;
+  const prep=(await query("SELECT preparation_run_id FROM signal_mass_labeling_maps WHERE id=$1",[template])).rows[0].preparation_run_id;
   await query(`CREATE TEMP TABLE family_seed AS SELECT n,gen_random_uuid() root,gen_random_uuid() call_id,
     'sha256:'||repeat(md5(n::text),2) digest FROM generate_series(1,100000) n`);
   await query("SET LOCAL session_replication_role=replica");
@@ -396,18 +396,68 @@ async function measurePhysicalFamilyCopy({query,workspace_id,map_id}:Fixture, ch
     ('mass_labeling_inherited_interest_check','mass_labeling_inherited_result_check')
     AND tgrelid IN ('public.signal_mass_labeling_results'::regclass,'public.signal_mass_labeling_study_interest_results'::regclass)`)).rowCount,2);
   await query("ANALYZE mentions; ANALYZE signal_corpus_preparation_items; ANALYZE signal_mass_labeling_items; ANALYZE signal_mass_labeling_results; ANALYZE signal_labeling_calls; ANALYZE signal_mass_labeling_study_interest_results");
-  const times={items:0,results:0,interests:0};
-  const offset=Number((await query("SELECT max(ordinal) n FROM signal_mass_labeling_items WHERE map_id=$1",[child])).rows[0].n);
-  for(const stage of ["items","results","interests"] as const) {
-    const start=performance.now();
-    for(let pos=0;pos<100000;pos+=5000){
-      const range=stage==="items"?[workspace_id,map_id,child,prep,100000+pos,offset,pos,5000]:[workspace_id,map_id,child,100000+pos,5000];
-      assert.equal((await query(familyCopySqlV1[stage],range)).rowCount,5000);
-    }
-    times[stage]=Math.round(performance.now()-start);
-    if(stage==="items")await query("ANALYZE signal_mass_labeling_items; ANALYZE signal_mass_labeling_topic_probabilities");
+  // A new child is absent from all statistics. Time the same two inserts
+  // with and without the statement validators, preserving FKs and serving.
+  // This is the incremental cost of lineage, not a simulation of legacy guards.
+  const child=randomUUID();
+  await query(`INSERT INTO signal_mass_labeling_maps SELECT (jsonb_populate_record(null::signal_mass_labeling_maps,
+    to_jsonb(m)||jsonb_build_object('id',$2::uuid,'root_count',100000,'input_revision',input_revision+100000,
+      'map_digest','sha256:'||repeat(md5($2::uuid::text),2)))).* FROM signal_mass_labeling_maps m WHERE id=$1`,[template,child]);
+  await query(`INSERT INTO signal_mass_labeling_topics(workspace_id,map_id,topic_key,definition_digest,centroid,group_ids)
+    SELECT workspace_id,$2,topic_key,definition_digest,centroid,group_ids FROM signal_mass_labeling_topics WHERE map_id=$1`,[template,child]);
+  const startItems=performance.now();
+  for(let pos=0;pos<100000;pos+=5000){
+    assert.equal((await query(familyCopySqlV1.items,[workspace_id,map_id,child,prep,100000+pos,0,pos,5000])).rowCount,5000);
   }
-  console.log("P3 migrated copy 100000 ms",JSON.stringify(times));
+  const items=Math.round(performance.now()-startItems);
+  await query("SET CONSTRAINTS ALL IMMEDIATE");
+  await query("SAVEPOINT cold_page");
+  const range=[workspace_id,map_id,child,100000,5000];
+  const inserted=(await query("EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) "+familyCopySqlV1.results,range)).rows[0]["QUERY PLAN"][0];
+  const timing=inserted.Triggers.find((t:any)=>t["Trigger Name"]==="mass_labeling_inherited_result_check");
+  assert.equal(timing?.Calls,1);
+  // EXPLAIN INSERT reports the trigger duration, not the nested plan. Run
+  // the very same SELECT from the installed function on the 5k-row page.
+  await query("CREATE TEMP TABLE probe_page AS SELECT * FROM signal_mass_labeling_results WHERE map_id=$1",[child]);
+  assert.equal((await query("SELECT count(*)::int n FROM probe_page")).rows[0].n,5000);
+  const body=(await query("SELECT prosrc FROM pg_proc WHERE oid='public.validate_signal_inherited_results_v1()'::regprocedure")).rows[0].prosrc as string;
+  const check=body.slice(body.indexOf("   SELECT FROM incoming n"),body.indexOf(" ) THEN RAISE EXCEPTION")).replace("FROM incoming n","FROM probe_page n");
+  assert.ok(check.includes("FROM probe_page n"));
+  const explain=(await query("EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) "+check)).rows[0]["QUERY PLAN"][0];
+  assert.equal(explain.Plan["Actual Rows"],0);
+  const scans:string[]=[];
+  function scan(node:any){
+    if(node["Relation Name"]?.startsWith("signal_mass_labeling_")){
+      const loops=node["Actual Loops"];
+      scans.push([node["Relation Name"],node["Node Type"],loops,node["Actual Rows"],node["Index Cond"]].join(" "));
+      assert.ok(loops*(node["Actual Rows"]+(node["Rows Removed by Filter"]??0))<1_000_000,"repeated scan of a fresh child");
+    }
+    for(const child of node.Plans??[])scan(child);
+  }
+  scan(explain.Plan);
+  console.log("P3 cold 5000",JSON.stringify({trigger_ms:timing.Time,query_ms:explain["Execution Time"],scans}));
+  await query("ROLLBACK TO SAVEPOINT cold_page");
+  await query("RELEASE SAVEPOINT cold_page");
+  await query("ANALYZE signal_mass_labeling_items; ANALYZE signal_mass_labeling_topic_probabilities");
+  for(const enabled of [false,true]){
+    await query("SAVEPOINT arm");
+    if(!enabled){
+      await query("ALTER TABLE signal_mass_labeling_results DISABLE TRIGGER mass_labeling_inherited_result_check");
+      await query("ALTER TABLE signal_mass_labeling_study_interest_results DISABLE TRIGGER mass_labeling_inherited_interest_check");
+    }
+    const times={items,results:0,interests:0};
+    for(const stage of ["results","interests"] as const){
+      const start=performance.now();
+      for(let pos=0;pos<100000;pos+=5000){
+        const args=[workspace_id,map_id,child,100000+pos,5000];
+        assert.equal((await query(familyCopySqlV1[stage],args)).rowCount,5000);
+      }
+      times[stage]=Math.round(performance.now()-start);
+    }
+    console.log("P3 migrated copy 100000 ms",JSON.stringify({enabled,...times}));
+    await query("ROLLBACK TO SAVEPOINT arm");
+    await query("RELEASE SAVEPOINT arm");
+  }
   await query("ROLLBACK TO SAVEPOINT physical_copy");
   await query("RELEASE SAVEPOINT physical_copy");
 }

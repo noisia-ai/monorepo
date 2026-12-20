@@ -281,6 +281,7 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
         [args.workspace_id, parent.id, map_id, preparation.id, at, asked, copied, page])).rowCount ?? 0;
     }
     if (copied !== counts.copied) fail("mass_labeling_extension_incomplete");
+    await client.query("SET LOCAL lock_timeout='5s'");
     await client.query("ANALYZE signal_mass_labeling_items (workspace_id,map_id,root_id,ordinal)");
     const written = (await client.query<{ items: number; last: number }>("SELECT count(*)::int items,COALESCE(max(ordinal),0)::int last FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2",
       [args.workspace_id, map_id])).rows[0]!;
@@ -300,11 +301,19 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
     // call and the same pass, and its answers about each interest of the study. Both tables check every row they take
     // (the call holds this result for this mention and this digest; the interest is one the study has), so a carried
     // row is as backed as the one it comes from. In pages of the map it extends, as the mentions were.
+    // A rolling deployment can precede 0383. Keep the original row guards
+    // until both inherited columns and their statement guards are installed.
+    const deployed=(await client.query(`SELECT count(*)=2 AS ready FROM pg_attribute a
+      JOIN pg_trigger g ON g.tgrelid=a.attrelid AND g.tgenabled IN ('O','A')
+      WHERE a.attname='inherited' AND NOT a.attisdropped AND (
+        a.attrelid='public.signal_mass_labeling_results'::regclass AND g.tgname='mass_labeling_inherited_result_check'
+        OR a.attrelid='public.signal_mass_labeling_study_interest_results'::regclass AND g.tgname='mass_labeling_inherited_interest_check')`)).rows[0]?.ready;
+    const copy=deployed?familyCopySqlV1:legacyCopy;
     let carried = 0, interests = 0;
     for (let at = 0; at < last; at += page) {
       const range = [args.workspace_id, parent.id, map_id, at, page];
-      carried += (await client.query(familyCopySqlV1.results, range)).rowCount ?? 0;
-      interests += (await client.query(familyCopySqlV1.interests, range)).rowCount ?? 0;
+      carried += (await client.query(copy.results, range)).rowCount ?? 0;
+      interests += (await client.query(copy.interests, range)).rowCount ?? 0;
     }
     if (carried !== carry.results || interests !== carry.interests) fail("mass_labeling_extension_incomplete");
     await analyzeExtensionV1(client);
@@ -372,7 +381,7 @@ export async function writePendingFamilyItemsV1(client: Client, workspace: strin
       i.chunk_index,i.chunk_sha256,i.text,i.candidates
     FROM signal_mass_labeling_family_pages p
     CROSS JOIN LATERAL unnest(p.roots,p.sources) WITH ORDINALITY s(root_id,source_id,pos)
-    JOIN signal_family_items_v1 i ON i.workspace_id=p.workspace_id AND i.map_id=p.parent_id AND i.root_id=s.root_id
+    JOIN signal_mass_labeling_items i ON i.workspace_id=p.workspace_id AND i.map_id=p.parent_id AND i.root_id=s.root_id
     WHERE p.workspace_id=$1 AND p.target_id=$2 AND s.source_id=p.target_id`,[workspace,target])).rowCount;
 }
 
@@ -423,25 +432,30 @@ export async function sweepFamilyPagesV1(client: Client, workspace: string, resu
 }
 
 // Shared by the compatibility writer and its migrated-schema scale test.
-export const familyCopySqlV1 = {
+function copyStatements(inherited:boolean){
+  const column=inherited?",inherited":"",marker=inherited?",true":"";
+  return {
   items: `INSERT INTO signal_mass_labeling_items(${ITEM_COLUMNS})
         SELECT old.workspace_id,$3,old.root_id,$6::int+$7::int+(row_number() OVER (ORDER BY old.ordinal))::int,old.input_digest,old.root_fingerprint,old.chunk_index,old.chunk_sha256,old.text,old.candidates
         FROM signal_mass_labeling_items old
         JOIN signal_corpus_preparation_items now ON now.workspace_id=old.workspace_id AND now.run_id=$4 AND now.root_id=old.root_id
           AND now.disposition='eligible' AND now.fingerprint=old.root_fingerprint
         WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$5 AND old.ordinal<=$5+$8::int`,
-  results: `INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,created_at,inherited)
-        SELECT result.workspace_id,$3,result.root_id,result.run_id,result.call_id,result.status,result.probabilities,result.error_code,result.created_at,true
+  results: `INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,created_at${column})
+        SELECT result.workspace_id,$3,result.root_id,result.run_id,result.call_id,result.status,result.probabilities,result.error_code,result.created_at${marker}
         FROM signal_mass_labeling_items old
         JOIN signal_mass_labeling_items kept ON kept.workspace_id=old.workspace_id AND kept.map_id=$3 AND kept.root_id=old.root_id AND kept.input_digest=old.input_digest
         JOIN signal_mass_labeling_results result ON result.map_id=old.map_id AND result.root_id=old.root_id AND result.status<>'error'
         WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$4 AND old.ordinal<=$4+$5::int`,
   interests: `INSERT INTO signal_mass_labeling_study_interest_results(workspace_id,map_id,interest_key,definition_digest,root_id,
-          input_digest,probability,request_digest,response_digest,usage,created_by_user_id,created_at,inherited)
+          input_digest,probability,request_digest,response_digest,usage,created_by_user_id,created_at${column})
         SELECT stored.workspace_id,$3,stored.interest_key,stored.definition_digest,stored.root_id,stored.input_digest,stored.probability,
-          stored.request_digest,stored.response_digest,stored.usage,stored.created_by_user_id,stored.created_at,true
+          stored.request_digest,stored.response_digest,stored.usage,stored.created_by_user_id,stored.created_at${marker}
         FROM signal_mass_labeling_items old
         JOIN signal_mass_labeling_items kept ON kept.workspace_id=old.workspace_id AND kept.map_id=$3 AND kept.root_id=old.root_id AND kept.input_digest=old.input_digest
         JOIN signal_mass_labeling_study_interest_results stored ON stored.workspace_id=old.workspace_id AND stored.map_id=old.map_id AND stored.root_id=old.root_id
         WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$4 AND old.ordinal<=$4+$5::int`
 } as const;
+}
+export const familyCopySqlV1=copyStatements(true);
+const legacyCopy=copyStatements(false);

@@ -21,6 +21,9 @@ CREATE TABLE signal_mass_labeling_family_pages (
 ALTER TABLE signal_mass_labeling_family_pages ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE signal_mass_labeling_family_pages FROM PUBLIC;
 
+-- Point reads must not expand the bulk view. Locate the page by target and
+-- root together, then dereference the original source at most once.
+CREATE INDEX family_page_root ON signal_mass_labeling_family_pages USING gin ((ARRAY[target_id]),roots);
 CREATE VIEW signal_family_slots_v1 WITH (security_invoker=true) AS
  SELECT p.workspace_id,p.target_id map_id,s.root_id,s.source_id,(p.ordinal_offset+s.position)::int ordinal
  FROM signal_mass_labeling_family_pages p
@@ -30,7 +33,8 @@ CREATE VIEW signal_family_slots_v1 WITH (security_invoker=true) AS
  WHERE s.source_id<>p.target_id; -- pending positions are physical child rows
 
 CREATE VIEW signal_family_items_v1 WITH (security_invoker=true) AS
- SELECT i.*,i.map_id source_id FROM signal_mass_labeling_items i
+ SELECT i.workspace_id,i.map_id,i.root_id,i.ordinal,i.input_digest,i.root_fingerprint,i.chunk_index,
+   i.chunk_sha256,i.text,i.candidates,i.map_id source_id FROM signal_mass_labeling_items i
  UNION ALL
  SELECT s.workspace_id,s.map_id,s.root_id,s.ordinal,i.input_digest,i.root_fingerprint,i.chunk_index,
    i.chunk_sha256,i.text,i.candidates,s.source_id
@@ -54,18 +58,47 @@ CREATE VIEW signal_family_interests_v1 WITH (security_invoker=true) AS
  ON (r.workspace_id,r.map_id,r.root_id)=(s.workspace_id,s.source_id,s.root_id);
 
 CREATE VIEW signal_family_segments_v1 WITH (security_invoker=true) AS
- SELECT r.* FROM signal_mass_labeling_root_segments r
+ SELECT r.workspace_id,r.map_id,r.root_id,r.hashtag_only,r.promotion_probability,r.conversation_segment,r.candidate_count
+ FROM signal_mass_labeling_root_segments r
  UNION ALL
  SELECT s.workspace_id,s.map_id,s.root_id,r.hashtag_only,r.promotion_probability,r.conversation_segment,r.candidate_count
  FROM signal_family_slots_v1 s JOIN signal_mass_labeling_root_segments r
  ON (r.workspace_id,r.map_id,r.root_id)=(s.workspace_id,s.source_id,s.root_id);
 
 CREATE VIEW signal_family_probabilities_v1 WITH (security_invoker=true) AS
- SELECT r.* FROM signal_mass_labeling_topic_probabilities r
+ SELECT r.workspace_id,r.map_id,r.root_id,r.concept_key,r.candidate_ordinal,r.probability
+ FROM signal_mass_labeling_topic_probabilities r
  UNION ALL
  SELECT s.workspace_id,s.map_id,s.root_id,r.concept_key,r.candidate_ordinal,r.probability
  FROM signal_family_slots_v1 s JOIN signal_mass_labeling_topic_probabilities r
  ON (r.workspace_id,r.map_id,r.root_id)=(s.workspace_id,s.source_id,s.root_id);
+
+CREATE FUNCTION signal_family_slot_v1(ws uuid, target uuid, root uuid)
+ RETURNS TABLE(source_id uuid,ordinal integer) LANGUAGE sql STABLE
+ SET search_path=public,extensions,pg_temp AS $$
+ SELECT i.map_id,i.ordinal::int FROM signal_mass_labeling_items i
+ WHERE i.workspace_id=ws AND i.map_id=target AND i.root_id=root
+ UNION ALL
+ SELECT p.sources[idx.pos],p.ordinal_offset+idx.pos
+ FROM signal_mass_labeling_family_pages p
+ JOIN signal_mass_labeling_maps m ON m.workspace_id=p.workspace_id AND m.id=p.target_id
+   AND m.extends_map_id=p.parent_id AND m.preparation_run_id=p.preparation_id
+ CROSS JOIN LATERAL (SELECT array_position(p.roots,root) pos OFFSET 0) idx
+ WHERE p.workspace_id=ws AND p.target_id=target AND ARRAY[p.target_id] @> ARRAY[target]
+   AND p.roots @> ARRAY[root] AND p.sources[idx.pos]<>target
+$$;
+
+-- Maps remain immutable (0271). If a retention migration ever removes an
+-- authorized leaf, retire its sealed pages in that transaction. RESTRICT
+-- prevents deleting ancestors or preparations while descendants need them.
+CREATE FUNCTION retire_signal_family_pages_v1() RETURNS trigger
+ LANGUAGE plpgsql SET search_path=public,extensions,pg_temp AS $$
+BEGIN
+ DELETE FROM signal_mass_labeling_family_pages WHERE workspace_id=OLD.workspace_id AND target_id=OLD.id;
+ RETURN OLD;
+END $$;
+CREATE TRIGGER family_leaf_retired AFTER DELETE ON signal_mass_labeling_maps
+ FOR EACH ROW EXECUTE FUNCTION retire_signal_family_pages_v1();
 
 -- A page cannot introduce a root, change its source, or cross a workspace.
 -- Only settled roots are shared. A pending root needs its own writable item.
@@ -147,7 +180,7 @@ BEGIN
    CROSS JOIN LATERAL unnest(p.roots,p.sources) WITH ORDINALITY s(root_id,source_id,pos)
    LEFT JOIN signal_mass_labeling_items child ON child.workspace_id=p.workspace_id
      AND child.map_id=p.target_id AND child.root_id=s.root_id AND child.ordinal=p.ordinal_offset+s.pos
-   LEFT JOIN signal_family_items_v1 old_item ON old_item.workspace_id=p.workspace_id
+   LEFT JOIN signal_mass_labeling_items old_item ON old_item.workspace_id=p.workspace_id
      AND old_item.map_id=p.parent_id AND old_item.root_id=s.root_id
    WHERE p.workspace_id=NEW.workspace_id AND p.target_id=NEW.id AND s.source_id=p.target_id
      AND (child.root_id IS NULL OR old_item.root_id IS NULL OR
@@ -159,12 +192,12 @@ BEGIN
 END $$;
 CREATE CONSTRAINT TRIGGER family_items_complete AFTER INSERT ON signal_mass_labeling_maps
  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION check_signal_family_items_v1();
-REVOKE ALL ON FUNCTION guard_signal_family_page_v1(),guard_signal_family_publication_v1(),check_signal_family_items_v1() FROM PUBLIC;
+REVOKE ALL ON FUNCTION signal_family_slot_v1(uuid,uuid,uuid),retire_signal_family_pages_v1(),guard_signal_family_page_v1(),guard_signal_family_publication_v1(),check_signal_family_items_v1() FROM PUBLIC;
 DO $$ DECLARE role_name text; v text; BEGIN
  FOREACH role_name IN ARRAY ARRAY['anon','authenticated'] LOOP
   IF EXISTS(SELECT FROM pg_roles WHERE rolname=role_name) THEN
    EXECUTE format('REVOKE ALL ON TABLE signal_mass_labeling_family_pages FROM %I',role_name);
-   EXECUTE format('REVOKE ALL ON FUNCTION guard_signal_family_page_v1(),guard_signal_family_publication_v1(),check_signal_family_items_v1() FROM %I',role_name);
+   EXECUTE format('REVOKE ALL ON FUNCTION signal_family_slot_v1(uuid,uuid,uuid),retire_signal_family_pages_v1(),guard_signal_family_page_v1(),guard_signal_family_publication_v1(),check_signal_family_items_v1() FROM %I',role_name);
   END IF;
  END LOOP;
  FOREACH v IN ARRAY ARRAY['signal_family_slots_v1','signal_family_items_v1','signal_family_results_v1',
@@ -189,15 +222,16 @@ BEGIN
  IF EXISTS(
    SELECT FROM incoming n WHERE n.inherited AND NOT EXISTS(
      SELECT FROM signal_mass_labeling_maps m
-     JOIN signal_mass_labeling_results p ON p.workspace_id=m.workspace_id AND p.map_id=m.extends_map_id
-       AND p.root_id=n.root_id AND p.status<>'error'
-     JOIN signal_mass_labeling_items old_item ON old_item.workspace_id=p.workspace_id
-       AND old_item.map_id=p.map_id AND old_item.root_id=p.root_id
-     JOIN signal_mass_labeling_items child ON child.workspace_id=m.workspace_id AND child.map_id=m.id
-       AND child.root_id=n.root_id AND child.input_digest=old_item.input_digest
+     CROSS JOIN LATERAL (SELECT r.call_id,r.run_id,r.status,r.probabilities,r.error_code,r.created_at FROM signal_mass_labeling_results r
+       WHERE r.map_id=m.extends_map_id AND r.root_id=n.root_id AND r.workspace_id=n.workspace_id OFFSET 0) p
+     CROSS JOIN LATERAL (SELECT i.input_digest,i.root_fingerprint,i.chunk_sha256,i.chunk_index,i.candidates,i.text FROM signal_mass_labeling_items i
+       WHERE i.map_id=m.extends_map_id AND i.root_id=n.root_id AND i.workspace_id=n.workspace_id OFFSET 0) old_item
+     CROSS JOIN LATERAL (SELECT i.input_digest,i.root_fingerprint,i.chunk_sha256,i.chunk_index,i.candidates,i.text FROM signal_mass_labeling_items i
+       WHERE i.map_id=n.map_id AND i.root_id=n.root_id AND i.workspace_id=n.workspace_id OFFSET 0) child
+     WHERE p.status<>'error' AND child.input_digest=old_item.input_digest
        AND child.root_fingerprint=old_item.root_fingerprint AND child.chunk_sha256=old_item.chunk_sha256
        AND child.chunk_index=old_item.chunk_index AND child.candidates=old_item.candidates AND child.text=old_item.text
-     WHERE m.workspace_id=n.workspace_id AND m.id=n.map_id AND p.call_id=n.call_id AND p.run_id=n.run_id
+     AND m.workspace_id=n.workspace_id AND m.id=n.map_id AND p.call_id=n.call_id AND p.run_id=n.run_id
        AND p.status=n.status AND p.probabilities=n.probabilities AND p.error_code IS NOT DISTINCT FROM n.error_code
        AND p.created_at=n.created_at
    )
