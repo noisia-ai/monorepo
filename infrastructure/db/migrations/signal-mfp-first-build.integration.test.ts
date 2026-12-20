@@ -145,7 +145,12 @@ test("dispatch backoff, receipt replay, explicit listening permission and zero e
     // Simulate only the provider-facing continuation. Use the same run and
     // measure the actual policy and request routing in the migrated schema.
     const trial=randomUUID(),map=randomUUID();
-    await f.query(`CREATE TEMP TABLE signal_mass_labeling_runs AS SELECT * FROM public.signal_mass_labeling_runs WITH NO DATA`);
+    // The shared fixture explicitly searches public before pg_temp. Limit
+    // shadowing to this savepoint and exercise the actual selection guard.
+    await f.query(`SAVEPOINT trial_scope;
+      SET LOCAL search_path=pg_temp,public,extensions;
+      CREATE TEMP TABLE signal_mass_labeling_runs AS SELECT * FROM public.signal_mass_labeling_runs WITH NO DATA;
+      CREATE TEMP TABLE signal_mass_labeling_selections AS SELECT * FROM public.signal_mass_labeling_selections WITH NO DATA`);
     await f.query(`INSERT INTO pg_temp.signal_mass_labeling_runs(workspace_id,run_id,map_id,smoke_root_limit,smoke_metrics)
       VALUES($1,$2,$3,1000,'{"technical_failure":false}')`,[workspace,trial,map]);
     const continued:string[]=[];
@@ -153,10 +158,15 @@ test("dispatch backoff, receipt replay, explicit listening permission and zero e
       async req=>{continued.push(req.run_id);return {run_id:req.run_id,replayed:false};});
     const req={workspace_id:workspace,actor_user_id:actor,batch_id:randomUUID(),lease:randomUUID(),run_id:trial,
       map_id:map,stage:"classification" as const,next:"listening" as const,idempotency_key:randomUUID()};
+    await f.query("INSERT INTO pg_temp.signal_mass_labeling_selections(workspace_id,map_id) VALUES($1,$2)",[workspace,randomUUID()]);
+    await assert.rejects(go(req),/first_build_selection_changed/);
+    assert.equal(continued.length,0);
+    await f.query("DELETE FROM pg_temp.signal_mass_labeling_selections WHERE workspace_id=$1",[workspace]);
     assert.equal(await go(req),"materializing");
     await f.query(`UPDATE pg_temp.signal_mass_labeling_runs SET smoke_metrics='{"technical_failure":true}'`);
     await assert.rejects(go(req),/first_build_smoke_failed/);
     assert.deepEqual(continued,[trial]);
+    await f.query("ROLLBACK TO SAVEPOINT trial_scope");
     assert.equal(dispatchStop(new Error("first_build_map_changed")),"changed");
     assert.equal(dispatchStop(new Error("automatic_cap_insufficient")),"ceiling");
     assert.equal(dispatchStop(new Error("workspace_embedding_quote_changed")),"quote");
