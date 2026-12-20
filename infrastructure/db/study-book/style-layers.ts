@@ -92,12 +92,19 @@ export async function styleTransaction<T>(
 export async function layerRows(db: PoolClient, s: StyleScope, history = false) {
   return (
     await db.query<LayerRow>(
-      `SELECT l.*,
-      coalesce((SELECT jsonb_object_agg(rule_id,last_hit) FROM study_rule_hits WHERE layer_id=l.id),'{}') hits
-    FROM (SELECT *,row_number() OVER (PARTITION BY scope ORDER BY revision DESC) position
+      `WITH scoped AS (
+      SELECT *,row_number() OVER (PARTITION BY scope ORDER BY revision DESC) position
       FROM study_style_layers WHERE (scope='noisia' OR (organization_id=$1 AND (scope='organization'
-        OR (brand_id=$2 AND (scope='brand' OR study_id=$3)))))) l
-    WHERE position <= $4 ORDER BY array_position(ARRAY['noisia','organization','brand','study'],scope),revision DESC`,
+        OR (brand_id=$2 AND (scope='brand' OR study_id=$3))))))
+    SELECT l.*, coalesce((SELECT jsonb_object_agg(rule_id,last_hit) FROM (
+      SELECT h.rule_id,max(h.last_hit) last_hit FROM scoped previous
+      JOIN study_rule_hits h ON h.layer_id=previous.id
+      CROSS JOIN LATERAL jsonb_array_elements(previous.rules) original
+      WHERE l.position=1 AND previous.scope=l.scope AND original->>'id'=h.rule_id
+        AND EXISTS(SELECT FROM jsonb_array_elements(l.rules) current_rule WHERE current_rule=original)
+      GROUP BY h.rule_id
+    ) active_hits),'{}') hits
+    FROM scoped l WHERE position <= $4 ORDER BY array_position(ARRAY['noisia','organization','brand','study'],scope),revision DESC`,
       [s.organizationId, s.brandId, s.studyId, history ? 50 : 1],
     )
   ).rows;

@@ -36,9 +36,11 @@ export async function loadScreen(pool: Store, scope: StyleScope) {
           local,
           effective,
           logo: logo.startsWith("a_") ? await approvedLogo(db, scope, logo) : null,
-          hits: Object.assign(
-            {} as Record<string, string>,
-            ...latest.filter((row) => relevant.some((r) => levels[r.layer] === row.scope)).map((r) => r.hits),
+          hits: Object.fromEntries(
+            effective.rules.flatMap((rule) => {
+              const hit = latest.find((row) => row.scope === levels[rule.layer])?.hits[rule.id];
+              return hit ? [[rule.id, hit]] : [];
+            }),
           ) as Record<string, string>,
           history: history
             .filter((r) => r.scope === levels[layer])

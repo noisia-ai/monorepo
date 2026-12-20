@@ -30,6 +30,19 @@ const normalize = (value: string) =>
     .toLowerCase()
     .replace(/<[^>]*>/g, " ")
     .replace(/\s+/g, " ");
+function supportedRecommendations({ text = {} }: { text?: Record<string, string> }) {
+  const items = new Map<string, string>();
+  for (const [field, value] of Object.entries(text)) {
+    const match = /^(?:label|body)(?:_(\d+))?$/.exec(field);
+    if (!match) continue;
+    const index = match[1] ?? "";
+    items.set(index, (items.get(index) ?? "") + " " + value);
+  }
+  return (
+    items.size > 0 &&
+    [...items.values()].every((item) => /\b(?:precedent(?:e)?s?|terreno libre|open territory)\b/.test(normalize(item)))
+  );
+}
 export function gatesFor(rules: readonly Rule[]): Gate[] {
   return rules
     .filter((r) => r.status === "aprobada" && r.check.kind !== "prompt")
@@ -86,9 +99,7 @@ export function gatesFor(rules: readonly Rule[]): Gate[] {
               /[.!?]\s+\p{L}/u.test(text.answer) ||
               !(text.signature ?? resolved?.theme.firma)?.trim() ||
               !recommendations.length ||
-              recommendations.some(
-                (b) => !("text" in b) || !/preceden|terreno libre|open territory/i.test(strings(b.text).join(" ")),
-              )
+              !recommendations.every(supportedRecommendations)
             )
               issue();
             break;

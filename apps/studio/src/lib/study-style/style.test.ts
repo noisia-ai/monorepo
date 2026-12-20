@@ -123,6 +123,23 @@ test("rules give a named finding and advice never blocks", () => {
   assert.throws(() => checkedRule.parse(rule("made_up")));
   assert.throws(() => prepareRevision([org], "marca", { tokens: { palette: { ink: "#eeeeee" } } }), /contrast/);
 });
+test("each recommendation needs its own precedent or open territory", () => {
+  const gate = gatesFor([rule("cierre_con_recomendaciones")])[0]!;
+  const resolved = structuredClone(input.resolved);
+  const block = resolved.slides.at(-2)!.blocks[0]!;
+  block.component = "recommendations";
+  block.text = {
+    label_1: "Avisar",
+    body_1: "Precedente en las entregas",
+    label_2: "Acortar la espera",
+    body_2: "Probar hoy",
+  };
+  assert.equal(gate({ ...input, resolved }).length, 1);
+  block.text.body_2 = "Terreno libre";
+  assert.deepEqual(gate({ ...input, resolved }), []);
+  resolved.slides.at(-1)!.blocks[0]!.text.answer = "Primera frase. Segunda frase.";
+  assert.equal(gate({ ...input, resolved }).length, 1);
+});
 test("configuration returns only a proposal, rejects invalid layers, locks and contrast and pays at most once per dispatch", async () => {
   let calls = 0,
     receipts = 0;

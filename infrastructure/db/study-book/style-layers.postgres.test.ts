@@ -3,8 +3,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+import { approveLogo, brandCard, candidates, getAsset, saveAsset } from "./style-assets";
 import { billing } from "./style-usage";
-import { layerRows, legacyLayers, legacyRevision, saveRevision, styleTransaction } from "./style-layers";
+import {
+  layerRows,
+  legacyLayers,
+  legacyRevision,
+  recordRuleHits,
+  saveRevision,
+  styleTransaction,
+} from "./style-layers";
 
 const port = Number(process.env.NOISIA_STYLE_THROWAWAY_PORT);
 const sql = (file: string) => readFileSync(new URL("../migrations/" + file + ".sql", import.meta.url), "utf8");
@@ -24,8 +32,9 @@ test(
       SET LOCAL search_path=style_test,pg_catalog;
       CREATE TABLE users(id uuid PRIMARY KEY,primary_role text,user_type text,status text);
       CREATE TABLE organizations(id uuid PRIMARY KEY,status text);
-      CREATE TABLE brands(id uuid PRIMARY KEY,organization_id uuid);
-      CREATE TABLE signal_studies(id uuid PRIMARY KEY);
+      CREATE TABLE brands(id uuid PRIMARY KEY,organization_id uuid,name text,brand_seed_handles text[]);
+      CREATE TABLE signal_workspaces(id uuid PRIMARY KEY,organization_id uuid,brand_id uuid);
+      CREATE TABLE signal_studies(id uuid PRIMARY KEY,workspace_id uuid,name text);
       CREATE ROLE anon; CREATE ROLE authenticated;
       ALTER DEFAULT PRIVILEGES GRANT ALL ON TABLES TO anon,authenticated,PUBLIC;`);
       const legacy = sql("0337_study_agent_sessions"),
@@ -112,6 +121,44 @@ test(
           release: () => {},
         }),
       } as unknown as pg.Pool;
+      const base = rows[0]!;
+      await recordRuleHits(tx, scope, [{ layer: base.id, rule: "closing" }]);
+      await saveRevision(db, { actorId }, "noisia", 1, () => ({ ...base, tokens: { firma: "Agencia Sintética" } }));
+      const latest = (await layerRows(db, scope, true))[0]!;
+      assert.ok(latest.hits.closing, "a color or signature change must not erase the last rule hit");
+      await saveRevision(db, { actorId }, "noisia", 2, () => ({
+        ...latest,
+        rules: [{ id: "closing", text: "updated" }],
+      }));
+      assert.equal((await layerRows(db, scope, true))[0]!.hits.closing, undefined);
+
+      const study = { ...scope, workspaceId: randomUUID(), studyId: randomUUID() };
+      const name = "Marca Sintética";
+      await db.query("UPDATE brands SET name=$1,brand_seed_handles=ARRAY['https://marca.invalid/logo.svg']", [name]);
+      await db.query("INSERT INTO signal_workspaces VALUES($1,$2,$3)", [study.workspaceId, organizationId, brandId]);
+      await db.query("INSERT INTO signal_studies VALUES($1,$2,$3)", [study.studyId, study.workspaceId, name]);
+      assert.equal((await brandCard(db, scope, name)).domain, "marca.invalid");
+      const file = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><circle r="9"/></svg>');
+      const key = await saveAsset(db, study, {
+        kind: "candidate",
+        file,
+        mime: "image/svg+xml",
+        metadata: { name, source: "https://marca.invalid/logo.svg", step: 1 },
+      });
+      assert.equal((await candidates(db, scope)).length, 1);
+      await assert.rejects(getAsset(db, study, key), /asset_missing/);
+      const other = { ...scope, brandId: randomUUID() };
+      await db.query("INSERT INTO brands(id,organization_id) VALUES($1,$2)", [other.brandId, organizationId]);
+      await assert.rejects(approveLogo(db, other, key), /invalid_candidate/);
+      const asset = await approveLogo(db, scope, key);
+      assert.equal((await candidates(db, scope)).length, 0);
+      assert.equal((await brandCard(db, scope, name)).key, asset);
+      assert.match(await getAsset(db, study, asset), /^data:image\/svg/);
+      await assert.rejects(getAsset(db, other, asset), /asset_missing/);
+      await saveRevision(db, scope, "organization", 2, () => ({ ...rows[1]!, tokens: { logo: asset } }));
+      assert.match(await getAsset(db, other, asset), /^data:image\/svg/);
+      await assert.rejects(getAsset(db, { ...other, organizationId: randomUUID() }, asset), /asset_missing/);
+
       const ledger = billing(tx, scope);
       const call = { kind: "configuration" as const, model: "synthetic", reserve: 300, cap: 400 };
       const first = await ledger.reserve(call);
