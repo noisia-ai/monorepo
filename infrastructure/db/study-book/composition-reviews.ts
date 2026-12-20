@@ -1,0 +1,102 @@
+import { latest, transaction, type Scope } from "./composition-revisions";
+import type { Database } from "./data-scope";
+
+type Batch = { revision: number; signature: string; batch: number };
+export type Claim = Batch & { reserved: number; cap: number };
+export type ReviewRecord = { findings: unknown; dismissed_by: string | null };
+export function reviews(database: Database, s: Scope) {
+  return {
+    reserve: (v: Claim) =>
+      transaction(database, s, async (db) => {
+        const head = await latest(db, s);
+        if (head?.revision !== v.revision) throw Error("revision_cambio");
+        const existing = (
+          await db.query<ReviewRecord>(
+            `SELECT findings,dismissed_by FROM study_agent_reviews
+        WHERE study_id=$1 AND workspace_id=$2 AND signature=$3 AND batch=$4 AND revision<=$5
+        ORDER BY revision DESC LIMIT 1`,
+            [s.study, s.workspace, v.signature, v.batch, v.revision],
+          )
+        ).rows[0];
+        if (existing) {
+          if (!existing.findings) throw Error("review_unknown");
+          return existing;
+        }
+        const spent = (
+          await db.query(
+            `SELECT coalesce(sum(coalesce(actual,reserved)),0) amount FROM study_agent_reviews
+        WHERE study_id=$1 AND workspace_id=$2`,
+            [s.study, s.workspace],
+          )
+        ).rows[0].amount;
+        if (!Number.isSafeInteger(v.cap) || Number(spent) + v.reserved > v.cap) throw Error("review_cap");
+        await db.query(
+          `INSERT INTO study_agent_reviews(workspace_id,study_id,revision,actor_id,batch,signature,reserved)
+        VALUES($1,$2,$3,$4,$5,$6,$7)`,
+          [s.workspace, s.study, v.revision, s.actor, v.batch, v.signature, v.reserved],
+        );
+        return null;
+      }),
+    settle: (v: Claim, actual: number | null, findings: unknown) =>
+      transaction(database, s, async (db) => {
+        const result = await db.query(
+          `UPDATE study_agent_reviews SET actual=$7,findings=$8::jsonb
+        WHERE workspace_id=$1 AND study_id=$2 AND revision=$3 AND actor_id=$4 AND batch=$5 AND signature=$6
+        AND actual IS NULL AND findings IS NULL RETURNING reserved`,
+          [
+            s.workspace,
+            s.study,
+            v.revision,
+            s.actor,
+            v.batch,
+            v.signature,
+            actual,
+            findings === undefined ? null : JSON.stringify(findings),
+          ],
+        );
+        if (result.rowCount !== 1) throw Error("review_changed");
+        const id = "review:" + s.study + ":" + v.revision + ":" + v.signature + ":" + v.batch;
+        await db.query(
+          `INSERT INTO noisia_usage_events(source_digest,session_digest,feature,profile,model,actor_id,
+        organization_id,brand_id,workspace_id,estimated_cents,actual_cents,paused)
+        VALUES(sha256(convert_to($1,'UTF8')),sha256(convert_to($2,'UTF8')),'estudios','estudio','claude-sonnet-4-6',
+          $3,$4,$5,$6,$7::numeric/10000,$8::numeric/10000,false) ON CONFLICT(source_digest) DO NOTHING`,
+          [
+            id,
+            "review:" + s.study,
+            s.actor,
+            s.organization,
+            s.brand,
+            s.workspace,
+            result.rows[0].reserved,
+            actual,
+          ],
+        );
+      }),
+    open: (revision: number) =>
+      transaction(database, s, async (db) =>
+        (
+          await db.query<{ detail: string }>(
+            `SELECT issue->>'detalle' AS detail
+      FROM study_agent_reviews r CROSS JOIN LATERAL jsonb_array_elements(r.findings) issue
+      WHERE r.workspace_id=$1 AND r.study_id=$2 AND r.revision=$3 AND issue->>'severidad'='alto' AND r.dismissed_by IS NULL`,
+            [s.workspace, s.study, revision],
+          )
+        ).rows.map((r) => r.detail),
+      ),
+    dismiss: (revision: number, reason: string) =>
+      transaction(database, s, async (db) => {
+        const head = await latest(db, s);
+        if (head?.revision !== revision || !reason.trim() || reason.length > 300) throw Error("revision_cambio");
+        const changed = await db.query(
+          `UPDATE study_agent_reviews r SET dismissed_by=u.id,dismissal=u.full_name||' · '||$4
+        FROM users u WHERE u.id=$1 AND u.status='active' AND u.user_type='noisia_internal' AND length(trim(u.full_name))>0
+        AND r.workspace_id=$2 AND r.study_id=$3 AND r.revision<=$5 AND r.dismissed_by IS NULL
+        AND r.findings @> '[{"severidad":"alto"}]' AND NOT EXISTS(SELECT FROM study_agent_reviews newer
+         WHERE newer.study_id=r.study_id AND newer.batch=r.batch AND newer.revision>r.revision)`,
+          [s.actor, s.workspace, s.study, reason, revision],
+        );
+        if (!changed.rowCount) throw Error("review_changed");
+      }),
+  };
+}

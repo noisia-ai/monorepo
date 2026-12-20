@@ -5,9 +5,10 @@ import {authorized,versionForPublication} from "./study-revisions";
 
 export type Edition={manifest:Record<string,unknown>;snapshot:Buffer;fingerprint:string};
 export type PublicationScope={actor:string;workspace:string;brand:string;organization:string;team:boolean};
-type Command={op:"publish";edition:Edition;version?:{id:string;pdf:Buffer;pptx:Buffer|null;source:string}}|{op:"share"|"revoke";email:string;clip?:string}|{op:"withdraw"}|{op:"read";token?:string;download?:"pdf"|"pptx"|"clip"};
+type Spec={id:string;study:string;resolved:{page:unknown;stories?:unknown};pdf:Buffer;pptx:Buffer};
+type Command={op:"publish";edition:Edition;spec?:Spec;version?:{id:string;pdf:Buffer;pptx:Buffer|null;source:string}}|{op:"share"|"revoke";email:string;clip?:string}|{op:"withdraw"}|{op:"read";token?:string;download?:"pdf"|"pptx"|"clip"};
 export type ClipState="idle"|"rendering"|"failed"|"ready";
-export type PublicationResult={kind:"empty"|"done"}|{kind:"reader";edition:Edition;hasPresentation?:true;file?:Buffer;clip?:{source:string;state:ClipState;voiceUsed:boolean}}|{kind:"link";token:string};
+export type PublicationResult={kind:"empty"|"done"}|{kind:"reader";edition:Edition;spec?:{page:unknown;study:string;revision:string};hasPresentation?:true;file?:Buffer;clip?:{source:string;state:ClipState;voiceUsed:boolean}}|{kind:"link";token:string};
 const digest=(token:string)=>createHash("sha256").update(token).digest("hex");
 
 // Re-evaluate the recipient and the original grant, including after a revoke/regrant.
@@ -25,9 +26,37 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command & {expectedRevis
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["study-example:"+s.workspace]);
   if(!await authorized(db,s))return null;
   const scope=[s.workspace,s.brand,s.organization];
+  const enabled=process.env.NOISIA_STUDY_AGENT_ENABLED==="true" && process.env.NOISIA_AGENT_ENABLED==="true" &&
+    process.env.NOISIA_AGENT_STUDIES_ENABLED==="true";
   if(cmd.op==="publish"){
     const {manifest,snapshot,fingerprint}=cmd.edition;
     const version=cmd.version;
+    if(cmd.spec){
+      const {id,study,resolved,pdf,pptx}=cmd.spec;
+      if(!enabled || version || !s.team || !await authorized(db,s,true) ||
+         !pdf.subarray(0,5).equals(Buffer.from("%PDF-")) || pptx.length<4 || pptx.readUInt32LE(0)!==0x04034b50 ||
+         createHash("sha256").update(snapshot).digest("hex")!==fingerprint)return null;
+      await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["composition:"+study]);
+      const latest=(await db.query(`SELECT r.id FROM study_spec_revisions r JOIN signal_studies st
+        ON st.id=r.study_id AND st.workspace_id=r.workspace_id WHERE r.workspace_id=$1 AND r.study_id=$2
+        AND st.status='completed' AND st.step='published' AND NOT st.receipt ? 'discarded'
+        ORDER BY r.revision DESC LIMIT 1`,[s.workspace,study])).rows[0];
+      if(latest?.id!==id)return null;
+      const old=(await db.query(`SELECT p.id,r.id revision,r.study_id FROM study_example_publications p
+        LEFT JOIN study_spec_revisions r ON r.id=p.spec_revision_id WHERE p.workspace_id=$1 AND p.withdrawn_at IS NULL`,[s.workspace])).rows[0];
+      if(old){
+        if(old.study_id!==study)return null;
+        if(old.revision===id)return {kind:"done"};
+        await db.query("UPDATE study_example_publications SET withdrawn_at=now() WHERE id=$1",[old.id]);
+        await db.query("UPDATE study_example_links SET revoked_at=now() WHERE publication_id=$1 AND revoked_at IS NULL",[old.id]);
+      }
+      await db.query(`INSERT INTO study_example_publications
+        (workspace_id,brand_id,organization_id,published_by,manifest,snapshot,fingerprint,spec_revision_id,
+         resolved,spec_pdf,spec_pptx,spec_pdf_sha,spec_pptx_sha)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,sha256($10::bytea),sha256($11::bytea))`,
+        [...scope,s.actor,manifest,snapshot,fingerprint,id,resolved,pdf,pptx]);
+      return {kind:"done"};
+    }
     if(version){
       if(!isDeepStrictEqual(await versionForPublication(db,s,version.id),manifest) ||
          version.source!==fingerprint || (version.pptx!==null && (version.pptx.length<4 || version.pptx.readUInt32LE(0)!==0x04034b50)) ||
@@ -40,12 +69,13 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command & {expectedRevis
       [...scope,s.actor,manifest,snapshot,fingerprint,version?.id??null,version?.pdf??null,version?.pptx??null,version?.pptx?version.source:null]);
     return {kind:"done"};
   }
-  const publication=(await db.query<{id:string;revision_id:string|null;has_pptx:boolean}>(`SELECT id,revision_id,pptx_sha256 IS NOT NULL has_pptx FROM study_example_publications
+  const publication=(await db.query<{id:string;revision_id:string|null;spec:string|null;has_pptx:boolean}>(`SELECT id,revision_id,
+    ${enabled?"spec_revision_id":"NULL::uuid"} spec,pptx_sha256 IS NOT NULL has_pptx FROM study_example_publications
     WHERE workspace_id=$1 AND brand_id=$2 AND organization_id=$3 AND withdrawn_at IS NULL`,scope)).rows[0];
   if(!publication)return s.team && cmd.op==="read"?{kind:"empty"}:null;
-  if(cmd.expectedRevision && cmd.expectedRevision!==publication.revision_id)return null;
-  if(cmd.published && !(await db.query(`SELECT FROM study_revisions WHERE id=$1 AND study_id=$2
-    AND workspace_id=$3 AND revision=$4`,[publication.revision_id,cmd.published.study,s.workspace,cmd.published.number])).rowCount)return null;
+  if(cmd.expectedRevision && cmd.expectedRevision!==(publication.spec??publication.revision_id))return null;
+  if(cmd.published && !(await db.query(`SELECT FROM ${publication.spec?"study_spec_revisions":"study_revisions"} WHERE id=$1 AND study_id=$2
+    AND workspace_id=$3 AND revision=$4`,[publication.spec??publication.revision_id,cmd.published.study,s.workspace,cmd.published.number])).rowCount)return null;
   const id=publication.id;
   const clip=publication.revision_id?(await db.query<{state:ClipState;voice:boolean}>(`SELECT
       CASE WHEN state='rendering' AND started_at<clock_timestamp()-interval '8 minutes' THEN 'failed' ELSE state END state,
@@ -67,6 +97,21 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command & {expectedRevis
     // depends on the existence of the transient serving projection.
     const edition=(await db.query<Edition>("SELECT manifest,snapshot,fingerprint FROM study_example_publications WHERE id=$1",[id])).rows[0];
     if(!edition)return null;
+    if(publication.spec){
+      if(cmd.download==="clip")return null;
+      if(cmd.download){
+        const fileSql=cmd.download==="pdf"?"spec_pdf":"spec_pptx";
+        const file=(await db.query<{file:Buffer}>(`SELECT ${fileSql} AS file FROM study_example_publications
+          WHERE id=$1 AND withdrawn_at IS NULL AND sha256(${fileSql})=${fileSql}_sha`,[id])).rows[0]?.file;
+        return file?{kind:"reader",edition,file}:null;
+      }
+      const record=(await db.query(`SELECT p.resolved->'page' AS page,r.study_id AS study,r.id AS revision
+        FROM study_example_publications p JOIN study_spec_revisions r ON r.id=p.spec_revision_id
+        WHERE p.id=$1 AND p.withdrawn_at IS NULL`,[id])).rows[0];
+      if(!record)return null;
+      return {kind:"reader",edition,spec:record,hasPresentation:true};
+    }
+    if(edition.manifest.version===3)return null;
     if(cmd.download){
       if(!publication.revision_id)return null;
       if(cmd.download==="clip" && (!allowed || clip?.state!=="ready"))return null;

@@ -1,4 +1,20 @@
 {
+  "StudyAgent": {
+    "title": "Study composition",
+    "late": "This study may take more than three hours.",
+    "running": "Current step · about {minutes} min",
+    "failed": "This step needs attention. Resume from the saved revision.",
+    "reason": "Reason for dismissing the review",
+    "dismiss": "Dismiss the listed findings under my name",
+    "compose": "Compose study",
+    "resume": "Continue",
+    "approve": "Approve and continue",
+    "publish": "Publish this revision",
+    "changed": "Data changed on these slides · {slides}",
+    "mentions": "Mentions",
+    "empty": "No visible mentions",
+    "close": "Close detail"
+  },
   "ImportReceipts": {
     "duplicateFile": "{count, plural, one {# upload skipped because this file was imported before.} other {# uploads skipped because the files were imported before.}}",
     "resolved": "Resolved", "continue": "Continue to Processing", "summary": "{files, plural, one {# file} other {# files}} · {records, plural, one {# record} other {# records}}",

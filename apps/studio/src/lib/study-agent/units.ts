@@ -1,3 +1,4 @@
+import { blocking, reviewCurrent } from "./reviewer";
 import { runStudyDataTool } from "../study-data/run";
 import { ledger, type Unit } from "@noisia/db/study-book/composition-units";
 import { revisionStore, type Scope } from "@noisia/db/study-book/composition-revisions";
@@ -193,7 +194,10 @@ export async function unitTurn(db: Pool, ctx: StudyDataContext, u: Unit) {
     storage,
     profile: u.thread,
     key: u.key,
-    text: u.instruction,
+    text:
+      u.name === "revision"
+        ? JSON.stringify({ unit: JSON.parse(u.instruction), independent_review: await reviewCurrent(ctx) })
+        : u.instruction,
     discardProse: true,
     unit: { cents: Number(u.reserved) / 10000 },
     limitCents: settings.cents,
@@ -307,6 +311,8 @@ export async function drive(
         !(await validateStage(ctx, studyDocumentSchema.parse(d), u.name === "listo"))
       )
         throw Error("revision_incompleta");
+      if (["revision", "listo"].includes(u.name) && blocking(await reviewCurrent(ctx)))
+        throw Error("review_required");
       const approval = sequence(d).find((step) => step.name === u.name)?.approval;
       const wait = approval && approvalMode(rules, approval) === "una_vez";
       await book.finish(u, wait ? "approval" : "done", actual);

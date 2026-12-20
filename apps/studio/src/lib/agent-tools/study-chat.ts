@@ -1,3 +1,5 @@
+import {ledger} from "@noisia/db/study-book/composition-units";
+import {revisionStore} from "@noisia/db/study-book/composition-revisions";
 import {composerEnabled,ongoing} from "../study-agent/catalog";
 import {context} from "../study-agent/units";
 import {runTool} from "../study-agent/compose";
@@ -242,10 +244,32 @@ export async function studyChat(
       const m: NonNullable<ToolMemory["study"]> = (memory.study ??= {});
       if(m.writingPause?.turn===turn)return refuse;
       if(s.team && composerEnabled() && !ongoing.has(event.name)){
-        if(!m.study || !/^(?:estilo\.(catalogo|tema)|pagina\.(leer|renderizar)|historias\.renderizar|compuertas\.correr|corpus\.|marca\.|menciones\.|citas\.|topicos\.|estudio\.)/u.test(herramienta))return refuse;
+        if(!m.study)return refuse;
         try{
-          const ctx=context(pool,{...s,study:m.study},actor,language);
-          return await runTool(ctx,herramienta,event.input,digest([turn,event.id]));
+          const bound={...s,study:m.study};
+          const ctx=context(pool,bound,actor,language);
+          const editing=["exploracion.agregar","exploracion.guardar","correccion.anotar","pagina.guardar","historias.guardar","historias.lista"].includes(herramienta);
+          const readOnly=/^(?:estilo\.(catalogo|tema)|pagina\.(leer|renderizar)|historias\.renderizar|compuertas\.correr|corpus\.|marca\.|menciones\.|citas\.|topicos\.|estudio\.|exploracion\.(crear|ajustar))/u.test(herramienta);
+          if(!editing && !readOnly)return refuse;
+          const revisions=revisionStore(pool,bound);
+          if(editing){
+            if(resume || before?.tools?.study?.study!==m.study)return refuse;
+            const decision=await authority.review();
+            if(!decision || !["escribir","titulo","lectura","tema"].includes(decision.action))return refuse;
+            const head=await revisions.read();
+            if(!head || m.head!==head.id || decision.revision && decision.revision!==head.revision ||
+              !(await ledger(pool,bound).state()).some(u=>u.name==="listo" && u.status==="done"))return refuse;
+            await storage.authorizeMutation();
+          }
+          const result=await runTool(ctx,herramienta,event.input,digest([turn,event.id]));
+          if(!result.error && (editing || herramienta==="pagina.leer")){
+            const head=await revisions.read();
+            if(head && result.data && typeof result.data==="object" && "revision" in result.data && result.data.revision===head.revision){
+              m.head=head.id;m.shown=head.revision;
+              m.result={turn,steps:["leer"],answer:{estado:"revision",texto:language==="es-MX"?"Revisión "+head.revision:"Revision "+head.revision,revision:head.revision}};
+            }
+          }
+          return result;
         }catch{return refuse;}
       }
       const runner = toolConversation(state, {

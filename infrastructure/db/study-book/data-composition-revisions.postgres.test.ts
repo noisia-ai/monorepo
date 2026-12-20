@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+import { studyPublication } from "../study-publication";
+import { reviews } from "./composition-reviews";
+import { chartRows } from "./composition-drill";
 // The migrated-schema job discovers study-book database tests by data-*.postgres.test.ts.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -84,6 +88,62 @@ test(
       assert.equal(v.pause_key, "paused");
       assert.equal(Number(v.allowance), 40000);
       assert.equal(await book.claim(resume), undefined);
+      await book.finish(v, "done", 4000);
+      const review = reviews(pool, s);
+      const claim = { signature: "synthetic", revision: 2, batch: 0, reserved: 30000, cap: 30000 };
+      assert.equal(await review.reserve(claim), null);
+      await assert.rejects(review.reserve(claim), /review_unknown/);
+      await assert.rejects(review.reserve({ ...claim, batch: 1 }), /review_cap/);
+      await review.settle(claim, 180, [{ severidad: "alto", detalle: "base" }]);
+      assert.deepEqual(await review.open(2), ["base"]);
+      await review.dismiss(2, "synthetic dismissal");
+      assert.equal((await review.reserve(claim))?.dismissed_by, s.actor);
+      Object.assign(process.env, {
+        NOISIA_AGENT_ENABLED: "true",
+        NOISIA_AGENT_STUDIES_ENABLED: "true",
+        NOISIA_STUDY_AGENT_ENABLED: "true",
+      });
+      const id = (await store.read())!.id;
+      const resolved = { page: { slides: [] } },
+        snapshot = Buffer.from(JSON.stringify(resolved));
+      const edition = {
+        snapshot,
+        fingerprint: createHash("sha256").update(snapshot).digest("hex"),
+        manifest: {
+          kit: "study-agent-v1",
+          theme: "resolved",
+          recipe: [],
+          html: null,
+          document: "synthetic",
+          language: "es-MX",
+          version: 3,
+        },
+      };
+      const spec = {
+        id,
+        study: s.study,
+        resolved,
+        pdf: Buffer.from("%PDF-synthetic"),
+        pptx: Buffer.from([80, 75, 3, 4]),
+      };
+      assert.equal(await studyPublication(pool, s, { op: "publish", edition, spec: { ...spec, id: a.id } }), null);
+      assert.equal((await studyPublication(pool, s, { op: "publish", edition, spec }))?.kind, "done");
+      const reader = await studyPublication(pool, s, { op: "read" });
+      assert.ok(reader?.kind === "reader" && !reader.clip);
+      assert.deepEqual(reader.spec?.page, resolved.page);
+      assert.deepEqual((await chartRows(pool, { ...s, revision: id })).rows, []);
+      assert.equal(
+        await studyPublication(pool, { ...s, team: false }, { op: "read", token: "unauthorized" }),
+        null,
+      );
+      for (const download of ["pdf", "pptx"] as const) {
+        const result = await studyPublication(pool, s, { op: "read", download });
+        assert.ok(result?.kind === "reader");
+        assert.deepEqual(result.file, spec[download]);
+      }
+      assert.equal((await studyPublication(pool, s, { op: "withdraw", expectedRevision: id }))?.kind, "done");
+      assert.equal((await studyPublication(pool, s, { op: "read" }))?.kind, "empty");
+      await assert.rejects(chartRows(pool, { ...s, revision: id }));
     } finally {
       client.release();
       await pool.end();

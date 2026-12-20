@@ -1,0 +1,85 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { fixture, example, simulated } from "./eval";
+import { freeze, safePage } from "./publish";
+import { blocking, reviewBatches } from "./reviewer";
+import { rowFilter } from "./drill";
+import { syntheticResolvedPage as page, syntheticRefs } from "../study-spec/fixtures";
+import { assertClientSafe } from "../study-spec/privacy";
+
+test("nine units include chapter turns, validation failures and projected client stories", async () => {
+  const result = await simulated();
+  assert.equal(result.stages, 9);
+  assert.equal(result.turns, 11);
+  assert.equal(result.paidCalls, 0);
+  assert.equal(result.blockers, 0);
+  assert.equal(result.stories, 6);
+});
+test("the release has only a resolved page and client stories", () => {
+  const result = freeze(fixture(), example, (_, stories) => stories);
+  assert.deepEqual(Object.keys(result), ["page", "stories"]);
+  assertClientSafe(result);
+  assert.ok(safePage(result.page));
+  assert.throws(() => safePage({ ...result.page, internal: true }));
+  assert.throws(() => freeze({ ...fixture(), stale: [{ slide: "s01", scenes: ["a/1"] }] }, example));
+});
+test("a review reserves before delivery, validates the batch, charges malformed replies and stops at its cap", async () => {
+  let calls = 0,
+    reserved = 0,
+    receipts = 0;
+  const store: Parameters<typeof reviewBatches>[2] = {
+    async reserve(v) {
+      if (reserved + v.reserved > v.cap) throw Error("review_cap");
+      reserved += v.reserved;
+      return null;
+    },
+    async settle(_, amount) {
+      receipts++;
+      assert.equal(amount, 180);
+    },
+    async dismiss() {},
+    async open() {
+      return [];
+    },
+  };
+  const paint: Parameters<typeof reviewBatches>[5] = async (_, ids, mode) => {
+    assert.ok(ids.length <= 4);
+    assert.equal(mode, "print");
+    return { data: { ids, findings: [] }, images: ids.map(() => "fake") };
+  };
+  const send = async ({ images, body }: { images: string[]; body: string }) => {
+    calls++;
+    assert.equal(images.length, 4);
+    const lamina = JSON.parse(body).slides[0].id;
+    return {
+      text: JSON.stringify([
+        { lamina, severidad: "alto", regla: "base", detalle: "Sin base", arreglo: "Agregar base" },
+      ]),
+      input: 10,
+      output: 10,
+    };
+  };
+  assert.ok(blocking(await reviewBatches(page, 1, store, 1000000, send, paint)));
+  await assert.rejects(reviewBatches(page, 2, store, 1, send, paint), /review_cap/);
+  assert.equal(calls, 3);
+  await assert.rejects(
+    reviewBatches(page, 2, store, 1000000, async () => ({ text: "{}", input: 10, output: 10 }), paint),
+    /review_invalid/,
+  );
+  assert.equal(receipts, 4);
+});
+test("a chart row can only narrow the original scope and cannot invent a motive", () => {
+  const snapshot = syntheticRefs.q_000000000002;
+  const row = {
+    slide: "s03",
+    block: "b1",
+    params: { input: {} },
+    snapshot,
+    ref_id: snapshot.ref,
+    tool: "estudio.motivos",
+    internal: {},
+  };
+  assert.equal(rowFilter(row, 0), undefined);
+  assert.equal(rowFilter({ ...row, internal: { m01: "synthetic" } }, 0)?.motive, "synthetic");
+  assert.equal(rowFilter({ ...row, internal: { m01: "synthetic" } }, -1), undefined);
+});

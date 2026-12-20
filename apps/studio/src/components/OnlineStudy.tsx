@@ -12,9 +12,15 @@ import {UiChipRow} from "./ui/UiTag";
 import {UiNotice} from "./ui/UiFeedback";
 import {UiButton,UiLinkButton} from "./ui/UiButton";
 import {UiSkeleton} from "./ui/UiEmpty";
+import {UiStudyPage} from "./ui/UiStudyPage";
+import type {ResolvedPage} from "@/lib/study-spec/resolved";
 import {UiPresentation,UiStudyVideo} from "./ui/UiPresentation";
 
-export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog}:{catalog?:boolean;initialStudy?:string;ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:AskStudy;act:(cmd:StudyCommand)=>Promise<StudyView>}){
+type UnitAction={op:"unit";study:string;request:"start"|"approve"|"continue"|"dismiss";expected:string;reason?:string};
+type Hit={text:string;date:string;network:string;author?:string};
+export type OnlineView=StudyView | {kind:"spec";page:ResolvedPage} | {kind:"changed";slides:string[]}
+  | {kind:"agent";study:string;state:string;step?:string;expected:string;late:boolean;eta:number;summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
+export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,detail}:{detail?:(token:string,link?:string)=>Promise<Hit[]|undefined>;catalog?:boolean;initialStudy?:string;ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:AskStudy;act:(cmd:StudyCommand|UnitAction)=>Promise<OnlineView>}){
   const t=useTranslations("StudyExample");
   const [finished,notify]=useState(false);
   useEffect(()=>{
@@ -30,7 +36,17 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog}:{c
     void poll();
     return ()=>{canceled=true;clearTimeout(timer);};
   },[ready,team,finished]);
-  const [view,setView]=useState<StudyView>();
+  const [view,setView]=useState<OnlineView>();
+  const a=useTranslations("StudyAgent");
+  const [detailRows,showDetail]=useState<Hit[]>();
+  const [reason,setReason]=useState("");
+  useEffect(()=>{
+    showDetail(undefined);
+    if(view?.kind!=="agent" || view.state!=="running")return;
+    let alive=true;
+    const id=setTimeout(()=>void act({op:"select",study:view.study}).then(next=>{if(alive)setView(next);}).catch(()=>{if(alive)say("error");}),8000);
+    return ()=>{alive=false;clearTimeout(id);};
+  },[act,view]);
   const [jump,resetFrame]=useState(0);
   const [index,go]=useState(0);
   const [email,setEmail]=useState("");
@@ -100,7 +116,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog}:{c
   const reader=preview?.reader??(view?.kind==="reader"?view:null);
   const current=reader?.pages[index];
 
-  async function submit(cmd:StudyCommand){
+  async function submit(cmd:StudyCommand|UnitAction){
     setBusy(true);say(null);
     try{
       const result=await act(cmd);
@@ -130,7 +146,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog}:{c
       if(cmd.op==="withdraw"){say("withdrawn");setEmail("");}
       if(result.kind==="done" && (cmd.op==="publish"||cmd.op==="withdraw")){
         go(0);setView(await act({op:"read"}));
-      }else if(["reader","catalog","offer","preview","unavailable"].includes(result.kind)){
+      }else if(["reader","catalog","offer","preview","unavailable","spec","agent","changed"].includes(result.kind)){
         go(0);setView(result);
       }
     }catch{say("error");}
@@ -149,9 +165,10 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog}:{c
       {team && view?.kind==="failure" && <UiNotice tone="error">{t(view.reason)}</UiNotice>}
       {team && finished && <UiNotice>{t("chat.ready")}</UiNotice>}
       {team && release && <UiNotice tone="warning">{t("chat.clientPause")} <UiButton onClick={()=>void release()}>{t("chat.resume")}</UiButton></UiNotice>}
-      {ask && view && (team||view.kind==="reader") && <StudyConversation ask={ask} team={team}
+      {ask && view && (team||view.kind==="reader"||view.kind==="spec") && <StudyConversation ask={ask} team={team}
         onResult={async result=>{
           if(result.published){setView(await act({op:"read"}));go(0);}
+          if(!result.published && view.kind==="agent")setView(await act({op:"select",study:view.study}));
           if(result.preview){setView(result.preview);go(0);}
           if(result.page){go(result.page-1);resetFrame(n=>n+1);}
         }}/>}
@@ -175,6 +192,44 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog}:{c
           <UiButton variant="primary" busy={busy} disabled={busy} onClick={()=>void submit({op:"write",study:view.study,language:view.language,offer:view.offer,resume:view.paused})}>{t(view.paused?"resume":"write")}</UiButton>
         </UiStack>
       </UiSection></UiSheet>}
+      {view?.kind==="changed" && <UiNotice tone="warning">{a("changed",{slides:view.slides.join(", ")})}</UiNotice>}
+      {team && view?.kind==="agent" && <UiSheet><UiSection title={a("title")}>
+        <UiStack>
+          {view.late && <UiNotice tone="warning">{a("late")}</UiNotice>}
+          {view.state==="running" && <UiNotice>{a("running",{minutes:Math.ceil(view.eta/60)})}</UiNotice>}
+          {view.state==="failed" && <UiNotice tone="warning">{a("failed")}</UiNotice>}
+          {view.summary?.map((item,i)=><UiNotice key={i}>{item}</UiNotice>)}
+          {view.high && <>
+            <UiLabeledInput label={a("reason")} maxLength={300} value={reason} onChange={setReason}/>
+            <UiButton disabled={busy||!reason.trim()} onClick={()=>void submit({op:"unit",study:view.study,request:"dismiss",expected:view.expected,reason})}>{a("dismiss")}</UiButton>
+          </>}
+          {["new","approval","failed","paused"].includes(view.state) && <UiButton disabled={busy} onClick={()=>void submit({
+            op:"unit",study:view.study,expected:view.expected,request:view.state==="new"?"start":view.state==="approval"?"approve":"continue"
+          })}>{view.state==="new"?a("compose"):view.state==="approval"?a("approve"):a("resume")}</UiButton>}
+          {view.page && view.revision && <><UiStudyPage page={view.page} mode="read"/>
+            <UiButton disabled={busy} onClick={()=>void submit({op:"publish",study:view.study,revision:view.revision!})}>{a("publish")}</UiButton></>}
+        </UiStack>
+      </UiSection></UiSheet>}
+      {view?.kind==="spec" && <UiSheet>
+        <UiSection>
+          <UiStudyPage key={jump} page={view.page} initialSlide={index} mode="read" onDrill={detail?token=>{
+            const link=team?undefined:window.location.hash.slice(1);
+            showDetail(undefined);
+            void detail(token,link).then(items=>{
+              if(!team && window.location.hash.slice(1)!==link)return;
+              if(items)showDetail(items);else say("error");
+            }).catch(()=>say("error"));
+          }:undefined}/>
+        </UiSection>
+        {detailRows && <UiSection title={a("mentions")}><UiStack>
+          {detailRows.length?detailRows.map((item,i)=><UiNotice key={i}>{item.network} · {item.date} {team?item.author:""} {item.text}</UiNotice>):<UiNotice>{a("empty")}</UiNotice>}
+          <UiButton onClick={()=>showDetail(undefined)}>{a("close")}</UiButton>
+        </UiStack></UiSection>}
+        <UiSection><UiChipRow>
+          <UiButton disabled={busy} onClick={()=>void download("pdf")}>{t("pdf")}</UiButton>
+          <UiButton disabled={busy} onClick={()=>void download("pptx")}>{t("pptx")}</UiButton>
+        </UiChipRow></UiSection>
+      </UiSheet>}
       {reader && current && <UiSheet>
         <UiSection>
           <UiPresentation key={(preview?.revision??"edition")+jump} srcDoc={reader.html} personal={!team} share={!preview && team?()=>document.getElementById("recipient")?.focus():undefined} title={t("online")} index={index} onPage={go} count={reader.pages.length}
@@ -205,7 +260,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog}:{c
         <UiChipRow><UiButton disabled={busy} onClick={()=>void submit({op:"catalog"})}>{t("back")}</UiButton></UiChipRow>}
       {team && view?.kind==="reader" && current?.links && !view.hasPresentation &&
         <UiNotice tone="warning">{t("presentationPending")}</UiNotice>}
-      {team && view?.kind==="reader" && <UiSheet><UiSection title={t("sharing")}>
+      {team && (view?.kind==="reader" || view?.kind==="spec") && <UiSheet><UiSection title={t("sharing")}>
         <UiStack>
           <UiField label={t("recipient")} hint={t("expires")} htmlFor="recipient">
             <UiTextInput id="recipient" disabled={busy} type="email" maxLength={254} value={email}

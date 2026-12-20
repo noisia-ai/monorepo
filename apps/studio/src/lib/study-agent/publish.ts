@@ -1,0 +1,75 @@
+import { createHash } from "node:crypto";
+import { revisionStore } from "@noisia/db/study-book/composition-revisions";
+import { ledger } from "@noisia/db/study-book/composition-units";
+import { studyPublication } from "@noisia/db/study-publication";
+import { refresh } from "../study-data/refresh";
+import { resolveDocument } from "../study-data/resolve";
+import type { StudyDataContext } from "../study-data/scope";
+import { studyDocumentSchema, type StudyDocument } from "../study-spec/layers";
+import { assertClientSafe } from "../study-spec/privacy";
+import { resolvedPageSchema } from "../study-spec/resolved";
+import { inspect, blocked, type Sources } from "./gates";
+import { exporters, posters, visualChecks } from "./render";
+import { scope, sources } from "./compose";
+import { review, blocking } from "./reviewer";
+
+export function freeze(d: StudyDocument, src: Sources, addPosters = posters) {
+  const { page, stories } = resolveDocument(d, src.refs, {
+    theme: src.theme,
+    role: "client",
+    locale: d.edition.language,
+  });
+  if (!stories || d.stale?.length) throw Error("stories_missing");
+  const resolved = { page, stories: addPosters(page, stories) };
+  assertClientSafe(resolved);
+  return resolved;
+}
+export function safePage(raw: unknown) {
+  const page = resolvedPageSchema.parse(raw);
+  assertClientSafe(page);
+  return page;
+}
+export async function publish(ctx: StudyDataContext, id: string) {
+  const s = scope(ctx),
+    db = ctx.database;
+  const head = await revisionStore(db, s).read();
+  if (
+    !head ||
+    head.id !== id ||
+    !(await ledger(db, s).state()).some((u) => u.name === "listo" && u.status === "done")
+  )
+    throw Error("revision_cambio");
+  const d = studyDocumentSchema.parse(head.document);
+  const src = await sources(ctx, d, "client");
+  const assets = Object.fromEntries(
+    Object.entries(src.refs).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : [])),
+  );
+  const changes = await refresh(d, ctx, { role: "client", theme: src.theme, locale: d.edition.language }, assets);
+  if (changes.length) return { kind: "changed" as const, slides: [...new Set(changes.flatMap((c) => c.slides))] };
+  const { findings } = inspect(d, src, true);
+  if (blocked(findings)) throw Error("gates");
+  const resolved = freeze(d, src);
+  const { page, stories } = resolved;
+  if (blocked(await visualChecks(page, stories)) || blocking(await review(ctx, page, head.revision)))
+    throw Error("review_required");
+  const { exportStudyPdf, exportStudyPptx } = exporters();
+  const [pdf, pptx] = await Promise.all([exportStudyPdf(page), exportStudyPptx(page)]);
+  const snapshot = Buffer.from(JSON.stringify(resolved)),
+    fingerprint = createHash("sha256").update(snapshot).digest("hex");
+  const manifest = {
+    kit: "study-agent-v1",
+    theme: "resolved",
+    recipe: page.slides.map((slide) => slide.blocks[0]?.component),
+    html: null,
+    document: fingerprint,
+    language: page.language,
+    version: 3,
+  };
+  const result = await studyPublication(db, s, {
+    op: "publish",
+    edition: { manifest, snapshot, fingerprint },
+    spec: { id, study: s.study, resolved, pdf, pptx },
+  });
+  if (result?.kind !== "done") throw Error("revision_cambio");
+  return { kind: "done" as const };
+}
