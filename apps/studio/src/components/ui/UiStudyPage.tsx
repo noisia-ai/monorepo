@@ -72,6 +72,8 @@ export function UiStudyPage({page,mode,onDrill,initialSlide}: Props) {
   function go(i:number) {
     const target = Math.max(0,Math.min(slides.length-1,i));
     if (mode === "read") history.replaceState(history.state, "", "#" + slides[target]!.id);
+    if (mode === "present" && (target === 0 || target === slides.length-1))
+      host.current?.focus({preventScroll:true});
     setCurrent(target);
   }
   if (!slide) return <UiEmpty>{t("empty")}</UiEmpty>;
@@ -96,7 +98,7 @@ export function UiStudyPage({page,mode,onDrill,initialSlide}: Props) {
   return <div ref={host} data-study-mode="present" className="ui-scope tw:w-full tw:min-w-0" tabIndex={0}
     style={{backgroundColor:theme.palette.background}}
     onKeyDown={event => {
-      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
       const target = { ArrowRight:index+1, PageDown:index+1, ArrowLeft:index-1, PageUp:index-1, Home:0, End:slides.length-1 };
       if (Object.hasOwn(target,event.key)) { event.preventDefault(); go(target[event.key as keyof typeof target]); }
     }}>
