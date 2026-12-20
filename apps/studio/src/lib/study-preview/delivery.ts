@@ -103,6 +103,7 @@ export async function draft(s:PublicationScope,cmd:DraftCommand,rewrite?:{id:str
 
 export async function deliverStudy(s:PublicationScope,cmd:StudyCommand):Promise<StudyView>{
   if(!s.team && ((cmd.op!=="read" && cmd.op!=="download") || !cmd.token))return null;
+  if(cmd.op==="catalog")return {kind:"catalog",studies:await availableStudies(pool,s)};
   if("study" in cmd)return draft(s,cmd);
   if(cmd.op==="clip"||cmd.op==="clipStatus"){
     const {source}=cmd;

@@ -14,7 +14,7 @@ import {UiButton,UiLinkButton} from "./ui/UiButton";
 import {UiSkeleton} from "./ui/UiEmpty";
 import {UiPresentation,UiStudyVideo} from "./ui/UiPresentation";
 
-export function OnlineStudy({team,act,ask,release,ready,initialStudy}:{initialStudy?:string;ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:AskStudy;act:(cmd:StudyCommand)=>Promise<StudyView>}){
+export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog}:{catalog?:boolean;initialStudy?:string;ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:AskStudy;act:(cmd:StudyCommand)=>Promise<StudyView>}){
   const t=useTranslations("StudyExample");
   const [finished,notify]=useState(false);
   useEffect(()=>{
@@ -71,7 +71,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy}:{initialSt
       go(0);
       const token=window.location.hash.slice(1);
       if(!team && !token){setView(null);return;}
-      void act(!team?{op:"read",token}:initialStudy?{op:"select",study:initialStudy}:{op:"read"}).catch(()=>null).then(result=>{
+      void act(!team?{op:"read",token}:initialStudy?{op:"select",study:initialStudy}:catalog?{op:"catalog"}:{op:"read"}).catch(()=>null).then(result=>{
         if(seq===current)setView(result);
       });
     }
@@ -87,7 +87,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy}:{initialSt
       window.removeEventListener("pagehide",hide);
       window.removeEventListener("pageshow",restore);
     };
-  },[team,act,initialStudy]);
+  },[team,act,initialStudy,catalog]);
 
   const preview=view?.kind==="preview"?view:null;
   // Saving from the end of the long form otherwise leaves the new cover
@@ -130,7 +130,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy}:{initialSt
       if(cmd.op==="withdraw"){say("withdrawn");setEmail("");}
       if(result.kind==="done" && (cmd.op==="publish"||cmd.op==="withdraw")){
         go(0);setView(await act({op:"read"}));
-      }else if(["catalog","offer","preview","unavailable"].includes(result.kind)){
+      }else if(["reader","catalog","offer","preview","unavailable"].includes(result.kind)){
         go(0);setView(result);
       }
     }catch{say("error");}
@@ -157,7 +157,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy}:{initialSt
         }}/>}
       {team && view?.kind==="catalog" && <UiSheet><UiSection title={t("choose")}>
         <UiStack>{view.studies.length?view.studies.map(study=><UiButton key={study.id} disabled={busy}
-          onClick={()=>void submit({op:"select",study:study.id})}>{study.name}</UiButton>):<UiNotice>{t("none")}</UiNotice>}</UiStack>
+          onClick={()=>void submit(study.published?{op:"read"}:{op:"select",study:study.id})}>{study.name}</UiButton>):<UiNotice>{t("none")}</UiNotice>}</UiStack>
       </UiSection></UiSheet>}
       {team && view?.kind==="unavailable" && <UiNotice tone="warning">
         {view.problem?t("rejection."+view.problem):t(view.reason)}
@@ -202,7 +202,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy}:{initialSt
       </UiSheet>}
       {team && preview && <Draft key={preview.revision} view={preview} busy={busy} submit={submit}/>}
       {team && view && ["offer","preview","unavailable"].includes(view.kind) &&
-        <UiChipRow><UiButton disabled={busy} onClick={()=>void submit({op:"read"})}>{t("back")}</UiButton></UiChipRow>}
+        <UiChipRow><UiButton disabled={busy} onClick={()=>void submit({op:"catalog"})}>{t("back")}</UiButton></UiChipRow>}
       {team && view?.kind==="reader" && current?.links && !view.hasPresentation &&
         <UiNotice tone="warning">{t("presentationPending")}</UiNotice>}
       {team && view?.kind==="reader" && <UiSheet><UiSection title={t("sharing")}>

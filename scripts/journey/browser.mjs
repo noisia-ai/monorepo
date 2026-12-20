@@ -533,6 +533,13 @@ export async function online(team, clients, base, run, db, scope, study) {
     assert.ok((await row.innerText()).includes(label));
   };
   await checkStatus("Published","07-published-list");
+  await press(main.getByRole("link",{name:"Prepare & publish",exact:true}));
+  await page.waitForURL(url=>url.pathname===path && url.searchParams.get("prepare")==="1");
+  await button("Journey").waitFor();
+  assert.equal(await button("Create link").count(),0,"preparation must offer other studies even when one is published");
+  await team.snap("07-choose-after-publishing");
+  await press(button("Journey"));
+  await button("Create link").waitFor();
   await refreshAfterPublication(team,db,scope,base,run);
   await visit(path,title,"07-refreshed");
   await main.getByText(cover,{exact:true}).waitFor();

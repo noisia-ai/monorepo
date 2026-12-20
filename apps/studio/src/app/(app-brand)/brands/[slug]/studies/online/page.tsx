@@ -29,6 +29,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
   const {team}=s;
   const {study,prepare}=await searchParams;
   let initialStudy:string|undefined;
+  let catalog=false;
   if(team && study!==undefined){
     if(typeof study!=="string" || !command.safeParse({op:"select",study}).success)notFound();
     initialStudy=study;
@@ -36,6 +37,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
     // Never pick the newest of several alternatives on the editor's behalf.
     const options=await availableStudies(pool,s);
     if(options.length===1 && !options[0]!.published)initialStudy=options[0]!.id;
+    catalog=options.length>1;
   }
   const access=await studyChatEnabled(s) ? studyAccess(team) : undefined;
   const recipient=access?.release;
@@ -73,5 +75,5 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
       return view;
     }catch(error){return reportStudyFailure(error,input.data.op,actor.team);}
   }
-  return <OnlineStudy initialStudy={initialStudy} ready={team && access?.ask?ready:undefined} release={pause?release:undefined} key={slug+":"+initialStudy} team={team} act={act} ask={access?.ask?ask:undefined}/>;
+  return <OnlineStudy catalog={catalog} initialStudy={initialStudy} ready={team && access?.ask?ready:undefined} release={pause?release:undefined} key={slug+":"+(catalog?"catalog":initialStudy)} team={team} act={act} ask={access?.ask?ask:undefined}/>;
 }
