@@ -319,8 +319,13 @@ for (const denial of ["none", "kill_switch", "provider", "workspace"] as const) 
   const priorMass = process.env.NOISIA_MASS_LABELING_ENABLED, priorJev = process.env.NOISIA_JEV_PROVIDER_ENABLED;
   process.env.NOISIA_MASS_LABELING_ENABLED = denial === "kill_switch" ? "false" : "true";
   process.env.NOISIA_JEV_PROVIDER_ENABLED = "true";
-  let preflights = 0;
+  let preflights = 0,blocked=0;
   const query = async (sql: string, params?: unknown[]) => {
+    if (sql.startsWith("UPDATE signal_labeling_runs r SET status='failed'")){
+      assert.deepEqual(params,[f.run.id,"jev_http_401"]);
+      blocked++;
+      return {rows:[]};
+    }
     if (sql.startsWith("SELECT run.workspace_id,labeler.identity")) { assert.deepEqual(params, [f.run.id]); return { rows: [{ workspace_id: f.run.workspace_id, request_version: "mass-labeling-jev-v2" }] }; }
     if (sql.includes("FROM signal_workspace_features")) { assert.deepEqual(params, [f.run.workspace_id, "mass_labeling"]); return { rows: [{ enabled: denial !== "workspace" }] }; }
     if (sql.startsWith("SELECT run.workspace_id,run.actor_user_id")) return { rows: [] };
@@ -339,6 +344,7 @@ for (const denial of ["none", "kill_switch", "provider", "workspace"] as const) 
   try {
     if (denial === "none") { assert.equal((await invoke()).status, "completed"); assert.equal(f.transports(), 1); }
     else { await assert.rejects(invoke(), new RegExp(denial === "kill_switch" ? "provider_disabled" : denial === "provider" ? "provider_unavailable" : "not_enabled")); assert.equal(f.transports(), 0); }
+    assert.equal(blocked,denial==="provider"?1:0);
     assert.equal(preflights, denial === "kill_switch" ? 0 : 1);
   } finally {
     if (priorMass === undefined) delete process.env.NOISIA_MASS_LABELING_ENABLED; else process.env.NOISIA_MASS_LABELING_ENABLED = priorMass;
