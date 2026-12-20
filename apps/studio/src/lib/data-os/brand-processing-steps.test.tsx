@@ -95,8 +95,13 @@ test("the Processing page decides on the server who sees the steps: a team perso
   assert.match(source("../../components/admin/WorkspaceCorpusEmbeddingsControls.tsx"), /<UiDisclosure open title=/u);
 });
 
-test("retry a lost response with its key, release a coded server rejection",()=>{
+test("retry a lost response with its key, release only explicit input errors",()=>{
   assert.equal(analysisRejection(503,null),undefined);
-  assert.equal(analysisRejection(503,{error:"workspace_analysis_request_rejected"}),"workspace_analysis_request_rejected");
+  for(const status of [408,429,500,502,503,504]){
+    for(const error of ["workspace_analysis_request_rejected","workspace_analysis_category_required"])
+      assert.equal(analysisRejection(status,{error}),undefined);
+  }
+  assert.equal(analysisRejection(422,{error:"unknown"}),undefined);
+  assert.equal(analysisRejection(400,null),undefined);
   assert.equal(analysisRejection(422,{error:"workspace_analysis_category_required"}),"workspace_analysis_category_required");
 });

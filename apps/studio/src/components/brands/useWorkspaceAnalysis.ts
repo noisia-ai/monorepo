@@ -210,9 +210,16 @@ export function useWorkspaceAnalysis({ workspaceId, catalogVersion, disabled = f
     read, start, retry, retryProgress, retryNumeric, retryDelivery, replay, verified: verifiedVersion === catalogVersion };
 }
 
-/** Only an uncertain delivery keeps the original request for replay. */
+// A proxy can return a structured body after a successful admission.
+// Only explicit, pre-admission validation failures release a pending key.
+const refused = new Set([
+  "workspace_analysis_category_required","workspace_analysis_request_invalid",
+  "workspace_analysis_interpretation_cap_invalid","idempotency_key_required",
+  "workspace_engine_interpretation_admission_cap_or_deadline_invalid",
+]);
 export function analysisRejection(status:number, body:unknown) {
-  if(body && typeof body==="object" && "error" in body && typeof body.error==="string" && body.error.trim())
+  if(![400,422].includes(status))return undefined;
+  if(body && typeof body==="object" && "error" in body && typeof body.error==="string" && refused.has(body.error))
     return body.error;
-  return status<500 && status!==408?"workspace_analysis_request_rejected":undefined;
+  return undefined;
 }

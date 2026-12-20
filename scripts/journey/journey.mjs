@@ -58,6 +58,19 @@ export async function journey(db, browser, origin, width, dir, output) {
     }
     log("2 brief");
     await sources(team, db, scope, base, run);
+    const importsUrl="/api/data-os/signal/"+scope.workspace+"/acquisition-plan/imports";
+    const receipt=await clients[0].context.request.get(importsUrl);
+    assert.equal(receipt.status(),200);
+    const history=await receipt.json();
+    assert.equal(history.summary.totals.records,size);
+    const completed=history.imports.find(row=>row.status==="completed");
+    assert.deepEqual(completed.final_counts,{record_count:size});
+    const single=await clients[0].context.request.get(importsUrl+"/"+completed.id);
+    assert.equal(single.status(),200);
+    assert.doesNotMatch(JSON.stringify([history,await single.json()]),
+      /"(?:included|duplicates|excluded|included_count|duplicate_count|excluded_count|records_processed|job_id|processing_metrics)":/);
+    const detail=await team.context.request.get(importsUrl);
+    assert.equal((await detail.json()).summary.totals.included,size);
     assert.equal((await db.query("SELECT FROM agent_brand_memory WHERE brand_id=$1 AND remote_id='brand-'||slot::text AND retired_at IS NULL",[scope.brand])).rowCount,1);
     for (const client of clients) {
       await client.visit(base + "/sources/searches", "404", "03-denied");
@@ -268,6 +281,12 @@ async function processingReview(team,width,log){
     else assert.equal(await tabs.getByRole("tab",{name:"Details",exact:true}).getAttribute("aria-selected"),"true");
     await check("details");
     await choose("Progress");
+    blocked=true;
+    await page.reload({waitUntil:"domcontentloaded"});
+    await main.getByText(/insufficient funds/).first().waitFor();
+    await main.getByText(/inputs for .* changed/).first().waitFor();
+    assert.equal(await resume.count(),0);
+    await check("map-review");
     await team.verify();
   } finally { await page.unroute(timing,scaled); }
   const running=async route=>route.fulfill({json:{steps:[

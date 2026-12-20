@@ -15,7 +15,7 @@ function listenToDesktop(refresh: () => void) {
 }
 
 export function useDesktopWidth() {
-  return useSyncExternalStore(listenToDesktop, () => window.matchMedia?.(wideIndex).matches ?? false, () => false);
+  return useSyncExternalStore(listenToDesktop, () => window.matchMedia?.(wideIndex).matches ?? false, () => null);
 }
 
 const detail = `(min-width: ${tokens.breakpoint.detail})`;

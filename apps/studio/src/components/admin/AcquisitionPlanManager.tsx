@@ -900,7 +900,7 @@ export function AcquisitionPlanManager({
       const capture=captures.find(c=>c.slot_key ? c.slot_key===entry.slotKey&&c.version===version?.version : c.id===entry.slotKey&&!entry.draft);
       const summary=importSummary?.slots.find(i=>i.slot_key===entry.slotKey);
       const source=activeConnectors.find(c=>c.source_key===version?.source_key);
-      const count=summary?.included??capture?.records??0;
+      const count=summary?.included??summary?.records??capture?.records??0;
       const draft=activeQuery(entry.draft);
       const status=draft?.review && draft.review.status!=="pending"?draft.review.status
         :searchState(!!version||!!capture?.query,capture,summary,count,!!draft);
@@ -982,7 +982,7 @@ export function AcquisitionPlanManager({
           <UiButton variant="quiet" onClick={()=>void openQuery(current.entry)}>{spaces("write")}</UiButton>
           {historyLoading?<UiSkeleton/>:null}
           {imports?.map(file=><UiProperty key={file.id} label={file.source_file_name??t("history.unnamed")}>
-            {(file.final_counts?.record_count??file.progress.records_processed).toLocaleString(locale)}
+            {importCount(file,locale)}
           </UiProperty>)}
           {historyCursor?<UiButton onClick={()=>void loadMoreHistory()}>{t("history.more")}</UiButton>:null}
           {error?<UiNotice tone="error">{spaces("error")}</UiNotice>:null}
@@ -1424,6 +1424,7 @@ export function AcquisitionPlanManager({
                             {!wideDetail && shown && searchPreview}
                           </UiStack>
                       );
+                      if(desktop===null && !showConfiguration && surface==="imports")return <UiSkeleton key={slot.slotKey}/>;
                       if(!desktop && !showConfiguration && surface==="imports")return <UiDisclosure key={slot.slotKey}
                         title={<UiStack gap={2}><strong>{slot.label}</strong>
                           {slotImports?.completed_count?<span>{receiptsText("summary",{files:slotImports.completed_count,records:slotImports.records})}</span>:null}

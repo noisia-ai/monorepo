@@ -239,6 +239,9 @@ test("a client creates a brand and admits and consumes the default product pipel
     assert.ok((await database.query("SELECT smoke_metrics FROM signal_mass_labeling_runs WHERE run_id=$1", [admitted.run_id])).rows[0]!.smoke_metrics);
     const tested=await progress();
     assert.equal(tested.items,5);
+    assert.equal((await database.query(`SELECT classified_count::int AS n FROM signal_pipeline_stage_timings
+      WHERE workspace_id=$1 AND stage='classification' AND run_id=$2`,[workspace,admitted.run_id])).rows[0]?.n,5);
+    assert.equal((await progress()).items,5);
     assert.equal(tested.trial,"passed");
     await continueMassLabelingV1({ ...access, run_id: admitted.run_id });
     await assert.rejects(signalMassLabelingJevJobV1(job,{database:crash,store,provider,provider_preflight}), /synthetic_finalization_crash/u);

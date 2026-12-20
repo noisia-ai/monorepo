@@ -29,7 +29,7 @@ export function ImportStep({item,compact=false}:{item:Receipt;compact?:boolean})
   if(item.status==="completed")return <UiTag tone="positive">{words("done")}</UiTag>;
   const {percent,total,records_processed:count}=item.progress;
   if(item.phase==="uploading")return <UiTag>{words("sending")}{percent!=null?" · "+percent+"%":""}</UiTag>;
-  return <UiTag>{compact?words("reading"):total && total>=count
+  return <UiTag>{compact || count==null?words("reading"):total && total>=count
     ? words("of",{count,total}) : words("read",{count})}</UiTag>;
 }
 
@@ -50,7 +50,13 @@ export function ImportReceipt({item}:{item:Receipt}) {
   const counts=item.final_counts;
   return <UiStack gap={2}>
     <UiChipRow><ImportStep item={item}/></UiChipRow>
-    {counts && !item.failure ? <ImportNumbers included={counts.included_count} duplicates={counts.duplicate_count}
-      excluded={counts.excluded_count} explain/> : null}
+    {counts && !item.failure && counts.included_count!=null ? <ImportNumbers included={counts.included_count} duplicates={counts.duplicate_count}
+      excluded={counts.excluded_count} explain/> : counts && !item.failure ?
+      <Received count={counts.record_count}/> : null}
   </UiStack>;
+}
+
+function Received({count}:{count:number}){
+  const t=useTranslations("ImportReceipts");
+  return <span>{t("summary",{files:1,records:count})}</span>;
 }

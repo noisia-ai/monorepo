@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import {UiSkeleton} from "../ui/UiEmpty";
 import { useDesktopWidth } from "../ui/useUiIndexSelection";
 import { UiSelectField } from "../ui/primitives/inputs";
 import { WorkspaceCorpusReadinessPanel } from "../admin/WorkspaceCorpusReadinessPanel";
@@ -46,14 +47,14 @@ export function BrandProcessingSteps({ overview,details,brandId, workspaceId, ca
   const [settingsReady, setSettingsReady] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [denied, setDenied] = useState(false);
-  const rows=usePipelineSteps(workspaceId,denied);
+  const {rows,pause,resume,pending,failed}=usePipelineSteps(workspaceId,denied);
   const classification=rows.find(row=>row.stage==="classification")?.status;
   const deny = () => { setDenied(true); onAccessDenied?.(); };
   // The server answered that this person may no longer do this: nothing of it stays on screen.
   if (denied) return <UiNotice tone="error">{t("requestErrors.forbidden")}</UiNotice>;
   const divided=Boolean(overview);
   return <UiStack>
-    {divided ? desktop ? <UiTabs label={t("clock.title")} value={panel} onChange={show}
+    {divided ? desktop===null?<UiSkeleton lines={1}/> : desktop ? <UiTabs label={t("clock.title")} value={panel} onChange={show}
       items={panels.map(id=>({id,label:t(`clock.tabs.${id}`),panelId:"processing-"+id}))} />
       : <UiSelectField label={t("clock.title")} value={panel} onChange={id=>show(id as Panel)}
         options={panels.map(value=>({value,label:t(`clock.tabs.${value}`)}))}/> : null}
@@ -61,7 +62,14 @@ export function BrandProcessingSteps({ overview,details,brandId, workspaceId, ca
       <div key={id} role="tabpanel" hidden id={"processing-"+id} aria-label={t(`clock.tabs.${id}`)}/>) : null}
     <div role={divided && desktop?"tabpanel":undefined} aria-label={divided && desktop?t(`clock.tabs.${panel}`):undefined} id={"processing-"+panel}>
     <UiStack>
-    <div hidden={panel!=="overview" && panel!=="classify"}><ProcessingTimeline
+    <div hidden={panel!=="overview" && panel!=="classify"}>
+    {pause && (panel==="overview" || pause.stage==="classification")?<UiNotice tone="error">
+      {t(`clock.pause.${pause.code}`,{stage:t(`clock.${pause.stage}`)})}
+      {["policy","quote","ceiling","expired","attempts_exhausted"].includes(pause.code)
+        ? <UiButton disabled={pending} onClick={()=>void resume()}>{t("clock.pause.resume")}</UiButton>:null}
+      {failed?t("clock.pause.error"):null}
+    </UiNotice>:null}
+    <ProcessingTimeline
       rows={panel==="classify"?rows.filter(row=>row.stage==="classification"):rows}
       open={divided && panel==="overview"?show:undefined} /></div>
     {divided ? <div hidden={panel!=="overview" && panel!=="prepare"}>
@@ -93,31 +101,45 @@ type Step = {
   items:number|null;trial?:"testing"|"passed"|"failed"|null;total:number|null;rate:number|null;remaining:number|null;
   cause:"provider"|"database"|"storage"|"waiting"|null;
 };
-function usePipelineSteps(workspaceId:string,denied:boolean):Step[]{
-  const [snapshot,setSnapshot]=useState<{workspaceId:string;rows:Step[]}>();
+type Pause={stage:Step["stage"];code:"policy"|"quote"|"ceiling"|"failed"|"expired"|"changed"|"attempts_exhausted"|"clock_missing"|"provider_balance"|"provider_access"};
+function usePipelineSteps(workspaceId:string,denied:boolean){
+  const url=`/api/data-os/signal/${encodeURIComponent(workspaceId)}/topics/timings`;
+  const [snapshot,setSnapshot]=useState<{workspaceId:string;rows:Step[];pause:Pause|null}>();
+  const [action,setAction]=useState<{workspaceId:string;pending:boolean;failed:boolean}>();
+  const [revision,reload]=useState(0);
+  const here=snapshot?.workspaceId===workspaceId && !denied?snapshot:undefined;
+  const pending=action?.workspaceId===workspaceId && action.pending;
+  async function resume(){
+    if(!here?.pause || pending)return;
+    setAction({workspaceId,pending:true,failed:false});
+    try{
+      const response=await fetch(url,{method:"POST",headers:{"X-Noisia-Action":"resume"}});
+      setAction({workspaceId,pending:false,failed:!response.ok});
+    }catch{setAction({workspaceId,pending:false,failed:true});}
+    finally{reload(value=>value+1);}
+  }
   useEffect(()=>{
     if(denied)return;
-    const setRows=(rows:Step[])=>setSnapshot({workspaceId,rows});
     const controller=new AbortController();
     let next:ReturnType<typeof setTimeout>;
     const refresh=async()=>{
       try{
-        const response=await fetch(url,
-          {cache:"no-store",signal:controller.signal});
+        const response=await fetch(url,{cache:"no-store",signal:controller.signal});
+        if(controller.signal.aborted)return;
         if(!response.ok){
-          setRows([]);setPause(null);
+          setSnapshot(undefined);
           if([401,403,404].includes(response.status))return;
         }else{
           const body=await response.json();
-          if(!controller.signal.aborted){setRows(body.steps??[]);setPause(body.pause??null);}
+          if(!controller.signal.aborted)setSnapshot({workspaceId,rows:body.steps??[],pause:body.pause??null});
         }
-      }catch{if(!controller.signal.aborted)setRows([]);}
+      }catch{if(!controller.signal.aborted)setSnapshot(undefined);}
       if(!controller.signal.aborted)next=setTimeout(refresh,30000);
     };
     void refresh();
     return ()=>{controller.abort();clearTimeout(next);};
-  },[workspaceId,denied]);
-  return snapshot?.workspaceId===workspaceId?snapshot.rows:[];
+  },[workspaceId,url,denied,revision]);
+  return {rows:here?.rows??[],pause:here?.pause,resume,pending,failed:action?.workspaceId===workspaceId && action.failed};
 }
 
 export function ProcessingTimeline({rows,open}:{rows:Step[];open?:(panel:Panel)=>void}){
@@ -128,10 +150,10 @@ export function ProcessingTimeline({rows,open}:{rows:Step[];open?:(panel:Panel)=
   const time=(s:number)=>new Date(Date.now()+1000*s).toLocaleTimeString(locale,{hour:"2-digit",minute:"2-digit"});
   const path=["import","preparation","vectors","map","classification","listening","study"] as const;
   const action={import:"prepare",preparation:"prepare",vectors:"prepare",map:"map",extension:"classify",classification:"classify",
-    listening:"listen",study:"details"} as const;
-  const current=rows.find(r=>r.status==="stopped") ?? rows.find(r=>r.status==="running")
+    listening:"listen",map_review:"listen",study:"details"} as const;
+  const current=rows.find(r=>r.provider_stop) ?? rows.find(r=>r.status==="stopped") ?? rows.find(r=>r.status==="running")
     ?? rows.find(r=>r.status==="queued") ?? rows[rows.length-1]!;
-  const next=current.stage==="extension"?"classification":path[path.indexOf(current.stage)+1];
+  const next=current.stage==="extension"?"classification":current.stage==="map_review"?undefined:path[path.indexOf(current.stage)+1];
   const stopped=current.status==="stopped";
   const target=current.status==="completed" && next?next:current.stage;
   const trial=rows.find(r=>r.stage==="classification")?.trial;
@@ -142,9 +164,9 @@ export function ProcessingTimeline({rows,open}:{rows:Step[];open?:(panel:Panel)=
   return <UiSheet><UiSection title={t("title")}>
     <UiStack>
       <UiNotice tone={stopped?"error":"info"}>
-        {stopped?t("interrupted",{stage:t(current.stage)}):t(current.stage)+" · "+t(current.status)}
+        {stopped?t(current.provider_stop?`pause.${current.provider_stop}`:"interrupted",{stage:t(current.stage)}):t(current.stage)+" · "+t(current.status)}
         {current.status==="running" && current.remaining!=null?" · "+t("end")+" "+time(current.remaining):null}
-        {open ? <UiButton variant="primary" onClick={()=>open(action[target])}>
+        {open && !current.provider_stop ? <UiButton variant="primary" onClick={()=>open(action[target])}>
           {t(stopped?"review":current.status==="completed" && next?"next":"open",{stage:t(target)})}
         </UiButton> : null}
       </UiNotice>
