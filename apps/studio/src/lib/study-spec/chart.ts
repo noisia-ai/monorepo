@@ -13,7 +13,7 @@ type Requirement = Partial<Record<Channel, "dimension" | "measure" | "time">>;
 type Limits = { rows?: number; points?: number; series?: number; panels?: number; labels?: number;
   x?: number; y?: number; nodes?: number; levels?: number; columns?: number; horizontal?: boolean; peak?: boolean };
 function chart(required: Requirement, page: Limits, mobile: Limits | null) {
-  return { required, page, mobile, available: false, story: false, read: false, print: false, reason: "Renderer pending (P2a)" };
+  return { required, page, mobile, available: true, story: mobile !== null, read: true, print: true, reason: mobile ? "" : "Use a bar chart in stories" };
 }
 const category = { label: "dimension", value: "measure" } as const;
 const trend = { time: "time", value: "measure" } as const;

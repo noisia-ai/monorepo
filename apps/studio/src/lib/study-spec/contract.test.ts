@@ -126,11 +126,16 @@ test("deep client boundary covers every forbidden key and tool name", () => {
   assert.throws(() => assertClientSafe({ sampleSize: 42 }));
   assert.throws(() => assertClientSafe({ [syntheticRefs.q_000000000001.ref]: true }));
 });
-test("all contracts are inert and tool inputs are bounded", () => {
+test("catalog availability matches renderers and tool inputs are bounded", () => {
   assert.equal(Object.keys(components).length, 40);
   assert.equal(Object.keys(charts).length, 19);
   assert.equal(Object.keys(dataTools).length, 24);
-  for (const item of [...Object.values(charts), ...Object.values(components), ...Object.values(dataTools)])
+  for (const chart of Object.values(charts)) {
+    assert.ok(chart.available && chart.read && chart.print);
+    assert.equal(chart.story, !!chart.mobile);
+    if (!chart.story) assert.ok(chart.reason);
+  }
+  for (const item of [...Object.values(components), ...Object.values(dataTools)])
     assert.ok(!item.available && item.reason);
   assert.equal(wireName("a.b.c"), "a__b.c");
   assert.ok(dataTools["corpus.total"].input.safeParse({ agrupar_por: "mes", pais: "MX" }).success);
