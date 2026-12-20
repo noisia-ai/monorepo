@@ -83,3 +83,24 @@ test("a chart row can only narrow the original scope and cannot invent a motive"
   assert.equal(rowFilter({ ...row, internal: { m01: "synthetic" } }, 0)?.motive, "synthetic");
   assert.equal(rowFilter({ ...row, internal: { m01: "synthetic" } }, -1), undefined);
 });
+
+test("all study controls resolve in the shipped reader catalogs in both languages", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { createTranslator } = await import("next-intl");
+  const keys: string[] = JSON.parse(readFileSync(new URL("../../i18n/reader-keys.json", import.meta.url), "utf8"));
+  for (const locale of ["es-MX", "en-US"]) {
+    const messages = JSON.parse(
+      readFileSync(new URL("../../../messages/" + locale + ".json", import.meta.url), "utf8"),
+    );
+    const t = createTranslator({
+      locale,
+      messages,
+      onError(e) {
+        throw e;
+      },
+    });
+    const controls = keys.filter((k) => k.startsWith("StudyAgent."));
+    assert.ok(controls.includes("StudyAgent.compose") && controls.includes("StudyAgent.publish"));
+    for (const k of controls) assert.notEqual(t(k, { minutes: 3, slides: "s01" }), k);
+  }
+});

@@ -1,20 +1,4 @@
 {
-  "StudyAgent": {
-    "title": "Composición del estudio",
-    "late": "El estudio puede tardar más de tres horas.",
-    "running": "Paso actual · unos {minutes} min",
-    "failed": "Este paso requiere atención. Retoma la última revisión guardada.",
-    "reason": "Motivo para descartar la revisión",
-    "dismiss": "Descartar estos hallazgos a mi nombre",
-    "compose": "Componer estudio",
-    "resume": "Continuar",
-    "approve": "Aprobar y continuar",
-    "publish": "Publicar esta revisión",
-    "changed": "Cambiaron los datos de estas láminas · {slides}",
-    "mentions": "Menciones",
-    "empty": "Sin menciones visibles",
-    "close": "Cerrar detalle"
-  },
   "ImportReceipts": {
     "duplicateFile": "{count, plural, one {Se omitió # carga porque el archivo ya se había importado.} other {Se omitieron # cargas porque los archivos ya se habían importado.}}",
     "resolved": "Resuelto", "continue": "Seguir a Procesamiento", "summary": "{files, plural, one {# archivo} other {# archivos}} · {records, plural, one {# registro} other {# registros}}",
@@ -390,7 +374,22 @@
       }
     }
   },
-  "StudyAgent": {},
+  "StudyAgent": {
+    "title": "Composición del estudio",
+    "late": "El estudio puede tardar más de tres horas.",
+    "running": "Paso actual · unos {minutes} min",
+    "failed": "Este paso requiere atención. Retoma la última revisión guardada.",
+    "reason": "Motivo para descartar la revisión",
+    "dismiss": "Descartar estos hallazgos a mi nombre",
+    "compose": "Componer estudio",
+    "resume": "Continuar",
+    "approve": "Aprobar y continuar",
+    "publish": "Publicar esta revisión",
+    "changed": "Cambiaron los datos de estas láminas · {slides}",
+    "mentions": "Menciones",
+    "empty": "Sin menciones visibles",
+    "close": "Cerrar detalle"
+  },
   "Controls": {
     "monthShort": "30 días",
     "allPeriod": "Todo el periodo",
