@@ -1,3 +1,4 @@
+import {continueMassLabelingV1} from "./signal-mass-labeling";
 import type { Pool } from "pg";
 import {
   SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1 as profile, signalWorkspaceMassLabelingConfigV3,
@@ -32,7 +33,8 @@ export async function ceiling(database:Database,workspace:string,action:string,e
   return {cap,policy_id:policy.policy_id as string,configuration:policy.current ? current : policy.legacy ? legacy : null};
 }
 
-export function firstBuildDispatch(database:Database, available:Available):FirstBuildDispatch {
+export function firstBuildDispatch(database:Database, available:Available,
+  continueTrial:typeof continueMassLabelingV1=continueMassLabelingV1):FirstBuildDispatch {
   return async ({workspace_id,actor_user_id,idempotency_key,next,run_id,map_id}) => {
     const access={database,workspace_id,actor_user_id};
     const request={...access,idempotency_key};
@@ -105,8 +107,18 @@ export function firstBuildDispatch(database:Database, available:Available):First
       const row=(await database.query(`SELECT m.smoke_root_limit,m.smoke_metrics,s.map_id FROM signal_mass_labeling_runs m
         LEFT JOIN signal_mass_labeling_selections s USING(workspace_id)
         WHERE m.workspace_id=$1 AND m.run_id=$2 AND m.map_id=$3`,[workspace_id,run_id,map_id])).rows[0];
-      if(!row || row.smoke_metrics?.technical_failure || row.map_id && row.map_id!==map_id) throw new Error("first_build_selection_changed");
-      if(row.smoke_root_limit!==null || !row.map_id) return "materializing";
+      if(row?.smoke_metrics?.technical_failure)throw Error("first_build_smoke_failed");
+      if(!row || row.map_id && row.map_id!==map_id) throw new Error("first_build_selection_changed");
+      if(row.smoke_root_limit!==null){
+        // Finalization normally continues the same run. Recover the gap
+        // between saving a passing trial and clearing its limit after a crash.
+        if(row.smoke_metrics?.technical_failure===false){
+          await ceiling(database,workspace_id,"mass_labeling_jev");
+          await continueTrial({...access,run_id});
+        }
+        return "materializing";
+      }
+      if(!row.map_id)return "materializing";
       const quote=await estimateSignalListeningV1(access);
       const limit=await ceiling(database,workspace_id,"listening_jev",quote.estimated_micro_usd);
       return requestSignalListeningV1({...request,expected_map_id:map_id,

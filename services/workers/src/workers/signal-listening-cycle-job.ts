@@ -391,6 +391,8 @@ export async function checkListeningDefinitionsV1(args: { database: Database; cy
     }
     const run = await settleSignalListeningDefinitionPassV1(database, cycle, round, number, run_id);
     if (run.status === "queued" || run.status === "running") return "waiting";
+    if(run.status==="failed" && run.error_code && /^jev_(http_40[123]|configuration_invalid)$/u.test(run.error_code))
+      throw Error(run.error_code);
     // The pass was charged just now: the step ends here, so whatever is spent next is checked against what is really left.
     // A pass that stopped short is read as far as it got: a sample it answered only in part decides nothing.
     return run.charged_now ? "again" : "ready";
@@ -492,6 +494,8 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
     const run = await settleSignalListeningRoundRunV1(database, cycle, round);
     if (run.status === "completed") return "continue";
     if (run.status === "queued" || run.status === "running") return "waiting";
+    if(run.status==="failed" && run.error_code && /^jev_(http_40[123]|configuration_invalid)$/u.test(run.error_code))
+      throw Error(run.error_code);
     await finishSignalListeningCycleV1(database, cycle, { status: "failed", error_code: `listening_round_run_${run.status}` });
     return "done";
   }

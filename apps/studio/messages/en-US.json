@@ -64,6 +64,17 @@
   },
   "AccountFeatures": {
     "automatic": {
+      "title": "Automatic processing",
+      "mass_labeling_jev": "Classify",
+      "listening_jev": "Listen",
+      "configured": "Limit configured",
+      "missing": "Set the limit in Usage",
+      "unavailable": "No active policy",
+      "limits": "Limits per run",
+      "help": "Set a positive amount in USD within the daily allowance. Changing a limit does not start a run.",
+      "amount": "{step} limit in USD",
+      "save": "Save limit",
+      "refused": "Check the active policy, running jobs and limit. Refresh before trying again.",
       "description": "Processes new mentions by itself: classifies them on its map and updates its topics.",
       "switch": "Process new mentions of {brand} by itself"
     },
@@ -3310,7 +3321,8 @@
     "monitoringJourney": {"label": "Monitoring journey", "title": "Your brand monitoring", "body": "Manage context and topics; review received data and its preparation.", "steps": {"brand-os": "Brand context", "topics": "Topics and interests", "data": "Import mentions", "signal": "Signal"}},
     "topics": {
       "clock": {
-        "pause": {"policy": "{stage} paused. Check automatic processing permissions before continuing.", "quote": "{stage} paused. Check the latest inputs and try again.", "ceiling": "{stage} reached its limit. Review this step to continue.", "expired": "{stage} stopped reporting progress. Check the step before continuing.", "failed": "{stage} failed. Resume it from its own controls.", "resume": "Resume processing", "error": " Open the interrupted step to check its status."},
+        "map_review": "Map review",
+        "pause": {"changed": "The inputs for {stage} changed. Open this step and check the new version before starting it.", "clock_missing": "Progress is missing for {stage}. Contact the technical team.", "attempts_exhausted": "{stage} did not respond after six attempts. Check the service before resuming.", "provider_balance": "{stage}. The provider declined the request due to insufficient funds. Ask an administrator to top up the account.", "provider_access": "{stage}. The provider denied access. Ask an administrator to check the key.", "policy": "{stage} paused. Check automatic processing permissions before continuing.", "quote": "{stage} paused. Check the latest inputs and try again.", "ceiling": "{stage} reached its limit. Review this step to continue.", "expired": "{stage} stopped reporting progress. Check the step before continuing.", "failed": "{stage} failed. Resume it from its own controls.", "resume": "Resume processing", "error": " Open the interrupted step to check its status."},
         "tabs": {"overview": "Progress", "prepare": "Prepare", "map": "Map", "classify": "Classify", "listen": "Listen", "configure": "Settings", "details": "Details"}, "next": "Next · {stage}", "interrupted": "{stage} stopped. Check this step before continuing.", "review": "Review {stage}",
         "title": "Processing times",
         "ready": "Ready for review around {time}",
@@ -5494,8 +5506,8 @@
       "running": "Updating: {done} mentions answered.",
       "completed": "Last update: {done} mentions answered.",
       "stopped": {
-        "provider_balance": "Provider unavailable. Progress saved. Try again later. ({done})",
-        "provider_access": "The last update stopped because the provider refused access, with {done} mentions answered. What was answered is kept. tell the technical team before retrying.",
+        "provider_balance": "The provider declined the request due to insufficient funds. Ask an administrator to top up the account. Mentions answered {done}.",
+        "provider_access": "The provider denied access. Ask an administrator to check the key. Mentions answered {done}.",
         "provider_error": "The last update failed because the provider did not attend the request, with {done} mentions answered. What was answered is kept. retry in a few minutes.",
         "database": "The last update failed because the system lost its connection to the database, with {done} mentions answered. What was answered is kept. you can retry.",
         "statement_timeout": "The last update failed because a database query ran out of time, with {done} mentions answered. What was answered is kept. retry and, if it happens again, tell the technical team.",
@@ -5528,8 +5540,8 @@
         "canceled": "The last review was set aside; the previous map stands."
       },
       "stopped": {
-        "provider_balance": "Provider unavailable. Progress saved. Try again later. ({rounds})",
-        "provider_access": "The last review stopped in round {rounds} because the provider refused access. The previous map still stands. tell the technical team before retrying.",
+        "provider_balance": "The provider declined the request due to insufficient funds. Ask an administrator to top up the account. Round {rounds}.",
+        "provider_access": "The provider denied access. Ask an administrator to check the key. Round {rounds}.",
         "provider_error": "The last review failed in round {rounds} because the provider did not attend the request. The previous map still stands. retry in a few minutes.",
         "database": "The last review failed in round {rounds} because the system lost its connection to the database. The previous map still stands. you can retry.",
         "statement_timeout": "The last review failed in round {rounds} because a database query ran out of time. The previous map still stands. retry and, if it happens again, tell the technical team.",

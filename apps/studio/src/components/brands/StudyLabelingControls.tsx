@@ -2,6 +2,7 @@
 import { UiSheet, UiSection, UiStack } from "../ui/UiSheet";
 import { UiButton, UiLinkButton } from "../ui/UiButton";
 
+import {providerBlock} from "@/lib/data-os/signal-listening-stop-reason";
 import { useTranslations } from "next-intl";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
 
@@ -17,7 +18,7 @@ type Status = {
     pending: number | null; pending_characters: number | null; estimate_available: boolean } | null;
   /** A load somebody asked to add and a worker has not finished adding: waiting, being added, or failed with the code of what refused it. */
   load_request?: { status: "queued" | "running" | "failed"; error_code: string | null; requested_at: string; started_at: string | null } | null;
-  run: { id: string; status: string; smoke_root_limit: number | null; smoke_metrics: { technical_failure: boolean } | null;
+  run: { id: string; status: string; error_code?:string|null; smoke_root_limit: number | null; smoke_metrics: { technical_failure: boolean } | null;
     counts: Record<string, number>;
     paused: boolean; paused_by: "ceiling" | "daily" | null } | null;
   estimate_available: boolean;
@@ -65,7 +66,9 @@ export function StudyLabelingControls({
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/labeling`;
   const resource = useMfpResource<Status>(endpoint, "mass-labeling-product-status-v2", onAccessDenied, true, refreshSignal);
   const mutation = useMfpMutation(endpoint, onAccessDenied);
+  const clock=useTranslations("AdminWorkspace.topics.clock");
   const data = resource.data?.workspace_id === workspaceId ? resource.data : null;
+  const stop=providerBlock(data?.run?.error_code);
   const active = ["queued", "running"].includes(data?.run?.status ?? "");
   const smokeReady = data?.run?.status === "completed" && data.run.smoke_root_limit !== null;
   const ready = data?.run?.status === "completed" && data.run.smoke_root_limit === null;
@@ -168,7 +171,9 @@ export function StudyLabelingControls({
                     <UiLinkButton href={signalHref}>{t("openSignal")}</UiLinkButton>
                   </p>
                 ) : null}
-                {data.run?.status === "failed" ? (
+                {data.run?.status === "failed" && stop ? (
+                  <p role="alert">{clock(`pause.${stop}`,{stage:clock("classification")})}</p>
+                ) : data.run?.status === "failed" ? (
                   <>
                     {data.run.paused ? (
                       <p role="status">{t(data.run.paused_by === "daily" ? "pausedDaily" : "paused")}</p>

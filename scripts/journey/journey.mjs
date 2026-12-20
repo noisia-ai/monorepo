@@ -37,7 +37,7 @@ export async function journey(db, browser, origin, width, dir, output) {
   const log = (message) => console.log(pair, message);
   const actors = [];
   try {
-    await actor(db, run, "team");
+    const adminId=await actor(db, run, "team");
     for (const role of ["team", "admin", "reader"])
       actors.push(await session(browser, origin, width, role, run, join(output, pair)));
     const [team, ...clients] = actors;
@@ -123,9 +123,42 @@ export async function journey(db, browser, origin, width, dir, output) {
     for (const who of actors) await who.verify();
     log("7 study and withdrawal");
     for(const client of clients)await client.visit("/settings/noisia/usage","404","08-denied");
+    // An isolated synthetic organization with no workspace can never dispatch a job.
+    const name="Automatic "+run;
+    const org=(await db.query(`INSERT INTO organizations(slug,legal_name,display_name,status)
+      VALUES($1,$2,$2,'active') RETURNING id`,["auto-"+run,name])).rows[0].id;
+    const policy=(await db.query(`INSERT INTO signal_processing_policy_versions(organization_id,version,
+      valid_from,valid_until,budget_timezone,daily_cap_micro_usd,created_by_user_id)
+      VALUES($1,1,now(),now()+interval '1 day','UTC',1000000,$2) RETURNING id`,[org,adminId])).rows[0].id;
+    await db.query(`INSERT INTO signal_processing_policy_actions(policy_version_id,action,kind,provider,model,
+      configuration,configuration_digest,max_execution_micro_usd,automatic_allowed)
+      VALUES($1,'mass_labeling_jev','provider','typesafe','jev-1.13.0','{}',signal_semantic_context_digest_json_v2('{}'::jsonb),90000,false)`,[policy]);
+    await db.query("UPDATE signal_processing_policy_versions SET status='active' WHERE id=$1",[policy]);
     await team.visit("/settings/noisia/usage","Usage","08-consumption");
     assert.match(await team.main.innerText(),/\$[0-9]/u);
     assert.equal(await team.main.getByText("Estimate",{exact:true}).count(),0);
+    const group=team.main.locator("details").filter({has:team.page.getByText(name,{exact:true})});
+    await team.press(group.locator("summary"));
+    const amount=group.getByLabel("Listen limit in USD",{exact:true});
+    await amount.fill("0.08");
+    await team.press(group.getByRole("button",{name:"Save limit",exact:true}).first());
+    await team.main.getByText("Saved",{exact:true}).first().waitFor();
+    await team.snap("08-limit");
+    await team.visit("/settings/noisia","Noisia settings","08-settings");
+    await team.press(group.locator("summary"));
+    assert.equal(await group.getByText("Limit configured",{exact:true}).count(),2);
+    for(const step of ["Classify","Listen"]){
+      const control=group.getByRole("switch",{name:step,exact:true});
+      assert.equal(await control.isChecked(),false);
+      await team.press(control.locator(".."));
+      await group.locator('input[aria-label="'+step+'"]:checked').waitFor({state:"attached"});
+    }
+    assert.equal((await db.query(`SELECT FROM signal_processing_policy_versions v
+      JOIN signal_processing_policy_actions a ON a.policy_version_id=v.id WHERE v.organization_id=$1
+      AND v.status='active' AND a.automatic_allowed AND a.max_execution_micro_usd=
+      CASE a.action WHEN 'listening_jev' THEN 80000 WHEN 'mass_labeling_jev' THEN 90000 END`,[org])).rowCount,2);
+    await team.snap("08-automatic");
+    await team.verify();
     const measured=await db.query(`SELECT feature,profile,profile_version,actual_cents,estimated_cents,organization_id
       FROM noisia_usage_events WHERE brand_id=$1`,[scope.brand]);
     assert.ok(measured.rows.some(row=>row.profile==="alta" && row.organization_id===scope.organization && row.estimated_cents===null));
@@ -188,17 +221,18 @@ async function processingReview(team,width,log){
   // Keep the real route check above. Rehearse wide counts and a full timeline
   // separately; this is a layout fixture, not a synthetic processing request.
   const timing="**/topics/timings";
-  let paused=true;
+  let paused=true,blocked=false;
   const scaled=async route=>{
     if(route.request().method()==="POST"){
       assert.equal(route.request().headers()["x-noisia-action"],"resume");
       paused=false;
       return route.fulfill({json:{resumed:true}});
     }
-    return route.fulfill({json:{pause:paused?{stage:"preparation",code:"policy"}:null,steps:["import","preparation","vectors","map","classification","listening","study"].map((stage,i)=>({
+    return route.fulfill({json:{pause:blocked?{stage:"classification",code:"changed"}:paused?{stage:"preparation",code:"policy"}:null,
+    steps:["import","preparation","vectors","map","classification","listening","study"].map((stage,i)=>({
     stage,items:i===0?110696:89081,total:i===0?110696:89081,rate:12500,remaining:null,
     status:i===6?"stopped":"completed",cause:null,
-  }))}});
+  })).concat(blocked?[{stage:"map_review",status:"stopped",items:0,total:null,provider_stop:"provider_balance"}]:[])}});
   };
   await page.route(timing,scaled);
   try {
@@ -219,6 +253,11 @@ async function processingReview(team,width,log){
     await page.locator("#processing-details").waitFor();
     assert.equal(await tabs.getByRole("tab",{name:"Details",exact:true}).getAttribute("aria-selected"),"true");
     await check("details");
+    blocked=true;
     await press(tabs.getByRole("tab",{name:"Progress",exact:true}));
+    await main.getByText(/insufficient funds/).first().waitFor();
+    await main.getByText(/inputs for .* changed/).first().waitFor();
+    assert.equal(await resume.count(),0);
+    await check("map-review");
   } finally { await page.unroute(timing,scaled); }
 }

@@ -64,6 +64,17 @@
   },
   "AccountFeatures": {
     "automatic": {
+      "title": "Procesamiento automático",
+      "mass_labeling_jev": "Clasificar",
+      "listening_jev": "Escuchar",
+      "configured": "Tope configurado",
+      "missing": "Configura el tope en Consumo",
+      "unavailable": "Sin política activa",
+      "limits": "Topes por corrida",
+      "help": "Indica un monto positivo en USD dentro del límite diario. Cambiar un tope no inicia una corrida.",
+      "amount": "Tope de {step} en USD",
+      "save": "Guardar tope",
+      "refused": "Revisa la política activa, los trabajos en curso y el tope. Actualiza antes de volver a intentar.",
       "description": "Procesa solas las menciones nuevas: las clasifica en su mapa y actualiza sus tópicos.",
       "switch": "Procesar solas las menciones nuevas de {brand}"
     },
@@ -3310,7 +3321,8 @@
     "monitoringJourney": {"label": "Recorrido de monitorización", "title": "Monitorización de tu marca", "body": "Gestiona el contexto y los tópicos; revisa los datos recibidos y su preparación.", "steps": {"brand-os": "Contexto de marca", "topics": "Tópicos e intereses", "data": "Importar menciones", "signal": "Signal"}},
     "topics": {
       "clock": {
-        "pause": {"policy": "{stage} en pausa. Revisa los permisos del procesamiento automático antes de continuar.", "quote": "{stage} en pausa. Revisa los datos actuales y vuelve a intentarlo.", "ceiling": "{stage} llegó a su límite. Revisa este paso para continuar.", "expired": "{stage} dejó de informar avances. Revisa este paso antes de continuar.", "failed": "{stage} falló. Reanuda desde los controles de ese paso.", "resume": "Reanudar procesamiento", "error": " Abre el paso interrumpido para comprobar su estado."},
+        "map_review": "Revisión del mapa",
+        "pause": {"changed": "Cambiaron los datos de {stage}. Abre el paso y revisa la nueva versión antes de iniciarlo.", "clock_missing": "Falta el registro de avance de {stage}. Avisa al equipo técnico.", "attempts_exhausted": "Tras seis intentos, {stage} sigue sin responder. Revisa el servicio antes de reanudar.", "provider_balance": "{stage}. El proveedor rechazó la solicitud por falta de saldo. Avisa al administrador para recargar.", "provider_access": "{stage}. El proveedor rechazó el acceso. Pide al administrador que revise la llave.", "policy": "{stage} en pausa. Revisa los permisos del procesamiento automático antes de continuar.", "quote": "{stage} en pausa. Revisa los datos actuales y vuelve a intentarlo.", "ceiling": "{stage} llegó a su límite. Revisa este paso para continuar.", "expired": "{stage} dejó de informar avances. Revisa este paso antes de continuar.", "failed": "{stage} falló. Reanuda desde los controles de ese paso.", "resume": "Reanudar procesamiento", "error": " Abre el paso interrumpido para comprobar su estado."},
         "tabs": {"overview": "Avance", "prepare": "Preparar", "map": "Mapa", "classify": "Clasificar", "listen": "Escucha", "configure": "Configuración", "details": "Detalles"}, "next": "Sigue · {stage}", "interrupted": "Se detuvo {stage}. Revisa esta etapa antes de continuar.", "review": "Revisar {stage}",
         "title": "Tiempos de procesamiento",
         "ready": "Listo para revisar cerca de las {time}",
@@ -5494,8 +5506,8 @@
       "running": "Actualizando: {done} menciones respondidas.",
       "completed": "Última actualización: {done} menciones respondidas.",
       "stopped": {
-        "provider_balance": "Proveedor no disponible. Guardamos el avance. Vuelve a intentar más tarde. ({done})",
-        "provider_access": "La última actualización se detuvo porque el proveedor rechazó el acceso, con {done} menciones respondidas. Lo respondido se conserva. avisa al equipo técnico antes de reintentar.",
+        "provider_balance": "El proveedor rechazó la solicitud por falta de saldo. Avisa al administrador para recargar. Menciones respondidas {done}.",
+        "provider_access": "El proveedor rechazó el acceso. Pide al administrador que revise la llave. Menciones respondidas {done}.",
         "provider_error": "La última actualización falló porque el proveedor no atendió el pedido, con {done} menciones respondidas. Lo respondido se conserva. reintenta en unos minutos.",
         "database": "La última actualización falló porque el sistema se quedó sin conexión a la base, con {done} menciones respondidas. Lo respondido se conserva. puedes reintentar.",
         "statement_timeout": "La última actualización falló porque una consulta a la base se quedó sin tiempo, con {done} menciones respondidas. Lo respondido se conserva. reintenta y, si vuelve a pasar, avisa al equipo técnico.",
@@ -5528,8 +5540,8 @@
         "canceled": "La última revisión se dejó a un lado; vale el mapa anterior."
       },
       "stopped": {
-        "provider_balance": "Proveedor no disponible. Guardamos el avance. Vuelve a intentar más tarde. ({rounds})",
-        "provider_access": "La última revisión se detuvo en la ronda {rounds} porque el proveedor rechazó el acceso. El mapa anterior sigue vigente. avisa al equipo técnico antes de reintentar.",
+        "provider_balance": "El proveedor rechazó la solicitud por falta de saldo. Avisa al administrador para recargar. Ronda {rounds}.",
+        "provider_access": "El proveedor rechazó el acceso. Pide al administrador que revise la llave. Ronda {rounds}.",
         "provider_error": "La última revisión falló en la ronda {rounds} porque el proveedor no atendió el pedido. El mapa anterior sigue vigente. reintenta en unos minutos.",
         "database": "La última revisión falló en la ronda {rounds} porque el sistema se quedó sin conexión a la base. El mapa anterior sigue vigente. puedes reintentar.",
         "statement_timeout": "La última revisión falló en la ronda {rounds} porque una consulta a la base se quedó sin tiempo. El mapa anterior sigue vigente. reintenta y, si vuelve a pasar, avisa al equipo técnico.",

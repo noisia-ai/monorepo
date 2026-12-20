@@ -12,7 +12,7 @@ import { useEffect, useMemo, useState, useRef } from "react";
 import { useTranslations } from "next-intl";
 import type { SignalListeningStateV1 } from "@noisia/db";
 import { listeningKeyFromLabelV1, listeningQuestionInputSchemaV1, type ListeningQuestionInputV1 } from "@/lib/data-os/signal-listening-api";
-import { listeningRunButtonKeyV1, listeningRunStatusKeyV1 } from "@/lib/data-os/signal-listening-stop-reason";
+import { providerBlock, listeningRunButtonKeyV1, listeningRunStatusKeyV1 } from "@/lib/data-os/signal-listening-stop-reason";
 import { createOnDemandReadsV1 } from "@/lib/data-os/on-demand-reads";
 import { readMfpResource } from "@/lib/data-os/mfp-resource-read";
 import { useMfpMutation, useMfpResource, useOnDemandRead } from "./useMfpResource";
@@ -275,7 +275,7 @@ export function ListeningQuestions({
               <p>{t("topicsWithoutWording", { count: estimate.topics_without_wording })}</p>
             ) : null}
             {state.unsaved_settings ? <p>{t("settingsChanged")}</p> : null}
-            {state.can_run && state.population && estimate ? (
+            {state.can_run && !providerBlock(state.run?.error_code) && state.population && estimate ? (
               <UiChipRow>
                 <UiButton
                   variant="primary"
@@ -287,7 +287,7 @@ export function ListeningQuestions({
                 </UiButton>
               </UiChipRow>
             ) : null}
-            {state.can_run && state.population && estimate && pending > 0 && !active ? (
+            {state.can_run && !providerBlock(state.run?.error_code) && state.population && estimate && pending > 0 && !active ? (
               <p>{t("ceiling")}</p>
             ) : null}
             {estimate && pending === 0 && state.population ? (
