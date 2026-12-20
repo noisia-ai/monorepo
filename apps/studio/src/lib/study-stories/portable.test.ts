@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
 
-for (const file of ["schema.ts"]) {
+for (const file of ["schema.ts", "feed.ts"]) {
   test(file + " only depends on portable modules", () => {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
     const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
