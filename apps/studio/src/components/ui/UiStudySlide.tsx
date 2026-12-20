@@ -4,7 +4,7 @@ import { UiEmpty } from "./UiEmpty";
 import { layouts } from "../../lib/study-spec/page";
 import { components, type Area } from "../../lib/study-spec/components";
 import type { ResolvedSlide } from "../../lib/study-spec/resolved";
-import { safeAsset, type StudyRender } from "../../lib/study-page/blocks";
+import { brandMarks, safeAsset, type StudyRender } from "../../lib/study-page/blocks";
 import { UiStudyBlocks } from "./UiStudyBlocks";
 
 function EmptyStudyContent() {
@@ -32,8 +32,7 @@ export function UiStudySlide({slide,index,total,...render}: Props) {
   const background = safeAsset(slide.background, !!poster);
   const art = safeAsset(slide.image ?? (hero && Object.values(hero.assets)[0]), !!poster);
   const cards = blocks.filter(b => b.component === "brand_cards");
-  const logos = cards.every(b => Object.values(b.assets).filter(s => safeAsset(s, !!poster)).length ===
-    (Object.values(b.tables)[0]?.rows.length ?? Object.keys(b.text).filter(k => k.startsWith("brand")).length));
+  const logos = cards.every(b => brandMarks(b, !!poster).every(item => item.mark));
   const rows = layout === "rows";
   const ratios = layout === "main_side" ? [2,1] : areas.map(() => 1);
   const width = read ? (render.width ?? 390) - 40 : 1700;

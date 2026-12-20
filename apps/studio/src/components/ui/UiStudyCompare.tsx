@@ -1,5 +1,5 @@
 import { useLocale, useTranslations } from "next-intl";
-import { blockChart, records, safeAsset, tableRows, type BlockProps } from "../../lib/study-page/blocks";
+import { blockChart, brandMarks, tableRows, type BlockProps } from "../../lib/study-page/blocks";
 import { validateResolvedChart } from "../../lib/study-page/gates-chart";
 import { UiStudyChart } from "./UiStudyChart";
 import { UiEmpty } from "./UiEmpty";
@@ -21,26 +21,24 @@ export function UiStudyCompare(props: BlockProps) {
     </div>;
   }
   const data = Object.values(block.tables)[0];
-  const brands = records(block);
+  const brands = brandMarks(block, !!poster);
   const rows = data ? tableRows(data) : [];
-  const references = Object.values(block.quotes);
-  const marks = Object.values(block.assets).map(asset => safeAsset(asset, !!poster));
-  const count = Math.max(brands.length, rows.length);
+  const count = brands.length;
   if (!count) return <UiEmpty>{t("empty")}</UiEmpty>;
-  const show = logos !== false && marks.length === count && marks.every(Boolean);
+  const show = logos !== false && brands.every(b => b.mark);
   return <div data-brand-grid="" style={{ display:"grid", gridTemplateColumns: mode === "read" ? "1fr" : `repeat(${count}, minmax(0,1fr))`, gap:"var(--ui-space-4)" }}>
-    {Array.from({length:count}, (_,i) => {
-      const name = brands[i]?.brand ?? rows[i]?.[0] ?? "";
+    {brands.map(({fields,mark,quotes},i) => {
+      const name = fields?.brand ?? rows[i]?.[0] ?? "";
       return <UiSheet key={i}><UiSection><UiStack>
         <div data-brand-mark={show ? "logo" : "name"}>{show ?
-          <img height={52} style={{maxWidth:"100%",objectFit:"contain"}} alt={name} src={marks[i]} referrerPolicy="no-referrer"/> :
+          <img height={52} style={{maxWidth:"100%",objectFit:"contain"}} alt={name} src={mark} referrerPolicy="no-referrer"/> :
           <strong style={{fontSize:24}}>{name}</strong>}</div>
         {rows[i]?.slice(1).map((value,j) => <div key={j}>
           <span className="ui-secondary">{data?.columns[j+1]?.label}</span>
           <div className="tw:tabular-nums" style={{fontSize:28}}>{value}</div>
         </div>)}
-        {brands[i]?.cause && <p>{brands[i].cause}</p>}
-        {references[i]?.map((q,j) => <UiQuote key={j} platform={q.network} date={q.date} source={t("source")}
+        {fields?.cause && <p>{fields.cause}</p>}
+        {quotes?.map((q,j) => <UiQuote key={j} platform={q.network} date={q.date} source={t("source")}
           href={!poster ? q.url : undefined}>{q.text}</UiQuote>)}
       </UiStack></UiSection></UiSheet>;
     })}

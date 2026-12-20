@@ -31,11 +31,38 @@ export function safeAsset(src?: string, sealed = false) {
 export function records(block: ResolvedBlock) {
   const groups = new Map<string, Record<string, string>>();
   for (const [name, value] of Object.entries({...block.text, ...block.values})) {
-    const id = name.match(/_(\d+)$/)?.[1] ?? "0";
+    const id = name.match(/_(\d+)$/)?.[1];
+    if (!id) continue;
     if (!groups.has(id)) groups.set(id, {});
     groups.get(id)![name.replace(/_\d+$/, "")] = typeof value === "string" ? value : value.text;
   }
-  return [...groups.entries()].sort(([a],[b]) => Number(a) - Number(b)).map(([,record]) => record);
+  return [...groups.entries()].sort(([a],[b]) => Number(a) - Number(b)).map(([suffix,fields]) => ({suffix,fields}));
+}
+
+// Evidence shares the suffix of the finding it supports. Unnumbered voices
+// belong only to a standalone evidence block, never to the first finding.
+export function evidenceBySuffix(block: ResolvedBlock) {
+  type Entry = { photos:string[]; quotes:ResolvedBlock["quotes"][string] };
+  const groups = new Map<string,Entry>();
+  function entry(key:string) {
+    const suffix = key.match(/_(\d+)$/)?.[1] ?? "";
+    if (!groups.has(suffix)) groups.set(suffix,{photos:[],quotes:[]});
+    return groups.get(suffix)!;
+  }
+  for (const [key,src] of Object.entries(block.assets)) entry(key).photos.push(src);
+  for (const [key,quotes] of Object.entries(block.quotes)) entry(key).quotes.push(...quotes);
+  return groups;
+}
+
+export function brandMarks(block:ResolvedBlock,sealed:boolean) {
+  const brands = records(block);
+  const evidence = evidenceBySuffix(block);
+  const count = Math.max(brands.length,Object.values(block.tables)[0]?.rows.length ?? 0);
+  return Array.from({length:count},(_,i) => {
+    const suffix = brands[i]?.suffix ?? String(i+1);
+    const entry = evidence.get(suffix);
+    return {fields:brands[i]?.fields,mark:safeAsset(entry?.photos[0],sealed),quotes:entry?.quotes};
+  });
 }
 export const tableRows = (table: ResolvedTable) =>
   table.rows.map(row => table.columns.map(col => label(row[col.name])));
