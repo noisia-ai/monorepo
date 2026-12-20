@@ -138,6 +138,9 @@ test("short replies return to Mentions before the next classification, with the 
       const where={sql:"m.workspace_id=$1::uuid",params:[f.workspace_id]};
       const first=await registryPageKeys(scoped,where,1,0);
       assert.equal(first.total,4);
+      const byId=[blank!,other!].sort().reverse();
+      assert.deepEqual((await registryPageKeys(scoped,where,1,1)).ids,[ordinary,byId[0]]);
+      assert.deepEqual((await registryPageKeys(scoped,where,1,2)).ids,byId);
       const occurred_at=first.instants!.get(short!)!;
       assert.match(occurred_at,/000005Z$/);
       await scoped.query("DELETE FROM pg_temp.mentions WHERE id=$1",[short]);

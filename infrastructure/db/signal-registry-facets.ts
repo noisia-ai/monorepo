@@ -216,17 +216,27 @@ export async function registryPageKeys(
   const params = [...predicate.params,limit + 1,after ? 0 : offset];
   // For legacy millisecond cursors only, recover the original microseconds
   // under the same workspace and snapshot, even when many timestamps tie.
-  let boundary = "";
+  let dated = "";
+  let undated = "";
   if (after) {
     params.push(after.occurred_at, after.subject_id);
-    boundary = ` AND ((m.published_at,m.id)<(coalesce((SELECT p.published_at FROM mentions p
+    dated = ` AND (m.published_at,m.id)<(coalesce((SELECT p.published_at FROM mentions p
       WHERE p.workspace_id=$1 AND p.id=$${n+4}::uuid AND $${n+3}::timestamptz=date_trunc('milliseconds',$${n+3}::timestamptz) AND date_trunc('milliseconds',p.published_at)=$${n+3}::timestamptz),
-      $${n+3}::timestamptz),$${n+4}::uuid)
-      OR (m.published_at IS NULL AND ($${n+3}::timestamptz IS NOT NULL OR m.id<$${n+4}::uuid)))`;
+      $${n+3}::timestamptz),$${n+4}::uuid)`;
+    undated = ` AND ($${n+3}::timestamptz IS NOT NULL OR m.id<$${n+4}::uuid)`;
   }
+  // 0369 orders DESC NULLS FIRST. Read each range in index order so
+  // NULLS LAST only sorts the two bounded prefixes, never the whole corpus.
+  const prefix = `LIMIT ($${n+1}::int + $${n+2}::int)`;
   const { rows } = await db.query<{ id: string; instant:string|null }>(
-    `SELECT m.id,to_char(m.published_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') instant
-      FROM mentions m WHERE ${eligible}${boundary}
-      ORDER BY m.published_at DESC NULLS LAST, m.id DESC LIMIT $${n+1}::int OFFSET $${n+2}::int`, params);
+    `SELECT id,to_char(published_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') instant
+      FROM (
+        (SELECT m.id,m.published_at FROM mentions m WHERE ${eligible} AND m.published_at IS NOT NULL${dated}
+          ORDER BY m.published_at DESC,m.id DESC ${prefix})
+        UNION ALL
+        (SELECT m.id,m.published_at FROM mentions m WHERE ${eligible} AND m.published_at IS NULL${undated}
+          ORDER BY m.published_at DESC,m.id DESC ${prefix})
+      ) page
+      ORDER BY published_at DESC NULLS LAST,id DESC LIMIT $${n+1}::int OFFSET $${n+2}::int`, params);
   return { ids: rows.map(row => row.id), total, instants:new Map(rows.map(row=>[row.id,row.instant])) };
 }
