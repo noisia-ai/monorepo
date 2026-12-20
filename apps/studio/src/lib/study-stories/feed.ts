@@ -30,10 +30,12 @@ export function advance(position: Position, durations: readonly number[], delta:
 }
 
 const controls = "button, a, input, textarea, select, [contenteditable], [role=button], [data-interactive]";
+export type StoryNavigation = "step" | "restart" | "index";
+type Navigation = StoryNavigation | "restore";
 type Options = {
   durations: readonly (readonly number[])[];
   initialStory: number;
-  onActiveChange?: (index: number) => void;
+  onActiveChange?: (index: number, source: StoryNavigation) => void;
   onProgress?: (value: number) => void;
   sheet: boolean;
   holdMs: number;
@@ -46,7 +48,7 @@ export function useStoryFeed({ durations, initialStory, onActiveChange, onProgre
   const scroller = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(() => storyIndex(initialStory, 1, count));
   const current = useRef(active);
-  const [scene, setScene] = useState(0);
+  const [completed, setCompleted] = useState(0);
   const position = useRef(start);
   const [hidden, setHidden] = useState(false);
   const [manual, setManual] = useState(false);
@@ -54,6 +56,7 @@ export function useStoryFeed({ durations, initialStory, onActiveChange, onProgre
   const [reduced, setReduced] = useState(true);
   const paused = hidden || manual || held || sheet || reduced;
   const timings = durations[active]!;
+  const scene = Math.min(completed, timings.length - 1);
   const callback = useRef(onActiveChange);
   useLayoutEffect(() => { callback.current = onActiveChange; }, [onActiveChange]);
 
@@ -77,23 +80,23 @@ export function useStoryFeed({ durations, initialStory, onActiveChange, onProgre
     };
   }, [preview]);
 
-  const select = useCallback((index: number, silent = false) => {
+  const select = useCallback((index: number, source: Navigation = "step") => {
     if (index === current.current) return;
     current.current = index;
     setActive(index);
     position.current = start;
-    setScene(0);
+    setCompleted(0);
     setManual(false);
     setHeld(false);
-    if (!silent) callback.current?.(index);
+    if (source !== "restore") callback.current?.(index, source);
   }, []);
 
   // History and index jumps must not add intervening stories to the back stack.
-  const go = useCallback((index: number, mode: "step" | "jump" | "restore" = "jump") => {
+  const go = useCallback((index: number, mode: Navigation) => {
     const node = scroller.current;
     if (!node) return;
     const target = storyIndex(index, 1, count);
-    if (mode !== "step" || reduced) select(target, mode === "restore");
+    if (mode !== "step" || reduced) select(target, mode);
     node.scrollTo({ top: node.clientHeight * target, behavior: mode === "step" && !reduced ? "smooth" : "auto" });
   }, [count, reduced, select]);
 
@@ -126,7 +129,7 @@ export function useStoryFeed({ durations, initialStory, onActiveChange, onProgre
     if (next === timings.length) { go(current.current + 1, "step"); return; }
     if (next < 0 || next >= timings.length) return;
     position.current = { scene: next, progress: 0 };
-    setScene(next);
+    setCompleted(next);
   }, [go, timings]);
 
   useEffect(() => {
@@ -156,9 +159,10 @@ export function useStoryFeed({ durations, initialStory, onActiveChange, onProgre
       last = now;
       const next = advance(position.current, timings, delta, document.hidden);
       position.current = next;
-      if (next.scene !== scene) { setScene(next.scene); return; }
+      if (next.scene !== scene) { setCompleted(next.scene); return; }
       onProgress?.(next.progress);
       if (next.progress < 1) frame = requestAnimationFrame(tick);
+      else setCompleted(timings.length);
     }
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
@@ -196,6 +200,6 @@ export function useStoryFeed({ durations, initialStory, onActiveChange, onProgre
     onPointerCancel: cancel,
     onLostPointerCapture: cancel,
   };
-  return { active, window: storyWindow(active, count), scene, get progress() { return position.current.progress; }, paused, reduced, scroller, gestures,
+  return { active, window: storyWindow(active, count), scene, completed, get progress() { return position.current.progress; }, paused, reduced, scroller, gestures,
     go, moveScene, toggle: () => setManual(value => !value) };
 }

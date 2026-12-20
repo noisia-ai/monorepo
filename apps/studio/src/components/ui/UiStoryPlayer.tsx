@@ -4,7 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { ArrowLeft, BookOpen, List, Play } from "@phosphor-icons/react/ssr";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
-import { useStoryFeed } from "../../lib/study-stories/feed";
+import { useStoryFeed, type StoryNavigation } from "../../lib/study-stories/feed";
 import { UiStoryChart } from "./UiStoryChart";
 import type { ResolvedTheme } from "../../lib/study-spec/theme";
 import type { ResolvedQuote, ResolvedScene, ResolvedStories } from "../../lib/study-spec/resolved";
@@ -151,8 +151,11 @@ export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHr
     }
   }, [onDrill]);
   const durations = useMemo(() => stories.map(story => story.scenes.map(s => parseInt(tokens.scene[s.type]))), [stories]);
-  const onActiveChange = useCallback((i: number) => {
-    if (!preview) window.history.pushState(null, "", storiesHref + "/" + (i + 1) + location.search);
+  const onActiveChange = useCallback((i: number, source: StoryNavigation) => {
+    if (preview) return;
+    const url = storiesHref + "/" + (i + 1) + location.search;
+    if (source === "index") window.history.pushState(null, "", url);
+    else window.history.replaceState(null, "", url);
   }, [storiesHref, preview]);
   const meter = useRef<HTMLDivElement>(null);
   const paint = useCallback((progress: number) => {
@@ -205,7 +208,7 @@ export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHr
     aria-modal={!preview || undefined} aria-label={preview ? undefined : t("index")} className="ui-story-player ui-scope" data-preview={!!preview} data-active={active} data-scene={scene}
     data-paused={paused} data-reduced={reduced}>
     <style>{styles}</style>
-    <div className="ui-story-scroll" role="feed" aria-live="polite" aria-label={t("index")} ref={feed.scroller}
+    <div className="ui-story-scroll" role="feed" aria-label={t("index")} ref={feed.scroller}
       inert={!!sheet || preview} {...(preview ? {} : feed.gestures)}>
       {stories.map((item, index) => {
         const which = index === active ? current : item.scenes[0]!;
@@ -220,7 +223,7 @@ export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHr
     {!preview && <>
       <div className="ui-story-bar" inert={!!sheet}>
         <div className="ui-story-row" role="progressbar" aria-label={story.title} aria-valuemin={0}
-          aria-valuemax={story.scenes.length} aria-valuenow={scene}>
+          aria-valuemax={story.scenes.length} aria-valuenow={feed.completed}>
           {story.scenes.map((_, i) => <div className="ui-story-meter" key={i}>
             <div ref={i === scene ? meter : undefined} style={{ transform: i < scene || (reduced && i === scene) ? "scaleX(1)" : "scaleX(0)" }} />
           </div>)}
@@ -231,7 +234,6 @@ export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHr
         </div>
       </div>
       <div className="ui-story-controls" inert={!!sheet}>
-        <span className="tw:sr-only" aria-hidden="true">{readableScene(current, t("base"))}</span>
         <strong>{story.title}</strong>
         <div className="ui-story-row">
           <span style={{ transform: "rotate(180deg)" }}><UiIconButton icon="arrow-right" label={t("previous")}
@@ -243,13 +245,13 @@ export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHr
         </div>
         {last && <div className="ui-story-row">
           <UiLinkButton variant="primary" href={studyHref}>{t("full")}</UiLinkButton>
-          <UiButton onClick={() => go(0)}>{t("restart")}</UiButton>
+          <UiButton onClick={() => go(0, "restart")}>{t("restart")}</UiButton>
         </div>}
       </div>
       {sheet && <UiPanel title={t(sheet)} onClose={close}>
         {sheet === "index" ? <UiSheet>{stories.map((s, i) =>
           <UiSection key={s.id}><UiButton variant={active === i ? "primary" : "quiet"} block
-            onClick={() => { close(); go(i); }}>{i + 1}. {s.title}{i === active && " · " + t("here")}</UiButton></UiSection>)}</UiSheet>
+            onClick={() => { close(); go(i, "index"); }}>{i + 1}. {s.title}{i === active && " · " + t("here")}</UiButton></UiSection>)}</UiSheet>
           : <Evidence {...{ story, scene: current, base, studyHref, shared, mentions }} />}
       </UiPanel>}
     </>}

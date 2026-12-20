@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { syntheticDocument, syntheticResolvedPage, syntheticResolvedStories } from "../study-spec/fixtures";
+import { syntheticDocument, syntheticRefs, syntheticResolvedPage, syntheticResolvedStories } from "../study-spec/fixtures";
 import { findingSchema } from "../study-spec/gates";
 import { storyGates } from "./gates";
 
+const datasets = Object.fromEntries(Object.values(syntheticRefs).flatMap(item => "ref" in item ? [[item.ref, item] as const] : []));
+
 function example() {
-  const input = structuredClone({ document: syntheticDocument, resolved: syntheticResolvedPage, stories: syntheticResolvedStories, role: "client" as const });
+  const input = structuredClone({ document: syntheticDocument, resolved: syntheticResolvedPage, stories: syntheticResolvedStories, datasets, role: "client" as const });
   for (const group of [input.document.stories!, input.stories]) {
     for (const i of [1, 3]) {
       const story = group.stories[i]!;
@@ -20,7 +22,7 @@ function ids(input: ReturnType<typeof example>) {
 }
 
 test("the contract fixture needs two insights, complete chapters pass", () => {
-  assert.deepEqual(ids({ document: syntheticDocument, resolved: syntheticResolvedPage, stories: syntheticResolvedStories, role: "client" }),
+  assert.deepEqual(ids({ document: syntheticDocument, resolved: syntheticResolvedPage, stories: syntheticResolvedStories, datasets, role: "client" }),
     ["capitulo_completo", "capitulo_completo"]);
   assert.deepEqual(ids(example()), []);
 });
@@ -66,6 +68,18 @@ test("a page chart still has to fit the mobile surface", () => {
   assert.ok(ids(input).includes("cifra_en_pagina"));
 });
 
+test("mobile checks require real formats even when the public column is an integer", () => {
+  const input = example();
+  const source = input.datasets.q_000000000002!;
+  source.rows[0]!.mentions = 20;
+  assert.deepEqual(ids(input), []);
+  source.columns.find(c => c.name === "up")!.format = "pct1";
+  assert.ok(ids(input).includes("limites_moviles"));
+  delete input.datasets[source.ref];
+  assert.ok(ids(input).includes("limites_moviles"));
+  assert.equal(storyGates({ ...input, datasets: undefined }).filter(f => f.id === "limites_moviles").length, 3);
+});
+
 test("a plausible but unrelated base does not certify a value", () => {
   const input = example();
   const stat = input.stories.stories[1]!.scenes[1]!;
@@ -92,6 +106,11 @@ test("quotes trim surrounding whitespace and verify their date", () => {
   source.text = "  " + source.text + " ";
   quote.meta = source.date;
   assert.deepEqual(ids(input), []);
+  const original = input.document.stories!.stories[1]!.scenes[3]!;
+  assert.ok(original.type === "quote");
+  original.meta = "Yesterday";
+  assert.deepEqual(ids(input), ["cita_en_pagina"]);
+  original.meta = source.date;
   quote.meta = "2026-03-31";
   assert.ok(ids(input).includes("cita_en_pagina"));
 });
