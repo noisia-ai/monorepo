@@ -217,7 +217,7 @@ async function questionIds(client: Queryable, workspace_id: string, digests: str
  * cache does not hold will be asked. Nobody types a ceiling: without one, the pass
  * runs under three times what it is estimated to cost. A pass that reaches it stops with
  * what it answered, and the next pass asks only what is left. */
-export async function requestSignalListeningV1(args: Access & { cap_micro_usd?: number; idempotency_key: string }) {
+export async function requestSignalListeningV1(args: Access & { expected_map_id?: string; automatic_policy_id?: string; cap_micro_usd?: number; idempotency_key: string }) {
   if (args.cap_micro_usd !== undefined && !isSignalSpendCeilingV1(args.cap_micro_usd)) fail("listening_cap_invalid", 422);
   if (typeof args.idempotency_key !== "string" || args.idempotency_key.length < 8 || args.idempotency_key.length > 200) fail("listening_request_invalid", 422);
   return transaction(args.database, async client => {
@@ -229,6 +229,18 @@ export async function requestSignalListeningV1(args: Access & { cap_micro_usd?: 
       WHERE run.workspace_id=$1 AND run.kind='listening' AND run.receipt->>'idempotency_key'=$2`, [args.workspace_id, args.idempotency_key])).rows[0];
     if (replay) return { run_id: replay.id, revision: replay.revision, replayed: true };
     const target = await population(client, args.workspace_id);
+    // Admission and policy revocation serialize on the same version row.
+    if(args.expected_map_id || args.automatic_policy_id) {
+      if(!args.expected_map_id || !args.automatic_policy_id || !args.cap_micro_usd ||
+        !(await client.query(`SELECT 1 FROM signal_workspaces w
+          JOIN signal_processing_policy_versions v ON v.organization_id=w.organization_id
+          JOIN signal_processing_policy_actions a ON a.policy_version_id=v.id
+          WHERE w.id=$1 AND v.id=$2 AND v.status='active' AND v.valid_from<=now() AND v.valid_until>now()
+            AND a.action='listening_jev' AND a.automatic_allowed AND a.max_execution_micro_usd>=$3
+          FOR SHARE OF v`,[args.workspace_id,args.automatic_policy_id,args.cap_micro_usd])).rowCount)
+        fail("automatic_action_not_allowed",403);
+    }
+    if(args.expected_map_id && target?.map_id!==args.expected_map_id) fail("listening_population_required");
     if (!target) fail("listening_population_required");
     if ((await client.query("SELECT 1 FROM signal_listening_runs WHERE workspace_id=$1 AND status IN('queued','running') LIMIT 1", [args.workspace_id])).rows.length) {
       fail("listening_run_active");

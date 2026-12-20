@@ -31,13 +31,13 @@ export async function acknowledgePipelineEvent(db:Reader,eventId:string) {
 export async function readPipelineSteps(db:Reader,workspaceId:string) {
   if (!(await db.query("SELECT to_regclass('public.signal_pipeline_stage_timings') IS NOT NULL ready")).rows[0]?.ready) return [];
   return (await db.query(`WITH recent AS (
-    SELECT DISTINCT ON(stage) stage,status,items,total,slow_samples,started_at,finished_at,provider_ms,database_ms,storage_ms,waiting_ms,
+    SELECT DISTINCT ON(stage) stage,to_jsonb(t)->>'provider_stop' AS provider_stop,status,items,total,slow_samples,started_at,finished_at,provider_ms,database_ms,storage_ms,waiting_ms,
       extract(epoch FROM coalesce(finished_at,now())-started_at) seconds
-    FROM public.signal_pipeline_stage_timings WHERE workspace_id=$1 ORDER BY stage,queued_at DESC
+    FROM public.signal_pipeline_stage_timings t WHERE workspace_id=$1 ORDER BY stage,queued_at DESC
   ), measured AS (
     SELECT *,status IN ('running','processing') AND started_at IS NOT NULL AND finished_at IS NULL
       AND stage NOT IN ('extension','study') AND items>0 AND total>items AS measurable FROM recent
-  ) SELECT stage,
+  ) SELECT stage,provider_stop,
     CASE WHEN finished_at IS NULL AND started_at IS NULL THEN 'queued' WHEN finished_at IS NULL THEN 'running'
       WHEN status IN ('completed','ready') THEN 'completed' ELSE 'stopped' END status,
     items::float8 items,total::float8 total,round(items*60/nullif(seconds,0))::float8 rate,
@@ -45,5 +45,5 @@ export async function readPipelineSteps(db:Reader,workspaceId:string) {
     CASE WHEN slow_samples>=3 AND measurable THEN
       CASE greatest(provider_ms,database_ms,storage_ms,waiting_ms)
         WHEN provider_ms THEN 'provider' WHEN database_ms THEN 'database' WHEN storage_ms THEN 'storage' ELSE 'waiting' END END cause
-    FROM measured ORDER BY array_position(ARRAY['import','preparation','vectors','map','extension','classification','listening','study'],stage)`,[workspaceId])).rows;
+    FROM measured ORDER BY array_position(ARRAY['import','preparation','vectors','map','extension','classification','listening','map_review','study'],stage)`,[workspaceId])).rows;
 }

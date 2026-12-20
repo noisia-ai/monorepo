@@ -1,6 +1,6 @@
 import { recoverMassLabelingJevReceiptsV1 } from "./signal-mass-labeling-jev-recovery";
 import { materializeMassLabelingProductMapV2 } from "./signal-mass-labeling-product-map";
-import {assertMassJevConsumerV1} from "../providers/mass-labeling-consumer";
+import { JevAccessDenied,assertMassJevConsumerV1 } from "../providers/mass-labeling-consumer";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -217,12 +217,25 @@ export async function signalMassLabelingJevJobV1(job: {
     process.env.NOISIA_JEV_PROVIDER_ENABLED === "false"
   )
     throw new Error("mass_labeling_provider_disabled");
+  const pool = options.database ?? (await import("../db/client")).pool;
   await assertMassJevConsumerV1({
     api_key: options.provider_preflight?.api_key ?? process.env.TYPESAFE_API_KEY ?? "",
     enabled: process.env.NOISIA_JEV_PROVIDER_ENABLED !== "false",
     fetch_impl: options.provider_preflight?.fetch_impl,
+  }).catch(async error=>{
+    if(error instanceof JevAccessDenied){
+      // Fail only unclaimed work. Never overwrite another worker's lease or
+      // an ambiguous receipt with the result of an access probe.
+      await pool.query(`UPDATE signal_labeling_runs r SET status='failed',error_code=$2,updated_at=now()
+        WHERE r.id=$1 AND r.kind='mass_labeling' AND r.status IN ('queued','running')
+          AND (r.lease_until IS NULL OR r.lease_until<now())
+          AND EXISTS(SELECT FROM signal_labeler_versions WHERE id=r.labeler_version_id AND provider='typesafe')
+          AND NOT EXISTS(SELECT FROM signal_labeling_calls WHERE run_id=r.id AND
+            (status IN ('submitting','submitted','unknown') OR (raw_storage_key IS NOT NULL OR jev_checkpoint IS NOT NULL) AND NOT results_applied))`,
+        [job.data.run_id,error.reason]);
+    }
+    throw error;
   });
-  const pool = options.database ?? (await import("../db/client")).pool;
   const run = (
     await pool.query<{ workspace_id: string; request_version: string }>(
       `SELECT run.workspace_id,labeler.identity#>>'{params,request_version}' request_version

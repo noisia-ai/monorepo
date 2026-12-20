@@ -73,34 +73,57 @@ export function BrandProcessingSteps({ overview,preparation,details,brandId, wor
 }
 
 type Step = {
-  stage:"import"|"preparation"|"vectors"|"map"|"extension"|"classification"|"listening"|"study";
+  stage:"import"|"preparation"|"vectors"|"map"|"extension"|"classification"|"listening"|"map_review"|"study";
+  provider_stop?:"provider_balance"|"provider_access"|null;
   status:"queued"|"running"|"completed"|"stopped";
   items:number;total:number|null;rate:number|null;remaining:number|null;
   cause:"provider"|"database"|"storage"|"waiting"|null;
 };
 export function PipelineClock({workspaceId,open}:{workspaceId:string;open?:(panel:Panel)=>void}){
   const [rows,setRows]=useState<Step[]>([]);
+  const t=useTranslations("AdminWorkspace.topics.clock");
+  const [pause,setPause]=useState<{stage:Step["stage"];code:"policy"|"quote"|"ceiling"|"failed"|"expired"|"changed"|"attempts_exhausted"|"clock_missing"|"provider_balance"|"provider_access"}|null>(null);
+  const [pending,setPending]=useState(false);
+  const [failed,setFailed]=useState(false);
+  const [revision,reload]=useState(0);
+  const url=`/api/data-os/signal/${encodeURIComponent(workspaceId)}/topics/timings`;
+  async function resume(){
+    setPending(true);
+    try {
+      const response=await fetch(url,{method:"POST",headers:{"X-Noisia-Action":"resume"}});
+      setFailed(!response.ok);
+      if(response.ok){setPause(null);reload(value=>value+1);}
+    } catch {setFailed(true);}
+    finally {setPending(false);}
+  }
   useEffect(()=>{
     const controller=new AbortController();
     let next:ReturnType<typeof setTimeout>;
     const refresh=async()=>{
       try{
-        const response=await fetch(`/api/data-os/signal/${encodeURIComponent(workspaceId)}/topics/timings`,
+        const response=await fetch(url,
           {cache:"no-store",signal:controller.signal});
         if(!response.ok){
-          setRows([]);
+          setRows([]);setPause(null);
           if([401,403,404].includes(response.status))return;
         }else{
           const body=await response.json();
-          if(!controller.signal.aborted)setRows(body.steps??[]);
+          if(!controller.signal.aborted){setRows(body.steps??[]);setPause(body.pause??null);}
         }
       }catch{if(!controller.signal.aborted)setRows([]);}
       if(!controller.signal.aborted)next=setTimeout(refresh,30000);
     };
     void refresh();
     return ()=>{controller.abort();clearTimeout(next);};
-  },[workspaceId]);
-  return <ProcessingTimeline rows={rows} open={open} />;
+  },[url,revision]);
+  return <UiStack>
+    {pause?<UiNotice tone="error">
+      {t(`pause.${pause.code}`,{stage:t(pause.stage)})}
+      {["policy","quote","ceiling","expired","attempts_exhausted"].includes(pause.code) ? <UiButton disabled={pending} onClick={()=>void resume()}>{t("pause.resume")}</UiButton> : null}
+      {failed?t("pause.error"):null}
+    </UiNotice>:null}
+    <ProcessingTimeline rows={rows} open={open} />
+  </UiStack>;
 }
 
 export function ProcessingTimeline({rows,open}:{rows:Step[];open?:(panel:Panel)=>void}){
@@ -111,10 +134,10 @@ export function ProcessingTimeline({rows,open}:{rows:Step[];open?:(panel:Panel)=
   const time=(s:number)=>new Date(Date.now()+1000*s).toLocaleTimeString(locale,{hour:"2-digit",minute:"2-digit"});
   const path=["import","preparation","vectors","map","classification","listening","study"] as const;
   const action={import:"prepare",preparation:"prepare",vectors:"prepare",map:"map",extension:"classify",classification:"classify",
-    listening:"listen",study:"details"} as const;
+    listening:"listen",map_review:"listen",study:"details"} as const;
   const current=rows.find(r=>r.status==="running") ?? rows.find(r=>r.status==="queued")
     ?? rows.find(r=>r.status==="stopped") ?? rows[rows.length-1]!;
-  const next=current.stage==="extension"?"classification":path[path.indexOf(current.stage)+1];
+  const next=current.stage==="extension"?"classification":current.stage==="map_review"?undefined:path[path.indexOf(current.stage)+1];
   return <UiSheet><UiSection title={t("title")}>
     <UiStack>
       <UiNotice tone={current.status==="stopped"?"warning":"info"}>
@@ -123,8 +146,8 @@ export function ProcessingTimeline({rows,open}:{rows:Step[];open?:(panel:Panel)=
         {next && current.status!=="stopped"?" · "+t("next",{stage:t(next)}):null}
       </UiNotice>
       {rows.filter(r=>r.status==="stopped").map(row=><UiNotice key={row.stage} tone="error">
-        {t("interrupted",{stage:t(row.stage)})}
-        {open?<UiButton onClick={()=>open(action[row.stage])}>{t("review",{stage:t(row.stage)})}</UiButton>:null}
+        {t(row.provider_stop?`pause.${row.provider_stop}`:"interrupted",{stage:t(row.stage)})}
+        {open && !row.provider_stop?<UiButton onClick={()=>open(action[row.stage])}>{t("review",{stage:t(row.stage)})}</UiButton>:null}
       </UiNotice>)}
       <UiTable label={t("title")} columns={[{label:t("stage")},{label:t("state"),summary:true},
         {label:t("progress"),numeric:true},{label:t("rate"),numeric:true},{label:t("end")}]}

@@ -96,7 +96,7 @@ const massLabelingDispatchGuard = `NOT EXISTS(
 
 export async function drainSignalTopicClassificationOutboxV1(options: Options = {}) {
   const database = options.database ?? (await import("../db/client")).pool;
-  const queue = options.queue ?? (await import("../queues/data-os")).dataOsProducer;
+  const lanes = options.queue ? null : await import("../queues/data-os");
   const maxAttempts = options.max_attempts ?? 8;
   // Recovers only workspace execution ledgers, not legacy corpus tables.
   if(options.schedule) await options.schedule({database});
@@ -171,7 +171,9 @@ export async function drainSignalTopicClassificationOutboxV1(options: Options = 
       const data = row.dispatch_kind === 'engine_progress' || row.dispatch_kind === 'incremental_projection' || row.dispatch_kind === 'incremental_editorial_evidence'
         ? { execution_id: row.execution_id, workspace_id: row.workspace_id, actor_user_id: row.actor_user_id }
         : { execution_id: row.execution_id };
-      const prior = await queue.getJob(row.worker_job_id);
+      const short = jobName===SIGNAL_WORKSPACE_ENGINE_PROGRESS_JOB_V1 || jobName===SIGNAL_WORKSPACE_TOPIC_PROJECTION_JOB_V1;
+      const queue = options.queue ?? (short ? lanes!.dataOsShortProducer : lanes!.dataOsProducer);
+      const prior = await queue.getJob(row.worker_job_id) ?? (short ? await lanes?.dataOsProducer.getJob(row.worker_job_id) : null);
       if (prior) {
         if (prior.name !== jobName) throw new Error("topic_dispatch_contract_mismatch");
         const state = await prior.getState();

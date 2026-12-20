@@ -868,10 +868,10 @@ export async function requestSignalListeningRoundRunV1(database: Database, cycle
 }
 /** Looks at the JEV pass of a round. When it finished, the round moves on and its cost is added to the cycle, once. */
 export async function settleSignalListeningRoundRunV1(database: Database, cycle: Pick<SignalListeningCycleV1, "id" | "lease_token">,
-  round: Pick<SignalListeningRoundV1, "id" | "run_id">): Promise<{ status: SignalListeningRunV1["status"]; spent_micro_usd: number; roots_done: number }> {
+  round: Pick<SignalListeningRoundV1, "id" | "run_id">): Promise<{ status: SignalListeningRunV1["status"]; error_code:string|null; spent_micro_usd: number; roots_done: number }> {
   return shared.transaction(database, async client => {
-    const run = (await client.query<{ status: SignalListeningRunV1["status"]; spent_micro_usd: number; roots_done: number }>(
-      "SELECT status,spent_micro_usd::float8 spent_micro_usd,roots_done FROM signal_listening_runs WHERE id=$1", [round.run_id])).rows[0];
+    const run = (await client.query<{ status: SignalListeningRunV1["status"]; error_code:string|null; spent_micro_usd: number; roots_done: number }>(
+      "SELECT status,error_code,spent_micro_usd::float8 spent_micro_usd,roots_done FROM signal_listening_runs WHERE id=$1", [round.run_id])).rows[0];
     if (!run) throw new Error("listening_round_run_unavailable");
     if (run.status === "queued" || run.status === "running") return run;
     if (!(await client.query("SELECT 1 FROM signal_listening_cycles WHERE id=$1 AND lease_token=$2 FOR UPDATE", [cycle.id, cycle.lease_token])).rows.length) {
@@ -1350,10 +1350,10 @@ export async function requestSignalListeningDefinitionPassV1(database: Database,
 /** Looks at a pass of the definition check. When it stops, what it spent is charged to the cycle, once; `charged_now`
  * says this call did it, so the caller ends its step and reads what the cycle has left before it spends again. */
 export async function settleSignalListeningDefinitionPassV1(database: Database, cycle: Pick<SignalListeningCycleV1, "id" | "lease_token">,
-  round: Pick<SignalListeningRoundV1, "id">, pass: 1 | 2, run_id: string): Promise<{ status: SignalListeningRunV1["status"]; spent_micro_usd: number; roots_done: number; charged_now?: boolean }> {
+  round: Pick<SignalListeningRoundV1, "id">, pass: 1 | 2, run_id: string): Promise<{ status: SignalListeningRunV1["status"]; error_code:string|null; spent_micro_usd: number; roots_done: number; charged_now?: boolean }> {
   return shared.transaction(database, async client => {
-    const run = (await client.query<{ status: SignalListeningRunV1["status"]; spent_micro_usd: number; roots_done: number }>(
-      "SELECT status,spent_micro_usd::float8 spent_micro_usd,roots_done FROM signal_listening_runs WHERE id=$1", [run_id])).rows[0];
+    const run = (await client.query<{ status: SignalListeningRunV1["status"]; error_code:string|null; spent_micro_usd: number; roots_done: number }>(
+      "SELECT status,error_code,spent_micro_usd::float8 spent_micro_usd,roots_done FROM signal_listening_runs WHERE id=$1", [run_id])).rows[0];
     if (!run) throw new Error("listening_round_run_unavailable");
     if (run.status === "queued" || run.status === "running") return run;
     if (!(await client.query("SELECT 1 FROM signal_listening_cycles WHERE id=$1 AND lease_token=$2 FOR UPDATE", [cycle.id, cycle.lease_token])).rows.length) {

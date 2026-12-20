@@ -202,6 +202,10 @@ test("a client creates a brand and admits and consumes the default product pipel
     const job={data:{run_id:admitted.run_id}};
     await assert.rejects(signalMassLabelingJevJobV1(job,{database,store,provider,provider_preflight:{api_key:'synthetic-not-used',fetch_impl:async()=>new Response('{}',{status:401})}}),/mass_labeling_provider_unavailable/u);
     assert.equal(sends,0);
+    assert.equal((await database.query(`SELECT provider_stop FROM signal_pipeline_stage_timings
+      WHERE workspace_id=$1 AND stage='classification' AND run_id=$2`,[workspace,admitted.run_id])).rows[0]?.provider_stop,"provider_access");
+    // The simulated administrator restored access. Reuse the same receipt.
+    await database.query("UPDATE signal_labeling_runs SET status='queued',error_code=NULL WHERE id=$1",[admitted.run_id]);
     await database.query("DELETE FROM signal_workspace_features WHERE workspace_id=$1 AND feature='mass_labeling'",[workspace]);
     await assert.rejects(signalMassLabelingJevJobV1(job,{database,store,provider,provider_preflight}),/mass_labeling_not_enabled/u);
     assert.equal(sends,0);
