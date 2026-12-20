@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SIGNAL_STUDY_DEFAULT_TEMPLATE_V1 as template, SIGNAL_STUDY_AGENT_TEMPLATE_V1 as guided,
+import { compileSignalStudyAxesV1, SIGNAL_STUDY_TB_TEMPLATE_V3_13, studySubjects, studyTarget,
+  SIGNAL_STUDY_DEFAULT_TEMPLATE_V1 as template, SIGNAL_STUDY_AGENT_TEMPLATE_V1 as guided,
   signalStudyInMotivePoolV1, planSignalStudyGroupingV1, resolveSignalStudyAxesV1, studyDominantDirection,
   studyHasBothDirections } from "./signal-study-v1";
 
@@ -27,4 +28,22 @@ test("dominance includes tension, and a sufficient base requires two genuinely m
   assert.equal(studyHasBothDirections(base, min_per_side, motives), true);
   assert.equal(studyHasBothDirections({ ...base, trigger: min_per_side - 1 }, min_per_side, []), false);
   assert.throws(() => studyHasBothDirections(base, min_per_side, motives.slice(1)), /study_direction_motives_insufficient/);
+});
+
+test("JEV distinguishes the named target in the capped axes pass while old target answers stay separate", () => {
+  assert.deepEqual(studySubjects(subject), [
+    { key: "s01", kind: "own", name: "One" }, { key: "s02", kind: "competitor", name: "Two" },
+    { key: "s03", kind: "competitor", name: "Three" }]);
+  const old = compileSignalStudyAxesV1(SIGNAL_STUDY_TB_TEMPLATE_V3_13, subject);
+  const now = compileSignalStudyAxesV1(template, subject);
+  assert.notEqual(now.target.question_digest, old.target.question_digest);
+  assert.deepEqual(now.direction, old.direction);
+  assert.deepEqual(now.use, old.use);
+  assert.equal(now.target.wire.type, "choice");
+  assert.match(String(now.target.wire.criteria.competitor_brand_s02), /Two/);
+  assert.match(String(now.target.wire.criteria.competitor_as_product_s03), /Three/);
+  assert.deepEqual(studyTarget("competitor_brand_s02", subject), { target: "competitor_brand", subject_key: "s02" });
+  assert.deepEqual(studyTarget("competitor_as_product_s03", subject), { target: "competitor_as_product", subject_key: "s03" });
+  assert.deepEqual(studyTarget("competitor_brand", subject), { target: "competitor_brand" });
+  assert.throws(() => studyTarget("competitor_brand_s04", subject), /unknown_competitor/);
 });

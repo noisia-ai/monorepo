@@ -1,0 +1,32 @@
+import type { SignalStudyAxesV1, studySubjects } from "@noisia/query-engine";
+
+const empty = () => ({ mentions: 0, trigger: 0, barrier: 0, tension: 0 });
+function add(counts: ReturnType<typeof empty>, direction: string) {
+  if (direction !== "trigger" && direction !== "barrier" && direction !== "mixed") return;
+  counts.mentions++;
+  counts[direction === "mixed" ? "tension" : direction]++;
+}
+
+/** Each column has its own directed denominator, including unassigned roots.
+ * A category or alternative is never silently attributed to the own brand. */
+export function subjectMatrix(subjects: ReturnType<typeof studySubjects>,
+  rows: { root_id: string; subject_key?: string }[], axes: Map<string, SignalStudyAxesV1>) {
+  const byRoot = new Map<string, string>();
+  const totals = new Map(subjects.map(s => [s.key, 0]));
+  for (const { root_id, subject_key } of rows) {
+    const a = axes.get(root_id);
+    if (!subject_key || !totals.has(subject_key) || byRoot.has(root_id) || !a || a.direction === "none" ||
+      (a.aggregate !== "subject" && a.aggregate !== "competitor")) continue;
+    byRoot.set(root_id, subject_key);
+    totals.set(subject_key, totals.get(subject_key)! + 1);
+  }
+  return (roots: string[]) => {
+    const cells = Object.fromEntries(subjects.map(s => [s.key, { ...empty(), share_of_directed: 0 }]));
+    for (const root of new Set(roots)) {
+      const key = byRoot.get(root);
+      if (key) add(cells[key]!, axes.get(root)!.direction);
+    }
+    for (const [key, total] of totals) if (total) cells[key]!.share_of_directed = cells[key]!.mentions / total;
+    return cells;
+  };
+}

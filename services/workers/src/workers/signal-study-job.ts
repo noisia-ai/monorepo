@@ -1,3 +1,4 @@
+import { subjectMatrix } from "./signal-study-counts";
 import { layerProofs, placement, quoteCandidate, selectQuotes, type Evidence } from "./signal-study-evidence";
 import { pollListeningLanesV1 } from "./signal-listening-runner";
 import {agentStep as dispatchStep} from "@noisia/db/study-agent-step";
@@ -11,7 +12,7 @@ import {
   signalStudyRulesOfV1, signalStudyEvidenceReaderV1, readSignalStudyMarketLabelsV1,
 } from "@noisia/db";
 import {
-  studyDominantDirection, studyHasBothDirections, signalStudyGroupUsesV1, studyPriorities, signalStudyMarketModeV1, proposeStudyBook, studyPackets, looseStudyRoots, supplementStudyBook, redactSignalStudyTextV1,
+  studySubjects, studyDominantDirection, studyHasBothDirections, signalStudyGroupUsesV1, studyPriorities, signalStudyMarketModeV1, proposeStudyBook, studyPackets, looseStudyRoots, supplementStudyBook, redactSignalStudyTextV1,
   type StudyBook, type BookPacket, type BookSource,
   applySignalStudyContrastV1, applySignalStudyMentionLayersV1, applySignalStudyMotivesV1,
   buildSignalStudyContrastPayloadV1, buildSignalStudyMentionLayersPayloadV1, buildSignalStudyMotivesPayloadV1, clusterSignalListeningOrphansV1, cutSignalStudyTextV1,
@@ -781,6 +782,8 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
   for (const row of memberships) { const list = members.get(row.motive_key); if (list) list.push(row.root_id); else members.set(row.motive_key, [row.root_id]); }
   const directed = rows.filter(row => axes.get(row.root_id)!.direction !== "none"), assigned = new Set(memberships.map(row => row.root_id));
   const subjectRoots = new Set(directed.filter(row => axes.get(row.root_id)!.aggregate === "subject").map(row => row.root_id));
+  const subjects = template.named_targets ? studySubjects(study.subject) : undefined;
+  const matrix = subjects && subjectMatrix(subjects, directed, axes);
   // Texts and where they were published are read once, for the roots that carry a motive.
   const meta = new Map<string, Evidence>();
   const market = signalStudyCutMarketV1(study.cut);
@@ -814,6 +817,7 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
     const verbatims = selectQuotes(candidates, rules.verbatims_per_motive);
     const layer_proofs = layerProofs(study.id, motive, sources, meta);
     return { motive_key: motive.motive_key, wording: motive.wording, layer: motive.layer, permission: motive.permission, layer_record: motive.layer_record, layer_proofs,
+      ...(matrix ? { by_subject: matrix(all) } : {}),
       ...(dominant ? { dominant_direction: dominant } : {}),
       mentions: own.length, share_of_directed: subjectRoots.size ? own.length / subjectRoots.size : 0,
       mentions_with_trigger_signal: directions.trigger ?? 0, mentions_with_barrier_signal: directions.barrier ?? 0, mentions_with_tension: directions.mixed ?? 0,
@@ -846,7 +850,8 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
   const brandCross = signalStudyBrandCrossV1({ questions: brand.questions, answers: brand.rows,
     posts: rows.map(row => ({ root_id: row.root_id, about_the_subject: subjectRoots.has(row.root_id), direction: axes.get(row.root_id)!.direction })) });
   return {
-    contract_version: "signal-study-output-v1", features: ["quotes_v2", "layer_proofs", ...(both ? ["both_directions"] : [])], status: rules.output_status, generated_at: new Date().toISOString(),
+    contract_version: "signal-study-output-v1", features: ["quotes_v2", "layer_proofs", ...(both ? ["both_directions"] : []),
+      ...(subjects ? ["subjects"] : [])], ...(subjects ? { subjects } : {}), status: rules.output_status, generated_at: new Date().toISOString(),
     methodology: { key: template.key, version: template.version }, subject: study.subject,
     // The lines this study raised over the template's, with their evidence, and the study it was counted again from.
     ...(study.cut.direction_lines ? { direction_lines: study.cut.direction_lines } : {}), ...(study.state.recount_of ? { recount_of: study.state.recount_of } : {}), ...(study.state.recount ? { recount: study.state.recount } : {}),

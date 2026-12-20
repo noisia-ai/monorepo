@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
-  reviseStudyBook, type StudyBook,
+  reviseStudyBook, studyTarget, type StudyBook,
   redactSignalStudyTextV1, compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalListeningMarketQuestionV1, signalStudyAskedTextV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, SIGNAL_STUDY_PARENT_CHARS_V1, signalStudyPositionDirectionSqlV1, signalStudyPositionRulesV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
   signalStudyCutMarketV1, signalStudyCutMarketOfRequestV1, type SignalStudyBrandQuestionV1, signalStudyLocalTermsV1, signalStudyMarketModeV1, signalStudyPageSqlV1, validateSignalStudyCountriesV1, SIGNAL_STUDY_PAGE_PATTERN_V1, type SignalStudyCutMarketV1, type SignalStudyMarketV1,
   validateSignalListeningConfigurationV1, validateSignalStudyLexiconV1, validateSignalStudySubjectV1, validateSignalStudyTemplateV1,
@@ -1126,16 +1126,17 @@ export async function studyNeedsAnswers(database: Database, study: SignalStudyV1
   } finally {clearInterval(timer);}
 }
 
-export type SignalStudyPoolRowV1 = { root_id: string; direction: string; target: string; use: string; direction_probability: number | null };
+export type SignalStudyPoolRowV1 = { root_id: string; subject_key?: string; direction: string; target: string; use: string; direction_probability: number | null };
 /** Every root of the cut with its three answers. One read: identifiers and choices only. */
 export async function readSignalStudyAxesV1(database: Database, study: SignalStudyV1): Promise<SignalStudyPoolRowV1[]> {
   const cut = await cutOf(database, study), { ids } = await ensureSignalStudyAxesV1(database, study), n = cut.params.length;
-  return (await database.query<SignalStudyPoolRowV1>(`SELECT item.root_id,direction.choice direction,target.choice target,use_.choice use,${signalStudyDirectionProbabilitySqlV1(signalStudyRulesOfV1(study))}::float8 direction_probability
+  const rows = (await database.query<SignalStudyPoolRowV1>(`SELECT item.root_id,direction.choice direction,target.choice target,use_.choice use,${signalStudyDirectionProbabilitySqlV1(signalStudyRulesOfV1(study))}::float8 direction_probability
     FROM (${cut.sql}) included JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id
     JOIN ${directionAnswersSql(study, ids)} direction ON direction.question_id=$${n + 1} AND direction.root_id=item.root_id AND direction.workspace_id=item.workspace_id AND direction.input_sha=decode(substr(item.input_digest,8),'hex')
     JOIN signal_listening_answers target ON target.question_id=$${n + 2} AND target.root_id=item.root_id AND target.workspace_id=item.workspace_id AND target.input_sha=decode(substr(item.input_digest,8),'hex')
     JOIN signal_listening_answers use_ ON use_.question_id=$${n + 3} AND use_.root_id=item.root_id AND use_.workspace_id=item.workspace_id AND use_.input_sha=decode(substr(item.input_digest,8),'hex')
     ORDER BY item.root_id`, [...cut.params, ids.direction, ids.target, ids.use])).rows;
+  return study.methodology.named_targets ? rows.map(row => ({ ...row, ...studyTarget(row.target, study.subject) })) : rows;
 }
 /**
  * The brand's own questions with options, as the configuration the study was made with has them, and the answer each

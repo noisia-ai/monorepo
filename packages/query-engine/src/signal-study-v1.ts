@@ -56,6 +56,7 @@ const templateSchema = z.object({
    * question of direction: does the speaker support the subject, does the speaker oppose it. One line reads both. */
   position_direction: z.object({ contract_version: z.literal("signal-position-direction-v1"), line: z.number().min(0).max(1), shared: text(1600),
     support: positionSide, opposition: positionSide }).strict().optional(),
+  named_targets: z.literal(true).optional(),
   motive_question: z.object({ text: text(600), negative: text(600) }).strict(),
   layers: z.array(z.object({ key: z.enum(SIGNAL_STUDY_LAYERS_V1), permission: z.enum(SIGNAL_STUDY_PERMISSIONS_V1) }).strict()).length(5),
   diagnostics: z.array(z.object({ key, layer: z.enum(SIGNAL_STUDY_LAYERS_V1), question: text(1600) }).strict()).min(1).max(8),
@@ -333,7 +334,9 @@ export const SIGNAL_STUDY_TB_TEMPLATE_V3_13: Readonly<SignalStudyTemplateV1> = v
 // Frozen older templates retain their original discovery and publication rules.
 const balanceInstruction = "Look for at least two distinct reasons on each side when supported by the evidence. Give minority reasons their own definitions. Never split the same mechanism solely by direction.";
 export const SIGNAL_STUDY_TB_TEMPLATE_V3_14 = validateSignalStudyTemplateV1({
-  ...seedV313, version: "r16b-v3.14",
+  ...seedV313, version: "r16b-v3.14", named_targets: true,
+  motive_question: { ...seedV313.motive_question,
+    text: "Does the text express this reason for moving toward or away from the target actually discussed, including a competitor, in the study of {{subject}}?" },
   editorial: { ...seedV313.editorial, motives: seedV313.editorial.motives + " " + balanceInstruction },
   rules: { ...seedV313.rules, verbatims_per_motive: 12, direction_balance: { min_per_side: 30, dominant_share: 0.6 } },
 });
@@ -518,6 +521,34 @@ export function signalStudyPositionDirectionSqlV1(line: number, support = "suppo
   return { choice: `CASE WHEN ${yes(support)} AND ${yes(opposition)} THEN 'mixed' WHEN ${yes(support)} THEN 'trigger' WHEN ${yes(opposition)} THEN 'barrier' ELSE 'none' END`,
     probability: `CASE WHEN ${yes(support)} AND ${yes(opposition)} THEN LEAST(${support},${opposition}) WHEN ${yes(support)} THEN ${support} WHEN ${yes(opposition)} THEN ${opposition} END` };
 }
+export function studySubjects(subject: SignalStudySubjectV1) {
+  return [subject.own_brand, ...subject.competitors].map((name, index) => ({
+    key: "s" + String(index + 1).padStart(2, "0"), name, kind: index === 0 ? "own" as const : "competitor" as const,
+  }));
+}
+
+// One target answer identifies both the brand and the role it played.
+// The original generic choices remain available for ambiguous comparisons.
+function targetCriteria(options: SignalStudyTemplateV1["axes"][number]["options"], subject: SignalStudySubjectV1) {
+  const competitors = studySubjects(subject).slice(1);
+  return Object.fromEntries(options.flatMap(({ key, definition }) => {
+    if (key !== "competitor_brand" && key !== "competitor_as_product")
+      return [[key, interpolateSignalStudyTextV1(definition, subject)]];
+    const describe = (name: string) => interpolateSignalStudyTextV1(definition, subject, { competitors: name });
+    return [...competitors.map(brand => [key + "_" + brand.key, describe(brand.name)]),
+      [key, describe("only when the particular competitor is unclear or unlisted")]];
+  }));
+}
+
+export function studyTarget(choice: string, subject: SignalStudySubjectV1) {
+  if (choice === "own_brand") return { target: choice, subject_key: "s01" };
+  const named = /^(competitor_brand|competitor_as_product)_(s[0-9]{2})$/u.exec(choice);
+  if (!named) return { target: choice };
+  const index = Number(named[2]!.slice(1)) - 2;
+  if (index < 0 || index >= subject.competitors.length) throw new Error("study_unknown_competitor");
+  return { target: named[1]!, subject_key: named[2]! };
+}
+
 /**
  * The questions of the study, written with its exact subject. The market question only when the study has a market.
  * In a study of position (`stance`), the two questions of support and opposition take the place of the one of direction.
@@ -529,7 +560,9 @@ export function compileSignalStudyAxesV1(template: SignalStudyTemplateV1, subjec
   const entries = template.axes.flatMap(axis => axis.role === "market" && !country ? [] : [[axis.role, asked(template.model, axis.key, `study:${template.key}:${axis.key}`, { type: "choice",
     instructions: { rules: axis.instructions ? interpolateSignalStudyTextV1(axis.instructions, subject, country ?? {}) : rules,
       question: interpolateSignalStudyTextV1(axis.text, subject, country ?? {}) },
-    criteria: Object.fromEntries(axis.options.map(item => [item.key, interpolateSignalStudyTextV1(item.definition, subject, country ?? {})])) })] as const]);
+    criteria: template.named_targets && subject.competitors.length && axis.role === "target"
+      ? targetCriteria(axis.options, subject)
+      : Object.fromEntries(axis.options.map(item => [item.key, interpolateSignalStudyTextV1(item.definition, subject, country ?? {})])) })] as const]);
   const axes = Object.fromEntries(entries) as SignalStudyAxesQuestionsV1;
   if (stance !== "position") return axes;
   if (!template.position_direction) throw new Error("study_template_has_no_position");
