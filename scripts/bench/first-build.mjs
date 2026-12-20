@@ -13,6 +13,13 @@ const {openDatabase}=await import("../dev-corpus/guard.mjs");
 const start=performance.now();
 const rows=await syntheticFirstBuild(100000);
 const fixture=(performance.now()-start)/1000;
+// A duplicated handoff would be silently ignored by the model's first match.
+assert.deepEqual(rows.map(row=>row.stage),["import","preparation","vectors","map","classification","listening","study"]);
+for(const row of rows){
+  assert.ok(Number.isFinite(row.seconds)&&row.seconds>=0,row.stage+" missing elapsed time");
+  assert.ok(Number.isFinite(row.idle)&&row.idle>=0,row.stage+" missing wait time");
+}
+console.log("FIRST_BUILD_100K",JSON.stringify({fixture,rows}));
 const pool=await openDatabase();
 try {
   const started=performance.now();

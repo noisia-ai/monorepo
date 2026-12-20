@@ -139,7 +139,12 @@ test("P4 | first dispatch, snapshot and chunking",{
           // after the read, before the old worker can commit any chunk.
           let preparedOutside=false;
           const competing={query:database.query.bind(database),connect:async()=>{
-            if(preparedOutside)await database.query("UPDATE signal_corpus_preparation_runs SET execution_token=gen_random_uuid() WHERE id=$1",[runId]);
+            if(preparedOutside){
+              const renewed=await database.query(`SELECT execution_expires_at>clock_timestamp()+interval '5 minutes' extended
+                FROM signal_corpus_preparation_runs WHERE id=$1`,[runId]);
+              assert.equal(renewed.rows[0].extended,true);
+              await database.query("UPDATE signal_corpus_preparation_runs SET execution_token=gen_random_uuid() WHERE id=$1",[runId]);
+            }
             return database.connect();
           }};
           await assert.rejects(store.advanceCorpusPreparationV1({database:competing,lease,limit:1,prepare:(text,hash)=>{
