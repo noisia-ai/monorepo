@@ -24,6 +24,7 @@ const GLOBAL_PAGES: Record<string, "requireAppUser" | "requireTeamUser"> = {
   "/new/brand": "requireTeamUser",
   "/settings": "requireTeamUser",
   "/settings/noisia": "requireTeamUser",
+  "/settings/noisia/studies": "requireTeamUser",
   "/settings/noisia/usage": "requireTeamUser",
   "/ui": "requireTeamUser",
   "/ui/study": "requireTeamUser",
@@ -61,6 +62,7 @@ test("every page of the app calls a guard itself", async () => {
 
 /** Pages under a section that show one item of it. Each guards the section it belongs to. */
 const BRAND_DETAIL_PAGES: Record<string, string> = {
+  "/settings/studies": "brand-settings",
   "/studies/online": "deliverables",
   "/studies/[id]": "deliverables",
   "/studies/runs": "deliverables-manage",
