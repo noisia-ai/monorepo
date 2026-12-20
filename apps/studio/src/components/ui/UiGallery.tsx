@@ -1,5 +1,7 @@
 "use client";
 
+import { UiStudyChart } from "./UiStudyChart";
+import { syntheticResolvedPage } from "../../lib/study-spec/fixtures";
 import { SignalSourceIcon } from "./SignalSourceIcon";
 import { UiMention } from "./UiMention";
 import { UiQuestionPicker, UiShareBar, UiSeriesKey } from "./UiQuestion";
@@ -57,6 +59,7 @@ function Piece({ name, use, children }: { name: string; use: string; children: R
 
 export function UiGallery() {
   const t = useTranslations("UiSystem");
+  const exampleChart = syntheticResolvedPage.slides[2]!.blocks[0]!.chart!;
   const nav = useTranslations("App.nav");
   const source = useTranslations("AdminWorkspace.data.acquisition.fields");
   const [retry, setRetry] = useState(false);
@@ -95,6 +98,15 @@ export function UiGallery() {
     </section>
 
     {/* study pieces (P2a) */}
+    <section aria-label={t("pieces.studyChart.name")}><UiStack>
+      <h2 className="ui-doc__name">{t("pieces.studyChart.name")}</h2>
+      <p className="ui-doc__use">{t("pieces.studyChart.use")}</p>
+      <div className="tw:h-80"><UiStudyChart chart={exampleChart}/></div>
+      <div className="tw:h-96"><UiStudyChart surface="story" chart={{ ...exampleChart, table: {
+        ...exampleChart.table, flags: ["base_chica"], rows: exampleChart.table.rows.map((row, i) =>
+          i ? row : { ...row, motivo: { k: "cliente", l: exampleChart.title } }) } }}/></div>
+      <UiStudyChart chart={{ ...exampleChart, table: { ...exampleChart.table, rows: [] } }}/>
+    </UiStack></section>
     {piece("button", <>
       <UiChipRow><UiButton variant="primary">{t("demo.save")}</UiButton><UiButton>{t("demo.cancel")}</UiButton><UiButton variant="quiet">{t("demo.skip")}</UiButton><UiButton variant="danger">{t("demo.remove")}</UiButton></UiChipRow>
       <UiChipRow><UiButton variant="primary" busy>{t("demo.saving")}</UiButton><UiButton disabled>{t("demo.cancel")}</UiButton><UiButton icon="add">{t("demo.add")}</UiButton>

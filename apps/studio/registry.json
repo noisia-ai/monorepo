@@ -130,7 +130,13 @@
       "registryDependencies": [
         "foundation"
       ],
-      "files": []
+      "files": [
+        {
+          "path": "src/components/ui/UiStudyChart.tsx",
+          "target": "src/components/ui/UiStudyChart.tsx",
+          "type": "registry:file"
+        }
+      ]
     },
     {
       "name": "studio",

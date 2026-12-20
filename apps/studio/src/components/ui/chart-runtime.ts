@@ -2,6 +2,7 @@ import { momentumCaption } from "./momentum";
 import * as echarts from "echarts/core";
 
 import {
+  SankeyChart, FunnelChart, MapChart,
   BarChart,
   GraphChart,
   HeatmapChart,
@@ -11,6 +12,7 @@ import {
   ScatterChart,
 } from "echarts/charts";
 import {
+  GeoComponent, MarkLineComponent,
   AriaComponent,
   DatasetComponent,
   GraphicComponent,
@@ -19,12 +21,18 @@ import {
   VisualMapComponent,
   TooltipComponent,
 } from "echarts/components";
-import { CanvasRenderer } from "echarts/renderers";
+import { mexico, mapName } from "../../lib/study-page/geo";
+import { SVGRenderer, CanvasRenderer } from "echarts/renderers";
+
+import { LabelLayout, LegacyGridContainLabel } from "echarts/features";
 
 echarts.use([
+  LabelLayout, LegacyGridContainLabel,
+  GeoComponent, MarkLineComponent,
   AriaComponent,
+  SankeyChart, FunnelChart, MapChart,
   BarChart,
-  CanvasRenderer,
+  SVGRenderer, CanvasRenderer,
   DatasetComponent,
   GraphicComponent,
   GraphChart,
@@ -39,12 +47,15 @@ echarts.use([
   TooltipComponent,
 ]);
 
+echarts.registerMap(mapName, mexico());
+
 export { init } from "echarts/core";
 
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import type { Plot } from "./UiChart";
 
 type Hit = {
+  data?: { rowIndex?: number };
   name: string;
   seriesName: string;
   dataIndex: number;
@@ -73,7 +84,8 @@ export function chartTooltip(plot: Plot, locale: string, width: number) {
     trigger: axis ? ("axis" as const) : ("item" as const),
     triggerOn: "mousemove|click",
     confine: true,
-    hideDelay: 40,
+    enterable: plot.kind === "configured" && !!plot.drill,
+    hideDelay: plot.kind === "configured" && plot.drill ? 300 : 40,
     transitionDuration: 0,
     borderColor: color["line-strong"],
     backgroundColor: color.canvas,
@@ -110,6 +122,16 @@ export function chartTooltip(plot: Plot, locale: string, width: number) {
               hit.value == null ? "—" : (custom?.valueFormatter ?? format)(Number(hit.value)),
               hit.color,
             );
+          const row = hit.data?.rowIndex;
+          if (plot.drill && row !== undefined && plot.drill.has(row)) {
+            const action = document.createElement("button");
+            action.type = "button";
+            action.className = "tw:text-ui-sm tw:underline tw:min-h-touch";
+            action.textContent = plot.drill.label;
+            const drill = plot.drill;
+            action.onclick = () => drill.open(row);
+            box.append(action);
+          }
         } else if (plot.kind === "momentum") {
           const p = plot.points[i]!;
           line(p.name, format(p.value), hit.color);

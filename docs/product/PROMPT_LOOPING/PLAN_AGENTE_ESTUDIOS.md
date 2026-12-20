@@ -187,13 +187,16 @@ Cada una está construida como interruptor. El valor por omisión es el recomend
 - [x] 20 dic. Definición del agente leída completa (C a H). Código de `develop` en `4fb777b2` leído para datos, plataforma, edición, sistema de interfaz y migraciones. Borrador de ADR 036, este plan, metas P0 a P4 y pedido a R19 escritos en `.data/`.
 - [x] 20 dic. Aplicada la corrección del fundador sobre historias (H final): sin video, gráficas de ECharts en 9:16, montaje sólo de la activa, copia propia en Studio.
 - [x] 20 dic. P0 en revisión.
-- [ ] P0 fusionado.
+- [x] P0 fusionado en develop en 17fc1705a (#793).
+- [x] P2a · Gráfica compartida, variantes móviles y SVG del servidor con muestras sintéticas. La página viva y las exportaciones siguen en las dos entregas siguientes.
 - [ ] P1, P2a, P2b y P4 en revisión.
 - [ ] P3 fusionado; migraciones 0385 a 0392 aplicadas en UAT; perfil `estudio` en Opus publicado con `apply.sh --yes`.
 - [ ] Primera corrida real en UAT con recibo.
 - [ ] P5 y aceptación del fundador.
 
 ## Sorpresas y descubrimientos
+
+- P2a · El archivo de México del kit guarda trazados ya proyectados. El registro de ECharts conserva los polígonos de cada isla y los centros. La tabla de Studio admite siete columnas. Para ocho, la continuación repite el encabezado de fila.
 
 - P0. El contrato fija los límites móviles y los del sitio para seis escenas. Los límites adicionales de composición son provisionales hasta medir el render en P2a y P2b.
 
@@ -212,6 +215,8 @@ Cada una está construida como interruptor. El valor por omisión es el recomend
 
 ## Registro de decisiones
 
+- P2a · La posición de la fila antes de ordenar identifica el grupo de menciones. La fila de otros no toma el permiso de un grupo individual. El servidor comprueba mercado y procedencia con la tabla original. La vista resuelta vuelve a revisar el tamaño, la codificación y los textos visibles.
+
 - 20 dic. Opus 5.5 en el perfil `estudio`, que conversa y compone. Sin perfil compositor separado: la persona habla con el mismo agente que arma, como en Claude Code, y se evita el traspaso de contexto. Redactor sigue inactivo.
 - 20 dic. Revisor y juicio en Sonnet 4.6. El agente de configuración en Sonnet 5.5, porque conversa y no juzga.
 - 20 dic. Un documento por revisión con todas las capas, revisiones lineales que sólo se agregan. Así una `ref` que cambia y una lámina editada se ven en página e historias a la vez.
@@ -227,6 +232,8 @@ Cada una está construida como interruptor. El valor por omisión es el recomend
 - 20 dic. Fundador: el agente no se detiene a pedir aprobación (decisión 5 → `automatico`); fotos con la API de OpenAI de Pitch Kit (decisión 8); el clip de video viejo se esconde, no se borra. Decisión 6 queda en su valor por omisión (sólo el equipo edita).
 
 ## Resultado y retrospectiva
+
+P2a · Los 19 tipos producen SVG con el conjunto sintético. Barras, divergentes, línea y mapa de calor se comprobaron a 390 y 1440 en Chromium y WebKit, incluida la entrada al reactivarse y la preferencia de movimiento reducido.
 
 Pendiente. Al cerrar P5: qué pidió la persona en la ronda de cambios, qué compuertas faltaron, qué
 componentes se inventaron como `free`, el tiempo real por unidad contra el presupuesto de 3 horas y la

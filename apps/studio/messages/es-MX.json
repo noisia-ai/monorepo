@@ -14,7 +14,13 @@
     "excluded": "{count, plural, one {# excluida} other {# excluidas}}",
     "why": "Una mención cuenta una sola vez, aunque se repita en este archivo o ya esté en otra carga de la marca."
   },
-  "StudyPage": {},
+  "StudyPage": {
+    "other": "Otros",
+    "drill": "Ver menciones",
+    "small": "Base chica",
+    "empty": "Sin datos para mostrar",
+    "unavailable": "Prueba otra gráfica."
+  },
   "SearchSpaces": {
     "objective": "Encontrar conversaciones sobre {brand}",
     "suggestedPurpose": "Conocer qué se dice de la marca, su categoría y sus competidores.",
@@ -7115,6 +7121,10 @@
     "panel": {"back": "Atrás", "expand": "Desplegar {name}", "collapse": "Plegar {name}", "topics": "Tópicos", "summary": "1 grupo · 2 tópicos", "group": "Experiencia de compra", "one": "Tiempos de entrega", "two": "Selección de productos", "copy": "La entrega a tiempo influye en la elección.", "outside": "Fuera de la categoría · 1", "edit": "Editar grupo", "close": "Cerrar", "unsaved": "¿Descartar los cambios sin guardar?", "keep": "Seguir editando", "discard": "Descartar", "view": "Ver post", "more": "Más", "filters": "Filtros", "clear": "Quitar filtros"},
     "charts": {"loading": "Cargando", "empty": "No hay menciones en este periodo.", "error": "No se pudo cargar la gráfica.", "retry": "Reintentar", "sparse": "Hay muy pocas fechas para mostrar una tendencia.", "mentions": "Menciones", "share": "Parte del mapa", "networks": "Redes", "base": "En el periodo y los filtros elegidos", "change": "12 % más que en el periodo anterior", "byDay": "Menciones por día", "source": "Fuente · Conversación recolectada", "summary": "92 menciones. El cuarto día tuvo el máximo, con 26.", "leading": "Web encabeza la lista con 62 menciones.", "blogs": "Blogs", "date": "{day} dic"},
     "pieces": {
+      "studyChart": {
+        "name": "Gráfica de estudio",
+        "use": "Consulta una cifra y su base. Abre las menciones cuando estén disponibles."
+      },
       "process": {
         "name": "Pasos",
         "use": "Una acción principal y un paso por tarjeta. En móvil la acción queda al alcance del pulgar.",
