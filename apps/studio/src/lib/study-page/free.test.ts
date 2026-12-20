@@ -11,8 +11,13 @@ test("only balanced inert markup and study classes survive", () => {
     '<meta http-equiv=refresh content="1;https://bad.invalid">', '<a ping="x">text</a>', '<p/onload=run()>', '<!--><script>test</script>']) {
     assert.doesNotMatch(sanitizeFree(input), /<(?:script|style|iframe|form|svg|img|meta|a\b|input)|<[^>]*(?:on\w+|href|src|style)\s*=/i);
   }
-  assert.throws(() => sanitizeFree("<div>".repeat(25)));
-  assert.throws(() => sanitizeFree("a".repeat(40001)));
+});
+
+test("13 · oversized and deeply nested free blocks degrade safely", () => {
+  const deep = sanitizeFree("<div>".repeat(25)+"<script>text</script>");
+  assert.doesNotMatch(deep,/<script>/);
+  assert.ok((deep.match(/<div>/g) ?? []).length <= 24);
+  assert.ok(sanitizeFree("a".repeat(40001)).length <= 40000);
 });
 
 test("preserves named and numeric character references as inert text", () => {
