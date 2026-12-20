@@ -38,6 +38,7 @@ export const SIGNAL_STUDY_EXTRA_VOICES_V1 = ["unknown", "creator", "media", "bra
 export type SignalStudyLayerV1 = typeof SIGNAL_STUDY_LAYERS_V1[number];
 export type SignalStudyPermissionV1 = typeof SIGNAL_STUDY_PERMISSIONS_V1[number];
 const positionSide = z.object({ question: text(600), true: text(1600), false: text(600) }).strict();
+const studyVerbs = z.object({ up: text(80), down: text(80) }).strict();
 const templateSchema = z.object({
   author: z.object({
     model: z.enum(["claude-sonnet-5-5", "claude-sonnet-4-6"]),
@@ -56,6 +57,7 @@ const templateSchema = z.object({
    * question of direction: does the speaker support the subject, does the speaker oppose it. One line reads both. */
   position_direction: z.object({ contract_version: z.literal("signal-position-direction-v1"), line: z.number().min(0).max(1), shared: text(1600),
     support: positionSide, opposition: positionSide }).strict().optional(),
+  topic_direction: z.object({ min_mentions: z.number().int().positive(), consumption: studyVerbs, position: studyVerbs }).strict().optional(),
   named_targets: z.literal(true).optional(),
   motive_question: z.object({ text: text(600), negative: text(600) }).strict(),
   layers: z.array(z.object({ key: z.enum(SIGNAL_STUDY_LAYERS_V1), permission: z.enum(SIGNAL_STUDY_PERMISSIONS_V1) }).strict()).length(5),
@@ -335,6 +337,7 @@ export const SIGNAL_STUDY_TB_TEMPLATE_V3_13: Readonly<SignalStudyTemplateV1> = v
 const balanceInstruction = "Look for at least two distinct reasons on each side when supported by the evidence. Give minority reasons their own definitions. Never split the same mechanism solely by direction.";
 export const SIGNAL_STUDY_TB_TEMPLATE_V3_14 = validateSignalStudyTemplateV1({
   ...seedV313, version: "r16b-v3.14", named_targets: true,
+  topic_direction: { min_mentions: 15, consumption: { up: "Motiva", down: "Desmotiva" }, position: { up: "Apoya", down: "Se opone" } },
   motive_question: { ...seedV313.motive_question,
     text: "Does the text express this reason for moving toward or away from the target actually discussed, including a competitor, in the study of {{subject}}?" },
   editorial: { ...seedV313.editorial, motives: seedV313.editorial.motives + " " + balanceInstruction },

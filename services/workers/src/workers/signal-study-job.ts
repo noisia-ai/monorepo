@@ -1,4 +1,4 @@
-import { subjectMatrix } from "./signal-study-counts";
+import { subjectMatrix, topicDirection } from "./signal-study-counts";
 import { layerProofs, placement, quoteCandidate, selectQuotes, type Evidence } from "./signal-study-evidence";
 import { pollListeningLanesV1 } from "./signal-listening-runner";
 import {agentStep as dispatchStep} from "@noisia/db/study-agent-step";
@@ -801,6 +801,7 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
       const list = topics.get(row.root_id); if (list) list.push(row.topic_key); else topics.set(row.root_id, [row.topic_key]);
     }
   }
+  const topic_direction = template.topic_direction && topicDirection(subjectRoots, topics, axes, template.topic_direction, study.cut.stance === "position");
   const month = (value: string | null) => value ? value.slice(0, 7) : "unknown";
   const top = (totals: Record<string, number>, limit: number) => Object.entries(totals).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, limit).map(([key, mentions]) => ({ key, mentions }));
   const motiveRows = motives.map(motive => {
@@ -851,7 +852,8 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
     posts: rows.map(row => ({ root_id: row.root_id, about_the_subject: subjectRoots.has(row.root_id), direction: axes.get(row.root_id)!.direction })) });
   return {
     contract_version: "signal-study-output-v1", features: ["quotes_v2", "layer_proofs", ...(both ? ["both_directions"] : []),
-      ...(subjects ? ["subjects"] : [])], ...(subjects ? { subjects } : {}), status: rules.output_status, generated_at: new Date().toISOString(),
+      ...(subjects ? ["subjects"] : []), ...(topic_direction ? ["topic_direction"] : [])],
+    ...(subjects ? { subjects } : {}), ...(topic_direction ? { topic_direction } : {}), status: rules.output_status, generated_at: new Date().toISOString(),
     methodology: { key: template.key, version: template.version }, subject: study.subject,
     // The lines this study raised over the template's, with their evidence, and the study it was counted again from.
     ...(study.cut.direction_lines ? { direction_lines: study.cut.direction_lines } : {}), ...(study.state.recount_of ? { recount_of: study.state.recount_of } : {}), ...(study.state.recount ? { recount: study.state.recount } : {}),
