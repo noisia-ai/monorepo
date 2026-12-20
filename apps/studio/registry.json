@@ -82,6 +82,17 @@
       ]
     },
     {
+      "name": "style",
+      "type": "registry:block",
+      "title": "Tema de estudio",
+      "description": "Tema y reglas por capa",
+      "dependencies": [],
+      "registryDependencies": [
+        "foundation"
+      ],
+      "files": []
+    },
+    {
       "name": "charts",
       "type": "registry:block",
       "title": "Gráficas de ECharts",
@@ -109,6 +120,17 @@
           "type": "registry:file"
         }
       ]
+    },
+    {
+      "name": "study",
+      "type": "registry:block",
+      "title": "Página de estudio",
+      "description": "Láminas, bloques y gráficas del estudio",
+      "dependencies": [],
+      "registryDependencies": [
+        "foundation"
+      ],
+      "files": []
     },
     {
       "name": "studio",
@@ -295,6 +317,17 @@
           "type": "registry:file"
         }
       ]
+    },
+    {
+      "name": "stories",
+      "type": "registry:block",
+      "title": "Historias del estudio",
+      "description": "Escenas y reproductor para celular",
+      "dependencies": [],
+      "registryDependencies": [
+        "foundation"
+      ],
+      "files": []
     }
   ]
 }
