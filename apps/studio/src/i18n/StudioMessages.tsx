@@ -9,6 +9,6 @@ export async function StudioMessages({children,scope="all",user}:{
   children:ReactNode;scope?:Scope;user?:Audience;
 }) {
   const locale=resolveRequestLocale(await getLocale());
-  const payload=await layoutMessages(scope,user,()=>getMessages(),()=>catalog(locale));
+  const payload=await layoutMessages(scope,user,()=>getMessages(),()=>catalog(locale),locale);
   return <StudioDictionary locale={locale} payload={payload}>{children}</StudioDictionary>;
 }

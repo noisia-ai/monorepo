@@ -1,6 +1,7 @@
 import {gzipSync} from "node:zlib";
 import type {AbstractIntlMessages} from "next-intl";
 import {isInternalRole} from "../lib/auth/roles";
+import type {AppLocale} from "./locales";
 import {readerMessages} from "./reader-messages";
 
 export type Audience = {userType:string; primaryRole:string};
@@ -44,11 +45,11 @@ function subset(all:AbstractIntlMessages,scope:Scope){
 // Use the actor already authorized by the layout. No session refresh, public
 // chunk, browser request or cache shared between users.
 export async function layoutMessages(scope:Scope,user:Audience|undefined,
-  team:()=>Promise<AbstractIntlMessages>,fallback:()=>Promise<AbstractIntlMessages>){
+  team:()=>Promise<AbstractIntlMessages>,fallback:()=>Promise<AbstractIntlMessages>,locale:AppLocale="en-US"){
   const pack=(messages:AbstractIntlMessages)=>gzipSync(JSON.stringify(subset(messages,scope))).toString("base64");
   if(user?.userType==="noisia_internal" && isInternalRole(user.primaryRole)){
     try { return pack(await team()); }
     catch { /* Resolve only the public leaves if the team dictionary is unavailable. */ }
   }
-  return pack(readerMessages(await fallback()));
+  return pack(readerMessages(await fallback(),locale));
 }

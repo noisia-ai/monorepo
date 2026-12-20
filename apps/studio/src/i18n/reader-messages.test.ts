@@ -6,7 +6,7 @@ import {layoutMessages} from "./layout-messages";
 import {gunzipSync} from "node:zlib";
 import {GET} from "../app/messages/[locale]/route";
 
-const forbidden=/κ|micro_?usd|hard_?cap|provider_balance|\b(?:claude|anthropic|voyage|typesafe|jev|senti\s?one|rapidapi|openai|kappa|haiku|sonnet|opus|USD|tokens?|prompts?|providers?|proveedor(?:es)?|procesad[oa]s?|procesamiento|procesar|process(?:ed|ing)?|analizad[oa]s?|analy[sz]ed|colas?|queu(?:e[ds]?|ing)|costs?|cost[oe]s?|budget|presupuestos?|prices?|precios?|pricing|spending|paid|pagad[oa]s?|topes?|caps?|ceilings?|estimad[oa]s?|estimaci[oó]n|estimat\w*|muestras?|sampl\w*|coberturas?|coverage|corridas?|ejecuci[oó]n|runs?|funnel|embudo|reservations?|cotizaci[oó]n|quotes?|saldos?)\b|\{(?:eligible|classified|spent|reserved|sample|price|analyzed|processed)\b/iu;
+const forbidden=/κ|micro_?usd|hard_?cap|provider_balance|\b(?:claude|anthropic|voyage|typesafe|jev|senti\s?one|rapidapi|openai|kappa|haiku|sonnet|opus|USD|tokens?|prompts?|providers?|proveedor(?:es)?|procesad[oa]s?|procesamiento|procesar|process(?:ed|ing)?|analizad[oa]s?|analy[sz]ed|colas?|queu(?:e[ds]?|ing)|costs?|cost[oe]s?|budget|presupuestos?|prices?|precios?|pricing|spending|paid|pagad[oa]s?|topes?|caps?(?!\p{L})|ceilings?|estimad[oa]s?|estimaci[oó]n|estimat\w*|muestras?|sampl\w*|coberturas?|coverage|corridas?|ejecuci[oó]n|runs?|funnel|embudo|reservations?|cotizaci[oó]n|quotes?|saldos?)\b|\{(?:eligible|classified|spent|reserved|sample|price|analyzed|processed)\b/iu;
 test("new leaves and subtrees under an allowed name stay private",()=>{
   assert.deepEqual(readerMessages({TopicsV4:{newKey:"secret"},Listening:{map:{title:{secret:"leak"}}}}),{});
 });
@@ -14,6 +14,7 @@ test("new leaves and subtrees under an allowed name stay private",()=>{
 for(const locale of ["en-US","es-MX"])test("shared catalog excludes team copy in "+locale,async()=>{
   const response=await GET(new Request("http://localhost/messages/"+locale),{params:Promise.resolve({locale})});
   const body=await response.json();
+  assert.ok(body.BrandQuestions.examples && body.SignalV2.cards.volume.help.body && body.SignalV2.cards.attention.help.reading);
   assert.ok(body.TopicsV4 && body.Controls && body.App);
   assert.ok(body.SignalV2.dataScope.coverage && body.Listening.map.title && body.Listening.metrics.title);
   assert.ok(body.Briefs.fields.cost_of_error.label);

@@ -7,7 +7,7 @@ export async function GET(request:Request,{params}:{params:Promise<{locale:strin
   return documentResponse(request,async()=>{
     const {locale}=await params;
     if(!isAppLocale(locale))return new Response(null,{status:404});
-    return Response.json(readerMessages(await catalog(locale)),{headers:{
+    return Response.json(readerMessages(await catalog(locale),locale),{headers:{
       "Cache-Control":"public, max-age=0, must-revalidate",
       Vary:"Sec-Fetch-Mode, Sec-Fetch-Dest, Accept"
     }});
