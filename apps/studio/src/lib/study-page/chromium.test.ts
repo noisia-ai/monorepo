@@ -7,14 +7,14 @@ import { documentPolicy } from "./policy";
 
 const html = '<!doctype html><html lang="es-MX"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+documentPolicy+'"><meta name="viewport" content="width=device-width"><style></style></head><body></body></html>';
 
-function browsers(t: TestContext) {
+function browsers(t: TestContext, stallSetup = false) {
   const state = { live: 0, peak: 0, closed: 0, launches: [] as LaunchOptions[] };
   t.mock.method(chromium, "launch", async (options: LaunchOptions) => {
     state.launches.push(options);
     state.peak = Math.max(state.peak, ++state.live);
     return {
       newPage: async () => ({
-        route: async () => {}, setContent: async () => {}, evaluate: async () => {},
+        route: async () => {}, setContent: async () => {}, evaluate: async () => stallSetup ? new Promise(() => {}) : undefined,
         pdf: () => new Promise(() => {}),
       }),
       close: async () => { state.closed++; state.live--; },
@@ -48,8 +48,8 @@ test("Chromium launch has an explicit finite deadline", async t => {
   assert.ok(timeout > 0 && timeout <= 60_000);
 });
 
-test("Chromium closes even if the export never settles", async t => {
-  const state = browsers(t);
+for (const step of ["evaluate", "pdf"]) test("Chromium closes even on a stalled " + step, async t => {
+  const state = browsers(t, step === "evaluate");
   t.mock.timers.enable({apis:["setTimeout"]});
   const result = assert.rejects(withStudyPage(html, page => page.pdf()), /study_render_timeout/);
   await setImmediate();
@@ -59,7 +59,6 @@ test("Chromium closes even if the export never settles", async t => {
   await setImmediate();
   assert.equal(state.closed, 1);
   await result;
-  await withStudyPage(html, async () => {});
   assert.equal(state.live, 0);
 });
 

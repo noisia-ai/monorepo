@@ -22,10 +22,18 @@ const css = (await Promise.all(["app/globals", "components/ui/tokens", "componen
 
 const bundle = await build({
   bundle: true, write: false, platform: "browser", jsx: "automatic", tsconfig: join(studio, "tsconfig.json"),
-  define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
+  define: { "process.env.NODE_ENV": '"production"', "process.env.NOISIA_STUDY_GALLERY_RENDER": '"1"', "process.env": "{}" },
   plugins: [{ name: "offline-study-actor", setup(builder) {
-    builder.onLoad({filter:/\/register-sankey\.ts$/},async ({path})=>({
-      loader:"ts", contents:'if (window.failSankey) throw Error("chunk unavailable");\n'+await readFile(path,"utf8"),
+    builder.onResolve({filter:/^\.\/chart-runtime$/}, ({path}) => ({path,namespace:"chart-loader"}));
+    builder.onLoad({filter:/.*/,namespace:"chart-loader"}, () => ({
+      resolveDir:studio, contents:`
+        import {prepareChart as load} from "./src/components/ui/chart-runtime";
+        export {init,chartTooltip} from "./src/components/ui/chart-runtime";
+        export async function prepareChart(svg,extra) {
+          if (window.failSankey && extra==="sankey") throw Error("chunk unavailable");
+          await load(svg,extra);
+        }
+      `,
     }));
     builder.onResolve({filter:/^@\/lib\/auth\/app-guards$/}, ({path}) => ({path,namespace:"synthetic"}));
     builder.onLoad({filter:/.*/,namespace:"synthetic"}, () => ({
@@ -108,8 +116,11 @@ test("a failed chart extension shows a localized status and allows the next char
   const status = page.getByRole("status");
   await status.waitFor({timeout:2500});
   assert.equal(await status.textContent(),requireStudio("./messages/en-US.json").UiSystem.charts.error);
+  await page.evaluate(()=>{ window.failSankey=false; });
+  await page.getByRole("button",{name:requireStudio("./messages/en-US.json").App.loadingRetry}).click();
+  await page.locator("[data-study-chart=sankey] [data-plot-ready=true] canvas").waitFor();
   await page.evaluate(()=>window.show("bar"));
-  await page.locator("[data-plot-ready=true] canvas").waitFor();
+  await page.locator("[data-study-chart=bar] [data-plot-ready=true] canvas").waitFor();
   assert.equal(await status.count(),0);
 });
 

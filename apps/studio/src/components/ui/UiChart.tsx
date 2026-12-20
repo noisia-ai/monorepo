@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { UiButton } from "./UiButton";
+import { UiEmpty } from "./UiEmpty";
 import type { EChartsCoreOption, EChartsType } from "echarts/core";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import { SignalSourceIcon } from "./SignalSourceIcon";
@@ -288,6 +290,8 @@ export function UiChart({
   const ref = useRef<HTMLDivElement>(null),
     locale = useLocale();
   const tooltip = useRef<typeof import("./chart-runtime").chartTooltip | null>(null);
+  const t = useTranslations();
+  const [failed, setFailed] = useState(false);
   const [chart, setChart] = useState<EChartsType>();
   const [size, resized] = useState(0);
   const [cursor, point] = useState<number | null>(null);
@@ -316,6 +320,7 @@ export function UiChart({
   useEffect(() => {
     const node = ref.current;
     if (!node || typeof ResizeObserver === "undefined") return;
+    setFailed(false);
     let closed = false,
       loading = false,
       instance: EChartsType | undefined;
@@ -327,12 +332,17 @@ export function UiChart({
         return;
       }
       if (loading) return;
+      void load(node);
+    });
+    async function load(container: HTMLDivElement) {
       loading = true;
-      void import("./chart-runtime").then(async ({ init, chartTooltip, prepareChart }) => {
-        await prepareChart(!!fixed || renderer==="svg", extra);
-        tooltip.current = chartTooltip;
+      try {
+        const { init, chartTooltip, prepareChart } = await import("./chart-runtime");
         if (closed) return;
-        instance = init(node, null, { renderer: fixed ? "svg" : renderer });
+        await prepareChart(!!fixed || renderer==="svg", extra);
+        if (closed) return;
+        tooltip.current = chartTooltip;
+        instance = init(container, null, { renderer: fixed ? "svg" : renderer });
         instance.on("mouseover",e=>hover.current?.(e.name));
         instance.getZr().on("globalout",()=>hover.current?.(null));
         instance.on("click", (event) => {
@@ -341,8 +351,16 @@ export function UiChart({
           if (!touch.current && row !== undefined && drill.current?.has(row)) drill.current.open(row);
         });
         setChart(instance);
-      });
-    });
+      } catch {
+        if (closed) return;
+        instance?.dispose();
+        instance = undefined;
+        setChart(undefined);
+        setFailed(true);
+      } finally {
+        loading = false;
+      }
+    }
     const hide = (event: PointerEvent) => {
       if (!node.contains(event.target as Node)) instance?.dispatchAction({ type: "hideTip" });
       else touch.current = event.pointerType === "touch";
@@ -390,8 +408,12 @@ export function UiChart({
   }, [chart, locale, plot, size, active, fixed]);
   return (
     <>
+      {failed && <UiEmpty action={<UiButton onClick={() => setFailed(false)}>{t("App.loadingRetry")}</UiButton>}>
+        {t("UiSystem.charts.error")}
+      </UiEmpty>}
       <div
         ref={ref}
+        hidden={failed}
         role="img"
         aria-label={label}
         tabIndex={timeline?.labels.length ? 0 : undefined}
