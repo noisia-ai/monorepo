@@ -141,10 +141,11 @@ export async function reconcileListeningDispatchesV1(database: Pick<Database,"qu
       RETURNING root_id,reserve_micro_usd
   ), unknown AS (
     SELECT root_id,reserve_micro_usd FROM settled
-    UNION ALL SELECT root_id,reserve_micro_usd FROM signal_listening_unknown_deliveries WHERE run_id=$1
+    UNION ALL SELECT root_id,CASE WHEN settled_at IS NULL THEN reserve_micro_usd ELSE 0 END
+      FROM signal_listening_unknown_deliveries WHERE run_id=$1 AND charge_micro_usd IS DISTINCT FROM 0
   ), recorded AS (
     UPDATE signal_listening_runs SET roots_failed=roots_failed+(SELECT count(*) FROM settled),
-      receipt=receipt||jsonb_build_object('delivery_unknown',(SELECT count(*) FROM unknown),
+      receipt=receipt||jsonb_build_object('delivery_unknown',(SELECT count(*) FROM unknown WHERE reserve_micro_usd>0),
         'delivery_reserved_micro_usd',(SELECT sum(reserve_micro_usd) FROM unknown))
       WHERE id IN (SELECT id FROM owner) AND EXISTS(SELECT FROM settled)
   )
@@ -162,17 +163,20 @@ export async function reconcileListeningDispatchesV1(database: Pick<Database,"qu
 
 export async function markListeningDispatchV1(database: Pick<Database,"query">,
   run: Pick<SignalListeningRunV1,"id"|"lease_token">, roots: string[], reserve: number) {
-  if (!Number.isSafeInteger(reserve) || reserve<1 || new Set(roots).size!==roots.length) fail("listening_dispatch_invalid");
+  if (!Number.isSafeInteger(reserve) || reserve<1 || !roots.length || new Set(roots).size!==roots.length) fail("listening_dispatch_invalid");
   const result = await database.query(`WITH owner AS MATERIALIZED (
     SELECT id,lease_token FROM signal_listening_runs
-    WHERE id=$1 AND lease_token=$2 AND status='running' AND lease_until>now() FOR UPDATE
-  )
+    WHERE id=$1 AND lease_token=$2 AND status='running' AND lease_until>clock_timestamp() FOR UPDATE
+  ), sent AS (
   INSERT INTO signal_listening_dispatches(run_id,root_id,lease_token,reserve_micro_usd)
     SELECT owner.id,root,owner.lease_token,$4 FROM owner CROSS JOIN unnest($3::uuid[]) root
     WHERE NOT EXISTS (SELECT FROM signal_listening_dispatches WHERE run_id=$1 AND (lease_token<>$2 OR root_id=ANY($3)))
-      AND NOT EXISTS (SELECT FROM signal_listening_unknown_deliveries WHERE run_id=$1 AND root_id=ANY($3))`,
+      AND NOT EXISTS (SELECT FROM signal_listening_unknown_deliveries WHERE run_id=$1 AND root_id=ANY($3) AND charge_micro_usd IS DISTINCT FROM 0)
+    RETURNING root_id
+  ) SELECT (SELECT count(*)::int FROM sent) AS written FROM owner`,
     [run.id,run.lease_token,roots,reserve]);
-  if (result.rowCount !== roots.length) fail("listening_delivery_unknown");
+  if(!result.rows[0])fail("listening_run_lease_lost");
+  if(result.rows[0].written!==roots.length)fail("listening_delivery_unknown");
 }
 
 /** One page, one transaction: answers, the raw object reference and the run totals

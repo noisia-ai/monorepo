@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import test from "node:test";
 import pg from "pg";
 import { proposeStudyBook, studyPackets, type BookSource } from "@noisia/query-engine";
+import { recordListeningReceipt } from "../listening-receipt";
 import { readListeningPageV1 } from "../signal-listening-configuration";
 import { changedListeningTopicsV1, pendingListeningTopicsV1 } from "../signal-listening-cycle";
 import { runListeningStreamV1 } from "../../../services/workers/src/workers/signal-listening-runner";
@@ -106,16 +107,22 @@ test("P7 | same synthetic pages, topic revisions and classified sections", { ski
     console.log("P7 cycle",rows.length,revised);
     assert.equal(changed.size,3);
     assert.ok(revised>0 && revised<=10000);
+    await db.query("UPDATE signal_mass_labeling_items SET input_digest='invalid' WHERE ordinal=1");
+    const mixed=await readListeningPageV1(db,workspace,map,0,2,1,ids);
+    assert.equal(mixed.length,2);
+    assert.equal(mixed[0]!.answers.length,0);
+    assert.ok(mixed[1]!.answers.length);
     await db.query(`CREATE TEMP TABLE signal_studies(id uuid PRIMARY KEY, lease_token uuid, state jsonb DEFAULT '{}',
       spent_micro_usd bigint DEFAULT 0, updated_at timestamptz);
       CREATE TEMP TABLE signal_listening_runs (id uuid PRIMARY KEY, lease_token uuid, status text, lease_until timestamptz,
-        roots_failed int DEFAULT 0,receipt jsonb DEFAULT '{}');
+        roots_failed int DEFAULT 0,receipt jsonb DEFAULT '{}', workspace_id uuid DEFAULT '${workspace}',spent_micro_usd bigint DEFAULT 0);
       CREATE TEMP TABLE signal_listening_unknown_deliveries (LIKE public.signal_listening_unknown_deliveries INCLUDING ALL);
       CREATE TEMP TABLE signal_listening_dispatches (LIKE public.signal_listening_dispatches INCLUDING ALL);
       INSERT INTO signal_listening_runs VALUES ('${map}','${map}','running',now()+interval '1 minute')`);
     await markListeningDispatchV1(db,{id:map,lease_token:map},[workspace],125);
     await db.query("UPDATE signal_listening_runs SET lease_token=$1",[workspace]);
     const claimed={id:map,lease_token:workspace};
+    await assert.rejects(markListeningDispatchV1(db,{id:map,lease_token:map},[workspace],125),/lease_lost/);
     await assert.rejects(reconcileListeningDispatchesV1(db,{id:map,lease_token:map}),/lease_lost/);
     for(let i=0;i<2;i++){
       const unknown=await reconcileListeningDispatchesV1(db,claimed);
@@ -126,6 +133,22 @@ test("P7 | same synthetic pages, topic revisions and classified sections", { ski
     assert.equal((await db.query("SELECT * FROM signal_listening_dispatches")).rowCount,0);
     await assert.rejects(markListeningDispatchV1(db,claimed,[workspace],125),/delivery_unknown/);
     await markListeningDispatchV1(db,claimed,[map],125);
+    const unresolved=async()=> (await db.query("SELECT delivery_id FROM signal_listening_unknown_deliveries WHERE settled_at IS NULL")).rows[0].delivery_id;
+    const proof={actor_user_id:map,workspace_id:workspace,run_id:map,delivery_id:await unresolved(),provider_receipt:"fixture-1",charge_micro_usd:0};
+    assert.equal(await recordListeningReceipt(db,proof),false,"live lease");
+    await db.query("UPDATE signal_listening_runs SET status='failed'");
+    assert.equal(await recordListeningReceipt(db,{...proof,workspace_id:map}),false);
+    assert.equal(await recordListeningReceipt(db,{...proof,charge_micro_usd:126}),false);
+    assert.equal(await recordListeningReceipt(db,proof),true);
+    assert.equal(await recordListeningReceipt(db,proof),false);
+    await db.query("UPDATE signal_listening_runs SET status='running',lease_token=$1",[map]);
+    const next={id:map,lease_token:map};
+    assert.deepEqual([...(await reconcileListeningDispatchesV1(db,next)).blocked],[map]);
+    await markListeningDispatchV1(db,next,[workspace],125);
+    await db.query("UPDATE signal_listening_runs SET status='failed'");
+    assert.equal(await recordListeningReceipt(db,{...proof,delivery_id:await unresolved(),provider_receipt:"fixture-2",charge_micro_usd:45}),true);
+    assert.equal((await db.query("SELECT spent_micro_usd::int cost FROM signal_listening_runs")).rows[0].cost,45);
+    assert.equal((await db.query("SELECT FROM signal_listening_unknown_deliveries WHERE settled_at IS NOT NULL")).rowCount,2);
     await Promise.all([sections(db,rows,false),sections(db,rows,true)]);
   } finally {client.release(true);await pool.end();}
 });

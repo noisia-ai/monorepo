@@ -1,3 +1,4 @@
+import {recordListeningReceipt,type ListeningReceipt} from "./listening-receipt";
 import type { SignalMentionKeptFiltersV1 } from "./signal-mention-attributes-store";
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
@@ -301,7 +302,7 @@ export async function readListeningPageV1(database: Pick<Database, "query">, wor
     CROSS JOIN LATERAL (
       SELECT json_agg(json_build_object('question_id',question_id::text,'probability',probability,'choice',choice)) answers
       FROM signal_listening_answers WHERE workspace_id=$1 AND root_id=item.root_id
-        AND question_id=ANY($6::bigint[]) AND input_sha=decode(substr(item.input_digest,8),'hex')
+        AND question_id=ANY($6::bigint[]) AND input_sha=CASE WHEN item.input_digest ~ '^sha256:[0-9a-f]{64}$' THEN decode(substr(item.input_digest,8),'hex') END
     ) cache ORDER BY item.ordinal`, [workspace,map,cursor,limit,revision,ids])).rows;
 }
 
@@ -493,5 +494,13 @@ export async function readSignalListeningQuestionMetricsV1(access: Access & { qu
         (SELECT COALESCE(jsonb_agg(jsonb_build_object('period',period,'option',option,'roots',roots) ORDER BY period,option),'[]'::jsonb) FROM trend) trend`, args)).rows[0]!;
     const { distribution, by_topic, trend } = read;
     return { ...empty, answered: distribution.reduce((sum, row) => sum + row.roots, 0), distribution, by_topic, trend };
+  });
+}
+
+export function settleListeningDeliveryV1(args:Access & ListeningReceipt){
+  return transaction(args.database,async client=>{
+    await authorize(client,args,"process");
+    if(!await recordListeningReceipt(client,args))fail("listening_receipt_conflict");
+    return {reconciled:true};
   });
 }

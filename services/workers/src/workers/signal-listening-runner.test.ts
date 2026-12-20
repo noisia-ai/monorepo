@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import assert from "node:assert/strict";
 import { JevFatalErrorV1, type JevPacedClientV1, type JevPacedResultV1 } from "../providers/jev-paced-client";
-import { runListeningStreamV1, summarizeListeningPassesV1, type ListeningStreamPageV1 } from "./signal-listening-runner";
+import { pollListeningLanesV1, runListeningStreamV1, summarizeListeningPassesV1, type ListeningStreamPageV1 } from "./signal-listening-runner";
 
 type Item = { root_id: string; request: { model: string; state: string; questions: Record<string, never> } };
 const items = (count: number, from = 0): Item[] => Array.from({ length: count }, (_, index) => ({ root_id: `root-${from + index}`,
@@ -164,4 +164,26 @@ test("a process receiving SIGTERM flushes before exit and resumes at the next ro
   const partial=await execute(0);
   assert.equal(partial,"ab");
   assert.equal(partial+await execute(partial.length),"abcd");
+});
+
+test("a study continuation fills both lanes before the normal poll and close fences new work",async()=>{
+  let calls=0;
+  let release!:()=>void, filled!:()=>void;
+  const gate=new Promise<void>(resolve=>{release=resolve;});
+  const started=new Promise<void>(resolve=>{filled=resolve;});
+  const lanes=pollListeningLanesV1(2,60_000,async()=>{
+    if(++calls===1)return "continue";
+    if(calls===3)filled();
+    await gate;
+  },"fixture");
+  const timeout=setTimeout(filled,3000);
+  await started;
+  clearTimeout(timeout);
+  lanes.wake();
+  const count=calls;
+  release();
+  await lanes.close();
+  lanes.wake();
+  assert.equal(count,3);
+  assert.equal(calls,3);
 });

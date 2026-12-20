@@ -211,7 +211,7 @@ export function startSignalListeningDrainerV1(options: { database?: Database; en
   const tick = async (lane: number) => {
     if (env.NOISIA_SIGNAL_LISTENING_ENABLED !== "true" || env.NOISIA_JEV_PROVIDER_ENABLED === "false") return;
     const database = options.database ?? (await import("../db/client")).pool;
-    ready ||= Boolean((await database.query("SELECT to_regclass('signal_listening_runs') IS NOT NULL ready")).rows[0]?.ready);
+    ready ||= Boolean((await database.query("SELECT to_regclass('signal_listening_runs') IS NOT NULL AND to_regclass('signal_listening_dispatches') IS NOT NULL AND to_regclass('signal_listening_unknown_deliveries') IS NOT NULL ready")).rows[0]?.ready);
     if (!ready) return;
     if (!client) {
       if (env.REDIS_URL) {
@@ -250,5 +250,5 @@ export function startSignalListeningDrainerV1(options: { database?: Database; en
     }
   };
   const poller = pollListeningLanesV1(lanes, options.interval_ms ?? 5000, tick, "listening");
-  return { async close() { stop.abort(); await poller.close(); await redis?.quit().catch(() => undefined); } };
+  return { wake:poller.wake,async close() { stop.abort(); await poller.close(); await redis?.quit().catch(() => undefined); } };
 }

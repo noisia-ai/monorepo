@@ -83,3 +83,18 @@ test("a study stopped by the database or the model's provider in a step of its o
   assert.equal(signalStudyErrorCodeV1("not an error"), "study_failed");
   assert.equal(signalStudyErrorCodeV1(new Error("listening_cycle_cap_reached")), "study_failed");
 });
+
+test("before dispatch storage is available, wake consumes no claim",async()=>{
+  let probes=0,claims=0;
+  const database={query:async(sql:string)=>{
+    if(sql.startsWith("SELECT to_regclass")&&sql.includes("signal_listening_dispatches"))probes++;
+    else claims++;
+    return {rows:[{ready:false}]};
+  }};
+  const drainer=startSignalListeningDrainerV1({database:database as never,interval_ms:60_000,
+    env:{NOISIA_SIGNAL_LISTENING_ENABLED:"true"} as never});
+  drainer.wake();
+  await drainer.close();
+  assert.ok(probes>=1);
+  assert.equal(claims,0);
+});

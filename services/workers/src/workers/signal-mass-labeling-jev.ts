@@ -328,6 +328,7 @@ export function startMassLabelingJevDrainerV1(options: { job?: (job: { data: { r
   timer.unref?.();
   start();
   return {
+    wake:start,
     async close() {
       closed=true;
       clearInterval(timer);

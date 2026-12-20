@@ -156,18 +156,30 @@ export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(a
 
 /** Free lanes keep polling while another lease is busy. Each tick can fill
  * each slot once, and shutdown waits for every active lease. */
-export function pollListeningLanesV1(width: number, interval: number, tick: (lane: number) => Promise<void>, name: string) {
+export function pollListeningLanesV1(width: number, interval: number, tick: (lane: number) => Promise<void|string>, name: string) {
   const active = new Map<number, Promise<void>>();
-  const start = (slots = width) => {
-    for (let lane = 0; lane < slots; lane++) {
-      if (active.has(lane)) continue;
-      active.set(lane, tick(lane).catch(() => console.warn("[" + name + "] drainer unavailable"))
-        .finally(() => { active.delete(lane); }));
+  let closed=false, soon:ReturnType<typeof setTimeout>|undefined;
+  function start(slots:number){
+    if(closed)return;
+    for(let lane=0;lane<slots;lane++){
+      if(active.has(lane))continue;
+      active.set(lane,tick(lane).then(outcome=>{
+        if(outcome==="continue" && !closed && !soon){
+          soon=setTimeout(()=>{soon=undefined;wake();},Math.min(100,interval));
+          soon.unref?.();
+        }
+      }).catch(()=>console.warn("["+name+"] drainer unavailable"))
+        .finally(()=>{active.delete(lane);}));
     }
-  };
-  const timer = setInterval(start, interval);
+  }
+  const wake=()=>start(width);
+  const timer=setInterval(wake,interval);
   timer.unref?.();
-  // Initialize the shared client once before filling remaining lanes on the next poll.
   start(1);
-  return { async close() { clearInterval(timer); await Promise.all(active.values()); } };
+  return {wake,async close(){
+    closed=true;
+    clearInterval(timer);
+    clearTimeout(soon);
+    await Promise.all(active.values());
+  }};
 }

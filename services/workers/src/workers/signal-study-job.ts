@@ -103,7 +103,7 @@ export function bookWriter(database: Database, study: SignalStudyV1, agent: Sonn
   const price = authorPrice(model);
   return parallelStudySectionsV1(packets, (key, request) =>
     agentStep({ database, study, agent, key: prefix + key, author: { model, max_tokens }, ...request }),
-    () => study.cap_micro_usd - study.spent_micro_usd,
+    () => studyRemaining(study),
     (key, request) => (study.state.answers as Answers | undefined)?.[prefix + key]?.output != null ? 0 :
       sonnetJsonCostMicroUsdV1({ input_tokens: Buffer.byteLength(request.payload + request.system + JSON.stringify(request.schema)) + 4096,
         output_tokens: max_tokens }, price));
