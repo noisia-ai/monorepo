@@ -1,0 +1,153 @@
+import test,{after,before} from "node:test";
+import assert from "node:assert/strict";
+import {readdirSync,readFileSync} from "node:fs";
+import {dataTools,wireName,type DataToolName} from "../study-spec/tools";
+import {studyDataTools} from "./catalog";
+import {runStudyDataTool as run} from "./run";
+import {safePacket} from "./project";
+import type {StudyDataContext} from "./scope";
+import {forbiddenKeys} from "@noisia/db/study-book/forbidden";
+import {refresh,references} from "./refresh";
+import {SIGNAL_STUDY_TB_TEMPLATE_V3_9,signalListeningBaseConfigurationV1} from "@noisia/query-engine";
+import {syntheticDocument,syntheticResolvedPage} from "../study-spec/fixtures";
+
+const enabled=process.env.NOISIA_STUDY_AGENT_ENABLED;
+before(()=>{process.env.NOISIA_STUDY_AGENT_ENABLED="true";});
+after(()=>{
+  if (enabled===undefined) delete process.env.NOISIA_STUDY_AGENT_ENABLED;
+  else process.env.NOISIA_STUDY_AGENT_ENABLED=enabled;
+});
+const scope={organizationId:"org",brandId:"brand",workspaceId:"workspace",actorId:"operator",studyId:"study"};
+const actor={id:scope.actorId,userType:"noisia_internal",primaryRole:"analyst",status:"active",organizationId:null};
+const study={estudio:"actual"};
+const cases={
+  "corpus.total":{agrupar_por:"nada"},"corpus.fuentes":{},"topicos.mapa":{orden:"peso",limite:1},
+  "estudio.motivos":study,"estudio.motivo_por_capa":study,"estudio.motivo_por_mes":study,
+  "estudio.motivo_por_red":study,"estudio.motivo_por_topico":{...study,motivo:"m01"},
+  "citas.candidatas":{...study,motivo:"m01",n:1},"menciones.buscar":{orden:"fecha",limite:1},
+  "marca.ficha":{marca:"cliente"},"estudio.plan":study,
+};
+const names=Object.keys(cases) as (keyof typeof cases)[];
+const text={name:"Tiempo",definition:"Tiempo de espera",notes:"privado"};
+function fixture() {
+  const writes:unknown[][]=[];
+  const source={mentions:48,trigger:28};
+  const client={release(){},async query(sql:string,p:unknown[]=[]) {
+    const rows=(...values:unknown[])=>({rowCount:values.length,rows:values});
+    if (sql.includes("workspace.status workspace_status")) return rows({workspace_status:"active",brand_status:"active",
+      actor_status:p[1]==="blocked"?"suspended":"active",user_type:actor.userType,primary_role:actor.primaryRole});
+    if (sql.includes("JOIN users u ON u.id")) return p[0]==="workspace" && p[1]==="brand" && p[2]==="org"?rows({}):rows();
+    if (sql.includes("st.cut->>")) return p[3]==="study"?rows({name:"Marca sintética",today:"2026-03-31",countries:["MX"],map:"map",
+      start:"2026-01-01",end:"2026-03-31",timezone:"UTC"}):rows();
+    if (sql.includes("s.projection,s.interests")) return rows({interests:[]});
+    if (sql.includes("bool_and")) return rows({ok:true});
+    if (sql.includes("output FROM signal_studies")) return rows({output:{
+      contract_version:"signal-study-output-v1",cut:{corpus_mentions:150,answered:120},spent_micro_usd:55,
+      motives:[{motive_key:"private_key",wording:{original_language:"es",original:text,en:text,es:text},
+        layer:"personal",permission:"movable",mentions:source.mentions,share_of_directed:0.4,mentions_with_trigger_signal:source.trigger,
+        mentions_with_barrier_signal:20,mentions_with_tension:0,by_month:[{key:"2026-01",mentions:source.mentions}],by_channel:[{key:"Foro",mentions:48}],
+        listening_topics:[{key:"internal_topic",mentions:25}],layer_record:{},verbatims:[]}]}});
+    if (sql.includes("st.methodology,st.subject")) return rows({methodology:SIGNAL_STUDY_TB_TEMPLATE_V3_9,
+      cut:{voice:"individual",exclude_hashtag_only:true,require_category_lexicon:true,promotion_max:0.5,start_at:null,end_at:null},
+      configuration:signalListeningBaseConfigurationV1({category:"water",lexicon_terms:["water"],candidate_language:"en",defined_topics:[]}),
+      subject:{kind:"category",name:"water",category:"water",own_brand:"Demo",competitors:[],alternatives:[]}});
+    if (sql.includes("question_digest=ANY")) return rows(...(p[1] as string[]).map((question_digest,i)=>({question_digest,id:i+1})));
+    if (sql.includes("WITH members AS")) return rows({key:"private_key",month:"2026-01",up:28,down:20,tension:0});
+    if (sql.includes("WITH originals AS")) return rows({text:"Texto sintético",direction:"up",pos:0,network:"Foro",
+      url:"https://example.invalid/demo",writer:"Persona privada",country:"MX",date:"2026-01-12",root:"original"});
+    if (sql.includes("FROM signal_listening_cycles cycle")) return rows({id:"loop",base_map_id:"map"});
+    if (sql.includes("closing_merges")) return rows({id:"round",catalog:[{topic_key:"internal_topic",localization:{en:text,es:text,original:text}}]});
+    if (sql.includes("signal_listening_human_edits")) return rows();
+    if (sql.includes("b.industry")) return rows({industry:"Servicios",competitors:["Competidor ficticio"]});
+    if (sql.includes("jsonb_each(b.answers)")) return rows({answers:{industry:"Servicios"},questions:["¿Qué importa?"]});
+    if (sql.includes("q.label='voice'")) return rows({id:"1"});
+    if (sql.includes("WITH collected AS")) return rows({key:"Foro",mentions:source.mentions,anterior:15});
+    if (sql.includes("INTO study_refs")) {writes.push(p);return rows({});}
+    if (sql.includes("FROM study_refs")) return rows(...writes.map(v=>({ref_id:v[4],kind:v[5],tool:v[6],
+      tool_version:v[7],params:JSON.parse(String(v[8])),snapshot:v[9],internal:v[10]})));
+    if (/^(?:BEGIN|COMMIT|ROLLBACK)/.test(sql) || sql.includes("FOR SHARE")) return rows();
+    throw Error("privado");
+  }};
+  const database={connect:async()=>client} as unknown as StudyDataContext["database"];
+  const ctx:StudyDataContext={scope,actor,database,locale:"es-MX"};
+  return {ctx,writes,source};
+}
+test("catalog is closed by default, never lists client tools or pending readers",()=>{
+  const tools=studyDataTools(actor,scope);
+  assert.deepEqual(tools.map(t=>t.name).sort(),names.map(wireName).sort());
+  assert.deepEqual(studyDataTools({...actor,userType:"client"},scope),[]);
+  for (const name of Object.keys(dataTools) as DataToolName[]) {
+    if (dataTools[name].phase>2) assert.ok(!dataTools[name].available && dataTools[name].reason);
+  }
+  process.env.NOISIA_STUDY_AGENT_ENABLED="false";
+  try { assert.deepEqual(studyDataTools(actor,scope),[]); } finally {process.env.NOISIA_STUDY_AGENT_ENABLED="true";}
+});
+for (const name of names) test(name+" rejects extra fields, forged access, incompatible filters and unpublished work",async()=>{
+  const {ctx,writes}=fixture(),p=cases[name];
+  await assert.rejects(run(name,{...p,role:"team"},ctx),{code:"entrada_invalida"});
+  for (const change of [{brandId:"other"},{organizationId:"other"},{workspaceId:"other"},{studyId:"unpublished"},{actorId:"other"}])
+    await assert.rejects(run(name,p,{...ctx,scope:{...scope,...change}}),{code:"acceso_denegado"});
+  await assert.rejects(run(name,p,{...ctx,actor:{...actor,id:"blocked"},scope:{...scope,actorId:"blocked"}}),{code:"acceso_denegado"});
+  await assert.rejects(run(name,p,{...ctx,actor:{...actor,userType:"client"},scope:{...scope,studyId:"unpublished"}}),{code:"acceso_denegado"});
+  await assert.rejects(run(name,{...p,marca:"ajena"},ctx),{code:"filtro_no_disponible"});
+  assert.equal(writes.length,0);
+});
+test("real runner saves only projected fields, local bindings stay on the server",async()=>{
+  const {ctx,writes}=fixture();
+  for (const name of ["estudio.motivos","estudio.motivo_por_mes","estudio.motivo_por_topico","estudio.motivo_por_red","estudio.motivo_por_capa","estudio.plan","marca.ficha","corpus.total","corpus.fuentes"] as const) {
+    const output=await run(wireName(name),cases[name],ctx);
+    safePacket(output);
+    assert.ok(!/privado|private_key|spent_micro_usd/.test(JSON.stringify(output)));
+    assert.deepEqual(writes.at(-1)![9],output);
+  }
+  assert.equal(writes.length,9);
+  assert.deepEqual(writes[0]![10],{m01:"private_key"});
+  for (const key of forbiddenKeys) assert.throws(()=>safePacket({rows:[{[key]:true}]}));
+});
+test("bounded requests and unsupported filters never fall back to an unfiltered dataset",async()=>{
+  const {ctx,writes}=fixture();
+  for (const p of [{pais:"MX"},{red:"Web"},{voz:"media"},{periodo:{from:"2025-01-01",to:"2026-01-01"}}])
+    await assert.rejects(run("estudio.motivos",{...study,...p},ctx),{code:"filtro_no_disponible"});
+  for (const [name,change] of [["topicos.mapa",{limite:41}],["menciones.buscar",{limite:51}],
+    ["citas.candidatas",{n:13}],["menciones.buscar",{cursor:2}]] as const)
+    await assert.rejects(run(name,{...cases[name],...change},ctx),{code:"entrada_invalida"});
+  await assert.rejects(run("corpus.total",{agrupar_por:"marca"},ctx),{code:"filtro_no_disponible"});
+  assert.equal(writes.length,0);
+});
+test("refresh repeats the authorized query and leaves the stored value unchanged",async()=>{
+  const {ctx,writes,source}=fixture();
+  const data=await run("corpus.total",{agrupar_por:"nada"},ctx);
+  const doc=structuredClone(syntheticDocument);
+  doc.page.slides=[doc.page.slides[1]!];
+  Object.assign(doc.page.slides[0]!.blocks[0]!,{data:{total:data.ref+".mentions"}});
+  doc.findings.claims=[];doc.plan.chapters=[];delete doc.stories;delete doc.story_list;
+  const options={role:"team",locale:"es-MX",theme:syntheticResolvedPage.theme} as const;
+  assert.deepEqual(await refresh(doc,ctx,options),[]);
+  source.mentions=55;
+  assert.deepEqual(await refresh(doc,ctx,options),[{ref:data.ref,slides:["s02"],stories:[]}]);
+  assert.equal(writes.length,1);
+  assert.equal(data.rows[0]!.mentions,48);
+});
+test("database statements stay outside Studio",()=>{
+  const dir=new URL(".",import.meta.url);
+  for (const name of readdirSync(dir).filter(n=>n.endsWith(".ts")))
+    assert.doesNotMatch(readFileSync(new URL(name,dir),"utf8"),/pool\.query|\b(?:SELECT|INSERT|UPDATE)\s/u,name);
+});
+test("quotes bind their verified original and keep private attribution in the team resolver",async()=>{
+  const {ctx,writes}=fixture();
+  const packet=await run("citas.candidatas",{...study,motivo:"m01",pais:"MX",n:1},ctx);
+  const q=packet.items[0]!;
+  assert.ok(q.why && q.verified && q.country==="MX");
+  assert.equal(writes.length,2);
+  assert.ok(!JSON.stringify(packet).includes("Persona privada"));
+  const rows=[{kind:"cita" as const,ref_id:q.id,tool:"citas.candidatas",tool_version:1,params:{},base:packet.base,
+    digest:String(writes[1]![12]),snapshot:q,internal:writes[1]![10] as Record<string,unknown>}];
+  assert.match(JSON.stringify(references(rows,"team")),/Persona privada/);
+  assert.doesNotMatch(JSON.stringify(references(rows,"client")),/Persona privada/);
+});
+test("a monthly direction tally that disagrees with the stored study is never presented",async()=>{
+  const {ctx,source,writes}=fixture();
+  source.trigger++;
+  await assert.rejects(run("estudio.motivo_por_mes",study,ctx),{code:"filtro_no_disponible"});
+  assert.equal(writes.length,0);
+});

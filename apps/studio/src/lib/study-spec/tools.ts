@@ -40,7 +40,9 @@ const search = { texto: name.optional(), direccion: direction.optional(), motivo
 type Phase = 1 | 2 | 3 | 4 | 5 | 6;
 function tool<S extends z.ZodRawShape, O extends z.ZodTypeAny>(phase: Phase, fields: S, output: O) {
   return { phase, input: filtersSchema.extend(fields), output,
-    available: false, reason: "Reader pending for phase " + phase };
+    get available() { return phase <= 2 && process.env.NOISIA_STUDY_AGENT_ENABLED === "true"; },
+    get reason() { return this.available ? "" : phase <= 2 ? "El agente de estudios está apagado." :
+      "Lector pendiente de la fase " + phase; } };
 }
 const data = <S extends z.ZodRawShape>(phase: Phase, fields: S) => tool(phase, fields, datasetSchema);
 export const dataTools = {

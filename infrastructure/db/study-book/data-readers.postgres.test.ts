@@ -1,0 +1,80 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import type { Pool } from "pg";
+import { readCorpus } from "./data-corpus";
+import { readStudy } from "./data-study";
+import { readTopics } from "./data-topics";
+import { readBrand,readPlan } from "./data-brand";
+import { getRefs,putRef,rerunInputs,digest,type Entry } from "./data-refs";
+import { forbiddenKeys } from "./forbidden";
+import { nextTopicRefresh,refreshQueuedTopicFacts,seedTopicRefresh } from "../signal-topic-refresh";
+
+test("migrated study references and readers on a classified synthetic brand",{
+  skip:process.env.NOISIA_MFP_PG_CI!=="true" || process.env.GITHUB_ACTIONS!=="true",timeout:180000,
+},async()=>{
+  const url=new URL(process.env.DATABASE_URL ?? "postgresql://unset");
+  assert.ok(["127.0.0.1","localhost"].includes(url.hostname));
+  assert.equal(url.pathname,"/noisia_mfp_ci");
+  const dev=new URL("../../../scripts/dev-corpus/",import.meta.url);
+  const {openDatabase}=await import(new URL("guard.mjs",dev).href);
+  const {populate}=await import(new URL("studio-classified-fixture.ts",dev).href);
+  const pool:Pool=await openDatabase(),client=await pool.connect();
+  try {
+    const f=await populate(client,0.002);
+    const s={brand:f.brand,organization:f.organization,actor:f.actor,workspace:f.workspace,study:randomUUID(),team:true};
+    const words={name:"Esperar",definition:"Tiempo de espera"};
+    const output={contract_version:"signal-study-output-v1",cut:{corpus_mentions:204,answered:30},receipt:{cost:100},
+      motives:[{motive_key:"time",wording:{original:words,es:words,en:words,original_language:"es"},
+        layer:"personal",permission:"movable",mentions:12,share_of_directed:0.6,mentions_with_trigger_signal:7,
+        mentions_with_barrier_signal:5,mentions_with_tension:0,layer_record:{proofs:[],notes:"privado"},
+        by_month:[{key:"2026-09",mentions:12}],by_channel:[{key:"Web",mentions:12}],
+        listening_topics:[{key:"topic1",mentions:12}],verbatims:[{quote:"Dato sintético",platform:"Web",
+          published_at:"2026-09-15",url:"https://example.invalid/synthetic"}]}]};
+    await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,
+      name,methodology,subject,cut,status,step,cap_micro_usd,output,completed_at)
+      SELECT $1,w,mp,cfg,1,'Synthetic study','{}','{}','{}','completed','published',1,$2,now() FROM cuts WHERE slot=1`,[s.study,output]);
+    await client.query(`WITH voice AS (
+      INSERT INTO signal_listening_questions(workspace_id,question_digest,model,kind,wire,label)
+        SELECT w,'sha256:'||repeat('f',64),'synthetic','choice','{}','voice' FROM cuts WHERE slot=1 RETURNING id
+    ) INSERT INTO signal_listening_answers(workspace_id,question_id,root_id,input_sha,probability,choice,run_id)
+      SELECT w,voice.id,root,decode(substr(asset,8),'hex'),1,'individual',listen FROM labeled CROSS JOIN voice WHERE w=$1`,[s.workspace]);
+    await seedTopicRefresh(pool);
+    const exclude=(await client.query("SELECT id FROM signal_workspaces WHERE id<>$1",[s.workspace])).rows
+      .map(r=>({workspace_id:r.id,step:"queue" as const,cooling:true}));
+    for (let n=0;n<6;n++) {
+      const task=await nextTopicRefresh(pool,exclude);
+      if (!task) break;
+      assert.equal(task.workspace_id,s.workspace);
+      await refreshQueuedTopicFacts(pool,s.workspace,undefined,task.step);
+    }
+    const before=async()=> (await client.query(`SELECT
+      (SELECT count(*) FROM signal_studies) studies,(SELECT count(*) FROM signal_listening_answers) answers,
+      (SELECT count(*) FROM signal_listening_questions) questions,(SELECT count(*) FROM signal_listening_runs) runs,
+      (SELECT count(*) FROM study_refs) refs,(SELECT count(*) FROM mentions) mentions`)).rows[0];
+    const baseline=await before();
+    const result=await readStudy(pool,s);
+    assert.equal(result.motives[0]?.mentions,12);
+    for (const key of forbiddenKeys) assert.ok(!JSON.stringify(result).includes('"'+key+'":'));
+    const filters={periodo:{from:"2026-09-01",to:"2026-11-30"},pais:"MX",foco:"trata" as const};
+    assert.ok((await readCorpus(pool,s,{...filters,voz:"individual"},"nada"))[0]!.mentions>0);
+    assert.equal((await readCorpus(pool,s,{...filters,voz:"media"},"nada"))[0]!.mentions,0);
+    assert.ok((await readTopics(pool,s,filters)).length>0);
+    assert.deepEqual((await readPlan(pool,s,[])).answers,{});
+    assert.ok(await readBrand(pool,s));
+    for (const change of [{brand:randomUUID()},{organization:randomUUID()},{workspace:f.workspaces[1]},
+      {study:randomUUID()},{actor:randomUUID()},{team:false}])
+      await assert.rejects(readStudy(pool,{...s,...change}),/acceso_denegado/);
+    assert.deepEqual(await before(),baseline);
+    const entry:Entry={ref_id:"q_000000000001",kind:"dato",tool:"corpus.total",tool_version:1,
+      params:{},snapshot:{ref:"q_000000000001"},internal:{},base:{},digest:digest("synthetic")};
+    await putRef(pool,s,entry);
+    await putRef(pool,s,entry);
+    await assert.rejects(putRef(pool,s,{...entry,digest:digest("modified")}),/referencia_cambiada/);
+    assert.equal((await getRefs(pool,s,[entry.ref_id]))[0]?.digest,entry.digest);
+    assert.ok(!("internal" in (await rerunInputs(pool,s,[entry.ref_id]))[0]!));
+    await assert.rejects(getRefs(pool,{...s,study:undefined},[entry.ref_id]));
+    await assert.rejects(putRef(pool,s,{...entry,ref_id:"q_000000000002",snapshot:{body:"x".repeat(262144)}}));
+    assert.equal(Number((await before()).refs),Number(baseline.refs)+1);
+  } finally {client.release();await pool.end();}
+});
