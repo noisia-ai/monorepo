@@ -1,0 +1,184 @@
+import type { Pool, PoolClient } from "pg";
+import { NOISIA_TEAM_ROLES_SQL_V1 } from "../brand-common";
+import { authorized } from "../study-revisions";
+
+export type StyleScope = {
+  actorId: string;
+  organizationId?: string;
+  brandId?: string;
+  studyId?: string;
+  workspaceId?: string;
+};
+export type Level = "noisia" | "organization" | "brand" | "study";
+export type LayerRow = {
+  id: string;
+  scope: Level;
+  revision: number;
+  tokens: Record<string, unknown>;
+  rules: unknown[];
+  locks: string[];
+  reason: string;
+  created_at: Date;
+  hits: Record<string, string>;
+};
+export type Store = Pick<Pool, "connect">;
+
+export async function styleTransaction<T>(
+  pool: Store,
+  s: StyleScope,
+  run: (db: PoolClient) => Promise<T>,
+  paid = false,
+) {
+  const db = await pool.connect();
+  try {
+    await db.query("BEGIN");
+    const forbidden = new Error("study_forbidden");
+    const user = await db.query(
+      `SELECT primary_role FROM users WHERE id=$1 AND user_type='noisia_internal'
+      AND status='active' AND primary_role IN (${NOISIA_TEAM_ROLES_SQL_V1}) FOR SHARE`,
+      [s.actorId],
+    );
+    if (!user.rowCount) throw forbidden;
+    if (!s.brandId) {
+      if (s.organizationId || s.studyId || s.workspaceId || user.rows[0].primary_role !== "noisia_admin")
+        throw forbidden;
+    } else {
+      if (
+        !s.organizationId ||
+        !(
+          await db.query(
+            `SELECT FROM brands b JOIN organizations o ON b.organization_id=o.id
+          WHERE b.id=$1 AND o.id=$2 AND o.status='active' FOR SHARE OF b,o`,
+            [s.brandId, s.organizationId],
+          )
+        ).rowCount
+      )
+        throw forbidden;
+      if (s.studyId || s.workspaceId) {
+        const match = await db.query(
+          `SELECT w.id FROM signal_workspaces w WHERE w.brand_id=$1 AND w.organization_id=$2
+          AND ($3::uuid IS NULL OR w.id=$3) AND ($4::uuid IS NULL OR EXISTS
+           (SELECT FROM signal_studies WHERE workspace_id=w.id AND id=$4)) FOR SHARE`,
+          [s.brandId, s.organizationId, s.workspaceId, s.studyId],
+        );
+        if (
+          match.rowCount !== 1 ||
+          !(await authorized(
+            db,
+            {
+              workspace: match.rows[0].id,
+              organization: s.organizationId,
+              actor: s.actorId,
+              brand: s.brandId,
+              team: true,
+            },
+            paid,
+          ))
+        )
+          throw forbidden;
+      }
+    }
+    const output = await run(db);
+    await db.query("COMMIT");
+    return output;
+  } catch (error) {
+    await db.query("ROLLBACK");
+    throw error;
+  } finally {
+    db.release();
+  }
+}
+
+export async function layerRows(db: PoolClient, s: StyleScope, history = false) {
+  return (
+    await db.query<LayerRow>(
+      `SELECT l.*,
+      coalesce((SELECT jsonb_object_agg(rule_id,last_hit) FROM study_rule_hits WHERE layer_id=l.id),'{}') hits
+    FROM (SELECT *,row_number() OVER (PARTITION BY scope ORDER BY revision DESC) position
+      FROM study_style_layers WHERE (scope='noisia' OR (organization_id=$1 AND (scope='organization'
+        OR (brand_id=$2 AND (scope='brand' OR study_id=$3)))))) l
+    WHERE position <= $4 ORDER BY array_position(ARRAY['noisia','organization','brand','study'],scope),revision DESC`,
+      [s.organizationId, s.brandId, s.studyId, history ? 50 : 1],
+    )
+  ).rows;
+}
+
+export function legacyLayers(rows: LayerRow[]) {
+  const locked = new Set<string>();
+  return rows.flatMap(({ tokens, locks, revision }) => {
+    const values: Record<string, unknown> = {};
+    if (!locked.has("logo") && tokens.logo) values.logo = tokens.logo === "noisia" ? "noisia" : "faro";
+    for (const field of ["accent", "icons"]) if (!locked.has(field) && tokens[field]) values[field] = tokens[field];
+    locks.forEach((k) => locked.add(k));
+    return Object.keys(values).length ? [{ revision, values }] : [];
+  });
+}
+
+export async function saveRevision(
+  db: PoolClient,
+  s: StyleScope,
+  level: Level,
+  expected: number,
+  build: (latest: LayerRow[]) => Pick<LayerRow, "tokens" | "rules" | "locks" | "reason">,
+) {
+  if ((level === "noisia") !== !s.brandId || (level === "study") !== !!s.studyId) throw Error("study_forbidden");
+  // Lock ancestors before descendants. A parent lock cannot arrive between validation and insertion.
+  const ids = [null, s.organizationId, s.brandId, s.studyId];
+  const depth = ["noisia", "organization", "brand", "study"].indexOf(level);
+  if (depth < 0) throw Error("study_forbidden");
+  for (let i = 0; i <= depth; i++) {
+    const lock = i === depth ? "pg_advisory_xact_lock" : "pg_advisory_xact_lock_shared";
+    await db.query("SELECT " + lock + "(hashtextextended($1,0))", ["study-style:" + i + ":" + ids[i]]);
+  }
+  const latest = await layerRows(db, s);
+  if ((latest.find((l) => l.scope === level)?.revision ?? 0) !== expected) throw Error("theme_changed");
+  const next = build(latest);
+  for (const key of [next.tokens.logo, next.tokens.co_brand]) {
+    if (typeof key !== "string" || !key.startsWith("a_")) continue;
+    if (
+      !s.brandId ||
+      !(
+        await db.query(
+          `SELECT FROM brand_logo_assets a JOIN brands b ON b.id=a.brand_id
+      WHERE b.organization_id=$1 AND ($2::boolean OR b.id=$3) AND left(encode(a.sha256,'hex'),12)=$4`,
+          [s.organizationId, level === "organization", s.brandId, key.slice(2)],
+        )
+      ).rowCount
+    )
+      throw Error("logo_not_approved");
+  }
+  await db.query(
+    `INSERT INTO study_style_layers(scope,organization_id,brand_id,study_id,revision,tokens,rules,locks,reason,created_by)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    [
+      level,
+      s.organizationId,
+      depth >= 2 ? s.brandId : null,
+      s.studyId,
+      expected + 1,
+      JSON.stringify(next.tokens),
+      JSON.stringify(next.rules),
+      next.locks,
+      next.reason,
+      s.actorId,
+    ],
+  );
+  return expected + 1;
+}
+
+// Update the exact revision that produced a finding, even if a new revision has since been saved.
+export async function recordRuleHits(pool: Store, s: StyleScope, items: { layer: string; rule: string }[]) {
+  if (!items.length) return;
+  await styleTransaction(pool, s, async (db) => {
+    await db.query(
+      `INSERT INTO study_rule_hits(layer_id,rule_id)
+      SELECT l.id,hit.rule FROM jsonb_to_recordset($1) AS hit(layer uuid,rule text)
+        JOIN study_style_layers l ON l.id=hit.layer
+      WHERE (l.organization_id IS NULL OR l.organization_id=$2)
+        AND (l.brand_id IS NULL OR l.brand_id=$3) AND (l.study_id IS NULL OR l.study_id=$4)
+        AND EXISTS(SELECT FROM jsonb_array_elements(l.rules) r WHERE r->>'id'=hit.rule)
+      ON CONFLICT(layer_id,rule_id) DO UPDATE SET last_hit=clock_timestamp()`,
+      [JSON.stringify(items), s.organizationId, s.brandId, s.studyId],
+    );
+  });
+}

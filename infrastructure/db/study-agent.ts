@@ -1,3 +1,4 @@
+import { layerRows, legacyLayers } from "./study-book/style-layers";
 import {createHash} from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
@@ -159,14 +160,9 @@ export function studyAgentContext(pool: Database, s: PublicationScope) {
         s.organization,
       ])
     ).rows[0];
-    const layers = (
-      await db.query<{ revision: number; values: unknown }>(
-        `SELECT revision,settings AS values
-      FROM study_theme_layers WHERE organization_id=$1 AND (brand_id IS NULL OR brand_id=$2)
-      ORDER BY brand_id NULLS FIRST`,
-        [s.organization, s.brand],
-      )
-    ).rows;
+    const layers = legacyLayers(await layerRows(db, {
+      organizationId: s.organization, brandId: s.brand, actorId: s.actor,
+    }));
     // Reuse only a cut the guided study would actually freeze today.
     // A changed lexicon, country set or stance changes both the search and quote.
     const { configuration, configuration_digest, policy_revision } = await listening.compose(db, s.workspace);
@@ -276,37 +272,4 @@ export function clientPause(pool: Database, s: PublicationScope & {skill?:"quest
     );
     return null;
   }, release !== undefined);
-}
-
-// Operator entry point. Only the organization's administrator can change a
-// shared default. A stale layer cannot overwrite someone else's edit.
-export function saveStudyTheme(
-  pool: Database,
-  s: PublicationScope,
-  level: "organization" | "brand",
-  expected: number,
-  settings: unknown,
-) {
-  return scoped(pool, s, async (db) => {
-    if (
-      !s.team ||
-      !(await db.query("SELECT FROM users WHERE id=$1 AND primary_role='noisia_admin'", [s.actor])).rowCount
-    )
-      throw Error("study_forbidden");
-    const args = [s.organization, level === "organization" ? null : s.brand, JSON.stringify(settings)];
-    const row =
-      expected === 0
-        ? await db.query(
-            `INSERT INTO study_theme_layers(organization_id,brand_id,revision,settings)
-         VALUES($1,$2,1,$3) ON CONFLICT DO NOTHING RETURNING revision`,
-            args,
-          )
-        : await db.query(
-            `UPDATE study_theme_layers SET settings=$3,revision=revision+1
-         WHERE organization_id=$1 AND brand_id IS NOT DISTINCT FROM $2 AND revision=$4 RETURNING revision`,
-            [...args, expected],
-          );
-    if (!row.rowCount) throw Error("theme_changed");
-    return row.rows[0].revision as number;
-  });
 }
