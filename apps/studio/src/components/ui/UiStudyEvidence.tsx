@@ -1,6 +1,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { Star, Quotes } from "@phosphor-icons/react/ssr";
 import { safeAsset, type BlockProps } from "../../lib/study-page/blocks";
+import { UiEmpty } from "./UiEmpty";
 import { UiQuote } from "./UiQuote";
 import { UiMention } from "./UiMention";
 import { UiSheet, UiSection, UiStack } from "./UiSheet";
@@ -11,6 +12,7 @@ export function UiStudyEvidence({ block, mode, theme, poster }: BlockProps) {
   const quotes = Object.values(block.quotes).flat();
   const photos = Object.values(block.assets).map(src => safeAsset(src, !!poster));
   const size = Math.max(photos.length, quotes.length);
+  if (!size) return <UiEmpty>{t("empty")}</UiEmpty>;
   const feature = block.component === "quote_bubble" && size === 1;
   const columns = mode === "read" ? 1 : Math.min(size, size > 4 ? 3 : 4);
   return <div data-evidence={block.component} style={{ display: "grid", gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,

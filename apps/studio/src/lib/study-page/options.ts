@@ -105,7 +105,7 @@ function lollipop(c: Context) {
       ...[e.value!, ...(second ? [second] : [])].map((field, j) => ({ ...motion, type: "scatter", color: color(j),
         name: c.name(field), symbolSize: font, data: rows.map((p, i) => ({
           ...item(p, p.name + " · " + c.name(field), label(p.row[field])), value: [number(p.row[field]), i],
-          label: { show: !story || (p === c.focus && !j), position: "right", fontSize: c.figure,
+          label: { show: !story || (p === c.focus && !j), position: (number(p.row[field]) ?? 0) < (number(p.row[j ? e.value! : second!]) ?? 0) || (j && starts[i] === p.amount) ? "left" : "right", fontSize: c.figure,
             formatter: () => label(p.row[field]) },
         })) })),
     ] };
@@ -125,7 +125,7 @@ function trends(c: Context) {
   const values = rows.flatMap(p => p.amount === null ? [] : [p.amount]);
   const y = { ...numeric, show: !story || !multiple, splitNumber: story ? 2 : 4,
     min: chart.type === "line" && values.length ? Math.min(...values) : Math.min(0, ...values), max: Math.max(0, ...values) || undefined };
-  const x = { ...category(ticks), boundaryGap: false, axisLabel: { ...c.tick, showMinLabel: true, showMaxLabel: true } };
+  const x = { ...category(ticks), boundaryGap: false, axisLabel: { ...c.tick, margin:font, showMinLabel: true, showMaxLabel: true } };
   const names = groups.map(group => {
     const field = multiple ? e.panel : e.series;
     return field ? label(rows.find(p => key(p.row[field]) === group)?.row[field]) : c.name(e.value);
@@ -137,7 +137,7 @@ function trends(c: Context) {
     grid: multiple ? groups.map((_, i) => ({ left: i % columns * w + font, top: Math.floor(i / columns) * h + font * 2,
       width: w - 3 * font, height: h - 3 * font, containLabel: true })) :
       { ...grid, left: font * 2, right: font * 2.5, top: font * (legend ? 4.5 : 2.5) },
-    graphic: multiple ? names.map((text, i) => ({ type: "text", left: i % columns * w + font, top: Math.floor(i / columns) * h,
+    graphic: multiple ? names.map((text, i) => ({ type: "text", left: i % columns * w + font, top: Math.floor(i / columns) * h + font * .25,
       style: { text, fontSize: font, fill: palette.ink, fontFamily: family, fontWeight: 700 } })) : undefined,
     xAxis: multiple ? groups.map((_, gridIndex) => ({ ...x, gridIndex })) : x,
     yAxis: multiple ? groups.map((_, gridIndex) => ({ ...y, gridIndex })) : y,
@@ -176,7 +176,7 @@ function heatmap(c: Context) {
     xAxis: { ...category(names(e.x!, xs)), position: "top", axisLabel: { ...c.tick, interval: 0,
       width: (c.width * .72 / xs.length) - 3, overflow: "break", lineHeight: font * 1.2 } },
     yAxis: { ...category(names(e.y!, ys)), inverse: true, axisLabel: { ...c.tick, interval: 0, width: c.width * .2, overflow: "break" } },
-    visualMap: { show: false, min, max, dimension: 2, inRange: { color: [ink["teal-soft"], c.color(0)] } },
+    visualMap: { show: false, min, max, dimension: 2, inRange: { color: [ink["teal-soft"], c.color(0) === ink.teal ? ink["teal-text"] : c.color(0)] } },
     series: [{ ...motion, type: "heatmap", animationDelay: order, animationDelayUpdate: order,
       data: rows.map(p => {
         const x = p.row[e.x!], y = p.row[e.y!];
@@ -184,7 +184,7 @@ function heatmap(c: Context) {
           itemStyle: { borderWidth: key(x) === "cliente" || key(y) === "cliente" ? 3 : 1,
             borderColor: key(x) === "cliente" || key(y) === "cliente" ? palette.ink : palette.background },
           label: { show: !story || p === focus, fontWeight: p === focus ? 700 : 400,
-            color: ((p.amount ?? 0) - min) / (max - min) > .84 ? ink.inverse : ink.ink,
+            color: ((p.amount ?? 0) - min) / (max - min) > .93 ? ink.inverse : ink.ink,
             fontSize: c.figure, formatter: () => p.text } };
       }) }],
   };
@@ -208,7 +208,7 @@ function scatter(c: Context) {
         return { ...item(p, p.name, figures), value: [number(x), number(y)],
           symbolSize: font * (1 + 2 * Math.sqrt(Math.max(0, sizes[i]!) / max)),
           itemStyle: { color: p === focus ? color(0) : color(1), opacity: .85 },
-          label: { show: p === focus || i < (story ? 4 : 9), position: "top", fontSize: font, color: c.palette.ink,
+          label: { show: p === focus || i < (story ? 4 : 9), position: "top", fontSize: font, lineHeight: font*1.45, color: c.palette.ink,
             formatter: () => story && p !== focus ? p.name : p.name + "\n" + figures } };
       }) }],
   };
@@ -284,9 +284,9 @@ function treemap(c: Context) {
 function regionMap(c: Context) {
   const ordered = [...c.rows].sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0));
   return { visualMap: { show: false, min: 0, max: Math.max(1, ordered[0]?.amount ?? 0),
-    inRange: { color: [ink["teal-soft"], c.color(0)] } },
+    inRange: { color: [ink["teal-soft"], c.color(0) === ink.teal ? ink["teal-text"] : c.color(0)] } },
     series: [{ ...c.motion, type: "map", map: mapName, aspectScale: 1, roam: false, itemStyle: { areaColor: ink.fill },
-      data: ordered.map((p, i) => ({ ...c.item(p), value: p.amount, label: { show: i < 3, fontSize: c.font,
+      data: ordered.map((p, i) => ({ ...c.item(p), value: p.amount, label: { show: i < 3, fontSize: c.font, lineHeight: c.font*1.45, color: c.palette.ink, backgroundColor:c.palette.background, padding:2,
         formatter: () => p.name + (!c.story || p === c.focus ? "\n" + p.text : "") } })) }] };
 }
 

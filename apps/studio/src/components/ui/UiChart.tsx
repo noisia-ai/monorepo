@@ -347,6 +347,7 @@ export function UiChart({
       document.removeEventListener("pointerdown", hide, true);
       closed = true;
       observer.disconnect();
+      delete node.dataset.plotReady;
       instance?.dispose();
     };
   }, [renderer, fixed]);
@@ -359,6 +360,14 @@ export function UiChart({
       const update = parseInt(tokens.motion["chart-update"], 10);
       const initial = plot.kind === "configured" && plot.initial;
       if (animate && initial) chart.setOption({ ...initial, animation: false }, { notMerge: true });
+      if (plot.kind === "configured") {
+        const node = chart.getDom();
+        const painted = () => {
+          node.dataset.plotReady = "true";
+          chart.off("rendered", painted);
+        };
+        chart.on("rendered", painted);
+      }
       chart.setOption({
         animationDuration: update, animationDurationUpdate: update,
         ...option,

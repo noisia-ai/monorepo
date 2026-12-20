@@ -1,6 +1,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { blockChart, records, safeAsset, tableRows, type BlockProps } from "../../lib/study-page/blocks";
 import { UiStudyChart } from "./UiStudyChart";
+import { UiEmpty } from "./UiEmpty";
 import { UiQuote } from "./UiQuote";
 import { UiSheet, UiSection, UiStack } from "./UiSheet";
 
@@ -23,6 +24,7 @@ export function UiStudyCompare(props: BlockProps) {
   const references = Object.values(block.quotes);
   const marks = Object.values(block.assets).map(asset => safeAsset(asset, !!poster));
   const count = Math.max(brands.length, rows.length);
+  if (!count) return <UiEmpty>{t("empty")}</UiEmpty>;
   const show = logos !== false && marks.length === count && marks.every(Boolean);
   return <div data-brand-grid="" style={{ display:"grid", gridTemplateColumns: mode === "read" ? "1fr" : `repeat(${count}, minmax(0,1fr))`, gap:"var(--ui-space-4)" }}>
     {Array.from({length:count}, (_,i) => {

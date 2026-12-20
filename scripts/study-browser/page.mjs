@@ -73,6 +73,12 @@ async function open(t, width, reducedMotion = "no-preference", gallery = false) 
     if (url.origin !== "https://studio.example.test") return route.abort();
     if (/^\/fonts\/ProductSans-(Regular|Bold)\.ttf$/.test(url.pathname))
       return route.fulfill({path: join(studio, "public", url.pathname), contentType: "font/ttf"});
+    if (url.pathname === "/ui/study-page/render") {
+      assert.equal(url.searchParams.get("mode"),"print");
+      assert.equal(url.searchParams.get("example"),"study");
+      return route.fulfill({contentType:"text/html",body:renderStudyDocument({
+        ...syntheticResolvedPage,language:url.searchParams.get("lang")},{mode:"print"})});
+    }
     if (url.pathname !== "/ui/study-page") return route.abort();
     return route.fulfill({contentType: "text/html", body: '<!doctype html><html lang="' + (phone ? "es-MX" : "en-US") +
       '"><head><meta name="viewport" content="width=device-width"><style>' + css + '</style></head><body><main class="ui-scope"></main></body></html>'});
@@ -135,7 +141,7 @@ for (const width of [390,1440]) test("study charts · " + width, async t => {
 
 for (const reduce of [true,false]) test("reactivation and motion preference · " + reduce, async t => {
   const page = await open(t,390,reduce ? "reduce" : "no-preference");
-  const bar = page.locator("[data-plot] svg path").first();
+  const bar = page.locator("[data-plot][data-plot-ready=true] svg path").first();
   await bar.waitFor();
   await page.evaluate(() => window.show("bar",false));
   await page.locator('[data-active="false"]').waitFor();
@@ -195,4 +201,118 @@ for (const width of [1440,390]) test("live page · " + width, async t => {
     slides.filter(s => s.scrollWidth > s.clientWidth+1).map(s => s.querySelector("[data-component]").dataset.component));
   assert.deepEqual(overflow,[]);
   await page.screenshot({fullPage:true,path:join(destination,engine.name()+"-library-"+width+".png")});
+  await page.getByRole("button",{name:width===390?"Estudio":"Study",exact:true}).click();
+  await page.getByRole("button",{name:width===390?"Vista de impresión":"Print preview",exact:true}).click();
+  const print=page.frameLocator("iframe");
+  await print.locator("#s12").waitFor();
+  assert.equal(await print.locator("section.slide").count(),12);
+  assert.equal(await print.locator("script,iframe,canvas").count(),0);
 });
+
+// Load the same Node renderer that the publication worker calls. Resolve
+// Studio's @ alias without changing the browser bundle's module graph.
+process.env.TSX_TSCONFIG_PATH = join(studio,"tsconfig.json");
+const { register } = await import("tsx/cjs/api");
+const unregister = register();
+after(unregister);
+const { renderStudyDocument } = requireStudio("./src/lib/study-page/document.ts");
+const { formGates } = requireStudio("./src/lib/study-page/gates-form.ts");
+const { gatesByGroup, findingSchema } = requireStudio("./src/lib/study-spec/gates.ts");
+const { syntheticResolvedPage } = requireStudio("./src/lib/study-spec/fixtures.ts");
+const { libraryPage } = requireStudio("./src/lib/study-page/samples.ts");
+
+for (const mode of ["read","print"]) test("offline geometry · "+mode, async t=>{
+  const viewport = mode === "read" ? {width:390,height:844} : {width:1920,height:1080};
+  const page = await browser.newPage({viewport,offline:true,serviceWorkers:"block"});
+  t.after(()=>page.close());
+  const requests=[];
+  await page.route("**/*",route=>{requests.push(route.request().resourceType());return route.abort()});
+  for (const input of [syntheticResolvedPage,libraryPage]) {
+    const html = renderStudyDocument(input,{mode});
+    await page.setContent(html);
+    await page.evaluate(()=>document.fonts.ready);
+    const findings=await page.evaluate(formGates);
+    assert.deepEqual(findings,[]);
+    if (input===syntheticResolvedPage) await page.locator("#s07").screenshot({
+      path:join(destination,engine.name()+"-sealed-"+mode+".png"),
+    });
+  }
+  assert.deepEqual(requests,[]);
+});
+
+test("all eleven layout findings have a slide, a block and a remedy",async t=>{
+  const page=await browser.newPage();
+  t.after(()=>page.close());
+  await page.setContent(`<section data-slide="s12" style="width:600px;height:500px">
+    <div data-block="b2" style="width:800px;height:280px;overflow:hidden;border-left:4px solid red">
+      <div style="background:linear-gradient(red, blue);height:40px"><span style="color:#eee;background:white">Test</span>
+        <svg width="80" height="80"></svg>Word</div>
+      <div style="margin-top:100px;display:flex">
+        <div class="ui-sheet" data-brand-mark="name">Label</div>
+        <div class="ui-sheet" data-brand-mark="logo" style="position:relative;top:5px;left:-18px">Label</div>
+      </div>
+      <div data-chart-slot="bar" style="height:400px;width:300px"><div data-poster><svg width="30" height="30"></svg></div></div>
+    </div></section>`);
+  const findings = await page.evaluate(formGates);
+  for (const f of findings) {
+    findingSchema.parse(f);
+    assert.ok(f.arreglo && f.bloque==="b2" && f.lamina==="s12");
+  }
+  assert.deepEqual(new Set(findings.map(f=>f.id)),new Set(gatesByGroup.forma));
+});
+
+if (engine===chromium) test("sealed 20-slide render and editable exports",async t=>{
+  const { renderSlides }=requireStudio("./src/lib/study-page/chromium.ts");
+  const { exportStudyPdf, exportStudyPptx }=requireStudio("./src/lib/study-page/export.ts");
+  const { unzipSync, strFromU8 }=requireStudio("fflate");
+  const { extractText }=requireStudio("unpdf");
+  const study={...libraryPage,slides:libraryPage.slides.slice(0,20)};
+  const start=performance.now();
+  const result=await renderSlides(renderStudyDocument(study,{mode:"print"}));
+  t.diagnostic("20 slides including SSR, Chromium, gates and PNGs · "+Math.round(performance.now()-start)+" ms");
+  assert.equal(result.length,20);
+  for (const [i,{id,png,findings}] of result.entries()) {
+    assert.equal(id,study.slides[i].id);
+    assert.equal(png.readUInt32BE(16),1280);
+    assert.deepEqual(findings,[]);
+  }
+  const pdf=await exportStudyPdf(syntheticResolvedPage);
+  const pptx=await exportStudyPptx(syntheticResolvedPage);
+  const count=syntheticResolvedPage.slides.length;
+  assert.equal((await extractText(new Uint8Array(pdf))).totalPages,count);
+  const files=unzipSync(pptx);
+  const slides=Object.keys(files).filter(f=>/^ppt\/slides\/slide\d+\.xml$/.test(f));
+  assert.equal(slides.length,count);
+  for (let i=1;i<=count;i++) {
+    const xml=strFromU8(files["ppt/slides/slide"+i+".xml"]);
+    assert.match(xml,/<a:t>/);
+    assert.ok(xml.includes(syntheticResolvedPage.slides[i-1].title));
+  }
+  if (process.env.STUDY_PIXEL_CHECK==="1") await compareStudy(pptx,pdf,count);
+});
+
+async function compareStudy(pptx,pdf,count) {
+  const { pixelDifference } = await import("../journey/presentation.mjs");
+  const { mkdtemp,writeFile,rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { execFileSync } = await import("node:child_process");
+  const { pathToFileURL } = await import("node:url");
+  const cwd=await mkdtemp(join(tmpdir(),"study-page-"));
+  try {
+    const fonts=join(cwd,"fonts.conf");
+    await writeFile(fonts,"<fontconfig><dir>"+join(studio,"public/fonts").replaceAll("&","&amp;").replaceAll("<","&lt;")+"</dir><cachedir>"+join(cwd,"cache")+"</cachedir></fontconfig>");
+    const env={PATH:process.env.PATH,LANG:"C.UTF-8",HOME:cwd,FONTCONFIG_FILE:fonts};
+    await writeFile(join(cwd,"editable.pptx"),pptx);
+    await writeFile(join(cwd,"source.pdf"),pdf);
+    execFileSync("soffice",["-env:UserInstallation="+pathToFileURL(join(cwd,"profile")).href,"--headless","--convert-to","pdf","editable.pptx"],{cwd,env,timeout:120000});
+    for (const name of ["source","editable"])
+      execFileSync("pdftoppm",["-q","-scale-to-x","1920","-scale-to-y","1080",name+".pdf",name],{cwd,env,timeout:120000});
+    const scores=[];
+    for(let i=1;i<=count;i++) {
+      const suffix="-"+String(i).padStart(String(count).length,"0")+".ppm";
+      scores.push(pixelDifference(await readFile(join(cwd,"source"+suffix)),await readFile(join(cwd,"editable"+suffix))));
+    }
+    console.log("PPTX diff %",scores.map(x=>x.toFixed(3)).join(" "));
+    assert.ok(Math.max(...scores)<=2);
+  } finally { await rm(cwd,{recursive:true,force:true}); }
+}

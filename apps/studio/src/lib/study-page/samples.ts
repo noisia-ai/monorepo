@@ -10,7 +10,14 @@ export function example(type: ChartType): ResolvedChart {
     case "bar": return bar;
     case "diverging": return from(4);
     case "line": case "area": return { ...line, type };
-    case "small_multiples": case "timeline": return {
+    case "small_multiples": return {
+      ...line, type, encoding: { ...line.encoding, panel:"red" },
+      table: { ...line.table, columns:[parts.table.columns[0]!, ...line.table.columns],
+        rows:parts.table.rows.flatMap((part,i)=>line.table.rows.map((row,j)=>({
+          ...row,red:part.red!,mentions:line.table.rows[(i+j)%line.table.rows.length]!.mentions!,
+        }))) },
+    };
+    case "timeline": return {
       ...line, type, encoding: { ...line.encoding, panel: "red", label: "red" },
       table: { ...line.table, columns: [parts.table.columns[0]!, ...line.table.columns],
         rows: line.table.rows.map((row, i) => ({ ...row, red: parts.table.rows[i]!.red! })) },

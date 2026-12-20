@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import type { ResolvedPage } from "../../lib/study-spec/resolved";
 import { UiStudySlide } from "./UiStudySlide";
 import { UiButton } from "./UiButton";
@@ -114,6 +114,7 @@ import { syntheticResolvedPage } from "../../lib/study-spec/fixtures";
 import { libraryPage } from "../../lib/study-page/samples";
 
 export function StudyPageGallery() {
+  const locale=useLocale();
   const t = useTranslations("StudyPage");
   const [mode,select] = useState<Props["mode"]>("present");
   const [library,toggle] = useState(false);
@@ -124,7 +125,10 @@ export function StudyPageGallery() {
       <UiButton onClick={() => toggle(!library)}>{t(library ? "study" : "library")}</UiButton>
     </UiChipRow>
     <div className="tw:overflow-auto">
-      <UiStudyPage mode={mode} page={library ? libraryPage : syntheticResolvedPage}/>
+      {mode === "print" ?
+        <iframe title={t("print")} sandbox="" referrerPolicy="no-referrer" width="1920" height="1080"
+          className="tw:border-0" src={`/ui/study-page/render?lang=${locale}&mode=print&example=${library ? "library" : "study"}`}/> :
+        <UiStudyPage mode={mode} page={library ? libraryPage : syntheticResolvedPage}/>}
     </div>
   </div>;
 }

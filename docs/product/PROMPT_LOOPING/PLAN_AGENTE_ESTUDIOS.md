@@ -190,12 +190,15 @@ Cada una está construida como interruptor. El valor por omisión es el recomend
 - [x] P0 fusionado en develop en 17fc1705a (#793).
 - [x] P2a · Gráfica compartida, variantes móviles y SVG del servidor con muestras sintéticas. La página viva y las exportaciones siguen en las dos entregas siguientes.
 - [x] P2a · Primera entrega en #794. Las tres tandas de componentes ya tienen vista de lectura, presentación e impresión. Galería privada en /ui/study-page. Queda conectar la captura sellada.
+- [x] P2a · Página en #798 sobre #794. El tercer cambio comparte el mismo árbol de React entre el render sin red, el PDF y el PPTX editable. La comparación de las doce láminas se ejecuta con `STUDY_PIXEL_CHECK=1 node --test scripts/study-browser/page.mjs` con LibreOffice y Poppler disponibles.
 - [ ] P1, P2a, P2b y P4 en revisión.
 - [ ] P3 fusionado; migraciones 0385 a 0392 aplicadas en UAT; perfil `estudio` en Opus publicado con `apply.sh --yes`.
 - [ ] Primera corrida real en UAT con recibo.
 - [ ] P5 y aceptación del fundador.
 
 ## Sorpresas y descubrimientos
+
+- P2a · Cuando LibreOffice sustituyó Product Sans, la lámina de cierre cambió un 2,143 %. El comparador ahora señala las fuentes de Studio a Fontconfig y mide cada par de páginas con la misma función que el recorrido de presentaciones. El máximo bajó a 0,892 %. Las etiquetas de meses, los íconos en citas y el contraste de celdas se corrigieron a partir de las mediciones del DOM.
 
 - P2a · Una lámina puede caber completa y aun así solapar un rótulo dentro del SVG. Se corrigieron el espacio de las cifras negativas y las etiquetas del pastel. La prueba de lectura a 390 mide también los textos dentro de cada gráfica.
 
@@ -218,6 +221,8 @@ Cada una está construida como interruptor. El valor por omisión es el recomend
 
 ## Registro de decisiones
 
+- P2a · El documento acepta imágenes rasterizadas ya incrustadas y falla si queda una URL de recurso por resolver. La galería de equipo ejecuta React DOM en Node fuera del grafo de React Server Components, con ejemplos fijos y sin credenciales. El PDF y el PPTX se crean en Chromium sin red. No hay persistencia nueva ni se usa 0387.
+
 - P2a · La galería exige cuenta del equipo y carga sólo datos sintéticos. Los bloques reutilizan las piezas de Studio. El HTML libre se reconstruye con una lista cerrada, el navegador lo aísla y el documento sellado conserva el texto editable.
 
 - P2a · La posición de la fila antes de ordenar identifica el grupo de menciones. La fila de otros no toma el permiso de un grupo individual. El servidor comprueba mercado y procedencia con la tabla original. La vista resuelta vuelve a revisar el tamaño, la codificación y los textos visibles.
@@ -237,6 +242,8 @@ Cada una está construida como interruptor. El valor por omisión es el recomend
 - 20 dic. Fundador: el agente no se detiene a pedir aprobación (decisión 5 → `automatico`); fotos con la API de OpenAI de Pitch Kit (decisión 8); el clip de video viejo se esconde, no se borra. Decisión 6 queda en su valor por omisión (sólo el equipo edita).
 
 ## Resultado y retrospectiva
+
+P2a · Chromium y WebKit midieron en verde los once controles de forma en lectura e impresión, tanto para las doce láminas de P0 como para las cuarenta muestras. En dos corridas locales el documento de veinte láminas, con arranque de Chromium, validación y capturas a 1280, tardó 1,98 y 2,05 segundos. El PDF y el PPTX contienen las mismas doce láminas con sus títulos y texto editable en la presentación.
 
 La biblioteca se recorrió con 40 ejemplos sintéticos en ambos idiomas y tres modos. La prueba de navegador recorre las doce láminas de referencia y abre la biblioteca a 1440 y 390 en los dos motores.
 
