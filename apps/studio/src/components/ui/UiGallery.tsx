@@ -1,5 +1,7 @@
 "use client";
 
+import { UiStudyPage, UiStudySlide, UiStudyBlocks, UiStudyEvidence, UiStudyCompare, UiStudyFree } from "./index";
+import { blockExample } from "../../lib/study-page/samples";
 import { UiStudyChart } from "./UiStudyChart";
 import { syntheticResolvedPage } from "../../lib/study-spec/fixtures";
 import { SignalSourceIcon } from "./SignalSourceIcon";
@@ -59,6 +61,7 @@ function Piece({ name, use, children }: { name: string; use: string; children: R
 
 export function UiGallery() {
   const t = useTranslations("UiSystem");
+  const [showStudy, setShowStudy] = useState(false);
   const exampleChart = syntheticResolvedPage.slides[2]!.blocks[0]!.chart!;
   const nav = useTranslations("App.nav");
   const source = useTranslations("AdminWorkspace.data.acquisition.fields");
@@ -98,6 +101,20 @@ export function UiGallery() {
     </section>
 
     {/* study pieces (P2a) */}
+    <section aria-label={t("pieces.studyPage.name")}><UiStack>
+      <h2 className="ui-doc__name">{t("pieces.studyPage.name")}</h2>
+      <p className="ui-doc__use">{t("pieces.studyPage.use")}</p>
+      <UiLinkButton href="/ui/study-page">{t("pieces.studyPage.name")}</UiLinkButton>
+      <UiButton expanded={showStudy} onClick={() => setShowStudy(!showStudy)}>{t("pieces.studyPage.name")}</UiButton>
+      {showStudy && <>
+      <UiStudyPage mode="read" page={{...syntheticResolvedPage,slides:syntheticResolvedPage.slides.slice(0,1)}}/>
+      <UiStudySlide mode="read" slide={syntheticResolvedPage.slides[11]!} theme={syntheticResolvedPage.theme} index={11} total={12}/>
+      <UiStudyBlocks mode="read" block={blockExample("recommendations")} theme={syntheticResolvedPage.theme}/>
+      <UiStudyEvidence mode="read" block={blockExample("quote_bubble")} theme={syntheticResolvedPage.theme}/>
+      <UiStudyCompare mode="read" block={blockExample("brand_cards")} theme={syntheticResolvedPage.theme}/>
+      <UiStudyFree block={blockExample("free")}/>
+      </>}
+    </UiStack></section>
     <section aria-label={t("pieces.studyChart.name")}><UiStack>
       <h2 className="ui-doc__name">{t("pieces.studyChart.name")}</h2>
       <p className="ui-doc__use">{t("pieces.studyChart.use")}</p>

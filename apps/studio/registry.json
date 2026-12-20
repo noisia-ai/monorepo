@@ -132,6 +132,36 @@
       ],
       "files": [
         {
+          "path": "src/components/ui/UiStudyPage.tsx",
+          "target": "src/components/ui/UiStudyPage.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiStudySlide.tsx",
+          "target": "src/components/ui/UiStudySlide.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiStudyBlocks.tsx",
+          "target": "src/components/ui/UiStudyBlocks.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiStudyEvidence.tsx",
+          "target": "src/components/ui/UiStudyEvidence.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiStudyCompare.tsx",
+          "target": "src/components/ui/UiStudyCompare.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiStudyFree.tsx",
+          "target": "src/components/ui/UiStudyFree.tsx",
+          "type": "registry:file"
+        },
+        {
           "path": "src/components/ui/UiStudyChart.tsx",
           "target": "src/components/ui/UiStudyChart.tsx",
           "type": "registry:file"

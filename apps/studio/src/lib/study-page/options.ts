@@ -63,7 +63,7 @@ function bars(c: Context) {
   const min = Math.min(0, ...values), max = Math.max(0, ...values);
   const axis = { ...numeric, min, max: max || (min < 0 ? 0 : 1), show: !story };
   const labels = { ...category(rows.map(p => p.name)), inverse: horizontal, show: !story,
-    axisLabel: { ...c.tick, interval: 0, width: horizontal ? width * .27 : width / rows.length - font, overflow: "break" } };
+    axisLabel: { ...c.tick, interval: 0, margin: min < 0 ? figure * 3.2 : 8, width: horizontal ? width * .27 : width / rows.length - font, overflow: "break" } };
   const radius = plot["bar-radius"] * c.scale;
   const gap = story ? font * 1.8 : font;
   const band = (height - gap * 2) / rows.length;
@@ -71,7 +71,7 @@ function bars(c: Context) {
   const offset = story ? (band - stripe) / 2 - font * .45 : 0;
   return {
     grid: story ? { top: gap, bottom: gap, left: font, right: font } :
-      { ...grid, left: min < 0 ? figure * 4 : font, right: horizontal ? figure * 4 : font, top: figure * 2 },
+      { ...grid, left: font, right: horizontal ? figure * 4 : font, top: figure * 2 },
     xAxis: horizontal ? axis : labels, yAxis: horizontal ? labels : axis,
     graphic: story ? rows.flatMap((p, i) => {
       const top = gap + band * i + offset - font * 1.1;
@@ -124,7 +124,7 @@ function trends(c: Context) {
   const w = c.width / columns, h = c.height / count;
   const values = rows.flatMap(p => p.amount === null ? [] : [p.amount]);
   const y = { ...numeric, show: !story || !multiple, splitNumber: story ? 2 : 4,
-    min: Math.min(0, ...values), max: Math.max(0, ...values) || undefined };
+    min: chart.type === "line" && values.length ? Math.min(...values) : Math.min(0, ...values), max: Math.max(0, ...values) || undefined };
   const x = { ...category(ticks), boundaryGap: false, axisLabel: { ...c.tick, showMinLabel: true, showMaxLabel: true } };
   const names = groups.map(group => {
     const field = multiple ? e.panel : e.series;
@@ -215,12 +215,14 @@ function scatter(c: Context) {
 }
 
 function pie(c: Context) {
+  const narrow = c.width < 520;
   const donut = ["dona", "donut", "doughnut"].includes(c.chart.variant ?? "");
   const total = c.rows.reduce((sum, p) => sum + p.amount!, 0);
-  return { series: [{ ...c.motion, type: "pie", radius: donut ? ["44%", "68%"] : "68%", clockwise: true,
+  return { series: [{ ...c.motion, type: "pie", radius: donut ? ["36%", narrow ? "53%" : "68%"] : narrow ? "53%" : "68%", clockwise: true,
     animationType: "expansion", avoidLabelOverlap: true,
+    labelLine: narrow ? {length: 6, length2: 6} : undefined,
     data: c.rows.map((p, i) => ({ ...c.item(p), value: p.amount, itemStyle: { color: c.tint(p, i) },
-      label: { fontSize: c.font, color: c.palette.ink, alignTo: "edge", edgeDistance: c.font, overflow: "break",
+      label: { lineHeight: c.font * 1.45, fontSize: c.font, color: c.palette.ink, alignTo: "edge", edgeDistance: c.font, overflow: "break", distanceToLabelLine: 3,
         formatter: () => p.name + (c.story && c.focus !== p ? "" : "\n" + p.text) } })) }],
     graphic: donut ? [{ type: "text", left: "center", top: "center", silent: true,
       style: { text: total.toLocaleString(c.locale), fontFamily: family, fill: c.palette.ink, fontSize: c.figure * 1.4, fontWeight: 700 } }] : undefined };

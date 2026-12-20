@@ -19,7 +19,25 @@
     "drill": "Ver menciones",
     "small": "Base chica",
     "empty": "Sin datos para mostrar",
-    "unavailable": "Prueba otra gráfica."
+    "unavailable": "Prueba otra gráfica.",
+    "free": "Nota del estudio",
+    "source": "Fuente",
+    "total": "Conversación recolectada",
+    "subject": "Tema",
+    "answers": "Respuestas",
+    "where_to_act": "Dónde actuar",
+    "offers_list": "Ofertas",
+    "next_phase": "Siguiente fase",
+    "figure": "Cifra",
+    "previous": "Lámina anterior",
+    "next": "Lámina siguiente",
+    "exit": "Salir de pantalla completa",
+    "full": "Pantalla completa",
+    "read": "Leer",
+    "present": "Presentar",
+    "print": "Vista de impresión",
+    "library": "Biblioteca",
+    "study": "Estudio"
   },
   "SearchSpaces": {
     "objective": "Encontrar conversaciones sobre {brand}",
@@ -7121,6 +7139,10 @@
     "panel": {"back": "Atrás", "expand": "Desplegar {name}", "collapse": "Plegar {name}", "topics": "Tópicos", "summary": "1 grupo · 2 tópicos", "group": "Experiencia de compra", "one": "Tiempos de entrega", "two": "Selección de productos", "copy": "La entrega a tiempo influye en la elección.", "outside": "Fuera de la categoría · 1", "edit": "Editar grupo", "close": "Cerrar", "unsaved": "¿Descartar los cambios sin guardar?", "keep": "Seguir editando", "discard": "Descartar", "view": "Ver post", "more": "Más", "filters": "Filtros", "clear": "Quitar filtros"},
     "charts": {"loading": "Cargando", "empty": "No hay menciones en este periodo.", "error": "No se pudo cargar la gráfica.", "retry": "Reintentar", "sparse": "Hay muy pocas fechas para mostrar una tendencia.", "mentions": "Menciones", "share": "Parte del mapa", "networks": "Redes", "base": "En el periodo y los filtros elegidos", "change": "12 % más que en el periodo anterior", "byDay": "Menciones por día", "source": "Fuente · Conversación recolectada", "summary": "92 menciones. El cuarto día tuvo el máximo, con 26.", "leading": "Web encabeza la lista con 62 menciones.", "blogs": "Blogs", "date": "{day} dic"},
     "pieces": {
+      "studyPage": {
+        "name": "Estudio vivo",
+        "use": "Explora la página, las láminas, las comparaciones, las citas y las notas aisladas."
+      },
       "studyChart": {
         "name": "Gráfica de estudio",
         "use": "Consulta una cifra y su base. Abre las menciones cuando estén disponibles."

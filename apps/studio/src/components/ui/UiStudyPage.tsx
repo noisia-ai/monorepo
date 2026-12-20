@@ -1,0 +1,130 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
+import type { ResolvedPage } from "../../lib/study-spec/resolved";
+import { UiStudySlide } from "./UiStudySlide";
+import { UiButton } from "./UiButton";
+import { UiChipRow } from "./UiTag";
+import { UiPeriodChange } from "./UiMotion";
+import { UiEmpty } from "./UiEmpty";
+
+type Props = {
+  page: ResolvedPage; mode: "present" | "read" | "print";
+  onDrill?: (token: string) => void; initialSlide?: string | number;
+};
+function ReadingSlide({page,index,onDrill}: Pick<Props,"page"|"onDrill"> & {index:number}) {
+  const node = useRef<HTMLDivElement>(null);
+  const [active,setActive] = useState(false);
+  useEffect(() => {
+    if (!node.current || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => setActive(!!entry?.isIntersecting));
+    observer.observe(node.current);
+    return () => observer.disconnect();
+  },[]);
+  return <div ref={node}><UiStudySlide slide={page.slides[index]!} index={index} total={page.slides.length}
+    mode="read" theme={page.theme} onDrill={onDrill} active={active}/></div>;
+}
+
+export function UiStudyPage({page,mode,onDrill,initialSlide}: Props) {
+  const t = useTranslations("StudyPage");
+  const { slides, theme } = page;
+  const host = useRef<HTMLDivElement>(null), canvas = useRef<HTMLDivElement>(null);
+  const start = useRef<{ x:number; y:number } | undefined>(undefined);
+  const [scale,setScale] = useState(1);
+  const [full,setFull] = useState(false);
+  const [current,setCurrent] = useState(0);
+  const index = Math.min(Math.max(0,current),slides.length-1);
+  const slide = slides[index];
+  const [ready,setReady] = useState(false);
+  useEffect(() => {
+    if (mode === "print") return;
+    const target = initialSlide ?? window.location.hash.slice(1);
+    const i = typeof target === "string" ? slides.findIndex(s => s.id === target) : target;
+    if (i >= 0 && i < slides.length) {
+      setCurrent(i);
+      if (mode === "read" && i > 0) host.current?.querySelectorAll("section[data-slide]")[i]?.scrollIntoView();
+    }
+    setReady(true);
+  }, [initialSlide, slides, mode]);
+  useEffect(() => {
+    if (mode !== "present" || !ready || !slide) return;
+    history.replaceState(history.state, "", "#" + slide.id);
+  },[mode,ready,slide]);
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el || mode !== "present") return;
+    const measure = () => setScale(Math.min(el.clientWidth/1920, el.clientHeight/1080));
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    measure();
+    const toggle = () => setFull(document.fullscreenElement === host.current);
+    document.addEventListener("fullscreenchange",toggle);
+    return () => { observer.disconnect(); document.removeEventListener("fullscreenchange",toggle); };
+  },[mode]);
+  function go(i:number) { setCurrent(Math.max(0,Math.min(slides.length-1,i))); }
+  if (!slide) return <UiEmpty>{t("empty")}</UiEmpty>;
+  if (mode !== "present") return <div ref={host} data-study-mode={mode} className="ui-scope">
+    {slides.map((s,i) => mode === "read" ? <ReadingSlide key={s.id} page={page} index={i} onDrill={onDrill}/> :
+      <UiStudySlide key={s.id} slide={s} mode={mode} index={i} total={slides.length} theme={theme}/>)}
+  </div>;
+  return <div ref={host} data-study-mode="present" className="ui-scope tw:w-full tw:min-w-0" tabIndex={0}
+    style={{backgroundColor:theme.palette.background}}
+    onKeyDown={event => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      const target = { ArrowRight:index+1, PageDown:index+1, ArrowLeft:index-1, PageUp:index-1, Home:0, End:slides.length-1 };
+      if (Object.hasOwn(target,event.key)) { event.preventDefault(); go(target[event.key as keyof typeof target]); }
+    }}>
+    <div ref={canvas} style={{height:full ? "calc(100dvh - 56px)" : "min(78dvh, 56.25vw)", overflow:"hidden",position:"relative",touchAction:"pan-y"}}
+      onClick={event => {
+        if ((event.target as Element).closest("a,button,[data-plot]")) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        const x = (event.clientX-rect.left)/rect.width;
+        if (x < .09 || x > .91) go(index + (x < .09 ? -1 : 1));
+      }}
+      onTouchStart={event => {
+        const p = event.touches[0];
+        start.current = p && event.touches.length === 1 ? {x:p.clientX,y:p.clientY} : undefined;
+      }}
+      onTouchCancel={() => { start.current = undefined; }}
+      onTouchEnd={event => {
+        const p = event.changedTouches[0], first = start.current;
+        start.current = undefined;
+        if (first && p && Math.abs(p.clientX-first.x)>55 && Math.abs(p.clientY-first.y)<45)
+          go(index + (p.clientX < first.x ? 1 : -1));
+      }}>
+      <div style={{width:1920,height:1080,position:"absolute",left:"50%",top:"50%",transform:`translate(-50%, -50%) scale(${scale})`}}>
+        <UiPeriodChange period={slide.id}>
+          <UiStudySlide key={slide.id} slide={slide} theme={theme} index={index} total={slides.length} mode="present" active onDrill={onDrill}/>
+        </UiPeriodChange>
+      </div>
+    </div>
+    <UiChipRow>
+      <UiButton disabled={!index} onClick={() => go(index-1)}>{t("previous")}</UiButton>
+      <span aria-live="polite">{index+1} / {slides.length}</span>
+      <UiButton disabled={index===slides.length-1} onClick={() => go(index+1)}>{t("next")}</UiButton>
+      <UiButton onClick={() => { if (full) void document.exitFullscreen(); else void host.current?.requestFullscreen?.(); }}>
+        {t(full ? "exit" : "full")}
+      </UiButton>
+    </UiChipRow>
+  </div>;
+}
+
+import { syntheticResolvedPage } from "../../lib/study-spec/fixtures";
+import { libraryPage } from "../../lib/study-page/samples";
+
+export function StudyPageGallery() {
+  const t = useTranslations("StudyPage");
+  const [mode,select] = useState<Props["mode"]>("present");
+  const [library,toggle] = useState(false);
+  return <div className="ui-scope tw:min-w-0">
+    <UiChipRow>
+      {(["present","read","print"] as const).map(m =>
+        <UiButton key={m} variant={m === mode ? "primary" : "secondary"} onClick={() => select(m)}>{t(m)}</UiButton>)}
+      <UiButton onClick={() => toggle(!library)}>{t(library ? "study" : "library")}</UiButton>
+    </UiChipRow>
+    <div className="tw:overflow-auto">
+      <UiStudyPage mode={mode} page={library ? libraryPage : syntheticResolvedPage}/>
+    </div>
+  </div>;
+}

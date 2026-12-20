@@ -135,7 +135,8 @@ test("catalog availability matches renderers and tool inputs are bounded", () =>
     assert.equal(chart.story, !!chart.mobile);
     if (!chart.story) assert.ok(chart.reason);
   }
-  for (const item of [...Object.values(components), ...Object.values(dataTools)])
+  for (const component of Object.values(components)) assert.ok(component.available);
+  for (const item of Object.values(dataTools))
     assert.ok(!item.available && item.reason);
   assert.equal(wireName("a.b.c"), "a__b.c");
   assert.ok(dataTools["corpus.total"].input.safeParse({ agrupar_por: "mes", pais: "MX" }).success);

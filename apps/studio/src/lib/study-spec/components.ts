@@ -10,7 +10,7 @@ type Input = "text" | "pointer" | "table" | "quotes" | "asset" | "chart" | "html
 // Height in twelfths of the usable canvas. Full-height pieces need their own row group.
 function piece(source: Source, accepts: Input[], min: number, max: number, height: number,
   text: Record<string, number>, preset?: ChartType, variants = ["default"]) {
-  return { source, accepts, min, max, text, variants, preset, available: false, reason: "Component pending (P2a)",
+  return { source, accepts, min, max, text, variants, preset, available: true, reason: "",
     modes: ["present", "read", "print"], height: Object.fromEntries(areaSchema.options.map(area => [area, height])) as Record<Area, number> };
 }
 const preset = (source: Source, type: ChartType, max: number, min = 1) =>

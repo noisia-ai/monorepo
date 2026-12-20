@@ -3,6 +3,12 @@
  * Every piece exported here is drawn on the system's page (/ui): a test fails otherwise.
  */
 // study pieces (P2a)
+export { UiStudyPage } from "./UiStudyPage";
+export { UiStudySlide } from "./UiStudySlide";
+export { UiStudyBlocks } from "./UiStudyBlocks";
+export { UiStudyEvidence } from "./UiStudyEvidence";
+export { UiStudyCompare } from "./UiStudyCompare";
+export { UiStudyFree } from "./UiStudyFree";
 export { UiStudyChart } from "./UiStudyChart";
 export { UiMetric, UiMetrics } from "./UiMetric";
 export { UiChart } from "./UiChart";
