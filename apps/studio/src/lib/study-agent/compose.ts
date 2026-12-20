@@ -1,3 +1,4 @@
+import { embedArtwork } from "../study-page/embed";
 import { library as explorations } from "@noisia/db/study-book/composition-explorations";
 import { ledger } from "@noisia/db/study-book/composition-units";
 import { z } from "zod";
@@ -52,8 +53,11 @@ export async function sources(
     getRefs(ctx.database, s, ids),
   ]);
   const refs = references(rows, role);
-  for (const asset of new Set(json.match(/a_[0-9a-f]{12}/g) ?? []))
-    refs[asset] = await assetForStudy(ctx.database, ctx.scope, asset);
+  const idsToLoad = new Set(json.match(/a_[0-9a-f]{12}/g) ?? []);
+  for (const mark of [theme.logo, theme.co_brand]) if (mark?.startsWith("a_")) idsToLoad.add(mark);
+  const assets: Record<string, string> = {};
+  for (const asset of idsToLoad) assets[asset] = await assetForStudy(ctx.database, ctx.scope, asset);
+  Object.assign(refs, await embedArtwork(assets));
   const done = new Set(
     (await ledger(ctx.database, s).state()).filter((u) => u.status === "done").map((u) => u.name),
   );

@@ -501,3 +501,17 @@ test("audit examples · evidence and touch",async t=>{
   await page.evaluate(()=>window.show("quarter"));
   await page.getByText("Sin datos para mostrar").waitFor();
 });
+
+test("12 · external artwork is downloaded on the server and embedded offline",async()=>{
+  const {loadSvg}=requireStudio("./src/lib/study-style/logo.ts");
+  const {embedArtwork}=requireStudio("./src/lib/study-page/embed.ts");
+  const svg=await loadSvg("https://marca.example/logo.svg","marca.example",async()=>new Response(
+    '<svg xmlns="http://www.w3.org/2000/svg"><rect width="30" height="16"/></svg>'));
+  const {logo}=await embedArtwork({logo:"data:image/svg+xml;base64,"+Buffer.from(svg).toString("base64")});
+  assert.match(logo,/^data:image\/png;base64,/);
+  const input=structuredClone(syntheticResolvedPage);
+  input.theme.logo=logo;
+  const html=renderStudyDocument(input,{mode:"print",slides:["s01"]});
+  assert.ok(html.includes(logo));
+  assert.doesNotMatch(html,/marca\.example/);
+});

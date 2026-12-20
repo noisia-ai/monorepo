@@ -1,3 +1,4 @@
+import {safeAsset} from "../study-page/blocks";
 import {digest} from "@noisia/db/study-book/data-refs";
 import {createHmac,timingSafeEqual} from "node:crypto";
 import {baseText} from "../study-spec/base";
@@ -199,7 +200,7 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
   }
   function asset(id:string) {
     const url=refs[id];
-    if (typeof url!=="string" || !/^(?:https:\/\/|data:image\/(?:png|jpeg|webp|svg\+xml);base64,)/i.test(url)) throw Error("ref_resuelve");
+    if (typeof url!=="string" || !safeAsset(url)) throw Error("ref_resuelve");
     return url;
   }
   function block(b:Block,id:string):ResolvedBlock {
@@ -224,7 +225,14 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     }
     return out;
   }
-  const page=resolvedPageSchema.parse({language:locale,theme,slides:document.page.slides.map(s=>{
+  function mark(id:string) {
+    const src=id.startsWith("a_")?asset(id):id;
+    if (!safeAsset(src,true)) throw Error("ref_resuelve");
+    return src;
+  }
+  const resolvedTheme={...theme,logo:["noisia","ninguno"].includes(theme.logo)?theme.logo:mark(theme.logo),
+    co_brand:theme.co_brand && mark(theme.co_brand)};
+  const page=resolvedPageSchema.parse({language:locale,theme:resolvedTheme,slides:document.page.slides.map(s=>{
     bases=new Set();
     const title=text(s.title),blocks=s.blocks.map(b=>block(b,s.id));
     const extra=s.footnote?.extra && text(s.footnote.extra);

@@ -12,6 +12,8 @@ export const LEGACY_STUDIO_BRAND_SCREENS = ["", "/data", "/data/mentions", "/dat
 // These assets are read by name from the lock at request time.
 const studyKit = JSON.parse(readFileSync(new URL("./src/lib/study-preview/kit.lock.json", import.meta.url), "utf8"));
 
+const assets = JSON.parse(readFileSync(new URL("./src/lib/study-page/assets.json", import.meta.url), "utf8"));
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   distDir: process.env.NODE_ENV === "development" ? ".next-dev" : ".next",
@@ -28,6 +30,11 @@ const nextConfig = {
       ...Object.keys(studyKit.files).map(file => "./study-kit/" + file),
       ...Object.keys(studyKit.fonts).map(file => "./public/fonts/" + file)
     ]
+  },
+  async headers() {
+    return ["/brands/:slug/studies/online", "/ui/study-page", "/ui"].map(source => ({
+      source, headers: [{key:"Content-Security-Policy", value:"img-src 'self' data: " + assets.origin}],
+    }));
   },
   async rewrites() {
     // Redirects and file streams need their original handlers. Everything else

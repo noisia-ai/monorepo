@@ -1,3 +1,4 @@
+import assets from "./assets.json";
 import { components } from "../study-spec/components";
 import type { ResolvedBlock, ResolvedChart, ResolvedTable } from "../study-spec/resolved";
 import type { ResolvedTheme } from "../study-spec/theme";
@@ -20,7 +21,11 @@ export type BlockProps = StudyRender & { block: ResolvedBlock };
 export function safeAsset(src?: string, sealed = false) {
   if (!src) return;
   if (/^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(src)) return src;
-  if (!sealed && /^https:\/\/[^\s]+$/i.test(src)) return src;
+  if (sealed || !src.startsWith(assets.origin + "/")) return;
+  try {
+    const url = new URL(src);
+    if (url.origin === assets.origin && !url.username && !url.password) return src;
+  } catch { return; }
 }
 
 export function records(block: ResolvedBlock) {
