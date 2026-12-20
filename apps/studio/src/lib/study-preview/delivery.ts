@@ -14,20 +14,20 @@ import {renderStudy} from "./render";
 import {freezeStudy,present,type StudyCommand,type StudyView} from "./publication";
 import {readingCopy} from "./continuous";
 import {printStudy} from "./pdf";
-import type {Language} from "./example";
 
 type Reason=Extract<StudyView,{kind:"unavailable"}>["reason"];
 const unavailable=(reason:Reason)=>({kind:"unavailable" as const,reason});
 type DraftCommand=Extract<StudyCommand,{study:string}>;
 
-export async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language,rewrite?:{id:string;chapter:0|1|2}):Promise<StudyView>{
+export async function draft(s:PublicationScope,cmd:DraftCommand,rewrite?:{id:string;chapter:0|1|2}):Promise<StudyView>{
   if(!s.team)return null;
   const {study}=cmd;
   const rejected=(issues:Violation[]):StudyView=>({kind:"unavailable",reason:"invalid",
     problem:rejectionRule(issues),retry:rewrite?undefined:study});
   const record=await readStudyDraft(pool,s,study);
   if(!record)return unavailable("insufficient");
-  const language=record.job?.language??locale;
+  const requested="language" in cmd?cmd.language:undefined;
+  const language=(record.version?undefined:requested)??record.job?.language??record.defaultLanguage;
   let facts;
   try{facts=measure(record.source,language);}catch{return unavailable("insufficient");}
   const previous=record.version;
@@ -39,7 +39,7 @@ export async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language,
       const next=revise(facts,doc,cmd.changes);
       const {manifest}=renderStudy(facts,next);
       if(!await editStudyDraft(pool,s,study,previous.id,{document:next,manifest}))return unavailable("changed");
-      return draft(s,{op:"select",study},language);
+      return draft(s,{op:"select",study});
     }
     const built=renderStudy(facts,doc);
     if(!isDeepStrictEqual(built.manifest,previous.manifest))return unavailable("changed");
@@ -62,7 +62,7 @@ export async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language,
   if(!budget.possible)return unavailable("hardLimit");
   const offer=createHash("sha256").update(JSON.stringify([study,facts.digest,plan,record.budget,previousJob])).digest("hex");
   if(cmd.op==="select" || offer!==cmd.offer || cmd.resume!==budget.paused)
-    return {kind:"offer",study,offer,estimate:plan.estimate,paused:budget.paused,problem:rejectionRule(record.job?.violations)};
+    return {kind:"offer",study,language,offer,estimate:plan.estimate,paused:budget.paused,problem:rejectionRule(record.job?.violations)};
   const key=process.env.ANTHROPIC_API_KEY;
   return writeEdition<string,StudyView>(facts,plan,{
     async dispatch(estimate){
@@ -94,16 +94,16 @@ export async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language,
         }
       }
       const saved=await settleWriting(pool,s,study,job,receipt,version);
-      if(saved)return draft(s,{op:"select",study},language);
+      if(saved)return draft(s,{op:"select",study});
       if(result.kind==="billed")return rejected(issues);
       return unavailable(result.kind==="unknown"?"unknown":result.kind==="unused"?"refused":"changed");
     }
   });
 }
 
-export async function deliverStudy(s:PublicationScope,cmd:StudyCommand,language:Language):Promise<StudyView>{
+export async function deliverStudy(s:PublicationScope,cmd:StudyCommand):Promise<StudyView>{
   if(!s.team && ((cmd.op!=="read" && cmd.op!=="download") || !cmd.token))return null;
-  if("study" in cmd)return draft(s,cmd,language);
+  if("study" in cmd)return draft(s,cmd);
   if(cmd.op==="clip"||cmd.op==="clipStatus"){
     const {source}=cmd;
     const current=await studyPublication(pool,s,{op:"read"});

@@ -143,7 +143,7 @@ export async function studyChat(
     m.result={turn,answer,steps:["componer"]};
     await checkpoint();
     const preview = answer.estado === "borrador" && m.study
-      ? await draft(s, { op: "select", study: m.study }, language)
+      ? await draft(s, { op: "select", study: m.study })
       : undefined;
     if (answer.estado === "borrador") {
       check(preview?.kind === "preview" && preview.revision === m.head &&
@@ -322,7 +322,7 @@ export async function studyChat(
   }
   const view =
     answer.estado === "vista" && m.study
-      ? await draft(s, { op: "select", study: m.study }, language)
+      ? await draft(s, { op: "select", study: m.study })
       : undefined;
   if (view) check(view.kind === "preview" && view.revision === m.head, "revision_cambio");
   return {

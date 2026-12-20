@@ -6962,6 +6962,7 @@
     "configuration": "No se puede redactar. Revisa la configuración de la receta.",
     "changed": "La revisión cambió. Abre el estudio de nuevo para ver la versión vigente.",
     "invalid": "El borrador no cumplió los requisitos del estudio. No se publicó nada.",
+    "editionLanguage": "Idioma de la edición",
     "retryWriting": "Reintentar",
     "rejection": {
       "internal_detail": "El borrador incluyó detalles internos. No se publicó nada.",

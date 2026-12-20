@@ -39,6 +39,7 @@ module.exports=function author(body){
   const key=data.chapters[0].evidence[0];
   const call=(calls.get(key)??0)+1;
   calls.set(key,call);
+  assert.equal(data.language,call===1?"es-MX":"en-US");
   if(call===1)return new Response(null,{status:529});
   if(call===3||call===6){
     assert.deepEqual(data.violations,[{field:"summary",rule:"unsupported_number",fragment:"139"}]);

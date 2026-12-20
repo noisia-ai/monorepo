@@ -118,7 +118,7 @@ Choose the zero-based index of the brief question you answer. State a finding in
 (115), interpret the measured pattern (205), contrast the opposing evidence (160), and name a limitation (170).
 Propose exactly three different tests per chapter, each grounded in that finding, each with test (65) and how (150).
 Do not infer causation, invent examples or claim results for tests. No repeated prose. No technical or internal
-language. Write exact motive names without quotation marks. Consumer prices, budgets and promotions are topics.
+language. Keep motive names in their original language, verbatim and without quotation marks. Consumer prices, budgets and promotions are topics.
 No monetary amounts, currencies, provider names, models, prompts, internal measures, identifiers, links or markup.
 No invented quotes, percentages or figures. Only preserve numeric terms verbatim from names, questions or verified evidence.
 Measures, links and exact quotes are inserted separately by the server.`;
