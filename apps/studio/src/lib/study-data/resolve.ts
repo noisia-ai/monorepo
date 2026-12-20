@@ -1,0 +1,228 @@
+import {createHmac,timingSafeEqual} from "node:crypto";
+import {baseText} from "../study-spec/base";
+import type {ChartSpec} from "../study-spec/chart";
+import {datasetSchema,type Column,type Dataset,type Row} from "../study-spec/dataset";
+import {formatRef,type Format,type Locale} from "../study-spec/format";
+import type {StudyDocument} from "../study-spec/layers";
+import type {Block} from "../study-spec/page";
+import {assertClientSafe} from "../study-spec/privacy";
+import {markers,parsePointer,resolvePointer,toPointer} from "../study-spec/ref";
+import {resolvedPageSchema,resolvedStoriesSchema,type ResolvedBlock,type ResolvedChart,type ResolvedPage,
+  type ResolvedTable,type ResolvedValue} from "../study-spec/resolved";
+import {quoteSchema} from "../study-spec/tools";
+import {datasetFor,numberGates,small,type References} from "./gates-numbers";
+import {privacyGates} from "./gates-privacy";
+import {quoteForRole} from "./project";
+
+export type Options={role:"team"|"client";locale:Locale;theme:ResolvedPage["theme"];drill?:boolean};
+type Drill={ref:string;fila:number;rol:Options["role"];vence:number};
+function sign({ref,fila,rol,vence}:Drill) {
+  const key=process.env.NOISIA_STUDY_DRILL_HMAC_KEY;
+  if (!key || Buffer.byteLength(key)<32) throw Error("detalle_no_disponible");
+  return createHmac("sha256",key).update(JSON.stringify({ref,fila,rol,vence})).digest("hex");
+}
+export function verifyDrill(token:string,expected:Omit<Drill,"vence">,now=Date.now()) {
+  if (!/^\d{13}\.[a-f0-9]{64}$/.test(token)) return false;
+  const [expiry,mac]=token.split("."),vence=Number(expiry);
+  return vence>now && timingSafeEqual(Buffer.from(mac!,"hex"),Buffer.from(sign({...expected,vence}),"hex"));
+}
+
+const labels:Record<string,[string,string]>={
+  motivo:["Motivo","Motive"],mes:["Mes","Month"],marca:["Marca","Brand"],red:["Red","Network"],
+  mentions:["Menciones","Mentions"],saldo:["Saldo","Balance"],preguntas:["Preguntas","Questions"],
+  cuota:["Cuota","Share"],capa:["Capa","Layer"],permiso:["Permiso","Permission"],tension:["Tensión","Tension"],
+  topico:["Tópico","Topic"],pais:["País","Country"],anterior:["Anterior","Previous"],semana:["Semana","Week"],
+  definicion:["Definición","Definition"],traduccion:["Traducción","Translation"],consulta:["Consulta","Query"],
+};
+function hidden(row:Row,columns:Column[]) {
+  if (typeof row.mentions==="number") return row.mentions<5;
+  return columns.some(col=>col.unit==="mentions" && small(row[col.name]));
+}
+function suppress(row:Row,columns:Column[]) {
+  const safe={...row};
+  // A small day or channel does not erase the whole time series. Withhold
+  // complementary values too, so a balance or a total cannot undo suppression.
+  for (const col of columns) {
+    if (col.unit!=="mentions" || !small(row[col.name])) continue;
+    const key=col.name;
+    safe[key]=null;
+    if (["up","down","tension"].includes(key)) {
+      for (const dir of ["up","down","tension","saldo"]) if (Object.hasOwn(row,dir)) safe[dir]=null;
+    }
+    for (const prefix of ["dia_","red_"]) if (key.startsWith(prefix)) {
+      const complement=columns.find(c=>c.name!==key && c.name.startsWith(prefix) && typeof safe[c.name]==="number");
+      if (complement) safe[complement.name]=null;
+    }
+  }
+  return safe;
+}
+function prepare(data:Dataset,locale:Locale,limit=200) {
+  const kept:Row[]=[],other:Row[]=[];
+  for (const row of data.rows) (hidden(row,data.columns)?other:kept).push(row);
+  if (kept.length+Number(!!other.length)>limit) other.push(...kept.splice(limit-1));
+  if (other.length) {
+    const group:Row={};
+    for (const col of data.columns) {
+      if (col.role==="dimension") group[col.name]={k:"otros",l:locale==="es-MX"?"Otros":"Other"};
+      else if (col.type==="ratio" || data.columns.some(c=>c.name==="motivo" || c.name==="topico") || other.some(r=>typeof r[col.name]!=="number")) group[col.name]=null;
+      else {
+        const value=other.reduce((total,r)=>total+Number(r[col.name]),0);
+        group[col.name]=col.unit==="mentions" && small(value)?null:value;
+      }
+    }
+    // A suppressed direction must not be recoverable by subtracting the others.
+    if (data.columns.some(c=>c.unit==="mentions" && group[c.name]===null))
+      for (const col of data.columns) if (col.role==="measure") group[col.name]=null;
+    kept.push(group);
+  }
+  return {kept,grouped:!!other.length};
+}
+
+export function resolveDocument(document:StudyDocument,refs:References,options:Options) {
+  const {locale,theme,role}=options;
+  const vence=Date.now()+5*60*1000;
+  const charts=new Map<string,ResolvedChart>();
+  let bases=new Set<string>();
+  function source(ref:string) {
+    const data=datasetSchema.parse(datasetFor(ref,refs));
+    const base=baseText(data.base,locale)+(data.flags?.includes("base_chica") ?
+      locale==="es-MX"?" · Base chica":" · Small base":"");
+    bases.add(base);
+    return {data,base};
+  }
+  function pointer(p:string,format?:Format):ResolvedValue {
+    const {ref,column,selector}=parsePointer(p);
+    const {data}=source(ref);
+    const raw=resolvePointer(p,data);
+    const row=data.rows.find(r=>Object.entries(selector).every(([key,k])=>{
+      const cell=r[key];return cell && typeof cell==="object" && cell.k===k;
+    }));
+    if (!row || hidden(row,data.columns) || raw!==null && suppress(row,data.columns)[column]===null) throw Error("celda_menor_5");
+    const col=data.columns.find(c=>c.name===column)!;
+    if (raw && typeof raw==="object") return {value:null,text:format?formatRef(raw.k,format,locale):raw.l};
+    return {value:raw,text:formatRef(raw,format ?? col.format,locale)};
+  }
+  function text(t:string,html=false) {
+    for (const m of markers(t)) {
+      const v=pointer(m.pointer,m.format).text;
+      t=t.replace(m.raw,()=>html?v.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;")
+        .replaceAll('"',"&quot;").replaceAll("'","&#39;"):v);
+    }
+    return t;
+  }
+  function table(ref:string,limit?:number):ResolvedTable {
+    const {data,base}=source(ref);
+    const {kept,grouped}=prepare(data,locale,limit);
+    const columns=data.columns.map(({name,role,type,unit})=>{
+      const col={name,role,type,...(unit?{unit}:{})};
+      const key=col.name;
+      const label=key==="up" || key==="down"?document.edition.verbs[key]:
+        labels[key]?.[locale==="es-MX"?0:1] ?? key.replaceAll("_"," ");
+      return {...col,label};
+    });
+    const flags=data.flags?.slice() ?? [];
+    if (grouped && !flags.includes("agrupado_otros")) flags.push("agrupado_otros");
+    const drill:Record<string,string>={};
+    const rows=kept.map((row,i)=>{
+      const fila=data.rows.indexOf(row);
+      if (options.drill && fila>=0) drill[i]=vence+"."+sign({ref,fila,rol:role,vence});
+      const safe=suppress(row,data.columns);
+      return Object.fromEntries(data.columns.map(col=>{
+        const value=safe[col.name]!;
+        return [col.name,typeof value==="number"?{value,text:formatRef(value,col.format,locale)}:value];
+      }));
+    });
+    return {base,columns,rows,...(flags.length?{flags}:{}),...(Object.keys(drill).length?{drill}:{})};
+  }
+  function chart(spec:ChartSpec):ResolvedChart {
+    const {title,data,options,...rest}=spec;
+    if (!("ref" in data)) throw Error("ref_resuelve");
+    const result:ResolvedChart={...rest,title:text(title.text),table:table(data.ref,options?.limit)};
+    if (options) {
+      const {reference_line,...other}=options;
+      result.options=other;
+      if (reference_line) {
+        const line:Record<string,number>={};
+        for (const [k,v] of Object.entries(reference_line)) {
+          const n=typeof v==="string"?pointer(v).value:v;
+          if (n==null) throw Error("ref_resuelve");
+          line[k]=n;
+        }
+        result.options.reference_line=line;
+      }
+    }
+    return result;
+  }
+  function asset(id:string) {
+    const url=refs[id];
+    if (typeof url!=="string" || !/^(?:https:\/\/|data:image\/(?:png|jpeg|webp|svg\+xml);base64,)/i.test(url)) throw Error("ref_resuelve");
+    return url;
+  }
+  function block(b:Block,id:string):ResolvedBlock {
+    const out:ResolvedBlock={id:b.id,area:b.area,component:b.component,values:{},tables:{},text:{},quotes:{},assets:{}};
+    if ("chart" in b) {
+      out.chart=chart(b.chart);
+      charts.set(id+"/"+b.id,out.chart);
+    } else if ("html" in b) out.html=text(b.html,true);
+    else {
+      if (b.variant) out.variant=b.variant;
+      out.text=Object.fromEntries(Object.entries(b.text ?? {}).map(([k,v])=>[k,text(v)]));
+      for (const [k,v] of Object.entries(b.data)) {
+        if (Array.isArray(v)) out.quotes[k]=v.map(key=>{
+          const q=quoteSchema.parse(refs[key]);
+          if (key!==q.id || !/^https?:\/\//i.test(q.url)) throw Error("ref_resuelve");
+          return quoteForRole(q,role);
+        });
+        else if (v.startsWith("a_")) out.assets[k]=asset(v);
+        else if (v.includes(".")) out.values[k]=pointer(v);
+        else out.tables[k]=table(v);
+      }
+    }
+    return out;
+  }
+  const page=resolvedPageSchema.parse({language:locale,theme,slides:document.page.slides.map(s=>{
+    bases=new Set();
+    const title=text(s.title),blocks=s.blocks.map(b=>block(b,s.id));
+    const extra=s.footnote?.extra && text(s.footnote.extra);
+    return {id:s.id,...(s.chapter?{chapter:s.chapter}:{}),title,title_kind:s.title_kind,layout:s.layout,blocks,
+      footnote:[...bases,extra].filter(Boolean).join(" · "),...(s.image?{image:asset(s.image)}:{}),
+      ...(s.background?{background:s.background.startsWith("a_")?asset(s.background):s.background}:{})};
+  })});
+  function resolveTree(v:unknown):unknown {
+    if (typeof v==="string") return text(v);
+    if (Array.isArray(v)) return v.map(resolveTree);
+    if (!v || typeof v!=="object") return v;
+    if ("ref" in v && "field" in v && typeof v.ref==="string" && typeof v.field==="string")
+      return pointer(toPointer({ref:v.ref,field:v.field}));
+    return Object.fromEntries(Object.entries(v).map(([key,value])=>[key,resolveTree(value)]));
+  }
+  const stories=document.stories && resolvedStoriesSchema.parse({stories:document.stories.stories.map(story=>({
+    ...story,title:text(story.title),scenes:story.scenes.map(scene=>{
+      bases=new Set();
+      if (scene.type==="chart") {
+        const spec="block" in scene.spec?charts.get(scene.spec.block):chart(scene.spec);
+        if (!spec) throw Error("ref_resuelve");
+        return {...scene,spec,focus:text(scene.focus),note:spec.table.base};
+      }
+      if (scene.type==="post" || scene.type==="quote") {
+        const original=page.slides.find(s=>s.id===scene.from_slide)?.blocks.flatMap(b=>Object.values(b.quotes).flat())
+          .find(q=>q.text===scene.text && q.network===scene.platform);
+        if (!original || scene.translation && scene.translation!==original.translation ||
+            scene.type==="post" && scene.url && scene.url!==original.url) throw Error("ref_resuelve");
+        const safe={...scene};
+        delete safe.meta;
+        return safe;
+      }
+      const resolved=resolveTree(scene) as Record<string,unknown>;
+      if ("note" in scene && bases.size) resolved.note=[...bases].join(" · ");
+      return resolved;
+    }),
+  }))});
+  const input={document,resolved:page,stories,role};
+  const findings=[...numberGates(refs)(input),...privacyGates(input)];
+  if (role==="client") {
+    assertClientSafe({page,stories});
+    if (findings.some(f=>f.severidad==="bloquea")) throw Error("publicacion_no_disponible");
+  }
+  return {page,...(stories?{stories}:{}),findings};
+}
