@@ -63,9 +63,17 @@ test(
         /immutable/,
       );
       await assert.rejects(revisionStore(pool, { ...s, brand: randomUUID() }).read());
+      const failures: string[] = [];
+      async function regression(label: string, fn: () => Promise<void>) {
+        try {
+          await fn();
+        } catch (e) {
+          failures.push(label + " " + (e instanceof Error ? e.message.slice(0, 140) : "error"));
+        }
+      }
       const book = ledger(pool, s);
       const opts = {
-        thread: "x",
+        thread: "a".repeat(64),
         request: "start" as const,
         language: "es-MX" as const,
         limits: { cap: 20000, turn: 20000 },
@@ -83,12 +91,32 @@ test(
       await assert.rejects(book.heartbeat(u));
       await book.finish(retry, "paused", 20000, "paused");
       const resume = { ...opts, request: "continue" as const, expected: u.key };
-      const v = (await book.claim(resume))!;
+      const operator = randomUUID();
+      await client.query(
+        `INSERT INTO users(id,email,full_name,user_type,primary_role,organization_id,status)
+      VALUES($1,$2,'Second operator','noisia_internal','noisia_admin',$3,'active')`,
+        [operator, operator + "@example.test", s.organization],
+      );
+      const { studyJournal } = await import("../study-agent");
+      const initial = studyJournal(pool, s, u.thread);
+      await initial.save("0", { profile: u.thread }, "synthetic-" + s.study);
+      const other = { ...s, actor: operator };
+      const takeover = { ...resume, thread: "b".repeat(64) };
+      await assert.rejects(ledger(pool, { ...other, team: false }).claim(takeover));
+      let v: typeof u | undefined;
+      await regression("14 handoff", async () => {
+        v = await ledger(pool, other).claim(takeover);
+        assert.equal(v?.thread, u.thread);
+        assert.equal(v?.actor_id, operator);
+        assert.deepEqual((await studyJournal(pool, other, u.thread).read()).data, { profile: u.thread });
+        assert.equal((await initial.read()).data, undefined);
+      });
+      v ??= (await book.claim(resume))!;
       assert.equal(v.attempt, 2);
       assert.equal(v.pause_key, "paused");
       assert.equal(Number(v.allowance), 40000);
       assert.equal(await book.claim(resume), undefined);
-      await book.finish(v, "paused", 4000, "review:30000");
+      await ledger(pool, { ...s, actor: v.actor_id }).finish(v, "paused", 4000, "review:30000");
       const review = reviews(pool, s);
       const claim = { signature: "synthetic", revision: 2, batch: 0, reserved: 30000, cap: 30000 };
       const first = await review.reserve(claim);
@@ -97,6 +125,7 @@ test(
       await assert.rejects(review.reserve({ ...claim, batch: 1 }), /review_cap/);
       await review.settle(first.ticket, 180, [{ severidad: "alto", detalle: "base" }]);
       assert.deepEqual(await review.open(2), ["base"]);
+      await regression("2 inherited finding", async () => assert.deepEqual(await review.open(3), ["base"]));
       await review.dismiss(2, "synthetic dismissal");
       const cached = await review.reserve(claim);
       assert.ok("findings" in cached && cached.dismissed_by === s.actor);
@@ -128,6 +157,9 @@ test(
       }))!;
       await book.finish(ready, "done", 0);
       await book.pausePublication(2, 30000);
+      await regression("4 repeat pause", async () => {
+        await book.pausePublication(2, 30000);
+      });
       const paused = (await book.state()).at(-1)!;
       assert.equal(paused.status, "paused");
       await assert.rejects(review.reserve({ ...claim, batch: 3 }), /review_cap/);
@@ -137,6 +169,16 @@ test(
       const granted = await review.reserve({ ...claim, batch: 3 });
       assert.ok("ticket" in granted);
       await review.settle(granted.ticket, 100, []);
+      await regression("1 expired review lease", async () => {
+        await client.query(
+          "UPDATE study_agent_reviews SET created_at=now()-interval '12 minutes' WHERE study_id=$1 AND batch=2",
+          [s.study],
+        );
+        const retry = await review.reserve({ ...claim, batch: 2 });
+        assert.ok("ticket" in retry);
+        await assert.rejects(review.reserve({ ...claim, batch: 2 }), /review_unknown/);
+        await review.settle(retry.ticket, 90, []);
+      });
       Object.assign(process.env, {
         NOISIA_AGENT_ENABLED: "true",
         NOISIA_AGENT_STUDIES_ENABLED: "true",
@@ -180,9 +222,37 @@ test(
         assert.ok(result?.kind === "reader");
         assert.deepEqual(result.file, spec[download]);
       }
+      await regression("7 existing publication", async () => {
+        const another = { ...s, study: randomUUID() };
+        await client.query(
+          `INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,
+        name,methodology,subject,cut,status,step,cap_micro_usd,output,completed_at)
+        SELECT $1,w,mp,cfg,1,'Second synthetic study','{}','{}','{}','completed','published',1,'{}',now() FROM cuts WHERE slot=1`,
+          [another.study],
+        );
+        const head = await revisionStore(pool, another).save(request);
+        await assert.rejects(
+          studyPublication(pool, s, {
+            op: "publish",
+            edition,
+            spec: { ...spec, id: head.id, study: another.study },
+          }),
+          /publication_exists/,
+        );
+      });
       assert.equal((await studyPublication(pool, s, { op: "withdraw", expectedRevision: id }))?.kind, "done");
       assert.equal((await studyPublication(pool, s, { op: "read" }))?.kind, "empty");
       await assert.rejects(chartRows(pool, { ...s, revision: id }));
+      await regression("16 approve human edit", async () => {
+        const separate = ledger(pool, s);
+        await client.query("UPDATE study_agent_units SET status='approval',instruction='manual' WHERE key=$1", [
+          paused.key,
+        ]);
+        await store.save({ ...request, key: "persona", origin: "persona", base: 2 });
+        const approved = await separate.claim({ ...opts, request: "approve", expected: paused.key });
+        assert.equal(approved?.revision, 3);
+      });
+      assert.deepEqual(failures, []);
     } finally {
       client.release();
       await pool.end();
