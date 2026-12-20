@@ -42,13 +42,19 @@ test("P4 | first dispatch, snapshot and chunking",{
       assert.equal(await store.scheduleSignalWorkspaceCorpusPreparationV1({database}),0,"old completed inputs stay dormant even when updated");
     }
     assert.equal((await database.query("SELECT count(*) FROM signal_corpus_preparation_runs")).rows[0].count,"0");
-    await database.query("UPDATE import_batches SET completed_at=now()");
+    // Legacy CSV closes without completed_at. Its newer effective date must
+    // win over the explicit old completion even though it was created earlier.
+    await database.query("UPDATE import_batches SET imported_by_user_id=NULL");
+    await database.query(`INSERT INTO import_batches VALUES(gen_random_uuid(),$1,now()-interval '5 months',
+      'completed',$2,NULL,now(),NULL)`,[workspace,actor]);
     const stuck=randomUUID();
     await database.query(`INSERT INTO import_batches VALUES($1,$2,now()-interval '2 hours','processing',$3,
       now()-interval '1 hour',now())`,[stuck,workspace,randomUUID()]);
     assert.equal(await store.scheduleSignalWorkspaceCorpusPreparationV1({database}),0,"recent progress coalesces the import");
     await database.query("UPDATE import_batches SET updated_at=now()-interval '31 minutes' WHERE id=$1",[stuck]);
-    assert.equal(await store.scheduleSignalWorkspaceCorpusPreparationV1({database}),1,"stuck load cannot block completed inputs");
+    assert.equal(await store.scheduleSignalWorkspaceCorpusPreparationV1({database}),0,"25-minute closure has 20 minutes of margin");
+    await database.query("UPDATE import_batches SET updated_at=now()-interval '46 minutes' WHERE id=$1",[stuck]);
+    assert.equal(await store.scheduleSignalWorkspaceCorpusPreparationV1({database}),1,"legacy completion wins despite a stale load");
     assert.equal(await store.scheduleSignalWorkspaceCorpusPreparationV1({database}),0,"only one active preparation");
     assert.equal((await database.query("SELECT status FROM import_batches WHERE id=$1",[stuck])).rows[0].status,"processing");
     assert.equal((await database.query("SELECT actor_user_id FROM signal_corpus_preparation_runs")).rows[0].actor_user_id,actor);
