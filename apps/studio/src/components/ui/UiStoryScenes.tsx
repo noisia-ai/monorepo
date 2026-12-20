@@ -19,7 +19,9 @@ const typography = (size: number, color?: string): CSSProperties => ({ fontSize:
 const stack: CSSProperties = { display: "grid", gap: unit(30), minWidth: 0 };
 const row: CSSProperties = { display: "flex", gap: unit(26), alignItems: "center", flexWrap: "wrap" };
 const bubble: CSSProperties = { background: "var(--ui-color-work)", padding: unit(34), borderRadius: unit(46) };
-export const sourceText = (s: string) => s.replace(/@[\p{L}\p{N}_.-]+/gu, "").trim();
+export const sourceText = (s: string) => s
+  .replace(/(?:[\p{L}\p{N}._%+-]+)?@[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*/gu, "")
+  .replace(/\s+([.,!?])/g, "$1").trim();
 
 export function readableScene(s: ResolvedScene, base: string): string {
   switch (s.type) {
@@ -39,8 +41,8 @@ export function readableScene(s: ResolvedScene, base: string): string {
 }
 
 // The same measured container is used for the phone and the offline document.
-export function StoryCanvas({ label, active, children, type }: {
-  label: string; active: boolean; children: ReactNode; type: ResolvedScene["type"];
+export function StoryCanvas({ label, active, children, type, scene }: {
+  label: string; active: boolean; children: ReactNode; type: ResolvedScene["type"]; scene?: ResolvedScene;
 }) {
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -52,7 +54,7 @@ export function StoryCanvas({ label, active, children, type }: {
     ], { duration: enter, delay: (element.hasAttribute("data-bubble") ? enter : 0) + index * enter / 9,
       easing: tokens.motion.ease, fill: "backwards" }));
     return () => animations.forEach(a => a.cancel());
-  }, [active, type]);
+  }, [active, type, scene]);
   return <div data-story-canvas={type} role="img" aria-label={label}
     style={{ width: "100%", aspectRatio: "9/16", containerType: "inline-size", position: "relative",
       background: "var(--ui-color-canvas)", color: "var(--ui-color-ink)", overflow: "hidden" }}>
@@ -163,7 +165,7 @@ export const UiStoryScenes = memo(function UiStoryScenes({ scene, active, media 
   scene: TextScene; active: boolean; media?: StoryMedia;
 }) {
   const base = useTranslations("StudyStories")("base");
-  return <StoryCanvas active={active} type={scene.type} label={readableScene(scene, base)}>
+  return <StoryCanvas scene={scene} active={active} type={scene.type} label={readableScene(scene, base)}>
     {content(scene, active, base, media)}
     {"note" in scene && scene.note && <span style={typography(35, muted)}>{scene.note}</span>}
   </StoryCanvas>;

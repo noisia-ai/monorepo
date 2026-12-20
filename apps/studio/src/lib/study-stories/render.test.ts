@@ -4,7 +4,10 @@ import React, { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import { syntheticResolvedStories } from "../study-spec/fixtures";
+import { resolvedStoriesSchema } from "../study-spec/resolved";
 import { assertClientSafe } from "../study-spec/privacy";
+import { UiStoryChart } from "../../components/ui/UiStoryChart";
+import { sourceText } from "../../components/ui/UiStoryScenes";
 import { UiStoryPlayer } from "../../components/ui/UiStoryPlayer";
 import { storyDocument, renderStoryScenes } from "./render";
 import en from "../../../messages/en-US.json";
@@ -12,19 +15,26 @@ import es from "../../../messages/es-MX.json";
 
 Object.assign(globalThis, { React });
 for (const locale of ["en-US", "es-MX"] as const) {
-  test(locale + " renders thirteen text scenes in a sealed document and the shared player is safe", () => {
+  test(locale + " renders fourteen scenes in a sealed document and the shared player is safe", () => {
     const kinds = new Set<string>();
     for (const scene of syntheticResolvedStories.stories.flatMap(s => s.scenes)) {
-      if (scene.type === "chart") continue;
       const html = storyDocument(scene, locale);
       assert.match(html, /default-src 'none'/);
       assert.doesNotMatch(html, /<script|<a |@import|transform:scale/);
       assert.match(html, /role="img" aria-label=".+?"/);
       assert.match(html, /data:font\/ttf;base64/);
       assertClientSafe(html.split("<body>")[1]);
+      if (scene.type === "chart") {
+        assert.match(html, /<img [^>]*src="data:image\/svg\+xml/);
+        assert.doesNotMatch(html, /_echarts_instance_|data-study-chart/);
+        const draft = renderToStaticMarkup(createElement(UiStoryChart, { scene: { ...scene, poster: undefined }, active: false }));
+        assert.match(draft, /ui-skeleton/);
+        assert.doesNotMatch(draft, /<img|data-study-chart/);
+        assert.throws(() => storyDocument({ ...scene, poster: "<svg><script/></svg>" }, locale), /missing_story_poster/);
+      }
       kinds.add(scene.type);
     }
-    assert.equal(kinds.size, 13);
+    assert.equal(kinds.size, 14);
     const messages = locale === "en-US" ? en : es;
     const props = { resolved: syntheticResolvedStories, role: "client" as const, shared: true, studyHref: "/ui/study", storiesHref: "/ui/study-stories" };
     assertClientSafe(props);
@@ -32,7 +42,8 @@ for (const locale of ["en-US", "es-MX"] as const) {
     const html = renderToStaticMarkup(createElement(NextIntlClientProvider, provider));
     assertClientSafe(html);
     assert.ok(html.includes(messages.StudyStories.evidence));
-    assert.equal(html.match(/data-story-canvas="/g)?.length, 2);
+    assert.equal(html.match(/data-story-canvas="/g)?.length, 1);
+    assert.match(html, /data-story-still/);
     assert.doesNotMatch(html, /example\.invalid/);
   });
 }
@@ -41,5 +52,13 @@ test("untrusted text stays text, attribution stays off canvas", async () => {
     url: "https://example.invalid/post" }, "es-MX");
   assert.doesNotMatch(html, /@person|<script>|example\.invalid/);
   assert.match(html, /&lt;script&gt;/);
+  const data = structuredClone(syntheticResolvedStories);
+  const post = data.stories.flatMap(s => s.scenes).find(s => s.type === "post")!;
+  post.url = "javascript:alert(1)";
+  assert.equal(resolvedStoriesSchema.safeParse(data).success, false);
+  post.url = "https://example.invalid/post";
+  assert.equal(resolvedStoriesSchema.safeParse(data).success, true);
+  assert.equal(sourceText("Correo a.b+test@example.invalid. Y @test."), "Correo. Y.");
+  await assert.rejects(renderStoryScenes(syntheticResolvedStories, { language: "fr" as "en-US" }), /invalid_story_language/);
   await assert.rejects(renderStoryScenes(syntheticResolvedStories, { stories: ["a", "b", "c"] }), /invalid_story_selection/);
 });

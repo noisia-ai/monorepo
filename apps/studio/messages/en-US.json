@@ -177,7 +177,11 @@
     "pause": "Pause",
     "here": "You are here",
     "previous": "Previous scene",
-    "next": "Next scene"
+    "next": "Next scene",
+    "mentions": "Mentions",
+    "loading": "Loading mentions…",
+    "error": "Could not open mentions.",
+    "empty": "No mentions available."
   },
   "ConnectorStatus": {
     "planReady": "Source plan prepared.",
@@ -7258,6 +7262,11 @@
         "name": "Story player",
         "use": "Shared client view with evidence for each story.",
         "open": "Open stories"
+      },
+      "storyChart": {
+        "name": "Story chart",
+        "use": "Client preview with reduced motion while the image loads.",
+        "long": "People mention how easy it is to choose this brand when comparing their options."
       }
     },
     "demo": {

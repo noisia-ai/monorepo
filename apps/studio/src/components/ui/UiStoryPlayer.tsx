@@ -1,11 +1,13 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useTranslations } from "next-intl";
-import { ArrowLeft, BookOpen, List, Play, CaretLeft, CaretRight } from "@phosphor-icons/react/ssr";
+import { ArrowLeft, BookOpen, List, Play } from "@phosphor-icons/react/ssr";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import { useStoryFeed } from "../../lib/study-stories/feed";
-import type { ResolvedScene, ResolvedStories } from "../../lib/study-spec/resolved";
+import { UiStoryChart } from "./UiStoryChart";
+import type { ResolvedTheme } from "../../lib/study-spec/theme";
+import type { ResolvedQuote, ResolvedScene, ResolvedStories } from "../../lib/study-spec/resolved";
 import { UiButton, UiLinkButton, UiIconButton } from "./UiButton";
 import { UiMetric } from "./UiMetric";
 import { UiSheet, UiStack, UiSection } from "./UiSheet";
@@ -21,15 +23,35 @@ type Props = {
   role: "client" | "team";
   shared?: boolean;
   media?: Record<string, StoryMedia>;
+  theme?: ResolvedTheme;
+  onDrill?: (token: string) => Promise<ResolvedQuote[]> | ResolvedQuote[];
   preview?: boolean;
 };
 type Sheet = "index" | "evidence";
 type Story = ResolvedStories["stories"][number];
+// Inactive text slots have no hooks, animations or interactive content.
+function textPoster(text: string) {
+  const lines: string[] = [];
+  for (const word of text.match(/\S{1,18}/gu) ?? []) {
+    const previous = lines.at(-1);
+    if (previous && previous.length + word.length < 18) lines[lines.length - 1] += " " + word;
+    else lines.push(word);
+  }
+  const size = Math.min(96, 1480 / Math.max(1, lines.length));
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1920">' +
+    lines.map((line, i) => '<text x="84" y="' + (845 + (i + .75 - lines.length / 2) * size) + '" fill="' +
+      tokens.color.ink + '" font-family="Product Sans,sans-serif" font-weight="700" font-size="' + size * .8 + '">' +
+      line.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;") + "</text>").join("") + "</svg>";
+  return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+}
+
 const exitMs = parseInt(tokens.motion["story-exit"]);
 
-const Stage = memo(function Stage({ scene, active, reduced, media }: {
+const Stage = memo(function Stage({ scene, active, reduced, media, theme, drill }: {
+  theme?: ResolvedTheme; drill?: (token: string) => void;
   scene: ResolvedScene; active: boolean; reduced: boolean; media?: StoryMedia;
 }) {
+  const t = useTranslations("StudyStories");
   const [last, remember] = useState(scene);
   const [leaving, exit] = useState<ResolvedScene>();
   useEffect(() => {
@@ -43,24 +65,34 @@ const Stage = memo(function Stage({ scene, active, reduced, media }: {
     const timer = window.setTimeout(() => exit(undefined), exitMs);
     return () => window.clearTimeout(timer);
   }, [leaving]);
-  function draw(item: ResolvedScene, play: boolean) {
-    if (item.type === "chart") return null;
+  function draw(item: ResolvedScene, play: boolean, live = false) {
+    if (item.type === "chart") return <UiStoryChart key={item.from_slide} scene={item} active={live} onDrill={drill} theme={theme} />;
     return <UiStoryScenes scene={item} active={play} media={media} />;
   }
+  if (!active && scene.type !== "chart") return <div className="ui-story-stage">
+    <img alt="" data-story-still="" style={{ width: "100%", aspectRatio: "9/16" }} src={textPoster(readableScene(scene, t("base")))} />
+  </div>;
   return <div className="ui-story-stage">
-    {draw(scene, active && !reduced)}
+    {draw(scene, active && !reduced, active)}
     {leaving && active && !reduced && <div className="ui-story-leaving" aria-hidden>{draw(leaving, false)}</div>}
   </div>;
 });
 
-function Evidence({ story, scene, base, studyHref, shared }: {
+function Evidence({ story, scene, base, studyHref, shared, mentions }: {
+  mentions?: ResolvedQuote[] | "loading" | "error";
   story: Story; scene: ResolvedScene; base?: Extract<ResolvedScene, { type: "base" }>;
   studyHref: string; shared: boolean;
 }) {
   const t = useTranslations("StudyStories");
   const notes = new Set(story.scenes.flatMap(s => "note" in s && s.note && s.type !== "base" ? [s.note] : []));
   return <UiSheet><UiSection><UiStack>
+    {mentions && <UiSection title={t("mentions")}>
+      {typeof mentions === "string" ? <span role="status">{t(mentions)}</span> : mentions.length ?
+        mentions.map((m, i) => <UiQuote key={i} source={sourceText(m.network)} platform={sourceText(m.network)}
+          date={m.date} href={shared ? undefined : m.url}>{sourceText(m.text)}</UiQuote>) : t("empty")}
+    </UiSection>}
     {story.scenes.map((s, i) => (s.type === "quote" || s.type === "post") &&
+      !(Array.isArray(mentions) && mentions.some(m => m.text === s.text && m.network === s.platform)) &&
       <UiQuote key={i} source={sourceText(s.platform)} platform={sourceText(s.platform)} date={s.meta && sourceText(s.meta)}
         href={!shared && s.type === "post" ? s.url : undefined}>{sourceText(s.text)}</UiQuote>)}
     {base && <UiMetric label={t("base")} headline={base.value.text} footer={[base.note, base.networks.join(", ")].join(" · ")} />}
@@ -93,17 +125,40 @@ const styles = `
 `;
 
 /** The server passes the published projection only. No study, actor or mention lookup happens here. */
-export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHref, role, shared = false, preview, media }: Props) {
+export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHref, role, shared = false, preview, media, theme, onDrill }: Props) {
   const { stories } = resolved;
   const t = useTranslations("StudyStories");
   const assets = useMemo(() => Object.fromEntries(Object.entries(media ?? {}).map(([key, value]) =>
     [key, { ...value, public: shared || role === "client" }])), [media, shared, role]);
   const [sheet, open] = useState<Sheet>();
+  const [mentions, setMentions] = useState<ResolvedQuote[] | "loading" | "error">();
+  const request = useRef(0);
+  const close = useCallback(() => {
+    request.current++;
+    setMentions(undefined);
+    open(undefined);
+  }, []);
+  const drill = useCallback(async (token: string) => {
+    if (!onDrill) return;
+    const id = ++request.current;
+    open("evidence");
+    setMentions("loading");
+    try {
+      const result = await onDrill(token);
+      if (id === request.current) setMentions(result);
+    } catch {
+      if (id === request.current) setMentions("error");
+    }
+  }, [onDrill]);
   const durations = useMemo(() => stories.map(story => story.scenes.map(s => parseInt(tokens.scene[s.type]))), [stories]);
   const onActiveChange = useCallback((i: number) => {
     if (!preview) window.history.pushState(null, "", storiesHref + "/" + (i + 1) + location.search);
   }, [storiesHref, preview]);
-  const feed = useStoryFeed({ durations, initialStory, onActiveChange, sheet: !!sheet,
+  const meter = useRef<HTMLDivElement>(null);
+  const paint = useCallback((progress: number) => {
+    if (meter.current) meter.current.style.transform = "scaleX(" + progress + ")";
+  }, []);
+  const feed = useStoryFeed({ durations, initialStory, onActiveChange, onProgress: paint, sheet: !!sheet,
     holdMs: parseInt(tokens.motion["story-hold"]), preview });
   const { active, scene, paused, reduced, go } = feed;
   const story = stories[active]!;
@@ -114,17 +169,43 @@ export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHr
     if (preview) return;
     const restore = () => {
       if (!location.pathname.startsWith(storiesHref + "/") && location.pathname !== storiesHref) return;
-      open(undefined);
+      close();
       go(Number(location.pathname.slice(storiesHref.length + 1) || 1) - 1, "restore");
     };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
-  }, [go, storiesHref, preview]);
+  }, [go, storiesHref, preview, close]);
 
-  return <div className="ui-story-player ui-scope" data-preview={!!preview} data-active={active} data-scene={scene}
+  const overlay = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (preview || !overlay.current) return;
+    const root = overlay.current;
+    const trigger = document.activeElement;
+    root.focus({ preventScroll: true });
+    const trap = (event: KeyboardEvent) => {
+      if (event.key !== "Tab") return;
+      const scope = root.querySelector("dialog[open]") ?? root;
+      const targets = Array.from(scope.querySelectorAll<HTMLElement>("button:enabled,a[href],[tabindex='0']"))
+        .filter(el => el.getClientRects().length && !el.closest("[inert],[aria-hidden=true]"));
+      const first = targets[0], last = targets.at(-1);
+      if (!first || !last) return;
+      if (document.activeElement === (event.shiftKey ? first : last) || !targets.includes(document.activeElement as HTMLElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus({ preventScroll: true });
+      }
+    };
+    document.addEventListener("keydown", trap);
+    return () => {
+      document.removeEventListener("keydown", trap);
+      if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true });
+    };
+  }, [preview]);
+
+  return <div ref={overlay} tabIndex={preview ? undefined : -1} role={preview ? undefined : "dialog"}
+    aria-modal={!preview || undefined} aria-label={preview ? undefined : t("index")} className="ui-story-player ui-scope" data-preview={!!preview} data-active={active} data-scene={scene}
     data-paused={paused} data-reduced={reduced}>
     <style>{styles}</style>
-    <div className="ui-story-scroll" role="feed" aria-label={t("index")} ref={feed.scroller}
+    <div className="ui-story-scroll" role="feed" aria-live="polite" aria-label={t("index")} ref={feed.scroller}
       inert={!!sheet || preview} {...(preview ? {} : feed.gestures)}>
       {stories.map((item, index) => {
         const which = index === active ? current : item.scenes[0]!;
@@ -132,16 +213,16 @@ export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHr
         return <article key={item.id} className="ui-story-slot" data-slot={index}
           aria-hidden={index !== active} aria-label={item.title} aria-posinset={index + 1} aria-setsize={stories.length}>
           {feed.window.includes(index) && <Stage scene={which} active={index === active} reduced={reduced}
-            media={assets[which.from_slide]} />}
+            media={assets[which.from_slide]} theme={theme} drill={onDrill ? drill : undefined} />}
         </article>;
       })}
     </div>
     {!preview && <>
       <div className="ui-story-bar" inert={!!sheet}>
         <div className="ui-story-row" role="progressbar" aria-label={story.title} aria-valuemin={0}
-          aria-valuemax={story.scenes.length} aria-valuenow={scene + feed.progress}>
+          aria-valuemax={story.scenes.length} aria-valuenow={scene}>
           {story.scenes.map((_, i) => <div className="ui-story-meter" key={i}>
-            <div style={{ transform: "scaleX(" + (i < scene || (reduced && i === scene) ? 1 : i === scene ? feed.progress : 0) + ")" }} />
+            <div ref={i === scene ? meter : undefined} style={{ transform: i < scene || (reduced && i === scene) ? "scaleX(1)" : "scaleX(0)" }} />
           </div>)}
         </div>
         <div className="ui-story-row">
@@ -150,27 +231,32 @@ export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHr
         </div>
       </div>
       <div className="ui-story-controls" inert={!!sheet}>
-        <span className="tw:sr-only" aria-live="polite">{readableScene(current, t("base"))}</span>
+        <span className="tw:sr-only" aria-hidden="true">{readableScene(current, t("base"))}</span>
         <strong>{story.title}</strong>
         <div className="ui-story-row">
-          <UiButton variant="quiet" disabled={!scene} onClick={() => feed.moveScene(-1)}><CaretLeft aria-label={t("previous")} /></UiButton>
-          {paused && !reduced ? <UiButton variant="quiet" onClick={feed.toggle}><Play aria-label={t("play")} /></UiButton>
+          <span style={{ transform: "rotate(180deg)" }}><UiIconButton icon="arrow-right" label={t("previous")}
+            disabled={!scene} onClick={() => feed.moveScene(-1)} /></span>
+          {paused && !reduced ? <UiButton variant="quiet" onClick={feed.toggle}><Play />{t("play")}</UiButton>
             : !reduced && <UiIconButton icon="paused" label={t("pause")} onClick={feed.toggle} />}
           <UiButton onClick={() => open("evidence")}><BookOpen />{t("evidence")}</UiButton>
-          <UiButton variant="quiet" disabled={scene === story.scenes.length - 1} onClick={() => feed.moveScene(1)}>
-            <CaretRight aria-label={t("next")} /></UiButton>
+          <UiIconButton icon="arrow-right" label={t("next")} disabled={last} onClick={() => feed.moveScene(1)} />
         </div>
         {last && <div className="ui-story-row">
           <UiLinkButton variant="primary" href={studyHref}>{t("full")}</UiLinkButton>
           <UiButton onClick={() => go(0)}>{t("restart")}</UiButton>
         </div>}
       </div>
-      {sheet && <UiPanel title={t(sheet)} onClose={() => open(undefined)}>
+      {sheet && <UiPanel title={t(sheet)} onClose={close}>
         {sheet === "index" ? <UiSheet>{stories.map((s, i) =>
           <UiSection key={s.id}><UiButton variant={active === i ? "primary" : "quiet"} block
-            onClick={() => { open(undefined); go(i); }}>{i + 1}. {s.title}{i === active && " · " + t("here")}</UiButton></UiSection>)}</UiSheet>
-          : <Evidence {...{ story, scene: current, base, studyHref, shared }} />}
+            onClick={() => { close(); go(i); }}>{i + 1}. {s.title}{i === active && " · " + t("here")}</UiButton></UiSection>)}</UiSheet>
+          : <Evidence {...{ story, scene: current, base, studyHref, shared, mentions }} />}
       </UiPanel>}
     </>}
   </div>;
+}
+
+// The gallery has no network client. Its opaque tokens address only the supplied synthetic rows.
+export function StoryExample({ groups, ...props }: Omit<Props, "onDrill"> & { groups: Record<string, ResolvedQuote[]> }) {
+  return <UiStoryPlayer {...props} onDrill={token => groups[token] ?? []} />;
 }

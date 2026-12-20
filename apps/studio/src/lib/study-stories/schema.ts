@@ -31,6 +31,8 @@ export function buildStoriesSchema<V extends z.ZodTypeAny, C extends z.ZodTypeAn
     z.object({ type: z.literal("chart"), ...source, spec, variant: z.literal("story"), focus: text(90), note,
       poster: (resolved ? z.string().min(1) : z.never()).optional() }).strict(),
   ]).superRefine((s, ctx) => {
+    if (s.type === "post" && "url" in s && s.url && !/^https?:\/\//i.test(s.url))
+      ctx.addIssue({ code: "custom", path: ["url"], message: "Use HTTP or HTTPS" });
     if (s.type === "tension" && "value" in s && s.value != null && !("note" in s && s.note))
       ctx.addIssue({ code: "custom", path: ["note"], message: "Missing base" });
   });

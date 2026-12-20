@@ -40,5 +40,6 @@ export {UiCardHeader,UiHelp,UiPage,UiRefresh} from "./primitives/surfaces";
 export { UiNavigation, UiTopbar } from "./UiNavigation";
 export { UiDashboardGrid } from "./UiMetric";
 // story pieces (P2b)
+export { UiStoryChart } from "./UiStoryChart";
 export { UiStoryScenes } from "./UiStoryScenes";
 export { UiStoryPlayer } from "./UiStoryPlayer";

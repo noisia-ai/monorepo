@@ -14,6 +14,8 @@ export function keyAction(key: string, control: boolean, sheet: boolean) {
   if (control || sheet) return;
   if (["ArrowDown", "PageDown", "j"].includes(key)) return 1;
   if (["ArrowUp", "PageUp", "k"].includes(key)) return -1;
+  if (key === "ArrowRight") return "next";
+  if (key === "ArrowLeft") return "previous";
   if (key === " ") return "pause";
 }
 
@@ -32,22 +34,25 @@ type Options = {
   durations: readonly (readonly number[])[];
   initialStory: number;
   onActiveChange?: (index: number) => void;
+  onProgress?: (value: number) => void;
   sheet: boolean;
   holdMs: number;
   preview?: boolean;
 };
 
 /** The caller owns URLs and duration tokens. Every slot stays one viewport tall. */
-export function useStoryFeed({ durations, initialStory, onActiveChange, sheet, holdMs, preview }: Options) {
+export function useStoryFeed({ durations, initialStory, onActiveChange, onProgress, sheet, holdMs, preview }: Options) {
   const count = durations.length;
   const scroller = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(() => storyIndex(initialStory, 1, count));
   const current = useRef(active);
-  const [position, setPosition] = useState(start);
+  const [scene, setScene] = useState(0);
+  const position = useRef(start);
+  const [hidden, setHidden] = useState(false);
   const [manual, setManual] = useState(false);
   const [held, setHeld] = useState(false);
   const [reduced, setReduced] = useState(true);
-  const paused = manual || held || sheet || reduced;
+  const paused = hidden || manual || held || sheet || reduced;
   const timings = durations[active]!;
   const callback = useRef(onActiveChange);
   useLayoutEffect(() => { callback.current = onActiveChange; }, [onActiveChange]);
@@ -56,16 +61,28 @@ export function useStoryFeed({ durations, initialStory, onActiveChange, sheet, h
     if (preview) return;
     const query = window.matchMedia("(prefers-reduced-motion: reduce)");
     const update = () => setReduced(query.matches);
+    const visibility = () => setHidden(document.hidden);
+    const hide = () => setHidden(true);
+    visibility();
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", visibility);
     update();
     query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
+    return () => {
+      query.removeEventListener("change", update);
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", visibility);
+    };
   }, [preview]);
 
   const select = useCallback((index: number, silent = false) => {
     if (index === current.current) return;
     current.current = index;
     setActive(index);
-    setPosition(start);
+    position.current = start;
+    setScene(0);
     setManual(false);
     setHeld(false);
     if (!silent) callback.current?.(index);
@@ -76,7 +93,7 @@ export function useStoryFeed({ durations, initialStory, onActiveChange, sheet, h
     const node = scroller.current;
     if (!node) return;
     const target = storyIndex(index, 1, count);
-    if (mode !== "step") select(target, mode === "restore");
+    if (mode !== "step" || reduced) select(target, mode === "restore");
     node.scrollTo({ top: node.clientHeight * target, behavior: mode === "step" && !reduced ? "smooth" : "auto" });
   }, [count, reduced, select]);
 
@@ -85,18 +102,32 @@ export function useStoryFeed({ durations, initialStory, onActiveChange, sheet, h
     if (!node || preview) return;
     let height = node.clientHeight;
     node.scrollTop = current.current * height;
-    const scroll = () => select(storyIndex(node.scrollTop, node.clientHeight, count));
-    // The observer delivers an initial notification even without a resize. Writing
-    // scrollTop then cancels a first smooth step on WebKit.
+    let resizing = 0;
+    const scroll = () => {
+      if (resizing || node.clientHeight !== height) return;
+      select(storyIndex(node.scrollTop, height, count));
+    };
     const observer = new ResizeObserver(() => {
       if (height === node.clientHeight) return;
       height = node.clientHeight;
-      node.scrollTop = current.current * height;
+      cancelAnimationFrame(resizing);
+      resizing = requestAnimationFrame(() => {
+        node.scrollTop = current.current * height;
+        resizing = requestAnimationFrame(() => { resizing = 0; });
+      });
     });
     observer.observe(node);
     node.addEventListener("scroll", scroll, { passive: true });
-    return () => { observer.disconnect(); node.removeEventListener("scroll", scroll); };
+    return () => { cancelAnimationFrame(resizing); observer.disconnect(); node.removeEventListener("scroll", scroll); };
   }, [count, preview, select]);
+
+  const moveScene = useCallback((by: number) => {
+    const next = position.current.scene + by;
+    if (next === timings.length) { go(current.current + 1, "step"); return; }
+    if (next < 0 || next >= timings.length) return;
+    position.current = { scene: next, progress: 0 };
+    setScene(next);
+  }, [go, timings]);
 
   useEffect(() => {
     if (preview) return;
@@ -106,26 +137,32 @@ export function useStoryFeed({ durations, initialStory, onActiveChange, sheet, h
       const action = keyAction(event.key, control, sheet);
       if (!action) return;
       event.preventDefault();
-      if (action === "pause") setManual(value => !value);
+      if (event.repeat) return;
+      if (action === "next" || action === "previous") moveScene(action === "next" ? 1 : -1);
+      else if (action === "pause") setManual(value => !value);
       else go(current.current + action, "step");
     };
     window.addEventListener("keydown", listen);
     return () => window.removeEventListener("keydown", listen);
-  }, [go, sheet, preview]);
+  }, [go, sheet, preview, moveScene]);
 
-  const finished = position.progress === 1;
-  useEffect(() => {
-    if (paused || finished) return;
+  // Progress is paint-only. Publish a React update just at a scene boundary.
+  useLayoutEffect(() => {
+    onProgress?.(reduced ? 1 : position.current.progress);
+    if (paused || position.current.progress === 1) return;
     let frame: number, last = performance.now();
-    const tick = (now: number) => {
-      const delta = Math.max(0, now - last);
+    function tick(now: number) {
+      const delta = Math.min(100, Math.max(0, now - last));
       last = now;
-      setPosition(prev => advance(prev, timings, delta, false));
-      frame = requestAnimationFrame(tick);
-    };
+      const next = advance(position.current, timings, delta, document.hidden);
+      position.current = next;
+      if (next.scene !== scene) { setScene(next.scene); return; }
+      onProgress?.(next.progress);
+      if (next.progress < 1) frame = requestAnimationFrame(tick);
+    }
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [timings, paused, finished, active]);
+  }, [timings, paused, active, scene, reduced, onProgress]);
 
   const pointer = useRef<{ x: number; y: number; timer: number; held: boolean; id: number } | null>(null);
   function cancel() {
@@ -136,12 +173,6 @@ export function useStoryFeed({ durations, initialStory, onActiveChange, sheet, h
   useEffect(() => () => {
     if (pointer.current) window.clearTimeout(pointer.current.timer);
   }, []);
-  function moveScene(by: number) {
-    setPosition(prev => {
-      const scene = prev.scene + by;
-      return scene >= 0 && scene < timings.length ? { scene, progress: 0 } : prev;
-    });
-  }
   const gestures = {
     onPointerDown(event: PointerEvent<HTMLElement>) {
       if (sheet || !event.isPrimary || event.button || (event.target as Element).closest(controls)) return;
@@ -165,6 +196,6 @@ export function useStoryFeed({ durations, initialStory, onActiveChange, sheet, h
     onPointerCancel: cancel,
     onLostPointerCapture: cancel,
   };
-  return { active, window: storyWindow(active, count), ...position, paused, reduced, scroller, gestures,
+  return { active, window: storyWindow(active, count), scene, get progress() { return position.current.progress; }, paused, reduced, scroller, gestures,
     go, moveScene, toggle: () => setManual(value => !value) };
 }

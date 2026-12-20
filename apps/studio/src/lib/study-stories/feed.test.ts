@@ -28,3 +28,9 @@ test("controls and sheets own the keys while focused", () => {
     assert.equal(keyAction(key, false, false), key === " " ? "pause" : ["j", "PageDown", "ArrowDown"].includes(key) ? 1 : -1);
   }
 });
+
+test("horizontal arrows select scenes and respect the focused control", () => {
+  assert.equal(keyAction("ArrowRight", false, false), "next");
+  assert.equal(keyAction("ArrowLeft", false, false), "previous");
+  assert.equal(keyAction("ArrowRight", true, false), undefined);
+});
