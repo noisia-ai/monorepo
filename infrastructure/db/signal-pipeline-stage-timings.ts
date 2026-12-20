@@ -6,16 +6,12 @@ export type StageEvent = {
   observed_at:Date; items:string; total:string|null; elapsed_ms:string; waiting_ms:string; cause:string|null;
 };
 
-export async function samplePipelineStages(db:Reader, deliveryEnabled=true) {
+export async function samplePipelineStages(db:Reader, _deliveryEnabled=true) {
   if (!(await db.query("SELECT to_regprocedure('public.signal_pipeline_sample_v1()') IS NOT NULL ready")).rows[0]?.ready) return;
   await db.query("SELECT public.signal_pipeline_sample_v1()");
-  // Only transient pipeline telemetry. The usage ledger is required for cost reconciliation.
-  if (!deliveryEnabled) {
-    await db.query(`DELETE FROM public.signal_pipeline_stage_events WHERE id IN (
-      SELECT id FROM public.signal_pipeline_stage_events WHERE available_at<=statement_timestamp()
-      ORDER BY available_at LIMIT 1000 FOR UPDATE SKIP LOCKED
-    )`);
-  }
+  // Sampling and delivery can run on different replicas. Only acknowledgement
+  // removes an event, even when this process has no delivery configuration.
+
 }
 
 export async function leasePipelineEvents(db:Reader) {

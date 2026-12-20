@@ -49,12 +49,25 @@ test("stage clocks on migrated PG17 sample three times, alert once and keep rece
     assert.ok(steps.every(row=>row.cause===null&&row.remaining===null));
     assert.equal((await f.query(`SELECT id FROM signal_pipeline_stage_events WHERE workspace_id=$1
       AND run_id=ANY($2::uuid[]) AND event='pipeline_stage_behind_budget'`,probes)).rows.length,0);
-    await f.query("UPDATE batch_clock SET status='retired'");
+    for(const name of ["paused","pending","ready","retired"]){
+      await f.query("UPDATE batch_clock SET status=$1",[name]);
+      assert.equal((await f.query("SELECT finished_at FROM signal_pipeline_stage_timings WHERE run_id=$1",[batch])).rows[0].finished_at,null);
+    }
+    const checks=await f.query(`SELECT step,public.signal_pipeline_closed_v1(step,terminal) known,
+      public.signal_pipeline_closed_v1(step,'paused') paused,public.signal_pipeline_closed_v1(step,'pending') pending
+      FROM (VALUES ('import','failed'),('preparation','superseded'),('vectors','outcome_unknown'),('map','ready'),
+        ('classification','canceled'),('extension','completed'),('listening','cap_reached'),('study','failed')) x(step,terminal)`);
+    assert.ok(checks.rows.every(row=>row.known && !row.paused && !row.pending));
+    await f.query("UPDATE batch_clock SET status='failed'");
     assert.equal((await readPipelineSteps(f.database,f.workspace_id)).find(row=>row.stage==="import")?.status,"stopped");
     await f.query("UPDATE signal_pipeline_stage_timings SET status='completed',finished_at=clock_timestamp() WHERE run_id=$1",[study]);
     assert.ok((await f.query("SELECT id FROM signal_pipeline_stage_events WHERE run_id=$1 AND event='pipeline_run_completed'",[study])).rows.length);
+    const outstanding=async()=> (await f.query("SELECT id FROM signal_pipeline_stage_events WHERE workspace_id=$1 AND run_id=ANY($2::uuid[]) ORDER BY id",probes)).rows.map(row=>row.id);
+    const before=await outstanding();
+    assert.ok(before.length>0);
     await samplePipelineStages(f.database,false);
-    assert.equal((await f.query("SELECT id FROM signal_pipeline_stage_events WHERE workspace_id=$1 AND run_id=ANY($2::uuid[])",probes)).rows.length,0);
+    const after=new Set(await outstanding());
+    assert.ok(before.every(id=>after.has(id)));
     console.log("P6 timings with four samples and status reads (ms)",performance.now()-start);
   }finally{await f.cleanup();}
 });

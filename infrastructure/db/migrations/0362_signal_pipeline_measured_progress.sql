@@ -1,4 +1,20 @@
 SET lock_timeout = '5s';
+-- Match only verified terminal states of the eight source tables.
+CREATE OR REPLACE FUNCTION public.signal_pipeline_closed_v1(stage_name text, state_name text)
+RETURNS boolean LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path=pg_catalog AS $$
+  SELECT coalesce(CASE stage_name
+    WHEN 'import' THEN state_name IN ('completed','failed') -- 0080
+    WHEN 'preparation' THEN state_name IN ('completed','failed','canceled','superseded') -- 0132
+    WHEN 'vectors' THEN state_name IN ('completed','failed','stale','outcome_unknown','canceled') -- 0133
+    WHEN 'map' THEN state_name IN ('ready','completed','failed') -- 0127, ready writes completed_at
+    WHEN 'extension' THEN state_name IN ('completed','failed') -- 0306
+    WHEN 'classification' THEN state_name IN ('completed','failed','canceled') -- 0221
+    WHEN 'listening' THEN state_name IN ('completed','failed','cap_reached','canceled') -- 0295
+    WHEN 'study' THEN state_name IN ('completed','failed','canceled') -- 0297
+    ELSE false END,false)
+$$;
+REVOKE ALL ON FUNCTION public.signal_pipeline_closed_v1(text,text) FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION public.signal_pipeline_clock_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
 DECLARE
@@ -11,7 +27,7 @@ DECLARE
   raw_time bigint;
   active boolean:=NEW.status IN ('running','processing');
   -- 0080 uses processing. 0127, 0132-33, 0221, 0295, 0297 and 0306 use running.
-  closed boolean:=NEW.status<>'queued' AND NOT active;
+  closed boolean:=public.signal_pipeline_closed_v1(step,NEW.status::text);
 BEGIN
   IF NEW.workspace_id IS NULL THEN RETURN NEW; END IF;
   CASE step
@@ -66,7 +82,7 @@ BEGIN
       THEN greatest(0,extract(epoch FROM moment-t.queued_at)*1000)::bigint ELSE t.waiting_ms END,
     total=greatest(t.total,expected), items=CASE
       WHEN step='classification' THEN greatest(t.items,t.total-expected)
-      WHEN NEW.status IN ('completed','ready') THEN
+      WHEN closed AND NEW.status IN ('completed','ready') THEN
       greatest(t.items,done_count,t.total,expected) ELSE greatest(t.items,done_count) END,
     provider_ms=coalesce(provider_time,t.provider_ms),database_ms=coalesce(db_time,t.database_ms),storage_ms=coalesce(raw_time,t.storage_ms),
     idle_reported=CASE WHEN active THEN false ELSE t.idle_reported END;
@@ -77,12 +93,12 @@ EXCEPTION WHEN data_exception THEN
 END $$;
 REVOKE ALL ON FUNCTION public.signal_pipeline_clock_v1() FROM PUBLIC;
 
-CREATE OR REPLACE TRIGGER signal_pipeline_clock AFTER INSERT OR UPDATE OF status,record_count,progress_record_count
+CREATE OR REPLACE TRIGGER signal_pipeline_clock AFTER INSERT OR UPDATE OF status,record_count
 ON public.import_batches FOR EACH ROW EXECUTE FUNCTION public.signal_pipeline_clock_v1('import');
 
 -- Close old clocks and invalidate only spurious streaks left by 0354.
 UPDATE public.signal_pipeline_stage_timings SET finished_at=clock_timestamp(),slow_samples=0
-WHERE finished_at IS NULL AND status NOT IN ('queued','processing','running');
+WHERE finished_at IS NULL AND public.signal_pipeline_closed_v1(stage,status);
 UPDATE public.signal_pipeline_stage_timings t SET items=b.progress_record_count,total=nullif(b.record_count,0),slow_samples=0
 FROM public.import_batches b WHERE t.stage='import' AND t.finished_at IS NULL
   AND t.workspace_id=b.workspace_id AND t.run_id=b.id;
@@ -102,7 +118,11 @@ BEGIN
     WHERE finished_at IS NULL AND next_sample<=moment ORDER BY next_sample LIMIT 100 FOR UPDATE SKIP LOCKED LOOP
     elapsed:=greatest(1,extract(epoch FROM moment-coalesce(r.started_at,r.queued_at))*1000)::bigint;
     IF r.started_at IS NULL THEN r.waiting_ms:=elapsed; END IF;
-    IF r.stage='map' THEN
+    IF r.stage='import' THEN
+      -- Sample once a minute instead of rewriting the clock on every CSV tick.
+      r.items:=greatest(r.items,(SELECT progress_record_count FROM public.import_batches
+        WHERE workspace_id=r.workspace_id AND id=r.run_id));
+    ELSIF r.stage='map' THEN
       SELECT sum(extract(epoch FROM upper(span)-lower(span))*1000)::bigint INTO r.provider_ms
       FROM unnest((SELECT range_agg(tstzrange(sent_at,coalesce(response_received_at,moment),'[)'))
         FROM public.engine_cost_events WHERE catalog_execution_id=r.run_id AND sent_at IS NOT NULL
@@ -148,7 +168,7 @@ DECLARE role_name text;
 BEGIN
   FOREACH role_name IN ARRAY ARRAY['anon','authenticated'] LOOP
     IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname=role_name) THEN
-      EXECUTE format('REVOKE ALL ON FUNCTION public.signal_pipeline_clock_v1(),public.signal_pipeline_transition_v1(),public.signal_pipeline_sample_v1() FROM %I',role_name);
+      EXECUTE format('REVOKE ALL ON FUNCTION public.signal_pipeline_closed_v1(text,text),public.signal_pipeline_clock_v1(),public.signal_pipeline_transition_v1(),public.signal_pipeline_sample_v1() FROM %I',role_name);
     END IF;
   END LOOP;
 END $$;
