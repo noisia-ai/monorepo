@@ -48,6 +48,7 @@ export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(a
   client: JevPacedClientV1; max_in_flight: number; page_size: number;
   next(): Promise<Item[]>;
   before_send?(roots: string[]): Promise<void>;
+  release_unsent?(root:string):Promise<void>;
   flush(page: ListeningStreamPageV1<Item>): Promise<void>;
   should_stop?(): boolean;
   signal?: AbortSignal;
@@ -120,9 +121,21 @@ export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(a
       }
       if (abort.signal.aborted || args.signal?.aborted) return;
       if (queue.length < args.max_in_flight && !exhausted && !loading) void load();
+      const draining=Error("listening_draining");
+      let dispatched=false;
       try {
-        if (args.before_send) await dispatch(item.root_id);
-        const result = await args.client.evaluate(item.request, { signal: abort.signal });
+        const result = await args.client.evaluate(item.request, { signal: abort.signal, beforeSend:async()=>{
+          // The provider calls this after waiting for its account slot.
+          if(args.signal?.aborted)throw draining;
+          if(args.before_send && !dispatched){
+            await dispatch(item.root_id);
+            dispatched=true;
+            if(args.signal?.aborted){
+              await args.release_unsent?.(item.root_id);
+              throw draining;
+            }
+          }
+        } });
         totals.requests += result.attempts + result.throttled; totals.throttled += result.throttled;
         if (result.ok) {
           totals.roots_done++; totals.input_tokens += result.response.usage.input_tokens; latencies.push(result.latency_ms);
@@ -130,6 +143,7 @@ export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(a
         } else { totals.roots_failed++; failed.push({ item, code: result.code }); }
         schedule();
       } catch (error) {
+        if(error===draining)return;
         if (error instanceof JevFatalErrorV1) { fatal ??= error; abort.abort(); return; }
         if (abort.signal.aborted) return;
         flushError ??= error; abort.abort(); return;

@@ -25,7 +25,7 @@ export const jevUsageV1 = (usage:JevResponseV1["usage"]):LlmUsageV1 => ({...usag
  * JEV requests remain individual. A consumer may bound work through durable persistence. */
 export async function processJevLabelingPageV1<Input extends FacetInput,Result>(args:{
   run_id:string;store:ReturnType<typeof createSignalLabelingStoreV1<Input,Result>>;provider:JevProviderV1;
-  lease_renewal_ms?:number;hooks:{
+  drain?:AbortSignal;lease_renewal_ms?:number;hooks:{
     price(run:LabelingRunV1):LlmPriceV1;
     propose(run:LabelingRunV1,inputs:Input[]):LabelingCallProposalV1<Input>[];
     map(run:LabelingRunV1,call:LabelingCallV1<Input>,parsed:JevResponseV1):Result[];
@@ -93,6 +93,7 @@ export async function processJevLabelingPageV1<Input extends FacetInput,Result>(
       slots--;
     }
     const deferred=new Set<string>();
+    const stopped=Error("jev_draining");
     const rawPage:Array<{call:LabelingCallV1<Input>;raw:string}>=[];
     for(const call of calls){
       const staged=(call as typeof call & {jev_checkpoint?:string}).jev_checkpoint;
@@ -106,10 +107,25 @@ export async function processJevLabelingPageV1<Input extends FacetInput,Result>(
         const call=reserved[nextCall++];
         if(!call)return;
         if(fast&&cancellation.signal.aborted)return;
+        // A fast reservation is still reserved until beforeSend. Stop taking
+        // new work, keeping the dispatched calls and their heartbeat alive.
+        if(fast&&args.drain?.aborted){deferred.add(call.id);continue;}
         let sent=false;
         try{
           const raw=await provider.evaluate(call.request as JevRequestV1,{signal:cancellation.signal,
-            ...(fast?{beforeSend:async()=>{await authorizeSend();if(!sent)await dispatch(call.id);sent=true;}}:{})});
+            ...(fast?{beforeSend:async()=>{
+              if(args.drain?.aborted)throw stopped;
+              await authorizeSend();
+              if(args.drain?.aborted)throw stopped;
+              if(!sent){
+                await dispatch(call.id);
+                if(args.drain?.aborted){
+                  await journal({id:call.id,raw:null,attempts:0,throttled:0,rejected:true});
+                  throw stopped;
+                }
+                sent=true;
+              }
+            }}:{})});
           const encoded=JSON.stringify(raw);
           if(fast){
             if(!sent)throw Error("jev_dispatch_missing");
@@ -120,6 +136,7 @@ export async function processJevLabelingPageV1<Input extends FacetInput,Result>(
             rawPage.push({call,raw:encoded});
           }
         }catch(error){
+          if(!sent && error===stopped){deferred.add(call.id);continue;}
           const failure=jevProviderErrorV1(error);
           if(fast){
             if(sent && failure.evidence.attempts!==undefined){
