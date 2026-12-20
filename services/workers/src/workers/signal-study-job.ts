@@ -1,3 +1,4 @@
+import { layerProofs, placement, quoteCandidate, selectQuotes, type Evidence } from "./signal-study-evidence";
 import { pollListeningLanesV1 } from "./signal-listening-runner";
 import {agentStep as dispatchStep} from "@noisia/db/study-agent-step";
 import { createHash } from "node:crypto";
@@ -7,14 +8,14 @@ import {
   listSignalStudyMotivesV1, leaveSignalStudyOutsideTopicsV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyParentV1, readSignalStudyBrandAnswersV1, matchSignalStudyScopeLexiconV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, readSignalStudyPassesV1, readSignalStudyRootsV1, readSignalStudyTopicMembershipsV1,
   recordSignalStudyAgentAnswerV1, releaseSignalStudyV1, renewSignalStudyV1, requestSignalStudyRunV1, rewordSignalStudyMotivesV1, saveSignalStudyMotivesV1, setAsideSignalStudyMotivesV1,
   setSignalStudyMotiveLayersV1, settleSignalStudyRunV1, type SignalStudyV1,
-  signalStudyRulesOfV1,
+  signalStudyRulesOfV1, signalStudyEvidenceReaderV1, readSignalStudyMarketLabelsV1,
 } from "@noisia/db";
 import {
-  signalStudyGroupUsesV1, studyPriorities, safeGuidedQuote, proposeStudyBook, studyPackets, looseStudyRoots, supplementStudyBook, redactSignalStudyTextV1,
+  signalStudyGroupUsesV1, studyPriorities, signalStudyMarketModeV1, proposeStudyBook, studyPackets, looseStudyRoots, supplementStudyBook, redactSignalStudyTextV1,
   type StudyBook, type BookPacket, type BookSource,
   applySignalStudyContrastV1, applySignalStudyMentionLayersV1, applySignalStudyMotivesV1,
   buildSignalStudyContrastPayloadV1, buildSignalStudyMentionLayersPayloadV1, buildSignalStudyMotivesPayloadV1, clusterSignalListeningOrphansV1, cutSignalStudyTextV1,
-  decideSignalStudyMotiveLayersV1, pickSignalStudyVerbatimV1, resolveSignalStudyAxesV1, sampleSignalStudyGroupV1, signalStudyDominanceV1, signalStudyInMotivePoolV1,
+  decideSignalStudyMotiveLayersV1, resolveSignalStudyAxesV1, sampleSignalStudyGroupV1, signalStudyDominanceV1, signalStudyInMotivePoolV1,
   planSignalStudyGroupingV1, signalStudyBrandCrossV1, signalStudyCommonLineRulesV1, signalStudyPoolCanGroupV1, signalStudyCutIsScopedV1, signalStudyBeforeAxesV1, signalStudyCutMarketV1, signalStudyMarketMismatchV1, signalStudyMarketStopsV1, signalStudyMentionKappaV1, signalStudyMentionLayersSchemaV1,
   describeSignalStudyMotiveLiteralV1, describeSignalStudyMotiveSupportV1, signalStudyMotiveLiteralV1, signalStudyMotivesSchemaV1, signalStudyMotiveSupportV1, signalStudyPermissionForLayerV1, signalStudyPoolSideV1, SIGNAL_STUDY_CONTRAST_SCHEMA_V1,
   type SignalStudyAxesV1, type SignalStudyGroupV1, type SignalStudyLayerPostV1, type SignalStudySampleRowV1, type SignalStudyWordingV1,
@@ -752,11 +753,15 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
   const directed = rows.filter(row => axes.get(row.root_id)!.direction !== "none"), assigned = new Set(memberships.map(row => row.root_id));
   const subjectRoots = new Set(directed.filter(row => axes.get(row.root_id)!.aggregate === "subject").map(row => row.root_id));
   // Texts and where they were published are read once, for the roots that carry a motive.
-  const meta = new Map<string, { text: string; url: string | null; platform: string | null; published_at: string | null }>();
-  const needed = [...new Set([...assigned, ...subjectRoots])];
+  const meta = new Map<string, Evidence>();
+  const market = signalStudyCutMarketV1(study.cut);
+  const labels = new Map((await readSignalStudyMarketLabelsV1(database, study)).map(row => [row.root_id, row]));
+  const sources = (study.state.layer_sources ?? []) as Parameters<typeof layerProofs>[2];
+  const needed = [...new Set([...assigned, ...subjectRoots, ...sources.map(item => item.root_id)])];
+  const evidence = await signalStudyEvidenceReaderV1(database, study);
   for (let from = 0; from < needed.length; from += 1000) {
-    for (const row of await readSignalStudyRootsV1(database, study, needed.slice(from, from + 1000), { vectors: false })) meta.set(row.root_id, row);
-    await renewSignalStudyV1(database, study);
+    for (const row of await evidence(needed.slice(from, from + 1000))) meta.set(row.root_id, row);
+    if (!await renewSignalStudyV1(database, study)) throw new Error("study_lease_lost");
   }
   const topics = new Map<string, string[]>();
   for (let from = 0; from < needed.length; from += 2000) {
@@ -769,12 +774,15 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
   const motiveRows = motives.map(motive => {
     const all = members.get(motive.motive_key) ?? [], own = all.filter(root => subjectRoots.has(root));
     const directions = count(own.map(root => axes.get(root)!.direction));
-    const verbatims = [...own].sort().flatMap(root => {
-      const source = meta.get(root), quote = source ? pickSignalStudyVerbatimV1(source.text, 280) : null;
-      // A quote is shown only as a literal piece of its post, with its link, network and date.
-      return source && quote && source.url && (!template.author || safeGuidedQuote(quote,source.text)) ? [{ quote, url: source.url, platform: source.platform, published_at: source.published_at }] : [];
-    }).slice(0, rules.verbatims_per_motive);
-    return { motive_key: motive.motive_key, wording: motive.wording, layer: motive.layer, permission: motive.permission, layer_record: motive.layer_record,
+    const candidates = own.flatMap(root => {
+      const row = meta.get(root);
+      const candidate = row && quoteCandidate(study.id, motive.motive_key, row, axes.get(root)!.direction,
+        placement(row, labels.get(root), market?.countries, !!market && signalStudyMarketModeV1(market) === "chosen"));
+      return candidate ? [candidate] : [];
+    });
+    const verbatims = selectQuotes(candidates, rules.verbatims_per_motive);
+    const layer_proofs = layerProofs(study.id, motive, sources, meta);
+    return { motive_key: motive.motive_key, wording: motive.wording, layer: motive.layer, permission: motive.permission, layer_record: motive.layer_record, layer_proofs,
       mentions: own.length, share_of_directed: subjectRoots.size ? own.length / subjectRoots.size : 0,
       mentions_with_trigger_signal: directions.trigger ?? 0, mentions_with_barrier_signal: directions.barrier ?? 0, mentions_with_tension: directions.mixed ?? 0,
       ...(template.author?{by_target:count(all.map(root=>axes.get(root)?.target??"other"))}:{}),
@@ -804,7 +812,7 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
   const brandCross = signalStudyBrandCrossV1({ questions: brand.questions, answers: brand.rows,
     posts: rows.map(row => ({ root_id: row.root_id, about_the_subject: subjectRoots.has(row.root_id), direction: axes.get(row.root_id)!.direction })) });
   return {
-    contract_version: "signal-study-output-v1", status: rules.output_status, generated_at: new Date().toISOString(),
+    contract_version: "signal-study-output-v1", features: ["quotes_v2", "layer_proofs"], status: rules.output_status, generated_at: new Date().toISOString(),
     methodology: { key: template.key, version: template.version }, subject: study.subject,
     // The lines this study raised over the template's, with their evidence, and the study it was counted again from.
     ...(study.cut.direction_lines ? { direction_lines: study.cut.direction_lines } : {}), ...(study.state.recount_of ? { recount_of: study.state.recount_of } : {}), ...(study.state.recount ? { recount: study.state.recount } : {}),

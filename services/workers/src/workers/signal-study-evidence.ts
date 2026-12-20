@@ -1,0 +1,87 @@
+import { createHash } from "node:crypto";
+import type { SignalStudyEvidenceV1, SignalStudyMarketLabelV1 } from "@noisia/db";
+import { pickSignalStudyVerbatimV1, safeGuidedQuote, validateSignalStudyCountriesV1 } from "@noisia/query-engine";
+
+export type Evidence = SignalStudyEvidenceV1;
+type Direction = "trigger" | "barrier" | "mixed";
+type CountrySource = "provider" | "local_sign" | "label" | "unknown";
+export type Verbatim = {
+  quote: string; url: string; platform: string | null; published_at: string | null;
+  root_ref?: string; direction?: Direction; country?: string; country_source?: CountrySource;
+  category_focus?: "trata" | "de_paso"; language?: string; author?: string; engagement?: number;
+};
+type LayerSource = { motive: string; layer: string; proof: string; root_id: string };
+const hash = (key: string) => createHash("sha256").update(key).digest("hex");
+const iso = new Map<string, string | undefined>();
+function countryCode(value: string) {
+  if (!iso.has(value)) {
+    try { iso.set(value, validateSignalStudyCountriesV1([value]).countries[0]); }
+    catch { iso.set(value, undefined); }
+  }
+  return iso.get(value);
+}
+
+// Follow the frozen cut first. An answer for a set of countries cannot
+// identify which one. Only a single chosen market can resolve a local sign.
+export function placement(row: Evidence, label?: SignalStudyMarketLabelV1, countries: string[] = [], chosen = false):
+  { country?: string; country_source: CountrySource } {
+  const code = label?.brand ?? label?.provider ?? label?.page ?? row.country;
+  const source = label?.brand ? "brand" : label?.provider ? "provider" : label?.page ? "page" : row.country_source;
+  const single = countries.length === 1 && label && (label.answer === "in_market" || chosen);
+  const country = countryCode(code ?? (single ? countries[0]! : ""));
+  if (!country) return { country_source: "unknown" };
+  return { country, country_source: code ? source === "provider" ? "provider" : source === "page" ? "local_sign" : "label"
+    : label?.answer === "in_market" ? "label" : "local_sign" };
+}
+
+function link(url: string | null): url is string {
+  if (!url || !/^https?:\/\//iu.test(url)) return false;
+  try { const parsed = new URL(url); return !!parsed.hostname && !parsed.username && !parsed.password; }
+  catch { return false; }
+}
+function origin(study: string, row: Evidence, url: string) {
+  return { root_ref: hash(study + ":" + row.root_id), url, platform: row.platform, published_at: row.published_at };
+}
+
+export function layerProofs(study: string, motive: { motive_key: string; layer: string; layer_record: Record<string, unknown> },
+  sources: LayerSource[], meta: Map<string, Evidence>) {
+  const proofs = motive.layer_record.proofs;
+  if (!Array.isArray(proofs)) return [];
+  return sources.flatMap(item => {
+    const row = meta.get(item.root_id);
+    if (item.motive !== motive.motive_key || item.layer !== motive.layer || !proofs.includes(item.proof)
+      || !row?.text || !link(row.url) || !item.proof.trim() || !row.text.includes(item.proof)) return [];
+    return [{ proof: item.proof, ...origin(study, row, row.url) }];
+  });
+}
+
+export function quoteCandidate(study: string, motive: string, row: Evidence, direction: string, place = placement(row)) {
+  if (direction !== "trigger" && direction !== "barrier" && direction !== "mixed") return null;
+  if (!row.text || !row.voice || row.voice === "media" || row.voice === "brand_official" || !link(row.url)) return null;
+  const quote = pickSignalStudyVerbatimV1(row.text, 280);
+  if (!quote || [...quote].length < 60 || !safeGuidedQuote(quote, row.text)) return null;
+  const verbatim: Verbatim = { quote, ...origin(study, row, row.url), direction, ...place,
+    ...(row.category_focus === "about" ? { category_focus: "trata" } : row.category_focus === "passing" ? { category_focus: "de_paso" } : {}),
+    ...(row.language ? { language: row.language } : {}), ...(row.author ? { author: row.author } : {}),
+    ...(row.engagement != null && Number.isFinite(row.engagement) ? { engagement: row.engagement } : {}) };
+  const normalized = quote.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  if (!normalized) return null;
+  return { verbatim, fingerprint: hash(normalized), tie: hash([study, motive, row.root_id].join(":")),
+    time: Date.parse(row.published_at ?? "") || 0 };
+}
+
+export type Candidate = NonNullable<ReturnType<typeof quoteCandidate>>;
+export function selectQuotes(candidates: Candidate[], limit = 12): Verbatim[] {
+  const both = candidates.some(c => c.verbatim.direction === "trigger") && candidates.some(c => c.verbatim.direction === "barrier");
+  const seen = new Set<string>(), counts = { trigger: 0, barrier: 0, mixed: 0 }, selected: Verbatim[] = [];
+  for (const { verbatim, fingerprint } of candidates.slice().sort((a, b) =>
+    (b.verbatim.engagement ?? 0) - (a.verbatim.engagement ?? 0) || b.time - a.time || a.tie.localeCompare(b.tie))) {
+    if (selected.length >= Math.min(12, limit)) break;
+    const direction = verbatim.direction!;
+    if (seen.has(fingerprint) || (both && counts[direction] >= 6)) continue;
+    counts[direction]++;
+    seen.add(fingerprint);
+    selected.push(verbatim);
+  }
+  return selected;
+}

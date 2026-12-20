@@ -1362,6 +1362,36 @@ export async function readSignalStudyMarketLabelsV1(database: Database, study: S
     JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=included.root_id
     ${placeSql(n, "included.root_id", brand ? { question: n + 6, countries: n + 7 } : undefined)}`, [...before.params, ...marketParams(study, market, id), ...brandParams(brand)])).rows;
 }
+export type SignalStudyEvidenceV1 = {
+    root_id: string; text: string | null; url: string | null; platform: string | null; published_at: string | null;
+    author: string | null; language: string | null; engagement: number | null; voice: string | null;
+    country: string | null; country_source: "brand" | "page" | "provider" | null; category_focus: string | null;
+  };
+
+/** Private evidence only. Keep the period and network for aggregates even if
+ * a root no longer permits an excerpt. Never substitute a different source. */
+export async function signalStudyEvidenceReaderV1(database: Database, study: SignalStudyV1) {
+  const voice = compileSignalListeningConfigurationV1(await studyConfiguration(database, study)).base.voice.question_digest;
+  const voiceId = (await shared.questionIds(database, study.workspace_id, [voice])).get(voice);
+  return async (ids: string[]) => (await database.query<SignalStudyEvidenceV1>(`SELECT i.root_id,m.platform,m.published_at::text,trim(m.language) AS language,
+      CASE WHEN allowed.ok THEN i.text END AS text,CASE WHEN allowed.ok THEN m.url END AS url,
+      CASE WHEN allowed.ok THEN m.source_author_label END AS author,voice.choice AS voice,
+      COALESCE(a.country,upper(trim(m.country))) AS country,
+      COALESCE(a.country_source,CASE WHEN m.country IS NOT NULL THEN 'provider' END) AS country_source,
+      a.category_focus,CASE WHEN totals.amount ~ '^[0-9]+([.][0-9]+)?$' THEN totals.amount::float8 END AS engagement
+    FROM signal_mass_labeling_items i
+    JOIN mentions m ON m.workspace_id=i.workspace_id AND m.id=i.root_id
+    LEFT JOIN signal_studio_roots r ON r.workspace_id=i.workspace_id AND r.root_id=i.root_id
+    LEFT JOIN signal_mass_labeling_root_attributes a ON a.workspace_id=i.workspace_id AND a.map_id=i.map_id AND a.root_id=i.root_id
+    LEFT JOIN signal_listening_answers voice ON voice.workspace_id=i.workspace_id AND voice.root_id=i.root_id
+      AND voice.question_id=$4 AND voice.input_sha=decode(substr(i.input_digest,8),'hex')
+    CROSS JOIN LATERAL (SELECT r.metrics AND r.evidence AND r.llm AND r.text_valid AND m.canonical_mention_id=m.id
+      AND i.text=m.text_clean AS ok) allowed
+    CROSS JOIN LATERAL (SELECT coalesce(r.interactions::text,m.engagement->>'engagement_total',m.engagement->>'interactions',m.engagement->>'engagement') amount) totals
+    WHERE i.workspace_id=$1 AND i.map_id=$2 AND i.root_id=ANY($3::uuid[])`,
+    [study.workspace_id, study.base_map_id, ids, voiceId ?? -1])).rows;
+}
+
 /** The classified text of the given roots, their vector and what is needed to show a verbatim. */
 export async function readSignalStudyRootsV1(database: Database, study: Pick<SignalStudyV1, "workspace_id" | "base_map_id">, root_ids: string[], options: { vectors: boolean }) {
   return (await database.query<{ root_id: string; text: string; vector: number[] | null; url: string | null; platform: string | null; published_at: string | null }>(

@@ -1,0 +1,57 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { layerProofs, placement, quoteCandidate, selectQuotes, type Evidence, type Verbatim } from "./signal-study-evidence";
+
+const source: Evidence = {
+  root_id: "private-id", text: "I save time on the way home because the shop stays open long after dinner.",
+  platform: "network", url: "https://example.test/post", published_at: "2026-12-02T00:00:00Z", author: "person",
+  engagement: 12, language: "en", country: "MX", country_source: "provider", category_focus: "about", voice: "individual"
+};
+const candidate = (patch: Partial<Evidence>, direction = "trigger") => quoteCandidate("study", "time", { ...source, ...patch }, direction);
+
+test("quotes need a safe literal, permitted voice and link, with optional metadata on old outputs", () => {
+  const old: Verbatim = { quote: source.text!, url: source.url!, platform: null, published_at: null };
+  assert.equal(old.root_ref, undefined);
+  for (const patch of [{ text: "too short" }, { text: source.text + " 123456789" }, { text: null }, { url: null },
+    { url: "javascript:void(0)" }, { voice: "media" }, { voice: "brand_official" }]) assert.equal(candidate(patch), null);
+  const q = candidate({})!.verbatim;
+  assert.deepEqual(q, { quote: source.text, url: source.url, published_at: source.published_at, platform: source.platform,
+    author: "person", engagement: 12, language: "en", direction: "trigger", category_focus: "trata",
+    country: "MX", country_source: "provider", root_ref: q.root_ref });
+  assert.match(q.root_ref!, /^[a-f0-9]{64}$/);
+  assert.equal(candidate({ category_focus: "passing" })!.verbatim.category_focus, "de_paso");
+  assert.equal(candidate({ category_focus: "undetermined" })!.verbatim.category_focus, undefined);
+  assert.equal(candidate({ country: "ZZ" })!.verbatim.country_source, "unknown");
+});
+
+test("country follows the frozen label and never guesses between markets", () => {
+  const label = { root_id: "a", provider: null, page: null, placed_in_market: null, answer: "in_market", probability: 1, elsewhere_sure: false };
+  const row = { ...source, country: null, country_source: null };
+  assert.deepEqual(placement(source, { ...label, brand: "AR" }), { country: "AR", country_source: "label" });
+  assert.deepEqual(placement(row, label, ["CL", "MX"], true), { country_source: "unknown" });
+  assert.deepEqual(placement(row, { ...label, answer: "no_signal" }, ["CL"], true), { country: "CL", country_source: "local_sign" });
+});
+
+test("selection is stable across permutations, prefers engagement then time and keeps six per side", () => {
+  const pool = Array.from({length: 24}, (_, i) => candidate({ root_id: String(i), text: source.text + " route " + i,
+    engagement: i < 12 ? 100 : 2 }, i < 12 ? "trigger" : "barrier")!);
+  const chosen = selectQuotes(pool);
+  assert.equal(chosen.length, 12);
+  assert.equal(chosen.filter(q => q.direction === "barrier").length, 6);
+  assert.deepEqual(chosen, selectQuotes(pool.slice().reverse()));
+  assert.equal(selectQuotes(pool.slice(0, 12)).length, 12);
+  const same = candidate({ root_id: "other", text: source.text!.toUpperCase() + "!!", published_at: "2026-12-03" })!;
+  assert.deepEqual(selectQuotes([candidate({})!, same]), [same.verbatim]);
+  assert.deepEqual(selectQuotes([candidate({ engagement: 0 })!, same]), [same.verbatim]);
+});
+
+test("the proof must belong to the selected post and layer, even with identical text elsewhere", () => {
+  const proof = "save time", motive = { motive_key: "time", layer: "personal", layer_record: { proofs: [proof], votes: 4 } };
+  const item = { motive: "time", proof, layer: "personal", root_id: source.root_id };
+  const meta = new Map([["another", source]]);
+  assert.deepEqual(layerProofs("study", motive, [item], meta), []);
+  meta.set(source.root_id, source);
+  assert.deepEqual(layerProofs("study", motive, [{ ...item, layer: "social" }], meta), []);
+  assert.deepEqual(layerProofs("study", motive, [item], meta), [{ proof, root_ref: candidate({})!.verbatim.root_ref,
+    url: source.url, platform: source.platform, published_at: source.published_at }]);
+});
