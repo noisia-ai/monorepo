@@ -14,6 +14,7 @@
     "excluded": "{count, plural, one {# excluida} other {# excluidas}}",
     "why": "Una mención cuenta una sola vez, aunque se repita en este archivo o ya esté en otra carga de la marca."
   },
+  "StudyPage": {},
   "SearchSpaces": {
     "objective": "Encontrar conversaciones sobre {brand}",
     "suggestedPurpose": "Conocer qué se dice de la marca, su categoría y sus competidores.",
@@ -137,6 +138,7 @@
       "description": "Consulta fuentes externas autorizadas."
     }
   },
+  "StudyStories": {},
   "ConnectorStatus": {
     "planReady": "Plan de fuentes preparado.",
     "retry": "Reintentar",
@@ -328,6 +330,7 @@
       }
     }
   },
+  "StudyAgent": {},
   "Controls": {
     "monthShort": "30 días",
     "allPeriod": "Todo el periodo",
@@ -398,6 +401,7 @@
     "logout": "Cerrar sesión",
     "requested": "Destino solicitado: {next}"
   },
+  "StudyStyle": {},
   "Nav": {
     "workspace": "Ir al workspace",
     "breadcrumbs": "Breadcrumbs",

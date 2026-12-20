@@ -14,6 +14,7 @@
     "excluded": "{count, number} excluded",
     "why": "A mention counts once, even if it appears twice in this file or in an earlier upload for the brand."
   },
+  "StudyPage": {},
   "SearchSpaces": {
     "objective": "Find conversations about {brand}",
     "suggestedPurpose": "Learn what people say about the brand, its category and its competitors.",
@@ -137,6 +138,7 @@
       "description": "Reads authorized external sources."
     }
   },
+  "StudyStories": {},
   "ConnectorStatus": {
     "planReady": "Source plan prepared.",
     "retry": "Retry",
@@ -328,6 +330,7 @@
       }
     }
   },
+  "StudyAgent": {},
   "Controls": {
     "monthShort": "30 days",
     "allPeriod": "All time",
@@ -398,6 +401,7 @@
     "logout": "Sign out",
     "requested": "Requested destination: {next}"
   },
+  "StudyStyle": {},
   "Nav": {
     "workspace": "Go to workspace",
     "breadcrumbs": "Breadcrumbs",
