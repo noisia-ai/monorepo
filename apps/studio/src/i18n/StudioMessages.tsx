@@ -1,23 +1,14 @@
-"use client";
+import {getLocale,getMessages} from "next-intl/server";
+import type {ReactNode} from "react";
+import {resolveRequestLocale} from "./locales";
+import {catalog} from "./catalog";
+import {layoutMessages,type Scope,type Audience} from "./layout-messages";
+import {StudioDictionary} from "./StudioDictionary";
 
-import { NextIntlClientProvider, useLocale } from "next-intl";
-import { use, type ReactNode } from "react";
-import { resolveRequestLocale, type AppLocale } from "./locales";
-
-// A locale is static content, independent of the person and the brand. Serve
-// one hashed asset per language instead of serializing it in every Flight tree.
-// Keep the promise stable across suspensions and across soft navigation.
-const load = {
-  "en-US": () => import("../../messages/en-US.json"),
-  "es-MX": () => import("../../messages/es-MX.json"),
-};
-type Catalog = ReturnType<(typeof load)[AppLocale]>;
-const pending: Partial<Record<AppLocale, Catalog>> = {};
-
-export function StudioMessages({children}: {children: ReactNode}) {
-  const locale = resolveRequestLocale(useLocale());
-  const messages = use(pending[locale] ??= load[locale]()).default;
-  return <NextIntlClientProvider locale={locale} messages={messages}>
-    {children}
-  </NextIntlClientProvider>;
+export async function StudioMessages({children,scope="all",user}:{
+  children:ReactNode;scope?:Scope;user?:Audience;
+}) {
+  const locale=resolveRequestLocale(await getLocale());
+  const payload=await layoutMessages(scope,user,()=>getMessages(),()=>catalog(locale),locale);
+  return <StudioDictionary locale={locale} payload={payload}>{children}</StudioDictionary>;
 }

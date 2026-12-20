@@ -29,7 +29,29 @@ const AGENT_RESERVE_MICRO_USD = 4_000_000, AGENT_STEP_MIN_MICRO_USD = 1_500_000,
 const LAYER_READINGS_RESERVE_MICRO_USD = AGENT_STEP_MIN_MICRO_USD + 1_000_000;
 type StoredGroup = SignalStudyGroupV1 & { centroid: number[]; sample_b: SignalStudySampleRowV1[] };
 type StoredMotive = { motive_key: string; wording: SignalStudyWordingV1; group_keys: string[] };
-type Answers = Record<string, { output: unknown } | undefined>;
+type Answers = Record<string, { output: unknown;reserve?:number } | undefined>;
+const layerKey=/^post_layers_[abc]$/u;
+
+// A dropped stream can still be billed. Hold its entire allowance until the
+// corresponding statement arrives, without reporting an estimate as spend.
+export function studyRemaining(study:SignalStudyV1) {
+  const answers=(study.state.answers??{}) as Answers;
+  let room=study.cap_micro_usd-study.spent_micro_usd;
+  for(const [key,value] of Object.entries(answers)){
+    if(!/^post_layers_[abc]:unknown:\d+$/u.test(key) || answers[key.replace(":unknown:",":settled:")])continue;
+    if(!Number.isSafeInteger(value?.reserve) || !value?.reserve || value.reserve<0)throw Error("study_author_delivery_unknown");
+    room-=value.reserve;
+  }
+  return room;
+}
+
+// Each result contains identifiers, two short labels and literal evidence
+// bounded by the supplied excerpt. Also send this limit to the provider.
+export function layerTokens(posts:ReadonlyArray<{text:string}>) {
+  const expected=512+posts.reduce((n,p)=>n+128+Math.ceil(Buffer.byteLength(p.text)/2),0);
+  return Math.min(64_000,Math.max(16_000,expected));
+}
+
 
 /** One judgment of the agent inside a study: stored and charged before anything is built on it, and never asked twice. */
 export async function agentStep(args: { database: Database; study: SignalStudyV1; agent: SonnetJsonAgentV1; key: string; system: string; payload: string; schema: unknown; author?: Parameters<SonnetJsonAgentV1>[0]["author"] }): Promise<unknown> {
@@ -40,13 +62,16 @@ export async function agentStep(args: { database: Database; study: SignalStudyV1
     input_tokens:Buffer.byteLength(args.payload+args.system+JSON.stringify(args.schema))+4096,
     output_tokens:args.author.max_tokens
   },price):AGENT_STEP_MIN_MICRO_USD;
-  if (study.cap_micro_usd - study.spent_micro_usd < reserve) throw new Error("study_cap_reached");
   // A restarted worker can retry a pre-send interruption or a recorded refusal.
   // A connection lost after dispatch is not evidence of a zero-dollar call.
   const prior = (study.state.answers ?? {}) as Answers;
   const sent = Object.keys(prior).filter(k => k.startsWith(key + ":sent:"));
-  if (args.author && sent.some(k => ![":unused:",":billed:",":settled:"].some(marker => prior[k.replace(":sent:", marker)])))
-    throw new Error("study_author_delivery_unknown");
+  const outstanding=sent.filter(k=>![":unused:",":billed:",":settled:"].some(marker=>prior[k.replace(":sent:",marker)]));
+  // Only a journalled interruption of a layer may retry. A lost settlement
+  // or an unsafely abandoned dispatch still requires reconciliation.
+  const retryLayer=layerKey.test(key) && sent.length===1 && !!prior[key+":unknown:1"];
+  if(args.author && outstanding.length && !retryLayer)throw new Error("study_author_delivery_unknown");
+  if (studyRemaining(study) < reserve) throw new Error("study_cap_reached");
   // Manual continuation resets the worker attempt counter, never the receipt sequence.
   const attempt=await beginSignalStudyAgentStepV1(database, study, key);
   const dispatch = sent.length + 1;
@@ -71,7 +96,12 @@ export async function agentStep(args: { database: Database; study: SignalStudyV1
       },
       async settle(_,result,charge){
         if(result.kind==="unknown"){
-          await record("unknown",{attempt,message_id:result.request,reserve,status:"unknown"});
+          const unknown={attempt,message_id:result.request,reserve,status:"unknown"};
+          await record("unknown",unknown);
+          // SQL persists the receipt but does not mutate this claim's snapshot.
+          study.state.answers=Object.assign(study.state.answers ?? {},{[key+":unknown:"+dispatch]:unknown});
+          if(layerKey.test(key) && dispatch===1 && attempt<MAX_AGENT_ATTEMPTS && studyRemaining(study)>=reserve)
+            throw Object.assign(Error("study_author_delivery_unknown"),{retryBeforeStart:true});
           throw Error("study_author_delivery_unknown");
         }
         if(result.kind==="unused"){
@@ -139,7 +169,7 @@ export function signalStudyRunStopCodeV1(run: { status: string; error_code?: str
 export async function runSignalStudyPassV1(database: Database, study: SignalStudyV1, planner: "study_market_v1" | "study_axes_v1" | "study_motives_v1", pass: number, reserve: number): Promise<"waiting" | "done"> {
   const run_id = (study.state.runs as Record<string, string> | undefined)?.[`${planner}:${pass}`];
   if (!run_id) {
-    const budget = study.cap_micro_usd - study.spent_micro_usd - reserve;
+    const budget = studyRemaining(study) - reserve;
     if (budget < 50_000) throw new Error("study_cap_reached");
     await requestSignalStudyRunV1(database, study, planner, pass, budget);
     return "waiting";
@@ -511,7 +541,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       motives: motives.map(motive => ({ motive_key: motive.motive_key, layer: motive.layer, roots: sizes[motive.motive_key] ?? 0 })) });
     if (!dominance.rewrite.length) { await advanceSignalStudyV1(database, study, "members_confirmed", { checks: { ...dominance, contrast_applied: false } }); return "continue"; }
     // The rewrite is an improvement, not a requirement: without room for it the study goes on as it is, and says so.
-    if (!(study.state.answers as Answers | undefined)?.contrast && study.cap_micro_usd - study.spent_micro_usd < AGENT_STEP_MIN_MICRO_USD + LAYER_READINGS_RESERVE_MICRO_USD) {
+    if (!(study.state.answers as Answers | undefined)?.contrast && studyRemaining(study) < AGENT_STEP_MIN_MICRO_USD + LAYER_READINGS_RESERVE_MICRO_USD) {
       await advanceSignalStudyV1(database, study, "members_confirmed", { checks: { ...dominance, contrast_applied: false, contrast_skipped: "budget" } });
       return "continue";
     }
@@ -571,8 +601,8 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       const request = (order: "layers_a" | "layers_b") => ({
         key: "post_" + order, system: system("layers"), schema: signalStudyMentionLayersSchemaV1(template),
         payload: buildSignalStudyMentionLayersPayloadV1({ template, subject: study.subject, motives: named, posts, order }),
-        // Same provider defaults, explicit so agentStep journals each dispatch before it leaves.
-        author: { model: SONNET_JSON_AGENT_MODEL_V1, max_tokens: 64_000 },
+        // Keep the request and the reserved allowance identical.
+        author: { model: SONNET_JSON_AGENT_MODEL_V1, max_tokens: layerTokens(posts) },
       });
       const requests = { layers_a: request("layers_a"), layers_b: request("layers_b") };
       const reserve = Object.values(requests).reduce((total, item) => total + sonnetJsonCostMicroUsdV1({
@@ -581,15 +611,16 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       }, authorPrice(item.author.model)), 0);
       const reading = async (key: keyof typeof requests) => applySignalStudyMentionLayersV1({ posts,
         output: await agentStep({ database, study, agent: args.agent, ...requests[key] }) });
-      const [first, second] = await writeStudyPair(reading, study.cap_micro_usd - study.spent_micro_usd, reserve);
+      const [first, second] = await writeStudyPair(reading, studyRemaining(study), reserve);
       const readings=[first,second];
       const agreement = signalStudyMentionKappaV1(first, second), both = decideSignalStudyMotiveLayersV1({ template, posts, readings: [first, second] });
       // A motive the two readings leave without a layer gets a third reading of its posts, and the three decide.
       const open = both.filter(item => item.layer === "unclear").map(item => item.motive_key);
       let decided = both, tiebreak: { motives: string[]; settled: string[] } | null = null;
-      if (rules.layer_tiebreak_reading && open.length && study.cap_micro_usd - study.spent_micro_usd >= AGENT_STEP_MIN_MICRO_USD) {
+      if (rules.layer_tiebreak_reading && open.length && studyRemaining(study) >= AGENT_STEP_MIN_MICRO_USD) {
         const again = posts.filter(post => open.includes(post.motive_key));
         const third = applySignalStudyMentionLayersV1({ posts: again, output: await agentStep({ database, study, agent: args.agent, key: "post_layers_c",
+          author:{model:SONNET_JSON_AGENT_MODEL_V1,max_tokens:layerTokens(again)},
           system: system("layers"), schema: signalStudyMentionLayersSchemaV1(template),
           payload: buildSignalStudyMentionLayersPayloadV1({ template, subject: study.subject, motives: named.filter(motive => open.includes(motive.motive_key)), posts: again, order: "layers_c" }) }) });
         readings.push(third);
@@ -803,6 +834,7 @@ export function startSignalStudyDrainerV1(options: { database?: Database; env?: 
       if (outcome === "done") { console.log(`[study] ${study.id} finished`); return; }
       if (!owned) { console.warn(`[study] ${study.id} lease lost`); return; }
       await releaseSignalStudyV1(database, study);
+      return outcome;
     } catch (error) {
       const known = error instanceof Error && /^(?:study|listening)_[a-z0-9_]{1,70}$/u.test(error.message) ? error.message : null;
       // A failure that is not one of the study's own (a database hiccup, a provider outage) is tried again a few times.
@@ -817,10 +849,20 @@ export function startSignalStudyDrainerV1(options: { database?: Database; env?: 
       await finishSignalStudyV1(database, study, { status: "failed", error_code: code }).catch(() => undefined);
     } finally { clearInterval(beat); }
   };
-  const start = () => { active ??= tick().catch(() => console.warn("[study] drainer unavailable")).finally(() => { active = undefined; }); };
-  const timer = setInterval(start, options.interval_ms ?? 10_000); timer.unref?.();
+  let closed=false, timer:ReturnType<typeof setTimeout>|undefined;
+  const start = () => {
+    if(closed || active)return;
+    const idle=options.interval_ms??10_000;
+    let delay=idle;
+    active=tick().then(outcome=>{if(outcome==="continue")delay=Math.min(100,idle);})
+      .catch(()=>console.warn("[study] drainer unavailable"))
+      .finally(()=>{
+        active=undefined;
+        if(!closed){timer=setTimeout(start,delay);timer.unref?.();}
+      });
+  };
   start();
-  return { async close() { clearInterval(timer); if (active) await active; } };
+  return { async close() {closed=true;clearTimeout(timer);await active;} };
 }
 
 /** Estimate one reading per potential residual cluster plus consolidation.

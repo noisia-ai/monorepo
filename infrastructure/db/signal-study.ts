@@ -89,7 +89,7 @@ function directionAnswersSql(study: Pick<SignalStudyV1, "methodology" | "cut">, 
   return `LATERAL (SELECT support.question_id,support.workspace_id,support.root_id,support.input_sha,${read.choice} choice,${read.probability} probability
     FROM signal_listening_answers support JOIN signal_listening_answers opposition ON opposition.question_id=${opposition} AND opposition.root_id=support.root_id
       AND opposition.workspace_id=support.workspace_id AND opposition.input_sha=support.input_sha
-    WHERE support.question_id=${support} AND support.root_id=item.root_id OFFSET 0)`;
+    WHERE support.question_id=${support} AND support.root_id=item.root_id AND support.workspace_id=item.workspace_id OFFSET 0)`;
 }
 export type SignalStudyStepV1 = "created" | "plan_ready" | "plan_approved" | "axes_asked" | "grouped" | "motives_named" | "layers_coded" | "motives_asked" | "members_confirmed" | "checked" | "published";
 export type SignalStudyV1 = {
@@ -316,19 +316,37 @@ export async function reconcileStudyDispatch(args: {
   dispatch: string; receipt: string; cost_micro_usd: number;
 }) {
   const { dispatch, receipt, cost_micro_usd: cost } = args;
+  const layer=/^post_layers_[abc]:sent:[1-9]\d*$/u.test(dispatch);
   const edition=/^edition_xl:sent:([1-9]\d{0,8})$/u.exec(dispatch);
-  if (!uuid.test(args.study_id) || (!edition && !/^(?:book|net)_[^:]{1,160}:sent:[1-9]\d*$/u.test(dispatch))
+  if (!uuid.test(args.study_id) || (!edition && !layer && !/^(?:book|net)_[^:]{1,160}:sent:[1-9]\d*$/u.test(dispatch))
     || !/^[\w.-]{1,128}$/u.test(receipt) || !Number.isSafeInteger(cost) || cost < 0) fail("study_receipt_invalid",422);
   return shared.transaction(args.database, async client => {
     if(edition)await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["study-example:"+args.workspace_id]);
     await shared.authorize(client, args, "process");
+    if(layer){
+      const marker=dispatch.replace(":sent:",":settled:");
+      const response=await client.query(`UPDATE signal_studies
+        SET state=jsonb_set(state,ARRAY['answers',$4::text],$5::jsonb),spent_micro_usd=spent_micro_usd+$6,
+          error_code=CASE WHEN error_code='study_author_delivery_unknown' THEN 'study_review_unreachable' ELSE error_code END,
+          updated_at=now()
+        WHERE id=$1 AND workspace_id=$2 AND status IN ('completed','failed','canceled')
+          AND state->'answers' ? $3 AND NOT (state->'answers' ?| $7::text[])
+          AND $6::bigint BETWEEN 0 AND (state->'answers'->$3::text->>'reserve')::bigint
+          AND (state->'answers' ? $8 OR (error_code='study_author_delivery_unknown' AND NOT (state->'answers' ? $9)))
+          AND NOT EXISTS(SELECT FROM jsonb_each(state->'answers') e WHERE e.value->>'receipt'=$10)`,
+        [args.study_id,args.workspace_id,dispatch,marker,json({receipt,cost_micro_usd:cost,actor:args.actor_user_id}),
+          cost,[marker,dispatch.replace(":sent:",":unused:"),dispatch.replace(":sent:",":billed:")],
+          dispatch.replace(":sent:",":unknown:"),dispatch.split(":sent:")[0],receipt]);
+      if(response.rowCount!==1)fail("study_receipt_conflict");
+      return {reconciled:true};
+    }
     if(edition){
       // A crash may leave only :sent:. Never reconcile a request that can
       // still return within the two-minute transport deadline.
       const marker={receipt,cost_micro_usd:cost,actor:args.actor_user_id};
       const job=await client.query(`UPDATE study_writing_jobs SET status='rejected',
         spent_micro_usd=$4,receipt=$5,settled_at=clock_timestamp()
-        WHERE workspace_id=$1 AND study_id=$2 AND attempt=$3 AND
+        WHERE workspace_id=$1 AND study_id=$2 AND attempt=$3 AND $4::bigint BETWEEN 0 AND reserved_micro_usd AND
           (status='unknown' OR (status='dispatched' AND dispatched_at<clock_timestamp()-interval '3 minutes'))
           AND EXISTS(SELECT FROM users WHERE id=$6 AND user_type='noisia_internal' AND status='active')`,
         [args.workspace_id,args.study_id,Number(edition[1]),cost,marker,args.actor_user_id]);
@@ -348,6 +366,7 @@ export async function reconcileStudyDispatch(args: {
         spent_micro_usd=spent_micro_usd+$6::bigint,error_code='study_review_unreachable',updated_at=now()
       WHERE id=$1 AND workspace_id=$2 AND status='failed' AND error_code='study_author_delivery_unknown'
         AND state->'answers' ? $3::text AND NOT (state->'answers' ?| $7::text[])
+        AND $6::bigint BETWEEN 0 AND (state->'answers'->$3::text->>'reserve')::bigint
         AND NOT EXISTS (SELECT FROM jsonb_each(state->'answers') e WHERE e.value->>'receipt'=$8)`,
       [args.study_id,args.workspace_id,dispatch,dispatch.replace(":sent:",":settled:"),
         json({receipt,cost_micro_usd:cost,actor:args.actor_user_id}),cost,
@@ -945,36 +964,35 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
     ...(axes.opposition && axisIds.opposition !== undefined ? [[axes.opposition.question_digest, axisIds.opposition] as const] : []),
     ...(axes.market && axisIds.market !== undefined ? [[axes.market.question_digest, axisIds.market] as const] : [])]);
   const wanted = plan.planner === "study_market_v1" ? [axisIds.market!] : plan.planner === "study_axes_v1" ? [...fixedIds.values()] : [...motiveIds.values()];
-  let cursor: string | null = null;
-  return {
-    model: template.model, input_usd_per_mtok: plan.input_usd_per_mtok,
-    rewind() { cursor = null; },
-    async next(limit: number): Promise<SignalListeningItemV1[]> {
-      for (;;) {
-        const page = cut.params.length;
-        const rows: SourceRow[] = plan.planner === "study_market_v1"
-          ? (await database.query<SourceRow>(`SELECT item.root_id,item.input_digest,item.text${parentSql},true ask_market FROM (${cut.sql}) included
+  // A probe uses the dispatcher's exact eligibility, top-K and market rules,
+  // but neither sorts nor brings the cut's text, vectors or pages to the worker.
+  function selection(cursor:string|null,limit:number|null) {
+    const order=limit===null?"":"ORDER BY item.root_id";
+    const statement=(sql:string,params:unknown[])=>({sql,params});
+    const page = cut.params.length;
+    return plan.planner === "study_market_v1"
+      ? statement(`SELECT item.root_id,item.input_digest,item.text${parentSql},true ask_market FROM (${cut.sql}) included
               JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
-              WHERE included.ask_market AND ($${page + 1}::uuid IS NULL OR item.root_id>$${page + 1}) ORDER BY item.root_id LIMIT $${page + 2}`, [...cut.params, cursor, limit])).rows
-          : plan.planner === "study_axes_v1"
-          ? (await database.query<SourceRow>(`SELECT item.root_id,item.input_digest,item.text${parentSql}${cut.market ? ",included.ask_market" : ""} FROM (${cut.sql}) included
+              WHERE included.ask_market AND ($${page + 1}::uuid IS NULL OR item.root_id>$${page + 1}) ${order} LIMIT $${page + 2}`, [...cut.params, cursor, limit])
+      : plan.planner === "study_axes_v1"
+      ? statement(`SELECT item.root_id,item.input_digest,item.text${parentSql}${cut.market ? ",included.ask_market" : ""} FROM (${cut.sql}) included
               JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
-              WHERE ($${page + 1}::uuid IS NULL OR item.root_id>$${page + 1}) ORDER BY item.root_id LIMIT $${page + 2}`, [...cut.params, cursor, limit])).rows
-          // A guided plan measures all approved questions on eligible roots,
-          // even on roots without an embedding. Cached questions are skipped below.
-          : template.author
-          ? (await database.query<SourceRow>(`SELECT item.root_id,item.input_digest,item.text${parentSql},
+              WHERE ($${page + 1}::uuid IS NULL OR item.root_id>$${page + 1}) ${order} LIMIT $${page + 2}`, [...cut.params, cursor, limit])
+      // A guided plan measures all approved questions on eligible roots,
+      // even on roots without an embedding. Cached questions are skipped below.
+      : template.author
+      ? statement(`SELECT item.root_id,item.input_digest,item.text${parentSql},
               $${page + 3}::text[] candidates FROM (${cut.sql}) included
               JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
             JOIN ${directionAnswers} direction ON direction.question_id=$${page + 4} AND direction.root_id=item.root_id AND direction.workspace_id=$1
               AND direction.choice<>'none' AND ${signalStudyDirectionProbabilitySqlV1(counted)}>=COALESCE(($${page + 8}::jsonb->>direction.choice)::real,$${page + 7}::real) AND direction.input_sha=decode(substr(item.input_digest,8),'hex')
             JOIN signal_listening_answers use_ ON use_.question_id=$${page + 5} AND use_.root_id=item.root_id AND use_.workspace_id=$1
               AND use_.choice=ANY($${page + 6}::text[]) AND use_.input_sha=decode(substr(item.input_digest,8),'hex')
-              WHERE ($${page + 1}::uuid IS NULL OR item.root_id>$${page + 1}) ORDER BY item.root_id LIMIT $${page + 2}`,
-              [...cut.params,cursor,limit,[...motiveIds.keys()],axisIds.direction,axisIds.use,signalStudyGroupUsesV1(template.rules),
-                counted.direction_min_probability ?? 0, JSON.stringify(counted.direction_min_probability_by ?? {})])).rows
-          // Motives are only asked where the first question found a direction.
-          : (await database.query<SourceRow>(`SELECT item.root_id,item.input_digest,item.text${parentSql},
+              WHERE ($${page + 1}::uuid IS NULL OR item.root_id>$${page + 1}) ${order} LIMIT $${page + 2}`,
+          [...cut.params,cursor,limit,[...motiveIds.keys()],axisIds.direction,axisIds.use,signalStudyGroupUsesV1(template.rules),
+            counted.direction_min_probability ?? 0, JSON.stringify(counted.direction_min_probability_by ?? {})])
+      // Motives are only asked where the first question found a direction.
+      : statement(`SELECT item.root_id,item.input_digest,item.text${parentSql},
               (SELECT array_agg(closest.motive_key ORDER BY closest.distance,closest.motive_key) FROM (
                 SELECT motive.motive_key,motive.centroid <=> embedding.embedding distance FROM signal_study_motives motive
                 WHERE motive.study_id=$${page + 3} AND motive.centroid IS NOT NULL AND motive.question_id IS NOT NULL AND embedding.embedding IS NOT NULL
@@ -988,9 +1006,38 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
             JOIN signal_mass_labeling_maps map ON map.id=item.map_id AND map.workspace_id=item.workspace_id
             LEFT JOIN signal_workspace_chunk_embeddings embedding ON embedding.workspace_id=item.workspace_id AND embedding.config_digest=map.embedding_config_digest
               AND embedding.chunk_sha256=item.chunk_sha256
-            WHERE ($${page + 1}::uuid IS NULL OR item.root_id>$${page + 1}) ORDER BY item.root_id LIMIT $${page + 2}`,
-            [...cut.params, cursor, limit, study.id, template.rules.motive_candidates, axisIds.direction, axisIds.use, signalStudyGroupUsesV1(template.rules),
-              counted.direction_min_probability ?? 0, JSON.stringify(counted.direction_min_probability_by ?? {})])).rows;
+            WHERE ($${page + 1}::uuid IS NULL OR item.root_id>$${page + 1}) ${order} LIMIT $${page + 2}`,
+        [...cut.params, cursor, limit, plan.study_id, template.rules.motive_candidates, axisIds.direction, axisIds.use, signalStudyGroupUsesV1(template.rules),
+          counted.direction_min_probability ?? 0, JSON.stringify(counted.direction_min_probability_by ?? {})]);
+  }
+  async function needsAnswers() {
+    const {sql,params}=selection(null,null);
+    const bind=(value:unknown)=>"$"+params.push(value);
+    const market=plan.planner==="study_market_v1";
+    const motives=plan.planner==="study_motives_v1";
+    const fixedQuestions=fixed.map(q=>fixedIds.get(q.question_digest)!);
+    const questions=motives
+      ? `SELECT (${bind(JSON.stringify(Object.fromEntries(motiveIds)))}::jsonb->>candidate)::bigint id
+           FROM unnest(eligible.candidates) candidate`
+      : `SELECT unnest(${bind(market?[axisIds.market]:fixedQuestions)}::bigint[]) id`+
+        (!market && marketRides && axes.market ? ` UNION ALL SELECT ${bind(axisIds.market)}::bigint WHERE eligible.ask_market`:"");
+    const result=await database.query<{missing:boolean}>(`SELECT EXISTS(
+      SELECT FROM (${sql}) eligible CROSS JOIN LATERAL (${questions}) q
+      WHERE q.id IS NOT NULL AND NOT EXISTS(
+        SELECT FROM signal_listening_answers a WHERE a.workspace_id=$1 AND a.root_id=eligible.root_id
+        AND a.question_id=q.id AND a.input_sha=decode(substr(eligible.input_digest,8),'hex')
+      )) missing`,params);
+    return result.rows[0]!.missing;
+  }
+  let cursor: string | null = null;
+  return {
+    model: template.model, input_usd_per_mtok: plan.input_usd_per_mtok,
+    needsAnswers,
+    rewind() { cursor = null; },
+    async next(limit: number): Promise<SignalListeningItemV1[]> {
+      for (;;) {
+        const {sql,params}=selection(cursor,limit);
+        const rows:SourceRow[]=(await database.query<SourceRow>(sql,params)).rows;
         if (!rows.length) return [];
         cursor = rows.at(-1)!.root_id;
         const digests = new Map(rows.map(row => [row.root_id, row.input_digest])), answered = new Map<string, Set<number>>();
@@ -1059,14 +1106,24 @@ export async function quoteSignalStudyAxesV1(database: Database, study: SignalSt
 /** Check the live cut, never the estimate stored before a restart. For optional
  * market questions and per-root motives use the same pending set as dispatch. */
 export async function studyNeedsAnswers(database: Database, study: SignalStudyV1, planner: SignalStudyRunPlanV1["planner"], pass: number) {
-  if (planner === "study_axes_v1" && !signalStudyCutMarketV1(study.cut)) {
-    return (await quoteSignalStudyAxesV1(database, study)).questions_to_ask !== 0;
-  }
-  const plan = { planner, study_id: study.id, pass, input_usd_per_mtok: SIGNAL_LISTENING_DEFAULT_PRICE_V1 };
-  const source = await createSignalStudySourceV1(database, {
-    id: study.id, workspace_id: study.workspace_id, plan: plan as unknown as SignalListeningRunV1["plan"],
-  });
-  return (await source.next(2048)).length > 0;
+  if (!await renewSignalStudyV1(database,study)) throw Error("study_lease_lost");
+  let lost=false, heartbeat:Promise<void>|undefined;
+  const timer=setInterval(()=>{
+    heartbeat??=renewSignalStudyV1(database,study).then(ok=>{lost||=!ok;},()=>{lost=true;})
+      .finally(()=>{heartbeat=undefined;});
+  },30_000);
+  timer.unref?.();
+  try {
+    const plan = { planner, study_id: study.id, pass, input_usd_per_mtok: SIGNAL_LISTENING_DEFAULT_PRICE_V1 };
+    const source = await createSignalStudySourceV1(database, {
+      id: study.id, workspace_id: study.workspace_id, plan: plan as unknown as SignalListeningRunV1["plan"],
+    });
+    const missing=await source.needsAnswers();
+    clearInterval(timer);
+    await heartbeat;
+    if(lost || !await renewSignalStudyV1(database,study))throw Error("study_lease_lost");
+    return missing;
+  } finally {clearInterval(timer);}
 }
 
 export type SignalStudyPoolRowV1 = { root_id: string; direction: string; target: string; use: string; direction_probability: number | null };

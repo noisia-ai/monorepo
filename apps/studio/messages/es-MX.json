@@ -1320,7 +1320,7 @@
       "status": "Análisis publicado",
       "subtitle": "Descubre qué impulsa las decisiones, qué las frena y en qué se basa cada hallazgo.",
     "publishedCut": "Corte publicado",
-    "releaseScope": "Cobertura dla versión: {start} – {end}",
+    "releaseScope": "Fechas de la versión: {start} – {end}",
     "periodStatus": {
       "updating": "Actualizando todos los datos del Campo de decisión para {period}…",
       "applied": "Periodo aplicado: {period}. Hallazgos, evidencia, matriz, detalle y serie usan esta ventana."
@@ -1332,7 +1332,7 @@
         "eyebrow": "Datos del estudio publicado",
         "body": "Las fechas filtran la evidencia del estudio publicado de esta marca. Las conclusiones se mantienen.",
         "mentions": "Menciones codificadas",
-        "coverage": "Cobertura publicada",
+        "coverage": "Fechas publicadas",
         "open": "Abrir menciones"
       },
       "filters": {
@@ -1701,7 +1701,7 @@
       "nextMonth": "Mes siguiente",
       "last30": "Últimos 30 días",
       "last90": "Últimos 90 días",
-      "allCoverage": "Toda la cobertura",
+      "allCoverage": "Todas las fechas",
       "from": "Desde",
       "to": "Hasta",
       "equalWindow": "La comparación usa automáticamente la ventana anterior con el mismo número de días.",
@@ -1728,7 +1728,7 @@
       "eyebrow": "Alcance de datos vivos",
       "body": "Monitoreo de marca consulta las menciones marca aprobadas de este workspace. Los estudios no cambian la población visible al cliente.",
       "mentions": "Menciones incluidas",
-      "coverage": "Cobertura disponible",
+      "coverage": "Fechas disponibles",
       "open": "Abrir menciones"
     },
     "topicsNarratives": {
@@ -4206,6 +4206,7 @@
         "errors": { "load": "No pudimos consultar la preparación para analizar.", "refresh": "No pudimos actualizar el estado. Conservamos el último resultado disponible.", "quote": "No pudimos preparar el análisis. Revisa los ajustes.", "forbidden": "Tu acceso ya no permite consultar esta preparación.", "storage": "No pudimos conservar la solicitud en este navegador. Habilita el almacenamiento de la sesión antes de iniciar una ejecución.", "cap": "El límite debe cubrir la estimación sin superar el máximo permitido. Usa hasta seis decimales.", "stale": "Cambiaron los datos o la configuración. Calcula una nueva estimación antes de iniciar.", "failed": "La preparación se interrumpió. El avance confirmado se conserva; consulta el estado antes de continuar.", "rejected": "La solicitud no se aceptó. Actualiza el estado y calcula otra estimación.", "permissions": "Cambió el permiso de uso o acceso. Revisa los permisos de esta marca antes de continuar.", "provider": "La ejecución con el proveedor está deshabilitada. Esta solicitud no inició otra ejecución." }
       },
       "corpusReadiness": {
+        "stale": "Cifras anteriores mientras se actualiza la última importación.",
         "title": "Datos recibidos",
         "body": "Archivos, filas y menciones únicas de esta marca.",
         "states": {

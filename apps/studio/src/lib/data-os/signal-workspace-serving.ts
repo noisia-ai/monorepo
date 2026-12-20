@@ -1025,7 +1025,7 @@ export function signalMentionsServingTokensV1(args: {
 
 type SignalMentionRowV1 = {
   subject_id: string;
-  occurred_at: Date;
+  occurred_at: Date | null;
   text_snippet: string | null;
   title: string | null;
   url: string | null;
@@ -1047,6 +1047,7 @@ type SignalMentionRowV1 = {
 };
 
 async function executeSignalMentionDrillDownV1(args: {
+  instants?:ReadonlyMap<string,string|null>;
   plan: ReturnType<typeof buildSignalMentionDrillDownPlanV1>;
   metricKey: string;
   filtersHash: string;
@@ -1062,7 +1063,7 @@ async function executeSignalMentionDrillDownV1(args: {
   const hasNext = result.rows.length > limit;
   const records = result.rows.slice(0, limit).map((row) => ({
     subject_id: row.subject_id,
-    occurred_at: row.occurred_at.toISOString(),
+    occurred_at: row.occurred_at?.toISOString() ?? "",
     text_snippet: row.text_snippet ?? "",
     title: clientSafeMentionTitle(row.title),
     url: row.url,
@@ -1093,7 +1094,7 @@ async function executeSignalMentionDrillDownV1(args: {
     metric_key: args.metricKey,
     filters_hash: args.filtersHash,
     direction: "next",
-    sort: { occurred_at: last.occurred_at, subject_id: last.subject_id }
+    sort: { occurred_at: args.instants?.get(last.subject_id) ?? (last.occurred_at || null), subject_id: last.subject_id }
   }) : null;
   return {
     contract_version: SIGNAL_BACKEND_CONTRACT_VERSION,
@@ -1267,7 +1268,8 @@ export async function loadSignalWorkspaceCanonicalMentionsV1(args: {
   } as const;
   const plan = buildSignalMentionDrillDownPlanV1(pageArgs);
   return withStudioReport(pool, async queryable => {
-    const read = (selected: typeof plan) => executeSignalMentionDrillDownV1({
+    const read = (selected: typeof plan,instants?:ReadonlyMap<string,string|null>) => executeSignalMentionDrillDownV1({
+      instants,
       queryable, plan: selected, metricKey, filtersHash,
       limit: args.limit, offset: args.offset, sort: args.sort,
     });
@@ -1283,7 +1285,7 @@ export async function loadSignalWorkspaceCanonicalMentionsV1(args: {
       total_count: keys.total, records: [],
       page: { limit: args.limit ?? 50, offset: args.offset ?? 0, next_cursor: null, next_offset: null },
     };
-    const page = await read(buildSignalMentionDrillDownPlanV1({ ...pageArgs, cursor: undefined, offset: 0, subject_ids: keys.ids }));
+    const page = await read(buildSignalMentionDrillDownPlanV1({ ...pageArgs, cursor: undefined, offset: 0, subject_ids: keys.ids }),keys.instants);
     if (page.total_count !== keys.ids.length) return read(plan);
     return { ...page, total_count: keys.total };
   });
