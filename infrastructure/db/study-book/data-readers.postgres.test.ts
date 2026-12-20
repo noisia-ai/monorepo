@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
+import { scoped } from "./data-scope";
+import { readMentions } from "./data-mentions";
 import { readCorpus } from "./data-corpus";
 import { readStudy } from "./data-study";
 import { readTopics } from "./data-topics";
@@ -64,7 +66,10 @@ test("migrated study references and readers on a classified synthetic brand",{
         await client.query("ROLLBACK TO SAVEPOINT probe");
       }
     } finally { await client.query("ROLLBACK"); }
-    if(accepted.length) console.log("Accepted before protection",accepted);
+    await client.query("UPDATE signal_workspaces SET timezone='America/Mexico_City' WHERE id=$1",[s.workspace]);
+    const limits=await scoped(pool,s,async db=>(await db.query(`SELECT current_setting('statement_timeout') AS statement,
+      current_setting('idle_in_transaction_session_timeout') AS idle`)).rows[0]);
+    assert.deepEqual(limits,{statement:"15s",idle:"15s"});
     await seedTopicRefresh(pool);
     const exclude=(await client.query("SELECT id FROM signal_workspaces WHERE id<>$1",[s.workspace])).rows
       .map(r=>({workspace_id:r.id,step:"queue" as const,cooling:true}));
@@ -86,6 +91,13 @@ test("migrated study references and readers on a classified synthetic brand",{
     assert.ok((await readCorpus(pool,s,{...filters,voz:"individual"},"nada"))[0]!.mentions>0);
     assert.ok((await readCorpus(pool,s,filters,"consulta")).length>0);
     assert.equal((await readCorpus(pool,s,{...filters,voz:"media"},"nada"))[0]!.mentions,0);
+    const page=await readMentions(pool,s,{...filters,limite:50,orden:"fecha"});
+    assert.ok(page.items.length>0);
+    const dates=await client.query(`SELECT id,(published_at AT TIME ZONE 'America/Mexico_City')::date::text AS local_day,
+      (published_at AT TIME ZONE 'UTC')::date::text AS utc_day FROM mentions
+      WHERE workspace_id=$1 AND id=ANY($2::uuid[])`,[s.workspace,page.items.map(hit=>hit.root)]);
+    assert.ok(dates.rows.some(r=>r.local_day!==r.utc_day));
+    for (const hit of page.items) assert.equal(hit.date,dates.rows.find(r=>r.id===hit.root)?.local_day);
     assert.ok((await readTopics(pool,s,filters)).length>0);
     assert.deepEqual((await readPlan(pool,s,[])).answers,{});
     assert.ok(await readBrand(pool,s));

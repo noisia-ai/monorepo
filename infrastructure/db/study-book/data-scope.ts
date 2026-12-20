@@ -1,3 +1,4 @@
+import { studyReadLimits } from "../study-read-limits";
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type { PublicationScope } from "../study-publication";
@@ -54,6 +55,7 @@ export async function scoped<T>(database: Database, s: StudyScope,
   const db = await database.connect();
   try {
     await db.query(writingRefs ? "BEGIN" : "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    await db.query(studyReadLimits);
     const value = await work(db,await authorizeStudyScope(db,s,writingRefs));
     await db.query("COMMIT");
     return value;
