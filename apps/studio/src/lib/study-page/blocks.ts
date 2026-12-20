@@ -1,0 +1,74 @@
+import { components } from "../study-spec/components";
+import type { ResolvedBlock, ResolvedChart, ResolvedTable } from "../study-spec/resolved";
+import type { ResolvedTheme } from "../study-spec/theme";
+import type { ChartLayout } from "./options";
+import { label } from "./chart-data";
+
+export type StudyMode = "read" | "present" | "print";
+export type StudyRender = {
+  mode: StudyMode;
+  theme: ResolvedTheme;
+  active?: boolean;
+  onDrill?: (token: string) => void;
+  poster?: (chart: ResolvedChart, layout: ChartLayout) => string;
+  width?: number;
+  height?: number;
+  logos?: boolean;
+};
+export type BlockProps = StudyRender & { block: ResolvedBlock };
+
+export function safeAsset(src?: string, sealed = false) {
+  if (!src) return;
+  if (/^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(src)) return src;
+  if (!sealed && /^https:\/\/[^\s]+$/i.test(src)) return src;
+}
+
+export function records(block: ResolvedBlock) {
+  const groups = new Map<string, Record<string, string>>();
+  for (const [name, value] of Object.entries({...block.text, ...block.values})) {
+    const id = name.match(/_(\d+)$/)?.[1] ?? "0";
+    if (!groups.has(id)) groups.set(id, {});
+    groups.get(id)![name.replace(/_\d+$/, "")] = typeof value === "string" ? value : value.text;
+  }
+  return [...groups.entries()].sort(([a],[b]) => Number(a) - Number(b)).map(([,record]) => record);
+}
+export const tableRows = (table: ResolvedTable) =>
+  table.rows.map(row => table.columns.map(col => label(row[col.name])));
+
+export function blockChart(block: ResolvedBlock): ResolvedChart | undefined {
+  if (block.chart) return block.chart;
+  const type = components[block.component].preset;
+  const table = Object.values(block.tables)[0];
+  if (!type || !table) return;
+  const dims = table.columns.filter(col => col.role === "dimension");
+  const metrics = table.columns.filter(col => col.role === "measure");
+  const time = dims.find(col => col.type === "month" || col.type === "date")?.name;
+  const category = dims.find(col => col.name !== time)?.name;
+  const value = (type === "diverging" || block.component === "motive_brand_matrix") ?
+    metrics.find(c => c.name === "saldo" || c.name === "balance")?.name ?? metrics[0]?.name : metrics[0]?.name;
+  const encoding = type === "line" ? { time, value, series: category } :
+    type === "small_multiples" ? { panel: category, time, value } :
+    type === "heatmap" ? { x: dims[0]?.name, y: dims[1]?.name, value } :
+    type === "scatter" ? { label: category, x: metrics[0]?.name, y: metrics[1]?.name } :
+    type === "lollipop" ? { label: category, value, x: metrics[1]?.name } : { label: category, value };
+  return { type, table, encoding: Object.fromEntries(Object.entries(encoding).filter(([,v]) => v)), title: block.text.caption ?? metrics[0]?.label ?? table.base };
+}
+
+export function checkBlock(block: ResolvedBlock) {
+  const spec = components[block.component];
+  if (block.variant && !spec.variants.includes(block.variant)) throw Error("invalid_study_variant");
+  for (const [key, text] of Object.entries(block.text)) {
+    const max = spec.text[key.replace(/_\d+$/, "")];
+    if (!max || Array.from(text).length > max) throw Error("limite_campo");
+  }
+  const tables = Object.values(block.tables);
+  const quotes = Object.values(block.quotes).flat();
+  const count = quotes.length && spec.accepts[0] === "quotes" ? quotes.length :
+    tables.length && spec.accepts[0] === "table" ? Math.max(...tables.map(table => {
+      const chart = blockChart(block);
+      const field = chart?.encoding.panel ?? chart?.encoding.time ?? chart?.encoding.y;
+      if (!field || chart?.type === "scatter") return table.rows.length;
+      return new Set(table.rows.map(row => label(row[field]))).size;
+    })) : records(block).length;
+  if (count && (count < spec.min || count > spec.max)) throw Error("limites_tipo");
+}

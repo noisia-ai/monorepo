@@ -189,12 +189,15 @@ Cada una está construida como interruptor. El valor por omisión es el recomend
 - [x] 20 dic. P0 en revisión.
 - [x] P0 fusionado en develop en 17fc1705a (#793).
 - [x] P2a · Gráfica compartida, variantes móviles y SVG del servidor con muestras sintéticas. La página viva y las exportaciones siguen en las dos entregas siguientes.
+- [x] P2a · Primera entrega en #794. Las tres tandas de componentes ya tienen vista de lectura, presentación e impresión. Galería privada en /ui/study-page. Queda conectar la captura sellada.
 - [ ] P1, P2a, P2b y P4 en revisión.
 - [ ] P3 fusionado; migraciones 0385 a 0392 aplicadas en UAT; perfil `estudio` en Opus publicado con `apply.sh --yes`.
 - [ ] Primera corrida real en UAT con recibo.
 - [ ] P5 y aceptación del fundador.
 
 ## Sorpresas y descubrimientos
+
+- P2a · Una lámina puede caber completa y aun así solapar un rótulo dentro del SVG. Se corrigieron el espacio de las cifras negativas y las etiquetas del pastel. La prueba de lectura a 390 mide también los textos dentro de cada gráfica.
 
 - P2a · El archivo de México del kit guarda trazados ya proyectados. El registro de ECharts conserva los polígonos de cada isla y los centros. La tabla de Studio admite siete columnas. Para ocho, la continuación repite el encabezado de fila.
 
@@ -215,6 +218,8 @@ Cada una está construida como interruptor. El valor por omisión es el recomend
 
 ## Registro de decisiones
 
+- P2a · La galería exige cuenta del equipo y carga sólo datos sintéticos. Los bloques reutilizan las piezas de Studio. El HTML libre se reconstruye con una lista cerrada, el navegador lo aísla y el documento sellado conserva el texto editable.
+
 - P2a · La posición de la fila antes de ordenar identifica el grupo de menciones. La fila de otros no toma el permiso de un grupo individual. El servidor comprueba mercado y procedencia con la tabla original. La vista resuelta vuelve a revisar el tamaño, la codificación y los textos visibles.
 
 - 20 dic. Opus 5.5 en el perfil `estudio`, que conversa y compone. Sin perfil compositor separado: la persona habla con el mismo agente que arma, como en Claude Code, y se evita el traspaso de contexto. Redactor sigue inactivo.
@@ -232,6 +237,8 @@ Cada una está construida como interruptor. El valor por omisión es el recomend
 - 20 dic. Fundador: el agente no se detiene a pedir aprobación (decisión 5 → `automatico`); fotos con la API de OpenAI de Pitch Kit (decisión 8); el clip de video viejo se esconde, no se borra. Decisión 6 queda en su valor por omisión (sólo el equipo edita).
 
 ## Resultado y retrospectiva
+
+La biblioteca se recorrió con 40 ejemplos sintéticos en ambos idiomas y tres modos. La prueba de navegador recorre las doce láminas de referencia y abre la biblioteca a 1440 y 390 en los dos motores.
 
 P2a · Los 19 tipos producen SVG con el conjunto sintético. Barras, divergentes, línea y mapa de calor se comprobaron a 390 y 1440 en Chromium y WebKit, incluida la entrada al reactivarse y la preferencia de movimiento reducido.
 

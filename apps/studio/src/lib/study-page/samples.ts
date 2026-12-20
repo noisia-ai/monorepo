@@ -29,3 +29,58 @@ export function example(type: ChartType): ResolvedChart {
     case "kpi": return from(10);
   }
 }
+
+import { components, type ComponentId } from "../study-spec/components";
+import type { ResolvedBlock, ResolvedPage } from "../study-spec/resolved";
+
+export function blockExample(id: ComponentId): ResolvedBlock {
+  const original = syntheticResolvedPage.slides.flatMap(s => s.blocks).find(b => b.component === id);
+  if (original) return original;
+  const contract = components[id];
+  const block: ResolvedBlock = { id:"b1", area:"main", component:id, values:{}, quotes:{}, tables:{}, assets:{}, text:{} };
+  const table = example("table").table;
+  const voice = syntheticResolvedPage.slides[4]!.blocks[0]!.quotes.voice!;
+  const categories = example("bar").table.rows;
+  if (contract.preset) {
+    block.tables.data = id === "by_network" ? table : example(contract.preset).table;
+    return block;
+  }
+  if (contract.accepts[0] === "quotes") {
+    block.quotes.voice = voice;
+    block.text.caption = voice[0]!.network;
+    return block;
+  }
+  if (id === "chapter_divider") block.text.subtitle = syntheticResolvedPage.slides[0]!.title;
+  else if (id === "chapter_dashboard") {
+    block.tables.series = example("line").table;
+    block.values.total = syntheticResolvedPage.slides[1]!.blocks[0]!.values.total!;
+    block.text.caption = syntheticResolvedPage.slides[1]!.title;
+  } else if (id === "brand_cards") {
+    const matrix = example("heatmap").table;
+    block.tables.brands = { ...matrix, columns:[matrix.columns[0]!,matrix.columns[2]!],
+      rows:matrix.rows.filter((_,i) => i % 2 === 0).map(row => ({marca:row.marca!,mentions:row.mentions!})) };
+  } else if (contract.accepts[0] === "table") block.tables.data = table;
+  else {
+    const count = Math.max(contract.min,Math.min(contract.max,3));
+    for (let i=0;i<count;i++) {
+      const cell = categories[i]!.motivo!;
+      block.text["label_"+(i+1)] = "l" in cell ? cell.l : "";
+      block.text["body_"+(i+1)] = syntheticResolvedPage.slides[i+2]!.title;
+      if (id === "three_readings" || id === "answers") {
+        const amount = categories[i]!.mentions!;
+        if ("value" in amount) block.values["figure_"+(i+1)] = amount;
+        if (id === "three_readings") block.quotes["quote_"+(i+1)] = voice;
+      }
+    }
+  }
+  return block;
+}
+export const libraryPage: ResolvedPage = {
+  ...syntheticResolvedPage,
+  slides:(Object.keys(components) as ComponentId[]).map((id,i) => {
+    const block = blockExample(id);
+    const source = syntheticResolvedPage.slides.find(s => s.blocks[0]?.component === id);
+    return { ...syntheticResolvedPage.slides[2]!, title:source?.title ?? syntheticResolvedPage.slides[(i+2)%12]!.title,
+      footnote:source?.footnote ?? Object.values(block.tables)[0]?.base ?? "", id:"s"+(i+1).toString().padStart(2,"0"), blocks:[block] };
+  }),
+};

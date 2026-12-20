@@ -19,7 +19,25 @@
     "drill": "View mentions",
     "small": "Small base",
     "empty": "No data to display",
-    "unavailable": "Try a different chart."
+    "unavailable": "Try a different chart.",
+    "free": "Study note",
+    "source": "Source",
+    "total": "Collected conversation",
+    "subject": "Topic",
+    "answers": "Answers",
+    "where_to_act": "Where to act",
+    "offers_list": "Offers",
+    "next_phase": "Next phase",
+    "figure": "Value",
+    "previous": "Previous",
+    "next": "Next",
+    "exit": "Exit full screen",
+    "full": "Full screen",
+    "read": "Read",
+    "present": "Present",
+    "print": "Print preview",
+    "library": "Library",
+    "study": "Study"
   },
   "SearchSpaces": {
     "objective": "Find conversations about {brand}",
@@ -7121,6 +7139,10 @@
     "panel": {"back": "Back", "expand": "Expand {name}", "collapse": "Collapse {name}", "topics": "Topic map", "summary": "1 group · 2 topics", "group": "Shopping experience", "one": "Delivery times", "two": "Product selection", "copy": "Timely delivery makes a difference when choosing.", "outside": "Outside the category · 1", "edit": "Edit group", "close": "Close", "unsaved": "Discard unsaved changes?", "keep": "Keep editing", "discard": "Discard", "view": "View post", "more": "More", "filters": "Filters", "clear": "Clear filters"},
     "charts": {"loading": "Loading", "empty": "No mentions in this period.", "error": "The chart could not be loaded.", "retry": "Retry", "sparse": "Too few dates to show a trend.", "mentions": "Mentions", "share": "Share of map", "networks": "Networks", "base": "In the selected period and filters", "change": "12% more than the previous period", "byDay": "Mentions per day", "source": "Source · Collected conversation", "summary": "92 mentions. The fourth day had the most, with 26.", "leading": "Web leads with 62 mentions.", "blogs": "Blogs", "date": "Dec {day}"},
     "pieces": {
+      "studyPage": {
+        "name": "Live study",
+        "use": "Explore the page, slides, comparisons, quotes and isolated notes."
+      },
       "studyChart": {
         "name": "Study chart",
         "use": "Inspect a value and its base. Open mentions when available."
