@@ -1,3 +1,4 @@
+import {pinnedThemeAllowed} from "./study-book/style-layers";
 import {NOISIA_TEAM_ROLES_SQL_V1} from "./brand-common";
 import {surveyComparison} from "./agent-survey-batches";
 import {createHash} from "node:crypto";
@@ -229,7 +230,7 @@ async function settleIn(db:PoolClient,s:PublicationScope,study:string,job:string
       WHERE workspace_id=$1 AND study_id=$2 ORDER BY revision DESC LIMIT 1`,[s.workspace,study])).rows[0];
     const allowed=(parent?.id??null)===held.parent && version && receipt && !receipt.unused && held.model===receipt.model &&
       s.team && await authorized(db,s,true) && await businessFeature(db,"studies",s.organization) &&
-      (await material(db,s,study))?.cut===held.source_digest;
+      (await material(db,s,study))?.cut===held.source_digest && await pinnedThemeAllowed(db,s,study,version);
     const status=allowed?"written":receipt?"rejected":"unknown";
     const suffix=!receipt?"unknown":receipt.unused?"unused":"billed";
     const key="edition_xl:"+suffix+":"+held.attempt;
@@ -252,7 +253,7 @@ export function editStudyDraft(pool:Database,s:PublicationScope,study:string,par
   return transaction(pool,s,async db=>{
     if(!s.team || !await authorized(db,s))return false;
     const current=await load(db,s,study);
-    if(!current?.version || current.version.id!==parent)return false;
+    if(!current?.version || current.version.id!==parent || !await pinnedThemeAllowed(db,s,study,version))return false;
     await append(db,s,study,current.version.job_id,current.version.revision,version);
     return true;
   });

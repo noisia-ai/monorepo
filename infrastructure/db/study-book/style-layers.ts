@@ -1,6 +1,5 @@
 import type { Pool, PoolClient } from "pg";
 import { NOISIA_TEAM_ROLES_SQL_V1 } from "../brand-common";
-import { authorized } from "../study-revisions";
 
 export type StyleScope = {
   actorId: string;
@@ -55,6 +54,7 @@ export async function styleTransaction<T>(
       )
         throw forbidden;
       if (s.studyId || s.workspaceId) {
+        const { authorized } = await import("../study-revisions");
         const match = await db.query(
           `SELECT w.id FROM signal_workspaces w WHERE w.brand_id=$1 AND w.organization_id=$2
           AND ($3::uuid IS NULL OR w.id=$3) AND ($4::uuid IS NULL OR EXISTS
@@ -110,15 +110,54 @@ export async function layerRows(db: PoolClient, s: StyleScope, history = false) 
   ).rows;
 }
 
-export function legacyLayers(rows: LayerRow[]) {
+function pinnedLayers(rows: LayerRow[]) {
   const locked = new Set<string>();
-  return rows.flatMap(({ tokens, locks, revision }) => {
+  const layers = rows.flatMap(({ tokens, locks, revision }) => {
     const values: Record<string, unknown> = {};
     if (!locked.has("logo") && tokens.logo) values.logo = tokens.logo === "noisia" ? "noisia" : "faro";
     for (const field of ["accent", "icons"]) if (!locked.has(field) && tokens[field]) values[field] = tokens[field];
     locks.forEach((k) => locked.add(k));
+    if (locked.has("palette") || locked.has("palette.series")) locked.add("accent");
     return Object.keys(values).length ? [{ revision, values }] : [];
   });
+  return { layers, locked };
+}
+export function legacyLayers(rows: LayerRow[]) {
+  const { layers } = pinnedLayers(rows);
+  // The pinned schema allows two inherited revisions and one edition override.
+  if (layers.length <= 2) return layers;
+  return [
+    { revision: layers.at(-2)!.revision, values: Object.assign({}, ...layers.slice(0, -1).map((l) => l.values)) },
+    layers.at(-1)!,
+  ];
+}
+
+async function lockPath(db: PoolClient, s: StyleScope, depth: number, write: boolean) {
+  const ids = [null, s.organizationId, s.brandId, s.studyId];
+  for (let i = 0; i <= depth; i++) {
+    const lock = write && i === depth ? "pg_advisory_xact_lock" : "pg_advisory_xact_lock_shared";
+    await db.query("SELECT " + lock + "(hashtextextended($1,0))", ["study-style:" + i + ":" + ids[i]]);
+  }
+}
+
+// Re-read at the write boundary. The editor's earlier read cannot authorize an override.
+export async function pinnedThemeAllowed(
+  db: PoolClient,
+  scope: { actor: string; organization: string; brand: string },
+  studyId: string,
+  version: { document: unknown; manifest: Record<string, unknown> },
+) {
+  const s = { actorId: scope.actor, organizationId: scope.organization, brandId: scope.brand, studyId };
+  await lockPath(db, s, 3, false);
+  const { layers, locked } = pinnedLayers(await layerRows(db, s));
+  const expected: Record<string, unknown> = { logo: "noisia", icons: "research", accent: "teal" };
+  for (const l of layers) Object.assign(expected, l.values);
+  const doc = version.document as { accent?: unknown; theme?: { logo?: unknown; icons?: unknown } } | null;
+  const submitted = { logo: doc?.theme?.logo ?? "noisia", icons: doc?.theme?.icons ?? "research", accent: doc?.accent };
+  const rendered = version.manifest.theme as Record<string, unknown> | undefined;
+  return (["logo", "icons", "accent"] as const).every(
+    (key) => !locked.has(key) || (submitted[key] === expected[key] && rendered?.[key] === expected[key]),
+  );
 }
 
 // Keep the pinned edition's three choices within migration 0338's catalog.
@@ -173,13 +212,9 @@ export async function saveRevision(
 ) {
   if ((level === "noisia") !== !s.brandId || (level === "study") !== !!s.studyId) throw Error("study_forbidden");
   // Lock ancestors before descendants. A parent lock cannot arrive between validation and insertion.
-  const ids = [null, s.organizationId, s.brandId, s.studyId];
   const depth = ["noisia", "organization", "brand", "study"].indexOf(level);
   if (depth < 0) throw Error("study_forbidden");
-  for (let i = 0; i <= depth; i++) {
-    const lock = i === depth ? "pg_advisory_xact_lock" : "pg_advisory_xact_lock_shared";
-    await db.query("SELECT " + lock + "(hashtextextended($1,0))", ["study-style:" + i + ":" + ids[i]]);
-  }
+  await lockPath(db, s, depth, true);
   const latest = await layerRows(db, s);
   if ((latest.find((l) => l.scope === level)?.revision ?? 0) !== expected) throw Error("theme_changed");
   const next = build(latest);

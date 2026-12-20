@@ -9,6 +9,7 @@ import {
   layerRows,
   legacyLayers,
   legacyRevision,
+  pinnedThemeAllowed,
   recordRuleHits,
   saveRevision,
   styleTransaction,
@@ -158,6 +159,32 @@ test(
       await saveRevision(db, scope, "organization", 2, () => ({ ...rows[1]!, tokens: { logo: asset } }));
       assert.match(await getAsset(db, other, asset), /^data:image\/svg/);
       await assert.rejects(getAsset(db, { ...other, organizationId: randomUUID() }, asset), /asset_missing/);
+
+      const source = { actor: actorId, organization: organizationId, brand: brandId };
+      const edition = (logo = "faro", accent = "ink", icons = "research") => ({
+        document: { theme: { logo, icons }, accent },
+        manifest: { theme: { logo, icons, accent } },
+      });
+      const permits = (version: ReturnType<typeof edition>) => pinnedThemeAllowed(db, source, study.studyId, version);
+      assert.equal(await permits(edition("noisia")), true);
+      // A parent can lock after the operator opened the edition.
+      await saveRevision(db, scope, "organization", 3, () => ({
+        ...rows[1]!,
+        tokens: { logo: "ninguno", accent: "ink", icons: "research" },
+        locks: ["logo", "palette.series", "icons"],
+      }));
+      assert.equal(await permits(edition()), true);
+      assert.equal(await permits(edition("noisia")), false);
+      assert.equal(await permits(edition("faro", "teal")), false);
+      assert.equal(await permits(edition("faro", "ink", "delivery")), false);
+      assert.equal(await permits({ ...edition(), manifest: edition("noisia").manifest }), false);
+      assert.equal(await permits({ ...edition(), document: edition("noisia").document }), false);
+      await saveRevision(db, scope, "organization", 4, () => ({
+        ...rows[1]!,
+        tokens: { logo: "ninguno" },
+        locks: ["logo"],
+      }));
+      assert.equal(await permits(edition("faro", "teal", "delivery")), true);
 
       const ledger = billing(tx, scope);
       const call = {
