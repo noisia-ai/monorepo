@@ -29,7 +29,7 @@ export function inspectPayload(text, denied = []) {
     return "";
   });
   const data = markup + "\n" + chunks.join("");
-  assert.ok(!/draft used figures that are not in the evidence|borrador usó cifras que no están en los datos|unsupported_number|unsupported_quote|draft included a monetary amount/iu.test(data),
+  assert.ok(!/draft used figures that are not in the evidence|borrador usó cifras que no están en los datos|unsupported_number|unsupported_quote|draft included a monetary amount|borrador incluyó una cifra monetaria/iu.test(data),
     "writer diagnostic in client response or hydration");
   for (const id of denied) assert.ok(!data.includes(id), "private execution identifier");
   assert.ok(!/claude-(?:opus|sonnet|haiku)-[0-9]/i.test(data), "model name in client response");

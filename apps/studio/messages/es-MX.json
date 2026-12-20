@@ -6967,7 +6967,7 @@
       "internal_detail": "El borrador incluyó detalles internos. No se publicó nada.",
       "unsupported_number": "El borrador usó cifras que no están en los datos. No se publicó nada.",
       "unsupported_quote": "El borrador entrecomilló texto que no corresponde a un motivo verificado. No se publicó nada.",
-      "amount": "El borrador incluyó un monto. No se publicó nada.",
+      "amount": "El borrador incluyó una cifra monetaria. No se publicó nada.",
       "structure": "El borrador quedó incompleto o usó un formato inesperado. No se publicó nada.",
       "length": "Una sección quedó fuera de la extensión requerida. No se publicó nada.",
       "grounding": "Un hallazgo no corresponde a su pregunta, motivo o dirección medida. No se publicó nada.",
