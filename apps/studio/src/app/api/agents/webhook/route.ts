@@ -71,8 +71,8 @@ export async function POST(request: Request) {
   const remote = data.session_id ?? data.id;
   if (!identifier(remote) || (data.id !== undefined && data.id !== remote)) return response(401);
   try {
-    // Only known sessions and the four receipt fields reach Postgres. The primary
-    // key on event_id + ON CONFLICT makes simultaneous redelivery harmless.
+    // A signed event can beat the session commit. Keep its minimal receipt
+    // pending. Only readyStudy can use it, via the scoped session and grant.
     const { pool } = await import("@/lib/db");
     await recordAgentEvent(pool, { id: event.id, remote, kind: data.type, time: event.created_at });
   } catch {
