@@ -406,7 +406,7 @@ test("migrated study references and readers on a classified synthetic brand",{
         assert.throws(()=>render(cross.ref+".mentions[motivo=m01,red=web]"),/celda_menor_5/);
       }
     });
-    await t.test("citas.captura accepts only the verified quote in this study and rechecks it before storing",async()=>{
+    await t.test("citas.captura accepts only the verified quote in this study and rechecks it before storing",async t=>{
       const id="c_000000000099";
       await assert.rejects(runStudyDataTool("citas.captura",{cita:id},ctx),{code:"acceso_denegado"});
       const {root}= (await client.query("SELECT root FROM labeled WHERE w=$1 AND n=1",[s.workspace])).rows[0];
@@ -426,7 +426,31 @@ test("migrated study references and readers on a classified synthetic brand",{
       };
       const key=await captureQuote(pool,s,id,paint);
       assert.match(key,/^a_[a-f0-9]{12}$/);
-      assert.equal(await captureQuote(pool,s,id,paint),key);
+      await t.test("a second request for the same card reuses the asset without painting again",async()=>{
+        assert.equal(await captureQuote(pool,s,id,async()=>assert.fail("duplicate paint")),key);
+      });
+      await t.test("concurrent captures with different bytes save one asset per design",async()=>{
+        let renders=0;
+        const render=async(value:unknown)=>Buffer.concat([await paint(value),Buffer.from([++renders])]);
+        // Separate pools represent workers that cannot share in-memory render state.
+        const otherWorker={connect:()=>pool.connect()};
+        const keys=await Promise.all([captureQuote(pool,s,id,render,"es-MX"),captureQuote(otherWorker,s,id,render,"es-MX")]);
+        assert.equal(keys[0],keys[1]);
+        assert.notEqual(keys[0],key);
+        const count=await client.query("SELECT count(*)::int n FROM study_style_assets WHERE study_id=$1 AND metadata->>'capture'=$2",[s.study,id]);
+        assert.equal(count.rows[0].n,2);
+      });
+      await t.test("overlapping requests in one worker share the pending render",async()=>{
+        let renders=0;
+        const render=async(value:unknown)=>{
+          renders++;
+          await new Promise(resolve=>setTimeout(resolve,100));
+          return paint(value);
+        };
+        const keys=await Promise.all([captureQuote(pool,s,id,render,"other"),captureQuote(pool,s,id,render,"other")]);
+        assert.equal(keys[0],keys[1]);
+        assert.equal(renders,1);
+      });
       const stored=await client.query("SELECT mime,file,metadata FROM study_style_assets WHERE study_id=$1 AND key=$2",[s.study,key]);
       assert.equal(stored.rowCount,1);
       assert.equal(stored.rows[0].mime,"image/png");
@@ -436,7 +460,53 @@ test("migrated study references and readers on a classified synthetic brand",{
       await assert.rejects(captureQuote(pool,s,id,async(value:unknown)=>{
         await client.query("UPDATE signal_studio_roots SET evidence=false WHERE workspace_id=$1 AND root_id=$2",[s.workspace,root]);
         return paint(value);
-      }),/acceso_denegado/);
+      },"fresh-layout"),/acceso_denegado/);
+      await assert.rejects(captureQuote(pool,s,id,paint),/acceso_denegado/);
+    });
+    const {readSignals,readReviews}=await import(new URL("data-signals.ts",import.meta.url).href);
+    await t.test("direct review reads reject fractional ratings before the SQL integer cast",async()=>{
+      await assert.rejects(readReviews(pool,s,{periodo,estrellas:1.5}),/filtro_no_disponible/);
+    });
+    // One distinct calendar month per eligible root, including the overflow sentinel.
+    await client.query(`UPDATE signal_studio_roots r SET platform='Reviews',conversation_segment='conversation',
+      interactions=1,sentiment_score=0,
+      published_at=timestamptz '2000-01-15 12:00 UTC'+(l.n-1)*interval '1 month'
+      FROM labeled l WHERE l.w=$1 AND r.workspace_id=l.w AND r.root_id=l.root`,[s.workspace]);
+    for(const metric of ["engagement","sentiment","reviews"]) {
+      await t.test(metric+" permits 200 complete rows and rejects 201 in the database reader",async()=>{
+        const months=async(to:string)=>{
+          const f={periodo:{from:"2000-02-01",to}};
+          return metric==="reviews" ? (await readReviews(pool,s,{...f,vista:"mes"})).months :
+            readSignals(pool,s,f,"mes",metric);
+        };
+        assert.equal((await months("2016-09-30")).length,200);
+        await assert.rejects(months("2016-10-31"),/demasiadas_filas/);
+      });
+    }
+    await t.test("readSample bounds the final sort and retains rare strata across 100,000 mentions",async()=>{
+      const {sampleSelection}=await import(new URL("data-mentions.ts",import.meta.url).href);
+      await client.query(`CREATE TEMP TABLE ranking_input AS SELECT gen_random_uuid() root_id,
+        CASE WHEN n=100000 THEN 'rare' ELSE 'red-'||(n%59) END stratum,
+        repeat('synthetic ',100) body FROM generate_series(1,100000) n`);
+      await client.query("ANALYZE ranking_input");
+      const query=`WITH eligible AS (SELECT root_id,stratum FROM ranking_input),
+        chosen AS (${sampleSelection("$1","$2")})
+        SELECT hit.* FROM chosen JOIN ranking_input hit USING(root_id) ORDER BY chosen.turn,chosen.tie,root_id`;
+      const params=[s.study,60];
+      const plan=await client.query("EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF) "+query,params);
+      const report=plan.rows[0]["QUERY PLAN"][0];
+      t.diagnostic("readSample bounded ranking, 100000 rows, "+report["Execution Time"]+" ms");
+      const sample=await client.query(query,params);
+      assert.equal(sample.rowCount,60);
+      assert.equal(new Set(sample.rows.map(row=>row.stratum)).size,60);
+      assert.ok(sample.rows.some(row=>row.stratum==="rare"));
+      const original=`SELECT * FROM ranking_input ORDER BY
+        row_number() OVER (PARTITION BY stratum ORDER BY md5(root_id::text || $1::text),root_id),
+        md5(stratum || $1::text),root_id LIMIT $2`;
+      const baseline=await client.query("EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF) "+original,params);
+      t.diagnostic("readSample original ranking, 100000 rows, "+baseline.rows[0]["QUERY PLAN"][0]["Execution Time"]+" ms");
+      const expected=await client.query(original,params);
+      assert.deepEqual(sample.rows.map(r=>r.root_id),expected.rows.map(r=>r.root_id));
     });
     assert.deepEqual(accepted,[],"the migrated schema must reject mutations and a foreign study");
   } finally {client.release();await pool.end();}

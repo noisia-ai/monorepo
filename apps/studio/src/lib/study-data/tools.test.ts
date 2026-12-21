@@ -111,6 +111,32 @@ for (const name of names) test(name+" rejects extra fields, forged access, incom
   await assert.rejects(run(name,{...p,marca:"ajena"},ctx),{code:"filtro_no_disponible"});
   assert.equal(writes.length,0);
 });
+test("capture accepts only the active study and rejects missing scope before querying",async()=>{
+  const {ctx,queries}=fixture();
+  const p=cases["citas.captura"];
+  await assert.rejects(run("citas.captura",p,{...ctx,scope:{...scope,studyId:undefined}}),{code:"acceso_denegado"});
+  await assert.rejects(run("citas.captura",{...p,estudio:"otro"},ctx),{code:"acceso_denegado"});
+  assert.equal(queries.length,0);
+  assert.ok(dataTools["citas.captura"].input.safeParse({...p,estudio:"actual"}).success);
+});
+test("unsafe capture text gives the agent a safe, actionable validation error",async()=>{
+  const {cardDocument}=await import("./capture");
+  const {toolFailure}=await import("../study-agent/compose");
+  const {publicError}=await import("./run");
+  assert.throws(()=>cardDocument({text:"private q_0123456789ab",network:"Foro",date:"2026-09-02"},"es-MX"),error=>{
+    const result=toolFailure(publicError(error));
+    assert.deepEqual(result,{error:true,data:{estado:"validacion",codigo:"cita_no_capturable",accion:"Elige otra cita."}});
+    return true;
+  });
+});
+test("stars accept only whole numbers from one through five before reading",async()=>{
+  const {ctx,queries}=fixture();
+  for(const estrellas of [1,2,3,4,5]) assert.ok(dataTools["resenas.buscar"].input.safeParse({estrellas}).success);
+  for(const estrellas of [1.5,4.99,"3","1.5",true,NaN,Infinity]) {
+    await assert.rejects(run("resenas.buscar",{estrellas},ctx),{code:"entrada_invalida"});
+  }
+  assert.equal(queries.length,0);
+});
 test("real runner saves only projected fields, local bindings stay on the server",async()=>{
   const {ctx,writes}=fixture();
   for (const name of ["estudio.motivos","estudio.motivo_por_mes","estudio.motivo_por_topico","estudio.motivo_por_red","estudio.motivo_por_capa","estudio.plan","marca.ficha","corpus.total","corpus.fuentes"] as const) {
@@ -146,6 +172,20 @@ test("refresh repeats the authorized query and leaves the stored value unchanged
   assert.deepEqual(await refresh(doc,ctx,options),[{ref:data.ref,slides:["s02"],stories:[]}]);
   assert.equal(writes.length,1);
   assert.equal(data.rows[0]!.mentions,48);
+});
+for (const tool of ["corpus.total","menciones.muestra"]) test("client refresh refuses private "+tool+" before replay",async()=>{
+  const {ctx,writes,queries}=fixture();
+  const doc=structuredClone(syntheticDocument);
+  const ref="q_000000000001";
+  doc.page.slides=[doc.page.slides[1]!];
+  Object.assign(doc.page.slides[0]!.blocks[0]!,{data:{total:ref+".mentions"}});
+  doc.findings.claims=[];doc.plan.chapters=[];delete doc.stories;delete doc.story_list;
+  const input=tool==="corpus.total"?{agrupar_por:"consulta"}:{estrato:"red",n:1};
+  writes.push([null,null,null,null,ref,"dato",tool,1,JSON.stringify({input,locale:"es-MX"}),{items:[]},{}]);
+  await assert.rejects(refresh(doc,ctx,{role:"client",locale:"es-MX",theme:syntheticResolvedPage.theme}),
+    {code:"referencia_privada"});
+  assert.equal(queries.filter(sql=>sql.includes("workspace.status workspace_status")).length,1);
+  assert.equal(writes.length,1);
 });
 test("database statements stay outside Studio",()=>{
   const dir=new URL(".",import.meta.url);
