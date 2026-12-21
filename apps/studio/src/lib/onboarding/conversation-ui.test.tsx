@@ -373,13 +373,19 @@ test("discard retains a failed conversation and closes just the selected one on 
   const page = await mount(createElement(OnboardingEntry, { path: "/new/brand", open: [
     { id, name: "Blue Hills", updated_at: at }, { id: actor, name: "Copper Fields", updated_at: at }
   ] }), "es-MX");
-  const button = () => [...page.element.querySelectorAll("button")].find(b => b.textContent === "Descartar");
+  const button = (title = "Descartar") => [...page.element.querySelectorAll("button")].find(b => b.textContent === title);
   try {
     await click(button());
+    assert.match(page.text(), /sin enviar/u);
+    await click(button("Conservar"));
+    assert.equal(calls.length, 0);
+    await click(button());
+    await click(button("Descartar conversación"));
     assert.match(page.text(), /Blue Hills/u);
     assert.equal(calls[0]?.url, `/api/onboarding/conversations/${id}/close`);
     assert.deepEqual(calls[0]?.body, { outcome: "discarded" });
     await click(button());
+    await click(button("Descartar conversación"));
     assert.doesNotMatch(page.text(), /Blue Hills/u);
     assert.match(page.text(), /Copper Fields/u);
   } finally { await page.close(); }

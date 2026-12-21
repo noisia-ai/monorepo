@@ -6997,6 +6997,9 @@
     "agentName": "Noisia",
     "sent": "{count, plural, =0 {sent empty} one {# field on the sheet} other {# fields on the sheet}}",
     "entry": {
+      "discardWarning": "This closes the conversation and removes unsent form entries.",
+      "keep": "Keep",
+      "discardNow": "Discard conversation",
       "discard": "Discard",
       "startTitle": "Start with the brand’s name",
       "start": "New brand",
