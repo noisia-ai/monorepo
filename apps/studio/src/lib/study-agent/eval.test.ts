@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fixture, example, simulated } from "./eval";
-import { freeze, safePage } from "./publish";
+import { references } from "../study-data/refresh";
+import { freeze, safePage, PublicationGates } from "./publish";
 import { blocking, reviewBatches } from "./reviewer";
 import { rowFilter } from "./drill";
 import { syntheticResolvedPage as page, syntheticRefs } from "../study-spec/fixtures";
@@ -23,6 +24,31 @@ test("the release has only a resolved page and client stories", () => {
   assert.throws(() => safePage({ ...result.page, internal: true }));
   assert.throws(() => freeze({ ...fixture(), stale: [{ slide: "s01", scenes: ["a/1"] }] }, example));
 });
+for (const tool of ["engagement.resumen", "menciones.muestra"]) {
+  test(tool + " private pointer blocks only the new release and keeps the frozen page readable", () => {
+    const previous = freeze(fixture(), example, (_, stories) => stories);
+    const doc = fixture();
+    const ref = "q_00000000abcd";
+    const sample = tool === "menciones.muestra";
+    const snapshot = sample ? { ref, items: [{ text: "private snippet" }] } : {
+      ...syntheticRefs.q_000000000001, ref, rows: [{ mentions: 927483 }],
+    };
+    const rows = [{ ref_id: ref, tool, kind: "dato" as const, tool_version: 1, digest: "", base: {},
+      params: { input: sample ? { estrato: "red", n: 1 } : { agrupar_por: "consulta" } }, internal: {}, snapshot }];
+    const refs = { ...example.refs, ...references(rows, "client") };
+    assert.ok(!Object.hasOwn(refs, ref));
+    Object.assign(doc.page.slides[1]!.blocks[0]!, { data: { total: ref + ".mentions" } });
+    assert.throws(() => freeze(doc, { ...example, refs }, (_, stories) => stories), (error: unknown) => {
+      assert.ok(error instanceof PublicationGates);
+      assert.match(error.issues.join(" "), /evidencia|evidence/i);
+      assert.doesNotMatch(JSON.stringify(error), /927483|private snippet|abcd/);
+      return true;
+    });
+    assert.deepEqual(safePage(previous.page), previous.page);
+    assert.doesNotMatch(JSON.stringify(previous), /927483|private snippet|abcd/);
+  });
+}
+
 test("a review reserves before delivery, validates the batch, charges malformed replies and stops at its cap", async () => {
   let calls = 0,
     reserved = 0,

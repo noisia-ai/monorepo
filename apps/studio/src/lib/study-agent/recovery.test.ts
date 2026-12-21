@@ -103,6 +103,7 @@ for (const name of [
   "pagina__renderizar",
   "compuertas__correr",
   "imagen__generar",
+  "citas__captura",
 ]) {
   test("9: replay an interrupted " + name + " or explicitly refuse a non-repeatable effect", async () => {
     const t = transport([first, tool(name), idle]);
@@ -123,8 +124,10 @@ for (const name of [
     await managedTurn(t.args);
     assert.equal(t.sends(), 1);
     assert.equal(t.answers.length, 1);
-    assert.equal(!!t.answers[0]?.error, name === "imagen__generar");
-    assert.equal(t.calls(), name === "imagen__generar" ? 1 : 2);
+    const terminal = name === "imagen__generar" || name === "citas__captura";
+    assert.equal(!!t.answers[0]?.error, terminal);
+    if (terminal) assert.deepEqual(t.answers[0]?.data, { codigo: "interrumpida" });
+    assert.equal(t.calls(), terminal ? 1 : 2);
   });
 }
 test("10: a temporary metering failure never destroys a good cumulative baseline", async () => {

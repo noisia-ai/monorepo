@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { imagePlan, sceneSchema } from "../study-spec/image-plan";
 import { message, metered, object, type Services } from "./config-agent";
 import { bakePhoto, contactSheet } from "./media";
 import type { resolveStyle } from "./layers";
+
+export { imagePlan, sceneSchema };
 
 // House photography, synchronized with the editorial guide. Scene data is never written to disk.
 export const STYLE = {
@@ -26,31 +29,6 @@ export const STYLE = {
   moment: "The emotion is",
   end: "No readable signs, logos, labels or text anywhere.",
 } as const;
-const word = z.string().trim().min(1).max(100);
-const text = z.string().trim().min(3).max(800);
-const coord = z.number().int().min(0).max(1920);
-export const sceneSchema = z
-  .object({
-    key: word,
-    shape: z.enum(["cover", "divider", "portrait"]),
-    finding: text,
-    people: z.number().int().positive().max(50),
-    face: z.enum(["visible", "profile", "hidden"]),
-    emotion: word,
-    camera: word,
-    light: word,
-    setting: z.enum(["inside", "outside"]),
-    brief: text,
-    place: text,
-    boxes: z
-      .array(z.tuple([coord, coord, coord, coord]))
-      .min(1)
-      .max(5),
-  })
-  .strict();
-export const imagePlan = z
-  .object({ title: text, dek: text, market: word, industry: word, scenes: z.array(sceneSchema).min(1).max(15) })
-  .strict();
 type Plan = z.infer<typeof imagePlan>;
 type Scene = z.infer<typeof sceneSchema>;
 export type Traits = Pick<Scene, "people" | "face" | "emotion" | "camera" | "light" | "setting"> & {
@@ -72,7 +50,7 @@ export function traits(s: Scene): Traits {
 }
 const forbidden =
   /\b(?:children|child|teen(?:ager)?s?|kids?|infants?|bab(?:y|ies)|minors?|niñ[oa]s?|menor(?:es)?|celebrity|celebrities|public figure|costumes?|mascots?|characters?|logo[s]?|brand(?:ed)?|legible|readable|watermarks?|text|lettering|disfraz|marcas?|texto|looking (?:at|into) the camera|hand on (?:the |his |her )?forehead|head in (?:the |his |her )?hands|(?:[0-9]|1[0-7])[ -]year[ -]old)\b/iu;
-export function checkScenes(plan: Plan, previous: Traits[] = [], related: Traits[] = []) {
+export function checkScenes(plan: Pick<Plan, "scenes">, previous: Traits[] = [], related: Traits[] = []) {
   if (new Set(plan.scenes.map((s) => s.key)).size !== plan.scenes.length) throw Error("duplicate_scene");
   for (const s of plan.scenes) {
     const description = [s.brief, s.place, s.camera, s.light, s.emotion]

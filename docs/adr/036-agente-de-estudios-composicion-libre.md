@@ -72,10 +72,11 @@ type Plan = {
   questions: { id: string /* q1 */; text: string }[];
   chapters: { id: string /* c1 */; question: string; claim: Text; proof: DataNeed[]; sources: SourceKind[] }[];
   empty: { question: string; reason: string }[];       // preguntas que la base no contesta
-  image_style: { scenes: string[]; count: number };    // imágenes que el agente genera con el plan, sin parar
+  image_style: { scenes: PhotoScene[]; count: number }; // una ficha por foto, con key única
   literals: string[];                                   // nombres propios con dígitos, aprobados aquí
   logos: { brand: string; source: "aprobado" | "texto" }[];
 };
+type PhotoScene = z.infer<typeof sceneSchema>;         // study-spec/image-plan.ts
 type DataNeed = { tool: DataToolName; params: Record<string, unknown>; why: string };
 ```
 

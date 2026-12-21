@@ -18,7 +18,7 @@ type Filter = "periodo"|"pais"|"foco"|"red"|"voz"|"idioma"|"marca"|"agrupar_por"
 export class UnsupportedFilter extends Error {
   constructor(readonly filter:Filter) { super("filtro_no_disponible"); }
 }
-export function unsupported(filter:Filter): never { throw new UnsupportedFilter(filter); }
+export function unsupported(filter:Filter="corte"): never { throw new UnsupportedFilter(filter); }
 
 // A publication grants access to a frozen edition, never to the working inputs.
 export async function authorizeStudyScope(db: PoolClient, s: StudyScope, lock = false): Promise<Context> {

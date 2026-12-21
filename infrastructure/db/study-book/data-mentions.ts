@@ -23,7 +23,35 @@ export function mentionPage(s:StudyScope,f:Search,population:string) {
   return {offset,next:next<10000 ? next+"."+hash(next) : undefined};
 }
 
-export async function readMentions(database:Database,s:StudyScope,f:Search) {
+type Stratum = "red"|"mes"|"pais"|"idioma"|"foco"|"direccion";
+
+// At most n strata can contribute, and at most n roots from each. Keep only
+// UUIDs in each group. The lateral top-n and the final round-robin never sort
+// the full set of excerpts. All strata, including singletons, enter the draw.
+export function sampleSelection(seed:string,limit:string) {
+  return `SELECT pick.root_id,pick.turn,g.tie
+    FROM (SELECT array_agg(root_id) roots,md5(stratum::text || ${seed}::text) tie
+          FROM eligible GROUP BY stratum ORDER BY tie LIMIT ${limit}) g
+    CROSS JOIN LATERAL unnest(ARRAY(
+      SELECT id FROM unnest(g.roots) id
+      ORDER BY md5(id::text || ${seed}::text),id LIMIT ${limit}
+    )) WITH ORDINALITY pick(root_id,turn)
+    ORDER BY pick.turn,g.tie,pick.root_id LIMIT ${limit}`;
+}
+
+export async function readSample(database:Database,s:StudyScope,f:Filters & {estrato:Stratum;n:number}) {
+  if (!s.study || !s.team) deny();
+  const {n,estrato,...filters}=f;
+  if (!Number.isInteger(n) || n<1 || n>60) unsupported("limite");
+  const page=await queryMentions(database,s,{...filters,orden:"fecha",limite:n},estrato);
+  return page.items;
+}
+
+export function readMentions(database:Database,s:StudyScope,f:Search) {
+  return queryMentions(database,s,f);
+}
+
+async function queryMentions(database:Database,s:StudyScope,f:Search,stratum?:Stratum) {
   const timezone = await scoped(database,s,async (_,ctx)=>ctx.timezone);
   const args:SignalWorkspaceMentionsArgsV1 = {
     database,studyLimits:true,workspace_id:s.workspace,actor_user_id:s.actor,timezone,imported_fallback:true,with_attributes:true,
@@ -35,9 +63,9 @@ export async function readMentions(database:Database,s:StudyScope,f:Search) {
   const page = await loadSignalWorkspaceMentionsV1(args);
   if (!page || page.workspace_id!==s.workspace || !page.is_current) deny();
   if (!page.mention_attributes?.current || !page.filters.category_focus) unsupported(f.pais ? "pais" : "foco");
-  const studyFilter = !!(f.motive || f.direccion || f.marca || f.orden==="probabilidad");
+  const studyFilter = !!(stratum==="direccion" || f.motive || f.direccion || f.marca || f.orden==="probabilidad");
   if (studyFilter && !s.study || f.marca && f.marca!=="cliente") unsupported(f.marca ? "marca" : f.motive ? "motivo" : f.direccion ? "direccion" : "orden");
-  const {offset,next}=mentionPage(s,f,page.scope_digest);
+  const {offset,next}=stratum ? {offset:0,next:undefined} : mentionPage(s,f,page.scope_digest);
   let hits:Hit[]|undefined;
   await readMentionCut({...args,rootKeysOnly:true,expected_scope_digest:page.scope_digest,known_collected:page.collected_version},async (db,map,sql,params)=>{
     const ctx = await authorizeStudyScope(db,s);
@@ -53,12 +81,11 @@ export async function readMentions(database:Database,s:StudyScope,f:Search) {
       SELECT m.id FROM mentions m WHERE m.workspace_id=$1 AND
         (${lexicalSql(queryMode(text),params.push(text)).match})
     )` : "";
-    const result = await db.query<Hit>(`WITH visible AS (${sql})${matches}
-      SELECT hit.root_id AS root,left(m.text_clean,2000) AS text,m.url,m.source_author_label writer,
-        (m.published_at AT TIME ZONE ${bind(timezone)})::date::text AS date,hit.platform network,attr.country,
-        attr.country_source AS source,attr.category_focus AS focus,r.interactions::float8,r.views::float8,
-        ${study?.direction ?? "NULL::text"} AS direction
-      FROM visible hit JOIN mentions m ON m.workspace_id=$1 AND m.id=hit.root_id AND m.id=m.canonical_mention_id
+    const date=`(m.published_at AT TIME ZONE ${bind(timezone)})`;
+    // The cut carries root keys only: country comes from the map's own attribute.
+    const select=`hit.platform AS network,attr.country,attr.country_source AS source,
+      attr.category_focus AS focus,r.interactions::float8,r.views::float8,${study?.direction ?? "NULL::text"} AS direction`;
+    const population=`FROM visible hit JOIN mentions m ON m.workspace_id=$1 AND m.id=hit.root_id AND m.id=m.canonical_mention_id
       ${text ? "JOIN matching ON matching.id=hit.root_id" : ""}
       JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=${bind(map)} AND item.root_id=hit.root_id
       JOIN signal_mass_labeling_root_attributes attr ON attr.map_id=item.map_id AND attr.root_id=item.root_id AND attr.workspace_id=$1
@@ -68,9 +95,25 @@ export async function readMentions(database:Database,s:StudyScope,f:Search) {
         AND ${voice.where} AND ${study?.where ?? "true"}
         ${f.marca ? "AND target.choice='own_brand'" : ""}
         ${f.motive ? "AND motive.motive_key="+bind(f.motive) : ""}
-        ${f.direccion ? "AND ("+study!.direction+")="+bind(f.direccion) : ""}
-      ORDER BY ${rank} DESC NULLS LAST,m.published_at DESC,hit.root_id
-      LIMIT ${bind(f.limite+1)} OFFSET ${bind(offset)}`,params);
+        ${f.direccion ? "AND ("+study!.direction+")="+bind(f.direccion) : ""}`;
+    const detail=`left(m.text_clean,2000) AS text,m.url,m.source_author_label writer,${date}::date::text AS date`;
+    let query:string;
+    if (stratum) {
+      const group={red:"hit.platform",mes:`to_char(${date},'YYYY-MM')`,pais:"attr.country",
+        idioma:"r.lang",foco:"attr.category_focus",direccion:study?.direction}[stratum];
+      if (!group) unsupported("corte");
+      query=`WITH visible AS (${sql})${matches}, eligible AS MATERIALIZED (
+        SELECT hit.root_id,${select},${group} AS stratum ${population}
+      ), chosen AS (${sampleSelection(bind(s.study),bind(f.limite))})
+      SELECT e.root_id AS root,e.network,e.country,e.source,e.focus,e.interactions,e.views,e.direction,${detail}
+      FROM chosen c JOIN eligible e USING(root_id) JOIN mentions m ON m.workspace_id=$1 AND m.id=c.root_id
+      ORDER BY c.turn,c.tie,c.root_id`;
+    } else {
+      query=`WITH visible AS (${sql})${matches} SELECT hit.root_id AS root,${select},${detail} ${population}
+        ORDER BY ${rank} DESC NULLS LAST,m.published_at DESC,hit.root_id
+        LIMIT ${bind(f.limite+1)} OFFSET ${bind(offset)}`;
+    }
+    const result=await db.query<Hit>(query,params);
     hits = result.rows;
   });
   if (!hits) deny();

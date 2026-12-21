@@ -49,7 +49,7 @@ async function marketFence(db:PoolClient,study:Axes,question:number|undefined,bi
     AND ${local}))`};
 }
 
-export async function answerCut(db: PoolClient,s: StudyScope,bind: (v: unknown)=>string,withMotive: boolean) {
+export async function answerCut(db: PoolClient,s: StudyScope,bind: (v: unknown)=>string,withMotive: boolean, byBrand=false) {
   if (!s.study) deny();
   const study = (await db.query<Axes>(`SELECT st.methodology,st.subject,st.cut,st.lexicon_revision,
     st.workspace_id,st.configuration_id,st.state->'market_pages' pages,st.state->'market_local' local,
@@ -102,7 +102,11 @@ export async function answerCut(db: PoolClient,s: StudyScope,bind: (v: unknown)=
   // The worker normalizes named answers (e.g. competitor_brand_s02) with studyTarget.
   const named = methodology.named_targets ? studySubjects(subject).slice(1) : [];
   const choices = (role:string)=>bind([role,...named.map(({key})=>role+"_"+key)]);
-  const subjectOnly = `target.choice<>ALL(${choices("competitor_brand")}::text[])
+  if (byBrand && !methodology.named_targets) unsupported();
+  const targets=Object.fromEntries(named.flatMap(({key})=>
+    [["competitor_brand_"+key,key],["competitor_as_product_"+key,key]]));
+  const brand=byBrand ? `(${bind(JSON.stringify({own_brand:"s01",...targets}))}::jsonb->>target.choice)` : null;
+  const targetFilter=brand ? brand+" IS NOT NULL" : `target.choice<>ALL(${choices("competitor_brand")}::text[])
     AND (target.choice<>ALL(${choices("competitor_as_product")}::text[]) OR ${bind(subject.kind==="category" && !!rules.competitor_as_category)}::boolean)
     AND (target.choice<>'alternative' OR ${bind(subject.kind==="alternative")}::boolean)`;
   const where = `NOT segment.hashtag_only AND ${keptFilter} AND ${market.where}
@@ -113,11 +117,11 @@ export async function answerCut(db: PoolClient,s: StudyScope,bind: (v: unknown)=
     AND score.confidence>=coalesce((${bind(JSON.stringify(rules.direction_min_probability_by ?? {}))}::jsonb->>score.raw_direction)::real,${bind(rules.direction_min_probability ?? 0)}::real)
     AND (${bind(cut.start_at)}::timestamptz IS NULL OR r.published_at>=${bind(cut.start_at)}::timestamptz)
     AND (${bind(cut.end_at)}::timestamptz IS NULL OR r.published_at<${bind(cut.end_at)}::timestamptz)
-    AND ${subjectOnly}`;
+    AND ${targetFilter}`;
   const direction = `CASE WHEN score.raw_direction='mixed' THEN 'tension'
     WHEN score.raw_direction='trigger' ${subject.kind==="alternative" ? "OR (target.choice='category' AND usage.choice='literal')" : ""}
     THEN 'up' ELSE 'down' END`;
-  return { joins,where,direction,probability: withMotive ? "membership.probability" : "score.confidence" };
+  return { joins,where,direction,brand,probability: withMotive ? "membership.probability" : "score.confidence" };
 }
 
 export async function readStudy(database: Database,s: StudyScope,monthly=false) {
@@ -130,9 +134,9 @@ export async function readStudy(database: Database,s: StudyScope,monthly=false) 
       FROM signal_mass_labeling_items i LEFT JOIN signal_studio_roots r USING(workspace_id,root_id)
       WHERE i.workspace_id=$1 AND i.map_id=$2`,[s.workspace,map,ctx.timezone])).rows[0];
     if (!counts?.ok) deny();
-    const result = await db.query(`SELECT output FROM signal_studies WHERE workspace_id=$1 AND id=$2 AND base_map_id=$3`,
+    const result = await db.query(`SELECT subject,output FROM signal_studies WHERE workspace_id=$1 AND id=$2 AND base_map_id=$3`,
       [s.workspace,s.study,map]);
-    const output = projectStudyOutput(result.rows[0]?.output);
+    const output = projectStudyOutput(result.rows[0]?.output,result.rows[0]?.subject);
     const period={from:ctx.start ?? counts.first,to:ctx.end ?? counts.last};
     const series = new Map<string,(Counts & {month:string; mentions:number})[]>();
     if (monthly) {

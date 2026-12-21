@@ -14,7 +14,18 @@ import { exporters, posters, visualChecks } from "./render";
 import { scope, sources } from "./compose";
 import { advisory, review, blocking } from "./reviewer";
 
+// Client projection omits private queries and samples. Stop before replaying
+// or resolving a draft that points to them, leaving the last release intact.
+function requireClientReferences(d: StudyDocument, refs: Sources["refs"]) {
+  const ids = JSON.stringify(d).match(/q_[0-9a-f]{12}/g) ?? [];
+  if (ids.some(id => !Object.hasOwn(refs, id)))
+    throw new PublicationGates([d.edition.language === "es-MX"
+      ? "Vuelve a vincular la evidencia con datos visibles para el cliente."
+      : "Relink the evidence using data visible to the client."]);
+}
+
 export function freeze(d: StudyDocument, src: Sources, addPosters = posters) {
+  requireClientReferences(d, src.refs);
   const { page, stories } = resolveDocument(d, src.refs, {
     theme: src.theme,
     role: "client",
@@ -43,6 +54,7 @@ export async function publish(ctx: StudyDataContext, id: string) {
   if (!head || head.id !== id || last?.name !== "listo" || last.status !== "done") throw Error("revision_cambio");
   const d = studyDocumentSchema.parse(head.document);
   const src = await sources(ctx, d, "client");
+  requireClientReferences(d, src.refs);
   const assets = Object.fromEntries(
     Object.entries(src.refs).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : [])),
   );

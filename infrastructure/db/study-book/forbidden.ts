@@ -16,7 +16,8 @@ export const forbiddenKeys = [
   "competitor_mentions", "mentions_competitor_as_category", "competitor", "motive_key",
 ] as const;
 
-function invalid(): never { throw new Error("Invalid study output"); }
+class InvalidStudyOutput extends Error {}
+function invalid(): never { throw new InvalidStudyOutput("Invalid study output"); }
 function record(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) invalid();
   return value as Record<string, unknown>;
@@ -35,17 +36,64 @@ function breakdown(value: unknown) {
   });
 }
 
+function directionCell(value:unknown) {
+  const row=record(value);
+  const mentions=count(row.mentions),up=count(row.trigger),down=count(row.barrier),tension=count(row.tension);
+  if (mentions!==up+down+tension) invalid();
+  return {mentions,up,down,tension,saldo:up-down};
+}
+
+// The brief is frozen with this study. The brand's current competitors may
+// have changed order or membership since that date.
+function roster(value:unknown,brief:unknown) {
+  const subject=record(brief);
+  const names=[text(subject.own_brand),...list(subject.competitors).map(text)];
+  const rows=list(value);
+  if (rows.length!==names.length) invalid();
+  return rows.map((item,i)=>{
+    const row=record(item);
+    if (row.key!=="s"+String(i+1).padStart(2,"0") || row.name!==names[i] ||
+        row.kind!==(i===0?"own":"competitor")) invalid();
+    return {key:text(row.key),name:text(row.name)};
+  });
+}
+
+// Brands are an optional feature. Validate the whole matrix before exposing
+// any column, so a missing cell cannot shift a competitor onto another brand.
+function brandMatrix(study:Record<string,unknown>,brief:unknown,motives:Record<string,unknown>[]) {
+  try {
+    const subjects=roster(study.subjects,brief);
+    const rows=motives.map(m=>{
+      const cells=record(m.by_subject);
+      return Object.fromEntries(subjects.map(({key})=>[key,directionCell(cells[key])]));
+    });
+    return {subjects,rows};
+  } catch (error) {
+    if (error instanceof InvalidStudyOutput) return undefined;
+    throw error;
+  }
+}
+
 // Rebuild every level, including wording and breakdowns. New worker fields stay private.
-export function projectStudyOutput(output: unknown) {
+export function projectStudyOutput(output: unknown, brief?: unknown) {
   const study = record(output);
   if (study.contract_version !== "signal-study-output-v1") invalid();
+  const features=Array.isArray(study.features)?study.features:[];
+  const motives=list(study.motives).map(record);
+  const matrix=features.includes("subjects")?brandMatrix(study,brief,motives):undefined;
+  const topicDirection=features.includes("topic_direction")?list(study.topic_direction).map(item=>({
+    key:text(record(item).topic_key),...directionCell(item),
+  })):undefined;
+  if (topicDirection && new Set(topicDirection.map(t=>t.key)).size!==topicDirection.length) invalid();
   return {
+    ...(matrix?{subjects:matrix.subjects}:{}),...(topicDirection?{topicDirection}:{}),
     corpus_mentions: count(record(study.cut).corpus_mentions),
-    motives: list(study.motives).map(value => {
-      const m = record(value), w = record(m.wording), layer = record(m.layer_record);
+    motives: motives.map((m,i) => {
+      const w = record(m.wording), layer = record(m.layer_record);
       const ratio = m.share_of_directed;
       if (typeof ratio !== "number" || !(ratio >= 0 && ratio <= 1)) invalid();
       return {
+        ...(matrix?{bySubject:matrix.rows[i]!}:{}),
         key: text(m.motive_key),
         wording: { original_language: text(w.original_language), original: words(w.original), en: words(w.en), es: words(w.es) },
         layer: text(m.layer), permission: text(m.permission), mentions: count(m.mentions), share_of_directed: ratio,

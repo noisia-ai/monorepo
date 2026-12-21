@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
+import { compileSignalListeningConfigurationV1,compileSignalStudyAxesV1,
+  SIGNAL_STUDY_TB_TEMPLATE_V3_14,studySubjects } from "@noisia/query-engine";
 import { scoped } from "./data-scope";
 import { readMentions } from "./data-mentions";
 import { readCorpus } from "./data-corpus";
@@ -14,7 +16,7 @@ import { nextTopicRefresh,refreshQueuedTopicFacts,seedTopicRefresh } from "../si
 
 test("migrated study references and readers on a classified synthetic brand",{
   skip:process.env.NOISIA_MFP_PG_CI!=="true" || process.env.GITHUB_ACTIONS!=="true",timeout:180000,
-},async()=>{
+},async t=>{
   const url=new URL(process.env.DATABASE_URL ?? "postgresql://unset");
   assert.ok(["127.0.0.1","localhost"].includes(url.hostname));
   assert.equal(url.pathname,"/noisia_mfp_ci");
@@ -26,16 +28,49 @@ test("migrated study references and readers on a classified synthetic brand",{
     const f=await populate(client,0.002);
     const s={brand:f.brand,organization:f.organization,actor:f.actor,workspace:f.workspace,study:randomUUID(),team:true};
     const words={name:"Esperar",definition:"Tiempo de espera"};
-    const output={contract_version:"signal-study-output-v1",cut:{corpus_mentions:204,answered:30},receipt:{cost:100},
+    const subject={kind:"own_brand" as const,name:"Own",own_brand:"Own",category:"Synthetic",competitors:["East","West"],alternatives:[]};
+    const template=SIGNAL_STUDY_TB_TEMPLATE_V3_14;
+    const cut={promotion_max:0.5,start_at:"2026-09-01T06:00:00Z",end_at:"2026-12-01T06:00:00Z"};
+    const output={features:["subjects","topic_direction"],subjects:studySubjects(subject),
+      topic_direction:[{topic_key:"topic1",mentions:21,trigger:7,barrier:8,tension:6,verbs:{up:"Motiva",down:"Desmotiva"},sample:55}],
+      contract_version:"signal-study-output-v1",cut:{corpus_mentions:204,answered:30},receipt:{cost:100},
       motives:[{motive_key:"time",wording:{original:words,es:words,en:words,original_language:"es"},
-        layer:"personal",permission:"movable",mentions:12,share_of_directed:0.6,mentions_with_trigger_signal:7,
+        by_subject:{s01:{mentions:11,trigger:6,barrier:5,tension:0,share_of_directed:1,answered:900},
+          s02:{mentions:6,trigger:0,barrier:0,tension:6,share_of_directed:1},
+          s03:{mentions:6,trigger:0,barrier:6,tension:0,share_of_directed:1}},
+        layer:"personal",permission:"movable",mentions:11,share_of_directed:0.6,mentions_with_trigger_signal:6,
         mentions_with_barrier_signal:5,mentions_with_tension:0,layer_record:{proofs:[],notes:"privado"},
-        by_month:[{key:"2026-09",mentions:12}],by_channel:[{key:"Web",mentions:12}],
-        listening_topics:[{key:"topic1",mentions:12}],verbatims:[{quote:"Dato sintético",platform:"Web",
+        by_month:[{key:"2026-09",mentions:11}],by_channel:[{key:"Web",mentions:3}],
+        listening_topics:[{key:"topic1",mentions:1}],verbatims:[{quote:"Dato sintético",platform:"Web",
           published_at:"2026-09-15",url:"https://example.invalid/synthetic"}]}]};
     await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,
       name,methodology,subject,cut,status,step,cap_micro_usd,output,completed_at)
-      SELECT $1,w,mp,cfg,1,'Synthetic study','{}','{}','{}','completed','published',1,$2,now() FROM cuts WHERE slot=1`,[s.study,output]);
+      SELECT $1,w,mp,cfg,1,'Synthetic study',$3,$4,$5,'completed','published',1,$2,now() FROM cuts WHERE slot=1`,[s.study,output,template,subject,cut]);
+    // Mirror the worker's pinned question digests. Only roots 1..12 concern
+    // the client, 7 misses the lexicon and 30 carries an obsolete text hash.
+    const {configuration}=(await client.query("SELECT configuration FROM signal_listening_configurations WHERE workspace_id=$1",[s.workspace])).rows[0];
+    const {base}=compileSignalListeningConfigurationV1(configuration);
+    const axes=compileSignalStudyAxesV1(template,subject);
+    const questions={speaker:base.voice,promotion:base.promotion,target:axes.target,usage:axes.use,
+      direction:axes.direction,motive:{question_digest:"sha256:"+"e".repeat(64)}};
+    for (const [label,q] of Object.entries(questions)) {
+      await client.query(`WITH question AS (
+        INSERT INTO signal_listening_questions(workspace_id,question_digest,model,kind,wire,label)
+        VALUES($1,$2,'synthetic',$3,'{}',$4) RETURNING id
+      ) INSERT INTO signal_listening_answers(workspace_id,question_id,root_id,input_sha,probability,choice,probabilities,run_id)
+        SELECT w,id,root,decode(CASE WHEN n=30 AND $4='motive' THEN repeat('0',64) ELSE substr(asset,8) END,'hex'),
+          CASE WHEN $4='promotion' THEN 0 ELSE 1 END,
+          CASE $4 WHEN 'speaker' THEN 'individual' WHEN 'usage' THEN 'literal'
+            WHEN 'target' THEN CASE WHEN n<=12 OR n>=28 THEN 'own_brand' WHEN n<=19 THEN 'competitor_brand_s02'
+              WHEN n=20 THEN 'competitor_brand' ELSE 'competitor_as_product_s03' END
+            WHEN 'direction' THEN CASE WHEN n<=6 THEN 'trigger' WHEN n BETWEEN 13 AND 19 THEN 'mixed' ELSE 'barrier' END END,
+          '{"trigger":1,"barrier":1,"mixed":1}',listen
+        FROM labeled CROSS JOIN question WHERE w=$1 AND n<=30`,[s.workspace,q.question_digest,
+          label==="motive" || label==="promotion"?"noul":"choice",label]);
+    }
+    await client.query(`INSERT INTO signal_study_motives(study_id,motive_key,wording,layer,permission,question_id)
+      SELECT $1,'time','{}','personal','movable',id FROM signal_listening_questions
+      WHERE workspace_id=$2 AND label='motive'`,[s.study,s.workspace]);
     await client.query(`WITH voice AS (
       INSERT INTO signal_listening_questions(workspace_id,question_digest,model,kind,wire,label)
         SELECT w,'sha256:'||repeat('f',64),'synthetic','choice','{}','voice' FROM cuts WHERE slot=1 RETURNING id
@@ -75,6 +110,32 @@ test("migrated study references and readers on a classified synthetic brand",{
       SELECT workspace_id,map_id,'synthetic',count(*),'["MX","US"]',jsonb_build_object('provider',count(*)),
         jsonb_build_object('about',count(*)),true,clock_timestamp()
       FROM signal_mass_labeling_root_attributes WHERE workspace_id=$1 GROUP BY workspace_id,map_id`,[s.workspace]);
+    // Only observations matching the current provider record are eligible. Rating is not a review by itself.
+    await client.query(`UPDATE mentions m SET language='fr',provider_record_id='reviews-'||m.id,title='Plaza Norte',url='https://example.invalid/post',
+      sentiment_score=CASE n WHEN 1 THEN 0.8 WHEN 2 THEN -0.5 WHEN 3 THEN 0.2 END
+      FROM labeled l WHERE l.w=$1 AND m.id=l.root AND n<=3`,[s.workspace]);
+    await client.query(`INSERT INTO signal_provider_mention_observations
+      (workspace_id,data_source_id,import_batch_id,mention_id,provider_key,provider_record_key_hash,
+       provider_schema_version,provider_header_hash,observation_version,observation_hash,published_at,
+       platform,provider_source_type,public_domain,rating_value,engagement_total,views_count)
+      SELECT o.workspace_id,o.data_source_id,o.import_batch_id,o.mention_id,o.provider_key,
+        'sha256:'||encode(sha256(convert_to('reviews-'||o.mention_id,'UTF8')),'hex'),
+        o.provider_schema_version,o.provider_header_hash,1,o.observation_hash,o.published_at,
+        o.platform,CASE n WHEN 1 THEN 'Reviews' WHEN 2 THEN 'Marketplaces' ELSE 'News' END,
+        'shop.example.invalid',CASE n WHEN 1 THEN 5 ELSE 2 END,
+        CASE n WHEN 1 THEN 0 WHEN 2 THEN 4 ELSE 3 END,CASE n WHEN 2 THEN 7 END
+      FROM signal_provider_mention_observations o JOIN labeled l ON l.root=o.mention_id
+      WHERE o.workspace_id=$1 AND n<=3 AND o.observation_version=2`,[s.workspace]);
+    const reviewMethod=randomUUID(),reviewCorpus=randomUUID();
+    await client.query(`INSERT INTO methodologies(id,slug,name,version,status,manifest_yaml)
+      VALUES($1,$2,'Fixture','1.0.0','active','{}')`,[reviewMethod,"reviews-"+reviewMethod]);
+    await client.query(`INSERT INTO study_corpora(id,name,brand_id,methodology_id,methodology_version_at_creation,
+      business_question,decision_to_inform,status) VALUES($1,'Fixture',$2,$3,'1.0.0','Q','D','corpus_approved')`,
+      [reviewCorpus,s.brand,reviewMethod]);
+    // Two memberships for the first post must not double either metric.
+    await client.query(`INSERT INTO mention_query_sources(mention_id,study_corpus_id,import_batch_id)
+      SELECT root,$2,m.source_file_id FROM labeled l JOIN mentions m ON m.id=l.root
+      CROSS JOIN LATERAL generate_series(1,3-l.n) copies WHERE l.w=$1 AND l.n<=2`,[s.workspace,reviewCorpus]);
     await seedTopicRefresh(pool);
     const exclude=(await client.query("SELECT id FROM signal_workspaces WHERE id<>$1",[s.workspace])).rows
       .map(r=>({workspace_id:r.id,step:"queue" as const,cooling:true}));
@@ -88,9 +149,208 @@ test("migrated study references and readers on a classified synthetic brand",{
       (SELECT count(*) FROM signal_studies) studies,(SELECT count(*) FROM signal_listening_answers) answers,
       (SELECT count(*) FROM signal_listening_questions) questions,(SELECT count(*) FROM signal_listening_runs) runs,
       (SELECT count(*) FROM study_refs) refs,(SELECT count(*) FROM mentions) mentions`)).rows[0];
+    async function variant(saved:typeof output) {
+      const id=randomUUID();
+      await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,
+        name,methodology,subject,cut,status,step,cap_micro_usd,output,completed_at)
+        SELECT $2,workspace_id,base_map_id,configuration_id,lexicon_revision,name,methodology,subject,cut,status,step,
+          cap_micro_usd,$3,completed_at FROM signal_studies WHERE id=$1`,[s.study,id,saved]);
+      await client.query(`INSERT INTO signal_study_motives(study_id,motive_key,wording,layer,permission,question_id)
+        SELECT $2,motive_key,wording,layer,permission,question_id FROM signal_study_motives WHERE study_id=$1`,[s.study,id]);
+      return id;
+    }
+    const changed=structuredClone(output);
+    changed.subjects[1]!.name="Different";
+    const otherRoster=await variant(changed);
+    const divergent=structuredClone(output);
+    divergent.motives[0]!.listening_topics[0]!.mentions=9;
+    const staleTopics=await variant(divergent);
+    const matching=structuredClone(output);
+    Object.assign(matching.topic_direction[0]!,{mentions:1,trigger:1,barrier:0,tension:0});
+    const matchingTopics=await variant(matching);
     const baseline=await before();
+    // Exercise the same schema, scope, projections and versioned packet as a tool call.
+    const studio=new URL("../../../apps/studio/src/lib/",import.meta.url);
+    const {evaluate,runStudyDataTool}=await import(new URL("study-data/run.ts",studio).href);
+    const {references}=await import(new URL("study-data/refresh.ts",studio).href);
+    const {resolvePointer}=await import(new URL("study-spec/ref.ts",studio).href);
+    const actor={id:s.actor,userType:"noisia_internal",primaryRole:"analyst",status:"active",organizationId:null};
+    const ctx={actor,database:pool,scope:{actorId:s.actor,workspaceId:s.workspace,brandId:s.brand,
+      organizationId:s.organization,studyId:s.study},locale:"es-MX"};
+    const enabled=process.env.NOISIA_STUDY_AGENT_ENABLED;
+    process.env.NOISIA_STUDY_AGENT_ENABLED="true";
+    t.after(()=>{if(enabled===undefined) delete process.env.NOISIA_STUDY_AGENT_ENABLED; else process.env.NOISIA_STUDY_AGENT_ENABLED=enabled;});
+    const read=async(name:string,input:unknown)=>{
+      const result=await evaluate(name,input,ctx);
+      const {packet,entries}=result;
+      assert.match(packet.ref,/^q_[a-f0-9]{12}$/);
+      assert.equal(packet.base.period.from,"2026-09-01");
+      assert.equal(entries.length,1);
+      for(const key of forbiddenKeys) assert.ok(!JSON.stringify(packet).includes('"'+key+'":'),key);
+      assert.doesNotMatch(JSON.stringify(packet),/topic1|[a-f0-9]{8}-[a-f0-9]{4}-|"_?time"/);
+      if(name!=="menciones.muestra") for(const role of ["client","team"])
+        assert.deepEqual(references(entries,role)[packet.ref],packet);
+      return result;
+    };
+    const estudio="actual";
+    await t.test("a different competitor list keeps totals, reconstructed months and non-brand readers usable",async()=>{
+      const context={...ctx,scope:{...ctx.scope,studyId:otherRoster}};
+      const call=async(name:string,params:object={estudio})=>(await evaluate(name,params,context)).packet;
+      assert.equal((await call("estudio.motivos")).rows[0].mentions,11);
+      const monthly=await call("estudio.motivo_por_mes");
+      assert.deepEqual(monthly.rows.map((r:{mentions:number})=>r.mentions),[11,0,0]);
+      assert.equal((await call("estudio.motivo_por_red")).rows[0].mentions,3);
+      assert.equal((await call("topicos.direccion",{})).rows[0].mentions,21);
+      const cross=await call("estudio.cruce",{estudio,dimensiones:["mes","motivo"],medida:"mentions"});
+      assert.equal(cross.rows[0].mentions,11);
+      await assert.rejects(runStudyDataTool("estudio.motivo_por_marca",{estudio,marcas:["cliente","s02"]},context),
+        {code:"filtro_no_disponible"});
+    });
+    await t.test("estudio.motivo_por_marca reads named competitors separately from the client",async()=>{
+      const {packet:p}=await read("estudio.motivo_por_marca",{estudio,marcas:["cliente","East","s03"]});
+      assert.equal(p.rows.length,3);
+      assert.equal(resolvePointer(p.ref+".saldo[motivo=m01,marca=cliente]",p),1);
+      assert.equal(resolvePointer(p.ref+".tension[motivo=m01,marca=s02]",p),6);
+      assert.equal(resolvePointer(p.ref+".down[motivo=m01,marca=s03]",p),6);
+      await assert.rejects(evaluate("estudio.motivo_por_marca",{estudio,marcas:["unknown"]},ctx),/filtro_no_disponible/);
+    });
+    await t.test("topicos.direccion uses the complete topic tally and the directory key",async()=>{
+      const {packet:p}=await read("topicos.direccion",{});
+      const key=p.rows[0].topico.k;
+      assert.match(key,/^t[0-9]+$/);
+      assert.equal(resolvePointer(p.ref+".saldo[topico="+key+"]",p),-1);
+      assert.equal(p.rows[0].tension,6);
+      assert.deepEqual((await read("topicos.direccion",{topico:key})).packet.rows,p.rows);
+      await assert.rejects(evaluate("topicos.direccion",{topico:"t9999"},ctx),/filtro_no_disponible/);
+    });
+    await t.test("estudio.cruce groups eligible roots only with pinned membership and direction",async()=>{
+      const cross=(a:string,b:string,medida="mentions")=>read("estudio.cruce",{estudio,dimensiones:[a,b],medida});
+      const {packet:p}=await cross("motivo","red");
+      assert.equal(p.rows.length,4);
+      assert.equal(resolvePointer(p.ref+".mentions[motivo=m01,red=web]",p),null);
+      const month=(await cross("mes","motivo","saldo")).packet;
+      assert.equal(resolvePointer(month.ref+".saldo[motivo=m01,mes=2026-09]",month),1);
+      const matrix=(await cross("motivo","marca","tension")).packet;
+      assert.equal(resolvePointer(matrix.ref+".tension[motivo=m01,marca=s02]",matrix),6);
+      assert.equal(matrix.rows.length,3);
+      const network=(await cross("red","motivo","saldo")).packet;
+      assert.equal(network.rows.find((r:{red:{k:string}})=>r.red.k==="web").saldo,null);
+      const topics=(await cross("topico","motivo","up")).packet;
+      assert.ok(topics.rows.length>0);
+      for(const row of topics.rows) assert.match(row.topico.k,/^t[0-9]+$/);
+      const directed=(await cross("direccion","marca")).packet;
+      assert.equal(resolvePointer(directed.ref+".mentions[direccion=tension,marca=s02]",directed),6);
+    });
+    await t.test("every cross measure hides a small cell before the packet is saved",async()=>{
+      for(const medida of ["up","down","tension","mentions","saldo"]) {
+        const {packet}=await read("estudio.cruce",{estudio,dimensiones:["motivo","red"],medida});
+        assert.ok(packet.rows.every((r:Record<string,unknown>)=>r[medida]===null),medida);
+      }
+    });
+    await t.test("the country axis uses the same map country as mention search when the roots cache differs",async()=>{
+      await client.query(`UPDATE signal_studio_roots SET attribute_country='CA'
+        WHERE workspace_id=$1 AND root_id IN (SELECT root FROM labeled WHERE w=$1 AND n=1)`,[s.workspace]);
+      const hits=await readMentions(pool,s,{periodo:{from:"2026-09-01",to:"2026-11-30"},motive:"time",limite:50,orden:"fecha"});
+      const countries=[...new Set(hits.items.map(hit=>hit.country))].sort();
+      assert.deepEqual(countries,["MX","US"]);
+      const {packet}=await read("estudio.cruce",{estudio,dimensiones:["motivo","pais"],medida:"mentions"});
+      assert.deepEqual(packet.rows.map((r:{pais:{l:string}})=>r.pais.l).sort(),countries);
+    });
+    await t.test("a topic cross rejects changed per-topic counts without summing overlapping memberships",async()=>{
+      for(const dimensiones of [["motivo","topico"],["topico","motivo"]]) {
+        const input={estudio,dimensiones,medida:"mentions"};
+        assert.ok((await read("estudio.cruce",input)).packet.rows.length>1);
+        await assert.rejects(evaluate("estudio.cruce",input,{...ctx,scope:{...ctx.scope,studyId:staleTopics}}),/filtro_no_disponible/);
+      }
+      // The fixture's saved topic direction is deliberately higher than its current memberships.
+      for(const dimensiones of [["topico","pais"],["mes","topico"]]) {
+        const input={estudio,dimensiones,medida:"up"};
+        const current=await evaluate("estudio.cruce",input,{...ctx,scope:{...ctx.scope,studyId:matchingTopics}});
+        assert.ok(current.packet.rows.length>1);
+        await assert.rejects(evaluate("estudio.cruce",input,ctx),/filtro_no_disponible/);
+      }
+    });
+    await t.test("menciones.muestra balances eligible strata deterministically and stays with the team",async()=>{
+      const request={estrato:"red",n:8};
+      const {packet,entries}=await read("menciones.muestra",request);
+      assert.equal(packet.items.length,8);
+      const counts=new Map<string,number>();
+      for(const item of packet.items) counts.set(item.network,(counts.get(item.network) ?? 0)+1);
+      assert.deepEqual([...counts.values()],[2,2,2,2]);
+      assert.deepEqual((await read("menciones.muestra",request)).packet,packet);
+      assert.deepEqual(references(entries,"client"),{});
+      const directed=(await read("menciones.muestra",{estrato:"direccion",n:2})).packet;
+      assert.deepEqual(directed.items.map((m:{tags:{direction:string}})=>m.tags.direction).sort(),["down","up"]);
+      for(const estrato of ["pais","idioma","foco"]) {
+        const sample=(await read("menciones.muestra",{estrato,n:60})).packet;
+        assert.equal(sample.items.length,60);
+        assert.equal(new Set(sample.items.map((m:{id:string})=>m.id)).size,60);
+      }
+      await assert.rejects(evaluate("menciones.muestra",request,{...ctx,actor:{...actor,userType:"client"}}),/acceso_denegado/);
+      const filtered=(await read("menciones.muestra",{estrato:"mes",n:60,pais:"MX",red:"News"})).packet;
+      assert.ok(filtered.items.length>0 && filtered.items.length<=60);
+      for (const item of filtered.items) assert.ok(item.network==="News" && item.country==="MX");
+    });
+    const periodo={from:"2026-09-01",to:"2026-09-03"};
+    const readSignal=async(name:string,p:Record<string,unknown>)=>{
+      const {packet,entries}=await evaluate(name,{periodo,...p},ctx);
+      assert.match(packet.ref,/^q_[a-f0-9]{12}$/);
+      assert.deepEqual(packet.base.period,p.periodo ?? periodo);
+      assert.doesNotMatch(JSON.stringify(packet),/[a-f0-9]{8}-[a-f0-9]{4}-|provider_record|example.invalid\/post/);
+      for (const key of forbiddenKeys) assert.ok(!JSON.stringify(packet).includes('"'+key+'":'),key);
+      assert.deepEqual(references(entries,"team")[packet.ref],packet);
+      if(p.agrupar_por==="consulta") assert.ok(!references(entries,"client")[packet.ref]);
+      else assert.deepEqual(references(entries,"client")[packet.ref],packet);
+      return packet;
+    };
+    await t.test("resenas.buscar limits visible reviews and averages the entire filtered month",async()=>{
+      const reviews=(p:Record<string,unknown>)=>readSignal("resenas.buscar",p);
+      const p={app_o_lugar:"plaza norte",tienda:"SHOP.EXAMPLE.INVALID",texto:"SyNtHeTiC"};
+      const list=await reviews({...p,estrellas:5});
+      assert.equal(list.base.label,"resenas");
+      assert.equal(list.rows.length,1);
+      assert.match(list.rows[0].texto.l,/synthetic content/);
+      assert.equal(list.rows[0].fecha.l,"2026-09-01");
+      assert.equal(list.rows[0].estrellas,5);
+      const first=await reviews({...p,limite:1});
+      assert.ok(first.cursor);
+      const second=await reviews({...p,limite:1,cursor:first.cursor});
+      assert.equal(first.rows[0].estrellas,2);
+      assert.deepEqual(second.rows,list.rows);
+      assert.equal(second.cursor,undefined);
+      await assert.rejects(reviews({...p,limite:1,cursor:first.cursor,estrellas:2}),/filtro_no_disponible/);
+      await assert.rejects(reviews({...p,vista:"mes",limite:1}),/filtro_no_disponible/);
+      const monthly=await reviews({...p,vista:"mes"});
+      assert.deepEqual(monthly.rows,[{mes:{k:"2026-09",l:"2026-09"},mentions:2,estrellas:3.5}]);
+      for (const filter of [{texto:"%"},{app_o_lugar:"Sur"},{tienda:"otro"},{estrellas:4},{pais:"US"},{voz:"media"}])
+        assert.deepEqual((await reviews({...p,...filter})).rows,[]);
+    });
+    await t.test("engagement.resumen sums canonical metrics once and preserves unknown views",async()=>{
+      const summary=(agrupar_por:string)=>readSignal("engagement.resumen",{agrupar_por,idioma:"fr"});
+      const month=await summary("mes");
+      assert.deepEqual(month.rows,[{mes:{k:"2026-09",l:"2026-09"},interacciones:7,vistas:7}]);
+      assert.deepEqual(month.engagement_networks,["Forum","News","Other"]);
+      const news=(await summary("red")).rows.find((r:{red:{l:string}})=>r.red.l==="News");
+      assert.equal(news.interacciones,0);
+      assert.equal(news.vistas,null);
+      assert.deepEqual((await summary("consulta")).rows,[
+        {consulta:{k:"c01",l:"Consulta 1"},interacciones:4,vistas:7},
+        {consulta:{k:"c02",l:"Sin consulta"},interacciones:3,vistas:null}
+      ]);
+    });
+    await t.test("sentimiento.resumen only counts imported polarity, including neutral boundaries",async()=>{
+      const summary=(agrupar_por:string)=>readSignal("sentimiento.resumen",{agrupar_por});
+      assert.deepEqual((await summary("mes")).rows,
+        [{mes:{k:"2026-09",l:"2026-09"},positivas:1,neutras:1,negativas:1}]);
+      assert.equal((await summary("red")).rows.length,3);
+      assert.deepEqual((await summary("consulta")).rows,[
+        {consulta:{k:"c01",l:"Consulta 1"},positivas:1,neutras:0,negativas:1},
+        {consulta:{k:"c02",l:"Sin consulta"},positivas:0,neutras:1,negativas:0}
+      ]);
+      assert.deepEqual((await readSignal("sentimiento.resumen",{agrupar_por:"mes",periodo:{from:"2026-09-04",to:"2026-09-06"}})).rows,[]);
+    });
     const result=await readStudy(pool,s);
-    assert.equal(result.motives[0]?.mentions,12);
+    assert.equal(result.motives[0]?.mentions,11);
     for (const key of forbiddenKeys) assert.ok(!JSON.stringify(result).includes('"'+key+'":'));
     const filters={periodo:{from:"2026-09-01",to:"2026-11-30"},pais:"MX",foco:"trata" as const};
     assert.ok((await readCorpus(pool,s,{...filters,voz:"individual"},"nada"))[0]!.mentions>0);
@@ -141,6 +401,134 @@ test("migrated study references and readers on a classified synthetic brand",{
     await assert.rejects(getRefs(pool,{...s,study:undefined},[entry.ref_id]));
     await assert.rejects(putRef(pool,s,{...entry,ref_id:"q_000000000002",snapshot:{body:"x".repeat(262144)}}));
     assert.equal(Number((await before()).refs),Number(baseline.refs)+1);
+    await t.test("saved directions resolve for each audience, samples and small cells stay private",async()=>{
+      const {resolveDocument}=await import(new URL("study-data/resolve.ts",studio).href);
+      const {syntheticDocument,syntheticResolvedPage}=await import(new URL("study-spec/fixtures.ts",studio).href);
+      const brands=await runStudyDataTool("estudio__motivo_por_marca",{estudio,marcas:["s02"]},ctx);
+      const sample=await runStudyDataTool("menciones__muestra",{estrato:"red",n:8},ctx);
+      const cross=await runStudyDataTool("estudio__cruce",{estudio,dimensiones:["red","motivo"],medida:"mentions"},ctx);
+      const saved=await getRefs(pool,s,[brands.ref,sample.ref,cross.ref]);
+      assert.deepEqual(saved.find(r=>r.ref_id===sample.ref)?.snapshot,JSON.parse(JSON.stringify(sample)));
+      await assert.rejects(getRefs(pool,{...s,team:false},[sample.ref]),/acceso_denegado/);
+      const doc=structuredClone(syntheticDocument);
+      doc.page.slides=[doc.page.slides[1]];
+      doc.findings.claims=[];doc.plan.chapters=[];delete doc.stories;delete doc.story_list;
+      for(const role of ["team","client"]) {
+        const refs=references(saved,role);
+        assert.ok(!Object.hasOwn(refs,sample.ref));
+        const render=(total:string)=>{
+          doc.page.slides[0].blocks[0].data={total};
+          return resolveDocument(doc,refs,{role,locale:"es-MX",theme:syntheticResolvedPage.theme});
+        };
+        const visible=render(brands.ref+".tension[motivo=m01,marca=s02]");
+        assert.match(JSON.stringify(visible.page),/"value":6/);
+        assert.doesNotMatch(JSON.stringify(visible.page),/m_[0-9a-f]{12}|root_id|answered|sample|kappa|funnel|analyzed/);
+        assert.throws(()=>render(sample.ref+".mentions"),/ref_resuelve/);
+        assert.throws(()=>render(cross.ref+".mentions[motivo=m01,red=web]"),/celda_menor_5/);
+      }
+    });
+    await t.test("citas.captura accepts only the verified quote in this study and rechecks it before storing",async t=>{
+      const id="c_000000000099";
+      await assert.rejects(runStudyDataTool("citas.captura",{cita:id},ctx),{code:"acceso_denegado"});
+      const {root}= (await client.query("SELECT root FROM labeled WHERE w=$1 AND n=1",[s.workspace])).rows[0];
+      const quote={id,text:"synthetic content",verified:true,url:"https://example.invalid/post",network:"News",
+        motive:"m01",direction:"up",date:"2026-09-01",why:"Original"};
+      const internal={[id]:{root,writer:"Private",position:0}};
+      const binding={snapshot:quote,internal,base:{}};
+      await putRef(pool,s,{...entry,...binding,digest:digest(binding),kind:"cita",ref_id:id,tool:"citas.candidatas"});
+      const unverified="c_000000000098";
+      const draft={snapshot:{...quote,id:unverified,verified:false},internal:{[unverified]:internal[id]},base:{}};
+      await putRef(pool,s,{...entry,...draft,digest:digest(draft),kind:"cita",ref_id:unverified,tool:"citas.candidatas"});
+      await assert.rejects(runStudyDataTool("citas.captura",{cita:unverified},ctx),{code:"acceso_denegado"});
+      const {captureQuote}=await import(new URL("data-capture.ts",import.meta.url).href);
+      const paint=async(value:unknown)=>{
+        assert.deepEqual(value,{text:quote.text,network:"News",date:quote.date});
+        return Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=","base64");
+      };
+      const key=await captureQuote(pool,s,id,paint);
+      assert.match(key,/^a_[a-f0-9]{12}$/);
+      await t.test("a second request for the same card reuses the asset without painting again",async()=>{
+        assert.equal(await captureQuote(pool,s,id,async()=>assert.fail("duplicate paint")),key);
+      });
+      await t.test("concurrent captures with different bytes save one asset per design",async()=>{
+        let renders=0;
+        const render=async(value:unknown)=>Buffer.concat([await paint(value),Buffer.from([++renders])]);
+        // Separate pools represent workers that cannot share in-memory render state.
+        const otherWorker={connect:()=>pool.connect()};
+        const keys=await Promise.all([captureQuote(pool,s,id,render,"es-MX"),captureQuote(otherWorker,s,id,render,"es-MX")]);
+        assert.equal(keys[0],keys[1]);
+        assert.notEqual(keys[0],key);
+        const count=await client.query("SELECT count(*)::int n FROM study_style_assets WHERE study_id=$1 AND metadata->>'capture'=$2",[s.study,id]);
+        assert.equal(count.rows[0].n,2);
+      });
+      await t.test("overlapping requests in one worker share the pending render",async()=>{
+        let renders=0;
+        const render=async(value:unknown)=>{
+          renders++;
+          await new Promise(resolve=>setTimeout(resolve,100));
+          return paint(value);
+        };
+        const keys=await Promise.all([captureQuote(pool,s,id,render,"other"),captureQuote(pool,s,id,render,"other")]);
+        assert.equal(keys[0],keys[1]);
+        assert.equal(renders,1);
+      });
+      const stored=await client.query("SELECT mime,file,metadata FROM study_style_assets WHERE study_id=$1 AND key=$2",[s.study,key]);
+      assert.equal(stored.rowCount,1);
+      assert.equal(stored.rows[0].mime,"image/png");
+      assert.doesNotMatch(JSON.stringify(stored.rows[0].metadata),/Private|example.invalid|synthetic content/);
+      for(const change of [{workspace:f.workspaces[1]},{brand:randomUUID()},{team:false},{study:undefined},{actor:randomUUID()}])
+        await assert.rejects(captureQuote(pool,{...s,...change},id,paint),/acceso_denegado/);
+      await assert.rejects(captureQuote(pool,s,id,async(value:unknown)=>{
+        await client.query("UPDATE signal_studio_roots SET evidence=false WHERE workspace_id=$1 AND root_id=$2",[s.workspace,root]);
+        return paint(value);
+      },"fresh-layout"),/acceso_denegado/);
+      await assert.rejects(captureQuote(pool,s,id,paint),/acceso_denegado/);
+    });
+    const {readSignals,readReviews}=await import(new URL("data-signals.ts",import.meta.url).href);
+    await t.test("direct review reads reject fractional ratings before the SQL integer cast",async()=>{
+      await assert.rejects(readReviews(pool,s,{periodo,estrellas:1.5}),/filtro_no_disponible/);
+    });
+    // One distinct calendar month per eligible root, including the overflow sentinel.
+    await client.query(`UPDATE signal_studio_roots r SET platform='Reviews',conversation_segment='conversation',
+      interactions=1,sentiment_score=0,
+      published_at=timestamptz '2000-01-15 12:00 UTC'+(l.n-1)*interval '1 month'
+      FROM labeled l WHERE l.w=$1 AND r.workspace_id=l.w AND r.root_id=l.root`,[s.workspace]);
+    for(const metric of ["engagement","sentiment","reviews"]) {
+      await t.test(metric+" permits 200 complete rows and rejects 201 in the database reader",async()=>{
+        const months=async(to:string)=>{
+          const f={periodo:{from:"2000-02-01",to}};
+          return metric==="reviews" ? (await readReviews(pool,s,{...f,vista:"mes"})).months :
+            readSignals(pool,s,f,"mes",metric);
+        };
+        assert.equal((await months("2016-09-30")).length,200);
+        await assert.rejects(months("2016-10-31"),/demasiadas_filas/);
+      });
+    }
+    await t.test("readSample bounds the final sort and retains rare strata across 100,000 mentions",async()=>{
+      const {sampleSelection}=await import(new URL("data-mentions.ts",import.meta.url).href);
+      await client.query(`CREATE TEMP TABLE ranking_input AS SELECT gen_random_uuid() root_id,
+        CASE WHEN n=100000 THEN 'rare' ELSE 'red-'||(n%59) END stratum,
+        repeat('synthetic ',100) body FROM generate_series(1,100000) n`);
+      await client.query("ANALYZE ranking_input");
+      const query=`WITH eligible AS (SELECT root_id,stratum FROM ranking_input),
+        chosen AS (${sampleSelection("$1","$2")})
+        SELECT hit.* FROM chosen JOIN ranking_input hit USING(root_id) ORDER BY chosen.turn,chosen.tie,root_id`;
+      const params=[s.study,60];
+      const plan=await client.query("EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF) "+query,params);
+      const report=plan.rows[0]["QUERY PLAN"][0];
+      t.diagnostic("readSample bounded ranking, 100000 rows, "+report["Execution Time"]+" ms");
+      const sample=await client.query(query,params);
+      assert.equal(sample.rowCount,60);
+      assert.equal(new Set(sample.rows.map(row=>row.stratum)).size,60);
+      assert.ok(sample.rows.some(row=>row.stratum==="rare"));
+      const original=`SELECT * FROM ranking_input ORDER BY
+        row_number() OVER (PARTITION BY stratum ORDER BY md5(root_id::text || $1::text),root_id),
+        md5(stratum || $1::text),root_id LIMIT $2`;
+      const baseline=await client.query("EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF) "+original,params);
+      t.diagnostic("readSample original ranking, 100000 rows, "+baseline.rows[0]["QUERY PLAN"][0]["Execution Time"]+" ms");
+      const expected=await client.query(original,params);
+      assert.deepEqual(sample.rows.map(r=>r.root_id),expected.rows.map(r=>r.root_id));
+    });
     assert.deepEqual(accepted,[],"the migrated schema must reject mutations and a foreign study");
   } finally {client.release();await pool.end();}
 });

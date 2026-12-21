@@ -299,7 +299,8 @@ export function limits() {
   return { cap, turn: managedSettings("estudio").cents * 10000 };
 }
 export async function validateStage(ctx: StudyDataContext, doc: StudyDocument, final: boolean) {
-  const checked = inspect(doc, await sources(ctx, doc), true);
+  // The stage is validated on the edition the client will read, as publication does.
+  const checked = inspect(doc, await sources(ctx, doc, "client"), true);
   const { page, stories } = checked;
 
   const findings = checked.findings.filter(

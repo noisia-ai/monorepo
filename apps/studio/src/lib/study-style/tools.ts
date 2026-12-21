@@ -12,6 +12,7 @@ import {
 } from "@noisia/db/study-book/style-assets";
 import { billing } from "@noisia/db/study-book/style-usage";
 import { styleToolInputs, type Handler, type Scope } from "../study-spec/tools";
+import { countrySchema } from "../study-spec/base";
 import { assetIdSchema } from "../study-spec/ref";
 import { changes, prepareRevision, readStyle, snapshot } from "./layers";
 import { proposalTools } from "./harvest";
@@ -35,6 +36,9 @@ export async function uploadStudyPhoto(pool: Store, scope: Scope, file: Buffer, 
   return styleTransaction(pool, scope, (db) =>
     saveAsset(db, scope, { kind: "upload", file, mime, metadata: { remoteFile } }),
   );
+}
+function validation(codigo: string, arreglo: string) {
+  return { estado: "validacion", codigo, arreglo };
 }
 export function createStyleTools(
   store: () => Promise<Store>,
@@ -86,8 +90,15 @@ export function createStyleTools(
     }),
     "fondo.generar": handler(async (data, s, pool, rows) => {
       const { lamina } = styleToolInputs["fondo.generar"].parse(data);
-      const svg = background(readStyle(rows), Number(lamina.slice(1)));
-      if (!svg) return null;
+      const slide = Number(lamina.slice(1));
+      const svg = background(readStyle(rows), slide);
+      if (!svg)
+        return slide < 2
+          ? validation(
+              "portada_sin_fondo",
+              "Usa imagen.generar con la key de portada o deja la portada sin foto.",
+            )
+          : validation("fondos_desactivados", "Omite el fondo de esta lámina. El tema no usa fondos.");
       return styleTransaction(pool, s, (db) =>
         saveAsset(db, s, { kind: "background", mime: "image/svg+xml", file: Buffer.from(svg), metadata: { lamina } }),
       );
@@ -110,26 +121,44 @@ export function createStyleTools(
     }),
     "imagen.generar": handler(async (data, s, pool, rows) => {
       const { generate, imagePlan } = await import("./images");
-      const { escena, plan: explicit } = styleToolInputs["imagen.generar"]
-        .extend({ plan: imagePlan.optional() })
-        .parse(data);
+      const input = styleToolInputs["imagen.generar"];
+      // Only the server can resume a previously reserved request with its frozen plan.
+      const { escena, plan: frozen } = resume
+        ? input.extend({ plan: imagePlan }).parse(data)
+        : { ...input.parse(data), plan: undefined };
       const style = readStyle(rows);
       if (style.theme.image.no_photos || !style.theme.image.count) return { warning: "disabled" };
+      let plan = frozen;
+      if (!plan) {
+        const row = await styleTransaction(pool, s, (db) => plannedScenes(db, s));
+        if (Array.isArray(row?.scenes) && row.scenes.some((entry) => typeof entry === "string"))
+          return validation(
+            "plan_de_imagenes_antiguo",
+            "El plan usa frases. En plan.proponer envía fichas completas en image_style.scenes con una key única por escena. Si el plan ya está cerrado, inicia una nueva edición.",
+          );
+        const markets = z.array(countrySchema).safeParse(row?.markets);
+        const parsed = imagePlan.safeParse({
+          title: row?.title,
+          dek: row?.dek,
+          industry: row?.industry?.trim() || "Sin sector",
+          market: markets.success ? markets.data.join(", ") || "Global" : undefined,
+          scenes: row?.scenes,
+        });
+        if (!parsed.success)
+          return validation(
+            "plan_de_imagenes_invalido",
+            "Revisa el estudio y la edición. Propón al menos una ficha completa en plan.proponer, en image_style.scenes.",
+          );
+        plan = parsed.data;
+      }
+      if (!plan.scenes.some((scene) => scene.key === escena))
+        return validation(
+          "escena_desconocida",
+          "Usa una key del plan en escena. Opciones disponibles " +
+            plan.scenes.map((scene) => scene.key).join(", "),
+        );
       const existing = await styleTransaction(pool, s, (db) => savedPhoto(db, s, escena));
       if (existing) return existing;
-      const entries: string[] = explicit ? [] : await styleTransaction(pool, s, (db) => plannedScenes(db, s));
-      const plan =
-        explicit ??
-        entries
-          .flatMap((item) => {
-            try {
-              return [imagePlan.parse(JSON.parse(item))];
-            } catch {
-              return [];
-            }
-          })
-          .find((p) => p.scenes.some((scene) => scene.key === escena));
-      if (!plan) return { warning: "scene_plan_required", schema: "image_style.scenes" };
       const past = await styleTransaction(pool, s, (db) => recentScenes(db, s, plan.industry, plan.market));
       const result = await generate(
         { env: process.env, fetch, billing: billing(pool, s, resume?.id) },

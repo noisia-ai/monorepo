@@ -267,7 +267,7 @@
     },
     {
       "name": "corpus__total",
-      "description": "Cuenta conversación recolectada y compara el periodo anterior. No agrupa por marca. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Cuenta conversación recolectada y compara el periodo anterior. No agrupa por marca.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -344,7 +344,7 @@
     },
     {
       "name": "corpus__fuentes",
-      "description": "Cuenta menciones por red. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Cuenta menciones por red.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -406,7 +406,7 @@
     },
     {
       "name": "topicos__mapa",
-      "description": "Ordena hasta cuarenta tópicos con serie, redes y cuota. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Ordena hasta cuarenta tópicos con serie, redes y cuota.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -483,8 +483,75 @@
       "type": "custom"
     },
     {
+      "name": "topicos__direccion",
+      "description": "Dirección del estudio por tópico, incluso sin motivo. topico opcional usa t01… de topicos.mapa. Columnas topico, mentions, up, down, tension y saldo (up menos down). Puntero q_<hex>.saldo[topico=t01].",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "periodo": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date"
+              },
+              "to": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "pais": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "foco": {
+            "type": "string",
+            "enum": [
+              "trata",
+              "de_paso",
+              "todo"
+            ]
+          },
+          "red": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "voz": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "idioma": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "marca": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "topico": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "maxLength": 80
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "type": "custom"
+    },
+    {
       "name": "estudio__motivos",
-      "description": "Lee motivos, permisos y direcciones del estudio. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Lee motivos, permisos y direcciones del estudio. Usa estudio «actual».",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -562,7 +629,7 @@
     },
     {
       "name": "estudio__motivo_por_mes",
-      "description": "Desglosa un motivo o todos por mes y dirección. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Desglosa un motivo o todos por mes y dirección. Usa estudio «actual».",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -637,7 +704,7 @@
     },
     {
       "name": "estudio__motivo_por_red",
-      "description": "Desglosa los motivos por red. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Desglosa los motivos por red. Usa estudio «actual».",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -712,7 +779,7 @@
     },
     {
       "name": "estudio__motivo_por_capa",
-      "description": "Compara motivos y peso por capa. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Compara motivos y peso por capa. Usa estudio «actual».",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -781,8 +848,89 @@
       "type": "custom"
     },
     {
+      "name": "estudio__motivo_por_marca",
+      "description": "Matriz del estudio. Pide marcas por nombre del estudio o clave (cliente, s02, s03…). Devuelve motivo (m01… de estudio.motivos), marca, mentions, up, down, tension y saldo. Puntero q_<hex>.saldo[motivo=m01,marca=cliente]. Usa estudio «actual».",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "periodo": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date"
+              },
+              "to": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "pais": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "foco": {
+            "type": "string",
+            "enum": [
+              "trata",
+              "de_paso",
+              "todo"
+            ]
+          },
+          "red": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "voz": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "idioma": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "marca": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "estudio": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "maxLength": 80
+          },
+          "marcas": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "minItems": 1,
+            "maxItems": 21
+          }
+        },
+        "required": [
+          "estudio",
+          "marcas"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "type": "custom"
+    },
+    {
       "name": "estudio__motivo_por_topico",
-      "description": "Encuentra los tópicos de un motivo. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Encuentra los tópicos de un motivo. Usa estudio «actual».",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -857,8 +1005,121 @@
       "type": "custom"
     },
     {
+      "name": "estudio__cruce",
+      "description": "Dos dimensiones distintas y una medida. motivo m01…, marca cliente o s02…, topico t01…, mes AAAA-MM, red y pais con clave normalizada, direccion up, down o tension. Devuelve esas dos columnas y mentions, up, down, tension o saldo según medida. Copia k de cada dimensión, por ejemplo q_<hex>.mentions[motivo=m01,red=web]. Usa estudio «actual».",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "periodo": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date"
+              },
+              "to": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "pais": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "foco": {
+            "type": "string",
+            "enum": [
+              "trata",
+              "de_paso",
+              "todo"
+            ]
+          },
+          "red": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "voz": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "idioma": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "marca": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "estudio": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "maxLength": 80
+          },
+          "dimensiones": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": [
+              {
+                "type": "string",
+                "enum": [
+                  "motivo",
+                  "marca",
+                  "mes",
+                  "red",
+                  "pais",
+                  "topico",
+                  "direccion"
+                ]
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "motivo",
+                  "marca",
+                  "mes",
+                  "red",
+                  "pais",
+                  "topico",
+                  "direccion"
+                ]
+              }
+            ]
+          },
+          "medida": {
+            "type": "string",
+            "enum": [
+              "mentions",
+              "up",
+              "down",
+              "tension",
+              "saldo"
+            ]
+          }
+        },
+        "required": [
+          "estudio",
+          "dimensiones",
+          "medida"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "type": "custom"
+    },
+    {
       "name": "menciones__buscar",
-      "description": "Busca evidencia. Reutiliza el cursor con los mismos filtros. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Busca evidencia. Reutiliza el cursor con los mismos filtros.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -962,8 +1223,90 @@
       "type": "custom"
     },
     {
+      "name": "menciones__muestra",
+      "description": "Sólo equipo. Reparte n (máximo 60 en total) por estrato entre redes, meses, países, idiomas, focos o direcciones. Devuelve ref, base e items con id m_<hex>, text, network, date, country, focus y tags. No es tabla, cita ni fuente de cifras publicables.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "periodo": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date"
+              },
+              "to": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "pais": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "foco": {
+            "type": "string",
+            "enum": [
+              "trata",
+              "de_paso",
+              "todo"
+            ]
+          },
+          "red": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "voz": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "idioma": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "marca": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "estrato": {
+            "type": "string",
+            "enum": [
+              "mes",
+              "red",
+              "pais",
+              "idioma",
+              "foco",
+              "direccion"
+            ]
+          },
+          "n": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 60
+          }
+        },
+        "required": [
+          "estrato",
+          "n"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "type": "custom"
+    },
+    {
       "name": "citas__candidatas",
-      "description": "Busca citas literales verificadas de un motivo. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Busca citas literales verificadas de un motivo. Usa estudio «actual».",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1052,8 +1395,326 @@
       "type": "custom"
     },
     {
+      "name": "citas__captura",
+      "description": "Pasa una cita verificada c_ de citas.candidatas del estudio actual. Devuelve una tarjeta PNG anonimizada como clave a_ para image_1 de quote_capture. Usa estudio «actual».",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "periodo": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date"
+              },
+              "to": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "pais": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "foco": {
+            "type": "string",
+            "enum": [
+              "trata",
+              "de_paso",
+              "todo"
+            ]
+          },
+          "red": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "voz": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "idioma": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "marca": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "cita": {
+            "type": "string",
+            "pattern": "^c_[0-9a-f]{12}$"
+          },
+          "estudio": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "cita"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "type": "custom"
+    },
+    {
+      "name": "engagement__resumen",
+      "description": "Suma interacciones y vistas reportadas por mes (AAAA-MM), red (clave normalizada) o consulta (c01…, sólo equipo). null indica dato ausente. engagement_networks enumera las redes con interacciones.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "periodo": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date"
+              },
+              "to": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "pais": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "foco": {
+            "type": "string",
+            "enum": [
+              "trata",
+              "de_paso",
+              "todo"
+            ]
+          },
+          "red": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "voz": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "idioma": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "marca": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "agrupar_por": {
+            "type": "string",
+            "enum": [
+              "mes",
+              "red",
+              "consulta"
+            ]
+          }
+        },
+        "required": [
+          "agrupar_por"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "type": "custom"
+    },
+    {
+      "name": "sentimiento__resumen",
+      "description": "Cuenta positivas, neutras y negativas que trae el corpus por mes (AAAA-MM), red (clave normalizada) o consulta (c01…, sólo equipo). Sin datos devuelve filas vacías. Redes en base.sources.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "periodo": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date"
+              },
+              "to": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "pais": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "foco": {
+            "type": "string",
+            "enum": [
+              "trata",
+              "de_paso",
+              "todo"
+            ]
+          },
+          "red": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "voz": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "idioma": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "marca": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "agrupar_por": {
+            "type": "string",
+            "enum": [
+              "mes",
+              "red",
+              "consulta"
+            ]
+          }
+        },
+        "required": [
+          "agrupar_por"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "type": "custom"
+    },
+    {
+      "name": "resenas__buscar",
+      "description": "Reseñas y marketplaces. app_o_lugar busca literalmente en el título disponible, tienda por dominio o plataforma, texto literal y estrellas de 1 a 5. Vista resenas devuelve resena (r01…), fecha, tienda, texto y estrellas, hasta 20 con cursor. Vista mes devuelve mes (AAAA-MM), mentions y promedio estrellas de las calificadas, sin cursor ni limite.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "periodo": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date"
+              },
+              "to": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "pais": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "foco": {
+            "type": "string",
+            "enum": [
+              "trata",
+              "de_paso",
+              "todo"
+            ]
+          },
+          "red": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "voz": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "idioma": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "marca": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "app_o_lugar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "tienda": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "estrellas": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 5
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "vista": {
+            "type": "string",
+            "enum": [
+              "resenas",
+              "mes"
+            ]
+          },
+          "limite": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 20
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 32
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "type": "custom"
+    },
+    {
       "name": "marca__ficha",
-      "description": "Consulta el sector, mercado y competidores declarados. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Consulta el sector, mercado y competidores declarados. Usa marca «cliente».",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1118,7 +1779,7 @@
     },
     {
       "name": "estudio__plan",
-      "description": "Consulta el brief público y las preguntas del estudio. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Consulta el brief público y las preguntas del estudio. Usa estudio «actual».",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1250,7 +1911,7 @@
     },
     {
       "name": "imagen__generar",
-      "description": "Genera una escena aprobada del plan.",
+      "description": "Genera una foto del plan aprobado. En escena envía la key exacta de la ficha de image_style.scenes, por ejemplo {\"escena\":\"portada\"}. El servidor obtiene title y dek del estudio, market de la edición e industry de la marca.",
       "type": "custom",
       "input_schema": {
         "type": "object",
@@ -1270,7 +1931,7 @@
     },
     {
       "name": "fondo__generar",
-      "description": "Genera un fondo del tema para la lámina.",
+      "description": "Genera un fondo del tema desde s02. Para la portada s01 usa imagen.generar.",
       "type": "custom",
       "input_schema": {
         "type": "object",
@@ -1289,7 +1950,7 @@
     },
     {
       "name": "plan__proponer",
-      "description": "Vincula preguntas, capítulos, pruebas y fuentes en el plan. Usa sólo las herramientas de datos que tienes y anota en empty la fuente que falte. Mientras la etapa del plan siga abierta puedes reemplazarlo completo.",
+      "description": "Vincula preguntas, capítulos, pruebas y fuentes en el plan. Usa sólo las herramientas de datos que tienes y anota en empty la fuente que falte. Mientras la etapa del plan siga abierta puedes reemplazarlo completo. En image_style incluye count y una ficha por foto en scenes, por ejemplo {\"key\":\"portada\",\"shape\":\"cover\",\"finding\":\"La facilidad decide\",\"people\":1,\"face\":\"visible\",\"emotion\":\"curiosidad\",\"camera\":\"plano medio\",\"light\":\"natural\",\"setting\":\"inside\",\"brief\":\"Una adulta elige su comida\",\"place\":\"Restaurante\",\"boxes\":[[40,10,300,90]]}. Usa una key única por ficha y repítela en escena de imagen.generar. Omite title y dek del estudio, market de la edición e industry de la marca. El servidor los añade.",
       "type": "custom",
       "input_schema": {
         "type": "object",
@@ -1442,13 +2103,126 @@
               "scenes": {
                 "type": "array",
                 "items": {
-                  "type": "string",
-                  "minLength": 1
-                }
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "shape": {
+                      "type": "string",
+                      "enum": [
+                        "cover",
+                        "divider",
+                        "portrait"
+                      ]
+                    },
+                    "finding": {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 800
+                    },
+                    "people": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 50
+                    },
+                    "face": {
+                      "type": "string",
+                      "enum": [
+                        "visible",
+                        "profile",
+                        "hidden"
+                      ]
+                    },
+                    "emotion": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "camera": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "light": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "setting": {
+                      "type": "string",
+                      "enum": [
+                        "inside",
+                        "outside"
+                      ]
+                    },
+                    "brief": {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 800
+                    },
+                    "place": {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 800
+                    },
+                    "boxes": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "minItems": 4,
+                        "maxItems": 4,
+                        "items": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1920
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1920
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1920
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1920
+                          }
+                        ]
+                      },
+                      "minItems": 1,
+                      "maxItems": 5
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "shape",
+                    "finding",
+                    "people",
+                    "face",
+                    "emotion",
+                    "camera",
+                    "light",
+                    "setting",
+                    "brief",
+                    "place",
+                    "boxes"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 15
               },
               "count": {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0,
+                "maximum": 15
               }
             },
             "required": [

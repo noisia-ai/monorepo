@@ -32,3 +32,31 @@ test("an unexpected version or nested object cannot masquerade as a public scala
   assert.throws(() => projectStudyOutput({ ...output, contract_version: "unknown" }));
   assert.throws(() => projectStudyOutput({ ...output, motives: [{ ...motive, layer_record: { proofs: [hidden] } }] }), /^Error: Invalid study output$/);
 });
+
+test("named directions trust the frozen roster and counts only, even with future worker fields",()=>{
+  const brief={own_brand:"A",competitors:["B"]};
+  const cell={...hidden,mentions:10,trigger:1,barrier:3,tension:6,share_of_directed:0.5};
+  const study={...output,features:["subjects","topic_direction"],
+    subjects:[{...hidden,key:"s01",name:"A",kind:"own"},{...hidden,key:"s02",name:"B",kind:"competitor"}],
+    motives:[{...motive,by_subject:{s01:cell,s02:cell,s03:hidden}}],
+    topic_direction:[{...cell,topic_key:"key",verbs:hidden}]};
+  const projected=projectStudyOutput(study,brief);
+  assert.doesNotMatch(JSON.stringify(projected),/private|s03/);
+  assert.deepEqual(projected.motives[0]?.bySubject?.s02,{mentions:10,up:1,down:3,tension:6,saldo:-2});
+  assert.deepEqual(projected.topicDirection,[{key:"key",mentions:10,up:1,down:3,tension:6,saldo:-2}]);
+
+  assert.throws(()=>projectStudyOutput({...study,topic_direction:[{...cell,topic_key:"key",mentions:9}]},brief));
+  assert.throws(()=>projectStudyOutput({...study,topic_direction:[...study.topic_direction,...study.topic_direction]},brief));
+  for(const [saved,frozen] of [
+    [study,{...brief,competitors:["C"]}],[study,{...brief,competitors:[]}],
+    [{...study,subjects:null},brief],[study,undefined],
+    ...[undefined,{s01:cell},{s01:cell,s02:{...cell,mentions:9}}].map(by_subject=>
+      [{...study,motives:[...study.motives,{...motive,by_subject}]},brief]),
+  ]) {
+    const safe=projectStudyOutput(saved,frozen);
+    assert.ok(!("subjects" in safe));
+    assert.ok(safe.motives.every(m=>!("bySubject" in m)));
+    assert.deepEqual(safe.topicDirection,projected.topicDirection);
+    assert.equal(safe.motives[0]?.mentions,20);
+  }
+});

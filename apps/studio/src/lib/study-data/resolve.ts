@@ -32,6 +32,9 @@ export function verifyDrill(token:string,expected:Omit<Drill,"vence">,now=Date.n
 }
 
 const labels:Record<string,[string,string]>={
+  interacciones:["Interacciones","Interactions"],vistas:["Vistas","Views"],positivas:["Positivas","Positive"],
+  neutras:["Neutras","Neutral"],negativas:["Negativas","Negative"],estrellas:["Estrellas","Stars"],
+  resena:["Reseña","Review"],fecha:["Fecha","Date"],tienda:["Tienda","Store"],texto:["Texto","Text"],
   motivo:["Motivo","Motive"],mes:["Mes","Month"],marca:["Marca","Brand"],red:["Red","Network"],
   mentions:["Menciones","Mentions"],saldo:["Saldo","Balance"],preguntas:["Preguntas","Questions"],
   cuota:["Cuota","Share"],capa:["Capa","Layer"],permiso:["Permiso","Permission"],tension:["Tensión","Tension"],
@@ -40,6 +43,10 @@ const labels:Record<string,[string,string]>={
 };
 function hidden(row:Row,columns:Column[]) {
   if (typeof row.mentions==="number") return small(row.mentions);
+  // A cross suppresses the single measure before storing the packet.
+  const measures=columns.filter(col=>col.role==="measure");
+  if (measures.length===1 && (measures[0]!.unit==="mentions" || measures[0]!.name==="saldo") &&
+      row[measures[0]!.name]===null) return true;
   return columns.some(col=>col.unit==="mentions" && small(row[col.name]));
 }
 function suppress(row:Row,columns:Column[]) {

@@ -16,7 +16,7 @@ export async function fixed(c:Session,f:F,monthly=false,quotes=false) {
     c.internal[key]=m.key;
     return {m,motivo:label(key,m.wording[c.locale==="en-US"?"en":"es"].name)};
   });
-  return {motives,country,series:source.series,b:base(c,"menciones_del_motivo",{...cut,periodo:source.period})};
+  return {motives,country,subjects:source.subjects,topicDirection:source.topicDirection,series:source.series,b:base(c,"menciones_del_motivo",{...cut,periodo:source.period})};
 }
 const byDirection=(m:Motive)=>({up:m.trigger,down:m.barrier,tension:m.tension});
 export async function studyOutput(c:Session,name:string,f:F & {motivo?:string;direccion?:"up"|"down"|"tension"}) {
