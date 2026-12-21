@@ -415,11 +415,16 @@ test(
         assert.notEqual(restarted.thread, fresh.thread);
         assert.equal(restarted.status, "running");
         await lost.finish(restarted, "paused", null, undefined, ["entrega_incierta"]);
-        await client.query("UPDATE study_agent_units SET reserved=0 WHERE key=$1", [restarted.key]);
+        // An unfunded administrative pause is independent of editorial quality.
+        await client.query("UPDATE study_agent_units SET reserved=0,degraded=false WHERE key=$1", [restarted.key]);
+        const beforePause = (await lost.state()).at(-1)!;
         const unfunded = await lost.claim({ ...check, expected: restarted.key });
         assert.equal(unfunded?.status, "paused");
         assert.deepEqual(unfunded?.pending, ["turno_sin_reserva"]);
-        assert.deepEqual((await lost.state()).at(-1)?.pending, ["turno_sin_reserva"]);
+        const afterPause = (await lost.state()).at(-1)!;
+        assert.deepEqual(afterPause.pending, ["turno_sin_reserva"]);
+        for (const metric of ["status", "key", "revision", "actual", "allowance", "context_bytes", "degraded"] as const)
+          assert.equal(afterPause[metric], beforePause[metric], "unfunded pause changed " + metric);
         assert.equal((await lost.claim({ ...check, expected: restarted.key }))?.continuar_sin_efecto, "requiere_reinicio");
         assert.deepEqual(await charges(), charged);
 
