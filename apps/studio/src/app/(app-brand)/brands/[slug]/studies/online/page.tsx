@@ -138,7 +138,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
             last?.status==="paused" ? (last.pending?.length?boundedNotes(last.pending):["limitReached"]):["pausa"]:[];
           const draft=head?.document as Draft|undefined;
           const editable=done || state==="approval";
-          const agent={pending,suggestions:editable?suggestionCards(head):[],
+          const agent={pending,restartInMs:last?.restartInMs,suggestions:editable?suggestionCards(head):[],
             keepStories:editable && head?.authorship?.stories==="persona" && !!draft?.stories && !!draft.stale?.length,kind:"agent" as const,study:cmd.study,state,late:!!last?.late,eta:last?.eta_seconds??0,
             progress:studyProgress(history,draft),expected:digest([bound,last?.key,last?.status,head?.id])};
           if(last?.status==="approval" && head){

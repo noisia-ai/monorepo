@@ -7,6 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
+import { digest } from "./data-refs";
 import { plannedScenes } from "./style-assets";
 import { revisionStore } from "./composition-revisions";
 import { ledger } from "./composition-units";
@@ -378,6 +379,39 @@ test(
         await session.save("0", { profile: fresh.thread }, "fresh-" + another.study);
         assert.deepEqual(await charges(), charged);
         assert.equal((await lost.state()).find((row) => row.key === funded.key)?.actual, null);
+
+        // A read can offer a restart at the deadline without sending a turn.
+        await lost.finish(fresh, "paused", null, undefined, ["turno_pendiente"]);
+        const checkFresh = { ...check, expected: fresh.key };
+        const restartFresh = { ...restart, expected: fresh.key };
+        const clock = async (since: number, key = fresh.key) => {
+          const { revision } = await session.read();
+          await session.save(revision, {
+            profile: fresh.thread, turnWait: { key: digest(key), since },
+          }, "fresh-" + another.study);
+        };
+        await clock(Date.now() - 910000, funded.key);
+        assert.equal(await lost.claim(restartFresh), undefined);
+        await clock(Date.now());
+        assert.ok((await lost.state()).at(-1)!.restartInMs! > 0);
+        assert.equal(await lost.claim(restartFresh), undefined);
+        await clock(Date.now() - 910000);
+        assert.deepEqual((await lost.state()).at(-1)?.pending, ["turno_agotado"]);
+        assert.equal(await lost.claim(checkFresh), undefined);
+        assert.equal(await lost.claim({ ...restartFresh, expectedHead: randomUUID() }), undefined);
+        const resumedFresh = (await Promise.all([lost.claim(restartFresh), lost.claim(restartFresh)])).filter(Boolean);
+        assert.equal(resumedFresh.length, 1);
+        const restarted = resumedFresh[0]!;
+        assert.notEqual(restarted.thread, fresh.thread);
+        assert.equal(restarted.status, "running");
+        await lost.finish(restarted, "paused", null, undefined, ["entrega_incierta"]);
+        await client.query("UPDATE study_agent_units SET reserved=0 WHERE key=$1", [restarted.key]);
+        const unfunded = await lost.claim({ ...check, expected: restarted.key });
+        assert.equal(unfunded?.status, "paused");
+        assert.deepEqual(unfunded?.pending, ["turno_sin_reserva"]);
+        assert.deepEqual((await lost.state()).at(-1)?.pending, ["turno_sin_reserva"]);
+        assert.equal(await lost.claim({ ...check, expected: restarted.key }), undefined);
+        assert.deepEqual(await charges(), charged);
 
         await assert.rejects(
           studyPublication(pool, s, {

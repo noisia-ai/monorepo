@@ -30,7 +30,8 @@ const bundle = await build({
     const open=async()=>{window.calls.push("open");throw Error("projection")};
     const act=async cmd=>{
       if(cmd.op==="unit")window.calls.push(cmd.request);
-      return {kind:"agent",study:"synthetic",expected:"stamp",state:"paused",pending:[window.waiting?"turno_pendiente":"entrega_fallida"]};
+      if(window.expire && ++window.polls===2){window.expire=false;window.reason="turno_agotado";}
+      return {kind:"agent",study:"synthetic",expected:"stamp",state:"paused",restartInMs:window.expire?100:undefined,pending:[window.reason??(window.waiting?"turno_pendiente":"entrega_fallida")]};
     };
     window.show=(view,revision=1)=>flushSync(()=>root.render(
       <AppRouterContext.Provider value={router}>
@@ -105,6 +106,24 @@ for (const engine of [chromium, webkit]) {
     await p.getByRole("button", { name: "Continuar", exact: true }).tap({ timeout: 3000 });
     assert.deepEqual(await p.evaluate(() => window.calls), ["continue"]);
   });
+  for (const reason of ["turno_agotado","turno_sin_reserva"]) {
+    test(engine.name()+" shows only explicit restart · "+reason, async t=>{
+      const p=await load(t);
+      await p.evaluate(reason=>{
+        window.polls=0;
+        window.expire=reason==="turno_agotado";
+        window.reason=window.expire?"turno_pendiente":reason;
+        window.show("pause");
+      },reason);
+      const restart=p.getByRole("button",{name:"Reiniciar esta etapa"});
+      await restart.waitFor({timeout:2500});
+      assert.equal(await p.getByText(reason==="turno_agotado"?/15 minutos/:/sin reserva/i).count(),1);
+      assert.equal(await p.getByRole("button",{name:"Continuar"}).count(),0);
+      assert.deepEqual(await p.evaluate(()=>window.calls),[]);
+      await restart.tap();
+      assert.deepEqual(await p.evaluate(()=>window.calls),["restart"]);
+    });
+  }
   test("813.5 " + engine.name() + " reads only once per target revision", async (t) => {
     const p = await load(t, base + "/historias/1");
     const calls = await p.evaluate(() => {
@@ -122,14 +141,15 @@ for (const engine of [chromium, webkit]) {
   test("P5.3 " + engine.name() + " one automatic navigation per draft revision", async (t) => {
     const p = await load(t);
     const calls = await p.evaluate(() => {
-      window.show("draft");
+      window.show("draft",0);
+      window.show("draft",0);
       window.show("draft");
       window.show("draft", 2);
       return window.calls;
     });
     assert.deepEqual(
       calls,
-      [1, 2].map((n) => base + "/historias/1?study=synthetic&revision=" + n),
+      [0, 1, 2].map((n) => base + "/historias/1?study=synthetic&revision=" + n),
     );
   });
 }

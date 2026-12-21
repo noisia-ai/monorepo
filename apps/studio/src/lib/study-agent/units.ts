@@ -1,5 +1,6 @@
 import { advisory, reviewerOn, reviewCurrent, type Issue } from "./reviewer";
 import { runStudyDataTool } from "../study-data/run";
+import { canRestartStage } from "@noisia/db/study-book/turn-recovery";
 import { ledger, type Unit } from "@noisia/db/study-book/composition-units";
 import { revisionStore, type Scope } from "@noisia/db/study-book/composition-revisions";
 import { studyJournal } from "@noisia/db/study-agent";
@@ -283,7 +284,7 @@ export async function dispatchUnit(
 ) {
   if (cmd.op === "select" || cmd.request === "dismiss") return;
   const state = unitState(prior);
-  const stranded = prior?.status === "paused" && prior.pending?.includes("entrega_fallida");
+  const stranded = prior?.status === "paused" && canRestartStage(prior.pending);
   if (cmd.request === "restart" || stranded) {
     if (cmd.request === "restart" && stranded) await send({request:"restart",expected:prior.key});
     return;
@@ -371,6 +372,7 @@ const pauseReasons = new Map([
   ["unknown_tool","herramienta_incompatible"],
   ["profile_changed","perfil_incompatible"],
   ["previous_turn_pending","turno_pendiente"],
+  ["previous_turn_timeout","turno_agotado"],
   ["budget_invalid","presupuesto_invalido"],
   ["budget_changed","presupuesto_invalido"],
 ]);

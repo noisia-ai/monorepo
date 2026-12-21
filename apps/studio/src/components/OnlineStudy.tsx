@@ -1,5 +1,6 @@
 "use client";
 
+import {canRestartStage} from "@noisia/db/study-book/turn-recovery";
 import {StoryEntry} from "./StudyReading";
 import {StudyConversation,type AskStudy} from "./StudyConversation";
 import {useEffect,useState} from "react";
@@ -20,7 +21,7 @@ import {UiPresentation,UiStudyVideo} from "./ui/UiPresentation";
 type UnitAction={op:"editorial";study:string;expected:string;action:"accept"|"discard"|"keepStories";index?:number}|{op:"unit";study:string;request:"start"|"approve"|"continue"|"restart"|"dismiss";expected:string;reason?:string};
 type Hit={text:string;date:string;network:string;author?:string};
 export type OnlineView=StudyView | {kind:"gates";issues:string[]} | {kind:"publication_exists"} | {kind:"done";reviewUnavailable:boolean} | {kind:"spec";page:ResolvedPage;stories?:boolean} | {kind:"changed";slides:string[]}
-  | {kind:"agent";study:string;state:string;suggestions?:{label:string;text:string}[];keepStories?:boolean;progress?:{label:string;number?:number;status:string}[];storyRevision?:number;expected:string;late:boolean;eta:number;pending?:string[];summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
+  | {kind:"agent";study:string;state:string;suggestions?:{label:string;text:string}[];keepStories?:boolean;progress?:{label:string;number?:number;status:string}[];storyRevision?:number;restartInMs?:number;expected:string;late:boolean;eta:number;pending?:string[];summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
 export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,detail}:{detail?:(token:string,link?:string)=>Promise<Hit[]|undefined>;catalog?:boolean;initialStudy?:string;ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:(input:unknown,study?:string)=>ReturnType<AskStudy>;act:(cmd:StudyCommand|UnitAction)=>Promise<OnlineView>}){
   const t=useTranslations("StudyExample");
   const [finished,notify]=useState(false);
@@ -45,9 +46,11 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
   const [reason,setReason]=useState("");
   useEffect(()=>{
     showDetail(undefined);
-    if(view?.kind!=="agent" || view.state!=="running")return;
+    if(view?.kind!=="agent")return;
+    const delay=view.state==="running"?8000:view.state==="paused"?view.restartInMs:undefined;
+    if(delay===undefined)return;
     let alive=true;
-    const id=setTimeout(()=>void act({op:"select",study:view.study}).then(next=>{if(alive)setView(next);}).catch(()=>{if(alive)say("error");}),8000);
+    const id=setTimeout(()=>void act({op:"select",study:view.study}).then(next=>{if(alive)setView(next);}).catch(()=>{if(alive)say("error");}),delay);
     return ()=>{alive=false;clearTimeout(id);};
   },[act,view]);
   const [target,pointTo]=useState<string>();
@@ -111,7 +114,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
   },[team,act,initialStudy,catalog]);
 
   const preview=view?.kind==="preview"?view:null;
-  const restart=view?.kind==="agent" && view.state==="paused" && view.pending?.includes("entrega_fallida");
+  const restart=view?.kind==="agent" && view.state==="paused" && canRestartStage(view.pending);
   const needsReview=view?.kind==="agent" && view.high;
   // Saving from the end of the long form otherwise leaves the new cover
   // and its heading partly behind the mobile shell.

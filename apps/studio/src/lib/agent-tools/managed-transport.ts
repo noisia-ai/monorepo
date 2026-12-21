@@ -175,23 +175,38 @@ export function managedTransport(
   attach?: () => Promise<NonNullable<SessionCreateParams["resources"]>>,
 ): ManagedTransport {
   const sessions = client.beta.sessions;
-  async function lastCompleted(id: string) {
+  // Inspect the latest turn, including requests left behind when the sender
+  // lost its acknowledgement. An inactive, empty history is distinct from a
+  // failed or incomplete read. Only the caller knows if this is the first send.
+  async function lastTurn(id: string) {
     if ((await sessions.retrieve(id)).status !== "idle") return;
     let completed = false;
+    let waiting: string[] | undefined;
+    const native = new Map<string, boolean>();
     for await (const event of sessions.events.list(id, { order: "desc" })) {
-      if (event.type === "session.status_idle" && !completed) {
-        if (event.stop_reason.type !== "end_turn") return;
-        completed = true;
+      if (!completed && !waiting) {
+        if (event.type === "session.status_idle") {
+          const reason = event.stop_reason;
+          if (reason.type === "end_turn") completed = true;
+          else if (reason.type === "requires_action" && reason.event_ids?.length) waiting = reason.event_ids;
+          else return;
+        } else if (event.type === "session.status_running" || event.type === "user.custom_tool_result" ||
+                   event.type === "user.tool_confirmation") return;
       }
-      if (!completed && (event.type === "session.status_running" || event.type === "user.custom_tool_result")) return;
+      if (waiting?.includes(event.id)) {
+        const tool = project(event);
+        if (tool?.kind === "tool") native.set(event.id, !!tool.native);
+      }
       if (event.type === "user.message") {
         // History is paginated. Recheck the live status after the read.
-        if (!completed || (await sessions.retrieve(id)).status !== "idle") return;
+        if ((!completed && !waiting) || (await sessions.retrieve(id)).status !== "idle") return;
         const block = event.content[0];
         const hash = event.content.length === 1 && block?.type === "text" ? digest(block.text) : undefined;
-        return { id: event.id, hash };
+        if (waiting?.some(ref => !native.has(ref))) return;
+        return { id: event.id, hash, pending: waiting?.map(ref => ({ ref, native: native.get(ref)! })) };
       }
     }
+    if (!waiting && (await sessions.retrieve(id)).status === "idle") return "empty" as const;
   }
   return {
     async create() {
@@ -226,12 +241,17 @@ export function managedTransport(
       });
     },
     async ended(id, start, sentHash) {
-      const last = await lastCompleted(id);
-      return !!last && (start ? last.id === start : !!sentHash && last.hash === sentHash);
+      const last = await lastTurn(id);
+      return !!last && last !== "empty" && !last.pending && (start ? last.id === start : !!sentHash && last.hash === sentHash);
     },
     async delivery(id, sentHash, predecessor) {
-      const last = await lastCompleted(id);
+      const last = await lastTurn(id);
       if (!last) return "unknown";
+      if (last === "empty") return predecessor ? "unknown" : "absent";
+      if (last.pending)
+        return last.id !== predecessor && last.hash === sentHash
+          ? { start: last.id, pending: last.pending }
+          : "unknown";
       // A different text alone proves nothing. Only the exact preceding
       // message still being last can establish non-delivery.
       if (predecessor && last.id === predecessor) return "absent";

@@ -394,6 +394,8 @@
     "herramienta_incompatible": "El asistente pidió una herramienta que no está disponible. Revisa la configuración antes de continuar.",
     "perfil_incompatible": "Cambió la configuración del asistente. Revisa la versión antes de continuar.",
     "turno_pendiente": "Aún no se pudo comprobar el cierre del turno. Espera un momento y pulsa Continuar para volver a consultar.",
+    "turno_agotado": "Pasaron 15 minutos sin poder confirmar el cierre del turno. Reinicia esta etapa para seguir desde lo guardado.",
+    "turno_sin_reserva": "El turno quedó sin reserva. Reinicia esta etapa para seguir desde lo guardado.",
     "entrega_fallida": "La instrucción no llegó y no se pudo reenviar. Reinicia esta etapa para seguir desde lo guardado.",
     "restart": "Reiniciar esta etapa",
     "accept": "Aceptar sugerencia",

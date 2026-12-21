@@ -1,3 +1,4 @@
+import { canRestartStage, turnWaitMs, type TurnWait } from "./turn-recovery";
 import { digest } from "./data-refs";
 import { transaction, latest, type Scope } from "./composition-revisions";
 import type { Database } from "./data-scope";
@@ -25,6 +26,7 @@ export type Unit = {
   late: boolean;
   degraded?: boolean;
   pending?: string[];
+  restartInMs?: number;
   context_bytes?: string | number;
 };
 export type Budget = { cap: number; turn: number };
@@ -42,14 +44,30 @@ export function allocation(rows: Unit[], limits: Budget, extend = false) {
   return { allowance, amount: Math.max(0, Math.floor(Math.min(estimate, allowance - spent) / 10000) * 10000) };
 }
 async function history(db: PoolClient, s: Scope) {
-  return (
-    await db.query<Unit>(
-      `SELECT *, heartbeat_at < clock_timestamp()-interval '10 minutes' stale,
+  const { rows } = await db.query<Unit>(
+    `SELECT *, heartbeat_at < clock_timestamp()-interval '10 minutes' stale,
     clock_timestamp()+eta_seconds*interval '1 second'>min(started_at) OVER()+interval '3 hours' late
     FROM study_agent_units WHERE study_id=$1 AND workspace_id=$2 ORDER BY started_at,key`,
-      [s.study, s.workspace],
-    )
-  ).rows;
+    [s.study, s.workspace],
+  );
+  // The read and the locked claim use the same deadline. Only project the
+  // remaining delay to the team, never the journal or its remote identifiers.
+  const last = rows.at(-1);
+  if (last?.status === "paused" && last.pending?.includes("turno_pendiente")) {
+    const result = await db.query<{ wait: TurnWait | null }>(
+      `SELECT journal->'turnWait' AS wait FROM study_agent_sessions
+       WHERE workspace_id=$1 AND organization_id=$2 AND brand_id=$3 AND actor_id=$4
+         AND thread=$5 AND feature='studies'`,
+      [s.workspace, s.organization, s.brand, last.actor_id, last.thread],
+    );
+    const wait = result.rows[0]?.wait;
+    if (wait?.key === digest(last.key) && Number.isSafeInteger(wait.since)) {
+      const remaining = wait.since + turnWaitMs - Date.now();
+      if (remaining > 0) last.restartInMs = remaining;
+      else last.pending = last.pending.map(reason => reason === "turno_pendiente" ? "turno_agotado" : reason);
+    }
+  }
+  return rows;
 }
 function waitingForTurn(pending?: string[]) {
   return pending?.includes("entrega_incierta") || pending?.includes("turno_pendiente");
@@ -139,7 +157,7 @@ export function ledger(database: Database, s: Scope) {
         if (last?.instruction === "review-publication") return;
         if (last && last.language !== opts.language) throw Error("study_changed");
         const restart = opts.request === "restart";
-        const stranded = last?.status === "paused" && last.pending?.includes("entrega_fallida");
+        const stranded = last?.status === "paused" && canRestartStage(last.pending);
         if (restart !== !!stranded) return;
         // A restart has its own journal and provider session. Keep all old
         // receipts and uncertain holds in the study's allocation.
@@ -169,9 +187,17 @@ export function ledger(database: Database, s: Scope) {
         }
         const head = await latest(db, s);
         if (last?.status === "paused" && (restart || waitingForTurn(last.pending))) {
-          if (!opts.limits || opts.expectedHead !== head?.id) return;
+          if (opts.expectedHead !== head?.id || (!restart && opts.request !== "continue")) return;
+          if (!restart && Number(last.reserved) <= 0) {
+            // Never fund an uncertain delivery with a new reservation on Continue.
+            return (await db.query<Unit>(
+              `UPDATE study_agent_units SET pending=ARRAY['turno_sin_reserva'],degraded=true
+               WHERE key=$1 AND lease=$2 AND status='paused' AND reserved=0 RETURNING *`,
+              [last.key, last.lease],
+            )).rows[0];
+          }
+          if (!opts.limits) return;
           if (!restart) {
-            if (opts.request !== "continue" || Number(last.reserved) <= 0) return;
             await handoff();
             // Continue a lost acknowledgement under its original lease budget
             // and key. Only the new lease holder can reconcile or resend it.
