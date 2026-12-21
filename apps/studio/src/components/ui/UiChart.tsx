@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { UiButton } from "./UiButton";
+import { UiEmpty } from "./UiEmpty";
 import type { EChartsCoreOption, EChartsType } from "echarts/core";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import { SignalSourceIcon } from "./SignalSourceIcon";
@@ -27,7 +29,10 @@ type Timeline = {
 };
 type Point = { name: string; value: number; color?: string; extra?: string };
 export type Plot =
-  | {kind:"configured";option:EChartsCoreOption}
+  | {kind:"configured";option:EChartsCoreOption;
+      drill?: { label: string; has(index: number): boolean; open(index: number): void };
+      extra?: "sankey" | "funnel" | "map";
+      initial?: EChartsCoreOption}
   | MomentumPlot
   | Timeline
   | { kind: "bars" | "stacked" | "treemap"; compact?: boolean; rows: Point[] }
@@ -37,7 +42,7 @@ const { color } = tokens;
 const axis = {
   axisLine: { show: false },
   axisTick: { show: false },
-  axisLabel: { color: color.muted, fontSize: 12, hideOverlap: true },
+  axisLabel: { color: color.muted, fontSize: tokens.plot.label, hideOverlap: true },
 };
 const numeric = {
   ...axis,
@@ -67,7 +72,7 @@ export function chartOptions(plot: Plot, locale: string, width = 800, height = 4
     backgroundColor: color.ink,
     borderWidth: 0,
     padding: 10,
-    textStyle: { color: color.inverse, fontSize: 12 },
+    textStyle: { color: color.inverse, fontSize: tokens.plot.label },
     valueFormatter: (v: number) => n(v),
   };
   const grid = { left: 6, right: 12, bottom: 6, top: 12, containLabel: true };
@@ -111,7 +116,7 @@ export function chartOptions(plot: Plot, locale: string, width = 800, height = 4
           : [
               {
                 type: "bar",
-                barMaxWidth: 17,
+                barMaxWidth: tokens.plot["bar-max"],
                 label: {
                   show: true,
                   position: "right",
@@ -121,7 +126,7 @@ export function chartOptions(plot: Plot, locale: string, width = 800, height = 4
                 },
                 data: plot.rows.map((p, i) => ({
                   ...p,
-                  itemStyle: { color: p.color ?? seriesColor(i), borderRadius: [0, 5, 5, 0] },
+                  itemStyle: { color: p.color ?? seriesColor(i), borderRadius: [0, tokens.plot["bar-radius"], tokens.plot["bar-radius"], 0] },
                 })),
               },
             ],
@@ -229,17 +234,17 @@ export function chartOptions(plot: Plot, locale: string, width = 800, height = 4
             type: "line",
             name: t.name,
             data: t.data,
-            smooth: 0.28,
+            smooth: tokens.plot.smooth,
             ...isolatedSymbols(t.data),
             yAxisIndex: t.secondary ? 1 : 0,
             ...(t.format ? { tooltip: { valueFormatter: t.format } } : {}),
             color: t.color ?? seriesColor(t.dashed ? 0 : i),
             lineStyle: {
-              width: mini ? 1.6 : 2.4,
+              width: mini ? tokens.plot["line-mini"] : tokens.plot.line,
               type: t.dashed ? "dashed" : "solid",
               opacity: t.dashed ? 0.5 : 1,
             },
-            areaStyle: plot.kind === "area" && !t.dashed ? { opacity: 0.08 } : undefined,
+            areaStyle: plot.kind === "area" && !t.dashed ? { opacity: tokens.plot.area } : undefined,
           })),
           ...(plot.markers?.length
             ? [
@@ -268,6 +273,7 @@ export function UiChart({
   onHover,onCursor,
   onPick,
   networks,
+  renderer, active = true, static: fixed = false,
 }: {
   label: string;
   plot: Plot;
@@ -277,10 +283,15 @@ export function UiChart({
   onCursor?: (index: number | null) => void;
   onPick?: (name: string, index: number) => void;
   networks?: Point[];
+  renderer?: "svg" | "canvas";
+  active?: boolean;
+  static?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null),
     locale = useLocale();
   const tooltip = useRef<typeof import("./chart-runtime").chartTooltip | null>(null);
+  const t = useTranslations();
+  const [failed, setFailed] = useState(false);
   const [chart, setChart] = useState<EChartsType>();
   const [size, resized] = useState(0);
   const [cursor, point] = useState<number | null>(null);
@@ -299,11 +310,17 @@ export function UiChart({
     if (Number.isFinite(index)) focusPoint(Math.round(index));
   }
   const hover=useRef(onHover);hover.current=onHover;
+  const drill = useRef(plot.kind === "configured" ? plot.drill : undefined);
+  drill.current = plot.kind === "configured" ? plot.drill : undefined;
+  const extra = plot.kind === "configured" ? plot.extra : undefined;
+  const lastPaint = useRef<{chart:EChartsType;active:boolean} | null>(null);
+  const touch = useRef(false);
   const pick = useRef(onPick);
   pick.current = onPick;
   useEffect(() => {
     const node = ref.current;
     if (!node || typeof ResizeObserver === "undefined") return;
+    setFailed(false);
     let closed = false,
       loading = false,
       instance: EChartsType | undefined;
@@ -315,19 +332,38 @@ export function UiChart({
         return;
       }
       if (loading) return;
+      void load(node);
+    });
+    async function load(container: HTMLDivElement) {
       loading = true;
-      void import("./chart-runtime").then(({ init, chartTooltip }) => {
-        tooltip.current = chartTooltip;
+      try {
+        const { init, chartTooltip, prepareChart } = await import("./chart-runtime");
         if (closed) return;
-        instance = init(node);
+        await prepareChart(!!fixed || renderer==="svg", extra);
+        if (closed) return;
+        tooltip.current = chartTooltip;
+        instance = init(container, null, { renderer: fixed ? "svg" : renderer });
         instance.on("mouseover",e=>hover.current?.(e.name));
         instance.getZr().on("globalout",()=>hover.current?.(null));
-        instance.on("click", (event) => pick.current?.(event.name, event.dataIndex));
+        instance.on("click", (event) => {
+          pick.current?.(event.name, event.dataIndex);
+          const row = (event.data as { rowIndex?: number } | undefined)?.rowIndex;
+          if (!touch.current && row !== undefined && drill.current?.has(row)) drill.current.open(row);
+        });
         setChart(instance);
-      });
-    });
+      } catch {
+        if (closed) return;
+        instance?.dispose();
+        instance = undefined;
+        setChart(undefined);
+        setFailed(true);
+      } finally {
+        loading = false;
+      }
+    }
     const hide = (event: PointerEvent) => {
       if (!node.contains(event.target as Node)) instance?.dispatchAction({ type: "hideTip" });
+      else touch.current = event.pointerType === "touch";
     };
     document.addEventListener("pointerdown", hide, true);
     observer.observe(node);
@@ -335,27 +371,49 @@ export function UiChart({
       document.removeEventListener("pointerdown", hide, true);
       closed = true;
       observer.disconnect();
+      delete node.dataset.plotReady;
       instance?.dispose();
     };
-  }, []);
+  }, [renderer, fixed, extra]);
   useEffect(() => {
     if (!chart || chart.isDisposed()) return;
-    chart.setOption(
-      {
-        ...chartOptions(plot, locale, chart.getWidth(), chart.getHeight()),
-        tooltip: tooltip.current!(plot, locale, chart.getWidth()),
-        textStyle: { fontFamily: tokens.font.family, fontSize: 12 },
-        animation: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-        animationDuration: 240,
-        animationDurationUpdate: 240,
-      },
-      { notMerge: true },
-    );
-  }, [chart, locale, plot, size]);
+    const option = chartOptions(plot, locale, chart.getWidth(), chart.getHeight());
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const paint = () => {
+      const initial = plot.kind === "configured" && plot.initial;
+      const entering = lastPaint.current?.chart !== chart || !lastPaint.current.active;
+      const animate = active && !fixed && !motion.matches && option.animation !== false && (!initial || entering);
+      lastPaint.current = {chart,active};
+      const update = parseInt(tokens.motion["chart-update"], 10);
+      if (animate && initial) chart.setOption({ ...initial, animation: false }, { notMerge: true });
+      if (plot.kind === "configured") {
+        const node = chart.getDom();
+        const painted = () => {
+          node.dataset.plotReady = "true";
+          chart.off("rendered", painted);
+        };
+        chart.on("rendered", painted);
+      }
+      chart.setOption({
+        animationDuration: update, animationDurationUpdate: update,
+        ...option,
+        tooltip: fixed ? { show: false } : tooltip.current!(plot, locale, chart.getWidth()),
+        textStyle: { fontFamily: tokens.font.family, fontSize: tokens.plot.label, ...option.textStyle },
+        animation: animate,
+      }, { notMerge: !(animate && initial) });
+    };
+    paint();
+    motion.addEventListener?.("change", paint);
+    return () => motion.removeEventListener?.("change", paint);
+  }, [chart, locale, plot, size, active, fixed]);
   return (
     <>
+      {failed && <UiEmpty action={<UiButton onClick={() => setFailed(false)}>{t("App.loadingRetry")}</UiButton>}>
+        {t("UiSystem.charts.error")}
+      </UiEmpty>}
       <div
         ref={ref}
+        hidden={failed}
         role="img"
         aria-label={label}
         tabIndex={timeline?.labels.length ? 0 : undefined}

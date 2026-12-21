@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { resolve, join } from "node:path";
+import { build } from "esbuild";
+import { chromium, webkit } from "playwright";
+
+// Keep navigation observable even when the destination has not mounted yet.
+const studio = resolve("apps/studio");
+const bundle = await build({
+  bundle: true,
+  write: false,
+  platform: "browser",
+  jsx: "automatic",
+  tsconfig: join(studio, "tsconfig.json"),
+  define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
+  stdin: {
+    loader: "tsx",
+    resolveDir: studio,
+    contents: `
+    import {createRoot} from "react-dom/client";
+    import {flushSync} from "react-dom";
+    import {NextIntlClientProvider} from "next-intl";
+    import {AppRouterContext} from "next/dist/shared/lib/app-router-context.shared-runtime";
+    import {StoryEntry,StoryReading} from "./src/components/StudyReading";
+    import {OnlineStudy} from "./src/components/OnlineStudy";
+    import messages from "./messages/es-MX.json";
+    const root=createRoot(document.querySelector("main"));
+    window.calls=[];
+    const router={replace:href=>window.calls.push(href),push:href=>window.calls.push(href)};
+    const open=async()=>{window.calls.push("open");throw Error("projection")};
+    const act=async cmd=>{
+      if(cmd.op==="unit"){
+        window.calls.push(cmd.request);
+        if(window.afterContinue)window.reason=window.afterContinue;
+      }
+      if(window.expire && ++window.polls===2){window.expire=false;window.reason="turno_agotado";}
+      return {kind:"agent",study:"synthetic",expected:"stamp",state:"paused",restartInMs:window.expire?100:undefined,pending:[...(window.calls.length && window.notice?[window.notice]:[]),window.reason??(window.waiting?"turno_pendiente":"entrega_fallida")]};
+    };
+    window.show=(view,revision=1)=>flushSync(()=>root.render(
+      <AppRouterContext.Provider value={router}>
+        <NextIntlClientProvider messages={messages} locale="es-MX" timeZone="UTC">
+          {view==="draft"?<StoryEntry draft={{study:"synthetic",revision}} shared={false}/>:
+          view==="reading"?<StoryReading team target={{study:"synthetic",revision}} initial={1} open={open}/>:
+          view==="pause"?<OnlineStudy team act={act} initialStudy="synthetic"/>:
+          <StoryReading team={false} initial={1} open={async()=>{throw Error("projection")}}/>}
+        </NextIntlClientProvider>
+      </AppRouterContext.Provider>));
+  `,
+  },
+});
+const base = "/brands/demo/studies/online";
+for (const engine of [chromium, webkit]) {
+  let browser;
+  after(async () => browser?.close());
+  async function load(t, path = base, width = 390) {
+    browser ??= await engine.launch();
+    const page = await browser.newPage({
+      viewport: { width, height: 844 },
+      hasTouch: width === 390,
+      isMobile: width === 390,
+    });
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    t.after(async () => {
+      await page.close();
+      assert.deepEqual(errors, []);
+    });
+    await page.route("**/*", (route) =>
+      route.request().isNavigationRequest()
+        ? route.fulfill({
+            contentType: "text/html",
+            body: '<meta name="viewport" content="width=device-width"><main></main>',
+          })
+        : route.abort(),
+    );
+    await page.goto("https://studio.example.test" + path + "#" + "x".repeat(43));
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    return page;
+  }
+  test("P5.1 " + engine.name() + " projection failure keeps a way back to the shared page", async (t) => {
+    const p = await load(t, base + "/historias/1");
+    await p.evaluate(() => window.show("error"));
+    await p.getByText("No se pudo abrir el estudio.", { exact: true }).waitFor({ timeout: 3000 });
+    const link = p.getByRole("link", { name: "Ver el estudio completo" });
+    assert.equal(await link.count(), 1);
+    const url = new URL(await link.getAttribute("href"), p.url());
+    assert.equal(url.pathname, base);
+    assert.equal(url.searchParams.get("view"), "page");
+    assert.equal(url.hash, new URL(p.url()).hash);
+  });
+  test("P5.2 " + engine.name() + " a stranded unit offers only a restart", async (t) => {
+    const p = await load(t);
+    await p.evaluate(() => window.show("pause"));
+    await p.getByRole("button").first().waitFor({ timeout: 3000 });
+    const button = p.getByRole("button", { name: "Reiniciar esta etapa" });
+    assert.equal(await button.count(), 1);
+    assert.equal(await p.getByRole("button", { name: "Continuar" }).count(), 0);
+    await button.tap();
+    assert.deepEqual(await p.evaluate(() => window.calls), ["restart"]);
+  });
+  test("813.1 " + engine.name() + " offers Continue while waiting for the session", async (t) => {
+    const p = await load(t);
+    await p.evaluate(() => {
+      window.waiting = true;
+      window.show("pause");
+    });
+    await p.getByRole("button").first().waitFor({ timeout: 3000 });
+    assert.equal(await p.getByRole("button", { name: "Reiniciar esta etapa" }).count(), 0);
+    await p.getByRole("button", { name: "Continuar", exact: true }).tap({ timeout: 3000 });
+    assert.deepEqual(await p.evaluate(() => window.calls), ["continue"]);
+  });
+  for (const width of [390, 1440]) {
+    test(engine.name() + " " + width + " refreshes the available action after a stale Continue", async t => {
+      const p = await load(t, base, width);
+      await p.evaluate(() => {
+        window.reason = "turno_recuperado";
+        window.notice = "continuar_sin_efecto_revision_cambio";
+        window.afterContinue = "turno_agotado";
+        window.show("pause");
+      });
+      await p.getByText(/sin reenviar la instrucción/).waitFor({timeout:3000});
+      const button = p.getByRole("button", {name:"Continuar", exact:true});
+      if (width === 390) await button.tap();
+      else await button.click();
+      await p.getByText(/La versión cambió/).waitFor({timeout:3000});
+      assert.equal(await p.getByRole("button", {name:"Reiniciar esta etapa"}).count(), 1);
+      assert.equal(await button.count(), 0);
+      assert.deepEqual(await p.evaluate(() => window.calls), ["continue"]);
+    });
+  }
+  for (const reason of ["turno_agotado","turno_sin_reserva"]) {
+    test(engine.name()+" shows only explicit restart · "+reason, async t=>{
+      const p=await load(t);
+      await p.evaluate(reason=>{
+        window.polls=0;
+        window.expire=reason==="turno_agotado";
+        window.reason=window.expire?"turno_pendiente":reason;
+        window.show("pause");
+      },reason);
+      const restart=p.getByRole("button",{name:"Reiniciar esta etapa"});
+      await restart.waitFor({timeout:2500});
+      assert.equal(await p.getByText(reason==="turno_agotado"?/15 minutos/:/sin reserva/i).count(),1);
+      assert.equal(await p.getByRole("button",{name:"Continuar"}).count(),0);
+      assert.deepEqual(await p.evaluate(()=>window.calls),[]);
+      await restart.tap();
+      assert.deepEqual(await p.evaluate(()=>window.calls),["restart"]);
+    });
+  }
+  test("813.5 " + engine.name() + " reads only once per target revision", async (t) => {
+    const p = await load(t, base + "/historias/1");
+    const calls = await p.evaluate(() => {
+      window.show("reading");
+      window.show("reading");
+      window.show("reading", 2);
+      return window.calls;
+    });
+    assert.deepEqual(calls, ["open", "open"]);
+    const href = await p
+      .getByRole("link", { name: "Ver el estudio completo" })
+      .getAttribute("href", { timeout: 3000 });
+    assert.equal(new URL(href, p.url()).searchParams.get("revision"), "2");
+  });
+  test("P5.3 " + engine.name() + " one automatic navigation per draft revision", async (t) => {
+    const p = await load(t);
+    const calls = await p.evaluate(() => {
+      window.show("draft",0);
+      window.show("draft",0);
+      window.show("draft");
+      window.show("draft", 2);
+      return window.calls;
+    });
+    assert.deepEqual(
+      calls,
+      [0, 1, 2].map((n) => base + "/historias/1?study=synthetic&revision=" + n),
+    );
+  });
+}

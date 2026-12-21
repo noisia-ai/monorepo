@@ -1,6 +1,6 @@
 import {
   loadSignalWorkspaceCapabilitiesStoreV1,
-  loadSignalWorkspaceCorpusReadinessStoreV1
+  readRegistryReadiness
 } from "@noisia/db";
 
 export class WorkspaceCorpusReadinessError extends Error {
@@ -26,7 +26,7 @@ export async function loadWorkspaceCorpusReadinessForActorV1(args: {
     actor_user_id: args.actorUserId
   });
   if (!capabilities.can_view) throw new WorkspaceCorpusReadinessError();
-  return loadSignalWorkspaceCorpusReadinessStoreV1({
+  return readRegistryReadiness({
     queryable,
     workspace_id: args.workspaceId
   });

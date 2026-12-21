@@ -22,14 +22,7 @@ const result=z.object({
 });
 export type Original={url:string;platform:string;published_at:string;text:string};
 export type StudySource={output:unknown;questions:string[];originals:Original[];layerPosts?:Array<{motive:string;layer:string;proof:string;text:string}>;collected:number;cut:string};
-// Only authored prose goes through an editorial policy. A source is never
-// rewritten to look like prose. Numeric product descriptions are ordinary data.
-const internal=/[{}<>\u0000-\u001fκ]|\b(?:claude|opus|sonnet|haiku|kappa|funnel|embudo|presupuesto|prompts?|processed|analysed|analyzed|analizad[ao]s?|procesad[ao]s?|estimated?|estimad[ao]s?|ceiling|usd|topes?|caps?|budget|micro_usd|(?:run|job|model|execution)[ _-]?ids?|id de corrida|internal coverage|cobertura interna|sample size|tamaño de muestra|muestra de|costs?|costos? internos?|samples?)\b|\b[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\b/iu;
 export const human=(max:number)=>z.string().trim().min(3).max(max);
-export const visibleProse=(s:string)=>
-  !internal.test(s) && !/[$@]|https?:|\b\d+\s+(?:muestras?|casos de muestra)|\b(?:costo|precio|muestra)\s*[:=]?\s*\d/iu.test(s);
-export const modelProse=(text:string)=>!internal.test(text) &&
-  !/[\d%$@]|https?:|[“”"]|\b(?:samples?|muestras?|costos?|coverage|cobertura|models?|modelos?)\b/iu.test(text);
 const datum=z.string().refine(s=>s.trim().length>0);
 const layers=["personal","psychological","cultural","social"];
 const sha=(s:string)=>createHash("sha256").update(s).digest("hex");

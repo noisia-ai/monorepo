@@ -296,6 +296,46 @@ for(const authorization of ["rotation","scoped","scoped-scale","scoped-funding",
     assert.equal((await query("SELECT conversation_segment FROM signal_mass_labeling_root_segments WHERE map_id=$1 AND root_id=$2",[map.map_id,firstRoot])).rows[0]!.conversation_segment,"hashtags");
     const roots=(await query("SELECT root_id FROM signal_mass_labeling_items WHERE map_id=$1 ORDER BY ordinal LIMIT 4",[map.map_id])).rows.map(r=>r.root_id);
     assert.ok(roots.length>=3);
+    if(authorization==="scoped"){
+      await query("SAVEPOINT projection_guard");
+      const [first,second,third]=roots;
+      const projections=async(ids:string[]) => (await query(`SELECT s.root_id,s.ctid::text segment_version,
+        c.ctid::text category_version,c.policy_revision,c.matched,s.hashtag_only
+        FROM signal_mass_labeling_root_segments s JOIN signal_mass_labeling_category_matches c USING(workspace_id,root_id)
+        WHERE s.workspace_id=$1 AND s.map_id=$2 AND s.root_id=ANY($3::uuid[])
+        ORDER BY s.root_id,c.policy_revision`,[access.workspace_id,map.map_id,ids])).rows;
+      await query(`INSERT INTO signal_mass_labeling_study_policies(workspace_id,revision,category,lexicon_terms,
+        candidate_language,interests,lexicon_provenance,created_by_user_id)
+        VALUES($1,1,'Synthetic',ARRAY['violet'],'en','[]','analyst',$2)`,[access.workspace_id,access.actor_user_id]);
+      await query("UPDATE mentions SET text_clean='#fixture' WHERE workspace_id=$1 AND id=$2",[access.workspace_id,second]);
+      const before=await projections(roots);
+      assert.ok(before.some(row=>row.policy_revision===1));
+      await query(`UPDATE mentions SET sentiment_score=CASE WHEN sentiment_score=0.5 THEN 0 ELSE 0.5 END
+        WHERE workspace_id=$1 AND id=ANY($2::uuid[])`,[access.workspace_id,roots]);
+      assert.deepEqual(await projections(roots),before,"sentiment must not rewrite any projection");
+      await query(`UPDATE mentions SET text_clean=CASE WHEN id=$3 THEN 'violet' ELSE text_clean END
+        WHERE workspace_id=$1 AND id=ANY($2::uuid[])`,[access.workspace_id,roots,second]);
+      assert.deepEqual(await projections([first,third]),before.filter(row=>row.root_id!==second));
+      const changed=await projections([second]);
+      const expectedDefault=(await query(`SELECT signal_mass_labeling_category_matches_v1(
+        'violet',signal_mass_labeling_default_lexicon_v1($1)) matched`,[access.workspace_id])).rows[0]!.matched;
+      assert.deepEqual(changed.map(row=>row.policy_revision),[0,1]);
+      for(const row of changed){
+        const prior=before.find(p=>p.root_id===second&&p.policy_revision===row.policy_revision);
+        assert.equal(prior?.hashtag_only,true);
+        assert.equal(row.hashtag_only,false);
+        assert.notEqual(row.segment_version,prior?.segment_version);
+        assert.notEqual(row.category_version,prior?.category_version);
+        assert.equal(row.matched,row.policy_revision===0?expectedDefault:true);
+      }
+      const preMerge=await projections(roots);
+      await query("UPDATE mentions SET canonical_mention_id=$3 WHERE workspace_id=$1 AND id=$2",[access.workspace_id,third,first]);
+      assert.deepEqual(await projections(roots),preMerge,"merge invalidates review, leaving both text projections intact");
+      assert.equal((await query("SELECT last_reason FROM signal_semantic_review_projection_state WHERE workspace_id=$1",
+        [access.workspace_id])).rows[0].last_reason,"canonical_merge_changed");
+      await query("ROLLBACK TO SAVEPOINT projection_guard");
+      await query("RELEASE SAVEPOINT projection_guard");
+    }
     const edited=roots.slice(1);
     await query(`UPDATE signal_mass_labeling_category_matches SET matched=NOT
       signal_mass_labeling_category_matches_v1('#synthetic',signal_mass_labeling_default_lexicon_v1(workspace_id))

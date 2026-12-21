@@ -27,7 +27,7 @@ import { canonicalClientBrandCreateRequestV1, clientBrandCreationDecisionV1 } fr
 import type { getAuthenticatedAppUser } from "@/lib/auth/session";
 import { forbidden, validationError } from "@/lib/api/responses";
 import { buildBrandDataOsFieldSpecs, type BrandDataOsFieldSpecs } from "@/lib/data-os/field-specs";
-import { buildAutomaticBrandContextText } from "@/lib/data-os/brand-automatic-knowledge";
+import { AUTOMATIC_BRAND_KNOWLEDGE_TITLE, buildAutomaticBrandContextText } from "@/lib/data-os/brand-automatic-knowledge";
 import { brandCreationRequestDigestV1, storedBrandCreationRequestDigestV1 } from "@/lib/data-os/brand-creation-idempotency";
 import {
   brandCreationConversationV1, brandCreationIntakeErrorResponse, brandCreationIntakeV1, findBrandCreationIntakeV1, linkBrandCreationConversationV1,
@@ -310,7 +310,7 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
           brandId: createdBrand.id,
           studyCorpusId: null,
           sourceKind: "brand_os_context",
-          title: "Contexto inicial de Brand OS",
+          title: AUTOMATIC_BRAND_KNOWLEDGE_TITLE,
           rawText: automaticKnowledge,
           extractedPayload: {
             summary: automaticKnowledge.slice(0, 1200),

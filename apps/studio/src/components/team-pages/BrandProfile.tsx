@@ -36,7 +36,6 @@ export default async function BrandOsWorkspacePage({ params }: { params: Promise
       title={t("brandOs.title", { brand: brand.displayName ?? brand.name })}
       subtitle={t("brandOs.subtitle")}
       crumbs={t("brandOs.eyebrow")}
-      actions={<UiLinkButton href={`/go/brand/${brand.id}`}>{t("brandOs.back")}</UiLinkButton>}
     >
       <BrandEditForm
         brand={{ ...brand, timezone: workspace.summary.timezone ?? "UTC" }}

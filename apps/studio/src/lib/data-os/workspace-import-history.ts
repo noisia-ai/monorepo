@@ -1,4 +1,5 @@
 import { pool } from "@/lib/db";
+import { RESOLVED_IMPORT_SQL } from "@noisia/db/signal-import-replacement";
 import { listWorkspaceImportsV1, WorkspaceAsyncImportError } from "./workspace-async-import";
 
 export type WorkspaceImportHistoryCountersV1 = {
@@ -44,7 +45,7 @@ export async function loadWorkspaceAcquisitionImportHistoryV1(args: {
       SELECT slot.slot_key, GROUPING(slot.slot_key)=1 is_total,
         count(*)::int attempt_count,
         count(*) FILTER(WHERE batch.status='completed')::int completed_count,
-        count(*) FILTER(WHERE batch.status='failed' AND batch.failure_code IS DISTINCT FROM 'content_already_accepted')::int failed_count,
+        count(*) FILTER(WHERE batch.status='failed' AND batch.failure_code IS DISTINCT FROM 'content_already_accepted' AND NOT ${RESOLVED_IMPORT_SQL})::int failed_count,
         count(*) FILTER(WHERE batch.status='failed' AND batch.failure_code='content_already_accepted')::int already_imported_count,
         count(*) FILTER(WHERE batch.status='queued' AND batch.ingestion_phase='uploading')::int uploading_count,
         count(*) FILTER(WHERE batch.status='processing' OR (batch.status='queued' AND batch.ingestion_phase<>'uploading'))::int processing_count,

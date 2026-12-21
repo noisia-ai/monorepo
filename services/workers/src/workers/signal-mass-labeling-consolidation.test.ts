@@ -580,7 +580,10 @@ test("a bound global decision replays the paid raw with 48 checkpoints and immut
     f.args.recovery_call = undefined;
     f.args.stores.reserve = async () => f.call;
     f.args.stores.receiptDecision = async () => { throw Error("online_must_not_normalize"); };
-    await assert.rejects(consolidateMassLabelingGroupsV1(f.args), /contract_invalid/u);
+    // Online, the operator's decision is never read. The engine now rewrites the keys spelled outside the alphabet
+    // by itself, which leaves the group in two topics as the answer's only fault, and goes as far as its own short
+    // follow-up. This double hands back the source call for it, which is no answer to that question.
+    await assert.rejects(consolidateMassLabelingGroupsV1(f.args), { message: "workspace_engine_mass_consolidation_repair_invalid" });
     assert.equal(storedArtifacts.length, 2);
     assert.equal(JSON.stringify(f.call), originalLedger);
   } finally { await f.cleanup(); }
