@@ -29,8 +29,12 @@ const bundle = await build({
     const router={replace:href=>window.calls.push(href),push:href=>window.calls.push(href)};
     const open=async()=>{window.calls.push("open");throw Error("projection")};
     const act=async cmd=>{
-      if(cmd.op==="unit")window.calls.push(cmd.request);
-      return {kind:"agent",study:"synthetic",expected:"stamp",state:"paused",pending:[window.waiting?"turno_pendiente":"entrega_fallida"]};
+      if(cmd.op==="unit"){
+        window.calls.push(cmd.request);
+        if(window.afterContinue)window.reason=window.afterContinue;
+      }
+      if(window.expire && ++window.polls===2){window.expire=false;window.reason="turno_agotado";}
+      return {kind:"agent",study:"synthetic",expected:"stamp",state:"paused",restartInMs:window.expire?100:undefined,pending:[...(window.calls.length && window.notice?[window.notice]:[]),window.reason??(window.waiting?"turno_pendiente":"entrega_fallida")]};
     };
     window.show=(view,revision=1)=>flushSync(()=>root.render(
       <AppRouterContext.Provider value={router}>
@@ -48,12 +52,12 @@ const base = "/brands/demo/studies/online";
 for (const engine of [chromium, webkit]) {
   let browser;
   after(async () => browser?.close());
-  async function load(t, path = base) {
+  async function load(t, path = base, width = 390) {
     browser ??= await engine.launch();
     const page = await browser.newPage({
-      viewport: { width: 390, height: 844 },
-      hasTouch: true,
-      isMobile: true,
+      viewport: { width, height: 844 },
+      hasTouch: width === 390,
+      isMobile: width === 390,
     });
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
@@ -105,6 +109,43 @@ for (const engine of [chromium, webkit]) {
     await p.getByRole("button", { name: "Continuar", exact: true }).tap({ timeout: 3000 });
     assert.deepEqual(await p.evaluate(() => window.calls), ["continue"]);
   });
+  for (const width of [390, 1440]) {
+    test(engine.name() + " " + width + " refreshes the available action after a stale Continue", async t => {
+      const p = await load(t, base, width);
+      await p.evaluate(() => {
+        window.reason = "turno_recuperado";
+        window.notice = "continuar_sin_efecto_revision_cambio";
+        window.afterContinue = "turno_agotado";
+        window.show("pause");
+      });
+      await p.getByText(/sin reenviar la instrucción/).waitFor({timeout:3000});
+      const button = p.getByRole("button", {name:"Continuar", exact:true});
+      if (width === 390) await button.tap();
+      else await button.click();
+      await p.getByText(/La versión cambió/).waitFor({timeout:3000});
+      assert.equal(await p.getByRole("button", {name:"Reiniciar esta etapa"}).count(), 1);
+      assert.equal(await button.count(), 0);
+      assert.deepEqual(await p.evaluate(() => window.calls), ["continue"]);
+    });
+  }
+  for (const reason of ["turno_agotado","turno_sin_reserva"]) {
+    test(engine.name()+" shows only explicit restart · "+reason, async t=>{
+      const p=await load(t);
+      await p.evaluate(reason=>{
+        window.polls=0;
+        window.expire=reason==="turno_agotado";
+        window.reason=window.expire?"turno_pendiente":reason;
+        window.show("pause");
+      },reason);
+      const restart=p.getByRole("button",{name:"Reiniciar esta etapa"});
+      await restart.waitFor({timeout:2500});
+      assert.equal(await p.getByText(reason==="turno_agotado"?/15 minutos/:/sin reserva/i).count(),1);
+      assert.equal(await p.getByRole("button",{name:"Continuar"}).count(),0);
+      assert.deepEqual(await p.evaluate(()=>window.calls),[]);
+      await restart.tap();
+      assert.deepEqual(await p.evaluate(()=>window.calls),["restart"]);
+    });
+  }
   test("813.5 " + engine.name() + " reads only once per target revision", async (t) => {
     const p = await load(t, base + "/historias/1");
     const calls = await p.evaluate(() => {
@@ -122,14 +163,15 @@ for (const engine of [chromium, webkit]) {
   test("P5.3 " + engine.name() + " one automatic navigation per draft revision", async (t) => {
     const p = await load(t);
     const calls = await p.evaluate(() => {
-      window.show("draft");
+      window.show("draft",0);
+      window.show("draft",0);
       window.show("draft");
       window.show("draft", 2);
       return window.calls;
     });
     assert.deepEqual(
       calls,
-      [1, 2].map((n) => base + "/historias/1?study=synthetic&revision=" + n),
+      [0, 1, 2].map((n) => base + "/historias/1?study=synthetic&revision=" + n),
     );
   });
 }

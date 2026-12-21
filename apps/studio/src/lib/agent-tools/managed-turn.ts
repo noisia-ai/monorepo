@@ -1,3 +1,4 @@
+import { turnWaitMs, type TurnWait } from "@noisia/db/study-book/turn-recovery";
 import { intentHold, recipients, type Decision, type Review } from "./study-intent";
 import { teamProse } from "./conversation-prose";
 import type { onboardingJournal } from "@noisia/db";
@@ -24,12 +25,14 @@ export type Result = {
   permission?: "allow" | "deny";
   error?: boolean;
 };
+type PendingCall = { ref: string; native: boolean };
+type Delivery = "absent" | "unknown" | { start: string; pending?: PendingCall[] };
 export type ManagedTransport = {
   create(): Promise<string>;
   lower?(id: string, totalCents: number): Promise<void>;
   raise?(id: string, totalCents: number): Promise<void>;
   ended?(id:string,start:string|undefined,sentHash:string|undefined):Promise<boolean>;
-  delivery?(id: string, sentHash: string, predecessor?: string): Promise<"absent" | "unknown" | {start: string}>;
+  delivery?(id: string, sentHash: string, predecessor?: string): Promise<Delivery>;
   send(id: string, text: string, key?: string): Promise<string>;
   answer(id: string, event: string, result: Result, tool?: string): Promise<void>;
   events(id: string, signal?: AbortSignal): AsyncIterable<RemoteEvent>;
@@ -51,6 +54,9 @@ type Turn = {
   hash: string;
   sentHash?: string;
   resent?: boolean;
+  absentSince?: number;
+  observedStart?: string;
+  costChanged?: boolean;
   start?: string;
   final?: Finish;
   calls: number;
@@ -97,6 +103,7 @@ type Journal = {
   attempts: Record<string, Turn>;
   active?: string;
   recoverable?: string;
+  turnWait?: TurnWait;
   events: Record<string, Entry>;
   activeSince?: number;
   pausedAt?: string;
@@ -172,12 +179,12 @@ type Authority = {
   rejections?: number;
 };
 type Args = {
-  unit?: { cents: number; saveTool?: string };
+  unit?: { cents: number; saveTool?: string; reconcileOnly?: boolean };
   reviewer?: { tranche: number; run(): Promise<Review> };
   meter?: Pick<ReturnType<typeof import("./managed-transport").managedSettings>, "profile" | "version"> & {
     legacy?: boolean;
   };
-  storage: ReturnType<typeof onboardingJournal>;
+  storage: ReturnType<typeof onboardingJournal> & { clock?(): Promise<number> };
   api: ManagedTransport;
   profile: string;
   limitCents: number;
@@ -194,6 +201,49 @@ type Args = {
   execute(call: ToolEvent, memory: ToolMemory, session: string, authority: Authority): Promise<Result>;
 };
 
+function precedingMessage(journal: Journal, previous: Turn) {
+  // Older journals did not persist the previous message id separately.
+  // JSONB has no insertion order. Only trust a unique matching closing receipt.
+  let predecessor = journal.lastMessage;
+  if (!predecessor) {
+    const candidates = Object.entries(journal.attempts).filter(
+      ([k, t]) =>
+        t.start &&
+        t.final &&
+        previous.openingCents != null &&
+        journal.receipts[k] === previous.openingCents,
+    );
+    if (candidates.length === 1) predecessor = candidates[0]![1].start;
+    else if (Object.keys(journal.attempts).length > 1) return null;
+  }
+  return predecessor;
+}
+
+async function readCost(api: ManagedTransport, journal: Journal, id: string, attempts: number) {
+  for (let i = 0; i < attempts; i++) {
+    const n = await api.cost(id).catch(() => null);
+    if (n !== null && /^\d+$/.test(n) && Number.isSafeInteger(Number(n)) && Number(n) >= Number(journal.lastCents ?? 0))
+      return n;
+  }
+  return null;
+}
+
+// Shared by the team preview and the lease holder. The preview has no
+// mutation capability. The holder must prove delivery again before saving.
+export async function lateReceipt(data: unknown, key: string, api: ManagedTransport) {
+  const journal = data as Journal | undefined;
+  const turn = journal?.attempts?.[key];
+  if (!journal?.remote || journal.active || journal.recoverable !== key || !turn?.sentHash || !api.delivery)
+    return;
+  const prior = precedingMessage(journal, turn);
+  if (prior === null) return;
+  const result = await api.delivery(journal.remote, turn.sentHash, prior).catch(() => undefined);
+  if (typeof result !== "object" || result.pending || (turn.observedStart && result.start !== turn.observedStart))
+    return;
+  const amount = await readCost(api, journal, journal.remote, 2);
+  if (amount !== null) return { start: result.start, amount };
+}
+
 // Only journal CAS winners can cross a transport boundary. Unknown deliveries stay reserved.
 // Neither model text nor embedded tool calls are ever interpreted as a person's submission.
 export async function managedTurn(args: Args): Promise<Finish> {
@@ -208,19 +258,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
     events: {},
     receipts: {},
   };
-  async function cost(id: string) {
-    for (let i = 0; i < (args.unit ? 2 : 1); i++) {
-      const n = await api.cost(id).catch(() => null);
-      if (
-        n !== null &&
-        /^\d+$/.test(n) &&
-        Number.isSafeInteger(Number(n)) &&
-        Number(n) >= Number(journal.lastCents ?? 0)
-      )
-        return n;
-    }
-    return null;
-  }
+  const cost = (id: string) => readCost(api, journal, id, args.unit ? 2 : 1);
   function settleUsage(turn: string, cumulative: string | null, paused = false) {
     const baseline = journal.receipts[turn] ?? journal.attempts[turn]?.openingCents;
     if (cumulative !== null) {
@@ -274,6 +312,59 @@ export async function managedTurn(args: Args): Promise<Finish> {
   // A replay must not spend a fresh continuation on an older message.
   const previous = journal.attempts[key];
   if (previous && previous.hash !== digest(args.personMessage ?? args.text)) throw Error("delivery_unknown");
+  // Tie the clock to the waiting unit, including one blocked by a prior
+  // turn before its own attempt exists. Polls must not renew the deadline.
+  // Composition always supplies the database clock. In-memory transports
+  // and non-composition journals can use the process clock.
+  const now = () => storage.clock?.() ?? Date.now();
+  const expired = async () => journal.turnWait?.key === key && (await now()) - journal.turnWait.since >= turnWaitMs;
+  async function waitForTurn(): Promise<never> {
+    if (journal.turnWait?.key !== key) {
+      journal.turnWait = { key, since: await now() };
+      await save();
+    }
+    if (await expired()) throw Error("previous_turn_timeout");
+    throw Error("previous_turn_pending");
+  }
+  async function adopt(turn: Turn, start: string, amount: string): Promise<Finish> {
+    // Only the receipt is closed. runStage still checks the saved document.
+    if (journal.receipts[key] !== amount) settleUsage(key, amount);
+    journal.lastMessage = turn.start = start;
+    turn.final = { estado: "entregado", mensaje: "" };
+    delete journal.turnWait;
+    delete journal.recoverable;
+    await save();
+    return turn.final;
+  }
+  if (args.unit && (args.unit.reconcileOnly || await expired())) {
+    const receipt = await lateReceipt(journal, key, api);
+    if (!receipt || !previous) throw Error("previous_turn_timeout");
+    return adopt(previous, receipt.start, receipt.amount);
+  }
+
+  // Never execute a tool just because it appears in history. Close only the
+  // outstanding requests of the exact turn, reusing a durable result if available.
+  async function closeCalls(id: string, calls: PendingCall[]) {
+    for (const { ref, native } of calls) {
+      const eventKey = digest(ref);
+      const entry = journal.events[eventKey];
+      if (entry?.sent) continue;
+      const result: Result = native || entry?.native
+        ? { data: null, permission: "deny" }
+        : entry?.result ?? { error: true, data: { codigo: "interrumpida" } };
+      await args.authorize();
+      journal.events[eventKey] = { ...entry, fingerprint: entry?.fingerprint ?? "unknown", ref, native, sending: true };
+      await save();
+      try {
+        await api.answer(id, ref, result);
+      } catch {
+        return waitForTurn();
+      }
+      journal.events[eventKey]!.sent = true;
+      journal.events[eventKey]!.result = { data: null };
+      await save();
+    }
+  }
   if (args.unit && previous && !previous.start && journal.active === key && journal.remote) {
     // A crash between send and saving the remote id leaves delivery ambiguous.
     // Release and meter it, but never submit the same instruction twice.
@@ -286,60 +377,64 @@ export async function managedTurn(args: Args): Promise<Finish> {
   }
   if (args.unit && previous && !previous.start && journal.recoverable === key && journal.remote) {
     const id = journal.remote;
-    const uncertain = () => Error("previous_turn_pending");
     const { sentHash } = previous;
     const { delivery: checkDelivery } = api;
-    if (journal.active || !sentHash || !checkDelivery) throw uncertain();
+    if (journal.active || !sentHash || !checkDelivery) return waitForTurn();
     await args.authorize();
-    // Older journals did not persist the previous message id separately.
-    // JSONB has no insertion order. Only trust a unique matching closing receipt.
-    let predecessor = journal.lastMessage;
-    if (!predecessor) {
-      const candidates = Object.entries(journal.attempts).filter(
-        ([k, t]) =>
-          t.start &&
-          t.final &&
-          previous.openingCents != null &&
-          journal.receipts[k] === previous.openingCents,
-      );
-      if (candidates.length === 1) predecessor = candidates[0]![1].start;
-      else if (Object.keys(journal.attempts).length > 1) throw uncertain();
-    }
+    const predecessor = precedingMessage(journal, previous);
+    if (predecessor === null) return waitForTurn();
     const inspect = async () => {
-      try {
-        return await checkDelivery(id, sentHash, predecessor);
-      } catch {
-        throw uncertain();
+      const read = () => checkDelivery(id, sentHash, predecessor).catch(() => "unknown" as const);
+      const current = await read();
+      if (previous.observedStart && (typeof current !== "object" || current.start !== previous.observedStart))
+        return waitForTurn();
+      if (typeof current !== "object") return current;
+      if (!previous.observedStart) {
+        previous.observedStart = current.start;
+        await save();
       }
+      if (!current.pending) return current;
+      await closeCalls(id, current.pending);
+      // Once delivery is proven we can never switch back to a resend, even
+      // if the provider temporarily stops returning the matching message.
+      await args.authorize();
+      const next = await read();
+      if (typeof next !== "object" || next.start !== current.start || next.pending) return waitForTurn();
+      return next;
     };
     let delivery = await inspect();
-    if (delivery === "unknown") throw uncertain();
+    if (delivery === "unknown") return waitForTurn();
+    // An empty first history can lag behind delivery. Measure from the
+    // observation (not the send) and keep the mark across workers and clicks.
+    if (delivery === "absent" && !predecessor && previous.absentSince == null) {
+      previous.absentSince = await now();
+      await save();
+    }
     let latest = await cost(id);
-    if (latest === null) throw uncertain();
+    if (latest === null) return waitForTurn();
     if (delivery === "absent") {
+      // A later stale cost reading cannot restore permission to resend.
+      if (latest !== previous.openingCents && !previous.costChanged) {
+        previous.costChanged = true;
+        await save();
+      }
+      if (!predecessor && (previous.absentSince == null || (await now()) - previous.absentSince < 60_000))
+        return waitForTurn();
       // The SDK forwards headers, but events.send promises no deduplication.
       // The original send may have landed while we were checking its cost.
       await args.authorize();
       delivery = await inspect();
-      if (delivery === "unknown") throw uncertain();
+      if (delivery === "unknown") return waitForTurn();
       if (typeof delivery === "object") {
         latest = await cost(id);
-        if (latest === null) throw uncertain();
+        if (latest === null) return waitForTurn();
       }
     }
-    if (typeof delivery === "object") {
-      // This closes only the transport receipt. runStage checks the saved
-      // document before advancing, even on replay of a reconciled receipt.
-      if (journal.receipts[key] !== latest) settleUsage(key, latest);
-      journal.lastMessage = previous.start = delivery.start;
-      previous.final = { estado: "entregado", mensaje: "" };
-      delete journal.recoverable;
-      await save();
-      return previous.final;
-    }
-    if (args.resumeOnly || latest !== previous.openingCents || !predecessor) throw uncertain();
+    if (typeof delivery === "object") return adopt(previous, delivery.start, latest);
+    if (args.resumeOnly || previous.costChanged || await expired()) return waitForTurn();
     // Only two observations of idle non-delivery can offer a fresh session.
     if (previous.resent || sentHash !== digest(args.text)) throw Error("delivery_failed");
+    delete journal.turnWait;
     previous.resent = true;
     journal.active = key;
     journal.activeSince = Date.now();
@@ -356,7 +451,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
       const amount = await cost(id);
       if (journal.receipts[key] !== amount) settleUsage(key, amount);
       await save();
-      throw uncertain();
+      return waitForTurn();
     }
     await save();
   }
@@ -378,7 +473,10 @@ export async function managedTurn(args: Args): Promise<Finish> {
     (journal.lastCents == null || journal.unsettled)
   ) {
     const latest = await cost(journal.remote);
-    if (latest === null) throw Error(journal.recoverable ? "previous_turn_pending" : "turn_in_progress");
+    if (latest === null) {
+      if (journal.recoverable) return waitForTurn();
+      throw Error("turn_in_progress");
+    }
     if (journal.unsettled) settleUsage(journal.unsettled, latest);
     else journal.lastCents = latest;
     await save();
@@ -461,27 +559,24 @@ export async function managedTurn(args: Args): Promise<Finish> {
   const id = journal.remote;
   if (args.unit && !previous) {
     // A new instruction must not overtake a previous unanswered tool.
-    for (const entry of Object.values(journal.events)) {
-      if (!entry.ref || entry.sent) continue;
-      await args.authorize();
-      await api.answer(
-        id,
-        entry.ref,
-        entry.native ? { data: null, permission: "deny" } : { error: true, data: { codigo: "interrumpida" } },
-      );
-      entry.sent = true;
-      entry.result = { data: null };
-      await save();
-    }
+    await closeCalls(id, Object.values(journal.events).flatMap(entry =>
+      entry.ref && !entry.sent ? [{ ref: entry.ref, native: !!entry.native }] : [],
+    ));
     // Local cleanup and a cost reading are not evidence of a remote end-turn.
     // Refuse to send or increase the budget until the exact prior turn is idle.
     if (interrupted) {
       const prior = journal.attempts[interrupted];
       await args.authorize();
-      if (!prior?.start || !(await api.ended?.(id, prior.start, prior.sentHash).catch(() => false)))
-        throw Error("previous_turn_pending");
+      if (!prior?.start) return waitForTurn();
+      if (!(await api.ended?.(id, prior.start, prior.sentHash).catch(() => false))) {
+        const delivery = prior.sentHash && await api.delivery?.(id, prior.sentHash).catch(() => undefined);
+        if (typeof delivery !== "object" || delivery.start !== prior.start || !delivery.pending)
+          return waitForTurn();
+        await closeCalls(id, delivery.pending);
+        if (!(await api.ended?.(id, prior.start, prior.sentHash).catch(() => false))) return waitForTurn();
+      }
       const latest = await cost(id);
-      if (latest === null) throw Error("previous_turn_pending");
+      if (latest === null) return waitForTurn();
       if (journal.receipts[interrupted] !== latest) settleUsage(interrupted, latest);
       delete journal.recoverable;
       await save();
@@ -523,6 +618,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
     const reservedCents = Math.max(0, (journal.ceiling ?? journal.limitCents) - Number(openingCents ?? 0));
     if (!Number.isSafeInteger(reservedCents)) throw Error("budget_invalid");
     delete journal.recoverable;
+    delete journal.turnWait;
     turn = journal.attempts[key] = {
       hash,
       calls: 0,

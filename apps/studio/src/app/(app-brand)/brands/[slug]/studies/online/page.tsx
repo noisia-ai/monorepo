@@ -5,7 +5,7 @@ import {reviews} from "@noisia/db/study-book/composition-reviews";
 import {revisionStore} from "@noisia/db/study-book/composition-revisions";
 import {studyPublication} from "@noisia/db/study-publication";
 import {composerEnabled} from "@/lib/study-agent/catalog";
-import {context,schedule,shouldCompose,dispatchUnit,unitState,studyProgress} from "@/lib/study-agent/units";
+import {context,schedule,shouldCompose,dispatchUnit,previewRecovery,unitState,studyProgress} from "@/lib/study-agent/units";
 import {sources,editorialChoice,runtime,suggestionCards,type Draft} from "@/lib/study-agent/compose";
 import {boundedNotes,currentPending} from "@/lib/study-agent/notices";
 import {publish,safePage,PublicationGates} from "@/lib/study-agent/publish";
@@ -106,6 +106,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           const store=revisionStore(pool,bound);
 
           let head=await store.read();
+          let notice: string | undefined;
           const stamp=digest([bound,prior?.key,prior?.status,head?.id]);
           if(cmd.op==="publish"){
             try{
@@ -122,23 +123,33 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
             await editorialChoice(await runtime(ctx),head,cmd.action,digest([stamp,cmd.action,cmd.index]),cmd.index);
             head=await store.read();
           }else if(cmd.op==="unit" || cmd.op==="select"){
-            if(cmd.op==="unit" && cmd.expected!==stamp)return null;
-            if(cmd.op==="unit" && cmd.request==="dismiss"){
+            if(cmd.op==="unit" && cmd.expected!==stamp){
+              if(cmd.request!=="continue" && cmd.request!=="restart")return null;
+              notice="continuar_sin_efecto_revision_cambio";
+            }else if(cmd.op==="unit" && cmd.request==="dismiss"){
               if(!head || !cmd.reason)return null;
               await reviews(pool,bound).dismiss(head.revision,cmd.reason);
             }else if(cmd.op==="unit" && cmd.request==="continue" && prior?.instruction==="review-publication"){
               await book.resumePublication(prior.key);
-            }else await dispatchUnit(cmd,prior,start=>schedule(pool,ctx,{...start,expectedHead:head?.id}));
+            }else if(cmd.op==="unit"){
+              const current=await previewRecovery(book,prior);
+              const outcome=await dispatchUnit(cmd,current,start=>schedule(pool,ctx,{...start,expectedHead:head?.id}));
+              if(outcome){
+                notice="continuar_sin_efecto_"+outcome.continuar_sin_efecto;
+                head=await store.read();
+              }
+            }
           }else return null;
-          const history=await book.state(),last=history.at(-1);
+          const history=await book.state(),last=await previewRecovery(book,history.at(-1));
           const done=last?.name==="listo" && last.status==="done";
           const doc=studyDocumentSchema.safeParse(head?.document);
           const state=unitState(last);
           const pending=done || state==="approval"?currentPending(last,head):state==="paused"?
             last?.status==="paused" ? (last.pending?.length?boundedNotes(last.pending):["limitReached"]):["pausa"]:[];
+          if(notice)pending.unshift(notice);
           const draft=head?.document as Draft|undefined;
           const editable=done || state==="approval";
-          const agent={pending,suggestions:editable?suggestionCards(head):[],
+          const agent={pending,restartInMs:last?.restartInMs,suggestions:editable?suggestionCards(head):[],
             keepStories:editable && head?.authorship?.stories==="persona" && !!draft?.stories && !!draft.stale?.length,kind:"agent" as const,study:cmd.study,state,late:!!last?.late,eta:last?.eta_seconds??0,
             progress:studyProgress(history,draft),expected:digest([bound,last?.key,last?.status,head?.id])};
           if(last?.status==="approval" && head){

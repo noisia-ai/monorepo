@@ -169,29 +169,64 @@ export function answerContent(result:import("./managed-turn").Result,tool?:strin
   })];
 }
 
+// https://platform.claude.com/docs/en/api/beta/sessions/events/send
+// Called only by the winner of an explicit Restart, never by preview or polling.
+export async function interruptRunning(client: Anthropic, id: string) {
+  const sessions = client.beta.sessions;
+  const options = { timeout: 3000, maxRetries: 0 };
+  try {
+    if ((await sessions.retrieve(id, {}, options)).status === "running")
+      await sessions.events.send(id, { events: [{ type: "user.interrupt" }] }, options);
+  } catch (error) {
+    // A retired session can no longer run. Otherwise fail closed before funding its replacement.
+    if (!(error instanceof Anthropic.APIError && error.status === 404)) throw error;
+  }
+}
+
 export function managedTransport(
   client: Anthropic,
   spec: SessionCreateParams,
   attach?: () => Promise<NonNullable<SessionCreateParams["resources"]>>,
 ): ManagedTransport {
   const sessions = client.beta.sessions;
-  async function lastCompleted(id: string) {
+  // Inspect the latest turn, including requests left behind when the sender
+  // lost its acknowledgement. An inactive, empty history is distinct from a
+  // failed or incomplete read. Only the caller knows if this is the first send.
+  async function lastTurn(id: string) {
     if ((await sessions.retrieve(id)).status !== "idle") return;
     let completed = false;
+    let waiting: string[] | undefined;
+    const native = new Map<string, boolean>();
     for await (const event of sessions.events.list(id, { order: "desc" })) {
-      if (event.type === "session.status_idle" && !completed) {
-        if (event.stop_reason.type !== "end_turn") return;
-        completed = true;
+      if (!completed && !waiting) {
+        if (event.type === "session.status_idle") {
+          const reason = event.stop_reason;
+          if (reason.type === "end_turn") completed = true;
+          else if (reason.type === "requires_action" && reason.event_ids?.length) waiting = reason.event_ids;
+          else return;
+        } else if (event.type === "session.status_running" || event.type === "user.custom_tool_result" ||
+                   event.type === "user.tool_confirmation") return;
       }
-      if (!completed && (event.type === "session.status_running" || event.type === "user.custom_tool_result")) return;
+      if (waiting?.includes(event.id)) {
+        // Older custom calls carry no permission decision. An explicit
+        // requires_action id lets us interrupt them, never execute them.
+        if (event.type === "agent.custom_tool_use" && event.evaluated_permission === undefined)
+          native.set(event.id, false);
+        else {
+          const tool = project(event);
+          if (tool?.kind === "tool") native.set(event.id, !!tool.native);
+        }
+      }
       if (event.type === "user.message") {
         // History is paginated. Recheck the live status after the read.
-        if (!completed || (await sessions.retrieve(id)).status !== "idle") return;
+        if ((!completed && !waiting) || (await sessions.retrieve(id)).status !== "idle") return;
         const block = event.content[0];
         const hash = event.content.length === 1 && block?.type === "text" ? digest(block.text) : undefined;
-        return { id: event.id, hash };
+        if (waiting?.some(ref => !native.has(ref))) return;
+        return { id: event.id, hash, pending: waiting?.map(ref => ({ ref, native: native.get(ref)! })) };
       }
     }
+    if (!waiting && (await sessions.retrieve(id)).status === "idle") return "empty" as const;
   }
   return {
     async create() {
@@ -226,12 +261,17 @@ export function managedTransport(
       });
     },
     async ended(id, start, sentHash) {
-      const last = await lastCompleted(id);
-      return !!last && (start ? last.id === start : !!sentHash && last.hash === sentHash);
+      const last = await lastTurn(id);
+      return !!last && last !== "empty" && !last.pending && (start ? last.id === start : !!sentHash && last.hash === sentHash);
     },
     async delivery(id, sentHash, predecessor) {
-      const last = await lastCompleted(id);
+      const last = await lastTurn(id);
       if (!last) return "unknown";
+      if (last === "empty") return predecessor ? "unknown" : "absent";
+      if (last.pending)
+        return last.id !== predecessor && last.hash === sentHash
+          ? { start: last.id, pending: last.pending }
+          : "unknown";
       // A different text alone proves nothing. Only the exact preceding
       // message still being last can establish non-delivery.
       if (predecessor && last.id === predecessor) return "absent";

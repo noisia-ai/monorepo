@@ -131,7 +131,7 @@ export function StoryEntry({
     revision = draft?.revision;
   useEffect(() => {
     if (!automatic || !opensStories()) return;
-    const target = study && revision ? { study, revision } : undefined;
+    const target = study && revision !== undefined ? { study, revision } : undefined;
     router.replace(storyPath(location.pathname, 1, target, shared ? location.hash : ""));
   }, [automatic, router, study, revision, shared]);
   return (

@@ -57,6 +57,12 @@ export function studyJournal(pool: Database, s: Scope, thread: string) {
     .update(JSON.stringify(["approved-sources",s.brand,s.source.engagement,s.source.revision])).digest("hex");
   const args = [s.workspace, s.organization, s.brand, s.actor, thread,s.skill??"studies"];
   return {
+    async clock() {
+      const { rows } = await pool.query("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms");
+      const value = Number(rows[0]?.now_ms);
+      if (!Number.isSafeInteger(value)) throw Error("clock_unavailable");
+      return value;
+    },
     authorizeMutation: () => scoped(pool,s,async db=>{
       if(!s.team || !await authorized(db,s,true))throw Error("study_forbidden");
     }),
