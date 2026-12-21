@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import pg from "pg";
+import { chromium } from "playwright";
+import { assertClientSafe } from "../study-spec/privacy";
+import { resolvedPageSchema } from "../study-spec/resolved";
 import { syntheticDocument, syntheticResolvedPage } from "../study-spec/fixtures";
 import { act, loadScreen } from "./settings";
 import { harvest } from "./harvest";
@@ -16,7 +19,7 @@ const sql = (name: string) =>
 test(
   "real publication boundary, scoped corrections, decisions, hits and quarterly review",
   { skip: !port },
-  async () => {
+  async (t) => {
     const db = new pg.Pool({ host: "127.0.0.1", port, user: "postgres", database: "style_throwaway", ssl: false });
     const conn = await db.connect();
     const pool = {
@@ -110,7 +113,19 @@ test(
       await run();
       assert.equal((await pending()).length, 0);
       assert.deepEqual(await gate(), []);
-      assert.equal(later.length, 1);
+      await t.test("clean checks in a worker never schedule a harvest", async () => {
+        assert.equal(later.length, 0);
+        const worker = styleRuntime(
+          async () => pool,
+          () => {
+            throw Error("outside_next_request");
+          },
+        );
+        const rules = await worker.studyRules(scope);
+        const input = { document: syntheticDocument, role: "team" as const, rules, resolved: syntheticResolvedPage };
+        for (let i = 0; i < 10; i++) assert.deepEqual(worker.ruleGates[0]!(input), []);
+      });
+      later.length = 0;
       await conn.query(
         `INSERT INTO study_example_publications SELECT workspace_id,$1,$2,$3,id FROM study_spec_revisions WHERE revision=1`,
         [brandId, organizationId, actorId],
@@ -126,7 +141,7 @@ test(
       });
       await harvest(pool, { ...scope, actorId: analyst.actorId }, syntheticDocument);
       assert.equal((await pending()).length, 0);
-      await run();
+      await harvest(pool, scope, syntheticDocument);
       await harvest(pool, scope, syntheticDocument);
       const items = await pending();
       assert.equal(items.length, 2);
@@ -221,6 +236,95 @@ test(
       );
       assert.ok((await api.studyRules(scope)).some((rule) => rule.id === "advice" && rule.status === "aprobada"));
       assert.ok(!(await api.studyRules(brand)).some((rule) => rule.id === "advice"));
+      await t.test("empty examples are absent on the approved snapshot", async () => {
+        const saved = (await api.studyRules(scope)).find((r) => r.id === "advice")!;
+        assert.equal(Object.hasOwn(saved, "example"), false);
+      });
+      await t.test("a second study adds evidence to the same approved rule without another revision", async () => {
+        const another = { ...scope, studyId: randomUUID() };
+        await conn.query("INSERT INTO signal_studies VALUES($1,$2,'Estudio 2')", [another.studyId, workspaceId]);
+        await conn.query(
+          "INSERT INTO study_spec_revisions(workspace_id,study_id,revision,document) VALUES($1,$2,1,$3)",
+          [workspaceId, another.studyId, JSON.stringify(syntheticDocument)],
+        );
+        await conn.query(
+          `INSERT INTO study_corrections(workspace_id,study_id,actor_id,turn_key,revision,slide,reason,scope)
+          VALUES($1,$2,$3,'other',1,'s03','ANOTACIÓN POSTERIOR.','desde_ahora')`,
+          [workspaceId, another.studyId, actorId],
+        );
+        await conn.query(
+          "UPDATE study_example_publications SET spec_revision_id=(SELECT id FROM study_spec_revisions WHERE study_id=$1),published_at=clock_timestamp()",
+          [another.studyId],
+        );
+        await harvest(pool, another, syntheticDocument);
+        const duplicate = (await pending())[0]!;
+        const version = (await loadScreen(pool, brand)).active[1]!.local.revision;
+        const result = await act(pool, brand, "es-MX", {
+          action: "review",
+          id: duplicate.id,
+          approve: {
+            layer: duplicate.rule.layer,
+            text: duplicate.rule.text,
+            example: duplicate.rule.example,
+            check: duplicate.rule.check,
+          },
+        });
+        assert.equal(result.error, undefined);
+        assert.ok("alreadyApproved" in result && result.alreadyApproved);
+        const view = result.screen!.active[1]!;
+        assert.equal(view.local.revision, version);
+        assert.equal("evidence" in view && (view.evidence as Record<string, number>)[last.rule.id], 2);
+        await harvest(pool, another, syntheticDocument);
+        assert.equal((await pending()).length, 0);
+        assert.equal((await api.studyRules(another)).filter((r) => r.id === last.rule.id).length, 1);
+      });
+      const asset = async (svg: string) => {
+        const file = Buffer.from(svg);
+        const logo = (
+          await conn.query(
+            `INSERT INTO brand_logo_assets(brand_id,name,sha256,file,step,source,approved_by)
+            VALUES($1,'Marca Sintética',sha256($2::bytea),$2,1,'https://marca.invalid/logo.svg',$3)
+            RETURNING 'a_'||left(encode(sha256,'hex'),12) id`,
+            [brandId, file, actorId],
+          )
+        ).rows[0].id;
+        const version = (await loadScreen(pool, brand)).active[1]!.local.revision;
+        await changeLayer(pool, brand, "marca", version, { tokens: { logo } }, "Approved logo");
+      };
+      await t.test("unavailable rasterizer preserves the theme with a private, non-blocking finding", async (sub) => {
+        await asset('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>');
+        sub.mock.method(chromium, "launch", async () => {
+          throw Error("renderer unavailable");
+        });
+        const [theme, rules] = await Promise.all([api.loadStudyTheme(scope), api.studyRules(scope)]);
+        assert.equal(theme.logo, "ninguno");
+        assert.equal(theme.firma, "Marca Sintética");
+        const resolved = resolvedPageSchema.parse({ ...syntheticResolvedPage, theme });
+        assertClientSafe(resolved);
+        const input = { document: syntheticDocument, role: "team" as const, rules, resolved };
+        const issue = api.ruleGates[0]!(input).find((r) => r.severidad === "aviso");
+        assert.ok(issue?.detalle && issue.arreglo);
+        assert.ok(!JSON.stringify(resolved).includes(issue.detalle));
+      });
+      await t.test("a sealed PNG is reused from study_style_assets by hash", async (sub) => {
+        await asset(
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9"/></svg>',
+        );
+        const first = await api.loadStudyTheme(scope);
+        assert.match(first.logo, /^data:image\/png;base64,/);
+        assert.equal(
+          (await conn.query("SELECT FROM study_style_assets WHERE study_id=$1 AND mime='image/png'", [studyId]))
+            .rowCount,
+          1,
+        );
+        const launches = sub.mock.method(chromium, "launch", async () => {
+          throw Error("cache miss");
+        });
+        const second = await styleRuntime(async () => pool).loadStudyTheme(scope);
+        assert.equal(second.logo, first.logo);
+        assert.equal(launches.mock.callCount(), 0);
+        assertClientSafe(resolvedPageSchema.parse({ ...syntheticResolvedPage, theme: second }));
+      });
     } finally {
       await conn.query("ROLLBACK");
       conn.release();
