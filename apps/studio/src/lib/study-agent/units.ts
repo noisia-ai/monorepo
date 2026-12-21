@@ -266,7 +266,7 @@ export function recoveredUsage(data: unknown) {
   };
 }
 export type Start = {
-  request: "start" | "wake" | "continue" | "approve" | "next";
+  request: "start" | "wake" | "continue" | "restart" | "approve" | "next";
   expected?: string;
   expectedHead?: string;
 };
@@ -277,12 +277,17 @@ export function unitState(last?: Unit) {
   return last.status;
 }
 export async function dispatchUnit(
-  cmd: { op: "select" } | { op: "unit"; request: "continue" | "approve" | "start" | "dismiss" },
+  cmd: { op: "select" } | { op: "unit"; request: "continue" | "restart" | "approve" | "start" | "dismiss" },
   prior: Unit | undefined,
   send: (start: Start) => Promise<void>,
 ) {
   if (cmd.op === "select" || cmd.request === "dismiss") return;
   const state = unitState(prior);
+  const stranded = prior?.status === "paused" && prior.pending?.includes("entrega_fallida");
+  if (cmd.request === "restart" || stranded) {
+    if (cmd.request === "restart" && stranded) await send({request:"restart",expected:prior.key});
+    return;
+  }
   if ((cmd.request === "start" && state !== "new") || (cmd.request === "approve" && state !== "approval")) return;
   if (cmd.request === "continue" && state !== "paused" && state !== "failed") return;
   const wake = cmd.request === "continue" && (prior?.status === "running" || prior?.status === "done");
@@ -361,6 +366,7 @@ export function unitFailure(error: unknown) {
 }
 const pauseReasons = new Map([
   ["delivery_unknown","entrega_incierta"],
+  ["delivery_failed","entrega_fallida"],
   ["unknown_tool","herramienta_incompatible"],
   ["profile_changed","perfil_incompatible"],
   ["previous_turn_pending","turno_pendiente"],
@@ -384,7 +390,7 @@ function providerFailure(error: unknown) {
 }
 async function retryTurn(io: StageIO, issues?: Issue[]) {
   // All attempts share the same unit, journal, tool keys and cumulative ceiling.
-  // A send without acknowledgement is never transmitted again.
+  // Unacknowledged sends require explicit recovery, never a transient retry.
   for (let attempt = 0; ; attempt++) {
     try {
       return await io.turn(issues);
@@ -422,7 +428,13 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
     } else {
       const current = await io.read(),
         d = current?.document as Draft | undefined;
-      if (!complete(u, current?.revision ?? 0, d)) pending.push("unidad_incompleta");
+      // A completed transport (including a recovered delivery) only proves
+      // the turn ended. Check this stage against the persisted revision.
+      if (!complete(u, current?.revision ?? 0, d)) {
+        status = "paused";
+        pending.push("unidad_incompleta");
+        if (u.name === "plan" || u.name === "hallazgos") pending.push("falta_" + u.name);
+      }
       if (["revision", "listo"].includes(u.name)) {
         const parsed = studyDocumentSchema.safeParse(d);
         if (!parsed.success) pending.push("revision_incompleta");
@@ -439,7 +451,7 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
         }
       }
       const approval = sequence(d).find((step) => step.name === u.name)?.approval;
-      if (approval && !pending.length && approvalMode(rules, approval) === "una_vez") status = "approval";
+      if (status === "done" && approval && !pending.length && approvalMode(rules, approval) === "una_vez") status = "approval";
     }
   } catch (error) {
     const kind = unitFailure(error);
@@ -456,13 +468,6 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
       pending.push((error instanceof Error && pauseReasons.get(error.message)) || "proveedor_no_disponible");
     } else if (kind === "degraded" && error instanceof Error) pending.push(error.message);
     else status = "failed";
-  }
-  if (status === "done" && (u.name === "plan" || u.name === "hallazgos")) {
-    const head = await io.read();
-    if (!complete(u, head?.revision ?? 0, head?.document as Draft | undefined)) {
-      status = "paused";
-      pending.push("falta_" + u.name);
-    }
   }
   if (io.profile && u.profile_version && io.profile.version !== u.profile_version) pending.push("perfil_cambio");
   if (io.profile && u.sandbox_mode && io.profile.mode !== u.sandbox_mode) pending.push("sandbox_cambio");

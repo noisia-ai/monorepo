@@ -31,7 +31,7 @@ type Edit = { acceptedSuggestion?: number; origin?: "persona" | "turno"; rejecti
 export type Runtime = Edit & {
   store: Store;
   edition: StudyDocument["edition"];
-  sources: (draft: Draft) => Promise<Sources>;
+  sources: (draft: Draft, role?: "team" | "client") => Promise<Sources>;
 };
 export function scope(ctx: StudyDataContext): Scope {
   const s = teamScope(ctx.actor, ctx.scope);
@@ -83,7 +83,7 @@ export async function runtime(ctx: StudyDataContext): Promise<Runtime> {
     period: { from: info.start ?? period.from, to: info.end ?? period.to },
     verbs: locale === "es-MX" ? { up: "Motiva", down: "Desmotiva" } : { up: "Motivates", down: "Discourages" },
   };
-  return { store, edition, sources: (d) => sources(ctx, d) };
+  return { store, edition, sources: (d, role) => sources(ctx, d, role) };
 }
 const preconditions = [
   "elemento_duplicado",
@@ -185,7 +185,8 @@ const pointerHint =
   "Usa q_<12 hex>.<columna>[<dimensión>=<clave>] con la ref, las columnas y las claves k del resultado de la herramienta de datos. Ejemplo: q_0123456789ab.mentions[motivo=m01].";
 const hints: Record<string, string> = {
   "Invalid pointer": pointerHint,
-  "Invalid reference": pointerHint,
+  "Invalid reference":
+    'Escribe la cifra como {"ref":"q_<12 hex>[<dimensión>=<clave>]","field":"<columna>"}, con la ref, la columna y las claves k del resultado de la herramienta de datos. Ejemplo: {"ref":"q_0123456789ab[motivo=m01]","field":"mentions"}.',
   "Invalid assertion":
     "Escribe expr como una comparación entre variables, por ejemplo a > b o a + b >= c, y declara cada variable en vars con un puntero.",
 };
@@ -251,6 +252,8 @@ export function toolFailure(error: unknown): Result {
   if (error instanceof StudyFilterError)
     return { error: true, data: { estado: "validacion", codigo: code, mensaje: error.message } };
   if (validationCodes.has(code)) return { error: true, data: { estado: "validacion", codigo: code } };
+  // The agent only sees a retryable failure. The operator needs the cause in the logs.
+  console.error("study_tool_failure", String(code || (error instanceof Error ? error.name : typeof error)).slice(0, 120));
   return { error: true, data: { estado: "infraestructura", codigo: "infraestructura", reintentar: true } };
 }
 function edited(name: string, input: unknown) {
@@ -312,7 +315,9 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
     if (!writable.has(name)) {
       requireState(current && "revision" in call && revision === call.revision, "revision_cambio");
       const d = studyDocumentSchema.parse(current.document);
-      const { page, stories, findings } = inspect(d, await env.sources(d), name === "compuertas.correr");
+      // Previews and checks see what the client will read. Team-only fields, such as the
+      // writer of a quote, never enter the sealed document the renderer guards.
+      const { page, stories, findings } = inspect(d, await env.sources(d, "client"), name === "compuertas.correr");
       if (!page) return reject(findings);
       if (name === "pagina.renderizar") {
         const a = tools[name].parse(input);

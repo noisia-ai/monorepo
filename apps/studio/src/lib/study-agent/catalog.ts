@@ -24,7 +24,7 @@ const descriptions: Record<keyof typeof compositionTools | keyof typeof styleToo
   "pagina.guardar":
     "Edita láminas o bloques sobre la última revisión. Posiciones desde cero. Cada cifra del texto va como {{ref:<puntero>}} o {{ref:<puntero>|<formato>}}, con los mismos punteros de los hallazgos. En listas y tarjetas usa el mismo sufijo numérico por elemento en texto, valores, imágenes y citas (label_1, body_1, quote_1). Corrige cada rechazo.",
   "historias.lista": "Propón historias desde los hallazgos y vincula cada escena a su lámina.",
-  "historias.guardar": "Guarda la composición móvil completa con sus referencias.",
+  "historias.guardar": "Guarda la composición móvil completa con sus referencias. Cada cifra de una escena es {\"ref\":\"q_<12 hex>[<dimensión>=<clave>]\",\"field\":\"<columna>\"}; también vale el puntero completo como ref con su misma columna en field.",
   "pagina.renderizar": "Inspecciona hasta cuatro láminas en imagen y comprueba la forma.",
   "historias.renderizar": "Inspecciona hasta dos historias con todas sus escenas en orden.",
   "compuertas.correr": "Revisa la edición y corrige los bloqueos antes de terminar.",

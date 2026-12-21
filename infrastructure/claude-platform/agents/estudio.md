@@ -2750,7 +2750,7 @@
     },
     {
       "name": "historias__guardar",
-      "description": "Guarda la composición móvil completa con sus referencias.",
+      "description": "Guarda la composición móvil completa con sus referencias. Cada cifra de una escena es {\"ref\":\"q_<12 hex>[<dimensión>=<clave>]\",\"field\":\"<columna>\"}; también vale el puntero completo como ref con su misma columna en field.",
       "type": "custom",
       "input_schema": {
         "type": "object",

@@ -106,7 +106,8 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command & {expectedRevis
         return file?{kind:"reader",edition,file}:null;
       }
       const record=(await db.query(`SELECT p.resolved->'page' AS page,r.study_id AS study,r.id AS revision,
-        jsonb_typeof(p.resolved->'stories'->'stories')='array' AS has_stories,
+        CASE WHEN jsonb_typeof(p.resolved->'stories'->'stories')='array'
+          THEN jsonb_array_length(p.resolved->'stories'->'stories') > 0 ELSE false END AS has_stories,
         CASE WHEN $2::boolean THEN p.resolved->'stories' END AS stories
         FROM study_example_publications p JOIN study_spec_revisions r ON r.id=p.spec_revision_id
         WHERE p.id=$1 AND p.withdrawn_at IS NULL`,[id,!!cmd.includeStories])).rows[0];

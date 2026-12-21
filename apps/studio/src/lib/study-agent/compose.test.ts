@@ -258,3 +258,22 @@ test("the writing switch bypasses the legacy author for new studies only", async
     });
   }
 });
+
+test("previews and checks resolve the client edition, so a quote's writer never reaches the renderer", async () => {
+  process.env.NOISIA_STUDY_AGENT_ENABLED = "true";
+  const { env } = setup();
+  const roles: (string | undefined)[] = [];
+  const team = env.sources;
+  env.sources = async (draft, role) => (roles.push(role), team(draft, role));
+  const { questions, chapters, empty, image_style, literals, logos } = d.plan;
+  const plan = structuredClone({ questions, chapters, empty, image_style, literals, logos });
+  for (const c of plan.chapters) for (const p of c.proof) p.params.estudio = "actual";
+  await compose(env, "plan.proponer", plan, "a");
+  await compose(env, "hallazgos.guardar", { ...d.findings, base_revision: 1 }, "b");
+  const add = { base_revision: 2, cambios: d.page.slides.map((valor) => ({ op: "agregar", lamina: valor.id, valor })) };
+  assert.ok(!(await compose(env, "pagina.guardar", add, "c")).error);
+  roles.length = 0;
+  const checked = await compose(env, "compuertas.correr", { revision: 3, grupo: "cifras" }, "d");
+  assert.ok(!checked.error, JSON.stringify(checked.data));
+  assert.deepEqual(roles, ["client"]);
+});
