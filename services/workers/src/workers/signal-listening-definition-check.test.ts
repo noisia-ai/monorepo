@@ -72,8 +72,8 @@ function store(accept: (definition: string, sample: "a" | "b") => number, runs: 
       return { rows, rowCount: rows.length };
     } else if (sql.startsWith("UPDATE signal_listening_rounds") && sql.includes("'{definitions,charged}'")) {
       return { rows: [], rowCount: charged.includes(params[1] as string) ? 0 : 1 };
-    } else if (sql.startsWith("SELECT status,spent_micro_usd::float8 spent_micro_usd,roots_done FROM signal_listening_runs")) {
-      rows = [{ status: runs[params[0] as string] ?? runs.completed ?? "completed", spent_micro_usd: 1_000, roots_done: 120 }];
+    } else if (sql.startsWith("SELECT status,error_code,spent_micro_usd::float8 spent_micro_usd,roots_done FROM signal_listening_runs")) {
+      rows = [{ error_code:runs.error_code, status: runs[params[0] as string] ?? runs.completed ?? "completed", spent_micro_usd: 1_000, roots_done: 120 }];
     } else if (sql.startsWith("WITH valid AS MATERIALIZED") && sql.includes("ranked AS")) {
       // Members a topic confirmed, after the examples the review read: sixty of them for `price`.
       rows = (params[4] as string[]).flatMap(topic_key => topic_key === "price" ? Array.from({ length: members.price }, (_, index) => ({ topic_key, members: 300, root_id: uuid("d", index) })) : []);
@@ -119,6 +119,11 @@ test("a new topic's definition is asked over posts of its own group the review d
   const running = store(firstAnswers, { run1: "running" });
   assert.equal(await check(running.database, round({ runs: { "1": "run1" } })), "waiting");
   assert.equal(running.plans.length, 0);
+  for(const error_code of ["jev_http_401","jev_http_402","jev_http_403"]){
+    const denied=store(firstAnswers,{run1:"failed",error_code});
+    await assert.rejects(check(denied.database,round({runs:{"1":"run1"}})),new RegExp(error_code));
+    assert.equal(denied.plans.length,0);
+  }
 });
 
 test("a definition the classifier does not recognise is rewritten once, seeing what was accepted and rejected, and stored before it is used", async () => {

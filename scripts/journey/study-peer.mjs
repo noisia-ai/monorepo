@@ -119,8 +119,8 @@ export function studyPeer(profile) {
               /sample|funnel|internal coverage|processed|analyzed|prompt|cost|estimate|ceiling|model|opus|sonnet|κ|\bUSD\b|[a-f0-9]{8}-[a-f0-9]{4}/iu,
             );
             if (current.input.parte === "encuesta") {
-              assert.match(result.texto, /60% of rated survey responses/);
-              assert.doesNotMatch(result.texto, /mentions|listening|5000|sentinel/i);
+              assert.match(result.texto, /60% de las respuestas de encuesta con puntuación/);
+              assert.doesNotMatch(result.texto, /menciones|escucha|mentions|listening|5000|sentinel/i);
             }
           }
         }

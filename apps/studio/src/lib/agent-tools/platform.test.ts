@@ -27,6 +27,7 @@ test("the deployed catalogs match the active contracts and isolate the recipient
     NOISIA_AGENT_BRIEF_ENABLED: "true",
     NOISIA_AGENT_STUDIES_ENABLED: "true",
   });
+  process.env.NOISIA_STUDY_AGENT_ENABLED="true";
   const actor = {
     id: "synthetic",
     userType: "noisia_internal",
@@ -39,7 +40,7 @@ test("the deployed catalogs match the active contracts and isolate the recipient
   for (const id of profiles) {
     const definition = profile(id);
     assert.ok(definition.description.trim());
-    assert.equal(definition.model, id === "redactor" ? "claude-opus-5-5" : "claude-sonnet-5-5");
+    assert.equal(definition.model, id === "redactor" || id === "estudio" ? "claude-opus-5-5" : "claude-sonnet-5-5");
     assert.deepEqual(definition.mcp_servers, []);
     for (const path of definition.skills) assert.ok(existsSync(join(root, "agents", path, "SKILL.md")));
     assert.equal(definition.multiagent, undefined);
@@ -65,7 +66,7 @@ test("the deployed catalogs match the active contracts and isolate the recipient
     if (id === "alta") assert.deepEqual(custom, JSON.parse(JSON.stringify(onboardingTools(actor))));
     if (id === "estudio") {
       assert.deepEqual(
-        custom.filter((t) => t.name.startsWith("estudio__")),
+        custom.filter(t=>!["memoria__anotar","archivo__incorporar"].includes(t.name)),
         JSON.parse(JSON.stringify(studyTools(actor))),
       );
     }
@@ -157,4 +158,22 @@ test("apply names only reviewed resources and defaults to a plan with a fake ant
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("a legacy study keeps its own profile version and editing tools without exposing them in new editions",async()=>{
+  const {studySettings}=await import("./managed-transport");
+  const actor={id:"synthetic",userType:"noisia_internal",status:"active",primaryRole:"noisia_admin",organizationId:null};
+  const env={NOISIA_AGENT_ESTUDIO_ID:"synthetic",NOISIA_AGENT_ESTUDIO_VERSION:"4",NOISIA_AGENT_ENVIRONMENT_ID:"isolated",NOISIA_AGENT_BUDGET_CENTS:"5"};
+  Object.assign(process.env,{NOISIA_AGENT_ENABLED:"true",NOISIA_AGENT_TOOLS_ENABLED:"true",NOISIA_AGENT_STUDIES_ENABLED:"true",NOISIA_STUDY_AGENT_ENABLED:"true"});
+  const old=studyTools(actor,true).map(t=>t.name),next=studyTools(actor).map(t=>t.name);
+  for(const name of ["componer","verificar","renderizar","versionar"]){
+    assert.ok(old.includes("estudio__"+name));assert.ok(!next.includes("estudio__"+name));
+  }
+  assert.ok(!old.includes("pagina__guardar") && next.includes("pagina__guardar"));
+  assert.equal(studySettings(false,env).version,4);
+  const pinned={...env,NOISIA_AGENT_ESTUDIO_LEGACY_VERSION:"3",NOISIA_STUDY_AGENT_ENABLED:"true"};
+  assert.equal(studySettings(true,pinned).version,3);
+  assert.equal(studySettings(false,pinned).version,4);
+  assert.equal(studySettings(false,{...pinned,NOISIA_STUDY_AGENT_ENABLED:"false"}).version,3);
+  assert.throws(()=>studySettings(true,env),/legacy_profile_missing/);
 });

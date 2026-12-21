@@ -197,7 +197,7 @@ export function BrandEditForm({
     <form onKeyDown={preventImplicitSubmit} onSubmit={onSubmit}>
       <UiStack>
         <UiSheet>
-          <UiSection title={t("formTitle")} description={brandT("identityEyebrow")}>
+          <UiSection title={t("formTitle")}>
             {clientContext ? (
               <UiNotice>
                 {brandT("organization")} · {clientContext.organizationName}
@@ -268,12 +268,13 @@ export function BrandEditForm({
               <UiLabeledInput
                 name="display_name"
                 label={brandT("displayName")}
+                hint={t("displayNameHint")}
                 defaultValue={brand.displayName ?? ""}
                 maxLength={160}
               />
               {!clientContext && (
                 <>
-                  <UiLabeledInput label={brandT("slug")} hint={`/brands/${brand.slug}`} name="slug" required defaultValue={brand.slug} />
+                  <UiLabeledInput label={brandT("slug")} hint={t("slugHint", { path: `/brands/${brand.slug}` })} name="slug" required defaultValue={brand.slug} />
                   <UiSelectField
                     label={t("status")}
                     name="status"
@@ -325,7 +326,7 @@ export function BrandEditForm({
               </UiField>
             </UiFormGrid>
           </UiSection>
-          <UiSection title={t("relationsTitle")} description={t("relationsEyebrow")}>
+          <UiSection title={t("relationsTitle")}>
             <UiFormGrid>
               <BrandMarkets values={countryValues} onChange={setCountryValues} />
               <UiField label={brandT("aliases")} htmlFor={id + "aliases"}>

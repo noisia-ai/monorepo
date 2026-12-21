@@ -57,6 +57,12 @@ test("explicit expired authorization blocks retry, replay and a replacement run 
   assert.equal(workspaceAnalysisErrorKey("workspace_engine_interpretation_batch_capacity_exceeded"), "batchCapacity");
   // The engine's own reason for stopping reaches the screen with words of its own, and any other code it gives is the general failure.
   assert.equal(workspaceAnalysisErrorKey("workspace_engine_capacity_exceeded"), "corpusCapacity");
+  // A run that stopped as "the worker failed" is told apart by the cause its summary keeps, when there is one.
+  assert.equal(workspaceAnalysisErrorKey("workspace_engine_worker_failed", "mass_consolidation_contract_invalid"), "mapContract");
+  assert.equal(workspaceAnalysisErrorKey("workspace_engine_worker_failed", "mass_consolidation_response_capacity_exceeded"), "mapContract");
+  assert.equal(workspaceAnalysisErrorKey("workspace_engine_worker_failed"), "failed");
+  assert.equal(workspaceAnalysisErrorKey("workspace_engine_worker_failed", null), "failed");
+  assert.equal(workspaceAnalysisErrorKey("workspace_engine_storage_unavailable", "mass_consolidation_contract_invalid"), workspaceAnalysisErrorKey("workspace_engine_storage_unavailable"));
   assert.equal(workspaceAnalysisErrorKey("workspace_engine_computation_failed"), "failed");
   assert.equal(workspaceAnalysisCanStart(current, "0.002001"), false);
   assert.equal(workspaceAnalysisCanRetry(current, expired), false);
