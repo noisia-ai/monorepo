@@ -37,6 +37,7 @@ export type ManagedTransport = {
 };
 type Finish =
   | { estado: "pista" | "siguiente" | "propuesta" | "sin_evidencia"; mensaje: string }
+  | { estado: "entregado"; mensaje: "" }
   | { estado: "pausa" };
 type Turn = {
   clue?: boolean;
@@ -277,7 +278,9 @@ export async function managedTurn(args: Args): Promise<Finish> {
   if (args.unit && previous && !previous.start && journal.recoverable === key && journal.remote) {
     const id = journal.remote;
     const uncertain = () => Error("previous_turn_pending");
-    if (journal.active || !previous.sentHash || !api.delivery) throw uncertain();
+    const { sentHash } = previous;
+    const { delivery: checkDelivery } = api;
+    if (journal.active || !sentHash || !checkDelivery) throw uncertain();
     await args.authorize();
     // Older journals did not persist the previous message id separately.
     // JSONB has no insertion order. Only trust a unique matching closing receipt.
@@ -293,29 +296,41 @@ export async function managedTurn(args: Args): Promise<Finish> {
       if (candidates.length === 1) predecessor = candidates[0]![1].start;
       else if (Object.keys(journal.attempts).length > 1) throw uncertain();
     }
-    const delivery = await api.delivery(id, previous.sentHash, predecessor).catch(() => "unknown" as const);
+    const inspect = async () => {
+      try {
+        return await checkDelivery(id, sentHash, predecessor);
+      } catch {
+        throw uncertain();
+      }
+    };
+    let delivery = await inspect();
     if (delivery === "unknown") throw uncertain();
-    const latest = await cost(id);
+    let latest = await cost(id);
     if (latest === null) throw uncertain();
+    if (delivery === "absent") {
+      // The SDK forwards headers, but events.send promises no deduplication.
+      // The original send may have landed while we were checking its cost.
+      await args.authorize();
+      delivery = await inspect();
+      if (delivery === "unknown") throw uncertain();
+      if (typeof delivery === "object") {
+        latest = await cost(id);
+        if (latest === null) throw uncertain();
+      }
+    }
     if (typeof delivery === "object") {
-      // History already contains this exact message followed by end_turn.
-      // Do not replay its tools or write the same usage receipt twice.
+      // This closes only the transport receipt. runStage checks the saved
+      // document before advancing, even on replay of a reconciled receipt.
       if (journal.receipts[key] !== latest) settleUsage(key, latest);
       journal.lastMessage = previous.start = delivery.start;
-      previous.final = { estado: "siguiente", mensaje: "" };
+      previous.final = { estado: "entregado", mensaje: "" };
       delete journal.recoverable;
       await save();
       return previous.final;
     }
-    if (
-      previous.resent ||
-      args.resumeOnly ||
-      previous.sentHash !== digest(args.text) ||
-      latest !== previous.openingCents ||
-      !predecessor
-    )
-      throw uncertain();
-    await args.authorize();
+    if (args.resumeOnly || latest !== previous.openingCents || !predecessor) throw uncertain();
+    // Only two observations of idle non-delivery can offer a fresh session.
+    if (previous.resent || sentHash !== digest(args.text)) throw Error("delivery_failed");
     previous.resent = true;
     journal.active = key;
     journal.activeSince = Date.now();
@@ -354,7 +369,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
     (journal.lastCents == null || journal.unsettled)
   ) {
     const latest = await cost(journal.remote);
-    if (latest === null) throw Error("turn_in_progress");
+    if (latest === null) throw Error(journal.recoverable ? "previous_turn_pending" : "turn_in_progress");
     if (journal.unsettled) settleUsage(journal.unsettled, latest);
     else journal.lastCents = latest;
     await save();
@@ -451,14 +466,14 @@ export async function managedTurn(args: Args): Promise<Finish> {
     }
     // Local cleanup and a cost reading are not evidence of a remote end-turn.
     // Refuse to send or increase the budget until the exact prior turn is idle.
-    if(interrupted){
-      const prior=journal.attempts[interrupted];
+    if (interrupted) {
+      const prior = journal.attempts[interrupted];
       await args.authorize();
-      if(!prior?.start || !await api.ended?.(id,prior.start,prior.sentHash).catch(()=>false))
+      if (!prior?.start || !(await api.ended?.(id, prior.start, prior.sentHash).catch(() => false)))
         throw Error("previous_turn_pending");
-      const latest=await cost(id);
-      if(latest===null)throw Error("budget_invalid");
-      if (journal.receipts[interrupted] !== latest) settleUsage(interrupted,latest);
+      const latest = await cost(id);
+      if (latest === null) throw Error("previous_turn_pending");
+      if (journal.receipts[interrupted] !== latest) settleUsage(interrupted, latest);
       delete journal.recoverable;
       await save();
     }

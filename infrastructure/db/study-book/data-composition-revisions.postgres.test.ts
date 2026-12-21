@@ -275,7 +275,7 @@ test(
         SELECT $1,w,mp,cfg,1,'Second synthetic study','{}','{}','{}','completed','published',1,'{}',now() FROM cuts WHERE slot=1`,
           [another.study],
         );
-        const head = await revisionStore(pool, another).save(request);
+        const initialHead = await revisionStore(pool, another).save(request);
         const blocked = await ledger(pool, another).claim({ ...opts, thread: "d".repeat(64), limits: null });
         assert.equal(blocked?.status, "paused");
         assert.equal(Number(blocked?.reserved), 0);
@@ -312,6 +312,14 @@ test(
         );
         const charged = await charges();
         assert.deepEqual(charged, { total: baseline.total + 1, amount: baseline.amount + 1 });
+        // A write may have committed before we learned that delivery was lost.
+        // Keep the stage's original baseline when checking the saved result.
+        const head = await revisionStore(pool, another).save({
+          ...request,
+          base: initialHead.revision,
+          key: "saved-before-ack",
+        });
+        assert.ok(head.revision > funded.revision);
         await lost.finish(funded, "paused", null, undefined, ["entrega_incierta"]);
         const check = { ...opts, request: "continue" as const, expected: funded.key, expectedHead: head.id };
         assert.equal(await lost.claim({ ...check, request: "restart" }), undefined);
@@ -324,6 +332,17 @@ test(
         assert.notEqual(resumed.lease, funded.lease);
         await assert.rejects(lost.heartbeat(funded));
         await lost.finish(resumed, "paused", null, undefined, ["turno_pendiente"]);
+        assert.equal(await lost.claim({ ...check, request: "restart" }), undefined);
+        const waiting = await lost.claim(check);
+        assert.ok(waiting);
+        assert.equal(waiting.thread, funded.thread);
+        assert.equal(waiting.key, funded.key);
+        assert.equal(waiting.reserved, funded.reserved);
+        assert.equal(waiting.allowance, funded.allowance);
+        assert.equal(waiting.revision, funded.revision);
+        assert.notEqual(waiting.lease, resumed.lease);
+        assert.deepEqual(await charges(), charged);
+        await lost.finish(waiting, "paused", null, undefined, ["entrega_fallida"]);
         assert.equal(await lost.claim(check), undefined);
         const restart = { ...check, request: "restart" as const, limits: { cap: 60000, turn: 20000 } };
         await assert.rejects(ledger(pool, { ...another, team: false }).claim(restart));

@@ -185,7 +185,8 @@ export function managedTransport(
       }
       if (!completed && (event.type === "session.status_running" || event.type === "user.custom_tool_result")) return;
       if (event.type === "user.message") {
-        if (!completed) return;
+        // History is paginated. Recheck the live status after the read.
+        if (!completed || (await sessions.retrieve(id)).status !== "idle") return;
         const block = event.content[0];
         const hash = event.content.length === 1 && block?.type === "text" ? digest(block.text) : undefined;
         return { id: event.id, hash };

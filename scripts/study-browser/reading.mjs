@@ -27,14 +27,16 @@ const bundle = await build({
     const root=createRoot(document.querySelector("main"));
     window.calls=[];
     const router={replace:href=>window.calls.push(href),push:href=>window.calls.push(href)};
+    const open=async()=>{window.calls.push("open");throw Error("projection")};
     const act=async cmd=>{
       if(cmd.op==="unit")window.calls.push(cmd.request);
-      return {kind:"agent",study:"synthetic",expected:"stamp",state:"paused",pending:["turno_pendiente"]};
+      return {kind:"agent",study:"synthetic",expected:"stamp",state:"paused",pending:[window.waiting?"turno_pendiente":"entrega_fallida"]};
     };
     window.show=(view,revision=1)=>flushSync(()=>root.render(
       <AppRouterContext.Provider value={router}>
         <NextIntlClientProvider messages={messages} locale="es-MX" timeZone="UTC">
           {view==="draft"?<StoryEntry draft={{study:"synthetic",revision}} shared={false}/>:
+          view==="reading"?<StoryReading team target={{study:"synthetic",revision}} initial={1} open={open}/>:
           view==="pause"?<OnlineStudy team act={act} initialStudy="synthetic"/>:
           <StoryReading team={false} initial={1} open={async()=>{throw Error("projection")}}/>}
         </NextIntlClientProvider>
@@ -91,6 +93,31 @@ for (const engine of [chromium, webkit]) {
     assert.equal(await p.getByRole("button", { name: "Continuar" }).count(), 0);
     await button.tap();
     assert.deepEqual(await p.evaluate(() => window.calls), ["restart"]);
+  });
+  test("813.1 " + engine.name() + " offers Continue while waiting for the session", async (t) => {
+    const p = await load(t);
+    await p.evaluate(() => {
+      window.waiting = true;
+      window.show("pause");
+    });
+    await p.getByRole("button").first().waitFor({ timeout: 3000 });
+    assert.equal(await p.getByRole("button", { name: "Reiniciar esta etapa" }).count(), 0);
+    await p.getByRole("button", { name: "Continuar", exact: true }).tap({ timeout: 3000 });
+    assert.deepEqual(await p.evaluate(() => window.calls), ["continue"]);
+  });
+  test("813.5 " + engine.name() + " reads only once per target revision", async (t) => {
+    const p = await load(t, base + "/historias/1");
+    const calls = await p.evaluate(() => {
+      window.show("reading");
+      window.show("reading");
+      window.show("reading", 2);
+      return window.calls;
+    });
+    assert.deepEqual(calls, ["open", "open"]);
+    const href = await p
+      .getByRole("link", { name: "Ver el estudio completo" })
+      .getAttribute("href", { timeout: 3000 });
+    assert.equal(new URL(href, p.url()).searchParams.get("revision"), "2");
   });
   test("P5.3 " + engine.name() + " one automatic navigation per draft revision", async (t) => {
     const p = await load(t);

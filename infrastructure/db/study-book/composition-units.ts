@@ -51,6 +51,9 @@ async function history(db: PoolClient, s: Scope) {
     )
   ).rows;
 }
+function waitingForTurn(pending?: string[]) {
+  return pending?.includes("entrega_incierta") || pending?.includes("turno_pendiente");
+}
 type Next = { name: string; eta: number; instruction: string };
 export function ledger(database: Database, s: Scope) {
   function scoped<T>(work: (db: PoolClient) => Promise<T>) {
@@ -136,7 +139,7 @@ export function ledger(database: Database, s: Scope) {
         if (last?.instruction === "review-publication") return;
         if (last && last.language !== opts.language) throw Error("study_changed");
         const restart = opts.request === "restart";
-        const stranded = last?.status === "paused" && last.pending?.includes("turno_pendiente");
+        const stranded = last?.status === "paused" && last.pending?.includes("entrega_fallida");
         if (restart !== !!stranded) return;
         // A restart has its own journal and provider session. Keep all old
         // receipts and uncertain holds in the study's allocation.
@@ -165,7 +168,7 @@ export function ledger(database: Database, s: Scope) {
           return refreshed.rows[0];
         }
         const head = await latest(db, s);
-        if (last?.status === "paused" && (restart || last.pending?.includes("entrega_incierta"))) {
+        if (last?.status === "paused" && (restart || waitingForTurn(last.pending))) {
           if (!opts.limits || opts.expectedHead !== head?.id) return;
           if (!restart) {
             if (opts.request !== "continue" || Number(last.reserved) <= 0) return;
@@ -174,7 +177,7 @@ export function ledger(database: Database, s: Scope) {
             // and key. Only the new lease holder can reconcile or resend it.
             return (await db.query<Unit>(
               `UPDATE study_agent_units SET status='running',actor_id=$3,lease=gen_random_uuid(),
-                heartbeat_at=clock_timestamp(),finished_at=NULL,pause_key=NULL,pending='{}',degraded=false
+                heartbeat_at=clock_timestamp(),finished_at=NULL,actual=NULL,pause_key=NULL,pending='{}',degraded=false
                 WHERE key=$1 AND lease=$2 AND status='paused' RETURNING *`,
               [last.key,last.lease,s.actor],
             )).rows[0];
@@ -275,7 +278,7 @@ export function ledger(database: Database, s: Scope) {
             u.lease,
             status,
             actual,
-            head?.revision ?? 0,
+            status === "paused" && waitingForTurn(pending) ? u.revision : head?.revision ?? 0,
             pause ?? null,
             s.study,
             s.actor,

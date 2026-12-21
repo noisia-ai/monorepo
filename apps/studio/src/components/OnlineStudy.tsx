@@ -111,7 +111,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
   },[team,act,initialStudy,catalog]);
 
   const preview=view?.kind==="preview"?view:null;
-  const restart=view?.kind==="agent" && view.state==="paused" && view.pending?.includes("turno_pendiente");
+  const restart=view?.kind==="agent" && view.state==="paused" && view.pending?.includes("entrega_fallida");
   const needsReview=view?.kind==="agent" && view.high;
   // Saving from the end of the long form otherwise leaves the new cover
   // and its heading partly behind the mobile shell.

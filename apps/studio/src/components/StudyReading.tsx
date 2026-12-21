@@ -26,6 +26,8 @@ export function StoryReading({ team, target, initial, open, detail }: ReaderProp
   const t = useTranslations("StudyExample");
   const stories = useTranslations("StudyStories");
   const router = useRouter();
+  const study = target?.study,
+    revision = target?.revision;
   const [view, show] = useState<
     | {
         edition: NonNullable<Edition>;
@@ -47,7 +49,8 @@ export function StoryReading({ team, target, initial, open, detail }: ReaderProp
       const hash = team ? "" : location.hash;
       const path = location.pathname.replace(/\/historias\/\d+\/?$/, "");
       const n = Number(location.pathname.match(/\/historias\/(\d+)\/?$/)?.[1] ?? initial);
-      const fallback = pagePath(path, n, target, hash);
+      const draft = study !== undefined && revision !== undefined ? { study, revision } : undefined;
+      const fallback = pagePath(path, n, draft, hash);
       if (!team && !/^#[\w-]{43}$/.test(hash)) {
         show({ fallback });
         return;
@@ -76,7 +79,7 @@ export function StoryReading({ team, target, initial, open, detail }: ReaderProp
       window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", restore);
     };
-  }, [initial, open, team, target]);
+  }, [initial, open, team, study, revision]);
   if (view === undefined) return <UiSkeleton label={t("loading")} />;
   if ("fallback" in view)
     return (
