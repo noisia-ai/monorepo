@@ -102,7 +102,7 @@ export async function reviewBatches(
   revision: number,
   store: Store,
   cap: number,
-  transport: Send,
+  transport: Send = send,
   paint: typeof renderPage = renderPage,
 ) {
   assertClientSafe(page);

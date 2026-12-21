@@ -38,7 +38,7 @@ for (const code of ["timeout", "503", "malformed", "review_unknown"]) {
       async (_, ids) => ({ data: { ids, findings: [] }, images: ids.map(() => "test") }),
     );
     assert.equal(result.at(-1)?.regla, "revision_no_disponible");
-    assert.deepEqual(costs, code === "review_unknown" ? [] : code === "malformed" ? [18] : [null]);
+    assert.deepEqual(costs, code === "review_unknown" ? [] : Array(3).fill(code === "malformed" ? 18 : null));
   });
 }
 test("1: a reviewer timeout never stops the last unit", async () => {
