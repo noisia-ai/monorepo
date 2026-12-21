@@ -17,6 +17,10 @@ test("ref, story selector and marker round trip with exactly one row", () => {
   assert.deepEqual(markers("Hello " + raw), [{ pointer, raw, format: "decimal1" }]);
   assert.deepEqual(strayDigits(raw + " A1 32 B2", ["A1", "B2"]), ["32"]);
   assert.deepEqual(strayDigits("A123", ["A1"]), ["123"]);
+  // A calendar month or day is a moment, not a typed figure; a count next to it still is.
+  assert.deepEqual(strayDigits("el pico de 2026-09", []), []);
+  assert.deepEqual(strayDigits("desde 2026-09-14 subió 77", []), ["77"]);
+  assert.deepEqual(strayDigits("2026-13 y 20261", []), ["2026", "13", "20261"]);
   assert.equal(resolvePointer(pointer, data), 300);
   for (const selector of ["[marca=cliente]", "[marca=unknown]", "[mentions=300]", "[marca=x,marca=y]", "[marca=]", "[marca=12345678-1111-1111-1111-111111111111]"])
     assert.throws(() => resolvePointer(data.ref + ".mentions" + selector, data));

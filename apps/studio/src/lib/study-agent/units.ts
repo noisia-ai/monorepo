@@ -90,9 +90,24 @@ export function unitWrite(unit: string) {
   const stage = unit.split("-")[0]!;
   return Object.hasOwn(stageWrites, stage) ? stageWrites[stage] : undefined;
 }
+// The story stage may redo the agent's own list: a scene the list asked for can turn out
+// impossible (a verbatim quote longer than a story admits) and nobody approves lists by hand.
+const stageExtras: Record<string, string[]> = { historias: ["historias.lista"] };
 export function permits(name: string, unit: string) {
   if (name.startsWith("exploracion.") || name === "reglas.proponer" || name === "correccion.anotar") return false;
-  return !Object.values(stageWrites).includes(name) || unitWrite(unit) === name;
+  return (
+    !Object.values(stageWrites).includes(name) ||
+    unitWrite(unit) === name ||
+    !!stageExtras[unit.split("-")[0]!]?.includes(name)
+  );
+}
+export function closedToolMessage(unit: string) {
+  const write = unitWrite(unit);
+  const extras = stageExtras[unit.split("-")[0]!] ?? [];
+  const open = [write, ...extras].filter(Boolean).join(" o ");
+  return open
+    ? "Esta herramienta no se usa en esta etapa. Para guardar usa " + open + "."
+    : "Esta herramienta no se usa en esta etapa.";
 }
 export function complete(u: Pick<Unit, "name" | "revision">, revision: number, d?: Draft) {
   if (!d) return false;
@@ -225,7 +240,7 @@ export async function unitTurn(
         u.sandbox_mode === "mount" && process.env.NOISIA_STUDY_SANDBOX_DATA === "mount",
       ),
     async execute(call, _memory, _remote, authority) {
-      const denied = { error: true, data: { estado: "no_disponible" } };
+      const denied = { error: true, data: { estado: "no_disponible", mensaje: closedToolMessage(u.name) } };
       const name = call.name.replace("__", ".");
       if (call.thread || !tools.some((t) => t.name === call.name) || !permits(name, u.name)) return denied;
       try {
