@@ -186,6 +186,7 @@ export async function session(browser, origin, width, role, run, output) {
     else assert.equal(page.url(), new URL(path, origin).href); // fragment-only navigation
     await ready(new URL(path, origin).pathname, title === "404" ? "404 · Page not found" : title, label);
     deniedDocument=undefined;
+    return response;
   };
   return { context, role, page, openSource, main, button, press, snap, visit, ready, errors, verify, denied, pendingRequests };
 }
@@ -405,7 +406,6 @@ export async function listening(actor, base, run, count, team) {
   }
   await ready(overview, "Overview", "06-overview");
   await metric();
-  await press(main.locator("#ask-noisia summary"));
   await main.locator("#ask-noisia textarea").fill("How many mentions are in the current overview?");
   await press(button("Ask"));
   if(role!=="team"){
@@ -428,7 +428,7 @@ export async function listening(actor, base, run, count, team) {
     await main.getByText("Overview recorded " + count + " mentions.", { exact: true }).waitFor();
   }else assert.equal(await main.getByText(/Cost of this question/).count(),0);
   await ready(overview, "Overview", "06-ask");
-  const attachment=main.locator("#ask-noisia").getByLabel(/Optional survey CSV/);
+  const attachment=main.locator("#ask-noisia").getByRole("button",{name:"Attach survey (CSV)",exact:true});
   if(role==="team"){
     const panel = main.locator("#ask-noisia");
     await panel.locator("textarea").fill("Which period did you mean?");
@@ -436,13 +436,17 @@ export async function listening(actor, base, run, count, team) {
     await panel.getByText("Choose a month to compare.", { exact: true }).waitFor();
     assert.doesNotMatch(await panel.innerText(), /Overview recorded/);
     await actor.snap("06-prose");
-    await attachment.setInputFiles({name:"table.csv",mimeType:"text/csv",buffer:Buffer.from("group,count\nA,3500\nB,1500\n")});
+    const [chooser]=await Promise.all([page.waitForEvent("filechooser"),press(attachment)]);
+    await chooser.setFiles({name:"table.csv",mimeType:"text/csv",buffer:Buffer.from("group,count\nA,3500\nB,1500\n")});
     await main.locator("#ask-noisia textarea").fill("Compare the groups in my table");
     await press(button("Ask"));
     await main.getByText("Totals by group · A 3500 · B 1500",{exact:true}).waitFor();
     assert.doesNotMatch(await main.innerText(),/Unverified stdout sentinel/);
     await actor.snap("06-table");
-  }else assert.equal(await attachment.count(),0);
+  }else {
+    assert.equal(await attachment.count(),0);
+    assert.equal(await main.locator('#ask-noisia input[type=file]').count(),0);
+  }
   await navigate(topics, "Topics", "06-topics");
   await metric();
   if (phone) await press(main.getByRole("button", { name: /1 subtopic/ }));
@@ -514,13 +518,28 @@ export async function online(team, clients, base, run, db, scope, study) {
   const path = base + "/studies/online",
     title = "Online study";
   const { main, visit, button, press, page, ready } = team;
-  await visit(path, title, "07-start");
+  await visit(path+"?study="+study.id, title, "07-start");
+  await main.getByText(/PDF and editable PPTX files become available/).waitFor();
   const edition=await publish(team,db,scope,study);
   const {cover}=edition;
   const replays=[];
   for(const client of clients)client.denied.push(...edition.denied);
   await main.getByText(cover, { exact: true }).waitFor();
   await ready(path, title, "07-published");
+  const checkStatus=async(label,name)=>{
+    await visit(base+"/studies","Studies",name);
+    const row=main.locator('a[href$="/studies/'+study.id+'"]');
+    await row.waitFor();
+    assert.ok((await row.innerText()).includes(label));
+  };
+  await checkStatus("Published","07-published-list");
+  await press(main.getByRole("link",{name:"Prepare & publish",exact:true}));
+  await page.waitForURL(url=>url.pathname===path && url.searchParams.get("prepare")==="1");
+  await button("Journey").waitFor();
+  assert.equal(await button("Create link").count(),0,"preparation must offer other studies even when one is published");
+  await team.snap("07-choose-after-publishing");
+  await press(button("Journey"));
+  await button("Create link").waitFor();
   await refreshAfterPublication(team,db,scope,base,run);
   await visit(path,title,"07-refreshed");
   await main.getByText(cover,{exact:true}).waitFor();
@@ -577,6 +596,7 @@ export async function online(team, clients, base, run, db, scope, study) {
   const removed=await db.query(`SELECT pdf IS NULL AND pptx IS NULL AS cleared,pdf_sha256 AS digest,pptx_sha256 AS pptx FROM study_example_publications
     WHERE workspace_id=$1 AND withdrawn_at IS NOT NULL AND pptx_sha256 IS NOT NULL AND pdf_sha256=$2`,[scope.workspace,edition.digest]);
   assert.deepEqual(removed.rows,[{cleared:true,digest:edition.digest,pptx:edition.pptx}]);
+  await checkStatus("Ready to write","07-withdrawn-list");
   for(const replay of replays)await replay();
   for (const client of clients) {
     await client.page.reload({ waitUntil: "domcontentloaded" });

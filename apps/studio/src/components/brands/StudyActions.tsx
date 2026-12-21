@@ -8,8 +8,8 @@ import {UiChipRow} from "../ui/UiTag";
 import {Overlay} from "../ui/primitives/surfaces";
 import {Studies} from "./Studies";
 
-export function StudyActions({base,workspaceId,brandId,timezone,manage,manageLabel}:{
-  base:string;workspaceId:string;brandId?:string|null;timezone:string;manage:string;manageLabel:string;
+export function StudyActions({base,workspaceId,brandId,brandName,timezone,manage,manageLabel}:{
+  base:string;workspaceId:string;brandId?:string|null;brandName:string;timezone:string;manage:string;manageLabel:string;
 }){
   // Mount lazily. Closing the sheet must not drop the in-flight request or its retry key.
   const [open,setOpen]=useState<boolean>();
@@ -19,7 +19,7 @@ export function StudyActions({base,workspaceId,brandId,timezone,manage,manageLab
   return <UiChipRow>
     <UiLinkButton href={manage}>{manageLabel}</UiLinkButton>
     <UiButton variant="primary" onClick={()=>setOpen(true)}>{t("create")}</UiButton>
-    {open!==undefined?<Studies key={workspaceId} mode="create" brandId={brandId??undefined} timezone={timezone}
+    {open!==undefined?<Studies key={workspaceId} mode="create" brandId={brandId??undefined} brandName={brandName} timezone={timezone}
       workspaceId={workspaceId} onCreated={()=>router.push(base+"/runs")}
       present={content=>open?<Overlay open title={t("create")} kind="sheet" onOpenChange={setOpen}>
         {content}

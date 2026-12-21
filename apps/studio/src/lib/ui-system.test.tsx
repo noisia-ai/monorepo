@@ -183,7 +183,7 @@ for (const locale of ["en-US", "es-MX"]) {
       assert.equal(nav.getAttribute("data-compact"), compact);
       const text = page.element.textContent ?? "";
       assert.equal(/UiSystem\./u.test(text), false, "no key is shown in place of its wording");
-      assert.equal(page.element.querySelectorAll(".ui-doc__piece").length, 25);
+      assert.equal(page.element.querySelectorAll(".ui-doc__piece").length, 26);
       assert.equal(page.element.querySelectorAll(".ui-review progress").length,3);
       assert.ok(page.element.querySelector(".ui-process-step > footer a"));
       assert.ok(page.element.querySelector(".ui-page-primary a"));
@@ -295,6 +295,19 @@ test("the pieces work: an optional field opens, evidence opens with a tap, a swi
     assert.deepEqual([tag.getAttribute("aria-expanded"), piece("Tag").querySelector(".ui-evidence")?.textContent], ["true", "“We sell in Mexico and Colombia.”"]);
     await click(tag);
     assert.equal(piece("Tag").querySelector(".ui-evidence"), null);
+    // Attach: a quiet button until a file is chosen; then its name, a way to take it out, and the note under it.
+    const attach = piece("Attach"), chooser = attach.querySelector("input[type=file]") as unknown as HTMLInputElement;
+    assert.deepEqual([chooser.hidden, attach.querySelector(".ui-attach__file"), attach.querySelector(".ui-field__hint")], [true, null, null]);
+    assert.deepEqual([...attach.querySelectorAll(".ui-attach__row > button")].map(button => button.textContent), ["Attach a file", "Send card"]);
+    Object.defineProperty(chooser, "files", { configurable: true, value: [{ name: "synthetic-survey.csv" }] });
+    await act(async () => { chooser.dispatchEvent(new browser.Event("change", { bubbles: true }) as unknown as Event); });
+    assert.equal(attach.querySelector(".ui-attach__name")?.textContent, "synthetic-survey.csv");
+    assert.equal(attach.querySelector(".ui-field__hint")?.textContent, "CSV, up to 5,000 rows.");
+    assert.deepEqual([...attach.querySelectorAll(".ui-attach__row > button")].map(button => button.textContent), ["Send card"]);
+    Object.defineProperty(chooser, "files", { configurable: true, value: [] });
+    await click(attach.querySelector("button[aria-label='Remove · synthetic-survey.csv']"));
+    assert.deepEqual([attach.querySelector(".ui-attach__file"), attach.querySelector(".ui-field__hint")], [null, null]);
+    assert.ok([...attach.querySelectorAll("button")].some(button => button.textContent === "Attach a file"));
     // Switch.
     const toggle = piece("Switch").querySelector("input[role=switch]") as unknown as HTMLInputElement;
     assert.equal(toggle.checked, true);

@@ -1,3 +1,4 @@
+import { layerRows, legacyLayers, legacyRevision, saveRevision } from "./study-book/style-layers";
 import {createHash} from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
@@ -56,6 +57,12 @@ export function studyJournal(pool: Database, s: Scope, thread: string) {
     .update(JSON.stringify(["approved-sources",s.brand,s.source.engagement,s.source.revision])).digest("hex");
   const args = [s.workspace, s.organization, s.brand, s.actor, thread,s.skill??"studies"];
   return {
+    async clock() {
+      const { rows } = await pool.query("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms");
+      const value = Number(rows[0]?.now_ms);
+      if (!Number.isSafeInteger(value)) throw Error("clock_unavailable");
+      return value;
+    },
     authorizeMutation: () => scoped(pool,s,async db=>{
       if(!s.team || !await authorized(db,s,true))throw Error("study_forbidden");
     }),
@@ -159,14 +166,9 @@ export function studyAgentContext(pool: Database, s: PublicationScope) {
         s.organization,
       ])
     ).rows[0];
-    const layers = (
-      await db.query<{ revision: number; values: unknown }>(
-        `SELECT revision,settings AS values
-      FROM study_theme_layers WHERE organization_id=$1 AND (brand_id IS NULL OR brand_id=$2)
-      ORDER BY brand_id NULLS FIRST`,
-        [s.organization, s.brand],
-      )
-    ).rows;
+    const layers = legacyLayers(await layerRows(db, {
+      organizationId: s.organization, brandId: s.brand, actorId: s.actor,
+    }));
     // Reuse only a cut the guided study would actually freeze today.
     // A changed lexicon, country set or stance changes both the search and quote.
     const { configuration, configuration_digest, policy_revision } = await listening.compose(db, s.workspace);
@@ -189,6 +191,8 @@ export function studyAgentContext(pool: Database, s: PublicationScope) {
           }
         : {}),
     };
+    // An editorial choice does not change which mentions were measured.
+    // Reuse the original record (and its language), including pre-language cuts.
     const studies = (
       await db.query<{
         id: string;
@@ -204,7 +208,7 @@ export function studyAgentContext(pool: Database, s: PublicationScope) {
       JOIN brand_engagement_studies l ON l.study_id=s.id
       JOIN brand_engagements e ON e.id=l.engagement_id AND e.brand_id=$2 AND e.status<>'archived'
       WHERE s.workspace_id=$1 AND s.base_map_id=$3 AND s.methodology ? 'author'
-        AND s.cut=$4::jsonb AND s.lexicon_revision=$5 AND c.configuration_digest=$6
+        AND (s.cut - 'language')=$4::jsonb AND s.lexicon_revision=$5 AND c.configuration_digest=$6
         AND s.methodology->>'version'=$7 AND s.methodology->>'key'=$8
       ORDER BY s.created_at DESC,s.id`,
         [
@@ -293,20 +297,8 @@ export function saveStudyTheme(
       !(await db.query("SELECT FROM users WHERE id=$1 AND primary_role='noisia_admin'", [s.actor])).rowCount
     )
       throw Error("study_forbidden");
-    const args = [s.organization, level === "organization" ? null : s.brand, JSON.stringify(settings)];
-    const row =
-      expected === 0
-        ? await db.query(
-            `INSERT INTO study_theme_layers(organization_id,brand_id,revision,settings)
-         VALUES($1,$2,1,$3) ON CONFLICT DO NOTHING RETURNING revision`,
-            args,
-          )
-        : await db.query(
-            `UPDATE study_theme_layers SET settings=$3,revision=revision+1
-         WHERE organization_id=$1 AND brand_id IS NOT DISTINCT FROM $2 AND revision=$4 RETURNING revision`,
-            [...args, expected],
-          );
-    if (!row.rowCount) throw Error("theme_changed");
-    return row.rows[0].revision as number;
+    if (level !== "organization" && level !== "brand") throw Error("study_forbidden");
+    const scope = { actorId: s.actor, organizationId: s.organization, brandId: s.brand };
+    return saveRevision(db, scope, level, expected, (rows) => legacyRevision(rows, level, settings));
   });
 }

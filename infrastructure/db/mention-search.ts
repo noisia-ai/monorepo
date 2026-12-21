@@ -114,13 +114,22 @@ WHERE n.distance < 0.5 GROUP BY m.id ORDER BY distance,m.id LIMIT 256`;
 
 export const neighborProfile=profile.config_digest;
 
-export function searchSql(mode:ReturnType<typeof queryMode>,semantic:number|null){
+// Shared lexical semantics. Study readers select by these same GIN expressions
+// but order by date, engagement or probability, never by relevance.
+export function lexicalSql(mode:ReturnType<typeof queryMode>,parameter:number){
+  if(!Number.isSafeInteger(parameter)||parameter<1) throw Error("invalid_search_parameter");
+  const term="$"+parameter;
   const doc="to_tsvector('simple'::regconfig,public.mention_fold(m.text_clean))";
-  const query="websearch_to_tsquery('simple'::regconfig,public.mention_fold($7::text))";
-  const literal=String.raw`public.mention_fold(m.text_clean) LIKE '%' || replace(replace(replace(public.mention_fold($7::text),
+  const query=`websearch_to_tsquery('simple'::regconfig,public.mention_fold(${term}::text))`;
+  const literal=String.raw`public.mention_fold(m.text_clean) LIKE '%' || replace(replace(replace(public.mention_fold(${term}::text),
     chr(92),chr(92)||chr(92)),'%',chr(92)||'%'),'_',chr(92)||'_') || '%' ESCAPE E'\\'`;
+  const match=mode==="literal"?literal:mode==="boolean"?`${doc} @@ ${query}`:`${literal} OR ${doc} @@ ${query}`;
+  return {doc,query,match};
+}
+
+export function searchSql(mode:ReturnType<typeof queryMode>,semantic:number|null){
   if(semantic!==null && (!Number.isSafeInteger(semantic)||semantic<1)) throw Error("invalid_vector_parameter");
-  const match=mode==="literal"?literal:mode==="boolean"?`${doc} @@ ${query}`:`${doc} @@ ${query} OR ${literal}`;
+  const {doc,query,match}=lexicalSql(mode,7);
   // A small probe chooses an access path only. Both branches use the same
   // predicate. For frequent terms avoid expanding both GIN posting lists.
   const probe=mode==="hybrid"?`(SELECT count(*)>=8 FROM (SELECT root_id FROM eligible LIMIT 64) e

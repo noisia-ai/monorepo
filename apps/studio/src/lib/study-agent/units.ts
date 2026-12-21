@@ -1,0 +1,609 @@
+import { advisory, reviewerOn, reviewCurrent, type Issue } from "./reviewer";
+import { runStudyDataTool } from "../study-data/run";
+import { canRestartStage } from "@noisia/db/study-book/turn-recovery";
+import { ledger, type NoEffect, type Unit } from "@noisia/db/study-book/composition-units";
+import { revisionStore, type Scope } from "@noisia/db/study-book/composition-revisions";
+import { studyJournal } from "@noisia/db/study-agent";
+import { trackUpload } from "@noisia/db/agent-platform";
+import { digest, type Actor } from "../agent-tools/contract";
+import { managedTurn, turnReceipt, lateReceipt } from "../agent-tools/managed-turn";
+import { sessionSpec, interruptRunning, managedClient, managedSettings, managedTransport } from "../agent-tools/managed-transport";
+import { sandboxPermission } from "../agent-tools/sandbox";
+import { datasetSchema } from "../study-spec/dataset";
+import { approvalMode, type ApprovalStep, type Rule } from "../study-spec/theme";
+import { studyRules } from "../study-style";
+import { session, type StudyDataContext } from "../study-data/scope";
+import { composerEnabled, composerTools } from "./catalog";
+import { runTool, scope, sources, toolFailure, type Draft } from "./compose";
+import { inspect } from "./gates";
+import { gateNotes, boundedNotes } from "./notices";
+import { visualChecks } from "./render";
+import { studyDocumentSchema, type StudyDocument } from "../study-spec/layers";
+import type { Pool } from "pg";
+
+type Stage = { name: string; eta: number; prompt: string; approval?: ApprovalStep };
+export function sequence(d?: Draft): Stage[] {
+  return [
+    {
+      name: "plan",
+      eta: 300,
+      prompt: "Consulta estudio.plan, identifica preguntas y pruebas. Guarda el plan.",
+      approval: "plan",
+    },
+    {
+      name: "hallazgos",
+      eta: 600,
+      prompt: "Lee menciones y contrasta ambas direcciones. En cuanto tengas motivos, direcciones y citas, usa hallazgos.guardar para guardar los hallazgos y las tres frases. Después afina el resultado con otra llamada a hallazgos.guardar.",
+      approval: "tres_frases",
+    },
+    { name: "apertura", eta: 420, prompt: "Compón portada, índice, respuestas, vista de conjunto y marco." },
+    ...(d?.plan.chapters ?? []).map((c) => ({
+      name: "capitulo-" + c.id,
+      eta: 480,
+      prompt: "Compón sólo el capítulo " + c.id + ". Usa su atributo chapter y sus pruebas.",
+    })),
+    { name: "cierre", eta: 300, prompt: "Cierra el argumento con decisiones y método." },
+    {
+      name: "revision",
+      eta: 600,
+      prompt:
+        "Mira cada lámina en print y read. Revisa forma, texto y cifras. Corrige los hallazgos. Las historias vendrán después.",
+    },
+    {
+      name: "lista",
+      eta: 180,
+      prompt: "Propón la lista de historias desde la página revisada.",
+      approval: "historias",
+    },
+    {
+      name: "historias",
+      eta: 480,
+      prompt:
+        "Guarda las historias aprobadas y mira todas las escenas. Corrige bloqueos. Cada cifra de una escena debe verse en su lámina: en un dato, una gráfica o escrita en el texto con su marcador {{ref:…}}. Si la escena de base no encuentra el total en ninguna lámina, escríbelo con su marcador en el texto de la lámina de lectura. Puedes ajustar la lista y las láminas sin pedir permiso.",
+    },
+    {
+      name: "listo",
+      eta: 120,
+      prompt: "Corre todas las compuertas. Prepara la edición para la persona. No publiques ni compartas.",
+    },
+  ];
+}
+export function nextStage(rows: Pick<Unit, "name" | "status">[], d?: Draft) {
+  // Old degraded "done" rows are not proof that the prerequisite exists.
+  const steps = sequence(d);
+  if (!d?.plan.chapters.length) return steps[0];
+  if (!d.findings && rows.some((r) => r.name === "plan" && r.status === "done")) return steps[1];
+  return steps.find((st) => !rows.some((r) => r.name === st.name && r.status === "done"));
+}
+export function prompts(rules: Rule[]) {
+  return rules.filter((r) => r.status === "aprobada" && r.check.kind === "prompt").map((r) => r.text);
+}
+const stageWrites: Record<string, string> = {
+  plan: "plan.proponer",
+  hallazgos: "hallazgos.guardar",
+  apertura: "pagina.guardar",
+  capitulo: "pagina.guardar",
+  cierre: "pagina.guardar",
+  revision: "pagina.guardar",
+  lista: "historias.lista",
+  historias: "historias.guardar",
+};
+export function unitWrite(unit: string) {
+  const stage = unit.split("-")[0]!;
+  return Object.hasOwn(stageWrites, stage) ? stageWrites[stage] : undefined;
+}
+// The story stage may redo the agent's own list and adjust a slide a story needs: a scene
+// the list asked for can turn out impossible (a verbatim quote longer than a story admits,
+// a figure the slide only implies), and nobody approves lists or slides by hand. The final
+// stage still runs every page gate afterwards.
+const stageExtras: Record<string, string[]> = { historias: ["historias.lista", "pagina.guardar"] };
+export function permits(name: string, unit: string) {
+  if (name.startsWith("exploracion.") || name === "reglas.proponer" || name === "correccion.anotar") return false;
+  return (
+    !Object.values(stageWrites).includes(name) ||
+    unitWrite(unit) === name ||
+    !!stageExtras[unit.split("-")[0]!]?.includes(name)
+  );
+}
+export function closedToolMessage(unit: string) {
+  const write = unitWrite(unit);
+  const extras = stageExtras[unit.split("-")[0]!] ?? [];
+  const open = [write, ...extras].filter(Boolean).join(" o ");
+  return open
+    ? "Esta herramienta no se usa en esta etapa. Para guardar usa " + open + "."
+    : "Esta herramienta no se usa en esta etapa.";
+}
+export function complete(u: Pick<Unit, "name" | "revision">, revision: number, d?: Draft) {
+  if (!d) return false;
+  switch (u.name) {
+    case "plan":
+      return !!d.plan.chapters.length;
+    case "hallazgos":
+      return !!d.findings;
+    case "lista":
+      return !!d.story_list;
+    case "historias":
+      return !!d.stories && !d.stale?.length;
+    case "revision":
+    case "listo":
+      return true;
+    default:
+      return u.name.startsWith("capitulo-")
+        ? d.page.slides.some((s) => s.chapter === u.name.slice(9))
+        : revision > u.revision && !!d.page.slides.length;
+  }
+}
+export function context(database: Pool, s: Scope, actor: Actor, locale: Unit["language"]): StudyDataContext {
+  if (!s.team || actor.id !== s.actor) throw Error("study_forbidden");
+  return {
+    actor,
+    database,
+    locale,
+    scope: {
+      workspaceId: s.workspace,
+      organizationId: s.organization,
+      brandId: s.brand,
+      studyId: s.study,
+      actorId: s.actor,
+    },
+  };
+}
+export function tableFiles(rows: { snapshot: unknown }[]) {
+  return rows.map(({ snapshot }) => {
+    const { ref, columns, rows } = datasetSchema.parse(snapshot);
+    return new File(
+      [
+        JSON.stringify({
+          ref,
+          columns,
+          rows: rows.map((row) =>
+            columns.map((col) => {
+              const v = row[col.name];
+              return typeof v === "object" ? (v?.l ?? null) : v;
+            }),
+          ),
+        }),
+      ],
+      ref + ".json",
+      { type: "application/json" },
+    );
+  });
+}
+function transport(
+  db: Pool,
+  ctx: StudyDataContext,
+  u: Unit,
+  settings: ReturnType<typeof managedSettings>,
+  storage: ReturnType<typeof studyJournal>,
+) {
+  const client = managedClient(),
+    s = scope(ctx);
+  const spec = sessionSpec({ ...settings, cents: Math.min(settings.cents, Number(u.reserved) / 10000) });
+  const mount = u.sandbox_mode === "mount" && process.env.NOISIA_STUDY_SANDBOX_DATA === "mount";
+  const files: string[] = [];
+  const api = managedTransport(client, spec, async () => {
+    if (!mount) return [];
+    await runStudyDataTool("estudio.motivos", { estudio: "actual" }, { ...ctx, turn: digest([u.key, "mount"]) });
+    const resources = [];
+    for (const file of tableFiles(await ledger(db, s).tables())) {
+      const upload = await client.beta.files.upload({ file });
+      try {
+        await trackUpload(db, upload.id);
+      } catch {
+        await client.beta.files.delete(upload.id);
+        throw Error("upload_unavailable");
+      }
+      files.push(upload.id);
+      resources.push({ type: "file" as const, file_id: upload.id, mount_path: "/" + file.name });
+    }
+    return resources;
+  });
+  return {
+    ...api,
+    async create() {
+      const remote = await api.create();
+      try {
+        for (const file of files) await trackUpload(db, file, remote);
+      } catch {
+        await storage.orphan(remote);
+        throw Error("upload_unavailable");
+      }
+      return remote;
+    },
+  };
+}
+export async function unitTurn(
+  db: Pool,
+  ctx: StudyDataContext,
+  u: Unit,
+  independent?: Awaited<ReturnType<typeof reviewCurrent>>,
+) {
+  const s = scope(ctx),
+    storage = studyJournal(db, s, u.thread),
+    settings = managedSettings("estudio");
+  const tools = composerTools(ctx.actor);
+  const result = await managedTurn({
+    api: transport(db, ctx, u, settings, storage),
+    storage,
+    profile: u.thread,
+    key: u.key,
+    text: independent
+      ? JSON.stringify({ unit: JSON.parse(u.instruction), independent_review: independent })
+      : u.instruction,
+    personMessage: u.instruction,
+    discardProse: true,
+    unit: { reconcileOnly: u.reconcileOnly, cents: Math.min(settings.cents, Number(u.reserved) / 10000), saveTool: unitWrite(u.name)?.replace(".", "__") },
+    limitCents: settings.cents,
+    meter: settings,
+    continueStep: u.pause_key ? "step-" + u.pause_key : undefined,
+    authorize: () => ledger(db, s).heartbeat(u),
+    allowNative: (name, input) =>
+      sandboxPermission(
+        name,
+        input,
+        u.sandbox_mode === "mount" && process.env.NOISIA_STUDY_SANDBOX_DATA === "mount",
+      ),
+    async execute(call, _memory, _remote, authority) {
+      const denied = { error: true, data: { estado: "no_disponible", mensaje: closedToolMessage(u.name) } };
+      const name = call.name.replace("__", ".");
+      if (call.thread || !tools.some((t) => t.name === call.name) || !permits(name, u.name)) return denied;
+      try {
+        const key = digest([u.key, call.id]);
+        return await runTool({ ...ctx, turn: key }, name, call.input, "unit:" + key, {
+          rejections: authority.rejections,
+        });
+      } catch (error) {
+        return toolFailure(error);
+      }
+    },
+  });
+  return { paused: result.estado === "pausa" };
+}
+export function readUsage(data: unknown, turn: string) {
+  const journal = data as {
+    recoverable?: string;
+    attempts?: Record<string, { openingCents?: string | null; bytes?: number }>;
+    receipts?: Record<string, string | null>;
+  } | null;
+  const key = digest(turn);
+  const attempt = journal?.attempts?.[key];
+  // A partial cost reading during a disconnect cannot release the unit hold.
+  if (journal?.recoverable === key) return { actual: null, bytes: attempt?.bytes ?? 0 };
+  return {
+    actual: attempt ? (turnReceipt(attempt.openingCents, journal?.receipts?.[key])?.receipt ?? null) : 0,
+    bytes: attempt?.bytes ?? 0,
+  };
+}
+// An absent attempt costs zero for a new unit. It is never sufficient
+// evidence to release a hold belonging to an earlier attempt.
+export function recoveredUsage(data: unknown) {
+  const journal = data as { receipts?: Record<string, string | null>; attempts?: Record<string, unknown> } | null;
+  return (turn: string) => {
+    const key = digest(turn);
+    if (!journal?.attempts?.[key] || journal.receipts?.[key] == null) return null;
+    return readUsage(data, turn).actual;
+  };
+}
+export type Start = {
+  request: "start" | "wake" | "continue" | "restart" | "approve" | "next";
+  expected?: string;
+  expectedHead?: string;
+  reconcileOnly?: boolean;
+};
+export function unitState(last?: Unit) {
+  if (!last) return "new";
+  if ((last.status === "running" && last.stale) || (last.status === "done" && last.name !== "listo"))
+    return "paused";
+  return last.status;
+}
+// Preview is read-only. Continue rechecks under the original lease budget.
+// A new receipt arriving between preview and Restart also wins over restart.
+export async function previewRecovery(
+  book: Pick<ReturnType<typeof ledger>, "expiredJournal">,
+  unit?: Unit,
+  api = () => managedTransport(managedClient(), sessionSpec(managedSettings("estudio"))),
+) {
+  if (unit?.status !== "paused" || !unit.pending?.includes("turno_agotado") || Number(unit.reserved) <= 0)
+    return unit;
+  const data = await book.expiredJournal(unit.key);
+  if (!data || !(await lateReceipt(data, digest(unit.key), api()))) return unit;
+  return { ...unit, pending: unit.pending.map(p => p === "turno_agotado" ? "turno_recuperado" : p) };
+}
+
+export async function dispatchUnit(
+  cmd: { op: "select" } | { op: "unit"; request: "continue" | "restart" | "approve" | "start" | "dismiss" },
+  prior: Unit | undefined,
+  send: (start: Start) => Promise<void | NoEffect>,
+): Promise<void | NoEffect> {
+  if (cmd.op === "select" || cmd.request === "dismiss") return;
+  const state = unitState(prior);
+  const stranded = prior?.status === "paused" && canRestartStage(prior.pending);
+  if (cmd.request === "restart" || stranded) {
+    if (cmd.request === "restart" && stranded) return send({request:"restart",expected:prior.key});
+    if (cmd.request === "continue") return { continuar_sin_efecto: "requiere_reinicio" };
+    return;
+  }
+  if ((cmd.request === "start" && state !== "new") || (cmd.request === "approve" && state !== "approval")) return;
+  if (cmd.request === "continue" && state !== "paused" && state !== "failed") return;
+  const wake = cmd.request === "continue" && (prior?.status === "running" || prior?.status === "done");
+  return send({ request: wake ? "wake" : cmd.request, expected: prior?.key,
+    ...(prior?.pending?.includes("turno_recuperado") ? { reconcileOnly: true } : {}) });
+}
+export function limits() {
+  const cap = Number(process.env.NOISIA_STUDY_AGENT_CAP_MICRO_USD);
+  if (!Number.isSafeInteger(cap) || cap < 10000) return null;
+  return { cap, turn: managedSettings("estudio").cents * 10000 };
+}
+export async function validateStage(ctx: StudyDataContext, doc: StudyDocument, final: boolean) {
+  // The stage is validated on the edition the client will read, as publication does.
+  const checked = inspect(doc, await sources(ctx, doc, "client"), true);
+  const { page, stories } = checked;
+
+  const findings = checked.findings.filter(
+    (f) => final || (f.grupo !== "historias" && f.id !== "regla:aprobacion"),
+  );
+  const notes = gateNotes(findings, doc.page.slides, doc.edition.language);
+  if (!page || (final && !stories)) notes.push("revision_incompleta");
+  if (page) {
+    const visual = await visualChecks(page, final ? stories : undefined);
+    notes.push(...gateNotes(visual, doc.page.slides, doc.edition.language));
+  }
+  return notes;
+}
+async function reserve(db: Pool, ctx: StudyDataContext, action: Start) {
+  const s = scope(ctx),
+    book = ledger(db, s);
+  const settings = managedSettings("estudio"),
+    { locale: language } = await session(ctx);
+  reviewerOn();
+  const thread = digest([
+    "composition-v1",
+    s,
+    language,
+    settings,
+    process.env.NOISIA_STUDY_SANDBOX_DATA === "mount",
+  ]);
+  if (await book.legacy()) return;
+
+  const rules = await studyRules(ctx.scope);
+  const u = await book.claim({
+    ...action,
+    interrupt: (id) => interruptRunning(managedClient(), id),
+    language,
+    limits: limits(),
+    version: settings.version,
+    mode: process.env.NOISIA_STUDY_SANDBOX_DATA === "mount" ? "mount" : "tools",
+    thread,
+    next(rows, document) {
+      const step = nextStage(rows, document as Draft | undefined);
+      if (!step) return;
+      return {
+        ...step,
+        instruction: JSON.stringify({
+          unit: step.name,
+          task: step.prompt,
+          language,
+          read: "pagina.leer",
+          estudio: "actual",
+          ...(rows.at(-1)?.sandbox_mode !== "tools" && process.env.NOISIA_STUDY_SANDBOX_DATA === "mount"
+            ? { tables: "/mnt/session/uploads/q_*.json" }
+            : {}),
+          rules: prompts(rules),
+        }),
+      };
+    },
+  });
+  return u?.status === "running" || u?.continuar_sin_efecto ? { u, rules } : undefined;
+}
+export function unitFailure(error: unknown) {
+  const code = error instanceof Error ? error.message : "";
+  if (code === "turn_in_progress" || code === "lease_changed" || code === "study_session_changed") return "wait";
+  if (["tool_limit", "infraestructura", "unidad_incompleta", "revision_incompleta"].includes(code))
+    return "degraded";
+  return "failed";
+}
+const pauseReasons = new Map([
+  ["delivery_unknown","entrega_incierta"],
+  ["delivery_failed","entrega_fallida"],
+  ["unknown_tool","herramienta_incompatible"],
+  ["profile_changed","perfil_incompatible"],
+  ["previous_turn_pending","turno_pendiente"],
+  ["previous_turn_timeout","turno_agotado"],
+  ["budget_invalid","presupuesto_invalido"],
+  ["budget_changed","presupuesto_invalido"],
+]);
+const retryable = new Set([
+  "agent_unavailable",
+  "agent_disconnected",
+  "turn_superseded",
+]);
+function providerFailure(error: unknown) {
+  if (!(error instanceof Error) || pauseReasons.has(error.message)) return false;
+  const { status, code } = error as Error & { status?: number; code?: string };
+  return (
+    retryable.has(error.message) ||
+    (status != null && (status >= 500 || status === 429 || status === 408)) ||
+    ["APIConnectionError", "APIConnectionTimeoutError", "TimeoutError"].includes(error.name) ||
+    ["ETIMEDOUT", "ECONNRESET", "EAI_AGAIN"].includes(code ?? "")
+  );
+}
+async function retryTurn(io: StageIO, issues?: Issue[]) {
+  // All attempts share the same unit, journal, tool keys and cumulative ceiling.
+  // Unacknowledged sends require explicit recovery, never a transient retry.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await io.turn(issues);
+    } catch (error) {
+      if (!providerFailure(error) || attempt >= 2) throw error;
+      const wait = attempt === 0 ? 250 : 1000;
+      if (io.sleep) await io.sleep(wait);
+      else await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+}
+type StageIO = {
+  profile?: { version: number; mode: "tools" | "mount" };
+  sleep?(ms: number): Promise<void>;
+  read(): Promise<{ revision: number; document: unknown } | undefined>;
+  review(): Promise<Issue[]>;
+  validate(doc: StudyDocument, final: boolean): Promise<string[]>;
+  turn(issues?: Issue[]): Promise<{ paused: boolean }>;
+  usage(): Promise<{ actual: number | null; bytes: number }>;
+};
+export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
+  const pending: string[] = [];
+  let status: Unit["status"] = "done",
+    pause: string | undefined;
+  try {
+    const independent = u.name === "revision" && !u.reconcileOnly ? await advisory(io.review) : undefined;
+    const result = await retryTurn(io, independent).catch((error) => {
+      if (unitFailure(error) !== "degraded") throw error;
+      pending.push(error.message);
+      return { paused: false };
+    });
+    if (result.paused) {
+      status = "paused";
+      pause = digest(u.key);
+    } else {
+      const current = await io.read(),
+        d = current?.document as Draft | undefined;
+      // A completed transport (including a recovered delivery) only proves
+      // the turn ended. Check this stage against the persisted revision.
+      if (!complete(u, current?.revision ?? 0, d)) {
+        status = "paused";
+        pending.push("unidad_incompleta");
+        if (u.name === "plan" || u.name === "hallazgos") pending.push("falta_" + u.name);
+      }
+      if (["revision", "listo"].includes(u.name)) {
+        const parsed = studyDocumentSchema.safeParse(d);
+        if (!parsed.success) pending.push("revision_incompleta");
+        else {
+          try {
+            pending.push(...(await io.validate(parsed.data, u.name === "listo")));
+          } catch {
+            pending.push("visual");
+          }
+          const results = await advisory(io.review);
+          // High findings are loaded separately with their current dismissal state.
+          for (const f of results)
+            if (f.severidad !== "alto") pending.push(f.regla === "revision_no_disponible" ? f.regla : f.detalle);
+        }
+      }
+      const approval = sequence(d).find((step) => step.name === u.name)?.approval;
+      if (status === "done" && approval && !pending.length && approvalMode(rules, approval) === "una_vez") status = "approval";
+    }
+  } catch (error) {
+    const kind = unitFailure(error);
+    if (kind === "wait") return;
+    const tranche = Number(process.env.NOISIA_STUDY_REVIEWER_CAP_MICRO_USD);
+    if (error instanceof Error && error.message === "review_cap" && Number.isSafeInteger(tranche) && tranche > 0) {
+      status = "paused";
+      pause = "review:" + tranche;
+    } else if (
+      providerFailure(error) ||
+      (error instanceof Error && pauseReasons.has(error.message))
+    ) {
+      status = "paused";
+      pending.push((error instanceof Error && pauseReasons.get(error.message)) || "proveedor_no_disponible");
+    } else if (kind === "degraded" && error instanceof Error) pending.push(error.message);
+    else status = "failed";
+  }
+  if (io.profile && u.profile_version && io.profile.version !== u.profile_version) pending.push("perfil_cambio");
+  if (io.profile && u.sandbox_mode && io.profile.mode !== u.sandbox_mode) pending.push("sandbox_cambio");
+  const usage = await io.usage();
+  return { status, pause, pending: boundedNotes(pending), ...usage };
+}
+export async function drive(
+  db: Pool,
+  ctx: StudyDataContext,
+  start: Start,
+  first?: Awaited<ReturnType<typeof reserve>>,
+) {
+  const s = scope(ctx),
+    book = ledger(db, s),
+    store = revisionStore(db, s);
+  let pending = first ?? (await reserve(db, ctx, start));
+  while (composerEnabled() && pending && !pending.u.continuar_sin_efecto) {
+    const { u, rules } = pending;
+    const timer = setInterval(() => void book.heartbeat(u).catch(() => {}), 30000);
+    try {
+      let journal: unknown;
+      const outcome = await runStage(u, rules, {
+        profile: {
+          version: managedSettings("estudio").version,
+          mode: process.env.NOISIA_STUDY_SANDBOX_DATA === "mount" ? "mount" : "tools",
+        },
+        read: () => store.read(),
+        review: async () => {
+          const head = await store.read();
+          if (!studyDocumentSchema.safeParse(head?.document).success) return [];
+          return reviewCurrent(ctx);
+        },
+        turn: (issues) => unitTurn(db, ctx, u, issues),
+        validate: (doc, final) => validateStage(ctx, doc, final),
+        usage: async () => {
+          journal = (await studyJournal(db, s, u.thread).read()).data;
+          return readUsage(journal, u.key);
+        },
+      });
+      if (!outcome) return;
+      await book.finish(
+        u,
+        outcome.status,
+        outcome.actual,
+        outcome.pause,
+        outcome.pending,
+        outcome.bytes,
+        recoveredUsage(journal),
+      );
+      if (outcome.status !== "done" || u.name === "listo") return;
+    } finally {
+      clearInterval(timer);
+    }
+    pending = await reserve(db, ctx, { request: "next", expected: u.key });
+  }
+}
+export async function schedule(db: Pool, ctx: StudyDataContext, start: Start) {
+  const book = ledger(db, scope(ctx));
+  const rows = await book.state(),
+    last = rows.at(-1);
+  if (
+    start.request === "wake" &&
+    (!last ||
+      (last.name === "listo" && last.status === "done") ||
+      (last.status !== "done" && !(last.status === "running" && last.stale)))
+  )
+    return;
+  const { after } = await import("next/server");
+  const first = await reserve(db, ctx, { ...start, expected: start.expected ?? last?.key });
+  if (first?.u.continuar_sin_efecto) return { continuar_sin_efecto: first.u.continuar_sin_efecto };
+  if (first) after(() => afterUnit(() => drive(db, ctx, start, first)));
+}
+
+// The legacy selector itself can start authoring. Decide before invoking it.
+export async function shouldCompose(legacy: () => Promise<boolean>) {
+  return composerEnabled() && !(await legacy());
+}
+
+// A failed finish leaves its lease recoverable. Never settle it twice in the same callback.
+export async function afterUnit(work: () => Promise<void>) {
+  try {
+    await work();
+  } catch {
+    console.warn("study_unit_recovery_pending");
+  }
+}
+
+// Return only translatable stage names and the chapter's position, never the unit key or prompt.
+export function studyProgress(rows: Pick<Unit, "status"|"name">[], draft?:Draft){
+  const steps=sequence(draft);
+  const last=rows.at(-1);
+  const completed=new Set(rows.filter(row=>row.status==="done").map(row=>row.name));
+  const current=last?.status==="done"?nextStage(rows,draft)?.name:last?.name;
+  let chapter=0;
+  return steps.map(({name})=>{
+    const item=name.startsWith("capitulo-")?{label:"chapter",number:++chapter}:{label:name};
+    const status=name===current?"current":completed.has(name)?"done":"pending";
+    return {...item,status};
+  });
+}

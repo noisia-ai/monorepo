@@ -1,0 +1,226 @@
+{
+  "BrandQuestions.examples": {
+    "en-US": "What do people say about delivery?",
+    "es-MX": "¿Qué dicen de la entrega?"
+  },
+  "Briefs.fields.own_polls.help": {
+    "en-US": "Polling firm, dates and topics. They help validate what the conversation shows.",
+    "es-MX": "Casa encuestadora, fechas y temas. Sirven para validar lo que se ve en la conversación."
+  },
+  "Listening.metrics.sharesHelp": {
+    "en-US": "Each row shows mentions by option. In the breakdown and trend, the percentage uses that row’s sum.",
+    "es-MX": "Cada fila presenta las menciones por opción. En el cruce y la tendencia, el porcentaje se calcula sobre la suma de esa fila."
+  },
+  "SignalV2.attributeFilters.focusUndeterminedHelp": {
+    "en-US": "“Only undetermined” shows the mentions that name the category and have not been judged yet. Comments that do not name it are shown with “Everything, in passing too”.",
+    "es-MX": "«Sólo sin determinar» presenta las menciones que nombran la categoría y todavía no se han juzgado. Los comentarios que no la nombran se ven con «Todo, también lo de paso»."
+  },
+  "SignalV2.cards.attention.help.reading": {
+    "en-US": "Median is the typical post: half received less and half received more. The 90th percentile is not a score; it is the level reached by only the top 10% of posts. If it rises while the median stays flat, a few posts are concentrating attention. “Posts with interaction” is the share with at least one reaction. Green or red means the metric rose or fell versus the previous period—not that the conversation was positive or negative.",
+    "es-MX": "La mediana representa la publicación típica: la mitad recibió menos y la mitad recibió más. El percentil 90 no es una calificación; es el nivel que sólo alcanzó el 10% con mayor respuesta. Si sube mientras la mediana queda plana, pocas publicaciones concentran la atención. “Con interacción” es la proporción con al menos una reacción. Verde o rojo significa que la métrica subió o bajó frente al periodo anterior, no que la conversación sea positiva o negativa."
+  },
+  "SignalV2.cards.engagement.note": {
+    "en-US": "Only reported interactions are added together.",
+    "es-MX": "Sólo se suman las interacciones registradas."
+  },
+  "SignalV2.cards.platforms.help.body": {
+    "en-US": "Shows how many captured mentions came from each channel during the selected period.",
+    "es-MX": "Presenta cuántas menciones capturadas provienen de cada canal durante el periodo seleccionado."
+  },
+  "SignalV2.cards.sentimentTrend.help.reading": {
+    "en-US": "Above zero, positive mentions outnumber negative ones. Below zero, negative mentions outnumber positive ones.",
+    "es-MX": "Por encima de cero predominan las menciones positivas. Por debajo predominan las negativas."
+  },
+  "SignalV2.cards.volume.help.body": {
+    "en-US": "Shows how many mentions, conversations, original publications or comments appeared in each interval of the selected period.",
+    "es-MX": "Presenta cuántas menciones, conversaciones, publicaciones originales o comentarios aparecieron en cada intervalo del periodo seleccionado."
+  },
+  "SignalV2.coverage.newData": {
+    "en-US": "New messages are available in Mentions.",
+    "es-MX": "Puedes ver los mensajes nuevos en Menciones."
+  },
+  "SignalV2.coverage.title": {
+    "en-US": "Dates and sources",
+    "es-MX": "Fechas y fuentes"
+  },
+  "SignalV2.definedInterest.subtitle": {
+    "en-US": "Interests in the collected conversation.",
+    "es-MX": "Intereses de la conversación recolectada."
+  },
+  "SignalV2.emptyWorkspace.empty.body": {
+    "en-US": "The files are saved, but none of their mentions fall in what this screen shows. Check that the import finished and what it brought.",
+    "es-MX": "Los archivos están guardados, pero ninguna de sus menciones entra en lo que presenta esta pantalla. Revisa que la importación terminó y qué trajo."
+  },
+  "SignalV2.emptyWorkspace.population.body": {
+    "en-US": "Nothing needs to be uploaded again. When the topic map is finished and reviewed, this screen shows it.",
+    "es-MX": "No hay que volver a subir nada. Cuando el mapa de tópicos esté terminado y revisado, aparecerá aquí."
+  },
+  "SignalV2.emptyWorkspace.population.readerBody": {
+    "en-US": "The topics for this brand are being prepared. This screen shows them when they are ready.",
+    "es-MX": "Los tópicos de esta marca se están preparando. Esta pantalla los presenta cuando estén listos."
+  },
+  "SignalV2.emptyWorkspace.source.body": {
+    "en-US": "Mentions appear here once the files are ready.",
+    "es-MX": "Las menciones aparecen aquí en cuanto estén listos los archivos."
+  },
+  "SignalV2.emptyWorkspace.source.secondTitle": {
+    "en-US": "Wait for the files",
+    "es-MX": "Espera a que estén listos los archivos"
+  },
+  "SignalV2.finishedStudies.help": {
+    "en-US": "Open a study to read its motives, with their definition and the excerpts that hold them.",
+    "es-MX": "Abre un estudio para leer sus motivos, con su definición y las citas que los sostienen."
+  },
+  "SignalV2.freshness.newData": {
+    "en-US": "New data",
+    "es-MX": "Datos nuevos"
+  },
+  "SignalV2.freshness.newDataBody": {
+    "en-US": "You are viewing the latest available map.",
+    "es-MX": "Ves el último mapa disponible."
+  },
+  "SignalV2.freshness.partial": {
+    "en-US": "Partial data",
+    "es-MX": "Datos parciales"
+  },
+  "SignalV2.mentions.detail.attributes": {
+    "en-US": "Mention attributes",
+    "es-MX": "Atributos de la mención"
+  },
+  "SignalV2.mentions.helpers.attributes.title": {
+    "en-US": "About the attributes",
+    "es-MX": "Sobre los atributos"
+  },
+  "SignalV2.mentions.helpers.tb.process": {
+    "en-US": "New mentions may not have a label yet.",
+    "es-MX": "Las menciones nuevas pueden estar sin etiqueta."
+  },
+  "SignalV2.mentions.native.filteredList": {
+    "en-US": "The list shows {count, number} with visible text matching the selected filters.",
+    "es-MX": "La lista presenta {count, number} con texto visible que cumplen los filtros elegidos."
+  },
+  "SignalV2.mentions.native.focusList": {
+    "en-US": "The list shows {count, number} with visible text and the selected filters. It skips passing references and other meanings of the category.",
+    "es-MX": "La lista presenta {count, number} con texto visible y los filtros elegidos. Omite las que sólo mencionan la categoría de paso o en otro sentido."
+  },
+  "SignalV2.mentions.native.processing": {
+    "en-US": "A new result is being prepared. This list shows the available result.",
+    "es-MX": "Se está preparando un nuevo resultado. Esta lista presenta el resultado disponible."
+  },
+  "SignalV2.monthlyInsights.refresh.help": {
+    "en-US": "The reading uses the last 30 days.",
+    "es-MX": "La lectura usa los últimos 30 días."
+  },
+  "SignalV2.settings.data.subtitle": {
+    "en-US": "Only client-visible source information is shown here.",
+    "es-MX": "Aquí sólo se presenta información de fuentes visible para clientes."
+  },
+  "SignalV2.states.partial": {
+    "en-US": "Some data is unavailable.",
+    "es-MX": "Faltan algunos datos."
+  },
+  "SignalV2.topicsNarratives.helpers.cooccurrence.reading": {
+    "en-US": "Line width shows shared mentions; the side list shows pairs with at least two shared mentions that occur at least 1.1× more often than expected. This is exploratory association, not causality or proof of correlation.",
+    "es-MX": "El grosor de la línea presenta menciones compartidas; la lista lateral incluye pares con al menos dos menciones compartidas que aparecen al menos 1.1× más de lo esperado. Es una asociación exploratoria, no causalidad ni prueba de correlación."
+  },
+  "SignalV2.topicsNarratives.helpers.trend.body": {
+    "en-US": "Shows how many approved source mentions supported the selected term in each interval of the chosen period.",
+    "es-MX": "Presenta cuántas menciones fuente aprobadas sostuvieron el término seleccionado en cada intervalo del periodo."
+  },
+  "SignalV2.topicsNarratives.insights.queued": {
+    "en-US": "Preparing…",
+    "es-MX": "En preparación…"
+  },
+  "SignalV2.topicsNarratives.kpis.pendingSecondary": {
+    "en-US": "Pending review",
+    "es-MX": "Pendiente de revisión"
+  },
+  "SignalV2.topicsNarratives.ranking.mapReading": {
+    "en-US": "Each bubble is a term. Horizontal position shows supporting mentions, vertical position shows observed interactions on a logarithmic scale, and size shows share of the period.",
+    "es-MX": "Cada burbuja es un término. La posición horizontal presenta las menciones que lo sostienen, la vertical las interacciones observadas en escala logarítmica y el tamaño su participación en el periodo."
+  },
+  "SignalV2.topicsNarratives.ranking.mapReadingNoComparison": {
+    "en-US": "Each bubble is a term. Horizontal position shows supporting mentions, vertical position shows observed interactions on a logarithmic scale, and size shows share of the period.",
+    "es-MX": "Cada burbuja es un término. La posición horizontal presenta las menciones que lo sostienen, la vertical las interacciones observadas en escala logarítmica y el tamaño su participación en el periodo."
+  },
+  "SignalV2.topicsNarratives.states.partial": {
+    "en-US": "Partial data",
+    "es-MX": "Datos parciales"
+  },
+  "SignalV2.topicsNarratives.states.pending": {
+    "en-US": "Updating",
+    "es-MX": "Actualizando"
+  },
+  "SignalV2.triggersBarriers.helpers.decisionField.reading": {
+    "en-US": "Larger bubbles represent more mentions. Each quadrant is sorted by volume. Priority appears separately.",
+    "es-MX": "Las burbujas grandes representan más menciones. Cada cuadrante se ordena por volumen. La prioridad se presenta aparte."
+  },
+  "SignalV2.triggersBarriers.helpers.layers.personal.body": {
+    "en-US": "What matters to someone when making a decision.",
+    "es-MX": "Lo que le importa a la persona al decidir."
+  },
+  "SignalV2.triggersBarriers.helpers.mobility.movible_por_marca.body": {
+    "en-US": "The brand can change this condition directly.",
+    "es-MX": "La marca puede cambiar esta condición directamente."
+  },
+  "SignalV2.triggersBarriers.helpers.priority.reading": {
+    "en-US": "It orders the findings list. Mention volume is shown separately and only breaks ties between equal scores.",
+    "es-MX": "Ordena la lista de hallazgos. El volumen de menciones se presenta por separado y sólo desempata scores iguales."
+  },
+  "SignalV2.workspaceTopics.consumers.clientScope": {
+    "en-US": "What each finished study found: its motives, with the definition and the excerpts that hold them.",
+    "es-MX": "Lo que encontró cada estudio terminado: sus motivos, con la definición y las citas que los sostienen."
+  },
+  "SignalV2.workspaceTopics.newData": {
+    "en-US": "New data",
+    "es-MX": "Datos nuevos"
+  },
+  "SignalV2.workspaceTopics.newDataBody": {
+    "en-US": "You are viewing the latest available map.",
+    "es-MX": "Ves el último mapa disponible."
+  },
+  "Studies.directional": {
+    "en-US": "Use this result as a guide.",
+    "es-MX": "Usa este resultado como orientación."
+  },
+  "Studies.form.help": {
+    "en-US": "Follow your study here.",
+    "es-MX": "Sigue aquí tu estudio."
+  },
+  "Studies.form.reference": {
+    "en-US": "Ready to begin.",
+    "es-MX": "Todo listo para empezar."
+  },
+  "Studies.status.queued": {
+    "en-US": "Pending",
+    "es-MX": "Pendiente"
+  },
+  "StudyExample.chat.steps.ejecutar": {
+    "en-US": "Prepare the study",
+    "es-MX": "Preparar el estudio"
+  },
+  "StudyExample.chat.steps.verbatims": {
+    "en-US": "Find supporting excerpts",
+    "es-MX": "Buscar citas de apoyo"
+  },
+  "StudyExample.how": {
+    "en-US": "How to perform test {n}",
+    "es-MX": "Cómo realizar la prueba {n}"
+  },
+  "StudyExample.title": {
+    "en-US": "Example study",
+    "es-MX": "Estudio de ejemplo"
+  },
+  "TopicsV4.empty": {
+    "en-US": "No topics yet for these dates and filters.",
+    "es-MX": "Todavía no hay tópicos para estas fechas y filtros."
+  },
+  "UiSystem.pieces.iconButton.use": {
+    "en-US": "An action shown as an icon alone, always with a name for whoever cannot see it.",
+    "es-MX": "Una acción que se presenta sólo con un ícono, siempre con un nombre para quien no lo ve."
+  },
+  "UiSystem.studyExample": {
+    "en-US": "Example study",
+    "es-MX": "Estudio de ejemplo"
+  }
+}

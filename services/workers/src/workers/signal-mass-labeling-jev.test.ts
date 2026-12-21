@@ -319,8 +319,13 @@ for (const denial of ["none", "kill_switch", "provider", "workspace"] as const) 
   const priorMass = process.env.NOISIA_MASS_LABELING_ENABLED, priorJev = process.env.NOISIA_JEV_PROVIDER_ENABLED;
   process.env.NOISIA_MASS_LABELING_ENABLED = denial === "kill_switch" ? "false" : "true";
   process.env.NOISIA_JEV_PROVIDER_ENABLED = "true";
-  let preflights = 0;
+  let preflights = 0,blocked=0;
   const query = async (sql: string, params?: unknown[]) => {
+    if (sql.startsWith("UPDATE signal_labeling_runs r SET status='failed'")){
+      assert.deepEqual(params,[f.run.id,"jev_http_401"]);
+      blocked++;
+      return {rows:[]};
+    }
     if (sql.startsWith("SELECT run.workspace_id,labeler.identity")) { assert.deepEqual(params, [f.run.id]); return { rows: [{ workspace_id: f.run.workspace_id, request_version: "mass-labeling-jev-v2" }] }; }
     if (sql.includes("FROM signal_workspace_features")) { assert.deepEqual(params, [f.run.workspace_id, "mass_labeling"]); return { rows: [{ enabled: denial !== "workspace" }] }; }
     if (sql.startsWith("SELECT run.workspace_id,run.actor_user_id")) return { rows: [] };
@@ -339,6 +344,7 @@ for (const denial of ["none", "kill_switch", "provider", "workspace"] as const) 
   try {
     if (denial === "none") { assert.equal((await invoke()).status, "completed"); assert.equal(f.transports(), 1); }
     else { await assert.rejects(invoke(), new RegExp(denial === "kill_switch" ? "provider_disabled" : denial === "provider" ? "provider_unavailable" : "not_enabled")); assert.equal(f.transports(), 0); }
+    assert.equal(blocked,denial==="provider"?1:0);
     assert.equal(preflights, denial === "kill_switch" ? 0 : 1);
   } finally {
     if (priorMass === undefined) delete process.env.NOISIA_MASS_LABELING_ENABLED; else process.env.NOISIA_MASS_LABELING_ENABLED = priorMass;
@@ -524,11 +530,14 @@ test("compressed receipt readback validates the page digest, tenant, run and cal
   });
   const key=await storage.put("workspace","run",[{id:"a",raw:"one"},{id:"b",raw:"two"}]);
   assert.equal(writes,1);assert.equal(bytes[0],31);
-  assert.equal(await storage.get(key,"workspace","run","b"),"two");
-  await assert.rejects(storage.get(key,"other","run","b"),/receipt_invalid/);
-  await assert.rejects(storage.get(key,"workspace","other","b"),/receipt_invalid/);
-  await assert.rejects(storage.get(key,"workspace","run","c"),/receipt_invalid/);
-  await assert.rejects(storage.get(key.replace(/[a-f0-9]{64}/u,"0".repeat(64)),"workspace","run","b"),/receipt_invalid/);
+  const sha="sha256:"+createHash("sha256").update("two").digest("hex");
+  assert.equal(await storage.get(key,"workspace","run","b",sha,3),"two");
+  await assert.rejects(storage.get(key,"workspace","run","b","sha256:"+"a".repeat(64),3),/receipt_invalid/);
+  await assert.rejects(storage.get(key,"workspace","run","b",sha,4),/receipt_invalid/);
+  await assert.rejects(storage.get(key,"other","run","b",sha,3),/receipt_invalid/);
+  await assert.rejects(storage.get(key,"workspace","other","b",sha,3),/receipt_invalid/);
+  await assert.rejects(storage.get(key,"workspace","run","c",sha,3),/receipt_invalid/);
+  await assert.rejects(storage.get(key.replace(/[a-f0-9]{64}/u,"0".repeat(64)),"workspace","run","b",sha,3),/receipt_invalid/);
 });
 
 test("a throttled request takes a second slot and records both counters",async()=>{
@@ -584,6 +593,21 @@ for(const code of [429,529,503])test("explicit rejection defers the same reserva
   assert.equal(f.calls.length,1);
   assert.equal(f.results.length,1);
 });
+for(const code of [401,402,403])test("a provider refusal preserves the cause and the unsent balance "+code,async()=>{
+  const f=fastFixture(1);
+  let refused="",sent=0;
+  f.store.fail=async(_,cause)=>{refused=cause;};
+  const provider=createMassPacedProviderV1("synthetic",createLocalJevRateLimiterV1({
+    requests_per_second:72,input_tokens_per_second:90000}),65536,async()=>{
+      sent++;
+      return Response.json({processed:false},{status:code});
+    });
+  await processMassLabelingJevV1({run_id:f.run.id,store:f.store,provider});
+  assert.equal(refused,`jev_http_${code}`);
+  assert.equal(sent,1);
+  assert.equal(f.calls[0]!.status,"reserved");
+  assert.equal(f.results.length,0);
+});
 test("an ambiguous 503 never reopens a reservation",async()=>{
   const f=fastFixture(1);
   const provider=createMassPacedProviderV1("synthetic",createLocalJevRateLimiterV1({
@@ -612,4 +636,44 @@ test("a rejected limiter initialization is not cached",async()=>{
   });
   await assert.rejects(cached(),/unavailable/);
   assert.equal(await cached(),await cached());assert.equal(tries,2);
+});
+
+test("shutdown drains all 64 in-flight calls and leaves unsent reservations resumable",async()=>{
+  const f=fastFixture(140),stop=new AbortController();
+  let sent=0;
+  const page=()=>processMassLabelingJevV1({run_id:f.run.id,store:f.store,drain:sent===0?stop.signal:undefined,provider:{
+    async evaluate(request,options){
+      await options!.beforeSend!();
+      if(++sent===64)stop.abort("SIGTERM");
+      await delay(5);
+      assert.equal(options!.signal?.aborted,false);
+      return f.response(request);
+    }
+  }});
+  await page();
+  assert.equal(sent,64);
+  assert.equal(f.calls.filter(c=>c.status==="reserved").length,76);
+  assert.equal(f.calls.filter(c=>c.results_applied).length,64);
+  await page();
+  assert.equal(sent,140);
+  assert.equal(f.calls.filter(c=>c.results_applied).length,140);
+});
+
+for(const phase of ["limiter","policy","dispatch"])test("shutdown while waiting on "+phase+" keeps a resumable reservation",async()=>{
+  const f=fastFixture(1),stop=new AbortController();
+  if(phase==="policy")f.store.markSubmitting=async()=>stop.abort();
+  const dispatch=f.store.dispatch!;
+  if(phase==="dispatch")f.store.dispatch=async(run,ids)=>{await dispatch(run,ids);stop.abort();};
+  let sent=0;
+  await processMassLabelingJevV1({run_id:f.run.id,store:f.store,drain:stop.signal,provider:{
+    async evaluate(request,options){
+      if(phase==="limiter")stop.abort();
+      await options!.beforeSend!();
+      sent++;
+      return f.response(request);
+    }
+  }});
+  assert.equal(stop.signal.aborted,true);
+  assert.equal(sent,0);
+  assert.equal(f.calls[0]!.status,"reserved");
 });

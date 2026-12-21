@@ -1,3 +1,4 @@
+import {digest} from "./contract";
 import { minimumReviewedBudget } from "./study-intent";
 import Anthropic from "@anthropic-ai/sdk";
 import type { SessionCreateParams } from "@anthropic-ai/sdk/resources/beta/sessions/sessions";
@@ -35,6 +36,19 @@ export function managedSettings(profile: Profile, env: Record<string, string | u
       environment: env.NOISIA_AGENT_ENVIRONMENT_ID,
       cents: env.NOISIA_AGENT_BUDGET_CENTS,
     });
+}
+
+// The previously pinned revision still owns the old editing tools. A browser
+// cannot choose a provider version, even by submitting a study identifier.
+export function studySettings(legacyEdition:boolean,env:Record<string,string|undefined>=process.env){
+  const current=managedSettings("estudio",env);
+  const previous=env.NOISIA_AGENT_ESTUDIO_LEGACY_VERSION;
+  const rollback=env.NOISIA_STUDY_AGENT_ENABLED!=="true" && !!previous;
+  if(!legacyEdition && !rollback)return current;
+  const version=Number(previous);
+  if(rollback && version===current.version)return current;
+  if(!Number.isSafeInteger(version) || version<1 || version===current.version)throw Error("legacy_profile_missing");
+  return {...current,version};
 }
 
 export function sessionSpec(
@@ -141,12 +155,79 @@ export async function deleteRemote(client: Anthropic, id: string) {
   }
 }
 
+export function answerContent(result:import("./managed-turn").Result,tool?:string) {
+  const content=[{ type:"text" as const,text:JSON.stringify(result.data) }];
+  if(!result.images?.length) return content;
+  if(result.error || !/^(?:pagina__renderizar|historias__renderizar|exploracion__(?:crear|ajustar|agregar|guardar))$/.test(tool??"") ||
+     result.images.length>4) throw Error("invalid_tool_images");
+  return [...content,...result.images.map(data=>{
+    const png=Buffer.from(data,"base64");
+    if(png.length<33 || png.length>5*1024*1024 || png.toString("base64")!==data ||
+       png.subarray(0,16).toString("hex")!=="89504e470d0a1a0a0000000d49484452" ||
+       !png.readUInt32BE(16) || png.readUInt32BE(16)>1280 || !png.readUInt32BE(20))throw Error("invalid_tool_images");
+    return {type:"image" as const,source:{type:"base64" as const,media_type:"image/png" as const,data}};
+  })];
+}
+
+// https://platform.claude.com/docs/en/api/beta/sessions/events/send
+// Called only by the winner of an explicit Restart, never by preview or polling.
+export async function interruptRunning(client: Anthropic, id: string) {
+  const sessions = client.beta.sessions;
+  const options = { timeout: 3000, maxRetries: 0 };
+  try {
+    if ((await sessions.retrieve(id, {}, options)).status === "running")
+      await sessions.events.send(id, { events: [{ type: "user.interrupt" }] }, options);
+  } catch (error) {
+    // A retired session can no longer run. Otherwise fail closed before funding its replacement.
+    if (!(error instanceof Anthropic.APIError && error.status === 404)) throw error;
+  }
+}
+
 export function managedTransport(
   client: Anthropic,
   spec: SessionCreateParams,
   attach?: () => Promise<NonNullable<SessionCreateParams["resources"]>>,
 ): ManagedTransport {
   const sessions = client.beta.sessions;
+  // Inspect the latest turn, including requests left behind when the sender
+  // lost its acknowledgement. An inactive, empty history is distinct from a
+  // failed or incomplete read. Only the caller knows if this is the first send.
+  async function lastTurn(id: string) {
+    if ((await sessions.retrieve(id)).status !== "idle") return;
+    let completed = false;
+    let waiting: string[] | undefined;
+    const native = new Map<string, boolean>();
+    for await (const event of sessions.events.list(id, { order: "desc" })) {
+      if (!completed && !waiting) {
+        if (event.type === "session.status_idle") {
+          const reason = event.stop_reason;
+          if (reason.type === "end_turn") completed = true;
+          else if (reason.type === "requires_action" && reason.event_ids?.length) waiting = reason.event_ids;
+          else return;
+        } else if (event.type === "session.status_running" || event.type === "user.custom_tool_result" ||
+                   event.type === "user.tool_confirmation") return;
+      }
+      if (waiting?.includes(event.id)) {
+        // Older custom calls carry no permission decision. An explicit
+        // requires_action id lets us interrupt them, never execute them.
+        if (event.type === "agent.custom_tool_use" && event.evaluated_permission === undefined)
+          native.set(event.id, false);
+        else {
+          const tool = project(event);
+          if (tool?.kind === "tool") native.set(event.id, !!tool.native);
+        }
+      }
+      if (event.type === "user.message") {
+        // History is paginated. Recheck the live status after the read.
+        if ((!completed && !waiting) || (await sessions.retrieve(id)).status !== "idle") return;
+        const block = event.content[0];
+        const hash = event.content.length === 1 && block?.type === "text" ? digest(block.text) : undefined;
+        if (waiting?.some(ref => !native.has(ref))) return;
+        return { id: event.id, hash, pending: waiting?.map(ref => ({ ref, native: native.get(ref)! })) };
+      }
+    }
+    if (!waiting && (await sessions.retrieve(id)).status === "idle") return "empty" as const;
+  }
   return {
     async create() {
       const { config } = await client.beta.environments.retrieve(spec.environment_id);
@@ -162,6 +243,13 @@ export function managedTransport(
       const extra = attach ? await attach() : [];
       return (await sessions.create({ ...spec, resources: [...(spec.resources ?? []), ...extra] })).id;
     },
+    async lower(id,totalCents){
+      const current=await sessions.retrieve(id);
+      if(!current.budget || Number(current.budget.max_list_cost.amount)<totalCents)throw Error("budget_changed");
+      if(Number(current.budget.max_list_cost.amount)===totalCents)return;
+      const updated=await sessions.update(id,{budget:{type:"limit",max_list_cost:{currency:"USD",amount:String(totalCents)}}});
+      if(Number(updated.budget?.max_list_cost.amount)!==totalCents)throw Error("budget_changed");
+    },
     async raise(id, totalCents) {
       const target = String(totalCents);
       const existing = await sessions.retrieve(id);
@@ -172,15 +260,32 @@ export function managedTransport(
         budget: { type: "limit", max_list_cost: { currency: "USD", amount: target } },
       });
     },
-    async send(id, text) {
+    async ended(id, start, sentHash) {
+      const last = await lastTurn(id);
+      return !!last && last !== "empty" && !last.pending && (start ? last.id === start : !!sentHash && last.hash === sentHash);
+    },
+    async delivery(id, sentHash, predecessor) {
+      const last = await lastTurn(id);
+      if (!last) return "unknown";
+      if (last === "empty") return predecessor ? "unknown" : "absent";
+      if (last.pending)
+        return last.id !== predecessor && last.hash === sentHash
+          ? { start: last.id, pending: last.pending }
+          : "unknown";
+      // A different text alone proves nothing. Only the exact preceding
+      // message still being last can establish non-delivery.
+      if (predecessor && last.id === predecessor) return "absent";
+      return last.hash === sentHash ? { start: last.id } : "unknown";
+    },
+    async send(id, text, key) {
       const sent = await sessions.events.send(id, {
         events: [{ type: "user.message", content: [{ type: "text", text }] }],
-      });
+      }, key ? { headers: { "Idempotency-Key": key } } : undefined);
       const person = sent.data?.[0];
       if (person?.type !== "user.message") throw Error("delivery_unknown");
       return person.id;
     },
-    async answer(id, ref, result) {
+    async answer(id, ref, result,tool) {
       try {
         if (result.permission) {
           await sessions.events.send(id, {
@@ -188,12 +293,20 @@ export function managedTransport(
           });
           return;
         }
+        let content;
+        try {
+          content = answerContent(result, tool);
+        } catch (error) {
+          if (!(error instanceof Error) || error.message !== "invalid_tool_images") throw error;
+          result = { error: true, data: { estado: "validacion", codigo: "imagen_invalida" } };
+          content = answerContent(result);
+        }
         await sessions.events.send(id, {
           events: [
             {
               type: "user.custom_tool_result",
               custom_tool_use_id: ref,
-              content: [{ type: "text", text: JSON.stringify(result.data) }],
+              content,
               is_error: result.error,
             },
           ],

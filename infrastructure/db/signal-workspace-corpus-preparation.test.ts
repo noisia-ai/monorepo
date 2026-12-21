@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import test from "node:test";
-import {validateSignalCorpusTextChunksV1,SignalWorkspaceCorpusPreparationError,type SignalCorpusTextChunksV1} from "./signal-workspace-corpus-preparation";
+import {sameCorpusChunksV1,validateSignalCorpusTextChunksV1,SignalWorkspaceCorpusPreparationError,type SignalCorpusTextChunksV1} from "./signal-workspace-corpus-preparation";
 const hash=(value:string)=>`sha256:${createHash("sha256").update(value).digest("hex")}`;
 function metadata(text:string,ranges:Array<[number,number]>):SignalCorpusTextChunksV1{return {
   contract_version:"corpus-text-chunks-v1",offset_unit:"utf16",max_code_units:1400,text_sha256:hash(text),code_units:text.length,
@@ -30,4 +30,15 @@ test("changed asset, wrong hash, altered policy and empty coverage fail closed",
   assert.throws(()=>validateSignalCorpusTextChunksV1(text,hash(text),{...good,...patch} as SignalCorpusTextChunksV1),/corpus_preparation_chunk_integrity_failed/);
  }
  assert.throws(()=>validateSignalCorpusTextChunksV1(text+" changed",hash(text),good),/corpus_preparation_chunk_integrity_failed/);
+});
+
+test("racing preparations compare chunk coordinates and hashes, ignoring incidental metadata",()=>{
+ const expected=metadata("abcd",[[0,2],[2,4]]);
+ const annotated={...expected,origin:"concurrent",chunks:expected.chunks.map(chunk=>({...chunk,note:true}))};
+ assert.ok(sameCorpusChunksV1(annotated,expected));
+ for(const other of [{...expected,text_sha256:hash("other")},metadata("abcd",[[0,1],[1,4]]),
+    {...expected,chunks:expected.chunks.slice(1)}, {...expected,chunks:expected.chunks.map(c=>({...c,sha256:hash("other")}))},
+    {...expected,chunks:expected.chunks.map(c=>({...c,end:c.end+1}))}]){
+   assert.equal(sameCorpusChunksV1(other,expected),false);
+ }
 });

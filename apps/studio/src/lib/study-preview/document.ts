@@ -1,5 +1,5 @@
 import {editionSchema,validateStory} from "./author";
-import {visibleProse} from "./evidence";
+import {visibleProse} from "../agent-tools/conversation-prose";
 import type {Facts,Chapter,Metric} from "./evidence";
 import lock from "./kit.lock.json";
 
@@ -52,7 +52,7 @@ export function compileStudy(facts:Facts,raw:unknown){
     const direction=directions(m);
     const support={label:m.name,body:ch.finding};
     const heading=version.headings?.[i]??m.name;
-    if(version.headings?.[i]!=null && !visibleProse(heading))throw Error("invalid_chapter_heading");
+    if(version.headings?.[i]!=null && !visibleProse(heading,facts))throw Error("invalid_chapter_heading");
     add("subcover",heading,[{label:subject,body:request(i)},support],link);
     add("chapter-dashboard",t("Share and direction of ","Peso y dirección de ")+m.name+" · "+subject,
       [...indicators,support,{label:direction,body:ch.interpretation}],{...link,curve:m.curve});

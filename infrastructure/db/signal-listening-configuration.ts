@@ -1,3 +1,4 @@
+import {recordListeningReceipt,type ListeningReceipt} from "./listening-receipt";
 import type { SignalMentionKeptFiltersV1 } from "./signal-mention-attributes-store";
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
@@ -216,7 +217,7 @@ async function questionIds(client: Queryable, workspace_id: string, digests: str
  * cache does not hold will be asked. Nobody types a ceiling: without one, the pass
  * runs under three times what it is estimated to cost. A pass that reaches it stops with
  * what it answered, and the next pass asks only what is left. */
-export async function requestSignalListeningV1(args: Access & { cap_micro_usd?: number; idempotency_key: string }) {
+export async function requestSignalListeningV1(args: Access & { expected_map_id?: string; automatic_policy_id?: string; cap_micro_usd?: number; idempotency_key: string }) {
   if (args.cap_micro_usd !== undefined && !isSignalSpendCeilingV1(args.cap_micro_usd)) fail("listening_cap_invalid", 422);
   if (typeof args.idempotency_key !== "string" || args.idempotency_key.length < 8 || args.idempotency_key.length > 200) fail("listening_request_invalid", 422);
   return transaction(args.database, async client => {
@@ -228,6 +229,18 @@ export async function requestSignalListeningV1(args: Access & { cap_micro_usd?: 
       WHERE run.workspace_id=$1 AND run.kind='listening' AND run.receipt->>'idempotency_key'=$2`, [args.workspace_id, args.idempotency_key])).rows[0];
     if (replay) return { run_id: replay.id, revision: replay.revision, replayed: true };
     const target = await population(client, args.workspace_id);
+    // Admission and policy revocation serialize on the same version row.
+    if(args.expected_map_id || args.automatic_policy_id) {
+      if(!args.expected_map_id || !args.automatic_policy_id || !args.cap_micro_usd ||
+        !(await client.query(`SELECT 1 FROM signal_workspaces w
+          JOIN signal_processing_policy_versions v ON v.organization_id=w.organization_id
+          JOIN signal_processing_policy_actions a ON a.policy_version_id=v.id
+          WHERE w.id=$1 AND v.id=$2 AND v.status='active' AND v.valid_from<=now() AND v.valid_until>now()
+            AND a.action='listening_jev' AND a.automatic_allowed AND a.max_execution_micro_usd>=$3
+          FOR SHARE OF v`,[args.workspace_id,args.automatic_policy_id,args.cap_micro_usd])).rowCount)
+        fail("automatic_action_not_allowed",403);
+    }
+    if(args.expected_map_id && target?.map_id!==args.expected_map_id) fail("listening_population_required");
     if (!target) fail("listening_population_required");
     if ((await client.query("SELECT 1 FROM signal_listening_runs WHERE workspace_id=$1 AND status IN('queued','running') LIMIT 1", [args.workspace_id])).rows.length) {
       fail("listening_run_active");
@@ -283,6 +296,28 @@ const consumerRootsSql = (first: number) => `SELECT item.root_id FROM signal_mas
 
 type ItemRow = { ordinal: number; root_id: string; input_digest: string; text: string; hashtag_only: boolean | null; category_match: boolean;
   candidates: Array<{ topic_key: string; name: string; definition: string; similarity: number }> };
+// Bound the ordinal range before joining the segment, lexicon and answer cache.
+// The lateral aggregate visits only this root, including on a sparse retry.
+export async function readListeningPageV1(database: Pick<Database, "query">, workspace: string, map: string,
+  cursor: number, limit: number, revision: number, ids: number[]) {
+  type Answer = { question_id: string; probability: number; choice: string | null };
+  return (await database.query<ItemRow & { answers: Answer[] }>(`WITH page AS MATERIALIZED (
+      SELECT ordinal, root_id, input_digest, text, candidates, map_id, workspace_id
+      FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2 AND ordinal>$3 ORDER BY ordinal LIMIT $4
+    )
+    SELECT item.ordinal,item.root_id,item.input_digest,item.text,item.candidates,segment.hashtag_only,
+      COALESCE(lexical.matched,false) category_match, COALESCE(cache.answers,'[]'::json) answers
+    FROM page item
+    LEFT JOIN signal_mass_labeling_root_segments segment ON segment.map_id=item.map_id AND segment.root_id=item.root_id
+    LEFT JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id
+      AND lexical.policy_revision=$5::int AND lexical.root_id=item.root_id
+    CROSS JOIN LATERAL (
+      SELECT json_agg(json_build_object('question_id',question_id::text,'probability',probability,'choice',choice)) answers
+      FROM signal_listening_answers WHERE workspace_id=$1 AND root_id=item.root_id
+        AND question_id=ANY($6::bigint[]) AND input_sha=CASE WHEN item.input_digest ~ '^sha256:[0-9a-f]{64}$' THEN decode(substr(item.input_digest,8),'hex') END
+    ) cache ORDER BY item.ordinal`, [workspace,map,cursor,limit,revision,ids])).rows;
+}
+
 /** Source of a `listening_v1` run: pages of roots with only their pending questions. */
 export async function createSignalListeningSourceV1(database: Database, run: Pick<SignalListeningRunV1, "id" | "workspace_id" | "plan">) {
   const plan = validateSignalListeningPlanV1(run.plan);
@@ -310,26 +345,13 @@ export async function createSignalListeningSourceV1(database: Database, run: Pic
       rewind() { cursor = 0; askedBase = false; },
       async next(limit: number): Promise<SignalListeningItemV1[]> {
         for (;;) {
-          const rows = (await database.query<ItemRow>(`SELECT item.ordinal,item.root_id,item.input_digest,item.text,item.candidates,segment.hashtag_only,
-              COALESCE(lexical.matched,false) category_match
-            FROM signal_mass_labeling_items item
-            LEFT JOIN signal_mass_labeling_root_segments segment ON segment.map_id=item.map_id AND segment.root_id=item.root_id
-            LEFT JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id AND lexical.policy_revision=$5::int
-              AND lexical.root_id=item.root_id
-            WHERE item.workspace_id=$1 AND item.map_id=$2 AND item.ordinal>$3 ORDER BY item.ordinal LIMIT $4`,
-            [run.workspace_id, plan.map_id, cursor, limit, plan.lexicon_revision])).rows;
+          const rows = await readListeningPageV1(database, run.workspace_id, plan.map_id, cursor, limit, plan.lexicon_revision, [...ids.values()]);
           if (!rows.length) return [];
           cursor = rows.at(-1)!.ordinal;
-          const answers = (await database.query<{ root_id: string; question_id: string; probability: number; choice: string | null; input_sha: string }>(
-            `SELECT root_id,question_id::text,probability,choice,encode(input_sha,'hex') input_sha FROM signal_listening_answers
-             WHERE workspace_id=$1 AND root_id=ANY($2::uuid[]) AND question_id=ANY($3::bigint[])`,
-            [run.workspace_id, rows.map(row => row.root_id), [...ids.values()]])).rows;
-          const cache = new Map<string, typeof answers>();
-          for (const answer of answers) { const list = cache.get(answer.root_id); if (list) list.push(answer); else cache.set(answer.root_id, [answer]); }
           const items: SignalListeningItemV1[] = [];
           for (const row of rows) {
             // An answer only counts for the same text fragment.
-            const valid = (cache.get(row.root_id) ?? []).filter(answer => `sha256:${answer.input_sha}` === row.input_digest);
+            const valid = row.answers;
             const voice = valid.find(answer => Number(answer.question_id) === voiceId), promotion = valid.find(answer => Number(answer.question_id) === promotionId);
             const candidates = [...row.candidates].sort((a, b) => b.similarity - a.similarity || a.topic_key.localeCompare(b.topic_key))
               .slice(0, configuration.discovered.candidates_per_root).flatMap(candidate => topics.has(candidate.topic_key) ? [topics.get(candidate.topic_key)!] : []);
@@ -484,5 +506,13 @@ export async function readSignalListeningQuestionMetricsV1(access: Access & { qu
         (SELECT COALESCE(jsonb_agg(jsonb_build_object('period',period,'option',option,'roots',roots) ORDER BY period,option),'[]'::jsonb) FROM trend) trend`, args)).rows[0]!;
     const { distribution, by_topic, trend } = read;
     return { ...empty, answered: distribution.reduce((sum, row) => sum + row.roots, 0), distribution, by_topic, trend };
+  });
+}
+
+export function settleListeningDeliveryV1(args:Access & ListeningReceipt){
+  return transaction(args.database,async client=>{
+    await authorize(client,args,"process");
+    if(!await recordListeningReceipt(client,args))fail("listening_receipt_conflict");
+    return {reconciled:true};
   });
 }

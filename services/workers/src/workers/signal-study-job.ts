@@ -1,24 +1,27 @@
+import { subjectMatrix, topicDirection } from "./signal-study-counts";
+import { layerProofs, placement, quoteCandidate, selectQuotes, countryQuotes, quoteCountries, type Evidence, type Verbatim } from "./signal-study-evidence";
+import { pollListeningLanesV1 } from "./signal-listening-runner";
 import {agentStep as dispatchStep} from "@noisia/db/study-agent-step";
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import {
-  advanceSignalStudyV1, quoteSignalStudyAxesV1, beginSignalStudyAgentStepV1, chargeSignalStudyV1, claimSignalStudyV1, countSignalStudyCutV1, fixSignalStudyBaseV1, signalStudyBaseReceiptV1, countSignalStudyMarketProviderV1, countSignalStudyMarketV1, countSignalStudyStumbleV1, placeSignalStudyMarketLocalV1, placeSignalStudyMarketPagesV1, finishSignalStudyV1, getSignalStudyV1,
+  advanceSignalStudyV1, studyNeedsAnswers, quoteSignalStudyAxesV1, beginSignalStudyAgentStepV1, chargeSignalStudyV1, claimSignalStudyV1, countSignalStudyCutV1, fixSignalStudyBaseV1, signalStudyBaseReceiptV1, countSignalStudyMarketProviderV1, countSignalStudyMarketV1, countSignalStudyStumbleV1, placeSignalStudyMarketLocalV1, placeSignalStudyMarketPagesV1, finishSignalStudyV1, getSignalStudyV1,
   listSignalStudyMotivesV1, leaveSignalStudyOutsideTopicsV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyParentV1, readSignalStudyBrandAnswersV1, matchSignalStudyScopeLexiconV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, readSignalStudyPassesV1, readSignalStudyRootsV1, readSignalStudyTopicMembershipsV1,
   recordSignalStudyAgentAnswerV1, releaseSignalStudyV1, renewSignalStudyV1, requestSignalStudyRunV1, rewordSignalStudyMotivesV1, saveSignalStudyMotivesV1, setAsideSignalStudyMotivesV1,
   setSignalStudyMotiveLayersV1, settleSignalStudyRunV1, type SignalStudyV1,
-  signalStudyRulesOfV1,
+  signalStudyRulesOfV1, signalStudyEvidenceReaderV1, readSignalStudyMarketLabelsV1, studyCountryTotals,
 } from "@noisia/db";
 import {
-  signalStudyGroupUsesV1, studyPriorities, safeGuidedQuote, proposeStudyBook, studyPackets, looseStudyRoots, supplementStudyBook, redactSignalStudyTextV1,
+  studySubjects, studyDominantDirection, studyHasBothDirections, signalStudyGroupUsesV1, studyPriorities, signalStudyMarketModeV1, proposeStudyBook, studyPackets, looseStudyRoots, supplementStudyBook, redactSignalStudyTextV1,
   type StudyBook, type BookPacket, type BookSource,
   applySignalStudyContrastV1, applySignalStudyMentionLayersV1, applySignalStudyMotivesV1,
   buildSignalStudyContrastPayloadV1, buildSignalStudyMentionLayersPayloadV1, buildSignalStudyMotivesPayloadV1, clusterSignalListeningOrphansV1, cutSignalStudyTextV1,
-  decideSignalStudyMotiveLayersV1, pickSignalStudyVerbatimV1, resolveSignalStudyAxesV1, sampleSignalStudyGroupV1, signalStudyDominanceV1, signalStudyInMotivePoolV1,
+  decideSignalStudyMotiveLayersV1, resolveSignalStudyAxesV1, sampleSignalStudyGroupV1, signalStudyDominanceV1, signalStudyInMotivePoolV1,
   planSignalStudyGroupingV1, signalStudyBrandCrossV1, signalStudyCommonLineRulesV1, signalStudyPoolCanGroupV1, signalStudyCutIsScopedV1, signalStudyBeforeAxesV1, signalStudyCutMarketV1, signalStudyMarketMismatchV1, signalStudyMarketStopsV1, signalStudyMentionKappaV1, signalStudyMentionLayersSchemaV1,
   describeSignalStudyMotiveLiteralV1, describeSignalStudyMotiveSupportV1, signalStudyMotiveLiteralV1, signalStudyMotivesSchemaV1, signalStudyMotiveSupportV1, signalStudyPermissionForLayerV1, signalStudyPoolSideV1, SIGNAL_STUDY_CONTRAST_SCHEMA_V1,
   type SignalStudyAxesV1, type SignalStudyGroupV1, type SignalStudyLayerPostV1, type SignalStudySampleRowV1, type SignalStudyWordingV1,
 } from "@noisia/query-engine";
-import { StudyStreamInterrupted, authorPrice, createSonnetJsonAgentV1, SonnetJsonAgentErrorV1, sonnetJsonCostMicroUsdV1, type SonnetJsonAgentV1 } from "../providers/sonnet-json-agent";
+import { SONNET_JSON_AGENT_MODEL_V1, StudyStreamInterrupted, authorPrice, createSonnetJsonAgentV1, SonnetJsonAgentErrorV1, sonnetJsonCostMicroUsdV1, type SonnetJsonAgentV1 } from "../providers/sonnet-json-agent";
 import { signalListeningCycleErrorCodeV1 } from "./signal-listening-cycle-job";
 
 type Database = Pick<Pool, "connect" | "query">;
@@ -29,7 +32,84 @@ const AGENT_RESERVE_MICRO_USD = 4_000_000, AGENT_STEP_MIN_MICRO_USD = 1_500_000,
 const LAYER_READINGS_RESERVE_MICRO_USD = AGENT_STEP_MIN_MICRO_USD + 1_000_000;
 type StoredGroup = SignalStudyGroupV1 & { centroid: number[]; sample_b: SignalStudySampleRowV1[] };
 type StoredMotive = { motive_key: string; wording: SignalStudyWordingV1; group_keys: string[] };
-type Answers = Record<string, { output: unknown } | undefined>;
+type Answers = Record<string, { output: unknown;reserve?:number } | undefined>;
+const layerKey=/^post_layers_[abc]$/u;
+
+// A dropped stream can still be billed. Hold its entire allowance until the
+// corresponding statement arrives, without reporting an estimate as spend.
+export function studyRemaining(study:SignalStudyV1) {
+  const answers=(study.state.answers??{}) as Answers;
+  let room=study.cap_micro_usd-study.spent_micro_usd;
+  for(const [key,value] of Object.entries(answers)){
+    if(!/^post_layers_[abc]:unknown:\d+$/u.test(key) || answers[key.replace(":unknown:",":settled:")])continue;
+    if(!Number.isSafeInteger(value?.reserve) || !value?.reserve || value.reserve<0)throw Error("study_author_delivery_unknown");
+    room-=value.reserve;
+  }
+  return room;
+}
+
+// Each result contains identifiers, two short labels and literal evidence
+// bounded by the supplied excerpt. Also send this limit to the provider.
+export function layerTokens(posts:ReadonlyArray<{text:string}>) {
+  const expected=512+posts.reduce((n,p)=>n+128+Math.ceil(Buffer.byteLength(p.text)/2),0);
+  return Math.min(64_000,Math.max(16_000,expected));
+}
+
+
+type BookCall = Parameters<typeof proposeStudyBook>[3];
+type BookRequest = Parameters<BookCall>[1];
+
+/** Only independent first drafts run together. Keep the engine's validation,
+ * repair and ordered consolidation, including its original receipt keys. */
+export function parallelStudySectionsV1(packets: BookPacket[], call: BookCall,
+  available: () => number, reserve: (key: string, request: BookRequest) => number): BookCall {
+  const ready = new Map<string, { payload: string; result: PromiseSettledResult<unknown> }>();
+  const take = (key: string, payload: string) => {
+    const cached = ready.get(key)!;
+    if (cached.payload !== payload) throw new Error("study_section_mismatch");
+    ready.delete(key);
+    if (cached.result.status === "rejected") throw cached.result.reason;
+    return cached.result.value;
+  };
+  let cursor = 0;
+  return async (key, request) => {
+    if (ready.has(key)) return take(key, request.payload);
+    if (cursor >= packets.length || key !== "read_" + packets[cursor]!.stratum) return call(key, request);
+    const envelope = JSON.parse(request.payload);
+    const batch: Array<[string, BookRequest]> = [];
+    let room = available();
+    while (cursor < packets.length && batch.length < 4) {
+      const data = packets[cursor]!, task = "read_" + data.stratum;
+      const draft = { ...request, payload: JSON.stringify({ ...envelope, task, data }) };
+      const amount = reserve(task, draft);
+      if (amount > room) break;
+      room -= amount;
+      batch.push([task, draft]);
+      cursor++;
+    }
+    if (!batch.length) throw new Error("study_cap_reached");
+    // Do not release the lease on a sibling failure until every receipt is durable.
+    const results = await Promise.allSettled(batch.map(([task, draft]) => call(task, draft)));
+    for (const [index, result] of results.entries()) {
+      const [task, draft] = batch[index]!;
+      ready.set(task, { payload: draft.payload, result });
+    }
+    // A failed section is repaired under its own key, never a sibling's.
+    return take(key, request.payload);
+  };
+}
+
+export function bookWriter(database: Database, study: SignalStudyV1, agent: SonnetJsonAgentV1,
+  packets: BookPacket[], prefix: string): BookCall {
+  const { model, max_tokens } = study.methodology.author!;
+  const price = authorPrice(model);
+  return parallelStudySectionsV1(packets, (key, request) =>
+    agentStep({ database, study, agent, key: prefix + key, author: { model, max_tokens }, ...request }),
+    () => studyRemaining(study),
+    (key, request) => (study.state.answers as Answers | undefined)?.[prefix + key]?.output != null ? 0 :
+      sonnetJsonCostMicroUsdV1({ input_tokens: Buffer.byteLength(request.payload + request.system + JSON.stringify(request.schema)) + 4096,
+        output_tokens: max_tokens }, price));
+}
 
 /** One judgment of the agent inside a study: stored and charged before anything is built on it, and never asked twice. */
 export async function agentStep(args: { database: Database; study: SignalStudyV1; agent: SonnetJsonAgentV1; key: string; system: string; payload: string; schema: unknown; author?: Parameters<SonnetJsonAgentV1>[0]["author"] }): Promise<unknown> {
@@ -40,13 +120,16 @@ export async function agentStep(args: { database: Database; study: SignalStudyV1
     input_tokens:Buffer.byteLength(args.payload+args.system+JSON.stringify(args.schema))+4096,
     output_tokens:args.author.max_tokens
   },price):AGENT_STEP_MIN_MICRO_USD;
-  if (study.cap_micro_usd - study.spent_micro_usd < reserve) throw new Error("study_cap_reached");
   // A restarted worker can retry a pre-send interruption or a recorded refusal.
   // A connection lost after dispatch is not evidence of a zero-dollar call.
   const prior = (study.state.answers ?? {}) as Answers;
   const sent = Object.keys(prior).filter(k => k.startsWith(key + ":sent:"));
-  if (args.author && sent.some(k => ![":unused:",":billed:",":settled:"].some(marker => prior[k.replace(":sent:", marker)])))
-    throw new Error("study_author_delivery_unknown");
+  const outstanding=sent.filter(k=>![":unused:",":billed:",":settled:"].some(marker=>prior[k.replace(":sent:",marker)]));
+  // Only a journalled interruption of a layer may retry. A lost settlement
+  // or an unsafely abandoned dispatch still requires reconciliation.
+  const retryLayer=layerKey.test(key) && sent.length===1 && !!prior[key+":unknown:1"];
+  if(args.author && outstanding.length && !retryLayer)throw new Error("study_author_delivery_unknown");
+  if (studyRemaining(study) < reserve) throw new Error("study_cap_reached");
   // Manual continuation resets the worker attempt counter, never the receipt sequence.
   const attempt=await beginSignalStudyAgentStepV1(database, study, key);
   const dispatch = sent.length + 1;
@@ -71,7 +154,12 @@ export async function agentStep(args: { database: Database; study: SignalStudyV1
       },
       async settle(_,result,charge){
         if(result.kind==="unknown"){
-          await record("unknown",{attempt,message_id:result.request,reserve,status:"unknown"});
+          const unknown={attempt,message_id:result.request,reserve,status:"unknown"};
+          await record("unknown",unknown);
+          // SQL persists the receipt but does not mutate this claim's snapshot.
+          study.state.answers=Object.assign(study.state.answers ?? {},{[key+":unknown:"+dispatch]:unknown});
+          if(layerKey.test(key) && dispatch===1 && attempt<MAX_AGENT_ATTEMPTS && studyRemaining(study)>=reserve)
+            throw Object.assign(Error("study_author_delivery_unknown"),{retryBeforeStart:true});
           throw Error("study_author_delivery_unknown");
         }
         if(result.kind==="unused"){
@@ -139,7 +227,7 @@ export function signalStudyRunStopCodeV1(run: { status: string; error_code?: str
 export async function runSignalStudyPassV1(database: Database, study: SignalStudyV1, planner: "study_market_v1" | "study_axes_v1" | "study_motives_v1", pass: number, reserve: number): Promise<"waiting" | "done"> {
   const run_id = (study.state.runs as Record<string, string> | undefined)?.[`${planner}:${pass}`];
   if (!run_id) {
-    const budget = study.cap_micro_usd - study.spent_micro_usd - reserve;
+    const budget = studyRemaining(study) - reserve;
     if (budget < 50_000) throw new Error("study_cap_reached");
     await requestSignalStudyRunV1(database, study, planner, pass, budget);
     return "waiting";
@@ -152,7 +240,13 @@ export async function runSignalStudyPassV1(database: Database, study: SignalStud
   study.spent_micro_usd = charged.spent_micro_usd;
   return "done";
 }
-const jevPass = runSignalStudyPassV1;
+async function jevPass(...args: Parameters<typeof runSignalStudyPassV1>) {
+  const [database, study, planner, pass] = args;
+  // Always settle a recorded dispatch, even if its answers are now in the cache.
+  const runs = study.state.runs as Record<string, string> | undefined;
+  if (!runs?.[`${planner}:${pass}`] && !await studyNeedsAnswers(database, study, planner, pass)) return "done";
+  return runSignalStudyPassV1(...args);
+}
 /**
  * Runs one step of a study and says in the worker's log what it was and how long it took, with a count when the step
  * has one. Working out the cut of a large brand takes minutes before anything is asked, and it left no trace: a study
@@ -189,6 +283,17 @@ function interleave(groups: StoredGroup[], pass: "a" | "b", limit: number): Sign
   const lists = groups.map(group => pass === "a" ? group.sample : group.sample_b), rows: SignalStudySampleRowV1[] = [];
   for (let index = 0; rows.length < limit && lists.some(list => index < list.length); index++) for (const list of lists) if (index < list.length && rows.length < limit) rows.push(list[index]!);
   return rows;
+}
+
+/** Only dispatch both independent readings when both allowances fit. Wait
+ * for both receipts before releasing the lease, including on partial failure. */
+export async function writeStudyPair<T>(read: (key: "layers_a" | "layers_b") => Promise<T>, remaining: number,
+  reserve: number): Promise<[T, T]> {
+  if (remaining < Math.max(2 * AGENT_STEP_MIN_MICRO_USD, reserve)) return [await read("layers_a"), await read("layers_b")];
+  const [a, b] = await Promise.allSettled([read("layers_a"), read("layers_b")]);
+  if (a.status === "rejected") throw a.reason;
+  if (b.status === "rejected") throw b.reason;
+  return [a.value, b.value];
 }
 
 export type StudyStepOutcomeV1 = "continue" | "waiting" | "done";
@@ -277,8 +382,10 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     // goes on: nobody is waited for, the figure shows in the study's row, and a person who reads it can stop the study.
     // Said once: a study that goes on later keeps the figure it started with.
     if (study.state.quote === undefined) {
-      await advanceSignalStudyV1(database, study, "created", { quote: await timedSignalStudyStepV1(study.id, "quote of the first pass", () => quoteSignalStudyAxesV1(database, study),
-        { counted: quote => quote.cut_mentions }) });
+      const quote = await timedSignalStudyStepV1(study.id, "quote of the first pass", () => quoteSignalStudyAxesV1(database, study),
+        { counted: result => result.cut_mentions });
+      const reuse = !market && !study.state.runs && quote?.questions_to_ask === 0;
+      await advanceSignalStudyV1(database, study, reuse ? "axes_asked" : "created", { quote });
       return "continue";
     }
     if (await jevPass(database, study, "study_axes_v1", 1, AGENT_RESERVE_MICRO_USD) === "waiting") return "waiting";
@@ -291,8 +398,8 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     const candidates=(await readSignalStudyAxesV1(database,study)).flatMap(row=>{
       const axes=resolveSignalStudyAxesV1(study.subject,row,rules);
       const direction=axes.direction==="none" && axes.discovery ? axes.source_direction : axes.direction;
-      if(direction==="none" || axes.aggregate==="other" || axes.aggregate==="figurative_or_ironic")return [];
-      return [{id:row.root_id,direction,target:axes.target==="competitor_as_product"?"competitor_brand":axes.target,
+      if((!rules.direction_balance && direction==="none") || axes.aggregate==="other" || axes.aggregate==="figurative_or_ironic")return [];
+      return [{id:row.root_id,direction,discoveryOnly:axes.direction==="none",target:axes.target==="competitor_as_product"?"competitor_brand":axes.target,
         order:hash(study.id+row.root_id)}];
     }).sort((a,b)=>a.order.localeCompare(b.order));
     const sources:BookSource[]=[];
@@ -313,10 +420,9 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     }
     const packets=studyPackets(sources,author.sample_size);
     const brief={subject:study.subject,market:study.cut.market,objective:redactSignalStudyTextV1(study.name,study.subject),questions:template.axes.map(a=>a.text),...author.brief};
-    const plan=await proposeStudyBook(template,brief,packets,(key,request)=>agentStep({database,study,
-      agent:args.agent,key:"book_"+key,author:{model:author.model,max_tokens:author.max_tokens},...request}));
+    const plan=await proposeStudyBook(template,brief,packets,bookWriter(database,study,args.agent,packets,"book_"));
     await advanceSignalStudyV1(database,study,"plan_ready",{agent_plan:{...plan,revision:1},
-      book_packets:packets,pool_roots:sources.length,
+      book_packets:packets,pool_roots:sources.length, pool_discovery_only_roots:candidates.filter(row => row.discoveryOnly).length,
       residual_estimate: residualEstimate(template, sources.length)});
     return "waiting";
   }
@@ -342,7 +448,10 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       // Posts without a vector cannot be grouped: with too few left there are no groups, and the study says so. A template
       // that groups by direction groups the posts that pull and those that hold back apart; otherwise the pool is one part.
       const found: Array<{ rows: number[]; centroid: number[]; similarity: Map<number, number> }> = [];
-      for (const part of planSignalStudyGroupingV1(ids.map(id => signalStudyPoolSideV1(axes.get(id)!)), rules)) {
+      for (const part of planSignalStudyGroupingV1(ids.map(id => {
+        const read = axes.get(id)!;
+        return rules.direction_balance && read.direction === "none" && !read.discovery ? "context" : signalStudyPoolSideV1(read);
+      }), rules)) {
         if (!part.groups) { grouping.push({ side: part.side, posts: part.rows.length, groups: 0, kept: 0, posts_in_kept_groups: 0 }); continue; }
         const own = new Float32Array(part.rows.length * dimensions);
         part.rows.forEach((row, index) => own.set(vectors.subarray(row * dimensions, (row + 1) * dimensions), index * dimensions));
@@ -364,7 +473,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       });
     }
     // Posts that only help to discover motives are grouped and named with the rest and counted nowhere.
-    await advanceSignalStudyV1(database, study, "grouped", { groups, pool_roots: pool.length, pool_discovery_only_roots: pool.filter(root => axes.get(root)!.discovery).length,
+    await advanceSignalStudyV1(database, study, "grouped", { groups, pool_roots: pool.length, pool_discovery_only_roots: pool.filter(root => axes.get(root)!.direction === "none").length,
       directed_roots: rows.filter(row => axes.get(row.root_id)!.direction !== "none").length, ...(rules.group_by_direction ? { grouping } : {}) });
     return "continue";
   }
@@ -436,18 +545,43 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     if(template.author) {
       const current=study.state.agent_plan as StudyBook;
       if(!study.state.net_done){
-        const covered=new Set((await readSignalStudyMembershipsV1(database,study)).map(m=>m.root_id));
-        const pool=looseStudyRoots((await readSignalStudyAxesV1(database,study))
-          .filter(row=>signalStudyGroupUsesV1(template.rules).includes(row.use)).map(row=>({
-          id:row.root_id,direction:resolveSignalStudyAxesV1(study.subject,row,rules).direction
-        })),covered);
+        const memberships = await readSignalStudyMembershipsV1(database,study);
+        const axes = new Map((await readSignalStudyAxesV1(database,study)).map(row =>
+          [row.root_id, resolveSignalStudyAxesV1(study.subject,row,rules)]));
+        const covered = new Set(memberships.map(m => m.root_id));
+        // Use the existing, capped residual reading for missed mechanisms
+        // even if a broad first definition already covers the minority.
+        if (rules.direction_balance) {
+          const own = new Map([...axes].filter(([,a]) => a.aggregate === "subject"));
+          const byMotive = new Map<string, string[]>();
+          for (const m of memberships) {
+            const a = own.get(m.root_id);
+            if (!a || a.direction === "none") continue;
+            const list = byMotive.get(m.motive_key) ?? [];
+            list.push(a.direction);
+            byMotive.set(m.motive_key, list);
+          }
+          const { min_per_side, dominant_share } = rules.direction_balance;
+          const dominant = [...byMotive.values()].map(list => {
+            const n = count(list);
+            return studyDominantDirection({ trigger: n.trigger ?? 0, barrier: n.barrier ?? 0, tension: n.mixed ?? 0 }, dominant_share);
+          });
+          const base = count([...own.values()].map(a => a.direction));
+          if ((base.trigger ?? 0) >= min_per_side && (base.barrier ?? 0) >= min_per_side) {
+            for (const [direction, side] of [["trigger","up"],["barrier","down"]]) {
+              if (dominant.filter(value => value === side).length < 2)
+                for (const [root, a] of own) if (a.direction === direction) covered.delete(root);
+            }
+          }
+        }
+        const pool = looseStudyRoots([...axes].flatMap(([id, a]) =>
+          signalStudyGroupUsesV1(rules).includes(a.use) ? [{ id, direction: a.direction }] : []), covered);
         const packets=await residualPackets(database,study,pool);
         if(packets.length){
           const author=template.author;
           const extra=await proposeStudyBook(template,{subject:study.subject,market:study.cut.market,
             objective:redactSignalStudyTextV1(study.name,study.subject),...author.brief,existing:current.motives,task:"Only propose missing mechanisms."},
-            packets,(key,request)=>agentStep({database,study,agent:args.agent,key:"net_"+key,
-              author:{model:author.model,max_tokens:author.max_tokens},...request})).catch((error:unknown)=>{
+            packets,bookWriter(database,study,args.agent,packets,"net_")).catch((error:unknown)=>{
               if(error instanceof Error && /^study_(book_(schema|duplicate|evidence|dominance)|agent_refused|agent_answer_(invalid|truncated))$/u.test(error.message))
                 return {motives:[]};
               throw error;
@@ -492,7 +626,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       motives: motives.map(motive => ({ motive_key: motive.motive_key, layer: motive.layer, roots: sizes[motive.motive_key] ?? 0 })) });
     if (!dominance.rewrite.length) { await advanceSignalStudyV1(database, study, "members_confirmed", { checks: { ...dominance, contrast_applied: false } }); return "continue"; }
     // The rewrite is an improvement, not a requirement: without room for it the study goes on as it is, and says so.
-    if (!(study.state.answers as Answers | undefined)?.contrast && study.cap_micro_usd - study.spent_micro_usd < AGENT_STEP_MIN_MICRO_USD + LAYER_READINGS_RESERVE_MICRO_USD) {
+    if (!(study.state.answers as Answers | undefined)?.contrast && studyRemaining(study) < AGENT_STEP_MIN_MICRO_USD + LAYER_READINGS_RESERVE_MICRO_USD) {
       await advanceSignalStudyV1(database, study, "members_confirmed", { checks: { ...dominance, contrast_applied: false, contrast_skipped: "budget" } });
       return "continue";
     }
@@ -549,19 +683,29 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       const named = motives.map(motive => ({ motive_key: motive.motive_key, ...wordingOf(motive) }));
       // Kept under their own names: a study made before the layer was read by post holds readings by motive under the
       // old ones, in another shape, and takes these readings again instead of failing on them.
-      const reading = async (key: "layers_a" | "layers_b") => applySignalStudyMentionLayersV1({ posts, output: await agentStep({ database, study, agent: args.agent,
-        key: key === "layers_a" ? "post_layers_a" : "post_layers_b",
-        system: system("layers"), schema: signalStudyMentionLayersSchemaV1(template),
-        payload: buildSignalStudyMentionLayersPayloadV1({ template, subject: study.subject, motives: named, posts, order: key }) }) });
-      const first = await reading("layers_a"), second = await reading("layers_b");
+      const request = (order: "layers_a" | "layers_b") => ({
+        key: "post_" + order, system: system("layers"), schema: signalStudyMentionLayersSchemaV1(template),
+        payload: buildSignalStudyMentionLayersPayloadV1({ template, subject: study.subject, motives: named, posts, order }),
+        // Keep the request and the reserved allowance identical.
+        author: { model: SONNET_JSON_AGENT_MODEL_V1, max_tokens: layerTokens(posts) },
+      });
+      const requests = { layers_a: request("layers_a"), layers_b: request("layers_b") };
+      const reserve = Object.values(requests).reduce((total, item) => total + sonnetJsonCostMicroUsdV1({
+        input_tokens: Buffer.byteLength(item.payload + item.system + JSON.stringify(item.schema)) + 4096,
+        output_tokens: item.author.max_tokens,
+      }, authorPrice(item.author.model)), 0);
+      const reading = async (key: keyof typeof requests) => applySignalStudyMentionLayersV1({ posts,
+        output: await agentStep({ database, study, agent: args.agent, ...requests[key] }) });
+      const [first, second] = await writeStudyPair(reading, studyRemaining(study), reserve);
       const readings=[first,second];
       const agreement = signalStudyMentionKappaV1(first, second), both = decideSignalStudyMotiveLayersV1({ template, posts, readings: [first, second] });
       // A motive the two readings leave without a layer gets a third reading of its posts, and the three decide.
       const open = both.filter(item => item.layer === "unclear").map(item => item.motive_key);
       let decided = both, tiebreak: { motives: string[]; settled: string[] } | null = null;
-      if (rules.layer_tiebreak_reading && open.length && study.cap_micro_usd - study.spent_micro_usd >= AGENT_STEP_MIN_MICRO_USD) {
+      if (rules.layer_tiebreak_reading && open.length && studyRemaining(study) >= AGENT_STEP_MIN_MICRO_USD) {
         const again = posts.filter(post => open.includes(post.motive_key));
         const third = applySignalStudyMentionLayersV1({ posts: again, output: await agentStep({ database, study, agent: args.agent, key: "post_layers_c",
+          author:{model:SONNET_JSON_AGENT_MODEL_V1,max_tokens:layerTokens(again)},
           system: system("layers"), schema: signalStudyMentionLayersSchemaV1(template),
           payload: buildSignalStudyMentionLayersPayloadV1({ template, subject: study.subject, motives: named.filter(motive => open.includes(motive.motive_key)), posts: again, order: "layers_c" }) }) });
         readings.push(third);
@@ -626,20 +770,36 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
 /** The directional result of a study. Every number is counted here; nothing in it was written by the agent except names, definitions and layers. */
 async function buildStudyOutput(database: Database, study: SignalStudyV1): Promise<Record<string, unknown>> {
   const template = study.methodology, rules = signalStudyRulesOfV1(study);
-  const rows = await readSignalStudyAxesV1(database, study), sizes = await countSignalStudyCutV1(database, study);
+  const [rows, sizes, motives] = await Promise.all([
+    readSignalStudyAxesV1(database, study), countSignalStudyCutV1(database, study), listSignalStudyMotivesV1(database, study.id),
+  ]);
   const base = signalStudyBaseReceiptV1(study);
   const axes = new Map<string, SignalStudyAxesV1>(rows.map(row => [row.root_id, resolveSignalStudyAxesV1(study.subject, row, rules)]));
-  const motives = await listSignalStudyMotivesV1(database, study.id), memberships = await readSignalStudyMembershipsV1(database, study);
+  const [memberships, brand, passes] = await Promise.all([
+    motives.length ? readSignalStudyMembershipsV1(database, study) : [], readSignalStudyBrandAnswersV1(database, study), readSignalStudyPassesV1(database, study),
+  ]);
   const members = new Map<string, string[]>();
   for (const row of memberships) { const list = members.get(row.motive_key); if (list) list.push(row.root_id); else members.set(row.motive_key, [row.root_id]); }
   const directed = rows.filter(row => axes.get(row.root_id)!.direction !== "none"), assigned = new Set(memberships.map(row => row.root_id));
   const subjectRoots = new Set(directed.filter(row => axes.get(row.root_id)!.aggregate === "subject").map(row => row.root_id));
+  const subjects = template.named_targets ? studySubjects(study.subject) : undefined;
+  const matrix = subjects && subjectMatrix(subjects, directed, axes);
   // Texts and where they were published are read once, for the roots that carry a motive.
-  const meta = new Map<string, { text: string; url: string | null; platform: string | null; published_at: string | null }>();
-  const needed = [...new Set([...assigned, ...subjectRoots])];
+  const meta = new Map<string, Evidence>();
+  const market = signalStudyCutMarketV1(study.cut);
+  const chosen = !!market && signalStudyMarketModeV1(market) === "chosen";
+  const places = new Map((await readSignalStudyMarketLabelsV1(database, study, true)).map(label =>
+    [label.root_id, placement({ country: null, country_source: null }, label, market?.countries, chosen)]));
+  const totals = market ? Object.entries(count([...places.values()].flatMap(p => p.country ? [p.country] : [])))
+    .map(([country, mentions]) => ({ country, mentions })) : await studyCountryTotals(database, study);
+  const countries = quoteCountries(market?.countries ?? [], totals);
+  const verbatims_by_country: Record<string, Record<string, Verbatim[]>> = Object.fromEntries(countries.map(code => [code, {}]));
+  const sources = (study.state.layer_sources ?? []) as Parameters<typeof layerProofs>[2];
+  const needed = [...new Set([...assigned, ...subjectRoots, ...sources.map(item => item.root_id)])];
+  const evidence = await signalStudyEvidenceReaderV1(database, study);
   for (let from = 0; from < needed.length; from += 1000) {
-    for (const row of await readSignalStudyRootsV1(database, study, needed.slice(from, from + 1000), { vectors: false })) meta.set(row.root_id, row);
-    await renewSignalStudyV1(database, study);
+    for (const row of await evidence(needed.slice(from, from + 1000))) meta.set(row.root_id, row);
+    if (!await renewSignalStudyV1(database, study)) throw new Error("study_lease_lost");
   }
   const topics = new Map<string, string[]>();
   for (let from = 0; from < needed.length; from += 2000) {
@@ -647,17 +807,26 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
       const list = topics.get(row.root_id); if (list) list.push(row.topic_key); else topics.set(row.root_id, [row.topic_key]);
     }
   }
+  const topic_direction = template.topic_direction && topicDirection(subjectRoots, topics, axes, template.topic_direction, study.cut.stance === "position");
   const month = (value: string | null) => value ? value.slice(0, 7) : "unknown";
   const top = (totals: Record<string, number>, limit: number) => Object.entries(totals).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, limit).map(([key, mentions]) => ({ key, mentions }));
   const motiveRows = motives.map(motive => {
     const all = members.get(motive.motive_key) ?? [], own = all.filter(root => subjectRoots.has(root));
     const directions = count(own.map(root => axes.get(root)!.direction));
-    const verbatims = [...own].sort().flatMap(root => {
-      const source = meta.get(root), quote = source ? pickSignalStudyVerbatimV1(source.text, 280) : null;
-      // A quote is shown only as a literal piece of its post, with its link, network and date.
-      return source && quote && source.url && (!template.author || safeGuidedQuote(quote,source.text)) ? [{ quote, url: source.url, platform: source.platform, published_at: source.published_at }] : [];
-    }).slice(0, rules.verbatims_per_motive);
-    return { motive_key: motive.motive_key, wording: motive.wording, layer: motive.layer, permission: motive.permission, layer_record: motive.layer_record,
+    const dominant = rules.direction_balance && studyDominantDirection({ trigger: directions.trigger ?? 0,
+      barrier: directions.barrier ?? 0, tension: directions.mixed ?? 0 }, rules.direction_balance.dominant_share);
+    const candidates = own.flatMap(root => {
+      const row = meta.get(root);
+      const candidate = row && quoteCandidate(study.id, motive.motive_key, row, axes.get(root)!.direction,
+        places.get(root) ?? placement(row));
+      return candidate ? [candidate] : [];
+    });
+    const verbatims = selectQuotes(candidates, rules.verbatims_per_motive);
+    for (const [code, quotes] of countryQuotes(candidates, countries)) verbatims_by_country[code]![motive.motive_key] = quotes;
+    const layer_proofs = layerProofs(study.id, motive, sources, meta);
+    return { motive_key: motive.motive_key, wording: motive.wording, layer: motive.layer, permission: motive.permission, layer_record: motive.layer_record, layer_proofs,
+      ...(matrix ? { by_subject: matrix(all) } : {}),
+      ...(dominant ? { dominant_direction: dominant } : {}),
       mentions: own.length, share_of_directed: subjectRoots.size ? own.length / subjectRoots.size : 0,
       mentions_with_trigger_signal: directions.trigger ?? 0, mentions_with_barrier_signal: directions.barrier ?? 0, mentions_with_tension: directions.mixed ?? 0,
       ...(template.author?{by_target:count(all.map(root=>axes.get(root)?.target??"other"))}:{}),
@@ -679,16 +848,22 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
     return { trigger: directions.trigger ?? 0, barrier: directions.barrier ?? 0, mixed: directions.mixed ?? 0,
       trigger_per_barrier: directions.barrier ? (directions.trigger ?? 0) / directions.barrier : null };
   };
+  const counted = balance(root => axes.get(root)!);
+  const both = rules.direction_balance && studyHasBothDirections(counted, rules.direction_balance.min_per_side, motiveRows);
   const barrierShare = subjectRoots.size ? directed.filter(row => subjectRoots.has(row.root_id) && axes.get(row.root_id)!.direction === "barrier").length / subjectRoots.size : null;
   // The guard of the methodology: a direction that takes more than its share of the cut means the rules read too much.
   const directionShares = Object.fromEntries(Object.entries(count(directed.map(row => axes.get(row.root_id)!.direction))).map(([key, mentions]) => [key, mentions / rows.length]));
   const tooWide = rules.direction_share_max === undefined ? [] : Object.entries(directionShares).filter(([, share]) => share > rules.direction_share_max!).map(([key]) => key).sort();
   // The brand's own questions, crossed with the study's counts. Read from the answers the listening already has.
-  const brand = await readSignalStudyBrandAnswersV1(database, study);
   const brandCross = signalStudyBrandCrossV1({ questions: brand.questions, answers: brand.rows,
     posts: rows.map(row => ({ root_id: row.root_id, about_the_subject: subjectRoots.has(row.root_id), direction: axes.get(row.root_id)!.direction })) });
   return {
-    contract_version: "signal-study-output-v1", status: rules.output_status, generated_at: new Date().toISOString(),
+    contract_version: "signal-study-output-v1", features: [...(motiveRows.some(motive => motive.verbatims.length) ? ["quotes_v2"] : []),
+      ...(motiveRows.some(motive => motive.layer_proofs.length) ? ["layer_proofs"] : []),
+      ...(Object.values(verbatims_by_country).some(byMotive => Object.values(byMotive).some(quotes => quotes.length)) ? ["quotes_by_country"] : []),
+      ...(both ? ["both_directions"] : []),
+      ...(subjects ? ["subjects"] : []), ...(topic_direction ? ["topic_direction"] : [])],
+    ...(subjects ? { subjects } : {}), ...(topic_direction ? { topic_direction } : {}), status: rules.output_status, generated_at: new Date().toISOString(),
     methodology: { key: template.key, version: template.version }, subject: study.subject,
     // The lines this study raised over the template's, with their evidence, and the study it was counted again from.
     ...(study.cut.direction_lines ? { direction_lines: study.cut.direction_lines } : {}), ...(study.state.recount_of ? { recount_of: study.state.recount_of } : {}), ...(study.state.recount ? { recount: study.state.recount } : {}),
@@ -729,7 +904,7 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
     query_bias: { note: "direction_balance_depends_on_the_corpus_query", cut_share_of_corpus: sizes.corpus_roots ? sizes.cut_roots / sizes.corpus_roots : null,
       directed_share_of_cut: rows.length ? directed.length / rows.length : null, barrier_share_of_directed: barrierShare,
       direction_share_of_cut: directionShares, directions_over_the_share_allowed: tooWide },
-    direction_balance: { counted: balance(root => axes.get(root)!),
+    direction_balance: { counted,
       at_the_common_line: { line: rules.direction_min_probability, ...balance(root => atCommon.get(root)!) },
       counted_below_the_common_line: [...subjectRoots].filter(root => atCommon.get(root)!.direction === "none").length },
     layer_stability: study.state.layer_stability ?? null, checks: study.state.checks ?? null, naming: study.state.naming ?? null,
@@ -738,7 +913,7 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
     ...(study.state.motive_support ? { motive_support: study.state.motive_support } : {}),
     ...(study.state.motive_support_before_contrast ? { motive_support_before_contrast: study.state.motive_support_before_contrast } : {}),
     ...(study.state.motive_support_of_source ? { motive_support_of_source: study.state.motive_support_of_source } : {}), ...(study.state.literal_use ? { literal_use: study.state.literal_use } : {}),
-    motives: motiveRows, layers,
+    motives: motiveRows, layers, verbatims_by_country,
     ...(template.author?{priorities:studyPriorities(motiveRows,count(directed.map(row=>axes.get(row.root_id)!.target)),rules)}:{}),
     competitor: { mentions: directed.filter(row => axes.get(row.root_id)!.aggregate === "competitor").length,
       motives: motiveRows.filter(motive => motive.competitor_mentions > 0).map(motive => ({ motive_key: motive.motive_key, mentions: motive.competitor_mentions })) },
@@ -746,31 +921,33 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
       .map(item => ({ period: item.key.split("|")[0], direction: item.key.split("|")[1], mentions: item.mentions })).sort((a, b) => `${a.period}${a.direction}`.localeCompare(`${b.period}${b.direction}`)),
     spent_micro_usd: study.spent_micro_usd,
     // What each pass of the classifier asked and cost: the market apart from the three questions and from the motives.
-    passes: await readSignalStudyPassesV1(database, study),
+    passes,
   };
 }
 
 /** Runs queued studies. Off unless `NOISIA_SIGNAL_LISTENING_ENABLED=true`. */
 export function startSignalStudyDrainerV1(options: { database?: Database; env?: NodeJS.ProcessEnv; interval_ms?: number; agent?: SonnetJsonAgentV1 } = {}) {
   const env = options.env ?? process.env;
-  let active: Promise<void> | undefined, ready = false, agent = options.agent;
+  let ready = false, agent = options.agent;
+  let previousWorkspace: string | undefined;
   const tick = async () => {
     if (env.NOISIA_SIGNAL_LISTENING_ENABLED !== "true") return;
     const database = options.database ?? (await import("../db/client")).pool;
     ready ||= Boolean((await database.query("SELECT to_regclass('signal_studies') IS NOT NULL ready")).rows[0]?.ready);
     if (!ready) return;
-    const study = await claimSignalStudyV1(database);
+    const study = await claimSignalStudyV1(database, undefined, previousWorkspace);
     if (!study) return;
+    previousWorkspace = study.workspace_id;
     agent ??= createSonnetJsonAgentV1({ apiKey: env.NOISIA_MASS_LABELING_ANTHROPIC_API_KEY ?? env.ANTHROPIC_API_KEY ?? "" });
     let owned = true;
     const beat = setInterval(() => void renewSignalStudyV1(database, study).then(result => { owned &&= result; }).catch(() => undefined), 60_000); beat.unref?.();
     try {
-      for (;;) {
-        const outcome = await stepSignalStudyV1({ database, study, agent });
-        if (outcome === "done") { console.log(`[study] ${study.id} finished`); return; }
-        if (outcome === "waiting") { await releaseSignalStudyV1(database, study); return; }
-        if (!owned) { console.warn(`[study] ${study.id} lease lost`); return; }
-      }
+      // Yield at a durable step boundary. Never release a lease mid-call.
+      const outcome = await stepSignalStudyV1({ database, study, agent });
+      if (outcome === "done") { console.log(`[study] ${study.id} finished`); return; }
+      if (!owned) { console.warn(`[study] ${study.id} lease lost`); return; }
+      await releaseSignalStudyV1(database, study);
+      return outcome;
     } catch (error) {
       const known = error instanceof Error && /^(?:study|listening)_[a-z0-9_]{1,70}$/u.test(error.message) ? error.message : null;
       // A failure that is not one of the study's own (a database hiccup, a provider outage) is tried again a few times.
@@ -785,10 +962,7 @@ export function startSignalStudyDrainerV1(options: { database?: Database; env?: 
       await finishSignalStudyV1(database, study, { status: "failed", error_code: code }).catch(() => undefined);
     } finally { clearInterval(beat); }
   };
-  const start = () => { active ??= tick().catch(() => console.warn("[study] drainer unavailable")).finally(() => { active = undefined; }); };
-  const timer = setInterval(start, options.interval_ms ?? 10_000); timer.unref?.();
-  start();
-  return { async close() { clearInterval(timer); if (active) await active; } };
+  return pollListeningLanesV1(2, options.interval_ms ?? 10_000, tick, "study");
 }
 
 /** Estimate one reading per potential residual cluster plus consolidation.

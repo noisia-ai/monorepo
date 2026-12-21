@@ -115,7 +115,7 @@ export function validateJevResponseV1(request: JevRequestV1, raw: JevRawResponse
 }
 
 import type { JevAccountRateLimiter } from "./jev-account-rate-limit";
-import {createJevPacedClientV1,createJevTokenEstimatorV1} from "./jev-paced-client";
+import {JevFatalErrorV1,createJevPacedClientV1,createJevTokenEstimatorV1} from "./jev-paced-client";
 
 /** Only retry explicit throttles. Ambiguous transports must be reconciled,
  * and even a malformed 200 needs the original body for usage settlement. */
@@ -140,7 +140,11 @@ export function createMassPacedProviderV1(api_key:string,limiter:JevAccountRateL
   const client=createJevPacedClientV1({api_key,limiter,estimator,max_input_tokens_per_request:maxTokens,
     max_attempts:1,max_throttles:4,retain_invalid_response:true,fetch:transport});
   return { max_concurrency:64, async evaluate(request,options){
-    const result=await client.evaluate(request,options);
+    const result=await client.evaluate(request,options).catch(error=>{
+      if(error instanceof JevFatalErrorV1 && /^jev_http_40[123]$/u.test(error.code))
+        throw new JevProviderErrorV1(error.code,"definitely_not_sent",{attempts:1,http_status:error.http_status});
+      throw error;
+    });
     if(result.ok)return {body:result.raw_body,http_status:200,latency_ms:result.latency_ms,
       attempts:result.attempts,throttled:result.throttled};
     if(result.raw_body!==undefined)return {body:result.raw_body,http_status:200,latency_ms:0,

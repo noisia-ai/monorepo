@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { settleListeningDeliveryV1 } from "./signal-listening-configuration";
 import { carrySignalListeningAnswersV1 } from "./signal-listening-carry";
 
 type Call = { sql: string; params: unknown[] };
@@ -77,4 +78,11 @@ test("a pass asked for while the answers are being handed over stops it there; w
     (error: { code?: string }) => error.code === "listening_run_active");
   assert.equal(updates(made.calls).length, 1, "the first page was handed over and committed; the second never ran");
   assert.equal(made.calls.filter(call => call.sql === "ROLLBACK").length, 1);
+});
+
+test("a listening receipt requires process authority, even for a team viewer",async()=>{
+  const {database,calls}=fake({role:"analyst"});
+  await assert.rejects(settleListeningDeliveryV1({...args(database),run_id:oldMap,delivery_id:newMap,
+    provider_receipt:"verified",charge_micro_usd:0}),/listening_forbidden/);
+  assert.equal(calls.some(c=>c.sql.startsWith("UPDATE")),false);
 });

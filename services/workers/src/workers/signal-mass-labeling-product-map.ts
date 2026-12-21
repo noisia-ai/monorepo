@@ -9,9 +9,13 @@ import { createWorkspaceEngineStorageV1, type WorkspaceEngineStorageV1 } from ".
 type Artifact = { id: string; artifact_key: string; content: { storage_key: string; sha256: string; size_bytes: number; media_type: string } };
 /** Reuses settled, scoped editorial and numerical artifacts. It performs no
  * provider call, and can safely retry after an interrupted engine completion. */
+/** How often a materialization at work says it is still at work, and for how long it may go on saying so. */
+export const MASS_LABELING_PRODUCT_MAP_RENEWAL_V1 = { every_ms: 3 * 60_000, for_ms: 90 * 60_000 } as const;
+
 export async function materializeMassLabelingProductMapV2(args: {
   database: SignalWorkspaceEngineDatabaseV1; storage?: WorkspaceEngineStorageV1;
   adopt?: typeof createMassLabelingMapV1; apply_lexicon?: typeof applyMassLabelingEditorialLexiconV1;
+  renewal?: { every_ms: number; for_ms: number }; log?: (message: string, info: Record<string, unknown>) => void;
 }) {
   const token = randomUUID();
   const client = await args.database.connect();
@@ -64,6 +68,21 @@ export async function materializeMassLabelingProductMapV2(args: {
       WHERE execution_id=$1 AND lease_token=$2`, [execution.id, token, status, errorCode]); }
     finally { connection.release(); }
   };
+  // Writing a large map takes longer than the claim lasts, and a claim that ran out was taken again by the next
+  // pass while the first was still writing. The claim is renewed while this one works. It stops being renewed after
+  // a while, so a pass that hangs is taken over in the end.
+  const renewal = args.renewal ?? MASS_LABELING_PRODUCT_MAP_RENEWAL_V1, began = Date.now(), log = args.log ?? console.log;
+  const renewing = setInterval(() => {
+    if (Date.now() - began > renewal.for_ms) return;
+    void (async () => {
+      const connection = await args.database.connect();
+      try { await connection.query(`UPDATE signal_mass_labeling_product_materializations
+        SET lease_until=clock_timestamp()+interval '10 minutes',updated_at=clock_timestamp()
+        WHERE execution_id=$1 AND lease_token=$2 AND status='processing'`, [execution.id, token]); }
+      finally { connection.release(); }
+    })().catch(() => { /* The next renewal, or the end of the claim, settles it. */ });
+  }, renewal.every_ms);
+  renewing.unref();
   try {
     if (!assignments || !consolidation || !checkpoints.length) throw new Error("mass_labeling_product_artifacts_required");
     const consolidationRaw = await text(consolidation);
@@ -78,7 +97,10 @@ export async function materializeMassLabelingProductMapV2(args: {
       actor_user_id: execution.actor_user_id, source_engine_execution_id: execution.id,
       assignments_artifact_id: assignments.id, assignments_raw: await text(assignments),
       consolidation_artifact_id: consolidation.id, consolidation_raw: consolidationRaw,
-      catalog: proposal.output.topics, source_checkpoints: await Promise.all(checkpoints.map(async artifact => ({ artifact_id: artifact.id, body: await text(artifact) }))) });
+      catalog: proposal.output.topics, source_checkpoints: await Promise.all(checkpoints.map(async artifact => ({ artifact_id: artifact.id, body: await text(artifact) }))),
+      // Where the time of writing a map goes, stage by stage. Counts and milliseconds only.
+      observe: (stage, ms, detail) => log("[mass-labeling] product map stage", { execution_id: execution.id, stage, ms, ...detail }) });
+    log("[mass-labeling] product map written", { execution_id: execution.id, ms: Date.now() - began });
     await finish("completed");
     return { materialized: true, map_id: result.map_id };
   } catch (error) {
@@ -86,5 +108,5 @@ export async function materializeMassLabelingProductMapV2(args: {
       ? error.message : "mass_labeling_product_materialization_failed";
     await finish("failed", code);
     return { materialized: false, error_code: code };
-  } finally { await rm(directory, { recursive: true, force: true }); }
+  } finally { clearInterval(renewing); await rm(directory, { recursive: true, force: true }); }
 }

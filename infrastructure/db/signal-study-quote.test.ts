@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { signalListeningBaseConfigurationV1, SIGNAL_STUDY_TB_TEMPLATE_V3_13 } from "@noisia/query-engine";
 import { quoteSignalStudyAxesV1, readSignalStudiesV1, type SignalStudyCutV1, type SignalStudyV1 } from "./signal-study";
 import { SIGNAL_LISTENING_DEFAULT_PRICE_V1 } from "./signal-listening";
@@ -74,14 +73,23 @@ test("a study that shows the publication counts it, a study of position asks fou
   assert.equal((await quoteSignalStudyAxesV1(done.database, study())).estimated_micro_usd, 0);
 });
 
-test("the study says its quote once, before its questions are asked, and waits for nobody", () => {
-  const job = readFileSync(new URL("../../services/workers/src/workers/signal-study-job.ts", import.meta.url), "utf8");
-  const quoted = job.indexOf('await advanceSignalStudyV1(database, study, "created", { quote: await timedSignalStudyStepV1(study.id, "quote of the first pass", () => quoteSignalStudyAxesV1(database, study),');
-  const asked = job.indexOf('if (await jevPass(database, study, "study_axes_v1", 1, AGENT_RESERVE_MICRO_USD) === "waiting") return "waiting";');
-  assert.ok(quoted > 0 && asked > quoted, "the figure is kept before the pass is requested");
-  assert.match(job.slice(quoted - 80, quoted), /if \(study\.state\.quote === undefined\) \{\s+$/u);
-  // Nothing between the two stops the study or asks a person anything.
-  assert.match(job.slice(quoted, asked), /^[^\n]*\n[^\n]*\n\s+return "continue";\n\s+\}\n\s+$/u);
+test("the worker persists a fresh quote before dispatch and skips fully answered axes", async () => {
+  const { stepSignalStudyV1 } = await import(new URL("../../services/workers/src/workers/signal-study-job.ts", import.meta.url).href);
+  for (const missing of [0, 1]) {
+    const kept = study();
+    const { calls, database } = fake(({ sql }) => {
+      if (sql.includes("FROM signal_studies WHERE id=$1")) return [kept];
+      if (sql.startsWith("SELECT count(*)::int mentions")) return [{ mentions: 1, to_ask: missing, questions: missing, chars: 0 }];
+      if (sql.startsWith("UPDATE signal_studies SET step=")) return [{}];
+      return undefined;
+    });
+    assert.equal(await stepSignalStudyV1({ database, study: kept, agent: () => assert.fail("unexpected dispatch") }), "continue");
+    const writes = calls.filter(call => call.sql.startsWith("UPDATE signal_studies SET step="));
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0]!.params[2], missing ? "created" : "axes_asked");
+    assert.equal(JSON.parse(String(writes[0]!.params[3])).quote.questions_to_ask, missing);
+    assert.ok(!calls.some(call => call.sql.includes("INSERT INTO signal_listening_runs")));
+  }
 });
 
 test("the list of studies carries each one's quote and what the brand's last finished study cost, read as kept", async () => {

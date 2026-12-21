@@ -1,6 +1,5 @@
 import type { Pool, PoolClient } from "pg";
 import { createHash, randomUUID } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
 import { loadSignalWorkspaceCorpusReadinessStoreV1 } from "./signal-workspace-corpus-readiness";
 import { loadSignalWorkspaceCapabilitiesStoreV1 } from "./signal-workspace-capabilities";
 
@@ -166,6 +165,17 @@ export function validateSignalCorpusTextChunksV1(text:string,hash:string,chunks:
   }
   if(cursor!==text.length) fail("corpus_preparation_chunk_integrity_failed",422);
 }
+// A concurrent writer may add metadata. Only accept the same validated payload
+// under the same chunking policy, with every UTF-16 boundary and digest intact.
+export function sameCorpusChunksV1(stored:SignalCorpusTextChunksV1,expected:SignalCorpusTextChunksV1):boolean {
+  return stored.contract_version===expected.contract_version && stored.offset_unit===expected.offset_unit
+    && stored.max_code_units===expected.max_code_units && stored.code_units===expected.code_units
+    && stored.text_sha256===expected.text_sha256 && Array.isArray(stored.chunks)
+    && stored.chunks.length===expected.chunks.length && expected.chunks.every((chunk,i)=>{
+      const other=stored.chunks[i];
+      return other?.start===chunk.start && other.end===chunk.end && other.sha256===chunk.sha256;
+    });
+}
 /** Workspace setting `metadata.corpus_preparation.max_chunks_per_root`: absent prepares each text whole;
  * 1..64 prepares only its start, as long as that many chunks. A snapshot reads it under a shared lock
  * on the workspace row, so it cannot change under the texts the snapshot seals. */
@@ -223,27 +233,55 @@ export async function advanceCorpusPreparationV1(args:{
   database:SignalWorkspaceCorpusPreparationDatabaseV1; lease:SignalWorkspaceCorpusPreparationLeaseV1;
   limit?:number; prepare:(text:string,hash:string)=>SignalCorpusTextChunksV1;
 }){
-  return transaction(args.database,async client=>{
-    const run=await lockedLease(client,args.lease);
-    if(run.phase!=="chunking"||run.cursor_root_id!==args.lease.cursor)
+  const lease={...args.lease};
+  const check = async (client:PoolClient) => {
+    const run=await lockedLease(client,lease);
+    if(run.phase!=="chunking"||run.cursor_root_id!==lease.cursor)
       return fail("corpus_preparation_checkpoint_conflict");
-    const limit=Math.max(1,Math.min(5000,Math.trunc(args.limit??5000)));
+    return run;
+  };
+  const limit=Math.max(1,Math.min(5000,Math.trunc(args.limit??5000)));
+  const {page,assets}=await transaction(args.database,async client=>{
+    const run=await check(client);
     const page=await readPage(client,run,limit,true);
     const hashes=[...new Set(page.items.map(item=>item.asset_sha256))];
-    if(hashes.length){
-      const assets=await client.query<{text_sha256:string;full_text:string}>(`
-        SELECT text_sha256,full_text FROM signal_corpus_text_assets
+    const assets=hashes.length ? (await client.query<{text_sha256:string;full_text:string}>(`
+      SELECT text_sha256,full_text FROM signal_corpus_text_assets
+      WHERE workspace_id=$1 AND chunk_policy_version=$2 AND text_sha256=ANY($3::text[])
+        AND chunks IS NULL ORDER BY text_sha256`,[run.workspace_id,SIGNAL_CORPUS_CHUNK_POLICY_V1,hashes])).rows : [];
+    // A full page may need CPU time outside the transaction. Extend only
+    // the live owner, then check ownership again before committing any asset.
+    if(assets.length){
+      const renewed=await client.query(`UPDATE signal_corpus_preparation_runs
+        SET execution_expires_at=clock_timestamp()+interval '600 seconds'
+        WHERE id=$1 AND execution_token=$2 AND status='running' AND execution_expires_at>clock_timestamp()
+        RETURNING id`,[run.id,lease.execution_token]);
+      if(!renewed.rowCount)return fail("corpus_preparation_lease_lost");
+    }
+    return {page,assets};
+  });
+  // Release the connection and both run locks before CPU work or serialization.
+  const updates=assets.map(({full_text,text_sha256})=>{
+    const chunks=args.prepare(full_text,text_sha256);
+    validateSignalCorpusTextChunksV1(full_text,text_sha256,chunks);
+    return {text_sha256,chunks};
+  });
+  const payload=JSON.stringify(updates);
+  return transaction(args.database,async client=>{
+    // Authority, policy, revision, live token and cursor can all change in the gap.
+    const run=await check(client);
+    if(updates.length){
+      const locked=await client.query<{text_sha256:string;chunks:SignalCorpusTextChunksV1|null}>(`
+        SELECT text_sha256,chunks FROM signal_corpus_text_assets
         WHERE workspace_id=$1 AND chunk_policy_version=$2 AND text_sha256=ANY($3::text[])
-          AND chunks IS NULL ORDER BY text_sha256 FOR UPDATE`,[run.workspace_id,SIGNAL_CORPUS_CHUNK_POLICY_V1,hashes]);
-      const updates=assets.rows.map(({full_text,text_sha256})=>{
-        const chunks=args.prepare(full_text,text_sha256);
-        validateSignalCorpusTextChunksV1(full_text,text_sha256,chunks);
-        return {text_sha256,chunks};
-      });
+        ORDER BY text_sha256 FOR UPDATE`,[run.workspace_id,SIGNAL_CORPUS_CHUNK_POLICY_V1,updates.map(row=>row.text_sha256)]);
+      if(locked.rows.length!==updates.length || locked.rows.some((row,i)=>row.text_sha256!==updates[i]!.text_sha256 ||
+        (row.chunks!==null&&!sameCorpusChunksV1(row.chunks,updates[i]!.chunks))))
+        return fail("corpus_preparation_chunk_integrity_failed",422);
       await client.query(`UPDATE signal_corpus_text_assets a SET chunks=u.chunks,prepared_at=clock_timestamp()
         FROM jsonb_to_recordset($3::jsonb) u(text_sha256 text,chunks jsonb)
         WHERE a.workspace_id=$1 AND a.chunk_policy_version=$2 AND a.text_sha256=u.text_sha256 AND a.chunks IS NULL`,
-        [run.workspace_id,SIGNAL_CORPUS_CHUNK_POLICY_V1,JSON.stringify(updates)]);
+        [run.workspace_id,SIGNAL_CORPUS_CHUNK_POLICY_V1,payload]);
     }
     // Include the cached suffix on the last page, and count shared assets once per root.
     const range=(await client.query<{last:string|null;roots:number;missing:number;chunks:number}>(`
@@ -260,7 +298,7 @@ export async function advanceCorpusPreparationV1(args:{
     await client.query(`UPDATE signal_corpus_preparation_runs SET cursor_root_id=$2,counts=$3,
       execution_expires_at=clock_timestamp()+interval '120 seconds',updated_at=clock_timestamp() WHERE id=$1`,
       [run.id,cursor,JSON.stringify(counts)]);
-    return {lease:{...args.lease,cursor},done:page.done,prepared:hashes.length};
+    return {lease:{...lease,cursor},done:page.done,prepared:updates.length};
   });
 }
 
@@ -322,7 +360,7 @@ export async function commitSignalWorkspaceCorpusPreparationPageV1(args:{databas
         const asset=byHash.get(entry.text_sha256);if(!asset)return fail("corpus_preparation_asset_not_found",404);
         validateSignalCorpusTextChunksV1(asset.full_text,entry.text_sha256,entry.chunks);
         if(asset.chunks===null)pending.push(entry);
-        else if(!isDeepStrictEqual(asset.chunks,entry.chunks))return fail("corpus_preparation_chunk_integrity_failed",422);
+        else if(!sameCorpusChunksV1(asset.chunks,entry.chunks))return fail("corpus_preparation_chunk_integrity_failed",422);
       }
       if(pending.length>0)await client.query(`UPDATE signal_corpus_text_assets asset SET chunks=incoming.chunks,prepared_at=clock_timestamp()
         FROM jsonb_to_recordset($3::jsonb) incoming(text_sha256 text,chunks jsonb)
@@ -529,14 +567,22 @@ export async function scheduleSignalWorkspaceCorpusPreparationV1(args:{database:
   const candidates=(await args.database.query<{workspace_id:string;actor_user_id:string;input_revision:string}>(`
     SELECT state.workspace_id,coalesce(last.actor_user_id,source.imported_by_user_id) actor_user_id,state.input_revision::text
     FROM signal_corpus_preparation_input_state state
-    JOIN LATERAL (SELECT imported_by_user_id FROM import_batches
+    JOIN LATERAL (SELECT imported_by_user_id,coalesce(completed_at,updated_at,created_at) AS closed_at FROM import_batches
       WHERE workspace_id=state.workspace_id AND status='completed'
-      ORDER BY created_at DESC,id DESC LIMIT 1) source ON true
+      ORDER BY closed_at DESC NULLS LAST,created_at DESC,id DESC LIMIT 1) source ON true
     LEFT JOIN LATERAL (SELECT * FROM signal_corpus_preparation_runs WHERE workspace_id=state.workspace_id
       ORDER BY created_at DESC,id DESC LIMIT 1) last ON true
     WHERE state.updated_at<=clock_timestamp()-interval '3 seconds'
+      -- Only a recent completion can bootstrap a workspace. Keep policy
+      -- expiry and revision refreshes active for previously prepared data.
+      AND (last.id IS NOT NULL OR source.closed_at BETWEEN statement_timestamp()-interval '24 hours' AND statement_timestamp())
       AND coalesce(last.actor_user_id,source.imported_by_user_id) IS NOT NULL
-      AND NOT EXISTS(SELECT 1 FROM import_batches b WHERE b.workspace_id=state.workspace_id AND b.status IN ('queued','processing','running'))
+      -- Coalesce live loads, but an abandoned import must not starve the
+      -- completed ones. Allow 45 minutes (25 for closure + 20 margin). Read only
+      -- completed batches and a late completion advances the input revision.
+      AND NOT EXISTS(SELECT 1 FROM import_batches b WHERE b.workspace_id=state.workspace_id
+        AND b.status IN ('queued','processing','running')
+        AND greatest(b.created_at,b.processing_started_at,b.updated_at)>statement_timestamp()-interval '45 minutes')
       AND NOT EXISTS(SELECT 1 FROM signal_corpus_preparation_runs active WHERE active.workspace_id=state.workspace_id AND active.status IN('queued','running'))
       AND (last.input_revision IS DISTINCT FROM state.input_revision
         OR last.policy_valid_until IS NOT NULL AND last.policy_valid_until<=clock_timestamp())
