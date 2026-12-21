@@ -1396,7 +1396,7 @@
     },
     {
       "name": "citas__captura",
-      "description": "Pasa una cita verificada c_ de citas.candidatas del estudio actual. Devuelve una tarjeta PNG anonimizada como clave a_ para image_1 de quote_capture.",
+      "description": "Pasa una cita verificada c_ de citas.candidatas del estudio actual. Devuelve una tarjeta PNG anonimizada como clave a_ para image_1 de quote_capture. Usa estudio «actual».",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1453,6 +1453,11 @@
           "cita": {
             "type": "string",
             "pattern": "^c_[0-9a-f]{12}$"
+          },
+          "estudio": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "maxLength": 80
           }
         },
         "required": [

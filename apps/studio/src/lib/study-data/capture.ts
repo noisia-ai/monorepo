@@ -9,9 +9,10 @@ const escape = (v:string) => v.replaceAll("&","&amp;").replaceAll("<","&lt;").re
 
 // A sealed quotation card (ADR 036 §7). No navigation to a post or remote image.
 export function cardDocument({text,network,date}:QuoteCard,locale:Locale) {
-  safePacket({text,network,date});
+  try { safePacket({text,network,date}); }
+  catch { throw Error("cita_no_capturable"); }
   if (!text || text.length>4000 || !/^[\p{L}\p{N} ._-]{1,80}$/u.test(network) || !/^\d{4}-\d{2}-\d{2}$/.test(date))
-    throw Error("entrada_invalida");
+    throw Error("cita_no_capturable");
   const {ink,canvas,muted}=tokens.color;
   const day=new Intl.DateTimeFormat(locale,{dateStyle:"long",timeZone:"UTC"}).format(new Date(date));
   return studyHead(locale)+`<style>

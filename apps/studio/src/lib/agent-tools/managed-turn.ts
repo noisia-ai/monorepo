@@ -113,7 +113,6 @@ const replayable = new Set([
   "menciones__muestra",
   "marca__ficha",
   "citas__candidatas",
-  "citas__captura",
   "resenas__buscar",
   "engagement__resumen",
   "sentimiento__resumen",

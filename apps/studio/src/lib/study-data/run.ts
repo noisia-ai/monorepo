@@ -16,9 +16,11 @@ import { topics } from "./topics";
 
 export const rowLimitMessage="Acota el periodo o selecciona un motivo para ver hasta doscientas filas.";
 const messages:Record<string,string>={
+  cita_no_capturable:"No se puede mostrar esta cita. Elige otra cita.",
   acceso_denegado:"No tienes acceso a este estudio o a esta marca.",
   entrada_invalida:"Revisa los campos, los límites y las claves locales de la consulta.",
   filtro_no_disponible:"Ese filtro no está disponible en este corte. Usa el periodo original y revisa las claves y los cortes disponibles.",
+  referencia_privada:"Vuelve a vincular la evidencia con datos visibles para el cliente.",
   referencia_cambiada:"La referencia cambió. Actualiza las cifras antes de publicar.",
   instantanea_demasiado_grande:"La lectura excede el tamaño permitido. Acota el periodo o pide menos columnas.",
   demasiadas_filas:rowLimitMessage,
@@ -57,8 +59,7 @@ function dispatch(c:Session,name:DataToolName,p:Record<string,unknown>) {
   }
 }
 
-// Replays never replace the stored snapshot, even when a source has changed.
-export async function evaluate(name:DataToolName,input:unknown,ctx:StudyDataContext) {
+function checkedInput<K extends DataToolName>(name:K,input:unknown,ctx:StudyDataContext) {
   if (!Object.hasOwn(dataTools,name) || !dataTools[name].available) throw Error("no_disponible");
   const result=dataTools[name].input.safeParse(input);
   if (!result.success) throw Error("entrada_invalida");
@@ -66,6 +67,12 @@ export async function evaluate(name:DataToolName,input:unknown,ctx:StudyDataCont
   if (needsStudy(name) && !ctx.scope.studyId) deny();
   if ("estudio" in p && p.estudio!=="actual") deny();
   if (p.marca!==undefined && p.marca!=="cliente") unsupported();
+  return result.data as Input<K>;
+}
+
+// Replays never replace the stored snapshot, even when a source has changed.
+export async function evaluate(name:DataToolName,input:unknown,ctx:StudyDataContext) {
+  const p:Record<string,unknown>={...checkedInput(name,input,ctx)};
   const current=await session(ctx);
   if (name.startsWith("corpus.") || name==="topicos.mapa" || name.startsWith("menciones.") ||
       name==="resenas.buscar" || name==="engagement.resumen" || name==="sentimiento.resumen") p.periodo ??= current.period;
@@ -99,15 +106,14 @@ export async function runStudyDataTool(name:string,input:unknown,ctx:StudyDataCo
     // An asset is a terminal result, never a dataset to replay on refresh.
     if (key.data==="citas.captura") {
       const tool=dataTools[key.data];
-      if (!tool.available) throw Error("no_disponible");
-      const result=tool.input.safeParse(input);
-      if (!result.success) throw Error("entrada_invalida");
-      filters(result.data,[]);
+      const request=checkedInput(key.data,input,ctx);
+      filters(request,[]);
+      const locale=ctx.locale ?? "en-US";
       const scope=teamScope(ctx.actor,ctx.scope);
-      const asset=tool.output.parse(await captureQuote(ctx.database,scope,result.data.cita,async card=>{
+      const asset=tool.output.parse(await captureQuote(ctx.database,scope,request.cita,async card=>{
         const {paintQuote}=await import("./capture");
-        return paintQuote(card,ctx.locale ?? "en-US");
-      }));
+        return paintQuote(card,locale);
+      },locale));
       safePacket({asset});
       return asset;
     }

@@ -72,7 +72,7 @@ export const dataTools = {
   "menciones.muestra": tool(4, { estrato: stratum, n: limit(60) }, packet.extend({ items: z.array(mentionSchema).max(60) }), "sample"),
   "citas.candidatas": tool(2, { ...study, motivo: localKey, direccion: direction.optional(), n: limit(12) },
     packet.extend({ items: z.array(quoteSchema).max(12) }), "quotes"),
-  "citas.captura": tool(6, { cita: quoteIdSchema }, assetIdSchema, "capture"),
+  "citas.captura": tool(6, { cita: quoteIdSchema, estudio: study.estudio.optional() }, assetIdSchema, "capture"),
   "engagement.resumen": data(6, signalGroup, "engagement"),
   "sentimiento.resumen": data(6, signalGroup, "sentiment"),
   "busquedas.serie": data(5, { terminos: names, region: name.optional(), granularidad: name }),

@@ -65,6 +65,7 @@ export function readSignals<K extends "engagement" | "sentiment">(database: Data
         WHERE ${where} AND ${engagement ? "(r.interactions IS NOT NULL OR r.views IS NOT NULL)" : "r.sentiment_score IS NOT NULL"}
       ) SELECT key,array_agg(DISTINCT network ORDER BY network) networks,${measures}
         FROM observations GROUP BY key ORDER BY key LIMIT 201`, params);
+    if (result.rows.length>200) throw Error("demasiadas_filas");
     return result.rows;
   });
 }
@@ -76,6 +77,7 @@ export function readReviews(database: Database, s: StudyScope, f: ReviewFilters)
     const map = await requireMap(db, s, ctx);
     const { params, bind, from, where } = await population(db, s, map, ctx.timezone, f);
     const { app_o_lugar, tienda, estrellas, texto } = f;
+    if (estrellas!==undefined && (!Number.isInteger(estrellas) || estrellas<1 || estrellas>5)) unsupported();
     const title = bind(app_o_lugar ?? null), store = bind(tienda ?? null);
     const rating = bind(estrellas ?? null), text = bind(texto ?? null);
     // Resolve the same authorized observation as the monitoring facts before
@@ -116,6 +118,7 @@ export function readReviews(database: Database, s: StudyScope, f: ReviewFilters)
       if (f.cursor || f.limite) unsupported();
       const result = await db.query<Month>(`${reviews} SELECT to_char(local_day,'YYYY-MM') AS month,
         count(*)::int mentions,avg(stars)::float8 stars FROM matching GROUP BY 1 ORDER BY 1 LIMIT 201`, params);
+      if (result.rows.length>200) throw Error("demasiadas_filas");
       return { months: result.rows };
     }
     const limit = f.limite ?? 20;

@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import { redactSignalStudyTextV1 } from "@noisia/query-engine";
 import { deny, requireMap, scoped, type Context, type Database, type StudyScope } from "./data-scope";
+import { digest } from "./data-refs";
 import { saveAsset } from "./style-assets";
 
 // Assets may outlive the team session. Never bake attribution into the shared
@@ -17,9 +18,10 @@ export function anonymousExcerpt(text: string, writer: string | null) {
   return result.replace(/…(?:\s*…)+/gu,"…").trim();
 }
 
+const pending = new WeakMap<Database,Map<string,Promise<Buffer>>>();
 export type QuoteCard = { text: string; network: string; date: string };
 export async function captureQuote(database: Database, s: StudyScope, id: string,
-  paint: (quote: QuoteCard) => Promise<Buffer>) {
+  paint: (quote: QuoteCard) => Promise<Buffer>, locale = "en-US") {
   if (!s.study || !/^c_[a-f0-9]{12}$/.test(id)) deny();
   async function current(db: PoolClient, ctx: Context): Promise<QuoteCard> {
     const map = await requireMap(db, s, ctx);
@@ -44,12 +46,38 @@ export async function captureQuote(database: Database, s: StudyScope, id: string
     if (!/[\p{L}\p{N}]/u.test(text)) deny();
     return { text, network: row.network, date: row.date };
   }
-  const card = await scoped(database,s,current);
+  // Identify a design independently of Chromium's PNG encoding. Recheck the
+  // authorized original even on a cache hit, including changes to redaction.
+  const design = (card:QuoteCard)=>digest(["quote-card-v1",s.study,locale,id,card]);
+  async function existing(db:PoolClient, layout:string) {
+    const result=await db.query<{key:string}>(`SELECT key FROM study_style_assets
+      WHERE study_id=$1 AND kind='upload' AND mime='image/png'
+        AND metadata->>'capture'=$2 AND metadata->>'design'=$3 LIMIT 1`,[s.study,id,layout]);
+    return result.rows[0]?.key;
+  }
+  const {card,layout,cached}=await scoped(database,s,async (db,ctx)=>{
+    const card=await current(db,ctx);
+    const layout=design(card);
+    return {card,layout,cached:await existing(db,layout)};
+  });
+  if (cached) return cached;
   // No database connection or lock is held while Chromium is running.
-  const file = await paint(card);
-  return scoped(database,s,async (db,ctx)=>{
-    const verified = await current(db,ctx);
-    if (verified.text!==card.text || verified.date!==card.date || verified.network!==card.network) deny();
-    return saveAsset(db,{studyId:s.study,actorId:s.actor},{file,kind:"upload",mime:"image/png",metadata:{capture:id}});
-  },true);
+  const renders=pending.get(database) ?? new Map<string,Promise<Buffer>>();
+  pending.set(database,renders);
+  const rendering=renders.get(layout) ?? paint(card);
+  renders.set(layout,rendering);
+  try {
+    const file=await rendering;
+    return await scoped(database,s,async (db,ctx)=>{
+      // Serialize competing writers on the immutable quote, then read the winner
+      // in a fresh READ COMMITTED statement before inserting any bytes.
+      await db.query(`SELECT ref_id FROM study_refs WHERE workspace_id=$1 AND brand_id=$2
+        AND study_id=$3 AND ref_id=$4 AND kind='cita' FOR UPDATE`,[s.workspace,s.brand,s.study,id]);
+      if (design(await current(db,ctx))!==layout) deny();
+      return await existing(db,layout) ?? saveAsset(db,{studyId:s.study,actorId:s.actor},
+        {file,kind:"upload",mime:"image/png",metadata:{capture:id,design:layout}});
+    },true);
+  } finally {
+    if (renders.get(layout)===rendering) renders.delete(layout);
+  }
 }
