@@ -121,6 +121,34 @@ test(
       await ledger(pool, { ...s, actor: v.actor_id }).finish(v, "paused", 4000, "review:30000");
       const review = reviews(pool, s);
       const claim = { signature: "synthetic", revision: 2, batch: 0, reserved: 30000, cap: 30000 };
+      await regression("P3.2.6 expired holds", async () => {
+        await client.query(
+          `INSERT INTO study_agent_reviews
+          (workspace_id,study_id,revision,actor_id,batch,signature,reserved,created_at)
+          SELECT $1,$2,2,$3,10,'offline:'||i,30000,now()-interval '2 hours' FROM generate_series(1,6) AS i`,
+          [s.workspace, s.study, s.actor],
+        );
+        const retry = await review.reserve({ ...claim, batch: 10, signature: "offline" });
+        assert.ok("ticket" in retry);
+        await review.settle(retry.ticket, 0, []);
+      });
+      // Isolate the historical holds from the remaining cases even on the red run.
+      await client.query(
+        "UPDATE study_agent_reviews SET actual=0 WHERE study_id=$1 AND batch=10 AND actual IS NULL",
+        [s.study],
+      );
+      await regression("P3.2.6 failed review cannot hide a high finding", async () => {
+        await client.query(
+          `INSERT INTO study_agent_reviews
+          (workspace_id,study_id,revision,actor_id,batch,signature,reserved,actual,findings)
+          VALUES ($1,$2,1,$3,11,'earlier',1,0,'[{"severidad":"alto","detalle":"earlier"}]'),
+                 ($1,$2,2,$3,11,'invalid',1,0,NULL)`,
+          [s.workspace, s.study, s.actor],
+        );
+        assert.deepEqual(await review.open(2), ["earlier"]);
+        await review.dismiss(2, "synthetic");
+        assert.deepEqual(await review.open(2), []);
+      });
       const first = await review.reserve(claim);
       assert.ok("ticket" in first);
       await assert.rejects(review.reserve(claim), /review_unknown/);
@@ -279,6 +307,13 @@ test(
         assert.deepEqual(personal?.pending, ["visual"]);
         const approved = await separate.claim({ ...opts, request: "approve", expected: paused.key });
         assert.equal(approved?.revision, 3);
+      });
+      await regression("P3.2.9 approve latest assistant revision", async () => {
+        const prior = (await book.state()).at(-1)!;
+        await book.finish(prior, "approval", 0);
+        await store.save({ ...request, key: "assistant-after-approval", base: 3, origin: "turno" });
+        const approved = await book.claim({ ...opts, request: "approve", expected: prior.key });
+        assert.equal(approved?.revision, 4);
       });
       assert.deepEqual(failures, []);
     } finally {
