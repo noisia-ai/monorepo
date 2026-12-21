@@ -32,7 +32,7 @@ const text={name:"Tiempo",definition:"Tiempo de espera",notes:"privado"};
 function fixture() {
   const writes:unknown[][]=[];
   const queries:string[]=[];
-  const source={mentions:48,trigger:28,industry:"Servicios",root:"original"};
+  const source={months:[{key:"2026-01",mentions:48}],mentions:48,trigger:28,industry:"Servicios",root:"original"};
   const client={release(){},async query(sql:string,p:unknown[]=[]) {
     queries.push(sql);
     const rows=(...values:unknown[])=>({rowCount:values.length,rows:values});
@@ -47,7 +47,7 @@ function fixture() {
       contract_version:"signal-study-output-v1",cut:{corpus_mentions:150,answered:120},spent_micro_usd:55,
       motives:[{motive_key:"private_key",wording:{original_language:"es",original:text,en:text,es:text},
         layer:"personal",permission:"movable",mentions:source.mentions,share_of_directed:0.4,mentions_with_trigger_signal:source.trigger,
-        mentions_with_barrier_signal:20,mentions_with_tension:0,by_month:[{key:"2026-01",mentions:source.mentions}],by_channel:[{key:"Foro",mentions:48}],
+        mentions_with_barrier_signal:20,mentions_with_tension:0,by_month:source.months,by_channel:[{key:"Foro",mentions:48}],
         listening_topics:[{key:"internal_topic",mentions:25}],layer_record:{},verbatims:[]}]}});
     if (sql.includes("st.methodology,st.subject")) return rows({methodology:SIGNAL_STUDY_TB_TEMPLATE_V3_9,
       cut:{voice:"individual",exclude_hashtag_only:true,require_category_lexicon:true,promotion_max:0.5,start_at:null,end_at:null},
@@ -146,6 +146,18 @@ test("quotes bind their verified original and keep private attribution in the te
     digest:String(writes[1]![12]),snapshot:q,internal:writes[1]![10] as Record<string,unknown>}];
   assert.match(JSON.stringify(references(rows,"team")),/Persona privada/);
   assert.doesNotMatch(JSON.stringify(references(rows,"client")),/Persona privada/);
+});
+test("the engine's monthly series keeps both empty and omitted months in order",async()=>{
+  const {ctx,source}=fixture();
+  source.months.push({key:"2026-02",mentions:0});
+  const result=await run("estudio.motivo_por_mes",study,ctx);
+  assert.deepEqual(result.rows.map(({mes,mentions,up,down,tension,saldo})=>[mes,mentions,up,down,tension,saldo]),[
+    [{k:"2026-01",l:"2026-01"},48,28,20,0,8],
+    [{k:"2026-02",l:"2026-02"},0,0,0,0,0],
+    [{k:"2026-03",l:"2026-03"},0,0,0,0,0],
+  ]);
+  source.months[1]!.mentions=1;
+  await assert.rejects(run("estudio.motivo_por_mes",study,ctx),{code:"filtro_no_disponible"});
 });
 test("a monthly direction tally that disagrees with the stored study is never presented",async()=>{
   const {ctx,source,writes}=fixture();
