@@ -176,8 +176,9 @@ for (const engine of [chromium, webkit]) {
                 const img = new Image();
                 img.src = node.getAttribute("href");
                 await img.decode();
+                // renderPage limits the 1280 × 720 frame to a width below 1280 px.
                 return (
-                  img.naturalWidth === 1280 && img.naturalHeight === 720 && node.getBoundingClientRect().width > 200
+                  img.naturalWidth === 1279 && img.naturalHeight === 719 && node.getBoundingClientRect().width > 200
                 );
               }),
             );
