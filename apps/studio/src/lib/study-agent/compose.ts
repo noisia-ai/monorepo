@@ -261,6 +261,8 @@ const validationCodes = new Set([
 export function toolFailure(error: unknown): Result {
   const e = error as { code?: string; message?: string } | null;
   const code = error instanceof z.ZodError ? "entrada_invalida" : (e?.code ?? e?.message ?? "");
+  if (code === "cita_no_capturable")
+    return { error: true, data: { estado: "validacion", codigo: code, accion: "Elige otra cita." } };
   if (code === "revision_cambio" || code === "referencia_cambiada")
     return { error: true, data: { estado: "revision_cambio", codigo: code, accion: "pagina.leer" } };
   if (code === "demasiadas_filas")

@@ -1395,6 +1395,324 @@
       "type": "custom"
     },
     {
+      "name": "citas__captura",
+      "description": "Pasa una cita verificada c_ de citas.candidatas del estudio actual. Devuelve una tarjeta PNG anonimizada como clave a_ para image_1 de quote_capture. Usa estudio «actual».",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "periodo": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date"
+              },
+              "to": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "pais": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "foco": {
+            "type": "string",
+            "enum": [
+              "trata",
+              "de_paso",
+              "todo"
+            ]
+          },
+          "red": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "voz": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "idioma": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "marca": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "cita": {
+            "type": "string",
+            "pattern": "^c_[0-9a-f]{12}$"
+          },
+          "estudio": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "cita"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "type": "custom"
+    },
+    {
+      "name": "engagement__resumen",
+      "description": "Suma interacciones y vistas reportadas por mes (AAAA-MM), red (clave normalizada) o consulta (c01…, sólo equipo). null indica dato ausente. engagement_networks enumera las redes con interacciones.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "periodo": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date"
+              },
+              "to": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "pais": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "foco": {
+            "type": "string",
+            "enum": [
+              "trata",
+              "de_paso",
+              "todo"
+            ]
+          },
+          "red": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "voz": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "idioma": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "marca": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "agrupar_por": {
+            "type": "string",
+            "enum": [
+              "mes",
+              "red",
+              "consulta"
+            ]
+          }
+        },
+        "required": [
+          "agrupar_por"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "type": "custom"
+    },
+    {
+      "name": "sentimiento__resumen",
+      "description": "Cuenta positivas, neutras y negativas que trae el corpus por mes (AAAA-MM), red (clave normalizada) o consulta (c01…, sólo equipo). Sin datos devuelve filas vacías. Redes en base.sources.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "periodo": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date"
+              },
+              "to": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "pais": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "foco": {
+            "type": "string",
+            "enum": [
+              "trata",
+              "de_paso",
+              "todo"
+            ]
+          },
+          "red": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "voz": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "idioma": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "marca": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "agrupar_por": {
+            "type": "string",
+            "enum": [
+              "mes",
+              "red",
+              "consulta"
+            ]
+          }
+        },
+        "required": [
+          "agrupar_por"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "type": "custom"
+    },
+    {
+      "name": "resenas__buscar",
+      "description": "Reseñas y marketplaces. app_o_lugar busca literalmente en el título disponible, tienda por dominio o plataforma, texto literal y estrellas de 1 a 5. Vista resenas devuelve resena (r01…), fecha, tienda, texto y estrellas, hasta 20 con cursor. Vista mes devuelve mes (AAAA-MM), mentions y promedio estrellas de las calificadas, sin cursor ni limite.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "periodo": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date"
+              },
+              "to": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "pais": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "foco": {
+            "type": "string",
+            "enum": [
+              "trata",
+              "de_paso",
+              "todo"
+            ]
+          },
+          "red": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "voz": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "idioma": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "marca": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "app_o_lugar": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "tienda": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "estrellas": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 5
+          },
+          "texto": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "vista": {
+            "type": "string",
+            "enum": [
+              "resenas",
+              "mes"
+            ]
+          },
+          "limite": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 20
+          },
+          "cursor": {
+            "type": "string",
+            "maxLength": 32
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "type": "custom"
+    },
+    {
       "name": "marca__ficha",
       "description": "Consulta el sector, mercado y competidores declarados. Usa marca «cliente».",
       "input_schema": {

@@ -24,6 +24,20 @@ export function mentionPage(s:StudyScope,f:Search,population:string) {
 
 type Stratum = "red"|"mes"|"pais"|"idioma"|"foco"|"direccion";
 
+// At most n strata can contribute, and at most n roots from each. Keep only
+// UUIDs in each group. The lateral top-n and the final round-robin never sort
+// the full set of excerpts. All strata, including singletons, enter the draw.
+export function sampleSelection(seed:string,limit:string) {
+  return `SELECT pick.root_id,pick.turn,g.tie
+    FROM (SELECT array_agg(root_id) roots,md5(stratum::text || ${seed}::text) tie
+          FROM eligible GROUP BY stratum ORDER BY tie LIMIT ${limit}) g
+    CROSS JOIN LATERAL unnest(ARRAY(
+      SELECT id FROM unnest(g.roots) id
+      ORDER BY md5(id::text || ${seed}::text),id LIMIT ${limit}
+    )) WITH ORDINALITY pick(root_id,turn)
+    ORDER BY pick.turn,g.tie,pick.root_id LIMIT ${limit}`;
+}
+
 export async function readSample(database:Database,s:StudyScope,f:Filters & {estrato:Stratum;n:number}) {
   if (!s.study || !s.team) deny();
   const {n,estrato,...filters}=f;
@@ -60,23 +74,9 @@ async function queryMentions(database:Database,s:StudyScope,f:Search,stratum?:St
     const study = studyFilter ? await answerCut(db,s,bind,!!f.motive) : null;
     const rank = f.orden==="fecha" ? "m.published_at" : f.orden==="engagement" ? "r.interactions" : study!.probability;
     const date=`(m.published_at AT TIME ZONE ${bind(timezone)})`;
-    let order=`${rank} DESC NULLS LAST,m.published_at DESC,hit.root_id`;
-    if (stratum) {
-      const group={red:"hit.platform",mes:`to_char(${date},'YYYY-MM')`,pais:"hit.country",
-        idioma:"r.lang",foco:"attr.category_focus",direccion:study?.direction}[stratum];
-      if (!group) unsupported();
-      // Draw one eligible root per stratum per round. The study seed makes
-      // a replay stable, including ties when the last round is incomplete.
-      const seed=bind(s.study);
-      order=`row_number() OVER (PARTITION BY ${group} ORDER BY md5(hit.root_id::text || ${seed}::text),hit.root_id),
-        md5((${group})::text || ${seed}::text),hit.root_id`;
-    }
-    const result = await db.query<Hit>(`WITH visible AS (${sql})
-      SELECT hit.root_id AS root,left(hit.body,2000) AS text,m.url,m.source_author_label writer,
-        ${date}::date::text AS date,hit.platform network,hit.country,
-        attr.country_source AS source,attr.category_focus AS focus,r.interactions::float8,r.views::float8,
-        ${study?.direction ?? "NULL::text"} AS direction
-      FROM visible hit JOIN mentions m ON m.workspace_id=$1 AND m.id=hit.root_id AND m.id=m.canonical_mention_id
+    const select=`hit.platform AS network,hit.country,attr.country_source AS source,
+      attr.category_focus AS focus,r.interactions::float8,r.views::float8,${study?.direction ?? "NULL::text"} AS direction`;
+    const population=`FROM visible hit JOIN mentions m ON m.workspace_id=$1 AND m.id=hit.root_id AND m.id=m.canonical_mention_id
       JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=${bind(map)} AND item.root_id=hit.root_id
       JOIN signal_mass_labeling_root_attributes attr ON attr.map_id=item.map_id AND attr.root_id=item.root_id AND attr.workspace_id=$1
       JOIN signal_studio_roots r ON r.workspace_id=$1 AND r.root_id=item.root_id
@@ -85,9 +85,25 @@ async function queryMentions(database:Database,s:StudyScope,f:Search,stratum?:St
         AND ${voice.where} AND ${study?.where ?? "true"}
         ${f.marca ? "AND target.choice='own_brand'" : ""}
         ${f.motive ? "AND motive.motive_key="+bind(f.motive) : ""}
-        ${f.direccion ? "AND ("+study!.direction+")="+bind(f.direccion) : ""}
-      ORDER BY ${order}
-      LIMIT ${bind(stratum?f.limite:f.limite+1)} OFFSET ${bind(offset)}`,params);
+        ${f.direccion ? "AND ("+study!.direction+")="+bind(f.direccion) : ""}`;
+    const detail=`left(m.text_clean,2000) AS text,m.url,m.source_author_label writer,${date}::date::text AS date`;
+    let query:string;
+    if (stratum) {
+      const group={red:"hit.platform",mes:`to_char(${date},'YYYY-MM')`,pais:"hit.country",
+        idioma:"r.lang",foco:"attr.category_focus",direccion:study?.direction}[stratum];
+      if (!group) unsupported();
+      query=`WITH visible AS (${sql}), eligible AS MATERIALIZED (
+        SELECT hit.root_id,${select},${group} AS stratum ${population}
+      ), chosen AS (${sampleSelection(bind(s.study),bind(f.limite))})
+      SELECT e.root_id AS root,e.network,e.country,e.source,e.focus,e.interactions,e.views,e.direction,${detail}
+      FROM chosen c JOIN eligible e USING(root_id) JOIN mentions m ON m.workspace_id=$1 AND m.id=c.root_id
+      ORDER BY c.turn,c.tie,c.root_id`;
+    } else {
+      query=`WITH visible AS (${sql}) SELECT hit.root_id AS root,${select},${detail} ${population}
+        ORDER BY ${rank} DESC NULLS LAST,m.published_at DESC,hit.root_id
+        LIMIT ${bind(f.limite+1)} OFFSET ${bind(offset)}`;
+    }
+    const result=await db.query<Hit>(query,params);
     hits = result.rows;
   },page.search_order);
   if (!hits) deny();

@@ -7,11 +7,17 @@ import { evaluate,publicError } from "./run";
 import { teamScope,type StudyDataContext } from "./scope";
 import type { References } from "./gates-numbers";
 
+function privateReading(e:Entry) {
+  return e.tool==="menciones.muestra" ||
+    (e.params.input as {agrupar_por?:string} | undefined)?.agrupar_por==="consulta";
+}
+
 export function references(rows:Entry[],role:Options["role"]):References {
   const refs:References={};
   for (const e of rows) {
     // Sample packets are working evidence only, never a renderable dataset or quote.
     if (e.tool==="menciones.muestra") continue;
+    if (role==="client" && privateReading(e)) continue;
     if (e.kind==="cita") {
       const quote=quoteSchema.parse(e.snapshot);
       const source=e.internal[e.ref_id];
@@ -52,6 +58,7 @@ export async function refresh(document:StudyDocument,ctx:StudyDataContext,option
     const scope=teamScope(ctx.actor,ctx.scope);
     const ids=[...new Set(JSON.stringify(document).match(/[qc]_[0-9a-f]{12}/g) ?? [])];
     const saved=await getRefs(ctx.database,scope,ids);
+    if (options.role==="client" && saved.some(privateReading)) throw Error("referencia_privada");
     const old=references(saved,options.role);
     const current:References={};
     const cache=new Map<string,Entry[]>();

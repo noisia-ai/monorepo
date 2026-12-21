@@ -18,10 +18,14 @@ const descriptions: Partial<Record<DataToolName,string>> = {
   "estudio.motivo_por_topico":"Encuentra los tópicos de un motivo.",
   "menciones.buscar":"Busca evidencia. Reutiliza el cursor con los mismos filtros.",
   "citas.candidatas":"Busca citas literales verificadas de un motivo.",
+  "resenas.buscar":"Reseñas y marketplaces. app_o_lugar busca literalmente en el título disponible, tienda por dominio o plataforma, texto literal y estrellas de 1 a 5. Vista resenas devuelve resena (r01…), fecha, tienda, texto y estrellas, hasta 20 con cursor. Vista mes devuelve mes (AAAA-MM), mentions y promedio estrellas de las calificadas, sin cursor ni limite.",
+  "engagement.resumen":"Suma interacciones y vistas reportadas por mes (AAAA-MM), red (clave normalizada) o consulta (c01…, sólo equipo). null indica dato ausente. engagement_networks enumera las redes con interacciones.",
+  "sentimiento.resumen":"Cuenta positivas, neutras y negativas que trae el corpus por mes (AAAA-MM), red (clave normalizada) o consulta (c01…, sólo equipo). Sin datos devuelve filas vacías. Redes en base.sources.",
+  "citas.captura":"Pasa una cita verificada c_ de citas.candidatas del estudio actual. Devuelve una tarjeta PNG anonimizada como clave a_ para image_1 de quote_capture.",
   "marca.ficha":"Consulta el sector, mercado y competidores declarados. Usa marca «cliente».",
   "estudio.plan":"Consulta el brief público y las preguntas del estudio.",
 };
-export function needsStudy(name:DataToolName) { return name.startsWith("estudio.") || name==="citas.candidatas" || name==="topicos.direccion" || name==="menciones.muestra"; }
+export function needsStudy(name:DataToolName) { return name.startsWith("estudio.") || name==="citas.candidatas" || name==="citas.captura" || name==="topicos.direccion" || name==="menciones.muestra"; }
 export function studyDataTools(actor:Actor,scope:Scope) {
   try { teamScope(actor,scope); } catch { return []; }
   return (Object.keys(dataTools) as DataToolName[]).flatMap(name=>{

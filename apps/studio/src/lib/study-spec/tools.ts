@@ -37,6 +37,7 @@ const study = { estudio: localKey };
 const byMotive = { ...study, motivo: localKey.optional() };
 const group = { agrupar_por: z.enum(["nada", "mes", "semana", "red", "pais", "marca", "consulta"]) };
 const search = { texto: name.optional(), direccion: direction.optional(), motivo: localKey.optional(), topico: localKey.optional() };
+const signalGroup = { agrupar_por: z.enum(["mes", "red", "consulta"]) };
 const dimension = z.enum(["motivo", "marca", "mes", "red", "pais", "topico", "direccion"]);
 const dimensions = z.tuple([dimension, dimension]).refine(([a,b]) => a !== b, "Distinct dimensions required");
 const measure = z.enum(["mentions", "up", "down", "tension", "saldo"]);
@@ -45,7 +46,7 @@ const stratum = z.enum(["mes", "red", "pais", "idioma", "foco", "direccion"]);
 // Names only: the shared contract is also imported in the browser. The
 // server must implement every reader in its exhaustive dispatch.
 type Reader = "brand" | "plan" | "corpus" | "sources" | "topics" | "study" | "mentions" | "quotes" |
-  "brands" | "directions" | "cross" | "sample";
+  "brands" | "directions" | "cross" | "sample" | "reviews" | "capture" | "engagement" | "sentiment";
 type Phase = 1 | 2 | 3 | 4 | 5 | 6;
 function tool<S extends z.ZodRawShape, O extends z.ZodTypeAny>(phase: Phase, fields: S, output: O, reader?: Reader) {
   return { phase, reader, input: filtersSchema.extend(fields), output,
@@ -71,11 +72,13 @@ export const dataTools = {
   "menciones.muestra": tool(4, { estrato: stratum, n: limit(60) }, packet.extend({ items: z.array(mentionSchema).max(60) }), "sample"),
   "citas.candidatas": tool(2, { ...study, motivo: localKey, direccion: direction.optional(), n: limit(12) },
     packet.extend({ items: z.array(quoteSchema).max(12) }), "quotes"),
-  "citas.captura": tool(6, { cita: quoteIdSchema }, assetIdSchema),
-  "engagement.resumen": data(6, group),
-  "sentimiento.resumen": data(6, group),
+  "citas.captura": tool(6, { cita: quoteIdSchema, estudio: study.estudio.optional() }, assetIdSchema, "capture"),
+  "engagement.resumen": data(6, signalGroup, "engagement"),
+  "sentimiento.resumen": data(6, signalGroup, "sentiment"),
   "busquedas.serie": data(5, { terminos: names, region: name.optional(), granularidad: name }),
-  "resenas.buscar": data(5, { app_o_lugar: name, tienda: name, estrellas: limit(5).optional(), texto: name.optional() }),
+  "resenas.buscar": data(5, { app_o_lugar: name.optional(), tienda: name.optional(), estrellas: limit(5).optional(),
+    texto: name.optional(), vista: z.enum(["resenas", "mes"]).optional(), limite: limit(20).optional(),
+    cursor: z.string().max(32).optional() }, "reviews"),
   "anuncios.buscar": data(5, { anunciante: name }),
   "geo.preguntar": data(5, { preguntas: names, asistentes: names }),
   "contexto.investigar": data(5, { pregunta: name }),

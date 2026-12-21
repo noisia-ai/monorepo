@@ -56,6 +56,7 @@ const forbidden = new Set<string>(forbiddenKeys);
 export function safePacket(value:unknown) {
   function visit(x:unknown,key="") {
     if (typeof x==="string") {
+      if (key==="asset" && /^a_[a-f0-9]{12}$/.test(x)) return;
       if (key==="ref" && /^q_[a-f0-9]{12}$/.test(x) || key==="id" && /^[mc]_[a-f0-9]{12}$/.test(x)) return;
       if (!isLinkValue(key,x)) assertClientSafe(x);
     } else if (x && typeof x==="object") {

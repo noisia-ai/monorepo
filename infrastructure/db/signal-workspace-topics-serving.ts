@@ -662,7 +662,7 @@ const populationScope = (ctx: Pick<Context, "filters">): PopulationScope => ({ s
   attributes: signalMentionKeptConditionSqlV1({ country: "attribute_country", category_focus: "category_focus", names_category: "names_category" }, ctx.filters) });
 // Population readers can share narrow mention metadata across provenance and
 // canonical eligibility. Complete text is fetched for search or the bounded page.
-const receivedImports = (monitoring=false) => `received_imports AS MATERIALIZED (
+export const receivedImports = (monitoring=false) => `received_imports AS MATERIALIZED (
   SELECT batch.id,batch.data_source_id FROM import_batches batch
   JOIN data_sources source ON source.id=batch.data_source_id AND source.workspace_id=$1::uuid AND source.status='active'
   WHERE batch.workspace_id=$1::uuid AND batch.status='completed'
