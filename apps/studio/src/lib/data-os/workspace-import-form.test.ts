@@ -127,3 +127,42 @@ test("the picker verifies gzip contents before creating an import",async()=>{
   await assert.rejects(inspectGzipCsv(compressed,()=>true));
   await assert.rejects(inspectGzipCsv(new Blob(["a,b"]),()=>false));
 });
+
+test("source prefill is optional except for an access denial",async()=>{
+  const {draftSourceName}=await import("./draft-source-name");
+  const read=(request:typeof fetch)=>draftSourceName("demo", new AbortController().signal, request);
+  for (const status of [401,403,404]) {
+    assert.deepEqual(await read(async()=>new Response(null,{status})),{denied:true,name:null});
+  }
+  const source={source_contract_version:"signal-data-source-connector-v1",provider:"sentione",
+    connection_method:"manual-csv",status:"active",name:" Demo "};
+  for (const request of [
+    async()=>new Response(null,{status:503}), async()=>{throw Error();}, async()=>new Response("invalid"),
+    async()=>Response.json({workspace_id:"other",sources:[source]}),
+    async()=>Response.json({workspace_id:"demo",sources:[source,source]})
+  ]) assert.deepEqual(await read(request), {denied:false,name:null});
+  assert.deepEqual(await read(async()=>Response.json({workspace_id:"demo",sources:[source]})),{denied:false,name:"Demo"});
+});
+
+test("optional gzip preview tolerates older browsers but still enforces both 2 GB boundaries",async()=>{
+  const {inspectGzipCsv,CSV_BYTES}=await import("@noisia/query-engine/src/workspace-csv");
+  assert.equal(CSV_BYTES,2_000_000_000);
+  const saved=Object.getOwnPropertyDescriptor(globalThis,"DecompressionStream")!;
+  try {
+    Reflect.deleteProperty(globalThis,"DecompressionStream");
+    await inspectGzipCsv(new Blob(["compressed"]),()=>false);
+    await assert.rejects(inspectGzipCsv({size:CSV_BYTES+1} as Blob,()=>false),/too large/);
+    // Model expanded chunks at the actual production limit without allocating 2 GB.
+    let overflow=false;
+    const part=new Uint8Array(8_000_000);
+    Object.defineProperty(globalThis,"DecompressionStream",{configurable:true,value:class extends TransformStream {
+      constructor(){super({transform(_,controller){
+        for(let i=0;i<250;i++)controller.enqueue(part);
+        if(overflow)controller.enqueue(part.subarray(0,1));
+      }});}
+    }});
+    await inspectGzipCsv(new Blob(["compressed"]),()=>false);
+    overflow=true;
+    await assert.rejects(inspectGzipCsv(new Blob(["compressed"]),()=>false), /expansion limit/);
+  } finally { Object.defineProperty(globalThis,"DecompressionStream",saved); }
+});
