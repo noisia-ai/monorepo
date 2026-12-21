@@ -560,7 +560,7 @@ async function explore(ctx: StudyDataContext, name: string, input: unknown, key:
     stories: undefined,
     stale: undefined,
   });
-  const { page, findings } = inspect(preview, await env.sources(preview));
+  const { page, findings } = inspect(preview, await env.sources(preview, "client"));
   if (!page || blocked(findings)) return reject(findings);
   if (name === "exploracion.guardar") {
     await lib.save(key, destino, spec);
