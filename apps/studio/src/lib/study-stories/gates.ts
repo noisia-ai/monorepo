@@ -198,9 +198,13 @@ export const storyGates = ({ document, resolved, stories, datasets }: Input): Fi
       };
       if ([...unbound(original), ...unbound(s)].some(text => text && extraNumber(text, document.plan.literals)) ||
         (s.type !== "split" && s.type !== "answers" && shown.length > 1))
-        issue("una_cifra_por_pantalla", "Keep numbers in the designated value slots.");
+        issue("una_cifra_por_pantalla", s.type === "base"
+          ? "Keep numbers in the value slot. The base note must match the source slide's base: write the total with its {{ref:…}} marker on that slide so the slide carries the base."
+          : "Keep numbers in the designated value slots.");
       if (refs.length !== shown.length || refs.some((v, k) => !present(sources, v, shown[k]!)))
-        issue("cifra_en_pagina", "Use the same field, selector and displayed value as the page.");
+        issue("cifra_en_pagina", s.type === "base"
+          ? "The base scene shows the collected-conversation total. Write that total with its {{ref:…}} marker in the text of the source slide (pagina.guardar), or choose a slide that already shows it."
+          : "Show the same pointer on the source slide: in a data slot, a chart, or written in its text with the {{ref:…}} marker. Then use that pointer here.");
       else if ("note" in s && s.note && refs.some((v, k) => !present(sources, v, shown[k]!, s.note)))
         issue("nota_con_base", "Use the base of the page value.");
       if (s.type === "quote" || s.type === "post") {
