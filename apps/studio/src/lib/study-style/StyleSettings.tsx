@@ -125,7 +125,13 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
       if (result.screen) {
         setScreen(result.screen);
         clear();
-        setNotice(input.action === "review" && !input.approve ? "discarded" : "saved");
+        setNotice(
+          result.alreadyApproved
+            ? "alreadyApproved"
+            : input.action === "review" && !input.approve
+              ? "discarded"
+              : "saved",
+        );
       }
     } catch {
       setNotice("invalid");
@@ -149,7 +155,7 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
     );
   const onToken = (value: Changes["tokens"]) => edit({ ...manual, tokens: { ...manual.tokens, ...value } });
   const message = notice && (
-    <UiNotice tone={notice === "saved" || notice === "discarded" ? "success" : "error"}>
+    <UiNotice tone={notice === "saved" || notice === "discarded" || notice === "alreadyApproved" ? "success" : "error"}>
       {t(notice)}
       {notice === "contrast" && affected ? " " + affected : ""}
     </UiNotice>
@@ -234,21 +240,25 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
                         (source === effective.theme.logo ? view.logo : null)
                       }
                     />
-                    <UiSection title={t("sample")}>
-                      <UiStack>
-                        {proposal.slides.map((src, i) => (
-                          <svg
-                            key={i}
-                            role="img"
-                            aria-label={t("slide") + " " + (i + 1)}
-                            width="100%"
-                            viewBox="0 0 1280 720"
-                          >
-                            <image href={src} width={1280} height={720} />
-                          </svg>
-                        ))}
-                      </UiStack>
-                    </UiSection>
+                    {proposal.slides.length === 0 ? (
+                      <UiNotice>{t("previewUnavailable")}</UiNotice>
+                    ) : (
+                      <UiSection title={t("sample")}>
+                        <UiStack>
+                          {proposal.slides.map((src, i) => (
+                            <svg
+                              key={i}
+                              role="img"
+                              aria-label={t("slide") + " " + (i + 1)}
+                              width="100%"
+                              viewBox="0 0 1280 720"
+                            >
+                              <image href={src} width={1280} height={720} />
+                            </svg>
+                          ))}
+                        </UiStack>
+                      </UiSection>
+                    )}
                     {patchLabels(proposal.cambios, t).join(", ")}
                     {proposal.cambios.locks && lockList(proposal.cambios.locks)}
                     {proposal.cambios.rules?.map((r) => (
@@ -346,6 +356,7 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
                 id: r.id,
                 title: r.text,
                 tag: <UiTag>{t(r.check.kind)}</UiTag>,
+                trailing: view.evidence?.[r.id] ? t("corrections") + " · " + view.evidence[r.id] : undefined,
                 description:
                   t(r.layer) + " · " + (view.hits[r.id] ? t("triggered") + " " + date(view.hits[r.id]!) : t("never")),
               }))}

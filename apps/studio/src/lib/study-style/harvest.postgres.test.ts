@@ -140,9 +140,11 @@ test(
         edition: { ...syntheticDocument.edition, language: "en-US" },
       });
       await harvest(pool, { ...scope, actorId: analyst.actorId }, syntheticDocument);
+      const revisions = (await conn.query("SELECT id FROM study_spec_revisions ORDER BY revision")).rows;
+      await harvest(pool, scope, syntheticDocument, revisions[1].id);
       assert.equal((await pending()).length, 0);
-      await harvest(pool, scope, syntheticDocument);
-      await harvest(pool, scope, syntheticDocument);
+      await harvest(pool, scope, syntheticDocument, revisions[0].id);
+      await harvest(pool, scope, syntheticDocument, revisions[0].id);
       const items = await pending();
       assert.equal(items.length, 2);
       const mark = items.find((r) => !r.studyOnly)!,
@@ -259,6 +261,18 @@ test(
         await harvest(pool, another, syntheticDocument);
         const duplicate = (await pending())[0]!;
         const version = (await loadScreen(pool, brand)).active[1]!.local.revision;
+        assert.equal((await loadScreen(pool, brand)).active[1]!.evidence[last.rule.id], 1);
+        const collision = await act(pool, brand, "es-MX", {
+          action: "review",
+          id: duplicate.id,
+          approve: {
+            layer: duplicate.rule.layer,
+            text: "Another instruction",
+            example: "",
+            check: duplicate.rule.check,
+          },
+        });
+        assert.equal(collision.error, "duplicate_rule");
         const result = await act(pool, brand, "es-MX", {
           action: "review",
           id: duplicate.id,
@@ -270,10 +284,11 @@ test(
           },
         });
         assert.equal(result.error, undefined);
-        assert.ok("alreadyApproved" in result && result.alreadyApproved);
+        assert.ok(result.alreadyApproved);
         const view = result.screen!.active[1]!;
         assert.equal(view.local.revision, version);
-        assert.equal("evidence" in view && (view.evidence as Record<string, number>)[last.rule.id], 2);
+        assert.equal(view.evidence[last.rule.id], 2);
+        assert.equal((await loadScreen(pool, other)).active[1]!.evidence[last.rule.id], undefined);
         await harvest(pool, another, syntheticDocument);
         assert.equal((await pending()).length, 0);
         assert.equal((await api.studyRules(another)).filter((r) => r.id === last.rule.id).length, 1);
@@ -324,6 +339,10 @@ test(
         assert.equal(second.logo, first.logo);
         assert.equal(launches.mock.callCount(), 0);
         assertClientSafe(resolvedPageSchema.parse({ ...syntheticResolvedPage, theme: second }));
+        await conn.query("DELETE FROM brand_logo_assets WHERE brand_id=$1", [brandId]);
+        const revoked = await api.loadStudyTheme(scope);
+        assert.equal(revoked.logo, "ninguno");
+        assert.equal(launches.mock.callCount(), 0);
       });
     } finally {
       await conn.query("ROLLBACK");

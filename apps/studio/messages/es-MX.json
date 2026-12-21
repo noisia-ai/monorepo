@@ -552,6 +552,8 @@
     "approveRule": "Aprobar regla",
     "discardRule": "Descartar propuesta",
     "discarded": "Propuesta descartada.",
+    "alreadyApproved": "Regla ya aprobada. Se sumó la evidencia.",
+    "previewUnavailable": "No se pudieron mostrar las láminas. Puedes revisar y aplicar los cambios propuestos.",
     "duplicate_rule": "Esa regla ya existe. Edita la regla en su capa.",
     "quarter": "Revisión trimestral",
     "inactive": "Reglas que no se dispararon en 90 días",

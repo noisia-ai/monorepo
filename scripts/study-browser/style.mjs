@@ -84,13 +84,14 @@ const bundle = await build({
    const quarter=window.brand?null:{inactive:[{rule,name:"Marca Sintética"}],conflicts:[{parent:{rule:{...rule,layer:"organizacion"},name:"Agencia Sintética"},child:{rule:{...rule,text:"At least 15 slides"},name:"Marca Sintética"}}]};
    const initial={review,quarter,admin:!window.brand,active:(window.brand?["organizacion","marca"]:["noisia"]).map(row),logos:[],marks:[],pending:[],pauses:[]};
    const action=async input=>{
+     if(input.action==="suggest"&&input.request==="Agencia Sintética")return {proposal:{slides:[],capa:input.layer,cambios:{tokens:{firma:"Agencia Sintética"}},explicacion:words.firma,ejemplos:[],preview:initial.active[0].effective}};
      if(input.action==="suggest")return {error:"cap",pauses:[{id:"synthetic",layer:input.layer,name:null}]};
      if(input.action==="continue"&&input.id==="synthetic")return {pauses:[],proposal:{slides:window.slides,capa:window.brand?"marca":"noisia",cambios:{tokens:{palette:{muted:"#525c71"}}},explicacion:words.palette,ejemplos:[],
        preview:{...initial.active[0].effective,theme:{...theme}}}};
      if(input.action==="review"){
        if((input.id==="first"&&input.approve?.check.params.max!==10)||(input.id==="second"&&input.approve!==null)) throw Error("invalid decision");
        initial.review=initial.review.filter(item=>item.id!==input.id);
-       return {screen:{...initial}};
+       return {screen:{...initial},alreadyApproved:input.id==="first"};
      }
      if(input.action==="apply")return {screen:initial};
      throw Error("unexpected action");
@@ -188,6 +189,13 @@ for (const engine of [chromium, webkit]) {
         await page.screenshot({ path: join(out, name + "-slides.png"), fullPage: true });
         await click(page.getByRole("button", { name: words.apply }));
         await page.getByText(words.saved).waitFor();
+        await page.getByLabel(words.ask).fill("Agencia Sintética");
+        await click(page.getByRole("button", { name: words.suggest }));
+        await page.getByText(words.previewUnavailable).waitFor({ timeout: 5000 });
+        await check();
+        await page.screenshot({ path: join(out, name + "-fallback.png"), fullPage: true });
+        await click(page.getByRole("button", { name: words.apply }));
+        await page.getByText(words.saved).waitFor();
         await click(page.locator("summary").first());
         await check();
         await click(page.getByRole("button", { name: words.revert }));
@@ -204,6 +212,8 @@ for (const engine of [chromium, webkit]) {
             .locator("summary")
             .filter({ hasText: "At most 12 slides" })
             .waitFor({ state: "detached", timeout: 5000 });
+          await page.getByText(words.alreadyApproved).waitFor({ timeout: 5000 });
+          await page.screenshot({ path: join(out, name + "-evidence.png"), fullPage: true });
           await click(page.locator("summary").filter({ hasText: "At most 18 slides" }));
           await click(page.getByRole("button", { name: words.discardRule }));
           await page.getByText(words.discarded).waitFor({ timeout: 5000 });

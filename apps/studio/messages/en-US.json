@@ -552,6 +552,8 @@
     "approveRule": "Approve rule",
     "discardRule": "Discard proposal",
     "discarded": "Proposal discarded.",
+    "alreadyApproved": "Rule already approved. Evidence added.",
+    "previewUnavailable": "The slides could not be displayed. You can still review and apply the proposed changes.",
     "duplicate_rule": "A rule with that identifier already exists. Edit the existing rule in its layer.",
     "quarter": "Quarterly review",
     "inactive": "Checks not triggered in 90 days",

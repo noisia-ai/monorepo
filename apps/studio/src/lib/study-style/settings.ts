@@ -9,10 +9,10 @@ import {
 } from "@noisia/db/study-book/style-assets";
 import { billing, pausedWork, readPause } from "@noisia/db/study-book/style-usage";
 import { assetIdSchema } from "../study-spec/ref";
-import { proposals, quarterlyLayers } from "@noisia/db/study-book/style-harvest";
+import { proposals, quarterlyLayers, ruleEvidence } from "@noisia/db/study-book/style-harvest";
 import { quarterlyReview, reviewCommand, reviewProposal } from "./harvest";
 import { checkedRule } from "./rules";
-import { previewSlides, sealedTheme } from "./preview";
+import { previewProposal } from "./preview";
 import { suggestStyle } from "./config-agent";
 import {
   DescendantContrast,
@@ -33,6 +33,7 @@ export async function loadScreen(pool: Store, scope: StyleScope) {
     const latest = history.filter((r, i) => history.findIndex((x) => x.scope === r.scope) === i);
     const snapshots = latest.map(snapshot);
     const layers: Layer[] = scope.brandId ? ["organizacion", "marca"] : ["noisia"];
+    const totals = admin ? await ruleEvidence(db, scope) : [];
     const active = await Promise.all(
       layers.map(async (layer) => {
         const local: Snapshot = snapshots.find((x) => x.layer === layer) ?? {
@@ -50,6 +51,10 @@ export async function loadScreen(pool: Store, scope: StyleScope) {
           local,
           effective,
           logo: logo.startsWith("a_") ? await approvedLogo(db, scope, logo) : null,
+          evidence: Object.fromEntries(totals.filter((t) => t.layer === layer).map((t) => [t.rule, t.total])) as Record<
+            string,
+            number
+          >,
           hits: Object.fromEntries(
             effective.rules.flatMap((rule) => {
               const hit = latest.find((row) => row.scope === levels[rule.layer])?.hits[rule.id];
@@ -143,8 +148,10 @@ export async function act(pool: Store, scope: StyleScope, locale: string, raw: u
     }
     const args = input.action === "continue" ? command.parse({ ...resume?.pending, action: "suggest" }) : input;
     if (args.action === "continue") throw Error("invalid");
-    if (args.action === "review") await reviewProposal(pool, scope, args);
-    else if (args.action === "logo" || args.action === "confirm") {
+    if (args.action === "review") {
+      const decision = await reviewProposal(pool, scope, args);
+      return { screen: await loadScreen(pool, scope), alreadyApproved: decision?.alreadyApproved ?? false };
+    } else if (args.action === "logo" || args.action === "confirm") {
       if (!scope.brandId) throw Error("study_forbidden");
       if (args.action === "logo") await styleTransaction(pool, scope, (db) => approveLogo(db, scope, args.key));
       else {
@@ -183,8 +190,7 @@ export async function act(pool: Store, scope: StyleScope, locale: string, raw: u
           locale,
         );
         if (!admin && (proposal.cambios.rules || proposal.cambios.locks)) throw Error("study_forbidden");
-        const theme = await sealedTheme(pool, scope, proposal.preview.theme);
-        const slides = await previewSlides(theme, locale);
+        const slides = await previewProposal(pool, scope, proposal.preview.theme, locale);
         return {
           proposal: { ...proposal, slides },
           pauses: await styleTransaction(pool, scope, (db) => pausedWork(db, scope)),

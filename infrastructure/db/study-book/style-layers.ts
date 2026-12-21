@@ -235,6 +235,15 @@ export function legacyRevision(rows: LayerRow[], level: "brand" | "organization"
   return { tokens, locks: current?.locks ?? [], rules: current?.rules ?? [], reason: "Updated study theme" };
 }
 
+// Call before deciding whether an approval needs a revision or only new evidence.
+export async function lockLayer(db: PoolClient, s: StyleScope, level: Level) {
+  if ((level === "noisia") !== !s.brandId || (level === "study") !== !!s.studyId) throw Error("study_forbidden");
+  const depth = ["noisia", "organization", "brand", "study"].indexOf(level);
+  if (depth < 0) throw Error("study_forbidden");
+  await lockPath(db, s, depth, true);
+  return depth;
+}
+
 export async function saveRevision(
   db: PoolClient,
   s: StyleScope,
@@ -242,11 +251,7 @@ export async function saveRevision(
   expected: number,
   build: (latest: LayerRow[]) => Pick<LayerRow, "tokens" | "rules" | "locks" | "reason">,
 ) {
-  if ((level === "noisia") !== !s.brandId || (level === "study") !== !!s.studyId) throw Error("study_forbidden");
-  // Lock ancestors before descendants. A parent lock cannot arrive between validation and insertion.
-  const depth = ["noisia", "organization", "brand", "study"].indexOf(level);
-  if (depth < 0) throw Error("study_forbidden");
-  await lockPath(db, s, depth, true);
+  const depth = await lockLayer(db, s, level);
   const latest = await layerRows(db, s);
   if ((latest.find((l) => l.scope === level)?.revision ?? 0) !== expected) throw Error("theme_changed");
   const next = build(latest);

@@ -30,17 +30,17 @@ export async function getAsset(db: PoolClient, s: StyleScope, key: string) {
   const [row] = (
     await db.query<Asset>(
       `SELECT file,mime,kind,metadata FROM study_style_assets WHERE study_id=$1 AND key=$2
-    AND kind IN ('background','icon','photo','upload')`,
+    AND kind IN ('background','icon','photo','upload') AND NOT metadata ? 'sealedLogo'`,
       [s.studyId, key],
     )
   ).rows;
   if (row) return "data:" + row.mime + ";base64," + row.file.toString("base64");
   return approvedLogo(db, s, key);
 }
-export async function approvedLogo(db: PoolClient, s: StyleScope, key: string) {
+async function approvedFile(db: PoolClient, s: StyleScope, key: string) {
   const [row] = (
-    await db.query<{ file: Buffer }>(
-      `SELECT file FROM brand_logo_assets a JOIN brands b ON a.brand_id=b.id
+    await db.query<{ file: Buffer; hash: string }>(
+      `SELECT a.file,encode(a.sha256,'hex') hash FROM brand_logo_assets a JOIN brands b ON a.brand_id=b.id
     WHERE left(encode(a.sha256,'hex'),12)=$1 AND b.organization_id=$2 AND (a.brand_id=$3 OR EXISTS (
       SELECT FROM (SELECT tokens FROM study_style_layers WHERE scope='organization' AND organization_id=$2
         ORDER BY revision DESC LIMIT 1) t WHERE 'a_'||$1 IN (tokens->>'logo',tokens->>'co_brand')))
@@ -49,8 +49,40 @@ export async function approvedLogo(db: PoolClient, s: StyleScope, key: string) {
     )
   ).rows;
   if (!row) throw Error("asset_missing");
-  return "data:image/svg+xml;base64," + row.file.toString("base64");
+  return row;
 }
+export async function approvedLogo(db: PoolClient, s: StyleScope, key: string) {
+  return "data:image/svg+xml;base64," + (await approvedFile(db, s, key)).file.toString("base64");
+}
+// Approval is checked before the cache lookup, even on a hit. Never expose
+// cached derivatives through the agent's generic asset lookup.
+export async function logoPng(db: PoolClient, s: StyleScope, key: string, paint: (svg: string) => Promise<Buffer>) {
+  const { file, hash } = await approvedFile(db, s, key);
+  const cacheKey =
+    "a_" +
+    createHash("sha256")
+      .update("sealed-logo:" + hash)
+      .digest("hex")
+      .slice(0, 12);
+  await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["logo:" + s.brandId + ":" + hash]);
+  const cached = await db.query<{ file: Buffer }>(
+    `SELECT a.file FROM study_style_assets a
+    JOIN signal_studies st ON st.id=a.study_id JOIN signal_workspaces w ON w.id=st.workspace_id
+    WHERE w.brand_id=$1 AND w.organization_id=$2 AND a.key=$3 AND a.kind='icon' AND a.mime='image/png'
+      AND a.metadata->>'sealedLogo'=$4 LIMIT 1`,
+    [s.brandId, s.organizationId, cacheKey, hash],
+  );
+  if (cached.rows[0]) return cached.rows[0].file;
+  const png = await paint("data:image/svg+xml;base64," + file.toString("base64"));
+  if (s.studyId)
+    await db.query(
+      `INSERT INTO study_style_assets(study_id,key,kind,mime,file,metadata)
+    VALUES($1,$2,'icon','image/png',$3,$4) ON CONFLICT(study_id,key) DO NOTHING`,
+      [s.studyId, cacheKey, png, JSON.stringify({ sealedLogo: hash })],
+    );
+  return png;
+}
+
 export async function brandCard(db: PoolClient, s: StyleScope, name: string) {
   const [b] = (
     await db.query<{ name: string; handles: string[]; key: string | null }>(
@@ -106,7 +138,9 @@ export async function proposeRule(db: PoolClient, s: StyleScope, rule: unknown, 
 const publishedStudy = `EXISTS(SELECT FROM study_example_publications p
     LEFT JOIN study_revisions r ON r.id=p.revision_id
     LEFT JOIN study_spec_revisions spec ON spec.id=p.spec_revision_id AND spec.workspace_id=p.workspace_id
-    WHERE p.workspace_id=st.workspace_id AND coalesce(r.study_id,spec.study_id)=st.id AND p.withdrawn_at IS NULL)`;
+    WHERE p.withdrawn_at IS NULL AND (
+      (r.study_id=st.id AND p.spec_revision_id IS NULL AND (p.workspace_id=st.workspace_id OR p.workspace_id IS NULL))
+      OR (spec.study_id=st.id AND p.workspace_id=st.workspace_id)))`;
 export async function recentScenes(db: PoolClient, s: StyleScope, industry: string, market: string) {
   // Never give a provider another brand's prompts or images. Compare categorical attributes only.
   return (
@@ -181,4 +215,13 @@ export async function savedPhoto(db: PoolClient, s: StyleScope, key: string) {
     )
   ).rows;
   return row?.key;
+}
+
+// Do not queue Chromium work behind another Studio process on the same brand.
+export async function previewAvailable(db: PoolClient, scope: StyleScope) {
+  const result = await db.query<{ locked: boolean }>(
+    "SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS locked",
+    ["style-preview:" + (scope.brandId ?? "noisia")],
+  );
+  return result.rows[0]!.locked;
 }

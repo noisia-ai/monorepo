@@ -5,7 +5,7 @@ import { chromium } from "playwright";
 import { fixture, example } from "../study-agent/eval";
 import { syntheticDocument, syntheticResolvedPage } from "../study-spec/fixtures";
 import { gatesFor } from "./gates";
-import { sealedAsset } from "./media";
+import { sealedTheme } from "./preview";
 
 // Load the real entry point with isolated providers, in this test process only.
 // No Next request, network, database credentials or paid clients are required.
@@ -105,11 +105,13 @@ for (const [width, height, output] of [
   [12, 12, "data:image/jpeg;base64,eA=="],
   [12, 12, "data:image/png;base64,eA=="],
 ] as const) {
-  test("rasterizer rejects invalid dimensions or bytes " + width + "x" + height + " " + output, async (t) => {
+  test("theme excludes logos with invalid dimensions or bytes " + width + "x" + height + " " + output, async (t) => {
     // Evaluate the browser callback against a synthetic canvas.
     const page = {
       route: async () => {},
+      setContent: async () => {},
       evaluate: async (fn: (src: string) => Promise<string>, src: string) => {
+        if (src === undefined) return;
         const mockImage = class {
           naturalWidth = width;
           naturalHeight = height;
@@ -133,10 +135,27 @@ for (const [width, height, output] of [
       },
     };
     t.mock.method(chromium, "launch", async () => ({ newPage: async () => page, close: async () => {} }));
-    await assert.rejects(
-      sealedAsset("data:image/svg+xml;base64,PHN2Zy8+"),
-      width && height ? /invalid_png/ : /invalid_size/,
+    const pool = {
+      connect: async () => ({
+        release() {},
+        query: async (q: string) => {
+          if (q.includes("FROM users")) return { rowCount: 1, rows: [{ primary_role: "noisia_admin" }] };
+          if (q.includes("FROM brand_logo_assets"))
+            return { rows: [{ file: Buffer.from("<svg/>"), hash: "0123456789ab" }] };
+          return { rowCount: 1, rows: [] };
+        },
+      }),
+    } as unknown as Parameters<typeof sealedTheme>[0];
+    const result = await sealedTheme(
+      pool,
+      { organizationId: "org", brandId: "brand", actorId: "team" },
+      {
+        ...syntheticResolvedPage.theme,
+        logo: "a_0123456789ab",
+      },
     );
+    assert.equal(result.theme.logo, "ninguno");
+    assert.equal(result.logoUnavailable, true);
   });
 }
 

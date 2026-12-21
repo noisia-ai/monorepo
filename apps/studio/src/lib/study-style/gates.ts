@@ -8,15 +8,15 @@ type Input = Parameters<Gate>[0] & {
   exports?: Surface[];
   approvals?: Partial<Record<(typeof approvalSteps)[number], boolean>>;
 };
-type Binding = { rules: Rule[]; hit?: (ids: string[]) => void; checked?: (doc: Input["document"]) => void };
+type Binding = { rules: Rule[]; hit?: (ids: string[]) => void; logoUnavailable?: () => boolean };
 const themeRules = new WeakMap<object, Binding>();
 export function bindRules<T extends object>(
   theme: T,
   rules: Rule[],
   hit?: Binding["hit"],
-  checked?: Binding["checked"],
+  logoUnavailable?: Binding["logoUnavailable"],
 ) {
-  themeRules.set(theme, { rules, hit, checked });
+  themeRules.set(theme, { rules, hit, logoUnavailable });
   return theme;
 }
 function strings(value: unknown, fields?: RegExp): string[] {
@@ -63,7 +63,7 @@ export function gatesFor(rules: readonly Rule[]): Gate[] {
             lamina,
             severidad: "bloquea",
             detalle: rule.text,
-            arreglo: rule.example ?? rule.text,
+            arreglo: rule.example || rule.text,
           });
         const params = rule.check.params ?? {};
         switch (rule.check.gate ?? rule.id) {
@@ -134,7 +134,19 @@ export const ruleGates: Gate[] = [
     if (!binding && !input.rules) throw Error("study_rules_required");
     const results = gatesFor(input.rules ?? binding!.rules).flatMap((gate) => gate(input));
     if (results.length) binding?.hit?.([...new Set(results.map((r) => r.id.slice(6)))]);
-    else binding?.checked?.(input.document);
+    if (binding?.logoUnavailable?.()) {
+      const en = input.document.edition.language === "en-US";
+      results.push({
+        grupo: "reglas",
+        id: "regla:logo_no_disponible",
+        severidad: "aviso",
+        lamina: input.document.page.slides[0]?.id ?? "s01",
+        detalle: en ? "A logo could not be displayed." : "No se pudo mostrar un logo.",
+        arreglo: en
+          ? "Check the approved logo in study settings."
+          : "Revisa el logo aprobado en la configuración del estudio.",
+      });
+    }
     return results;
   },
 ];

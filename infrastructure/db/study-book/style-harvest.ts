@@ -3,9 +3,8 @@ import type { Level, StyleScope } from "./style-layers";
 
 export type Correction = { id: string; reason: string; slide: string; scope: "este_estudio" | "desde_ahora" };
 
-// A successful gate pass can also be a dry run. Only a committed, still-live edition
-// of that exact document authorizes a harvest. Serialize retries with the same study.
-export async function publishedCorrections(db: PoolClient, s: StyleScope, document: unknown) {
+// Only a live publication of this revision authorizes a harvest. Serialize retries for the same study.
+export async function publishedCorrections(db: PoolClient, s: StyleScope, document: unknown, revisionId?: string) {
   if (!s.studyId || !s.workspaceId) throw Error("study_required");
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["study-harvest:" + s.studyId]);
   const publication = (
@@ -13,8 +12,8 @@ export async function publishedCorrections(db: PoolClient, s: StyleScope, docume
       `SELECT r.revision,p.published_at::text FROM study_example_publications p
      JOIN study_spec_revisions r ON r.id=p.spec_revision_id AND r.workspace_id=p.workspace_id
      WHERE p.workspace_id=$1 AND p.organization_id=$2 AND p.brand_id=$3 AND p.published_by=$4
-       AND p.withdrawn_at IS NULL AND r.study_id=$5 AND r.document=$6::jsonb FOR SHARE OF p`,
-      [s.workspaceId, s.organizationId, s.brandId, s.actorId, s.studyId, JSON.stringify(document)],
+       AND p.withdrawn_at IS NULL AND r.study_id=$5 AND r.document=$6::jsonb AND ($7::uuid IS NULL OR r.id=$7) FOR SHARE OF p`,
+      [s.workspaceId, s.organizationId, s.brandId, s.actorId, s.studyId, JSON.stringify(document), revisionId],
     )
   ).rows[0];
   if (!publication) return [];
@@ -76,14 +75,36 @@ export async function decideProposal(
   s: StyleScope,
   id: string,
   status: "aprobada" | "editada" | "descartada",
+  approvedLayer?: string,
 ) {
   const result = await db.query(
-    `UPDATE study_rule_proposals SET status=$2,decided_by=$3
+    `UPDATE study_rule_proposals SET status=$2,decided_by=$3,
+      rule=CASE WHEN $4::text IS NOT NULL AND jsonb_array_length(corrections)>0
+             THEN jsonb_set(rule,'{layer}',to_jsonb($4::text)) ELSE rule END
     WHERE id=$1 AND status='propuesta' AND EXISTS(SELECT FROM users WHERE id=$3
       AND status='active' AND user_type='noisia_internal' AND primary_role='noisia_admin')`,
-    [id, status, s.actorId],
+    [id, status, s.actorId, approvedLayer],
   );
   if (!result.rowCount) throw Error("theme_changed");
+}
+
+// Leave every correction on its own study. Combine approved evidence by
+// the destination layer and rule, never by phrase alone across customers.
+export async function ruleEvidence(db: PoolClient, s: StyleScope) {
+  const rows = await db.query<{ layer: string; rule: string; total: number }>(
+    `SELECT p.rule->>'layer' layer,p.rule->>'id' rule,
+      count(DISTINCT c.id)::int total
+    FROM study_rule_proposals p JOIN signal_studies st ON st.id=p.study_id
+    JOIN signal_workspaces w ON w.id=st.workspace_id
+    JOIN study_corrections c ON c.workspace_id=w.id AND c.study_id=st.id AND p.corrections ? c.id::text
+    WHERE p.status IN ('aprobada','editada') AND (
+      ($1::uuid IS NULL AND p.rule->>'layer'='noisia') OR
+      (w.organization_id=$1 AND (p.rule->>'layer'='organizacion' OR
+        (w.brand_id=$2 AND p.rule->>'layer'='marca'))))
+    GROUP BY 1,2`,
+    [s.organizationId, s.brandId],
+  );
+  return rows.rows;
 }
 
 export type ReviewLayer = {

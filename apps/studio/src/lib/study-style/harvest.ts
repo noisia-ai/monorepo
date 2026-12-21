@@ -10,11 +10,17 @@ import {
   type Correction,
   type ReviewLayer,
 } from "@noisia/db/study-book/style-harvest";
-import { layerRows, styleTransaction, type Store, type StyleScope } from "@noisia/db/study-book/style-layers";
+import {
+  layerRows,
+  lockLayer,
+  styleTransaction,
+  type Store,
+  type StyleScope,
+} from "@noisia/db/study-book/style-layers";
 import { compositionTools, type Scope } from "../study-spec/tools";
 import { layerOrder, ruleSchema, type Rule } from "../study-spec/theme";
 import { checkedRule } from "./rules";
-import { layerName, saveLayer, snapshot } from "./layers";
+import { layerName, levels, saveLayer, snapshot } from "./layers";
 
 type Client = Parameters<typeof layerRows>[0];
 const normalize = (value: string) =>
@@ -128,10 +134,10 @@ export function proposalTools(db: Client, s: Scope, origins = new Map<string, st
     },
   };
 }
-export async function harvest(pool: Store, s: Scope, document: { edition: { language: string } }) {
+export async function harvest(pool: Store, s: Scope, document: { edition: { language: string } }, revisionId?: string) {
   if (!s.studyId || !s.workspaceId) return;
   return styleTransaction(pool, s, async (db) => {
-    const groups = groupCorrections(await publishedCorrections(db, s, document), document.edition.language);
+    const groups = groupCorrections(await publishedCorrections(db, s, document, revisionId), document.edition.language);
     if (!groups.length) return;
     const tools = proposalTools(db, s, new Map(groups.map((g) => [g.rule.id, g.origins])));
     return tools["reglas.proponer"]({ reglas: groups.map((g) => g.rule) });
@@ -169,22 +175,35 @@ export async function reviewProposal(pool: Store, s: StyleScope, { id, approve }
       if (layer !== "noisia") Object.assign(target, { organizationId: row.organization_id, brandId: row.brand_id });
       if (layer === "estudio") Object.assign(target, { studyId: row.study_id, workspaceId: row.workspace_id });
       const rule = checkedRule.parse({ ...original, ...approve, status: "aprobada" });
+      if (!rule.example) delete rule.example;
+      await lockLayer(db, target, levels[layer]);
       const rows = (await layerRows(db, target)).map(snapshot);
       const local = rows.find((r) => r.layer === layer);
-      if (
-        rows.some(
-          (r) =>
-            layerOrder.indexOf(r.layer) <= layerOrder.indexOf(layer) && r.rules.some((other) => other.id === rule.id),
+      const existing = rows
+        .filter((r) => layerOrder.indexOf(r.layer) <= layerOrder.indexOf(layer))
+        .flatMap((r) => r.rules)
+        .find((other) => other.id === rule.id);
+      if (existing) {
+        // Only harvested corrections carry trusted origins. A matching id from
+        // a manual suggestion must never overwrite a rule or count as evidence.
+        if (
+          !row.count ||
+          existing.status !== "aprobada" ||
+          existing.layer !== layer ||
+          normalize(existing.text) !== normalize(rule.text) ||
+          !isDeepStrictEqual(existing.check, rule.check)
         )
-      )
-        throw Error("duplicate_rule");
+          throw Error("duplicate_rule");
+        await decideProposal(db, s, id, "aprobada", layer);
+        return { alreadyApproved: true };
+      }
       const modified =
         layer !== original.layer ||
         rule.text !== original.text ||
-        rule.example !== (original.example ?? "") ||
+        (rule.example ?? "") !== (original.example ?? "") ||
         !isDeepStrictEqual(rule.check, original.check);
       await saveLayer(db, target, layer, local?.revision ?? 0, { rules: [...(local?.rules ?? []), rule] }, rule.text);
-      await decideProposal(db, s, id, modified ? "editada" : "aprobada");
+      await decideProposal(db, s, id, modified ? "editada" : "aprobada", layer);
     },
     false,
     true,
