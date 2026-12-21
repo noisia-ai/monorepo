@@ -325,7 +325,7 @@ for (const failure of [
       assert.equal(t.sends(), 0);
       return;
     }
-    assert.equal(result?.status, "done");
+    assert.equal(result?.status, failure === "unidad_incompleta" ? "paused" : "done");
     assert.ok(result?.pending.some((p) => p.includes(failure)));
     assert.equal(result?.actual, 30000);
     assert.equal(t.journal().active, undefined);
@@ -672,4 +672,243 @@ test("P5: losing the send acknowledgement cannot bypass the previous turn check"
   await assert.rejects(managedTurn(t.args),/delivery_unknown/);
   await assert.rejects(managedTurn({...t.args,key:"next"}),/previous_turn_pending/);
   assert.equal(t.sends(),1);
+});
+
+for (const scenario of [
+  "absent",
+  "legacy",
+  "delivered",
+  "unrelated",
+  "running",
+  "second failure",
+  "not end_turn",
+  "cost changed",
+  "text changed",
+]) {
+  test("P5.2: lost send acknowledgement · " + scenario, async () => {
+    const { managedTransport } = await import("../agent-tools/managed-transport");
+    const events: RemoteEvent[] = [first, idle];
+    const t = transport(events);
+    await managedTurn(t.args);
+    const keys: string[] = [];
+    const delivered = scenario === "delivered";
+    const absent = scenario === "absent" || scenario === "legacy";
+    const sessions = {
+      retrieve: async () => ({ status: scenario === "running" ? "running" : "idle" }),
+      events: {
+        async *list() {
+          yield {
+            type: "session.status_idle",
+            stop_reason: { type: scenario === "not end_turn" ? "requires_action" : "end_turn" },
+          };
+          yield {
+            type: "user.message",
+            id: delivered ? "received" : scenario === "unrelated" ? "foreign" : "start",
+            content: [{ type: "text", text: delivered ? "chapter" : "plan" }],
+          };
+        },
+        async send(_id: string, _body: unknown, options?: { headers?: Record<string, string> }) {
+          keys.push(options?.headers?.["Idempotency-Key"] ?? "");
+          if (keys.length === 1 || scenario === "second failure") throw Error("network");
+          return { data: [{ type: "user.message", id: "received" }] };
+        },
+      },
+    };
+    const api = managedTransport(
+      { beta: { sessions } } as unknown as Parameters<typeof managedTransport>[0],
+      {} as Parameters<typeof managedTransport>[1],
+    );
+    Object.assign(t.args.api, {
+      send: api.send,
+      delivery: api.delivery,
+      ended: api.ended,
+      cost: async () =>
+        delivered || scenario === "cost changed" || (keys.length === 2 && absent) ? "5" : "3",
+    });
+    events.push({ kind: "person", id: "received" }, { ...idle, id: "second" });
+    const unit = { ...t.args, key: "two", text: "chapter", personMessage: "chapter" };
+    await assert.rejects(managedTurn(unit), /delivery_unknown/);
+    assert.equal(stages.readUsage(t.journal(), "two").actual, null);
+    if (scenario === "legacy") {
+      const { revision, data } = await unit.storage.read();
+      delete (data as { lastMessage?: string }).lastMessage;
+      await unit.storage.save(revision, data, "single");
+    }
+    if (scenario === "text changed") unit.text = "changed review";
+    if (delivered || absent) {
+      assert.equal((await managedTurn(unit)).estado, delivered ? "entregado" : "siguiente");
+      assert.equal((await managedTurn(unit)).estado, delivered ? "entregado" : "siguiente");
+      assert.equal(stages.readUsage(t.journal(), "two").actual, 20000);
+    } else {
+      // A failed resend is ambiguous until we have checked the history again.
+      const failed = /delivery_failed/;
+      const wait = /previous_turn_pending/;
+      await assert.rejects(managedTurn(unit), scenario === "text changed" ? failed : wait);
+      await assert.rejects(managedTurn(unit), ["second failure","text changed"].includes(scenario) ? failed : wait);
+    }
+    assert.deepEqual(keys, Array(absent || scenario === "second failure" ? 2 : 1).fill(digest("two")));
+    assert.deepEqual(t.raises, [13]);
+  });
+}
+
+test("P5.2: only confirmed non-delivery accepts a restart, never an ordinary continue", async () => {
+  const requests: stages.Start[] = [];
+  const send = async (start: stages.Start) => {
+    requests.push(start);
+  };
+  const paused = { ...unit("plan"), status: "paused", pending: ["entrega_fallida"] } as Unit;
+  await stages.dispatchUnit({ op: "unit", request: "continue" }, paused, send);
+  await stages.dispatchUnit({ op: "unit", request: "restart" }, { ...paused, pending: ["falta_plan"] }, send);
+  await stages.dispatchUnit({ op: "unit", request: "restart" }, paused, send);
+  assert.deepEqual(requests, [{ request: "restart", expected: "one" }]);
+});
+
+async function lostChapter() {
+  const { managedTransport } = await import("../agent-tools/managed-transport");
+  const t = transport([first, idle]);
+  await managedTurn(t.args);
+  const remote = {
+    state: "idle",
+    received: false,
+    sends: 0,
+    scans: 0,
+    failCost: false,
+    beforeCost: () => {},
+  };
+  const sessions = {
+    retrieve: async () => ({ status: remote.state === "running" ? "running" : "idle" }),
+    events: {
+      async *list() {
+        remote.scans++;
+        if (remote.state === "unavailable") throw Error("timeout");
+        yield {
+          type: "session.status_idle",
+          stop_reason: { type: remote.state === "action" ? "requires_action" : "end_turn" },
+        };
+        if (remote.received)
+          yield { type: "user.message", id: "chapter", content: [{ type: "text", text: "chapter" }] };
+        yield { type: "user.message", id: "start", content: [{ type: "text", text: "plan" }] };
+      },
+      async send() {
+        remote.sends++;
+        throw Error("timeout");
+      },
+    },
+  };
+  const api = managedTransport(
+    { beta: { sessions } } as unknown as Parameters<typeof managedTransport>[0],
+    {} as Parameters<typeof managedTransport>[1],
+  );
+  Object.assign(t.args.api, {
+    send: api.send,
+    delivery: api.delivery,
+    cost: async () => {
+      remote.beforeCost();
+      return remote.failCost ? null : "3";
+    },
+  });
+  const args = { ...t.args, key: "chapter", text: "chapter" };
+  await assert.rejects(managedTurn(args), /delivery_unknown/);
+  const stage = (doc: unknown = fixture()) =>
+    stages.runStage(
+      { ...unit("apertura"), key: args.key },
+      [],
+      stageIO(async () => ({ paused: (await managedTurn(args)).estado === "pausa" }), doc),
+    );
+  return { remote, stage, t };
+}
+
+for (const reason of ["running", "action", "unavailable", "meter"]) {
+  test("813.1 wait in the same session after " + reason, async () => {
+    const { remote, stage, t } = await lostChapter();
+    remote.state = reason;
+    remote.failCost = reason === "meter";
+    const waiting = await stage();
+    assert.equal(waiting?.status, "paused");
+    assert.deepEqual(waiting.pending, ["turno_pendiente"]);
+    const sent: stages.Start[] = [];
+    const paused = { ...unit("apertura"), key: "chapter", status: waiting.status, pending: waiting.pending };
+    for (const request of ["restart", "continue"] as const)
+      await stages.dispatchUnit({ op: "unit", request }, paused, async (start) => {
+        sent.push(start);
+      });
+    assert.deepEqual(sent, [{ request: "continue", expected: "chapter" }]);
+    assert.equal(stages.readUsage(t.journal(), "chapter").actual, null);
+    remote.state = "idle";
+    remote.received = true;
+    remote.failCost = false;
+    assert.equal((await stage())?.status, "done");
+    assert.equal(remote.sends, 1);
+    assert.deepEqual(t.raises, [13]);
+  });
+}
+
+test("813.2 Continue checks the unfinished previous turn before allowing the next instruction", async () => {
+  const events: RemoteEvent[] = [first];
+  const t = transport(events);
+  await assert.rejects(managedTurn(t.args), /agent_disconnected/);
+  let checked = 0;
+  t.args.api.ended = async () => ++checked === 2;
+  const next = { ...t.args, key: "next", text: "chapter" };
+  const io = stageIO(async () => ({ paused: (await managedTurn(next)).estado === "pausa" }));
+  const u = { ...unit("apertura"), key: next.key };
+  const waiting = await stages.runStage(u, [], io);
+  assert.equal(waiting?.status, "paused");
+  assert.equal(t.sends(), 1);
+  events.push(idle);
+  let finished = false;
+  await stages.dispatchUnit(
+    { op: "unit", request: "continue" },
+    { ...u, status: waiting.status, pending: waiting.pending },
+    async (start) => {
+      assert.deepEqual(start, { request: "continue", expected: next.key });
+      finished = (await stages.runStage(u, [], io))?.status === "done";
+    },
+  );
+  assert.equal(checked, 2);
+  assert.equal(finished, true);
+  assert.equal(t.sends(), 2);
+});
+
+test("813.3 delivered without the expected document stays paused and never replays tools", async () => {
+  const { remote, stage, t } = await lostChapter();
+  remote.received = true;
+  const doc = fixture();
+  doc.page.slides = [];
+  const missing = await stage(doc);
+  assert.equal(missing?.status, "paused");
+  assert.ok(missing.pending.includes("unidad_incompleta"));
+  assert.equal(remote.sends, 1);
+  assert.equal(t.calls(), 0);
+  assert.equal(stages.readUsage(t.journal(), "chapter").actual, 0);
+});
+
+for (const change of ["running", "arrived"]) {
+  test("813.4 recheck delivery immediately before resend when the session changed to " + change, async () => {
+    const { remote, stage } = await lostChapter();
+    remote.beforeCost = () => {
+      if (change === "running") remote.state = "running";
+      else remote.received = true;
+    };
+    const result = await stage();
+    assert.equal(remote.sends, 1);
+    assert.equal(result?.status, change === "running" ? "paused" : "done");
+    if (change === "arrived") assert.ok(remote.scans >= 2);
+  });
+}
+
+test("813.1 a failed resend only permits restart after fresh proof of idle non-delivery", async () => {
+  const { remote, stage } = await lostChapter();
+  const attempt = await stage();
+  assert.equal(remote.sends, 2);
+  assert.deepEqual(attempt?.pending, ["turno_pendiente"]);
+  for (const state of ["running", "unavailable", "action"]) {
+    remote.state = state;
+    assert.deepEqual((await stage())?.pending, ["turno_pendiente"]);
+  }
+  remote.state = "idle";
+  const failed = await stage();
+  assert.equal(failed?.status, "paused");
+  assert.deepEqual(failed.pending, ["entrega_fallida"]);
+  assert.equal(remote.sends, 2);
 });

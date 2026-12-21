@@ -1,3 +1,4 @@
+import { digest } from "./data-refs";
 import { transaction, latest, type Scope } from "./composition-revisions";
 import type { Database } from "./data-scope";
 import type { PoolClient } from "pg";
@@ -49,6 +50,9 @@ async function history(db: PoolClient, s: Scope) {
       [s.study, s.workspace],
     )
   ).rows;
+}
+function waitingForTurn(pending?: string[]) {
+  return pending?.includes("entrega_incierta") || pending?.includes("turno_pendiente");
 }
 type Next = { name: string; eta: number; instruction: string };
 export function ledger(database: Database, s: Scope) {
@@ -119,7 +123,7 @@ export function ledger(database: Database, s: Scope) {
         ]);
       }),
     async claim(opts: {
-      request: "start" | "wake" | "continue" | "approve" | "next";
+      request: "start" | "wake" | "continue" | "restart" | "approve" | "next";
       expected?: string;
       expectedHead?: string;
       thread: string;
@@ -134,9 +138,15 @@ export function ledger(database: Database, s: Scope) {
           last = rows.at(-1);
         if (last?.instruction === "review-publication") return;
         if (last && last.language !== opts.language) throw Error("study_changed");
-        const thread = last?.thread ?? opts.thread;
+        const restart = opts.request === "restart";
+        const stranded = last?.status === "paused" && last.pending?.includes("entrega_fallida");
+        if (restart !== !!stranded) return;
+        // A restart has its own journal and provider session. Keep all old
+        // receipts and uncertain holds in the study's allocation.
+        const thread =
+          restart && last ? digest([opts.thread, "restart", last.key]) : (last?.thread ?? opts.thread);
         const handoff = async () => {
-          if (!last || last.actor_id === s.actor) return;
+          if (!last || restart || last.actor_id === s.actor) return;
           // Only transfer the composition session bound to the locked study, never a chat selected by the caller.
           await db.query(
             `UPDATE study_agent_sessions SET actor_id=$1, revision=revision+1,updated_at=now()
@@ -158,6 +168,21 @@ export function ledger(database: Database, s: Scope) {
           return refreshed.rows[0];
         }
         const head = await latest(db, s);
+        if (last?.status === "paused" && (restart || waitingForTurn(last.pending))) {
+          if (!opts.limits || opts.expectedHead !== head?.id) return;
+          if (!restart) {
+            if (opts.request !== "continue" || Number(last.reserved) <= 0) return;
+            await handoff();
+            // Continue a lost acknowledgement under its original lease budget
+            // and key. Only the new lease holder can reconcile or resend it.
+            return (await db.query<Unit>(
+              `UPDATE study_agent_units SET status='running',actor_id=$3,lease=gen_random_uuid(),
+                heartbeat_at=clock_timestamp(),finished_at=NULL,actual=NULL,pause_key=NULL,pending='{}',degraded=false
+                WHERE key=$1 AND lease=$2 AND status='paused' RETURNING *`,
+              [last.key,last.lease,s.actor],
+            )).rows[0];
+          }
+        }
         if (last?.status === "approval") {
           if (opts.request !== "approve" || !head) return;
           // Recheck the action stamp inside the transaction, even for a new assistant revision.
@@ -168,11 +193,12 @@ export function ledger(database: Database, s: Scope) {
           ]);
           last.status = "done";
         } else if (last && (last.status === "paused" || last.status === "failed")) {
-          if (opts.request !== "continue") return;
-          await db.query("UPDATE study_agent_units SET status='failed' WHERE key=$1", [last.key]);
+          if (opts.request !== "continue" && !restart) return;
         } else if (last && !["next", "wake"].includes(opts.request)) return;
         const next = opts.next(rows, head?.document);
-        if (!next) return;
+        if (!next || (restart && next.name !== last?.name)) return;
+        if (last && (last.status === "paused" || last.status === "failed"))
+          await db.query("UPDATE study_agent_units SET status='failed' WHERE key=$1", [last.key]);
         await handoff();
         const attempt = 1 + rows.filter((u) => u.name === next.name).length;
         const key = `estudio:${s.study}:unidad:${next.name}:${attempt}`;
@@ -208,10 +234,10 @@ export function ledger(database: Database, s: Scope) {
               allowance,
               thread,
               next.instruction,
-              last?.status === "paused" && !reviewPause ? last.pause_key : null,
+              last?.status === "paused" && !restart && !reviewPause ? last.pause_key : null,
               opts.language,
-              last?.profile_version ?? opts.version ?? null,
-              last?.sandbox_mode ?? opts.mode ?? null,
+              (restart ? opts.version : last?.profile_version ?? opts.version) ?? null,
+              (restart ? opts.mode : last?.sandbox_mode ?? opts.mode) ?? null,
               opts.limits ? [] : ["presupuesto_invalido"],
             ],
           )
@@ -252,7 +278,7 @@ export function ledger(database: Database, s: Scope) {
             u.lease,
             status,
             actual,
-            head?.revision ?? 0,
+            status === "paused" && waitingForTurn(pending) ? u.revision : head?.revision ?? 0,
             pause ?? null,
             s.study,
             s.actor,
