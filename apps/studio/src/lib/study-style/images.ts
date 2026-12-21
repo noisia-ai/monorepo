@@ -50,9 +50,21 @@ export function traits(s: Scene): Traits {
 }
 const forbidden =
   /\b(?:children|child|teen(?:ager)?s?|kids?|infants?|bab(?:y|ies)|minors?|niñ[oa]s?|menor(?:es)?|celebrity|celebrities|public figure|costumes?|mascots?|characters?|logo[s]?|brand(?:ed)?|legible|readable|watermarks?|text|lettering|disfraz|marcas?|texto|looking (?:at|into) the camera|hand on (?:the |his |her )?forehead|head in (?:the |his |her )?hands|(?:[0-9]|1[0-7])[ -]year[ -]old)\b/iu;
+/** A rejected scene plan, with the scene or the axis to change so the agent can fix it in one try. */
+export class SceneIssue extends Error {
+  constructor(
+    code: "unsafe_brief" | "repeated_scene",
+    readonly scene?: string,
+    readonly axis?: string,
+  ) {
+    super(code);
+  }
+}
 export function checkScenes(plan: Pick<Plan, "scenes">, previous: Traits[] = [], related: Traits[] = []) {
   if (new Set(plan.scenes.map((s) => s.key)).size !== plan.scenes.length) throw Error("duplicate_scene");
   for (const s of plan.scenes) {
+    // finding reaches the image prompt too: a theme in the agent's words, never a quote or an account.
+    if (/["“”«»]|@\w/.test(s.finding)) throw new SceneIssue("unsafe_brief", s.key, "finding");
     const description = [s.brief, s.place, s.camera, s.light, s.emotion]
       .join(" ")
       .replaceAll(STYLE.end, "")
@@ -60,19 +72,18 @@ export function checkScenes(plan: Pick<Plan, "scenes">, previous: Traits[] = [],
         /\b(?:no|without) (?:prints, letters or |readable |visible )?(?:logos?|labels?|text|children|brands?)\b/gi,
         "",
       );
-    if (forbidden.test(description)) throw Error("unsafe_brief");
+    if (forbidden.test(description)) throw new SceneIssue("unsafe_brief", s.key);
   }
   const current = plan.scenes.map(traits);
   const distinct = (rows: Traits[], k: keyof Traits) =>
     new Set(rows.map((s) => String(s[k]).toLowerCase().trim())).size;
   const varied = ["emotion", "light", "camera"] as const;
-  if (
-    current.length > 1 &&
-    (varied.some((k) => distinct(current, k) < current.length) ||
-      distinct(current, "people") < 2 ||
-      distinct(current, "setting") < 2)
-  )
-    throw Error("repeated_scene");
+  if (current.length > 1) {
+    const axis =
+      varied.find((k) => distinct(current, k) < current.length) ??
+      (distinct(current, "people") < 2 ? "people" : distinct(current, "setting") < 2 ? "setting" : undefined);
+    if (axis) throw new SceneIssue("repeated_scene", undefined, axis);
+  }
   // Historical repetition is a prompt for variety. It can never veto a new study.
   const similar = current.some((scene) =>
     related.some((prior) => varied.every((key) => scene[key].trim().toLowerCase() === prior[key].trim().toLowerCase())),

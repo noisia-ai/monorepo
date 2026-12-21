@@ -6,7 +6,9 @@ import { base,code,dataset,dim,filters,label,num,slugger } from "./project";
 import type { Session } from "./scope";
 
 export async function fixed(c:Session,f:F,monthly=false,quotes=false) {
-  const country=c.info.countries.length===1 && c.info.countries[0]===f.pais ? undefined : f.pais;
+  // The study's own market, not the brand's country list, decides whether pais is a real filter.
+  const market=c.info.market?.length ? c.info.market : c.info.countries;
+  const country=market.length===1 && market[0]===f.pais ? undefined : f.pais;
   const cut={...f,pais:country};
   filters(cut,quotes?["periodo","pais"]:["periodo"]);
   const source=await readStudy(c.db,c.s,monthly);

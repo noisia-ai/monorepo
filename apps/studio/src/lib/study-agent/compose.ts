@@ -269,6 +269,20 @@ export function toolFailure(error: unknown): Result {
     return { error: true, data: { estado: "validacion", codigo: code, mensaje: rowLimitMessage } };
   if (error instanceof StudyFilterError)
     return { error: true, data: { estado: "validacion", codigo: code, mensaje: error.message } };
+  if (error instanceof z.ZodError) {
+    // Name the first offending field so the agent can correct its own input. Only the agent's input is echoed.
+    const issue = error.issues[0];
+    const campo = issue?.path.map(String).join(".") || "entrada";
+    return {
+      error: true,
+      data: {
+        estado: "validacion",
+        codigo: "entrada_invalida",
+        campo,
+        mensaje: ("Corrige " + campo + ": " + (issue?.message ?? "valor no válido")).slice(0, 240),
+      },
+    };
+  }
   if (validationCodes.has(code)) return { error: true, data: { estado: "validacion", codigo: code } };
   // The agent only sees a retryable failure. The operator needs the cause in the logs.
   console.error("study_tool_failure", String(code || (error instanceof Error ? error.name : typeof error)).slice(0, 120));
@@ -373,13 +387,20 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
         } catch (error) {
           if (!(error instanceof Error) || !["unsafe_brief", "repeated_scene"].includes(error.message))
             throw error;
+          const { scene, axis } = error as { scene?: string; axis?: string };
           issues.push(
             problem(
               "limite_campo",
               "image_style.scenes",
               error.message === "unsafe_brief"
-                ? "Describe adultos en una escena documental sin marcas, textos ni figuras públicas."
-                : "Varía cámara, emoción y luz en cada escena. Alterna interiores y exteriores y la cantidad de personas.",
+                ? axis === "finding"
+                  ? `En la escena ${scene}, finding cita texto o una cuenta. Escribe el tema del hallazgo con tus palabras, sin comillas ni nombres.`
+                  : `La escena ${scene} pide algo que no se fotografía. Describe adultos en una escena documental sin marcas, textos ni figuras públicas.`
+                : axis === "people"
+                  ? "Todas las escenas tienen la misma cantidad de personas. Usa al menos dos valores distintos de people."
+                  : axis === "setting"
+                    ? "Todas las escenas están en el mismo setting. Alterna al menos dos, por ejemplo inside y outside."
+                    : `Dos escenas repiten ${axis}. Cada escena necesita un valor distinto de emotion, light y camera.`,
             ),
           );
         }

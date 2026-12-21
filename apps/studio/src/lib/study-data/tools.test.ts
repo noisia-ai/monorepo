@@ -48,14 +48,14 @@ const text={name:"Tiempo",definition:"Tiempo de espera",notes:"privado"};
 function fixture() {
   const writes:unknown[][]=[];
   const queries:string[]=[];
-  const source={pairs:[] as unknown[],countries:["MX"],country:"MX" as string|null,hasQuotes:true,months:[{key:"2026-01",mentions:48}],mentions:48,trigger:28,industry:"Servicios",root:"original"};
+  const source={pairs:[] as unknown[],countries:["MX"],market:undefined as string[]|undefined,country:"MX" as string|null,hasQuotes:true,months:[{key:"2026-01",mentions:48}],mentions:48,trigger:28,industry:"Servicios",root:"original"};
   const client={release(){},async query(sql:string,p:unknown[]=[]) {
     queries.push(sql);
     const rows=(...values:unknown[])=>({rowCount:values.length,rows:values});
     if (sql.includes("workspace.status workspace_status")) return rows({workspace_status:"active",brand_status:"active",
       actor_status:p[1]==="blocked"?"suspended":"active",user_type:actor.userType,primary_role:actor.primaryRole});
     if (sql.includes("JOIN users u ON u.id")) return p[0]==="workspace" && p[1]==="brand" && p[2]==="org"?rows({}):rows();
-    if (sql.includes("st.cut->>")) return p[3]==="study"?rows({name:"Marca sintética",today:"2026-03-31",countries:source.countries,map:"map",
+    if (sql.includes("st.cut->>")) return p[3]==="study"?rows({name:"Marca sintética",today:"2026-03-31",countries:source.countries,market:source.market,map:"map",
       start:"2026-01-01",end:"2026-03-31",timezone:"UTC"}):rows();
     if (sql.includes("s.projection,s.interests")) return rows({interests:[]});
     if (sql.includes("bool_and")) return rows({ok:true});
@@ -342,6 +342,18 @@ test("fixed study tools accept only the single market alongside the exact study 
     await assert.rejects(run(name,{...input,pais:"MX"},ctx),{code:"filtro_no_disponible"});
   }
 });
+test("the study's own market, not the brand's country list, decides whether pais is a filter",async()=>{
+  const name="estudio.motivos";
+  const input={...cases[name],periodo:{from:"2026-01-01",to:"2026-03-31"}};
+  const {ctx,source}=fixture();
+  source.countries=["MX","US"];
+  source.market=["MX"];
+  const plain=await run(name,input,ctx);
+  assert.deepEqual((await run(name,{...input,pais:"MX"},ctx)).rows,plain.rows);
+  source.countries=["MX"];
+  source.market=["MX","US"];
+  await assert.rejects(run(name,{...input,pais:"MX"},ctx),{code:"filtro_no_disponible"});
+});
 test("quotes without a country survive the study market and flag only filter-induced emptiness",async()=>{
   const {ctx,source}=fixture();
   const input={...cases["citas.candidatas"],pais:"MX"};
@@ -359,6 +371,16 @@ test("quotes without a country survive the study market and flag only filter-ind
   }
   source.hasQuotes=false;
   assert.ok(!("vacio_por_filtro" in await run("citas.candidatas",input,ctx)));
+});
+test("an invalid input names the field the agent must correct",async()=>{
+  const {toolFailure}=await import("../study-agent/compose");
+  const {z}=await import("zod");
+  const parsed=z.object({motivo:z.string(),periodo:z.object({from:z.string()})}).safeParse({motivo:"m01",periodo:{from:1}});
+  assert.ok(!parsed.success);
+  const data=toolFailure(parsed.error).data as {codigo:string;campo:string;mensaje:string};
+  assert.equal(data.codigo,"entrada_invalida");
+  assert.equal(data.campo,"periodo.from");
+  assert.match(data.mensaje,/periodo\.from/);
 });
 test("filter errors name the field and remedy on the agent wire without echoing user or database text",async()=>{
   const {toolFailure}=await import("../study-agent/compose");
