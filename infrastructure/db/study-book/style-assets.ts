@@ -179,16 +179,25 @@ export async function recentScenes(db: PoolClient, s: StyleScope, industry: stri
   ).rows;
 }
 export async function plannedScenes(db: PoolClient, s: StyleScope) {
-  if (!(await db.query("SELECT to_regclass('study_spec_revisions') present")).rows[0].present) return [];
-  return (
-    (
-      await db.query(
-        `SELECT document#>'{plan,image_style,scenes}' scenes FROM study_spec_revisions
-    WHERE study_id=$1 ORDER BY revision DESC LIMIT 1`,
-        [s.studyId],
-      )
-    ).rows[0]?.scenes ?? []
+  const { rows } = await db.query<{
+    title: string;
+    dek: string;
+    industry: string | null;
+    markets: unknown;
+    scenes: unknown;
+  }>(
+    `SELECT st.name AS title,
+      coalesce(nullif(trim(st.subject->>'name'),''),nullif(trim(st.subject->>'category'),''),st.name) AS dek,
+      b.industry, r.document#>'{edition,markets}' AS markets, r.document#>'{plan,image_style,scenes}' AS scenes
+    FROM study_spec_revisions r
+    JOIN signal_studies st ON st.id=r.study_id AND st.workspace_id=r.workspace_id
+    JOIN signal_workspaces w ON w.id=st.workspace_id
+    JOIN brands b ON b.id=w.brand_id AND b.organization_id=w.organization_id
+    WHERE st.id=$1 AND w.brand_id=$2 AND w.organization_id=$3 AND ($4::uuid IS NULL OR w.id=$4)
+    ORDER BY r.revision DESC LIMIT 1`,
+    [s.studyId, s.brandId, s.organizationId, s.workspaceId],
   );
+  return rows[0];
 }
 
 export async function pendingChanges(db: PoolClient, s: StyleScope) {

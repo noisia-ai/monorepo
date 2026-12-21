@@ -2,6 +2,7 @@ import { z } from "zod";
 import { sceneTypeSchema, storiesSchema as buildStories, storyKindSchema } from "../study-stories/schema";
 import { countrySchema, periodSchema } from "./base";
 import { chartSpecSchema } from "./chart";
+import { imageStyle } from "./image-plan";
 import { localeSchema } from "./format";
 import { pageSchema, slideIdSchema, textSchema, validateText } from "./page";
 import { assertionSchema, pointerSchema, quoteIdSchema, refValueSchema } from "./ref";
@@ -23,7 +24,7 @@ export const planSchema = z.object({
   questions: z.array(z.object({ id: z.string().regex(/^q\d+$/), text: phrase }).strict()),
   chapters: z.array(z.object({ id: chapter, question: phrase, claim: text, proof: z.array(dataNeedSchema), sources: z.array(sourceKindSchema) }).strict()),
   empty: z.array(z.object({ question: phrase, reason: phrase }).strict()),
-  image_style: z.object({ scenes: z.array(phrase), count: z.number().int().nonnegative() }).strict(),
+  image_style: imageStyle,
   literals: z.array(phrase.regex(/\p{L}/u)), logos: z.array(z.object({ brand: phrase, source: z.enum(["aprobado", "texto"]) }).strict()),
 }).strict();
 export type Plan = z.infer<typeof planSchema>;
@@ -49,7 +50,10 @@ export const studyDocumentSchema = z.object({
   version: z.literal("study-agent-v1"),
   edition: z.object({ language: localeSchema, markets: z.array(countrySchema), period: periodSchema,
     verbs: z.object({ up: phrase, down: phrase }).strict() }).strict(),
-  plan: planSchema, findings: findingsSchema, page: z.lazy(() => pageSchema),
+  // Keep archived revisions readable. Only planSchema can accept a new proposal.
+  plan: planSchema.extend({ image_style: z.union([imageStyle,
+    z.object({ scenes: z.array(phrase), count: z.number().int().nonnegative() }).strict(),
+  ]) }), findings: findingsSchema, page: z.lazy(() => pageSchema),
   story_list: storyListSchema.optional(), stories: storiesSchema.optional(),
   stale: z.array(z.object({ slide: z.lazy(() => slideIdSchema), scenes: z.array(phrase) }).strict()).optional(),
 }).strict().superRefine(({ plan, findings, page, stories }, ctx) => {

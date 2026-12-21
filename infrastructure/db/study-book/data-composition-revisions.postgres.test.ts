@@ -7,6 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
+import { plannedScenes } from "./style-assets";
 import { revisionStore } from "./composition-revisions";
 import { ledger } from "./composition-units";
 
@@ -38,13 +39,17 @@ test(
       await client.query(
         `INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,
       name,methodology,subject,cut,status,step,cap_micro_usd,output,completed_at)
-      SELECT $1,w,mp,cfg,1,'Synthetic study','{}','{}','{}','completed','published',1,'{}',now() FROM cuts WHERE slot=1`,
+      SELECT $1,w,mp,cfg,1,'Synthetic study','{}','{"name":"Synthetic subject"}','{}','completed','published',1,'{}',now() FROM cuts WHERE slot=1`,
         [s.study],
       );
       const store = revisionStore(pool, s);
       const request = {
         base: 0,
-        document: { version: "study-agent-v1" },
+        document: {
+          version: "study-agent-v1",
+          edition: { markets: ["AR", "CL"] },
+          plan: { image_style: { scenes: [{ key: "cover" }] } },
+        },
         reason: "plan",
         origin: "turno" as const,
         key: "unit:" + "1".repeat(64),
@@ -52,6 +57,19 @@ test(
       };
       const [a, b] = await Promise.all([store.save(request), store.save(request)]);
       assert.equal(a.id, b.id);
+      const photoScope = {
+        actorId: s.actor, studyId: s.study, workspaceId: s.workspace, brandId: s.brand, organizationId: s.organization,
+      };
+      const brand = await client.query("SELECT industry FROM brands WHERE id=$1", [s.brand]);
+      assert.deepEqual(await plannedScenes(client, photoScope), {
+        title: "Synthetic study",
+        dek: "Synthetic subject",
+        industry: brand.rows[0].industry,
+        markets: request.document.edition.markets,
+        scenes: request.document.plan.image_style.scenes,
+      });
+      for (const key of ["studyId", "workspaceId", "brandId", "organizationId"])
+        assert.equal(await plannedScenes(client, { ...photoScope, [key]: randomUUID() }), undefined);
       await assert.rejects(store.save({ ...request, input: { op: "different" } }), /turno_distinto/);
       const writes = await Promise.allSettled(
         ["one", "two"].map((key) => store.save({ ...request, base: 1, key })),
