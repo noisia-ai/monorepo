@@ -11,7 +11,7 @@ import { createMassLabelingProductDatabaseFixtureV1 } from "./signal-mass-labeli
 import { users } from "../schema";
 import { provisionMassLabelingProductEditorialPolicyV2 } from "../signal-mass-labeling-editorial-policy";
 import { loadSignalWorkspaceCapabilitiesStoreV1 } from "../signal-workspace-capabilities";
-import { loadSignalWorkspaceEnginePreflightV1, beginSignalWorkspaceEngineV1 } from "../signal-workspace-engine";
+import { loadSignalWorkspaceEnginePreflightV1, beginSignalWorkspaceEngineV1, loadSignalWorkspaceEngineStatusV1 } from "../signal-workspace-engine";
 import { requestSignalWorkspaceCorpusPreparationStoreV1 } from "../signal-workspace-corpus-preparation-management";
 import { quoteSignalWorkspaceEmbeddingsStoreV1, requestSignalWorkspaceEmbeddingsStoreV1 } from "../signal-workspace-embeddings-management";
 import { getMassLabelingStudyPolicyV1, updateMassLabelingStudyPolicyV1 } from "../signal-mass-labeling-study-policy";
@@ -323,6 +323,19 @@ for (const variant of variants) test(`the native product engine worker admits a 
     if(variant!=="receipt_recovery") result=await signalWorkspaceEngineJobV1(job,runOptions);
     else {
       await assert.rejects(signalWorkspaceEngineJobV1(job,runOptions),/workspace_engine_worker_failed/u);
+      // The run stops under the code the recovery below is bound to, and its summary says which failure it was:
+      // the map's answer did not meet its contract. A code and counts, and nothing of the answer.
+      const stopped=(await database.query("SELECT error_code,result_summary->'failure_cause' cause,result_summary->>'phase' phase FROM signal_topic_catalog_executions WHERE id=$1",[started.execution_id])).rows[0];
+      assert.equal(stopped.error_code,"workspace_engine_worker_failed");assert.equal(stopped.phase,"failed");
+      assert.equal(stopped.cause.contract_version,"workspace-engine-failure-cause-v1");assert.equal(stopped.cause.code,"mass_consolidation_contract_invalid");
+      assert.deepEqual(Object.keys(stopped.cause).sort(),["code","contract_version","counts"]);
+      assert.equal(stopped.cause.counts.source_groups,4);assert.equal(stopped.cause.counts.topics,4);assert.equal(stopped.cause.counts.excluded_groups,2);
+      assert.ok(Object.values(stopped.cause.counts).every(count=>Number.isSafeInteger(count)));
+      // Who may ask for processing is told which failure it was. The client's reader is not.
+      const teamRun=(await loadSignalWorkspaceEngineStatusV1(access)).latest_run!;
+      assert.equal(teamRun.error_code,"workspace_engine_worker_failed");assert.equal(teamRun.failure_cause_code,"mass_consolidation_contract_invalid");
+      const clientRun=await loadSignalWorkspaceEngineStatusV1({...access,actor_user_id:clientActor}).then(status=>status.latest_run,()=>null);
+      assert.ok(!clientRun||!("failure_cause_code" in clientRun),"a client's reader never carries the cause");
       const before=(await database.query("SELECT to_jsonb(c) body FROM engine_cost_events c WHERE catalog_execution_id=$1 ORDER BY id",[started.execution_id])).rows;
       const fit=(await database.query("SELECT input_digest,result_summary->'fit_checkpoint' fit FROM signal_topic_catalog_executions WHERE id=$1",[started.execution_id])).rows[0];
       const {resumeWorkspacePaidGlobalConsolidationV2}=await import("../../../apps/studio/src/lib/data-os/workspace-paid-global-replay");

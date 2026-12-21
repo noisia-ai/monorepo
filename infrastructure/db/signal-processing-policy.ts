@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from "pg";
 import { loadSignalWorkspaceCapabilitiesStoreV1 } from "./signal-workspace-capabilities";
 
 export const SIGNAL_PROCESSING_ACTIONS_V1 = ["brand_context_proposal", "topic_prototype_embeddings", "corpus_preparation",
-  "corpus_embeddings", "topic_fit", "topic_interpretation", "topic_fit_incremental", "topic_interpretation_incremental", "topic_consolidation", "topic_consolidation_numeric", "interest_decision", "mention_facets", "concept_membership", "concept_membership_jev", "concept_membership_claude", "mass_labeling_jev", "monitoring_insights"] as const;
+  "corpus_embeddings", "topic_fit", "topic_interpretation", "topic_fit_incremental", "topic_interpretation_incremental", "topic_consolidation", "topic_consolidation_numeric", "interest_decision", "mention_facets", "concept_membership", "concept_membership_jev", "concept_membership_claude", "mass_labeling_jev", "listening_jev", "monitoring_insights"] as const;
 export type SignalProcessingActionV1 = typeof SIGNAL_PROCESSING_ACTIONS_V1[number];
 export type SignalProcessingExposureV1 = { confirmed_micro_usd: string; reserved_micro_usd: string;
   ambiguous_micro_usd: string; total_micro_usd: string };
@@ -112,7 +112,8 @@ export async function admitSignalProcessingWithClientV1(client: Pick<PoolClient,
     const result = (await client.query<{ result: SignalProcessingAdmitResultV1 }>(
       "SELECT admit_signal_processing_v1($1::uuid,$2::uuid,$3,$4::uuid,$5,$6,$7::bigint,$8::boolean) result",
       [args.workspace_id, args.actor_user_id, args.action, args.target_id, args.idempotency_key, args.request_digest,
-        args.execution_cap_micro_usd, args.automatic ?? false])).rows[0]?.result;
+        // Reserved first-build keys always get the stricter check under the policy lock.
+        args.execution_cap_micro_usd, args.idempotency_key.startsWith("first-build-") || (args.automatic ?? false)])).rows[0]?.result;
     if (!result) throw new SignalProcessingPolicyError("processing_admission_missing");
     return { ...result, receipt: { ...result.receipt, execution_cap_micro_usd: result.receipt.execution_cap_micro_usd === null ? null : String(result.receipt.execution_cap_micro_usd) } };
   } catch (error) {

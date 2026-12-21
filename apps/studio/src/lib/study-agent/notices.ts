@@ -1,0 +1,85 @@
+import type { Finding } from "../study-spec/gates";
+
+// Neither a rule id nor the reviewer's raw diagnostic is public-facing copy.
+const labels: Record<Exclude<Finding["id"], `regla:${string}`> | "regla", [string, string]> = {
+  ref_resuelve: ["Vuelve a vincular la evidencia.", "Relink the evidence."],
+  cifra_tecleada: ["Vincula la cifra a los datos.", "Link the figure to the data."],
+  asercion: ["Comprueba la afirmación contra los datos.", "Check the claim against the data."],
+  formato_mercado: ["Revisa el formato de las cifras.", "Check number formatting."],
+  base_presente: ["Añade la base de la cifra.", "Add the figure’s base."],
+  base_chica: ["Revisa la base reducida.", "Check the small base."],
+  cifra_prohibida: ["Quita la cifra interna.", "Remove the internal figure."],
+  embudo_conteos: ["Quita el desglose interno.", "Remove the internal breakdown."],
+  id_interno: ["Retira los identificadores internos.", "Remove internal identifiers."],
+  autor_en_grafica: ["Quita los autores de la gráfica.", "Remove authors from the chart."],
+  celda_menor_5: ["Agrupa las celdas pequeñas.", "Combine small cells."],
+  herramienta_o_proveedor: ["Quita las referencias a servicios internos.", "Remove internal service references."],
+  exclusion_cliente: ["Retira el contenido restringido.", "Remove restricted content."],
+  tipo_titulo: ["Revisa el tipo de título.", "Check the title type."],
+  eyebrow: ["Quita el rótulo sobre el título.", "Remove the label above the title."],
+  em_dash: ["Divide la frase sin usar raya larga.", "Split the sentence without an em dash."],
+  dos_puntos_titulo: ["Quita los dos puntos del título.", "Remove the colon from the title."],
+  frase_repetida: ["Evita repetir la frase.", "Remove the repeated phrase."],
+  vocabulario_proceso: ["Sustituye los términos de proceso interno.", "Replace internal process terms."],
+  palabra_vetada: ["Sustituye el término restringido.", "Replace the restricted term."],
+  sujeto_pegado: ["Separa el sujeto del texto.", "Separate the subject from the text."],
+  limite_campo: ["Acorta el texto del campo.", "Shorten the field text."],
+  desborde: ["Ajusta el contenido que se desborda.", "Fit the overflowing content."],
+  recorte: ["Evita el recorte del contenido.", "Fix clipped content."],
+  hueco_80: ["Revisa el espacio vacío.", "Check excess whitespace."],
+  desalineado: ["Alinea los elementos.", "Align the elements."],
+  icono_altura: ["Ajusta la altura del ícono.", "Adjust the icon height."],
+  borde_izquierdo_color: ["Quita el borde lateral de color.", "Remove the colored side border."],
+  gradiente_valor: ["Quita el degradado del valor.", "Remove the value gradient."],
+  grafica_llena: ["Simplifica la gráfica.", "Simplify the chart."],
+  encimado: ["Separa los elementos encimados.", "Separate overlapping elements."],
+  logos_todos_o_ninguno: ["Unifica el uso de logotipos.", "Use logos consistently."],
+  contraste: ["Mejora el contraste.", "Improve contrast."],
+  tipo_cuenta: ["Revisa el tipo de conteo.", "Check the count type."],
+  limites_tipo: ["Ajusta los datos al tipo de gráfica.", "Match the data to the chart type."],
+  eje_cero: ["Inicia el eje en cero.", "Start the axis at zero."],
+  leyenda: ["Revisa la leyenda.", "Check the legend."],
+  color_un_uso: ["Mantén un significado por color.", "Use each color consistently."],
+  rojo_desmotiva: ["Reserva el rojo para las barreras.", "Reserve red for barriers."],
+  conteo: ["Ajusta el número de historias.", "Check the story count."],
+  orden: ["Corrige el orden de las escenas.", "Check scene order."],
+  capitulo_completo: ["Completa el capítulo.", "Complete the chapter."],
+  una_cifra_por_pantalla: ["Deja una cifra por escena.", "Use one figure per scene."],
+  nota_con_base: ["Añade la base a la nota.", "Add the base to the note."],
+  cifra_en_pagina: ["Comprueba la cifra en la página.", "Verify the figure on the page."],
+  cita_en_pagina: ["Comprueba la cita en la página.", "Verify the quote on the page."],
+  base_una_vez: ["Indica la base una sola vez.", "Show the base only once."],
+  limites_escena: ["Ajusta la extensión de la escena.", "Adjust scene length."],
+  limites_moviles: ["Ajusta el contenido al teléfono.", "Fit the content to the phone."],
+  sin_cta_en_lienzo: ["Quita la llamada a la acción del lienzo.", "Remove the on-canvas call to action."],
+  encimado_escena: ["Separa los elementos de la escena.", "Separate overlapping scene elements."],
+  from_slide_existe: ["Revisa las historias vinculadas a la lámina.", "Review the stories linked to this slide."],
+  regla: ["Revisa las reglas editoriales y las aprobaciones.", "Check editorial rules and approvals."],
+};
+export function gateNotes(findings: Finding[], slides: { id: string }[], locale: string) {
+  const es = locale === "es-MX";
+  return [
+    ...new Set(
+      findings
+        .filter((f) => f.severidad === "bloquea")
+        .map((f) => {
+          const position = slides.findIndex((s) => s.id === f.lamina) + 1;
+          const label = Object.hasOwn(labels, f.id) ? labels[f.id as keyof typeof labels] : labels.regla;
+          return (position ? (es ? "Lámina " : "Slide ") + position + " · " : "") + label[es ? 0 : 1];
+        }),
+    ),
+  ].slice(0, 50);
+}
+
+export function boundedNotes(notes: string[]) {
+  return [...new Set(notes.map((s) => s.trim().slice(0, 200)).filter(Boolean))].slice(0, 50);
+}
+export function currentPending(
+  last: { revision: number; pending?: string[] } | undefined,
+  head: { revision: number; pending?: string[] } | undefined,
+) {
+  return boundedNotes([
+    ...(head?.pending ?? []),
+    ...(last?.revision === (head?.revision ?? 0) ? (last?.pending ?? []) : []),
+  ]);
+}

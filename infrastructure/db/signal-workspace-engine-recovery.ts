@@ -60,7 +60,8 @@ export const SIGNAL_WORKSPACE_INTERPRETATION_ANCESTRY_CTE_V1=`WITH RECURSIVE rec
 )`;
 /** Future calls cannot skip unaccounted paid originals. The sole repair lane may
  * consume a reviewed invalid original, under the pre-existing repair authority. */
-export async function assertSignalWorkspaceEngineInterpretationReceiptsRecoveredV1(client:Pick<PoolClient,"query">,executionId:string,allowNeedsRepair=false,excludeCallId:string|null=null,terminalRequestDigest:string|null=null, wave:string[]=[]){
+export async function assertSignalWorkspaceEngineInterpretationReceiptsRecoveredV1(client:Pick<PoolClient,"query">,executionId:string,allowNeedsRepair=false,excludeCallId:string|null=null,terminalRequestDigest:string|null=null, wave:string[]=[],
+ /** The call being reserved is the successor of a member of this wave that ended without an answer. */ reservingWaveSuccessor=false){
  // Only scoped original requests can share a dispatch. Unknown outcomes,
  // incomplete responses and repairs remain global barriers.
  if(wave.length>8 || new Set(wave).size!==wave.length)fail("workspace_engine_interpretation_units_invalid");
@@ -77,6 +78,14 @@ export async function assertSignalWorkspaceEngineInterpretationReceiptsRecovered
    AND NOT (call.request_digest=ANY($5::text[]) AND call.metadata ? 'unit_manifest'
      AND call.call_state IN ('reserved','in_flight','response_persisted','settled'))
    AND NOT($4::text IS NOT NULL AND call.call_state='terminal_confirmed' AND call.request_digest=$4)
+   -- A member of this wave that ended at the provider without an answer is accounted for by its successor, which
+   -- travels in the same wave. Once the successor is there, the member holds nothing back. While the wave is being
+   -- put together it has none yet, and two such members would each wait for the other's: so the reservation of a
+   -- successor of this wave, and only that, lets the other members of this wave that ended the same way stand by.
+   -- A send never gets that: by then every successor of the wave is reserved, and a member without one still stops it.
+   AND NOT(call.request_digest=ANY($5::text[]) AND call.metadata ? 'unit_manifest' AND call.call_state='terminal_confirmed'
+     AND ($6::boolean OR EXISTS(SELECT 1 FROM engine_cost_events successor WHERE successor.catalog_execution_id=call.catalog_execution_id
+       AND successor.retry_of_call_id=call.id AND successor.call_state IN('reserved','in_flight','response_persisted','settled'))))
    AND call.call_state<>'definitely_not_sent'
    AND (NOT EXISTS(SELECT 1 FROM signal_workspace_interpretation_unit_claims claim WHERE claim.execution_id=$1 AND claim.original_request_digest=call.request_digest)
     OR NOT EXISTS(SELECT 1 FROM analysis_artifacts artifact
@@ -90,7 +99,7 @@ export async function assertSignalWorkspaceEngineInterpretationReceiptsRecovered
       WHERE artifact.workspace_id=call.workspace_id AND artifact.engine_execution_id=$1
        AND artifact.metadata->>'contract_version'='workspace-engine-interpretation-checkpoint-v1')
       AND NOT($2::boolean AND EXISTS(SELECT 1 FROM signal_workspace_interpretation_receipt_reviews review WHERE review.call_id=call.id AND review.response_sha256=call.response_sha256)))
-  LIMIT 1`,[executionId,allowNeedsRepair,excludeCallId,terminalRequestDigest,wave])).rows[0];
+  LIMIT 1`,[executionId,allowNeedsRepair,excludeCallId,terminalRequestDigest,wave,reservingWaveSuccessor&&wave.length>0])).rows[0];
  if(blocked)fail("workspace_engine_interpretation_receipt_recovery_required");
 }
 export async function recordSignalWorkspaceEngineInterpretationRecoveryReviewV1(args:{database:SignalWorkspaceEngineDatabaseV1;lease:SignalWorkspaceEngineLeaseV1;

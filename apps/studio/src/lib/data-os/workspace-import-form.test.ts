@@ -1,9 +1,10 @@
+import { ImportReceipt } from "../../components/admin/ImportReceipt";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import React, { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { NextIntlClientProvider, useTranslations } from "next-intl";
+import { createTranslator, NextIntlClientProvider, useTranslations } from "next-intl";
 import { ImportFailureNotice, ImportForm } from "../../components/admin/AcquisitionPlanManager";
 
 Object.assign(globalThis, { React });
@@ -11,6 +12,14 @@ type Props = ComponentProps<typeof ImportForm>;
 
 for (const locale of ["es-MX", "en-US"]) {
   const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
+  test(`${locale}: file and record counts agree independently`, () => {
+    const t = createTranslator({locale, messages});
+    const summary = "AdminWorkspace.data.acquisition.history.uploadSummary";
+    assert.equal(t(summary, {files:1,rows:2}),locale==="es-MX"?
+      "1 archivo importado · 2 registros leídos":"1 file imported · 2 records read");
+    assert.equal(t(summary, {files:2,rows:1}),locale==="es-MX"?
+      "2 archivos importados · 1 registro leído":"2 files imported · 1 record read");
+  });
   function Fixture({ result = null, busy = false, canRegisterQuery = true,allowContentRevisions=false }: { allowContentRevisions?:boolean;result?: Props["result"]; busy?: boolean; canRegisterQuery?: boolean }) {
     const t = useTranslations("AdminWorkspace.data.acquisition");
     return createElement(ImportForm, { locale, t, result, busy,allowContentRevisions, timezone: "Europe/Madrid", simple: true,
@@ -58,10 +67,31 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.doesNotMatch(html, /99|99%/u);
     assert.doesNotMatch(html, new RegExp(messages.AdminWorkspace.data.acquisition.actions.confirmUpload, "u"));
   });
+  test(`${locale}: a replaced attempt is resolved instead of failed`,()=>{
+    const item={status:"failed",phase:"failed",progress:{percent:null,records_processed:0},final_counts:null,
+      failure:{code:"upload_failed"},resolved:true};
+    const html=renderToStaticMarkup(createElement(NextIntlClientProvider,{messages,locale,timeZone:"UTC"} as ComponentProps<typeof NextIntlClientProvider>,
+      createElement(ImportReceipt,{item})));
+    assert.ok(html.includes(messages.ImportReceipts.resolved));
+    assert.ok(!html.includes(messages.AdminWorkspace.data.acquisition.importStates.failed));
+  });
   test(`${locale}: a transfer in progress still shows its reported percentage`, () => {
     const result = { id: "local-receipt", status: "queued", phase: "uploading", failure: null,
       progress: { percent: 42, records_processed: 0 }, final_counts: null, observed: null } as Props["result"];
     assert.match(render({ result, busy: true }), /42/u);
+  });
+  test(`${locale}: receipts distinguish transfer, reading and included mentions without raw country codes`,()=>{
+    const result = { id:"local",status:"processing",phase:"processing",failure:null,
+      progress:{percent:6,records_processed:500,total:1000},final_counts:null,observed:null } as unknown as NonNullable<Props["result"]>;
+    const reading=render({result});
+    assert.match(reading,/500 (de|of) 1,000/);
+    const completed=render({result:{...result,status:"completed",phase:"completed",
+      final_counts:{record_count:10346,included_count:7530,duplicate_count:2816,excluded_count:0},
+      observed:{countries:["PRIVATE_COUNTRY"],period:null,languages:[],warnings:[],platforms:[]}}});
+    assert.ok(completed.includes(messages.ImportReceipts.done));
+    assert.ok(completed.includes(messages.ImportReceipts.why));
+    assert.match(completed,locale==="es-MX" ? /7,530 menciones incluidas.*2,816/ : /7,530 mentions included.*2,816/);
+    assert.doesNotMatch(completed,/PRIVATE_COUNTRY/);
   });
   test(`${locale}: date failures explain the correction in the upload result and shared history notice`, () => {
     for (const code of ["source_timezone_required", "source_timezone_invalid", "source_timestamp_required",

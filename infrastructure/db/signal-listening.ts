@@ -71,14 +71,14 @@ export async function getSignalListeningRunV1(database: Queryable, run_id: strin
 }
 
 /** One worker owns a run at a time. An expired lease means that worker died:
- * its unwritten pages were never recorded, so their roots are still pending. */
+ * unresolved dispatches must be reconciled before another send. */
 export async function claimSignalListeningRunV1(database: Database, run_id?: string): Promise<SignalListeningRunV1 | null> {
   // Each claim is counted in the receipt, so a run that keeps dying is stopped instead of paying for the same pages again.
   return (await database.query<SignalListeningRunV1>(`UPDATE signal_listening_runs SET status='running',lease_token=gen_random_uuid(),
     lease_until=now()+${LEASE},started_at=COALESCE(started_at,now()),updated_at=now(),
     receipt=jsonb_set(receipt,'{claims}',to_jsonb(COALESCE((receipt->>'claims')::int,0)+1))
     WHERE id=(SELECT id FROM signal_listening_runs WHERE status IN('queued','running') AND ($1::uuid IS NULL OR id=$1)
-      AND (lease_until IS NULL OR lease_until<now()) ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+      AND (lease_until IS NULL OR lease_until<now()) ORDER BY updated_at,created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
     RETURNING ${RUN_COLUMNS}`, [run_id ?? null])).rows[0] ?? null;
 }
 export const SIGNAL_LISTENING_MAX_CLAIMS_V1 = 6;
@@ -124,11 +124,75 @@ export async function ensureSignalListeningQuestionsV1(client: Queryable, worksp
   return new Map(rows.map(row => [row.question_digest, Number(row.id)]));
 }
 
+/** Fence the old owner, retire its markers exactly once and retain a separate
+ * reserve. Committed answers and marker removal share one transaction. A lost
+ * acknowledgement therefore uses the ordinary cache on the next pass. */
+export async function reconcileListeningDispatchesV1(database: Pick<Database,"query">,
+  run: Pick<SignalListeningRunV1,"id"|"lease_token">) {
+  const result = await database.query<{root_id:string|null; reserve:string|null}>(`WITH owner AS MATERIALIZED (
+    SELECT id FROM signal_listening_runs WHERE id=$1 AND lease_token=$2
+      AND status='running' AND lease_until>clock_timestamp() FOR UPDATE
+  ), retired AS (
+    DELETE FROM signal_listening_dispatches d USING owner
+    WHERE d.run_id=owner.id AND d.lease_token<>$2 RETURNING d.*
+  ), settled AS (
+    INSERT INTO signal_listening_unknown_deliveries(run_id,root_id,lease_token,reserve_micro_usd,dispatched_at)
+      SELECT run_id,root_id,lease_token,reserve_micro_usd,dispatched_at FROM retired
+      RETURNING root_id,reserve_micro_usd
+  ), unknown AS (
+    SELECT root_id,reserve_micro_usd FROM settled
+    UNION ALL SELECT root_id,CASE WHEN settled_at IS NULL THEN reserve_micro_usd ELSE 0 END
+      FROM signal_listening_unknown_deliveries WHERE run_id=$1 AND charge_micro_usd IS DISTINCT FROM 0
+  ), recorded AS (
+    UPDATE signal_listening_runs SET roots_failed=roots_failed+(SELECT count(*) FROM settled),
+      receipt=receipt||jsonb_build_object('delivery_unknown',(SELECT count(*) FROM unknown WHERE reserve_micro_usd>0),
+        'delivery_reserved_micro_usd',(SELECT sum(reserve_micro_usd) FROM unknown))
+      WHERE id IN (SELECT id FROM owner) AND EXISTS(SELECT FROM settled)
+  )
+  SELECT root_id,reserve_micro_usd::text reserve FROM owner LEFT JOIN unknown ON true`,[run.id,run.lease_token]);
+  if (!result.rows.length) fail("listening_run_lease_lost");
+  const blocked = new Set<string>();
+  let reserve = 0;
+  for (const row of result.rows) if (row.root_id) {
+    blocked.add(row.root_id);
+    reserve += Number(row.reserve);
+  }
+  return {blocked,reserve};
+}
+
+
+export async function markListeningDispatchV1(database: Pick<Database,"query">,
+  run: Pick<SignalListeningRunV1,"id"|"lease_token">, roots: string[], reserve: number) {
+  if (!Number.isSafeInteger(reserve) || reserve<1 || !roots.length || new Set(roots).size!==roots.length) fail("listening_dispatch_invalid");
+  const result = await database.query(`WITH owner AS MATERIALIZED (
+    SELECT id,lease_token FROM signal_listening_runs
+    WHERE id=$1 AND lease_token=$2 AND status='running' AND lease_until>clock_timestamp() FOR UPDATE
+  ), sent AS (
+  INSERT INTO signal_listening_dispatches(run_id,root_id,lease_token,reserve_micro_usd)
+    SELECT owner.id,root,owner.lease_token,$4 FROM owner CROSS JOIN unnest($3::uuid[]) root
+    WHERE NOT EXISTS (SELECT FROM signal_listening_dispatches WHERE run_id=$1 AND (lease_token<>$2 OR root_id=ANY($3)))
+      AND NOT EXISTS (SELECT FROM signal_listening_unknown_deliveries WHERE run_id=$1 AND root_id=ANY($3) AND charge_micro_usd IS DISTINCT FROM 0)
+    RETURNING root_id
+  ) SELECT (SELECT count(*)::int FROM sent) AS written FROM owner`,
+    [run.id,run.lease_token,roots,reserve]);
+  if(!result.rows[0])fail("listening_run_lease_lost");
+  if(result.rows[0].written!==roots.length)fail("listening_delivery_unknown");
+}
+
+/** Only before the first HTTP attempt, never after a transport error. */
+export async function releaseUnsentListeningDispatch(database:Queryable,run:Pick<SignalListeningRunV1,"id"|"lease_token">,root:string){
+  const result=await database.query(`DELETE FROM signal_listening_dispatches d USING signal_listening_runs r
+    WHERE d.run_id=$1 AND d.root_id=$2 AND d.lease_token=$3 AND r.id=d.run_id AND r.lease_token=$3 AND r.status='running'`,
+    [run.id,root,run.lease_token]);
+  if(result.rowCount!==1)fail("listening_run_lease_lost");
+}
+
 /** One page, one transaction: answers, the raw object reference and the run totals
  * move together. A page is identified by the run and its number, so a repeated
  * write after a lost acknowledgement changes nothing. */
 export async function writeSignalListeningPageV1(args: {
   database: Database; run: Pick<SignalListeningRunV1, "id" | "workspace_id" | "lease_token">; page_no: number; model: string;
+  dispatched?: string[];
   questions: SignalListeningAskedQuestionV1[]; answers: SignalListeningAnswerRowV1[];
   raw: { storage_key: string; sha256: string; size_bytes: number } | null;
   roots_done: number; roots_failed: number; input_tokens: number; cost_micro_usd: number;
@@ -139,6 +203,11 @@ export async function writeSignalListeningPageV1(args: {
     const owner = (await client.query<{ spent: number }>(`SELECT spent_micro_usd::float8 spent FROM signal_listening_runs
       WHERE id=$1 AND lease_token=$2 AND status='running' FOR UPDATE`, [args.run.id, args.run.lease_token])).rows[0];
     if (!owner) fail("listening_run_lease_lost");
+    if (args.dispatched?.length) {
+      const removed = await client.query(`DELETE FROM signal_listening_dispatches
+        WHERE run_id=$1 AND lease_token=$2 AND root_id=ANY($3::uuid[])`, [args.run.id,args.run.lease_token,args.dispatched]);
+      if (removed.rowCount !== args.dispatched.length) fail("listening_delivery_unknown");
+    }
     const page = await client.query(`INSERT INTO signal_listening_raw_pages(run_id,page_no,storage_key,sha256,size_bytes,responses,input_tokens)
       VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(run_id,page_no) DO NOTHING`,
       [args.run.id, args.page_no, args.raw?.storage_key ?? "", args.raw?.sha256 ?? `sha256:${"0".repeat(64)}`,

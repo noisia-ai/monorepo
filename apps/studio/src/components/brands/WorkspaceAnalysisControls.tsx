@@ -272,7 +272,7 @@ export function WorkspaceAnalysisControls({
           {unknown ? (
             <p role="status">{t("unknown")}</p>
           ) : run?.status === "failed" ? (
-            <p role="alert">{t(`errors.${workspaceAnalysisErrorKey(run.error_code ?? "failed")}`)}</p>
+            <p role="alert">{t(`errors.${workspaceAnalysisErrorKey(run.error_code ?? "failed", run.failure_cause_code)}`)}</p>
           ) : null}
 
           {status && analysis.pending && !status.decisions.recovery?.recorded ? (
@@ -317,6 +317,7 @@ export function WorkspaceAnalysisControls({
                 onClick={() => void analysis.start()}
               >
                 {analysis.submitting ? t("submitting")
+                : run?.status==="failed" && analysis.canStart ? t("retry")
                 : !unknown && !recoveryFailure && preflight?.state === "ready" && status?.decisions.start && !governedBudget ? t("startWithCap") : t("start")}
               </UiButton>
             ) : null}

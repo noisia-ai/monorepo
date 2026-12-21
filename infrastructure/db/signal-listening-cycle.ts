@@ -868,10 +868,10 @@ export async function requestSignalListeningRoundRunV1(database: Database, cycle
 }
 /** Looks at the JEV pass of a round. When it finished, the round moves on and its cost is added to the cycle, once. */
 export async function settleSignalListeningRoundRunV1(database: Database, cycle: Pick<SignalListeningCycleV1, "id" | "lease_token">,
-  round: Pick<SignalListeningRoundV1, "id" | "run_id">): Promise<{ status: SignalListeningRunV1["status"]; spent_micro_usd: number; roots_done: number }> {
+  round: Pick<SignalListeningRoundV1, "id" | "run_id">): Promise<{ status: SignalListeningRunV1["status"]; error_code:string|null; spent_micro_usd: number; roots_done: number }> {
   return shared.transaction(database, async client => {
-    const run = (await client.query<{ status: SignalListeningRunV1["status"]; spent_micro_usd: number; roots_done: number }>(
-      "SELECT status,spent_micro_usd::float8 spent_micro_usd,roots_done FROM signal_listening_runs WHERE id=$1", [round.run_id])).rows[0];
+    const run = (await client.query<{ status: SignalListeningRunV1["status"]; error_code:string|null; spent_micro_usd: number; roots_done: number }>(
+      "SELECT status,error_code,spent_micro_usd::float8 spent_micro_usd,roots_done FROM signal_listening_runs WHERE id=$1", [round.run_id])).rows[0];
     if (!run) throw new Error("listening_round_run_unavailable");
     if (run.status === "queued" || run.status === "running") return run;
     if (!(await client.query("SELECT 1 FROM signal_listening_cycles WHERE id=$1 AND lease_token=$2 FOR UPDATE", [cycle.id, cycle.lease_token])).rows.length) {
@@ -1182,6 +1182,16 @@ export async function applySignalListeningPlacementsV1<R extends { placement: ob
 }
 
 type RoundRow = { ordinal: number; root_id: string; input_digest: string; text: string; candidates: string[] | null };
+/** Question identity includes the wording and configuration. Reordering the
+ * nearest centroids alone is not a new question. */
+export function pendingListeningTopicsV1(candidates: string[], ids: ReadonlyMap<string, number>, done?: ReadonlySet<number>) {
+  return [...new Set(candidates)].filter(key => ids.has(key) && !done?.has(ids.get(key)!));
+}
+
+export function changedListeningTopicsV1(current: ReadonlyMap<string, number>, previous: ReadonlyMap<string, number>) {
+  return new Set([...current].filter(([key,id]) => previous.get(key) !== id).map(([key]) => key));
+}
+
 /** Source of a `topics_round_v1` run. Candidates are the closest topics of the
  * round by vector; cached answers for the same text are never asked again. */
 export async function createSignalListeningRoundSourceV1(database: Database, run: Pick<SignalListeningRunV1, "id" | "workspace_id" | "plan">) {
@@ -1204,6 +1214,17 @@ export async function createSignalListeningRoundSourceV1(database: Database, run
   const questions = new Map(validateSignalListeningCatalogV1(scope.catalog).map(topic => [topic.topic_key, topicQuestion(configuration, topic)]));
   const ids = new Map((await database.query<{ topic_key: string; question_id: string }>(
     "SELECT topic_key,question_id::text FROM signal_listening_round_topics WHERE round_id=$1", [plan.round_id])).rows.map(row => [row.topic_key, Number(row.question_id)]));
+  const previous = scope.previous_round_id ? (await database.query<{ topic_key: string; question_id: string }>(
+    "SELECT topic_key,question_id::text FROM signal_listening_round_topics WHERE round_id=$1", [scope.previous_round_id])).rows : [];
+  const changed = changedListeningTopicsV1(ids, new Map(previous.map(row => [row.topic_key, Number(row.question_id)])));
+  for (const [source, targets] of heirs) {
+    const revised = targets.filter(key => changed.has(key));
+    if (revised.length) heirs.set(source, revised);
+    else heirs.delete(source);
+  }
+  // A rewritten topic may retain its key without listing itself as an ancestor.
+  for (const { topic_key } of previous) if (changed.has(topic_key))
+    heirs.set(topic_key, [...new Set([...(heirs.get(topic_key) ?? []), topic_key])]);
   // Pairs the classifier settles: asked only of the posts both topics held in the previous round.
   const byKey = new Map(scope.catalog.map(topic => [topic.topic_key, topic]));
   const pairs = roundPairs(scope).flatMap(pair => byKey.has(pair.left) && byKey.has(pair.right)
@@ -1251,8 +1272,9 @@ export async function createSignalListeningRoundSourceV1(database: Database, run
           for (const member of (await database.query<{ root_id: string; topic_key: string }>(`SELECT answer.root_id,topic.topic_key FROM signal_listening_round_topics topic
             JOIN signal_listening_answers answer ON answer.question_id=topic.question_id AND answer.workspace_id=$1 AND answer.root_id=ANY($2::uuid[])
             LEFT JOIN signal_listening_answer_overrides decided ON decided.cycle_id=(SELECT scoped.cycle_id FROM signal_listening_rounds scoped WHERE scoped.id=$3) AND decided.question_id=topic.question_id AND decided.root_id=answer.root_id AND decided.input_sha=answer.input_sha
+            JOIN signal_mass_labeling_items prior_item ON prior_item.map_id=$6 AND prior_item.root_id=answer.root_id AND prior_item.workspace_id=$1 AND prior_item.input_digest='sha256:'||encode(answer.input_sha,'hex')
             WHERE topic.round_id=$3 AND topic.topic_key=ANY($5::text[]) AND COALESCE(decided.belongs,answer.probability>=$4::real)`,
-            [run.workspace_id, rows.map(row => row.root_id), scope.previous_round_id, scope.policy.approval, watched])).rows) {
+            [run.workspace_id, rows.map(row => row.root_id), scope.previous_round_id, scope.policy.approval, watched, scope.base_map_id])).rows) {
             const set = held.get(member.root_id); if (set) set.add(member.topic_key); else held.set(member.root_id, new Set([member.topic_key]));
           }
         }
@@ -1262,8 +1284,9 @@ export async function createSignalListeningRoundSourceV1(database: Database, run
           const inherited = [...(before ?? [])].flatMap(source => heirs.get(source) ?? []);
           // A placement is a decision on the answer of the chosen topic, so every topic offered must be answered on its own too.
           const plan = placements.get(row.root_id), placementId = plan ? placementIds.get(plan.question.question_digest) : undefined;
-          const pending = [...new Set([...(row.candidates ?? []), ...inherited, ...(plan?.options ?? [])])]
-            .filter(topic_key => questions.has(topic_key) && ids.has(topic_key) && !done?.has(ids.get(topic_key)!));
+          // An unchanged question can enter this root's top K for the first time.
+          const pending = pendingListeningTopicsV1([...(row.candidates ?? []), ...inherited, ...(plan?.options ?? [])], ids, done)
+            .filter(key => questions.has(key));
           const choosing = pairs.filter(pair => before?.has(pair.left) && before.has(pair.right) && !done?.has(pair.question_id));
           const placed = plan && (placementId === undefined || !done?.has(placementId)) ? [plan.question] : [];
           if (!pending.length && !choosing.length && !placed.length) continue;
@@ -1327,10 +1350,10 @@ export async function requestSignalListeningDefinitionPassV1(database: Database,
 /** Looks at a pass of the definition check. When it stops, what it spent is charged to the cycle, once; `charged_now`
  * says this call did it, so the caller ends its step and reads what the cycle has left before it spends again. */
 export async function settleSignalListeningDefinitionPassV1(database: Database, cycle: Pick<SignalListeningCycleV1, "id" | "lease_token">,
-  round: Pick<SignalListeningRoundV1, "id">, pass: 1 | 2, run_id: string): Promise<{ status: SignalListeningRunV1["status"]; spent_micro_usd: number; roots_done: number; charged_now?: boolean }> {
+  round: Pick<SignalListeningRoundV1, "id">, pass: 1 | 2, run_id: string): Promise<{ status: SignalListeningRunV1["status"]; error_code:string|null; spent_micro_usd: number; roots_done: number; charged_now?: boolean }> {
   return shared.transaction(database, async client => {
-    const run = (await client.query<{ status: SignalListeningRunV1["status"]; spent_micro_usd: number; roots_done: number }>(
-      "SELECT status,spent_micro_usd::float8 spent_micro_usd,roots_done FROM signal_listening_runs WHERE id=$1", [run_id])).rows[0];
+    const run = (await client.query<{ status: SignalListeningRunV1["status"]; error_code:string|null; spent_micro_usd: number; roots_done: number }>(
+      "SELECT status,error_code,spent_micro_usd::float8 spent_micro_usd,roots_done FROM signal_listening_runs WHERE id=$1", [run_id])).rows[0];
     if (!run) throw new Error("listening_round_run_unavailable");
     if (run.status === "queued" || run.status === "running") return run;
     if (!(await client.query("SELECT 1 FROM signal_listening_cycles WHERE id=$1 AND lease_token=$2 FOR UPDATE", [cycle.id, cycle.lease_token])).rows.length) {

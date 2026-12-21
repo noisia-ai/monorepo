@@ -5,8 +5,8 @@ import {UiChipRow} from "@/components/ui/UiTag";
 import {UiTable} from "@/components/ui/UiTable";
 import {UiPage} from "@/components/ui/primitives/surfaces";
 import {UiSection,UiSheet} from "@/components/ui/UiSheet";
-import {ReceiptHistory} from "@/components/team-pages/AccountFeatures";
-import {loadUsage,spending} from "../actions";
+import {StepLimits,ReceiptHistory} from "@/components/team-pages/AccountFeatures";
+import {loadUsage,setStepCap,spending} from "../actions";
 
 export const dynamic = "force-dynamic";
 
@@ -14,12 +14,13 @@ export default async function UsagePage({searchParams}:{searchParams:Promise<{pa
   await requireTeamUser("/settings/noisia/usage");
   const raw=(await searchParams).page;
   const page=typeof raw==="string" && /^\d{1,6}$/u.test(raw)?Number(raw):0;
-  const {data,initial}=await loadUsage(page);
+  const {data,initial,caps}=await loadUsage(page);
   const t=await getTranslations("AccountFeatures");
   const format=new Intl.NumberFormat(await getLocale(),{style:"currency",currency:"USD",maximumFractionDigits:6});
   const money=(cents:string|null)=>cents===null?"—":format.format(Number(cents)/100);
   return <UiPage measure="settings" title={t("usage")} actions={<UiLinkButton href="/settings/noisia">{t("title")}</UiLinkButton>}>
     <UiSheet>
+      <StepLimits caps={caps} organizations={initial.organizations} save={setStepCap}/>
       <UiSection title={t("byBrand")} description={t("usageBasis")}>
         <UiTable label={t("byBrand")} columns={["organization","brand","function","total","paused","pending"].map((key,i)=>({label:i?t(key):t("month")+" · "+t(key),numeric:i>=3}))}
           state={data.rows.length?undefined:t("empty")} rows={data.rows.map((row,i)=>({

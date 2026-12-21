@@ -1,3 +1,4 @@
+import { StudioMessages } from "@/i18n/StudioMessages";
 import type { ReactNode } from "react";
 import { requireBrandAccess } from "@/lib/auth/app-guards";
 import { SignalAppShellProvider } from "@/components/signal-v2/SignalAppShellContext";
@@ -9,5 +10,5 @@ export default async function ListeningFrame({children,params}:{
   const {slug}=await params;
   const {navigation,session}=await requireBrandAccess(slug);
   const person=session.appUser.fullName??session.appUser.email;
-  return <SignalAppShellProvider value={{brandSlug:slug,navigation,person}}>{children}</SignalAppShellProvider>;
+  return <StudioMessages scope="workspace" user={session.appUser}><SignalAppShellProvider value={{brandSlug:slug,navigation,person}}>{children}</SignalAppShellProvider></StudioMessages>;
 }

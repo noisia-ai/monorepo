@@ -318,19 +318,21 @@ test("the reader returns the published excerpt without HTML, financial or diagno
     texto: "Findings · Arrival time affects repeat orders.",
     pagina: 2,
   });
+  pages[1]!.text=["Cost and budget · 2x1 · Costo, presupuesto y precio · estimado · procesado · tope"];
+  assert.ok(read().texto.includes("2x1"));
   for (const secret of [
     "κ",
-    "muestras",
-    "sample",
+    "tamaño de muestra",
+    "sample of 500",
     "prompt",
-    "embudo",
-    "coverage",
+    "embudo interno",
+    "internal coverage",
     "total analizado",
-    "model",
-    "cost",
-    "estimación",
-    "estimate",
-    "tope",
+    "Opus",
+    "cost USD",
+    "estimación 0.25",
+    "estimate 1.00",
+    "tope 0.30",
     "ID",
     "9d950714-4ebf-4a4a-a3c9-7ae652fe4877",
   ]) {

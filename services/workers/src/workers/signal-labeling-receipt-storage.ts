@@ -60,15 +60,18 @@ export function createJevPageStorageV1(env=process.env,transport=fetch){
       await read(path,workspace,run);
       return path;
     },
-    async get(path:string,workspace:string,run:string,id:string){
+    async get(path:string,workspace:string,run:string,id:string,sha256:string,size:number){
       if(!path.startsWith(prefix(workspace,run)))throw Error("labeling_raw_receipt_invalid");
       if(cache?.path!==path){
         const bytes=await read(path,workspace,run);
         const rows=JSON.parse(gunzipSync(bytes,{maxOutputLength:256*1024*1024}).toString()) as Array<{id:string;raw:string}>;
+        if(!Array.isArray(rows)||rows.some(row=>!row||typeof row.id!=="string"||typeof row.raw!=="string")
+          || new Set(rows.map(row=>row.id)).size!==rows.length)throw Error("labeling_raw_receipt_invalid");
         cache={path,rows:new Map(rows.map(row=>[row.id,row.raw]))};
       }
       const raw=cache.rows.get(id);
-      if(!raw)throw Error("labeling_raw_receipt_invalid");
+      if(!raw||Buffer.byteLength(raw)!==size||"sha256:"+hash(Buffer.from(raw))!==sha256)
+        throw Error("labeling_raw_receipt_invalid");
       return raw;
     },
   };

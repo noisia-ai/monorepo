@@ -5,6 +5,7 @@ import test from "node:test";
 import {
   appBrandWorkspaceRoutes,
   isSignalWorkspaceStudyPathname,
+  signalEmptyWorkspaceModule,
   signalWorkspaceModuleFromPathname,
   signalWorkspaceModuleHref,
   signalWorkspaceRoutes
@@ -63,4 +64,18 @@ test("the mention table reads a provider's entities before it cuts the text", as
   assert.match(table, /truncate\(signalDisplayTextV1\(record\.text_snippet\), 92\)/);
   assert.match(table, /truncate\(signalDisplayTextV1\(record\.text_snippet\), 116\)/);
   assert.doesNotMatch(table, /\{record\.title \|\| truncate\(record\.text_snippet/);
+});
+
+test("an empty workspace on the app's Studies page is drawn under Studies, on every path that ends empty", async () => {
+  assert.equal(signalEmptyWorkspaceModule(true, "monitoring"), "study");
+  assert.equal(signalEmptyWorkspaceModule(false, "monitoring"), "monitoring");
+  assert.equal(signalEmptyWorkspaceModule(false, "mentions"), "mentions");
+  const page = await readFile(new URL("../../components/signal-v2/SignalV2WorkspacePage.tsx", import.meta.url), "utf8");
+  // The page has two ways to end with nothing to serve: the reader that is not available, and the home without a period.
+  const empties = page.split("emptyWorkspace\n").length - 1;
+  assert.equal(empties, 2);
+  assert.equal(page.split("activeModule={signalEmptyWorkspaceModule(studiesPage, activeModule)}").length - 1, empties);
+  for (const block of page.split("<SignalV2BrandMonitoring").slice(1).filter(part => part.split("/>")[0]!.includes("emptyWorkspace\n")))
+    assert.doesNotMatch(block.split("/>")[0]!, /activeModule=\{activeModule\}/u);
+  assert.match(page, /const studiesPage = Boolean\(app && activeReportKey\);/u);
 });
