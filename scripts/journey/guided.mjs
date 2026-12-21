@@ -94,18 +94,27 @@ export async function guided(db,team,base,engagement,run){
   for(const [label,value] of [["Exact subject of the study","Delivery services"],["Category","Delivery services"],["Own brand","Demo "+run]]){
     await dialog.getByLabel(label,{exact:true}).fill(value);
   }
+  const language=dialog.getByLabel("Language of the deliverable");
+  assert.match(await language.innerText(),/Spanish/);
+  await press(language);
+  await press(page.getByRole("option",{name:"English",exact:true}));
+  await language.filter({hasText:"English"}).waitFor();
+  await press(language);
+  await press(page.getByRole("option",{name:"Spanish",exact:true}));
   await snap("07-book-estimate");
   const [response]=await Promise.all([page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/studies")),press(button("Create study"))]);
   assert.equal(response.status(),202);
   const {study_id:id,engagement_linked}=await response.json();
   assert.equal(engagement_linked,true);
   const body=response.request().postDataJSON();
+  assert.equal(body.language,"es-MX");
   assert.ok(body.guided && !Object.hasOwn(body,"book_estimate"));
   await page.waitForURL("**/studies/runs");
   assert.ok(!Object.hasOwn(body,"cap_micro_usd"));
   const forged=await page.request.post(response.url(),{data:{...body,cap_micro_usd:200000000,idempotency_key:randomUUID()}});
   assert.equal(forged.status(),422);
   const paused=await drain(db,id,"paused");
+  assert.equal(paused.cut.language,body.language);
   assert.equal(paused.error_code,"study_cap_reached");
   assert.equal(paused.cap_micro_usd,1);
   assert.equal(paused.spent_micro_usd,0);
