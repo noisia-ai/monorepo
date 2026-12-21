@@ -6,7 +6,7 @@ import { UiButton, UiLinkButton } from "../ui/UiButton";
 import { useLocale, useTranslations } from "next-intl";
 import { signalPublishedDayV1 } from "../signal-v2/signal-display-text";
 import type { SignalListeningCycleStateV1 } from "@noisia/db";
-import { listeningCycleButtonKeyV1, signalListeningStopReasonV1 } from "@/lib/data-os/signal-listening-stop-reason";
+import { providerBlock, listeningCycleButtonKeyV1, signalListeningStopReasonV1 } from "@/lib/data-os/signal-listening-stop-reason";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
 
 /** What the screen says about the last loop: one of the states it has words for. */
@@ -76,7 +76,7 @@ export function ListeningCycle({
             ) : (
               <p>{t("never")}</p>
             )}
-            {state.can_run ? (
+            {state.can_run && !providerBlock(latest?.error_code) ? (
               <>
                 {state.blocked && !active ? <p>{t(`blocked.${state.blocked}`)}</p> : null}
                 <UiChipRow>

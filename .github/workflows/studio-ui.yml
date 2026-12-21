@@ -4,6 +4,8 @@ on:
     branches: [develop, main]
     paths:
       - "apps/studio/**"
+      - "apps/studio/src/lib/study-*/**"
+      - "scripts/study-browser/**"
       - "packages/pitch-kit/**"
       - "scripts/study-preview-browser.mjs"
       - "packages/ui-tokens/**"
@@ -36,8 +38,8 @@ jobs:
           node-version: 20
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: node --test scripts/studio-ui-browser.mjs
+      - run: pnpm exec playwright install --with-deps chromium webkit
+      - run: node --test scripts/studio-ui-browser.mjs scripts/study-browser/*.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

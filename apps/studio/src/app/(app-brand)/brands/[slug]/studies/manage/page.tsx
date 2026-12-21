@@ -1,3 +1,6 @@
+import {availableStudies} from "@noisia/db/study-revisions";
+import {canApproveAnalysis} from "@/lib/auth/roles";
+import {UiList} from "@/components/ui/UiList";
 import {canOpenStudyReview} from "@/lib/data/admin-report-states";
 import { requireBrandSection } from "@/lib/auth/app-guards";
 import { UiPage } from "@/components/ui/primitives/surfaces";
@@ -21,11 +24,31 @@ import { pool } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export default async function BrandDeliverablesManagePage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function BrandDeliverablesManagePage({ params,searchParams }: {
+  params: Promise<{ slug: string }>; searchParams: Promise<{registry?:string}>;
+}) {
   const { slug } = await params;
-  const {
-    brand: { id },
-  } = await requireBrandSection(slug, "deliverables-manage");
+  const {brand,session:actor} = await requireBrandSection(slug, "deliverables-manage");
+  const {id}=brand;
+  // Historic report operations remain addressable without blocking the editor on their preflight.
+  if((await searchParams).registry!=="1"){
+    if(!brand.workspace || actor.appUser.userType!=="noisia_internal")notFound();
+    const base=`/brands/${encodeURIComponent(slug)}/studies`;
+    const words=await getTranslations("StudyPages");
+    const title=(await getTranslations("App.nav.brand"))("deliverables-manage");
+    const studies=canApproveAnalysis(actor.appUser.primaryRole)?await availableStudies(pool,{
+      actor:actor.appUser.id,brand:id,workspace:brand.workspace.id,organization:brand.organizationId,team:true
+    }):[];
+    return <UiPage title={title} actions={<UiLinkButton href={base}>{words("back")}</UiLinkButton>}>
+      <UiSheet><UiSection title={(await getTranslations("StudyExample"))("online")}>
+        {studies.length?<UiList label={title} items={studies.map(study=>({
+          id:study.id,title:study.name,href:base+"/online"+(study.published?"":"?study="+study.id),
+          trailing:<UiTag>{words(study.published?"published":"ready")}</UiTag>
+        }))}/>:<UiLinkButton href={base+"/runs"}>{words("runs")}</UiLinkButton>}
+        <UiLinkButton variant="quiet" href={base+"/manage?registry=1"}>{words("registry")}</UiLinkButton>
+      </UiSection></UiSheet>
+    </UiPage>;
+  }
   const [t, locale, session] = await Promise.all([
     getTranslations("AdminWorkspace"),
     getLocale(),

@@ -190,7 +190,7 @@ function buildSignalMentionPredicateFromValidatedFilterV1(
   ownership:
     | { kind: "corpus"; corpusIds: string[]; workspaceId: string | null }
     | { kind: "population"; populationId: string; workspaceId: string }
-    | { kind: "workspace"; workspaceId: string }
+    | { kind: "workspace"; workspaceId: string; includeUndated?:boolean }
 ): SignalSqlPredicateV1 {
   const params: unknown[] = [];
   const parameter = (value: unknown, cast = "") => {
@@ -220,10 +220,13 @@ function buildSignalMentionPredicateFromValidatedFilterV1(
         `m.study_corpus_id = ANY(${parameter(ownership.corpusIds, "::uuid[]")})`,
         "m.inclusion_status = 'included'"
       ];
-  conditions.push(
+  const dates=[
     `(m.published_at AT TIME ZONE ${parameter(filter.timezone)})::date >= ${parameter(filter.date_range.start, "::date")}`,
     `(m.published_at AT TIME ZONE ${parameter(filter.timezone)})::date <= ${parameter(filter.date_range.end, "::date")}`
-  );
+  ];
+  if(ownership.kind==="workspace" && ownership.includeUndated)
+    conditions.push("m.published_at IS NULL OR ("+dates.join(" AND ")+")");
+  else conditions.push(...dates);
   const textSearch = filter.search_query ?? filter.text_search;
   if (textSearch) {
     const fullTextParameter = parameter(textSearch);
@@ -268,11 +271,12 @@ function buildSignalMentionPredicateFromValidatedFilterV1(
 
 export function buildSignalWorkspaceCanonicalMentionReadPredicateV1(
   input: unknown,
-  workspaceId: string
+  workspaceId: string,
+  includeUndated=false
 ): SignalSqlPredicateV1 {
   const filter = validateSignalFilterShape(input);
   return buildSignalMentionPredicateFromValidatedFilterV1(filter, {
-    kind: "workspace",
+    kind: "workspace",includeUndated,
     workspaceId: requiredUuid(workspaceId, "workspace_id")
   });
 }
@@ -286,7 +290,7 @@ export function buildSignalMentionDrillDownPlanV1(args: {
   metric_key?: string;
   subject_ids?: string[];
   limit?: number;
-  cursor?: { occurred_at: string; subject_id: string };
+  cursor?: { occurred_at: string | null; subject_id: string };
   offset?: number;
   order_by?: {
     field: "published" | "platform" | "conversation_role" | "engagement";
@@ -306,7 +310,7 @@ export function buildSignalMentionDrillDownPlanV1(args: {
   const predicate = args.workspace_canonical
     ? buildSignalWorkspaceCanonicalMentionReadPredicateV1(
         args.filter,
-        requiredWorkspaceId(optionalWorkspaceId(args.workspace_id))
+        requiredWorkspaceId(optionalWorkspaceId(args.workspace_id)), args.metric_key==="conversation.volume"
       )
     : args.population_id
     ? buildSignalPopulationMentionReadPredicateV1(
@@ -375,7 +379,9 @@ export function buildSignalMentionDrillDownPlanV1(args: {
       );
     }
     params.push(args.cursor.occurred_at, args.cursor.subject_id);
-    cursor = `\n        AND (m.published_at, m.id) < ($${params.length - 1}::timestamptz, $${params.length}::uuid)`;
+    const stamp="$"+(params.length-1)+"::timestamptz", id="$"+params.length+"::uuid";
+    cursor = `\n        AND ((m.published_at,m.id)<(${stamp},${id})
+        OR (m.published_at IS NULL AND (${stamp} IS NOT NULL OR m.id<${id})))`;
   }
   const offset = Math.max(0, Math.min(100_000, Math.floor(args.offset ?? 0)));
   const orderBy = mentionOrderBySql(args.order_by);
@@ -1366,7 +1372,7 @@ function mentionOrderBySql(orderBy?: {
       .join(" + ");
     return `(${interactionTotal}) ${direction}, m.published_at DESC, m.id DESC`;
   }
-  return `m.published_at ${direction}, m.id ${direction}`;
+  return `m.published_at ${direction} NULLS LAST, m.id ${direction}`;
 }
 
 function escapeLikePattern(value: string) {

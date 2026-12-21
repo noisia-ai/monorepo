@@ -259,7 +259,7 @@ export async function captureSlides() {
         if (!(node instanceof Element)) return;
         const cs = getComputedStyle(node);
         opacity *= Number(cs.opacity);
-        if (cs.display === "none" || cs.visibility === "hidden" || !opacity) return;
+        if (cs.display === "none" || cs.visibility === "hidden" || cs.clipPath === "inset(50%)" || !opacity) return;
         if (node instanceof SVGSVGElement) {
           await svg(node, opacity);
           return;

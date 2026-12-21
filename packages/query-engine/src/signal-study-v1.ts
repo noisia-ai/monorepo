@@ -38,6 +38,7 @@ export const SIGNAL_STUDY_EXTRA_VOICES_V1 = ["unknown", "creator", "media", "bra
 export type SignalStudyLayerV1 = typeof SIGNAL_STUDY_LAYERS_V1[number];
 export type SignalStudyPermissionV1 = typeof SIGNAL_STUDY_PERMISSIONS_V1[number];
 const positionSide = z.object({ question: text(600), true: text(1600), false: text(600) }).strict();
+const studyVerbs = z.object({ up: text(80), down: text(80) }).strict();
 const templateSchema = z.object({
   author: z.object({
     model: z.enum(["claude-sonnet-5-5", "claude-sonnet-4-6"]),
@@ -56,6 +57,8 @@ const templateSchema = z.object({
    * question of direction: does the speaker support the subject, does the speaker oppose it. One line reads both. */
   position_direction: z.object({ contract_version: z.literal("signal-position-direction-v1"), line: z.number().min(0).max(1), shared: text(1600),
     support: positionSide, opposition: positionSide }).strict().optional(),
+  topic_direction: z.object({ min_mentions: z.number().int().positive(), consumption: studyVerbs, position: studyVerbs }).strict().optional(),
+  named_targets: z.literal(true).optional(),
   motive_question: z.object({ text: text(600), negative: text(600) }).strict(),
   layers: z.array(z.object({ key: z.enum(SIGNAL_STUDY_LAYERS_V1), permission: z.enum(SIGNAL_STUDY_PERMISSIONS_V1) }).strict()).length(5),
   diagnostics: z.array(z.object({ key, layer: z.enum(SIGNAL_STUDY_LAYERS_V1), question: text(1600) }).strict()).min(1).max(8),
@@ -107,6 +110,9 @@ const templateSchema = z.object({
         brand_question: z.literal("first").optional() }).strict()
         .refine(market => (market.filter === undefined) === (market.term_min_known === undefined) && (market.filter === undefined) === (market.term_min_share === undefined))
         .optional() }).strict(),
+    direction_balance: z.object({
+      min_per_side: z.number().int().positive(), dominant_share: z.number().gt(0.5).max(1),
+    }).strict().optional(),
     group_directions: z.array(z.string()).min(1), group_targets: z.array(z.string()).min(1), group_use: z.string(),
     /** When the subject is a category, a stance toward a brand of the category talked about as the product
      * (`competitor_as_product`) counts toward the subject, reported apart from the category. A choice among brands
@@ -327,9 +333,21 @@ export const SIGNAL_STUDY_TB_TEMPLATE_V3_12: Readonly<SignalStudyTemplateV1> = v
  * A brand of consumers is asked exactly what r16b-v3.12 asks.
  */
 export const SIGNAL_STUDY_TB_TEMPLATE_V3_13: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV313);
-/** The template a study is made with when its request names none. */
-export const SIGNAL_STUDY_AGENT_TEMPLATE_V1 = validateSignalStudyTemplateV1({ ...seedV313, ...guidedRecipe });
-export const SIGNAL_STUDY_DEFAULT_TEMPLATE_V1: Readonly<SignalStudyTemplateV1> = SIGNAL_STUDY_TB_TEMPLATE_V3_13;
+// Frozen older templates retain their original discovery and publication rules.
+const balanceInstruction = "Look for at least two distinct reasons on each side when supported by the evidence. Give minority reasons their own definitions. Never split the same mechanism solely by direction.";
+export const SIGNAL_STUDY_TB_TEMPLATE_V3_14 = validateSignalStudyTemplateV1({
+  ...seedV313, version: "r16b-v3.14", named_targets: true,
+  topic_direction: { min_mentions: 15, consumption: { up: "Motiva", down: "Desmotiva" }, position: { up: "Apoya", down: "Se opone" } },
+  motive_question: { ...seedV313.motive_question,
+    text: "Does the text express this reason for moving toward or away from the target actually discussed, including a competitor, in the study of {{subject}}?" },
+  editorial: { ...seedV313.editorial, motives: seedV313.editorial.motives + " " + balanceInstruction },
+  rules: { ...seedV313.rules, verbatims_per_motive: 12, direction_balance: { min_per_side: 30, dominant_share: 0.6 } },
+});
+export const SIGNAL_STUDY_AGENT_TEMPLATE_V1 = validateSignalStudyTemplateV1({
+  ...SIGNAL_STUDY_TB_TEMPLATE_V3_14, version: "agent-v2",
+  author: { ...guidedRecipe.author, instructions: guidedRecipe.author.instructions + " " + balanceInstruction },
+});
+export const SIGNAL_STUDY_DEFAULT_TEMPLATE_V1: Readonly<SignalStudyTemplateV1> = SIGNAL_STUDY_TB_TEMPLATE_V3_14;
 /** How much of the publication a comment replies to is put in front of it. */
 export const SIGNAL_STUDY_PARENT_CHARS_V1 = 600;
 /**
@@ -506,6 +524,34 @@ export function signalStudyPositionDirectionSqlV1(line: number, support = "suppo
   return { choice: `CASE WHEN ${yes(support)} AND ${yes(opposition)} THEN 'mixed' WHEN ${yes(support)} THEN 'trigger' WHEN ${yes(opposition)} THEN 'barrier' ELSE 'none' END`,
     probability: `CASE WHEN ${yes(support)} AND ${yes(opposition)} THEN LEAST(${support},${opposition}) WHEN ${yes(support)} THEN ${support} WHEN ${yes(opposition)} THEN ${opposition} END` };
 }
+export function studySubjects(subject: SignalStudySubjectV1) {
+  return [subject.own_brand, ...subject.competitors].map((name, index) => ({
+    key: "s" + String(index + 1).padStart(2, "0"), name, kind: index === 0 ? "own" as const : "competitor" as const,
+  }));
+}
+
+// One target answer identifies both the brand and the role it played.
+// The original generic choices remain available for ambiguous comparisons.
+function targetCriteria(options: SignalStudyTemplateV1["axes"][number]["options"], subject: SignalStudySubjectV1) {
+  const competitors = studySubjects(subject).slice(1);
+  return Object.fromEntries(options.flatMap(({ key, definition }) => {
+    if (key !== "competitor_brand" && key !== "competitor_as_product")
+      return [[key, interpolateSignalStudyTextV1(definition, subject)]];
+    const describe = (name: string) => interpolateSignalStudyTextV1(definition, subject, { competitors: name });
+    return [...competitors.map(brand => [key + "_" + brand.key, describe(brand.name)]),
+      [key, describe("only when the particular competitor is unclear or unlisted")]];
+  }));
+}
+
+export function studyTarget(choice: string, subject: SignalStudySubjectV1) {
+  if (choice === "own_brand") return { target: choice, subject_key: "s01" };
+  const named = /^(competitor_brand|competitor_as_product)_(s[0-9]{2})$/u.exec(choice);
+  if (!named) return { target: choice };
+  const index = Number(named[2]!.slice(1)) - 2;
+  if (index < 0 || index >= subject.competitors.length) throw new Error("study_unknown_competitor");
+  return { target: named[1]!, subject_key: named[2]! };
+}
+
 /**
  * The questions of the study, written with its exact subject. The market question only when the study has a market.
  * In a study of position (`stance`), the two questions of support and opposition take the place of the one of direction.
@@ -517,7 +563,9 @@ export function compileSignalStudyAxesV1(template: SignalStudyTemplateV1, subjec
   const entries = template.axes.flatMap(axis => axis.role === "market" && !country ? [] : [[axis.role, asked(template.model, axis.key, `study:${template.key}:${axis.key}`, { type: "choice",
     instructions: { rules: axis.instructions ? interpolateSignalStudyTextV1(axis.instructions, subject, country ?? {}) : rules,
       question: interpolateSignalStudyTextV1(axis.text, subject, country ?? {}) },
-    criteria: Object.fromEntries(axis.options.map(item => [item.key, interpolateSignalStudyTextV1(item.definition, subject, country ?? {})])) })] as const]);
+    criteria: template.named_targets && subject.competitors.length && axis.role === "target"
+      ? targetCriteria(axis.options, subject)
+      : Object.fromEntries(axis.options.map(item => [item.key, interpolateSignalStudyTextV1(item.definition, subject, country ?? {})])) })] as const]);
   const axes = Object.fromEntries(entries) as SignalStudyAxesQuestionsV1;
   if (stance !== "position") return axes;
   if (!template.position_direction) throw new Error("study_template_has_no_position");
@@ -664,7 +712,7 @@ export function resolveSignalStudyAxesV1(subject: SignalStudySubjectV1, given: {
  * that counts. Pooled across directions. */
 export function signalStudyInMotivePoolV1(template: SignalStudyTemplateV1, axes: SignalStudyAxesV1): boolean {
   const direction = axes.discovery ? axes.direction_probable! : axes.direction;
-  return template.rules.group_directions.includes(direction) && signalStudyGroupUsesV1(template.rules).includes(axes.use) && template.rules.group_targets.includes(axes.target)
+  return (template.rules.direction_balance !== undefined || template.rules.group_directions.includes(direction)) && signalStudyGroupUsesV1(template.rules).includes(axes.use) && template.rules.group_targets.includes(axes.target)
     && axes.aggregate === "subject";
 }
 /** The side of the motive pool a post falls on when posts that pull and posts that hold back are grouped apart. A post
@@ -672,7 +720,7 @@ export function signalStudyInMotivePoolV1(template: SignalStudyTemplateV1, axes:
 export function signalStudyPoolSideV1(axes: SignalStudyAxesV1): "pull" | "brake" {
   return (axes.discovery ? axes.direction_probable : axes.direction) === "barrier" ? "brake" : "pull";
 }
-export type SignalStudyGroupingSideV1 = { side: "all" | "pull" | "brake"; rows: number[]; groups: number };
+export type SignalStudyGroupingSideV1 = { side: "all" | "pull" | "brake" | "context"; rows: number[]; groups: number };
 /**
  * How many groups each part of the pool asks for, given the side of each post. Pooled, as before: one part, grouped
  * only when it has posts for two groups. Apart: each side takes its share of the least and the most groups, about one
@@ -684,18 +732,45 @@ export type SignalStudyGroupingSideV1 = { side: "all" | "pull" | "brake"; rows: 
 export function signalStudyPoolCanGroupV1(posts: number, rules: Pick<SignalStudyTemplateV1["rules"], "min_group" | "group_by_direction">): boolean {
   return posts >= (rules.group_by_direction ? rules.min_group : rules.min_group * 2);
 }
-export function planSignalStudyGroupingV1(sides: Array<"pull" | "brake">,
-  rules: Pick<SignalStudyTemplateV1["rules"], "roots_per_group" | "min_groups" | "max_groups" | "min_group" | "group_by_direction">): SignalStudyGroupingSideV1[] {
+export function planSignalStudyGroupingV1(sides: Array<"pull" | "brake" | "context">,
+  rules: Pick<SignalStudyTemplateV1["rules"], "roots_per_group" | "min_groups" | "max_groups" | "min_group" | "group_by_direction" | "direction_balance">): SignalStudyGroupingSideV1[] {
   const all = sides.map((_, row) => row), total = all.length;
   if (!rules.group_by_direction) {
     return [{ side: "all", rows: all, groups: total >= rules.min_group * 2 ? Math.max(rules.min_groups, Math.min(rules.max_groups, Math.round(total / rules.roots_per_group))) : 0 }];
   }
-  return (["pull", "brake"] as const).map(side => {
+  const parts = sides.includes("context") ? ["pull", "brake", "context"] as const : ["pull", "brake"] as const;
+  const planned = parts.map(side => {
     const rows = all.filter(row => sides[row] === side), share = rows.length / total;
     if (rows.length < rules.min_group) return { side, rows, groups: 0 };
-    const least = Math.max(1, Math.round(rules.min_groups * share)), most = Math.max(least, Math.round(rules.max_groups * share));
+    const floor = rules.direction_balance && side !== "context" && rows.length >= rules.direction_balance.min_per_side ? 2 : 1;
+    const least = Math.max(floor, Math.round(rules.min_groups * share)), most = Math.max(least, Math.round(rules.max_groups * share));
     return { side, rows, groups: Math.min(Math.max(least, Math.min(most, Math.round(rows.length / rules.roots_per_group))), Math.floor(rows.length / rules.min_group)) };
   });
+  if (rules.direction_balance) {
+    // Reserve minority groups inside the existing sample budget.
+    while (planned.reduce((n, part) => n + part.groups, 0) > rules.max_groups) {
+      const largest = planned.reduce((a, b) => a.groups >= b.groups ? a : b);
+      largest.groups--;
+    }
+  }
+  return planned;
+}
+
+export function studyDominantDirection(counts: { trigger: number; barrier: number; tension: number }, line: number) {
+  const total = counts.trigger + counts.barrier + counts.tension;
+  if (total && counts.trigger / total >= line) return "up" as const;
+  if (total && counts.barrier / total >= line) return "down" as const;
+  return "mixed" as const;
+}
+
+export function studyHasBothDirections(balance: { trigger: number; barrier: number }, min: number,
+  motives: ReadonlyArray<{ dominant_direction?: "up" | "down" | "mixed" }>) {
+  if (balance.trigger < min || balance.barrier < min) return false;
+  // Fewer than two dominant motives on a side means the study does not claim
+  // `both_directions`; it is not a failure. The study still completes and the
+  // agent reads the motives as they were measured (founder rule: no gate stops a study).
+  return motives.filter(m => m.dominant_direction === "up").length >= 2 &&
+    motives.filter(m => m.dominant_direction === "down").length >= 2;
 }
 export type SignalStudyMotiveSupportV1 = { threshold: number; kept: string[];
   merged: Array<{ motive_key: string; into: string; overlap: number; mentions: number }>; too_small: Array<{ motive_key: string; mentions: number }> };

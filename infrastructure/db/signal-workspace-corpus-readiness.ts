@@ -5,6 +5,7 @@ export type SignalWorkspaceCorpusReadinessV1 = {
   workspace_id: string;
   /** PostgreSQL statement time, UTC with six fractional digits; keep string precision. */
   observed_at: string;
+  stale?: true;
   state: "awaiting_import" | "received" | "needs_attention";
   accepted_files: number;
   records_read: number;
@@ -208,4 +209,45 @@ export async function loadSignalWorkspaceCorpusReadinessStoreV1(args: {
       semantic_eligible_roots: semanticEligible, semantic_pending_roots: rightsEligible - semanticEligible },
     reconciliation_errors: reconciliationErrors
   };
+}
+
+async function boundedReadiness(args:Parameters<typeof loadSignalWorkspaceCorpusReadinessStoreV1>[0]){
+  // Use a dedicated session only for the pool. Never move a transaction's
+  // snapshot, session settings or authority to another connection.
+  if(!("totalCount" in args.queryable) || !("connect" in args.queryable))return loadSignalWorkspaceCorpusReadinessStoreV1(args);
+  const client=await (args.queryable as import("pg").Pool).connect();
+  let discard=false;
+  try{
+    await client.query("BEGIN READ ONLY; SET LOCAL statement_timeout='15s'");
+    const summary=await loadSignalWorkspaceCorpusReadinessStoreV1({...args,queryable:client});
+    await client.query("COMMIT");
+    return summary;
+  }catch(error){
+    await client.query("ROLLBACK").catch(()=>{discard=true;});
+    throw error;
+  }finally{client.release(discard);}
+}
+
+// Only coalesce callers sharing the same pool or transaction, workspace and
+// revision. Discard on settlement. No mutable actor grants are cached here.
+const inflight = new WeakMap<object,Map<string,Promise<SignalWorkspaceCorpusReadinessV1>>>();
+
+/** For display only. Processing still validates the live inputs in its own transaction. */
+export async function readRegistryReadiness(args: Parameters<typeof loadSignalWorkspaceCorpusReadinessStoreV1>[0]) {
+  const {rows}=await args.queryable.query<{revision:string;readiness:SignalWorkspaceCorpusReadinessV1|null}>(`
+    SELECT revision::text,CASE WHEN readiness_revision=built_revision
+      AND (readiness_until IS NULL OR readiness_until>statement_timestamp())
+      AND (revision=built_revision OR (readiness->>'stale'='true'
+        AND (readiness->>'observed_at')::timestamptz>statement_timestamp()-interval '90 seconds'))
+      THEN readiness END readiness FROM public.signal_registry_facets WHERE workspace_id=$1`,[args.workspace_id]);
+  const summary=rows[0]?.readiness;
+  if(summary?.workspace_id===args.workspace_id && summary.contract_version===SIGNAL_WORKSPACE_CORPUS_READINESS_CONTRACT_V1)return summary;
+  let pending=inflight.get(args.queryable);
+  if(!pending)inflight.set(args.queryable,pending=new Map());
+  const key=args.workspace_id+":"+(rows[0]?.revision??"missing");
+  const active=pending.get(key);
+  if(active)return active;
+  const result=boundedReadiness(args).finally(()=>pending.delete(key));
+  pending.set(key,result);
+  return result;
 }

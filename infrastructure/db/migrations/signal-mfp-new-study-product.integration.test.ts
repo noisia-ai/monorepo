@@ -186,6 +186,13 @@ test("a client creates a brand and admits and consumes the default product pipel
     const intent = { ...access, map_id: materialized.map_id!, idempotency_key: randomUUID(), cap_micro_usd: 1_000_000, provider_available: true };
     const [admitted, replay] = await Promise.all([requestMassLabelingProductV2(intent), requestMassLabelingProductV2(intent)]);
     assert.equal(admitted.run_id, replay.run_id);
+    const {readPipelineSteps}=await import("../signal-pipeline-stage-timings");
+    const progress=async()=> (await readPipelineSteps(database,workspace)).find(r=>r.stage==="classification");
+    const before=await progress();
+    assert.equal(before.items,0);
+    assert.equal(before.total,5);
+    assert.equal(before.rate,null);
+    assert.equal(before.trial,"testing");
     const raws = new Map<string, string>();
     const store = createMassLabelingStoreV1({ database, async storeRaw(raw) { raws.set(raw.call_id, raw.raw_text); return `synthetic/${raw.call_id}`; }, async loadRaw(raw) { return raws.get(raw.call_id)!; } });
     let sends = 0;
@@ -202,6 +209,10 @@ test("a client creates a brand and admits and consumes the default product pipel
     const job={data:{run_id:admitted.run_id}};
     await assert.rejects(signalMassLabelingJevJobV1(job,{database,store,provider,provider_preflight:{api_key:'synthetic-not-used',fetch_impl:async()=>new Response('{}',{status:401})}}),/mass_labeling_provider_unavailable/u);
     assert.equal(sends,0);
+    assert.equal((await database.query(`SELECT provider_stop FROM signal_pipeline_stage_timings
+      WHERE workspace_id=$1 AND stage='classification' AND run_id=$2`,[workspace,admitted.run_id])).rows[0]?.provider_stop,"provider_access");
+    // The simulated administrator restored access. Reuse the same receipt.
+    await database.query("UPDATE signal_labeling_runs SET status='queued',error_code=NULL WHERE id=$1",[admitted.run_id]);
     await database.query("DELETE FROM signal_workspace_features WHERE workspace_id=$1 AND feature='mass_labeling'",[workspace]);
     await assert.rejects(signalMassLabelingJevJobV1(job,{database,store,provider,provider_preflight}),/mass_labeling_not_enabled/u);
     assert.equal(sends,0);
@@ -226,6 +237,12 @@ test("a client creates a brand and admits and consumes the default product pipel
     assert.equal(recoveredSmoke.finalized, true);
     assert.equal(sends, 5);
     assert.ok((await database.query("SELECT smoke_metrics FROM signal_mass_labeling_runs WHERE run_id=$1", [admitted.run_id])).rows[0]!.smoke_metrics);
+    const tested=await progress();
+    assert.equal(tested.items,5);
+    assert.equal((await database.query(`SELECT classified_count::int AS n FROM signal_pipeline_stage_timings
+      WHERE workspace_id=$1 AND stage='classification' AND run_id=$2`,[workspace,admitted.run_id])).rows[0]?.n,5);
+    assert.equal((await progress()).items,5);
+    assert.equal(tested.trial,"passed");
     await continueMassLabelingV1({ ...access, run_id: admitted.run_id });
     await assert.rejects(signalMassLabelingJevJobV1(job,{database:crash,store,provider,provider_preflight}), /synthetic_finalization_crash/u);
     await database.query("UPDATE signal_labeling_runs SET next_poll_at=clock_timestamp() WHERE id=$1", [admitted.run_id]);

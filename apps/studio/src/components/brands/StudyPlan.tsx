@@ -3,11 +3,12 @@
 import {useState} from "react";
 import {useTranslations} from "next-intl";
 import type {BookEntry,StudyBook} from "@noisia/query-engine";
+import {UiTable} from "../ui/UiTable";
 import {UiButton} from "../ui/UiButton";
 import {UiChipRow} from "../ui/UiTag";
 import {UiLabeledInput} from "../ui/UiField";
 import {UiNotice} from "../ui/UiFeedback";
-import {UiFieldset,UiStack,UiFormGrid} from "../ui/UiSheet";
+import {UiDisclosure,UiFieldset,UiStack,UiFormGrid} from "../ui/UiSheet";
 import {UiSelectField} from "../ui/primitives/inputs";
 import {useMfpMutation} from "./useMfpResource";
 
@@ -23,6 +24,13 @@ export function StudyPlan({book,name,endpoint,onDone,onDenied}:{
   const change=(patch:Partial<BookEntry>)=>setItems(items.map(m=>m===item?{...m,...patch}:m));
   const choices=(options:string[])=>options.map(value=>({value,label:t(value)}));
   const label=(m:BookEntry)=>({value:m.key,label:book.proposed?.includes(m.key)?t("proposed",{name:m.name}):m.name||t("new")});
+  const proposed=items.filter(m=>book.proposed?.includes(m.key));
+  const pairs=(book.similarity??[]).flatMap(({a,b,jaccard})=>{
+    const first=items.find(m=>m.key===a),second=items.find(m=>m.key===b);
+    return first && second?[{key:a+":"+b,cells:[label(first).label,label(second).label,Math.round(jaccard*100)+"%"]}]:[];
+  });
+  const comparison=<UiTable label={t("similarity")} caption={t("similarityHint")}
+    columns={[{label:t("motive")},{label:t("compare")},{label:t("similarity"),numeric:true}]} rows={pairs}/>;
   const remove=(into?:BookEntry)=>{
     const rest=items.filter(m=>m!==item).map(m=>m===into && item?{...m,
       definition:[m.definition,item.definition].join(" ").trim(),
@@ -36,6 +44,8 @@ export function StudyPlan({book,name,endpoint,onDone,onDenied}:{
   const send=(action:string)=>void save.send({action,revision:book.revision,motives:items}).then(result=>{if(result)onDone();});
   return <UiFieldset title={t("title",{name,revision:book.revision})} disabled={save.busy}>
     <UiStack narrow>
+      {proposed.length>0 && <UiNotice>{t("additions",{names:proposed.map(m=>m.name).join(", ")})}</UiNotice>}
+      {pairs.length>6?<UiDisclosure title={t("similarity")}>{comparison}</UiDisclosure>:pairs.length>0?comparison:null}
       {item && <>
         <UiSelectField label={t("motive")} options={items.map(label)} value={item.key}
           onChange={key=>{select(key);mergeWith("");}}/>

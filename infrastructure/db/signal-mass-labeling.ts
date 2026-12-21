@@ -7,7 +7,7 @@ import {massLabelingRequestPolicyWithClientV1,admitMassLabelingScopedWithClientV
 import {createHash, randomUUID} from "node:crypto";
 import type {PoolClient} from "pg";
 import {labelerDigestV1, signalWorkspaceEmbeddingDigestV1 as digest,
-  buildMassLabelingConsolidationRequestV1,parseMassLabelingConsolidationResponseV1,type MassLabelingSourceGroupV1,
+  buildMassLabelingConsolidationRequestV1,parseMassLabelingConsolidationResponseV1,massLabelingTopicKeyRewriteRecordV1,type MassLabelingSourceGroupV1,
   type SignalWorkspaceInterpretationConfigurationV1,type SignalTopicLocalizationV1,type LabelerIdentity} from "@noisia/query-engine";
 import {massLabelingJevIdentityV1, type MassLabelingInputV1, type MassLabelingResultV1} from "@noisia/query-engine/src/signal-mass-labeling-jev-v1";
 import {loadSignalWorkspaceCapabilitiesStoreV1} from "./signal-workspace-capabilities";
@@ -84,7 +84,15 @@ export async function createMassLabelingMapV1(args: {
   consolidation_artifact_id: string; consolidation_raw: string;
   source_checkpoints:MassLabelingSourceCheckpointV1[];
   catalog: Array<Omit<MassLabelingTopicV1, "definition_digest">>;
+  /** Told how long each stage of the write took, in milliseconds, with its counts. Nothing else is passed. */
+  observe?: (stage: "verified" | "chunks" | "topics" | "scores" | "items", ms: number, detail?: Record<string, number>) => void;
 }) {
+  let mark = performance.now();
+  const stage = (name: "verified" | "chunks" | "topics" | "scores" | "items", detail?: Record<string, number>) => {
+    const now = performance.now();
+    args.observe?.(name, Math.round(now - mark), detail);
+    mark = now;
+  };
   if (!args.catalog.length || args.catalog.length > 200) fail("mass_labeling_catalog_invalid", 422);
   const topicKeys = new Set<string>(), groupKeys = new Set<string>();
   const catalog = args.catalog.map(topic => {
@@ -114,6 +122,10 @@ export async function createMassLabelingMapV1(args: {
     ||operator.contract_version!=="workspace-mass-labeling-global-receipt-decision-v1"||!uuid.test(operator.decision_id)))fail("mass_labeling_consolidation_invalid");
   const placementRepair=consolidation.placement_repair;
   if(operator&&placementRepair)fail("mass_labeling_consolidation_invalid");
+  // What the checkpoint says about rewritten topic keys is what the stored answer gives, no more and no less. One
+  // version of the rewriting exists; a record that names another version is not one this reader can check.
+  if(!operator&&digest((consolidation as {topic_key_rewrites?:unknown}).topic_key_rewrites??null)!==digest(massLabelingTopicKeyRewriteRecordV1(consolidation.raw_response)))
+    fail("mass_labeling_consolidation_invalid");
   let parsed=operator||placementRepair?null:parseMassLabelingConsolidationResponseV1(batch,consolidation.raw_response);
   if(consolidation.source_groups_digest!==batch.source_groups_digest||parsed&&digest(parsed.output)!==digest(consolidation.output))
     fail("mass_labeling_consolidation_invalid");
@@ -198,6 +210,7 @@ export async function createMassLabelingMapV1(args: {
     const replay = (await client.query<{id: string}>(`SELECT id FROM signal_mass_labeling_maps
       WHERE workspace_id=$1 AND map_digest=$2`, [args.workspace_id, mapDigest])).rows[0];
     if (replay) return {map_id: replay.id, map_digest: mapDigest, replayed: true};
+    stage("verified");
     await client.query("DROP TABLE IF EXISTS pg_temp.mass_chunks,pg_temp.mass_assignments,pg_temp.mass_scores,pg_temp.mass_topic_vectors,pg_temp.mass_map_items,pg_temp.mass_map_roots,pg_temp.mass_batch_chunks,pg_temp.mass_root_vectors,pg_temp.mass_candidate_catalog");
     await client.query(`CREATE TEMP TABLE mass_chunks ON COMMIT DROP AS
       SELECT item.root_id,item.fingerprint,asset.full_text,(chunk.ordinality-1)::int chunk_index,
@@ -220,6 +233,7 @@ export async function createMassLabelingMapV1(args: {
     if ((await client.query(`SELECT 1 FROM mass_assignments assignment LEFT JOIN mass_chunks chunk USING(root_id,chunk_index)
       WHERE chunk.root_id IS NULL OR chunk.chunk_sha256 IS DISTINCT FROM assignment.chunk_sha256 LIMIT 1`)).rows.length)
       fail("mass_labeling_assignment_lineage_invalid");
+    stage("chunks", {chunks: c.chunks, roots: c.roots});
     const mapId = randomUUID();
     await client.query(`INSERT INTO signal_mass_labeling_maps(id,workspace_id,source_engine_execution_id,preparation_run_id,
       input_revision,embedding_config_digest,map_digest,entity_context_digest,assignments_artifact_id,assignments_digest,catalog,root_count,created_by_user_id,consolidation_artifact_id,consolidation_digest)
@@ -234,10 +248,13 @@ export async function createMassLabelingMapV1(args: {
       JOIN mass_chunks chunk USING(root_id,chunk_index)
       GROUP BY topic.topic_key,topic.definition_digest,topic.group_ids`, [args.workspace_id, mapId, JSON.stringify(catalog)]);
     if (topicCount.rowCount !== catalog.length) fail("mass_labeling_empty_topic");
+    stage("topics", {topics: catalog.length});
     // Keep the original Voyage space, top-eight order and chunk tie breakers.
-    await prepareMassLabelingMapScoresV1(client, mapId);
-    await insertMassLabelingMapItemsV1(client, { workspace_id: args.workspace_id, map_id: mapId,
+    const scored = await prepareMassLabelingMapScoresV1(client, mapId);
+    stage("scores", {batches: scored.batch_count, slowest_batch_ms: scored.maximum_batch_ms, root_vectors_ms: scored.aggregate_ms});
+    const written = await insertMassLabelingMapItemsV1(client, { workspace_id: args.workspace_id, map_id: mapId,
       catalog, map_digest: mapDigest, expected_roots: c.roots });
+    stage("items", {batches: written.batch_count, slowest_batch_ms: written.maximum_batch_ms, slowest_prepare_ms: written.maximum_prepare_ms});
     return {map_id: mapId, map_digest: mapDigest, replayed: false, root_count: c.roots, topic_count: catalog.length};
   });
 }
@@ -382,18 +399,23 @@ export async function writeMassLabelingResultsV1(client: PoolClient, run: Labeli
     return {map_id: input.map_id, root_id: input.root_id, call_id: page.call.id, status: result.status,
       probabilities: result.probabilities ?? {}, error_code: result.error_code ?? null};
   });
-  await client.query(`INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code)
-    SELECT $1,value.map_id,value.root_id,$2,value.call_id,value.status,value.probabilities,value.error_code
-    FROM jsonb_to_recordset($3::jsonb) value(map_id uuid,root_id uuid,call_id uuid,status text,probabilities jsonb,error_code text)
-    ON CONFLICT(map_id,root_id) DO NOTHING`, [run.workspace_id, run.id, JSON.stringify(rows)]);
-  const inconsistent = await client.query(`SELECT 1 FROM jsonb_to_recordset($3::jsonb)
-    value(map_id uuid,root_id uuid,call_id uuid,status text,probabilities jsonb,error_code text)
-    LEFT JOIN signal_mass_labeling_results result ON result.map_id=value.map_id AND result.root_id=value.root_id
-    WHERE result.workspace_id IS DISTINCT FROM $1::uuid OR result.run_id IS DISTINCT FROM $2::uuid
-      OR ROW(result.call_id,result.status,result.probabilities,result.error_code)
-         IS DISTINCT FROM ROW(value.call_id,value.status,value.probabilities,value.error_code) LIMIT 1`,
-    [run.workspace_id, run.id, JSON.stringify(rows)]);
-  if (inconsistent.rows.length) fail("mass_labeling_result_conflict");
+  // The page is written and checked in one statement, and nothing of it is joined to the table: the insert finds
+  // what is already there by the primary key, and only the rows it did not write are read again, each by that key.
+  // A map that is being classified is new to the table's statistics, and a check that leans on them reads far more
+  // than the page as the table grows. On a first pass there is no row to read again at all.
+  const inconsistent = (await client.query<{conflicts:number}>(`WITH incoming AS MATERIALIZED (
+      SELECT value.map_id,value.root_id,value.call_id,value.status,value.probabilities,value.error_code
+      FROM jsonb_to_recordset($3::jsonb) value(map_id uuid,root_id uuid,call_id uuid,status text,probabilities jsonb,error_code text)),
+     written AS (INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code)
+      SELECT $1,i.map_id,i.root_id,$2,i.call_id,i.status,i.probabilities,i.error_code FROM incoming i
+      ON CONFLICT(map_id,root_id) DO NOTHING RETURNING map_id,root_id)
+     SELECT count(*)::int conflicts FROM incoming i
+      WHERE NOT EXISTS(SELECT 1 FROM written w WHERE w.map_id=i.map_id AND w.root_id=i.root_id)
+        AND (SELECT ROW(result.workspace_id,result.run_id,result.call_id,result.status,result.probabilities,result.error_code)
+          FROM signal_mass_labeling_results result WHERE result.map_id=i.map_id AND result.root_id=i.root_id)
+         IS DISTINCT FROM ROW($1::uuid,$2::uuid,i.call_id,i.status,i.probabilities,i.error_code)`,
+    [run.workspace_id, run.id, JSON.stringify(rows)])).rows[0]!;
+  if (inconsistent.conflicts) fail("mass_labeling_result_conflict");
   if(run.identity.params.request_version==="mass-labeling-jev-v2"){
     const configuration=massLabelingConfigurationV2(run.identity.params);
     const interests=pages.flatMap(page=>{
@@ -406,25 +428,38 @@ export async function writeMassLabelingResultsV1(client: PoolClient, run: Labeli
           definition_digest:massLabelingStudyInterestDigestV1(interest),probability:answer.noul,call_id:page.call.id};
       });
     });
-    if(interests.length)await client.query(`INSERT INTO signal_mass_labeling_study_interest_results(workspace_id,map_id,
-      interest_key,definition_digest,root_id,input_digest,probability,request_digest,response_digest,usage,created_by_user_id)
-      SELECT $1,r.map_id,r.interest_key,r.definition_digest,r.root_id,r.input_digest,r.probability,
-        receipt.request_digest,receipt.raw_sha256,receipt.usage,$3
-      FROM jsonb_to_recordset($2::jsonb) r(map_id uuid,interest_key text,definition_digest text,root_id uuid,
-        input_digest text,probability double precision,call_id uuid)
-      JOIN signal_labeling_calls receipt ON receipt.id=r.call_id AND receipt.workspace_id=$1 AND receipt.run_id=$4
-        AND receipt.status='settled' AND receipt.results_applied
-      ON CONFLICT DO NOTHING`,[run.workspace_id,JSON.stringify(interests),run.actor_user_id,run.id]);
     if(interests.length){
-      const conflict=await client.query(`SELECT 1 FROM jsonb_to_recordset($2::jsonb) r(map_id uuid,interest_key text,
-        definition_digest text,root_id uuid,input_digest text,probability double precision,call_id uuid)
-        JOIN signal_labeling_calls receipt ON receipt.id=r.call_id AND receipt.workspace_id=$1 AND receipt.run_id=$3
-        LEFT JOIN signal_mass_labeling_study_interest_results stored ON stored.workspace_id=$1 AND stored.map_id=r.map_id
-          AND stored.interest_key=r.interest_key AND stored.definition_digest=r.definition_digest AND stored.root_id=r.root_id
-        WHERE ROW(stored.input_digest,stored.probability,stored.request_digest,stored.response_digest,stored.usage)
-          IS DISTINCT FROM ROW(r.input_digest,r.probability,receipt.request_digest,receipt.raw_sha256,receipt.usage) LIMIT 1`,
-        [run.workspace_id,JSON.stringify(interests),run.id]);
-      if(conflict.rowCount)fail("mass_labeling_interest_result_conflict");
+      // One statement writes the page's answers and says whether any of them was already there with another content.
+      // It must not cost more as the table grows, and it must not lean on what the planner believes about the tables:
+      // a map that is being classified is new, the statistics know nothing of it yet, and a join of the page against
+      // the stored rows was planned as if the workspace had one row. It then read every row of the workspace for each
+      // row of the page, and each page took longer than the one before.
+      // So nothing is joined here. Each answer reads its receipt by the receipt's key, and its stored row, if there
+      // was one, by the whole primary key. The conditions on the receipt are read from the row found, not searched by.
+      // An answer is then one of three: written now, already there with the same content, or a conflict. The rows
+      // written are not visible to the statement that writes them, so the three are told apart by counting.
+      const written=(await client.query<{answers:number;written:number;same:number}>(`WITH incoming AS MATERIALIZED (
+        SELECT r.map_id,r.interest_key,r.definition_digest,r.root_id,r.input_digest,r.probability,
+          receipt.request_digest,receipt.response_digest,receipt.usage,receipt.settled
+        FROM jsonb_to_recordset($2::jsonb) r(map_id uuid,interest_key text,definition_digest text,root_id uuid,
+          input_digest text,probability double precision,call_id uuid)
+        LEFT JOIN LATERAL (SELECT call.request_digest,call.raw_sha256 response_digest,call.usage,
+            call.workspace_id=$1 AND call.run_id=$4 AND call.status='settled' AND call.results_applied settled
+          FROM signal_labeling_calls call WHERE call.id=r.call_id OFFSET 0) receipt ON true),
+       written AS (INSERT INTO signal_mass_labeling_study_interest_results(workspace_id,map_id,
+          interest_key,definition_digest,root_id,input_digest,probability,request_digest,response_digest,usage,created_by_user_id)
+        SELECT $1,i.map_id,i.interest_key,i.definition_digest,i.root_id,i.input_digest,i.probability,
+          i.request_digest,i.response_digest,i.usage,$3 FROM incoming i WHERE i.settled
+        ON CONFLICT DO NOTHING RETURNING 1)
+       SELECT (SELECT count(*)::int FROM incoming) answers,(SELECT count(*)::int FROM written) written,
+        (SELECT count(*)::int FROM incoming i WHERE i.settled
+          AND (SELECT ROW(stored.workspace_id,stored.input_digest,stored.probability,stored.request_digest,stored.response_digest,stored.usage)
+            FROM signal_mass_labeling_study_interest_results stored WHERE stored.map_id=i.map_id AND stored.interest_key=i.interest_key
+              AND stored.definition_digest=i.definition_digest AND stored.root_id=i.root_id)
+           IS NOT DISTINCT FROM ROW($1::uuid,i.input_digest,i.probability,i.request_digest,i.response_digest,i.usage)) same`,
+        [run.workspace_id,JSON.stringify(interests),run.actor_user_id,run.id])).rows[0]!;
+      // An answer whose receipt is not settled and applied is not written, and that is a conflict too, as it was.
+      if(written.answers!==interests.length||written.written+written.same!==interests.length)fail("mass_labeling_interest_result_conflict");
     }
   }
 }

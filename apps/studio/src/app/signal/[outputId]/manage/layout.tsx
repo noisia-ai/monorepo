@@ -1,3 +1,4 @@
+import { StudioMessages } from "@/i18n/StudioMessages";
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import "@/app/signal-v2/signal-v2.css";
@@ -15,7 +16,7 @@ export default async function ClientBrandManagementLayout({ params, children }: 
   const session = await requirePortalUser(`/signal/${encodeURIComponent(outputId)}/manage/topics`);
   const entry = await loadClientBrandWorkspaceEntryV1(session.appUser, outputId);
   if (!entry) notFound();
-  return <ClientBrandWorkspaceShell key={entry.requestScope} entry={{ name: entry.name, navigation: entry.navigation,
+  return <StudioMessages scope="all" user={session.appUser}><ClientBrandWorkspaceShell key={entry.requestScope} entry={{ name: entry.name, navigation: entry.navigation,
     requestScope: entry.requestScope, canManageBrandContext: entry.canManageBrandContext }}
-    userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"}>{children}</ClientBrandWorkspaceShell>;
+    userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"}>{children}</ClientBrandWorkspaceShell></StudioMessages>;
 }

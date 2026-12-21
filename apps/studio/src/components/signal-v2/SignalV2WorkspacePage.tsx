@@ -53,6 +53,7 @@ import { SignalV2BrandMonitoring } from "@/components/signal-v2/SignalV2BrandMon
 import { SignalAppShellProvider, type SignalAppShell } from "@/components/signal-v2/SignalAppShellContext";
 import { appBrandPath, appSessionAudience, buildAppNavigation } from "@/lib/navigation/app-navigation";
 import { loadNativeSignalTopicsPageV1 } from "@/lib/data-os/signal-workspace-topics-native";
+import { signalEmptyWorkspaceModule } from "@/lib/signal-v2/workspace-routes";
 import { bundleForReaderV1, monitoringBundleForReaderV1, monitoringHelpForReaderV1, readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
 import { buildNativeSignalMonitoringV1 } from "@/lib/data-os/signal-workspace-monitoring-native";
 import { loadNativeSignalMentionsV1 } from "@/lib/data-os/signal-workspace-mentions-native";
@@ -128,6 +129,9 @@ async function SignalV2WorkspaceContent({
       ? (await loadClientBrandWorkspaceEntryV1(session.appUser, workspace.slug))?.navigation.topicsHref ?? null
       : null;
   const query = {...await searchParams};
+  // The app's Studies page with nothing to serve from Signal is still the Studies page: it lists the brand's studies
+  // and drafts under Studies, instead of drawing Monitoring's empty state and asking for a source the brand may have.
+  const studiesPage = Boolean(app && activeReportKey);
   const listening = app && !activeReportKey && ["monitoring","topics","mentions"].includes(activeModule);
   const readStudyLinks = async () => {
     if (preview || listening) return [];
@@ -305,7 +309,7 @@ async function SignalV2WorkspaceContent({
     const workspaceOptions = preview ? [] : await listSignalWorkspaceOptionsForUser(session.appUser);
     return (
       <SignalV2BrandMonitoring
-        activeModule={activeModule}
+        activeModule={signalEmptyWorkspaceModule(studiesPage, activeModule)}
         activeStudy={null}
         brandName={workspace.name}
         coverageHelp={coverageHelp}
@@ -349,7 +353,7 @@ async function SignalV2WorkspaceContent({
     const workspaceOptions = preview ? [] : await listSignalWorkspaceOptionsForUser(session.appUser);
     return (
       <SignalV2BrandMonitoring
-        activeModule={activeModule}
+        activeModule={signalEmptyWorkspaceModule(studiesPage, activeModule)}
         activeStudy={null}
         brandName={workspace.name}
         coverageHelp={coverageHelp}

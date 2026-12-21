@@ -1,6 +1,11 @@
 export const BRAND_KNOWLEDGE_SOURCE_MAX_CHARS = 200_000;
 export const BRAND_KNOWLEDGE_NOTES_MAX_CHARS = 100_000;
 
+/** The title the automatic entry is stored with. English first: it is data, and a screen words it in its own language. */
+export const AUTOMATIC_BRAND_KNOWLEDGE_TITLE = "Initial brand context";
+/** Every title the automatic entry has been stored with. A screen shows its own wording in place of any of them. */
+export const AUTOMATIC_BRAND_KNOWLEDGE_TITLES: readonly string[] = [AUTOMATIC_BRAND_KNOWLEDGE_TITLE, "Contexto inicial de Brand OS"];
+
 export function buildAutomaticBrandContextText(args: {
   name: string;
   description?: string | null;

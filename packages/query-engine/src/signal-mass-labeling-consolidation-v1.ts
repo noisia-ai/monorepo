@@ -169,6 +169,63 @@ export function buildMassLabelingConsolidationRequestV1(args: {
   };
 }
 
+const topicKeyPattern = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/u;
+/** A topic key is a handle the model makes up for a topic of its own answer. Nothing refers to it before the
+ * answer is read, and it carries no meaning the name and the definition do not. A key written with an accent, a
+ * capital or a space breaks the contract of the whole map for a spelling: one such key in ninety-nine topics left a
+ * brand without a map. So a key outside the alphabet is rewritten inside it, always the same way: accents off, lower
+ * case, anything else to an underscore, and a number at the end if that key is already taken. Keys that are already
+ * well formed are never touched, and nothing else of the answer is. Two well-formed keys that are the same are
+ * still a fault. The stored answer keeps its bytes; every reader of it applies this before the contract.
+ *
+ * This is version 1 of the rewriting, and what it gives is sealed in stored checkpoints: in the map's keys and in the
+ * record `workspace-mass-labeling-topic-key-rewrite-v1`. It must not change. Another way of rewriting is another
+ * function and another version of the record, and a reader picks the function by the version the checkpoint names. */
+export function canonicalMassLabelingTopicKeysV1<T>(value: T): T {
+  if (!value || typeof value !== "object" || !Array.isArray((value as { topics?: unknown }).topics)) return value;
+  const topics = (value as unknown as { topics: unknown[] }).topics;
+  const formed = (key: unknown): boolean => typeof key === "string" && key.length <= 120 && topicKeyPattern.test(key);
+  const keyOf = (topic: unknown) => topic && typeof topic === "object" ? (topic as { topic_key?: unknown }).topic_key : undefined;
+  const taken = new Set(topics.map(keyOf).filter((key): key is string => formed(key)));
+  let changed = false;
+  const next = topics.map(topic => {
+    const key = keyOf(topic);
+    if (typeof key !== "string" || formed(key)) return topic;
+    let base = key.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase().replace(/[^a-z0-9]+/gu, "_").replace(/^_+|_+$/gu, "");
+    if (!/^[a-z]/u.test(base)) base = `t_${base}`;
+    base = base.slice(0, 120).replace(/_+$/gu, "");
+    let candidate = base;
+    for (let number = 2; taken.has(candidate); number++) {
+      const suffix = `_${number}`;
+      candidate = `${base.slice(0, 120 - suffix.length).replace(/_+$/gu, "")}${suffix}`;
+    }
+    taken.add(candidate); changed = true;
+    return { ...(topic as object), topic_key: candidate };
+  });
+  return changed ? { ...value, topics: next } : value;
+}
+
+export const MASS_LABELING_TOPIC_REWRITE_CONTRACT_V1 = "workspace-mass-labeling-topic-key-rewrite-v1" as const;
+export type MassLabelingTopicKeyRewriteRecordV1 = {
+  contract_version: typeof MASS_LABELING_TOPIC_REWRITE_CONTRACT_V1; decided_by: "engine";
+  /** In the order of the stored answer, which is also the order that settles two keys that would collide. */
+  rewrites: Array<{ from: string; to: string }>;
+};
+/** What the map's checkpoint says about the keys the engine rewrote: each key as the model wrote it and as the map
+ * carries it. A pure function of the stored answer, so every later reading of that answer gives the same record,
+ * the same keys and the same numbers on the ones that collided. Null when no key was rewritten, or when the stored
+ * bytes are not an answer at all. */
+export function massLabelingTopicKeyRewriteRecordV1(raw: string): MassLabelingTopicKeyRewriteRecordV1 | null {
+  let answer: unknown;
+  try { answer = parseMassLabelingConsolidationEnvelopeV1(raw).value; } catch { return null; }
+  const keys = (value: unknown) => value && typeof value === "object" && Array.isArray((value as { topics?: unknown }).topics)
+    ? (value as { topics: Array<{ topic_key?: unknown } | null> }).topics.map(topic => topic?.topic_key) : [];
+  const before = keys(answer), after = keys(canonicalMassLabelingTopicKeysV1(answer));
+  const rewrites = before.flatMap((from, index) => typeof from === "string" && typeof after[index] === "string" && from !== after[index]
+    ? [{ from, to: after[index] as string }] : []);
+  return rewrites.length ? { contract_version: MASS_LABELING_TOPIC_REWRITE_CONTRACT_V1, decided_by: "engine", rewrites } : null;
+}
+
 export function validateMassLabelingConsolidationOutputV1(
   groups: MassLabelingSourceGroupV1[],
   value: unknown,
@@ -208,7 +265,7 @@ export function parseMassLabelingConsolidationResponseV1(
   batch: MassLabelingConsolidationBatchV1, raw: string,
 ): { output: MassLabelingConsolidationOutputV1; usage: SignalWorkspaceInterpretationUsageV1 } {
   const parsed = parseMassLabelingConsolidationEnvelopeV1(raw);
-  const output = validateMassLabelingConsolidationOutputV1(batch.source_groups, parsed.value);
+  const output = validateMassLabelingConsolidationOutputV1(batch.source_groups, canonicalMassLabelingTopicKeysV1(parsed.value));
   if ("localization_contract_version" in batch.configuration && output.topics.some(topic => !topic.localization)) return fail();
   if ("category_lexicon_contract_version" in batch.configuration
     && (!output.category_lexicon || output.category_lexicon.category !== batch.category_context?.category)) return fail();
@@ -282,6 +339,56 @@ function parseMassLabelingConsolidationEnvelopeV1(raw: string): {
       cache_creation_input_tokens,
     },
   };
+}
+
+/** Why a stored answer does not meet the contract, for the log: counts and the contract's own field names and
+ * codes. Never a key, a name, a definition, a reason or any other word of the answer. It decides nothing. */
+export function diagnoseMassLabelingConsolidationResponseV1(batch: MassLabelingConsolidationBatchV1, raw: string): Record<string, unknown> {
+  const report: Record<string, unknown> = { bytes: Buffer.byteLength(raw), over_capacity: Buffer.byteLength(raw) > 1_048_576 };
+  let body: Record<string, unknown>;
+  try { body = JSON.parse(raw); } catch { return { ...report, envelope: "not_json" }; }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return { ...report, envelope: "not_an_object" };
+  const word = (value: unknown) => typeof value === "string" && /^[a-z_]{1,40}$/u.test(value) ? value : value === undefined ? "absent" : "other";
+  const content = Array.isArray(body.content) ? body.content as Array<{ type?: unknown; text?: unknown }> : [];
+  const texts = content.filter(block => block?.type === "text");
+  Object.assign(report, { model_matches: body.model === batch.configuration.model, type: word(body.type), role: word(body.role),
+    stop_reason: word(body.stop_reason), text_blocks: texts.length, other_blocks: content.length - texts.length });
+  if (texts.length !== 1 || typeof texts[0]!.text !== "string") return { ...report, envelope: "text_block_invalid" };
+  let answer: unknown;
+  try { answer = JSON.parse(texts[0]!.text); } catch { return { ...report, envelope: "ok", output: "not_json" }; }
+  const canonical = canonicalMassLabelingTopicKeysV1(answer);
+  const topicsOf = (value: unknown) => value && typeof value === "object" && Array.isArray((value as { topics?: unknown }).topics)
+    ? (value as { topics: Array<Record<string, unknown>> }).topics : [];
+  const before = topicsOf(answer), topics = topicsOf(canonical);
+  const excluded = canonical && typeof canonical === "object" && Array.isArray((canonical as { excluded_groups?: unknown }).excluded_groups)
+    ? (canonical as { excluded_groups: Array<Record<string, unknown>> }).excluded_groups : [];
+  const checked = catalog.safeParse(canonical), schema_issues: Record<string, number> = {};
+  if (!checked.success) for (const issue of checked.error.issues.slice(0, 500)) {
+    const where = `${issue.path.map(part => typeof part === "number" ? "[]" : part).join(".")} :: ${issue.code}`;
+    if (where in schema_issues || Object.keys(schema_issues).length < 20) schema_issues[where] = (schema_issues[where] ?? 0) + 1;
+  }
+  const expected = new Set(batch.source_groups.map(group => group.group_id));
+  const insufficient = new Set(batch.source_groups.filter(group => group.status === "insufficient").map(group => group.group_id));
+  const places = new Map<string, number>();
+  const placed = topics.flatMap(topic => Array.isArray(topic?.group_ids) ? topic.group_ids as unknown[] : []).filter((id): id is string => typeof id === "string");
+  for (const id of [...placed, ...excluded.map(group => group?.group_id).filter((id): id is string => typeof id === "string")])
+    places.set(id, (places.get(id) ?? 0) + 1);
+  const keys = topics.map(topic => topic?.topic_key);
+  const lexicon = canonical && typeof canonical === "object" ? (canonical as { category_lexicon?: { category?: unknown } }).category_lexicon : undefined;
+  return { ...report, envelope: "ok", output: checked.success ? "schema_valid" : "schema_invalid", schema_issues,
+    topics: topics.length, excluded_groups: excluded.length, source_groups: expected.size,
+    topic_keys_rewritten: topics.filter((topic, index) => topic?.topic_key !== before[index]?.topic_key).length,
+    duplicate_topic_keys: keys.length - new Set(keys).size,
+    groups_in_more_than_one_place: [...places.values()].filter(count => count > 1).length,
+    groups_missing: [...expected].filter(id => !places.has(id)).length,
+    groups_unknown: [...places.keys()].filter(id => !expected.has(id)).length,
+    insufficient_groups_in_a_topic: placed.filter(id => insufficient.has(id)).length,
+    topics_without_localization: "localization_contract_version" in batch.configuration ? topics.filter(topic => !topic?.localization).length : 0,
+    localization_differs_from_name: topics.filter(topic => {
+      const en = (topic?.localization as { en?: { name?: unknown; definition?: unknown } } | undefined)?.en;
+      return Boolean(topic?.localization) && (topic.name !== en?.name || topic.definition !== en?.definition); }).length,
+    category_lexicon: !("category_lexicon_contract_version" in batch.configuration) ? "not_required" : !lexicon ? "absent"
+      : lexicon.category !== batch.category_context?.category ? "category_differs" : "ok" };
 }
 
 /** Known metering can be settled even when the structured result is invalid. */
@@ -411,7 +518,9 @@ function recoverNativeConsolidationV2(batch: MassLabelingConsolidationBatchV1, r
     configuration: batch.configuration, category_context: batch.category_context });
   if (digest(rebuilt) !== digest(batch) || !("category_lexicon_contract_version" in batch.configuration)) return fail();
   const envelope = parseMassLabelingConsolidationEnvelopeV1(raw);
-  const checked = catalog.safeParse(envelope.value);
+  // The operator's recovery reads the keys as every other reader does. An answer whose keys were all well formed,
+  // which is every answer recovered this way so far, is read exactly as before.
+  const checked = catalog.safeParse(canonicalMassLabelingTopicKeysV1(envelope.value));
   if (!checked.success) return fail();
   const output = checked.data;
   const original = structuredClone(output);
@@ -523,7 +632,7 @@ const placementAnswer = z.object({ placements: z.array(z.object({ group_id: grou
  * nothing of the kind, or when a choice of place could not make it meet the contract. */
 function placementConflicts(batch: MassLabelingConsolidationBatchV1, raw: string): MassLabelingPlacementConflictV1[] | null {
   let value: unknown;
-  try { value = parseMassLabelingConsolidationEnvelopeV1(raw).value; } catch { return null; }
+  try { value = canonicalMassLabelingTopicKeysV1(parseMassLabelingConsolidationEnvelopeV1(raw).value); } catch { return null; }
   const checked = catalog.safeParse(value);
   if (!checked.success || new Set(checked.data.topics.map(topic => topic.topic_key)).size !== checked.data.topics.length) return null;
   const places = new Map<string, string[]>();
@@ -547,8 +656,9 @@ function placementConflicts(batch: MassLabelingConsolidationBatchV1, raw: string
 function resolvePlacements(batch: MassLabelingConsolidationBatchV1, raw: string, chosen: Map<string, string>) {
   const envelope = JSON.parse(raw) as { content: Array<{ type: string; text?: string }> };
   const block = envelope.content.find(item => item.type === "text")!;
-  const value = JSON.parse(block.text!) as { topics: Array<{ topic_key: string; group_ids: string[] }>;
-    excluded_groups: Array<{ group_id: string }> };
+  // The places were offered under the keys as every reader sees them, so they are compared the same way.
+  const value = canonicalMassLabelingTopicKeysV1(JSON.parse(block.text!) as { topics: Array<{ topic_key: string; group_ids: string[] }>;
+    excluded_groups: Array<{ group_id: string }> });
   const narrowed: MassLabelingPlacementRepairReceiptV1["narrowed_topics"] = [], removed: string[] = [];
   for (const topic of value.topics) {
     const before = topic.group_ids.length;
@@ -575,9 +685,9 @@ export function buildMassLabelingPlacementRepairRequestV1(args: {
   if (digest(rebuilt) !== digest(batch) || !repairSource.safeParse(args.source_call_id).success) return repairFail();
   const conflicts = placementConflicts(batch, args.raw_response);
   if (!conflicts) return null;
-  const answer = JSON.parse((JSON.parse(args.raw_response) as { content: Array<{ type: string; text?: string }> })
+  const answer = canonicalMassLabelingTopicKeysV1(JSON.parse((JSON.parse(args.raw_response) as { content: Array<{ type: string; text?: string }> })
     .content.find(item => item.type === "text")!.text!) as { topics: Array<{ topic_key: string; name: string; definition: string; group_ids: string[] }>;
-    excluded_groups: Array<{ group_id: string; reason: string }> };
+    excluded_groups: Array<{ group_id: string; reason: string }> });
   const source_response_sha256 = `sha256:${createHash("sha256").update(args.raw_response).digest("hex")}`;
   const max_tokens = Math.min(batch.configuration.consolidation_max_output_tokens, 1024 + 160 * conflicts.length);
   const request_body = JSON.stringify({
