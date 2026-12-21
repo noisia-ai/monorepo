@@ -33,11 +33,9 @@ export async function studyOutput(c:Session,name:string,f:F & {motivo?:string;di
           cuota:m.share_of_directed,...byDirection(m),saldo:m.trigger-m.barrier})));
     case "estudio.motivo_por_mes":
       return dataset(c,b,[dim("motivo"),dim("mes",true),num("mentions"),...directionColumns],rows.flatMap(({m,motivo})=>
-        m.by_month.map(({key,mentions})=>{
-          const counts=series.get(m.key+"/"+key);
-          if (!counts) unsupported();
-          return {motivo,mes:label(key,key),mentions,...counts,saldo:counts.up-counts.down};
-        })));
+        series.get(m.key)!.map(({month,mentions,up,down,tension})=>({
+          motivo,mes:label(month,month),mentions,up,down,tension,saldo:up-down,
+        }))));
     case "estudio.motivo_por_red":
       return dataset(c,b,[dim("motivo"),dim("red"),num("mentions")],rows.flatMap(({m,motivo})=>
         m.by_channel.map(({key,mentions})=>({motivo,red:label(slug(key),key),mentions}))));
