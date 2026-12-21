@@ -88,6 +88,7 @@ function StudyControl({
 export function Studies({
   mode="all",initial,onCreated,present=content=>content,
   brandId,
+  brandName,
   workspaceId,
   timezone = "UTC",
   onAccessDenied,
@@ -99,6 +100,7 @@ export function Studies({
   present?:(content:React.ReactElement|null)=>React.ReactElement|null;
   /** With it, the form offers the brand's approved briefs to start the study from. */
   brandId?: string;
+  brandName?: string;
   workspaceId: string;
   /** The brand's time zone: the days of a study's period start and end in it. */
   timezone?: string;
@@ -158,6 +160,7 @@ export function Studies({
   // replaces what the person wrote: only the fields still empty are filled.
   const [filledFrom, setFilledFrom] = useState<{ id: string; category: "brand" | "brief" | null } | null>(null);
   const briefId = chosenBrief?.id ?? null, briefRevision = chosenBrief?.revision ?? null;
+  const kindEdited = useRef(false);
   const written = useRef(form);
   written.current = form;
   useEffect(() => {
@@ -174,12 +177,12 @@ export function Studies({
       { category?: string } | null]) => {
       const read = engagement?.data?.revisions.find(item => item.revision === briefRevision);
       if (!live || !engagement?.data || !read) return;
-      const from = { title: engagement.data.engagement.title, answers: read.answers }, brandCategory = settings?.category ?? null;
+      const from = { title: engagement.data.engagement.title, answers: read.answers, brandName, kindEdited: kindEdited.current }, brandCategory = settings?.category ?? null;
       setFilledFrom({ id: briefId, category: studyFormCategoryFromV1(written.current, from, brandCategory) });
       setForm(current => studyFormFromBriefV1(current, from, brandCategory));
     }).catch(() => undefined);
     return () => { live = false; };
-  }, [brandId, briefId, briefRevision, workspaceId]);
+  }, [brandId, brandName, briefId, briefRevision, workspaceId]);
   // The period is optional: with no days the study reads everything collected, as it always did.
   const [days, setDays] = useState({ from: "", to: "" });
   const chosenPeriod = useMemo(() => studyPeriodFromDaysV1(days.from, days.to, timezone), [days, timezone]);
@@ -319,9 +322,10 @@ export function Studies({
                   disabled={create.busy}
                   label={t("form.kind")}
                   value={form.kind}
-                  onChange={(kind) =>
-                    setForm((current) => ({ ...current, kind: kind as (typeof KINDS)[number] }))
-                  }
+                  onChange={(kind) => {
+                    kindEdited.current = true;
+                    setForm((current) => ({ ...current, kind: kind as (typeof KINDS)[number] }));
+                  }}
                   options={KINDS.map((kind) => ({ value: kind, label: t(`kind.${kind}`) }))}
                 />
                 {field("subject", 240)}

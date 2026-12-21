@@ -95,8 +95,8 @@ async function planFor(s: PublicationScope, request: Request) {
   check(questions.length, "sin_datos");
   const context = await studyAgentContext(pool, s);
   const form = studyFormFromBriefV1(
-    { name: "", subject: "", category: "", own_brand: "", competitors: "", kind: "category" as const },
-    { title: chosen.title, answers },
+    { name: "", subject: "", category: "", own_brand: "", competitors: "", alternatives: "", kind: "category" as const },
+    { title: chosen.title, answers, brandName: context.brand },
     context.category,
   );
   const name = request.sujeto || form.subject || context.brand;
@@ -105,7 +105,7 @@ async function planFor(s: PublicationScope, request: Request) {
     name,
     category: form.category || name,
     own_brand: form.own_brand || context.brand,
-    alternatives: [],
+    alternatives: studyNamesFromTextV1(form.alternatives),
     competitors: studyNamesFromTextV1(form.competitors),
   };
   const objective =
