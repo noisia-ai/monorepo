@@ -9,6 +9,10 @@ import { digest, type Actor } from "../agent-tools/contract";
 import { managedTurn, turnReceipt, lateReceipt } from "../agent-tools/managed-turn";
 import { sessionSpec, interruptRunning, managedClient, managedSettings, managedTransport } from "../agent-tools/managed-transport";
 import { sandboxPermission } from "../agent-tools/sandbox";
+import { getRefs } from "@noisia/db/study-book/data-refs";
+import { references } from "../study-data/refresh";
+import { datasetFor, small, type References } from "../study-data/gates-numbers";
+import { markers, parsePointer, resolvePointer } from "../study-spec/ref";
 import { datasetSchema } from "../study-spec/dataset";
 import { approvalMode, type ApprovalStep, type Rule } from "../study-spec/theme";
 import { studyRules } from "../study-style";
@@ -20,6 +24,8 @@ import { gateNotes, boundedNotes } from "./notices";
 import { visualChecks } from "./render";
 import { studyDocumentSchema, type StudyDocument } from "../study-spec/layers";
 import type { Pool } from "pg";
+
+const openingBase = 'Usa corpus.total con agrupar_por "nada" y sin filtros. Muestra el total de menciones de la conversación recolectada en la lámina de lectura (glossary, body_1 con {{ref:q_000000000001.mentions}}, sustituyendo la referencia por la real) o de base (conversation_total con ese puntero).';
 
 type Stage = { name: string; eta: number; prompt: string; approval?: ApprovalStep };
 export function sequence(d?: Draft): Stage[] {
@@ -36,7 +42,7 @@ export function sequence(d?: Draft): Stage[] {
       prompt: "Lee menciones y contrasta ambas direcciones. En cuanto tengas motivos, direcciones y citas, usa hallazgos.guardar para guardar los hallazgos y las tres frases. Después afina el resultado con otra llamada a hallazgos.guardar.",
       approval: "tres_frases",
     },
-    { name: "apertura", eta: 420, prompt: "Compón portada, índice, respuestas, vista de conjunto y marco." },
+    { name: "apertura", eta: 420, prompt: "Compón portada, índice, respuestas, vista de conjunto y marco. " + openingBase },
     ...(d?.plan.chapters ?? []).map((c) => ({
       name: "capitulo-" + c.id,
       eta: 480,
@@ -113,13 +119,48 @@ export function closedToolMessage(unit: string) {
     ? "Esta herramienta no se usa en esta etapa. Para guardar usa " + open + "."
     : "Esta herramienta no se usa en esta etapa.";
 }
-export function complete(u: Pick<Unit, "name" | "revision">, revision: number, d?: Draft) {
+function hasOpeningTotal(d: Draft, refs: References) {
+  function total(pointer: string) {
+    try {
+      const { ref, column, selector } = parsePointer(pointer);
+      if (column !== "mentions" || Object.keys(selector).length) return false;
+      const data = datasetFor(ref, refs);
+      const n = resolvePointer(pointer, data);
+      return data.base.label === "conversacion_recolectada" && !data.base.filters &&
+        data.base.period.from === d.edition.period.from && data.base.period.to === d.edition.period.to &&
+        data.total_rows === 1 && !data.columns.some(c => c.role === "dimension") &&
+        typeof n === "number" && n >= 0 && !small(n);
+    } catch {
+      return false;
+    }
+  }
+  return d.page.slides.some(slide => !slide.chapter && slide.blocks.some(block => {
+    if ("chart" in block) {
+      const { type, data, encoding } = block.chart;
+      return type === "kpi" && "ref" in data && encoding.value === "mentions" && total(data.ref + ".mentions");
+    }
+    if (block.component !== "conversation_total" && block.component !== "glossary") return false;
+    if (block.component === "conversation_total") {
+      const value = block.data.total ?? Object.values(block.data)[0];
+      return typeof value === "string" && total(value);
+    }
+    if (Object.entries(block.data).some(([key, value]) =>
+      /_\d+$/.test(key) && typeof value === "string" && total(value))) return true;
+    return Object.entries(block.text ?? {}).some(([key, text]) =>
+      /_\d+$/.test(key) && !Object.hasOwn(block.data, key) &&
+      markers(text).some(m => (!m.format || m.format === "entero") && total(m.pointer)));
+  }));
+}
+
+export function complete(u: Pick<Unit, "name" | "revision">, revision: number, d?: Draft, refs: References = {}) {
   if (!d) return false;
   switch (u.name) {
     case "plan":
       return !!d.plan.chapters.length;
     case "hallazgos":
       return !!d.findings;
+    case "apertura":
+      return revision > u.revision && hasOpeningTotal(d, refs);
     case "lista":
       return !!d.story_list;
     case "historias":
@@ -445,6 +486,7 @@ type StageIO = {
   profile?: { version: number; mode: "tools" | "mount" };
   sleep?(ms: number): Promise<void>;
   read(): Promise<{ revision: number; document: unknown } | undefined>;
+  openingRefs?(doc: Draft): Promise<References>;
   review(): Promise<Issue[]>;
   validate(doc: StudyDocument, final: boolean): Promise<string[]>;
   turn(issues?: Issue[]): Promise<{ paused: boolean }>;
@@ -469,9 +511,13 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
         d = current?.document as Draft | undefined;
       // A completed transport (including a recovered delivery) only proves
       // the turn ended. Check this stage against the persisted revision.
-      if (!complete(u, current?.revision ?? 0, d)) {
+      const refs = u.name === "apertura" && d ? await io.openingRefs?.(d) : undefined;
+      if (!complete(u, current?.revision ?? 0, d, refs)) {
         status = "paused";
         pending.push("unidad_incompleta");
+        if (u.name === "apertura") pending.push(u.language === "es-MX"
+          ? "Muestra el total de la conversación recolectada con su referencia en la lámina de lectura o de base."
+          : "Show the collected conversation total with its reference on the reading or base slide.");
         if (u.name === "plan" || u.name === "hallazgos") pending.push("falta_" + u.name);
       }
       if (["revision", "listo"].includes(u.name)) {
@@ -534,6 +580,15 @@ export async function drive(
           mode: process.env.NOISIA_STUDY_SANDBOX_DATA === "mount" ? "mount" : "tools",
         },
         read: () => store.read(),
+        async openingRefs(doc) {
+          const ids = [...new Set(JSON.stringify(doc.page).match(/q_[0-9a-f]{12}/g) ?? [])];
+          const rows = await getRefs(ctx.database, scope(ctx), ids);
+          return references(rows.filter(row => {
+            const input = row.params.input as Record<string, unknown> | undefined;
+            return row.tool === "corpus.total" && input?.agrupar_por === "nada" &&
+              Object.keys(input).every(k => k === "agrupar_por" || k === "periodo");
+          }), "client");
+        },
         review: async () => {
           const head = await store.read();
           if (!studyDocumentSchema.safeParse(head?.document).success) return [];

@@ -21,21 +21,29 @@ export function points(chart: ResolvedChart, locale: Locale, other = otherLabel(
   const field = e.value ?? e.y ?? "";
   const bars = ["bar", "diverging", "lollipop"].includes(type);
   const counts = table.columns.filter(c=>c.unit==="mentions" || c.name==="mentions");
+  // A small previous period must not turn an independent current total into "Otros".
+  const headline = type === "kpi" && field === "mentions";
   const rows: Point[] = [];
   let grouped: Point | undefined;
   let hidden = false;
   for (const [index, original] of table.rows.entries()) {
     const small = counts.some(c=>{
+      if (headline && c.name === "anterior") return false;
       const n=number(original[c.name]);
-      return n !== null && n<5;
+      return n !== null && n<5 && !(headline && n===0);
     });
     const aggregate = table.flags?.includes("agrupado_otros") && Object.values(original).some(v=>key(v)==="otros");
     // A server aggregate has no place on a date axis. Keep actual dates with
     // suppressed observations as gaps, without labels, values or drill tokens.
     if (aggregate && e.time) continue;
+    if (type === "kpi" && (small || number(original[field]) === null)) continue;
     if (small && !e.time) { hidden=true; continue; }
     const row: Row = {};
     for (const [k,v] of Object.entries(original)) {
+      if (headline && k === "anterior" && (number(v) ?? 0) < 5) {
+        row[k] = null;
+        continue;
+      }
       row[k] = v && "l" in v ? {...v,l:publicLabel(v.l)} : small ? null : v;
     }
     const focus = options?.highlight?.key;

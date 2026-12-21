@@ -5,6 +5,7 @@ import type { Pool } from "pg";
 import { compileSignalListeningConfigurationV1,compileSignalStudyAxesV1,
   SIGNAL_STUDY_TB_TEMPLATE_V3_14,studySubjects } from "@noisia/query-engine";
 import { scoped } from "./data-scope";
+import { readQuotes } from "./data-quotes";
 import { readMentions } from "./data-mentions";
 import { readCorpus } from "./data-corpus";
 import { readStudy } from "./data-study";
@@ -499,7 +500,15 @@ test("migrated study references and readers on a classified synthetic brand",{
       const id="c_000000000099";
       await assert.rejects(runStudyDataTool("citas.captura",{cita:id},ctx),{code:"acceso_denegado"});
       const {root}= (await client.query("SELECT root FROM labeled WHERE w=$1 AND n=1",[s.workspace])).rows[0];
-      const quote={id,text:"synthetic content",verified:true,url:"https://example.invalid/post",network:"News",
+      const {published_at, text_clean}= (await client.query("SELECT published_at, text_clean FROM mentions WHERE id=$1",[root])).rows[0];
+      const verbatim={platform:"News",url:"https://example.invalid/post",published_at:published_at.toISOString()};
+      const motive={...result.motives[0]!,verbatims:["synthetic&#32;content","invented"].map(quote=>({...verbatim,quote}))};
+      const verified=await readQuotes(pool,s,motive);
+      assert.deepEqual(verified.rows.map(r=>r.pos),[0]);
+      assert.ok(!("source" in verified.rows[0]!));
+      assert.equal((await readQuotes(pool,s,motive,"ZZ")).filteredEmpty,true);
+      assert.equal((await client.query("SELECT text_clean FROM mentions WHERE id=$1",[root])).rows[0].text_clean,text_clean);
+      const quote={id,text:"synthetic&#32;content",verified:true,url:"https://example.invalid/post",network:"News",
         motive:"m01",direction:"up",date:"2026-09-01",why:"Original"};
       const internal={[id]:{root,writer:"Private",position:0}};
       const binding={snapshot:quote,internal,base:{}};
@@ -510,13 +519,13 @@ test("migrated study references and readers on a classified synthetic brand",{
       await assert.rejects(runStudyDataTool("citas.captura",{cita:unverified},ctx),{code:"acceso_denegado"});
       await t.test("a verified quote emptied by anonymization gives a recoverable error",async()=>{
         const empty="c_000000000097";
-        const bound={snapshot:{...quote,id:empty},internal:{[empty]:{root,writer:quote.text,position:0}},base:{}};
+        const bound={snapshot:{...quote,id:empty},internal:{[empty]:{root,writer:"synthetic content",position:0}},base:{}};
         await putRef(pool,s,{...entry,...bound,digest:digest(bound),kind:"cita",ref_id:empty,tool:"citas.candidatas"});
         await assert.rejects(runStudyDataTool("citas.captura",{cita:empty},ctx),{code:"cita_no_capturable",message:/Elige otra cita/});
       });
       const {captureQuote}=await import(new URL("data-capture.ts",import.meta.url).href);
       const paint=async(value:unknown)=>{
-        assert.deepEqual(value,{text:quote.text,network:"News",date:quote.date});
+        assert.deepEqual(value,{text:"synthetic content",network:"News",date:quote.date});
         return Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=","base64");
       };
       const key=await captureQuote(pool,s,id,paint);

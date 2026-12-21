@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { sceneTypeSchema, storiesSchema as buildStories, storyKindSchema } from "../study-stories/schema";
+import { quoteText } from "@noisia/db/study-book/quote-text";
+import { storyQuoteLimit, sceneTypeSchema, storiesSchema as buildStories, storyKindSchema } from "../study-stories/schema";
 import { countrySchema, periodSchema } from "./base";
 import { chartSpecSchema } from "./chart";
 import { imageStyle } from "./image-plan";
@@ -40,7 +41,14 @@ export const storyListSchema = z.object({
     scenes: z.array(z.object({ type: sceneTypeSchema, from_slide: z.lazy(() => slideIdSchema) }).strict()) }).strict()),
 }).strict();
 export type StoryList = z.infer<typeof storyListSchema>;
-export const storiesSchema = buildStories(refValueSchema, z.lazy(() => chartSpecSchema));
+// Keep the wire limit. Only expand a too-long encoded input when the result
+// is stable across repeated parses of the same revision.
+export const storyLiteral = z.preprocess(value => {
+  if (typeof value !== "string" || value.trim().length <= storyQuoteLimit) return value;
+  const decoded = quoteText(value);
+  return decoded === quoteText(decoded) ? decoded : value;
+}, z.string().trim().min(1).max(storyQuoteLimit));
+export const storiesSchema = buildStories(refValueSchema, z.lazy(() => chartSpecSchema), storyLiteral);
 export type Stories = z.infer<typeof storiesSchema>;
 export type Scene = Stories["stories"][number]["scenes"][number];
 export type ChartScene = Extract<Scene, { type: "chart" }>;
