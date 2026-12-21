@@ -82,11 +82,18 @@ test("Studio uses a single local type family for the shell, controls and charts"
     const face=faces.find(text=>text.includes("ProductSans-"+file+".ttf"));
     assert.ok(face?.includes('font-family: "Product Sans"') && face.includes("font-display: swap") && face.includes("font-weight: "+weight+";"));
   }
+  for (const [,value] of css.matchAll(/(?:^|[;{])\s*font\s*:\s*([^;}]+)/gu)) {
+    assert.match(value!.trim(), /^(?:inherit|.*var\(--(?:ui-font-family|ui-font-literal|font-sans)\))$/u);
+  }
   for (const [,family] of css.matchAll(/(?:font-family|--font-sans)\s*:\s*([^;}]+)/gu)) {
     assert.match(family!.trim(), /^(?:"Product Sans"(?:, sans-serif)?|var\(--(?:ui-font-family|font-sans)\)|inherit|(?:var\(--font-mono|ui-monospace|"SFMono-Regular").*)(?: !important)?$/u);
   }
   for (const f of files(path.join(SRC,"components"), f=>/\.tsx?$/u.test(f))) {
-    assert.doesNotMatch(readFileSync(f,"utf8"), /fontFamily\s*:\s*["']/u,relative(f));
+    const source = readFileSync(f,"utf8");
+    assert.doesNotMatch(source, /\bfontFamily\s*:\s*["'`]/u, relative(f));
+    for (const [, value] of source.matchAll(/\bfont\s*:\s*(["'`][^\n]+)/gu)) {
+      assert.ok(value!.includes("tokens.font.family") && !value!.includes("Google Sans"), relative(f));
+    }
   }
 });
 
