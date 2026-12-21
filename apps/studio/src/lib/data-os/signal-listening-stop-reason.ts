@@ -22,6 +22,11 @@ export function signalListeningStopReasonV1(error_code: string | null | undefine
   return "system";
 }
 
+export function providerBlock(code:string|null|undefined){
+  const reason=signalListeningStopReasonV1(code);
+  return reason==="provider_balance"||reason==="provider_access"?reason:null;
+}
+
 /** Why a study stopped. It has the causes of a listening pass, since its questions are asked by one, and two of its own. */
 export type SignalStudyStopReasonV1 = Exclude<SignalListeningStopReasonV1, "round_run"> | "run" | "market_mismatch";
 

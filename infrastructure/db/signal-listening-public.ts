@@ -29,7 +29,9 @@ export function listeningMapForReaderV1(map: SignalListeningMapV1, team: boolean
   const targets = new Map(map.themes.flatMap(group => group.topics.flatMap(topic =>
     [topic.topic_key, ...topic.merged_from].map(key => [key, topic.topic_key] as const))));
   const keys = new Set(targets.keys());
-  return { reviewed: map.cycle_id !== null, can_edit: map.can_edit, themes: map.themes.map(group => ({
+  const map_status=map.cycle_id!==null ? "ready" as const :
+    map.map_status==="stopped" || map.map_status==="preparing" ? map.map_status : "none" as const;
+  return { map_status, reviewed: map.cycle_id !== null, can_edit: map.can_edit, themes: map.themes.map(group => ({
     theme_key: group.theme_key ? mapHandle(map.workspace_id, "g", group.theme_key) : null,
     name: group.name && listeningWords(group.name),
     topics: group.topics.map(topic => {

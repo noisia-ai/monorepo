@@ -4,6 +4,7 @@ import "./process-errors-install";
 
 import { isDataOsWorkerEnabled, isEngineRuntimeEnabled } from "@noisia/query-engine";
 import { startUsageDelivery } from "./workers/usage";
+import { startFirstBuilds } from "./workers/signal-first-build-job";
 import { closeWorkerDatabasePoolsV1, pool } from "./db/client";
 import {
   closeQueryEngineProducer,
@@ -11,6 +12,8 @@ import {
   startQueryEngineHeartbeat,
   startQueryEngineWorker
 } from "./queues/query-engine";
+import { stopPaidWork } from "./shutdown";
+import { closeMassLabelingLimiter } from "./workers/signal-mass-labeling-jev";
 import { closeDataOsProducer, startDataOsHeartbeat, startDataOsWorker } from "./queues/data-os";
 import {
   closeSignalSemanticResolutionProducer,
@@ -65,6 +68,14 @@ const topicClassificationOutboxDrainer = dataOsWorker
   : null;
 const corpusPreparationDrainer = dataOsWorker ? startSignalWorkspaceCorpusPreparationDrainerV1() : null;
 const workspaceEmbeddingsDrainer = dataOsWorker ? startSignalWorkspaceEmbeddingsDrainerV1() : null;
+const firstBuild = dataOsWorker && process.env.NOISIA_AUTOMATIC_PROCESSING_ENABLED!=="false"
+  ? startFirstBuilds(pool, stage => {
+    if(stage==="preparation") void corpusPreparationDrainer?.drainNow();
+    if(stage==="vectors") void workspaceEmbeddingsDrainer?.drainNow();
+    if(stage==="map") void topicClassificationOutboxDrainer?.drainNow();
+    if(stage==="map" || stage==="classification") dataOsWorker.wakeClassification();
+    if(stage==="listening") dataOsWorker.wakeListening();
+  }) : null;
 const workspaceMonitoringInsightsDrainer = dataOsWorker ? startSignalWorkspaceMonitoringInsightsDrainerV1() : null;
 const topicConsolidationDrainer = dataOsWorker ? startSignalTopicConsolidationOutboxDrainerV1() : null;
 // Opt-in by NOISIA_SIGNAL_TOPIC_EDITORIAL_ENABLED; provider sends additionally
@@ -137,6 +148,15 @@ const usageDelivery = startUsageDelivery(pool);
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
+  // Stop admitting new pages immediately, before waiting on other queues.
+  const paidCalls = dataOsWorker && Promise.all([
+    stopPaidWork(dataOsWorker,closeMassLabelingLimiter),
+    dataOsWorker.short.close(),
+    firstBuild?.close()
+  ].map(pending=>pending?.catch(()=>{
+    console.error("[data-os] failed to drain all calls");
+    process.exitCode=1;
+  })));
   clearInterval(keepAlive);
   clearInterval(heartbeat);
   if (dataOsHeartbeat) clearInterval(dataOsHeartbeat);
@@ -162,7 +182,7 @@ async function shutdown() {
   await queryEngineWorker.close();
   await tbAnalysisWorker.close();
   await engineAnalysisWorker?.close();
-  await dataOsWorker?.close();
+  await paidCalls;
   await semanticResolutionWorker?.close();
   await closeDataOsProducer();
   await closeSignalSemanticResolutionProducer();
@@ -172,7 +192,7 @@ async function shutdown() {
   await redisConnection.quit();
   await usageDelivery?.close();
   await closeWorkerDatabasePoolsV1();
-  process.exit(0);
+  process.exit(process.exitCode ?? 0);
 }
 
 process.on("SIGINT", shutdown);

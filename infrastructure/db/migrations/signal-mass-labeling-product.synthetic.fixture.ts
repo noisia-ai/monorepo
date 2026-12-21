@@ -15,6 +15,7 @@ import { enableMassLabelingProductV2, requestMassLabelingProductV2, loadMassLabe
 import { getMassLabelingStudyPolicyV1, updateMassLabelingStudyPolicyV1 } from "../signal-mass-labeling-study-policy";
 import { createMassLabelingStoreV1, continueMassLabelingV1, measureMassLabelingSmokeV1 } from "../signal-mass-labeling";
 import type { LabelingDatabaseV1 } from "../signal-mention-facets";
+import { createJevPageStorageV1 } from "../../../services/workers/src/workers/signal-labeling-receipt-storage";
 import { processMassLabelingJevV1 } from "../../../services/workers/src/workers/signal-mass-labeling-jev";
 import { loadMassLabelingConsumerEvidenceV1, loadSignalWorkspaceTopicsOverviewV1 } from "../signal-workspace-topics-serving";
 
@@ -103,6 +104,37 @@ export async function assertMassLabelingProductNativeV2(args: {
           probabilities: Object.fromEntries(Object.keys(question.criteria).map(option => [option,
             option === (key === "voice" ? "individual" : "none") ? .9 : .1 / (Object.keys(question.criteria).length - 1)])) }])) }), http_status: 200, latency_ms: 1 };
   } };
+  const objects=new Map<string,Uint8Array>();
+  const pages=createJevPageStorageV1({SUPABASE_URL:"https://synthetic.invalid"},async(url,init)=>{
+    const path=String(url).split("/signal-jev/")[1]!;
+    if(init?.method==="POST") { objects.set(path,init.body as Uint8Array);return new Response(); }
+    assert.ok(objects.has(path));
+    return new Response(new Uint8Array(objects.get(path)!));
+  });
+  if(!args.concurrent_recovery){
+    await args.query("SAVEPOINT combined_page");
+    const fast=createMassLabelingStoreV1({database:args.database,storeRawVerified:true,storeJevPage:pages.put,
+      async storeRaw(){throw Error("unexpected individual object");}});
+    fast.settlePage=async()=>{throw Error("expected combined settlement");};
+    const outcome=await processMassLabelingJevV1({run_id:admitted.run_id,store:fast,provider:{
+      async evaluate(body,options){await options!.beforeSend!();return provider.evaluate(body);}
+    }});
+    assert.equal(outcome.status,"completed");
+    assert.equal(objects.size,1);
+    const written=await args.query(`SELECT c.id,c.raw_storage_key,c.raw_sha256,c.raw_size_bytes
+      FROM signal_labeling_calls c JOIN signal_mass_labeling_results r ON r.call_id=c.id AND r.map_id=$2
+      WHERE c.run_id=$1 AND c.status='settled' AND c.results_applied AND c.settled_micro_usd IS NOT NULL
+        AND c.raw_storage_verified_key=c.raw_storage_key AND c.jev_checkpoint IS NULL`,[admitted.run_id,args.map_id]);
+    assert.ok(written.rows.length>1);
+    assert.equal(written.rows.length,sends);
+    assert.equal(new Set(written.rows.map(row=>row.raw_storage_key)).size,1);
+    for(const row of written.rows)assert.ok(await pages.get(row.raw_storage_key,args.workspace_id,admitted.run_id,
+      row.id,row.raw_sha256,Number(row.raw_size_bytes)));
+    console.log("JEV combined settlement",written.rows.length,"calls",objects.size,"object");
+    await args.query("ROLLBACK TO SAVEPOINT combined_page");
+    await args.query("RELEASE SAVEPOINT combined_page");
+    sends=0;
+  }
   const failed = await processMassLabelingJevV1({ run_id: admitted.run_id, store, provider });
   assert.equal(failed.status, "failed");
   assert.ok(interrupted);
@@ -139,6 +171,15 @@ export async function assertMassLabelingProductNativeV2(args: {
   await assert.rejects(recoverMassLabelingJevReceiptsV1({ database: args.database, run_id: admitted.run_id,
     storage: { ...storage, async recoverIncomplete() { return { ...stored, raw_text: "corrupt" }; } } }), /recovery_raw_invalid/);
   if (!args.concurrent_recovery) {
+    await args.query("SAVEPOINT recovery_page");
+    const pageKey=await pages.put(args.workspace_id,admitted.run_id,[{id:interrupted.call_id,raw:interrupted.raw_text}]);
+    await args.query("UPDATE signal_labeling_calls SET raw_storage_key=$2,raw_sha256=$3,raw_size_bytes=$4 WHERE id=$1",
+      [interrupted.call_id,pageKey,sha,stored.size_bytes]);
+    const recoveredPage=await recoverMassLabelingJevReceiptsV1({database:args.database,run_id:admitted.run_id,pages,storage:{
+      ...storage,async recoverIncomplete(){throw Error("unexpected legacy lookup");}}});
+    assert.equal(recoveredPage.recovered,1);
+    await args.query("ROLLBACK TO SAVEPOINT recovery_page");
+    await args.query("RELEASE SAVEPOINT recovery_page");
     await args.query("SAVEPOINT recovery_frozen_request");
     await args.query("UPDATE signal_labeling_calls SET request=jsonb_set(request,'{model}',to_jsonb('foreign-model'::text)) WHERE id=$1", [interrupted.call_id]);
     await assert.rejects(recoverMassLabelingJevReceiptsV1({ database: args.database, run_id: admitted.run_id, storage }), /recovery_request_invalid/);

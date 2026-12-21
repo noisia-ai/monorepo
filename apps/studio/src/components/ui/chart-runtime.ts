@@ -11,6 +11,7 @@ import {
   ScatterChart,
 } from "echarts/charts";
 import {
+  MarkLineComponent,
   AriaComponent,
   DatasetComponent,
   GraphicComponent,
@@ -21,7 +22,11 @@ import {
 } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 
+import { LabelLayout, LegacyGridContainLabel } from "echarts/features";
+
 echarts.use([
+  LabelLayout, LegacyGridContainLabel,
+  MarkLineComponent,
   AriaComponent,
   BarChart,
   CanvasRenderer,
@@ -39,12 +44,23 @@ echarts.use([
   TooltipComponent,
 ]);
 
+// Keep study-only extensions out of the Signal canvas runtime.
+export async function prepareChart(svg:boolean, extra?:"sankey"|"funnel"|"map") {
+  await Promise.all([
+    svg && import("../../lib/study-page/register-svg"),
+    extra==="sankey" && import("../../lib/study-page/register-sankey"),
+    extra==="funnel" && import("../../lib/study-page/register-funnel"),
+    extra==="map" && import("../../lib/study-page/register-map"),
+  ]);
+}
+
 export { init } from "echarts/core";
 
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import type { Plot } from "./UiChart";
 
 type Hit = {
+  data?: { rowIndex?: number };
   name: string;
   seriesName: string;
   dataIndex: number;
@@ -73,7 +89,8 @@ export function chartTooltip(plot: Plot, locale: string, width: number) {
     trigger: axis ? ("axis" as const) : ("item" as const),
     triggerOn: "mousemove|click",
     confine: true,
-    hideDelay: 40,
+    enterable: plot.kind === "configured" && !!plot.drill,
+    hideDelay: plot.kind === "configured" && plot.drill ? 300 : 40,
     transitionDuration: 0,
     borderColor: color["line-strong"],
     backgroundColor: color.canvas,
@@ -110,6 +127,16 @@ export function chartTooltip(plot: Plot, locale: string, width: number) {
               hit.value == null ? "—" : (custom?.valueFormatter ?? format)(Number(hit.value)),
               hit.color,
             );
+          const row = hit.data?.rowIndex;
+          if (plot.drill && row !== undefined && plot.drill.has(row)) {
+            const action = document.createElement("button");
+            action.type = "button";
+            action.className = "tw:text-ui-sm tw:underline tw:min-h-touch";
+            action.textContent = plot.drill.label;
+            const drill = plot.drill;
+            action.onclick = () => drill.open(row);
+            box.append(action);
+          }
         } else if (plot.kind === "momentum") {
           const p = plot.points[i]!;
           line(p.name, format(p.value), hit.color);

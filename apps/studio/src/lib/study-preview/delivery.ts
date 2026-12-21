@@ -5,26 +5,29 @@ import {compileClip} from "./clip";
 import {renderClip} from "./clip-render";
 import {voiceConfig,narration,recordVoice} from "./clip-voice";
 import {clipStep,studyPublication,type PublicationScope} from "@noisia/db/study-publication";
-import {availableStudies,editStudyDraft,readStudyDraft,reserveWriting,settleWriting,writingBudget} from "@noisia/db/study-revisions";
+import {availableStudies,editStudyDraft,readStudyDraft,reserveWriting,correctWriting,settleWriting,writingBudget} from "@noisia/db/study-revisions";
 import {pool} from "@/lib/db";
 import {featureEnabled} from "@/lib/business-features";
-import {editable,editionSchema,prepareWriting,writeEdition,revise} from "./author";
+import {editable,editionSchema,prepareWriting,writeEdition,revise,writingDiagnostics,rejectionRule,type Violation} from "./author";
 import {measure} from "./evidence";
 import {renderStudy} from "./render";
 import {freezeStudy,present,type StudyCommand,type StudyView} from "./publication";
 import {readingCopy} from "./continuous";
 import {printStudy} from "./pdf";
-import type {Language} from "./example";
 
 type Reason=Extract<StudyView,{kind:"unavailable"}>["reason"];
 const unavailable=(reason:Reason)=>({kind:"unavailable" as const,reason});
 type DraftCommand=Extract<StudyCommand,{study:string}>;
 
-export async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language,rewrite?:{id:string;chapter:0|1|2}):Promise<StudyView>{
+export async function draft(s:PublicationScope,cmd:DraftCommand,rewrite?:{id:string;chapter:0|1|2}):Promise<StudyView>{
+  if(!s.team)return null;
   const {study}=cmd;
+  const rejected=(issues:Violation[]):StudyView=>({kind:"unavailable",reason:"invalid",
+    problem:rejectionRule(issues),retry:rewrite?undefined:study});
   const record=await readStudyDraft(pool,s,study);
   if(!record)return unavailable("insufficient");
-  const language=record.job?.language??locale;
+  const requested="language" in cmd?cmd.language:undefined;
+  const language=(record.version?undefined:requested)??record.job?.language??record.defaultLanguage;
   let facts;
   try{facts=measure(record.source,language);}catch{return unavailable("insufficient");}
   const previous=record.version;
@@ -36,7 +39,7 @@ export async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language,
       const next=revise(facts,doc,cmd.changes);
       const {manifest}=renderStudy(facts,next);
       if(!await editStudyDraft(pool,s,study,previous.id,{document:next,manifest}))return unavailable("changed");
-      return draft(s,{op:"select",study},language);
+      return draft(s,{op:"select",study});
     }
     const built=renderStudy(facts,doc);
     if(!isDeepStrictEqual(built.manifest,previous.manifest))return unavailable("changed");
@@ -59,9 +62,8 @@ export async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language,
   if(!budget.possible)return unavailable("hardLimit");
   const offer=createHash("sha256").update(JSON.stringify([study,facts.digest,plan,record.budget,previousJob])).digest("hex");
   if(cmd.op==="select" || offer!==cmd.offer || cmd.resume!==budget.paused)
-    return {kind:"offer",study,offer,estimate:plan.estimate,paused:budget.paused};
+    return {kind:"offer",study,language,offer,estimate:plan.estimate,paused:budget.paused,problem:rejectionRule(record.job?.violations)};
   const key=process.env.ANTHROPIC_API_KEY;
-  const body=JSON.stringify(plan.body);
   return writeEdition<string,StudyView>(facts,plan,{
     async dispatch(estimate){
       const job=await reserveWriting(pool,s,{study,language,cut:record.source.cut,estimate,
@@ -69,14 +71,20 @@ export async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language,
       if(!job)throw Object.assign(Error("reservation_conflict"),{code:"23505"});
       return job;
     },
-    send:()=>fetch("https://api.anthropic.com/v1/messages",{
+    async correct(job,result,charge,reserve,issues){
+      const next=await correctWriting(pool,s,study,job,{charge,model:result.model,request:result.request,
+        usage:result.usage,pricing:plan.pricing,violations:writingDiagnostics(issues)},reserve);
+      return next?{next}:{done:rejected(issues)};
+    },
+    send:body=>fetch("https://api.anthropic.com/v1/messages",{
       method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(120000),
-      headers:{"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"},body
+      headers:{"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"},body:JSON.stringify(body)
     }),
-    async settle(job,result,charge){
+    async settle(job,result,charge,issues){
       const receipt=result.kind==="unknown"?null:result.kind==="unused"?
         {charge:0,model:plan.pricing.model,unused:true,status:result.status}:
-        {charge:charge!,model:result.model,request:result.request,usage:result.usage,pricing:plan.pricing};
+        {charge:charge!,model:result.model,request:result.request,usage:result.usage,pricing:plan.pricing,
+          ...(result.kind==="billed"?{violations:writingDiagnostics(issues)}:{})};
       let version=null;
       if(result.kind==="written"){
         try{version={document:result.value,manifest:renderStudy(facts,result.value).manifest};}
@@ -86,16 +94,17 @@ export async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language,
         }
       }
       const saved=await settleWriting(pool,s,study,job,receipt,version);
-      if(saved)return draft(s,{op:"select",study},language);
-      return unavailable(result.kind==="unknown"?"unknown":result.kind==="unused"?"refused":
-        result.kind==="billed"?"invalid":"changed");
+      if(saved)return draft(s,{op:"select",study});
+      if(result.kind==="billed")return rejected(issues);
+      return unavailable(result.kind==="unknown"?"unknown":result.kind==="unused"?"refused":"changed");
     }
   });
 }
 
-export async function deliverStudy(s:PublicationScope,cmd:StudyCommand,language:Language):Promise<StudyView>{
+export async function deliverStudy(s:PublicationScope,cmd:StudyCommand):Promise<StudyView>{
   if(!s.team && ((cmd.op!=="read" && cmd.op!=="download") || !cmd.token))return null;
-  if("study" in cmd)return draft(s,cmd,language);
+  if(cmd.op==="catalog")return {kind:"catalog",studies:await availableStudies(pool,s)};
+  if("study" in cmd)return draft(s,cmd);
   if(cmd.op==="clip"||cmd.op==="clipStatus"){
     const {source}=cmd;
     const current=await studyPublication(pool,s,{op:"read"});

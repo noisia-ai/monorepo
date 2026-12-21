@@ -170,7 +170,7 @@ export type SignalDrillDownCursorV1 = {
   filters_hash: string;
   direction: "next";
   sort: {
-    occurred_at: string;
+    occurred_at: string | null;
     subject_id: string;
   };
 };
@@ -684,7 +684,7 @@ export function validateSignalDrillDownCursorV1(input: unknown): SignalDrillDown
     filters_hash: hashValue(value.filters_hash, "filters_hash"),
     direction: "next",
     sort: {
-      occurred_at: isoInstantValue(sort.occurred_at, "sort.occurred_at"),
+      occurred_at: sort.occurred_at===null ? null : isoInstantValue(sort.occurred_at, "sort.occurred_at"),
       subject_id: uuidValue(sort.subject_id, "sort.subject_id")
     }
   };
@@ -949,7 +949,10 @@ function isoInstantValue(input: unknown, field: string): string {
   if (!Number.isFinite(timestamp) || !/[zZ]|[+-]\d{2}:\d{2}$/u.test(value)) {
     throw invalidFilter(`${field} must be an ISO-8601 instant with an explicit offset.`, { field });
   }
-  return new Date(timestamp).toISOString();
+  const normalized = new Date(timestamp).toISOString();
+  // Preserve PostgreSQL's remaining fractional digits across a cursor round trip.
+  const fraction = field==="sort.occurred_at" && /\.(\d{4,6})(?:[zZ]|[+-]\d{2}:\d{2})$/u.exec(value);
+  return fraction ? normalized.slice(0,-1) + fraction[1]!.slice(3) + "Z" : normalized;
 }
 
 function nullableIsoInstantValue(input: unknown, field: string): string | null {

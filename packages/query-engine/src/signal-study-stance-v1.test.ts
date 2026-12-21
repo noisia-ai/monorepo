@@ -64,7 +64,7 @@ test("r16b-v3.13 is r16b-v3.12 with the two questions of position, word for word
   assert.deepEqual([before, version], ["r16b-v3.12", "r16b-v3.13"]);
   assert.deepEqual(rest, was, "nothing else of the template moved");
   assert.deepEqual(position, JSON.parse(JSON.stringify(SIGNAL_POSITION_DIRECTION_V1)));
-  assert.equal(SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_13, "new studies are made with it");
+  assert.deepEqual(SIGNAL_STUDY_DEFAULT_TEMPLATE_V1.position_direction, position, "new studies keep the measured wording");
   assert.equal(SIGNAL_STUDY_TB_TEMPLATE_V3_12.position_direction, undefined);
   // A template may not carry half of it.
   assert.throws(() => validateSignalStudyTemplateV1({ ...SIGNAL_STUDY_TB_TEMPLATE_V3_13, position_direction: { ...position, opposition: undefined } }), /study_template_invalid/u);

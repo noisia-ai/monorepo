@@ -1,3 +1,9 @@
+import {safePage,publish,PublicationGates} from "../study-agent/publish";
+import {revisionStore} from "@noisia/db/study-book/composition-revisions";
+import {composerEnabled} from "../study-agent/catalog";
+import {ledger} from "@noisia/db/study-book/composition-units";
+import {shouldCompose,context,schedule} from "../study-agent/units";
+import type {Actor} from "./contract";
 import { isDeepStrictEqual } from "node:util";
 import {
   brandBriefRevisionForStudyV1,
@@ -17,12 +23,14 @@ import {
   studyFormFromBriefV1,
   studyNamesFromTextV1,
   studyBriefChoiceV1,
+  studyBriefLanguage,
 } from "@/lib/data-os/signal-study-api";
 import { pool } from "@/lib/db";
 import { isSignalListeningEnabled } from "@/lib/data-os/signal-listening-api";
 import { isSignalWorkspaceApiEnabled } from "@/lib/data-os/serving";
 import { draft } from "../study-preview/delivery";
-import { measure, visibleProse, modelProse } from "../study-preview/evidence";
+import { measure } from "../study-preview/evidence";
+import { visibleProse, modelProse } from "./conversation-prose";
 import { editionSchema, editable, revise } from "../study-preview/author";
 import { compileStudy } from "../study-preview/document";
 import { renderStudy, resolveStudyTheme } from "../study-preview/render";
@@ -49,6 +57,7 @@ export type StudyMemory = {
   result?: { turn: string; answer: StudyAnswer; cards?:StudyAnswer[]; steps: string[] };
 };
 type Input = {
+  actor?:Actor;
   scope: PublicationScope;
   token?: string;
   language: Language;
@@ -87,8 +96,8 @@ async function planFor(s: PublicationScope, request: Request) {
   check(questions.length, "sin_datos");
   const context = await studyAgentContext(pool, s);
   const form = studyFormFromBriefV1(
-    { name: "", subject: "", category: "", own_brand: "", competitors: "", kind: "category" as const },
-    { title: chosen.title, answers },
+    { name: "", subject: "", category: "", own_brand: "", competitors: "", alternatives: "", kind: "category" as const },
+    { title: chosen.title, answers, brandName: context.brand },
     context.category,
   );
   const name = request.sujeto || form.subject || context.brand;
@@ -97,7 +106,7 @@ async function planFor(s: PublicationScope, request: Request) {
     name,
     category: form.category || name,
     own_brand: form.own_brand || context.brand,
-    alternatives: [],
+    alternatives: studyNamesFromTextV1(form.alternatives),
     competitors: studyNamesFromTextV1(form.competitors),
   };
   const objective =
@@ -115,7 +124,7 @@ async function planFor(s: PublicationScope, request: Request) {
     [s.workspace, context.identity, chosen.id, revision, subject, recipe.version],
     matches,
   );
-  return { subject, brief: chosen.id, revision, existing, key, map: context.map, objective, questions };
+  return { subject, language:studyBriefLanguage(answers), brief: chosen.id, revision, existing, key, map: context.map, objective, questions };
 }
 
 export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswer> {
@@ -151,6 +160,18 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
   }
   if (call.op === "leer") {
     const result = await studyPublication(pool, s, { op: "read", token: ctx.token });
+    if(result?.kind==="reader" && result.spec){
+      const page=safePage(result.spec.page);
+      const choices=page.slides;
+      const chapter=[...new Set(choices.flatMap(sl=>sl.chapter?[sl.chapter]:[]))][(call.capitulo??1)-1];
+      const i=call.parte==="conclusion"?choices.length-1:call.parte==="apertura"?0:choices.findIndex(sl=>call.parte==="capitulo"?
+        !!chapter && sl.chapter===chapter:sl.blocks.some(b=>b.component==="recommendations" && call.parte==="acciones"));
+      const slide=choices[i];
+      check(slide,"sin_datos");
+      const texto=[slide.title,...slide.blocks.flatMap(b=>[...Object.values(b.text),...Object.values(b.values).map(v=>v.text)]),slide.footnote].filter(Boolean).join(" · ").slice(0,2000);
+      check(visibleProse(texto),"sin_acceso");
+      return {estado:"lectura",texto,pagina:i+1};
+    }
     const reader = present(result);
     check(result?.kind === "reader" && reader?.kind === "reader", "sin_acceso");
     return readPage(reader, result.edition.manifest.recipe, call);
@@ -217,6 +238,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
         ...access,
         name: ("T&B · " + plan.subject.name).slice(0, 200),
         subject: plan.subject,
+        language:plan.language,
         step_estimate: m.charge!.amount,
         idempotency_key: "assistant:" + plan.key,
         ...(ceiling ? { cap_micro_usd: Number(ceiling) } : {}),
@@ -295,9 +317,15 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
   const study = m.study;
   check(study, "sin_datos");
   if (call.op === "componer") {
+    if(await shouldCompose(()=>ledger(pool,{...s,study}).legacy())){
+      check(ctx.actor && !ctx.resumeWriting && call.seccion===undefined,"requiere_envio");
+      if(call.accion==="cotizar")return answer("cotizado",t("Ready to compose.","Listo para componer."));
+      await schedule(pool,context(pool,{...s,study},ctx.actor,language),{request:"start"});
+      return answer("en_cola",t("Composition queued.","Composición en cola."));
+    }
     const rewrite = call.seccion === undefined ? undefined : { id: m.head!, chapter: call.seccion };
     check(!rewrite || (m.head && call.revision === m.shown), "revision_cambio");
-    let view = await draft(s, { op: "select", study }, language, rewrite);
+    let view = await draft(s, { op: "select", study }, rewrite);
     if(ctx.resumeWriting)check(view?.kind==="offer","revision_cambio");
     if (view?.kind === "offer") {
       check(view.estimate !== undefined);
@@ -327,8 +355,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
       await reserve("escribir",view.estimate,bound);
       view = await draft(
         s,
-        { op: "write", study, offer: view.offer, resume: view.paused },
-        language,
+        { op: "write", study, language: view.language, offer: view.offer, resume: view.paused },
         rewrite,
       );
     }
@@ -380,6 +407,21 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
       call.revision,
     );
   }
+  if(composerEnabled() && call.op==="publicar" && ctx.actor){
+    const head=await revisionStore(pool,{...s,study}).read();
+    if(head){
+      check(m.head===head.id && call.revision===head.revision,"revision_cambio");
+      const result=await publish(context(pool,{...s,study},ctx.actor,language),head.id).catch(error=>{
+        if(error instanceof PublicationGates)return {kind:"gates" as const,issues:error.issues};
+        if(error instanceof Error && error.message==="publication_exists")return null;
+        throw error;
+      });
+      if(!result)return answer("cambio",t("Withdraw the current publication first.","Retira primero la publicación vigente."));
+      if(result.kind==="gates")return answer("cambio",result.issues.join(" "));
+      if(result.kind==="changed")return answer("cambio",t("Data changed on slides ","Cambiaron los datos en las láminas ")+result.slides.join(", "));
+      return answer("publicado",result.reviewUnavailable?t("Study published. Independent review unavailable.","Estudio publicado. Revisión independiente no disponible."):t("Study published.","Estudio publicado."),head.revision);
+    }
+  }
   const record = await readStudyDraft(pool, s, study);
   check(m.head && record?.version?.id === m.head && record.job, "revision_cambio");
   const facts = measure(record.source, record.job.language),
@@ -410,13 +452,13 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
     const c = call.cambio;
     const changes = editable(parent);
     if (c.tipo === "lectura") {
-      check(visibleProse(c.texto) && modelProse(c.texto));
+      check(modelProse(c.texto, facts));
       changes.chapters[c.capitulo - 1]!.interpretation = c.texto;
     }
     if (c.tipo === "titulo" && !c.capitulo) changes.title = c.texto;
     const next = revise(facts, parent, changes);
     if (c.tipo === "titulo") {
-      check(visibleProse(c.texto) && modelProse(c.texto), "entrada_invalida");
+      check(modelProse(c.texto, facts), "entrada_invalida");
       if (c.capitulo) (next.headings ??= [null, null])[c.capitulo - 1] = c.texto;
     } else if (c.tipo === "tema") {
       const { layers } = await studyAgentContext(pool, s);
@@ -468,7 +510,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
     return { ...answer("vista", built.pages[0]!.title, parent.revision), formatos };
   }
   for (const page of document.pages) {
-    check(visibleProse(page.title) && page.text.every(visibleProse), "sin_datos");
+    check(visibleProse(page.title, facts) && page.text.every(line=>visibleProse(line, facts)), "sin_datos");
     for (const tile of page.tiles) {
       const metric = tile.metric;
       if (metric)
@@ -501,7 +543,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
     );
   }
   check(call.op === "publicar" && m.verified === m.head, "revision_cambio");
-  const published = await draft(s, { op: "publish", study, revision: m.head }, language);
+  const published = await draft(s, { op: "publish", study, revision: m.head });
   check(published?.kind === "done", "revision_cambio");
   return answer("publicado", t("Study published.", "Estudio publicado."), parent.revision);
 }
