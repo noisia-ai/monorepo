@@ -14,6 +14,9 @@ test("the monthly cut excludes named competitors just like the engine",{
   const pool=new pg.Pool({connectionString:url.href});
   const db=await pool.connect();
   try {
+    // The migration smoke explicitly places public before pg_temp. Only use the
+    // synthetic session tables, including inside the production joins.
+    await db.query("SET search_path = pg_temp, pg_catalog");
     const configuration=signalListeningBaseConfigurationV1({category:"water",lexicon_terms:["water"],candidate_language:"en",defined_topics:[]});
     const subject={kind:"own_brand" as const,name:"Demo",category:"water",own_brand:"Demo",competitors:["Rival"],alternatives:[]};
     const axes=compileSignalStudyAxesV1(methodology,subject);
