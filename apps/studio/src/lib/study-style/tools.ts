@@ -165,7 +165,7 @@ export function createStyleTools(
           const current = latest.data?.find((entry) => entry.key === escena);
           if (!current || sceneHash(current) !== hash) throw Error("theme_changed");
         }
-        return savedPhoto(db, s, escena, hash);
+        return savedPhoto(db, s, escena, hash, scene);
       });
       if (existing) return existing;
       const past = await styleTransaction(pool, s, (db) => recentScenes(db, s, plan.industry, plan.market));

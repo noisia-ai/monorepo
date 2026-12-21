@@ -182,6 +182,7 @@ test("migrated study references and readers on a classified synthetic brand",{
     // Exercise country readers against a stale cache without changing the map.
     await client.query(`UPDATE signal_studio_roots SET attribute_country='CA'
         WHERE workspace_id=$1 AND root_id IN (SELECT root FROM labeled WHERE w=$1 AND n=1)`,[s.workspace]);
+    const versionedStudy=await variant(output);
     const baseline=await before();
     // Exercise the same schema, scope, projections and versioned packet as a tool call.
     const studio=new URL("../../../apps/studio/src/lib/",import.meta.url);
@@ -230,6 +231,67 @@ test("migrated study references and readers on a classified synthetic brand",{
       await assert.rejects(ledger.reserve(call),/scene_limit/);
       await ledger.reserve({...call,scene:"mesa"});
       await billing(pool,{...ctx.scope,studyId:withQuote}).reserve(call);
+    });
+    const oldScene={key:"old",shape:"cover",finding:"Servicio ágil",people:1,face:"visible",
+      emotion:"calma",camera:"perfil",light:"natural",setting:"inside",brief:"Una mujer elige su comida",
+      place:"Restaurante",boxes:[[40,10,300,90]]};
+    await t.test("a pre-hash photo is reused with zero calls even after exhausting its attempts",async t=>{
+      const {saveAsset}=await import("./style-assets");
+      const {revisionStore}=await import("./composition-revisions");
+      const {billing}=await import("./style-usage");
+      const {createStyleTools}=await import(new URL("study-style/tools.ts",studio).href);
+      const {sceneHash}=await import(new URL("study-style/images.ts",studio).href);
+      const {savedPhoto}=await import("./style-assets");
+      const savePlan=(base:number,scene:typeof oldScene)=>revisionStore(pool,s).save({base,key:"legacy-"+base,
+        reason:"plan.proponer",origin:"turno",input:scene,document:{version:"study-agent-v1",edition:{markets:["MX"]},
+          plan:{image_style:{count:1,scenes:[scene]}}}});
+      await savePlan(0,oldScene);
+      const ledger=billing(pool,ctx.scope);
+      const oldCall={kind:"image" as const,model:"synthetic",scene:oldScene.key,reserve:1,cap:100};
+      for(let i=0;i<3;i++) await ledger.reserve(oldCall);
+      const photo=await saveAsset(client,ctx.scope,{kind:"photo",mime:"image/jpeg",file:Buffer.from("existing"),metadata:{scene:oldScene.key}});
+      await savePlan(1,oldScene);
+      const fetch=t.mock.method(globalThis,"fetch",async()=>{throw Error("offline");});
+      const generate=createStyleTools(async()=>pool)["imagen.generar"];
+      assert.equal(await generate({escena:oldScene.key},ctx.scope),photo);
+      assert.equal(await generate({escena:oldScene.key},ctx.scope),photo);
+      assert.equal(fetch.mock.callCount(),0);
+      const stored=await client.query("SELECT metadata FROM study_style_assets WHERE study_id=$1 AND key=$2",[s.study,photo]);
+      assert.equal(stored.rows[0].metadata.sceneHash,sceneHash(oldScene));
+      const changed={...oldScene,boxes:[[41,10,300,90]]};
+      const versioned=(spec:typeof oldScene)=>ledger.reserve({...oldCall,version:{hash:sceneHash(spec),spec}});
+      await assert.rejects(versioned(oldScene),/scene_limit/);
+      await saveAsset(client,ctx.scope,{kind:"photo",mime:"image/jpeg",file:Buffer.from("second"),metadata:{scene:oldScene.key}});
+      await savePlan(2,changed);
+      await versioned(changed);
+      assert.equal(await savedPhoto(client,ctx.scope,oldScene.key,sceneHash(changed),changed),undefined);
+      assert.equal((await client.query("SELECT count(*)::int n FROM study_style_calls WHERE study_id=$1 AND scene='old'",[s.study])).rows[0].n,3);
+    });
+    await t.test("scene attempts follow the scene digest and never reset the study ceiling",async()=>{
+      const {billing}=await import("./style-usage");
+      const {sceneHash}=await import(new URL("study-style/images.ts",studio).href);
+      const ledger=billing(pool,{...ctx.scope,studyId:versionedStudy});
+      const reserve=(i:number)=>{
+        const spec={...oldScene,brief:"Ficha de fotografía "+i};
+        const call={kind:"image" as const,model:"synthetic",scene:spec.key,reserve:1,cap:100,
+          version:{hash:sceneHash(spec),spec}};
+        return ledger.reserve(call);
+      };
+      for(let i=0;i<5;i++){
+        const attempts=await Promise.allSettled(Array.from({length:4},()=>reserve(i)));
+        assert.equal(attempts.filter(a=>a.status==="fulfilled").length,3);
+        await assert.rejects(reserve(i),/scene_limit/);
+      }
+      await assert.rejects(reserve(5),/^Error: limit$/);
+    });
+    await t.test("text search defaults to the last 30 study days and preserves explicit dates and samples",async()=>{
+      const input={texto:"synthetic",orden:"fecha",limite:3};
+      const recent=await evaluate("menciones.buscar",input,ctx);
+      assert.deepEqual(recent.packet.base.period,{from:"2026-11-01",to:"2026-11-30"});
+      assert.deepEqual(recent.entries[0].params.input.periodo,recent.packet.base.period);
+      const periodo={from:"2026-09-01",to:"2026-11-30"};
+      assert.deepEqual((await evaluate("menciones.buscar",{...input,periodo},ctx)).packet.base.period,periodo);
+      assert.deepEqual((await evaluate("menciones.muestra",{estrato:"pais",n:3},ctx)).packet.base.period,periodo);
     });
     await t.test("citas.candidatas flags a filtered-out verified original, never an unverified quote",async()=>{
       const input={estudio,motivo:"m01",n:5};

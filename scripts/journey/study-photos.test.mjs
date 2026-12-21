@@ -93,7 +93,8 @@ function setup(layers = [], approved = true) {
           primary_role: "noisia_admin",
         });
       if (sql.includes("FROM study_style_layers")) return result(...layers);
-      if (sql.includes("FROM study_spec_revisions")) {
+      if (sql.includes("UPDATE study_style_assets")) return result();
+      if (sql.includes("FROM study_spec_revisions") && !sql.includes("study_style_calls")) {
         const doc = docs.at(-1)?.document;
         return doc
           ? result({
@@ -144,10 +145,11 @@ test("the versioned agent and the runtime describe the same photo tools", () => 
     status: "active",
     primaryRole: "noisia_admin",
   });
-  for (const name of ["plan__proponer", "imagen__generar", "fondo__generar"]) {
+  for (const name of ["plan__proponer", "imagen__generar", "fondo__generar", "menciones__buscar"]) {
     const agent = versioned.find((t) => t.name === name),
       runtime = current.find((t) => t.name === name);
     assert.equal(agent.description, runtime.description);
+    if (name === "menciones__buscar") assert.match(runtime.description, /30 días.*periodo/);
     assert.deepEqual(agent.input_schema.properties.image_style, runtime.input_schema.properties.image_style);
   }
 });
@@ -286,7 +288,7 @@ test("a paused request cannot return a saved photo from a superseded scene", asy
 });
 
 test("a loop gets an actionable scene limit before a fourth generation", async (t) => {
-  const { run, style, calls, plan } = setup();
+  const { run, style, calls, plan } = setup([], false);
   assert.ok(!(await run("plan.proponer", plan)).error);
   Object.assign(process.env, {
     OPENAI_API_KEY: "offline", ANTHROPIC_API_KEY: "offline", NOISIA_STUDY_AGENT_CAP_MICRO_USD: "5000000",
@@ -302,6 +304,14 @@ test("a loop gets an actionable scene limit before a fourth generation", async (
   }
   assert.equal(fetch.mock.callCount(), 3);
   assert.deepEqual(calls, ["image", "image", "image"]);
+  const revised = structuredClone(plan);
+  revised.image_style.scenes[0].boxes = [[41,10,300,90]];
+  assert.ok(!(await run("plan.proponer", revised)).error);
+  assert.equal((await photo()).warning, "without_photo");
+  assert.equal(fetch.mock.callCount(), 5);
+  assert.ok(!(await run("plan.proponer", plan)).error);
+  assert.equal((await photo()).codigo, "limite_intentos_escena");
+  assert.equal(fetch.mock.callCount(), 5);
 });
 
 test("the agent describes text boxes by their two corners and canvas", () => {

@@ -1119,7 +1119,7 @@
     },
     {
       "name": "menciones__buscar",
-      "description": "Busca evidencia. Reutiliza el cursor con los mismos filtros. Para filtrar por la marca propia usa marca «cliente».",
+      "description": "Busca evidencia. Con texto y sin periodo se buscan los últimos 30 días del corte. Consulta base.period y especifica periodo con from y to para buscar otros tramos. Reutiliza el cursor con los mismos filtros. Para filtrar por la marca propia usa marca «cliente».",
       "input_schema": {
         "type": "object",
         "properties": {

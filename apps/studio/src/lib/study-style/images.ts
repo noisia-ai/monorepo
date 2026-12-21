@@ -157,7 +157,8 @@ export async function generate(
         (attempt === resume?.attempt ? resume.png : undefined) ??
         (await metered(
           services,
-          { kind: "image", scene: key, model, reserve, cap, pending: { plan, attempt } },
+          { kind: "image", scene: key, version: { hash: sceneHash(scene), spec: scene },
+            model, reserve, cap, pending: { plan, attempt } },
           async (charge) => {
             const response = await services.fetch("https://api.openai.com/v1/images/generations", {
               method: "POST",
