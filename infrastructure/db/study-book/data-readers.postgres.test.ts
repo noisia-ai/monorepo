@@ -308,7 +308,12 @@ test("migrated study references and readers on a classified synthetic brand",{
       for (const key of forbiddenKeys) assert.ok(!JSON.stringify(packet).includes('"'+key+'":'),key);
       assert.deepEqual(references(entries,"team")[packet.ref],packet);
       if(p.agrupar_por==="consulta") assert.ok(!references(entries,"client")[packet.ref]);
-      else assert.deepEqual(references(entries,"client")[packet.ref],packet);
+      else if(name==="engagement.resumen") {
+        // No network in this nine-post fixture independently reaches five.
+        const visible=references(entries,"client")[packet.ref];
+        assert.deepEqual(visible.engagement_networks,[]);
+        assert.deepEqual(visible.base.sources,[]);
+      } else assert.deepEqual(references(entries,"client")[packet.ref],packet);
       return packet;
     };
     await t.test("resenas.buscar limits visible reviews and hides a small monthly average",async()=>{
@@ -384,6 +389,26 @@ test("migrated study references and readers on a classified synthetic brand",{
         {consulta:{k:"c02",l:"Sin consulta"},positivas:0,neutras:1,negativas:0}
       ]);
       assert.deepEqual((await readSignal("sentimiento.resumen",{agrupar_por:"mes",periodo:{from:"2026-09-04",to:"2026-09-06"}})).rows,[]);
+    });
+    await t.test("all sentiment columns use mentions and legacy unitless snapshots still suppress small counts",async()=>{
+      const {packet,entries}=await evaluate("sentimiento.resumen",{periodo,agrupar_por:"mes"},ctx);
+      const units=(data:typeof packet)=>data.columns.slice(1).map((col:{unit?:string})=>col.unit);
+      assert.deepEqual(units(packet),["mentions","mentions","mentions"]);
+      const legacy=structuredClone(entries);
+      for(const col of legacy[0].snapshot.columns) delete col.unit;
+      const {resolveDocument}=await import(new URL("study-data/resolve.ts",studio).href);
+      const {syntheticDocument,syntheticResolvedPage}=await import(new URL("study-spec/fixtures.ts",studio).href);
+      const doc=structuredClone(syntheticDocument);
+      doc.page.slides=[doc.page.slides[1]];
+      doc.findings.claims=[];doc.plan.chapters=[];delete doc.stories;delete doc.story_list;
+      for(const rows of [entries,legacy]) for(const role of ["client","team"]) {
+        const refs=references(rows,role);
+        assert.deepEqual(units(refs[packet.ref]),["mentions","mentions","mentions"]);
+        for(const field of ["positivas","neutras","negativas"]) {
+          doc.page.slides[0].blocks[0].data={total:packet.ref+"."+field+"[mes=2026-09]"};
+          assert.throws(()=>resolveDocument(doc,refs,{role,locale:"es-MX",theme:syntheticResolvedPage.theme}),/celda_menor_5/);
+        }
+      }
     });
     const result=await readStudy(pool,s);
     assert.equal(result.motives[0]?.mentions,11);
@@ -551,11 +576,16 @@ test("migrated study references and readers on a classified synthetic brand",{
         const filtered=await call("topicos.direccion",{topico:current.key});
         assert.deepEqual(filtered.rows.map((r:{topico:{l:string}})=>r.topico.l),[target]);
         assert.deepEqual((await call("topicos.direccion",{})).rows,filtered.rows);
+        assert.equal(filtered.rows[0].mentions,2);
         await assert.rejects(call("topicos.direccion",{topico:"t9999"}),/filtro_no_disponible/);
       });
       await t.test("frozen motive topics keep only current local keys",async()=>{
         const p=await call("estudio.motivo_por_topico",{estudio,motivo:"m01"});
         assert.deepEqual(p.rows.map((r:{topico:{k:string}})=>r.topico.k),[current.key]);
+        assert.equal(p.rows[0].mentions,2);
+        // Only the retired key appears in this motive’s frozen top list.
+        const only=await evaluate("estudio.motivo_por_topico",{estudio,motivo:"m01"},{...ctx,scope:{...ctx.scope,studyId:matchingTopics}});
+        assert.deepEqual(only.packet.rows,p.rows);
       });
       for(const dimensiones of [["topico","motivo"],["mes","topico"]])
         await t.test("cross after merge "+dimensiones.join(" x "),async()=>{
@@ -565,6 +595,89 @@ test("migrated study references and readers on a classified synthetic brand",{
           assert.equal(keys.length,new Set(keys).size);
           assert.ok(keys.every((k:string)=>directory.some(t=>t.key===k)));
         });
+    });
+    await t.test("merged topics count the union once even when a root belongs to both, including crosses",async()=>{
+      // Roots 1..6 have topics 1..6 respectively. Root 5 ALSO belongs to topic 6.
+      for(const key of ["topic3","topic4","topic5","topic6"]) {
+        await client.query(`INSERT INTO signal_listening_human_edits(workspace_id,operation,topic_key,payload,created_by_user_id)
+          VALUES($1,'merge_topics','topic2',$2,$3)`,[s.workspace,{source_topic_key:key},s.actor]);
+      }
+      const context={...ctx,scope:{...ctx.scope,studyId:frozen}};
+      const call=async(name:string,input:object)=>(await evaluate(name,input,context)).packet;
+      const current=(await topicDirectory(pool,s)).find(t=>t.raw==="topic2")!;
+      const dir=await call("topicos.direccion",{topico:current.key});
+      assert.equal(dir.rows.length,1);
+      assert.deepEqual(dir.rows,[{topico:dir.rows[0].topico,mentions:6,up:6,down:0,tension:0,saldo:6}]);
+      assert.equal((await call("estudio.motivo_por_topico",{estudio,motivo:"m01"})).rows[0].mentions,6);
+      for(const dimensiones of [["motivo","topico"],["topico","mes"]]) {
+        const p=await call("estudio.cruce",{estudio,dimensiones,medida:"mentions"});
+        assert.equal(p.rows.find((r:{topico:{k:string}})=>r.topico.k===current.key).mentions,6);
+      }
+      await assert.rejects(evaluate("estudio.cruce",{estudio,dimensiones:["motivo","topico"],medida:"mentions"},
+        {...ctx,scope:{...ctx.scope,studyId:staleTopics}}),/filtro_no_disponible/);
+    });
+    // Isolate the privacy cases from the reviews and the study's frozen cut.
+    const signals=async(agrupar_por:string)=>evaluate("engagement.resumen",{
+      periodo:{from:"2027-01-01",to:"2027-03-31"},agrupar_por},ctx);
+    await t.test("each engagement sum requires five observations of that measure, including zero",async()=>{
+      for(const n of [1,2,3,4,5]) {
+        await client.query(`UPDATE signal_studio_roots r SET platform='Single',conversation_segment='conversation',
+          published_at='2027-01-15',interactions=CASE WHEN l.n=4 THEN 0 ELSE 2 END,
+          views=CASE WHEN l.n<=$2 THEN 7 END
+          FROM labeled l WHERE l.w=$1 AND r.workspace_id=l.w AND r.root_id=l.root AND l.n BETWEEN 4 AND 8`,[s.workspace,n+3]);
+        for(const group of ["mes","red","consulta"]) {
+          const {packet,entries}=await signals(group);
+          assert.equal(packet.rows.length,1);
+          assert.equal(packet.rows[0].interacciones,8);
+          assert.equal(packet.rows[0].vistas,n===5?35:null);
+          assert.deepEqual(entries[0].snapshot,packet);
+        }
+      }
+      await client.query(`UPDATE signal_studio_roots SET interactions=NULL WHERE workspace_id=$1
+        AND root_id IN (SELECT root FROM labeled WHERE w=$1 AND n=4)`,[s.workspace]);
+      const {packet}=await signals("mes");
+      assert.equal(packet.rows[0].interacciones,null);
+      assert.equal(packet.rows[0].vistas,35);
+    });
+    await t.test("client engagement metadata excludes suppressed networks and preserves visible sources",async()=>{
+      await client.query(`UPDATE signal_studio_roots r SET conversation_segment='conversation',published_at='2027-01-15',
+        platform=CASE WHEN l.n<=5 THEN 'Visible' WHEN l.n<=7 THEN 'Hidden'||l.n ELSE 'Private' END,
+        interactions=CASE WHEN l.n<=7 THEN 2 END,views=CASE WHEN l.n>5 THEN 7 END
+        FROM labeled l WHERE l.w=$1 AND r.workspace_id=l.w AND r.root_id=l.root AND l.n<=8`,[s.workspace]);
+      const {packet,entries}=await signals("red");
+      const visible=references(entries,"client")[packet.ref];
+      assert.deepEqual(visible.base.sources,["Visible"]);
+      assert.deepEqual(visible.engagement_networks,["Visible"]);
+      assert.doesNotMatch(JSON.stringify(visible),/Hidden|Private/);
+      assert.deepEqual(references(entries,"team")[packet.ref],packet);
+      const legacy=entries.map((entry:Entry)=>({...entry,internal:{}}));
+      assert.ok(!references(legacy,"client")[packet.ref]);
+      const month=await signals("mes");
+      const monthly=references(month.entries,"client")[month.packet.ref];
+      assert.deepEqual(monthly.base.sources,["Visible"]);
+      assert.deepEqual(monthly.engagement_networks,["Visible"]);
+    });
+    await t.test("a lone suppressed month cannot be recovered from network totals or vice versa",async()=>{
+      for(const byMonth of [true,false]) {
+        await client.query(`UPDATE signal_studio_roots r SET conversation_segment='conversation',
+          published_at=CASE WHEN $2 THEN CASE WHEN l.n=1 THEN '2027-01-15' WHEN l.n<=6 THEN '2027-02-15' ELSE '2027-03-15' END
+            ELSE CASE WHEN l.n%2=0 THEN '2027-01-15' ELSE '2027-02-15' END END::timestamptz,
+          platform=CASE WHEN $2 THEN CASE WHEN l.n%2=0 THEN 'East' ELSE 'West' END
+            ELSE CASE WHEN l.n=1 THEN 'Tiny' WHEN l.n<=6 THEN 'Medium' ELSE 'Large' END END,
+          interactions=2,views=CASE WHEN l.n>1 THEN 7 END
+          FROM labeled l WHERE l.w=$1 AND r.workspace_id=l.w AND r.root_id=l.root AND l.n<=12`,[s.workspace,byMonth]);
+        const full=(await signals(byMonth?"red":"mes")).packet.rows;
+        assert.deepEqual(full.map((r:{interacciones:number})=>r.interacciones),[12,12]);
+        const {packet,entries}=await signals(byMonth?"mes":"red");
+        assert.equal(packet.rows.filter((r:{interacciones:number|null})=>r.interacciones===null).length,2);
+        assert.deepEqual(packet.rows.map((r:{vistas:number|null})=>r.vistas).filter(Number.isFinite).sort(),[35,42]);
+        assert.deepEqual(entries[0].snapshot,packet);
+        await client.query(`UPDATE signal_studio_roots SET interactions=views,views=interactions
+          WHERE workspace_id=$1 AND published_at>='2027-01-01'`,[s.workspace]);
+        const inverse=(await signals(byMonth?"mes":"red")).packet.rows;
+        assert.equal(inverse.filter((r:{vistas:number|null})=>r.vistas===null).length,2);
+        assert.deepEqual(inverse.map((r:{interacciones:number|null})=>r.interacciones).filter(Number.isFinite).sort(),[35,42]);
+      }
     });
     // One distinct calendar month per eligible root, including the overflow sentinel.
     await client.query(`UPDATE signal_studio_roots r SET platform='Reviews',conversation_segment='conversation',
