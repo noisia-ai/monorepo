@@ -29,6 +29,11 @@ const nextConfig = {
       ...Object.keys(studyKit.fonts).map(file => "./public/fonts/" + file)
     ]
   },
+  async headers() {
+    return ["/brands/:slug/studies/online", "/ui/study-page", "/ui"].map(source => ({
+      source, headers: [{key:"Content-Security-Policy", value:"img-src 'self' data:"}],
+    }));
+  },
   async rewrites() {
     // Redirects and file streams need their original handlers. Everything else
     // opened as a document has a safe landing, including POST-only URLs.

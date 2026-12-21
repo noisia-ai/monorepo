@@ -11,8 +11,11 @@ test("only balanced inert markup and study classes survive", () => {
     '<meta http-equiv=refresh content="1;https://bad.invalid">', '<a ping="x">text</a>', '<p/onload=run()>', '<!--><script>test</script>']) {
     assert.doesNotMatch(sanitizeFree(input), /<(?:script|style|iframe|form|svg|img|meta|a\b|input)|<[^>]*(?:on\w+|href|src|style)\s*=/i);
   }
-  assert.throws(() => sanitizeFree("<div>".repeat(25)));
-  assert.throws(() => sanitizeFree("a".repeat(40001)));
+});
+
+test("oversized and deeply nested free blocks cannot be silently rewritten", () => {
+  assert.throws(()=>sanitizeFree("<div>".repeat(25)+"<script>text</script>"),/limite_campo/);
+  assert.throws(()=>sanitizeFree("a".repeat(40001)),/limite_campo/);
 });
 
 test("preserves named and numeric character references as inert text", () => {

@@ -22,7 +22,7 @@ const descriptions: Record<keyof typeof compositionTools | keyof typeof styleToo
   "hallazgos.guardar": "Guarda afirmaciones con referencias y las tres frases de síntesis.",
   "pagina.leer": "Lee la revisión de trabajo y las láminas solicitadas. La revisión inicial es cero.",
   "pagina.guardar":
-    "Edita láminas o bloques sobre la última revisión. Posiciones desde cero. Corrige cada rechazo.",
+    "Edita láminas o bloques sobre la última revisión. Posiciones desde cero. En listas y tarjetas usa el mismo sufijo numérico por elemento en texto, valores, imágenes y citas (label_1, body_1, quote_1). Corrige cada rechazo.",
   "historias.lista": "Propón historias desde los hallazgos y vincula cada escena a su lámina.",
   "historias.guardar": "Guarda la composición móvil completa con sus referencias.",
   "pagina.renderizar": "Inspecciona hasta cuatro láminas en imagen y comprueba la forma.",

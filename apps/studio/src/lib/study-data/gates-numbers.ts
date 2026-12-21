@@ -1,3 +1,5 @@
+import {decodeHTMLStrict} from "entities";
+import {sanitizeFree} from "../study-page/free";
 import type { Dataset } from "../study-spec/dataset";
 import type { Quote } from "../study-spec/tools";
 import type { Finding,Gate } from "../study-spec/gates";
@@ -20,6 +22,11 @@ export function small(n:unknown) { return typeof n==="number" && n>0 && n<5; }
 export function tablesOf(slide:NonNullable<Input["resolved"]>["slides"][number]) {
   return slide.blocks.flatMap(b=>[...Object.values(b.tables),...(b.chart?[b.chart.table]:[])]);
 }
+// The sanitizer rebuilds every tag and escapes literal angle brackets.
+// Decode text only after stripping tags so &lt;42&gt; stays visible.
+export function freeText(html:string) {
+  return decodeHTMLStrict(html.replace(/<[^>]*>/g," ")).replace(/[\u200b-\u200d\ufeff]/gu,"");
+}
 export function texts(input:Input,visit:(text:string,id:string,method?:boolean)=>void) {
   for (const slide of input.document.page.slides) {
     const check=(v:string)=>visit(v,slide.id);
@@ -27,7 +34,12 @@ export function texts(input:Input,visit:(text:string,id:string,method?:boolean)=
     if (slide.footnote?.extra) check(slide.footnote.extra);
     for (const b of slide.blocks) {
       if ("chart" in b) check(b.chart.title.text);
-      if ("html" in b) check(b.html.replace(/<[^>]*>/g," ").replace(/&#(?:x[\da-f]+|\d+);/gi,"0"));
+      if ("html" in b) {
+        let html:string;
+        try { html=sanitizeFree(b.html); }
+        catch { continue; } // Resolution reports this field limit with its block id.
+        check(freeText(html));
+      }
       if ("text" in b) for (const t of Object.values(b.text ?? {})) visit(t,slide.id,String(b.component)==="method");
     }
   }
@@ -79,7 +91,9 @@ export function numberGates(refs:References):Gate {
     }
     function scan(x:unknown,id:string) {
       if (typeof x==="string" && /^q_[\da-f]{12}\./.test(x)) check(x,id);
-      if (typeof x==="string" && /^[qca]_[\da-f]{12}$/.test(x) && !Object.hasOwn(refs,x))
+      // The resolver already reports each omitted page image with its location.
+      if (typeof x==="string" && /^[qca]_[\da-f]{12}$/.test(x) && !Object.hasOwn(refs,x) &&
+          !(resolved && x.startsWith("a_") && resolved.slides.some(s=>s.id===id)))
         report("ref_resuelve",id,"Falta una referencia guardada.");
       if (x && typeof x==="object") {
         if ("reference_line" in x && x.reference_line && typeof x.reference_line==="object" &&

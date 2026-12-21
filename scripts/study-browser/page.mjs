@@ -41,6 +41,8 @@ const bundle = await build({
     }));
   }}],
   stdin: { loader: "tsx", resolveDir: studio, contents: `
+    import {UiStudyPage} from "./src/components/ui/UiStudyPage";
+    import {syntheticResolvedPage} from "./src/lib/study-spec/fixtures";
     import Gallery from "./src/app/(app)/ui/study-page/page";
     import {createRoot} from "react-dom/client";
     import {NextIntlClientProvider} from "next-intl";
@@ -50,6 +52,19 @@ const bundle = await build({
     import en from "./messages/en-US.json";
     const root = createRoot(document.querySelector("main"));
     const locale = document.documentElement.lang;
+    window.readFault = fault => {
+      const page = structuredClone(syntheticResolvedPage);
+      const slide = page.slides[fault==="present"?0:2];
+      if(fault==="block") {
+        slide.layout="two";
+        slide.blocks[0].area="left";
+        slide.blocks[0].chart.table=null;
+        slide.blocks.push({...page.slides[1].blocks[0],area:"right",id:"b2"});
+      } else slide.layout="missing";
+      root.render(<NextIntlClientProvider locale={locale} timeZone="UTC" messages={locale==="es-MX"?es:en}>
+        <UiStudyPage page={page} mode={fault==="present"?"present":"read"}/>
+      </NextIntlClientProvider>);
+    };
     const surface = innerWidth === 390 ? "story" : "page";
     const drill = token => { if(token !== "signed-test") throw Error("wrong group"); document.body.dataset.drill = "ok"; };
     const charts = Object.fromEntries(["bar","diverging","line","heatmap"].map(type => {
@@ -212,6 +227,56 @@ for (const reduce of [true,false]) test("reactivation and motion preference · "
   await page.evaluate(()=>window.show("kpi",true,true));
   await page.waitForTimeout(40);
   assert.equal(await kpi.textContent(),"2");
+});
+
+test("5 · presentation reports a broken slide and still navigates",async t=>{
+  const page=await open(t,1440,"reduce");
+  const reports=[];
+  page.on("console",m=>{if(m.type()==="error") reports.push(m.text());});
+  await page.evaluate(()=>window.readFault("present"));
+  await page.getByRole("status").filter({hasText:requireStudio("./messages/en-US.json").StudyPage.empty}).first().waitFor();
+  assert.ok(reports.some(line=>line.includes("study_render_failed")));
+  assert.doesNotMatch(await page.locator("body").innerText(),/study_render_failed|TypeError|stack trace/i);
+  await page.locator("[data-study-mode=present]").focus();
+  await page.keyboard.press("ArrowRight");
+  await page.locator("#s02").waitFor();
+});
+
+for(const fault of ["block","slide"]) test("13 · reading isolates a broken "+fault, async t=>{
+  const page=await open(t,390,"reduce");
+  await page.evaluate(f=>window.readFault(f),fault);
+  await page.locator("#s12").waitFor({timeout:3000});
+  const fallback=page.getByRole("status").filter({hasText:requireStudio("./messages/es-MX.json").StudyPage.empty});
+  await fallback.first().waitFor();
+  if(fault==="block") assert.match(await page.locator("#s03 [data-block=b2]").textContent(),/1,200/);
+});
+
+test("16 · keys inside a presentation control do not change slides",async t=>{
+  const page=await open(t,1440,"reduce",true);
+  const host=page.locator('[data-study-mode="present"]');
+  await host.locator("#s01").waitFor();
+  await host.getByRole("button",{name:"Next slide"}).focus();
+  await page.keyboard.press("ArrowRight");
+  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  assert.equal(await host.locator("[data-slide]").getAttribute("data-slide"),"s01");
+  await host.focus();
+  await page.keyboard.press("ArrowRight");
+  await host.locator("#s02").waitFor();
+});
+
+test("16 · reaching either end keeps keyboard focus in the presentation", async t=>{
+  const page=await open(t,1440,"reduce",true);
+  const host=page.locator('[data-study-mode="present"]');
+  for(const [end,step,button,id] of [["Home","ArrowRight","Previous slide","s01"],["End","ArrowLeft","Next slide","s12"]]){
+    await host.focus();
+    await page.keyboard.press(end);
+    await page.keyboard.press(step);
+    const control=host.getByRole("button",{name:button});
+    await control.focus();
+    await page.keyboard.press("Enter");
+    await host.locator("#"+id).waitFor();
+    assert.ok(await host.evaluate(el=>el.contains(document.activeElement)));
+  }
 });
 
 for (const width of [1440,390]) test("live page · " + width, async t => {
@@ -448,4 +513,18 @@ test("audit examples · evidence and touch",async t=>{
   }
   await page.evaluate(()=>window.show("quarter"));
   await page.getByText("Sin datos para mostrar").waitFor();
+});
+
+test("12 · external artwork is downloaded on the server and embedded offline",async()=>{
+  const {loadSvg}=requireStudio("./src/lib/study-style/logo.ts");
+  const {embedArtwork}=requireStudio("./src/lib/study-page/embed.ts");
+  const svg=await loadSvg("https://marca.example/logo.svg","marca.example",async()=>new Response(
+    '<svg xmlns="http://www.w3.org/2000/svg"><rect width="30" height="16"/></svg>'));
+  const {logo}=await embedArtwork({logo:"data:image/svg+xml;base64,"+Buffer.from(svg).toString("base64")});
+  assert.match(logo,/^data:image\/png;base64,/);
+  const input=structuredClone(syntheticResolvedPage);
+  input.theme.logo=logo;
+  const html=renderStudyDocument(input,{mode:"print",slides:["s01"]});
+  assert.ok(html.includes(logo));
+  assert.doesNotMatch(html,/marca\.example/);
 });

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { ResolvedPage } from "../../lib/study-spec/resolved";
-import { UiStudySlide } from "./UiStudySlide";
+import { StudyBoundary, UiStudySlide } from "./UiStudySlide";
 import { UiButton } from "./UiButton";
 import { UiChipRow } from "./UiTag";
 import { UiPeriodChange } from "./UiMotion";
@@ -24,8 +24,11 @@ function ReadingSlide({page,index,onDrill}: Pick<Props,"page"|"onDrill"> & {inde
     observer.observe(node.current);
     return () => observer.disconnect();
   },[]);
-  return <div ref={node}><UiStudySlide slide={page.slides[index]!} index={index} total={page.slides.length}
-    mode="read" theme={page.theme} onDrill={onDrill} active={active}/></div>;
+  const slide = page.slides[index]!;
+  return <div ref={node}><StudyBoundary content={slide}>
+    <UiStudySlide slide={slide} index={index} total={page.slides.length}
+      mode="read" theme={page.theme} onDrill={onDrill} active={active}/>
+  </StudyBoundary></div>;
 }
 
 export function UiStudyPage({page,mode,onDrill,initialSlide}: Props) {
@@ -69,6 +72,8 @@ export function UiStudyPage({page,mode,onDrill,initialSlide}: Props) {
   function go(i:number) {
     const target = Math.max(0,Math.min(slides.length-1,i));
     if (mode === "read") history.replaceState(history.state, "", "#" + slides[target]!.id);
+    if (mode === "present" && (target === 0 || target === slides.length-1))
+      host.current?.focus({preventScroll:true});
     setCurrent(target);
   }
   if (!slide) return <UiEmpty>{t("empty")}</UiEmpty>;
@@ -93,7 +98,7 @@ export function UiStudyPage({page,mode,onDrill,initialSlide}: Props) {
   return <div ref={host} data-study-mode="present" className="ui-scope tw:w-full tw:min-w-0" tabIndex={0}
     style={{backgroundColor:theme.palette.background}}
     onKeyDown={event => {
-      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
       const target = { ArrowRight:index+1, PageDown:index+1, ArrowLeft:index-1, PageUp:index-1, Home:0, End:slides.length-1 };
       if (Object.hasOwn(target,event.key)) { event.preventDefault(); go(target[event.key as keyof typeof target]); }
     }}>
@@ -117,7 +122,9 @@ export function UiStudyPage({page,mode,onDrill,initialSlide}: Props) {
       }}>
       <div style={{width:1920,height:1080,position:"absolute",left:"50%",top:"50%",transform:`translate(-50%, -50%) scale(${scale})`}}>
         <UiPeriodChange period={slide.id}>
-          <UiStudySlide key={slide.id} slide={slide} theme={theme} index={index} total={slides.length} mode="present" active onDrill={onDrill}/>
+          <StudyBoundary key={slide.id} content={slide}>
+            <UiStudySlide slide={slide} theme={theme} index={index} total={slides.length} mode="present" active onDrill={onDrill}/>
+          </StudyBoundary>
         </UiPeriodChange>
       </div>
     </div>

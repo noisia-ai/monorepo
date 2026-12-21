@@ -1,7 +1,7 @@
 import { useTranslations } from "next-intl";
 import { ArrowRight, CheckCircle, Stack, BookOpen, Compass, Lightbulb, ListNumbers, Path } from "@phosphor-icons/react/ssr";
 import { components } from "../../lib/study-spec/components";
-import { checkBlock, records, safeAsset, tableRows, type BlockProps } from "../../lib/study-page/blocks";
+import { evidenceBySuffix, records, safeAsset, tableRows, type BlockProps } from "../../lib/study-page/blocks";
 import { UiStudyCompare } from "./UiStudyCompare";
 import { UiStudyFree } from "./UiStudyFree";
 import { UiStudyEvidence } from "./UiStudyEvidence";
@@ -18,13 +18,11 @@ export function UiStudyBlocks(props: BlockProps) {
   const { component: id, text, values } = block;
   const read = mode === "read";
   const { palette } = theme;
-  checkBlock(block);
   const table = Object.values(block.tables)[0];
   const rows = table ? tableRows(table) : [];
   const groups = records(block);
   const amounts = Object.values(values);
-  const assets = Object.values(block.assets);
-  const quotes = Object.values(block.quotes);
+  const evidence = evidenceBySuffix(block);
   const body = read ? 16 : 24;
   if (id === "free") return <UiStudyFree block={block} sealed={!!poster}/>;
   if (id === "brand_cards" || id === "chart" || components[id].preset)
@@ -55,30 +53,32 @@ export function UiStudyBlocks(props: BlockProps) {
     {table && <UiStudyCompare {...props} height={Math.max(160,(props.height ?? 690)-160)} block={{...block, component:table.columns.some(c => c.type === "month") ? "monthly_compare" : "brand_share"}}/>}
   </div>;
   const items = Array.from({length:Math.max(groups.length, rows.length)}, (_,i) => {
-    const fields = groups[i] ?? {};
+    const fields = groups[i]?.fields ?? {};
+    const suffix = groups[i]?.suffix ?? String(i+1);
     const extra = Object.entries(fields).filter(([k]) => !["label","body","caption"].includes(k)).map(([,v]) => v);
-    return { title: fields.label ?? rows[i]?.[0], body: fields.body ?? rows[i]?.slice(1).join(" · "), extra };
+    return { suffix, title: fields.label ?? rows[i]?.[0], body: fields.body ?? rows[i]?.slice(1).join(" · "), extra };
   });
   if (!items.length) return <UiEmpty>{t("empty")}</UiEmpty>;
   const list = ["answers","where_to_act","next_phase","offers_list"].includes(id);
   if (list) return <UiTable label={t(id as "answers" | "where_to_act" | "next_phase" | "offers_list")}
     columns={[{label:t("subject")},{flexible:true,label:t(id as "answers" | "where_to_act" | "next_phase" | "offers_list")}, ...(amounts.length ? [{label:t("figure"),numeric:true}] : [])]}
-    rows={items.map(({title,body,extra},i) => ({ key:String(i),cells:[title,body,...(amounts.length ? [extra.join(" · ")] : [])]}))}/>;
+    rows={items.map(({suffix,title,body,extra}) => ({ key:suffix,cells:[title,body,...(amounts.length ? [extra.join(" · ")] : [])]}))}/>;
   const Icon = id === "layers_frame" ? Stack : id === "glossary" ? BookOpen : id === "method" ? Compass :
     id === "recommendations" ? Lightbulb : id === "journey" ? Path : id === "contents" ? ListNumbers :
       id === "before_after" ? ArrowRight : CheckCircle;
   const count = id === "glossary" || id === "layers_frame" ? 2 : id === "contents" ? Math.ceil(items.length/2) :
     id === "journey" ? items.length : Math.min(4,items.length);
   return <div style={{display:"grid", gap:"var(--ui-space-4)", gridTemplateColumns:read ? "1fr" : `repeat(${count},minmax(0,1fr))`, alignContent:"center",height:"100%"}}>
-    {items.map(({title,body:copy,extra},i) => {
-      const src = safeAsset(assets[i], !!poster);
-      return <UiSheet key={i}><UiSection><UiStack gap={4}>
+    {items.map(({suffix,title,body:copy,extra}) => {
+      const entry = evidence.get(suffix);
+      const src = safeAsset(entry?.photos[0], mode === "print" || !!poster);
+      return <UiSheet key={suffix}><UiSection><UiStack gap={4}>
         {src && <img src={src} alt={title ?? ""} referrerPolicy="no-referrer" style={{width:"100%",height:read ? 160 : 148,objectFit:"cover"}}/>}
         {extra.length > 0 && <strong style={{fontSize:read ? 32 : 44, lineHeight:1.3,color:palette.up}}>{extra.join(" · ")}</strong>}
         {title && <div style={{display:"flex", alignItems:"baseline",gap:"var(--ui-space-2)",fontSize:read ? 18 : 30,lineHeight:1.25}}>
           <Icon size={read ? 14 : 22} color={palette.up}/><strong>{title}</strong></div>}
         {copy && <p style={{fontSize:body,lineHeight:1.4,margin:0}}>{copy}</p>}
-        {quotes[i]?.map((q,j) => <UiQuote key={j} platform={q.network} date={q.date} source={t("source")} href={poster ? undefined : q.url}>{q.text}</UiQuote>)}
+        {entry?.quotes.map((q,j) => <UiQuote key={j} platform={q.network} date={q.date} source={t("source")} href={poster ? undefined : q.url}>{q.text}</UiQuote>)}
       </UiStack></UiSection></UiSheet>;
     })}
   </div>;

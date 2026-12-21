@@ -1,6 +1,6 @@
 import { useLocale, useTranslations } from "next-intl";
 import { Star, Quotes } from "@phosphor-icons/react/ssr";
-import { safeAsset, type BlockProps } from "../../lib/study-page/blocks";
+import { evidenceBySuffix, safeAsset, type BlockProps } from "../../lib/study-page/blocks";
 import { UiEmpty } from "./UiEmpty";
 import { UiQuote } from "./UiQuote";
 import { UiMention } from "./UiMention";
@@ -9,21 +9,22 @@ import { UiSheet, UiSection, UiStack } from "./UiSheet";
 export function UiStudyEvidence({ block, mode, theme, poster }: BlockProps) {
   const locale = useLocale();
   const t = useTranslations("StudyPage");
-  const quotes = Object.values(block.quotes).flat();
-  const photos = Object.values(block.assets).map(src => safeAsset(src, !!poster));
-  const size = Math.max(photos.length, quotes.length);
+  const entries = [...evidenceBySuffix(block)].sort(([a],[b]) => Number(a)-Number(b))
+    .flatMap(([suffix,{photos,quotes}]) => Array.from({length:Math.max(photos.length,quotes.length)},(_,i) => ({
+      suffix, quote:quotes[i], photo:safeAsset(photos[i], mode === "print" || !!poster),
+    })));
+  const size = entries.length;
   if (!size) return <UiEmpty>{t("empty")}</UiEmpty>;
   const feature = block.component === "quote_bubble" && size === 1;
   const columns = mode === "read" ? 1 : Math.min(size, size > 4 ? 3 : 4);
   return <div data-evidence={block.component} style={{ display: "grid", gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
     gap: "var(--ui-space-4)", alignContent: "center", height: "100%" }}>
-    {Array.from({length: size}, (_, i) => {
-      const quote = quotes[i], photo = photos[i];
+    {entries.map(({suffix,quote,photo},i) => {
       const date = quote && Number.isFinite(Date.parse(quote.date)) ?
         new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(quote.date)) : quote?.date;
       const link = !poster && quote?.url?.startsWith("https://") ? quote.url : undefined;
-      const caption = block.text["caption_" + (i + 1)] ?? block.text.caption;
-      const reactions = block.values["interactions_" + (i + 1)]?.value;
+      const caption = block.text["caption_" + suffix] ?? block.text.caption;
+      const reactions = block.values["interactions_" + suffix]?.value;
       return <UiSheet key={i}><UiSection><UiStack>
         {photo && <img src={photo} alt={caption ?? ""} referrerPolicy="no-referrer"
           style={{ width: "100%", maxHeight: mode === "read" ? 250 : 340, objectFit: "contain" }}/>}

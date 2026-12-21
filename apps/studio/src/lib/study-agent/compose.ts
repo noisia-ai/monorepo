@@ -1,3 +1,4 @@
+import { embedArtwork } from "../study-page/embed";
 import { library as explorations } from "@noisia/db/study-book/composition-explorations";
 import { ledger } from "@noisia/db/study-book/composition-units";
 import { z } from "zod";
@@ -19,7 +20,6 @@ import { session, teamScope, type StudyDataContext } from "../study-data/scope";
 import { references } from "../study-data/refresh";
 import { runStudyDataTool } from "../study-data/run";
 import { assetForStudy, loadStudyTheme, studyRules, styleTools } from "../study-style";
-import { sanitizeFree } from "../study-page/free";
 import { library, composerEnabled } from "./catalog";
 import { inspect, blocked, type Sources, problem } from "./gates";
 import { renderPage, renderStories, visualChecks } from "./render";
@@ -52,8 +52,18 @@ export async function sources(
     getRefs(ctx.database, s, ids),
   ]);
   const refs = references(rows, role);
-  for (const asset of new Set(json.match(/a_[0-9a-f]{12}/g) ?? []))
-    refs[asset] = await assetForStudy(ctx.database, ctx.scope, asset);
+  const idsToLoad = new Set(json.match(/a_[0-9a-f]{12}/g) ?? []);
+  for (const mark of [theme.logo, theme.co_brand]) if (mark?.startsWith("a_")) idsToLoad.add(mark);
+  const assets: Record<string, string> = {};
+  for (const asset of idsToLoad) {
+    try {
+      assets[asset] = await assetForStudy(ctx.database, ctx.scope, asset);
+    } catch (error) {
+      // Resolution distinguishes an optional logo from required evidence.
+      if (!(error instanceof Error) || error.message !== "asset_missing") throw error;
+    }
+  }
+  Object.assign(refs, await embedArtwork(assets));
   const done = new Set(
     (await ledger(ctx.database, s).state()).filter((u) => u.status === "done").map((u) => u.name),
   );
@@ -135,8 +145,6 @@ export function patch(d: Draft, changes: Patch[]) {
       (d.stale ??= []).push({ slide: p.lamina, scenes });
   }
   d.page = pageSchema.parse(d.page);
-  for (const slide of d.page.slides)
-    for (const b of slide.blocks) if (b.component === "free") sanitizeFree(b.html);
 }
 const reject = (findings: Finding[]): Result => ({ error: true, data: { estado: "rechazada", findings } });
 const saved = (r: Revision): Result => ({

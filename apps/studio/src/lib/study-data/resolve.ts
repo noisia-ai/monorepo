@@ -1,3 +1,6 @@
+import {sanitizeFree} from "../study-page/free";
+import type {Finding} from "../study-spec/gates";
+import {checkBlock,overBudget,safeAsset} from "../study-page/blocks";
 import {digest} from "@noisia/db/study-book/data-refs";
 import {createHmac,timingSafeEqual} from "node:crypto";
 import {baseText} from "../study-spec/base";
@@ -6,12 +9,12 @@ import {datasetSchema,type Column,type Dataset,type Row} from "../study-spec/dat
 import {formatRef,type Format,type Locale} from "../study-spec/format";
 import type {StudyDocument} from "../study-spec/layers";
 import type {Block} from "../study-spec/page";
-import {assertClientSafe} from "../study-spec/privacy";
-import {markers,parsePointer,resolvePointer,toPointer} from "../study-spec/ref";
+import {assertClientSafe,mentionsToolOrProvider} from "../study-spec/privacy";
+import {markers,parsePointer,resolvePointer,strayDigits,toPointer} from "../study-spec/ref";
 import {resolvedPageSchema,resolvedStoriesSchema,type ResolvedBlock,type ResolvedChart,type ResolvedPage,
   type ResolvedTable,type ResolvedValue} from "../study-spec/resolved";
 import {quoteSchema} from "../study-spec/tools";
-import {datasetFor,numberGates,small,type References} from "./gates-numbers";
+import {datasetFor,freeText,numberGates,small,type References} from "./gates-numbers";
 import {privacyGates} from "./gates-privacy";
 import {quoteForRole} from "./project";
 
@@ -98,8 +101,27 @@ function prepare(data:Dataset,locale:Locale,limit=200,highlight?:string) {
   return {kept,other};
 }
 
+// Never return a partial page to a renderer, even when several blocks fail.
+export class ResolutionIssues extends Error {
+  constructor(message:string,readonly findings:Finding[]) { super(message); }
+}
+
 export function resolveDocument(document:StudyDocument,refs:References,options:Options) {
   const {locale,theme,role}=options;
+  const issues:Finding[]=[];
+  let firstError="";
+  function report(error:unknown,lamina:string,bloque?:string,free=false) {
+    const code=error instanceof Error ? error.message : "ref_resuelve";
+    firstError ||= code;
+    const limit=free || ["limite_campo","limites_tipo","study_area_overflow","invalid_study_variant","missing_record_suffix"].includes(code);
+    const small=code==="celda_menor_5";
+    const detail=code==="study_area_overflow" ? "Reduce la altura del área o mueve el bloque a otra lámina." :
+      code==="missing_record_suffix" ? "Añade un sufijo numérico común a las llaves de cada elemento." :
+      small ? "Agrupa las celdas pequeñas." : limit ? "Ajusta el contenido del bloque al contrato." :
+      "Comprueba la referencia y su origen.";
+    issues.push({id:small?"celda_menor_5":limit?"limite_campo":"ref_resuelve",grupo:small?"privacidad":limit?"texto":"cifras",
+      severidad:"bloquea",lamina,...(bloque?{bloque}:{}),detalle:detail,arreglo:detail});
+  }
   const vence=Date.now()+5*60*1000;
   const derivedRefs:Record<string,Dataset>={};
   const charts=new Map<string,ResolvedChart>();
@@ -130,6 +152,25 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
         .replaceAll('"',"&quot;").replaceAll("'","&#39;"):v);
     }
     return t;
+  }
+  function freeHtml(raw:string) {
+    const html=sanitizeFree(raw);
+    // Only literal markers in a single text node are references. Decoding
+    // entities first could let encoded braces impersonate a resolved value.
+    for (const node of html.split(/<[^>]*>/)) {
+      if (!node) continue;
+      let prose=node;
+      for (const m of markers(node)) prose=prose.replace(m.raw," ");
+      const visible=freeText(prose);
+      if (visible.includes("—")) throw Error("em_dash");
+      if (/\p{No}/u.test(visible) || visible.includes("{{") || visible.includes("}}") || strayDigits(visible,document.plan.literals).length) throw Error("cifra_tecleada");
+    }
+    const resolved=text(html,true);
+    // Check both individual nodes and words split by inline formatting.
+    const joined=resolved.replace(/<\/?(?:b|i|em|strong|span|small)\b[^>]*>/g,"");
+    if (mentionsToolOrProvider(freeText(resolved)) || mentionsToolOrProvider(freeText(joined)))
+      throw Error("herramienta_o_proveedor");
+    return resolved;
   }
   function table(ref:string,spec?:ChartSpec):ResolvedTable {
     const {data,base}=source(ref);
@@ -197,17 +238,18 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     }
     return result;
   }
-  function asset(id:string) {
+  function asset(id:string,lamina:string,bloque?:string) {
     const url=refs[id];
-    if (typeof url!=="string" || !/^(?:https:\/\/|data:image\/(?:png|jpeg|webp|svg\+xml);base64,)/i.test(url)) throw Error("ref_resuelve");
-    return url;
+    if (typeof url==="string" && safeAsset(url,true)) return url;
+    issues.push({id:"ref_resuelve",grupo:"cifras",severidad:"aviso",lamina,...(bloque?{bloque}:{}),
+      detalle:"No se pudo incrustar una imagen.",arreglo:"Revisa la imagen o elige otra."});
   }
   function block(b:Block,id:string):ResolvedBlock {
     const out:ResolvedBlock={id:b.id,area:b.area,component:b.component,values:{},tables:{},text:{},quotes:{},assets:{}};
     if ("chart" in b) {
       out.chart=chart(b.chart);
       charts.set(id+"/"+b.id,out.chart);
-    } else if ("html" in b) out.html=text(b.html,true);
+    } else if ("html" in b) out.html=freeHtml(b.html);
     else {
       if (b.variant) out.variant=b.variant;
       out.text=Object.fromEntries(Object.entries(b.text ?? {}).map(([k,v])=>[k,text(v)]));
@@ -217,21 +259,47 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
           if (key!==q.id || !/^https?:\/\//i.test(q.url)) throw Error("ref_resuelve");
           return quoteForRole(q,role);
         });
-        else if (v.startsWith("a_")) out.assets[k]=asset(v);
+        else if (v.startsWith("a_")) {
+          const src=asset(v,id,b.id);
+          if (src) out.assets[k]=src;
+        }
         else if (v.includes(".")) out.values[k]=pointer(v);
         else out.tables[k]=table(v);
       }
     }
+    checkBlock(out);
     return out;
   }
-  const page=resolvedPageSchema.parse({language:locale,theme,slides:document.page.slides.map(s=>{
+  function mark(id:string) {
+    const src=id.startsWith("a_")?refs[id]:id;
+    if (typeof src==="string" && safeAsset(src,true)) return src;
+    issues.push({id:"ref_resuelve",grupo:"cifras",severidad:"aviso",lamina:document.page.slides[0]?.id ?? "pagina",
+      detalle:"No se pudo mostrar un logo.",arreglo:"Revisa el logo aprobado en la configuración del estudio."});
+    return null;
+  }
+  const resolvedTheme={...theme,logo:["noisia","ninguno"].includes(theme.logo)?theme.logo:mark(theme.logo) ?? "ninguno",
+    co_brand:theme.co_brand && mark(theme.co_brand)};
+  const slides=document.page.slides.map(s=>{
     bases=new Set();
-    const title=text(s.title),blocks=s.blocks.map(b=>block(b,s.id));
-    const extra=s.footnote?.extra && text(s.footnote.extra);
+    for (const b of overBudget(s.layout,s.blocks)) report(Error("study_area_overflow"),s.id,b.id);
+    const field=(v:string,resolve:(v:string)=>string)=>{
+      try { return resolve(v); } catch (error) { report(error,s.id); return ""; }
+    };
+    const title=field(s.title,text);
+    if (title.length>110) report(Error("limite_campo"),s.id);
+    const blocks:ResolvedBlock[]=[];
+    for (const b of s.blocks) {
+      try { blocks.push(block(b,s.id)); }
+      catch (error) { report(error,s.id,b.id,"html" in b); }
+    }
+    const extra=s.footnote?.extra && field(s.footnote.extra,text);
+    const image=s.image && asset(s.image,s.id);
+    const background=s.background?.startsWith("a_") && asset(s.background,s.id);
     return {id:s.id,...(s.chapter?{chapter:s.chapter}:{}),title,title_kind:s.title_kind,layout:s.layout,blocks,
-      footnote:[...bases,extra].filter(Boolean).join(" · "),...(s.image?{image:asset(s.image)}:{}),
-      ...(s.background?{background:s.background.startsWith("a_")?asset(s.background):s.background}:{})};
-  })});
+      footnote:[...bases,extra].filter(Boolean).join(" · "),...(image?{image}:{}),...(background?{background}:{})};
+  });
+  if (firstError) throw new ResolutionIssues(firstError,issues);
+  const page=resolvedPageSchema.parse({language:locale,theme:resolvedTheme,slides});
   function resolveTree(v:unknown):unknown {
     if (typeof v==="string") return text(v);
     if (Array.isArray(v)) return v.map(resolveTree);
@@ -263,7 +331,7 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     }),
   }))});
   const input={document,resolved:page,stories,role};
-  const findings=[...numberGates(refs)(input),...privacyGates(input)];
+  const findings=[...issues,...numberGates(refs)(input),...privacyGates(input)];
   if (role==="client") {
     assertClientSafe({page,stories});
     if (findings.some(f=>f.severidad==="bloquea")) throw Error("publicacion_no_disponible");
