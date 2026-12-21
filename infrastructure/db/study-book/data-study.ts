@@ -3,7 +3,7 @@ import { compileSignalListeningConfigurationV1, signalStudyCutIsScopedV1,
   signalCategoryLeavingDigestV1, type SignalCategoryBaseV1,type SignalListeningConfigurationV1,
   signalStudyMarketModeV1, SIGNAL_STUDY_PAGE_PATTERN_V1, signalStudyPageSqlV1,
   compileSignalStudyAxesV1, signalStudyCutMarketV1, signalStudyDirectionProbabilitySqlV1,
-  signalStudyGroupUsesV1, signalStudyPositionDirectionSqlV1 } from "@noisia/query-engine";
+  signalStudyGroupUsesV1, studySubjects, signalStudyPositionDirectionSqlV1 } from "@noisia/query-engine";
 import { signalListeningInternalsV1 as shared } from "../signal-listening-configuration";
 import { SIGNAL_MENTION_PROVIDER_COUNTRY_SQL_V1,signalMentionCountrySqlV1,signalMentionBrandCountrySqlV1,
   signalMentionPageCountrySqlV1 } from "../signal-mention-country";
@@ -99,8 +99,11 @@ export async function answerCut(db: PoolClient,s: StudyScope,bind: (v: unknown)=
         AND membership.input_sha=decode(substr(item.input_digest,8),'hex')
         AND membership.probability>=${bind(rules.motive_approval_min)}::real` : ""}`;
   // Mirror resolveSignalStudyAxesV1, including alternative inversion and category-as-product.
-  const subjectOnly = `target.choice<>'competitor_brand'
-    AND (target.choice<>'competitor_as_product' OR ${bind(subject.kind==="category" && !!rules.competitor_as_category)}::boolean)
+  // The worker normalizes named answers (e.g. competitor_brand_s02) with studyTarget.
+  const named = methodology.named_targets ? studySubjects(subject).slice(1) : [];
+  const choices = (role:string)=>bind([role,...named.map(({key})=>role+"_"+key)]);
+  const subjectOnly = `target.choice<>ALL(${choices("competitor_brand")}::text[])
+    AND (target.choice<>ALL(${choices("competitor_as_product")}::text[]) OR ${bind(subject.kind==="category" && !!rules.competitor_as_category)}::boolean)
     AND (target.choice<>'alternative' OR ${bind(subject.kind==="alternative")}::boolean)`;
   const where = `NOT segment.hashtag_only AND ${keptFilter} AND ${market.where}
     AND (speaker.choice='individual' OR ${voices}::jsonb ? speaker.choice)
@@ -130,7 +133,8 @@ export async function readStudy(database: Database,s: StudyScope,monthly=false) 
     const result = await db.query(`SELECT output FROM signal_studies WHERE workspace_id=$1 AND id=$2 AND base_map_id=$3`,
       [s.workspace,s.study,map]);
     const output = projectStudyOutput(result.rows[0]?.output);
-    const series = new Map<string,Counts>();
+    const period={from:ctx.start ?? counts.first,to:ctx.end ?? counts.last};
+    const series = new Map<string,(Counts & {month:string; mentions:number})[]>();
     if (monthly) {
       const params: unknown[] = [s.workspace,map];
       const cut = await answerCut(db,s,v=>"$"+params.push(v),true);
@@ -142,19 +146,32 @@ export async function readStudy(database: Database,s: StudyScope,monthly=false) 
         SELECT key,month,count(*) FILTER(WHERE movement='up')::int AS up,
           count(*) FILTER(WHERE movement='down')::int AS down,count(*) FILTER(WHERE movement='tension')::int AS tension
         FROM members GROUP BY key,month`,params);
-      for (const row of rows.rows) series.set(row.key+"/"+row.month,{up:row.up,down:row.down,tension:row.tension});
-      // Cached answers may include other cuts. Never publish a breakdown that cannot
-      // reconcile with both the worker's monthly totals and its direction totals.
+      // The worker keeps at most 36 months by volume. Reconstruct all months from
+      // the same answers, checking every stored month and the full direction totals.
+      const calendar=new Set<string>();
+      const cursor=new Date(period.from);
+      cursor.setUTCDate(1);
+      while (cursor.getTime()<=Date.parse(period.to)) {
+        if (calendar.size>=200) throw Error("demasiadas_filas");
+        calendar.add(cursor.toISOString().slice(0,7));
+        cursor.setUTCMonth(cursor.getUTCMonth()+1);
+      }
       for (const m of output.motives) {
-        const total = {up:0,down:0,tension:0};
-        for (const b of m.by_month) {
-          const cell = series.get(m.key+"/"+b.key);
-          if (!cell || cell.up+cell.down+cell.tension!==b.mentions) unsupported();
-          total.up+=cell.up; total.down+=cell.down; total.tension+=cell.tension;
-        }
-        if (total.up!==m.trigger || total.down!==m.barrier || total.tension!==m.tension) unsupported();
+        const cells=new Map(rows.rows.filter(row=>row.key===m.key).map(row=>[row.month,row]));
+        const saved=new Map(m.by_month.map(b=>[b.key,b.mentions]));
+        const months=new Set([...calendar,...cells.keys(),...saved.keys()]);
+        const total={up:0,down:0,tension:0};
+        series.set(m.key,[...months].sort().map(month=>{
+          const {up,down,tension}=cells.get(month) ?? {up:0,down:0,tension:0};
+          const mentions=up+down+tension;
+          if (saved.has(month) && saved.get(month)!==mentions) unsupported();
+          total.up+=up; total.down+=down; total.tension+=tension;
+          return {month,mentions,up,down,tension};
+        }));
+        if (total.up!==m.trigger || total.down!==m.barrier || total.tension!==m.tension ||
+            total.up+total.down+total.tension!==m.mentions) unsupported();
       }
     }
-    return { ...output, series, period:{from:ctx.start ?? counts.first,to:ctx.end ?? counts.last} };
+    return { ...output,series,period };
   });
 }
