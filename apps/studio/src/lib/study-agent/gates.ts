@@ -30,8 +30,9 @@ export function textGates(document: StudyDocument, page?: ResolvedPage) {
     findings: Finding[] = [];
   const normalized = (s: string) => s.trim().replace(/\s+/gu, " ").toLowerCase();
   const subjects = document.plan.logos.map((l) => normalized(l.brand));
-  const check = (value: string, id: string, method = false) => {
-    if (value.includes("—")) findings.push(problem("em_dash", id, "Divide la frase sin raya larga."));
+  const check = (value: string, id: string, method = false, freeBlock?: string) => {
+    if (value.includes("—"))
+      findings.push({ ...problem("em_dash", id, "Divide la frase sin raya larga."), ...(freeBlock ? { bloque: freeBlock } : {}) });
     if (/^\p{Lu}[\p{Lu} ]{2,}\n/u.test(value))
       findings.push(problem("eyebrow", id, "Retira el rótulo sobre el cuerpo."));
     if (
@@ -84,7 +85,7 @@ export function textGates(document: StudyDocument, page?: ResolvedPage) {
   return findings;
 }
 export function inspect(document: StudyDocument, s: Sources, full = false) {
-  const findings: Finding[] = [];
+  let findings: Finding[] = [];
   const input = { document, role: "team" as const };
   const datasets: Record<string, Dataset> = {};
   for (const [key, row] of Object.entries(s.refs))
@@ -105,16 +106,17 @@ export function inspect(document: StudyDocument, s: Sources, full = false) {
           );
         } catch {
           findings.push(
-            problem("ref_resuelve", slide.id, "Consulta los datos y vincula su referencia.", "cifras"),
+            { ...problem("ref_resuelve", slide.id, "Consulta los datos y vincula su referencia.", "cifras"), bloque: block.id },
           );
         }
       }
-  let resolved:ReturnType<typeof resolveDocument> | undefined;
+  let resolved: ReturnType<typeof resolveDocument> | undefined;
+  let issues: Finding[] | undefined;
   if (document.page.slides.length) {
     try {
       resolved = resolveDocument(document, s.refs, { role: "team", locale: document.edition.language, theme: s.theme });
     } catch (error) {
-      if (error instanceof ResolutionIssues) findings.push(...error.findings);
+      if (error instanceof ResolutionIssues) issues = error.findings;
       else findings.push(
         error instanceof Error && error.message === "celda_menor_5"
           ? problem("celda_menor_5", "pagina", "Agrupa las celdas pequeñas.", "privacidad")
@@ -123,7 +125,18 @@ export function inspect(document: StudyDocument, s: Sources, full = false) {
     }
   }
   const { page, stories } = resolved ?? {};
-  findings.push(...(resolved?.findings ?? [...numberGates(s.refs)(input), ...privacyGates(input)]), ...textGates(document, page));
+  const prose = textGates(document, page);
+  if (issues) {
+    // Resolution already checked page and story references, including optional images.
+    // Claims and raw text still need their independent checks without a resolved page.
+    const claims = new Set(document.findings.claims.map((claim) => claim.id));
+    const numbers = numberGates(s.refs)(input).filter((f) => f.id !== "ref_resuelve" || claims.has(f.lamina));
+    const unique = (f: Finding) =>
+      !issues.some((i) => i.id === f.id && i.lamina === f.lamina && i.bloque === f.bloque);
+    findings = [...findings.filter(unique), ...issues, ...numbers, ...privacyGates(input), ...prose.filter(unique)];
+  } else {
+    findings.push(...(resolved?.findings ?? [...numberGates(s.refs)(input), ...privacyGates(input)]), ...prose);
+  }
   const gateInput = { ...input, resolved: page, stories, datasets, rules: s.rules, approvals: s.approvals };
   if (page && (full || stories)) findings.push(...storyGates(gateInput));
   if (full) {

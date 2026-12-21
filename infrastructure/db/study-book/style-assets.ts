@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import { trackUpload } from "../agent-platform";
-import type { StyleScope } from "./style-layers";
+import { styleTransaction, type Store, type StyleScope } from "./style-layers";
 
 type Kind = "upload" | "photo" | "background" | "icon" | "candidate" | "proposal";
 type Asset = { file: Buffer; kind: Kind; mime: string; metadata: Record<string, unknown> };
@@ -56,31 +56,46 @@ export async function approvedLogo(db: PoolClient, s: StyleScope, key: string) {
 }
 // Approval is checked before the cache lookup, even on a hit. Never expose
 // cached derivatives through the agent's generic asset lookup.
-export async function logoPng(db: PoolClient, s: StyleScope, key: string, paint: (svg: string) => Promise<Buffer>) {
-  const { file, hash } = await approvedFile(db, s, key);
-  const cacheKey =
-    "a_" +
-    createHash("sha256")
-      .update("sealed-logo:" + hash)
-      .digest("hex")
-      .slice(0, 12);
-  await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["logo:" + s.brandId + ":" + hash]);
-  const cached = await db.query<{ file: Buffer }>(
-    `SELECT a.file FROM study_style_assets a
-    JOIN signal_studies st ON st.id=a.study_id JOIN signal_workspaces w ON w.id=st.workspace_id
-    WHERE w.brand_id=$1 AND w.organization_id=$2 AND a.key=$3 AND a.kind='icon' AND a.mime='image/png'
-      AND a.metadata->>'sealedLogo'=$4 LIMIT 1`,
-    [s.brandId, s.organizationId, cacheKey, hash],
-  );
-  if (cached.rows[0]) return cached.rows[0].file;
-  const png = await paint("data:image/svg+xml;base64," + file.toString("base64"));
-  if (s.studyId)
-    await db.query(
-      `INSERT INTO study_style_assets(study_id,key,kind,mime,file,metadata)
-    VALUES($1,$2,'icon','image/png',$3,$4) ON CONFLICT(study_id,key) DO NOTHING`,
-      [s.studyId, cacheKey, png, JSON.stringify({ sealedLogo: hash })],
+export async function logoPng(pool: Store, s: StyleScope, key: string, paint: (svg: string) => Promise<Buffer>) {
+  const { file, hash, cacheKey, cached } = await styleTransaction(pool, s, async (db) => {
+    const { file, hash } = await approvedFile(db, s, key);
+    const cacheKey =
+      "a_" +
+      createHash("sha256")
+        .update("sealed-logo:" + hash)
+        .digest("hex")
+        .slice(0, 12);
+    const cached = await db.query<{ file: Buffer }>(
+      `SELECT a.file FROM study_style_assets a
+      JOIN signal_studies st ON st.id=a.study_id JOIN signal_workspaces w ON w.id=st.workspace_id
+      WHERE w.brand_id=$1 AND w.organization_id=$2 AND a.key=$3 AND a.kind='icon' AND a.mime='image/png'
+        AND a.metadata->>'sealedLogo'=$4 LIMIT 1`,
+      [s.brandId, s.organizationId, cacheKey, hash],
     );
-  return png;
+    return { file, hash, cacheKey, cached: cached.rows[0]?.file };
+  });
+  if (cached) return cached;
+
+  // Chromium must never hold a connection or a transaction lock. Concurrent
+  // callers share the render by hash. Recheck approval after the wait.
+  const png = await paint("data:image/svg+xml;base64," + file.toString("base64"));
+  return styleTransaction(pool, s, async (db) => {
+    if ((await approvedFile(db, s, key)).hash !== hash) throw Error("asset_missing");
+    if (!s.studyId) return png;
+    await db.query("SAVEPOINT logo_cache");
+    try {
+      await db.query(
+        `INSERT INTO study_style_assets(study_id,key,kind,mime,file,metadata)
+         VALUES($1,$2,'icon','image/png',$3,$4) ON CONFLICT(study_id,key) DO NOTHING`,
+        [s.studyId, cacheKey, png, JSON.stringify({ sealedLogo: hash })],
+      );
+    } catch {
+      await db.query("ROLLBACK TO SAVEPOINT logo_cache");
+      console.warn("study_logo_cache_unavailable");
+    }
+    await db.query("RELEASE SAVEPOINT logo_cache");
+    return png;
+  });
 }
 
 export async function brandCard(db: PoolClient, s: StyleScope, name: string) {
@@ -130,7 +145,14 @@ export async function approveLogo(db: PoolClient, s: StyleScope, key: string) {
 export async function proposeRule(db: PoolClient, s: StyleScope, rule: unknown, corrections: unknown[] = []) {
   await db.query(
     `INSERT INTO study_rule_proposals(study_id,rule,created_by,corrections) VALUES($1,$2,$3,$4)
-    ON CONFLICT DO NOTHING`,
+    ON CONFLICT (study_id, md5(rule::text)) DO UPDATE SET corrections=(
+      SELECT jsonb_agg(value ORDER BY first_seen) FROM (
+        SELECT value,min(ord) first_seen
+        FROM jsonb_array_elements(study_rule_proposals.corrections || EXCLUDED.corrections)
+          WITH ORDINALITY AS origins(value,ord)
+        GROUP BY value
+      ) evidence
+    ) WHERE study_rule_proposals.rule=EXCLUDED.rule AND jsonb_array_length(EXCLUDED.corrections)>0`,
     [s.studyId, JSON.stringify(rule), s.actorId, JSON.stringify(corrections)],
   );
 }

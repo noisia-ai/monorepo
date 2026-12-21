@@ -5,19 +5,24 @@ import { studyHead } from "./policy";
 
 const svgPrefix = "data:image/svg+xml;base64,";
 const limit = 64 * 1024 * 1024;
-const cache = new Map<string, string>();
-const pending = new Map<string, Promise<string | undefined>>();
+type Painted = { png: string; logoOnly: boolean };
+const cache = new Map<string, Painted>();
+// Keep only hashes, with a separate bound so a burst of failures cannot evict PNGs.
+const failures = new Map<string, number>();
+const retryAfter = 10 * 60 * 1000;
+const pending = new Map<string, Promise<Painted | undefined>>();
 let size = 0;
 
-function remember(hash: string, png: string) {
+function remember(hash: string, result: Painted) {
+  const { png } = result;
   // Data URLs are ASCII. Count their full base64 length, not just the decoded PNG.
   if (png.length > limit) return;
   while (size + png.length > limit) {
     const first = cache.keys().next().value!;
-    size -= cache.get(first)!.length;
+    size -= cache.get(first)!.png.length;
     cache.delete(first);
   }
-  cache.set(hash, png);
+  cache.set(hash, result);
   size += png.length;
 }
 
@@ -61,7 +66,11 @@ function validSvg(bytes: Buffer) {
   }
 }
 
-export function validArtworkPng(bytes: Buffer) {
+type ArtworkKind = "artwork" | "logo";
+function permittedSize(w: number, h: number, kind: ArtworkKind) {
+  return Math.min(w, h) >= 8 && h <= 20 * w && w <= (kind === "logo" ? 40 : 20) * h;
+}
+export function validArtworkPng(bytes: Buffer, kind: ArtworkKind = "artwork") {
   if (
     bytes.length < 45 ||
     bytes.subarray(0, 16).toString("hex") !== "89504e470d0a1a0a0000000d49484452" ||
@@ -70,11 +79,11 @@ export function validArtworkPng(bytes: Buffer) {
     return false;
   const w = bytes.readUInt32BE(16),
     h = bytes.readUInt32BE(20);
-  return Math.min(w, h) >= 8 && Math.max(w, h) <= 20 * Math.min(w, h);
+  return permittedSize(w, h, kind);
 }
 
 async function paint(batch: Map<string, string>) {
-  const results = new Map<string, string>();
+  const results = new Map<string, Painted>();
   try {
     await withStudyPage(studyHead("en-US") + "</head><body></body></html>", async (page) => {
       for (const [hash, src] of batch) {
@@ -92,7 +101,9 @@ async function paint(batch: Map<string, string>) {
             return canvas.toDataURL("image/png");
           }, src);
           const data = png && /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/.exec(png)?.[1];
-          if (png && data && validArtworkPng(Buffer.from(data, "base64"))) results.set(hash, png);
+          if (!png || !data) continue;
+          const bytes = Buffer.from(data, "base64");
+          if (validArtworkPng(bytes, "logo")) results.set(hash, { png, logoOnly: !validArtworkPng(bytes) });
         } catch {
           /* Isolate a broken image from the rest of the batch. */
         }
@@ -106,7 +117,10 @@ async function paint(batch: Map<string, string>) {
 
 // Callers supply authorized bytes, never storage keys or remote URLs. Missing
 // entries become located findings when resolving the document.
-export async function embedArtwork(assets: Record<string, string>): Promise<Record<string, string>> {
+export async function embedArtwork(
+  assets: Record<string, string>,
+  kind: ArtworkKind = "artwork",
+): Promise<Record<string, string>> {
   const result: Record<string, string> = {};
   const batch = new Map<string, string>(),
     keys = new Map<string, string>();
@@ -121,8 +135,13 @@ export async function embedArtwork(assets: Record<string, string>): Promise<Reco
     if (cached) {
       cache.delete(hash);
       cache.set(hash, cached);
-      result[id] = cached;
+      if (!cached.logoOnly || kind === "logo") result[id] = cached.png;
       continue;
+    }
+    const until = failures.get(hash);
+    if (until !== undefined) {
+      if (until > Date.now()) continue;
+      failures.delete(hash);
     }
     if (!pending.has(hash) && !batch.has(hash)) {
       if (!validSvg(bytes)) continue;
@@ -137,16 +156,20 @@ export async function embedArtwork(assets: Record<string, string>): Promise<Reco
         hash,
         job.then((results) => {
           pending.delete(hash);
-          const png = results.get(hash);
-          if (png) remember(hash, png);
-          return png;
+          const image = results.get(hash);
+          if (image) remember(hash, image);
+          else {
+            if (failures.size >= 4096) failures.delete(failures.keys().next().value!);
+            failures.set(hash, Date.now() + retryAfter);
+          }
+          return image;
         }),
       );
   }
   await Promise.all(
     [...keys].map(async ([id, hash]) => {
-      const png = await pending.get(hash);
-      if (png) result[id] = png;
+      const image = await pending.get(hash);
+      if (image && (!image.logoOnly || kind === "logo")) result[id] = image.png;
     }),
   );
   return result;

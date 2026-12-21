@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import pg from "pg";
+import { z } from "zod";
+import { proposeRule } from "@noisia/db/study-book/style-assets";
+import { sealedTheme } from "./preview";
 import { chromium } from "playwright";
 import { assertClientSafe } from "../study-spec/privacy";
 import { resolvedPageSchema } from "../study-spec/resolved";
@@ -22,21 +25,27 @@ test(
   async (t) => {
     const db = new pg.Pool({ host: "127.0.0.1", port, user: "postgres", database: "style_throwaway", ssl: false });
     const conn = await db.connect();
+    let connections = 0;
     const pool = {
-      connect: async () => ({
-        query: (q: string, args: unknown[]) =>
-          conn.query(
-            (
-              {
-                BEGIN: "SAVEPOINT nested",
-                COMMIT: "RELEASE SAVEPOINT nested",
-                ROLLBACK: "ROLLBACK TO SAVEPOINT nested",
-              } as Record<string, string>
-            )[q] ?? q,
-            args,
-          ),
-        release: () => {},
-      }),
+      connect: async () => {
+        connections++;
+        return {
+          query: (q: string, args: unknown[]) =>
+            conn.query(
+              (
+                {
+                  BEGIN: "SAVEPOINT nested",
+                  COMMIT: "RELEASE SAVEPOINT nested",
+                  ROLLBACK: "ROLLBACK TO SAVEPOINT nested",
+                } as Record<string, string>
+              )[q] ?? q,
+              args,
+            ),
+          release: () => {
+            connections--;
+          },
+        };
+      },
     } as unknown as pg.Pool;
     const actorId = randomUUID(),
       brandId = randomUUID(),
@@ -143,6 +152,37 @@ test(
       const revisions = (await conn.query("SELECT id FROM study_spec_revisions ORDER BY revision")).rows;
       await harvest(pool, scope, syntheticDocument, revisions[1].id);
       assert.equal((await pending()).length, 0);
+      await t.test("7 · a field stripped by Zod cannot suppress the exact published revision", async (sub) => {
+        await conn.query("SAVEPOINT stripped");
+        sub.after(async () => {
+          await conn.query("ROLLBACK TO SAVEPOINT stripped");
+        });
+        const parsed = z.object({ edition: z.object({ language: z.string() }) }).parse(syntheticDocument);
+        assert.ok(!("plan" in parsed));
+        await harvest(pool, scope, parsed, revisions[1].id);
+        assert.equal((await pending()).length, 0);
+        await harvest(pool, scope, parsed, revisions[0].id);
+        assert.equal((await pending()).length, 2);
+      });
+      await t.test(
+        "10 · a matching manual proposal acquires distinct evidence without changing its decision",
+        async (sub) => {
+          await conn.query("SAVEPOINT manual_evidence");
+          sub.after(async () => {
+            await conn.query("ROLLBACK TO SAVEPOINT manual_evidence");
+          });
+          const rule = { id: "suggestion", text: "Revisar el cierre" };
+          const ids = (await conn.query("SELECT id FROM study_corrections ORDER BY id LIMIT 2")).rows.map(
+            (row) => row.id,
+          );
+          await proposeRule(conn, scope, rule);
+          await conn.query("UPDATE study_rule_proposals SET status='descartada',decided_by=$1", [actorId]);
+          await proposeRule(conn, scope, rule, ids);
+          await proposeRule(conn, scope, rule, ids);
+          const saved = (await conn.query("SELECT status, corrections FROM study_rule_proposals")).rows;
+          assert.deepEqual(saved, [{ status: "descartada", corrections: ids }]);
+        },
+      );
       await harvest(pool, scope, syntheticDocument, revisions[0].id);
       await harvest(pool, scope, syntheticDocument, revisions[0].id);
       const items = await pending();
@@ -305,7 +345,33 @@ test(
         ).rows[0].id;
         const version = (await loadScreen(pool, brand)).active[1]!.local.revision;
         await changeLayer(pool, brand, "marca", version, { tokens: { logo } }, "Approved logo");
+        return logo as string;
       };
+      await t.test(
+        "8 · a failed cache write preserves both marks and the browser runs outside the transaction",
+        async (sub) => {
+          await conn.query("SAVEPOINT broken_cache");
+          sub.after(async () => {
+            await conn.query("ROLLBACK TO SAVEPOINT broken_cache");
+          });
+          const logo = await asset('<svg xmlns="http://www.w3.org/2000/svg" width="21" height="10"/>');
+          const co_brand = await asset('<svg xmlns="http://www.w3.org/2000/svg" width="22" height="10"/>');
+          await conn.query(
+            "ALTER TABLE study_style_assets ADD CONSTRAINT reject_cache CHECK (NOT metadata ? 'sealedLogo') NOT VALID",
+          );
+          const counts: number[] = [];
+          const launch = chromium.launch.bind(chromium);
+          sub.mock.method(chromium, "launch", async (opts: Parameters<typeof launch>[0]) => {
+            counts.push(connections);
+            return launch(opts);
+          });
+          const result = await sealedTheme(pool, scope, { ...syntheticResolvedPage.theme, logo, co_brand });
+          assert.ok(result.theme.co_brand?.startsWith("data:image/png;base64,"));
+          assert.ok(result.theme.logo.startsWith("data:image/png;base64,"));
+          assert.deepEqual(counts, [0, 0]);
+          assert.equal((await conn.query("SELECT FROM study_style_assets WHERE metadata ? 'sealedLogo'")).rowCount, 0);
+        },
+      );
       await t.test("unavailable rasterizer preserves the theme with a private, non-blocking finding", async (sub) => {
         await asset('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>');
         sub.mock.method(chromium, "launch", async () => {

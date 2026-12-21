@@ -94,8 +94,10 @@ test("quarterly review follows parent paths, skips locked overrides and ignores 
   const report = quarterlyReview([org, brand, { ...brand, organization_id: "sibling", brand_id: "c" }]);
   assert.equal(report.inactive.length, 1);
   assert.equal(report.conflicts.length, 1);
-  for (const locks of [["rules"], ["rules.few"]])
-    assert.equal(quarterlyReview([{ ...org, locks }, brand]).conflicts.length, 0);
+  assert.equal(quarterlyReview([{ ...org, locks: ["rules"] }, brand]).conflicts.length, 0);
+  const locked = { ...org, locks: ["rules.few"] };
+  assert.equal(quarterlyReview([locked, brand]).conflicts.length, 1);
+  assert.equal(quarterlyReview([locked, { ...brand, rules: [{ ...max, id: "few" }] }]).conflicts.length, 0);
   assert.equal(quarterlyReview([org, { ...brand, rules: [{ ...max, id: "few" }] }]).conflicts.length, 1);
   assert.equal(quarterlyReview([org, { ...brand, rules: [{ ...min, layer: "marca" }] }]).conflicts.length, 0);
 });
@@ -126,5 +128,22 @@ test(
     const images = await previewSlides({ ...syntheticResolvedPage.theme, logo, firma: "Agencia Sintética" }, "es-MX");
     assert.equal(images.length, 3);
     assert.ok(images.every((s) => s.startsWith("data:image/png;base64,")));
+  },
+);
+
+test(
+  "12 · wide wordmarks share artwork bytes without relaxing the document aspect ratio",
+  { skip: !process.env.NOISIA_STUDY_BROWSER },
+  async () => {
+    const { embedArtwork } = await import("../study-page/embed");
+    const logo = (width: number) =>
+      "data:image/svg+xml;base64," +
+      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="10"/>').toString("base64");
+    assert.deepEqual(await embedArtwork({ block: logo(400) }), {});
+    assert.ok((await sealedAsset(logo(400)))?.startsWith("data:image/png;base64,"));
+    assert.deepEqual(await embedArtwork({ block: logo(400) }), {});
+    assert.ok((await sealedAsset(logo(300)))?.startsWith("data:image/png;base64,"));
+    assert.deepEqual(await embedArtwork({ block: logo(300) }), {});
+    assert.equal(await sealedAsset(logo(410)), undefined);
   },
 );

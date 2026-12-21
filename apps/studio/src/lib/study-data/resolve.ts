@@ -110,9 +110,19 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
   const {locale,theme,role}=options;
   const issues:Finding[]=[];
   let firstError="";
-  function report(error:unknown,lamina:string,bloque?:string,free=false) {
+  function report(error:unknown,lamina:string,bloque?:string,free=false,path?:string) {
     const code=error instanceof Error ? error.message : "ref_resuelve";
     firstError ||= code;
+    if (code==="em_dash") {
+      const fix="Divide la frase sin raya larga.";
+      issues.push({id:"em_dash",grupo:"texto",severidad:"bloquea",lamina,bloque,detalle:fix,arreglo:fix});
+      return;
+    }
+    if (code==="limites_escena") {
+      issues.push({id:"limites_escena",grupo:"historias",severidad:"bloquea",lamina,bloque,
+        detalle:path ?? "historias",arreglo:"Revisa el campo señalado en la historia."});
+      return;
+    }
     const limit=free || ["limite_campo","limites_tipo","study_area_overflow","invalid_study_variant","missing_record_suffix"].includes(code);
     const small=code==="celda_menor_5";
     const detail=code==="study_area_overflow" ? "Reduce la altura del área o mueve el bloque a otra lámina." :
@@ -120,7 +130,7 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
       small ? "Agrupa las celdas pequeñas." : limit ? "Ajusta el contenido del bloque al contrato." :
       "Comprueba la referencia y su origen.";
     issues.push({id:small?"celda_menor_5":limit?"limite_campo":"ref_resuelve",grupo:small?"privacidad":limit?"texto":"cifras",
-      severidad:"bloquea",lamina,...(bloque?{bloque}:{}),detalle:detail,arreglo:detail});
+      severidad:"bloquea",lamina,...(bloque?{bloque}:{}),detalle:path ? path+". "+detail : detail,arreglo:detail});
   }
   const vence=Date.now()+5*60*1000;
   const derivedRefs:Record<string,Dataset>={};
@@ -163,7 +173,9 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
       for (const m of markers(node)) prose=prose.replace(m.raw," ");
       const visible=freeText(prose);
       if (visible.includes("—")) throw Error("em_dash");
-      if (/\p{No}/u.test(visible) || visible.includes("{{") || visible.includes("}}") || strayDigits(visible,document.plan.literals).length) throw Error("cifra_tecleada");
+      // Only a standalone metric unit can carry a superscript digit.
+      const unitsRemoved=visible.replace(/(?<![\p{L}\p{N}_])(?:km|cm|m)[⁰¹²³⁴⁵⁶⁷⁸⁹]/gu," ");
+      if (/[¼-¾⅐-⅟↉⁰¹²³⁴⁵⁶⁷⁸⁹]/u.test(unitsRemoved) || visible.includes("{{") || visible.includes("}}") || strayDigits(visible,document.plan.literals).length) throw Error("cifra_tecleada");
     }
     const resolved=text(html,true);
     // Check both individual nodes and words split by inline formatting.
@@ -283,10 +295,9 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     bases=new Set();
     for (const b of overBudget(s.layout,s.blocks)) report(Error("study_area_overflow"),s.id,b.id);
     const field=(v:string,resolve:(v:string)=>string)=>{
-      try { return resolve(v); } catch (error) { report(error,s.id); return ""; }
+      try { return resolve(v); } catch (error) { report(error,s.id); return v; }
     };
     const title=field(s.title,text);
-    if (title.length>110) report(Error("limite_campo"),s.id);
     const blocks:ResolvedBlock[]=[];
     for (const b of s.blocks) {
       try { blocks.push(block(b,s.id)); }
@@ -298,38 +309,80 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     return {id:s.id,...(s.chapter?{chapter:s.chapter}:{}),title,title_kind:s.title_kind,layout:s.layout,blocks,
       footnote:[...bases,extra].filter(Boolean).join(" · "),...(image?{image}:{}),...(background?{background}:{})};
   });
-  if (firstError) throw new ResolutionIssues(firstError,issues);
-  const page=resolvedPageSchema.parse({language:locale,theme:resolvedTheme,slides});
-  function resolveTree(v:unknown):unknown {
-    if (typeof v==="string") return text(v);
-    if (Array.isArray(v)) return v.map(resolveTree);
-    if (!v || typeof v!=="object") return v;
-    if ("ref" in v && "field" in v && typeof v.ref==="string" && typeof v.field==="string")
-      return pointer(toPointer({ref:v.ref,field:v.field}));
-    return Object.fromEntries(Object.entries(v).map(([key,value])=>[key,resolveTree(value)]));
+  const parsedPage=resolvedPageSchema.safeParse({language:locale,theme:resolvedTheme,slides});
+  for (const {path} of parsedPage.error?.issues ?? []) {
+    const [,i,field,j]=path;
+    const slide=slides[Number(i)];
+    // All blocks may have failed individually. Don't also report an empty list.
+    if (field==="blocks" && path.length===3 && !slide?.blocks.length && document.page.slides[Number(i)]?.blocks.length) continue;
+    const block=field==="blocks"?slide?.blocks[Number(j)]:undefined;
+    report(Error("limite_campo"),slide?.id ?? "pagina",block?.id,false,"page."+path.join("."));
   }
-  const stories=document.stories && resolvedStoriesSchema.parse({stories:document.stories.stories.map(story=>({
-    ...story,title:text(story.title),scenes:story.scenes.map(scene=>{
+  const rawStories=document.stories?.stories;
+  function location(i:number,j?:number) {
+    const story=rawStories?.[i];
+    if (story && j!==undefined && story.scenes[j])
+      return {lamina:story.scenes[j].from_slide,bloque:story.id+"/"+(j+1)};
+    return {lamina:story?.id ?? "historias",bloque:undefined};
+  }
+  // Recover at the individual field so a broken reference on the left of a
+  // comparison does not hide the one on the right. Nothing partial is returned.
+  const failed=new Set<string>();
+  function attempt<T>(fn:()=>T,fallback:T,i:number,j:number|undefined,path:string):T {
+    try { return fn(); } catch (error) {
+      failed.add(path);
+      const {lamina,bloque}=location(i,j);
+      report(error,lamina,bloque,false,path);
+      return fallback;
+    }
+  }
+  function resolveTree(v:unknown,i:number,j:number,path:string):unknown {
+    if (typeof v==="string") return attempt(()=>text(v),v,i,j,path);
+    if (Array.isArray(v)) return v.map((x,k)=>resolveTree(x,i,j,path+"."+k));
+    if (!v || typeof v!=="object") return v;
+    if ("ref" in v && "field" in v && typeof v.ref==="string" && typeof v.field==="string") {
+      const {ref,field}=v;
+      return attempt(()=>pointer(toPointer({ref,field})),undefined,i,j,path);
+    }
+    return Object.fromEntries(Object.entries(v).map(([key,value])=>[key,resolveTree(value,i,j,path+"."+key)]));
+  }
+  const parsedStories=rawStories && resolvedStoriesSchema.safeParse({stories:rawStories.map((story,i)=>({
+    ...story,title:attempt(()=>text(story.title),story.title,i,undefined,"stories."+i+".title"),
+    scenes:story.scenes.map((scene,j)=>{
       bases=new Set();
+      const path="stories."+i+".scenes."+j;
       if (scene.type==="chart") {
-        const spec="block" in scene.spec?charts.get(scene.spec.block):chart(scene.spec);
-        if (!spec) throw Error("ref_resuelve");
-        return {...scene,spec,focus:text(scene.focus),note:spec.table.base};
+        const spec=attempt(()=>{
+          const result="block" in scene.spec?charts.get(scene.spec.block):chart(scene.spec);
+          if (!result) throw Error("ref_resuelve");
+          return result;
+        },undefined,i,j,path+".spec");
+        const focus=attempt(()=>text(scene.focus),scene.focus,i,j,path+".focus");
+        return {...scene,spec,focus,note:spec?.table.base ?? scene.note};
       }
       if (scene.type==="post" || scene.type==="quote") {
-        const original=page.slides.find(s=>s.id===scene.from_slide)?.blocks.flatMap(b=>Object.values(b.quotes).flat())
+        const original=slides.find(s=>s.id===scene.from_slide)?.blocks.flatMap(b=>Object.values(b.quotes).flat())
           .find(q=>q.text===scene.text && q.network===scene.platform);
         if (!original || scene.translation && scene.translation!==original.translation ||
-            scene.type==="post" && scene.url && scene.url!==original.url) throw Error("ref_resuelve");
+            scene.type==="post" && scene.url && scene.url!==original.url)
+          report(Error("ref_resuelve"),scene.from_slide,story.id+"/"+(j+1),false,path);
         const safe={...scene};
         delete safe.meta;
         return safe;
       }
-      const resolved=resolveTree(scene) as Record<string,unknown>;
+      const resolved=resolveTree(scene,i,j,path) as Record<string,unknown>;
       if ("note" in scene && bases.size) resolved.note=[...bases].join(" · ");
       return resolved;
     }),
   }))});
+  for (const {path} of parsedStories?.error?.issues ?? []) {
+    const key=path.join(".");
+    if (failed.has(key)) continue;
+    const {lamina,bloque}=location(Number(path[1]),Number(path[3]));
+    report(Error("limites_escena"),lamina,bloque,false,key);
+  }
+  if (firstError || !parsedPage.success || parsedStories?.success===false) throw new ResolutionIssues(firstError,issues);
+  const page=parsedPage.data,stories=parsedStories?.data;
   const input={document,resolved:page,stories,role};
   const findings=[...issues,...numberGates(refs)(input),...privacyGates(input)];
   if (role==="client") {

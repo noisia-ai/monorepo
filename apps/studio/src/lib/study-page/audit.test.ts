@@ -14,6 +14,9 @@ import { freeText } from "../study-data/gates-numbers";
 import { safeAsset } from "./blocks";
 import { embedArtwork, validArtworkPng } from "./embed";
 import { sanitizeFree } from "./free";
+import { safePage } from "./snapshot";
+import { renderStudyDocument } from "./document";
+import { findingSchema } from "../study-spec/gates";
 
 Object.assign(globalThis, { React });
 const doc = () => structuredClone(syntheticDocument);
@@ -152,7 +155,8 @@ test("7 · named and numeric entities get the same block-level checks", () => {
     assert.equal(freeText(name), freeText(number));
     for (const value of [name, number]) {
       const list = problems("<p>Visible " + value + "</p>");
-      assert.ok(list.some((f) => f.id === "limite_campo" && f.bloque === "b1" && f.lamina === "s01"));
+      const expected = name === "&mdash;" ? "em_dash" : "limite_campo";
+      assert.ok(list.some((f) => f.id === expected && f.bloque === "b1" && f.lamina === "s01"));
       assert.ok(!list.some((f) => f.id === "ref_resuelve"));
     }
   }
@@ -213,7 +217,8 @@ test("2 · PNG dimension bounds apply to the rendered bytes", async () => {
   }
 });
 
-test("2 · browser output must be a PNG and failed conversions are retried", async (t) => {
+test("2 · browser output must be a PNG and failed conversions are retried after expiry", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const { default: sharp } = await import("sharp");
   const img = sharp({ create: { width: 24, height: 24, channels: 3, background: "white" } });
   const png = "data:image/png;base64," + (await img.png().toBuffer()).toString("base64");
@@ -229,10 +234,120 @@ test("2 · browser output must be a PNG and failed conversions are retried", asy
   }));
   const src = svg('viewBox="0 0 24 24"');
   assert.deepEqual(await embedArtwork({ one: src }), {});
+  t.mock.timers.tick(600_000);
   assert.deepEqual(await embedArtwork({ one: src }), {});
+  t.mock.timers.tick(600_000);
   const [one, two] = await Promise.all([embedArtwork({ one: src }), embedArtwork({ two: src })]);
   assert.equal(one.one, png);
   assert.equal(two.two, png);
   assert.equal((await embedArtwork({ three: src })).three, png);
+  assert.equal(launches.mock.callCount(), 3);
+});
+
+test("follow-up 1 · oversize stored HTML leaves the other slides readable and printable", (t) => {
+  const log = t.mock.method(console, "warn", () => {});
+  for (const html of ["private".repeat(6000), "<div>".repeat(25) + "private"]) {
+    const old = structuredClone(page);
+    old.slides[10]!.blocks[0]!.html = html;
+    const safe = safePage(old);
+    assert.equal(safe.slides[10]!.blocks[0]!.html, "");
+    assert.deepEqual(safe.slides[2], page.slides[2]);
+    assert.equal(old.slides[10]!.blocks[0]!.html, html);
+    for (const mode of ["read", "print"] as const) {
+      const view = renderStudyDocument(old, { mode, slides: ["s11", "s12"] });
+      assert.ok(view.includes(page.slides[11]!.title));
+      assert.doesNotMatch(view, /private|limite_campo|study_snapshot/);
+    }
+    assert.ok(problems(html).some((f) => f.id === "limite_campo"));
+  }
+  assert.equal(log.mock.callCount(), 6);
+  assert.doesNotMatch(JSON.stringify(log.mock.calls), /private/);
+});
+
+test("follow-up 2 · free text accepts metric units but still detects fractions and stray superscripts", () => {
+  for (const html of ["Área en m² y km²", "cm&sup2; o m&#179;", "m³", "Figura ①"]) {
+    const d = doc();
+    d.page.slides[0]!.blocks = [free(html)];
+    assert.equal(inspect(d, source).page?.slides[0]!.blocks[0]!.html, html);
+  }
+  for (const value of ["¼", "¾", "⅓", "⅞", "↉", "²", "⁷", "spam²", "mm²", "m½", "cm²³"])
+    assert.ok(
+      problems(value).some((f) => f.id === "limite_campo" && f.bloque === "b1"),
+      value,
+    );
+});
+
+test("follow-up 3 · a dash in HTML gives exactly one actionable finding at its block", () => {
+  for (const dash of ["—", "&mdash;", "&#8212;"]) {
+    const list = problems("<p>Uno " + dash + " dos</p>").filter((f) => f.lamina === "s01");
+    assert.deepEqual(
+      list.map((f) => [f.id, f.bloque, f.arreglo]),
+      [["em_dash", "b1", "Divide la frase sin raya larga."]],
+    );
+  }
+});
+
+test("follow-up 4 · resolution keeps independent checks without duplicate blocking references", () => {
+  const d = doc();
+  d.page.slides[0]!.blocks = [free("42")];
+  d.page.slides[0]!.image = "a_999999999999";
+  d.page.slides[1]!.title = "{{ref:q_999999999999.mentions}}";
+  d.findings.claims[0]!.refs.push("q_999999999999.mentions");
+  const list = inspect(d, source).findings;
+  assert.ok(list.some((f) => f.id === "cifra_tecleada"));
+  const refs = list.filter((f) => f.id === "ref_resuelve");
+  assert.deepEqual(
+    refs.map((f) => [f.lamina, f.severidad]),
+    [
+      ["s01", "aviso"],
+      ["s02", "bloquea"],
+      ["h1", "bloquea"],
+    ],
+  );
+});
+
+test("follow-up 5 · one pass locates page schema, blocks, story scenes and both nested references", () => {
+  const d = doc();
+  d.page.slides[0]!.blocks = [free("42")];
+  d.page.slides[1]!.title = "";
+  d.page.slides[9]!.blocks[0]!.id = "invalid";
+  const [a, b, c, split] = d.stories!.stories;
+  a!.title = "{{ref:q_999999999999.mentions}}";
+  Object.assign(b!.scenes[1]!, { spec: { block: "s99/b1" } });
+  Object.assign(b!.scenes[2]!, { text: "Una cita ausente" });
+  Object.assign(c!.scenes[3]!, { text: "x".repeat(141) });
+  const scene = split!.scenes[0]!;
+  assert.ok(scene.type === "split");
+  scene.left.value.field = scene.right.value.field = "missing";
+  const { page: resolved, stories, findings } = inspect(d, source, true);
+  assert.ok(!resolved && !stories);
+  for (const issue of findings) findingSchema.parse(issue);
+  const at = (location: string, block?: string) => findings.filter((f) => f.lamina === location && f.bloque === block);
+  assert.ok(at("s01", "b1").some((f) => f.id === "limite_campo"));
+  assert.ok(at("s02").some((f) => f.id === "limite_campo" && /title/.test(f.detalle)));
+  assert.ok(at("s10", "invalid").some((f) => f.id === "limite_campo"));
+  assert.ok(at("a").some((f) => f.id === "ref_resuelve" && /title/.test(f.detalle)));
+  assert.ok(at("s03", "b/2").some((f) => f.id === "ref_resuelve"));
+  assert.ok(at("s05", "b/3").some((f) => f.id === "ref_resuelve"));
+  assert.ok(at("s08", "c/4").some((f) => f.id === "limites_escena"));
+  assert.equal(at("s06", "d/1").length, 2);
+  for (const field of ["left", "right"]) assert.ok(at("s06", "d/1").some((f) => f.detalle.includes(field)));
+  assert.ok(!findings.some((f) => f.lamina === "pagina" && f.id === "ref_resuelve"));
+});
+
+test("follow-up 6 · failed bytes share a ten-minute cooldown across keys, independent of siblings", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const launches = t.mock.method(chromium, "launch", async () => {
+    throw Error("timeout");
+  });
+  const src = svg('width="77" height="77"');
+  await Promise.all([embedArtwork({ a: src }), embedArtwork({ b: src })]);
+  t.mock.timers.tick(599_999);
+  assert.deepEqual(await embedArtwork({ c: src }), {});
+  assert.equal(launches.mock.callCount(), 1);
+  await embedArtwork({ c: svg('width="79" height="79"') });
+  assert.equal(launches.mock.callCount(), 2);
+  t.mock.timers.tick(1);
+  await embedArtwork({ d: src });
   assert.equal(launches.mock.callCount(), 3);
 });

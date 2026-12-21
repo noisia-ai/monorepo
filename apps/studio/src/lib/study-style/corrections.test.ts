@@ -227,3 +227,62 @@ test("preview shares identical work, serializes changes per brand and isolates b
   await suggest("other", "B");
   assert.equal(calls, 3);
 });
+
+test("9 · production rule hits are scheduled after the request, once for the whole pass", async () => {
+  const jobs: (() => Promise<void>)[] = [];
+  const writes: unknown[] = [];
+  const rules = ["one", "two"].map((id) => ({
+    id,
+    layer: "marca",
+    status: "aprobada",
+    text: "Máximo de dos láminas",
+    check: { kind: "limit", gate: "max_laminas", params: { max: 2 } },
+  }));
+  const { styleRuntime } = isolated<typeof import("./index")>("./index", {
+    "next/server": { after: (job: () => Promise<void>) => jobs.push(job) },
+    "./layers": {
+      levels: { marca: "brand" },
+      snapshot: () => ({}),
+      readStyle: () => ({ theme: syntheticResolvedPage.theme, rules }),
+    },
+    "@noisia/db/study-book/style-layers": {
+      styleTransaction: async (_pool: unknown, _scope: unknown, fn: () => Promise<unknown>) => fn(),
+      layerRows: async () => [{ scope: "brand", id: "layer" }],
+      recordRuleHits: async (_pool: unknown, _scope: unknown, items: unknown) => {
+        writes.push(items);
+      },
+    },
+  });
+  const runtime = styleRuntime(
+    async () => ({}) as Awaited<ReturnType<NonNullable<Parameters<typeof styleRuntime>[0]>>>,
+  );
+  const loaded = await runtime.studyRules({
+    actorId: "team",
+    organizationId: "org",
+    brandId: "brand",
+    studyId: "study",
+  });
+  const input = { document: syntheticDocument, role: "team" as const, rules: loaded };
+  for (let n = 0; n < 3; n++) assert.equal(runtime.ruleGates[0]!(input).length, 2);
+  assert.equal(writes.length, 0);
+  assert.equal(jobs.length, 1);
+  await jobs[0]!();
+  assert.deepEqual(writes, [
+    [
+      { layer: "layer", rule: "one" },
+      { layer: "layer", rule: "two" },
+    ],
+  ]);
+});
+
+test("11 · a forbidden preview keeps the paid proposal with a private warning", async (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const suggest = settings(async () => {
+    throw Error("study_forbidden");
+  });
+  const result = await suggest("forbidden", "Marca Sintética");
+  assert.equal(result.proposal?.explicacion, "Marca Sintética");
+  assert.deepEqual(result.proposal?.slides, []);
+  assert.ok(warn.mock.callCount());
+  assert.doesNotMatch(JSON.stringify(warn.mock.calls[0]!.arguments), /Marca Sintética/);
+});
