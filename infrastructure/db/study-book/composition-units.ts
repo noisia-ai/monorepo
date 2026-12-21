@@ -221,7 +221,7 @@ export function ledger(database: Database, s: Scope) {
           if (!restart && Number(last.reserved) <= 0) {
             // Never fund an uncertain delivery with a new reservation on Continue.
             return (await db.query<Unit>(
-              `UPDATE study_agent_units SET pending=ARRAY['turno_sin_reserva'],degraded=true
+              `UPDATE study_agent_units SET pending=ARRAY['turno_sin_reserva']
                WHERE key=$1 AND lease=$2 AND status='paused' AND reserved=0 RETURNING *`,
               [last.key, last.lease],
             )).rows[0];
