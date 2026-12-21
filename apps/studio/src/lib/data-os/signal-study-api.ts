@@ -46,7 +46,26 @@ export function studyBriefChoiceV1(brief: { approved_revision: number | null; re
   return Number.isInteger(brief.revision) && brief.revision >= 1 ? { approved: false, revision: brief.revision } : null;
 }
 
-export type StudyFormSubjectV1 = { name: string; kind: "category" | "own_brand" | "alternative"; subject: string; category: string; own_brand: string; competitors: string };
+export type StudyFormSubjectV1 = { name: string; kind: "category" | "own_brand" | "alternative"; subject: string; category: string; own_brand: string; competitors: string; alternatives?: string };
+
+function briefNames(value: unknown) {
+  const competitors = new Set<string>(), alternatives = new Set<string>();
+  let names = competitors;
+  for (const part of typeof value === "string" ? value.split(/[;\n]+|\.\s+/u) : []) {
+    const [label, list] = part.split(/:\s*/u, 2);
+    if (list !== undefined) names = /alternativ|sustitut|substitut/iu.test(label!) ? alternatives : competitors;
+    const text = (list ?? part).trim().replace(/\((?:incluid[oa]s?|incluye|including)\s+([^)]*)\)/giu, ", $1")
+      .replace(/\([^)]*\)/gu, "");
+    // Category commentary following a labelled list is not another brand.
+    if (/^(?:m[aá]s |adem[aá]s |plus |tambi[eé]n |(?:la |el |the )?(?:categor[ií]a|category|mercado|market)\b)/iu.test(text)) continue;
+    for (const entry of text.split(/,|\s+(?:y|e|and)\s+/u)) {
+      const name = entry.replace(/^\s*[-•]\s*|[.\s]+$/gu, "").trim();
+      if (!name || name.length > 80 || !/[\p{L}\p{N}]/u.test(name) || names.size >= 20) continue;
+      names.add(name);
+    }
+  }
+  return { competitors: [...competitors].join("\n"), alternatives: [...alternatives].join("\n") };
+}
 /**
  * What the form of a new study takes from the brief it starts from, so nobody types again what the brief already says:
  * the name of the engagement, what the work is about, its category and the competitors it names. Only what the person
@@ -54,19 +73,19 @@ export type StudyFormSubjectV1 = { name: string; kind: "category" | "own_brand" 
  * The category is the one in the brand's labeling settings, which is the one the cut of a study is made with; the brief's
  * is taken only for a brand that has none.
  */
-export function studyFormFromBriefV1<T extends StudyFormSubjectV1>(form: T, brief: { title: string; answers: Record<string, unknown> }, brandCategory?: string | null): T {
+export function studyFormFromBriefV1<T extends StudyFormSubjectV1>(form: T, brief: { title: string; answers: Record<string, unknown>; brandName?: string; kindEdited?: boolean }, brandCategory?: string | null): T {
   const said = (key: string, max: number) => { const value = brief.answers[key]; return typeof value === "string" ? value.replace(/\s+/gu, " ").trim().slice(0, max) : ""; };
   const keep = (written: string, fromBrief: string) => written.trim() ? written : fromBrief;
-  const untouched = ![form.name, form.subject, form.category, form.own_brand, form.competitors].some(value => value.trim());
+  const untouched = !brief.kindEdited && ![form.name, form.subject, form.category, form.own_brand, form.competitors, form.alternatives].some(value => value?.trim());
   const scope = brief.answers.study_subject;
-  // The brief says whether the work is about the whole category or about the brand, alone or against its competitors.
-  const kind = !untouched ? form.kind : scope === "whole_category" ? "category" : scope === "my_brand" || scope === "brand_vs_competitors" ? "own_brand" : form.kind;
-  // The brief names its competitors in a sentence; the form wants one per line.
-  const named = typeof brief.answers.competitors === "string" ? brief.answers.competitors : "";
-  const competitors = [...new Set(named.split(/[\n,;]+|\s+(?:y|e|and)\s+/u).map(item => item.trim().slice(0, 80)).filter(Boolean))].slice(0, 20).join("\n");
-  return { ...form, kind, name: keep(form.name, brief.title.trim().slice(0, 200)), subject: keep(form.subject, said("brand_subject", 240)),
-    category: keep(form.category, studyBrandCategoryV1(brandCategory) || said("industry", 240)), own_brand: keep(form.own_brand, said("brand_subject", 240)),
-    competitors: keep(form.competitors, competitors) };
+  const subject = said("brand_subject", 240);
+  const own = brief.brandName?.trim().slice(0, 240) || subject.split(":", 1)[0]!.trim();
+  const { competitors, alternatives } = briefNames(brief.answers.competitors);
+  const comparison = scope === "brand_vs_competitors" || (!scope && subject && competitors);
+  const kind = !untouched ? form.kind : scope === "whole_category" ? "category" : scope === "my_brand" || comparison ? "own_brand" : form.kind;
+  return { ...form, kind, name: keep(form.name, brief.title.trim().slice(0, 200)), subject: keep(form.subject, subject),
+    category: keep(form.category, studyBrandCategoryV1(brandCategory) || said("industry", 240)), own_brand: keep(form.own_brand, own),
+    competitors: keep(form.competitors, competitors), ...("alternatives" in form ? { alternatives: keep(form.alternatives ?? "", alternatives) } : {}) };
 }
 const studyBrandCategoryV1 = (category: string | null | undefined) => typeof category === "string" ? category.replace(/\s+/gu, " ").trim().slice(0, 240) : "";
 /**
