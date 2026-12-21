@@ -5,6 +5,15 @@ import type { Database } from "./data-scope";
 type Batch = { revision: number; signature: string; batch: number };
 export type Claim = Batch & { reserved: number; cap: number };
 export type ReviewRecord = { findings: unknown; dismissed_by: string | null };
+// Pre-P5 retries could leave multiple leases for a single batch. Count each
+// confirmed charge, plus one outstanding hold per logical batch, regardless of age.
+export const reviewCharges = `SELECT reserved,actual FROM study_agent_reviews
+  WHERE study_id=$1 AND workspace_id=$2 AND actual IS NOT NULL
+  UNION ALL
+  SELECT max(reserved) AS reserved,NULL::bigint AS actual FROM study_agent_reviews
+  WHERE study_id=$1 AND workspace_id=$2 AND actual IS NULL
+  GROUP BY split_part(signature,':',1),batch`;
+
 export function reviews(database: Database, s: Scope) {
   return {
     reserve: (v: Claim): Promise<ReviewRecord | { ticket: Claim }> =>
@@ -12,25 +21,22 @@ export function reviews(database: Database, s: Scope) {
         const head = await latest(db, s);
         if (head?.revision !== v.revision) throw Error("revision_cambio");
         const existing = (
-          await db.query<ReviewRecord & { actual: string | null; expired: boolean }>(
-            `SELECT findings,dismissed_by,actual,created_at<clock_timestamp()-interval '10 minutes' expired FROM study_agent_reviews
+          await db.query<ReviewRecord & { actual: string | null }>(
+            `SELECT findings,dismissed_by,actual FROM study_agent_reviews
         WHERE study_id=$1 AND workspace_id=$2 AND split_part(signature,':',1)=$3 AND batch=$4 AND revision<=$5
-        ORDER BY (findings IS NOT NULL) DESC,revision DESC,created_at DESC LIMIT 1`,
+        ORDER BY (findings IS NOT NULL) DESC,(actual IS NULL) DESC,revision DESC,created_at DESC LIMIT 1`,
             [s.study, s.workspace, v.signature, v.batch, v.revision],
           )
         ).rows[0];
         if (existing?.findings) return { findings: existing.findings, dismissed_by: existing.dismissed_by };
-        // Only a live lease reserves funds. Keep every confirmed charge, even
-        // when its answer was invalid or arrived after the lease expired.
-        if (existing?.actual === null && !existing.expired) throw Error("review_unknown");
+        // A timeout cannot prove that the provider did not charge this request.
+        if (existing?.actual === null) throw Error("review_unknown");
         const ticket = { ...v, signature: v.signature + ":" + randomUUID() };
         const budget = (
           await db.query(
             `SELECT (SELECT coalesce(sum(split_part(pause_key,':',2)::bigint),0) FROM study_agent_units
         WHERE study_id=$1 AND workspace_id=$2 AND status IN ('failed','done') AND pause_key ~ '^review:[0-9]+$') extra,
-        coalesce(sum(coalesce(actual,reserved)) FILTER (
-          WHERE actual IS NOT NULL OR created_at>=clock_timestamp()-interval '10 minutes'),0) amount FROM study_agent_reviews
-        WHERE study_id=$1 AND workspace_id=$2`,
+        coalesce(sum(coalesce(actual,reserved)),0) amount FROM (${reviewCharges}) charges`,
             [s.study, s.workspace],
           )
         ).rows[0];

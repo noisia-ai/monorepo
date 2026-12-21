@@ -165,6 +165,8 @@
     }
   },
   "StudyStories": {
+    "open": "Ver en historias",
+    "edit": "Volver a la edición",
     "base": "Conversación recolectada",
     "back": "Estudio",
     "index": "Índice de historias",
@@ -375,6 +377,23 @@
     }
   },
   "StudyAgent": {
+    "current": "Etapa actual",
+    "completed": "Completadas",
+    "remaining": "Pendientes",
+    "phase_plan": "Plan del estudio",
+    "phase_hallazgos": "Hallazgos",
+    "phase_apertura": "Apertura y panorama",
+    "phase_chapter": "Capítulo {n}",
+    "phase_cierre": "Cierre y método",
+    "phase_revision": "Revisión",
+    "phase_lista": "Lista de historias",
+    "phase_historias": "Historias",
+    "phase_listo": "Validación final",
+    "limitReached": "Se alcanzó el límite de esta etapa. Pulsa Continuar para reanudarla.",
+    "entrega_incierta": "No se pudo confirmar la entrega. Al continuar se comprobará el turno anterior.",
+    "herramienta_incompatible": "El asistente pidió una herramienta que no está disponible. Revisa la configuración antes de continuar.",
+    "perfil_incompatible": "Cambió la configuración del asistente. Revisa la versión antes de continuar.",
+    "turno_pendiente": "El servicio aún no confirma el cierre del paso anterior. Pulsa Continuar en unos instantes.",
     "accept": "Aceptar sugerencia",
     "discard": "Descartar sugerencia",
     "keepStories": "Conservar mis historias tal como están",

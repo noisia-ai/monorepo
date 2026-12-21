@@ -41,8 +41,14 @@ try {
     for (const width of [1440, 390]) {
       const browser = await engine.launch({ proxy });
       try {
-        await journey(db, browser, "http://127.0.0.1:" + port, width, dir, output);
-        if (engine === chromium && width === 1440) await checkAcceptance(db);
+        const sample = await journey(db, browser, "http://127.0.0.1:" + port, width, dir, output);
+        if (engine === chromium && width === 1440) {
+          await checkAcceptance(db);
+          // Use the same build with the composer enabled, without changing the
+          // legacy authoring flow for any of the four browser/device pairs.
+          const { checkStories } = await import("./stories.mjs");
+          await checkStories(db, sample, dir, output, proxy);
+        }
       } finally {
         await browser.close();
       }

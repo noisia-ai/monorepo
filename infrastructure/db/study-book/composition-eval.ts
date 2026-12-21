@@ -1,14 +1,15 @@
+import { reviewCharges } from "./composition-reviews";
 import { transaction, type Scope } from "./composition-revisions";
 import type { Pool } from "pg";
-export async function auditScope(pool: Pool, study: string, actor: string) {
+export async function auditScope(pool: Pool, study: string, actor: string,workspace:string) {
   const row = (
     await pool.query<{ workspace: string; organization: string; brand: string; role: string }>(
       `SELECT w.id workspace,
     w.organization_id organization,w.brand_id brand,u.primary_role role
     FROM signal_studies st JOIN signal_workspaces w ON w.id=st.workspace_id
     JOIN users u ON u.id=$2 AND u.user_type='noisia_internal' AND u.status='active'
-    WHERE st.id=$1 AND st.status='completed' AND st.step='published' AND st.output IS NOT NULL`,
-      [study, actor],
+    WHERE st.id=$1 AND w.id=$3 AND st.status='completed' AND st.step='published' AND st.output IS NOT NULL`,
+      [study, actor,workspace],
     )
   ).rows[0];
   if (!row) throw Error("study_unavailable");
@@ -44,11 +45,10 @@ export function report(pool: Pool, s: Scope) {
       await db.query(
         `SELECT sum(coalesce(actual,reserved))::bigint AS held,sum(actual)::bigint AS actual,
       count(*) FILTER(WHERE actual IS NULL AND reserved>0)::int AS pending FROM (
-      SELECT reserved,actual FROM study_agent_units WHERE study_id=$1 UNION ALL
-      SELECT reserved,actual FROM study_agent_reviews WHERE study_id=$1
-        AND (actual IS NOT NULL OR created_at>=clock_timestamp()-interval '10 minutes') UNION ALL
+      SELECT reserved,actual FROM study_agent_units WHERE study_id=$1 AND workspace_id=$2 UNION ALL
+      ${reviewCharges} UNION ALL
       SELECT reserved,spent FROM study_style_calls WHERE study_id=$1) charges`,
-        [s.study],
+        [s.study,s.workspace],
       )
     ).rows[0];
     return {

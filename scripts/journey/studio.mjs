@@ -11,7 +11,7 @@ const studio = resolve("apps/studio");
 const here = resolve("scripts/journey");
 const next = createRequire(join(studio, "package.json")).resolve("next/dist/bin/next");
 
-function command(dir, port, args) {
+function command(dir, port, args, stories = false) {
   const origin = "http://127.0.0.1:" + port;
   const env = {
     PATH: process.env.PATH,
@@ -31,6 +31,7 @@ function command(dir, port, args) {
     NOISIA_QUERY_ENGINE_QUEUE_NAME: "journey-imports",
     NOISIA_CONVERSATIONAL_ONBOARDING: "true",
     NOISIA_AGENT_TOOLS_ENABLED: "true",
+    NOISIA_STUDY_AGENT_ENABLED: String(stories),
     NOISIA_AGENT_STUDIES_ENABLED:"true",
     NOISIA_AGENT_WEBHOOK_ENABLED:"true",
     ANTHROPIC_WEBHOOK_SIGNING_KEY:"whsec_"+signingBytes.toString("base64"),
@@ -141,8 +142,8 @@ export async function build(dir) {
   if (code !== 0) throw Error("journey_studio_build_failed");
 }
 
-export async function start(dir, port) {
-  const proc = command(dir, port, ["start", "--hostname", "127.0.0.1", "--port", String(port)]);
+export async function start(dir, port, stories = false) {
+  const proc = command(dir, port, ["start", "--hostname", "127.0.0.1", "--port", String(port)], stories);
   try {
     for (let i = 0; i < 120 && proc.exitCode === null; i++) {
       try {

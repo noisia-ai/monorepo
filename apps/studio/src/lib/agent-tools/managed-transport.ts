@@ -1,3 +1,4 @@
+import {digest} from "./contract";
 import { minimumReviewedBudget } from "./study-intent";
 import Anthropic from "@anthropic-ai/sdk";
 import type { SessionCreateParams } from "@anthropic-ai/sdk/resources/beta/sessions/sessions";
@@ -205,6 +206,24 @@ export function managedTransport(
       await sessions.update(id, {
         budget: { type: "limit", max_list_cost: { currency: "USD", amount: target } },
       });
+    },
+    async ended(id,start,sentHash){
+      if((await sessions.retrieve(id)).status!=="idle")return false;
+      let completed=false;
+      for await(const event of sessions.events.list(id,{order:"desc"})){
+        if(event.type==="session.status_idle" && !completed){
+          if(event.stop_reason.type!=="end_turn")return false;
+          completed=true;
+        }
+        if(!completed && (event.type==="session.status_running" || event.type==="user.custom_tool_result"))return false;
+        if(event.type==="user.message"){
+          if(!completed)return false;
+          if(start)return event.id===start;
+          const block=event.content[0];
+          return event.content.length===1 && block?.type==="text" && digest(block.text)===sentHash;
+        }
+      }
+      return false;
     },
     async send(id, text) {
       const sent = await sessions.events.send(id, {

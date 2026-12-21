@@ -266,3 +266,29 @@ test("P3.2.8: publishing reports the specific checks without raw identifiers or 
   }
   requirePublishable([{ ...f, severidad: "aviso" }], d.page.slides, "es-MX");
 });
+
+test("P5: a remote idle only closes the exact previous message after end_turn",async()=>{
+  const {digest}=await import("../agent-tools/contract");
+  let status="running";
+  let reason="end_turn";
+  let start="previous";
+  const api=managedTransport({beta:{sessions:{
+    retrieve:async()=>({status}),
+    events:{async *list(_id:string,{order}:{order:string}){
+      assert.equal(order,"desc");
+      yield {type:"session.status_idle",stop_reason:{type:reason}};
+      yield {type:"user.message",id:start,content:[{type:"text",text:"original"}]};
+    }},
+  }}} as unknown as Anthropic,{} as Parameters<typeof managedTransport>[1]);
+  const ended=()=>api.ended!("remote","previous",undefined);
+  assert.equal(await ended(),false);
+  status="idle";
+  reason="requires_action";
+  assert.equal(await ended(),false);
+  reason="end_turn";
+  assert.equal(await ended(),true);
+  start="other";
+  assert.equal(await ended(),false);
+  assert.equal(await api.ended!("remote",undefined,digest("original")),true);
+  assert.equal(await api.ended!("remote",undefined,digest("other")),false);
+});

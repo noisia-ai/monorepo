@@ -165,6 +165,8 @@
     }
   },
   "StudyStories": {
+    "open": "View as stories",
+    "edit": "Return to editor",
     "base": "Collected conversation",
     "back": "Study",
     "index": "Story index",
@@ -375,6 +377,23 @@
     }
   },
   "StudyAgent": {
+    "current": "Current stage",
+    "completed": "Completed",
+    "remaining": "Up next",
+    "phase_plan": "Study plan",
+    "phase_hallazgos": "Findings",
+    "phase_apertura": "Opening and overview",
+    "phase_chapter": "Chapter {n}",
+    "phase_cierre": "Conclusion and method",
+    "phase_revision": "Review",
+    "phase_lista": "Story list",
+    "phase_historias": "Stories",
+    "phase_listo": "Final checks",
+    "limitReached": "This stage reached its limit. Select Continue to resume.",
+    "entrega_incierta": "Delivery could not be confirmed. Continuing will check the previous turn first.",
+    "herramienta_incompatible": "The assistant requested an unavailable tool. Check the configuration before continuing.",
+    "perfil_incompatible": "The assistant configuration changed. Check the version before continuing.",
+    "turno_pendiente": "The service has not confirmed the end of the previous step. Try continuing again shortly.",
     "accept": "Accept suggestion",
     "discard": "Dismiss suggestion",
     "keepStories": "Keep my stories as they are",

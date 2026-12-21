@@ -238,11 +238,14 @@ export async function unitTurn(
 }
 export function readUsage(data: unknown, turn: string) {
   const journal = data as {
+    recoverable?: string;
     attempts?: Record<string, { openingCents?: string | null; bytes?: number }>;
     receipts?: Record<string, string | null>;
   } | null;
   const key = digest(turn);
   const attempt = journal?.attempts?.[key];
+  // A partial cost reading during a disconnect cannot release the unit hold.
+  if (journal?.recoverable === key) return { actual: null, bytes: attempt?.bytes ?? 0 };
   return {
     actual: attempt ? (turnReceipt(attempt.openingCents, journal?.receipts?.[key])?.receipt ?? null) : 0,
     bytes: attempt?.bytes ?? 0,
@@ -352,16 +355,21 @@ export function unitFailure(error: unknown) {
     return "degraded";
   return "failed";
 }
+const pauseReasons = new Map([
+  ["delivery_unknown","entrega_incierta"],
+  ["unknown_tool","herramienta_incompatible"],
+  ["profile_changed","perfil_incompatible"],
+  ["previous_turn_pending","turno_pendiente"],
+  ["budget_invalid","presupuesto_invalido"],
+  ["budget_changed","presupuesto_invalido"],
+]);
 const retryable = new Set([
   "agent_unavailable",
   "agent_disconnected",
-  "delivery_unknown",
-  "unknown_tool",
   "turn_superseded",
-  "profile_changed",
 ]);
 function providerFailure(error: unknown) {
-  if (!(error instanceof Error)) return false;
+  if (!(error instanceof Error) || pauseReasons.has(error.message)) return false;
   const { status, code } = error as Error & { status?: number; code?: string };
   return (
     retryable.has(error.message) ||
@@ -438,10 +446,10 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
       pause = "review:" + tranche;
     } else if (
       providerFailure(error) ||
-      (error instanceof Error && ["budget_invalid", "budget_changed"].includes(error.message))
+      (error instanceof Error && pauseReasons.has(error.message))
     ) {
       status = "paused";
-      pending.push(providerFailure(error) ? "proveedor_no_disponible" : "presupuesto_invalido");
+      pending.push((error instanceof Error && pauseReasons.get(error.message)) || "proveedor_no_disponible");
     } else if (kind === "degraded" && error instanceof Error) pending.push(error.message);
     else status = "failed";
   }
@@ -535,4 +543,18 @@ export async function afterUnit(work: () => Promise<void>) {
   } catch {
     console.warn("study_unit_recovery_pending");
   }
+}
+
+// Return only translatable stage names and the chapter's position, never the unit key or prompt.
+export function studyProgress(rows: Pick<Unit, "status"|"name">[], draft?:Draft){
+  const steps=sequence(draft);
+  const last=rows.at(-1);
+  const completed=new Set(rows.filter(row=>row.status==="done").map(row=>row.name));
+  const current=last?.status==="done"?nextStage(rows,draft)?.name:last?.name;
+  let chapter=0;
+  return steps.map(({name})=>{
+    const item=name.startsWith("capitulo-")?{label:"chapter",number:++chapter}:{label:name};
+    const status=name===current?"current":completed.has(name)?"done":"pending";
+    return {...item,status};
+  });
 }

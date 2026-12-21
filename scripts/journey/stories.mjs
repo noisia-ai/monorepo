@@ -1,0 +1,218 @@
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { createRequire } from "node:module";
+import { createServer } from "node:net";
+import { join, resolve } from "node:path";
+import { chromium, webkit } from "playwright";
+import { session, until } from "./browser.mjs";
+import { start } from "./studio.mjs";
+
+const local = createRequire(resolve("apps/studio/package.json"));
+const { studyPublication } = local("@noisia/db/study-publication");
+const { revisionStore } = local("@noisia/db/study-book/composition-revisions");
+const { putRef, digest } = local("@noisia/db/study-book/data-refs");
+const { auditScope, report } = local("@noisia/db/study-book/composition-eval");
+const marker = "Second edition in progress";
+
+async function editions(db, s) {
+  await assert.rejects(auditScope(db, s.study, s.actor, randomUUID()), /study_unavailable/);
+  const { scope } = await auditScope(db, s.study, s.actor, s.workspace);
+  assert.deepEqual(scope, s);
+  assert.equal((await report(db, s)).units.length, 0);
+  const cwd = process.cwd();
+  let document, resolved, refs;
+  try {
+    process.chdir(resolve("apps/studio"));
+    const { fixture, example } = local("./src/lib/study-agent/eval.ts");
+    const { freeze } = local("./src/lib/study-agent/publish.ts");
+    document = fixture();
+    refs = example.refs;
+    resolved = freeze(document, example);
+  } finally {
+    process.chdir(cwd);
+  }
+  await putRef(
+    db,
+    s,
+    Object.entries(refs).map(([ref_id, snapshot]) => ({
+      ref_id,
+      kind: ref_id.startsWith("q_") ? "dato" : "cita",
+      tool: "corpus.total",
+      tool_version: 1,
+      params: { input: {} },
+      snapshot,
+      base: snapshot.base ?? {},
+      internal: {},
+      digest: digest(snapshot),
+    })),
+  );
+  const store = revisionStore(db, s);
+  const save = (base) =>
+    store.save({
+      base,
+      key: "edition-" + base,
+      document,
+      origin: "turno",
+      reason: "Synthetic",
+      input: { base },
+    });
+  const head = await save(0);
+  const snapshot = Buffer.from(JSON.stringify(resolved));
+  const edition = {
+    snapshot,
+    fingerprint: createHash("sha256").update(snapshot).digest("hex"),
+    manifest: {
+      kit: "study-agent-v1",
+      theme: "resolved",
+      recipe: [],
+      html: null,
+      document: "synthetic",
+      language: "es-MX",
+      version: 3,
+    },
+  };
+  const spec = {
+    id: head.id,
+    study: s.study,
+    resolved,
+    pdf: Buffer.from("%PDF-synthetic"),
+    pptx: Buffer.from([80, 75, 3, 4]),
+  };
+  assert.equal((await studyPublication(db, s, { op: "publish", edition, spec }))?.kind, "done");
+  document.stories.stories[0].title = marker;
+  const draft = await save(1);
+  return [s.study, head.id, draft.id, marker];
+}
+
+async function activity(db, s) {
+  return (
+    await db.query(
+      `SELECT
+    (SELECT count(*) FROM study_agent_units WHERE study_id=$1) units,
+    (SELECT count(*) FROM study_agent_reviews WHERE study_id=$1) reviews,
+    (SELECT count(*) FROM study_spec_revisions WHERE study_id=$1) revisions,
+    (SELECT sum(revision) FROM study_agent_sessions WHERE workspace_id=$2) turns,
+    (SELECT count(*) FROM noisia_usage_events WHERE brand_id=$3) receipts`,
+      [s.study, s.workspace, s.brand],
+    )
+  ).rows[0];
+}
+
+async function read(db, s, who, base, email, denied) {
+  const { page, press, button, snap, verify } = who;
+  const path = base + "/studies/online";
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const open = (href) => page.goto(href, { waitUntil: "domcontentloaded" });
+  const active = (n) => page.locator(`.ui-story-player[data-active="${n - 1}"]`).waitFor();
+  if (who.role === "team") {
+    await open(path + "/historias/1?study=" + s.study + "&revision=2");
+    await active(1);
+    await page.getByText(marker, { exact: true }).first().waitFor();
+    await snap("p5-draft");
+    await verify();
+    return;
+  }
+  who.denied.push(...denied);
+  const shared = await studyPublication(db, s, { op: "share", email });
+  assert.equal(shared?.kind, "link");
+  const hash = "#" + shared.token;
+  const phone = page.viewportSize().width === 390;
+  await open(path + hash);
+  if (!phone) await press(button("View as stories"));
+  await active(1);
+  await snap("p5-stories");
+  await press(button("Story 1 of 6"));
+  await press(page.getByRole("button", { name: /^2\. / }));
+  await active(2);
+  const url = () => new URL(page.url());
+  await until(() => url().pathname === path + "/historias/2" && url().hash === hash, "story permalink");
+  await verify();
+  await press(button("Evidence"));
+  await snap("p5-evidence");
+  await press(button("View in study"));
+  const slide = page.locator('section[data-slide="s03"]').first();
+  await slide.waitFor();
+  await until(
+    () =>
+      slide.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return r.top >= -20 && r.top < innerHeight;
+      }),
+    "evidence slide in viewport",
+  );
+  assert.ok(url().hash === hash);
+  await snap("p5-slide");
+  await page.goBack();
+  await active(2);
+  await press(button("View full study"));
+  await button("View as stories").waitFor();
+  await snap("p5-page");
+  await press(button("View as stories"));
+  await active(2);
+  await page.goBack();
+  await button("View as stories").waitFor();
+  assert.equal(url().pathname, path);
+  await verify();
+  assert.equal((await studyPublication(db, s, { op: "revoke", email }))?.kind, "done");
+  for (const href of [path + "/historias/2", path]) {
+    await open(href + hash);
+    await page.getByText("The study could not be opened.", { exact: true }).first().waitFor();
+    assert.equal(await page.locator(".ui-story-player,section[data-slide]").count(), 0);
+    await verify();
+  }
+  await snap("p5-revoked");
+}
+
+export async function checkStories(db, { scope, study, run, base }, dir, output, proxy) {
+  const listener = createServer().listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  const { port } = listener.address();
+  await new Promise((done) => listener.close(done));
+  const app = await start(dir, port, true);
+  const s = { ...scope, study, team: true };
+  const flags = ["NOISIA_STUDY_AGENT_ENABLED", "NOISIA_AGENT_ENABLED", "NOISIA_AGENT_STUDIES_ENABLED"];
+  const env = flags.map((key) => process.env[key]);
+  try {
+    for (const key of flags) process.env[key] = "true";
+    const denied = await editions(db, s);
+    const before = await activity(db, s);
+    for (const engine of [chromium, webkit]) {
+      const browser = await engine.launch({ proxy });
+      try {
+        for (const width of [1440, 390]) {
+          const pair = engine.name() + "-" + width;
+          for (const role of ["reader", "team"]) {
+            const who = await session(
+              browser,
+              "http://127.0.0.1:" + port,
+              width,
+              role,
+              run,
+              join(output, pair),
+            );
+            try {
+              await read(db, s, who, base, "reader-" + run + "@example.invalid", denied);
+              assert.deepEqual(await activity(db, s), before, "reading must not start a turn");
+              console.log(pair, "P5", role, "passed");
+            } catch (e) {
+              console.error(pair, "P5", role, new URL(who.page.url()).pathname, who.errors);
+              await who.snap("p5-failure").catch(() => {});
+              throw e;
+            } finally {
+              await who.context.close();
+            }
+          }
+        }
+      } finally {
+        await browser.close();
+      }
+    }
+  } finally {
+    flags.forEach((key, i) => {
+      if (env[i] === undefined) delete process.env[key];
+      else process.env[key] = env[i];
+    });
+    app.kill("SIGTERM");
+  }
+}

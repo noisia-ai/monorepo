@@ -25,6 +25,7 @@ type Props = {
   media?: Record<string, StoryMedia>;
   theme?: ResolvedTheme;
   onDrill?: (token: string) => Promise<ResolvedQuote[]> | ResolvedQuote[];
+  onStudy?: (index:number, slide?:string)=>void;
   preview?: boolean;
 };
 type Sheet = "index" | "evidence";
@@ -78,7 +79,8 @@ const Stage = memo(function Stage({ scene, active, reduced, media, theme, drill 
   </div>;
 });
 
-function Evidence({ story, scene, base, studyHref, shared, mentions }: {
+function Evidence({ story, scene, base, studyHref, shared, mentions, onSlide }: {
+  onSlide?:()=>void;
   mentions?: ResolvedQuote[] | "loading" | "error";
   story: Story; scene: ResolvedScene; base?: Extract<ResolvedScene, { type: "base" }>;
   studyHref: string; shared: boolean;
@@ -97,7 +99,8 @@ function Evidence({ story, scene, base, studyHref, shared, mentions }: {
         href={!shared && s.type === "post" ? s.url : undefined}>{sourceText(s.text)}</UiQuote>)}
     {base && <UiMetric label={t("base")} headline={base.value.text} footer={[base.note, base.networks.join(", ")].join(" · ")} />}
     {Array.from(notes, note => <span key={note}>{note}</span>)}
-    <UiLinkButton href={studyHref + "#" + scene.from_slide} iconAfter="arrow-right">{t("slide")}</UiLinkButton>
+    {onSlide ? <UiButton onClick={onSlide} iconAfter="arrow-right">{t("slide")}</UiButton> :
+      <UiLinkButton href={studyHref + "#" + scene.from_slide} iconAfter="arrow-right">{t("slide")}</UiLinkButton>}
   </UiStack></UiSection></UiSheet>;
 }
 
@@ -125,7 +128,7 @@ const styles = `
 `;
 
 /** The server passes the published projection only. No study, actor or mention lookup happens here. */
-export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHref, role, shared = false, preview, media, theme, onDrill }: Props) {
+export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHref, role, shared = false, preview, media, theme, onDrill, onStudy }: Props) {
   const { stories } = resolved;
   const t = useTranslations("StudyStories");
   const assets = useMemo(() => Object.fromEntries(Object.entries(media ?? {}).map(([key, value]) =>
@@ -153,10 +156,10 @@ export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHr
   const durations = useMemo(() => stories.map(story => story.scenes.map(s => parseInt(tokens.scene[s.type]))), [stories]);
   const onActiveChange = useCallback((i: number, source: StoryNavigation) => {
     if (preview) return;
-    const url = storiesHref + "/" + (i + 1) + location.search;
-    if (source === "index") window.history.pushState(null, "", url);
+    const url = storiesHref + "/" + (i + 1) + location.search + (shared ? location.hash : "");
+    if (!onStudy && source === "index") window.history.pushState(null, "", url);
     else window.history.replaceState(null, "", url);
-  }, [storiesHref, preview]);
+  }, [storiesHref, preview, shared, onStudy]);
   const meter = useRef<HTMLDivElement>(null);
   const paint = useCallback((progress: number) => {
     if (meter.current) meter.current.style.transform = "scaleX(" + progress + ")";
@@ -229,7 +232,8 @@ export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHr
           </div>)}
         </div>
         <div className="ui-story-row">
-          <UiLinkButton variant="quiet" href={studyHref}><ArrowLeft />{t("back")}</UiLinkButton>
+          {onStudy ? <UiButton variant="quiet" onClick={()=>onStudy(active)}><ArrowLeft />{t("full")}</UiButton> :
+            <UiLinkButton variant="quiet" href={studyHref}><ArrowLeft />{t("back")}</UiLinkButton>}
           <UiButton variant="quiet" onClick={() => open("index")}><List />{t("position", { n: active + 1, total: stories.length })}</UiButton>
         </div>
       </div>
@@ -244,7 +248,7 @@ export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHr
           <UiIconButton icon="arrow-right" label={t("next")} disabled={last} onClick={() => feed.moveScene(1)} />
         </div>
         {last && <div className="ui-story-row">
-          <UiLinkButton variant="primary" href={studyHref}>{t("full")}</UiLinkButton>
+          {!onStudy && <UiLinkButton variant="primary" href={studyHref}>{t("full")}</UiLinkButton>}
           <UiButton onClick={() => go(0, "restart")}>{t("restart")}</UiButton>
         </div>}
       </div>
@@ -252,7 +256,7 @@ export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHr
         {sheet === "index" ? <UiSheet>{stories.map((s, i) =>
           <UiSection key={s.id}><UiButton variant={active === i ? "primary" : "quiet"} block
             onClick={() => { close(); go(i, "index"); }}>{i + 1}. {s.title}{i === active && " · " + t("here")}</UiButton></UiSection>)}</UiSheet>
-          : <Evidence {...{ story, scene: current, base, studyHref, shared, mentions }} />}
+          : <Evidence {...{ story, scene: current, base, studyHref, shared, mentions }} onSlide={onStudy?()=>onStudy(active,current.from_slide):undefined} />}
       </UiPanel>}
     </>}
   </div>;

@@ -195,6 +195,7 @@ export async function journey(db, browser, origin, width, dir, output) {
       await tx.query("UPDATE brands SET status='archived' WHERE id=$1",[scope.brand]);
       assert.equal((await tx.query("SELECT FROM agent_brand_memory WHERE brand_id=$1 AND retired_at IS NOT NULL",[scope.brand])).rowCount,1);
     }finally{await tx.query("ROLLBACK");tx.release();}
+    return {scope,base,run,study:study.id};
   } catch (error) {
     for (const who of actors) {
       console.log(pair, who.role, new URL(who.page.url()).pathname, who.errors, [...who.pendingRequests.values()]);

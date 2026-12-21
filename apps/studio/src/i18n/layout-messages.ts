@@ -17,7 +17,7 @@ const scopes={
     "KnowledgeBaseManager","Team","AccountFeatures","ConnectorStatus"],
   sources:[...shell,"ClientBrandContextProcessing","Listening","LabelingStudySettings","StudyLabeling","StudyStance",
     "SignalV2","ConversationExport","ImportReceipts","SearchSpaces","ConnectorStatus","BrandOs"],
-  studies:[...shell,...operations,...study,"Engagements","Briefs","BriefReview","SignalV2","NewStudy","NewStudyPage"],
+  studies:[...shell,...operations,...study,"StudyPage","StudyStories","Engagements","Briefs","BriefReview","SignalV2","NewStudy","NewStudyPage"],
 };
 export type Scope = keyof typeof scopes | "all";
 

@@ -1,10 +1,11 @@
+import {requireBrandSection} from "@/lib/auth/app-guards";
 import {z} from "zod";
 import {ledger} from "@noisia/db/study-book/composition-units";
 import {reviews} from "@noisia/db/study-book/composition-reviews";
 import {revisionStore} from "@noisia/db/study-book/composition-revisions";
 import {studyPublication} from "@noisia/db/study-publication";
 import {composerEnabled} from "@/lib/study-agent/catalog";
-import {context,schedule,shouldCompose,dispatchUnit,unitState} from "@/lib/study-agent/units";
+import {context,schedule,shouldCompose,dispatchUnit,unitState,studyProgress} from "@/lib/study-agent/units";
 import {sources,editorialChoice,runtime,suggestionCards,type Draft} from "@/lib/study-agent/compose";
 import {boundedNotes,currentPending} from "@/lib/study-agent/notices";
 import {publish,safePage,PublicationGates} from "@/lib/study-agent/publish";
@@ -24,30 +25,30 @@ import {studyAccess} from "@/lib/agent-tools/study-access";
 import {notFound} from "next/navigation";
 import {getLocale} from "next-intl/server";
 import {deliverStudy} from "@/lib/study-preview/delivery";
-import {requireBrandSection} from "@/lib/auth/app-guards";
-import {canApproveAnalysis} from "@/lib/auth/roles";
+import {scope} from "./scope";
+import {readDraft} from "@/lib/study-agent/stories";
 import {command,reportStudyFailure} from "@/lib/study-preview/publication";
+import {DraftReading} from "@/components/StudyReading";
 import {OnlineStudy} from "@/components/OnlineStudy";
 
 export const dynamic = "force-dynamic";
 
-async function scope(slug:string){
-  const {brand,session,navigation}=await requireBrandSection(slug, "deliverables");
-  if(!brand.workspace)notFound();
-  return {user:session.appUser,s:{workspace:brand.workspace.id,brand:brand.id,organization:brand.organizationId,
-    actor:session.appUser.id,team:navigation.audience==="team" && canApproveAnalysis(session.appUser.primaryRole)}};
-}
-
-export default async function Page({params,searchParams}:{params:Promise<{slug:string}>;searchParams:Promise<{study?:string|string[];prepare?:string}>}){
+export default async function Page({params,searchParams}:{params:Promise<{slug:string}>;searchParams:Promise<{study?:string|string[];prepare?:string;revision?:string}>}){
   const {slug}=await params;
-  const {s}=await scope(slug);
+  const {s,user:viewer}=scope(await requireBrandSection(slug, "deliverables"));
   const {team}=s;
-  const {study,prepare}=await searchParams;
+  const {study,prepare,revision}=await searchParams;
   let initialStudy:string|undefined;
   let catalog=false;
   if(team && study!==undefined){
     if(typeof study!=="string" || !command.safeParse({op:"select",study}).success)notFound();
     initialStudy=study;
+    if(revision!==undefined){
+      if(typeof revision!=="string" || !/^[1-9]\d{0,8}$/.test(revision))notFound();
+      const draft=await readDraft(pool,s,viewer,{study,revision:Number(revision)}).catch(()=>null);
+      if(!draft)notFound();
+      return <DraftReading page={draft.page} study={study} revision={Number(revision)}/>;
+    }
   }else if(team && prepare==="1"){
     // Never pick the newest of several alternatives on the editor's behalf.
     const options=await availableStudies(pool,s);
@@ -59,12 +60,12 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
   const pause=recipient ? await clientPause(pool,s).catch(()=>null) : null;
   async function ready(){
     "use server";
-    const {s:current}=await scope(slug);
+    const {s:current}=scope(await requireBrandSection(slug, "deliverables"));
     return current.team && await studyChatEnabled(current) && await readyStudy(pool,current);
   }
   async function release(){
     "use server";
-    const {s:current}=await scope(slug);
+    const {s:current}=scope(await requireBrandSection(slug, "deliverables"));
     if(pause && recipient && current.team && await studyChatEnabled(current) && studyAccess(true).release===recipient){
       await clientPause(pool,current,pause);
       revalidatePath(`/brands/${slug}/studies/online`);
@@ -72,7 +73,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
   }
   async function ask(raw:unknown,selected?:string){
     "use server";
-    const {s,user}=await scope(slug);
+    const {s,user}=scope(await requireBrandSection(slug, "deliverables"));
     try{
       const actor={id:user.id,status:user.status,organizationId:user.organizationId,primaryRole:user.primaryRole,userType:user.userType};
       after(()=>cleanStudyChats().catch(()=>{}));
@@ -82,13 +83,13 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
   async function detail(token:string,link?:string){
     "use server";
     try{
-      const {s}=await scope(slug);
+      const {s}=scope(await requireBrandSection(slug, "deliverables"));
       return await drill(pool,s,token,link);
     }catch{return undefined;}
   }
   async function act(raw:unknown):Promise<OnlineView>{
     "use server";
-    const {s:actor,user}=await scope(slug);
+    const {s:actor,user}=scope(await requireBrandSection(slug, "deliverables"));
     const input=z.union([command,z.object({op:z.literal("editorial"),study:z.string().uuid(),expected:z.string().length(64),
       action:z.enum(["accept","discard","keepStories"]),index:z.number().int().min(0).max(9).optional()}).strict(),z.object({op:z.literal("unit"),study:z.string().uuid(),
       request:z.enum(["start","approve","continue","dismiss"]),expected:z.string().length(64),reason:z.string().trim().min(1).max(300).optional()}).strict()]).safeParse(raw);
@@ -134,12 +135,12 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           const doc=studyDocumentSchema.safeParse(head?.document);
           const state=unitState(last);
           const pending=done || state==="approval"?currentPending(last,head):state==="paused"?
-            last?.status==="paused" && last.pending?.length?boundedNotes(last.pending):["pausa"]:[];
+            last?.status==="paused" ? (last.pending?.length?boundedNotes(last.pending):["limitReached"]):["pausa"]:[];
           const draft=head?.document as Draft|undefined;
           const editable=done || state==="approval";
           const agent={pending,suggestions:editable?suggestionCards(head):[],
             keepStories:editable && head?.authorship?.stories==="persona" && !!draft?.stories && !!draft.stale?.length,kind:"agent" as const,study:cmd.study,state,late:!!last?.late,eta:last?.eta_seconds??0,
-            step:last?.name,expected:digest([bound,last?.key,last?.status,head?.id])};
+            progress:studyProgress(history,draft),expected:digest([bound,last?.key,last?.status,head?.id])};
           if(last?.status==="approval" && head){
             const draft=head.document as import("@/lib/study-agent/compose").Draft;
             const summary=last.name==="plan"?draft.plan.questions.map(q=>q.text):last.name==="lista"?
@@ -156,7 +157,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           try{
             const {refs,theme}=await sources(ctx,doc.data,"client");
             const page=safePage(resolveDocument(doc.data,refs,{role:"client",theme,locale:doc.data.edition.language}).page);
-            return {...ready,page,revision:head.id};
+            return {...ready,page,revision:head.id,storyRevision:doc.data.stories && !doc.data.stale?.length?head.revision:undefined};
           }catch{return {...ready,pending:boundedNotes(["revision_incompleta",...pending])};}
         }
       }
@@ -172,7 +173,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           }
           const {study,revision,page:rawPage}=result.spec;
           const {page}=await linkedPage(pool,{...actor,study,revision,token:cmd.token},rawPage);
-          return page?{kind:"spec",page}:null;
+          return page?{kind:"spec",page,stories:result.spec.has_stories}:null;
         }
       }
       const view = await deliverStudy(actor,cmd);
