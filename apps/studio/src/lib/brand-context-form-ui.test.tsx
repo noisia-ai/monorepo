@@ -340,6 +340,23 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.doesNotMatch(html, /<details[^>]* open/u, "adding is explicit; no form opens or submits on mount");
     assert.doesNotMatch(html, /brand-context-preparation-notice|USD 101/u);
   });
+  test(`${locale}: the automatic entry is worded by the screen until someone renames it`, () => {
+    const worded = messages.KnowledgeBaseManager.automaticTitle;
+    for (const stored of ["Initial brand context", "Contexto inicial de Brand OS"]) {
+      const html = render(<KnowledgeBaseManager brandId="brand-one" sources={[
+        { id: "automatic-source", sourceKind: "brand_os_context", title: stored, rawText: "Existing automatic knowledge", status: "ready" }
+      ]} />);
+      assert.ok(html.includes(`<summary>${worded} · ${messages.KnowledgeBaseManager.types.brand_os_context}</summary>`), stored);
+      assert.match(html, new RegExp(`name="title"[^>]*value="${worded}"`, "u"));
+      if (stored !== worded) assert.equal(html.includes(stored), false, "the stored default is not shown in another language");
+    }
+    // A title a person wrote is theirs, and so is the same wording on any other kind of entry.
+    const kept = render(<KnowledgeBaseManager brandId="brand-one" sources={[
+      { id: "automatic-source", sourceKind: "brand_os_context", title: "Synthetic renamed context", rawText: "x", status: "ready" },
+      { id: "research-source", sourceKind: "market_notes", title: "Contexto inicial de Brand OS", rawText: "y", status: "ready" }
+    ]} />);
+    for (const value of ["Synthetic renamed context", "Contexto inicial de Brand OS"]) assert.ok(kept.includes(value));
+  });
   test(`${locale}: empty knowledge state still offers the same add action`, () => {
     const html = render(<KnowledgeBaseManager brandId="brand-one" sources={[]} />);
     assert.ok(html.includes(messages.KnowledgeBaseManager.addNew));

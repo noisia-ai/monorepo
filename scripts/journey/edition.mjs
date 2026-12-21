@@ -4,7 +4,7 @@ import {readFile,writeFile} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import {reconcileStudyDispatch} from "../../infrastructure/db/signal-study.ts";
-import {availableStudies,readStudyDraft,reserveWriting,editStudyDraft} from "../../infrastructure/db/study-revisions.ts";
+import {availableStudies,readStudyDraft,reserveWriting,editStudyDraft,settleWriting,correctWriting} from "../../infrastructure/db/study-revisions.ts";
 import {clipStep,studyPublication} from "../../infrastructure/db/study-publication.ts";
 import {comparePresentation} from "./presentation.mjs";
 import {inspectStudy,inspectPayload} from "./privacy.mjs";
@@ -52,27 +52,46 @@ export async function publish(team,db,scope,study){
   assert.ok(facts.chapters.every(ch=>ch.layer!=="unclear"));
   assert.ok(measure({...draft.source,layerPosts:[]},"en-US").chapters.every(ch=>ch.layer==="unclear"));
   const before=study.spent_micro_usd;
-  await press(button("Journey"));
+  // The study link lands directly on this offer, even with other finished studies.
   await button("Continue").waitFor();
   assert.equal((await readStudyDraft(db,s,study.id)).job,undefined);
+  const language=main.getByLabel("Edition language");
+  assert.equal(draft.defaultLanguage,"es-MX");
+  assert.match(await language.innerText(),/Español/);
   await snap("07-author-estimate");
   const jobs=async()=> (await db.query(`SELECT status,spent_micro_usd::int spent FROM study_writing_jobs
     WHERE workspace_id=$1 AND study_id=$2 ORDER BY attempt`,[s.workspace,study.id])).rows;
-  for(const [i,message] of [/Writing could not start\. Reopen the study to try again\./,/did not meet the study requirements/,/reconcile the receipt/].entries()){
+  for(const [i,message] of [/Writing could not start\. Reopen the study to try again\./,/draft used figures that are not in the evidence/,/reconcile the receipt/].entries()){
+    if(i===1){
+      assert.equal((await readStudyDraft(db,s,study.id)).job.language,"es-MX");
+      await press(language);
+      await press(page.getByRole("option",{name:"English (US)"}));
+      await language.filter({hasText:"English"}).waitFor();
+      assert.equal((await jobs()).length,1);
+      await snap("07-author-language");
+    }
+    if(i===2)assert.match(await language.innerText(),/English/);
     await press(button("Continue"));
     await main.getByText(message).waitFor();
     assert.doesNotMatch(await main.innerText(),/before billing|USD\s*\d|\$\d/u);
     if(i===0)assert.deepEqual(await jobs(),[{status:"rejected",spent:0}]);
     await snap("07-attempt-"+(i+1));
-    assert.equal((await jobs()).length,i+1);
-    await press(button("Back to study list"));
-    await press(button("Journey"));
+    assert.equal((await jobs()).length,[1,3,4][i]);
+    if(i===1){
+      await press(button("Retry"));
+      await button("Continue").waitFor();
+      assert.equal((await jobs()).length,3,"Retry opens the offer without spending");
+    }else{
+      if(i===2)assert.equal(await button("Retry").count(),0);
+      await press(button("Back to study list"));
+      await press(button("Journey"));
+    }
   }
   await main.getByText(/reconcile the receipt/).waitFor();
   assert.equal(await button("Continue").count(),0);
-  assert.deepEqual(await jobs(),[{status:"rejected",spent:0},{status:"rejected",spent:125},{status:"unknown",spent:null}]);
+  assert.deepEqual(await jobs(),[{status:"rejected",spent:0},{status:"rejected",spent:125},{status:"rejected",spent:125},{status:"unknown",spent:null}]);
   const receipt={database:db,workspace_id:s.workspace,actor_user_id:s.actor,study_id:study.id,
-    dispatch:"edition_xl:sent:3",receipt:"demo_reconciled",cost_micro_usd:140};
+    dispatch:"edition_xl:sent:4",receipt:"demo_reconciled",cost_micro_usd:140};
   await assert.rejects(reconcileStudyDispatch({...receipt,dispatch:"edition_xl:sent:2"}));
   const charges=async()=>Number((await db.query(`SELECT coalesce(sum(actual_cents),0)*10000 total
     FROM noisia_usage_events WHERE workspace_id=$1 AND feature IN ('redaccion','estudios')`,[s.workspace])).rows[0].total);
@@ -80,12 +99,12 @@ export async function publish(team,db,scope,study){
   await reconcileStudyDispatch(receipt);
   assert.equal((await charges())-chargedBefore,140,"one charge for the reconciled unknown delivery");
   await assert.rejects(reconcileStudyDispatch(receipt));
-  const fourth=await reserveWriting(db,s,{study:study.id,language:"en-US",cut:draft.source.cut,estimate:200,
+  const fifth=await reserveWriting(db,s,{study:study.id,language:"en-US",cut:draft.source.cut,estimate:200,
     previous:(await readStudyDraft(db,s,study.id)).job.job,pricing:{model:"claude-opus-5-5",cap:1},resume:true});
-  assert.ok(fourth);
-  const stale={...receipt,dispatch:"edition_xl:sent:4",receipt:"recovered",cost_micro_usd:0};
+  assert.ok(fifth);
+  const stale={...receipt,dispatch:"edition_xl:sent:5",receipt:"recovered",cost_micro_usd:0};
   await assert.rejects(reconcileStudyDispatch(stale));
-  await db.query("UPDATE study_writing_jobs SET dispatched_at=now()-interval '4 minutes' WHERE id=$1",[fourth]);
+  await db.query("UPDATE study_writing_jobs SET dispatched_at=now()-interval '4 minutes' WHERE id=$1",[fifth]);
   await reconcileStudyDispatch(stale);
   await press(button("Back to study list"));
   await press(button("Journey"));
@@ -94,8 +113,10 @@ export async function publish(team,db,scope,study){
   await main.getByText("Preview · Revision 1",{exact:true}).waitFor();
   const first=await readStudyDraft(db,s,study.id);
   assert.equal(first.version.revision,1);
+  assert.equal(first.job.language,"en-US");
   assert.equal(await reserveWriting(db,s,{study:study.id,language:"en-US",cut:draft.source.cut,
     estimate:1,pricing:{model:"claude-opus-5-5",cap:10}}),null);
+  await main.getByText(/PDF and editable PPTX files become available/).waitFor();
   await snap("07-preview");
   await press(button("Edit text and color"));
   await main.getByLabel("Cover question").fill(cover);
@@ -192,10 +213,28 @@ export async function publish(team,db,scope,study){
   const {printStudy}=require("./src/lib/study-preview/pdf.ts");
   const replay=await printStudy(present({kind:"reader",edition:row}));
   assert.equal(createHash("sha256").update(replay.pptx).digest("hex"),row.pptx_sha256);
-  assert.equal(row.spent,before+125+140+row.charge);
-  assert.equal((await jobs()).length,5);
+  assert.equal(row.spent,before+3*125+140+row.charge);
+  assert.equal((await jobs()).length,7);
+  const attempts=(await db.query(`SELECT id,attempt,status,receipt,pricing,reserved_micro_usd::int reserved,
+    spent_micro_usd::int spent FROM study_writing_jobs WHERE workspace_id=$1 AND study_id=$2 ORDER BY attempt`,
+    [s.workspace,study.id])).rows;
+  for(const [i,status] of [[1,"rejected"],[5,"written"]]){
+    const original=attempts[i],repair=attempts[i+1];
+    assert.equal(original.status,"rejected");
+    assert.equal(repair.status,status);
+    assert.equal(repair.pricing.correction_of,original.id);
+    assert.ok(original.spent+repair.reserved<=original.reserved);
+    assert.notEqual(original.receipt.request,repair.receipt.request);
+    assert.deepEqual(original.receipt.violations,[{field:"summary",rule:"unsupported_number"}]);
+    if(status==="rejected")assert.deepEqual(repair.receipt.violations,original.receipt.violations);
+    else assert.equal(repair.receipt.violations,undefined);
+    assert.equal(await correctWriting(db,s,study.id,original.id,original.receipt,1),null);
+    assert.equal(await settleWriting(db,s,study.id,repair.id,repair.receipt,null),false);
+    assert.doesNotMatch(JSON.stringify([original.receipt,repair.receipt]),/invented reading/);
+  }
+  assert.equal((await jobs()).length,7);
   const ledger=(await db.query("SELECT state->'answers' AS ledger FROM signal_studies WHERE id=$1",[study.id])).rows[0].ledger;
-  for(const marker of ["unused:1","billed:2","unknown:3","settled:3","settled:4","billed:5"]){
+  for(const marker of ["unused:1","billed:2","billed:3","unknown:4","settled:4","settled:5","billed:6","billed:7"]){
     assert.ok(ledger["edition_xl:"+marker]);
     assert.ok(ledger["edition_xl:sent:"+marker.split(":")[1]]);
   }

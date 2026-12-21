@@ -1,3 +1,5 @@
+import { studyReadLimits } from "./study-read-limits";
+import {mapStatusAfterAccess} from "./signal-map-status";
 import {orderDigest,queryMode,queryNeighbors,rankedSql,searchSql,type QueryTransport} from "./mention-search";
 import { studioMonitoringAggregate, monitoringMetadata, monitoringRootsCtes, monitoringRollupCtes, nativeMonitoringCtesV1, nativeMonitoringAggregateV1, nativeMonitoringWindowsCtesV1,
   nativeMonitoringCurrentWindowAggregateV1, nativeMonitoringPreviousWindowAggregateV1 } from "./signal-workspace-monitoring-sql";
@@ -52,6 +54,7 @@ const sentimentPredicates = {
 type MentionSentiment = keyof typeof sentimentPredicates;
 export type SignalWorkspaceMentionsArgsV1 = Omit<Args, "include_unselected"> & {
   known_collected?: string;
+  studyLimits?: boolean;
   embed?: QueryTransport;
   topic?: string; author?: string; language?: string; sentiment?: MentionSentiment; search_query?: string | null; platforms?: string[]; sort_direction?: "asc" | "desc";
   /** Also read what is kept per mention of the map the brand is served from: each mention then says its country and its
@@ -659,7 +662,7 @@ const populationScope = (ctx: Pick<Context, "filters">): PopulationScope => ({ s
   attributes: signalMentionKeptConditionSqlV1({ country: "attribute_country", category_focus: "category_focus", names_category: "names_category" }, ctx.filters) });
 // Population readers can share narrow mention metadata across provenance and
 // canonical eligibility. Complete text is fetched for search or the bounded page.
-const receivedImports = (monitoring=false) => `received_imports AS MATERIALIZED (
+export const receivedImports = (monitoring=false) => `received_imports AS MATERIALIZED (
   SELECT batch.id,batch.data_source_id FROM import_batches batch
   JOIN data_sources source ON source.id=batch.data_source_id AND source.workspace_id=$1::uuid AND source.status='active'
   WHERE batch.workspace_id=$1::uuid AND batch.status='completed'
@@ -724,7 +727,7 @@ export async function brandProgress(args: {database:Database;workspace_id:string
         (SELECT count(*)::int FROM signal_studies WHERE workspace_id=$1 AND status='completed' AND NOT receipt ? 'discarded') published,
         (SELECT max(completed_at)::text FROM signal_studies WHERE workspace_id=$1 AND status='completed' AND NOT receipt ? 'discarded') latest
       FROM progress`,[args.workspace_id,args.from,args.through,scope.timezone]);
-    return result.rows[0]!;
+    return {...result.rows[0]!,processing_status:await mapStatusAfterAccess(client,args.workspace_id)};
   });
 }
 
@@ -1133,6 +1136,7 @@ async function projectionContext(client: PoolClient, reader: Args) {
 // Called only by the queue, in the same repeatable-read transaction as the
 // marker consumption. A concurrent append stays visible after this commits.
 export async function refreshStudioMap(client: PoolClient, workspace_id: string, database: Database) {
+  const before = (await client.query<{roots:number}>("SELECT count(*)::int roots FROM public.signal_studio_roots WHERE workspace_id=$1",[workspace_id])).rows[0]!.roots;
   await client.query("DELETE FROM public.signal_studio_maps WHERE workspace_id=$1",[workspace_id]);
   if (!(await client.query(`SELECT 1 FROM signal_mass_labeling_selections s
     JOIN public.signal_registry_facets f USING(workspace_id)
@@ -1179,7 +1183,10 @@ export async function refreshStudioMap(client: PoolClient, workspace_id: string,
     LEFT JOIN monitoring_emotions e ON e.root_id=p.root_id
     ORDER BY p.published_at,p.root_id`,
     [...populationParams(args,ctx),ctx.mass_study_policy?.revision??0]);
-  if ((written.rowCount ?? 0) >= 10000) await client.query("ANALYZE (SKIP_LOCKED) public.signal_studio_roots");
+  // A rebuild writes again the rows it deleted. The table is analyzed when the workspace's share of it changed by more
+  // than a fifth, which a first build always does, and not for every rebuild of a map of the same size.
+  const roots = written.rowCount ?? 0;
+  if (roots >= 10000 && Math.abs(roots - before) * 5 > before) await client.query("ANALYZE (SKIP_LOCKED) public.signal_studio_roots");
 
   // Warm the existing opening aggregate in this snapshot. The public reader
   // still checks its full state key, effective rights and the caller's access.
@@ -2184,7 +2191,7 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
 // Internal worker entry. Never request another embedding. Replay the original
 // ordering receipt and fail if the signed-in reader would see a different cut.
 export type ExportSelection=(client:PoolClient,map:string|null,sql:string,params:unknown[])=>Promise<void>;
-export async function readMentionCut(args: SignalWorkspaceMentionsArgsV1, sink?: ExportSelection, order?:string): Promise<SignalWorkspaceMentionsResultV1 | null> {
+export async function readMentionCut(args: SignalWorkspaceMentionsArgsV1 & {rootKeysOnly?:boolean}, sink?: ExportSelection, order?:string): Promise<SignalWorkspaceMentionsResultV1 | null> {
   const request = mentionsRequest(args);
   const text=request.filters.search_query;
   const neighbors=text ? (await queryNeighbors(sink?{...args,embed:undefined}:args,text,order??request.cursor?.order) ?? []) : [];
@@ -2193,6 +2200,7 @@ export async function readMentionCut(args: SignalWorkspaceMentionsArgsV1, sink?:
     conversation_segment: args.conversation_segment,
     imported_fallback: args.imported_fallback };
   return transaction(args.database, async client => {
+    if (args.studyLimits) await client.query(studyReadLimits);
     const ctx = await mentionsContext(client, access);
     if (!ctx.native) return null;
     if (!ctx.generation && !ctx.imported) return fail("workspace_mentions_generation_unavailable", 404);
@@ -2323,14 +2331,18 @@ export async function readMentionCut(args: SignalWorkspaceMentionsArgsV1, sink?:
       || !summary.cursor_exists || request.cursor && request.cursor.offset !== summary.cursor_offset) return fail("workspace_mentions_scope_changed");
     if(sink){
       if(!args.expected_scope_digest) return fail("workspace_mentions_scope_changed");
-      await sink(client,attributeMapId,`${population}, reserved AS (SELECT $9::uuid,$10::timestamptz,$11::uuid,$12::int)
+      // Study searches join the authorized keys to text and attributes themselves.
+      // Sorting every full body here would precede their own filter and order.
+      const selection=args.rootKeysOnly ? "SELECT root_id,platform FROM filtered_mentions" : `
         SELECT root.root_id,root.published_at,root.platform,mention.text_clean AS body,
           ${attributeMapId ? "CASE WHEN kept_row.root_id IS NULL THEN mention.country ELSE kept_row.country END" : "mention.country"} AS country,
           ${attributeMapId ? "kept_row.category_focus" : "NULL::text"} AS focus
         FROM filtered_mentions root
         JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=root.root_id
         ${keptRow}
-        ORDER BY ${search?"root.search_position":"root.published_at "+direction+" NULLS LAST,root.root_id ASC"}`,
+        ORDER BY ${search?"root.search_position":"root.published_at "+direction+" NULLS LAST,root.root_id ASC"}`;
+      await sink(client,attributeMapId,`${population}, reserved AS (SELECT $9::uuid,$10::timestamptz,$11::uuid,$12::int)
+        ${selection}`,
         [...params,null,null,null,null,request.filters.language??null,request.filters.author??null,...topicArgs,...(neighbors.length?[neighbors]:[])]);
     }
     const rows = result.rows.flatMap(row => row.item ? [{ ...row.item, focus_only: Boolean(row.focus_only) }] : []);

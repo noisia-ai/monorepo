@@ -1,3 +1,4 @@
+import {publicImport,publicSummary} from "@/lib/data-os/import-receipt-projection";
 import {
   SIGNAL_ACQUISITION_IMPORT_CONTRACT_VERSION,
   validateSignalAcquisitionImportInputV2,
@@ -45,7 +46,8 @@ export async function GET(
       contract_version: WORKSPACE_ASYNC_IMPORT_CONTRACT_VERSION,
       acquisition_contract_version: SIGNAL_ACQUISITION_IMPORT_CONTRACT_VERSION,
       source_key: source?.source_key ?? null,slot_key: slotKey,
-      ...history, imports: history.imports.map(publicImport)
+      next_cursor:history.next_cursor,summary:publicSummary(history.summary,loaded.session.appUser),
+      imports:history.imports.map(item=>publicImport(item,loaded.session.appUser))
     },{ headers: PRIVATE_HEADERS });
   } catch (error) {
     if (error instanceof WorkspaceAsyncImportError) return operatorError(error.code,error.status);
@@ -95,7 +97,7 @@ export async function POST(
       contract_version: WORKSPACE_ASYNC_IMPORT_CONTRACT_VERSION,
       acquisition_contract_version: SIGNAL_ACQUISITION_IMPORT_CONTRACT_VERSION,
       source_key: input.source_key,
-      import: publicImport(created.batch),
+      import: publicImport(created.batch,loaded.session.appUser),
       upload: created.upload ? {
         protocol: "supabase-multipart-signed",
         bucket: created.upload.bucket,
@@ -114,12 +116,6 @@ export async function POST(
     if (error instanceof WorkspaceImportStorageError) return operatorError(error.code,503);
     return operatorError("acquisition_import_unavailable",503);
   }
-}
-
-function publicImport(value: Record<string,unknown>) {
-  const safe = { ...value };
-  delete safe.data_source_id;
-  return safe;
 }
 
 function operatorError(code: string,status: number) {

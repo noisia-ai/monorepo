@@ -1,3 +1,4 @@
+import {publicImport,teamReceipt} from "@/lib/data-os/import-receipt-projection";
 import { SIGNAL_ACQUISITION_IMPORT_CONTRACT_VERSION } from "@noisia/query-engine";
 
 import { loadSignalWorkspaceContextForImport } from "@/app/api/data-os/_lib/load-import";
@@ -30,7 +31,7 @@ export async function GET(
   return Response.json({
     contract_version: WORKSPACE_ASYNC_IMPORT_CONTRACT_VERSION,
     acquisition_contract_version: SIGNAL_ACQUISITION_IMPORT_CONTRACT_VERSION,
-    source_key: source.source_key,import: publicImport(item)
+    source_key: source.source_key,import: publicImport(item,loaded.session.appUser)
   },{ headers: PRIVATE_HEADERS });
 }
 
@@ -74,8 +75,8 @@ export async function POST(
     return Response.json({
       contract_version: WORKSPACE_ASYNC_IMPORT_CONTRACT_VERSION,
       acquisition_contract_version: SIGNAL_ACQUISITION_IMPORT_CONTRACT_VERSION,
-      source_key: source.source_key,import: publicImport(result.batch),
-      job_id: result.jobId ?? null,polling_url: `${base}${targetId}`,replayed: result.replayed
+      source_key: source.source_key,import: publicImport(result.batch,loaded.session.appUser),
+      ...(teamReceipt(loaded.session.appUser)?{job_id:result.jobId??null}:{}),polling_url: `${base}${targetId}`,replayed: result.replayed
     },{ status: body.action==="fail-upload" ? 200 : 202,headers: PRIVATE_HEADERS });
   } catch (error) {
     if (error instanceof WorkspaceAsyncImportError) return operatorError(error.code,error.status);
@@ -83,11 +84,6 @@ export async function POST(
   }
 }
 
-function publicImport(value: Record<string,unknown>) {
-  const safe = { ...value };
-  delete safe.data_source_id;
-  return safe;
-}
 function operatorError(code: string,status: number) {
   return Response.json({ error: code,message: code==="not_found"
     ? "The acquisition import was not found." : "The acquisition import operation is unavailable." },{

@@ -51,6 +51,10 @@ export async function authorizeMassEngineConsumerV1(args: {
   return true;
 }
 
+export class JevAccessDenied extends Error {
+  constructor(readonly reason:string){super("mass_labeling_provider_unavailable");}
+}
+
 export async function assertMassJevConsumerV1(args: {
   api_key: string;
   enabled: boolean;
@@ -68,6 +72,7 @@ export async function assertMassJevConsumerV1(args: {
     },
   );
   await response.body?.cancel().catch(() => undefined);
+  if ([401,402,403].includes(response.status))throw new JevAccessDenied(`jev_http_${response.status}`);
   if (response.status !== 200)
     throw new Error("mass_labeling_provider_unavailable");
 }

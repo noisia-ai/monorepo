@@ -1,3 +1,5 @@
+import {marketLanguage} from "./study-book/language";
+import {pinnedThemeAllowed} from "./study-book/style-layers";
 import {NOISIA_TEAM_ROLES_SQL_V1} from "./brand-common";
 import {surveyComparison} from "./agent-survey-batches";
 import {createHash} from "node:crypto";
@@ -25,7 +27,7 @@ export async function authorized(db:PoolClient,s:PublicationScope,paid=false,loc
 
 const hash=(data:unknown)=>createHash("sha256").update(JSON.stringify(data)).digest("hex");
 type Version={id:string;job_id:string;revision:number;document:unknown;manifest:Record<string,unknown>};
-type Job={job:string;attempt:number;language:Language;source_digest:string;status:string};
+type Job={violations?:unknown;job:string;attempt:number;language:Language;source_digest:string;status:string};
 type Original={url:string;text:string;platform:string;published_at:string};
 
 // The exact brief revision that fed the guided book. Never use the most
@@ -96,22 +98,36 @@ async function transaction<T>(pool:Database,s:PublicationScope,work:(db:PoolClie
 export function availableStudies(pool:Database,s:PublicationScope){
   return transaction(pool,s,async db=>{
     if(!s.team || !await authorized(db,s))return [];
-    return (await db.query<{id:string;name:string}>(`SELECT s.id,s.name ${candidates}
-      ORDER BY s.completed_at DESC,s.id LIMIT 50`,[s.workspace,s.brand])).rows;
+    return (await db.query<{id:string;name:string;published:boolean}>(`SELECT s.id,s.name,
+      EXISTS(SELECT FROM study_revisions r JOIN study_example_publications pub
+        ON pub.revision_id=r.id AND pub.workspace_id=r.workspace_id
+        WHERE r.workspace_id=s.workspace_id AND r.study_id=s.id AND pub.brand_id=e.brand_id
+          AND pub.organization_id=$3 AND pub.withdrawn_at IS NULL) published
+      ${candidates}
+      ORDER BY s.completed_at DESC,s.id LIMIT 50`,[s.workspace,s.brand,s.organization])).rows;
   });
 }
 
 async function load(db:PoolClient,s:PublicationScope,study:string){
   const source=await material(db,s,study);
   if(!source)return null;
-  const budget=(await db.query<Budget>(`SELECT spent_micro_usd::float8 spent,cap_micro_usd::float8 cap
-    FROM signal_studies WHERE workspace_id=$1 AND id=$2`,[s.workspace,study])).rows[0]!;
-  const job=(await db.query<Job>(`SELECT id job,attempt,language,source_digest,status FROM study_writing_jobs
+  // Resolve the editorial default outside material(): changing a brand's market
+  // must not invalidate the evidence digest or translate a saved revision.
+  const context=(await db.query<Budget & {countries:unknown;language?:Language}>(`SELECT
+    st.spent_micro_usd::float8 spent,st.cap_micro_usd::float8 cap,
+    st.cut->>'language' language,coalesce(st.cut#>'{market,countries}',to_jsonb(b.countries)) countries
+    FROM signal_studies st JOIN brands b ON b.id=$3 AND b.organization_id=$4
+    WHERE st.workspace_id=$1 AND st.id=$2`,[s.workspace,study,s.brand,s.organization])).rows[0];
+  if(!context)return null;
+  const {countries,language,...budget}=context;
+  const defaultLanguage:Language=language??marketLanguage(countries);
+  const job=(await db.query<Job>(`SELECT id job,attempt,language,source_digest,status,
+    CASE WHEN status='rejected' THEN receipt->'violations' END AS violations FROM study_writing_jobs
     WHERE workspace_id=$1 AND study_id=$2 ORDER BY attempt DESC LIMIT 1`,[s.workspace,study])).rows[0];
   if(job && job.status!=="rejected" && job.source_digest!==source.cut)return null;
   const version=(await db.query<Version>(`SELECT id,job_id,revision,document,manifest FROM study_revisions
     WHERE workspace_id=$1 AND study_id=$2 ORDER BY revision DESC LIMIT 1`,[s.workspace,study])).rows[0];
-  return {source,job,version,budget};
+  return {source,job,version,budget,defaultLanguage};
 }
 
 export function readStudyDraft(pool:Database,s:PublicationScope,study:string){
@@ -144,20 +160,24 @@ export function reserveWriting(pool:Database,s:PublicationScope,args:Reservation
     const budget=writingBudget(current.budget,args.estimate,args.pricing.cap);
     if(!budget.possible || budget.paused!==Boolean(args.resume))return null;
     const attempt=(current.job?.attempt??0)+1;
+    return dispatchWriting(db,s,args,attempt,budget.cap);
+  });
+}
+
+async function dispatchWriting(db:PoolClient,s:PublicationScope,args:Reservation,attempt:number,cap:number){
     const id=(await db.query<{id:string}>(`INSERT INTO study_writing_jobs
       (workspace_id,study_id,actor_id,language,model,pricing,reserved_micro_usd,cap_micro_usd,source_digest,attempt)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING RETURNING id`,
-      [s.workspace,args.study,s.actor,args.language,args.pricing.model,{...args.pricing,parent:args.parent},args.estimate,budget.cap,args.cut,attempt])).rows[0]?.id;
-    if(!id)return null;
+      [s.workspace,args.study,s.actor,args.language,args.pricing.model,{...args.pricing,parent:args.parent},args.estimate,cap,args.cut,attempt])).rows[0]?.id;
+    if(!id)throw Error('study_receipt_conflict');
     const marker={status:"dispatch",model:args.pricing.model,attempt,reserve:args.estimate,price:args.pricing,cost_micro_usd:0};
     const saved=await db.query(`UPDATE signal_studies SET cap_micro_usd=$3,updated_at=now(),
       state=jsonb_set(jsonb_set(state,'{answers}',COALESCE(state->'answers','{}'::jsonb)),ARRAY['answers',$4::text],$5::jsonb)
       WHERE workspace_id=$1 AND id=$2 AND status='completed' AND spent_micro_usd+$6<=$3
         AND NOT COALESCE(state->'answers','{}'::jsonb) ? $4::text`,
-      [s.workspace,args.study,budget.cap,"edition_xl:sent:"+attempt,marker,args.estimate]);
+      [s.workspace,args.study,cap,"edition_xl:sent:"+attempt,marker,args.estimate]);
     if(saved.rowCount!==1)throw Error("study_receipt_conflict");
     return id;
-  });
 }
 
 type Saved={document:unknown;manifest:Record<string,unknown>};
@@ -167,11 +187,41 @@ async function append(db:PoolClient,s:PublicationScope,study:string,job:string,p
     VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[s.workspace,study,job,parent+1,parent||null,s.actor,version.document,version.manifest]);
 }
 
+type WritingReceipt={charge:number;model:string;unused?:boolean}&Record<string,unknown>;
 // Settle even if rights were revoked in flight. Store no new content without
 // a second authority and provenance check. Unknown deliveries stay reserved.
 export function settleWriting(pool:Database,s:PublicationScope,study:string,job:string,
-  receipt:({charge:number;model:string;unused?:boolean}&Record<string,unknown>)|null,version:Saved|null){
+  receipt:WritingReceipt|null,version:Saved|null){
+  return transaction(pool,s,db=>settleIn(db,s,study,job,receipt,version));
+}
+
+// Close the first dispatch and transfer only its unused allowance in one
+// transaction. Replays cannot claim an already settled or second dispatch.
+export function correctWriting(pool:Database,s:PublicationScope,study:string,job:string,
+  receipt:WritingReceipt,reserve:number){
   return transaction(pool,s,async db=>{
+    const first=(await db.query<{attempt:number;language:Language;source_digest:string;model:string;
+      reserved:number;cap:number;pricing:Reservation["pricing"] & {parent?:string;correction_of?:string}}>(`SELECT
+      attempt,language,source_digest,model,reserved_micro_usd::float8 reserved,cap_micro_usd::float8 cap,pricing
+      FROM study_writing_jobs WHERE workspace_id=$1 AND study_id=$2 AND actor_id=$3 AND id=$4 AND status='dispatched'
+      FOR UPDATE`,[s.workspace,study,s.actor,job])).rows[0];
+    if(!first||first.pricing.correction_of)return null;
+    await settleIn(db,s,study,job,receipt,null);
+    if(!s.team || receipt.unused || receipt.model!==first.model || !Number.isSafeInteger(receipt.charge) ||
+      receipt.charge<0 || !Number.isSafeInteger(reserve) || reserve<1 || reserve>first.reserved-receipt.charge ||
+      !await authorized(db,s,true) || !await businessFeature(db,"studies",s.organization))return null;
+    const current=await load(db,s,study);
+    if(!current || current.job?.job!==job || current.job.status!=="rejected" ||
+      current.source.cut!==first.source_digest || current.version?.id!==first.pricing.parent ||
+      current.budget.cap!==first.cap || current.budget.spent+reserve>first.cap)return null;
+    const pricing={...first.pricing,correction_of:job};
+    return dispatchWriting(db,s,{study,cut:first.source_digest,language:first.language,pricing,
+      estimate:reserve,parent:first.pricing.parent},first.attempt+1,first.cap);
+  });
+}
+
+async function settleIn(db:PoolClient,s:PublicationScope,study:string,job:string,
+  receipt:WritingReceipt|null,version:Saved|null){
     const held=(await db.query<{source_digest:string;attempt:number;model:string;parent:string|null}>(`SELECT source_digest,attempt,model,pricing->>'parent' AS parent
       FROM study_writing_jobs WHERE workspace_id=$1 AND study_id=$2 AND actor_id=$3 AND id=$4 AND status='dispatched' FOR UPDATE`,
       [s.workspace,study,s.actor,job])).rows[0];
@@ -181,7 +231,7 @@ export function settleWriting(pool:Database,s:PublicationScope,study:string,job:
       WHERE workspace_id=$1 AND study_id=$2 ORDER BY revision DESC LIMIT 1`,[s.workspace,study])).rows[0];
     const allowed=(parent?.id??null)===held.parent && version && receipt && !receipt.unused && held.model===receipt.model &&
       s.team && await authorized(db,s,true) && await businessFeature(db,"studies",s.organization) &&
-      (await material(db,s,study))?.cut===held.source_digest;
+      (await material(db,s,study))?.cut===held.source_digest && await pinnedThemeAllowed(db,s,study,version);
     const status=allowed?"written":receipt?"rejected":"unknown";
     const suffix=!receipt?"unknown":receipt.unused?"unused":"billed";
     const key="edition_xl:"+suffix+":"+held.attempt;
@@ -198,14 +248,13 @@ export function settleWriting(pool:Database,s:PublicationScope,study:string,job:
     if(!allowed || !version)return false;
     await append(db,s,study,job,parent?.revision??0,version);
     return true;
-  });
 }
 
 export function editStudyDraft(pool:Database,s:PublicationScope,study:string,parent:string,version:Saved){
   return transaction(pool,s,async db=>{
     if(!s.team || !await authorized(db,s))return false;
     const current=await load(db,s,study);
-    if(!current?.version || current.version.id!==parent)return false;
+    if(!current?.version || current.version.id!==parent || !await pinnedThemeAllowed(db,s,study,version))return false;
     await append(db,s,study,current.version.job_id,current.version.revision,version);
     return true;
   });

@@ -12,16 +12,15 @@ import { UiButton } from "../ui/UiButton";
 
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { studyBriefChoiceV1, studyCanDiscardV1, studyContinueKindV1, studyControlBodyV1, studyCreateInputSchemaV1, studyCreatedLabelV1, studyFormCategoryFromV1, studyFormFromBriefV1, studyNamesFromTextV1, studyPeriodFromDaysV1, studyNeedsNewOneV1, type StudyContinueKindV1, type StudyQuoteV1, studyStepKeyV1 } from "@/lib/data-os/signal-study-api";
+import { studyBriefLanguage, studyBriefChoiceV1, studyCanDiscardV1, studyContinueKindV1, studyControlBodyV1, studyCreateInputSchemaV1, studyCreatedLabelV1, studyFormCategoryFromV1, studyFormFromBriefV1, studyNamesFromTextV1, studyPeriodFromDaysV1, studyNeedsNewOneV1, type StudyContinueKindV1, studyStepKeyV1 } from "@/lib/data-os/signal-study-api";
 import { signalStudyStopReasonV1 } from "@/lib/data-os/signal-listening-stop-reason";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
 import { signalPlatformNameV1, signalPublishedDayV1 } from "../signal-v2/signal-display-text";
 
 type Wording = { name: string; definition: string };
-type StudyRow = { book?:import("@noisia/query-engine").StudyBook;estimate_basis?:{mentions:number;price:number;residual?:number}; id: string; name: string; status: "queued" | "running" | "completed" | "failed" | "canceled"; step: string; spent_micro_usd: number;
-  cap_micro_usd: number; created_at: string; error_code: string | null; methodology_key: string; output: StudyOutput | null;
+type StudyRow = { book?:import("@noisia/query-engine").StudyBook|null; id: string; name: string; status: "queued" | "running" | "completed" | "failed" | "canceled"; step: string; created_at: string; error_code: string | null; output?: StudyOutput | null;
   /** Said by the server: whether the study can go on and why, whether it can be canceled, and what its first pass should cost. */
-  can_continue?: StudyContinueKindV1 | null; can_cancel?: boolean; can_discard?: boolean; quote?: StudyQuoteV1 | null };
+  can_continue?: StudyContinueKindV1 | null; can_cancel?: boolean; can_discard?: boolean };
 type StudyOutput = { priorities?:Array<{key:string;score:number}>;status: string; cut: { mentions: number; corpus_mentions: number };
   directed: { mentions: number; about_the_subject: number; with_a_motive: number; without_a_motive: number };
   layer_stability: { kappa: number | null } | null;
@@ -29,7 +28,7 @@ type StudyOutput = { priorities?:Array<{key:string;score:number}>;status: string
   motives: Array<{ motive_key: string; wording: { original: Wording; en: Wording; es: Wording }; layer: string; permission: string; mentions: number;
     share_of_directed: number; mentions_with_trigger_signal: number; mentions_with_barrier_signal: number; mentions_with_tension: number;
     verbatims: Array<{ quote: string; url: string; platform: string | null; published_at: string | null }> }> };
-type List = { guidedEnabled?:boolean; book_available?:boolean; contract_version: "signal-studies-v1"; workspace_id: string; can_edit: boolean; can_run: boolean; studies: StudyRow[];
+type List = { default_language?:"es-MX"|"en-US"; guidedEnabled?:boolean; book_available?:boolean; contract_version: "signal-studies-v1"; workspace_id: string; can_edit: boolean; can_run: boolean; studies: StudyRow[];
   promotions: Array<{ motive_key: string; defined_topic_key: string }>; latest?: { status: string } | null;
   /** The last study of the brand that finished: what it spent and how many mentions its cut had. */
   last_completed?: { study_id: string; spent_micro_usd: number; cut_mentions: number | null; completed_at: string } | null };
@@ -87,18 +86,21 @@ function StudyControl({
   );
 }
 export function Studies({
-  mode="all",onCreated,present=content=>content,
+  mode="all",initial,onCreated,present=content=>content,
   brandId,
+  brandName,
   workspaceId,
   timezone = "UTC",
   onAccessDenied,
   onPromoted,
 }: {
+  initial?:List;
   mode?:"all"|"runs"|"create";onCreated?:()=>void;
   /** The dialog may unmount. Form data and the original submission stay with this workspace. */
   present?:(content:React.ReactElement|null)=>React.ReactElement|null;
   /** With it, the form offers the brand's approved briefs to start the study from. */
   brandId?: string;
+  brandName?: string;
   workspaceId: string;
   /** The brand's time zone: the days of a study's period start and end in it. */
   timezone?: string;
@@ -109,6 +111,9 @@ export function Studies({
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/studies`;
   const resource = useMfpResource<List>(endpoint, "signal-studies-v1", undefined, true);
   const create = useMfpMutation(endpoint, onAccessDenied);
+  const editionCopy=useTranslations("StudyExample");
+  const [chosenLanguage,setLanguage]=useState<"es-MX"|"en-US">();
+  const [briefLanguage,setBriefLanguage]=useState<{id:string;revision:number;language?:string}>();
   const [guidedChoice,setGuided]=useState(mode==="create");
   const [form, setForm] = useState({
     name: "",
@@ -148,13 +153,17 @@ export function Studies({
       .catch(() => undefined);
     return () => { live = false; };
   }, [brandId]);
-  const list = resource.data?.workspace_id === workspaceId ? resource.data : null;
+  const loaded=resource.data??(resource.error?null:initial);
+  const list = loaded?.workspace_id === workspaceId ? loaded : null;
+  const pages=useTranslations("StudyPages");
+  const reviewing=(row:StudyRow)=>row.status==="running" && row.step==="plan_ready";
   const guided = Boolean(list?.guidedEnabled && guidedChoice);
   const chosenBrief = briefs.find(item => item.id === brief) ?? null;
   // Choosing a brief fills what the brief already says. It reads the revision the study will start from, and it never
   // replaces what the person wrote: only the fields still empty are filled.
   const [filledFrom, setFilledFrom] = useState<{ id: string; category: "brand" | "brief" | null } | null>(null);
   const briefId = chosenBrief?.id ?? null, briefRevision = chosenBrief?.revision ?? null;
+  const kindEdited = useRef(false);
   const written = useRef(form);
   written.current = form;
   useEffect(() => {
@@ -171,26 +180,30 @@ export function Studies({
       { category?: string } | null]) => {
       const read = engagement?.data?.revisions.find(item => item.revision === briefRevision);
       if (!live || !engagement?.data || !read) return;
-      const from = { title: engagement.data.engagement.title, answers: read.answers }, brandCategory = settings?.category ?? null;
+      const from = { title: engagement.data.engagement.title, answers: read.answers, brandName, kindEdited: kindEdited.current }, brandCategory = settings?.category ?? null;
       setFilledFrom({ id: briefId, category: studyFormCategoryFromV1(written.current, from, brandCategory) });
+      setBriefLanguage({id:briefId,revision:read.revision,language:studyBriefLanguage(read.answers)});
       setForm(current => studyFormFromBriefV1(current, from, brandCategory));
     }).catch(() => undefined);
     return () => { live = false; };
-  }, [brandId, briefId, briefRevision, workspaceId]);
+  }, [brandId, brandName, briefId, briefRevision, workspaceId]);
   // The period is optional: with no days the study reads everything collected, as it always did.
   const [days, setDays] = useState({ from: "", to: "" });
   const chosenPeriod = useMemo(() => studyPeriodFromDaysV1(days.from, days.to, timezone), [days, timezone]);
+  const readingBrief=briefId && !(briefLanguage?.id===briefId && briefLanguage.revision===briefRevision);
+  const language=chosenLanguage ?? (briefId && !readingBrief ? briefLanguage?.language : undefined) ?? list?.default_language;
   const input = useMemo(() => {
     if (chosenPeriod.error) return null;
     if (guided && !list?.book_available) return null;
-    const parsed = studyCreateInputSchemaV1.omit({ idempotency_key: true }).safeParse({ name: form.name,...(guided?{guided}:{}),
+    const parsed = studyCreateInputSchemaV1.omit({ idempotency_key: true }).safeParse({ name: form.name,
+      language:readingBrief ? chosenLanguage : language,...(guided?{guided}:{}),
       ...(chosenPeriod.period ? { period: chosenPeriod.period } : {}),
       subject: { kind: form.kind, name: form.subject, category: form.category, own_brand: form.own_brand, competitors: studyNamesFromTextV1(form.competitors),
         alternatives: studyNamesFromTextV1(form.alternatives), ...(form.kind === "alternative" ? { conventional_category: form.conventional_category } : {}) },
       ...(form.lexicon.trim() ? { lexicon_terms: studyNamesFromTextV1(form.lexicon, 400) } : {}),
       ...(chosenBrief ? { engagement: { id: chosenBrief.id, revision: chosenBrief.revision } } : {}) });
     return parsed.success ? parsed.data : null;
-  }, [form, chosenBrief, chosenPeriod,guided,list?.book_available]);
+  }, [form, chosenBrief, chosenPeriod,guided,list?.book_available,language,chosenLanguage,readingBrief]);
   if (!list)
     return present(resource.loading ? (
       <p role="status">{t("loading")}</p>
@@ -233,6 +246,8 @@ export function Studies({
         >
           <UiStack>
             {mode!=="create"&&<>
+            {list.guidedEnabled && list.can_run && list.studies.some(reviewing) &&
+              <UiNotice tone="success">{pages("reviewPlan")}</UiNotice>}
             {list.guidedEnabled && list.can_run && list.studies.map(study=>study.book ?
               <StudyPlan key={study.id+":"+study.book.revision} book={study.book} name={study.name}
                 endpoint={endpoint+"/"+study.id} onDone={()=>void resource.read()} onDenied={onAccessDenied}/> : null)}
@@ -240,12 +255,12 @@ export function Studies({
               <UiNotice>{t("empty")}</UiNotice>
             ) : (
               <UiTable label={t("title")}
-                columns={["col.name","col.status","col.created","open"].map(key=>({label:t(key)}))}
+                columns={["col.name","col.status","col.created","open"].map(key=>({label:t(key),flexible:key==="col.status"}))}
                 rows={list.studies.map(study=>({key:study.id,cells:[
                   study.name,
                   <>
-                        {t(studyStatusKeyV1(study))}
-                        {study.status === "running" ? ` · ${t(studyStepKeyV1(study))}` : ""}
+                        {reviewing(study)?pages("reviewPlan"):t(studyStatusKeyV1(study))}
+                        {study.status === "running" && !reviewing(study) ? ` · ${t(studyStepKeyV1(study))}` : ""}
                         {studyContinueKindV1(study) && list.can_run ? (
                           <>{" "}<StudyControl action="continue" kind={studyContinueKindV1(study)!} endpoint={`${endpoint}/${study.id}`}
               onAccessDenied={onAccessDenied} onDone={() => void resource.read()} /></>
@@ -265,7 +280,7 @@ export function Studies({
                   <UiButton key="study-detail"
                           type="button"
                           disabled={study.status !== "completed"}
-                          aria-expanded={open === study.id}
+                          expanded={open === study.id}
                           onClick={() => setOpen((current) => (current === study.id ? null : study.id))}
                         >
                           {t(open === study.id ? "close" : "open")}
@@ -306,6 +321,10 @@ export function Studies({
                     {t(filledFrom.category === "brand" ? "form.fromBriefBrandCategory" : filledFrom.category === "brief" ? "form.fromBriefOwnCategory" : "form.fromBrief")}
                   </UiNotice>
                 ) : null}
+                <UiSelectField disabled={create.busy} label={editionCopy("editionLanguage")}
+                  value={language} onChange={value=>setLanguage(value==="es-MX"?"es-MX":"en-US")}
+                  options={[{value:"es-MX",label:"Español (México)"},
+                    {value:"en-US",label:"English (US)"}]}/>
                 {list.guidedEnabled && (mode!=="create"||list.last_completed)?<UiSelectField label={t("plan.method")} value={guided?"guided":"classic"}
                   options={["classic","guided"].map(value=>({value,label:t("plan."+value)}))}
                   onChange={value=>setGuided(value==="guided")}/>:null}
@@ -314,9 +333,10 @@ export function Studies({
                   disabled={create.busy}
                   label={t("form.kind")}
                   value={form.kind}
-                  onChange={(kind) =>
-                    setForm((current) => ({ ...current, kind: kind as (typeof KINDS)[number] }))
-                  }
+                  onChange={(kind) => {
+                    kindEdited.current = true;
+                    setForm((current) => ({ ...current, kind: kind as (typeof KINDS)[number] }));
+                  }}
                   options={KINDS.map((kind) => ({ value: kind, label: t(`kind.${kind}`) }))}
                 />
                 {field("subject", 240)}

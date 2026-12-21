@@ -18,6 +18,16 @@ const accessOf = (args: Access) => ({ database: args.database, workspace_id: arg
   actor_user_id: args.actorUserId, execution_id: args.executionId });
 const sha = (value: string) => `sha256:${createHash("sha256").update(value).digest("hex")}`;
 const MAX_OBJECT_BYTES = 2 * 1024 * 1024, MAX_TOTAL_BYTES = 128 * 1024 * 1024;
+const stores = { capabilities: loadSignalWorkspaceCapabilitiesStoreV1, source: loadSignalWorkspaceMassLabelingGlobalReplaySourceV2,
+  verify: verifyMassLabelingSourceCheckpointsV1, record: recordSignalWorkspaceMassLabelingGlobalReceiptDecisionV1,
+  retry: retrySignalWorkspaceEngineV1 };
+/** An error of this path never leaves without a code: a bare one is answered as "temporarily unavailable", which
+ * says nothing and invites the same click again. The code is the error's own when it has one. */
+function coded(error: unknown): unknown {
+  if (error instanceof SignalWorkspaceEngineError) return error;
+  const message = error instanceof Error && /^[a-z][a-z0-9_]{2,119}$/u.test(error.message) ? error.message : null;
+  return new SignalWorkspaceEngineError(message ?? "workspace_engine_global_receipt_replay_unavailable");
+}
 
 /** Metadata only: no object storage, provider availability or monetary admission. */
 export async function workspacePaidGlobalReplayAvailabilityV2(args: Access) {
@@ -31,13 +41,24 @@ export async function workspacePaidGlobalReplayAvailabilityV2(args: Access) {
 }
 
 /** Resume one paid native receipt. Decisions and response bodies never come from
- * the browser. The immutable decision binding forbids all future reserve/send. */
+ * the browser. The immutable decision binding forbids all future reserve/send.
+ *
+ * The decision recorded here mends one exact kind of stored answer. A stored answer of any other kind is not this
+ * path's to mend: nothing is decided or bound for it, and the run is resumed the ordinary way, with the same
+ * request key. The engine then reads the same stored answer again, without asking for it again, and does what it
+ * can with it by itself. */
 export async function resumeWorkspacePaidGlobalConsolidationV2(args: Access & { idempotencyKey: string },
-  dependencies: { readStored?: PaidGlobalReplayReaderV2 } = {}) {
+  dependencies: { readStored?: PaidGlobalReplayReaderV2; stores?: Partial<typeof stores> } = {}) {
+  try { return await resume(args, dependencies); }
+  catch (error) { throw coded(error); }
+}
+async function resume(args: Access & { idempotencyKey: string },
+  dependencies: { readStored?: PaidGlobalReplayReaderV2; stores?: Partial<typeof stores> }) {
+  const store = { ...stores, ...dependencies.stores };
   if (!/^[A-Za-z0-9._:-]{8,200}$/u.test(args.idempotencyKey))
     throw new SignalWorkspaceEngineError("workspace_analysis_request_invalid", 422);
   const access = accessOf(args);
-  const capabilities = await loadSignalWorkspaceCapabilitiesStoreV1({ queryable: args.database,
+  const capabilities = await store.capabilities({ queryable: args.database,
     workspace_id: args.workspaceId, actor_user_id: args.actorUserId });
   if (!capabilities.can_request_processing || !capabilities.can_edit_topics)
     throw new SignalWorkspaceEngineError("workspace_engine_forbidden", 403);
@@ -51,8 +72,8 @@ export async function resumeWorkspacePaidGlobalConsolidationV2(args: Access & { 
   const prior = (await args.database.query(`SELECT 1 FROM signal_topic_catalog_executions
     WHERE workspace_id=$1::uuid AND (idempotency_key=$2 OR engine_request_keys ? $2)`,
   [args.workspaceId, args.idempotencyKey])).rows.length > 0;
-  if (prior) return retrySignalWorkspaceEngineV1({ ...access, idempotency_key: args.idempotencyKey });
-  const source = await loadSignalWorkspaceMassLabelingGlobalReplaySourceV2(access);
+  if (prior) return store.retry({ ...access, idempotency_key: args.idempotencyKey });
+  const source = await store.source(access);
   const objects = [source.response, ...source.source_checkpoints.map(item => item.content)];
   if (source.source_checkpoints.length > 200 || objects.some(item => !Number.isSafeInteger(item.size_bytes)
     || item.size_bytes <= 0 || item.size_bytes > MAX_OBJECT_BYTES)
@@ -90,19 +111,26 @@ export async function resumeWorkspacePaidGlobalConsolidationV2(args: Access & { 
       if (!Array.isArray(units) || !units.every(key => typeof key === "string")) return fail();
       return units as string[];
     });
-    const verified = await verifyMassLabelingSourceCheckpointsV1({ ...access, source_engine_execution_id: args.executionId,
+    const verified = await store.verify({ ...access, source_engine_execution_id: args.executionId,
       source_checkpoints, expected_group_ids, failed_receipt_recovery: { call_id: source.call_id,
         request_digest: source.request_digest, response_sha256: source.response_sha256 } });
     const batch = buildMassLabelingConsolidationRequestV1({ workspace_id: args.workspaceId,
       source_engine_execution_id: args.executionId, source_groups: verified.source_groups,
       configuration: source.configuration, category_context: source.category_context });
     if (batch.request_digest !== source.request_digest || batch.source_groups_digest !== source.source_groups_digest) return fail();
-    const decision = buildMassLabelingConsolidationRecoveryDecisionV2({ batch, raw_response, call_id: source.call_id });
-    await recordSignalWorkspaceMassLabelingGlobalReceiptDecisionV1({ ...access, call_id: source.call_id,
+    let decision: ReturnType<typeof buildMassLabelingConsolidationRecoveryDecisionV2>;
+    try { decision = buildMassLabelingConsolidationRecoveryDecisionV2({ batch, raw_response, call_id: source.call_id }); }
+    catch {
+      // Not the kind of answer this recovery mends: a topic key spelled outside its alphabet, a group in two
+      // topics, anything else. No decision is recorded, so nothing forbids the engine its one short follow-up.
+      // The ordinary Resume checks by itself that this run may be resumed, and refuses with its own code if not.
+      return store.retry({ ...access, idempotency_key: args.idempotencyKey });
+    }
+    await store.record({ ...access, call_id: source.call_id,
       request_digest: source.request_digest, response_sha256: source.response_sha256,
       source_groups_digest: source.source_groups_digest, decision, batch, raw_response, source_checkpoints });
     // No processing capacity/new admission: a settled receipt remains paid across
     // midnight. The DB no-send trigger, not a budget-date renewal, bounds replay.
-    return retrySignalWorkspaceEngineV1({ ...access, idempotency_key: args.idempotencyKey });
+    return store.retry({ ...access, idempotency_key: args.idempotencyKey });
   } finally { if (directory) await rm(directory, { recursive: true, force: true }); }
 }

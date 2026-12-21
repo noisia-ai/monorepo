@@ -113,6 +113,7 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     assert.equal(partial.groups[0]!.current.mentions,4000);
     await raw.query("ROLLBACK TO SAVEPOINT unassigned");
     const dashboard=await readTopicsDashboard(request);
+    assert.equal(dashboard.map_status,"ready");
     assert.equal(dashboard.current.mentions,4001);
     assert.equal(dashboard.groups[0]!.current.mentions,4001);
     assert.equal(dashboard.groups[0]!.topics[0]!.current.mentions,4000);

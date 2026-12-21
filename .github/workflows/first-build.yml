@@ -1,0 +1,71 @@
+name: First build benchmark
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [develop]
+    paths:
+      - "scripts/bench/first-build*.mjs"
+      - ".github/workflows/first-build.yml"
+permissions:
+  contents: read
+concurrency:
+  group: first-build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  first-build:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        # Same pgvector/pgvector:pg17 manifest as Docker Hub. Services
+        # start before steps, so a pull failure cannot be retried in the job.
+        image: mirror.gcr.io/pgvector/pgvector@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
+        env:
+          POSTGRES_DB: noisia_mfp_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d noisia_mfp_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/noisia_mfp_ci
+      DATABASE_SSL: 'false'
+      NOISIA_DB_SMOKE_RESET_SCHEMA: 'true'
+      NOISIA_DB_SMOKE_EMULATE_SUPABASE_ROLES: 'true'
+      NOISIA_MFP_PG_CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      # While #766 is under review, use its pinned synthetic fixture and migration.
+      # Once present on develop this step is skipped, even for manual runs.
+      - uses: actions/checkout@v4
+        if: hashFiles('infrastructure/db/migrations/signal-first-build.synthetic.fixture.ts') == ''
+        with:
+          persist-credentials: false
+          ref: 3f757da2e4f08cc9f255e40b5ff266523682f7fc
+          path: .data/fixture-source
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /infrastructure/db/migrations/0367_signal_first_builds.sql
+            /infrastructure/db/migrations/signal-first-build.synthetic.fixture.ts
+            /infrastructure/db/signal-first-build.ts
+      - name: Stage the pinned fixture only on branches without the first build
+        if: hashFiles('infrastructure/db/migrations/signal-first-build.synthetic.fixture.ts') == ''
+        run: cp -R .data/fixture-source/infrastructure/db/. infrastructure/db/
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Apply every numbered migration to disposable PostgreSQL 17
+        run: pnpm --filter @noisia/db db:smoke:migrations
+      - run: node --test scripts/bench/first-build-model.test.mjs
+      - run: node --import tsx scripts/bench/first-build.mjs

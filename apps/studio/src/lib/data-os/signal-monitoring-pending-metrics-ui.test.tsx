@@ -395,7 +395,10 @@ for (const locale of ["es-MX", "en-US"]) {
       const html = await render(locale, data);
       assert.doesNotMatch(html,/signal-v2-attention-metrics|signal-v2-engagement-card|signal-v2-sentiment__donut|signal-v2-conversations|tw:line-clamp-4/);
       assert.match(html, /signal-v2-dashboard-stage/);
-      assert.deepEqual(figures(html),["3"]);
+      // The total is the only figure known: it is said once, on its chart, not also in a strip of one.
+      assert.deepEqual(figures(html),[]);
+      assert.deepEqual(html.match(/<div class="ui-value-line"><strong>([^<]*)<\/strong>/u)?.[1],"3");
+      assert.equal(html.split("ui-value-line").length - 1, 1);
       assert.doesNotMatch(html, /Data OS|metricsPending\./);
     });
   }

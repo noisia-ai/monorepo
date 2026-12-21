@@ -7,7 +7,7 @@ import { createOnDemandReadsV1 } from "./on-demand-reads";
 import { listeningEstimateKeyV1 } from "../../components/brands/ListeningQuestions";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { listeningCycleButtonKeyV1, listeningRunButtonKeyV1, listeningRunStatusKeyV1, signalListeningStopReasonV1, signalStudyStopReasonV1 } from "./signal-listening-stop-reason";
+import { providerBlock, listeningCycleButtonKeyV1, listeningRunButtonKeyV1, listeningRunStatusKeyV1, signalListeningStopReasonV1, signalStudyStopReasonV1 } from "./signal-listening-stop-reason";
 import { studyStatusKeyV1 } from "../../components/brands/Studies";
 import es from "../../../messages/es-MX.json";
 import en from "../../../messages/en-US.json";
@@ -96,9 +96,12 @@ test("both languages have words for every cause, for the listening and for the m
       assert.match(messages.Listening.cycle.stopped[reason], /\{rounds\}/u);
     }
   }
-  assert.match(es.Listening.run.stopped.provider_balance, /Proveedor no disponible/u);
+  assert.match(es.Listening.run.stopped.provider_balance, /saldo.*administrador.*recargar/u);
+  assert.equal(providerBlock("jev_http_402"),"provider_balance");
+  assert.equal(providerBlock("listening_review_http_401"),"provider_access");
+  assert.equal(providerBlock("jev_http_429"),null);
   assert.match(es.Listening.cycle.stopped.system, /error del sistema/u);
-  assert.match(es.Listening.cycle.stopped.provider_access, /el proveedor rechazó el acceso/u);
+  assert.match(es.Listening.cycle.stopped.provider_access, /el proveedor rechazó el acceso/iu);
   assert.match(es.Listening.cycle.stopped.provider_error, /el proveedor no atendió el pedido.*reintenta en unos minutos/u);
   assert.match(es.Listening.cycle.stopped.database, /sin conexión a la base/u);
   assert.match(es.Listening.run.cap_reached, /Puedes continuar/u);
@@ -114,7 +117,7 @@ test("what is pending is worked out when the person asks, never by opening the s
   assert.match(hook, /const read=useCallback\(\(\)=>\{if\(key===null\)return;void reads\.request\(endpoint,key\);settled\(\);\}/u);
   assert.match(screen, /onClick=\{\(\) => void estimates\.read\(\)\}>\s*\{t\(estimates\.error \? "retry" : "estimate"\)\}/u);
   // The paid button still appears only with the estimate, so the server calculates before queuing.
-  assert.match(screen, /state\.can_run && state\.population && estimate \? \(\s*<UiChipRow>\s*<UiButton\s+variant="primary"/u);
+  assert.match(screen, /state\.can_run && !providerBlock\(state\.run\?\.error_code\) && state\.population && estimate \? \(\s*<UiChipRow>\s*<UiButton\s+variant="primary"/u);
   // Starting the map review reads no estimate.
   assert.equal(/estimate/u.test(cycle), false);
   assert.equal(listeningRunStatusKeyV1({ status: "cap_reached", error_code: null, estimated: false }), "run.cap_reached_unestimated");

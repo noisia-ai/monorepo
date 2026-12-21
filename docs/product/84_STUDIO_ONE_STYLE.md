@@ -320,6 +320,8 @@ Usar `UiDisclosure` para trazabilidad opcional, dentro de la hoja de detalle. La
 
 `UiLabeledInput` crea un identificador por montaje y enlaza la etiqueta con el control. Con `rows` presenta el área multilínea. `UiSelectField` usa el mismo selector de Base UI que la galería para distinguir entre el valor persistido y el nombre traducido. Para una agrupación con título y bloqueo conjunto usar `UiFieldset`. Los controles en portal reciben también `disabled` de forma explícita.
 
+`UiAttach` es el archivo opcional de una conversación: un botón discreto junto a la acción abre el selector del dispositivo; ya elegido, el nombre del archivo ocupa el lugar del botón con una × para quitarlo y la nota sobre el archivo queda debajo. La acción va dentro de la pieza para compartir renglón. No usar un desplegable para esconder un archivo opcional. Un formulario cuyo dato principal es un archivo usa el campo de archivo con etiqueta.
+
 ### Índices con destino
 
 Cuando cada fila abre su propia página, usar `UiList` con `href`. La fila completa es el enlace, sin precarga. La identidad va en `title`, la fecha y revisión en `description` y el estado en `trailing`. Reservar `onToggle` para abrir selección y panel dentro de la misma vista. En `Radios` se puede proporcionar `values` para persistir claves independientes del idioma.
