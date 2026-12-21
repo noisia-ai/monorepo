@@ -58,7 +58,8 @@ export function sequence(d?: Draft): Stage[] {
     {
       name: "historias",
       eta: 480,
-      prompt: "Guarda las historias aprobadas y mira todas las escenas. Corrige bloqueos.",
+      prompt:
+        "Guarda las historias aprobadas y mira todas las escenas. Corrige bloqueos. Cada cifra de una escena debe verse en su lámina: en un dato, una gráfica o escrita en el texto con su marcador {{ref:…}}. Si la escena de base no encuentra el total en ninguna lámina, escríbelo con su marcador en el texto de la lámina de lectura. Puedes ajustar la lista y las láminas sin pedir permiso.",
     },
     {
       name: "listo",
