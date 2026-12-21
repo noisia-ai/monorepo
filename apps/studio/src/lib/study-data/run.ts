@@ -12,13 +12,14 @@ import { session,type Session,type StudyDataContext } from "./scope";
 import { studyOutput } from "./study-output";
 import { topics } from "./topics";
 
+export const rowLimitMessage="Acota el periodo o selecciona un motivo para ver hasta doscientas filas.";
 const messages:Record<string,string>={
   acceso_denegado:"No tienes acceso a este estudio o a esta marca.",
   entrada_invalida:"Revisa los campos, los límites y las claves locales de la consulta.",
   filtro_no_disponible:"Ese filtro no está disponible en este corte. Usa el periodo original y revisa las claves y los cortes disponibles.",
   referencia_cambiada:"La referencia cambió. Actualiza las cifras antes de publicar.",
   instantanea_demasiado_grande:"La lectura excede el tamaño permitido. Acota el periodo o pide menos columnas.",
-  demasiadas_filas:"Acota el periodo o selecciona un motivo para ver hasta doscientas filas.",
+  demasiadas_filas:rowLimitMessage,
   no_disponible:"Esta herramienta aún no está disponible.",
 };
 export function publicError(e:unknown) {

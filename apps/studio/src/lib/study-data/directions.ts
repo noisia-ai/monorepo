@@ -44,31 +44,52 @@ export async function directions(c:Session,f:Input<"topicos.direccion">) {
 }
 
 type Cross=Input<"estudio.cruce">;
+type Cells=Awaited<ReturnType<typeof readCross>>;
+type Study=Awaited<ReturnType<typeof fixed>>;
+function checkDirections(rows:Cells,expected:{up:number;down:number;tension:number}) {
+  for (const key of ["up","down","tension"] as const) {
+    if (rows.reduce((sum,row)=>sum+row[key],0)!==expected[key]) unsupported();
+  }
+}
+
+function reconcile(cells:Cells,dimensions:Cross["dimensiones"],study:Study) {
+  const [x]=dimensions;
+  if (dimensions.includes("motivo")) {
+    const [key,other]=x==="motivo"?["x","y"] as const:["y","x"] as const;
+    for (const {m} of study.motives) {
+      const rows=cells.filter(row=>row[key]===m.key);
+      if (dimensions.includes("topico")) {
+        // A root may belong to several topics. The worker freezes only the
+        // six leading counts per motive, each independently comparable.
+        for (const topic of m.listening_topics) {
+          const row=rows.find(r=>r[other]===topic.key);
+          if ((row?.mentions ?? 0)!==topic.mentions) unsupported();
+        }
+        if (rows.some(row=>row.mentions>m.mentions)) unsupported();
+      } else if (dimensions.includes("marca")) {
+        for (const brand of study.subjects ?? []) {
+          checkDirections(rows.filter(r=>r[other]===brand.key),m.bySubject?.[brand.key] ?? unsupported());
+        }
+      } else checkDirections(rows,{up:m.trigger,down:m.barrier,tension:m.tension});
+    }
+  } else if (dimensions.includes("topico") && !dimensions.includes("marca")) {
+    // Month, network, country and direction partition each subject topic.
+    // Named brands include competitors outside that frozen population.
+    const key=x==="topico"?"x":"y";
+    for (const topic of study.topicDirection ?? [])
+      checkDirections(cells.filter(row=>row[key]===topic.key),topic);
+  }
+}
+
 export async function cross(c:Session,f:Cross) {
-  const {b,motives,subjects}=await fixed(c,f);
+  const study=await fixed(c,f);
+  const {b,motives,subjects}=study;
   const [x,y]=f.dimensiones;
   const measure=f.medida;
   if (f.dimensiones.includes("marca") && !subjects) unsupported();
-  const topics=f.dimensiones.includes("topico") ? await topicLabels(c) : undefined;
   const cells=await readCross(c.db,c.s,f.dimensiones);
-  // A second dimension partitions a motive, except for overlapping topics.
-  // Never expose new or incomplete cached answers as the frozen study.
-  if (f.dimensiones.includes("motivo") && !topics) {
-    const other=x==="motivo"?"y":"x";
-    for (const {m} of motives) {
-      const rows=cells.filter(row=>(x==="motivo"?row.x:row.y)===m.key);
-      const check=(parts:typeof rows,up:number,down:number,tension:number)=>{
-        const total=(k:"up"|"down"|"tension")=>parts.reduce((sum,r)=>sum+r[k],0);
-        if (total("up")!==up || total("down")!==down || total("tension")!==tension) unsupported();
-      };
-      if (f.dimensiones.includes("marca")) {
-        for (const {key} of subjects ?? []) {
-          const cell=m.bySubject?.[key] ?? unsupported();
-          check(rows.filter(row=>row[other]===key),cell.up,cell.down,cell.tension);
-        }
-      } else check(rows,m.trigger,m.barrier,m.tension);
-    }
-  }
+  reconcile(cells,f.dimensiones,study);
+  const topics=f.dimensiones.includes("topico") ? await topicLabels(c) : undefined;
   function axis(name:Cross["dimensiones"][number]) {
     const slug=slugger();
     return (value:string)=>{
@@ -85,9 +106,10 @@ export async function cross(c:Session,f:Cross) {
   const left=axis(x),right=axis(y);
   return dataset(c,f.dimensiones.includes("motivo")?b:{...b,label:"conversacion_recolectada"},
     [dim(x,x==="mes"),dim(y,y==="mes"),num(measure,measure==="saldo"?"count":"mentions")],cells.map(cell=>{
-      // The long table has only one measure. Suppress sensitive balances
-      // before discarding the supporting counts used by the normal resolver.
-      const balance=[cell.mentions,cell.up,cell.down,cell.tension].some(small)?null:cell.up-cell.down;
-      return {[x]:left(cell.x),[y]:right(cell.y),[measure]:measure==="saldo"?balance:cell[measure]};
+      // Mask the entire cell across all five queries. Otherwise another
+      // measure or a difference of totals could reconstruct a small count.
+      const hidden=[cell.mentions,cell.up,cell.down,cell.tension].some(small);
+      const value=measure==="saldo"?cell.up-cell.down:cell[measure];
+      return {[x]:left(cell.x),[y]:right(cell.y),[measure]:hidden?null:value};
     }));
 }

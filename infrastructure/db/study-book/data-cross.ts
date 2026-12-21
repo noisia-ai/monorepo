@@ -14,7 +14,7 @@ export function readCross(database:Database,s:StudyScope,dimensions:[Dimension,D
     const cut=await answerCut(db,s,bind,dimensions.includes("motivo"),dimensions.includes("marca"));
     const fields:Record<Dimension,string>={
       motivo:"motive.motive_key",marca:cut.brand ?? "NULL",topico:"topic.concept_key",
-      red:"coalesce(nullif(trim(r.platform),''),'unknown')",pais:"coalesce(r.attribute_country,'ND')",
+      red:"coalesce(nullif(trim(r.platform),''),'unknown')",pais:"coalesce(attr.country,'ND')",
       mes:"coalesce(to_char(r.published_at AT TIME ZONE 'UTC','YYYY-MM'),'unknown')",
       direccion:cut.direction,
     };
@@ -22,10 +22,14 @@ export function readCross(database:Database,s:StudyScope,dimensions:[Dimension,D
     if (x===y || !Object.hasOwn(fields,x) || !Object.hasOwn(fields,y)) unsupported();
     const topics=dimensions.includes("topico") ? `JOIN signal_mass_labeling_memberships_v1 topic
       ON topic.workspace_id=item.workspace_id AND topic.map_id=item.map_id AND topic.root_id=item.root_id AND topic.belongs` : "";
+    // Use the same map-bound attribute as readMentionCut. It materializes
+    // signalMentionCountrySqlV1 (brand, provider, page) for this exact map.
+    const countries=dimensions.includes("pais") ? `JOIN signal_mass_labeling_root_attributes attr
+      ON attr.workspace_id=item.workspace_id AND attr.map_id=item.map_id AND attr.root_id=item.root_id` : "";
     const result=await db.query<Cell>(`WITH pairs AS (
       SELECT DISTINCT item.root_id,${fields[x]} AS x,${fields[y]} AS y,${cut.direction} AS movement
       FROM signal_mass_labeling_items item JOIN signal_studio_roots r USING(workspace_id,root_id)
-      ${cut.joins} ${topics}
+      ${cut.joins} ${topics} ${countries}
       WHERE item.workspace_id=$1 AND item.map_id=$2 AND r.metrics AND r.llm AND ${cut.where}
     ) SELECT x,y,count(*)::int mentions,count(*) FILTER(WHERE movement='up')::int up,
       count(*) FILTER(WHERE movement='down')::int down,count(*) FILTER(WHERE movement='tension')::int tension

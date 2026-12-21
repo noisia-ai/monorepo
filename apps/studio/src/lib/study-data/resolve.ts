@@ -40,6 +40,10 @@ const labels:Record<string,[string,string]>={
 };
 function hidden(row:Row,columns:Column[]) {
   if (typeof row.mentions==="number") return small(row.mentions);
+  // A cross suppresses the single measure before storing the packet.
+  const measures=columns.filter(col=>col.role==="measure");
+  if (measures.length===1 && (measures[0]!.unit==="mentions" || measures[0]!.name==="saldo") &&
+      row[measures[0]!.name]===null) return true;
   return columns.some(col=>col.unit==="mentions" && small(row[col.name]));
 }
 function suppress(row:Row,columns:Column[]) {

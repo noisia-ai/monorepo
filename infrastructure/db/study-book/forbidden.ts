@@ -16,7 +16,8 @@ export const forbiddenKeys = [
   "competitor_mentions", "mentions_competitor_as_category", "competitor", "motive_key",
 ] as const;
 
-function invalid(): never { throw new Error("Invalid study output"); }
+class InvalidStudyOutput extends Error {}
+function invalid(): never { throw new InvalidStudyOutput("Invalid study output"); }
 function record(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value)) invalid();
   return value as Record<string, unknown>;
@@ -57,26 +58,42 @@ function roster(value:unknown,brief:unknown) {
   });
 }
 
+// Brands are an optional feature. Validate the whole matrix before exposing
+// any column, so a missing cell cannot shift a competitor onto another brand.
+function brandMatrix(study:Record<string,unknown>,brief:unknown,motives:Record<string,unknown>[]) {
+  try {
+    const subjects=roster(study.subjects,brief);
+    const rows=motives.map(m=>{
+      const cells=record(m.by_subject);
+      return Object.fromEntries(subjects.map(({key})=>[key,directionCell(cells[key])]));
+    });
+    return {subjects,rows};
+  } catch (error) {
+    if (error instanceof InvalidStudyOutput) return undefined;
+    throw error;
+  }
+}
+
 // Rebuild every level, including wording and breakdowns. New worker fields stay private.
 export function projectStudyOutput(output: unknown, brief?: unknown) {
   const study = record(output);
   if (study.contract_version !== "signal-study-output-v1") invalid();
   const features=Array.isArray(study.features)?study.features:[];
-  const subjects=features.includes("subjects")?roster(study.subjects,brief):undefined;
+  const motives=list(study.motives).map(record);
+  const matrix=features.includes("subjects")?brandMatrix(study,brief,motives):undefined;
   const topicDirection=features.includes("topic_direction")?list(study.topic_direction).map(item=>({
     key:text(record(item).topic_key),...directionCell(item),
   })):undefined;
   if (topicDirection && new Set(topicDirection.map(t=>t.key)).size!==topicDirection.length) invalid();
   return {
-    ...(subjects?{subjects}:{}),...(topicDirection?{topicDirection}:{}),
+    ...(matrix?{subjects:matrix.subjects}:{}),...(topicDirection?{topicDirection}:{}),
     corpus_mentions: count(record(study.cut).corpus_mentions),
-    motives: list(study.motives).map(value => {
-      const m = record(value), w = record(m.wording), layer = record(m.layer_record);
+    motives: motives.map((m,i) => {
+      const w = record(m.wording), layer = record(m.layer_record);
       const ratio = m.share_of_directed;
       if (typeof ratio !== "number" || !(ratio >= 0 && ratio <= 1)) invalid();
       return {
-        ...(subjects?{bySubject:Object.fromEntries(subjects.map(({key})=>
-          [key,directionCell(record(m.by_subject)[key])]))}:{}),
+        ...(matrix?{bySubject:matrix.rows[i]!}:{}),
         key: text(m.motive_key),
         wording: { original_language: text(w.original_language), original: words(w.original), en: words(w.en), es: words(w.es) },
         layer: text(m.layer), permission: text(m.permission), mentions: count(m.mentions), share_of_directed: ratio,
