@@ -33,13 +33,22 @@ export function report(pool: Pool, s: Scope) {
       seconds: number;
       elapsed: number;
       estimated: number;
+      context: Record<string, number> | null;
     }>(
       `
-      SELECT name,attempt,status,eta_seconds AS estimated,
+      WITH units AS (
+        SELECT *,first_value(actor_id) OVER (PARTITION BY thread ORDER BY started_at DESC,key DESC) AS holder
+        FROM study_agent_units WHERE study_id=$1 AND workspace_id=$2
+      )
+      SELECT u.name,u.attempt,u.status,u.eta_seconds AS estimated,
+        j.journal->'attempts'->encode(sha256(convert_to(to_json(u.key)::text,'UTF8')),'hex')->'contextProfile' AS context,
         extract(epoch FROM coalesce(finished_at,now())-started_at)::float8 AS seconds,
         extract(epoch FROM coalesce(finished_at,now())-min(started_at) OVER())::float8 AS elapsed
-      FROM study_agent_units WHERE study_id=$1 AND workspace_id=$2 ORDER BY started_at`,
-      [s.study, s.workspace],
+      FROM units u LEFT JOIN study_agent_sessions j
+        ON j.workspace_id=u.workspace_id AND j.brand_id=$3 AND j.organization_id=$4 AND j.feature='studies'
+        AND j.thread=u.thread AND j.actor_id=u.holder
+      ORDER BY started_at,u.key`,
+      [s.study, s.workspace, s.brand, s.organization],
     );
     const totals = (
       await db.query(
