@@ -98,6 +98,27 @@ test("migrated study references and readers on a classified synthetic brand",{
     assert.equal((await readCorpus(pool,s,{...filters,voz:"media"},"nada"))[0]!.mentions,0);
     const page=await readMentions(pool,s,{...filters,limite:50,orden:"fecha"});
     assert.ok(page.items.length>0);
+    // An engagement search must not also rank the text by relevance for
+    // each of the two scope checks. Count actual statements on PostgreSQL.
+    let searches=0;
+    const counted={async connect(){
+      const db=await pool.connect();
+      return new Proxy(db,{get(target,key){
+        if (key!=="query") return Reflect.get(target,key);
+        return (sql:string,params?:unknown[])=>{
+          if (params?.includes("synthetic")) searches++;
+          return target.query(sql,params);
+        };
+      }});
+    }};
+    const query={periodo:{from:"2026-01-01",to:"2026-12-31"},texto:"synthetic",orden:"engagement" as const,limite:10};
+    const matches=await readMentions(counted,s,query);
+    assert.equal(matches.items.length,10);
+    assert.ok(matches.items.every((m,i)=>m.text.includes(query.texto) &&
+      (!i || (matches.items[i-1]!.interactions ?? -1)>=(m.interactions ?? -1))));
+    assert.equal(searches,1,"apply text once before the engagement sort");
+    await assert.rejects(readMentions(pool,s,{...query,cursor:matches.cursor,texto:"rostizado"}),/filtro_no_disponible/);
+    assert.deepEqual((await readMentions(pool,s,{...query,texto:"rostizado"})).items,[]);
     const dates=await client.query(`SELECT id,(published_at AT TIME ZONE 'America/Mexico_City')::date::text AS local_day,
       (published_at AT TIME ZONE 'UTC')::date::text AS utc_day FROM mentions
       WHERE workspace_id=$1 AND id=ANY($2::uuid[])`,[s.workspace,page.items.map(hit=>hit.root)]);
