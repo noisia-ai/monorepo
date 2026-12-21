@@ -48,7 +48,7 @@ const text={name:"Tiempo",definition:"Tiempo de espera",notes:"privado"};
 function fixture() {
   const writes:unknown[][]=[];
   const queries:string[]=[];
-  const source={pairs:[] as unknown[],countries:["MX"],market:undefined as string[]|undefined,country:"MX" as string|null,hasQuotes:true,months:[{key:"2026-01",mentions:48}],mentions:48,trigger:28,industry:"Servicios",root:"original"};
+  const source={excerpt:"",pairs:[] as unknown[],countries:["MX"],market:undefined as string[]|undefined,country:"MX" as string|null,hasQuotes:true,months:[{key:"2026-01",mentions:48}],mentions:48,trigger:28,industry:"Servicios",root:"original"};
   const client={release(){},async query(sql:string,p:unknown[]=[]) {
     queries.push(sql);
     const rows=(...values:unknown[])=>({rowCount:values.length,rows:values});
@@ -58,6 +58,8 @@ function fixture() {
     if (sql.includes("st.cut->>")) return p[3]==="study"?rows({name:"Marca sintética",today:"2026-03-31",countries:source.countries,market:source.market,map:"map",
       start:"2026-01-01",end:"2026-03-31",timezone:"UTC"}):rows();
     if (sql.includes("s.projection,s.interests")) return rows({interests:[]});
+    if (sql.includes("q.snapshot->>'text' AS text") && source.excerpt)
+      return rows({text:source.excerpt,writer:null,network:"Web",date:"2026-01-10"});
     if (sql.includes("bool_and")) return rows({ok:true});
     if (sql.includes("output FROM signal_studies")) return rows({output:{
       contract_version:"signal-study-output-v1",cut:{corpus_mentions:150,answered:120},spent_micro_usd:55,
@@ -401,4 +403,35 @@ test("filter errors name the field and remedy on the agent wire without echoing 
     });
   }
   assert.doesNotMatch(JSON.stringify(toolFailure({code:"filtro_no_disponible",message:"SQL privado"})),/privado/);
+});
+
+test("the brand hint appears once on the readers that support the brand filter",()=>{
+  const names=studyDataTools(actor,scope).filter(tool=>tool.description.includes("marca «cliente»"));
+  assert.deepEqual(names.map(t=>t.name).sort(),["marca__ficha","menciones__buscar","menciones__muestra"]);
+  for(const tool of names) assert.equal(tool.description.match(/marca «cliente»/gu)?.length,1);
+});
+test("URL-only or handle-only quotes tell the agent to choose a different quote",async()=>{
+  const {toolFailure}=await import("../study-agent/compose");
+  const {ctx,source,writes}=fixture();
+  for(const excerpt of ["https://example.invalid/private","@private_user"]) {
+    source.excerpt=excerpt;
+    await assert.rejects(run("citas.captura",cases["citas.captura"],ctx),error=>{
+      assert.deepEqual(toolFailure(error),{error:true,data:{estado:"validacion",codigo:"cita_no_capturable",accion:"Elige otra cita."}});
+      return true;
+    });
+  }
+  assert.equal(writes.length,0);
+});
+test("oversized snapshots give the agent a safe action",async()=>{
+  const {toolFailure}=await import("../study-agent/compose");
+  const {ctx,source,writes}=fixture();
+  source.industry="a".repeat(224000);
+  await assert.rejects(run("marca.ficha",{marca:"cliente"},ctx),error=>{
+    const {codigo,accion}=toolFailure(error).data as {codigo:string;accion:string};
+    assert.equal(codigo,"instantanea_demasiado_grande");
+    assert.match(accion,/periodo|menos/i);
+    assert.doesNotMatch(JSON.stringify(toolFailure({code:codigo,message:"private"})),/private/);
+    return true;
+  });
+  assert.equal(writes.length,0);
 });
