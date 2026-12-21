@@ -27,8 +27,10 @@ async function main() {
   if (!values.real && (values.study || values["cap-usd"])) throw Error();
   const root = fileURLToPath(new URL("../../../", import.meta.url));
   process.chdir(resolve(root, "apps/studio"));
-  const loader = createRequire(import.meta.url)("tsx/cjs/api");
-  const runner = loader.require("./src/lib/study-agent/eval.ts", resolve(process.cwd(), "package.json"));
+  // real() and the style store also use dynamic imports. The scoped CJS
+  // loader alone resolves the simulation but misses those modules on Node 20.
+  await import("tsx");
+  const runner = createRequire(resolve(process.cwd(), "package.json"))("./src/lib/study-agent/eval.ts");
   const result = values.real ? await runner.real(root, values.study, cap) : await runner.simulated();
   console.log(JSON.stringify(result));
 }

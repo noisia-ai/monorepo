@@ -161,7 +161,7 @@ export function ledger(database: Database, s: Scope) {
         if (last?.status === "approval") {
           if (opts.request !== "approve" || !head) return;
           // Recheck the action stamp inside the transaction, even for a new assistant revision.
-          if (opts.expectedHead && opts.expectedHead !== head.id) throw Error("revision_cambio");
+          if (!opts.expectedHead || opts.expectedHead !== head.id) throw Error("revision_cambio");
           await db.query("UPDATE study_agent_units SET status='done',revision=$2 WHERE key=$1", [
             last.key,
             head.revision,

@@ -11,7 +11,7 @@ import { UiEmpty } from "./UiEmpty";
 
 type Props = {
   page: ResolvedPage; mode: "present" | "read" | "print";
-  onDrill?: (token: string) => void; initialSlide?: string | number;
+  onDrill?: (token: string) => void; initialSlide?: string | number; preserveFragment?:boolean;
 };
 const readingPageSize = 12;
 
@@ -31,7 +31,7 @@ function ReadingSlide({page,index,onDrill}: Pick<Props,"page"|"onDrill"> & {inde
   </StudyBoundary></div>;
 }
 
-export function UiStudyPage({page,mode,onDrill,initialSlide}: Props) {
+export function UiStudyPage({page,mode,onDrill,initialSlide,preserveFragment}: Props) {
   const t = useTranslations("StudyPage");
   const { slides, theme } = page;
   const host = useRef<HTMLDivElement>(null), canvas = useRef<HTMLDivElement>(null);
@@ -44,20 +44,20 @@ export function UiStudyPage({page,mode,onDrill,initialSlide}: Props) {
   const [ready,setReady] = useState(false);
   useEffect(() => {
     if (mode === "print") return;
-    const target = initialSlide ?? window.location.hash.slice(1);
+    const target = initialSlide ?? (preserveFragment ? 0 : window.location.hash.slice(1));
     const i = typeof target === "string" ? slides.findIndex(s => s.id === target) : target;
     setCurrent(i >= 0 && i < slides.length ? i : 0);
     setReady(true);
-  }, [initialSlide, slides, mode]);
+  }, [initialSlide, slides, mode, preserveFragment]);
   useEffect(() => {
     if (mode === "print" || !ready || !slide) return;
     if (mode === "read") {
-      if (index > 0 || window.location.hash === "#" + slide.id)
+      if (index > 0 || initialSlide === slide.id || window.location.hash === "#" + slide.id)
         host.current?.querySelectorAll("section[data-slide]")[index % readingPageSize]?.scrollIntoView();
       return;
     }
-    history.replaceState(history.state, "", "#" + slide.id);
-  },[mode,ready,slide,index]);
+    if(!preserveFragment)history.replaceState(history.state, "", "#" + slide.id);
+  },[mode,ready,slide,index,preserveFragment,initialSlide]);
   useEffect(() => {
     const el = canvas.current;
     if (!el || mode !== "present") return;
@@ -71,7 +71,7 @@ export function UiStudyPage({page,mode,onDrill,initialSlide}: Props) {
   },[mode]);
   function go(i:number) {
     const target = Math.max(0,Math.min(slides.length-1,i));
-    if (mode === "read") history.replaceState(history.state, "", "#" + slides[target]!.id);
+    if (mode === "read" && !preserveFragment) history.replaceState(history.state, "", "#" + slides[target]!.id);
     if (mode === "present" && (target === 0 || target === slides.length-1))
       host.current?.focus({preventScroll:true});
     setCurrent(target);

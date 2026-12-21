@@ -467,6 +467,7 @@ for (const code of [
   "unknown_tool",
   "turn_superseded",
   "profile_changed",
+  "previous_turn_pending",
   "budget_invalid",
 ]) {
   test("P3.2.3: pause with a reason and no new grant · " + code, async () => {
@@ -477,10 +478,14 @@ for (const code of [
     });
     const result = await stages.runStage(unit("apertura"), [], io);
     assert.equal(result?.status, "paused");
-    assert.equal(attempts, code === "budget_invalid" ? 1 : 3);
-    assert.deepEqual(io.waits, code === "budget_invalid" ? [] : [250, 1000]);
+    const immediate:Record<string,string>={
+      budget_invalid:"presupuesto_invalido", delivery_unknown:"entrega_incierta",
+      unknown_tool:"herramienta_incompatible",profile_changed:"perfil_incompatible", previous_turn_pending:"turno_pendiente",
+    };
+    assert.equal(attempts, immediate[code] ? 1 : 3);
+    assert.deepEqual(io.waits, immediate[code] ? [] : [250, 1000]);
     assert.ok(
-      result?.pending.includes(code === "budget_invalid" ? "presupuesto_invalido" : "proveedor_no_disponible"),
+      result?.pending.includes(immediate[code] ?? "proveedor_no_disponible"),
     );
     assert.equal(result?.pause, undefined);
   });
@@ -633,4 +638,38 @@ test("P3.2.3: a missing study ceiling cannot schedule paid work even before the 
   } finally {
     if (before !== undefined) process.env.NOISIA_STUDY_AGENT_CAP_MICRO_USD = before;
   }
+});
+
+test("P5: a disconnect requires proof of completion before another instruction or budget increase",async()=>{
+  const events:RemoteEvent[]=[first];
+  const t=transport(events);
+  await assert.rejects(managedTurn(t.args),/agent_disconnected/);
+  assert.equal(stages.readUsage(t.journal(),"one").actual,null);
+  const next={...t.args,key:"new",text:"chapter"};
+  await assert.rejects(managedTurn(next),/previous_turn_pending/);
+  assert.equal(t.sends(),1);
+  assert.deepEqual(t.raises,[]);
+  let finished=false;
+  t.args.api.ended=async(id,start)=>{
+    assert.equal(id,"single");
+    assert.equal(start,"start");
+    return finished;
+  };
+  await assert.rejects(managedTurn(next),/previous_turn_pending/);
+  assert.equal(t.sends(),1);
+  finished=true;
+  t.args.api.cost=async()=>String(3*t.sends()+1);
+  events.push(idle);
+  await managedTurn(next);
+  assert.equal(stages.recoveredUsage(t.journal())("one"),40000);
+  assert.equal(stages.readUsage(t.journal(),"new").actual,30000);
+  assert.equal(t.sends(),2);
+});
+test("P5: losing the send acknowledgement cannot bypass the previous turn check",async()=>{
+  const t=transport([first,idle]);
+  const send=t.args.api.send;
+  t.args.api.send=async(...args)=>{await send(...args);throw Error("lost");};
+  await assert.rejects(managedTurn(t.args),/delivery_unknown/);
+  await assert.rejects(managedTurn({...t.args,key:"next"}),/previous_turn_pending/);
+  assert.equal(t.sends(),1);
 });

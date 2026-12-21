@@ -125,14 +125,16 @@ test(
       await ledger(pool, { ...s, actor: v.actor_id }).finish(v, "paused", 4000, "review:30000");
       const review = reviews(pool, s);
       const claim = { signature: "synthetic", revision: 2, batch: 0, reserved: 30000, cap: 30000 };
-      await regression("P3.2.6 expired holds", async () => {
+      await regression("P5 count one unresolved hold per signature and batch even after expiry", async () => {
         await client.query(
           `INSERT INTO study_agent_reviews
           (workspace_id,study_id,revision,actor_id,batch,signature,reserved,created_at)
           SELECT $1,$2,2,$3,10,'offline:'||i,30000,now()-interval '2 hours' FROM generate_series(1,6) AS i`,
           [s.workspace, s.study, s.actor],
         );
-        const retry = await review.reserve({ ...claim, batch: 10, signature: "offline" });
+        await assert.rejects(review.reserve({ ...claim, batch: 10, signature: "offline" }),/review_unknown/);
+        await assert.rejects(review.reserve({ ...claim, batch: 11 }),/review_cap/);
+        const retry = await review.reserve({ ...claim, batch: 12, cap:60000 });
         assert.ok("ticket" in retry);
         await review.settle(retry.ticket, 0, []);
       });
@@ -209,15 +211,13 @@ test(
       const granted = await review.reserve({ ...claim, batch: 3 });
       assert.ok("ticket" in granted);
       await review.settle(granted.ticket, 100, []);
-      await regression("1 expired review lease", async () => {
+      await regression("P5 never redeliver a reviewer request with unknown charge", async () => {
         await client.query(
           "UPDATE study_agent_reviews SET created_at=now()-interval '12 minutes' WHERE study_id=$1 AND batch=2",
           [s.study],
         );
-        const retry = await review.reserve({ ...claim, batch: 2 });
-        assert.ok("ticket" in retry);
         await assert.rejects(review.reserve({ ...claim, batch: 2 }), /review_unknown/);
-        await review.settle(retry.ticket, 90, []);
+        await assert.rejects(review.reserve({ ...claim, batch: 4, reserved:60000 }), /review_cap/);
       });
       Object.assign(process.env, {
         NOISIA_AGENT_ENABLED: "true",
@@ -225,7 +225,7 @@ test(
         NOISIA_STUDY_AGENT_ENABLED: "true",
       });
       const id = (await store.read())!.id;
-      const resolved = { page: { slides: [] } },
+      const resolved = { page: { slides: [] },stories:{stories:[{title:"Synthetic"}]} },
         snapshot = Buffer.from(JSON.stringify(resolved));
       const edition = {
         snapshot,
@@ -252,6 +252,11 @@ test(
       const reader = await studyPublication(pool, s, { op: "read" });
       assert.ok(reader?.kind === "reader" && !reader.clip);
       assert.deepEqual(reader.spec?.page, resolved.page);
+      assert.equal(reader.spec?.has_stories,true);
+      assert.ok(!reader.spec?.stories);
+      const included = await studyPublication(pool,s,{op:"read",includeStories:true});
+      assert.ok(included?.kind==="reader");
+      assert.deepEqual(included.spec?.stories,resolved.stories);
       assert.deepEqual((await chartRows(pool, { ...s, revision: id })).rows, []);
       assert.equal(
         await studyPublication(pool, { ...s, team: false }, { op: "read", token: "unauthorized" }),
@@ -316,7 +321,8 @@ test(
         assert.equal(personal?.suggestions?.[0]?.name, "hallazgos.guardar");
         assert.equal(personal?.degraded, true);
         assert.deepEqual(personal?.pending, ["visual"]);
-        const approved = await separate.claim({ ...opts, request: "approve", expected: paused.key });
+        await assert.rejects(separate.claim({ ...opts, request: "approve", expected: paused.key }), /revision_cambio/);
+        const approved = await separate.claim({ ...opts, request: "approve", expected: paused.key,expectedHead:personal?.id });
         assert.equal(approved?.revision, 3);
       });
       await regression("P3.2.9 approve latest assistant revision", async () => {

@@ -202,7 +202,8 @@ export function isEvalTarget(env: Record<string, string | undefined>) {
 export async function real(root: string, study: string, cap: number) {
   const { composerEnabled } = await import("./catalog");
   const actor = process.env.NOISIA_STUDY_EVAL_ACTOR_ID;
-  if (!composerEnabled() || !actor || !isEvalTarget(process.env) || !Number.isSafeInteger(cap) || cap < 100000)
+  const workspace = process.env.NOISIA_STUDY_EVAL_WORKSPACE_ID;
+  if (!composerEnabled() || !actor || !workspace || !isEvalTarget(process.env) || !Number.isSafeInteger(cap) || cap < 100000)
     throw Error("study_disabled");
   // One ceiling for all three spend paths. Never increase a service ceiling.
   const allocate = (key: string, percent: number) => {
@@ -223,7 +224,7 @@ export async function real(root: string, study: string, cap: number) {
   const { mkdir, writeFile, mkdtemp } = await import("node:fs/promises");
   const { join } = await import("node:path");
   try {
-    const { scope: s, role } = await auditScope(pool, study, actor);
+    const { scope: s, role } = await auditScope(pool, study, actor,workspace);
     const ctx = context(
       pool,
       s,
@@ -252,6 +253,7 @@ export async function real(root: string, study: string, cap: number) {
     const resolved = freeze(document, await sources(ctx, document, "client"));
     const measured = await readStudy(pool, s);
     await dump("page", resolved.page);
+    await dump("stories", resolved.stories);
     await dump(
       "compare",
       measured.motives.map((m) => ({

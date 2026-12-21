@@ -95,9 +95,8 @@ test("study controls resolve in the shipped catalogs for each audience in both l
   const { createTranslator } = await import("next-intl");
   const { layoutMessages } = await import("../../i18n/layout-messages");
   for (const locale of ["es-MX", "en-US"] as const) {
-    const dictionary = async () => JSON.parse(
-      readFileSync(new URL("../../../messages/" + locale + ".json", import.meta.url), "utf8"),
-    );
+    const dictionary = async () =>
+      JSON.parse(readFileSync(new URL("../../../messages/" + locale + ".json", import.meta.url), "utf8"));
     for (const actor of [
       { userType: "client", primaryRole: "client_viewer" },
       { userType: "noisia_internal", primaryRole: "analyst" },
@@ -116,8 +115,55 @@ test("study controls resolve in the shipped catalogs for each audience in both l
       else assert.ok(controls.includes("compose") && controls.includes("publish"));
       for (const key of controls) {
         const path = "StudyAgent." + key;
-        assert.notEqual(t(path, { minutes: 3, slides: "1" }), path);
+        assert.notEqual(t(path, { minutes: 3, slides: "1", n: 2 }), path);
       }
     }
   }
+});
+
+test("P5: the pilot CLI loads the real modules and checks the workspace before starting", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { resolve } = await import("node:path");
+  const preload = `import {Socket} from "node:net";
+    Socket.prototype.connect=()=>{ throw Error("offline") };
+    globalThis.noisiaStudioPgPool={
+      query(_sql,values){
+        if(values[1]==="actor" && values[2]==="sandbox") console.log("checked");
+        return {rows:[]};
+      },
+      end(){}
+    };`;
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      "data:text/javascript," + encodeURIComponent(preload),
+      resolve("../../scripts/eval/study-agent/run.mjs"),
+      "--real",
+      "--study",
+      "00000000-0000-4000-8000-000000000001",
+      "--cap-usd",
+      "1",
+    ],
+    {
+      encoding: "utf8",
+      timeout: 30000,
+      env: {
+        PATH: process.env.PATH,
+        NODE_ENV: "test",
+        RAILWAY_ENVIRONMENT: "uat",
+        DATABASE_URL: "postgres://offline.invalid/test",
+        NOISIA_STUDY_EVAL_UAT_HOST: "offline.invalid",
+        NOISIA_STUDY_EVAL_ACTOR_ID: "actor",
+        NOISIA_STUDY_EVAL_WORKSPACE_ID: "sandbox",
+        NOISIA_STUDY_AGENT_ENABLED: "true",
+        NOISIA_AGENT_ENABLED: "true",
+        NOISIA_AGENT_STUDIES_ENABLED: "true",
+        NOISIA_STUDY_AGENT_CAP_MICRO_USD: "500000",
+      },
+    },
+  );
+  assert.equal(result.stdout.trim(), "checked");
+  assert.equal(result.status, 1);
+  assert.doesNotMatch(result.stderr, /offline.invalid|sandbox/);
 });

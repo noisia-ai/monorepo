@@ -28,6 +28,7 @@ export type ManagedTransport = {
   create(): Promise<string>;
   lower?(id: string, totalCents: number): Promise<void>;
   raise?(id: string, totalCents: number): Promise<void>;
+  ended?(id:string,start:string|undefined,sentHash:string|undefined):Promise<boolean>;
   send(id: string, text: string): Promise<string>;
   answer(id: string, event: string, result: Result, tool?: string): Promise<void>;
   events(id: string, signal?: AbortSignal): AsyncIterable<RemoteEvent>;
@@ -46,6 +47,7 @@ type Turn = {
   openingCents?: string | null;
   reservedCents?: number;
   hash: string;
+  sentHash?:string;
   start?: string;
   final?: Finish;
   calls: number;
@@ -262,6 +264,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
   if (args.unit && previous && !previous.start && journal.active === key && journal.remote) {
     // A crash between send and saving the remote id leaves delivery ambiguous.
     // Release and meter it, but never submit the same instruction twice.
+    journal.recoverable=key;
     settleUsage(key, await cost(journal.remote));
     delete journal.active;
     delete journal.activeSince;
@@ -333,9 +336,11 @@ export async function managedTurn(args: Args): Promise<Finish> {
     delete journal.pausedAt;
     // The next CAS atomically records the turn and releases the pause.
   } else if (args.continueStep && !journal.attempts[key]) throw Error("pause_changed");
+  const interrupted = journal.recoverable ?? journal.active;
   if (journal.active && journal.active !== key) {
     if (journal.activeSince && Date.now() - journal.activeSince < 600_000) throw Error("turn_in_progress");
     // An expired process cannot commit after this CAS. Do not resend its tools.
+    if(args.unit)journal.recoverable=journal.active;
     const cumulative = journal.remote ? await cost(journal.remote) : null;
     if (args.unit && cumulative === null) throw Error("turn_in_progress");
     settleUsage(journal.active, cumulative);
@@ -379,6 +384,19 @@ export async function managedTurn(args: Args): Promise<Finish> {
       entry.result = { data: null };
       await save();
     }
+    // Local cleanup and a cost reading are not evidence of a remote end-turn.
+    // Refuse to send or increase the budget until the exact prior turn is idle.
+    if(interrupted){
+      const prior=journal.attempts[interrupted];
+      await args.authorize();
+      if(!prior || !await api.ended?.(id,prior.start,prior.sentHash).catch(()=>false))
+        throw Error("previous_turn_pending");
+      const latest=await cost(id);
+      if(latest===null)throw Error("budget_invalid");
+      if (journal.receipts[interrupted] !== latest) settleUsage(interrupted,latest);
+      delete journal.recoverable;
+      await save();
+    }
   }
   const hash = digest(args.personMessage ?? args.text);
   let turn = journal.attempts[key];
@@ -419,7 +437,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
     turn = journal.attempts[key] = {
       hash,
       calls: 0,
-      ...(args.unit ? { bytes: Buffer.byteLength(args.text) } : {}),
+      ...(args.unit ? { bytes: Buffer.byteLength(args.text), sentHash:digest(args.text) } : {}),
       openingCents,
       reservedCents,
       continuation: !!args.continueStep,
@@ -431,8 +449,8 @@ export async function managedTurn(args: Args): Promise<Finish> {
     try {
       turn.start = await api.send(id, args.text);
     } catch {
-      // Do not retransmit an ambiguous send. Keep the key and let a
-      // different message proceed instead of locking the conversation.
+      // Preserve the barrier even if the provider did not acknowledge the send.
+      if(args.unit)journal.recoverable=key;
       delete journal.active;
       delete journal.activeSince;
       settleUsage(key, await cost(id));

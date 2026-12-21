@@ -30,7 +30,7 @@ const nextConfig = {
     ]
   },
   async headers() {
-    return ["/brands/:slug/studies/online", "/ui/study-page", "/ui"].map(source => ({
+    return ["/brands/:slug/studies/online", "/brands/:slug/studies/online/historias/:n", "/ui/study-page", "/ui"].map(source => ({
       source, headers: [{key:"Content-Security-Policy", value:"img-src 'self' data:"}],
     }));
   },

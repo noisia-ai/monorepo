@@ -110,7 +110,7 @@ P0 es el único que toca estos archivos antes de los paralelos. Después, cada p
 ## Aceptación (se usa en la corrida real y en el evaluador)
 
 **Proceso**
-- [ ] Plan (preguntas → capítulos → datos → fuentes) aprobado una vez antes de componer.
+- [ ] Plan guardado antes de componer (preguntas → capítulos → datos → fuentes).
 - [ ] Mapa de hallazgos con las tres frases; cada afirmación con su `ref`.
 - [ ] El agente leyó menciones antes de cerrar los motivos; hay motivos en las dos direcciones.
 - [ ] Cada pregunta del brief tiene su capítulo o se declara vacía en las tres frases y en el método.
@@ -152,7 +152,7 @@ P0 es el único que toca estos archivos antes de los paralelos. Después, cada p
 
 **Historias** (H.7)
 - [ ] De 6 a 8 historias de 3 a 5 escenas, en el orden de la ADR 036 §6.1.
-- [ ] La lista de historias se aprobó antes de componerlas.
+- [ ] Lista de historias guardada antes de componerlas.
 - [ ] Cada capítulo con insight, prueba, voz y frase para el creativo.
 - [ ] Una cifra por pantalla con su base; la base completa una vez, en la apertura.
 - [ ] Ninguna cifra o cita que no esté en la página.

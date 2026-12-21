@@ -6,9 +6,9 @@ import {authorized,versionForPublication} from "./study-revisions";
 export type Edition={manifest:Record<string,unknown>;snapshot:Buffer;fingerprint:string};
 export type PublicationScope={actor:string;workspace:string;brand:string;organization:string;team:boolean};
 type Spec={id:string;study:string;resolved:{page:unknown;stories?:unknown};pdf:Buffer;pptx:Buffer};
-type Command={op:"publish";edition:Edition;spec?:Spec;version?:{id:string;pdf:Buffer;pptx:Buffer|null;source:string}}|{op:"share"|"revoke";email:string;clip?:string}|{op:"withdraw"}|{op:"read";token?:string;download?:"pdf"|"pptx"|"clip"};
+type Command={op:"publish";edition:Edition;spec?:Spec;version?:{id:string;pdf:Buffer;pptx:Buffer|null;source:string}}|{op:"share"|"revoke";email:string;clip?:string}|{op:"withdraw"}|{op:"read";token?:string;includeStories?:boolean;download?:"pdf"|"pptx"|"clip"};
 export type ClipState="idle"|"rendering"|"failed"|"ready";
-export type PublicationResult={kind:"empty"|"done"}|{kind:"reader";edition:Edition;legacyStudy?:string;spec?:{page:unknown;study:string;revision:string};hasPresentation?:true;file?:Buffer;clip?:{source:string;state:ClipState;voiceUsed:boolean}}|{kind:"link";token:string};
+export type PublicationResult={kind:"empty"|"done"}|{kind:"reader";edition:Edition;legacyStudy?:string;spec?:{page:unknown;stories?:unknown;has_stories:boolean;study:string;revision:string};hasPresentation?:true;file?:Buffer;clip?:{source:string;state:ClipState;voiceUsed:boolean}}|{kind:"link";token:string};
 const digest=(token:string)=>createHash("sha256").update(token).digest("hex");
 
 // Re-evaluate the recipient and the original grant, including after a revoke/regrant.
@@ -105,9 +105,11 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command & {expectedRevis
           WHERE id=$1 AND withdrawn_at IS NULL AND sha256(${fileSql})=${fileSql}_sha`,[id])).rows[0]?.file;
         return file?{kind:"reader",edition,file}:null;
       }
-      const record=(await db.query(`SELECT p.resolved->'page' AS page,r.study_id AS study,r.id AS revision
+      const record=(await db.query(`SELECT p.resolved->'page' AS page,r.study_id AS study,r.id AS revision,
+        jsonb_typeof(p.resolved->'stories'->'stories')='array' AS has_stories,
+        CASE WHEN $2::boolean THEN p.resolved->'stories' END AS stories
         FROM study_example_publications p JOIN study_spec_revisions r ON r.id=p.spec_revision_id
-        WHERE p.id=$1 AND p.withdrawn_at IS NULL`,[id])).rows[0];
+        WHERE p.id=$1 AND p.withdrawn_at IS NULL`,[id,!!cmd.includeStories])).rows[0];
       if(!record)return null;
       return {kind:"reader",edition,spec:record,hasPresentation:true};
     }
