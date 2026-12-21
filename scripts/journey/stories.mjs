@@ -106,7 +106,8 @@ async function read(db, s, who, base, email, denied) {
   const open = (href) => page.goto(href, { waitUntil: "domcontentloaded" });
   const active = (n) => page.locator(`.ui-story-player[data-active="${n - 1}"]`).waitFor();
   if (who.role === "team") {
-    await open(path + "/historias/1?study=" + s.study + "&revision=2");
+    const response = await open(path + "/historias/1?study=" + s.study + "&revision=2");
+    assert.match(response.headers()["content-security-policy"], /img-src 'self' data:/);
     await active(1);
     await page.getByText(marker, { exact: true }).first().waitFor();
     await snap("p5-draft");
