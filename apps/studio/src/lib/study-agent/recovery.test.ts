@@ -1,3 +1,4 @@
+import { chatEdit } from "../agent-tools/composition-chat";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { digest } from "../agent-tools/contract";
@@ -229,6 +230,57 @@ function editing() {
   }
   return { env, d, slide, get: () => row };
 }
+function chat(env: Runtime): Parameters<typeof chatEdit>[0] {
+  return {
+    study: "selected", selected: "selected", resume: false,
+    review: async () => ({ action: "escribir", revision: 0, section: -1, recipient: "none" }),
+    units: async () => [{ name: "listo", status: "done" }],
+    read: env.store.read, authorize: async () => {},
+  };
+}
+test("chat edits a composed selection on the first turn with unit gates and personal authorship", async () => {
+  const { env, get, slide } = editing();
+  const req = chat(env);
+  const edit = await chatEdit(req);
+  const write = (title: string) => compose({ ...env, ...edit }, "pagina.guardar", slide(title), title);
+  assert.match(JSON.stringify((await write("Otro: pendiente")).data), /dos_puntos_titulo/);
+  assert.equal(get().revision, 1);
+  assert.ok(!(await write("El tiempo decide")).error);
+  assert.equal(get().revision, 2);
+  assert.equal(get().origin, "persona");
+  assert.equal(get().reason, "chat:pagina.guardar");
+  assert.ok(Object.values(get().authorship!).includes("persona"));
+  assert.ok((await write("Otra edición sobre una base vieja")).error);
+  await assert.rejects(chatEdit({ ...req, seen: "initial" }), /revision_cambio/);
+  await assert.rejects(chatEdit({ ...req, resume: true }), /no_disponible/);
+  await assert.rejects(chatEdit({ ...req, selected: "other", previous: req.study }), /no_disponible/);
+  await assert.rejects(chatEdit({ ...req, review: async () => undefined }), /no_disponible/);
+});
+test("chat names the running unit conflict before writing", async () => {
+  const { env } = editing();
+  await assert.rejects(chatEdit({ ...chat(env), units: async () => [{ name: "lista", status: "running" }] }),
+    /composicion_en_curso/);
+});
+test("chat finishes missing stories in successive revisions and rejects a divergent scene", async () => {
+  const { env, d, get } = editing();
+  const { story_list, stories } = d;
+  delete d.stories;
+  delete d.story_list;
+  const send = async (name: string, body: object, key: string) =>
+    compose({ ...env, ...await chatEdit({ ...chat(env), seen: get().id }) }, name,
+      { base_revision: get().revision, ...body }, key);
+  assert.ok(!(await send("historias.lista", { items: story_list!.items }, "list")).error);
+  assert.equal(get().revision, 2);
+  const wrong = structuredClone(stories!);
+  wrong.stories[0]!.scenes[0]!.from_slide = "s99";
+  assert.match(JSON.stringify((await send("historias.guardar", { cambios: wrong }, "bad")).data), /historias_no_coinciden/);
+  assert.equal(get().revision, 2);
+  assert.ok(!(await send("historias.guardar", { cambios: stories }, "stories")).error);
+  assert.equal(get().revision, 3);
+  assert.equal(get().origin, "persona");
+  assert.deepEqual((get().document as typeof d).stories, stories);
+});
+
 test("8: only introduced findings reject an edit and repeated rejection saves a degraded revision", async () => {
   const { env, slide, d, get } = editing();
   d.page.slides[0]!.title = "Algo: pendiente";

@@ -487,6 +487,21 @@ test(
         });
         assert.equal(approved?.revision, 4);
       });
+      const chat = { ...request, origin: "persona" as const, key: "chat-edit", reason: "chat:pagina.guardar", base: 4 };
+      await regression("chat cannot race a unit under the study lock", async () => {
+        await assert.rejects(store.save(chat), /composicion_en_curso/);
+        assert.equal((await store.read())?.revision, 4);
+      });
+      await regression("only team editors see the person behind a chat revision", async () => {
+        await book.finish((await book.state()).at(-1)!, "approval", 0);
+        const edit = await revisionStore(pool, other).save({ ...chat, base: (await store.read())!.revision });
+        const { chatChanges } = await import(new URL("./composition-revisions.ts", import.meta.url).href);
+        assert.deepEqual(await chatChanges(pool, s), [
+          { revision: edit.revision, person: "Second operator", tool: "pagina.guardar" },
+        ]);
+        await assert.rejects(async () => chatChanges(pool, { ...s, team: false }));
+        await assert.rejects(async () => chatChanges(pool, { ...s, workspace: randomUUID() }));
+      });
       assert.deepEqual(failures, []);
     } finally {
       client.release();

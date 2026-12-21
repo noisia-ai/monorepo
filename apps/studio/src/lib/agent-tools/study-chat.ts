@@ -1,3 +1,4 @@
+import {chatEdit} from "./composition-chat";
 import {studyPublication} from "@noisia/db/study-publication";
 import {ledger} from "@noisia/db/study-book/composition-units";
 import {revisionStore} from "@noisia/db/study-book/composition-revisions";
@@ -267,17 +268,12 @@ export async function studyChat(
           const readOnly=/^(?:estilo\.(catalogo|tema)|pagina\.(leer|renderizar)|historias\.renderizar|compuertas\.correr|corpus\.|marca\.|menciones\.|citas\.|topicos\.|estudio\.|exploracion\.(crear|ajustar))/u.test(herramienta);
           if(!editing && !readOnly)return refuse;
           const revisions=revisionStore(pool,bound);
-          if(editing){
-            if(resume || before?.tools?.study?.study!==m.study)return refuse;
-            const decision=await authority.review();
-            if(!decision || !["escribir","titulo","lectura","tema"].includes(decision.action))return refuse;
-            const head=await revisions.read();
-            const last=(await ledger(pool,bound).state()).at(-1);
-            if(!head || m.head!==head.id || decision.revision && decision.revision!==head.revision ||
-              !(last?.status==="approval" || last?.status==="done" && last.name==="listo"))return refuse;
-            await storage.authorizeMutation();
-          }
-          const result=await runTool(ctx,herramienta,event.input,digest([turn,event.id]),{origin:"persona",rejections:authority.rejections});
+          const edit=editing?await chatEdit({
+            study:m.study,selected:selection,previous:before?.tools?.study?.study,seen:m.head,resume,
+            review:authority.review,read:revisions.read,units:ledger(pool,bound).state,
+            authorize:()=>storage.authorizeMutation(),
+          }):{origin:"persona" as const};
+          const result=await runTool(ctx,herramienta,event.input,digest([turn,event.id]),{...edit,rejections:authority.rejections});
           if(!result.error && (editing || herramienta==="pagina.leer")){
             const head=await revisions.read();
             if(head && result.data && typeof result.data==="object" && "revision" in result.data && result.data.revision===head.revision){
