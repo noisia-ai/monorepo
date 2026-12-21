@@ -10,6 +10,8 @@ import type { References } from "./gates-numbers";
 export function references(rows:Entry[],role:Options["role"]):References {
   const refs:References={};
   for (const e of rows) {
+    // Sample packets are working evidence only, never a renderable dataset or quote.
+    if (e.tool==="menciones.muestra") continue;
     if (e.kind==="cita") {
       const quote=quoteSchema.parse(e.snapshot);
       const source=e.internal[e.ref_id];

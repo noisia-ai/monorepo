@@ -4,20 +4,22 @@ import { dataTools,dataToolNameSchema,type DataToolName, type DataOutput } from 
 import { brand,plan } from "./brand";
 import { needsStudy } from "./catalog";
 import { corpus } from "./corpus";
-import { mentions } from "./mentions";
+import { brands, directions, cross } from "./directions";
+import { mentions, sample } from "./mentions";
 import { filters,safePacket,type Input } from "./project";
 import { quotes } from "./quotes";
 import { session,type Session,type StudyDataContext } from "./scope";
 import { studyOutput } from "./study-output";
 import { topics } from "./topics";
 
+export const rowLimitMessage="Acota el periodo o selecciona un motivo para ver hasta doscientas filas.";
 const messages:Record<string,string>={
   acceso_denegado:"No tienes acceso a este estudio o a esta marca.",
   entrada_invalida:"Revisa los campos, los límites y las claves locales de la consulta.",
-  filtro_no_disponible:"Ese filtro no está disponible en este corte. Usa el periodo original o pide estudio.cruce cuando esté disponible.",
+  filtro_no_disponible:"Ese filtro no está disponible en este corte. Usa el periodo original y revisa las claves y los cortes disponibles.",
   referencia_cambiada:"La referencia cambió. Actualiza las cifras antes de publicar.",
   instantanea_demasiado_grande:"La lectura excede el tamaño permitido. Acota el periodo o pide menos columnas.",
-  demasiadas_filas:"Acota el periodo o selecciona un motivo para ver hasta doscientas filas.",
+  demasiadas_filas:rowLimitMessage,
   no_disponible:"Esta herramienta aún no está disponible.",
 };
 export function publicError(e:unknown) {
@@ -32,15 +34,22 @@ export function reference(name:string,params:unknown,c:Awaited<ReturnType<typeof
 }
 
 function dispatch(c:Session,name:DataToolName,p:Record<string,unknown>) {
-  switch(name) {
-    case "marca.ficha": filters(p,["marca"]); return brand(c);
-    case "estudio.plan": filters(p,[]); return plan(c);
-    case "corpus.fuentes": return corpus(c,{...p,agrupar_por:"red"});
-    case "corpus.total": return corpus(c,p as Input<"corpus.total">);
-    case "topicos.mapa": return topics(c,p as Input<"topicos.mapa">);
-    case "menciones.buscar": return mentions(c,p as Input<"menciones.buscar">);
-    case "citas.candidatas": return quotes(c,p as Input<"citas.candidatas">);
-    default: return studyOutput(c,name,p);
+  const reader=dataTools[name].reader;
+  switch(reader) {
+    case "brand": filters(p,["marca"]); return brand(c);
+    case "plan": filters(p,[]); return plan(c);
+    case "sources": return corpus(c,{...p,agrupar_por:"red"});
+    case "corpus": return corpus(c,p as Input<"corpus.total">);
+    case "topics": return topics(c,p as Input<"topicos.mapa">);
+    case "mentions": return mentions(c,p as Input<"menciones.buscar">);
+    case "quotes": return quotes(c,p as Input<"citas.candidatas">);
+    case "study": return studyOutput(c,name,p);
+    case "brands": return brands(c,p as Input<"estudio.motivo_por_marca">);
+    case "directions": return directions(c,p as Input<"topicos.direccion">);
+    case "cross": return cross(c,p as Input<"estudio.cruce">);
+    case "sample": return sample(c,p as Input<"menciones.muestra">);
+    case undefined: throw Error("no_disponible");
+    default: return reader satisfies never;
   }
 }
 
@@ -50,10 +59,11 @@ export async function evaluate(name:DataToolName,input:unknown,ctx:StudyDataCont
   const result=dataTools[name].input.safeParse(input);
   if (!result.success) throw Error("entrada_invalida");
   const p:Record<string,unknown>={...result.data};
-  if (needsStudy(name) && (!ctx.scope.studyId || p.estudio!=="actual")) deny();
+  if (needsStudy(name) && !ctx.scope.studyId) deny();
+  if ("estudio" in p && p.estudio!=="actual") deny();
   if (p.marca!==undefined && p.marca!=="cliente") unsupported();
   const current=await session(ctx);
-  if (name.startsWith("corpus.") || name==="topicos.mapa" || name==="menciones.buscar") p.periodo ??= current.period;
+  if (name.startsWith("corpus.") || name==="topicos.mapa" || name.startsWith("menciones.")) p.periodo ??= current.period;
   const params={input:p,locale:current.locale};
   const ref=reference(name,params,current);
   const c:Session={...current,ref,internal:{}};

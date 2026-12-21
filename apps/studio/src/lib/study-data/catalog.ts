@@ -7,6 +7,10 @@ const descriptions: Partial<Record<DataToolName,string>> = {
   "corpus.total":"Cuenta conversación recolectada y compara el periodo anterior. No agrupa por marca.",
   "corpus.fuentes":"Cuenta menciones por red.",
   "topicos.mapa":"Ordena hasta cuarenta tópicos con serie, redes y cuota.",
+  "topicos.direccion":"Dirección del estudio por tópico, incluso sin motivo. topico opcional usa t01… de topicos.mapa. Columnas topico, mentions, up, down, tension y saldo (up menos down). Puntero q_<hex>.saldo[topico=t01].",
+  "estudio.motivo_por_marca":"Matriz del estudio. Pide marcas por nombre del estudio o clave (cliente, s02, s03…). Devuelve motivo (m01… de estudio.motivos), marca, mentions, up, down, tension y saldo. Puntero q_<hex>.saldo[motivo=m01,marca=cliente].",
+  "estudio.cruce":"Dos dimensiones distintas y una medida. motivo m01…, marca cliente o s02…, topico t01…, mes AAAA-MM, red y pais con clave normalizada, direccion up, down o tension. Devuelve esas dos columnas y mentions, up, down, tension o saldo según medida. Copia k de cada dimensión, por ejemplo q_<hex>.mentions[motivo=m01,red=web].",
+  "menciones.muestra":"Sólo equipo. Reparte n (máximo 60 en total) por estrato entre redes, meses, países, idiomas, focos o direcciones. Devuelve ref, base e items con id m_<hex>, text, network, date, country, focus y tags. No es tabla, cita ni fuente de cifras publicables.",
   "estudio.motivos":"Lee motivos, permisos y direcciones del estudio.",
   "estudio.motivo_por_mes":"Desglosa un motivo o todos por mes y dirección.",
   "estudio.motivo_por_red":"Desglosa los motivos por red.",
@@ -14,16 +18,17 @@ const descriptions: Partial<Record<DataToolName,string>> = {
   "estudio.motivo_por_topico":"Encuentra los tópicos de un motivo.",
   "menciones.buscar":"Busca evidencia. Reutiliza el cursor con los mismos filtros.",
   "citas.candidatas":"Busca citas literales verificadas de un motivo.",
-  "marca.ficha":"Consulta el sector, mercado y competidores declarados.",
+  "marca.ficha":"Consulta el sector, mercado y competidores declarados. Usa marca «cliente».",
   "estudio.plan":"Consulta el brief público y las preguntas del estudio.",
 };
-export function needsStudy(name:DataToolName) { return name.startsWith("estudio.") || name==="citas.candidatas"; }
+export function needsStudy(name:DataToolName) { return name.startsWith("estudio.") || name==="citas.candidatas" || name==="topicos.direccion" || name==="menciones.muestra"; }
 export function studyDataTools(actor:Actor,scope:Scope) {
   try { teamScope(actor,scope); } catch { return []; }
   return (Object.keys(dataTools) as DataToolName[]).flatMap(name=>{
     const tool=dataTools[name];
     if (!tool.available || !descriptions[name] || needsStudy(name) && !scope.studyId) return [];
-    return [{name:wireName(name),description:descriptions[name]+" Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+    const hint="estudio" in tool.input.shape ? " Usa estudio «actual»." : "";
+    return [{name:wireName(name),description:descriptions[name]+hint,
       input_schema:{...zodToJsonSchema(tool.input,{$refStrategy:"none"}),type:"object" as const}}];
   });
 }

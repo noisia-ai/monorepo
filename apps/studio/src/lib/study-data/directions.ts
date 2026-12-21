@@ -1,0 +1,115 @@
+import { readCross } from "@noisia/db/study-book/data-cross";
+import { unsupported } from "@noisia/db/study-book/data-scope";
+import { topicDirectory } from "@noisia/db/study-book/data-topics";
+import { small } from "./gates-numbers";
+import { dataset,dim,label,num,slugger,type Input } from "./project";
+import type { Session } from "./scope";
+import { fixed } from "./study-output";
+
+const counts=[num("mentions"),num("up"),num("down"),num("tension"),num("saldo","count")];
+const mark=(subject:{key:string;name:string})=>label(subject.key==="s01"?"cliente":subject.key,subject.name);
+
+export async function brands(c:Session,f:Input<"estudio.motivo_por_marca">) {
+  const {b,motives,subjects}=await fixed(c,f);
+  if (!subjects) unsupported();
+  const selected=f.marcas.map(name=>{
+    const id=name==="cliente"?"s01":name;
+    const matches=subjects.filter(s=>s.key===id || s.name.toLowerCase()===name.toLowerCase());
+    if (matches.length!==1) unsupported();
+    return matches[0]!;
+  });
+  if (new Set(selected).size!==selected.length) unsupported();
+  return dataset(c,b,[dim("motivo"),dim("marca"),...counts],motives.flatMap(({m,motivo})=>
+    selected.map(subject=>({motivo,marca:mark(subject),...(m.bySubject?.[subject.key] ?? unsupported())}))));
+}
+
+async function topicLabels(c:Session) {
+  const topics=await topicDirectory(c.db,c.s);
+  return new Map(topics.map(t=>[t.raw,label(t.key,c.locale==="en-US"?t.en:t.es)]));
+}
+export async function directions(c:Session,f:Input<"topicos.direccion">) {
+  const {b,topicDirection}=await fixed(c,f);
+  if (!topicDirection) unsupported();
+  const labels=await topicLabels(c);
+  if (f.topico && ![...labels.values()].some(t=>t.k===f.topico)) unsupported();
+  // The worker keeps the full directed subject (including unassigned roots)
+  // and applies the template floor before freezing these rows.
+  const rows=topicDirection.flatMap(({key,...cell})=>{
+    const topico=labels.get(key) ?? unsupported();
+    if (f.topico && topico.k!==f.topico) return [];
+    c.internal[topico.k]=key;
+    return [{topico,...cell}];
+  });
+  return dataset(c,{...b,label:"conversacion_recolectada"},[dim("topico"),...counts],rows);
+}
+
+type Cross=Input<"estudio.cruce">;
+type Cells=Awaited<ReturnType<typeof readCross>>;
+type Study=Awaited<ReturnType<typeof fixed>>;
+function checkDirections(rows:Cells,expected:{up:number;down:number;tension:number}) {
+  for (const key of ["up","down","tension"] as const) {
+    if (rows.reduce((sum,row)=>sum+row[key],0)!==expected[key]) unsupported();
+  }
+}
+
+function reconcile(cells:Cells,dimensions:Cross["dimensiones"],study:Study) {
+  const [x]=dimensions;
+  if (dimensions.includes("motivo")) {
+    const [key,other]=x==="motivo"?["x","y"] as const:["y","x"] as const;
+    for (const {m} of study.motives) {
+      const rows=cells.filter(row=>row[key]===m.key);
+      if (dimensions.includes("topico")) {
+        // A root may belong to several topics. The worker freezes only the
+        // six leading counts per motive, each independently comparable.
+        for (const topic of m.listening_topics) {
+          const row=rows.find(r=>r[other]===topic.key);
+          if ((row?.mentions ?? 0)!==topic.mentions) unsupported();
+        }
+        if (rows.some(row=>row.mentions>m.mentions)) unsupported();
+      } else if (dimensions.includes("marca")) {
+        for (const brand of study.subjects ?? []) {
+          checkDirections(rows.filter(r=>r[other]===brand.key),m.bySubject?.[brand.key] ?? unsupported());
+        }
+      } else checkDirections(rows,{up:m.trigger,down:m.barrier,tension:m.tension});
+    }
+  } else if (dimensions.includes("topico") && !dimensions.includes("marca")) {
+    // Month, network, country and direction partition each subject topic.
+    // Named brands include competitors outside that frozen population.
+    const key=x==="topico"?"x":"y";
+    for (const topic of study.topicDirection ?? [])
+      checkDirections(cells.filter(row=>row[key]===topic.key),topic);
+  }
+}
+
+export async function cross(c:Session,f:Cross) {
+  const study=await fixed(c,f);
+  const {b,motives,subjects}=study;
+  const [x,y]=f.dimensiones;
+  const measure=f.medida;
+  if (f.dimensiones.includes("marca") && !subjects) unsupported();
+  const cells=await readCross(c.db,c.s,f.dimensiones);
+  reconcile(cells,f.dimensiones,study);
+  const topics=f.dimensiones.includes("topico") ? await topicLabels(c) : undefined;
+  function axis(name:Cross["dimensiones"][number]) {
+    const slug=slugger();
+    return (value:string)=>{
+      if (name==="motivo") return motives.find(({m})=>m.key===value)?.motivo ?? unsupported();
+      if (name==="marca") return mark(subjects?.find(s=>s.key===value) ?? unsupported());
+      if (name==="topico") {
+        const topic=topics?.get(value) ?? unsupported();
+        c.internal[topic.k]=value;
+        return topic;
+      }
+      return label(slug(value),value);
+    };
+  }
+  const left=axis(x),right=axis(y);
+  return dataset(c,f.dimensiones.includes("motivo")?b:{...b,label:"conversacion_recolectada"},
+    [dim(x,x==="mes"),dim(y,y==="mes"),num(measure,measure==="saldo"?"count":"mentions")],cells.map(cell=>{
+      // Mask the entire cell across all five queries. Otherwise another
+      // measure or a difference of totals could reconstruct a small count.
+      const hidden=[cell.mentions,cell.up,cell.down,cell.tension].some(small);
+      const value=measure==="saldo"?cell.up-cell.down:cell[measure];
+      return {[x]:left(cell.x),[y]:right(cell.y),[measure]:hidden?null:value};
+    }));
+}
