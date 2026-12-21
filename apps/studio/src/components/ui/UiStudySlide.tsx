@@ -4,7 +4,7 @@ import { UiEmpty } from "./UiEmpty";
 import { layouts } from "../../lib/study-spec/page";
 import { components, type Area } from "../../lib/study-spec/components";
 import type { ResolvedSlide } from "../../lib/study-spec/resolved";
-import { brandMarks, safeAsset, type StudyRender } from "../../lib/study-page/blocks";
+import { brandMarks, overBudget, safeAsset, type StudyRender } from "../../lib/study-page/blocks";
 import { UiStudyBlocks } from "./UiStudyBlocks";
 
 function EmptyStudyContent() {
@@ -15,6 +15,10 @@ function EmptyStudyContent() {
 export class StudyBoundary extends Component<{content:object;children:ReactNode}> {
   state = { failed:false };
   static getDerivedStateFromError() { return {failed:true}; }
+  componentDidCatch(_error: Error, _info: React.ErrorInfo) {
+    // Errors can carry client text. Only report a constant identifier.
+    console.error("study_render_failed");
+  }
   componentDidUpdate(previous:Readonly<{content:object}>) {
     if (this.state.failed && previous.content !== this.props.content) this.setState({failed:false});
   }
@@ -48,8 +52,10 @@ export function UiStudySlide({slide,index,total,...render}: Props) {
   };
   const groups = areas.map(area => blocks.filter(block => block.area === area));
   const weights = groups.map(group => group.reduce((sum, b) => sum + components[b.component].height[b.area],0));
-  if (groups.flat().length !== blocks.length || Math.max(...weights) > 12 ||
-    (rows && weights.reduce((a,b) => a+b,0) > 12)) return <EmptyStudyContent/>;
+  if (overBudget(layout,blocks).length) {
+    if (read && !sealed) return <EmptyStudyContent/>;
+    throw Error("study_area_overflow");
+  }
   const sum = (values: number[]) => values.reduce((a,b) => a+b,0);
   const count = weights.filter(Boolean).length;
   const gap = 24;

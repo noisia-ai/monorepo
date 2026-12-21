@@ -1,4 +1,4 @@
-import assets from "./assets.json";
+import { layouts, type Slide } from "../study-spec/page";
 import { components } from "../study-spec/components";
 import type { ResolvedBlock, ResolvedChart, ResolvedTable } from "../study-spec/resolved";
 import type { ResolvedTheme } from "../study-spec/theme";
@@ -21,11 +21,21 @@ export type BlockProps = StudyRender & { block: ResolvedBlock };
 export function safeAsset(src?: string, sealed = false) {
   if (!src) return;
   if (/^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(src)) return src;
-  if (sealed || !src.startsWith(assets.origin + "/")) return;
-  try {
-    const url = new URL(src);
-    if (url.origin === assets.origin && !url.username && !url.password) return src;
-  } catch { return; }
+  // Only live readers may use a root-relative path.
+  if (!sealed && /^\/(?![\/\\])[^\s\\\x00-\x1f]*$/u.test(src)) return src;
+}
+
+// Rows share a height budget. Other layouts have one budget per column.
+export function overBudget(layout:Slide["layout"],blocks:Pick<ResolvedBlock,"id"|"area"|"component">[]) {
+  const areas:readonly string[]=layouts[layout];
+  const weights=new Map<string,number>();
+  return blocks.filter(b=>{
+    if (!areas.includes(b.area)) return true;
+    const key=layout==="rows"?"rows":b.area;
+    const weight=(weights.get(key) ?? 0)+components[b.component].height[b.area];
+    weights.set(key,weight);
+    return weight>12;
+  });
 }
 
 export function records(block: ResolvedBlock) {
@@ -92,6 +102,11 @@ export function checkBlock(block: ResolvedBlock) {
   for (const [key, text] of Object.entries(block.text)) {
     const max = spec.text[key.replace(/_\d+$/, "")];
     if (!max || Array.from(text).length > max) throw Error("limite_campo");
+  }
+  // Singletons (cover, KPI, chart caption, standalone evidence) have no row.
+  if (spec.text.body || block.component==="brand_cards") {
+    const fields=[...Object.keys(block.text),...Object.keys(block.values),...Object.keys(block.assets),...Object.keys(block.quotes)];
+    if (fields.some(key=>!/_\d+$/.test(key))) throw Error("missing_record_suffix");
   }
   const tables = Object.values(block.tables);
   const quotes = Object.values(block.quotes).flat();

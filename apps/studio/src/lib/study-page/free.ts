@@ -9,7 +9,7 @@ const escape = (text: string) => text
   .replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 export const freePolicy = "default-src 'none'; img-src data:; style-src 'unsafe-inline'";
 export function sanitizeFree(input: string) {
-  input = input.slice(0,40000);
+  if (input.length > 40000) throw Error("limite_campo");
   const stack: string[] = [];
   const output: string[] = [];
   let pos = 0;
@@ -28,7 +28,7 @@ export function sanitizeFree(input: string) {
       if (stack.at(-1) === name) output.push("</" + stack.pop() + ">");
       continue;
     }
-    if (stack.length >= 24) return escape(input);
+    if (stack.length >= 24) throw Error("limite_campo");
     const allowed = (tag[3] ?? tag[4] ?? "").split(" ").filter(value => classes.has(value));
     output.push("<" + name + (allowed.length ? ' class="' + allowed.join(" ") + '"' : "") + ">");
     if (name !== "br") stack.push(name);

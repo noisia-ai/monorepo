@@ -59,6 +59,9 @@ importers:
       '@tanstack/react-table':
         specifier: ^8.21.3
         version: 8.21.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@xmldom/xmldom':
+        specifier: 0.9.12
+        version: 0.9.12
       bullmq:
         specifier: ^5.77.1
         version: 5.77.1
@@ -80,6 +83,9 @@ importers:
       echarts:
         specifier: ^6.1.0
         version: 6.1.0
+      entities:
+        specifier: 7.0.1
+        version: 7.0.1
       fflate:
         specifier: 0.8.4
         version: 0.8.4
@@ -156,9 +162,6 @@ importers:
       '@types/react-dom':
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.3)
-      '@xmldom/xmldom':
-        specifier: 0.9.12
-        version: 0.9.12
       eslint:
         specifier: ^9.39.1
         version: 9.39.4(jiti@2.7.0)

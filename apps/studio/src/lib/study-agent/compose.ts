@@ -55,7 +55,14 @@ export async function sources(
   const idsToLoad = new Set(json.match(/a_[0-9a-f]{12}/g) ?? []);
   for (const mark of [theme.logo, theme.co_brand]) if (mark?.startsWith("a_")) idsToLoad.add(mark);
   const assets: Record<string, string> = {};
-  for (const asset of idsToLoad) assets[asset] = await assetForStudy(ctx.database, ctx.scope, asset);
+  for (const asset of idsToLoad) {
+    try {
+      assets[asset] = await assetForStudy(ctx.database, ctx.scope, asset);
+    } catch (error) {
+      // Resolution distinguishes an optional logo from required evidence.
+      if (!(error instanceof Error) || error.message !== "asset_missing") throw error;
+    }
+  }
   Object.assign(refs, await embedArtwork(assets));
   const done = new Set(
     (await ledger(ctx.database, s).state()).filter((u) => u.status === "done").map((u) => u.name),

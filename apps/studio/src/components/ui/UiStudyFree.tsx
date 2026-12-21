@@ -1,11 +1,11 @@
-import { freePolicy } from "../../lib/study-page/free";
+import { freePolicy, sanitizeFree } from "../../lib/study-page/free";
 import type { ResolvedBlock } from "../../lib/study-spec/resolved";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import { useTranslations } from "next-intl";
 
 export function UiStudyFree({ block, sealed = false }: {block: ResolvedBlock; sealed?: boolean}) {
   const t = useTranslations("StudyPage");
-  const html = block.html ?? "";
+  const html = sanitizeFree(block.html ?? "");
   // The print document is sealed already. Keep text in the frame so the
   // editable presentation capture can measure each line.
   if (sealed) return <div data-free="" style={{fontSize:"1.4em",lineHeight:1.45}} dangerouslySetInnerHTML={{ __html: html }}/>;

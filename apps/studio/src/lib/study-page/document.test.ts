@@ -32,3 +32,11 @@ test("the App Router preview worker renders the synthetic study without a sessio
   assert.equal(html.match(/<section class="slide"/g)?.length,12);
   assert.doesNotMatch(html,/<script|<canvas|<iframe/i);
 });
+
+test("a sealed document never substitutes an empty slide for overflow",()=>{
+  const tampered=structuredClone(page);
+  const slide=tampered.slides[0]!;
+  slide.blocks.push({...slide.blocks[0]!,id:"b2"});
+  for(const mode of ["read","print"] as const)
+    assert.throws(()=>renderStudyDocument(tampered,{mode,slides:[slide.id]}),/study_area_overflow/);
+});

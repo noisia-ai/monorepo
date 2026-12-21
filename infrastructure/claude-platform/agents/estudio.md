@@ -1626,7 +1626,7 @@
     },
     {
       "name": "pagina__guardar",
-      "description": "Edita láminas o bloques sobre la última revisión. Posiciones desde cero. Corrige cada rechazo.",
+      "description": "Edita láminas o bloques sobre la última revisión. Posiciones desde cero. En listas y tarjetas usa el mismo sufijo numérico por elemento en texto, valores, imágenes y citas (label_1, body_1, quote_1). Corrige cada rechazo.",
       "type": "custom",
       "input_schema": {
         "type": "object",

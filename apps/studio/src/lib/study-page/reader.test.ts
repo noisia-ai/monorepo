@@ -13,7 +13,7 @@ import en from "../../../messages/en-US.json";
 Object.assign(globalThis,{React});
 const origin = "https://assets.noisia.ai";
 const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAOcA/0sAAAAASUVORK5CYII=";
-const logo = origin+"/mark.png";
+const logo = "/mark.png";
 const options = {role:"team",locale:"es-MX",theme:page.theme} as const;
 function render(block:ResolvedBlock, mode:"print"|"read"="read", mark="ninguno") {
   const provider = {
@@ -27,6 +27,8 @@ function render(block:ResolvedBlock, mode:"print"|"read"="read", mark="ninguno")
 test("12 · live images reject external origins including lookalikes and credentials",()=>{
   assert.equal(safeAsset(pixel),pixel);
   assert.equal(safeAsset(logo),logo);
+  assert.equal(safeAsset(logo,true),undefined);
+  assert.equal(safeAsset(origin+logo),undefined);
   for (const url of ["https://tracker.invalid/x",origin+".invalid/x",origin+"@example.org/x",
     "https://user@assets.noisia.ai/x",origin+":444/x","http://assets.noisia.ai/x","//assets.noisia.ai/x"])
     assert.equal(safeAsset(url),undefined,url);
@@ -83,7 +85,7 @@ test("15 · comparison logos and evidence follow their numbered brand",()=>{
   const block:ResolvedBlock={...items,component:"brand_cards",text:{brand_2:"First",brand_9:"Last"},
     assets:{logo_9:pixel,logo_2:logo}};
   const html=render(block);
-  assert.match(html,/alt="First"[^>]+src="https:\/\/assets\.noisia\.ai\/mark.png"/);
+  assert.match(html,/alt="First"[^>]+src="\/mark.png"/);
   assert.match(html,/First voice.*alt="Last".*Last voice/s);
 });
 test("15 · evidence captions stay with their numbered source",()=>{
@@ -93,11 +95,11 @@ test("15 · evidence captions stay with their numbered source",()=>{
 });
 test("17 · print without a poster cannot request any remote images",()=>{
   const cover=page.slides[0]!.blocks[0]!;
-  assert.doesNotMatch(render(cover,"print",logo),/assets\.noisia/);
+  assert.doesNotMatch(render(cover,"print",logo),/mark\.png/);
   assert.match(render(cover,"print",pixel),/data:image\/png/);
   for(const component of ["review_card","three_readings","brand_cards"] as const) {
     const block={...items,component,assets:{image_9:logo,image_2:logo,image_5:logo},
       text:component==="brand_cards"?{brand_2:"First",brand_5:"Middle",brand_9:"Last"}:items.text};
-    assert.doesNotMatch(render(block,"print"),/assets\.noisia/);
+    assert.doesNotMatch(render(block,"print"),/mark\.png/);
   }
 });

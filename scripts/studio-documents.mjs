@@ -228,6 +228,6 @@ test("12 · the online reader and gallery send an image-only source allowlist",a
   const origin=await start(t);
   for(const path of ["/brands/example/studies/online","/ui/study-page","/ui"]) {
     const response=await request(origin,path);
-    assert.equal(response.headers["content-security-policy"],"img-src 'self' data: https://assets.noisia.ai",path);
+    assert.equal(response.headers["content-security-policy"],"img-src 'self' data:",path);
   }
 });

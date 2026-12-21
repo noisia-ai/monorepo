@@ -122,7 +122,9 @@ export function UiStudyPage({page,mode,onDrill,initialSlide}: Props) {
       }}>
       <div style={{width:1920,height:1080,position:"absolute",left:"50%",top:"50%",transform:`translate(-50%, -50%) scale(${scale})`}}>
         <UiPeriodChange period={slide.id}>
-          <UiStudySlide key={slide.id} slide={slide} theme={theme} index={index} total={slides.length} mode="present" active onDrill={onDrill}/>
+          <StudyBoundary key={slide.id} content={slide}>
+            <UiStudySlide slide={slide} theme={theme} index={index} total={slides.length} mode="present" active onDrill={onDrill}/>
+          </StudyBoundary>
         </UiPeriodChange>
       </div>
     </div>

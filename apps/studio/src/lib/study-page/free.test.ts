@@ -13,11 +13,9 @@ test("only balanced inert markup and study classes survive", () => {
   }
 });
 
-test("13 · oversized and deeply nested free blocks degrade safely", () => {
-  const deep = sanitizeFree("<div>".repeat(25)+"<script>text</script>");
-  assert.doesNotMatch(deep,/<script>/);
-  assert.ok((deep.match(/<div>/g) ?? []).length <= 24);
-  assert.ok(sanitizeFree("a".repeat(40001)).length <= 40000);
+test("oversized and deeply nested free blocks cannot be silently rewritten", () => {
+  assert.throws(()=>sanitizeFree("<div>".repeat(25)+"<script>text</script>"),/limite_campo/);
+  assert.throws(()=>sanitizeFree("a".repeat(40001)),/limite_campo/);
 });
 
 test("preserves named and numeric character references as inert text", () => {

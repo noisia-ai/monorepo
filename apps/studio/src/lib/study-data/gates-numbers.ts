@@ -1,3 +1,4 @@
+import {decodeHTMLStrict} from "entities";
 import {sanitizeFree} from "../study-page/free";
 import type { Dataset } from "../study-spec/dataset";
 import type { Quote } from "../study-spec/tools";
@@ -24,17 +25,7 @@ export function tablesOf(slide:NonNullable<Input["resolved"]>["slides"][number])
 // The sanitizer rebuilds every tag and escapes literal angle brackets.
 // Decode text only after stripping tags so &lt;42&gt; stays visible.
 export function freeText(html:string) {
-  // Named punctuation can spell tool delimiters or marker braces. Keep
-  // unknown names literal so an invalid entity cannot hide digits.
-  const punctuation:Record<string,string> = {
-    period:".",lowbar:"_",UnderBar:"_",colon:":",lbrace:"{",lcub:"{",rbrace:"}",rcub:"}",
-    lt:"<",gt:">",amp:"&",quot:'"',apos:"'",nbsp:" ",Tab:" ",NewLine:" ",
-  };
-  return html.replace(/<[^>]*>/g," ").replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]*);/gi,(raw,name:string)=>{
-    if (!name.startsWith("#")) return Object.hasOwn(punctuation,name)?punctuation[name]!:raw;
-    const code=name[1]?.toLowerCase()==="x"?parseInt(name.slice(2),16):Number(name.slice(1));
-    return code>0 && code<=0x10ffff?String.fromCodePoint(code):"\uFFFD";
-  }).replace(/[\u200b-\u200d\ufeff]/gu,"");
+  return decodeHTMLStrict(html.replace(/<[^>]*>/g," ")).replace(/[\u200b-\u200d\ufeff]/gu,"");
 }
 export function texts(input:Input,visit:(text:string,id:string,method?:boolean)=>void) {
   for (const slide of input.document.page.slides) {
@@ -43,7 +34,12 @@ export function texts(input:Input,visit:(text:string,id:string,method?:boolean)=
     if (slide.footnote?.extra) check(slide.footnote.extra);
     for (const b of slide.blocks) {
       if ("chart" in b) check(b.chart.title.text);
-      if ("html" in b) check(freeText(sanitizeFree(b.html)));
+      if ("html" in b) {
+        let html:string;
+        try { html=sanitizeFree(b.html); }
+        catch { continue; } // Resolution reports this field limit with its block id.
+        check(freeText(html));
+      }
       if ("text" in b) for (const t of Object.values(b.text ?? {})) visit(t,slide.id,String(b.component)==="method");
     }
   }
@@ -95,7 +91,9 @@ export function numberGates(refs:References):Gate {
     }
     function scan(x:unknown,id:string) {
       if (typeof x==="string" && /^q_[\da-f]{12}\./.test(x)) check(x,id);
-      if (typeof x==="string" && /^[qca]_[\da-f]{12}$/.test(x) && !Object.hasOwn(refs,x))
+      // The resolver already reports each omitted page image with its location.
+      if (typeof x==="string" && /^[qca]_[\da-f]{12}$/.test(x) && !Object.hasOwn(refs,x) &&
+          !(resolved && x.startsWith("a_") && resolved.slides.some(s=>s.id===id)))
         report("ref_resuelve",id,"Falta una referencia guardada.");
       if (x && typeof x==="object") {
         if ("reference_line" in x && x.reference_line && typeof x.reference_line==="object" &&
