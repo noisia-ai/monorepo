@@ -1,7 +1,7 @@
 import { operationResponse as topicResponse } from "@/lib/api/operation-view";
 import { previewRequested } from "@/lib/navigation/listening-preview";
-import { estimateSignalListeningV1, getSignalListeningStateV1, requestSignalListeningV1, saveSignalListeningQuestionsV1 } from "@noisia/db";
-import { clientListeningStateV1, isSignalListeningEnabled, listeningRunInputSchemaV1, listeningSaveInputSchemaV1, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
+import { settleListeningDeliveryV1, estimateSignalListeningV1, getSignalListeningStateV1, requestSignalListeningV1, saveSignalListeningQuestionsV1 } from "@noisia/db";
+import { listeningReceiptSchemaV1, clientListeningStateV1, isSignalListeningEnabled, listeningRunInputSchemaV1, listeningSaveInputSchemaV1, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
 import { pool } from "@/lib/db";
 import { loadSignalWorkspaceContextForTopics, topicError } from "../topics/_lib";
 
@@ -55,7 +55,12 @@ export async function POST(request: Request, context: Context) {
   if ("response" in resolved) return resolved.response;
   if (!resolved.whole) return topicResponse({ error: "listening_forbidden" }, 403);
   try {
-    const input = listeningRunInputSchemaV1.parse(await request.json());
+    const body=await request.json();
+    if(body?.operation==="settle_delivery"){
+      const receipt=listeningReceiptSchemaV1.parse(body);
+      return topicResponse(await settleListeningDeliveryV1({...resolved.access,...receipt}));
+    }
+    const input = listeningRunInputSchemaV1.parse(body);
     return topicResponse({ contract_version: "signal-listening-run-v1", ...await requestSignalListeningV1({ ...resolved.access, ...input }) }, 202);
   } catch (error) { return topicError(error, "listening_run_rejected"); }
 }

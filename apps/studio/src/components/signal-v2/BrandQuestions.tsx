@@ -3,8 +3,8 @@
 import {uploadLimit} from "@/lib/agent-tools/file-limits";
 import {useEffect,useId,useRef,useState} from "react";
 import {useLocale,useTranslations} from "next-intl";
-import { UiButton,UiChipRow,UiChart,UiChartFrame,UiDisclosure,UiField,UiLinkButton,
-  UiLabeledInput,UiMessage,UiNotice,UiSection,UiSheet,UiStack,UiStep,UiTextArea } from "@/components/ui";
+import { UiAttach,UiButton,UiChipRow,UiChart,UiChartFrame,UiDisclosure,UiField,UiLinkButton,
+  UiMessage,UiNotice,UiSection,UiSheet,UiStack,UiStep,UiTextArea } from "@/components/ui";
 import type { Result } from "@/lib/agent-tools/insights/service";
 import type { Answer } from "@/lib/agent-tools/insights/tools";
 
@@ -13,7 +13,6 @@ type Filters={slug:string;start:string;end:string;country:string;focus:string;se
 
 export function BrandQuestions({ask,filters,team=false}:{ask:AskBrand;filters:Filters;team?:boolean}){
   const t=useTranslations("BrandQuestions");
-  const [open,setOpen]=useState(false);
   const [draft,setDraft]=useState("");
   const [revision,revise]=useState(0);
   useEffect(()=>{
@@ -23,7 +22,6 @@ export function BrandQuestions({ask,filters,team=false}:{ask:AskBrand;filters:Fi
         event.preventDefault();
         setDraft(event.detail.query.trim().slice(0,500));
       }else if(location.hash!=="#ask-noisia")return;
-      setOpen(true);
       revise(n=>n+1);
     }
     show();
@@ -31,20 +29,17 @@ export function BrandQuestions({ask,filters,team=false}:{ask:AskBrand;filters:Fi
     return ()=>window.removeEventListener("noisia:ask",show);
   },[filters.slug]);
   useEffect(()=>{
-    if(!open || !revision)return;
+    if(!revision)return;
     const timer=setTimeout(()=>{
       const panel=document.getElementById("ask-noisia");
       panel?.scrollIntoView({block:"center"});
       panel?.querySelector("textarea")?.focus({preventScroll:true});
     },250);
     return ()=>clearTimeout(timer);
-  },[open,revision]);
-  return <UiSheet><UiSection>
-    <UiDisclosure id="ask-noisia" open={open} title={t("title")} onToggle={e=>{
-      setOpen(e.currentTarget.open);if(!e.currentTarget.open)setDraft("");
-    }}>
-      {open?<Conversation team={team} initial={draft} key={revision+JSON.stringify(filters)} ask={ask} filters={filters}/>:null}
-    </UiDisclosure>
+  },[revision]);
+  // Asking is how a person enters this page, so the question is in sight: it does not wait behind a closed disclosure.
+  return <UiSheet id="ask-noisia"><UiSection title={t("title")}>
+    <Conversation team={team} initial={draft} key={revision+JSON.stringify(filters)} ask={ask} filters={filters}/>
   </UiSection></UiSheet>;
 }
 
@@ -71,25 +66,27 @@ function Conversation({ask,filters,initial,team}:{team:boolean;ask:AskBrand;filt
     }catch{set({...pending,result:{state:"unavailable"}});}
     finally{locked.current=false;}
   }
-  return <UiStack as="section" label={t("title")}>
+  const action=<UiButton block={!team} variant="primary" disabled={waiting||(!paused&&question.trim().length<2)}
+    onClick={()=>void send()}>{t(paused?"continue":"ask")}</UiButton>;
+  return <UiStack>
     <UiMessage author="agent">{t("intro")}</UiMessage>
     {turn?<UiMessage author="person">{turn.question}</UiMessage>:null}
     {waiting?<UiStep state="working" title={t("reading")}/>:null}
     {result?.prose?<UiMessage author="agent">{result.prose}</UiMessage>:null}
     {result?.aggregate?<UiNotice>{result.aggregate}</UiNotice>:null}
-    {team?<UiLabeledInput type="file" label={t("survey")} accept=".csv,text/csv" ref={file} disabled={paused||waiting}/>:null}
     {result?.answer?<AnswerCard value={result.answer}/>:null}
     {result?.state==="unavailable"?<UiNotice tone="error">{t("error")}</UiNotice>:null}
     {paused?<UiNotice>{t("pause")}</UiNotice>:null}
-    {!paused&&!waiting?<><UiChipRow>
+    {/* The question comes first and stays in sight on a phone. The optional file sits beside the action, as in any chat. */}
+    {!paused&&!waiting?<UiField htmlFor={id} label={t("question")}>
+      <UiTextArea id={id} rows={2} maxLength={500} value={question} onChange={edit}/>
+    </UiField>:null}
+    {team?<UiAttach ref={file} label={t("surveyTitle")} remove={t("surveyRemove")} hint={t("survey")}
+      accept=".csv,text/csv" disabled={paused||waiting}>{action}</UiAttach>:action}
+    {!paused&&!waiting?<UiChipRow>
       {(["growth","count","examples"] as const).map(key=><UiButton key={key} variant="quiet"
         onClick={()=>edit(t(key))}>{t(key)}</UiButton>)}
-    </UiChipRow>
-    <UiField htmlFor={id} label={t("question")}>
-      <UiTextArea id={id} rows={2} maxLength={500} value={question} onChange={edit}/>
-    </UiField></>:null}
-    <UiButton block variant="primary" disabled={waiting||(!paused&&question.trim().length<2)}
-      onClick={()=>void send()}>{t(paused?"continue":"ask")}</UiButton>
+    </UiChipRow>:null}
   </UiStack>;
 }
 

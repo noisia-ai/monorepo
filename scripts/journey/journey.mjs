@@ -11,13 +11,33 @@ import { studyJourney } from "./study-chat.mjs";
 import { guided } from "./guided.mjs";
 import { classify, serve } from "./engine.mjs";
 
+// HTML includes the embedded hydration stream. A separate full Flight request
+// measures a navigation, not extra bytes to add to that same document.
+async function checkPageWeights(request,base,log){
+  const samples=[];
+  for(const path of ["/sources/processing","/settings/topics","/listening/topics"]){
+    for(const flight of [false,true]){
+      const response=await request.get(base+path,{headers:flight?{RSC:"1"}:{Accept:"text/html"},maxRedirects:0});
+      assert.equal(response.status(),200,path);
+      assert.match(response.headers()["content-type"],flight?/^text\/x-component/:/^text\/html/);
+      const body=await response.body();
+      assert.ok(body.includes(path.includes("settings")?"Topics and interests":path.includes("listening")?"Topics":"Processing"),"expected the authorized page");
+      const sample={path,kind:flight?"RSC":"HTML",bytes:body.length};
+      samples.push(sample);
+      log("PAGE_WEIGHT "+JSON.stringify(sample));
+      await response.dispose();
+    }
+  }
+  for(const sample of samples)assert.ok(sample.bytes<=150_000,JSON.stringify(sample));
+}
+
 export async function journey(db, browser, origin, width, dir, output) {
   const run = "ab" + randomBytes(3).toString("hex");
   const pair = browser.browserType().name() + "-" + width;
   const log = (message) => console.log(pair, message);
   const actors = [];
   try {
-    await actor(db, run, "team");
+    const adminId=await actor(db, run, "team");
     for (const role of ["team", "admin", "reader"])
       actors.push(await session(browser, origin, width, role, run, join(output, pair)));
     const [team, ...clients] = actors;
@@ -38,6 +58,19 @@ export async function journey(db, browser, origin, width, dir, output) {
     }
     log("2 brief");
     await sources(team, db, scope, base, run);
+    const importsUrl="/api/data-os/signal/"+scope.workspace+"/acquisition-plan/imports";
+    const receipt=await clients[0].context.request.get(importsUrl);
+    assert.equal(receipt.status(),200);
+    const history=await receipt.json();
+    assert.equal(history.summary.totals.records,size);
+    const completed=history.imports.find(row=>row.status==="completed");
+    assert.deepEqual(completed.final_counts,{record_count:size});
+    const single=await clients[0].context.request.get(importsUrl+"/"+completed.id);
+    assert.equal(single.status(),200);
+    assert.doesNotMatch(JSON.stringify([history,await single.json()]),
+      /"(?:included|duplicates|excluded|included_count|duplicate_count|excluded_count|records_processed|job_id|processing_metrics)":/);
+    const detail=await team.context.request.get(importsUrl);
+    assert.equal((await detail.json()).summary.totals.included,size);
     assert.equal((await db.query("SELECT FROM agent_brand_memory WHERE brand_id=$1 AND remote_id='brand-'||slot::text AND retired_at IS NULL",[scope.brand])).rowCount,1);
     for (const client of clients) {
       await client.visit(base + "/sources/searches", "404", "03-denied");
@@ -54,13 +87,29 @@ export async function journey(db, browser, origin, width, dir, output) {
     );
     assert.ok(ids.rowCount >= 4);
     for (const client of clients) client.denied.push(...ids.rows.map((r) => r.id));
+    await checkPageWeights(team.context.request,base,log);
+    await team.visit(base+"/settings/topics","Topics and questions","05-topic-settings");
+    const views=team.main.getByRole("tablist",{name:"Topic views"});
+    for(const name of ["Archived","My topics"]){
+      const tab=views.getByRole("tab",{name});
+      await team.press(tab);
+      assert.equal(await tab.getAttribute("aria-selected"),"true");
+    }
+    const registryReads = [];
+    const track = request => {
+      if (/\/(admin-mentions|governed-views)(?:\?|$)/u.test(request.url())) registryReads.push(request.url());
+    };
+    team.page.on("request", track);
     await team.visit(base + "/sources/processing", "Processing", "05-processing");
     const summary = team.main.locator("#corpus-readiness");
     await summary.getByText("Data received", { exact: true }).waitFor();
+    team.page.off("request", track);
+    assert.equal(registryReads.length, 0, "closed sections must not read the registry");
     assert.ok(
       (await summary.getByText(String(2 * size), { exact: true }).count()) >= 2,
       "expected matching rows and roots",
     );
+    await processingReview(team, width, log);
     for (const client of clients) await client.visit(base + "/sources/processing", "404", "05-denied");
     log("5 map");
     for (const who of actors) {
@@ -87,9 +136,42 @@ export async function journey(db, browser, origin, width, dir, output) {
     for (const who of actors) await who.verify();
     log("7 study and withdrawal");
     for(const client of clients)await client.visit("/settings/noisia/usage","404","08-denied");
+    // An isolated synthetic organization with no workspace can never dispatch a job.
+    const name="Automatic "+run;
+    const org=(await db.query(`INSERT INTO organizations(slug,legal_name,display_name,status)
+      VALUES($1,$2,$2,'active') RETURNING id`,["auto-"+run,name])).rows[0].id;
+    const policy=(await db.query(`INSERT INTO signal_processing_policy_versions(organization_id,version,
+      valid_from,valid_until,budget_timezone,daily_cap_micro_usd,created_by_user_id)
+      VALUES($1,1,now(),now()+interval '1 day','UTC',1000000,$2) RETURNING id`,[org,adminId])).rows[0].id;
+    await db.query(`INSERT INTO signal_processing_policy_actions(policy_version_id,action,kind,provider,model,
+      configuration,configuration_digest,max_execution_micro_usd,automatic_allowed)
+      VALUES($1,'mass_labeling_jev','provider','typesafe','jev-1.13.0','{}',signal_semantic_context_digest_json_v2('{}'::jsonb),90000,false)`,[policy]);
+    await db.query("UPDATE signal_processing_policy_versions SET status='active' WHERE id=$1",[policy]);
     await team.visit("/settings/noisia/usage","Usage","08-consumption");
     assert.match(await team.main.innerText(),/\$[0-9]/u);
     assert.equal(await team.main.getByText("Estimate",{exact:true}).count(),0);
+    const group=team.main.locator("details").filter({has:team.page.getByText(name,{exact:true})});
+    await team.press(group.locator("summary"));
+    const amount=group.getByLabel("Listen limit in USD",{exact:true});
+    await amount.fill("0.08");
+    await team.press(group.getByRole("button",{name:"Save limit",exact:true}).first());
+    await team.main.getByText("Saved",{exact:true}).first().waitFor();
+    await team.snap("08-limit");
+    await team.visit("/settings/noisia","Noisia settings","08-settings");
+    await team.press(group.locator("summary"));
+    assert.equal(await group.getByText("Limit configured",{exact:true}).count(),2);
+    for(const step of ["Classify","Listen"]){
+      const control=group.getByRole("switch",{name:step,exact:true});
+      assert.equal(await control.isChecked(),false);
+      await team.press(control.locator(".."));
+      await group.locator('input[aria-label="'+step+'"]:checked').waitFor({state:"attached"});
+    }
+    assert.equal((await db.query(`SELECT FROM signal_processing_policy_versions v
+      JOIN signal_processing_policy_actions a ON a.policy_version_id=v.id WHERE v.organization_id=$1
+      AND v.status='active' AND a.automatic_allowed AND a.max_execution_micro_usd=
+      CASE a.action WHEN 'listening_jev' THEN 80000 WHEN 'mass_labeling_jev' THEN 90000 END`,[org])).rowCount,2);
+    await team.snap("08-automatic");
+    await team.verify();
     const measured=await db.query(`SELECT feature,profile,profile_version,actual_cents,estimated_cents,organization_id
       FROM noisia_usage_events WHERE brand_id=$1`,[scope.brand]);
     assert.ok(measured.rows.some(row=>row.profile==="alta" && row.organization_id===scope.organization && row.estimated_cents===null));
@@ -113,6 +195,7 @@ export async function journey(db, browser, origin, width, dir, output) {
       await tx.query("UPDATE brands SET status='archived' WHERE id=$1",[scope.brand]);
       assert.equal((await tx.query("SELECT FROM agent_brand_memory WHERE brand_id=$1 AND retired_at IS NOT NULL",[scope.brand])).rowCount,1);
     }finally{await tx.query("ROLLBACK");tx.release();}
+    return {scope,base,run,study:study.id};
   } catch (error) {
     for (const who of actors) {
       console.log(pair, who.role, new URL(who.page.url()).pathname, who.errors, [...who.pendingRequests.values()]);
@@ -122,4 +205,108 @@ export async function journey(db, browser, origin, width, dir, output) {
   } finally {
     await Promise.all(actors.map((who) => who.context.close()));
   }
+}
+
+async function processingReview(team,width,log){
+  const {main,press,page,snap}=team;
+  const tabs=main.getByRole("tablist",{name:"Processing times",exact:true});
+  const select=main.getByRole("combobox",{name:"Processing times",exact:true});
+  const choose=async name=>{
+    if(width===390){
+      await press(select);
+      await press(page.getByRole("option",{name,exact:true}));
+      await page.getByRole("listbox").waitFor({state:"hidden"});
+    }else{
+      const tab=tabs.getByRole("tab",{name,exact:true});
+      await press(tab);
+      await page.locator("#"+await tab.getAttribute("aria-controls")).waitFor();
+    }
+  };
+  await (width===390?select:tabs).waitFor({timeout:15000});
+  await main.getByRole("table",{name:"Processing times"}).waitFor();
+  const height=await main.evaluate(node=>node.scrollHeight);
+  log("PROCESSING_HEIGHT "+height);
+  assert.ok(width===390 || height<=3000);
+  const check=async name=>{
+    if(width===1440)assert.ok(await tabs.getByRole("tab").evaluateAll(nodes=>
+      nodes.length===7 && nodes.every(node=>document.getElementById(node.getAttribute("aria-controls")))));
+    assert.deepEqual(await tabs.getByRole("tab").evaluateAll(nodes => nodes.flatMap(node => {
+      const range=document.createRange();
+      range.selectNodeContents(node);
+      return range.getClientRects().length>1?[node.textContent]:[];
+    })),[], "tab labels must fit on one line");
+    await team.verify();
+    await snap("05-progress-"+name);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
+    assert.doesNotMatch(await main.innerText(),/canal_app_propia|canal_delivery|\b(?:chunks|embeddings)\b/iu);
+  };
+  await check("initial");
+  for(const name of ["Settings","Listen","Classify","Map","Prepare","Progress"]){
+    await choose(name);
+    await check(name);
+  }
+  // Keep the real route check above. Rehearse wide counts and a full timeline
+  // separately; this is a layout fixture, not a synthetic processing request.
+  const timing="**/topics/timings";
+  let paused=true,blocked=false;
+  const scaled=async route=>{
+    if(route.request().method()==="POST"){
+      assert.equal(route.request().headers()["x-noisia-action"],"resume");
+      paused=false;
+      return route.fulfill({json:{resumed:true}});
+    }
+    return route.fulfill({json:{pause:blocked?{stage:"classification",code:"changed"}:paused?{stage:"preparation",code:"policy"}:null,
+    steps:["import","preparation","vectors","map","classification","listening","study"].map((stage,i)=>({
+    stage,items:i===0?110696:89081,total:i===0?110696:89081,rate:12500,remaining:null,
+    status:i===6?"stopped":"completed",cause:null,
+  })).concat(blocked?[{stage:"map_review",status:"stopped",items:0,total:null,provider_stop:"provider_balance"}]:[])}});
+  };
+  await page.route(timing,scaled);
+  try {
+    await page.reload({waitUntil:"domcontentloaded"});
+    await main.getByText("89,081 / 89,081",{exact:true}).first().waitFor();
+    const resume=main.getByRole("button",{name:"Resume processing",exact:true});
+    await resume.waitFor();
+    await check("paused");
+    await press(resume);
+    await resume.waitFor({state:"hidden"});
+    assert.equal(paused,false);
+    const scaledHeight=await main.evaluate(node=>node.scrollHeight);
+    log("PROCESSING_SCALED_HEIGHT "+scaledHeight);
+    assert.ok(width===390 || scaledHeight<=3000);
+    await check("scale");
+    const review=main.getByRole("alert").getByRole("button");
+    await press(review);
+    await page.locator("#processing-details").waitFor();
+    if(width===390)assert.match(await select.innerText(),/Details/);
+    else assert.equal(await tabs.getByRole("tab",{name:"Details",exact:true}).getAttribute("aria-selected"),"true");
+    await check("details");
+    await choose("Progress");
+    blocked=true;
+    await page.reload({waitUntil:"domcontentloaded"});
+    await main.getByText(/insufficient funds/).first().waitFor();
+    await main.getByText(/inputs for .* changed/).first().waitFor();
+    assert.equal(await resume.count(),0);
+    await check("map-review");
+    await team.verify();
+  } finally { await page.unroute(timing,scaled); }
+  const running=async route=>route.fulfill({json:{steps:[
+    {stage:"map",status:"stopped",items:89081,total:89081,rate:2382,remaining:30},
+    {stage:"listening",status:"queued",items:0,total:null},
+    {stage:"classification",status:"running",items:1240,total:89081,rate:248,remaining:355,trial:"passed"}
+  ]}});
+  await page.route(timing,running);
+  try{
+    await page.reload({waitUntil:"domcontentloaded"});
+    await main.getByText("1,240 / 89,081",{exact:true}).waitFor();
+    assert.doesNotMatch(await main.innerText(),/89,081 \/ 89,081|2,382/);
+    await main.getByRole("button",{name:"Review Topic map",exact:true}).waitFor();
+    await check("stopped");
+    await choose("Classify");
+    await main.getByText(/Initial test of up to 1,000 mentions passed/).waitFor();
+    await main.getByRole("button",{name:"Refresh classification"}).waitFor();
+    await team.verify();
+    assert.doesNotMatch(await main.innerText(),/Classification completed|Classification is not available/);
+    await check("rate");
+  } finally { await page.unroute(timing,running); }
 }

@@ -1,3 +1,4 @@
+import { RESOLVED_IMPORT_SQL } from "@noisia/db/signal-import-replacement";
 import {CSV_BYTES,csvMediaType} from "@noisia/query-engine/src/workspace-csv";
 import type { SignalBrandPolicyQueryable } from "./signal-governed-brand-policy";
 import {signalWorkspaceFeatureEnabledV1} from "@noisia/db";
@@ -689,7 +690,8 @@ export async function listWorkspaceImportsV1(args: {
   cursor?: string | null;limit?: number;acquisitionOnly?: boolean;queryable?: SignalBrandPolicyQueryable;
 }) {
   const result = await (args.queryable ?? pool).query<WorkspaceImportRow>(`
-    SELECT batch.*,source.source_key,source.name AS source_name,batch.capture_period_start::text AS capture_period_start,
+    SELECT batch.*,CASE WHEN batch.status='failed' THEN ${RESOLVED_IMPORT_SQL} ELSE false END AS resolved,
+      source.source_key,source.name AS source_name,batch.capture_period_start::text AS capture_period_start,
       batch.capture_period_end::text AS capture_period_end,
       outbox.status AS outbox_status,outbox.attempt_count AS outbox_attempt_count,
       slot.slot_key AS acquisition_slot_key,query.query_version AS acquisition_query_version,
@@ -773,6 +775,7 @@ async function loadWorkspaceImportInternalV1(workspaceId: string,importBatchId: 
 }
 
 type WorkspaceImportRow = {
+  resolved?:boolean;
   id: string;workspace_id: string;data_source_id: string;status: WorkspaceAsyncImportStatusV1;
   source_key?: string;source_name?: string;
   ingestion_phase: string;source_file_name: string | null;source_file_hash: string | null;
@@ -824,6 +827,7 @@ function operatorImport(row: WorkspaceImportRow) {
     status: row.status,
     phase: row.ingestion_phase,
     source_file_name: row.source_file_name,
+    ...(row.resolved ? {resolved:true} : {}),
     source_file_hash: completed && row.source_file_hash ? `sha256:${row.source_file_hash}` : null,
     supersedes_import_batch_id: row.supersedes_import_batch_id,
     acquisition: ["signal-acquisition-import-v1","signal-acquisition-import-v2"]

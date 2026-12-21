@@ -15,11 +15,13 @@ import { useMfpMutation, useMfpResource } from "./useMfpResource";
 import { StudyStance } from "./StudyStance";
 
 export function LabelingStudySettings({
+  inactive=false,
   workspaceId,
   onAccessDenied,
   onSaved,
   onReadyChange,
 }: {
+  inactive?:boolean;
   workspaceId: string;
   onAccessDenied?: () => void;
   onSaved?: () => void;
@@ -53,6 +55,7 @@ export function LabelingStudySettings({
     if (!result) return;
     setSaved(true); await resource.read(); onSaved?.();
   };
+  if(inactive)return null;
   return (
     <div aria-busy={resource.loading || mutation.busy}>
       <UiSheet label={t("title")}>

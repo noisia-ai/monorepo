@@ -4,6 +4,7 @@ import {useMemo,useState} from "react";
 import {useLocale,useTranslations} from "next-intl";
 import {UiButton,UiLinkButton} from "../ui/UiButton";
 import {UiChipRow} from "../ui/UiTag";
+import type {StepSetting,StepCap} from "@noisia/db/signal-first-build-policy";
 import type {Change,Feature,Receipt,Spending,SpendingRequest,readBusinessSettings} from "@noisia/db/noisia-features";
 import {UiPage} from "../ui/primitives/surfaces";
 import {UiSheet,UiSection,UiProperties,UiProperty,UiDisclosure} from "../ui/UiSheet";
@@ -15,7 +16,7 @@ import {UiTag} from "../ui/UiTag";
 import {featureKeys,defaultEnabled} from "@noisia/db/feature-keys";
 const spendingKeys=featureKeys;
 export type BrandProcessing={workspace_id:string;organization_id:string;name:string;enabled:boolean};
-type Settings=Pick<Awaited<ReturnType<typeof readBusinessSettings>>,"organizations"|"settings"> & {available:Record<Feature,boolean>;brands?:BrandProcessing[]};
+type Settings=Pick<Awaited<ReturnType<typeof readBusinessSettings>>,"organizations"|"settings"> & {available:Record<Feature,boolean>;brands?:BrandProcessing[];steps?:StepSetting[]};
 
 export function byMonth(receipts:Receipt[]) {
   const groups=new Map<string,{key:string;organization:string|null;month:string;total:bigint;items:Receipt[]}>();
@@ -30,7 +31,7 @@ export function byMonth(receipts:Receipt[]) {
   return Array.from(groups.values());
 }
 
-export function AccountFeatures({initial,save,saveBrand}:{initial:Settings;save:(change:Change)=>Promise<boolean>;
+export function AccountFeatures({initial,save,saveBrand,toggle}:{initial:Settings;toggle?:(input:unknown)=>Promise<string|null>;save:(change:Change)=>Promise<boolean>;
   saveBrand?:(change:{workspace:string;enabled:boolean})=>Promise<boolean>}) {
   const t=useTranslations("AccountFeatures");
   const [query,search]=useState("");
@@ -45,6 +46,21 @@ export function AccountFeatures({initial,save,saveBrand}:{initial:Settings;save:
       setSettings(rows=>[...rows.filter(row=>row.feature!==input.feature || row.organization!==input.organization),input]);
       setNotice(t("saved"));
     }catch{setNotice(t("failed"));}
+    finally{setPending(false);}
+  }
+  const [steps,setSteps]=useState(initial.steps??[]);
+  async function changeStep(row:StepSetting,enabled:boolean){
+    if(!toggle||pending)return;
+    setPending(true);
+    setNotice("");
+    try{
+      const {organization,step,policy}=row;
+      const next=await toggle({organization,step,policy,enabled});
+      if(!next)throw Error();
+      setSteps(old=>old.map(item=>item.organization!==organization?item:
+        {...item,policy:next,enabled:item.step===step?enabled:item.enabled}));
+      setNotice(t("saved"));
+    }catch{setNotice(t("automatic.refused"));}
     finally{setPending(false);}
   }
   const [brands,setBrands]=useState(initial.brands??[]);
@@ -62,10 +78,18 @@ export function AccountFeatures({initial,save,saveBrand}:{initial:Settings;save:
   // One switch per brand: whether the engine processes its new mentions by itself. On unless someone turned it off.
   const processing=(organization:string)=>{
     const rows=brands.filter(row=>row.organization_id===organization);
-    return rows.length?<UiProperties>{rows.map(row=><UiProperty key={row.workspace_id} label={row.name} action={
+    const actions=steps.filter(row=>row.organization===organization);
+    return <UiSection title={t("automatic.title")}>
+      {actions.length?<UiProperties>{actions.map(row=>
+        <UiProperty key={row.step} label={t("automatic."+row.step)} action={
+          <UiSwitch label={t("automatic."+row.step)} hideLabel disabled={!row.configured||pending||!toggle}
+            checked={row.enabled} onChange={value=>void changeStep(row,value)}/>
+        }>{t(row.configured?"automatic.configured":"automatic.missing")}</UiProperty>)}</UiProperties>:t("automatic.unavailable")}
+      {rows.length?<UiProperties>{rows.map(row=><UiProperty key={row.workspace_id} label={row.name} action={
       <UiSwitch label={t("automatic.switch",{brand:row.name})} hideLabel disabled={pending||!saveBrand} checked={row.enabled}
         onChange={enabled=>void changeBrand(row.workspace_id,enabled)}/>
-    }>{t("automatic.description")}</UiProperty>)}</UiProperties>:null;
+    }>{t("automatic.description")}</UiProperty>)}</UiProperties>:null}
+    </UiSection>;
   };
   const options=["inherit","on","off"].map(value=>({value,label:t(value)}));
   const switches=(organization:string|null)=><UiProperties>{featureKeys.map(feature=>{
@@ -146,4 +170,43 @@ export function ReceiptHistory({initial,load}:{initial:Awaited<ReturnType<typeof
         {receipt && detail && pager(detail,receipt)}
       </UiSection>
     </>;
+}
+
+export function StepLimits({caps,organizations,save}:{caps:StepCap[];organizations:Settings["organizations"];
+  save:(input:unknown)=>Promise<string|null>}){
+  const t=useTranslations("AccountFeatures");
+  const [rows,setRows]=useState(caps);
+  const [values,setValues]=useState<Record<string,string>>({});
+  const [busy,setBusy]=useState(false);
+  const [notice,setNotice]=useState("");
+  async function update(row:StepCap,amount:string){
+    if(busy)return;
+    setBusy(true);setNotice("");
+    try{
+      const {organization,step,policy}=row;
+      const next=await save({organization,step,policy,amount});
+      if(!next)throw Error();
+      setRows(old=>old.map(item=>item.organization===organization?{...item,policy:next}:item));
+      setNotice(t("saved"));
+    }catch{setNotice(t("automatic.refused"));}
+    finally{setBusy(false);}
+  }
+  return <UiSection title={t("automatic.limits")} description={t("automatic.help")}>
+    {notice?<span role="status">{notice}</span>:null}
+    {organizations.map(org=>{
+      const selected=rows.filter(row=>row.organization===org.id);
+      if(!selected.length)return null;
+      return <UiDisclosure key={org.id} title={org.name}>
+        <UiProperties>{selected.map(row=>{
+          const key=org.id+row.step;
+          const value=values[key]??(row.cap===null?"":String(Number(row.cap)/1e6));
+          return <UiProperty key={key} label={t("automatic."+row.step)} action={
+            <UiButton disabled={busy||!value} onClick={()=>void update(row,value)}>{t("automatic.save")}</UiButton>}>
+            <UiLabeledInput label={t("automatic.amount",{step:t("automatic."+row.step)})} value={value}
+              onChange={amount=>setValues(old=>({...old,[key]:amount}))}/>
+          </UiProperty>;
+        })}</UiProperties>
+      </UiDisclosure>;
+    })}
+  </UiSection>;
 }

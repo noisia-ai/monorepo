@@ -126,7 +126,7 @@ async function studyStatus(study_id: string) {
     groups: (state.groups ?? []).map((group: { roots: number }) => group.roots), naming: state.naming ? { ...state.naming, rejected: state.naming.rejected?.length } : null,
     layer_stability: state.layer_stability ? { ...state.layer_stability, decision_rules: undefined } : null, checks: state.checks ?? null,
     outstanding_dispatches: Object.keys(state.answers ?? {}).filter(key=>key.includes(":sent:") &&
-      !state.answers[key.split(":sent:")[0]!] && ![":billed:",":unused:",":settled:"].some(m=>state.answers[key.replace(":sent:",m)]))
+      (!state.answers[key.split(":sent:")[0]!] || state.answers[key.replace(":sent:",":unknown:")]) && ![":billed:",":unused:",":settled:"].some(m=>state.answers[key.replace(":sent:",m)]))
       .map(dispatch=>({dispatch,message:state.answers[dispatch.replace(":sent:",":unknown:")]?.message_id})),
     agent_costs_usd: Object.fromEntries(Object.entries(state.answers ?? {}).map(([key, value]: [string, any]) => [key, value.cost_micro_usd / 1e6])),
     motives: motives.length, layers: motives.reduce<Record<string, number>>((totals, motive) => { totals[motive.layer] = (totals[motive.layer] ?? 0) + 1; return totals; }, {}),

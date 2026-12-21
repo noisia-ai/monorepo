@@ -9,11 +9,13 @@ import type {Edition,PublicationResult} from "@noisia/db/study-publication";
 
 const token=z.string().regex(/^[\w-]{43}$/u);
 const study=z.string().uuid();
+const language=z.enum(["en-US","es-MX"]).optional();
 const parent={study,revision:z.string().uuid()};
 export const command=z.discriminatedUnion("op",[
+  z.object({op:z.literal("catalog")}).strict(),
   z.object({op:z.literal("read"),token:z.string().regex(/^[\w-]{43}$/u).optional()}).strict(),
-  z.object({op:z.literal("select"),study}).strict(),
-  z.object({op:z.literal("write"),study,resume:z.boolean(),offer:z.string().regex(/^[a-f0-9]{64}$/u)}).strict(),
+  z.object({op:z.literal("select"),study,language}).strict(),
+  z.object({op:z.literal("write"),study,language,resume:z.boolean(),offer:z.string().regex(/^[a-f0-9]{64}$/u)}).strict(),
   z.object({op:z.literal("edit"),...parent,changes:editSchema}).strict(),
   z.object({op:z.literal("publish"),...parent}).strict(),
   z.object({op:z.literal("download"),token:token.optional(),format:z.enum(["pdf","pptx","clip"]).optional()}).strict(),
@@ -56,10 +58,10 @@ export function present(result:PublicationResult|null){
 }
 export type Reader=Extract<NonNullable<ReturnType<typeof present>>,{kind:"reader"}>;
 export type StudyView=ReturnType<typeof present>
- | {kind:"catalog";studies:{id:string;name:string}[]}
- | {kind:"offer";study:string;offer:string;estimate?:number;paused:boolean}
+ | {kind:"catalog";studies:{id:string;name:string;published:boolean}[]}
+ | {kind:"offer";language:Language;problem?:import("./author").Rule;study:string;offer:string;estimate?:number;paused:boolean}
  | {kind:"preview";study:string;revision:string;number:number;questions:string[];changes:import("./author").Edit;reader:Reader}
- | {kind:"unavailable";reason:"refused"|"unknown"|"hardLimit"|"insufficient"|"reserved"|"configuration"|"changed"|"invalid"}
+ | {kind:"unavailable";problem?:import("./author").Rule;retry?:string;reason:"refused"|"unknown"|"hardLimit"|"insufficient"|"reserved"|"configuration"|"changed"|"invalid"}
  | {kind:"failure";reason:StudyFailure}
  | {kind:"clipStatus";state:import("@noisia/db/study-publication").ClipState}
  | {kind:"download";format:"pdf"|"pptx"|"clip";file:string};

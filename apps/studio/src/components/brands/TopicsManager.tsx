@@ -975,7 +975,8 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
                           </UiStack>
                         </div>
                       ) : null}
-                      {!mfpEnabled &&
+                      {/* A mass-labeling discovery has no legacy selection generation. */}
+                      {!mfpEnabled && !massLabelingEnabled &&
                       consolidatedServing === false &&
                       !creating &&
                       selected &&

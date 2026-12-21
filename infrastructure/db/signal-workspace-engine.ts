@@ -122,6 +122,8 @@ export type SignalWorkspaceEngineStatusV1 = {
     phase: "queued" | "exporting" | "fitting" | "persisting" | "interpreting" | "materializing" | "complete" | "failed";
     progress: number; expected_roots: number; expected_chunks: number; expected_guides: number;
     processed_roots: number; processed_chunks: number; error_code: string | null; is_current: boolean;
+    /** Which failure a stopped run had, for the team only: absent for every other reader. */
+    failure_cause_code?: SignalWorkspaceEngineFailureCauseV1["code"] | null;
     model_version_id: string | null; artifact_count: number; claude_cap_micro_usd: number | null; result_kind: "computational_grouping" | "insufficient_population" | null;
     materialization_progress?:import('./signal-workspace-engine-progress').SignalWorkspaceEngineProgressCheckpointV1|null;
     materialization_pending?:boolean;materialization_error_code?:string|null;materialization_retry_available?:boolean;
@@ -1135,8 +1137,18 @@ export async function checkpointSignalWorkspaceEngineInterpretationV1(args:{data
     return{...saved,interpreted_units:coverage.unit_count};
   });
 }
+/** A map in which more than this share of the groups came out without a topic is finished, but not to be taken as good
+ * without a look: a prompt or a provider that fails over and over would otherwise leave a whole map of empty groups
+ * that says it went well. */
+export const SIGNAL_WORKSPACE_INTERPRETATION_REVIEW_SHARE_V1={numerator:1,denominator:4} as const;
+/** The groups a materialization left without a topic, counted from what the materializer itself returned. */
+export function signalWorkspaceInsufficientUnitsV1(mapping:ReadonlyArray<{status:string}>):number{
+  return mapping.filter(item=>item.status==='insufficient').length;
+}
 export async function completeSignalWorkspaceEngineAnalysisV1(args:{database:SignalWorkspaceEngineDatabaseV1;lease:SignalWorkspaceEngineLeaseV1;
-  materialization_artifact_id:string}):Promise<{execution_id:string;model_version_id:string|null;output_catalog_profile_id:string;topic_count:number}>{
+  materialization_artifact_id:string;
+  /** How many of the interpreted groups were left without a topic, as the worker read it from what it materialized. */
+  interpretation_share?:{units:number;insufficient:number}}):Promise<{execution_id:string;model_version_id:string|null;output_catalog_profile_id:string;topic_count:number}>{
   return transaction(args.database,async client=>{
     // Match catalog/projection lock order before requireLease locks input state.
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`signal-taxonomy:${args.lease.workspace_id}:topic`]);
@@ -1160,7 +1172,20 @@ export async function completeSignalWorkspaceEngineAnalysisV1(args:{database:Sig
     if(!profile||profile.version!==materialization.output_catalog_revision||natural(profile.topic_count)!==materialization.topic_count
       ||profile.metadata.source_engine_execution_id!==run.id||profile.metadata.source_interpretation_units_digest!==coverage.unit_digest
       ||profile.metadata.source_mapping_digest!==materialization.mapping_digest)return fail('workspace_engine_materialization_invalid');
-    const result={...run.result_summary,phase:'complete',interpreted_units:coverage.unit_count,materialized_topics:natural(profile.topic_count),
+    const share=args.interpretation_share;
+    if(share&&(!Number.isSafeInteger(share.units)||!Number.isSafeInteger(share.insufficient)||share.insufficient<0
+      ||share.insufficient>share.units||share.units!==coverage.unit_count))return fail('workspace_engine_materialization_invalid');
+    // `engine_decisions` is how many times the engine decided for a batch in this run, counted from its own rows. It
+    // is not a count of lost groups: one decision may leave several groups without a topic, or none (the reason
+    // `envelope_invalid`), and decisions of earlier attempts of the same run are counted too. The groups without a
+    // topic are `insufficient`, which also has the ones the model itself called insufficient.
+    const declared=share?natural((await client.query<{n:string}>(`SELECT count(*)::text n FROM signal_workspace_interpretation_insufficiency_decisions
+      WHERE workspace_id=$1::uuid AND execution_id=$2::uuid AND provenance='system'`,[run.workspace_id,run.id])).rows[0]!.n):0;
+    // A run that finishes is no longer a run that stopped: what an earlier stop left about its cause goes.
+    const {failure_cause:_stopped,...summary}=run.result_summary;
+    const result={...summary,phase:'complete',interpreted_units:coverage.unit_count,materialized_topics:natural(profile.topic_count),
+      ...(share?{interpretation_insufficiency:{units:share.units,insufficient:share.insufficient,engine_decisions:declared,
+        review_required:share.insufficient*SIGNAL_WORKSPACE_INTERPRETATION_REVIEW_SHARE_V1.denominator>share.units*SIGNAL_WORKSPACE_INTERPRETATION_REVIEW_SHARE_V1.numerator}}:{}),
       analysis_checkpoint:{materialization_artifact_id:args.materialization_artifact_id,output_catalog_profile_id:materialization.output_catalog_profile_id,
         output_catalog_revision:profile.version,interpretation_units_digest:coverage.unit_digest,mapping_digest:materialization.mapping_digest},semantic_approval:'none'};
     await client.query(`UPDATE signal_topic_catalog_executions SET status='ready',progress=100,result_summary=$2::jsonb,execution_token=NULL,
@@ -1204,12 +1229,43 @@ export async function completeSignalWorkspaceEngineAnalysisWithExceptionsV1(args
   return{execution_id:run.id,interpreted_units:interpreted,exception_units:exceptionUnits};
  });
 }
-export async function failSignalWorkspaceEngineV1(args:{database:SignalWorkspaceEngineDatabaseV1;lease:SignalWorkspaceEngineLeaseV1;error_code:string}):Promise<void>{
+/** Why a run stopped, when "the worker failed" would say nothing: one of a short list of codes and some counts.
+ * It is kept beside the run's code, in its summary, and does not replace it. The run's code stays what the database's
+ * guards and the operator's recovery of a stored answer expect, and the cause says which failure it was, for the
+ * team's screens. Never a word of an answer or of a mention, and nothing a client's reader is given. */
+export const SIGNAL_WORKSPACE_ENGINE_FAILURE_CAUSE_CONTRACT_V1='workspace-engine-failure-cause-v1' as const;
+export const SIGNAL_WORKSPACE_ENGINE_FAILURE_CAUSE_CODES_V1=['mass_consolidation_contract_invalid','mass_consolidation_response_capacity_exceeded',
+  'mass_consolidation_placement_repair_invalid','workspace_engine_mass_consolidation_repair_invalid','workspace_engine_mass_consolidation_repair_unavailable'] as const;
+const failureCauseCounts=['excluded_groups','source_groups','groups_in_more_than_one_place','groups_missing','groups_unknown',
+  'insufficient_groups_in_a_topic','topics_without_localization','localization_differs_from_name','topic_keys_rewritten','topics',
+  'duplicate_topic_keys'] as const;
+export type SignalWorkspaceEngineFailureCauseV1={contract_version:typeof SIGNAL_WORKSPACE_ENGINE_FAILURE_CAUSE_CONTRACT_V1;
+  code:typeof SIGNAL_WORKSPACE_ENGINE_FAILURE_CAUSE_CODES_V1[number];counts:Partial<Record<typeof failureCauseCounts[number],number>>};
+/** Only a cause of this exact shape is kept: a known code, and counts that are named here and are whole numbers.
+ * Anything else is no cause at all, and the run is stopped without one rather than not stopped. */
+export function parseSignalWorkspaceEngineFailureCauseV1(value:unknown):SignalWorkspaceEngineFailureCauseV1|null{
+  if(!value||typeof value!=='object'||Array.isArray(value))return null;
+  const cause=value as Record<string,unknown>,counts=cause.counts;
+  if(Object.keys(cause).sort().join(',')!=='code,contract_version,counts'||cause.contract_version!==SIGNAL_WORKSPACE_ENGINE_FAILURE_CAUSE_CONTRACT_V1
+    ||!(SIGNAL_WORKSPACE_ENGINE_FAILURE_CAUSE_CODES_V1 as readonly unknown[]).includes(cause.code)
+    ||!counts||typeof counts!=='object'||Array.isArray(counts))return null;
+  const kept:SignalWorkspaceEngineFailureCauseV1['counts']={};
+  for(const [name,count] of Object.entries(counts as Record<string,unknown>)){
+    if(!(failureCauseCounts as readonly string[]).includes(name)||typeof count!=='number'||!Number.isSafeInteger(count)||count<0)return null;
+    kept[name as typeof failureCauseCounts[number]]=count;
+  }
+  return{contract_version:SIGNAL_WORKSPACE_ENGINE_FAILURE_CAUSE_CONTRACT_V1,code:cause.code as SignalWorkspaceEngineFailureCauseV1['code'],counts:kept};
+}
+export async function failSignalWorkspaceEngineV1(args:{database:SignalWorkspaceEngineDatabaseV1;lease:SignalWorkspaceEngineLeaseV1;error_code:string;
+  failure_cause?:unknown}):Promise<void>{
   const code=/^workspace_engine_[a-z_]{1,90}$/u.test(args.error_code)?args.error_code:'workspace_engine_worker_failed';
+  // The cause of an earlier stop is not this stop's: it goes, and this one's is written in the same statement.
+  const cause=parseSignalWorkspaceEngineFailureCauseV1(args.failure_cause);
   return transaction(args.database,async client=>{const run=await lockedRun(client,args.lease.execution_id);
     if(run.workspace_id!==args.lease.workspace_id||run.input_digest!==args.lease.input_digest||run.execution_token!==args.lease.execution_token||run.status!=='running')return;
-    await client.query(`UPDATE signal_topic_catalog_executions SET status='failed',error_code=$2,result_summary=result_summary||'{"phase":"failed"}'::jsonb,
-      execution_token=NULL,execution_expires_at=NULL,completed_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1::uuid`,[run.id,code]);
+    await client.query(`UPDATE signal_topic_catalog_executions SET status='failed',error_code=$2,result_summary=(result_summary-'failure_cause')||$3::jsonb,
+      execution_token=NULL,execution_expires_at=NULL,completed_at=clock_timestamp(),updated_at=clock_timestamp() WHERE id=$1::uuid`,
+      [run.id,code,JSON.stringify({phase:'failed',...(cause?{failure_cause:cause}:{})})]);
     await completeDispatch(client,run.id);
   });
 }
@@ -1348,6 +1404,9 @@ export async function loadSignalWorkspaceEngineStatusV1(args:{database:SignalWor
       return{execution_id:row.id,status:row.status,phase:row.result_summary.phase as NonNullable<SignalWorkspaceEngineStatusV1['latest_run']>['phase'],
         progress:row.progress,expected_roots:natural(row.denominator),expected_chunks:natural(row.expected_chunks),expected_guides:row.input_snapshot.expected_guides,
         processed_roots:natural(row.processed_roots),processed_chunks:natural(row.processed_chunks),error_code:row.error_code,
+        // Only who may ask for processing is told which failure it was. A reader for a client gets the run's code alone.
+        ...(callerCapability.can_request_processing&&row.status==='failed'
+          ?{failure_cause_code:parseSignalWorkspaceEngineFailureCauseV1(row.result_summary.failure_cause)?.code??null}:{}),
         is_current:isCurrent,
         model_version_id:typeof row.result_summary.model_version_id==='string'?row.result_summary.model_version_id:null,artifact_count:natural(row.artifact_count),
         storage_recovery_eligible:row.storage_recovery_eligible,

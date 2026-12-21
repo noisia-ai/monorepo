@@ -15,6 +15,8 @@ import { AcquisitionPlanManager } from "@/components/admin/AcquisitionPlanManage
 type Setup = WorkspaceManualImportSetupV1;
 
 type Props = {
+  brandName?:string;
+  processingHref?:string;
   surface?: "imports" | "searches";
   brandId: string;
   workspaceId: string;
@@ -31,6 +33,7 @@ export function SelfServiceImportManager(props: Props) {
   );
 }
 function ScopedImportManager({
+  brandName, processingHref,
   brandId,
   workspaceId,
   timezone,
@@ -327,6 +330,7 @@ function ScopedImportManager({
         <div id="brand-import-configuration">
           <AcquisitionPlanManager
             surface={surface}
+            brandName={brandName} processingHref={processingHref}
             canProcess={canProcess}
             onAccessDenied={clearAccess}
             configurationRequest={configurationRequest}

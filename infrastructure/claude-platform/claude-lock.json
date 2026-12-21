@@ -30,9 +30,9 @@
     "./agents/estudio.md": {
       "kind": "agent",
       "id": "agent_01TnM1Awm64TNrnPHHuq9tzN",
-      "version": "2",
-      "hash": "cd8f5baa0b1abcc345eaad3ff74a45c2",
-      "stamp": "2"
+      "version": "7",
+      "hash": "89db6fb68bc97fdad71a414b1834bbad",
+      "stamp": "7"
     },
     "./agents/fuentes.md": {
       "kind": "agent",
@@ -44,9 +44,9 @@
     "./agents/redactor.md": {
       "kind": "agent",
       "id": "agent_01FrPj4ekuV15WDxLPj2ShoC",
-      "version": "2",
-      "hash": "09c2f6ef57a8b012ac600b6030813c64",
-      "stamp": "2"
+      "version": "3",
+      "hash": "1921f38383a113538a95fff7d074ad40",
+      "stamp": "3"
     },
     "./environments/sandbox.yaml": {
       "kind": "environment",
@@ -58,7 +58,8 @@
       "kind": "skill",
       "id": "skill_01JNJjQpjAUnjnB2cpvtxM8w",
       "version": "skver_01DNkKsdTxKYiP1nRGjojre9",
-      "hash": "e9b9fd39415d4176a3178c2e562d8607"
+      "hash": "e9b9fd39415d4176a3178c2e562d8607",
+      "stamp": "skver_01DNkKsdTxKYiP1nRGjojre9"
     },
     "./skills/noisia-consultas": {
       "kind": "skill",
@@ -70,9 +71,9 @@
     "./skills/noisia-estudio-xl": {
       "kind": "skill",
       "id": "skill_01QcR6De54NuFZ277wdn7ZuJ",
-      "version": "skver_01AG39joozenWVqGkriM6VjS",
-      "hash": "5f9ea0887e34f0e7c0fe4c7f5a3197bd",
-      "stamp": "skver_01AG39joozenWVqGkriM6VjS"
+      "version": "skver_01SKxeEkf1s7mKeJvHoygvcf",
+      "hash": "f2f484c0d2800dafb86b1a7b984cdb35",
+      "stamp": "skver_01SKxeEkf1s7mKeJvHoygvcf"
     },
     "./skills/noisia-metodo-tb": {
       "kind": "skill",
@@ -84,9 +85,9 @@
     "./skills/noisia-redaccion": {
       "kind": "skill",
       "id": "skill_01UgCFerU5FpzrDsJ2Ab8ArC",
-      "version": "skver_01PeJD6g7wVUCGwa4Vy1gSHx",
-      "hash": "f553007e3de6758758b5f35ee6276b1b",
-      "stamp": "skver_01PeJD6g7wVUCGwa4Vy1gSHx"
+      "version": "skver_01YDTaTUyYD2WMsAEPm5Pp13",
+      "hash": "1a7001fcc05c603fabbbba2095e97375",
+      "stamp": "skver_01YDTaTUyYD2WMsAEPm5Pp13"
     }
   }
 }

@@ -55,6 +55,8 @@ for (const locale of ["en-US","es-MX"] as const) {
     const search = createTranslator({ locale, messages, namespace: "SearchSpaces", onError(error) { throw error; } });
     assert.match(search("objective", { brand: "Ejemplo" }), /Ejemplo/u);
     assert.notEqual(search("purpose"), search("suggestedPurpose"));
+    assert.equal(search("summary",{total:9,withData:9,running:0,waiting:0}),locale==="en-US"?"9 searches · 9 with mentions":"9 búsquedas · 9 con menciones");
+    assert.match(search("summary",{total:3,withData:0,running:1,waiting:2}),/3 .* · 1 .* · 2 /u);
     const t = createTranslator({ locale, messages, namespace: "AdminWorkspace", onError(error) { throw error; } });
     for (const state of registryStates) assert.ok(t(`states.${state}`).trim());
     for (const state of new Set([...releaseStates,...runStates])) assert.ok(t(`reports.states.${state}`).trim());

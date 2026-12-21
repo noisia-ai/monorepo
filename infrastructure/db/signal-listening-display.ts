@@ -1,3 +1,4 @@
+import {mapStatusAfterAccess} from "./signal-map-status";
 import { topicFactStamp } from "./signal-topic-facts";
 import type { Pool, PoolClient } from "pg";
 import { mapHandle, listeningWords } from "./signal-listening-public";
@@ -61,7 +62,7 @@ export async function readSignalDisplayMapV1(access: Access & {
     const empty: SignalListeningMapV1 = { contract_version: "signal-listening-map-v1", workspace_id: access.workspace_id, cycle_id: null, round: null, completed_at: null,
       can_edit: caps.can_edit_topics, themes: [] };
     const map = await finalMap(client, access.workspace_id);
-    if (!map) return empty;
+    if (!map) return {...empty,map_status:await mapStatusAfterAccess(client,access.workspace_id)};
     const volumes = new Map((await client.query<{ topic_key: string; mentions: number }>(`WITH ${EFFECTIVE}, ${displayRights}
       SELECT member.topic_key,count(*)::int mentions FROM effective member ${metrics} ${counted.join} GROUP BY 1`,
       [access.workspace_id, map.base_map_id, map.round_id, map.policy.approval, ...pairs(map.merged), ...counted.params])).rows.map(row => [row.topic_key, row.mentions]));
@@ -93,7 +94,7 @@ export async function readSignalDisplayMapV1(access: Access & {
     const total = (item: SignalListeningMapV1["themes"][number]) => item.topics.reduce((sum, topic) => sum + topic.mentions, 0);
     const themes = [...grouped.values()].map(item => ({ ...item, topics: item.topics.sort((a, b) => b.mentions - a.mentions || a.topic_key.localeCompare(b.topic_key)) }))
       .sort((a, b) => Number(a.theme_key === null) - Number(b.theme_key === null) || total(b) - total(a));
-    return { ...empty, cycle_id: map.cycle_id, round: map.round_no, completed_at: map.completed_at, themes };
+    return { ...empty,map_status:"ready" as const, cycle_id: map.cycle_id, round: map.round_no, completed_at: map.completed_at, themes };
   });
 }
 

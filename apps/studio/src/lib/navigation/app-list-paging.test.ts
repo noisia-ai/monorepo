@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { appListPage, appListPaging } from "./app-list-paging";
+import { appListPage, appListPaging, byListName } from "./app-list-paging";
 
 test("the page of a list address is a positive whole number, or the first page", () => {
   assert.equal(appListPage(undefined), 1);
@@ -29,4 +29,15 @@ test("a page past the end still leads back to the last one", () => {
     { page: 9, totalPages: 3, previousHref: "/brands?page=3", nextHref: null });
   assert.deepEqual(appListPaging({ basePath: "/brands", page: 4, total: 10 }),
     { page: 4, totalPages: 1, previousHref: "/brands", nextHref: null });
+});
+
+test("a list a person reads is ordered by the name they see, and never ties", () => {
+  const rows = [
+    { name: "Zeta", slug: "zeta" }, { name: "Árbol Norte", slug: "arbol" }, { name: "alfa", slug: "alfa-2" },
+    { name: "Alfa", slug: "alfa-1" }, { name: "Marca 10", slug: "m10" }, { name: "Marca 2", slug: "m2" }
+  ];
+  const sorted = [...rows].sort(byListName(row => row.name, row => row.slug)).map(row => row.slug);
+  assert.deepEqual(sorted, ["alfa-1", "alfa-2", "arbol", "m2", "m10", "zeta"]);
+  // The same rows in another order give the same pages.
+  assert.deepEqual([...rows].reverse().sort(byListName(row => row.name, row => row.slug)).map(row => row.slug), sorted);
 });
