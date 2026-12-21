@@ -57,9 +57,8 @@ const ATTEMPT_CLOSED = ["agent_run_failed", "agent_call_failed", "agent_answer_i
 
 /**
  * The first engagement of a brand that is being created, and the call it
- * came from. The call is kept privately; the cost of reading it is shown
- * before asking; the agent's reading comes back with what it cost; and
- * nothing reaches the form until the person ticks it and passes it on.
+ * came from. A fresh estimate must allow the reading before it starts.
+ * Only selections made by the person reach the form.
  */
 export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, value }: {
   disabled: boolean;
@@ -187,27 +186,30 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
 
   // A quote cannot start work after the reader leaves or switches briefs.
   const session=useRef(0);
-  useEffect(()=>()=>{session.current++;},[slot]);
+  useEffect(()=>()=>{session.current++;setBusy(null);},[slot]);
   async function ask() {
     if(busy || unknown || !call)return;
     const current=session.current;
     setBusy("estimate");
-    const estimate=await send<TranscriptIntakeEstimate>(`/${call.id}/intake/estimate`, json({ kind: value.kind }));
-    if(current!==session.current)return;
-    setEstimate(estimate);
-    if(!estimate?.allowed || !estimate.reference){setBusy(null);return;}
-    setBusy("run");
-    const answer = await send<TranscriptIntakeResult>(`/${call.id}/intake`,
-      json({ kind: value.kind, reference: estimate.reference }, { "Idempotency-Key": attempt }));
-    if (answer) {
-      setResult(answer);
-      setPassed(null);
-      // Nothing starts ticked. A backed passage says the words are in the call, not that the
-      // proposal follows from them: the person reads each one and ticks what they agree with.
-      setTicks({ brand: [], brief: [] });
-      onChange((current) => ({ ...current, transcript_id: answer.transcript_id, run_id: answer.run_id, answers: {}, agent_fields: [] }));
+    try {
+      const estimate=await send<TranscriptIntakeEstimate>(`/${call.id}/intake/estimate`, json({ kind: value.kind }));
+      if(current!==session.current)return;
+      setEstimate(estimate);
+      if(!estimate?.allowed || !estimate.reference)return;
+      setBusy("run");
+      const answer = await send<TranscriptIntakeResult>(`/${call.id}/intake`,
+        json({ kind: value.kind, reference: estimate.reference }, { "Idempotency-Key": attempt }));
+      if (current === session.current && answer) {
+        setResult(answer);
+        setPassed(null);
+        // Nothing starts ticked. A backed passage says the words are in the call, not that the
+        // proposal follows from them: the person reads each one and ticks what they agree with.
+        setTicks({ brand: [], brief: [] });
+        onChange((current) => ({ ...current, transcript_id: answer.transcript_id, run_id: answer.run_id, answers: {}, agent_fields: [] }));
+      }
+    } finally {
+      if (current === session.current) setBusy(null);
     }
-    setBusy(null);
   }
 
   function pass() {
