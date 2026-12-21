@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import type { Handler, Scope } from "../study-spec/tools";
 import { capaNoisiaBase, resolveLayers, type Rule } from "../study-spec/theme";
 import { layerRows, recordRuleHits, styleTransaction } from "@noisia/db/study-book/style-layers";
@@ -12,7 +13,15 @@ export { assetForStudy, uploadStudyPhoto } from "./tools";
 // Standalone document previews have no database or actor authority. Expose no tools there.
 // A study always needs a live store, even for reads. Never silently skip its white-label locks.
 const store = async () => (await import("../db")).pool;
-export function styleRuntime(open: typeof store | undefined, schedule?: (work: () => Promise<void>) => void) {
+function scheduleHits(write: () => Promise<void>) {
+  try {
+    after(write);
+  } catch {
+    // Workers have no Next request. Flush the same batch without interrupting the gate.
+    void write();
+  }
+}
+export function styleRuntime(open: typeof store | undefined, schedule = scheduleHits) {
   // P3 loads the theme and the rules concurrently for the same scope.
   // Keep private render findings off the public, schema-parsed theme.
   const missingLogo = new WeakSet<Scope>();
@@ -28,9 +37,7 @@ export function styleRuntime(open: typeof store | undefined, schedule?: (work: (
           .map((r) => ({ layer: rows.find((l) => l.scope === levels[r.layer])!.id, rule: r.id }));
         if (!items.length) return;
         items.forEach((item) => recorded.add(item.rule));
-        const write = () => recordRuleHits(pool, scope, items);
-        if (schedule) schedule(write);
-        else void write().catch(() => console.warn("study_rule_hits_unavailable"));
+        schedule(() => recordRuleHits(pool, scope, items).catch(() => console.warn("study_rule_hits_unavailable")));
       };
       bindRules(rules, rules, hit, () => missingLogo.has(scope));
       return { theme, rules, hit, pool };

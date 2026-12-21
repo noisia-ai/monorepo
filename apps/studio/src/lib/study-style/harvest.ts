@@ -241,8 +241,7 @@ export function quarterlyReview(rows: ReviewLayer[]) {
       const child = { name: row.name, rule };
       if (row.inactive.includes(rule.id) && rule.check.kind !== "prompt") inactive.push(child);
       for (const entry of parent?.active.values() ?? []) {
-        if (!locks.has("rules." + entry.rule.id) && contradictions(entry.rule, rule))
-          conflicts.push({ parent: entry, child });
+        if (contradictions(entry.rule, rule)) conflicts.push({ parent: entry, child });
       }
       active.set(rule.id, child);
     }

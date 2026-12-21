@@ -16,20 +16,14 @@ async function sealedPng(source: string) {
 
 export async function sealedTheme(pool: Store, scope: StyleScope, theme: ResolvedTheme) {
   if (!theme.logo.startsWith("a_") && !theme.co_brand) return { theme, logoUnavailable: false };
-  return styleTransaction(pool, scope, (db) => resolveMarks(db, scope, theme));
-}
-
-async function resolveMarks(db: Parameters<typeof logoPng>[0], scope: StyleScope, theme: ResolvedTheme) {
   const result = { ...theme };
   let logoUnavailable = false;
-  // Both marks may be locked until commit. Always acquire them in asset order.
-  const keys: Array<"logo" | "co_brand"> = ["logo", "co_brand"];
-  for (const key of keys.sort((a, b) => (theme[a] ?? "").localeCompare(theme[b] ?? ""))) {
+  for (const key of ["logo", "co_brand"] as const) {
     const id = theme[key];
     if (!id?.startsWith("a_")) continue;
     try {
-      const file = await logoPng(db, scope, id, sealedPng);
-      if (!validArtworkPng(file)) throw Error("invalid_png");
+      const file = await logoPng(pool, scope, id, sealedPng);
+      if (!validArtworkPng(file, "logo")) throw Error("invalid_png");
       result[key] = "data:image/png;base64," + file.toString("base64");
     } catch (error) {
       if (error instanceof Error && error.message === "study_forbidden") throw error;
@@ -89,6 +83,8 @@ export async function previewProposal(pool: Store, scope: StyleScope, theme: Res
   const job = async () => {
     try {
       await previous?.catch(() => {});
+      const sealed = await sealedTheme(pool, scope, theme);
+      if (sealed.logoUnavailable) return [];
       return await styleTransaction(pool, scope, async (db) => {
         if (!(await previewAvailable(db, scope))) return [];
         const cached = ready.get(key);
@@ -96,8 +92,6 @@ export async function previewProposal(pool: Store, scope: StyleScope, theme: Res
           for (const id of [theme.logo, theme.co_brand]) if (id?.startsWith("a_")) await approvedLogo(db, scope, id);
           return cached.slides;
         }
-        const sealed = await resolveMarks(db, scope, theme);
-        if (sealed.logoUnavailable) return [];
         const slides = await previewSlides(sealed.theme, locale);
         if (slides.length && slides.reduce((size, slide) => size + slide.length, 0) <= 1_000_000) {
           if (ready.size >= 16) ready.delete(ready.keys().next().value!);
@@ -106,7 +100,11 @@ export async function previewProposal(pool: Store, scope: StyleScope, theme: Res
         return slides;
       });
     } catch (error) {
-      if (error instanceof Error && error.message === "study_forbidden") throw error;
+      console.warn(
+        error instanceof Error && error.message === "study_forbidden"
+          ? "study_preview_forbidden"
+          : "study_preview_unavailable",
+      );
       return [];
     } finally {
       queue.delete(key);

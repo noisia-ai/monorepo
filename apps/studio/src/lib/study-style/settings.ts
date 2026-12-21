@@ -193,7 +193,10 @@ export async function act(pool: Store, scope: StyleScope, locale: string, raw: u
         const slides = await previewProposal(pool, scope, proposal.preview.theme, locale);
         return {
           proposal: { ...proposal, slides },
-          pauses: await styleTransaction(pool, scope, (db) => pausedWork(db, scope)),
+          pauses: await styleTransaction(pool, scope, (db) => pausedWork(db, scope)).catch(() => {
+            console.warn("study_preview_pauses_unavailable");
+            return [];
+          }),
         };
       }
       await changeLayer(pool, scope, args.layer, args.revision, args.change, args.reason);

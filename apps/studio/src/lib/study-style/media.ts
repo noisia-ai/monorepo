@@ -102,6 +102,6 @@ export async function contactSheet(files: Buffer[]) {
 
 // Theme marks use the same cache and renderer as the document batch.
 export async function sealedAsset(source: string) {
-  const { image } = await embedArtwork({ image: source });
+  const { image } = await embedArtwork({ image: source }, "logo");
   return image;
 }

@@ -12,7 +12,8 @@ export async function publishedCorrections(db: PoolClient, s: StyleScope, docume
       `SELECT r.revision,p.published_at::text FROM study_example_publications p
      JOIN study_spec_revisions r ON r.id=p.spec_revision_id AND r.workspace_id=p.workspace_id
      WHERE p.workspace_id=$1 AND p.organization_id=$2 AND p.brand_id=$3 AND p.published_by=$4
-       AND p.withdrawn_at IS NULL AND r.study_id=$5 AND r.document=$6::jsonb AND ($7::uuid IS NULL OR r.id=$7) FOR SHARE OF p`,
+       AND p.withdrawn_at IS NULL AND r.study_id=$5
+       AND CASE WHEN $7::uuid IS NULL THEN r.document=$6::jsonb ELSE r.id=$7 END FOR SHARE OF p`,
       [s.workspaceId, s.organizationId, s.brandId, s.actorId, s.studyId, JSON.stringify(document), revisionId],
     )
   ).rows[0];
