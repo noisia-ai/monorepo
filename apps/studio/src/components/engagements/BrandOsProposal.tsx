@@ -91,7 +91,7 @@ export function BrandOsProposal({
 
   // A quote cannot start work after the reader leaves or switches briefs.
   const session=useRef(0);
-  useEffect(()=>()=>{session.current++;},[brandId,engagementId,approved]);
+  useEffect(()=>()=>{session.current++;setBusy(null);},[brandId,engagementId,approved]);
   async function ask() {
     if(busy || unknown || !approved)return;
     const current=session.current;
@@ -117,7 +117,7 @@ export function BrandOsProposal({
         if (!wroteCategory) setOwnCategory(answer.proposal.category?.verified ? "" : estimate.category_hint??"");
       }
     } finally {
-      setBusy(null);
+      if (current === session.current) setBusy(null);
     }
   }
 

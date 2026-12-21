@@ -186,7 +186,7 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
 
   // A quote cannot start work after the reader leaves or switches briefs.
   const session=useRef(0);
-  useEffect(()=>()=>{session.current++;},[slot]);
+  useEffect(()=>()=>{session.current++;setBusy(null);},[slot]);
   async function ask() {
     if(busy || unknown || !call)return;
     const current=session.current;
@@ -208,7 +208,7 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
         onChange((current) => ({ ...current, transcript_id: answer.transcript_id, run_id: answer.run_id, answers: {}, agent_fields: [] }));
       }
     } finally {
-      setBusy(null);
+      if (current === session.current) setBusy(null);
     }
   }
 
