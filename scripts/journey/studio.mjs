@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { resolve, join, relative } from "node:path";
-import { cp, mkdir, writeFile, symlink } from "node:fs/promises";
+import { readFile, readdir, cp, mkdir, writeFile, symlink } from "node:fs/promises";
 import { once } from "node:events";
 import { spawn } from "node:child_process";
 import { randomUUID,randomBytes } from "node:crypto";
@@ -11,7 +11,7 @@ const studio = resolve("apps/studio");
 const here = resolve("scripts/journey");
 const next = createRequire(join(studio, "package.json")).resolve("next/dist/bin/next");
 
-function command(dir, port, args) {
+function command(dir, port, args, stories = false) {
   const origin = "http://127.0.0.1:" + port;
   const env = {
     PATH: process.env.PATH,
@@ -31,6 +31,7 @@ function command(dir, port, args) {
     NOISIA_QUERY_ENGINE_QUEUE_NAME: "journey-imports",
     NOISIA_CONVERSATIONAL_ONBOARDING: "true",
     NOISIA_AGENT_TOOLS_ENABLED: "true",
+    NOISIA_STUDY_AGENT_ENABLED: String(stories),
     NOISIA_AGENT_STUDIES_ENABLED:"true",
     NOISIA_AGENT_WEBHOOK_ENABLED:"true",
     ANTHROPIC_WEBHOOK_SIGNING_KEY:"whsec_"+signingBytes.toString("base64"),
@@ -82,11 +83,12 @@ export async function build(dir) {
         // Keep production layouts, actions, readers and UI. Limit compilation to the route families exercised.
         const path = relative(join(studio, "src/app"), source);
         if (path.endsWith("/page.tsx"))
-          return /^(?:\(app\)\/(?:new\/brand|brief-review|brands|settings\/noisia\/usage\/page\.tsx$)|\(app-(?:brand|workspace)\)\/brands\/\[slug\]\/(?:page|briefs|sources|studies|listening))/.test(
+          return /^(?:\(app\)\/(?:new\/brand|brief-review|brands|settings\/noisia\/(?:usage\/)?page\.tsx$)|\(app-(?:brand|workspace)\)\/brands\/\[slug\]\/(?:page|briefs|sources|studies|listening|settings\/topics))/.test(
             path,
           );
+        if(path==="messages/[locale]/route.ts")return true;
         if (path.endsWith("/route.ts"))
-          return /^api\/(?:agents\/webhook\/|onboarding\/|brands\/\[id\]\/engagements\/|data-os\/signal\/\[workspaceId\]\/(?:labeling\/settings|labeling|topics\/analysis|study-stance|corpus|sources|releases|facets|triggers-barriers|admin-mentions|acquisition-plan|manual-import|workspace-imports|imports|topics-narratives|listening|engagements|studies|mentions|mention-attributes|brand-monitoring)\/)/.test(
+          return /^api\/(?:agents\/webhook\/|onboarding\/|brands\/\[id\]\/engagements\/|data-os\/signal\/\[workspaceId\]\/(?:labeling\/settings|labeling|topics|governed-views|brand-context\/processing-quote|memberships|topic-evaluation|study-stance|corpus|sources|releases|facets|triggers-barriers|admin-mentions|acquisition-plan|manual-import|workspace-imports|imports|topics-narratives|listening|engagements|studies|mentions|mention-attributes|brand-monitoring)\/)/.test(
             path,
           );
         return true;
@@ -116,11 +118,32 @@ export async function build(dir) {
     }`,
   );
   const [code] = await once(command(dir, 3001, ["build"]), "exit");
+  if(code===0){
+    const chunks=join(dir,".next/static/chunks");
+    const sentinels=new Set();
+    function collect(node){
+      if(typeof node==="string"){
+        if(node.length>=48)sentinels.add(node);
+      }else Object.values(node).forEach(collect);
+    }
+    for(const locale of ["en-US","es-MX"]){
+      const dictionary=JSON.parse(await readFile(join(dir,"messages",locale+".json"),"utf8"));
+      collect(dictionary.AdminWorkspace.topics.analysis);
+      collect(dictionary.AdminWorkspace.data.acquisition.generation);
+      collect(dictionary.StudyLabeling);
+    }
+    if(sentinels.size<40)throw Error("missing team sentinels");
+    for(const path of await readdir(chunks,{recursive:true})){
+      if(!path.endsWith(".js"))continue;
+      const text=await readFile(join(chunks,path),"utf8");
+      if([...sentinels].some(word=>text.includes(word)))throw Error("team catalog in public asset");
+    }
+  }
   if (code !== 0) throw Error("journey_studio_build_failed");
 }
 
-export async function start(dir, port) {
-  const proc = command(dir, port, ["start", "--hostname", "127.0.0.1", "--port", String(port)]);
+export async function start(dir, port, stories = false) {
+  const proc = command(dir, port, ["start", "--hostname", "127.0.0.1", "--port", String(port)], stories);
   try {
     for (let i = 0; i < 120 && proc.exitCode === null; i++) {
       try {

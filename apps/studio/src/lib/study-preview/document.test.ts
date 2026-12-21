@@ -1,7 +1,9 @@
 import test from "node:test";
+import en from "../../../messages/en-US.json";
+import es from "../../../messages/es-MX.json";
 import assert from "node:assert/strict";
 import {measure,type StudySource} from "./evidence";
-import {editable,prepareWriting,readWriting,revise,validateStory} from "./author";
+import {type Violation,editable,prepareWriting,readWriting,revise,validateStory} from "./author";
 import {renderStudy} from "./render";
 import {compileStudy} from "./document";
 
@@ -58,7 +60,7 @@ test("unverified text, missing cuts, unsupported directions and hidden fields ca
   for(const change of [{question:1},{balance:"even"},{motive:"wrong"},{finding:"No connection"},{cost:1}]){
     assert.throws(()=>validateStory(facts,{...story,chapters:[{...story.chapters[0],...change},story.chapters[1]]}));
   }
-  for(const title of ["Unverified 99%","Claude model","Prompt text","<script>","Coverage","Muestra","Tope operativo","Internal model","Private run id"]){
+  for(const title of ["Unverified 99%","Claude model","Prompt text","<script>","Internal coverage","Muestra de 20","Tope 0.30","Internal model","Private run id"]){
     assert.throws(()=>validateStory(facts,{...story,title}));
   }
 });
@@ -238,5 +240,105 @@ test("source labels are not authored chapter headings",()=>{
   original.chapters[0]!.name="Budget";
   const revision={...edition,revision:2};
   assert.equal(compileStudy(original,revision).pages[2]!.title,"Budget");
-  assert.throws(()=>compileStudy(original,{...revision,headings:["Internal budget",null]}),/invalid_chapter_heading/);
+  assert.throws(()=>compileStudy(original,{...revision,headings:["Internal budget USD",null]}),/invalid_chapter_heading/);
+});
+
+test("a bilingual price study keeps source promotions and quoted labels but never internal data",()=>{
+  for(const language of ["en-US","es-MX"] as const){
+    const es=language==="es-MX";
+    const name=es?"Costo del combo":"Combo cost";
+    const priced=measure({...source,questions:[es?"¿Qué cambia con el 2x1?":"What changes with 2x1?"],output:{
+      ...data,motives:[{...motives[0],wording:{en:{name},es:{name}}},motives[1]]}},language);
+    const draft={...story,title:priced.questions[0],summary:es?"El costo y el precio del 2x1 caben en el presupuesto.":"The cost and price of 2x1 fit the budget.",
+      chapters:[{...story.chapters[0],finding:es?"«Costo del combo» cambia la elección.":'“Combo cost” shapes the choice.'},story.chapters[1]]};
+    const plan=prepareWriting(priced,{NOISIA_STUDY_XL_INPUT_USD_PER_MTOK:"1",NOISIA_STUDY_XL_OUTPUT_USD_PER_MTOK:"1"});
+    const response=(summary:string)=>readWriting(priced,plan,{id:"synthetic",model:plan.body.model,usage:{input_tokens:2,output_tokens:3},
+      stop_reason:"end_turn",content:[{type:"text",text:JSON.stringify({...draft,summary})}]});
+    const written=response(draft.summary);
+    assert.deepEqual(written.edition?.story,draft);
+    assert.ok(compileStudy(priced,written.edition).pages.length);
+    for(const bad of ["USD 0.40","Opus","sample of 500","28,000 processed","run id","tope 0.30","κ","MXN","micro_usd",
+      "e3184d75-8832-42a3-b0dc-55c0a5c13e18","cobertura interna","tamaño de muestra","Sale 3x1","Just 2","«inventado»","@test"]){
+      assert.equal(response(bad).edition,null,bad);
+    }
+  }
+});
+
+test("verified study terms include counts, currency vocabulary, percentages and provider subjects",()=>{
+  const first=structuredClone(facts.chapters[0]!);
+  first.name="50% discount";
+  first.quotes[0]!.text="El precio de 2 piezas no alcanza.";
+  const observed={...facts,subject:"Voyage",chapters:[first,facts.chapters[1]!],
+    questions:["Pagan en dólares en la frontera."]};
+  const draft={...story,chapters:[{...story.chapters[0],finding:"50% discount matters to buyers"},story.chapters[1]]};
+  for(const summary of ["Pagan en dólares en la frontera.","El precio de 2 piezas no alcanza.",
+    "Voyage attracts buyers.","Pen quality drives choice","Pagan en pesos o euros."])
+    assert.equal(validateStory(observed,{...draft,summary}).summary,summary);
+  for(const summary of ["Precio de 7 piezas","El precio es 2 dólares","Voyage cobra 2 pesos",
+    "Opus attracts buyers.","Discount of 2%","A 50% discount on 2% of items"])
+    assert.throws(()=>validateStory(observed,{...draft,summary}));
+});
+
+test("one correction uses only the unused reservation, with redacted feedback and separate receipts",async()=>{
+  const {writeEdition}=await import("./author");
+  const base=prepareWriting(facts,{NOISIA_STUDY_XL_INPUT_USD_PER_MTOK:"5",NOISIA_STUDY_XL_OUTPUT_USD_PER_MTOK:"25"});
+  for(const mode of ["valid","invalid","no_room","lost","stale"]){
+    const plan=mode==="no_room"?{...base,estimate:200}:base;
+    const receipts:string[]=[];
+    let sends=0;
+    const outcome=await writeEdition<number,string>(facts,plan,{
+      dispatch:async reserve=>{assert.equal(reserve,plan.estimate);return 1;},
+      send:async body=>{
+        sends++;
+        assert.equal(body.model,plan.pricing.model);
+        if(sends===2){
+          const {violations}=JSON.parse(body.messages[0]!.content);
+          assert.deepEqual(violations.map((v:Violation)=>[v.field,v.rule]),[["title","amount"],["summary","internal_detail"]]);
+          assert.doesNotMatch(JSON.stringify(body),/0\.40|private instructions|USD|secret phrase/);
+          if(mode==="lost")throw Error("interrupted");
+        }
+        const value=mode==="valid"&&sends===2?story:{...story,title:"USD 0.40",summary:"Prompt: private instructions and secret phrase"};
+        return Response.json({id:"r"+sends,usage:{input_tokens:10,output_tokens:3},model:body.model,
+          stop_reason:"end_turn",content:[{type:"text",text:JSON.stringify(value)}]});
+      },
+      correct:async(marker,result,charge,reserve)=>{
+        assert.equal(marker,1);
+        assert.ok(charge+reserve<=plan.estimate);
+        receipts.push(result.request!);
+        return mode==="stale"?{done:"rejected"}:{next:2};
+      },
+      settle:async(marker,result)=>{
+        assert.equal(marker,sends);
+        receipts.push("request" in result&&result.request||"unknown");
+        return result.kind==="billed"?"rejected":result.kind;
+      }
+    });
+    const twice=mode!=="no_room"&&mode!=="stale";
+    assert.equal(sends,twice?2:1);
+    assert.deepEqual(receipts,twice?["r1",mode==="lost"?"unknown":"r2"]:["r1"]);
+    assert.equal(outcome,mode==="valid"?"written":mode==="lost"?"unknown":"rejected");
+  }
+});
+
+test("rejection diagnostics retain only the field and rule and never enter the reader dictionary",async()=>{
+  const {writingDiagnostics,rejectionRule}=await import("./author");
+  const {readerMessages}=await import("../../i18n/reader-messages");
+  const saved=writingDiagnostics([{field:"chapters.0.limit",rule:"unsupported_number",fragment:"88711"}]);
+  assert.deepEqual(saved,[{field:"chapters.0.limit",rule:"unsupported_number"}]);
+  assert.equal(rejectionRule(saved),"unsupported_number");
+  assert.equal(rejectionRule([{rule:"private prose"}]),undefined);
+  for(const lang of ["en-US","es-MX"] as const){
+    const dict=lang==="en-US"?en:es;
+    assert.ok(dict.StudyExample.rejection.unsupported_number);
+    const reader=readerMessages(dict,lang);
+    assert.doesNotMatch(JSON.stringify(reader.StudyExample),/unsupported_number|retryWriting|unsupported_quote/);
+  }
+});
+
+test("a shared motive name stays literal in a Spanish edition",()=>{
+  const spanish=measure(source,"es-MX");
+  assert.deepEqual(spanish.chapters.map(ch=>ch.name),facts.chapters.map(ch=>ch.name));
+  const chapters=story.chapters.map((ch,n)=>({...ch,finding:spanish.chapters[n]!.name+" influye en la decisión de volver"}));
+  assert.deepEqual(validateStory(spanish,{...story,chapters}).chapters,chapters);
+  assert.notEqual(spanish.digest,facts.digest);
 });

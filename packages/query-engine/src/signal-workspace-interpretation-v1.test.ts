@@ -472,9 +472,21 @@ test("the engine's own decision keeps every group it can read and leaves the oth
   // Every group can be read and only the envelope was wrong: nothing is lost, and the decision sits on the first group.
   const wrapped = decide(bind(envelope({ interpretations: groups.map(whole), note: "extra" }),
     envelope({ interpretations: groups.map(whole), note: "extra" })));
-  assert.equal(wrapped.reason, "repair_invalid");
+  assert.equal(wrapped.reason, "envelope_invalid");
   assert.equal(wrapped.unit_key, groups[0]!.cluster_id);
   assert.deepEqual(wrapped.interpretations.map(item => item.status), ["coherent", "coherent", "coherent"]);
+  const wrappedArgs = bind(envelope({ interpretations: groups.map(whole), note: "extra" }), envelope({ interpretations: groups.map(whole), note: "extra" }));
+  assert.deepEqual(recover({ ...wrappedArgs, unit_key: wrapped.unit_key, reason: "envelope_invalid" }), wrapped.interpretations);
+  // A decision of the first days, recorded as `repair_invalid` with no group lost, is still read.
+  assert.deepEqual(recover({ ...wrappedArgs, unit_key: wrapped.unit_key, reason: "repair_invalid" }), wrapped.interpretations);
+  // The reason that says no group was lost cannot stand on answers that lost one.
+  assert.throws(() => recover({ ...args, unit_key: decided.unit_key, reason: "envelope_invalid" }), /insufficiency_decision_invalid/u);
+
+  // One whole entry and one that is not, for the same group: the engine does not choose between them.
+  const doubled = decide(bind(first, envelope({ interpretations: [whole(groups[0]!), whole(groups[1]!),
+    { ...empty(groups[1]!), citations: ["r1"] }, whole(groups[2]!)] })));
+  assert.equal(doubled.reason, "repair_invalid");
+  assert.deepEqual(doubled.interpretations.map(item => item.status), ["coherent", "insufficient", "coherent"]);
 
   // The exact case an operator could always declare keeps its own reason.
   const lacking = (group: typeof groups[number]) => ({ ...whole(group), status: "mixed", citations: [] as string[] });

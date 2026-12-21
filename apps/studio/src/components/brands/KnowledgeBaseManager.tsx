@@ -21,7 +21,7 @@ import {
   UiSelectOne,
 } from "@/components/ui";
 
-import { BRAND_KNOWLEDGE_SOURCE_MAX_CHARS } from "@/lib/data-os/brand-automatic-knowledge";
+import { AUTOMATIC_BRAND_KNOWLEDGE_TITLES, BRAND_KNOWLEDGE_SOURCE_MAX_CHARS } from "@/lib/data-os/brand-automatic-knowledge";
 
 type KnowledgeSource = {
   id: string;
@@ -201,8 +201,10 @@ export function KnowledgeBaseManager({
             const options = known
               ? sourceOptions
               : [{ label: kindLabel, value: source.sourceKind }, ...sourceOptions];
+            // The automatic entry is stored with a fixed title: until someone renames it, the screen words it.
+            const title = automatic && AUTOMATIC_BRAND_KNOWLEDGE_TITLES.includes(source.title) ? t("automaticTitle") : source.title;
             return (
-              <UiDisclosure key={source.id} title={`${source.title} · ${kindLabel}`}>
+              <UiDisclosure key={source.id} title={`${title} · ${kindLabel}`}>
                 <UiNotice>{source.rawText ? compactText(source.rawText) : t("emptySource")}</UiNotice>
                 <form onSubmit={(e) => saveSource(e, source.id)}>
                   <UiStack>
@@ -210,7 +212,7 @@ export function KnowledgeBaseManager({
                       <UiLabeledInput
                         label={t("fieldTitle")}
                         name="title"
-                        defaultValue={source.title}
+                        defaultValue={title}
                         maxLength={180}
                         required
                       />

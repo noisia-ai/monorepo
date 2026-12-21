@@ -128,6 +128,8 @@
   display: grid;
   gap: var(--ui-space-1);
   min-width: 0;
+  /* A field keeps its control's height when its neighbour in the row is taller (a hint, a list of choices). */
+  align-content: start;
 }
 
 .ui-field__label {
@@ -305,6 +307,49 @@
   gap: var(--ui-space-2);
 }
 
+/* ── Attach: an optional file beside a conversation's action ──────────────── */
+.ui-attach {
+  display: grid;
+  gap: var(--ui-space-1);
+  min-width: 0;
+}
+
+.ui-attach__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  min-width: 0;
+}
+
+/* The action keeps its width; the file's name gives way. */
+.ui-attach__row > :last-child {
+  flex-shrink: 0;
+}
+
+.ui-attach__file {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  min-width: 0;
+  padding-left: var(--ui-space-2);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-color-fill);
+  font-size: var(--ui-text-sm);
+}
+
+/* The icon and the way out keep their size; only the name is cut. */
+.ui-attach__file > :not(.ui-attach__name) {
+  flex-shrink: 0;
+}
+
+.ui-attach__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ── Tag: a state, or where a value came from ─────────────────────────────── */
 .ui-tag {
   display: inline-flex;
@@ -454,14 +499,16 @@
 .ui-tabs {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: 1fr;
+  grid-auto-columns: minmax(max-content, 1fr);
+  max-width: 100%;
+  overflow-x: auto;
   gap: var(--ui-space-1);
   padding: var(--ui-space-1);
   border-radius: var(--ui-radius-float);
   background: var(--ui-color-fill);
 }
 
-/* On a phone, what is touched sits at the bottom, floating over the page. */
+/* Phone tabs dock above the bottom safe area. */
 .ui-tabs--dock {
   position: sticky;
   bottom: calc(var(--ui-space-3) + env(safe-area-inset-bottom));
@@ -1810,6 +1857,8 @@
   .ui-dashboard:has(> [data-span=wide]:first-child + :not([data-span]) + :not([data-span]):last-child) > [data-span=wide] { grid-column: span 6; }
   .ui-dashboard:has(> [data-span=wide]:first-child + :not([data-span]) + :not([data-span]):last-child) > :not([data-span]) { grid-column: span 3; }
 }
+/* A card alone on the dashboard takes the row: no empty columns beside it. */
+.ui-dashboard > :only-child { grid-column: 1 / -1; }
 .ui-frame:has(> .ui-agent-rail) { padding-right: var(--ui-layout-assistant); }
 .ui-agent-rail {
   position: absolute;

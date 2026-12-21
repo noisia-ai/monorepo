@@ -6,6 +6,7 @@ import {requireAppUser} from "@/lib/auth/app-guards";
 import {canConfigure,deployed} from "@/lib/business-features";
 import {changeBusinessFeature,featureKeys,readBusinessSettings,readSpending,readUsage} from "@noisia/db/noisia-features";
 import {changeSignalAutomaticProcessingV1,readSignalAutomaticProcessingSwitchesV1} from "@noisia/db/signal-automatic-processing";
+import {changeStep,readStepCaps,readStepSettings} from "@noisia/db/signal-first-build-policy";
 import {pool} from "@/lib/db";
 
 async function admin(){
@@ -17,13 +18,13 @@ async function admin(){
 export async function loadSettings(){
   await admin();
   const {organizations,settings}=await readBusinessSettings(pool);
-  return {organizations,settings,brands:await readSignalAutomaticProcessingSwitchesV1(pool),available:deployed()};
+  return {organizations,settings,steps:await readStepSettings(pool),brands:await readSignalAutomaticProcessingSwitchesV1(pool),available:deployed()};
 }
 
 export async function loadUsage(page:number){
   await admin();
   const data=await readUsage(pool,page);
-  return {data,initial:await readBusinessSettings(pool)};
+  return {data,caps:await readStepCaps(pool),initial:await readBusinessSettings(pool)};
 }
 
 const schema=z.object({
@@ -58,4 +59,22 @@ const paging=z.object({
 export async function spending(value:unknown){
   await admin();
   return readSpending(pool,paging.parse(value));
+}
+
+const step=z.object({organization:z.string().uuid(),policy:z.string().uuid(),step:z.enum(["mass_labeling_jev","listening_jev"])});
+export async function switchStep(value:unknown){
+  const actor=await admin();
+  const parsed=step.extend({enabled:z.boolean()}).strict().safeParse(value);
+  if(!parsed.success)return null;
+  try{return await changeStep(pool,actor,parsed.data);}catch{return null;}
+}
+
+export async function setStepCap(value:unknown){
+  const actor=await admin();
+  const parsed=step.extend({amount:z.string().regex(/^\d{1,3}(?:[.,]\d{1,6})?$/u)}).strict().safeParse(value);
+  if(!parsed.success)return null;
+  const {amount,...key}=parsed.data;
+  const cap=Math.round(Number(amount.replace(",","."))*1e6);
+  if(cap<1||cap>200_000_000)return null;
+  try{return await changeStep(pool,actor,{...key,cap});}catch{return null;}
 }

@@ -23,3 +23,12 @@ export function appListPaging(args: { basePath: string; page: number; pageSize?:
 }
 
 export type AppListPaging = NonNullable<ReturnType<typeof appListPaging>>;
+
+/**
+ * The order of a list a person reads: by the name they see, ignoring case and accents, then by a key that never ties.
+ * A list cut into pages needs it: without an order, the same row can show on two pages and another on none.
+ */
+export function byListName<Row>(name: (row: Row) => string, key: (row: Row) => string) {
+  return (a: Row, b: Row) => name(a).localeCompare(name(b), "en", { sensitivity: "base", numeric: true })
+    || key(a).localeCompare(key(b), "en");
+}

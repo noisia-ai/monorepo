@@ -15,6 +15,7 @@ import {
   readSignalWorkspaceEngineInterpretationRecoveryCallsV1, registerSignalWorkspaceEngineInterpretationUnitsV1,
   recordSignalWorkspaceEngineInterpretationRecoveryReviewV1, pauseSignalWorkspaceEngineInterpretationRecoveryV1,
   readSignalWorkspaceEngineInsufficiencyDecisionsV1, recordSignalWorkspaceEngineSystemInsufficiencyDecisionV1,
+  SIGNAL_WORKSPACE_INTERPRETATION_REVIEW_SHARE_V1, signalWorkspaceInsufficientUnitsV1,
   type SignalWorkspaceEngineInterpretationCallV1,
   type SignalWorkspaceEngineDatabaseV1, type SignalWorkspaceEngineLeaseV1, type SignalWorkspaceEngineFitArgsV1,
 } from "@noisia/db";
@@ -136,7 +137,6 @@ export async function interpretWorkspaceEngineV1(args: {
     database,execution:lease,config,batch,actor_user_id:context.actor_user_id,directory:args.directory,storage,stores:dispatchStores,
     recovery_only:args.recovery_only||Boolean(recoveryCall),recovery_call:recoveryCall,send:args.send,api_key:args.api_key,provider_enabled:args.provider_enabled,authorization_expires_at:args.authorization_expires_at,
   });};
-  const needsRepair=new Set<string>();
   let pendingRepair=false;
   let recoveredCalls:Awaited<ReturnType<typeof readSignalWorkspaceEngineInterpretationRecoveryCallsV1>>=[];
   const rank=new Map<string,number>();
@@ -190,9 +190,58 @@ export async function interpretWorkspaceEngineV1(args: {
   }
   const repairs:SignalWorkspaceInterpretationBatchV1[]=[];
 
-  // Complete already metered invalid receipts before unrelated new sends.
-  for(const batch of pendingPlan)if(needsRepair.has(batch.request_digest))await processBatch(batch);
-  const fresh=pendingPlan.filter(batch=>!needsRepair.has(batch.request_digest));
+  // What a stopped run left behind: the pending batches the ledger already has a request for. They go out before
+  // anything that was never asked, as the one wave they were left in.
+  const leftDigests=new Set(recoveredCalls.filter(call=>!call.editorial_repair&&!call.is_global_consolidation).map(call=>call.request_digest));
+  const leftover=pilot?pendingPlan.filter(batch=>leftDigests.has(batch.request_digest)):[];
+  const settleAll=async(tasks:Array<Promise<unknown>>)=>{
+    for(const result of await Promise.allSettled(tasks))if(result.status==="rejected")throw result.reason;
+  };
+  if(leftover.length){
+    // A wave holds eight requests, and so does what one wave can leave.
+    if(leftover.length>8)return fail("workspace_engine_interpretation_receipt_recovery_required");
+    wave=leftover.map(batch=>batch.request_digest);
+    // Every request of the wave is reserved before the first is sent, one at a time. The ones the ledger has are
+    // found again by their key. A request that ended without an answer gets its successor here, and the ledger
+    // takes a successor of this wave while the other members that ended the same way still wait for theirs. A
+    // request that ended twice has no successor left: the run stops there, under that code and before anything
+    // is sent, because the ledger would refuse to send past it.
+    const ended:SignalWorkspaceInterpretationBatchV1[]=[];
+    for(const batch of leftover){
+      const reservation={database,workspace_id:lease.workspace_id,execution_id:lease.execution_id,
+        actor_user_id:context.actor_user_id,execution_token:lease.execution_token,
+        idempotency_key:batch.batch_key,request_digest:batch.request_digest,configuration:config.call_configuration,
+        reserved_micro_usd:batch.reserved_micro_usd,budget_timezone:config.budget_timezone,
+        daily_cap_micro_usd:config.daily_cap_micro_usd,unit_keys:batch.clusters.map(group=>group.cluster_id),wave,
+        ...(lease.interpretation_revision_digest?{interpretation_revision_digest:lease.interpretation_revision_digest}:{}),
+        ...(lease.interpretation_admission?{admission_operation_id:lease.interpretation_admission.operation_id}:{})};
+      let receipt=store.reserve(reservation);
+      reserved.set(batch.request_digest,receipt);
+      let call=await receipt;
+      if(call.state==="definitely_not_sent"||call.state==="terminal_confirmed")ended.push(batch);
+      for(let attempts=0,terminals=0;call.state==="definitely_not_sent"||call.state==="terminal_confirmed";){
+        if(++attempts>128)return fail("workspace_engine_interpretation_retry_unavailable");
+        if(call.state==="terminal_confirmed"&&++terminals>1)return fail("workspace_engine_interpretation_transport_retry_exhausted");
+        receipt=store.reserve({...reservation,idempotency_key:`${batch.batch_key}:retry:${call.call_id}`,retry_of_call_id:call.call_id});
+        reserved.set(batch.request_digest,receipt);
+        call=await receipt;
+      }
+    }
+    // The successors leave first and one by one, each with nothing else in the air: the database takes the send
+    // of a successor only then. Sent beside its wave, a successor lost that race to its own peers.
+    for(const batch of ended)await processBatch(batch,true);
+    // Then the rest of what was left, together: the requests that never left are sent, and the ones that have an
+    // answer are replayed from it and not sent.
+    await settleAll(leftover.filter(batch=>!ended.includes(batch)).map(batch=>processBatch(batch,true)));
+    // The repairs follow when everything the wave left is accounted for: the ledger refuses a repair before that.
+    // Asking for them first, alone, stopped every Resume at the same place.
+    wave=[];
+    reserved.clear();
+    for(const batch of repairs.splice(0))await processBatch(batch);
+  }
+  // Then the batches that were never asked, wave by wave. Outside a map nothing is left behind here and the order
+  // is the plan's, as before.
+  const fresh=pendingPlan.filter(batch=>!leftover.includes(batch));
   await runInterpretationWavesV1(fresh,pilot?8:1,async (batch,peers)=>{
     await processBatch(batch,peers.length>1);
   },async ()=>{
@@ -236,7 +285,24 @@ export async function interpretWorkspaceEngineV1(args: {
   const artifact = await store.persist({ database, lease, artifact: { ...stored, artifact_key: "materialization.json",
     artifact_type: "engine_proposals", title: "Editable topic catalog", metadata } });
   await args.heartbeat("materializing");
-  return store.complete({ database, lease, materialization_artifact_id: artifact.artifact_id });
+  if (!pilot) return store.complete({ database, lease, materialization_artifact_id: artifact.artifact_id });
+  // A map that ends with many groups without a topic says so: in the run's summary and in the log. A prompt or a
+  // provider that fails over and over must not pass for a map that went well.
+  const units = args.clusters.length, insufficient = Math.min(units, signalWorkspaceInsufficientUnitsV1(mapping));
+  const review = insufficient * SIGNAL_WORKSPACE_INTERPRETATION_REVIEW_SHARE_V1.denominator > units * SIGNAL_WORKSPACE_INTERPRETATION_REVIEW_SHARE_V1.numerator;
+  console[review ? "warn" : "info"](JSON.stringify({ event: "workspace_interpretation_insufficient_share", execution_id: lease.execution_id,
+    units, insufficient, engine_decisions: insufficiencyDecisions.filter(decision => decision.provenance === "system").length,
+    review_required: review }));
+  return store.complete({ database, lease, materialization_artifact_id: artifact.artifact_id, interpretation_share: { units, insufficient } });
+
+  /** A complete, metered answer that cannot be used: one the validator refused, or, in a map, a message that did not
+   * reach its end (cut at the output limit, say). Both get the one repair, and after it the engine's own decision:
+   * no answer for one batch stops the map. An answer of unknown outcome or cost is not one of these. It was never
+   * settled, and it still waits to be reconciled before anything else is sent. */
+  function knownRefusal(response:{outcome:string;error_code:string|null},call:SignalWorkspaceEngineInterpretationCallV1){
+    return response.outcome==="known_response_invalid"&&(response.error_code==="workspace_engine_interpretation_output_invalid"
+      ||pilot&&response.error_code==="workspace_engine_interpretation_response_invalid"&&call.response?.http_status===200);
+  }
 
   async function processBatch(originalBatch:SignalWorkspaceInterpretationBatchV1,deferRepair=false){
     await args.heartbeat("interpreting");
@@ -249,7 +315,7 @@ export async function interpretWorkspaceEngineV1(args: {
       // One new editorial request may correct a complete, metered but invalid
       // result. It never replaces the original receipt, restarts numerical fit,
       // retries unknown transport, or recursively repairs a second bad answer.
-      if (response.outcome !== "known_response_invalid" || response.error_code !== "workspace_engine_interpretation_output_invalid")
+      if (!knownRefusal(response, call))
         return fail(response.error_code ?? "workspace_engine_interpretation_output_invalid");
       if (call.state !== "settled" || call.editorial_repair || !call.response?.complete
         || call.request_digest !== batch.request_digest || call.response.sha256 !== response.receipt_sha256)
@@ -267,7 +333,7 @@ export async function interpretWorkspaceEngineV1(args: {
       await args.heartbeat("interpreting");
       ({ call, response } = await executeBatch(batch));
       if (!response.interpretations || response.outcome !== "validated") {
-        if(response.outcome!=="known_response_invalid"||response.error_code!=="workspace_engine_interpretation_output_invalid"
+        if(!knownRefusal(response,call)
           ||originalCall.state!=="settled"||call.state!=="settled"||!originalCall.response?.complete||!call.response?.complete
           ||originalCall.response.sha256!==originalResponse.receipt_sha256||call.response.sha256!==response.receipt_sha256)
           return fail("workspace_engine_interpretation_repair_invalid");
@@ -293,9 +359,10 @@ export async function interpretWorkspaceEngineV1(args: {
 
   /** Say in the log why the validator refused a complete answer. The code is the validator's own, and the call is
    * an identifier: nothing of the answer, of a mention or of a client is written. */
-  function refused(phase:"original"|"repair",call:SignalWorkspaceEngineInterpretationCallV1,response:{diagnostic_code?:string}){
+  function refused(phase:"original"|"repair",call:SignalWorkspaceEngineInterpretationCallV1,response:{error_code:string|null;diagnostic_code?:string}){
     console.warn(JSON.stringify({event:"workspace_interpretation_refused",execution_id:lease.execution_id,call_id:call.call_id,phase,
-      diagnostic_code:response.diagnostic_code??"workspace_engine_interpretation_output_invalid"}));
+      error_code:response.error_code??"workspace_engine_interpretation_output_invalid",
+      diagnostic_code:response.diagnostic_code??response.error_code??"workspace_engine_interpretation_output_invalid"}));
   }
 
   /** A batch whose answer and whose one repair were both refused does not stop the map. The engine declares it
@@ -424,7 +491,6 @@ export async function interpretWorkspaceEngineV1(args: {
             outcome: "needs_repair",
             validator_version: "workspace-pilot-reference-validator-v2",
           });
-          needsRepair.add(batch.request_digest);
           pendingRepair = true;
           continue;
         }

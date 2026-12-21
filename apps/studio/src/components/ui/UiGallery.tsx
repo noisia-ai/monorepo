@@ -1,7 +1,13 @@
 "use client";
 
+import { UiStudyPage, UiStudySlide, UiStudyBlocks, UiStudyEvidence, UiStudyCompare, UiStudyFree } from "./index";
+import { blockExample } from "../../lib/study-page/samples";
+import { UiStudyChart } from "./UiStudyChart";
+import { syntheticResolvedPage } from "../../lib/study-spec/fixtures";
 import { SignalSourceIcon } from "./SignalSourceIcon";
 import { UiMention } from "./UiMention";
+import { syntheticResolvedStories } from "../../lib/study-spec/fixtures";
+import { UiStoryScenes, UiStoryPlayer, UiStoryChart } from "./index";
 import { UiQuestionPicker, UiShareBar, UiSeriesKey } from "./UiQuestion";
 import { UiDashboardGrid } from "./UiMetric";
 import { UiNavigation, UiTopbar } from "./UiNavigation";
@@ -18,7 +24,7 @@ import { useTranslations } from "next-intl";
 import {
   UiReview, UiProgress, UiSectionTabs, UiTeamOnly, UiStepCard, UiPage, UiHelp, UiCardHeader, UiRefresh, UiScrollArea, UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, UiReadingList, useUiIndexSelection, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
   UiMetric, UiMetrics, UiChartFrame, UiChart, UiNetworkBars,
-  UiSelectField, UiLabeledInput, UiFieldset, UiDisclosure, UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
+  UiAttach, UiSelectField, UiLabeledInput, UiFieldset, UiDisclosure, UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
 
 /**
@@ -57,6 +63,8 @@ function Piece({ name, use, children }: { name: string; use: string; children: R
 
 export function UiGallery() {
   const t = useTranslations("UiSystem");
+  const [showStudy, setShowStudy] = useState(false);
+  const exampleChart = syntheticResolvedPage.slides[2]!.blocks[0]!.chart!;
   const nav = useTranslations("App.nav");
   const source = useTranslations("AdminWorkspace.data.acquisition.fields");
   const [retry, setRetry] = useState(false);
@@ -94,6 +102,30 @@ export function UiGallery() {
       </div>)}
     </section>
 
+    {/* study pieces (P2a) */}
+    <section aria-label={t("pieces.studyPage.name")}><UiStack>
+      <h2 className="ui-doc__name">{t("pieces.studyPage.name")}</h2>
+      <p className="ui-doc__use">{t("pieces.studyPage.use")}</p>
+      <UiLinkButton href="/ui/study-page">{t("pieces.studyPage.name")}</UiLinkButton>
+      <UiButton expanded={showStudy} onClick={() => setShowStudy(!showStudy)}>{t("pieces.studyPage.name")}</UiButton>
+      {showStudy && <>
+      <UiStudyPage mode="read" page={{...syntheticResolvedPage,slides:syntheticResolvedPage.slides.slice(0,1)}}/>
+      <UiStudySlide mode="read" slide={syntheticResolvedPage.slides[11]!} theme={syntheticResolvedPage.theme} index={11} total={12}/>
+      <UiStudyBlocks mode="read" block={blockExample("recommendations")} theme={syntheticResolvedPage.theme}/>
+      <UiStudyEvidence mode="read" block={blockExample("quote_bubble")} theme={syntheticResolvedPage.theme}/>
+      <UiStudyCompare mode="read" block={blockExample("brand_cards")} theme={syntheticResolvedPage.theme}/>
+      <UiStudyFree block={blockExample("free")}/>
+      </>}
+    </UiStack></section>
+    <section aria-label={t("pieces.studyChart.name")}><UiStack>
+      <h2 className="ui-doc__name">{t("pieces.studyChart.name")}</h2>
+      <p className="ui-doc__use">{t("pieces.studyChart.use")}</p>
+      <div className="tw:h-80"><UiStudyChart chart={exampleChart}/></div>
+      <div className="tw:h-96"><UiStudyChart surface="story" chart={{ ...exampleChart, table: {
+        ...exampleChart.table, flags: ["base_chica"], rows: exampleChart.table.rows.map((row, i) =>
+          i ? row : { ...row, motivo: { k: "cliente", l: exampleChart.title } }) } }}/></div>
+      <UiStudyChart chart={{ ...exampleChart, table: { ...exampleChart.table, rows: [] } }}/>
+    </UiStack></section>
     {piece("button", <>
       <UiChipRow><UiButton variant="primary">{t("demo.save")}</UiButton><UiButton>{t("demo.cancel")}</UiButton><UiButton variant="quiet">{t("demo.skip")}</UiButton><UiButton variant="danger">{t("demo.remove")}</UiButton></UiChipRow>
       <UiChipRow><UiButton variant="primary" busy>{t("demo.saving")}</UiButton><UiButton disabled>{t("demo.cancel")}</UiButton><UiButton icon="add">{t("demo.add")}</UiButton>
@@ -101,6 +133,7 @@ export function UiGallery() {
       <UiButton variant="primary" block>{t("demo.send")}</UiButton>
     </>)}
     {piece("iconButton", <UiChipRow><UiIconButton icon="edit" label={t("demo.edit")} /><UiIconButton icon="close" label={t("demo.close")} /><UiIconButton icon="attach" label={t("demo.attach")} /></UiChipRow>)}
+    {piece("attach", <UiAttach label={t("demo.attach")} remove={t("demo.remove")} hint={t("demo.attachHint")} accept=".csv,text/csv"><UiButton variant="primary">{t("demo.send")}</UiButton></UiAttach>)}
     {piece("field", <div className="ui-doc__grid">
       <UiField label={t("demo.brand")} htmlFor="ui-doc-brand" required><UiTextInput id="ui-doc-brand" value={text} onChange={setText} placeholder={t("demo.brandPlaceholder")} /></UiField>
       <UiFieldset title={t("sample.title")}>
@@ -176,6 +209,7 @@ export function UiGallery() {
       { id: "second", title: t("pieces.list.other"), expanded: openRow === "second", trailing: <UiTag>{t("pieces.list.loading")}</UiTag>, onToggle: () => setOpenRow("second") },
       { id: "third", title: t("pieces.list.empty"), disabled: true, onToggle: () => {} }
     ]} /></UiStack>)}
+    {/* style pieces (P4) */}
     {piece("metric", <UiMetrics>
       <UiMetric label={t("charts.mentions")} value="92" base={t("charts.base")}
         change={{ direction: "up", text: t("charts.change"), meaning: "better" }} />
@@ -302,6 +336,24 @@ export function UiGallery() {
       {["Instagram", "Facebook", "X", "YouTube", "TikTok", "Reddit", "Web"].map(platform =>
         <SignalSourceIcon key={platform} platform={platform} size={20}/>)}
     </div>
+    {/* story pieces (P2b) */}
+    <UiSheet>
+      <UiSection title={t("pieces.storyScenes.name")} description={t("pieces.storyScenes.use")}>
+        <div className="tw:max-w-xs">
+          <UiStoryScenes scene={{ type: "hook", from_slide: "s01", text: t("pieces.storyScenes.long") }} active={false} />
+        </div>
+      </UiSection>
+      <UiSection title={t("pieces.storyChart.name")} description={t("pieces.storyChart.use")}>
+        <div className="tw:max-w-xs">
+          <UiStoryChart active={false} scene={{ type: "chart", variant: "story", spec: exampleChart, from_slide: "s03",
+            focus: t("pieces.storyChart.long"), note: exampleChart.table.base }} />
+        </div>
+      </UiSection>
+      <UiSection title={t("pieces.storyPlayer.name")} description={t("pieces.storyPlayer.use")}>
+        <UiStoryPlayer resolved={syntheticResolvedStories} role="client" shared preview studyHref="/ui/study" storiesHref="/ui/study-stories" />
+        <UiLinkButton href="/ui/study-stories/1" iconAfter="arrow-right">{t("pieces.storyPlayer.open")}</UiLinkButton>
+      </UiSection>
+    </UiSheet>
     {piece("icon", <UiChipRow>{UI_ICON_NAMES.map(name => <span key={name} className="ui-doc__icon"><UiIcon name={name} size={20} />{name}</span>)}</UiChipRow>)}
   </div>;
 }

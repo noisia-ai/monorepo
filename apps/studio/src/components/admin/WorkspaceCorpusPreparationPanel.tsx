@@ -88,6 +88,7 @@ export function WorkspaceCorpusPreparationPanel({
   receiptObservedAt,
   initial = null,
   canProcess = true,
+  singleRefresh = false,
   onAccessDenied,
 }: {
   workspaceId: string;
@@ -95,6 +96,7 @@ export function WorkspaceCorpusPreparationPanel({
   receiptObservedAt: string;
   initial?: CorpusPreparationView | null;
   canProcess?: boolean;
+  singleRefresh?:boolean;
   onAccessDenied?: () => void;
 }) {
   const t = useTranslations("AdminWorkspace.data.corpusPreparation");
@@ -368,9 +370,9 @@ export function WorkspaceCorpusPreparationPanel({
               )}
             </UiButton>
           ) : null}
-          <UiButton disabled={reading || submitting} onClick={() => void read()} type="button">
+          {!singleRefresh || !data?.is_current ? <UiButton disabled={reading || submitting} onClick={() => void read()} type="button">
             {t("actions.refresh")}
-          </UiButton>
+          </UiButton> : null}
         </UiChipRow>
         {canProcess && data?.latest_completed ? (
           <WorkspaceCorpusEmbeddingsControls
