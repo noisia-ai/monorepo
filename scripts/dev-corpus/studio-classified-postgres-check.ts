@@ -208,6 +208,29 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
       const tx={query:check.query.bind(check),connect:pool.connect.bind(pool)};
       const exclude=(await check.query(`SELECT id FROM signal_workspaces WHERE id<>$1`,[f.workspace])).rows.map(r=>({workspace_id:r.id,step:"queue" as const,cooling:true}));
       assert.equal(await nextTopicRefresh(tx,exclude),undefined);
+      // Every page a run writes leaves a marker. With no run under way, the map is rebuilt for them.
+      for(let page=0;page<3;page++)await check.query("INSERT INTO public.signal_studio_pending(workspace_id) VALUES($1)",[f.workspace]);
+      assert.deepEqual(await nextTopicRefresh(tx,exclude),{workspace_id:f.workspace,step:"refreshStudioMap"});
+      // While a run goes on they wait: no rebuild for any of its pages.
+      await check.query("SAVEPOINT run_under_way");
+      await check.query(`INSERT INTO signal_listening_runs(id,workspace_id,kind,plan,cap_micro_usd) VALUES(gen_random_uuid(),$1,'topics_round','{"planner":"topics_round_v1"}'::jsonb,1)`,[f.workspace]);
+      for(let page=0;page<3;page++){
+        await check.query("INSERT INTO public.signal_studio_pending(workspace_id) VALUES($1)",[f.workspace]);
+        assert.equal(await nextTopicRefresh(tx,exclude),undefined,"a page of a run under way rebuilds nothing");
+      }
+      // A marker that has waited long enough is served even so, and a coverage marker never waits.
+      await check.query("SAVEPOINT waited");
+      await check.query("UPDATE public.signal_studio_pending SET changed_at=now()-interval '16 minutes' WHERE workspace_id=$1",[f.workspace]);
+      assert.equal((await nextTopicRefresh(tx,exclude))?.step,"refreshStudioMap");
+      await check.query("ROLLBACK TO SAVEPOINT waited");
+      assert.equal(await nextTopicRefresh(tx,exclude),undefined);
+      await check.query("INSERT INTO public.signal_studio_pending(workspace_id,coverage) VALUES($1,true)",[f.workspace]);
+      assert.equal((await nextTopicRefresh(tx,exclude))?.step,"refreshGovernedCoverage");
+      // The run is over: the map is rebuilt, once, for all of them.
+      await check.query("ROLLBACK TO SAVEPOINT run_under_way");
+      assert.deepEqual(await nextTopicRefresh(tx,exclude),{workspace_id:f.workspace,step:"refreshStudioMap"});
+      await check.query("DELETE FROM public.signal_studio_pending WHERE workspace_id=$1",[f.workspace]);
+      assert.equal(await nextTopicRefresh(tx,exclude),undefined);
       await check.query("UPDATE signal_registry_facets SET governed=NULL,rights_digest=NULL WHERE workspace_id=$1",[f.workspace]);
       await seedTopicRefresh(tx);
       await seedTopicRefresh(tx);

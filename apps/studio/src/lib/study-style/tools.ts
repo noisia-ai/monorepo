@@ -1,0 +1,182 @@
+import { z } from "zod";
+import { layerRows, styleTransaction, type Store } from "@noisia/db/study-book/style-layers";
+import {
+  approveLogo,
+  brandCard,
+  comparisonPhotos,
+  getAsset,
+  plannedScenes,
+  recentScenes,
+  saveAsset,
+  savedPhoto,
+} from "@noisia/db/study-book/style-assets";
+import { billing } from "@noisia/db/study-book/style-usage";
+import { styleToolInputs, type Handler, type Scope } from "../study-spec/tools";
+import { countrySchema } from "../study-spec/base";
+import { assetIdSchema } from "../study-spec/ref";
+import { changes, prepareRevision, readStyle, snapshot } from "./layers";
+import { proposalTools } from "./harvest";
+import { background } from "./backgrounds";
+import { metered } from "./config-agent";
+
+export async function assetForStudy(pool: Store, scope: Scope, id: string) {
+  return styleTransaction(pool, scope, (db) => getAsset(db, scope, assetIdSchema.parse(id)));
+}
+export async function approveStudyLogo(pool: Store, scope: Scope, key: string) {
+  return styleTransaction(pool, scope, (db) => approveLogo(db, scope, assetIdSchema.parse(key)));
+}
+export async function uploadStudyPhoto(pool: Store, scope: Scope, file: Buffer, remoteFile?: string) {
+  const mime =
+    file.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
+      ? "image/png"
+      : file.subarray(0, 3).toString("hex") === "ffd8ff"
+        ? "image/jpeg"
+        : null;
+  if (!mime || file.length > 12 * 1024 * 1024) throw Error("invalid_upload");
+  return styleTransaction(pool, scope, (db) =>
+    saveAsset(db, scope, { kind: "upload", file, mime, metadata: { remoteFile } }),
+  );
+}
+function validation(codigo: string, arreglo: string) {
+  return { estado: "validacion", codigo, arreglo };
+}
+export function createStyleTools(
+  store: () => Promise<Store>,
+  resume?: { id: string; attempt: number; png?: string },
+): Record<string, Handler> {
+  const handler =
+    (run: (data: unknown, s: Scope, pool: Store, rows: ReturnType<typeof snapshot>[]) => Promise<unknown>): Handler =>
+    async (data, s) => {
+      if (!s.brandId || !s.organizationId || !s.studyId) throw Error("study_required");
+      const pool = await store();
+      const rows = await styleTransaction(pool, s, (db) => layerRows(db, s));
+      return run(data, s, pool, rows.map(snapshot));
+    };
+  return {
+    "estilo.tema": handler(async (data, s, pool, rows) => {
+      const { cambios } = z.object({ cambios: changes.optional() }).strict().parse(data);
+      if (!cambios) {
+        const { theme, settings } = readStyle(rows);
+        return {
+          ...theme,
+          contact: settings.contact,
+          seed: settings.seed,
+          blur: settings.blur,
+          strength: settings.strength,
+        };
+      }
+      const { candidate, preview } = prepareRevision(rows, "estudio", cambios);
+      await styleTransaction(pool, s, (db) =>
+        saveAsset(db, s, {
+          kind: "proposal",
+          file: Buffer.from(JSON.stringify(cambios)),
+          mime: "application/json",
+          metadata: { revision: candidate.revision - 1 },
+        }),
+      );
+      return { preview: preview.theme, confirmationRequired: true };
+    }),
+    "reglas.proponer": handler(async (data, s, pool) =>
+      styleTransaction(pool, s, (db) => proposalTools(db, s)["reglas.proponer"](data)),
+    ),
+    "icono.buscar": handler(async (data, s, pool, rows) => {
+      const { termino } = styleToolInputs["icono.buscar"].parse(data);
+      const { icon } = await import("./icons");
+      const { svg, ...info } = icon(termino, readStyle(rows).theme.palette.ink);
+      const asset = await styleTransaction(pool, s, (db) =>
+        saveAsset(db, s, { kind: "icon", mime: "image/svg+xml", file: Buffer.from(svg), metadata: info }),
+      );
+      return { asset, ...info };
+    }),
+    "fondo.generar": handler(async (data, s, pool, rows) => {
+      const { lamina } = styleToolInputs["fondo.generar"].parse(data);
+      const slide = Number(lamina.slice(1));
+      const svg = background(readStyle(rows), slide);
+      if (!svg)
+        return slide < 2
+          ? validation(
+              "portada_sin_fondo",
+              "Usa imagen.generar con la key de portada o deja la portada sin foto.",
+            )
+          : validation("fondos_desactivados", "Omite el fondo de esta lámina. El tema no usa fondos.");
+      return styleTransaction(pool, s, (db) =>
+        saveAsset(db, s, { kind: "background", mime: "image/svg+xml", file: Buffer.from(svg), metadata: { lamina } }),
+      );
+    }),
+    "logo.buscar": handler(async (data, s, pool) => {
+      const { marca } = styleToolInputs["logo.buscar"].parse(data);
+      const card = await styleTransaction(pool, s, (db) => brandCard(db, s, marca));
+      if (card.key) return { asset: card.key, approved: true };
+      const { logoCandidates } = await import("./logo");
+      const { svg, ...info } = await metered(
+        { billing: billing(pool, s), env: process.env, fetch },
+        { kind: "logo", model: "logo", reserve: 0, cap: Number.MAX_SAFE_INTEGER },
+        () => logoCandidates(card),
+      );
+      if (!svg) return info;
+      await styleTransaction(pool, s, (db) =>
+        saveAsset(db, s, { kind: "candidate", mime: "image/svg+xml", file: Buffer.from(svg), metadata: info }),
+      );
+      return { ...info, confirmationRequired: true };
+    }),
+    "imagen.generar": handler(async (data, s, pool, rows) => {
+      const { generate, imagePlan } = await import("./images");
+      const input = styleToolInputs["imagen.generar"];
+      // Only the server can resume a previously reserved request with its frozen plan.
+      const { escena, plan: frozen } = resume
+        ? input.extend({ plan: imagePlan }).parse(data)
+        : { ...input.parse(data), plan: undefined };
+      const style = readStyle(rows);
+      if (style.theme.image.no_photos || !style.theme.image.count) return { warning: "disabled" };
+      let plan = frozen;
+      if (!plan) {
+        const row = await styleTransaction(pool, s, (db) => plannedScenes(db, s));
+        if (Array.isArray(row?.scenes) && row.scenes.some((entry) => typeof entry === "string"))
+          return validation(
+            "plan_de_imagenes_antiguo",
+            "El plan usa frases. En plan.proponer envía fichas completas en image_style.scenes con una key única por escena. Si el plan ya está cerrado, inicia una nueva edición.",
+          );
+        const markets = z.array(countrySchema).safeParse(row?.markets);
+        const parsed = imagePlan.safeParse({
+          title: row?.title,
+          dek: row?.dek,
+          industry: row?.industry?.trim() || "Sin sector",
+          market: markets.success ? markets.data.join(", ") || "Global" : undefined,
+          scenes: row?.scenes,
+        });
+        if (!parsed.success)
+          return validation(
+            "plan_de_imagenes_invalido",
+            "Revisa el estudio y la edición. Propón al menos una ficha completa en plan.proponer, en image_style.scenes.",
+          );
+        plan = parsed.data;
+      }
+      if (!plan.scenes.some((scene) => scene.key === escena))
+        return validation(
+          "escena_desconocida",
+          "Usa una key del plan en escena. Opciones disponibles " +
+            plan.scenes.map((scene) => scene.key).join(", "),
+        );
+      const existing = await styleTransaction(pool, s, (db) => savedPhoto(db, s, escena));
+      if (existing) return existing;
+      const past = await styleTransaction(pool, s, (db) => recentScenes(db, s, plan.industry, plan.market));
+      const result = await generate(
+        { env: process.env, fetch, billing: billing(pool, s, resume?.id) },
+        style,
+        plan,
+        escena,
+        {
+          photos: await styleTransaction(pool, s, (db) => comparisonPhotos(db, s, escena)),
+          published: past.map((p) => p.traits),
+          related: past.filter((p) => p.related).map((p) => p.traits),
+        },
+        undefined,
+        resume,
+      );
+      if (!result.file) return { warning: result.warning };
+      return styleTransaction(pool, s, (db) =>
+        saveAsset(db, s, { kind: "photo", mime: "image/jpeg", file: result.file, metadata: result.metadata }),
+      );
+    }),
+  };
+}

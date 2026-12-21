@@ -1,3 +1,4 @@
+import { StudioMessages } from "@/i18n/StudioMessages";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
@@ -15,11 +16,11 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   navigation.assistantEnabled = process.env.NOISIA_AGENT_TOOLS_ENABLED === "true";
   navigation.preference = await navigationPreference(session.appUser.id);
   return (
-    <AppShell
+    <StudioMessages scope="all" user={session.appUser}><AppShell
       navigation={navigation}
       user={{ email: session.appUser.email, fullName: session.appUser.fullName }}
     >
       {children}
-    </AppShell>
+    </AppShell></StudioMessages>
   );
 }

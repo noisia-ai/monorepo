@@ -76,14 +76,21 @@ export function validateWorkspaceInterpretationReceiptV1(
   if (result.usage) result.outcome = "known_response_invalid";
   if (receipt.http_status !== 200 || body.type !== "message" || body.role !== "assistant" || body.stop_reason !== "end_turn"
     || !Array.isArray(body.content) || !result.usage) {
-    return { ...result, error_code: "workspace_engine_interpretation_response_invalid" };
+    // Say which it was, for the log: a message that did not reach its end is not an answer the validator refused.
+    // The provider's word for why it stopped is kept only when it is one plain lowercase word.
+    const stopped = typeof body.stop_reason === "string" && /^[a-z_]{1,40}$/u.test(body.stop_reason) ? body.stop_reason : "unknown";
+    return { ...result, error_code: "workspace_engine_interpretation_response_invalid",
+      ...(result.usage ? { diagnostic_code: receipt.http_status !== 200 ? "workspace_engine_interpretation_response_http_status_invalid"
+        : body.type === "message" && body.role === "assistant" && body.stop_reason !== "end_turn" ? `workspace_engine_interpretation_response_stopped_${stopped}`
+        : "workspace_engine_interpretation_response_shape_invalid" } : {}) };
   }
   // Only text is a structured result; selecting by type also avoids assuming
   // content[0] when the provider changes its default thinking behavior.
   const texts = body.content.map(object).filter(block => block?.type === "text");
   if (texts.length !== 1 || typeof texts[0]?.text !== "string"
     || body.content.some(item => !["text", "thinking", "redacted_thinking"].includes(String(object(item)?.type)))) {
-    return { ...result, error_code: "workspace_engine_interpretation_output_invalid" };
+    return { ...result, error_code: "workspace_engine_interpretation_output_invalid",
+      diagnostic_code: "workspace_engine_interpretation_output_blocks_invalid" };
   }
   try {
     result.interpretations = decodeSignalWorkspaceInterpretationProviderResultV1(batch, JSON.parse(texts[0].text));

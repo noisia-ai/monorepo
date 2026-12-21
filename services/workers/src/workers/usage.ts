@@ -83,7 +83,7 @@ export function pipelineEvent(row:StageEvent) {
   const elapsed=Number(row.elapsed_ms),items=Number(row.items),total=row.total===null?null:Number(row.total);
   return {event:row.event,uuid:id.parse(row.id),distinctId:"system:pipeline",timestamp:row.observed_at,
     properties:{workspace_id:id.parse(row.workspace_id),run_id:id.parse(row.run_id),
-      stage:z.enum(["import","preparation","vectors","map","extension","classification","listening","study"]).parse(row.stage),
+      stage:z.enum(["import","preparation","vectors","map","extension","classification","listening","map_review","study"]).parse(row.stage),
       items,total,elapsed_ms:elapsed,waiting_ms:Number(row.waiting_ms),
       rate_per_minute:elapsed>0?items*60000/elapsed:null,
       remaining_minutes:total!==null&&items>0?Math.max(0,total-items)*elapsed/items/60000:null,

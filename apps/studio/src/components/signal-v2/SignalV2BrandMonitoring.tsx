@@ -258,6 +258,7 @@ export function SignalV2BrandMonitoring({
   const coverageText = useMemo(() => coverageHelp && createTranslator({ locale, messages: coverageHelp }), [locale, coverageHelp]);
   const [data, setData] = useState(initialData);
   const navLabels = useTranslations("App.nav.brand");
+  const studyPages = useTranslations("StudyPages");
   const appShell = useContext(SignalAppShellContext);
   const appBrandSlug = brandRoute ?? appShell?.brandSlug ?? null;
   /** In the single app a client is told apart by the navigation the server built; outside it nothing changes. */
@@ -1104,6 +1105,12 @@ export function SignalV2BrandMonitoring({
   const conversationTrend = currentConversationValue == null || previousConversationValue == null
     ? null
     : comparisonDelta(currentConversationValue, previousConversationValue);
+  const kpiAttention = nativePopulation && !nativeAttentionPending ? {
+    interactions: hasInteractionSource ? data.attention.total_interactions : null,
+    views: hasViewSource ? data.attention.total_views : null,
+  } : undefined;
+  // One figure, once: a strip needs at least two figures; a single one stays on its chart.
+  const figuresStrip = signalFigureCountV1(nativeVolumeOnly, kpiAttention) > 1;
 
   const volumeCalendar = useMemo(() => monitoringCalendar(
     nativeVolumeOnly
@@ -1389,8 +1396,8 @@ export function SignalV2BrandMonitoring({
     && Boolean(topicsNarrativesData.consumer_indicators || topicsNarrativesData.population_segments);
   const prepareStudy = appBrandSlug && appShell?.navigation.audience === "team" && teamView ? (
     <StudyActions base={appBrandPath(appBrandSlug,"deliverables")} workspaceId={data.workspace.id}
-      brandId={workspaceSubjectId} timezone={data.workspace.timezone}
-      manage={appBrandPath(appBrandSlug,"deliverables-manage")} manageLabel={navLabels("deliverables-manage")}/>
+      brandId={workspaceSubjectId} brandName={brandName} timezone={data.workspace.timezone}
+      manage={appBrandPath(appBrandSlug,"deliverables")+"/online?prepare=1"} manageLabel={navLabels("deliverables-manage")}/>
   ) : null;
   const navigateAppBrandSection = (key: AppBrandSectionKey) => {
     if (emptyWorkspace || activeModule === "study" || activeStudy) return undefined;
@@ -1548,7 +1555,8 @@ export function SignalV2BrandMonitoring({
         <UiSectionTitleProvider section={appBrandSlug ? appBrandSectionForModule(pendingModule ?? currentModule) : null}
           accessory={appShell?.clientPreview !== undefined && currentModule !== "study" ?
             <ListeningPreviewSwitch workspaceId={data.workspace.id} active={appShell.clientPreview} /> : null}>
-        {currentModule === "study" && (!nativeConsumers || topicsNarrativesData?.source === "workspace_imported" || initialModuleState === "failed") ? prepareStudy : null}
+        {/* An empty workspace draws Studies as a page of its own, with these actions beside its title. */}
+        {currentModule === "study" && !emptyWorkspace && (!nativeConsumers || topicsNarrativesData?.source === "workspace_imported" || initialModuleState === "failed") ? prepareStudy : null}
         {currentModule==="topics" && appBrandSlug && (!pendingModule || pendingModule === "topics") ? (
           <TopicDashboardPage brandName={brandName} calendar={calendar} key={data.workspace.id} workspaceId={data.workspace.id} timezone={data.workspace.timezone} mentionsPath={routes.mentions} />
         ) : initialModuleState === "failed" ? (
@@ -1596,6 +1604,12 @@ export function SignalV2BrandMonitoring({
             manageStudies={prepareStudy}
             surface="consumers" studyBase={appBrandSlug?appBrandPath(appBrandSlug,"deliverables"):undefined} refreshFailed={Boolean(error)} manageTopicsHref={manageTopicsHref} teamView={teamView} workspaceTimezone={data.workspace.timezone}
             onApplyFilter={loadFilter} onRefresh={readNativeTopics} onOpenMentions={() => void navigateToModule("mentions")} />
+        ) : emptyWorkspace && currentModule === "study" && appBrandSlug ? (
+          // Studies has its own list and its own empty state: Monitoring's «no data yet» does not speak for it.
+          <UiPage title={t("finishedStudies.title")} actions={prepareStudy ?? undefined}>
+            <SignalFinishedStudies key={data.workspace.id} workspaceId={data.workspace.id} base={appBrandPath(appBrandSlug,"deliverables")}
+              startLabel={prepareStudy ? studyPages("create") : undefined} timezone={data.workspace.timezone} team={teamView}/>
+          </UiPage>
         ) : emptyWorkspace ? (
           <SignalV2EmptyWorkspace
             brandName={brandName}
@@ -1788,11 +1802,8 @@ export function SignalV2BrandMonitoring({
         />
 
         <UiRefresh busy={loading}><div className="signal-v2-dashboard-stage ui-ledger">
-          <ConversationKpis
-            attention={nativePopulation && !nativeAttentionPending ? {
-              interactions:hasInteractionSource?data.attention.total_interactions:null,
-              views:hasViewSource?data.attention.total_views:null,
-            }:undefined}
+          {figuresStrip ? <ConversationKpis
+            attention={kpiAttention}
             current={data.conversation_structure.summary}
             hasComparison={hasComparison}
             nativeVolume={nativeVolumeOnly ? {
@@ -1800,7 +1811,7 @@ export function SignalV2BrandMonitoring({
               previous: data.volume.previous_value
             } : null}
             previous={data.conversation_structure.previous_summary}
-          />
+          /> : null}
           <UiDashboardGrid label={t("sections.metrics")}>
           <MetricCard
             span="wide"
@@ -1817,11 +1828,11 @@ export function SignalV2BrandMonitoring({
               roles: formatNumber(nativeSourceCoverage.content_type_known),
               threads: formatNumber(nativeSourceCoverage.thread_id_known), total: formatNumber(data.volume.current_value ?? 0)
             }))}
-            metric={currentConversationValue}
+            metric={figuresStrip ? undefined : currentConversationValue}
             title={t("cards.volume.titleByUnit", {
               unit: t(`cards.volume.units.${effectiveConversationMetric}`)
             })}
-            trend={conversationTrend}
+            trend={figuresStrip ? undefined : conversationTrend}
           >
             {(nativeVolumeOnly ? data.volume.points : data.conversation_structure.points).length > 0 ? (
               <UiChart
@@ -2106,9 +2117,9 @@ export function SignalV2BrandMonitoring({
         {currentModule === "monitoring" ? <SignalListeningMetrics workspaceId={data.workspace.id} topicNames={nativeTopicNames} query={cut.query} key={data.workspace.id + cut.query + data.read_scope?.scope_digest} /> : null}
         </div>
         )}
-        {currentModule==="study" && appBrandSlug && !nativeConsumers ?
+        {currentModule==="study" && appBrandSlug && !nativeConsumers && !emptyWorkspace ?
           <SignalFinishedStudies key={data.workspace.id} workspaceId={data.workspace.id} base={appBrandPath(appBrandSlug,"deliverables")}
-            timezone={data.workspace.timezone} team={teamView}/> : null}
+            startLabel={prepareStudy ? studyPages("create") : undefined} timezone={data.workspace.timezone} team={teamView}/> : null}
         </UiSectionTitleProvider>
       </WorkspaceMain>
 
@@ -2172,9 +2183,10 @@ function SignalV2EmptyWorkspace({
 }) {
   const t = useTranslations("SignalV2");
   const contentKey = reason === "source_missing" ? "source" : reason === "empty_result" ? "empty" : "population";
-  const actionHref = reason === "population_unavailable" && manageTopicsHref
-    ? manageTopicsHref
-    : sourcesHref ?? `/go/brand/${workspaceSubjectId}`;
+  // The action is named after where it leads: without a topics page to open, «topics pending» leads to the sources.
+  const toTopics = reason === "population_unavailable" && manageTopicsHref;
+  const actionHref = toTopics ? manageTopicsHref : sourcesHref ?? `/go/brand/${workspaceSubjectId}`;
+  const actionKey = toTopics || reason !== "population_unavailable" ? contentKey : "empty";
   return (
     <div className="signal-v2-empty-workspace">
       <SignalV2ModuleHeader
@@ -2188,19 +2200,21 @@ function SignalV2EmptyWorkspace({
           <Database aria-hidden="true" size={22} weight="duotone" />
           <small>{t(`emptyWorkspace.${contentKey}.eyebrow`)}</small>
           <h2>{t(`emptyWorkspace.${contentKey}.title`)}</h2>
-          <p>{t(`emptyWorkspace.${contentKey}.body`)}</p>
+          {/* Who cannot act is told what is missing, and is not asked to do anything about it. */}
+          <p>{t(`emptyWorkspace.${contentKey}.${canManage ? "body" : "readerBody"}`)}</p>
           {canManage ? (
             <Link
               className="signal-v2-primary-link"
               href={actionHref}
               prefetch={false}
             >
-              {t(`emptyWorkspace.${contentKey}.action`)}
+              {t(`emptyWorkspace.${actionKey}.action`)}
               <ArrowRight aria-hidden="true" size={15} weight="bold" />
             </Link>
           ) : null}
         </div>
-        <ol className="signal-v2-empty-workspace__steps">
+        {/* The steps are things to do: a reader who cannot do them only gets what is missing. */}
+        {canManage ? <ol className="signal-v2-empty-workspace__steps">
           <li>
             <span>1</span>
             <div>
@@ -2215,7 +2229,7 @@ function SignalV2EmptyWorkspace({
               <p>{t(`emptyWorkspace.${contentKey}.secondBody`)}</p>
             </div>
           </li>
-        </ol>
+        </ol> : null}
       </section>
     </div>
   );
@@ -2499,6 +2513,12 @@ function NavLink({
       pendingIconClassName="signal-v2-nav__pending"
     />
   );
+}
+
+/** How many figures the strip above the charts would draw. */
+export function signalFigureCountV1(volumeOnly: boolean,
+  attention?: { interactions: number | null; views: number | null }) {
+  return (volumeOnly ? 1 : 4) + (attention ? [attention.interactions, attention.views].filter(value => value !== null).length : 0);
 }
 
 function ConversationKpis({

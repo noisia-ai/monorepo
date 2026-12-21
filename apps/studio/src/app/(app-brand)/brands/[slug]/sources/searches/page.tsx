@@ -19,7 +19,7 @@ export default async function BrandSourcesPage({ params }: { params: Promise<{ s
     <UiPage title={t("data.title")}>
       {identity.workspaceId ? (
         <AcquisitionPlanManager
-          surface="searches"
+          surface="searches" brandName={identity.brandName}
           searchLinks={{imports:`/brands/${slug}/sources/imports`,briefs:`/brands/${slug}/briefs`,
             connectors:process.env.NOISIA_CONNECTORS_ENABLED==="true" && session.appUser.userType==="noisia_internal"}}
           key={identity.workspaceId}

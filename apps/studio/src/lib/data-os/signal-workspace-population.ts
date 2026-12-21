@@ -792,7 +792,7 @@ export async function loadGovernedMentionPageBaseline(args: {
     field: "published" | "platform" | "conversation_role" | "engagement";
     direction: "asc" | "desc";
   };
-  cursor?: { occurred_at: string; subject_id: string } | null;
+  cursor?: { occurred_at: string | null; subject_id: string } | null;
 }) {
   const independentFilter = independentGovernedFilterSql(args.filter, args.workspace.id, [
     args.populationId,

@@ -1,20 +1,28 @@
 "use client";
 
+import {canRestartStage} from "@noisia/db/study-book/turn-recovery";
+import {StoryEntry} from "./StudyReading";
 import {StudyConversation,type AskStudy} from "./StudyConversation";
 import {useEffect,useState} from "react";
 import {useTranslations} from "next-intl";
 import {UiSelectField} from "./ui/primitives/inputs";
 import type {StudyCommand,StudyView,StudyFailure} from "@/lib/study-preview/publication";
 import {UiPage} from "./ui/primitives/surfaces";
-import {UiSheet,UiSection,UiStack} from "./ui/UiSheet";
+import {UiSheet,UiSection,UiStack,UiProperties,UiProperty} from "./ui/UiSheet";
 import {UiField,UiTextInput,UiLabeledInput,UiSwitch} from "./ui/UiField";
 import {UiChipRow} from "./ui/UiTag";
-import {UiNotice} from "./ui/UiFeedback";
+import {UiNotice,UiStep} from "./ui/UiFeedback";
 import {UiButton,UiLinkButton} from "./ui/UiButton";
 import {UiSkeleton} from "./ui/UiEmpty";
+import {UiStudyPage} from "./ui/UiStudyPage";
+import type {ResolvedPage} from "@/lib/study-spec/resolved";
 import {UiPresentation,UiStudyVideo} from "./ui/UiPresentation";
 
-export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:AskStudy;act:(cmd:StudyCommand)=>Promise<StudyView>}){
+type UnitAction={op:"editorial";study:string;expected:string;action:"accept"|"discard"|"keepStories";index?:number}|{op:"unit";study:string;request:"start"|"approve"|"continue"|"restart"|"dismiss";expected:string;reason?:string};
+type Hit={text:string;date:string;network:string;author?:string};
+export type OnlineView=StudyView | {kind:"gates";issues:string[]} | {kind:"publication_exists"} | {kind:"done";reviewUnavailable:boolean} | {kind:"spec";page:ResolvedPage;stories?:boolean} | {kind:"changed";slides:string[]}
+  | {kind:"agent";study:string;state:string;suggestions?:{label:string;text:string}[];keepStories?:boolean;progress?:{label:string;number?:number;status:string}[];storyRevision?:number;restartInMs?:number;expected:string;late:boolean;eta:number;pending?:string[];summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
+export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,detail}:{detail?:(token:string,link?:string)=>Promise<Hit[]|undefined>;catalog?:boolean;initialStudy?:string;ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:(input:unknown,study?:string)=>ReturnType<AskStudy>;act:(cmd:StudyCommand|UnitAction)=>Promise<OnlineView>}){
   const t=useTranslations("StudyExample");
   const [finished,notify]=useState(false);
   useEffect(()=>{
@@ -30,7 +38,22 @@ export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boo
     void poll();
     return ()=>{canceled=true;clearTimeout(timer);};
   },[ready,team,finished]);
-  const [view,setView]=useState<StudyView>();
+  const [view,setView]=useState<OnlineView>();
+  const a=useTranslations("StudyAgent");
+  const [detailRows,showDetail]=useState<Hit[]>();
+  const [issues,showIssues]=useState<string[]>();
+  const [advice,advise]=useState<"publication_exists"|"revision_no_disponible">();
+  const [reason,setReason]=useState("");
+  useEffect(()=>{
+    showDetail(undefined);
+    if(view?.kind!=="agent")return;
+    const delay=view.state==="running"?8000:view.state==="paused"?view.restartInMs:undefined;
+    if(delay===undefined)return;
+    let alive=true;
+    const id=setTimeout(()=>void act({op:"select",study:view.study}).then(next=>{if(alive)setView(next);}).catch(()=>{if(alive)say("error");}),delay);
+    return ()=>{alive=false;clearTimeout(id);};
+  },[act,view]);
+  const [target,pointTo]=useState<string>();
   const [jump,resetFrame]=useState(0);
   const [index,go]=useState(0);
   const [email,setEmail]=useState("");
@@ -70,8 +93,9 @@ export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boo
       setView(undefined);
       go(0);
       const token=window.location.hash.slice(1);
+      pointTo(new URLSearchParams(location.search).get("slide")??undefined);
       if(!team && !token){setView(null);return;}
-      void act(team?{op:"read"}:{op:"read",token}).catch(()=>null).then(result=>{
+      void act(!team?{op:"read",token}:initialStudy?{op:"select",study:initialStudy}:catalog?{op:"catalog"}:{op:"read"}).catch(()=>null).then(result=>{
         if(seq===current)setView(result);
       });
     }
@@ -87,24 +111,29 @@ export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boo
       window.removeEventListener("pagehide",hide);
       window.removeEventListener("pageshow",restore);
     };
-  },[team,act]);
+  },[team,act,initialStudy,catalog]);
 
   const preview=view?.kind==="preview"?view:null;
+  const restart=view?.kind==="agent" && view.state==="paused" && canRestartStage(view.pending);
+  const needsReview=view?.kind==="agent" && view.high;
   // Saving from the end of the long form otherwise leaves the new cover
   // and its heading partly behind the mobile shell.
   useEffect(()=>{
     if(!view?.kind)return;
     document.getElementById("app-content")?.scrollTo({top:0,behavior:"instant"});
     window.scrollTo({top:0,behavior:"instant"});
-  },[preview?.revision,view?.kind]);
+  },[preview?.revision,view?.kind,advice,needsReview,issues]);
   const reader=preview?.reader??(view?.kind==="reader"?view:null);
   const current=reader?.pages[index];
 
-  async function submit(cmd:StudyCommand){
-    setBusy(true);say(null);
+  async function submit(cmd:StudyCommand|UnitAction){
+    setBusy(true);say(null);advise(undefined);showIssues(undefined);
     try{
       const result=await act(cmd);
       if(!result){say("error");return;}
+      if(result.kind==="gates"){showIssues(result.issues);return;}
+      if(result.kind==="publication_exists"){advise(result.kind);return;}
+      if(result.kind==="done" && "reviewUnavailable" in result && result.reviewUnavailable)advise("revision_no_disponible");
       if(result.kind==="failure"){say(result.reason);return;}
       if(result.kind==="link")setLink(window.location.origin+window.location.pathname+"#"+result.token);
       if(result.kind==="done" && (cmd.op==="withdraw" || cmd.op==="revoke" || cmd.op==="publish"))setLink("");
@@ -130,7 +159,7 @@ export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boo
       if(cmd.op==="withdraw"){say("withdrawn");setEmail("");}
       if(result.kind==="done" && (cmd.op==="publish"||cmd.op==="withdraw")){
         go(0);setView(await act({op:"read"}));
-      }else if(["catalog","offer","preview","unavailable"].includes(result.kind)){
+      }else if(["reader","catalog","offer","preview","unavailable","spec","agent","changed"].includes(result.kind)){
         go(0);setView(result);
       }
     }catch{say("error");}
@@ -147,25 +176,88 @@ export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boo
     <UiStack>
       {view===undefined?<UiSkeleton label={t("loading")}/>:!view?<UiNotice tone="warning">{t("error")}</UiNotice>:null}
       {team && view?.kind==="failure" && <UiNotice tone="error">{t(view.reason)}</UiNotice>}
+      {team && issues?.map((issue,i)=><UiNotice key={i} tone="warning">{issue}</UiNotice>)}
+      {team && advice && <UiNotice tone="warning">{a(advice)}</UiNotice>}
       {team && finished && <UiNotice>{t("chat.ready")}</UiNotice>}
       {team && release && <UiNotice tone="warning">{t("chat.clientPause")} <UiButton onClick={()=>void release()}>{t("chat.resume")}</UiButton></UiNotice>}
-      {ask && view && (team||view.kind==="reader") && <StudyConversation ask={ask} team={team}
+      {ask && view && (team||view.kind==="reader"||view.kind==="spec") && <StudyConversation ask={raw=>ask(raw,team && (view.kind==="agent" || view.kind==="preview" || view.kind==="offer")?view.study:undefined)} team={team}
         onResult={async result=>{
           if(result.published){setView(await act({op:"read"}));go(0);}
+          if(!result.published && view.kind==="agent")setView(await act({op:"select",study:view.study}));
           if(result.preview){setView(result.preview);go(0);}
           if(result.page){go(result.page-1);resetFrame(n=>n+1);}
         }}/>}
       {team && view?.kind==="catalog" && <UiSheet><UiSection title={t("choose")}>
         <UiStack>{view.studies.length?view.studies.map(study=><UiButton key={study.id} disabled={busy}
-          onClick={()=>void submit({op:"select",study:study.id})}>{study.name}</UiButton>):<UiNotice>{t("none")}</UiNotice>}</UiStack>
+          onClick={()=>void submit(study.published?{op:"read"}:{op:"select",study:study.id})}>{study.name}</UiButton>):<UiNotice>{t("none")}</UiNotice>}</UiStack>
       </UiSection></UiSheet>}
-      {team && view?.kind==="unavailable" && <UiNotice tone="warning">{t(view.reason)}</UiNotice>}
+      {team && view?.kind==="unavailable" && <UiNotice tone="warning">
+        {view.problem?t("rejection."+view.problem):t(view.reason)}
+        {view.retry && <UiButton disabled={busy} onClick={()=>void submit({op:"select",study:view.retry!})}>{t("retryWriting")}</UiButton>}
+      </UiNotice>}
+      {team && (view?.kind==="offer" || view?.kind==="preview" || view?.kind==="catalog") &&
+        <UiNotice>{t("filesAfterPublication")}</UiNotice>}
       {team && view?.kind==="offer" && <UiSheet><UiSection title={t("writing")}>
         <UiStack>
+          {view.problem && <UiNotice tone="warning">{t("rejection."+view.problem)}</UiNotice>}
+          <UiSelectField label={t("editionLanguage")} value={view.language} disabled={busy}
+            options={[{value:"es-MX",label:"Español (México)"},{value:"en-US",label:"English (US)"}]}
+            onChange={language=>{if(language==="es-MX"||language==="en-US")void submit({op:"select",study:view.study,language});}}/>
           {view.paused?<UiNotice tone="warning">{t("paused")}</UiNotice>:null}
-          <UiButton variant="primary" busy={busy} disabled={busy} onClick={()=>void submit({op:"write",study:view.study,offer:view.offer,resume:view.paused})}>{t(view.paused?"resume":"write")}</UiButton>
+          <UiButton variant="primary" busy={busy} disabled={busy} onClick={()=>void submit({op:"write",study:view.study,language:view.language,offer:view.offer,resume:view.paused})}>{t(view.paused?"resume":"write")}</UiButton>
         </UiStack>
       </UiSection></UiSheet>}
+      {view?.kind==="changed" && <UiNotice tone="warning">{a("changed",{slides:view.slides.join(", ")})}</UiNotice>}
+      {team && view?.kind==="agent" && <UiSheet><UiSection title={a("title")}>
+        <UiStack>
+          {view.progress && <Progress steps={view.progress} state={view.state}/>}
+          {view.late && <UiNotice tone="warning">{a("late")}</UiNotice>}
+          {view.state==="running" && <UiNotice>{a("running",{minutes:Math.ceil(view.eta/60)})}</UiNotice>}
+          {view.state==="failed" && <UiNotice tone="warning">{a("failed")}</UiNotice>}
+          {view.state==="done" && !!view.pending?.length && <UiNotice tone="warning">{a("pending")}</UiNotice>}
+          {view.pending?.map((note,i)=><UiNotice key={"pending-"+i}>{a.has(note)?a(note):note}</UiNotice>)}
+          {view.suggestions?.map(({label,text},index)=><UiStack key={"suggestion-"+index}>
+            <UiNotice>{a(label)}{text?" · "+text:""}</UiNotice>
+            <UiChipRow>
+              <UiButton disabled={busy} onClick={()=>void submit({op:"editorial",action:"accept",index,expected:view.expected,study:view.study})}>{a("accept")}</UiButton>
+              <UiButton disabled={busy} onClick={()=>void submit({op:"editorial",action:"discard",index,expected:view.expected,study:view.study})}>{a("discard")}</UiButton>
+            </UiChipRow>
+          </UiStack>)}
+          {view.keepStories && <UiButton disabled={busy} onClick={()=>void submit({op:"editorial",action:"keepStories",expected:view.expected,study:view.study})}>{a("keepStories")}</UiButton>}
+          {view.summary?.map((item,i)=><UiNotice key={i}>{item}</UiNotice>)}
+          {view.high && <>
+            <UiLabeledInput label={a("reason")} maxLength={300} value={reason} onChange={setReason}/>
+            <UiButton disabled={busy||!reason.trim()} onClick={()=>void submit({op:"unit",study:view.study,request:"dismiss",expected:view.expected,reason})}>{a("dismiss")}</UiButton>
+          </>}
+          {["new","approval","failed","paused"].includes(view.state) && <UiButton disabled={busy} onClick={()=>void submit({
+            op:"unit",study:view.study,expected:view.expected,request:view.state==="new"?"start":view.state==="approval"?"approve":restart?"restart":"continue"
+          })}>{view.state==="new"?a("compose"):view.state==="approval"?a("approve"):restart?a("restart"):a("resume")}</UiButton>}
+          {view.storyRevision && <StoryEntry draft={{study:view.study,revision:view.storyRevision}} shared={false} automatic={!!initialStudy && !busy}/>}
+          {view.page && view.revision && <><UiStudyPage page={view.page} mode="read"/>
+            <UiButton disabled={busy} onClick={()=>void submit({op:"publish",study:view.study,revision:view.revision!})}>{a("publish")}</UiButton></>}
+        </UiStack>
+      </UiSection></UiSheet>}
+      {view?.kind==="spec" && <UiSheet>
+        <UiSection>
+          {view.stories && <StoryEntry shared={!team} automatic={!advice}/>}
+          <UiStudyPage key={jump} page={view.page} initialSlide={jump?index:target??index} preserveFragment mode="read" onDrill={detail?token=>{
+            const link=team?undefined:window.location.hash.slice(1);
+            showDetail(undefined);
+            void detail(token,link).then(items=>{
+              if(!team && window.location.hash.slice(1)!==link)return;
+              if(items)showDetail(items);else say("error");
+            }).catch(()=>say("error"));
+          }:undefined}/>
+        </UiSection>
+        {detailRows && <UiSection title={a("mentions")}><UiStack>
+          {detailRows.length?detailRows.map((item,i)=><UiNotice key={i}>{item.network} · {item.date} {team?item.author:""} {item.text}</UiNotice>):<UiNotice>{a("empty")}</UiNotice>}
+          <UiButton onClick={()=>showDetail(undefined)}>{a("close")}</UiButton>
+        </UiStack></UiSection>}
+        <UiSection><UiChipRow>
+          <UiButton disabled={busy} onClick={()=>void download("pdf")}>{t("pdf")}</UiButton>
+          <UiButton disabled={busy} onClick={()=>void download("pptx")}>{t("pptx")}</UiButton>
+        </UiChipRow></UiSection>
+      </UiSheet>}
       {reader && current && <UiSheet>
         <UiSection>
           <UiPresentation key={(preview?.revision??"edition")+jump} srcDoc={reader.html} personal={!team} share={!preview && team?()=>document.getElementById("recipient")?.focus():undefined} title={t("online")} index={index} onPage={go} count={reader.pages.length}
@@ -193,10 +285,10 @@ export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boo
       </UiSheet>}
       {team && preview && <Draft key={preview.revision} view={preview} busy={busy} submit={submit}/>}
       {team && view && ["offer","preview","unavailable"].includes(view.kind) &&
-        <UiChipRow><UiButton disabled={busy} onClick={()=>void submit({op:"read"})}>{t("back")}</UiButton></UiChipRow>}
+        <UiChipRow><UiButton disabled={busy} onClick={()=>void submit({op:"catalog"})}>{t("back")}</UiButton></UiChipRow>}
       {team && view?.kind==="reader" && current?.links && !view.hasPresentation &&
         <UiNotice tone="warning">{t("presentationPending")}</UiNotice>}
-      {team && view?.kind==="reader" && <UiSheet><UiSection title={t("sharing")}>
+      {team && (view?.kind==="reader" || view?.kind==="spec") && <UiSheet><UiSection title={t("sharing")}>
         <UiStack>
           <UiField label={t("recipient")} hint={t("expires")} htmlFor="recipient">
             <UiTextInput id="recipient" disabled={busy} type="email" maxLength={254} value={email}
@@ -217,6 +309,19 @@ export function OnlineStudy({team,act,ask,release,ready}:{ready?:()=>Promise<boo
   </UiPage>;
 }
 
+
+function Progress({steps,state}:{steps:NonNullable<Extract<OnlineView,{kind:"agent"}>["progress"]>;state:string}){
+  const t=useTranslations("StudyAgent");
+  const names=(status:string)=>steps.filter(s=>s.status===status).map(s=>t("phase_"+s.label,{n:s.number??0})).join(" · ");
+  const now=names("current"),done=names("done"),pending=names("pending");
+  return <UiStack>
+    {now && <UiStep state={state==="running"?"working":state==="failed"?"failed":"paused"} title={now} detail={t("current")}/>}
+    <UiProperties>
+      {done && <UiProperty label={t("completed")}>{done}</UiProperty>}
+      {pending && <UiProperty label={t("remaining")}>{pending}</UiProperty>}
+    </UiProperties>
+  </UiStack>;
+}
 
 function Draft({view,busy,submit}:{view:Extract<StudyView,{kind:"preview"}>;busy:boolean;submit:(cmd:StudyCommand)=>Promise<void>}){
   const t=useTranslations("StudyExample");

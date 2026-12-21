@@ -41,7 +41,7 @@ test("the section shows what a study found and none of the counts of the cut it 
   for (const locale of ["es-MX", "en-US"]) {
     const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
     assert.deepEqual(Object.keys(messages.SignalV2.finishedStudies).sort(),
-      ["directional", "empty", "help", "lean", "loading", "loadingStudy", "title", "unavailable"]);
+      ["directional", "empty", "emptyTeam", "help", "lean", "loading", "loadingStudy", "title", "unavailable"]);
     assert.deepEqual(Object.keys(messages.SignalV2.finishedStudies.lean).sort(), ["barrier", "trigger"]);
   }
 });

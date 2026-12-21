@@ -6,9 +6,12 @@ export type StageEvent = {
   observed_at:Date; items:string; total:string|null; elapsed_ms:string; waiting_ms:string; cause:string|null;
 };
 
-export async function samplePipelineStages(db:Reader) {
+export async function samplePipelineStages(db:Reader, _deliveryEnabled=true) {
   if (!(await db.query("SELECT to_regprocedure('public.signal_pipeline_sample_v1()') IS NOT NULL ready")).rows[0]?.ready) return;
   await db.query("SELECT public.signal_pipeline_sample_v1()");
+  // Sampling and delivery can run on different replicas. Only acknowledgement
+  // removes an event, even when this process has no delivery configuration.
+
 }
 
 export async function leasePipelineEvents(db:Reader) {
@@ -27,17 +30,39 @@ export async function acknowledgePipelineEvent(db:Reader,eventId:string) {
 // Caller resolves team and processing capabilities. Only stage aggregates are projected.
 export async function readPipelineSteps(db:Reader,workspaceId:string) {
   if (!(await db.query("SELECT to_regclass('public.signal_pipeline_stage_timings') IS NOT NULL ready")).rows[0]?.ready) return [];
-  return (await db.query(`WITH recent AS (
-    SELECT DISTINCT ON(stage) stage,status,items,total,slow_samples,started_at,finished_at,provider_ms,database_ms,storage_ms,waiting_ms,
-      extract(epoch FROM coalesce(finished_at,now())-started_at) seconds
-    FROM public.signal_pipeline_stage_timings WHERE workspace_id=$1 ORDER BY stage,queued_at DESC
-  ) SELECT stage,
-    CASE WHEN finished_at IS NULL AND started_at IS NULL THEN 'queued' WHEN finished_at IS NULL THEN 'running'
-      WHEN status IN ('completed','ready') THEN 'completed' ELSE 'stopped' END status,
-    items::float8 items,total::float8 total,round(items*60/nullif(seconds,0))::float8 rate,
-    CASE WHEN finished_at IS NULL AND items>0 AND total>items THEN ceil(seconds*(total-items)/items)::float8 END remaining,
+  return (await db.query(`WITH recent AS MATERIALIZED (
+    SELECT DISTINCT ON(stage) stage,run_id,status,items,total,
+      (to_jsonb(t)->>'classified_count')::bigint classified_count,to_jsonb(t)->>'provider_stop' provider_stop,slow_samples,started_at,finished_at,provider_ms,database_ms,storage_ms,waiting_ms
+    FROM public.signal_pipeline_stage_timings t WHERE workspace_id=$1 ORDER BY stage,queued_at DESC,run_id
+  ), measured AS (
+    SELECT r.stage,r.provider_stop, r.slow_samples,r.started_at,r.finished_at,r.provider_ms,r.database_ms,r.storage_ms,
+      CASE WHEN r.finished_at IS NULL AND started_at IS NULL THEN 'queued' WHEN r.finished_at IS NULL THEN 'running'
+        WHEN r.status IN ('completed','ready') THEN 'completed' ELSE 'stopped' END state,
+      CASE WHEN stage='classification' THEN coalesce(r.classified_count,least(r.items,m.smoke_root_limit)) ELSE r.items END items,
+      CASE WHEN stage='classification' THEN least(r.total,m.smoke_root_limit) ELSE r.total END total,
+      CASE WHEN m.smoke_metrics->>'technical_failure'='false' THEN 'passed'
+        WHEN m.smoke_metrics->>'technical_failure'='true' THEN 'failed'
+        WHEN m.smoke_root_limit IS NOT NULL THEN 'testing' END trial,
+      CASE WHEN stage='classification' AND r.finished_at IS NULL AND r.started_at IS NOT NULL
+        AND win.seconds>=30 AND done.recent_count>0
+        THEN done.recent_count*60.0/win.seconds END speed
+    FROM recent r
+    LEFT JOIN public.signal_mass_labeling_runs m ON r.stage='classification' AND m.workspace_id=$1 AND m.run_id=r.run_id
+    CROSS JOIN LATERAL (SELECT least(300,extract(epoch FROM now()-r.started_at)) seconds) win
+    LEFT JOIN LATERAL (
+      SELECT count(*) recent_count
+      FROM public.signal_mass_labeling_results d
+      WHERE r.started_at IS NOT NULL AND r.finished_at IS NULL AND win.seconds>=30
+        AND d.created_at>=now()-interval '5 minutes' AND d.created_at>=r.started_at
+        AND d.workspace_id=$1 AND d.map_id=m.map_id AND d.run_id=r.run_id AND d.status IN ('labeled','abstained')
+    ) done ON true
+  ) SELECT stage,provider_stop,state status,trial,
+    CASE WHEN state='stopped' AND items>=total THEN NULL ELSE items::float8 END items,
+    total::float8 total,round(speed,1)::float8 rate,
+    CASE WHEN speed>0 AND total>items THEN ceil((total-items)*60/speed)::float8 END remaining,
     CASE WHEN slow_samples>=3 AND finished_at IS NULL THEN
-      CASE greatest(provider_ms,database_ms,storage_ms,waiting_ms)
-        WHEN provider_ms THEN 'provider' WHEN database_ms THEN 'database' WHEN storage_ms THEN 'storage' ELSE 'waiting' END END cause
-    FROM recent ORDER BY array_position(ARRAY['import','preparation','vectors','map','extension','classification','listening','study'],stage)`,[workspaceId])).rows;
+      CASE WHEN greatest(provider_ms,database_ms,storage_ms)=0 THEN 'waiting'
+        WHEN provider_ms>=greatest(database_ms,storage_ms) THEN 'provider'
+        WHEN database_ms>=storage_ms THEN 'database' ELSE 'storage' END END cause
+    FROM measured ORDER BY array_position(ARRAY['import','preparation','vectors','map','extension','classification','listening','map_review','study'],stage)`,[workspaceId])).rows;
 }

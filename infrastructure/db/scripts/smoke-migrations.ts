@@ -88,7 +88,11 @@ async function applyMigration(client: pg.Client, migrationPath: string) {
   // PostgreSQL requires one top-level command per concurrent build.
   if (migrationPath.endsWith("_concurrent.sql")) {
     if (!/^CREATE INDEX CONCURRENTLY IF NOT EXISTS [^;]+;\s*$/iu.test(sql)) throw Error("invalid_concurrent_migration");
+    const index=/^CREATE INDEX CONCURRENTLY IF NOT EXISTS ([a-z_0-9]+) /iu.exec(sql)?.[1];
+    if(!index)throw Error("invalid_concurrent_index_name");
     await client.query(sql);
+    const checked=await client.query("SELECT indisvalid FROM pg_index WHERE indexrelid=to_regclass($1)",["public."+index]);
+    if(!checked.rows[0]?.indisvalid)throw Error("invalid_concurrent_index:"+index);
     return;
   }
   await client.query("begin");

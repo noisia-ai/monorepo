@@ -129,6 +129,22 @@ test("run view does not fabricate a Claude reservation and only exposes retry fo
   assert.equal(workspaceAnalysisRunViewV1({ ...run, error_code: "workspace_engine_chunk_integrity_failed" })?.retryable, false);
   assert.equal(workspaceAnalysisRunViewV1({ ...run, error_code: "workspace_engine_outcome_unknown" })?.outcome_unknown, true);
 });
+test("which failure a stopped run had reaches the team and is taken off for every other reader", () => {
+  const stopped = { execution_id: "00000000-0000-4000-8000-000000000001", status: "failed", phase: "failed", progress: 0, expected_roots: 1,
+    expected_chunks: 1, expected_guides: 0, processed_roots: 1, processed_chunks: 1, error_code: "workspace_engine_worker_failed", is_current: true,
+    failure_cause_code: "mass_consolidation_contract_invalid", model_version_id: null, artifact_count: 0, claude_cap_micro_usd: 0, result_kind: null,
+    fit_completed: true, expected_interpretation_units: 4, interpreted_units: 4, materialized_topics: 0 } as Parameters<typeof workspaceAnalysisRunViewV1>[0];
+  // The team: Processing can say what to do.
+  assert.equal(workspaceAnalysisRunViewV1(stopped, undefined, true)?.failure_cause_code, "mass_consolidation_contract_invalid");
+  // A client's reader, and any reader that does not say who it is: the field is not there at all, not even as null,
+  // and neither is it in what would be sent to the browser.
+  for (const view of [workspaceAnalysisRunViewV1(stopped), workspaceAnalysisRunViewV1(stopped, undefined, false)]) {
+    assert.equal("failure_cause_code" in view!, false);
+    assert.equal(JSON.stringify(view).includes("mass_consolidation"), false);
+    assert.equal(view!.error_code, "workspace_engine_worker_failed");
+  }
+});
+
 test("UI recovery matches storage transport failures but never authorizes retry for corrupt or unauthorized artifacts", () => {
   const run: NonNullable<SignalWorkspaceEngineStatusV1["latest_run"]> = { execution_id: id, status: "failed", phase: "failed",
     progress: 30, expected_roots: 3, expected_chunks: 133, expected_guides: 6, processed_roots: 3, processed_chunks: 133,
