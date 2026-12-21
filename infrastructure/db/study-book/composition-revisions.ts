@@ -113,14 +113,17 @@ export async function requireIdle(db: PoolClient, s: Scope) {
   if (active.rowCount) throw Error("composicion_en_curso");
 }
 
-export function chatChanges(database: Database, s: Scope) {
-  return transaction(database, s, async (db) => (
-    await db.query<{ revision: number; person: string; tool: string }>(
+export function chatChanges(database: Database, s: Scope, before?: number) {
+  return transaction(database, s, async (db) => {
+    // One extra row tells the editor whether there is another page without counting the entire history.
+    const { rows } = await db.query<{ revision: number; person: string; tool: string }>(
       `SELECT r.revision, u.full_name AS person, substr(r.reason, 6) AS tool
        FROM study_spec_revisions r JOIN users u ON u.id=r.editor
        WHERE r.workspace_id=$1 AND r.study_id=$2 AND r.origin='persona' AND r.reason LIKE 'chat:%'
-       ORDER BY r.revision DESC`,
-      [s.workspace, s.study],
-    )
-  ).rows);
+         AND ($3::int IS NULL OR r.revision<$3)
+       ORDER BY r.revision DESC LIMIT 21`,
+      [s.workspace, s.study, before],
+    );
+    return { changes: rows.slice(0, 20), moreChanges: rows.length > 20 };
+  });
 }

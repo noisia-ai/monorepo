@@ -495,11 +495,28 @@ test(
       await regression("only team editors see the person behind a chat revision", async () => {
         await book.finish((await book.state()).at(-1)!, "approval", 0);
         const edit = await revisionStore(pool, other).save({ ...chat, base: (await store.read())!.revision });
-        assert.deepEqual(await chatChanges(pool, s), [
+        assert.deepEqual(await chatChanges(pool, s), {moreChanges:false, changes:[
           { revision: edit.revision, person: "Second operator", tool: "pagina.guardar" },
-        ]);
+        ]});
         await assert.rejects(async () => chatChanges(pool, { ...s, team: false }));
         await assert.rejects(async () => chatChanges(pool, { ...s, workspace: randomUUID() }));
+      });
+      await regression("chat history pages by revision without losing rows during concurrent edits", async () => {
+        let base = (await store.read())!.revision;
+        const first = base;
+        for (let i = 0; i < 20; i++)
+          base = (await store.save({ ...chat, key: "batch-" + i, base })).revision;
+        const { changes: newest, moreChanges } = await chatChanges(pool, s);
+        assert.equal(moreChanges, true);
+        assert.equal(newest.length, 20);
+        assert.deepEqual(newest.map(r => r.revision), Array.from({length:20}, (_, i) => base - i));
+        await store.save({ ...chat, key: "another-edit", base });
+        const older = await chatChanges(pool, s, newest.at(-1)!.revision);
+        assert.deepEqual(older, {moreChanges:false,changes:[{revision:first, person:"Second operator", tool:"pagina.guardar"}]});
+        assert.deepEqual(await chatChanges(pool, s, first), {moreChanges:false,changes:[]});
+        assert.equal((await chatChanges(pool, s, base + 1)).moreChanges, true);
+        assert.equal((await chatChanges(pool, s, base)).moreChanges, false);
+        await assert.rejects(async () => chatChanges(pool, { ...s, team: false }, base));
       });
       assert.deepEqual(failures, []);
     } finally {

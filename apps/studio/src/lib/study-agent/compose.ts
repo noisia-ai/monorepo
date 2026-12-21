@@ -29,6 +29,7 @@ export type Draft = Omit<StudyDocument, "findings"> & Partial<Pick<StudyDocument
 export type Store = ReturnType<typeof revisionStore>;
 type Edit = { chatBase?: number; acceptedSuggestion?: number; origin?: "persona" | "turno"; rejections?: number };
 export type Runtime = Edit & {
+  chatTool?: "exploracion.agregar";
   store: Store;
   edition: StudyDocument["edition"];
   sources: (draft: Draft, role?: "team" | "client") => Promise<Sources>;
@@ -503,7 +504,7 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
         base: revision,
         key,
         origin,
-        reason: chat ? "chat:" + name : name,
+        reason: chat ? "chat:" + (env.chatTool ?? name) : name,
         document: d,
         input: request,
         degraded: remaining.length > 0,
@@ -592,7 +593,8 @@ export async function runTool(
   if (dataToolNameSchema.safeParse(name).success) return { data: await runStudyDataTool(name, input, ctx) };
   if (name === "estilo.catalogo")
     return { data: { ...library(), saved: await explorations(ctx.database, s).list() } };
-  if (name.startsWith("exploracion.") || name === "correccion.anotar") return explore(ctx, name, input, key, edit);
+  if (name.startsWith("exploracion.") || name === "correccion.anotar")
+    return explore(await runtime(ctx), explorations(ctx.database, s), name, input, key, edit);
   if (name === "reglas.proponer" && edit.chatBase !== undefined) {
     const { proposalTools } = await import("../study-style/harvest");
     return transaction(ctx.database, s, async db => {
@@ -614,13 +616,14 @@ export async function runTool(
   return compose({ ...(await runtime(ctx)), ...edit }, name, input, key);
 }
 
-async function explore(ctx: StudyDataContext, name: string, input: unknown, key: string, edit: Edit): Promise<Result> {
-  const env = await runtime(ctx),
-    head = await env.store.read();
+export async function explore(
+  env: Runtime, lib: Pick<ReturnType<typeof explorations>, "save" | "note">,
+  name: string, input: unknown, key: string, edit: Edit,
+): Promise<Result> {
+  const head = await env.store.read();
   requireState(head, "revision_cambio");
   if (edit.chatBase !== undefined) requireState(edit.chatBase === head.revision, "revision_cambio");
   const d = studyDocumentSchema.parse(head.document);
-  const lib = explorations(ctx.database, scope(ctx));
   if (name === "correccion.anotar") {
     const a = tools[name].parse(input);
     requireState(
@@ -668,7 +671,7 @@ async function explore(ctx: StudyDataContext, name: string, input: unknown, key:
         }
       : { op: "agregar", lamina: destino, valor: { ...slide, id: destino } };
     return compose(
-      { ...env, ...edit, origin: "persona" },
+      { ...env, ...edit, origin: "persona", chatTool: name },
       "pagina.guardar",
       { base_revision: head.revision, cambios: [change] },
       key,

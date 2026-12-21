@@ -34,7 +34,7 @@ const bundle = await build({
         if(window.afterContinue)window.reason=window.afterContinue;
       }
       if(window.corrected)return {kind:"agent",study:"synthetic",expected:"stamp",state:"done",
-        changes:[{revision:7,person:"Persona sintética",tool:"historias.guardar"}]};
+        changes:Array.from({length:20},(_,i)=>({revision:21-i,person:"Persona sintética",tool:"historias.guardar"})),moreChanges:true};
       if(window.expire && ++window.polls===2){window.expire=false;window.reason="turno_agotado";}
       return {kind:"agent",study:"synthetic",expected:"stamp",state:"paused",restartInMs:window.expire?100:undefined,pending:[...(window.calls.length && window.notice?[window.notice]:[]),window.reason??(window.waiting?"turno_pendiente":"entrega_fallida")]};
     };
@@ -43,7 +43,10 @@ const bundle = await build({
         <NextIntlClientProvider messages={messages} locale="es-MX" timeZone="UTC">
           {view==="draft"?<StoryEntry draft={{study:"synthetic",revision}} shared={false}/>:
           view==="reading"?<StoryReading team target={{study:"synthetic",revision}} initial={1} open={open}/>:
-          view==="pause"||view==="client"?<OnlineStudy team={view==="pause"} act={act} initialStudy="synthetic"/>:
+          view==="pause"||view==="client"?<OnlineStudy team={view==="pause"} act={act} older={async(study,before)=>{
+            window.calls.push([study,before]);
+            return {changes:[{revision:1,person:"Otra persona",tool:"exploracion.agregar"}],moreChanges:false};
+          }} initialStudy="synthetic"/>:
           <StoryReading team={false} initial={1} open={async()=>{throw Error("projection")}}/>}
         </NextIntlClientProvider>
       </AppRouterContext.Provider>));
@@ -97,8 +100,16 @@ for (const engine of [chromium, webkit]) {
       window.show("pause");
     });
     await p.getByText("Cambios pedidos por Persona sintética · Revisión 7 · Historias").waitFor({ timeout: 5000 });
+    assert.equal(await p.getByText(/Persona sintética/).count(), 20);
+    const more = p.getByRole("button", {name:"Ver más",exact:true});
+    await more.tap({timeout:3000});
+    await p.getByText("Cambios pedidos por Otra persona · Revisión 1 · Exploración").waitFor({timeout:3000});
+    assert.deepEqual(await p.evaluate(() => window.calls), [["synthetic",2]]);
+    assert.equal(await p.getByText(/Persona sintética/).count(), 20);
+    assert.equal(await more.count(),0);
     await p.evaluate(() => window.show("client"));
-    assert.equal(await p.getByText(/Persona sintética/).count(), 0);
+    assert.equal(await p.getByText(/Persona sintética|Otra persona/).count(), 0);
+    assert.equal(await more.count(),0);
   });
   test("P5.2 " + engine.name() + " a stranded unit offers only a restart", async (t) => {
     const p = await load(t);

@@ -10,7 +10,7 @@ import {
   REFUSED_CALLS,
   FINAL_SAVES,
 } from "../agent-tools/managed-turn";
-import { compose, type Runtime } from "./compose";
+import { compose, explore, type Runtime } from "./compose";
 import { example, fixture } from "./eval";
 import type { Revision } from "@noisia/db/study-book/composition-revisions";
 import { allocation, type Unit } from "@noisia/db/study-book/composition-units";
@@ -238,6 +238,19 @@ function chat(env: Runtime): Parameters<typeof chatEdit>[0] {
     read: env.store.read, authorize: async () => {},
   };
 }
+test("chat records exploracion.agregar when it adds a chart through the page writer", async () => {
+  const { env, get, d } = editing();
+  const block = d.page.slides.flatMap(s => s.blocks).find(b => b.component === "chart");
+  assert.ok(block && block.component === "chart");
+  const spec = { ...block.chart, title: { ...block.chart.title, text: "La rapidez distingue el servicio" } };
+  const unexpected = async () => assert.fail("unexpected library write");
+  const result = await explore(env, { save: unexpected, note: unexpected }, "exploracion.agregar",
+    { spec, destino: "s98" }, "add-chart", await chatEdit(chat(env)));
+  assert.ok(!result.error, JSON.stringify(result.data));
+  assert.equal(get().revision, 2);
+  assert.equal(get().origin, "persona");
+  assert.equal(get().reason, "chat:exploracion.agregar");
+});
 test("chat edits a composed selection on the first turn with unit gates and personal authorship", async () => {
   const { env, get, slide } = editing();
   const req = chat(env);

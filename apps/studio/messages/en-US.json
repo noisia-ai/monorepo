@@ -407,6 +407,8 @@
     "discard": "Dismiss suggestion",
     "chatChanges": "Changes requested by {person} · Revision {revision}",
     "chatPage": "Page",
+    "chatExploration": "Exploration",
+    "moreChanges": "Show more",
     "keepStories": "Keep my stories as they are",
     "suggestSlide": "Suggested page edit",
     "suggestFindings": "Suggested findings and summary",

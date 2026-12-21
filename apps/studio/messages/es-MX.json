@@ -407,6 +407,8 @@
     "discard": "Descartar sugerencia",
     "chatChanges": "Cambios pedidos por {person} · Revisión {revision}",
     "chatPage": "Página",
+    "chatExploration": "Exploración",
+    "moreChanges": "Ver más",
     "keepStories": "Conservar mis historias tal como están",
     "suggestSlide": "Cambio propuesto en la página",
     "suggestFindings": "Hallazgos y síntesis propuestos",
