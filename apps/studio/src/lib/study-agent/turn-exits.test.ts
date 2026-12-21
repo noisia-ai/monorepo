@@ -13,7 +13,7 @@ type Journal = {
   turnWait?: { key: string; since: number };
 };
 const unit = { name: "plan", key: "plan", revision: 0, status: "paused" } as Unit;
-function session() {
+function session(legacy = false) {
   let journal: Journal | undefined,
     revision = 0;
   const remote = {
@@ -42,7 +42,7 @@ function session() {
           yield {
             type: "agent.custom_tool_use",
             id: "call",
-            evaluated_permission: "allow",
+            ...(legacy ? {} : { evaluated_permission: "allow" }),
             name: "imagen__generar",
             input: {},
           };
@@ -144,25 +144,29 @@ for (const fail of [false, true]) {
     assert.equal(remote.reads, fail ? 4 : 2);
   });
 }
-test("answer pending calls of the exact delivered message without another instruction or effect", async () => {
-  const { run, stage, remote, journal } = session();
-  await assert.rejects(run(), /delivery_unknown/);
-  remote.state = "foreign";
-  await assert.rejects(run(), /previous_turn_pending/);
-  assert.equal(remote.answers.length, 0);
-  remote.state = "action";
-  remote.cost = "2";
-  assert.equal((await stage())?.status, "done");
-  assert.deepEqual(remote.answers, [
-    ["call", { error: true, data: { codigo: "interrumpida" } }],
-    ["native", { data: null, permission: "deny" }],
-  ]);
-  assert.equal((await run()).estado, "entregado");
-  assert.equal(remote.answers.length, 2);
-  assert.equal(remote.sendKeys.length, 1);
-  assert.equal(readUsage(journal(), "plan").actual, 20000);
-  assert.equal(journal().turnWait, undefined);
-});
+for (const legacy of [false, true])
+  test(
+    "answer pending calls of the exact delivered message without replay · legacy = " + legacy,
+    async () => {
+      const { run, stage, remote, journal } = session(legacy);
+      await assert.rejects(run(), /delivery_unknown/);
+      remote.state = "foreign";
+      await assert.rejects(run(), /previous_turn_pending/);
+      assert.equal(remote.answers.length, 0);
+      remote.state = "action";
+      remote.cost = "2";
+      assert.equal((await stage())?.status, "done");
+      assert.deepEqual(remote.answers, [
+        ["call", { error: true, data: { codigo: "interrumpida" } }],
+        ["native", { data: null, permission: "deny" }],
+      ]);
+      assert.equal((await run()).estado, "entregado");
+      assert.equal(remote.answers.length, 2);
+      assert.equal(remote.sendKeys.length, 1);
+      assert.equal(readUsage(journal(), "plan").actual, 20000);
+      assert.equal(journal().turnWait, undefined);
+    },
+  );
 for (const reason of ["running", "legacy", "cost"]) {
   test("continuous uncertainty expires after fifteen minutes · " + reason, async (t) => {
     let now = 1_800_000_000_000;

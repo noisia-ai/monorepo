@@ -194,8 +194,14 @@ export function managedTransport(
                    event.type === "user.tool_confirmation") return;
       }
       if (waiting?.includes(event.id)) {
-        const tool = project(event);
-        if (tool?.kind === "tool") native.set(event.id, !!tool.native);
+        // Older custom calls carry no permission decision. An explicit
+        // requires_action id lets us interrupt them, never execute them.
+        if (event.type === "agent.custom_tool_use" && event.evaluated_permission === undefined)
+          native.set(event.id, false);
+        else {
+          const tool = project(event);
+          if (tool?.kind === "tool") native.set(event.id, !!tool.native);
+        }
       }
       if (event.type === "user.message") {
         // History is paginated. Recheck the live status after the read.
