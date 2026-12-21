@@ -1018,6 +1018,16 @@ test("each stage reserves exactly its permitted write, never a read or publicati
   assert.equal(stages.unitWrite("listo"), undefined);
 });
 
+test("the story stage can redo its own list but never edit slides, and a closed tool says what is open", () => {
+  assert.ok(stages.permits("historias.lista", "historias"));
+  assert.ok(!stages.permits("pagina.guardar", "historias"));
+  assert.ok(!stages.permits("historias.lista", "revision"));
+  assert.ok(!stages.permits("historias.guardar", "lista"));
+  assert.match(stages.closedToolMessage("historias"), /historias\.guardar o historias\.lista/);
+  assert.match(stages.closedToolMessage("capitulo-c2"), /pagina\.guardar/);
+  assert.doesNotMatch(stages.closedToolMessage("listo"), /guardar/);
+});
+
 test("a final save cannot bypass an infrastructure stop", async () => {
   const t = transport([first, tool("corpus__total", "a"), tool("corpus__total", "b"), tool("hallazgos__guardar"), idle]);
   t.args.unit = { cents: 10, saveTool: "hallazgos__guardar" };

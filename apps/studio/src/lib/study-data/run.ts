@@ -42,7 +42,7 @@ function filterHelp(name:DataToolName,field:UnsupportedFilter["filter"]) {
     if (field==="pais" || field==="foco") return "Espera a que se actualicen los atributos de las menciones.";
     return "Usa marca cliente y un estudio para motivo, direccion u orden por probabilidad.";
   }
-  return "Quita el filtro. Puedes acotar por periodo, red, pais, idioma, voz o foco.";
+  return "Quita el filtro " + field + ": esta herramienta no lo admite.";
 }
 // Only closed tool and filter names may enter the agent's validation message.
 export class StudyFilterError extends Error {

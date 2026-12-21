@@ -519,6 +519,9 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
           g?.id ?? "limite_campo",
           i.path.join(".") || "documento",
           hints[i.message] ??
+            (i.code === "too_big" && i.type === "string"
+              ? "Excede el máximo de " + i.maximum + " caracteres. Si es una cita, no la recortes: cambia la escena con historias.lista o usa otra lámina."
+              : undefined) ??
             (i.path[0] === "image_style" && i.path[1] === "scenes"
               ? "Usa una ficha completa por escena, con key, shape y los campos del esquema, en lugar de una frase."
               : "Revisa el valor y el contrato del campo."),

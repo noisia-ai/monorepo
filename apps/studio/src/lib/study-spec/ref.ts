@@ -75,6 +75,8 @@ export function strayDigits(text: string, literals: string[]) {
     const escaped = literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     text = text.replace(new RegExp("(?<![\\p{L}\\p{N}])" + escaped + "(?![\\p{L}\\p{N}])", "gu"), " ");
   }
+  // A calendar month or day (2026-09, 2026-09-14) names a moment, not a figure.
+  text = text.replace(/(?<![\p{L}\p{N}])\d{4}-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?(?![\p{L}\p{N}])/gu, " ");
   return text.match(/\p{Nd}+/gu) ?? [];
 }
 
