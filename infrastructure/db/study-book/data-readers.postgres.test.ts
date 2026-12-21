@@ -469,7 +469,7 @@ test("migrated study references and readers on a classified synthetic brand",{
     assert.ok(page.items.length>0);
     // An engagement search must not also rank the text by relevance for
     // each of the two scope checks. Count actual statements on PostgreSQL.
-    let searches=0,bodyScans=0;
+    let searches=0,bodyScans=0,bounded=false;
     const counted={async connect(){
       const db=await pool.connect();
       return new Proxy(db,{get(target,key){
@@ -477,6 +477,7 @@ test("migrated study references and readers on a classified synthetic brand",{
         return async (sql:string,params?:unknown[])=>{
           if (params?.includes("synthetic")) {
             searches++;
+            bounded ||= sql.includes("FROM front");
             // Exclude the native population checks. Only the lexical reader
             // aliases the body as m (PostgreSQL may suffix it when inlining).
             const plan=await target.query("EXPLAIN "+sql,params);
@@ -494,6 +495,30 @@ test("migrated study references and readers on a classified synthetic brand",{
     await t.test("text is applied once without materializing all workspace hits",()=>{
       assert.equal(searches,1,"apply text once before the engagement sort");
       assert.equal(bodyScans,1,"read the matching body once");
+      assert.ok(bounded,"look up a bounded set of visible roots first");
+    });
+    await t.test("ranked searches keep ties, page beyond the first candidates and respect date order",async()=>{
+      const collect=async(texto?:string)=>{
+        const rows=[];
+        let cursor:string|undefined;
+        do {
+          const result=await readMentions(pool,s,{...query,limite:50,texto,cursor});
+          rows.push(...result.items);
+          cursor=result.cursor;
+        } while (cursor && rows.length<250);
+        assert.equal(cursor,undefined);
+        return rows;
+      };
+      const expected=(await collect()).filter(row=>row.text.includes(query.texto));
+      assert.ok(expected.length>128);
+      const second=await readMentions(pool,s,{...query,cursor:matches.cursor});
+      assert.deepEqual([...matches.items,...second.items],expected.slice(0,20));
+      assert.deepEqual(await collect(query.texto),expected);
+      bounded=false;
+      const byDate={...query,orden:"fecha" as const};
+      const recent=await readMentions(counted,s,byDate);
+      assert.ok(bounded,"bound the visible date order before loading bodies");
+      assert.deepEqual(recent.items,(await readMentions(pool,s,{...byDate,texto:undefined})).items);
     });
     await assert.rejects(readMentions(pool,s,{...query,cursor:matches.cursor,texto:"rostizado"}),/filtro_no_disponible/);
     assert.deepEqual((await readMentions(pool,s,{...query,texto:"rostizado"})).items,[]);
