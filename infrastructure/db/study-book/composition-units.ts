@@ -4,7 +4,10 @@ import { transaction, latest, type Scope } from "./composition-revisions";
 import type { Database } from "./data-scope";
 import type { PoolClient } from "pg";
 
-export type Unit = {
+export type NoEffect = {
+  continuar_sin_efecto: "revision_cambio" | "sin_limites" | "requiere_reinicio" | "interrupcion_fallida";
+};
+export type Unit = Partial<NoEffect> & {
   key: string;
   name: string;
   attempt: number;
@@ -179,8 +182,11 @@ export function ledger(database: Database, s: Scope) {
         const stranded = last?.status === "paused" && canRestartStage(last.pending);
         const reconcile = opts.request === "continue" && opts.reconcileOnly && stranded &&
           last?.pending?.includes("turno_agotado");
+        const unchanged = (continuar_sin_efecto: NoEffect["continuar_sin_efecto"]): Unit | undefined =>
+          last && { ...last, continuar_sin_efecto };
+        if (stranded && opts.request === "continue" && !reconcile) return unchanged("requiere_reinicio");
         if (restart !== !!stranded && !reconcile) return;
-        if (opts.reconcileOnly && !reconcile) return;
+        if (opts.reconcileOnly && !reconcile) return unchanged("revision_cambio");
         // A restart has its own journal and provider session. Keep all old
         // receipts and uncertain holds in the study's allocation.
         const thread =
@@ -198,7 +204,8 @@ export function ledger(database: Database, s: Scope) {
         if ((!last && opts.request !== "start") || (last && opts.request === "start")) return;
         if (last && opts.expected !== last.key) return;
         if (last?.status === "running") {
-          if (!last.stale || opts.request !== "wake" || !opts.limits) return;
+          if (!last.stale || opts.request !== "wake") return;
+          if (!opts.limits) return unchanged("sin_limites");
           await handoff();
           const refreshed = await db.query<Unit>(
             `UPDATE study_agent_units SET actor_id=$3,lease=gen_random_uuid(), heartbeat_at=clock_timestamp()
@@ -209,7 +216,8 @@ export function ledger(database: Database, s: Scope) {
         }
         const head = await latest(db, s);
         if (last?.status === "paused" && (restart || reconcile || waitingForTurn(last.pending))) {
-          if (opts.expectedHead !== head?.id || (!restart && opts.request !== "continue")) return;
+          if (!restart && opts.request !== "continue") return;
+          if (opts.expectedHead !== head?.id) return unchanged("revision_cambio");
           if (!restart && Number(last.reserved) <= 0) {
             // Never fund an uncertain delivery with a new reservation on Continue.
             return (await db.query<Unit>(
@@ -218,7 +226,7 @@ export function ledger(database: Database, s: Scope) {
               [last.key, last.lease],
             )).rows[0];
           }
-          if (!opts.limits) return;
+          if (!opts.limits) return unchanged("sin_limites");
           if (!restart) {
             await handoff();
             // Continue a lost acknowledgement under its original lease budget
@@ -251,7 +259,13 @@ export function ledger(database: Database, s: Scope) {
           // Only the winning Restart can interrupt. The bounded callback must
           // succeed before we release the old stage or fund a new session.
           const remote = (await compositionSession(db, s, last))?.remote_id;
-          if (remote) await opts.interrupt(remote);
+          if (remote) {
+            try {
+              await opts.interrupt(remote);
+            } catch {
+              return unchanged("interrupcion_fallida");
+            }
+          }
         }
         if (last && (last.status === "paused" || last.status === "failed"))
           await db.query("UPDATE study_agent_units SET status='failed' WHERE key=$1", [last.key]);

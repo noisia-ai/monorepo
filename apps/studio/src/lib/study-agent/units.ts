@@ -1,7 +1,7 @@
 import { advisory, reviewerOn, reviewCurrent, type Issue } from "./reviewer";
 import { runStudyDataTool } from "../study-data/run";
 import { canRestartStage } from "@noisia/db/study-book/turn-recovery";
-import { ledger, type Unit } from "@noisia/db/study-book/composition-units";
+import { ledger, type NoEffect, type Unit } from "@noisia/db/study-book/composition-units";
 import { revisionStore, type Scope } from "@noisia/db/study-book/composition-revisions";
 import { studyJournal } from "@noisia/db/study-agent";
 import { trackUpload } from "@noisia/db/agent-platform";
@@ -295,19 +295,20 @@ export async function previewRecovery(
 export async function dispatchUnit(
   cmd: { op: "select" } | { op: "unit"; request: "continue" | "restart" | "approve" | "start" | "dismiss" },
   prior: Unit | undefined,
-  send: (start: Start) => Promise<void>,
-) {
+  send: (start: Start) => Promise<void | NoEffect>,
+): Promise<void | NoEffect> {
   if (cmd.op === "select" || cmd.request === "dismiss") return;
   const state = unitState(prior);
   const stranded = prior?.status === "paused" && canRestartStage(prior.pending);
   if (cmd.request === "restart" || stranded) {
-    if (cmd.request === "restart" && stranded) await send({request:"restart",expected:prior.key});
+    if (cmd.request === "restart" && stranded) return send({request:"restart",expected:prior.key});
+    if (cmd.request === "continue") return { continuar_sin_efecto: "requiere_reinicio" };
     return;
   }
   if ((cmd.request === "start" && state !== "new") || (cmd.request === "approve" && state !== "approval")) return;
   if (cmd.request === "continue" && state !== "paused" && state !== "failed") return;
   const wake = cmd.request === "continue" && (prior?.status === "running" || prior?.status === "done");
-  await send({ request: wake ? "wake" : cmd.request, expected: prior?.key,
+  return send({ request: wake ? "wake" : cmd.request, expected: prior?.key,
     ...(prior?.pending?.includes("turno_recuperado") ? { reconcileOnly: true } : {}) });
 }
 export function limits() {
@@ -374,7 +375,7 @@ async function reserve(db: Pool, ctx: StudyDataContext, action: Start) {
       };
     },
   });
-  return u?.status === "running" ? { u, rules } : undefined;
+  return u?.status === "running" || u?.continuar_sin_efecto ? { u, rules } : undefined;
 }
 export function unitFailure(error: unknown) {
   const code = error instanceof Error ? error.message : "";
@@ -504,7 +505,7 @@ export async function drive(
     book = ledger(db, s),
     store = revisionStore(db, s);
   let pending = first ?? (await reserve(db, ctx, start));
-  while (composerEnabled() && pending) {
+  while (composerEnabled() && pending && !pending.u.continuar_sin_efecto) {
     const { u, rules } = pending;
     const timer = setInterval(() => void book.heartbeat(u).catch(() => {}), 30000);
     try {
@@ -557,6 +558,7 @@ export async function schedule(db: Pool, ctx: StudyDataContext, start: Start) {
     return;
   const { after } = await import("next/server");
   const first = await reserve(db, ctx, { ...start, expected: start.expected ?? last?.key });
+  if (first?.u.continuar_sin_efecto) return { continuar_sin_efecto: first.u.continuar_sin_efecto };
   if (first) after(() => afterUnit(() => drive(db, ctx, start, first)));
 }
 

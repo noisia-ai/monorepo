@@ -362,10 +362,10 @@ test(
         assert.notEqual(waiting.lease, resumed.lease);
         assert.deepEqual(await charges(), charged);
         await lost.finish(waiting, "paused", null, undefined, ["entrega_fallida"]);
-        assert.equal(await lost.claim(check), undefined);
+        assert.equal((await lost.claim(check))?.continuar_sin_efecto, "requiere_reinicio");
         const restart = { ...check, request: "restart" as const, limits: { cap: 60000, turn: 20000 } };
         await assert.rejects(ledger(pool, { ...another, team: false }).claim(restart));
-        assert.equal(await lost.claim({ ...restart, expectedHead: randomUUID() }), undefined);
+        assert.equal((await lost.claim({ ...restart, expectedHead: randomUUID() }))?.continuar_sin_efecto, "revision_cambio");
         const fresh = await lost.claim(restart);
         assert.ok(fresh);
         assert.equal(fresh.status, "running");
@@ -398,14 +398,15 @@ test(
         assert.equal(await lost.claim(restartFresh), undefined);
         await clock((await session.clock()) - 910000);
         assert.deepEqual((await lost.state()).at(-1)?.pending, ["turno_agotado"]);
-        assert.equal(await lost.claim(checkFresh), undefined);
-        assert.equal(await lost.claim({ ...restartFresh, expectedHead: randomUUID() }), undefined);
+        assert.equal((await lost.claim(checkFresh))?.continuar_sin_efecto, "requiere_reinicio");
+        assert.equal((await lost.claim({ ...restartFresh, expectedHead: randomUUID() }))?.continuar_sin_efecto, "revision_cambio");
         assert.equal(interrupted.length, 0);
         const late = await lost.claim({ ...checkFresh, reconcileOnly: true });
         assert.equal(late?.key, fresh.key);
         assert.ok(late?.reconcileOnly);
         await lost.finish(late, "paused", null, undefined, ["turno_agotado"]);
-        await assert.rejects(lost.claim({ ...restartFresh, interrupt: async () => { throw Error("offline"); } }), /offline/);
+        const offline = await lost.claim({ ...restartFresh, interrupt: async () => { throw Error("offline"); } });
+        assert.equal(offline?.continuar_sin_efecto, "interrupcion_fallida");
         assert.equal((await lost.state()).at(-1)?.key, fresh.key);
         const resumedFresh = (await Promise.all([lost.claim(restartFresh), lost.claim(restartFresh)])).filter(Boolean);
         assert.equal(resumedFresh.length, 1);
@@ -419,7 +420,7 @@ test(
         assert.equal(unfunded?.status, "paused");
         assert.deepEqual(unfunded?.pending, ["turno_sin_reserva"]);
         assert.deepEqual((await lost.state()).at(-1)?.pending, ["turno_sin_reserva"]);
-        assert.equal(await lost.claim({ ...check, expected: restarted.key }), undefined);
+        assert.equal((await lost.claim({ ...check, expected: restarted.key }))?.continuar_sin_efecto, "requiere_reinicio");
         assert.deepEqual(await charges(), charged);
 
         await assert.rejects(

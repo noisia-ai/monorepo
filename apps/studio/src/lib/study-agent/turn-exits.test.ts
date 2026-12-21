@@ -221,8 +221,8 @@ for (const reason of ["running", "legacy", "cost"]) {
     assert.equal(remote.sendKeys.length, 1);
   });
 }
-test("Continue without a reservation returns an explained pause and never runs a turn", async () => {
-  const last = { ...unit, language: "es-MX", reserved: "0", pending: ["turno_pendiente"], lease: "lease" };
+function pausedClaim(reason = "turno_pendiente", reserved = "0") {
+  const last = { ...unit, language: "es-MX", reserved, pending: [reason], lease: "lease" };
   const db = {
     release() {},
     async query(sql: string) {
@@ -253,14 +253,38 @@ test("Continue without a reservation returns an explained pause and never runs a
     actor: "actor",
     team: true,
   });
-  const result = await book.claim({
+  const opts = {
     expected: "plan",
     request: "continue",
     language: "es-MX",
     thread: "thread",
     limits: { cap: 10000, turn: 10000 },
     next: () => assert.fail(),
+  } as const;
+  return { book, opts };
+}
+
+for (const cause of ["revision_cambio", "sin_limites", "requiere_reinicio"]) {
+  test("an ineffective Continue explains " + cause, async () => {
+    const { book, opts } = pausedClaim(cause === "requiere_reinicio" ? "turno_agotado" : undefined, "10000");
+    const result = await book.claim({
+      ...opts,
+      expectedHead: cause === "revision_cambio" ? "old" : undefined,
+      limits: cause === "sin_limites" ? null : opts.limits,
+    });
+    assert.equal(result?.continuar_sin_efecto, cause);
+    assert.equal(result?.status, "paused");
+    const notice = await dispatchUnit({ op: "unit", request: "continue" }, result, async () => {
+      assert.notEqual(cause, "requiere_reinicio");
+      return { continuar_sin_efecto: result.continuar_sin_efecto! };
+    });
+    assert.deepEqual(notice, { continuar_sin_efecto: cause });
   });
+}
+
+test("Continue without a reservation returns an explained pause and never runs a turn", async () => {
+  const { book, opts } = pausedClaim();
+  const result = await book.claim(opts);
   assert.equal(result?.status, "paused");
   assert.deepEqual(result.pending, ["turno_sin_reserva"]);
   const requests: string[] = [];
