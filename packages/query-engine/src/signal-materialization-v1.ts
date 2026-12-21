@@ -545,16 +545,22 @@ export function buildSignalMentionDrillDownPlanV1(args: {
               WHEN intent.scope = 'category' THEN 3
               ELSE 4
             END AS rank
-          FROM signal_mention_attributions intent
-          JOIN mentions intent_mention
-            ON intent_mention.id = intent.mention_id
-           AND ${linkedMentionIdentity("intent_mention")}
+          FROM mentions intent_mention
+          JOIN LATERAL (
+            -- Anchor source intent in the page's canonical family. Before ANALYZE,
+            -- a flat join can scan the entire import for each displayed mention.
+            SELECT intent.scope, intent.entity_label, intent.import_batch_id
+            FROM signal_mention_attributions intent
+            WHERE intent.workspace_id = m.workspace_id
+              AND intent.mention_id = intent_mention.id
+              AND intent.attribution_basis = 'source_intent'
+              AND intent.is_current = true
+            OFFSET 0
+          ) intent ON true
           JOIN import_batches intent_batch
             ON intent_batch.id = intent.import_batch_id
            AND intent_batch.status = 'completed'
-          WHERE intent.workspace_id = m.workspace_id
-            AND intent.attribution_basis = 'source_intent'
-            AND intent.is_current = true
+          WHERE ${linkedMentionIdentity("intent_mention")}
           UNION
           SELECT
             CASE
@@ -577,16 +583,22 @@ export function buildSignalMentionDrillDownPlanV1(args: {
               )
               OR NOT EXISTS (
                 SELECT 1
-                FROM signal_mention_attributions accepted_intent
-                JOIN mentions accepted_intent_mention
-                  ON accepted_intent_mention.id = accepted_intent.mention_id
-                 AND ${linkedMentionIdentity("accepted_intent_mention")}
+                FROM mentions accepted_intent_mention
+                JOIN LATERAL (
+                  -- Anchor source intent in the page's canonical family. Before ANALYZE,
+                  -- a flat join can scan the entire import for each displayed mention.
+                  SELECT accepted_intent.scope, accepted_intent.entity_label, accepted_intent.import_batch_id
+                  FROM signal_mention_attributions accepted_intent
+                  WHERE accepted_intent.workspace_id = m.workspace_id
+                    AND accepted_intent.mention_id = accepted_intent_mention.id
+                    AND accepted_intent.attribution_basis = 'source_intent'
+                    AND accepted_intent.is_current = true
+                  OFFSET 0
+                ) accepted_intent ON true
                 JOIN import_batches accepted_intent_batch
                   ON accepted_intent_batch.id = accepted_intent.import_batch_id
                  AND accepted_intent_batch.status = 'completed'
-                WHERE accepted_intent.workspace_id = m.workspace_id
-                  AND accepted_intent.attribution_basis = 'source_intent'
-                  AND accepted_intent.is_current = true
+                WHERE ${linkedMentionIdentity("accepted_intent_mention")}
               )
             )
         ) scoped
