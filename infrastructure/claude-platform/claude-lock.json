@@ -30,9 +30,9 @@
     "./agents/estudio.md": {
       "kind": "agent",
       "id": "agent_01TnM1Awm64TNrnPHHuq9tzN",
-      "version": "3",
-      "hash": "7317a0f55f663d7f440d06e12804a084",
-      "stamp": "3"
+      "version": "4",
+      "hash": "2efa428c022e76a968a7d296b7400623",
+      "stamp": "4"
     },
     "./agents/fuentes.md": {
       "kind": "agent",
@@ -72,7 +72,8 @@
       "kind": "skill",
       "id": "skill_01QcR6De54NuFZ277wdn7ZuJ",
       "version": "skver_01SKxeEkf1s7mKeJvHoygvcf",
-      "hash": "f2f484c0d2800dafb86b1a7b984cdb35"
+      "hash": "f2f484c0d2800dafb86b1a7b984cdb35",
+      "stamp": "skver_01SKxeEkf1s7mKeJvHoygvcf"
     },
     "./skills/noisia-metodo-tb": {
       "kind": "skill",
@@ -85,7 +86,8 @@
       "kind": "skill",
       "id": "skill_01UgCFerU5FpzrDsJ2Ab8ArC",
       "version": "skver_01YDTaTUyYD2WMsAEPm5Pp13",
-      "hash": "1a7001fcc05c603fabbbba2095e97375"
+      "hash": "1a7001fcc05c603fabbbba2095e97375",
+      "stamp": "skver_01YDTaTUyYD2WMsAEPm5Pp13"
     }
   }
 }
