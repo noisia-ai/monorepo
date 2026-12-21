@@ -5,7 +5,7 @@ import {reviews} from "@noisia/db/study-book/composition-reviews";
 import {revisionStore} from "@noisia/db/study-book/composition-revisions";
 import {studyPublication} from "@noisia/db/study-publication";
 import {composerEnabled} from "@/lib/study-agent/catalog";
-import {context,schedule,shouldCompose,dispatchUnit,unitState,studyProgress} from "@/lib/study-agent/units";
+import {context,schedule,shouldCompose,dispatchUnit,previewRecovery,unitState,studyProgress} from "@/lib/study-agent/units";
 import {sources,editorialChoice,runtime,suggestionCards,type Draft} from "@/lib/study-agent/compose";
 import {boundedNotes,currentPending} from "@/lib/study-agent/notices";
 import {publish,safePage,PublicationGates} from "@/lib/study-agent/publish";
@@ -128,9 +128,12 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
               await reviews(pool,bound).dismiss(head.revision,cmd.reason);
             }else if(cmd.op==="unit" && cmd.request==="continue" && prior?.instruction==="review-publication"){
               await book.resumePublication(prior.key);
-            }else await dispatchUnit(cmd,prior,start=>schedule(pool,ctx,{...start,expectedHead:head?.id}));
+            }else if(cmd.op==="unit"){
+              const current=await previewRecovery(book,prior);
+              await dispatchUnit(cmd,current,start=>schedule(pool,ctx,{...start,expectedHead:head?.id}));
+            }
           }else return null;
-          const history=await book.state(),last=history.at(-1);
+          const history=await book.state(),last=await previewRecovery(book,history.at(-1));
           const done=last?.name==="listo" && last.status==="done";
           const doc=studyDocumentSchema.safeParse(head?.document);
           const state=unitState(last);

@@ -383,7 +383,8 @@ test(
         // A read can offer a restart at the deadline without sending a turn.
         await lost.finish(fresh, "paused", null, undefined, ["turno_pendiente"]);
         const checkFresh = { ...check, expected: fresh.key };
-        const restartFresh = { ...restart, expected: fresh.key };
+        const interrupted: string[] = [];
+        const restartFresh = { ...restart, expected: fresh.key, interrupt: async (id: string) => { interrupted.push(id); } };
         const clock = async (since: number, key = fresh.key) => {
           const { revision } = await session.read();
           await session.save(revision, {
@@ -399,8 +400,16 @@ test(
         assert.deepEqual((await lost.state()).at(-1)?.pending, ["turno_agotado"]);
         assert.equal(await lost.claim(checkFresh), undefined);
         assert.equal(await lost.claim({ ...restartFresh, expectedHead: randomUUID() }), undefined);
+        assert.equal(interrupted.length, 0);
+        const late = await lost.claim({ ...checkFresh, reconcileOnly: true });
+        assert.equal(late?.key, fresh.key);
+        assert.ok(late?.reconcileOnly);
+        await lost.finish(late, "paused", null, undefined, ["turno_agotado"]);
+        await assert.rejects(lost.claim({ ...restartFresh, interrupt: async () => { throw Error("offline"); } }), /offline/);
+        assert.equal((await lost.state()).at(-1)?.key, fresh.key);
         const resumedFresh = (await Promise.all([lost.claim(restartFresh), lost.claim(restartFresh)])).filter(Boolean);
         assert.equal(resumedFresh.length, 1);
+        assert.deepEqual(interrupted, ["fresh-" + another.study]);
         const restarted = resumedFresh[0]!;
         assert.notEqual(restarted.thread, fresh.thread);
         assert.equal(restarted.status, "running");

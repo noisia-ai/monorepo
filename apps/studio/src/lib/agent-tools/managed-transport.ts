@@ -169,6 +169,20 @@ export function answerContent(result:import("./managed-turn").Result,tool?:strin
   })];
 }
 
+// https://platform.claude.com/docs/en/api/beta/sessions/events/send
+// Called only by the winner of an explicit Restart, never by preview or polling.
+export async function interruptRunning(client: Anthropic, id: string) {
+  const sessions = client.beta.sessions;
+  const options = { timeout: 3000, maxRetries: 0 };
+  try {
+    if ((await sessions.retrieve(id, {}, options)).status === "running")
+      await sessions.events.send(id, { events: [{ type: "user.interrupt" }] }, options);
+  } catch (error) {
+    // A retired session can no longer run. Otherwise fail closed before funding its replacement.
+    if (!(error instanceof Anthropic.APIError && error.status === 404)) throw error;
+  }
+}
+
 export function managedTransport(
   client: Anthropic,
   spec: SessionCreateParams,

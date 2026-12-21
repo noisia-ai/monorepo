@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { digest } from "../agent-tools/contract";
-import { managedTransport } from "../agent-tools/managed-transport";
+import { managedTransport, interruptRunning } from "../agent-tools/managed-transport";
 import { managedTurn, type RemoteEvent, type Result } from "../agent-tools/managed-turn";
-import { dispatchUnit, readUsage, runStage } from "./units";
+import { dispatchUnit, previewRecovery, readUsage, runStage } from "./units";
 import { ledger, type Unit } from "@noisia/db/study-book/composition-units";
 import { fixture } from "./eval";
 
@@ -125,7 +125,7 @@ function session(legacy = false) {
         return [];
       },
     });
-  return { remote, run, stage, journal: () => journal! };
+  return { remote, run, stage, transport, journal: () => journal! };
 }
 
 test("the first message appears 30 seconds after an empty history and is adopted without resend", async (t) => {
@@ -284,4 +284,65 @@ test("a confirmed delivery or changed cost rules out resend even if the next rea
     remote.cost = "3";
     assert.equal((await run()).estado, "entregado");
   }
+});
+
+for (const state of ["delivered", "empty", "action", "foreign", "running"]) {
+  test("the last check at 15 minutes is read-only · " + state, async (t) => {
+    let now = 1_800_000_000_000;
+    t.mock.method(Date, "now", () => now);
+    const { run, stage, remote, journal } = session();
+    await assert.rejects(run(), /delivery_unknown/);
+    remote.state = "running";
+    await assert.rejects(run(), /previous_turn_pending/);
+    now += 900000;
+    remote.state = state;
+    const outcome = await stage();
+    if (state === "delivered") {
+      assert.equal(outcome?.status, "done");
+      assert.equal((await run()).estado, "entregado");
+      assert.equal(journal().turnWait, undefined);
+    } else {
+      assert.deepEqual(outcome?.pending, ["turno_agotado"]);
+    }
+    if (state !== "running") assert.equal(remote.reads, 1);
+    assert.equal(remote.sendKeys.length, 1);
+    assert.deepEqual(remote.answers, []);
+  });
+}
+
+test("an explicit restart interrupts only a running composition session", async () => {
+  const events: unknown[] = [];
+  for (const status of ["idle", "terminated", "running"]) {
+    const sessions = {
+      async retrieve() { return { status }; },
+      events: { async send(id: string, input: unknown) { events.push([id, input]); } },
+    };
+    await interruptRunning({ beta: { sessions } } as unknown as Parameters<typeof managedTransport>[0], status);
+  }
+  assert.deepEqual(events, [["running", { events: [{ type: "user.interrupt" }] }]]);
+});
+
+test("the team sees Continue instead of Restart for a completed late delivery, without writing on open", async (t) => {
+  let now = 1_800_000_000_000;
+  t.mock.method(Date, "now", () => now);
+  const { run, remote, journal, transport } = session();
+  await assert.rejects(run(), /delivery_unknown/);
+  remote.state = "running";
+  await assert.rejects(run(), /previous_turn_pending/);
+  now += 900000;
+  const paused = { ...unit, reserved: "10000", pending: ["turno_agotado"] };
+  const before = structuredClone(journal());
+  const preview = () => previewRecovery({ expiredJournal: async () => journal() }, paused, () => ({
+    ...transport, cost: async () => "1",
+  }));
+  assert.deepEqual((await preview())?.pending, ["turno_agotado"]);
+  remote.state = "delivered";
+  const view = await preview();
+  assert.deepEqual(view?.pending, ["turno_recuperado"]);
+  const requests: unknown[] = [];
+  for (const request of ["restart", "continue"] as const)
+    await dispatchUnit({ op: "unit", request }, view, async (s) => { requests.push(s); });
+  assert.deepEqual(requests, [{ request: "continue", expected: "plan", reconcileOnly: true }]);
+  assert.deepEqual(journal(), before);
+  assert.equal(remote.sendKeys.length, 1);
 });

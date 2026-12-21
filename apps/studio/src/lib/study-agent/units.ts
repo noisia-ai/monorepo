@@ -6,8 +6,8 @@ import { revisionStore, type Scope } from "@noisia/db/study-book/composition-rev
 import { studyJournal } from "@noisia/db/study-agent";
 import { trackUpload } from "@noisia/db/agent-platform";
 import { digest, type Actor } from "../agent-tools/contract";
-import { managedTurn, turnReceipt } from "../agent-tools/managed-turn";
-import { sessionSpec, managedClient, managedSettings, managedTransport } from "../agent-tools/managed-transport";
+import { managedTurn, turnReceipt, lateReceipt } from "../agent-tools/managed-turn";
+import { sessionSpec, interruptRunning, managedClient, managedSettings, managedTransport } from "../agent-tools/managed-transport";
 import { sandboxPermission } from "../agent-tools/sandbox";
 import { datasetSchema } from "../study-spec/dataset";
 import { approvalMode, type ApprovalStep, type Rule } from "../study-spec/theme";
@@ -214,7 +214,7 @@ export async function unitTurn(
       : u.instruction,
     personMessage: u.instruction,
     discardProse: true,
-    unit: { cents: Math.min(settings.cents, Number(u.reserved) / 10000), saveTool: unitWrite(u.name)?.replace(".", "__") },
+    unit: { reconcileOnly: u.reconcileOnly, cents: Math.min(settings.cents, Number(u.reserved) / 10000), saveTool: unitWrite(u.name)?.replace(".", "__") },
     limitCents: settings.cents,
     meter: settings,
     continueStep: u.pause_key ? "step-" + u.pause_key : undefined,
@@ -270,6 +270,7 @@ export type Start = {
   request: "start" | "wake" | "continue" | "restart" | "approve" | "next";
   expected?: string;
   expectedHead?: string;
+  reconcileOnly?: boolean;
 };
 export function unitState(last?: Unit) {
   if (!last) return "new";
@@ -277,6 +278,20 @@ export function unitState(last?: Unit) {
     return "paused";
   return last.status;
 }
+// Preview is read-only. Continue rechecks under the original lease budget.
+// A new receipt arriving between preview and Restart also wins over restart.
+export async function previewRecovery(
+  book: Pick<ReturnType<typeof ledger>, "expiredJournal">,
+  unit?: Unit,
+  api = () => managedTransport(managedClient(), sessionSpec(managedSettings("estudio"))),
+) {
+  if (unit?.status !== "paused" || !unit.pending?.includes("turno_agotado") || Number(unit.reserved) <= 0)
+    return unit;
+  const data = await book.expiredJournal(unit.key);
+  if (!data || !(await lateReceipt(data, digest(unit.key), api()))) return unit;
+  return { ...unit, pending: unit.pending.map(p => p === "turno_agotado" ? "turno_recuperado" : p) };
+}
+
 export async function dispatchUnit(
   cmd: { op: "select" } | { op: "unit"; request: "continue" | "restart" | "approve" | "start" | "dismiss" },
   prior: Unit | undefined,
@@ -292,7 +307,8 @@ export async function dispatchUnit(
   if ((cmd.request === "start" && state !== "new") || (cmd.request === "approve" && state !== "approval")) return;
   if (cmd.request === "continue" && state !== "paused" && state !== "failed") return;
   const wake = cmd.request === "continue" && (prior?.status === "running" || prior?.status === "done");
-  await send({ request: wake ? "wake" : cmd.request, expected: prior?.key });
+  await send({ request: wake ? "wake" : cmd.request, expected: prior?.key,
+    ...(prior?.pending?.includes("turno_recuperado") ? { reconcileOnly: true } : {}) });
 }
 export function limits() {
   const cap = Number(process.env.NOISIA_STUDY_AGENT_CAP_MICRO_USD);
@@ -333,6 +349,7 @@ async function reserve(db: Pool, ctx: StudyDataContext, action: Start) {
   const rules = await studyRules(ctx.scope);
   const u = await book.claim({
     ...action,
+    interrupt: (id) => interruptRunning(managedClient(), id),
     language,
     limits: limits(),
     version: settings.version,
@@ -419,7 +436,7 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
   let status: Unit["status"] = "done",
     pause: string | undefined;
   try {
-    const independent = u.name === "revision" ? await advisory(io.review) : undefined;
+    const independent = u.name === "revision" && !u.reconcileOnly ? await advisory(io.review) : undefined;
     const result = await retryTurn(io, independent).catch((error) => {
       if (unitFailure(error) !== "degraded") throw error;
       pending.push(error.message);

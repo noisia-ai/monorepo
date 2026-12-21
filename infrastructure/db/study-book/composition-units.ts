@@ -27,6 +27,7 @@ export type Unit = {
   degraded?: boolean;
   pending?: string[];
   restartInMs?: number;
+  reconcileOnly?: boolean;
   context_bytes?: string | number;
 };
 export type Budget = { cap: number; turn: number };
@@ -69,6 +70,16 @@ async function history(db: PoolClient, s: Scope) {
   }
   return rows;
 }
+// Never accept a session id from the browser, including after an operator handoff.
+async function compositionSession(db: PoolClient, s: Scope, last: Unit) {
+  return (await db.query<{ remote_id: string | null; journal: unknown }>(
+    `SELECT remote_id, journal FROM study_agent_sessions
+     WHERE workspace_id=$1 AND organization_id=$2 AND brand_id=$3 AND actor_id=$4
+       AND thread=$5 AND feature='studies'`,
+    [s.workspace, s.organization, s.brand, last.actor_id, last.thread],
+  )).rows[0];
+}
+
 function waitingForTurn(pending?: string[]) {
   return pending?.includes("entrega_incierta") || pending?.includes("turno_pendiente");
 }
@@ -79,6 +90,11 @@ export function ledger(database: Database, s: Scope) {
   }
   return {
     state: () => scoped((db) => history(db, s)),
+    expiredJournal: (key: string) => scoped(async (db) => {
+      const last = (await history(db, s)).at(-1);
+      if (last?.key !== key || last.status !== "paused" || !last.pending?.includes("turno_agotado")) return;
+      return (await compositionSession(db, s, last))?.journal;
+    }),
     legacy: () =>
       scoped(
         async (db) =>
@@ -144,6 +160,8 @@ export function ledger(database: Database, s: Scope) {
       request: "start" | "wake" | "continue" | "restart" | "approve" | "next";
       expected?: string;
       expectedHead?: string;
+      reconcileOnly?: boolean;
+      interrupt?: (id: string) => Promise<void>;
       thread: string;
       version?: number;
       mode?: "tools" | "mount";
@@ -158,7 +176,10 @@ export function ledger(database: Database, s: Scope) {
         if (last && last.language !== opts.language) throw Error("study_changed");
         const restart = opts.request === "restart";
         const stranded = last?.status === "paused" && canRestartStage(last.pending);
-        if (restart !== !!stranded) return;
+        const reconcile = opts.request === "continue" && opts.reconcileOnly && stranded &&
+          last?.pending?.includes("turno_agotado");
+        if (restart !== !!stranded && !reconcile) return;
+        if (opts.reconcileOnly && !reconcile) return;
         // A restart has its own journal and provider session. Keep all old
         // receipts and uncertain holds in the study's allocation.
         const thread =
@@ -186,7 +207,7 @@ export function ledger(database: Database, s: Scope) {
           return refreshed.rows[0];
         }
         const head = await latest(db, s);
-        if (last?.status === "paused" && (restart || waitingForTurn(last.pending))) {
+        if (last?.status === "paused" && (restart || reconcile || waitingForTurn(last.pending))) {
           if (opts.expectedHead !== head?.id || (!restart && opts.request !== "continue")) return;
           if (!restart && Number(last.reserved) <= 0) {
             // Never fund an uncertain delivery with a new reservation on Continue.
@@ -201,12 +222,14 @@ export function ledger(database: Database, s: Scope) {
             await handoff();
             // Continue a lost acknowledgement under its original lease budget
             // and key. Only the new lease holder can reconcile or resend it.
-            return (await db.query<Unit>(
+            const resumed = (await db.query<Unit>(
               `UPDATE study_agent_units SET status='running',actor_id=$3,lease=gen_random_uuid(),
                 heartbeat_at=clock_timestamp(),finished_at=NULL,actual=NULL,pause_key=NULL,pending='{}',degraded=false
                 WHERE key=$1 AND lease=$2 AND status='paused' RETURNING *`,
               [last.key,last.lease,s.actor],
             )).rows[0];
+            if (resumed && reconcile) resumed.reconcileOnly = true;
+            return resumed;
           }
         }
         if (last?.status === "approval") {
@@ -223,6 +246,12 @@ export function ledger(database: Database, s: Scope) {
         } else if (last && !["next", "wake"].includes(opts.request)) return;
         const next = opts.next(rows, head?.document);
         if (!next || (restart && next.name !== last?.name)) return;
+        if (last && restart && opts.interrupt) {
+          // Only the winning Restart can interrupt. The bounded callback must
+          // succeed before we release the old stage or fund a new session.
+          const remote = (await compositionSession(db, s, last))?.remote_id;
+          if (remote) await opts.interrupt(remote);
+        }
         if (last && (last.status === "paused" || last.status === "failed"))
           await db.query("UPDATE study_agent_units SET status='failed' WHERE key=$1", [last.key]);
         await handoff();

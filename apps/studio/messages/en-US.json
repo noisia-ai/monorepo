@@ -394,6 +394,7 @@
     "herramienta_incompatible": "The assistant requested an unavailable tool. Check the configuration before continuing.",
     "perfil_incompatible": "The assistant configuration changed. Check the version before continuing.",
     "turno_pendiente": "We could not verify that the turn has ended yet. Wait a moment and select Continue to check again.",
+    "turno_recuperado": "The turn ended. Select Continue to check the saved work without resending the instruction.",
     "turno_agotado": "We couldn't confirm the turn ended within 15 minutes. Restart this stage to continue from your saved work.",
     "turno_sin_reserva": "This turn has no remaining reservation. Restart this stage to continue from your saved work.",
     "entrega_fallida": "The instruction did not arrive and could not be resent. Restart this stage to resume from your saved work.",
