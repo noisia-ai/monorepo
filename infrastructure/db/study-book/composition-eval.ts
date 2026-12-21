@@ -45,7 +45,8 @@ export function report(pool: Pool, s: Scope) {
         `SELECT sum(coalesce(actual,reserved))::bigint AS held,sum(actual)::bigint AS actual,
       count(*) FILTER(WHERE actual IS NULL AND reserved>0)::int AS pending FROM (
       SELECT reserved,actual FROM study_agent_units WHERE study_id=$1 UNION ALL
-      SELECT reserved,actual FROM study_agent_reviews WHERE study_id=$1 UNION ALL
+      SELECT reserved,actual FROM study_agent_reviews WHERE study_id=$1
+        AND (actual IS NOT NULL OR created_at>=clock_timestamp()-interval '10 minutes') UNION ALL
       SELECT reserved,spent FROM study_style_calls WHERE study_id=$1) charges`,
         [s.study],
       )

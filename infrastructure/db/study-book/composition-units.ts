@@ -11,6 +11,8 @@ export type Unit = {
   instruction: string;
   language: "es-MX" | "en-US";
   thread: string;
+  profile_version?: number | null;
+  sandbox_mode?: "tools" | "mount" | null;
   lease: string;
   pause_key: string | null;
   eta_seconds: number;
@@ -84,8 +86,8 @@ export function ledger(database: Database, s: Scope) {
         const attempt = last.attempt + 1;
         await db.query(
           `INSERT INTO study_agent_units(workspace_id,study_id,actor_id,name,attempt,key,
-      status,revision,eta_seconds,reserved,actual,allowance,thread,instruction,pause_key,language)
-      VALUES($1,$2,$3,'listo',$4,$5,'paused',$6,0,0,0,$7,$8,'review-publication',$9,$10)`,
+      status,revision,eta_seconds,reserved,actual,allowance,thread,instruction,pause_key,language,profile_version,sandbox_mode)
+      VALUES($1,$2,$3,'listo',$4,$5,'paused',$6,0,0,0,$7,$8,'review-publication',$9,$10,$11,$12)`,
           [
             s.workspace,
             s.study,
@@ -97,6 +99,8 @@ export function ledger(database: Database, s: Scope) {
             last.thread,
             "review:" + tranche,
             last.language,
+            last.profile_version,
+            last.sandbox_mode,
           ],
         );
       }),
@@ -117,9 +121,12 @@ export function ledger(database: Database, s: Scope) {
     async claim(opts: {
       request: "start" | "wake" | "continue" | "approve" | "next";
       expected?: string;
+      expectedHead?: string;
       thread: string;
+      version?: number;
+      mode?: "tools" | "mount";
       language: Unit["language"];
-      limits: Budget;
+      limits: Budget | null;
       next: (rows: Unit[], document: unknown) => Next | undefined;
     }) {
       return scoped(async (db) => {
@@ -141,7 +148,7 @@ export function ledger(database: Database, s: Scope) {
         if ((!last && opts.request !== "start") || (last && opts.request === "start")) return;
         if (last && opts.expected !== last.key) return;
         if (last?.status === "running") {
-          if (!last.stale || opts.request !== "wake") return;
+          if (!last.stale || opts.request !== "wake" || !opts.limits) return;
           await handoff();
           const refreshed = await db.query<Unit>(
             `UPDATE study_agent_units SET actor_id=$3,lease=gen_random_uuid(), heartbeat_at=clock_timestamp()
@@ -153,7 +160,8 @@ export function ledger(database: Database, s: Scope) {
         const head = await latest(db, s);
         if (last?.status === "approval") {
           if (opts.request !== "approve" || !head) return;
-          if (last.revision !== head.revision && head.origin !== "persona") throw Error("revision_cambio");
+          // Recheck the action stamp inside the transaction, even for a new assistant revision.
+          if (opts.expectedHead && opts.expectedHead !== head.id) throw Error("revision_cambio");
           await db.query("UPDATE study_agent_units SET status='done',revision=$2 WHERE key=$1", [
             last.key,
             head.revision,
@@ -170,14 +178,22 @@ export function ledger(database: Database, s: Scope) {
         const key = `estudio:${s.study}:unidad:${next.name}:${attempt}`;
         // A reviewer continuation grants only that review tranche. Never pass its marker to the composer.
         const reviewPause = last?.pause_key?.startsWith("review:");
-        const extra = opts.request === "continue" && !reviewPause && !allocation(rows, opts.limits).amount;
-        const { amount, allowance } = allocation(rows, opts.limits, extra);
+        const extra =
+          opts.limits !== null &&
+          opts.request === "continue" &&
+          !reviewPause &&
+          !allocation(rows, opts.limits).amount;
+        // 0390 requires a positive allowance. One micro-USD is below the minimum
+        // cent and can never fund a turn. Keep any existing allowance unchanged.
+        const { amount, allowance } = opts.limits
+          ? allocation(rows, opts.limits, extra)
+          : { amount: 0, allowance: Number(last?.allowance ?? 1) };
         const status = amount ? "running" : "paused";
         const row = (
           await db.query<Unit>(
             `INSERT INTO study_agent_units(workspace_id,study_id,actor_id,name,attempt,key,
-          status,revision,eta_seconds,reserved,allowance,thread,instruction,pause_key,language)
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+          status,revision,eta_seconds,reserved,allowance,thread,instruction,pause_key,language,profile_version,sandbox_mode,pending)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
             [
               s.workspace,
               s.study,
@@ -194,6 +210,9 @@ export function ledger(database: Database, s: Scope) {
               next.instruction,
               last?.status === "paused" && !reviewPause ? last.pause_key : null,
               opts.language,
+              last?.profile_version ?? opts.version ?? null,
+              last?.sandbox_mode ?? opts.mode ?? null,
+              opts.limits ? [] : ["presupuesto_invalido"],
             ],
           )
         ).rows[0];

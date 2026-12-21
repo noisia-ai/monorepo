@@ -397,3 +397,240 @@ test("10–11: replace only the prior hold backed by a recovered cumulative rece
   assert.equal(restored("unrelated"), null);
   assert.equal(stages.readUsage(t.journal(), "next").actual, 30000);
 });
+
+test("P3.2.1: a chat edit with a new finding persists on the first submission", async () => {
+  const { env, get, slide } = editing();
+  const result = await compose(
+    { ...env, origin: "persona" },
+    "pagina.guardar",
+    slide("Otro: pendiente"),
+    "person",
+  );
+  assert.ok(!result.error);
+  assert.equal(get().revision, 2);
+  assert.equal(get().origin, "persona");
+  assert.ok(get().degraded && get().pending?.length);
+  assert.equal(get().authorship?.["slide:s01"], "persona");
+});
+
+test("P3.2.2: opening, polling and live leases never dispatch a paid turn", async () => {
+  const sent: stages.Start[] = [];
+  const send = async (s: stages.Start) => {
+    sent.push(s);
+  };
+  for (const row of [
+    { name: "plan", status: "running", stale: true },
+    { name: "plan", status: "done" },
+    { name: "plan", status: "paused" },
+  ]) {
+    const prior = { ...row, key: "same" } as Unit;
+    await stages.dispatchUnit({ op: "select" }, prior, send);
+    await stages.dispatchUnit({ op: "select" }, prior, send);
+    assert.equal(sent.length, 0);
+    assert.equal(stages.unitState(prior), "paused");
+    await stages.dispatchUnit({ op: "unit", request: "continue" }, prior, send);
+    assert.deepEqual(sent.pop(), { request: row.status === "paused" ? "continue" : "wake", expected: "same" });
+  }
+  const live = { name: "plan", status: "running", stale: false, key: "same" } as Unit;
+  assert.equal(stages.unitState(live), "running");
+  await stages.dispatchUnit({ op: "unit", request: "continue" }, live, send);
+  assert.equal(sent.length, 0);
+});
+
+function stageIO(turn: () => Promise<{ paused: boolean }>, document: unknown = fixture()) {
+  const waits: number[] = [];
+  return {
+    waits,
+    turn,
+    async sleep(ms: number) {
+      waits.push(ms);
+    },
+    async read() {
+      return { revision: 1, document };
+    },
+    async usage() {
+      return { actual: 30000, bytes: 100 };
+    },
+    async review() {
+      return [];
+    },
+    async validate() {
+      return [];
+    },
+  };
+}
+const unit = (name: string) => ({ key: "one", name, revision: 0, thread: "fixed", reserved: "100000" }) as Unit;
+for (const code of [
+  "agent_unavailable",
+  "agent_disconnected",
+  "delivery_unknown",
+  "unknown_tool",
+  "turn_superseded",
+  "profile_changed",
+  "budget_invalid",
+]) {
+  test("P3.2.3: pause with a reason and no new grant · " + code, async () => {
+    let attempts = 0;
+    const io = stageIO(async () => {
+      attempts++;
+      throw Error(code);
+    });
+    const result = await stages.runStage(unit("apertura"), [], io);
+    assert.equal(result?.status, "paused");
+    assert.equal(attempts, code === "budget_invalid" ? 1 : 3);
+    assert.deepEqual(io.waits, code === "budget_invalid" ? [] : [250, 1000]);
+    assert.ok(
+      result?.pending.includes(code === "budget_invalid" ? "presupuesto_invalido" : "proveedor_no_disponible"),
+    );
+    assert.equal(result?.pause, undefined);
+  });
+}
+test("P3.2.3: transient failure resumes the same remote turn within the original budget", async () => {
+  const events = [first, { ...idle, reason: "invalid" }];
+  const t = transport(events);
+  const io = stageIO(async () => ({ paused: (await managedTurn(t.args)).estado === "pausa" }));
+  io.sleep = async (ms) => {
+    io.waits.push(ms);
+    events[1] = idle;
+  };
+  const result = await stages.runStage(unit("apertura"), [], io);
+  assert.equal(result?.status, "done");
+  assert.deepEqual(io.waits, [250]);
+  assert.equal(t.sends(), 1);
+  assert.equal(t.raises.length, 0);
+  assert.equal(stages.readUsage(t.journal(), "one").actual, 30000);
+});
+for (const name of ["plan", "hallazgos"]) {
+  test("P3.2.4: no cascade without " + name + ", Continue retries a degraded done prerequisite", async () => {
+    const draft = fixture();
+    const partial = name === "plan" ? undefined : { ...draft, findings: undefined };
+    const rows = [
+      { name: "plan", status: "done" as const, degraded: name === "plan" },
+      ...(name === "hallazgos" ? [{ name, status: "done" as const, degraded: true }] : []),
+    ];
+    for (const failure of [undefined, "tool_limit", "infraestructura"]) {
+      const io = {
+        ...stageIO(async () => {
+          if (failure) throw Error(failure);
+          return { paused: false };
+        }),
+        read: async () => ({ revision: 1, document: partial }),
+      };
+      const outcome = await stages.runStage(unit(name), [], io);
+      assert.equal(outcome?.status, "paused");
+      assert.ok(outcome?.pending.includes("falta_" + name));
+    }
+    assert.equal(stages.nextStage(rows, partial)?.name, name);
+    assert.notEqual(stages.nextStage(rows, draft)?.name, name);
+  });
+}
+test("P3.2.7: saved profile and mount mode changes warn without changing the session", async () => {
+  const saved = { ...unit("apertura"), profile_version: 4, sandbox_mode: "mount" as const };
+  const io = { ...stageIO(async () => ({ paused: false })), profile: { version: 5, mode: "tools" as const } };
+  const result = await stages.runStage(saved, [], io);
+  assert.equal(result?.status, "done");
+  assert.ok(result?.pending.includes("perfil_cambio"));
+  assert.ok(result?.pending.includes("sandbox_cambio"));
+  assert.equal(saved.thread, "fixed");
+  const same = await stages.runStage(saved, [], { ...io, profile: { version: 4, mode: "mount" } });
+  assert.deepEqual(same?.pending, []);
+});
+test("P3.2.7: old wire schemas are not editorial rejections", async () => {
+  const { env } = editing();
+  const t = transport([
+    first,
+    tool("pagina__guardar", "bad"),
+    tool("pagina__guardar", "bad2"),
+    tool("pagina__guardar", "good"),
+    idle,
+  ]);
+  const seen: number[] = [];
+  t.args.execute = async (event, _memory, _remote, authority) => {
+    seen.push(authority.rejections ?? 0);
+    return compose({ ...env, rejections: authority.rejections }, "pagina.guardar", { old: "shape" }, event.id);
+  };
+  await managedTurn(t.args);
+  assert.deepEqual(seen, [0, 0, 0]);
+});
+test("P3.2.9: final checks and independent review run even when the last tool was refused", async () => {
+  const calls: string[] = [];
+  const result = await stages.runStage(unit("listo"), [], {
+    ...stageIO(async () => {
+      throw Error("tool_limit");
+    }),
+    async validate() {
+      calls.push("validate");
+      return ["visual"];
+    },
+    async review() {
+      calls.push("review");
+      return [];
+    },
+  });
+  assert.equal(result?.status, "done");
+  assert.deepEqual(calls, ["validate", "review"]);
+  assert.deepEqual(result.pending, ["tool_limit", "visual"]);
+});
+test("P3.2.9: latest notices omit old revisions and cap at 50 entries of 200 characters", async () => {
+  const { currentPending } = await import("./notices");
+  const row = { ...unit("listo"), revision: 1, status: "done" as const, pending: ["obsolete"] };
+  const head = {
+    id: "head",
+    revision: 2,
+    document: {},
+    pending: Array.from({ length: 71 }, (_, i) => String(i) + "x".repeat(240)),
+  };
+  const notes = currentPending(row, head);
+  assert.equal(notes.length, 50);
+  assert.ok(notes.every((s) => s.length <= 200 && !s.includes("obsolete")));
+  assert.deepEqual(currentPending({ ...row, revision: 2 }, { ...head, pending: [] }), ["obsolete"]);
+});
+test("P3.2.9: accepting or dismissing a suggestion consumes just that suggestion", async () => {
+  const { editorialChoice } = await import("./compose");
+  for (const action of ["accept", "discard"] as const) {
+    const { env, get, slide } = editing();
+    const change = async (title: string, origin: "turno" | "persona") =>
+      compose({ ...env, origin }, "pagina.guardar", slide(title), title);
+    await change("Original", "persona");
+    await change("Alternativa", "turno");
+    await change("Segunda", "turno");
+    const head = get();
+    assert.equal(head.suggestions?.length, 2);
+    await editorialChoice(env, head, action, "choice", 0);
+    assert.equal(get().suggestions?.length, 1);
+    assert.equal(
+      (get().document as typeof env.edition & ReturnType<typeof fixture>).page.slides[0]?.title,
+      action === "accept" ? "Alternativa" : "Original",
+    );
+    await assert.rejects(editorialChoice(env, head, action, "other", 1), /revision_cambio/);
+  }
+});
+test("P3.2.9: a person can explicitly retain their stale stories without rewriting them", async () => {
+  const { editorialChoice } = await import("./compose");
+  const { env, get, d } = editing();
+  get().authorship = { stories: "persona" };
+  d.stale = [{ slide: "s01", scenes: ["a/1"] }];
+  const before = structuredClone(d.stories);
+  await editorialChoice(env, get(), "keepStories", "keep");
+  const result = get().document as typeof d;
+  assert.deepEqual(result.stories, before);
+  assert.equal(result.stale, undefined);
+  assert.equal(get().origin, "persona");
+});
+test("P3.2.9: invalid operation reports the unmet precondition", async () => {
+  const { env, slide } = editing();
+  const input = slide("Corrección");
+  input.cambios[0]!.lamina = "s99";
+  const result = await compose(env, "pagina.guardar", input, "bad-slide");
+  assert.equal((result.data as { codigo: string }).codigo, "elemento_ausente");
+});
+
+test("P3.2.3: a missing study ceiling cannot schedule paid work even before the first turn", () => {
+  const before = process.env.NOISIA_STUDY_AGENT_CAP_MICRO_USD;
+  try {
+    delete process.env.NOISIA_STUDY_AGENT_CAP_MICRO_USD;
+    assert.equal(stages.limits(), null);
+  } finally {
+    if (before !== undefined) process.env.NOISIA_STUDY_AGENT_CAP_MICRO_USD = before;
+  }
+});

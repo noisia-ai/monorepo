@@ -8,7 +8,8 @@ import type { StudyDataContext } from "../study-data/scope";
 import { studyDocumentSchema, type StudyDocument } from "../study-spec/layers";
 import { assertClientSafe } from "../study-spec/privacy";
 import { resolvedPageSchema } from "../study-spec/resolved";
-import { inspect, blocked, type Sources } from "./gates";
+import { gateNotes } from "./notices";
+import { inspect, type Sources } from "./gates";
 import { exporters, posters, visualChecks } from "./render";
 import { scope, sources } from "./compose";
 import { advisory, review, blocking } from "./reviewer";
@@ -29,6 +30,15 @@ export function safePage(raw: unknown) {
   assertClientSafe(page);
   return page;
 }
+export class PublicationGates extends Error {
+  constructor(readonly issues: string[]) {
+    super("gates");
+  }
+}
+export function requirePublishable(...args: Parameters<typeof gateNotes>) {
+  const issues = gateNotes(...args);
+  if (issues.length) throw new PublicationGates(issues);
+}
 export async function publish(ctx: StudyDataContext, id: string) {
   const s = scope(ctx),
     db = ctx.database;
@@ -43,10 +53,10 @@ export async function publish(ctx: StudyDataContext, id: string) {
   const changes = await refresh(d, ctx, { role: "client", theme: src.theme, locale: d.edition.language }, assets);
   if (changes.length) return { kind: "changed" as const, slides: [...new Set(changes.flatMap((c) => c.slides))] };
   const { findings } = inspect(d, src, true);
-  if (blocked(findings)) throw Error("gates");
+  requirePublishable(findings, d.page.slides, ctx.locale ?? d.edition.language);
   const resolved = freeze(d, src);
   const { page, stories } = resolved;
-  if (blocked(await visualChecks(page, stories))) throw Error("gates");
+  requirePublishable(await visualChecks(page, stories), d.page.slides, ctx.locale ?? d.edition.language);
   let reviewUnavailable = false;
   try {
     const results = await advisory(() => review(ctx, page, head.revision));

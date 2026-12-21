@@ -639,7 +639,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
   }
 
   try {
-    for (let connection = 0; connection < 6; connection++) {
+    for (let connection = 0; connection < (args.unit ? 1 : 6); connection++) {
       lost = false;
       let started = false,
         text = "";
@@ -730,7 +730,8 @@ export async function managedTurn(args: Args): Promise<Finish> {
     if (args.unit && journal.active === key) {
       await args.authorize();
       settleUsage(key, await cost(id));
-      current.failure = current.stopped ?? "agent_unavailable";
+      if (current.stopped) current.failure = current.stopped;
+      else journal.recoverable = key;
       delete journal.active;
       delete journal.activeSince;
       await save();

@@ -1,6 +1,7 @@
 import { library as explorations } from "@noisia/db/study-book/composition-explorations";
 import { ledger } from "@noisia/db/study-book/composition-units";
 import { z } from "zod";
+import { gateNotes, boundedNotes } from "./notices";
 import { getRefs } from "@noisia/db/study-book/data-refs";
 import { revisionStore, type Scope, type Revision } from "@noisia/db/study-book/composition-revisions";
 import {
@@ -26,7 +27,7 @@ import type { Result } from "../agent-tools/managed-turn";
 
 export type Draft = Omit<StudyDocument, "findings"> & Partial<Pick<StudyDocument, "findings">>;
 export type Store = ReturnType<typeof revisionStore>;
-type Edit = { origin?: "persona" | "turno"; rejections?: number };
+type Edit = { acceptedSuggestion?: number; origin?: "persona" | "turno"; rejections?: number };
 export type Runtime = Edit & {
   store: Store;
   edition: StudyDocument["edition"];
@@ -74,23 +75,45 @@ export async function runtime(ctx: StudyDataContext): Promise<Runtime> {
   };
   return { store, edition, sources: (d) => sources(ctx, d) };
 }
-function requireState(ok: unknown, code = "entrada_invalida"): asserts ok {
+const preconditions = [
+  "elemento_duplicado",
+  "elemento_ausente",
+  "movimiento_invalido",
+  "identidad_incorrecta",
+  "posicion_invalida",
+  "bloque_invalido",
+  "lamina_invalida",
+  "historias_pendientes",
+  "plan_invalido",
+  "plan_sin_aprobar",
+  "capitulo_ausente",
+  "hallazgos_pendientes",
+  "escena_sin_origen",
+  "lista_sin_aprobar",
+  "historias_no_coinciden",
+  "referencia_ausente",
+  "sugerencia_ausente",
+] as const;
+function requireState(ok: unknown, code: (typeof preconditions)[number] | "revision_cambio"): asserts ok {
   if (!ok) throw Error(code);
 }
 function modify<T extends Slide | Block>(list: T[], id: string, p: Patch, value: T | undefined) {
   const i = list.findIndex((item) => item.id === id);
-  requireState(p.op === "agregar" ? i === -1 : i >= 0);
+  requireState(
+    p.op === "agregar" ? i === -1 : i >= 0,
+    p.op === "agregar" ? "elemento_duplicado" : "elemento_ausente",
+  );
   if (p.op === "quitar") {
     list.splice(i, 1);
     return;
   }
   if (p.op === "mover") {
-    requireState(!value);
+    requireState(!value, "movimiento_invalido");
     value = list.splice(i, 1)[0];
   }
-  requireState(value && value.id === id);
+  requireState(value && value.id === id, "identidad_incorrecta");
   const at = p.posicion ?? list.length;
-  requireState(at <= list.length);
+  requireState(at <= list.length, "posicion_invalida");
   if (p.op === "reemplazar") list[i] = value;
   else list.splice(at, 0, value);
 }
@@ -99,10 +122,10 @@ export function patch(d: Draft, changes: Patch[]) {
     const slides = d.page.slides;
     if (p.bloque) {
       const parent = slides.find((slide) => slide.id === p.lamina);
-      requireState(parent && (!p.valor || "component" in p.valor));
+      requireState(parent && (!p.valor || "component" in p.valor), "bloque_invalido");
       modify(parent.blocks, p.bloque, p, p.valor);
     } else {
-      requireState(!p.valor || "blocks" in p.valor);
+      requireState(!p.valor || "blocks" in p.valor, "lamina_invalida");
       modify(slides, p.lamina, p, p.valor);
     }
     const scenes = d.stories?.stories.flatMap((st) =>
@@ -153,6 +176,7 @@ function matches(d: Draft) {
   );
 }
 const validationCodes = new Set([
+  ...preconditions,
   "entrada_invalida",
   "filtro_no_disponible",
   "instantanea_demasiado_grande",
@@ -244,7 +268,7 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
       }
       if (name === "historias.renderizar" && stories && !d.stale?.length)
         return await renderStories(page, stories, tools[name].parse(input).historias);
-      requireState(name === "compuertas.correr");
+      requireState(name === "compuertas.correr", "historias_pendientes");
       const a = tools[name].parse(input);
       if (["todas", "forma", "historias"].includes(a.grupo))
         findings.push(...(await visualChecks(page, stories, a.laminas)));
@@ -253,7 +277,9 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
     const origin = env.origin ?? "turno";
     const authorship = { ...current?.authorship };
     const targets = edited(name, input);
-    const suggestions = current?.suggestions ?? [];
+    const suggestions = (current?.suggestions ?? []).filter(
+      (_, index) => origin !== "persona" || index !== env.acceptedSuggestion,
+    );
     let old: Finding[] = [];
     let d: Draft;
     if (name === "plan.proponer") {
@@ -270,6 +296,7 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
                 dataTools[p.tool].input.safeParse(p.params).success,
             ),
           ),
+        "plan_invalido",
       );
       d = {
         version: "study-agent-v1",
@@ -292,22 +319,29 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
           input: request,
           authorship,
           suggestions: proposed,
-          pending: current.pending,
+          pending: boundedNotes(current.pending ?? []),
           degraded: current.degraded,
         });
         return saved(r);
       }
       const previous = await env.sources(d);
       old = checkDraft(d, previous);
-      requireState(d.plan.status === "aprobado" || previous.approvals?.plan || origin === "persona");
+      requireState(
+        d.plan.status === "aprobado" || previous.approvals?.plan || origin === "persona",
+        "plan_sin_aprobar",
+      );
       if (name === "hallazgos.guardar") {
         const { claims, three } = tools[name].parse(input);
-        requireState(claims.every((c) => d.plan.chapters.some((ch) => ch.id === c.chapter)));
+        requireState(
+          claims.every((c) => d.plan.chapters.some((ch) => ch.id === c.chapter)),
+          "capitulo_ausente",
+        );
         d.findings = { claims, three };
       } else {
         requireState(
           d.findings &&
             (approvalMode(previous.rules, "tres_frases") === "automatico" || previous.approvals?.tres_frases),
+          "hallazgos_pendientes",
         );
         if (name === "pagina.guardar") patch(d, tools[name].parse(input).cambios);
         else if (name === "historias.lista") {
@@ -319,6 +353,7 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
                   d.findings!.claims.some((c) => c.id === it.claim) &&
                   it.scenes.every((sc) => d.page.slides.some((s) => s.id === sc.from_slide)),
               ),
+            "escena_sin_origen",
           );
           d.story_list = { items, status: "propuesta" };
           delete d.stories;
@@ -328,9 +363,10 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
               (d.story_list?.status === "aprobada" ||
                 previous.approvals?.historias ||
                 approvalMode(previous.rules, "historias") === "automatico"),
+            "lista_sin_aprobar",
           );
           d.stories = tools[name].parse(input).cambios;
-          requireState(matches(d));
+          requireState(matches(d), "historias_no_coinciden");
           delete d.stale;
         }
       }
@@ -341,7 +377,7 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
     if (d.story_list && auto("historias")) d.story_list.status = "aprobada";
     const remaining = checkDraft(d, s);
     const added = introduced(old, remaining);
-    if (added.length && (env.rejections ?? 0) < 2) return reject(added);
+    if (origin !== "persona" && added.length && (env.rejections ?? 0) < 2) return reject(added);
     if (origin === "persona") for (const k of targets) authorship[k] = "persona";
     return saved(
       await env.store.save({
@@ -352,31 +388,72 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
         document: d,
         input: request,
         degraded: remaining.length > 0,
-        pending: remaining.map((f) => f.lamina + " · " + f.detalle),
+        pending: gateNotes(remaining, d.page.slides, d.edition.language),
         authorship,
         suggestions,
       }),
     );
   } catch (e) {
     if (e instanceof z.ZodError) {
-      return reject(
-        e.issues.map((i) => {
-          const g = gates.find(
-            (t) =>
-              t.id === i.message ||
-              (t.id === "em_dash" && i.message === "Invalid text" && JSON.stringify(input).includes("—")),
-          );
-          return problem(
-            g?.id ?? "limite_campo",
-            i.path.join(".") || "documento",
-            "Revisa el valor y el contrato del campo.",
-            g?.grupo ?? "texto",
-          );
-        }),
-      );
+      const findings = e.issues.map((i) => {
+        const g = gates.find(
+          (t) =>
+            t.id === i.message ||
+            (t.id === "em_dash" && i.message === "Invalid text" && JSON.stringify(input).includes("—")),
+        );
+        return problem(
+          g?.id ?? "limite_campo",
+          i.path.join(".") || "documento",
+          "Revisa el valor y el contrato del campo.",
+          g?.grupo ?? "texto",
+        );
+      });
+      return { error: true, data: { estado: "validacion", codigo: "esquema_incompatible", findings } };
     }
     return toolFailure(e);
   }
+}
+// Explicit team actions only. Resolve the payload from the locked revision,
+// never accept a replacement document or a tool name from the browser.
+export async function editorialChoice(
+  env: Runtime,
+  head: Revision,
+  action: "accept" | "discard" | "keepStories",
+  key: string,
+  index?: number,
+) {
+  requireState((await env.store.read())?.id === head.id, "revision_cambio");
+  const draft = structuredClone(head.document) as Draft;
+  const suggestions = head.suggestions ?? [];
+  if (action === "keepStories") {
+    requireState(
+      head.authorship?.stories === "persona" && draft.stories && draft.stale?.length,
+      "historias_pendientes",
+    );
+    delete draft.stale;
+  } else {
+    const item = index === undefined ? undefined : suggestions[index];
+    requireState(item && writable.has(item.name) && item.name !== "plan.proponer", "sugerencia_ausente");
+    if (action === "accept") {
+      const input = { ...(item.input as object), base_revision: head.revision };
+      const saved = await compose({ ...env, origin: "persona", acceptedSuggestion: index }, item.name, input, key);
+      if (saved.error) throw Error("sugerencia_ausente");
+      return;
+    }
+  }
+  const remaining = checkDraft(draft, await env.sources(draft));
+  await env.store.save({
+    base: head.revision,
+    key,
+    reason: action,
+    origin: "persona",
+    input: { action, index },
+    document: draft,
+    authorship: head.authorship,
+    suggestions: suggestions.filter((_, i) => action !== "discard" || i !== index),
+    degraded: remaining.length > 0,
+    pending: gateNotes(remaining, draft.page.slides, draft.edition.language),
+  });
 }
 export async function runTool(
   ctx: StudyDataContext,
@@ -409,12 +486,15 @@ async function explore(ctx: StudyDataContext, name: string, input: unknown, key:
   const lib = explorations(ctx.database, scope(ctx));
   if (name === "correccion.anotar") {
     const a = tools[name].parse(input);
-    requireState(d.page.slides.some((s) => s.id === a.lamina));
+    requireState(
+      d.page.slides.some((s) => s.id === a.lamina),
+      "lamina_invalida",
+    );
     await lib.note(key, head.revision, a.lamina, a.porque, a.alcance);
     return { data: { estado: "anotada" } };
   }
   const { spec, destino } = tools["exploracion.crear"].parse(input);
-  requireState("ref" in spec.data);
+  requireState("ref" in spec.data, "referencia_ausente");
   const block = { id: "b1", area: "main" as const, component: "chart" as const, chart: spec };
   const slide = {
     id: "s01",
@@ -458,4 +538,23 @@ async function explore(ctx: StudyDataContext, name: string, input: unknown, key:
     );
   }
   return renderPage(page, [slide.id]);
+}
+
+export function suggestionCards(head?: Revision) {
+  return (head?.suggestions ?? []).map(({ name, input }) => {
+    const text = (value: unknown) => (typeof value === "string" ? value.slice(0, 200) : "");
+    if (name === "pagina.guardar") {
+      const data = tools[name].safeParse(input);
+      const change = data.data?.cambios[0]?.valor;
+      return { label: "suggestSlide", text: text(change && "title" in change ? change.title : undefined) };
+    }
+    if (name === "hallazgos.guardar")
+      return { label: "suggestFindings", text: text(tools[name].safeParse(input).data?.claims[0]?.text) };
+    if (name === "historias.lista")
+      return { label: "suggestList", text: text(tools[name].safeParse(input).data?.items[0]?.question) };
+    return {
+      label: "suggestStories",
+      text: text(tools["historias.guardar"].safeParse(input).data?.cambios.stories[0]?.title),
+    };
+  });
 }

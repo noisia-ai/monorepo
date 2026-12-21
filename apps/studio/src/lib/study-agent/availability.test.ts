@@ -197,3 +197,72 @@ test("15: malformed renderer output becomes a textual tool error without a trans
   assert.match(JSON.stringify(sent), /imagen_invalida/);
   assert.doesNotMatch(JSON.stringify(sent), /broken/);
 });
+
+test("P3.2.5: checks collect findings without requesting screenshots or image encoding", async () => {
+  const { visualChecks } = await import("./render");
+  const { freeze } = await import("./publish");
+  const { page, stories } = freeze(runner.fixture(), runner.example);
+  const seen: string[] = [];
+  await visualChecks(page, stories, ["s01"], {
+    async slides(_page, ids) {
+      seen.push(...ids);
+      return [];
+    },
+    async scenes(_page, _stories, ids) {
+      seen.push(...ids);
+      return [];
+    },
+  });
+  assert.deepEqual(seen, ["s01", ...stories.stories.map((s) => s.id)]);
+});
+test("P3.2.6: losing a review lease during settlement returns an advisory", async () => {
+  const findings = await review.reviewBatches(
+    page,
+    1,
+    {
+      async reserve(ticket) {
+        return { ticket };
+      },
+      async settle() {
+        throw Error("review_changed");
+      },
+      async dismiss() {},
+      async open() {
+        return [];
+      },
+    },
+    1000000,
+    async () => {
+      throw Error("timeout");
+    },
+    async (_, ids) => ({ data: { ids, findings: [] }, images: ids.map(() => "synthetic") }),
+  );
+  assert.equal(findings.at(-1)?.regla, "revision_no_disponible");
+});
+
+test("P3.2.8: publishing reports the specific checks without raw identifiers or cost", async () => {
+  const { requirePublishable } = await import("./publish");
+  const d = runner.fixture();
+  const f = {
+    id: "dos_puntos_titulo" as const,
+    grupo: "texto" as const,
+    severidad: "bloquea" as const,
+    lamina: "s01",
+    detalle: "m_hidden USD 99",
+    arreglo: "q_000000000001",
+  };
+  for (const locale of ["es-MX", "en-US"] as const) {
+    assert.throws(
+      () => requirePublishable([f, { ...f, id: "regla:private", grupo: "reglas" }], d.page.slides, locale),
+      (e) => {
+        const err = e as Error & { issues: string[] };
+        assert.equal(err.message, "gates");
+        assert.match(err.issues[0]!, locale === "es-MX" ? /Lámina 1.*dos puntos/i : /Slide 1.*colon/i);
+        assert.equal(err.issues.length, 2);
+        assert.doesNotMatch(JSON.stringify(err.issues), /s01|m_hidden|USD|99|q_|private|regla:/);
+        return true;
+      },
+    );
+  }
+  requirePublishable([{ ...f, severidad: "aviso" }], d.page.slides, "es-MX");
+});

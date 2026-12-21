@@ -48,14 +48,14 @@ export async function withStudyPage<T>(html:string, inspect:(page:Page)=>Promise
   } finally { release(); }
 }
 
-export async function renderSlides(html:string, {viewport=printSize,slides}: {viewport?:Viewport; slides?:readonly string[]}={}) {
+export async function renderSlides(html:string, {viewport=printSize,slides,capture=true}: {viewport?:Viewport; slides?:readonly string[];capture?:boolean}={}) {
   return withStudyPage(html,async page=>{
     const findings=await page.evaluate(formGates);
     const result=[];
     for (const slide of await page.locator("deck-stage > section.slide").all()) {
       const id=(await slide.getAttribute("data-slide"))!;
       if (slides && !slides.includes(id)) continue;
-      const png=await slide.screenshot({type:"png"});
+      const png=capture ? await slide.screenshot({type:"png"}) : Buffer.alloc(0);
       result.push({id,png,findings:findings.filter(f=>f.lamina===id)});
     }
     if (!result.length || slides && result.length!==new Set(slides).size) throw Error("invalid_slide_selection");

@@ -6,7 +6,7 @@ import {readerMessages} from "./reader-messages";
 
 export type Audience = {userType:string; primaryRole:string};
 const shell=["BrandQuestions","TopicsV4","App","UiSystem","Session","Controls","Nav","Unauthorized","ClientWorkspaceEntry"];
-const study=["StudyPages","Studies","StudyExample","BrandQuestions","ConversationExport"];
+const study=["StudyAgent","StudyPages","Studies","StudyExample","BrandQuestions","ConversationExport"];
 const operations=["BrandProgress","BrandContextPreparation","ClientProcessing","ClientBrandContextProcessing",
   "Mfp","StudyLabeling","StudyStance","Listening","LabelingStudySettings","ClassicProcessingPolicy","AdminActions"];
 const scopes={

@@ -15,6 +15,7 @@ import type { StudyDataContext } from "../study-data/scope";
 import { composerEnabled, composerTools } from "./catalog";
 import { runTool, scope, sources, toolFailure, type Draft } from "./compose";
 import { inspect } from "./gates";
+import { gateNotes, boundedNotes } from "./notices";
 import { visualChecks } from "./render";
 import { studyDocumentSchema, type StudyDocument } from "../study-spec/layers";
 import type { Pool } from "pg";
@@ -66,7 +67,11 @@ export function sequence(d?: Draft): Stage[] {
   ];
 }
 export function nextStage(rows: Pick<Unit, "name" | "status">[], d?: Draft) {
-  return sequence(d).find((st) => !rows.some((r) => r.name === st.name && r.status === "done"));
+  // Old degraded "done" rows are not proof that the prerequisite exists.
+  const steps = sequence(d);
+  if (!d?.plan.chapters.length) return steps[0];
+  if (!d.findings && rows.some((r) => r.name === "plan" && r.status === "done")) return steps[1];
+  return steps.find((st) => !rows.some((r) => r.name === st.name && r.status === "done"));
 }
 export function prompts(rules: Rule[]) {
   return rules.filter((r) => r.status === "aprobada" && r.check.kind === "prompt").map((r) => r.text);
@@ -151,7 +156,7 @@ function transport(
   const client = managedClient(),
     s = scope(ctx);
   const spec = sessionSpec({ ...settings, cents: Math.min(settings.cents, Number(u.reserved) / 10000) });
-  const mount = process.env.NOISIA_STUDY_SANDBOX_DATA === "mount";
+  const mount = u.sandbox_mode === "mount" && process.env.NOISIA_STUDY_SANDBOX_DATA === "mount";
   const files: string[] = [];
   const api = managedTransport(client, spec, async () => {
     if (!mount) return [];
@@ -210,7 +215,11 @@ export async function unitTurn(
     continueStep: u.pause_key ? "step-" + u.pause_key : undefined,
     authorize: () => ledger(db, s).heartbeat(u),
     allowNative: (name, input) =>
-      sandboxPermission(name, input, process.env.NOISIA_STUDY_SANDBOX_DATA === "mount"),
+      sandboxPermission(
+        name,
+        input,
+        u.sandbox_mode === "mount" && process.env.NOISIA_STUDY_SANDBOX_DATA === "mount",
+      ),
     async execute(call, _memory, _remote, authority) {
       const denied = { error: true, data: { estado: "no_disponible" } };
       const name = call.name.replace("__", ".");
@@ -249,10 +258,32 @@ export function recoveredUsage(data: unknown) {
     return readUsage(data, turn).actual;
   };
 }
-export type Start = { request: "start" | "wake" | "continue" | "approve" | "next"; expected?: string };
+export type Start = {
+  request: "start" | "wake" | "continue" | "approve" | "next";
+  expected?: string;
+  expectedHead?: string;
+};
+export function unitState(last?: Unit) {
+  if (!last) return "new";
+  if ((last.status === "running" && last.stale) || (last.status === "done" && last.name !== "listo"))
+    return "paused";
+  return last.status;
+}
+export async function dispatchUnit(
+  cmd: { op: "select" } | { op: "unit"; request: "continue" | "approve" | "start" | "dismiss" },
+  prior: Unit | undefined,
+  send: (start: Start) => Promise<void>,
+) {
+  if (cmd.op === "select" || cmd.request === "dismiss") return;
+  const state = unitState(prior);
+  if ((cmd.request === "start" && state !== "new") || (cmd.request === "approve" && state !== "approval")) return;
+  if (cmd.request === "continue" && state !== "paused" && state !== "failed") return;
+  const wake = cmd.request === "continue" && (prior?.status === "running" || prior?.status === "done");
+  await send({ request: wake ? "wake" : cmd.request, expected: prior?.key });
+}
 export function limits() {
   const cap = Number(process.env.NOISIA_STUDY_AGENT_CAP_MICRO_USD);
-  if (!Number.isSafeInteger(cap) || cap < 10000) throw Error("budget_invalid");
+  if (!Number.isSafeInteger(cap) || cap < 10000) return null;
   return { cap, turn: managedSettings("estudio").cents * 10000 };
 }
 export async function validateStage(ctx: StudyDataContext, doc: StudyDocument, final: boolean) {
@@ -262,11 +293,11 @@ export async function validateStage(ctx: StudyDataContext, doc: StudyDocument, f
   const findings = checked.findings.filter(
     (f) => final || (f.grupo !== "historias" && f.id !== "regla:aprobacion"),
   );
-  const notes = findings.filter((f) => f.severidad === "bloquea").map((f) => f.lamina + " · " + f.detalle);
+  const notes = gateNotes(findings, doc.page.slides, doc.edition.language);
   if (!page || (final && !stories)) notes.push("revision_incompleta");
   if (page) {
     const visual = await visualChecks(page, final ? stories : undefined);
-    notes.push(...visual.filter((f) => f.severidad === "bloquea").map((f) => f.lamina + " · " + f.detalle));
+    notes.push(...gateNotes(visual, doc.page.slides, doc.edition.language));
   }
   return notes;
 }
@@ -290,6 +321,8 @@ async function reserve(db: Pool, ctx: StudyDataContext, action: Start) {
     ...action,
     language,
     limits: limits(),
+    version: settings.version,
+    mode: process.env.NOISIA_STUDY_SANDBOX_DATA === "mount" ? "mount" : "tools",
     thread,
     next(rows, document) {
       const step = nextStage(rows, document as Draft | undefined);
@@ -302,7 +335,7 @@ async function reserve(db: Pool, ctx: StudyDataContext, action: Start) {
           language,
           read: "pagina.leer",
           estudio: "actual",
-          ...(process.env.NOISIA_STUDY_SANDBOX_DATA === "mount"
+          ...(rows.at(-1)?.sandbox_mode !== "tools" && process.env.NOISIA_STUDY_SANDBOX_DATA === "mount"
             ? { tables: "/mnt/session/uploads/q_*.json" }
             : {}),
           rules: prompts(rules),
@@ -319,7 +352,41 @@ export function unitFailure(error: unknown) {
     return "degraded";
   return "failed";
 }
+const retryable = new Set([
+  "agent_unavailable",
+  "agent_disconnected",
+  "delivery_unknown",
+  "unknown_tool",
+  "turn_superseded",
+  "profile_changed",
+]);
+function providerFailure(error: unknown) {
+  if (!(error instanceof Error)) return false;
+  const { status, code } = error as Error & { status?: number; code?: string };
+  return (
+    retryable.has(error.message) ||
+    (status != null && (status >= 500 || status === 429 || status === 408)) ||
+    ["APIConnectionError", "APIConnectionTimeoutError", "TimeoutError"].includes(error.name) ||
+    ["ETIMEDOUT", "ECONNRESET", "EAI_AGAIN"].includes(code ?? "")
+  );
+}
+async function retryTurn(io: StageIO, issues?: Issue[]) {
+  // All attempts share the same unit, journal, tool keys and cumulative ceiling.
+  // A send without acknowledgement is never transmitted again.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await io.turn(issues);
+    } catch (error) {
+      if (!providerFailure(error) || attempt >= 2) throw error;
+      const wait = attempt === 0 ? 250 : 1000;
+      if (io.sleep) await io.sleep(wait);
+      else await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
+}
 type StageIO = {
+  profile?: { version: number; mode: "tools" | "mount" };
+  sleep?(ms: number): Promise<void>;
   read(): Promise<{ revision: number; document: unknown } | undefined>;
   review(): Promise<Issue[]>;
   validate(doc: StudyDocument, final: boolean): Promise<string[]>;
@@ -332,7 +399,11 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
     pause: string | undefined;
   try {
     const independent = u.name === "revision" ? await advisory(io.review) : undefined;
-    const result = await io.turn(independent);
+    const result = await retryTurn(io, independent).catch((error) => {
+      if (unitFailure(error) !== "degraded") throw error;
+      pending.push(error.message);
+      return { paused: false };
+    });
     if (result.paused) {
       status = "paused";
       pause = digest(u.key);
@@ -350,8 +421,9 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
             pending.push("visual");
           }
           const results = await advisory(io.review);
+          // High findings are loaded separately with their current dismissal state.
           for (const f of results)
-            pending.push(f.regla === "revision_no_disponible" ? f.regla : f.lamina + " · " + f.detalle);
+            if (f.severidad !== "alto") pending.push(f.regla === "revision_no_disponible" ? f.regla : f.detalle);
         }
       }
       const approval = sequence(d).find((step) => step.name === u.name)?.approval;
@@ -364,11 +436,26 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
     if (error instanceof Error && error.message === "review_cap" && Number.isSafeInteger(tranche) && tranche > 0) {
       status = "paused";
       pause = "review:" + tranche;
+    } else if (
+      providerFailure(error) ||
+      (error instanceof Error && ["budget_invalid", "budget_changed"].includes(error.message))
+    ) {
+      status = "paused";
+      pending.push(providerFailure(error) ? "proveedor_no_disponible" : "presupuesto_invalido");
     } else if (kind === "degraded" && error instanceof Error) pending.push(error.message);
     else status = "failed";
   }
+  if (status === "done" && (u.name === "plan" || u.name === "hallazgos")) {
+    const head = await io.read();
+    if (!complete(u, head?.revision ?? 0, head?.document as Draft | undefined)) {
+      status = "paused";
+      pending.push("falta_" + u.name);
+    }
+  }
+  if (io.profile && u.profile_version && io.profile.version !== u.profile_version) pending.push("perfil_cambio");
+  if (io.profile && u.sandbox_mode && io.profile.mode !== u.sandbox_mode) pending.push("sandbox_cambio");
   const usage = await io.usage();
-  return { status, pause, pending: [...new Set(pending)].slice(0, 100), ...usage };
+  return { status, pause, pending: boundedNotes(pending), ...usage };
 }
 export async function drive(
   db: Pool,
@@ -386,6 +473,10 @@ export async function drive(
     try {
       let journal: unknown;
       const outcome = await runStage(u, rules, {
+        profile: {
+          version: managedSettings("estudio").version,
+          mode: process.env.NOISIA_STUDY_SANDBOX_DATA === "mount" ? "mount" : "tools",
+        },
         read: () => store.read(),
         review: async () => {
           const head = await store.read();
@@ -427,7 +518,6 @@ export async function schedule(db: Pool, ctx: StudyDataContext, start: Start) {
       (last.status !== "done" && !(last.status === "running" && last.stale)))
   )
     return;
-  limits();
   const { after } = await import("next/server");
   const first = await reserve(db, ctx, { ...start, expected: start.expected ?? last?.key });
   if (first) after(() => afterUnit(() => drive(db, ctx, start, first)));

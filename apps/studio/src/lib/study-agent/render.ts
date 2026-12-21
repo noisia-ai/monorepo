@@ -105,20 +105,45 @@ export async function renderStories(page: ResolvedPage, stories: ResolvedStories
   );
   return { data, images: await imagesFor(images) };
 }
-export async function visualChecks(page: ResolvedPage, stories?: ResolvedStories, selected?: string[]) {
+// Publication measures the sealed document. Only a tool explicitly requesting
+// pictures needs screenshots, contact sheets or a working image encoder.
+const measure = {
+  async slides(page: ResolvedPage, ids: string[]) {
+    const { renderStudyDocument } = load<typeof import("../study-page/document")>("study-page/document.ts");
+    const { renderSlides } = load<typeof import("../study-page/chromium")>("study-page/chromium.ts");
+    const frames = await renderSlides(renderStudyDocument(page, { mode: "print", slides: ids }), {
+      slides: ids,
+      capture: false,
+    });
+    return frames.flatMap((f) => f.findings);
+  },
+  async scenes(page: ResolvedPage, stories: ResolvedStories, ids: string[]) {
+    const { renderStoryScenes } = load<typeof import("../study-stories/render")>("study-stories/render.ts");
+    const frames = await renderStoryScenes(posters(page, stories), {
+      stories: ids,
+      language: page.language,
+      capture: false,
+    });
+    return frames.flatMap((f) => f.findings);
+  },
+};
+export async function visualChecks(
+  page: ResolvedPage,
+  stories?: ResolvedStories,
+  selected?: string[],
+  check = measure,
+) {
   const out: Finding[] = [];
   const ids = selected ?? page.slides.map((slide) => slide.id);
-  for (let n = 0; n < ids.length; n += 4) out.push(...(await renderPage(page, ids.slice(n, n + 4))).data.findings);
+  for (let n = 0; n < ids.length; n += 4) out.push(...(await check.slides(page, ids.slice(n, n + 4))));
   if (stories)
     for (let n = 0; n < stories.stories.length; n += 2)
       out.push(
-        ...(
-          await renderStories(
-            page,
-            stories,
-            stories.stories.slice(n, n + 2).map((s) => s.id),
-          )
-        ).data.findings,
+        ...(await check.scenes(
+          page,
+          stories,
+          stories.stories.slice(n, n + 2).map((s) => s.id),
+        )),
       );
   return out;
 }

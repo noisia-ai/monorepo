@@ -74,6 +74,8 @@ test(
       const book = ledger(pool, s);
       const opts = {
         thread: "a".repeat(64),
+        version: 4,
+        mode: "tools" as const,
         request: "start" as const,
         language: "es-MX" as const,
         limits: { cap: 20000, turn: 20000 },
@@ -101,12 +103,14 @@ test(
       const initial = studyJournal(pool, s, u.thread);
       await initial.save("0", { profile: u.thread }, "synthetic-" + s.study);
       const other = { ...s, actor: operator };
-      const takeover = { ...resume, thread: "b".repeat(64) };
+      const takeover = { ...resume, version: 5, mode: "mount" as const, thread: "b".repeat(64) };
       await assert.rejects(ledger(pool, { ...other, team: false }).claim(takeover));
       let v: typeof u | undefined;
       await regression("14 handoff", async () => {
         v = await ledger(pool, other).claim(takeover);
         assert.equal(v?.thread, u.thread);
+        assert.equal(v?.profile_version, 4);
+        assert.equal(v?.sandbox_mode, "tools");
         assert.equal(v?.actor_id, operator);
         assert.equal((await revisionStore(pool, other).save(request)).id, a.id);
         assert.equal((await store.read())?.revision, 2);
@@ -267,6 +271,13 @@ test(
           [another.study],
         );
         const head = await revisionStore(pool, another).save(request);
+        const blocked = await ledger(pool, another).claim({ ...opts, limits: null });
+        assert.equal(blocked?.status, "paused");
+        assert.equal(Number(blocked?.reserved), 0);
+        assert.deepEqual(blocked?.pending, ["presupuesto_invalido"]);
+        const funded = await ledger(pool, another).claim({ ...opts, request: "continue", expected: blocked?.key });
+        assert.equal(funded?.status, "running");
+        assert.equal(funded?.name, "plan");
         await assert.rejects(
           studyPublication(pool, s, {
             op: "publish",
@@ -312,7 +323,16 @@ test(
         const prior = (await book.state()).at(-1)!;
         await book.finish(prior, "approval", 0);
         await store.save({ ...request, key: "assistant-after-approval", base: 3, origin: "turno" });
-        const approved = await book.claim({ ...opts, request: "approve", expected: prior.key });
+        await assert.rejects(
+          book.claim({ ...opts, request: "approve", expected: prior.key, expectedHead: a.id }),
+          /revision_cambio/,
+        );
+        const approved = await book.claim({
+          ...opts,
+          request: "approve",
+          expected: prior.key,
+          expectedHead: (await store.read())?.id,
+        });
         assert.equal(approved?.revision, 4);
       });
       assert.deepEqual(failures, []);

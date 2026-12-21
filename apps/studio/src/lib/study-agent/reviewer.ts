@@ -132,6 +132,7 @@ export async function reviewBatches(
     }
     let actual: number | null = 0;
     let valid: Issue[] | undefined;
+    let lostClaim = false;
     try {
       const { images } = await paint(page, ids, "print");
       if (images.length !== ids.length) throw Error("missing_frames");
@@ -144,12 +145,18 @@ export async function reviewBatches(
       if (found.some((issue) => !ids.includes(issue.lamina)) || actual > reserved) throw Error("review_invalid");
       assertClientSafe(found);
       valid = found;
-      all.push(...found);
     } catch {
       return [...all, warning];
     } finally {
-      await store.settle(cached.ticket, actual, valid);
+      try {
+        await store.settle(cached.ticket, actual, valid);
+      } catch (e) {
+        if (!(e instanceof Error) || e.message !== "review_changed") throw e;
+        lostClaim = true;
+      }
     }
+    if (lostClaim) return [...all, warning];
+    all.push(...valid);
   }
   return all;
 }
