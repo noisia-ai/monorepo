@@ -92,7 +92,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
     const {s:actor,user}=scope(await requireBrandSection(slug, "deliverables"));
     const input=z.union([command,z.object({op:z.literal("editorial"),study:z.string().uuid(),expected:z.string().length(64),
       action:z.enum(["accept","discard","keepStories"]),index:z.number().int().min(0).max(9).optional()}).strict(),z.object({op:z.literal("unit"),study:z.string().uuid(),
-      request:z.enum(["start","approve","continue","dismiss"]),expected:z.string().length(64),reason:z.string().trim().min(1).max(300).optional()}).strict()]).safeParse(raw);
+      request:z.enum(["start","approve","continue","restart","dismiss"]),expected:z.string().length(64),reason:z.string().trim().min(1).max(300).optional()}).strict()]).safeParse(raw);
     if(!input.success)return null;
     const cmd=input.data;
     try{
@@ -157,7 +157,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           try{
             const {refs,theme}=await sources(ctx,doc.data,"client");
             const page=safePage(resolveDocument(doc.data,refs,{role:"client",theme,locale:doc.data.edition.language}).page);
-            return {...ready,page,revision:head.id,storyRevision:doc.data.stories && !doc.data.stale?.length?head.revision:undefined};
+            return {...ready,page,revision:head.id,storyRevision:doc.data.stories?.stories.length && !doc.data.stale?.length?head.revision:undefined};
           }catch{return {...ready,pending:boundedNotes(["revision_incompleta",...pending])};}
         }
       }

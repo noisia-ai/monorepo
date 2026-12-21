@@ -58,31 +58,44 @@ async function editions(db, s) {
       input: { base },
     });
   const head = await save(0);
-  const snapshot = Buffer.from(JSON.stringify(resolved));
-  const edition = {
-    snapshot,
-    fingerprint: createHash("sha256").update(snapshot).digest("hex"),
-    manifest: {
-      kit: "study-agent-v1",
-      theme: "resolved",
-      recipe: [],
-      html: null,
-      document: "synthetic",
-      language: "es-MX",
-      version: 3,
-    },
-  };
-  const spec = {
-    id: head.id,
-    study: s.study,
-    resolved,
-    pdf: Buffer.from("%PDF-synthetic"),
-    pptx: Buffer.from([80, 75, 3, 4]),
-  };
-  assert.equal((await studyPublication(db, s, { op: "publish", edition, spec }))?.kind, "done");
+  async function publish(head, resolved) {
+    const snapshot = Buffer.from(JSON.stringify(resolved));
+    const edition = {
+      snapshot,
+      fingerprint: createHash("sha256").update(snapshot).digest("hex"),
+      manifest: {
+        kit: "study-agent-v1",
+        theme: "resolved",
+        recipe: [],
+        html: null,
+        document: "synthetic",
+        language: "es-MX",
+        version: 3,
+      },
+    };
+    const spec = {
+      id: head.id,
+      study: s.study,
+      resolved,
+      pdf: Buffer.from("%PDF-synthetic"),
+      pptx: Buffer.from([80, 75, 3, 4]),
+    };
+    assert.equal((await studyPublication(db, s, { op: "publish", edition, spec }))?.kind, "done");
+  }
+  await publish(head, resolved);
   document.stories.stories[0].title = marker;
   const draft = await save(1);
-  return [s.study, head.id, draft.id, marker];
+  let base = draft.revision;
+  return {
+    denied: [s.study, head.id, draft.id, marker],
+    async publishInvalid(empty) {
+      // Simulate old editions with a valid page and an unusable story payload.
+      const next = await save(base);
+      base = next.revision;
+      await publish(next, { ...resolved, stories: { stories: empty ? [] : [{}] } });
+      return next.id;
+    },
+  };
 }
 
 async function activity(db, s) {
@@ -145,7 +158,10 @@ async function read(db, s, who, base, email, denied) {
   assert.ok(url().hash === hash);
   // The slide can be in view before the chart runtime chunk arrives in WebKit.
   const plot = slide.locator('[data-study-chart="bar"] [data-plot-ready="true"]');
-  await plot.locator(phone ? "svg text" : "canvas").first().waitFor();
+  await plot
+    .locator(phone ? "svg text" : "canvas")
+    .first()
+    .waitFor();
   await snap("p5-slide");
   await page.goBack();
   await active(2);
@@ -174,6 +190,31 @@ async function read(db, s, who, base, email, denied) {
   await snap("p5-revoked");
 }
 
+async function fallback(db, s, who, path, email, empty) {
+  const { page, press, snap, verify } = who;
+  const shared = await studyPublication(db, s, { op: "share", email });
+  assert.equal(shared?.kind, "link");
+  const hash = "#" + shared.token;
+  const before = await activity(db, s);
+  await page.goto(path + hash, { waitUntil: "domcontentloaded" });
+  if (empty) {
+    await page.locator('section[data-slide="s01"]').first().waitFor();
+    assert.equal(await who.button("View as stories").count(), 0);
+  } else {
+    await page.getByText("The study could not be opened.", { exact: true }).first().waitFor();
+    assert.equal(new URL(page.url()).pathname, path + "/historias/1");
+    await snap("p5-projection-error");
+    await press(page.getByRole("link", { name: "View full study", exact: true }));
+    await page.locator('section[data-slide="s01"]').first().waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("view"), "page");
+  }
+  assert.equal(new URL(page.url()).pathname, path);
+  assert.ok(new URL(page.url()).hash === hash);
+  await verify();
+  await snap(empty ? "p5-empty-page" : "p5-recovered-page");
+  assert.deepEqual(await activity(db, s), before, "fallback must not start a turn");
+}
+
 export async function checkStories(db, { scope, study, run, base }, dir, output, proxy) {
   const listener = createServer().listen(0, "127.0.0.1");
   await once(listener, "listening");
@@ -185,7 +226,7 @@ export async function checkStories(db, { scope, study, run, base }, dir, output,
   const env = flags.map((key) => process.env[key]);
   try {
     for (const key of flags) process.env[key] = "true";
-    const denied = await editions(db, s);
+    const { denied, publishInvalid } = await editions(db, s);
     const before = await activity(db, s);
     for (const engine of [chromium, webkit]) {
       const browser = await engine.launch({ proxy });
@@ -216,6 +257,28 @@ export async function checkStories(db, { scope, study, run, base }, dir, output,
         }
       } finally {
         await browser.close();
+      }
+    }
+    for (const empty of [true, false]) {
+      const revision = await publishInvalid(empty);
+      for (const engine of [chromium, webkit]) {
+        const browser = await engine.launch({ proxy });
+        try {
+          const pair = engine.name() + "-390";
+          const who = await session(
+            browser,
+            "http://127.0.0.1:" + port,
+            390,
+            "reader",
+            run,
+            join(output, pair),
+          );
+          who.denied.push(...denied, revision);
+          await fallback(db, s, who, base + "/studies/online", "reader-" + run + "@example.invalid", empty);
+          console.log(pair, "P5", empty ? "empty" : "projection", "passed");
+        } finally {
+          await browser.close();
+        }
       }
     }
   } finally {

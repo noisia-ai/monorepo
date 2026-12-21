@@ -17,7 +17,7 @@ import {UiStudyPage} from "./ui/UiStudyPage";
 import type {ResolvedPage} from "@/lib/study-spec/resolved";
 import {UiPresentation,UiStudyVideo} from "./ui/UiPresentation";
 
-type UnitAction={op:"editorial";study:string;expected:string;action:"accept"|"discard"|"keepStories";index?:number}|{op:"unit";study:string;request:"start"|"approve"|"continue"|"dismiss";expected:string;reason?:string};
+type UnitAction={op:"editorial";study:string;expected:string;action:"accept"|"discard"|"keepStories";index?:number}|{op:"unit";study:string;request:"start"|"approve"|"continue"|"restart"|"dismiss";expected:string;reason?:string};
 type Hit={text:string;date:string;network:string;author?:string};
 export type OnlineView=StudyView | {kind:"gates";issues:string[]} | {kind:"publication_exists"} | {kind:"done";reviewUnavailable:boolean} | {kind:"spec";page:ResolvedPage;stories?:boolean} | {kind:"changed";slides:string[]}
   | {kind:"agent";study:string;state:string;suggestions?:{label:string;text:string}[];keepStories?:boolean;progress?:{label:string;number?:number;status:string}[];storyRevision?:number;expected:string;late:boolean;eta:number;pending?:string[];summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
@@ -111,6 +111,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
   },[team,act,initialStudy,catalog]);
 
   const preview=view?.kind==="preview"?view:null;
+  const restart=view?.kind==="agent" && view.state==="paused" && view.pending?.includes("turno_pendiente");
   const needsReview=view?.kind==="agent" && view.high;
   // Saving from the end of the long form otherwise leaves the new cover
   // and its heading partly behind the mobile shell.
@@ -226,8 +227,8 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
             <UiButton disabled={busy||!reason.trim()} onClick={()=>void submit({op:"unit",study:view.study,request:"dismiss",expected:view.expected,reason})}>{a("dismiss")}</UiButton>
           </>}
           {["new","approval","failed","paused"].includes(view.state) && <UiButton disabled={busy} onClick={()=>void submit({
-            op:"unit",study:view.study,expected:view.expected,request:view.state==="new"?"start":view.state==="approval"?"approve":"continue"
-          })}>{view.state==="new"?a("compose"):view.state==="approval"?a("approve"):a("resume")}</UiButton>}
+            op:"unit",study:view.study,expected:view.expected,request:view.state==="new"?"start":view.state==="approval"?"approve":restart?"restart":"continue"
+          })}>{view.state==="new"?a("compose"):view.state==="approval"?a("approve"):restart?a("restart"):a("resume")}</UiButton>}
           {view.storyRevision && <StoryEntry draft={{study:view.study,revision:view.storyRevision}} shared={false} automatic={!!initialStudy && !busy}/>}
           {view.page && view.revision && <><UiStudyPage page={view.page} mode="read"/>
             <UiButton disabled={busy} onClick={()=>void submit({op:"publish",study:view.study,revision:view.revision!})}>{a("publish")}</UiButton></>}

@@ -175,6 +175,23 @@ export function managedTransport(
   attach?: () => Promise<NonNullable<SessionCreateParams["resources"]>>,
 ): ManagedTransport {
   const sessions = client.beta.sessions;
+  async function lastCompleted(id: string) {
+    if ((await sessions.retrieve(id)).status !== "idle") return;
+    let completed = false;
+    for await (const event of sessions.events.list(id, { order: "desc" })) {
+      if (event.type === "session.status_idle" && !completed) {
+        if (event.stop_reason.type !== "end_turn") return;
+        completed = true;
+      }
+      if (!completed && (event.type === "session.status_running" || event.type === "user.custom_tool_result")) return;
+      if (event.type === "user.message") {
+        if (!completed) return;
+        const block = event.content[0];
+        const hash = event.content.length === 1 && block?.type === "text" ? digest(block.text) : undefined;
+        return { id: event.id, hash };
+      }
+    }
+  }
   return {
     async create() {
       const { config } = await client.beta.environments.retrieve(spec.environment_id);
@@ -207,28 +224,22 @@ export function managedTransport(
         budget: { type: "limit", max_list_cost: { currency: "USD", amount: target } },
       });
     },
-    async ended(id,start,sentHash){
-      if((await sessions.retrieve(id)).status!=="idle")return false;
-      let completed=false;
-      for await(const event of sessions.events.list(id,{order:"desc"})){
-        if(event.type==="session.status_idle" && !completed){
-          if(event.stop_reason.type!=="end_turn")return false;
-          completed=true;
-        }
-        if(!completed && (event.type==="session.status_running" || event.type==="user.custom_tool_result"))return false;
-        if(event.type==="user.message"){
-          if(!completed)return false;
-          if(start)return event.id===start;
-          const block=event.content[0];
-          return event.content.length===1 && block?.type==="text" && digest(block.text)===sentHash;
-        }
-      }
-      return false;
+    async ended(id, start, sentHash) {
+      const last = await lastCompleted(id);
+      return !!last && (start ? last.id === start : !!sentHash && last.hash === sentHash);
     },
-    async send(id, text) {
+    async delivery(id, sentHash, predecessor) {
+      const last = await lastCompleted(id);
+      if (!last) return "unknown";
+      // A different text alone proves nothing. Only the exact preceding
+      // message still being last can establish non-delivery.
+      if (predecessor && last.id === predecessor) return "absent";
+      return last.hash === sentHash ? { start: last.id } : "unknown";
+    },
+    async send(id, text, key) {
       const sent = await sessions.events.send(id, {
         events: [{ type: "user.message", content: [{ type: "text", text }] }],
-      });
+      }, key ? { headers: { "Idempotency-Key": key } } : undefined);
       const person = sent.data?.[0];
       if (person?.type !== "user.message") throw Error("delivery_unknown");
       return person.id;

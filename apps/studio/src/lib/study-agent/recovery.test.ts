@@ -673,3 +673,89 @@ test("P5: losing the send acknowledgement cannot bypass the previous turn check"
   await assert.rejects(managedTurn({...t.args,key:"next"}),/previous_turn_pending/);
   assert.equal(t.sends(),1);
 });
+
+for (const scenario of [
+  "absent",
+  "legacy",
+  "delivered",
+  "unrelated",
+  "running",
+  "second failure",
+  "not end_turn",
+  "cost changed",
+  "text changed",
+]) {
+  test("P5.2: lost send acknowledgement · " + scenario, async () => {
+    const { managedTransport } = await import("../agent-tools/managed-transport");
+    const events: RemoteEvent[] = [first, idle];
+    const t = transport(events);
+    await managedTurn(t.args);
+    const keys: string[] = [];
+    const delivered = scenario === "delivered";
+    const absent = scenario === "absent" || scenario === "legacy";
+    const sessions = {
+      retrieve: async () => ({ status: scenario === "running" ? "running" : "idle" }),
+      events: {
+        async *list() {
+          yield {
+            type: "session.status_idle",
+            stop_reason: { type: scenario === "not end_turn" ? "requires_action" : "end_turn" },
+          };
+          yield {
+            type: "user.message",
+            id: delivered ? "received" : scenario === "unrelated" ? "foreign" : "start",
+            content: [{ type: "text", text: delivered ? "chapter" : "plan" }],
+          };
+        },
+        async send(_id: string, _body: unknown, options?: { headers?: Record<string, string> }) {
+          keys.push(options?.headers?.["Idempotency-Key"] ?? "");
+          if (keys.length === 1 || scenario === "second failure") throw Error("network");
+          return { data: [{ type: "user.message", id: "received" }] };
+        },
+      },
+    };
+    const api = managedTransport(
+      { beta: { sessions } } as unknown as Parameters<typeof managedTransport>[0],
+      {} as Parameters<typeof managedTransport>[1],
+    );
+    Object.assign(t.args.api, {
+      send: api.send,
+      delivery: api.delivery,
+      ended: api.ended,
+      cost: async () =>
+        delivered || scenario === "cost changed" || (keys.length === 2 && absent) ? "5" : "3",
+    });
+    events.push({ kind: "person", id: "received" }, { ...idle, id: "second" });
+    const unit = { ...t.args, key: "two", text: "chapter", personMessage: "chapter" };
+    await assert.rejects(managedTurn(unit), /delivery_unknown/);
+    assert.equal(stages.readUsage(t.journal(), "two").actual, null);
+    if (scenario === "legacy") {
+      const { revision, data } = await unit.storage.read();
+      delete (data as { lastMessage?: string }).lastMessage;
+      await unit.storage.save(revision, data, "single");
+    }
+    if (scenario === "text changed") unit.text = "changed review";
+    if (delivered || absent) {
+      assert.equal((await managedTurn(unit)).estado, "siguiente");
+      assert.equal((await managedTurn(unit)).estado, "siguiente");
+      assert.equal(stages.readUsage(t.journal(), "two").actual, 20000);
+    } else {
+      await assert.rejects(managedTurn(unit), /previous_turn_pending/);
+      await assert.rejects(managedTurn(unit), /previous_turn_pending/);
+    }
+    assert.deepEqual(keys, Array(absent || scenario === "second failure" ? 2 : 1).fill(digest("two")));
+    assert.deepEqual(t.raises, [13]);
+  });
+}
+
+test("P5.2: only the unresolved pause accepts a restart, never an ordinary continue", async () => {
+  const requests: stages.Start[] = [];
+  const send = async (start: stages.Start) => {
+    requests.push(start);
+  };
+  const paused = { ...unit("plan"), status: "paused", pending: ["turno_pendiente"] } as Unit;
+  await stages.dispatchUnit({ op: "unit", request: "continue" }, paused, send);
+  await stages.dispatchUnit({ op: "unit", request: "restart" }, { ...paused, pending: ["falta_plan"] }, send);
+  await stages.dispatchUnit({ op: "unit", request: "restart" }, paused, send);
+  assert.deepEqual(requests, [{ request: "restart", expected: "one" }]);
+});

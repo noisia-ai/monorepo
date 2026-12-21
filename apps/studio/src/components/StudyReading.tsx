@@ -10,7 +10,7 @@ import { UiStoryPlayer } from "./ui/UiStoryPlayer";
 import { UiStudyPage } from "./ui/UiStudyPage";
 import { UiNotice } from "./ui/UiFeedback";
 import { UiSkeleton } from "./ui/UiEmpty";
-import { UiButton } from "./ui/UiButton";
+import { UiButton, UiLinkButton } from "./ui/UiButton";
 import { UiStack } from "./ui/UiSheet";
 
 type Edition = Awaited<ReturnType<typeof readStories>>;
@@ -24,13 +24,17 @@ type ReaderProps = {
 
 export function StoryReading({ team, target, initial, open, detail }: ReaderProps) {
   const t = useTranslations("StudyExample");
+  const stories = useTranslations("StudyStories");
   const router = useRouter();
-  const [view, show] = useState<{
-    edition: NonNullable<Edition>;
-    hash: string;
-    path: string;
-    n: number;
-  } | null>();
+  const [view, show] = useState<
+    | {
+        edition: NonNullable<Edition>;
+        hash: string;
+        path: string;
+        n: number;
+      }
+    | { fallback: string }
+  >();
   useEffect(() => {
     let sequence = 0;
     function hide() {
@@ -43,8 +47,9 @@ export function StoryReading({ team, target, initial, open, detail }: ReaderProp
       const hash = team ? "" : location.hash;
       const path = location.pathname.replace(/\/historias\/\d+\/?$/, "");
       const n = Number(location.pathname.match(/\/historias\/(\d+)\/?$/)?.[1] ?? initial);
+      const fallback = pagePath(path, n, target, hash);
       if (!team && !/^#[\w-]{43}$/.test(hash)) {
-        show(null);
+        show({ fallback });
         return;
       }
       void open(hash.slice(1) || undefined)
@@ -52,7 +57,7 @@ export function StoryReading({ team, target, initial, open, detail }: ReaderProp
         .then((edition) => {
           if (sequence !== request) return;
           if (!edition?.resolved.stories[n - 1]) {
-            show(null);
+            show({ fallback });
             return;
           }
           show({ edition, hash, path, n });
@@ -71,9 +76,15 @@ export function StoryReading({ team, target, initial, open, detail }: ReaderProp
       window.removeEventListener("pagehide", hide);
       window.removeEventListener("pageshow", restore);
     };
-  }, [initial, open, team]);
+  }, [initial, open, team, target]);
   if (view === undefined) return <UiSkeleton label={t("loading")} />;
-  if (!view) return <UiNotice tone="warning">{t("error")}</UiNotice>;
+  if ("fallback" in view)
+    return (
+      <UiStack>
+        <UiNotice tone="warning">{t("error")}</UiNotice>
+        <UiLinkButton href={view.fallback}>{stories("full")}</UiLinkButton>
+      </UiStack>
+    );
   const { edition, path, n, hash } = view;
   return (
     <UiStoryPlayer
@@ -113,10 +124,13 @@ export function StoryEntry({
 }) {
   const t = useTranslations("StudyStories");
   const router = useRouter();
+  const study = draft?.study,
+    revision = draft?.revision;
   useEffect(() => {
-    if (automatic && opensStories())
-      router.replace(storyPath(location.pathname, 1, draft, shared ? location.hash : ""));
-  }, [automatic, router, draft, shared]);
+    if (!automatic || !opensStories()) return;
+    const target = study && revision ? { study, revision } : undefined;
+    router.replace(storyPath(location.pathname, 1, target, shared ? location.hash : ""));
+  }, [automatic, router, study, revision, shared]);
   return (
     <UiButton
       onClick={() => {

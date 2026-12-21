@@ -262,7 +262,7 @@ export function recoveredUsage(data: unknown) {
   };
 }
 export type Start = {
-  request: "start" | "wake" | "continue" | "approve" | "next";
+  request: "start" | "wake" | "continue" | "restart" | "approve" | "next";
   expected?: string;
   expectedHead?: string;
 };
@@ -273,12 +273,17 @@ export function unitState(last?: Unit) {
   return last.status;
 }
 export async function dispatchUnit(
-  cmd: { op: "select" } | { op: "unit"; request: "continue" | "approve" | "start" | "dismiss" },
+  cmd: { op: "select" } | { op: "unit"; request: "continue" | "restart" | "approve" | "start" | "dismiss" },
   prior: Unit | undefined,
   send: (start: Start) => Promise<void>,
 ) {
   if (cmd.op === "select" || cmd.request === "dismiss") return;
   const state = unitState(prior);
+  const stranded = prior?.status === "paused" && prior.pending?.includes("turno_pendiente");
+  if (cmd.request === "restart" || stranded) {
+    if (cmd.request === "restart" && stranded) await send({request:"restart",expected:prior.key});
+    return;
+  }
   if ((cmd.request === "start" && state !== "new") || (cmd.request === "approve" && state !== "approval")) return;
   if (cmd.request === "continue" && state !== "paused" && state !== "failed") return;
   const wake = cmd.request === "continue" && (prior?.status === "running" || prior?.status === "done");
@@ -380,7 +385,7 @@ function providerFailure(error: unknown) {
 }
 async function retryTurn(io: StageIO, issues?: Issue[]) {
   // All attempts share the same unit, journal, tool keys and cumulative ceiling.
-  // A send without acknowledgement is never transmitted again.
+  // Unacknowledged sends require explicit recovery, never a transient retry.
   for (let attempt = 0; ; attempt++) {
     try {
       return await io.turn(issues);
