@@ -162,6 +162,10 @@ test("migrated study references and readers on a classified synthetic brand",{
         SELECT $2,motive_key,wording,layer,permission,question_id FROM signal_study_motives WHERE study_id=$1`,[s.study,id]);
       return id;
     }
+    const quoted=structuredClone(output);
+    quoted.motives[0]!.verbatims=[{quote:"synthetic content",platform:"News",
+      published_at:"2026-09-02T00:00:00Z",url:"https://example.invalid/post"}];
+    const withQuote=await variant(quoted);
     const changed=structuredClone(output);
     changed.subjects[1]!.name="Different";
     const otherRoster=await variant(changed);
@@ -203,6 +207,50 @@ test("migrated study references and readers on a classified synthetic brand",{
       return result;
     };
     const estudio="actual";
+    await t.test("only a photo with the same scene key and digest can be reused",async()=>{
+      const {savedPhoto,saveAsset}=await import(new URL("style-assets.ts",import.meta.url).href);
+      const photo={kind:"photo",mime:"image/jpeg",file:Buffer.from("synthetic")};
+      const scene="portada";
+      const lookup=(hash:string)=>savedPhoto(client,ctx.scope,scene,hash);
+      await saveAsset(client,ctx.scope,{...photo,metadata:{scene}});
+      assert.equal(await lookup("a".repeat(64)),undefined);
+      const saved=await saveAsset(client,ctx.scope,{...photo,metadata:{scene,sceneHash:"a".repeat(64)}});
+      assert.equal(await lookup("a".repeat(64)),saved);
+      assert.equal(await lookup("b".repeat(64)),undefined);
+    });
+    await t.test("concurrent reservations allow three images per study and scene, excluding reviews and pauses",async()=>{
+      const {billing}=await import("./style-usage");
+      const ledger=billing(pool,ctx.scope);
+      const call={kind:"image" as const,model:"synthetic",scene:"portada",reserve:1,cap:100};
+      await assert.rejects(ledger.reserve({...call,cap:0}),/cap/);
+      await ledger.reserve({...call,kind:"review"});
+      const attempts=await Promise.allSettled(Array.from({length:4},()=>ledger.reserve(call)));
+      assert.equal(attempts.filter(a=>a.status==="fulfilled").length,3);
+      for (const a of attempts) if (a.status==="rejected") assert.match(a.reason.message,/scene_limit/);
+      await assert.rejects(ledger.reserve(call),/scene_limit/);
+      await ledger.reserve({...call,scene:"mesa"});
+      await billing(pool,{...ctx.scope,studyId:withQuote}).reserve(call);
+    });
+    await t.test("citas.candidatas flags a filtered-out verified original, never an unverified quote",async()=>{
+      const input={estudio,motivo:"m01",n:5};
+      const context={...ctx,scope:{...ctx.scope,studyId:withQuote}};
+      const plain=await evaluate("citas.candidatas",input,context);
+      assert.equal(plain.packet.items.length,1);
+      assert.equal(plain.packet.items[0].verified,true);
+      assert.equal(plain.packet.items[0].country,"MX");
+      assert.equal(plain.packet.items[0].direction,"up");
+      assert.equal(plain.packet.vacio_por_filtro,undefined);
+      for(const filter of [{pais:"AR"},{direccion:"down"},{pais:"US",direccion:"tension"}]) {
+        const {packet,entries}=await evaluate("citas.candidatas",{...input,...filter},context);
+        assert.deepEqual(packet.items,[]);
+        assert.equal(packet.vacio_por_filtro,true);
+        assert.equal(entries.length,1);
+        assert.doesNotMatch(JSON.stringify(packet),/synthetic content|example.invalid/);
+      }
+      const missing=await evaluate("citas.candidatas",{...input,pais:"AR"},ctx);
+      assert.deepEqual(missing.packet.items,[]);
+      assert.equal(missing.packet.vacio_por_filtro,undefined);
+    });
     await t.test("a different competitor list keeps totals, reconstructed months and non-brand readers usable",async()=>{
       const context={...ctx,scope:{...ctx.scope,studyId:otherRoster}};
       const call=async(name:string,params:object={estudio})=>(await evaluate(name,params,context)).packet;
@@ -421,13 +469,16 @@ test("migrated study references and readers on a classified synthetic brand",{
     assert.ok(page.items.length>0);
     // An engagement search must not also rank the text by relevance for
     // each of the two scope checks. Count actual statements on PostgreSQL.
-    let searches=0;
+    let searches=0,workspaceScan=false;
     const counted={async connect(){
       const db=await pool.connect();
       return new Proxy(db,{get(target,key){
         if (key!=="query") return Reflect.get(target,key);
         return (sql:string,params?:unknown[])=>{
-          if (params?.includes("synthetic")) searches++;
+          if (params?.includes("synthetic")) {
+            searches++;
+            workspaceScan=/matching AS MATERIALIZED/i.test(sql);
+          }
           return target.query(sql,params);
         };
       }});
@@ -437,9 +488,30 @@ test("migrated study references and readers on a classified synthetic brand",{
     assert.equal(matches.items.length,10);
     assert.ok(matches.items.every((m,i)=>m.text.includes(query.texto) &&
       (!i || (matches.items[i-1]!.interactions ?? -1)>=(m.interactions ?? -1))));
-    assert.equal(searches,1,"apply text once before the engagement sort");
+    await t.test("text is applied once without materializing all workspace hits",()=>{
+      assert.equal(searches,1,"apply text once before the engagement sort");
+      assert.equal(workspaceScan,false);
+    });
     await assert.rejects(readMentions(pool,s,{...query,cursor:matches.cursor,texto:"rostizado"}),/filtro_no_disponible/);
     assert.deepEqual((await readMentions(pool,s,{...query,texto:"rostizado"})).items,[]);
+    await t.test("boolean and quoted searches stay within the visible period and keep stratified samples stable",async()=>{
+      const sample={estrato:"pais",n:8,periodo:filters.periodo};
+      const previous=(await evaluate("menciones.muestra",sample,ctx)).packet;
+      const january={from:"2026-01-01",to:"2026-01-31"};
+      const search=async(texto:string,periodo=query.periodo)=>
+        (await evaluate("menciones.buscar",{...query,texto,periodo},ctx)).packet.items;
+      assert.equal((await search("synthetic OR rostizado")).length,10);
+      assert.deepEqual(await search("synthetic -content"),[]);
+      assert.equal((await search('"synthetic content"')).length,10);
+      assert.deepEqual(await search('"synthetic synthetic"'),[]);
+      assert.deepEqual(await search('"synthetic content"',january),[]);
+      const day={from:"2026-09-01",to:"2026-09-01"};
+      const subset=await search('"synthetic content"',day);
+      assert.ok(subset.length>0 && subset.length<10);
+      for(const item of subset) assert.equal(item.date,day.from);
+      assert.deepEqual((await evaluate("menciones.muestra",sample,ctx)).packet,previous);
+      assert.deepEqual([...new Set(previous.items.map((m:{country:string})=>m.country))].sort(),["MX","US"]);
+    });
     const dates=await client.query(`SELECT id,(published_at AT TIME ZONE 'America/Mexico_City')::date::text AS local_day,
       (published_at AT TIME ZONE 'UTC')::date::text AS utc_day FROM mentions
       WHERE workspace_id=$1 AND id=ANY($2::uuid[])`,[s.workspace,page.items.map(hit=>hit.root)]);

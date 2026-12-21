@@ -44,13 +44,14 @@ const scenes = [
   boxes: [[40, 10, 300, 90]],
 }));
 
-function setup(layers = []) {
+function setup(layers = [], approved = true) {
   const d = fixture();
   const { status, ...plan } = d.plan;
   plan.image_style = { count: 3, scenes: structuredClone(scenes) };
   const docs = [],
     assets = new Map(),
-    calls = [];
+    calls = [],
+    takes = new Map();
   const env = {
     edition: d.edition,
     sources: async () => ({
@@ -61,7 +62,7 @@ function setup(layers = []) {
           [...assets].map(([k, a]) => [k, `data:${a.mime};base64,${a.file.toString("base64")}`]),
         ),
       },
-      approvals: { plan: true, tres_frases: true, historias: true },
+      approvals: { plan: approved, tres_frases: true, historias: true },
     }),
     store: {
       async replay() {},
@@ -110,22 +111,28 @@ function setup(layers = []) {
         return result({});
       }
       if (sql.includes("SELECT key FROM study_style_assets")) {
-        const key = [...assets.keys()].find((k) => assets.get(k).metadata.scene === args[1]);
+        const key = [...assets.keys()].find((k) => {
+          const { metadata } = assets.get(k);
+          return metadata.scene === args[1] && (args.length === 2 || metadata.sceneHash === args[2]);
+        });
         return key ? result({ key }) : result();
       }
       if (sql.includes("FROM study_style_assets")) return result();
-      if (sql.includes("sum(coalesce(spent")) return result({ total: 0, ceiling: 0, attempts: 0, takes: 0 });
+      if (sql.includes("sum(coalesce(spent"))
+        return result({ total: 0, ceiling: 0, attempts: calls.filter(k => k === args[2]).length, takes: takes.get(args[3]) ?? 0 });
       if (sql.includes("INSERT INTO study_style_calls")) {
+        if (args[2] === "image") takes.set(args[4], (takes.get(args[4]) ?? 0) + 1);
         calls.push(args[2]);
         return result({ id: String(calls.length) });
       }
       return result({ id: scope.workspaceId, primary_role: "noisia_admin" });
     },
   };
-  const tools = createStyleTools(async () => ({ connect: async () => db }));
+  const store = async () => ({ connect: async () => db });
+  const tools = createStyleTools(store);
   const style = (name, input) => tools[name](input, scope);
   const run = (name, input) => compose(env, name, input, name + docs.length);
-  return { d, docs, assets, calls, plan, run, style, env };
+  return { d, docs, assets, calls, plan, run, style, env, store };
 }
 
 test("the versioned agent and the runtime describe the same photo tools", () => {
@@ -221,8 +228,7 @@ test("a story mismatch identifies the exact expected and received scene without 
   assert.deepEqual(wrong.data.recibido, { id: "otra", kind: "apertura" });
   assert.equal(docs.length, 1);
 });
-test("structured plan → three photos → cover and dividers → three answers → all gates", async (t) => {
-  const { d, docs, assets, calls, plan, run, style, env } = setup();
+async function offlinePhotos(t) {
   Object.assign(process.env, {
     OPENAI_API_KEY: "offline",
     ANTHROPIC_API_KEY: "offline",
@@ -242,6 +248,72 @@ test("structured plan → three photos → cover and dividers → three answers 
       content: [{ type: "text", text: '{"pass":true}' }],
     });
   });
+}
+
+test("a replacement plan with the same key cannot reuse a different scene", async (t) => {
+  await offlinePhotos(t);
+  const { run, style, calls, plan, assets } = setup([], false);
+  const photo = () => style("imagen.generar", { escena: "portada" });
+  assert.ok(!(await run("plan.proponer", plan)).error);
+  const first = await photo();
+  assert.equal(await photo(), first);
+  const next = structuredClone(plan);
+  next.image_style.scenes[0].brief = "Una mujer pide comida en una mesa";
+  assert.ok(!(await run("plan.proponer", next)).error);
+  const changed = await photo();
+  assert.notEqual(changed, first);
+  assert.equal(await photo(), changed);
+  assert.match(assets.get(first).metadata.sceneHash, /^[a-f0-9]{64}$/);
+  assert.notEqual(assets.get(first).metadata.sceneHash, assets.get(changed).metadata.sceneHash);
+  assert.deepEqual(calls, ["image", "review", "image", "review"]);
+});
+
+test("a paused request cannot return a saved photo from a superseded scene", async (t) => {
+  await offlinePhotos(t);
+  const { run, style, calls, plan, store } = setup([], false);
+  assert.ok(!(await run("plan.proponer", plan)).error);
+  await style("imagen.generar", { escena: "portada" });
+  const frozen = {
+    title: "Estudio sintético", dek: "Elección del menú", industry: "Restaurantes",
+    market: "MX", scenes: structuredClone(plan.image_style.scenes),
+  };
+  const next = structuredClone(plan);
+  next.image_style.scenes[0].boxes = [[15, 10, 305, 90]];
+  assert.ok(!(await run("plan.proponer", next)).error);
+  const resume = createStyleTools(store, { id: "paused", attempt: 0 });
+  await assert.rejects(resume["imagen.generar"]({ escena: "portada", plan: frozen }, scope), /theme_changed/);
+  assert.deepEqual(calls, ["image", "review"]);
+});
+
+test("a loop gets an actionable scene limit before a fourth generation", async (t) => {
+  const { run, style, calls, plan } = setup();
+  assert.ok(!(await run("plan.proponer", plan)).error);
+  Object.assign(process.env, {
+    OPENAI_API_KEY: "offline", ANTHROPIC_API_KEY: "offline", NOISIA_STUDY_AGENT_CAP_MICRO_USD: "5000000",
+  });
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 400 }));
+  const photo = () => style("imagen.generar", { escena: "portada" });
+  assert.equal((await photo()).warning, "without_photo");
+  for (let i = 0; i < 2; i++) {
+    const result = await photo();
+    assert.equal(result.estado, "validacion");
+    assert.equal(result.codigo, "limite_intentos_escena");
+    assert.match(result.arreglo, /tres.*sin foto/i);
+  }
+  assert.equal(fetch.mock.callCount(), 3);
+  assert.deepEqual(calls, ["image", "image", "image"]);
+});
+
+test("the agent describes text boxes by their two corners and canvas", () => {
+  const tools = composerTools({ id: scope.actorId, userType: "noisia_internal", status: "active", primaryRole: "noisia_admin" });
+  const description = tools.find((tool) => tool.name === "plan__proponer").description;
+  assert.match(description, /boxes.*texto.*izquierda.*superior.*derecha.*inferior/i);
+  assert.match(description, /1920×1080.*1024×1536.*vertical/i);
+});
+
+test("structured plan → three photos → cover and dividers → three answers → all gates", async (t) => {
+  const { d, docs, assets, calls, plan, run, style, env } = setup();
+  await offlinePhotos(t);
   async function save(name, args) {
     const r = await run(name, docs.length ? { base_revision: docs.length, ...args } : args);
     assert.ok(!r.error, name + " " + JSON.stringify(r.data).slice(0, 800));
