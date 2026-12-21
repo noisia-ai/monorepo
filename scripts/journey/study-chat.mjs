@@ -170,7 +170,9 @@ export async function studyJourney(db, team, clients, scope, run, base) {
   await db.query("UPDATE signal_studies SET lease_until=now()-interval '1 minute' WHERE id=$1", [id]);
   const paused = await drain(db, id, "paused");
   assert.equal(paused.spent_micro_usd, 0);
+  assert.equal(paused.cut.language, "es-MX");
   await say(team, "Study status", /Paused/, "paused");
+  assert.deepEqual(await studies(), [{ id }]);
   await say(team, "Continue", /Study resumed/, "resume");
   await drain(db, id, "plan_ready");
   await say(team, "Study status", /Ready to measure/, "amount");
