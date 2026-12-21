@@ -693,14 +693,15 @@ test("the unit can still save once at the call or refusal limit without reopenin
     const t = transport([
       first,
       ...Array.from({ length: refuse ? REFUSED_CALLS : TOOL_CALLS }, (_, i) => tool("menciones__buscar", String(i))),
-      ...(!refuse ? [tool("pagina__guardar", "wrong")] : []),
+      tool("pagina__leer", "blocked"),
+      tool("pagina__guardar", "wrong"),
       tool("hallazgos__guardar", "save"),
       tool("hallazgos__guardar", "save"),
       tool("corpus__total", "late"),
       tool("hallazgos__guardar", "again"),
       idle,
     ]);
-    Object.assign(t.args.unit!, { saveTool: "hallazgos__guardar" });
+    t.args.unit = { cents: 10, saveTool: "hallazgos__guardar" };
     const ran: string[] = [];
     t.args.execute = async (event) => {
       ran.push(event.id);
@@ -717,4 +718,27 @@ test("hallazgos asks for a first save as soon as evidence is ready, then another
   assert.match(prompt, /en cuanto.*motivos.*direcciones.*citas/i);
   assert.match(prompt, /hallazgos\.guardar.*afin.*hallazgos\.guardar/i);
   assert.doesNotMatch(prompt, /\d+ (?:lecturas|llamadas)/);
+});
+
+test("each stage reserves exactly its permitted write, never a read or publication", () => {
+  for (const [stage, write] of Object.entries({
+    plan: "plan.proponer", hallazgos: "hallazgos.guardar", apertura: "pagina.guardar",
+    "capitulo-a": "pagina.guardar", cierre: "pagina.guardar", revision: "pagina.guardar",
+    lista: "historias.lista", historias: "historias.guardar",
+  })) {
+    assert.equal(stages.unitWrite(stage), write);
+    assert.ok(stages.permits(write, stage));
+  }
+  assert.equal(stages.unitWrite("listo"), undefined);
+});
+
+test("a final save cannot bypass an infrastructure stop", async () => {
+  const t = transport([first, tool("corpus__total", "a"), tool("corpus__total", "b"), tool("hallazgos__guardar"), idle]);
+  t.args.unit = { cents: 10, saveTool: "hallazgos__guardar" };
+  t.args.execute = async (event) => {
+    assert.equal(event.name, "corpus__total");
+    return { error: true, data: { codigo: "infraestructura" } };
+  };
+  await assert.rejects(managedTurn(t.args), /infraestructura/);
+  assert.equal(t.answers.at(-1)?.error, true);
 });

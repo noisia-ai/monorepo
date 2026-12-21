@@ -5,7 +5,7 @@ import type { Session } from "./scope";
 
 export async function corpus(c:Session,f:Input<"corpus.total">) {
   const group=f.agrupar_por;
-  if (group==="marca" || f.marca) unsupported();
+  if (group==="marca" || f.marca) unsupported(group==="marca" ? "agrupar_por" : "marca");
   const buckets=await readCorpus(c.db,c.s,{...f,periodo:f.periodo ?? c.period},group);
   const columns=group==="nada"?[]:[dim(group,group==="mes")];
   const slug=slugger();

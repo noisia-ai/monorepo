@@ -18,7 +18,7 @@ import { approvalMode, type ApprovalStep } from "../study-spec/theme";
 import { gates, type Finding } from "../study-spec/gates";
 import { session, teamScope, type StudyDataContext } from "../study-data/scope";
 import { references } from "../study-data/refresh";
-import { runStudyDataTool } from "../study-data/run";
+import { runStudyDataTool, StudyFilterError } from "../study-data/run";
 import { assetForStudy, loadStudyTheme, studyRules, styleTools } from "../study-style";
 import { library, composerEnabled } from "./catalog";
 import { inspect, blocked, type Sources, problem } from "./gates";
@@ -248,6 +248,8 @@ export function toolFailure(error: unknown): Result {
   const code = error instanceof z.ZodError ? "entrada_invalida" : (e?.code ?? e?.message ?? "");
   if (code === "revision_cambio" || code === "referencia_cambiada")
     return { error: true, data: { estado: "revision_cambio", codigo: code, accion: "pagina.leer" } };
+  if (error instanceof StudyFilterError)
+    return { error: true, data: { estado: "validacion", codigo: code, mensaje: error.message } };
   if (validationCodes.has(code)) return { error: true, data: { estado: "validacion", codigo: code } };
   return { error: true, data: { estado: "infraestructura", codigo: "infraestructura", reintentar: true } };
 }

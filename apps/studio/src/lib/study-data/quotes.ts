@@ -6,10 +6,10 @@ import type { Input } from "./project";
 import type { Session } from "./scope";
 
 export async function quotes(c:Session,f:Input<"citas.candidatas">) {
-  const {motives,b}=await fixed(c,f,false,true);
+  const {motives,b,country}=await fixed(c,f,false,true);
   const current=motives.find(x=>x.motivo.k===f.motivo);
-  if (!current) unsupported();
-  const rows=await readQuotes(c.db,c.s,current.m,f.pais,f.direccion);
+  if (!current) unsupported("motivo");
+  const {rows,filteredEmpty}=await readQuotes(c.db,c.s,current.m,country,f.direccion);
   const items=rows.slice(0,f.n).map(row=>{
     const id="c_"+digest([c.ref,b,row,current.motivo]).slice(0,12);
     c.internal[id]={root:row.root,writer:row.writer,position:row.pos};
@@ -18,5 +18,5 @@ export async function quotes(c:Session,f:Input<"citas.candidatas">) {
       direction:row.direction,verified:true as const,...(row.country?{country:row.country}:{}),
       why:"El original coincide literalmente y aporta una señal "+signal+" para "+current.motivo.l+"."};
   });
-  return {ref:c.ref,base:b,items};
+  return {ref:c.ref,base:b,items,...(filteredEmpty?{vacio_por_filtro:true as const}:{})};
 }

@@ -36,7 +36,7 @@ const names = z.array(name).min(1);
 const study = { estudio: localKey };
 const byMotive = { ...study, motivo: localKey.optional() };
 const group = { agrupar_por: z.enum(["nada", "mes", "semana", "red", "pais", "marca", "consulta"]) };
-const search = { texto: name.optional(), direccion: direction.optional(), motivo: localKey.optional(), topico: localKey.optional() };
+const search = { texto: name.refine(value=>!value.includes("\0")).optional(), direccion: direction.optional(), motivo: localKey.optional(), topico: localKey.optional() };
 type Phase = 1 | 2 | 3 | 4 | 5 | 6;
 function tool<S extends z.ZodRawShape, O extends z.ZodTypeAny>(phase: Phase, fields: S, output: O) {
   return { phase, input: filtersSchema.extend(fields), output,
@@ -61,7 +61,7 @@ export const dataTools = {
     packet.extend({ items: z.array(mentionSchema).max(50), cursor: z.string().optional() })),
   "menciones.muestra": tool(4, { estrato: name, n: limit(60) }, packet.extend({ items: z.array(mentionSchema).max(60) })),
   "citas.candidatas": tool(2, { ...study, motivo: localKey, direccion: direction.optional(), n: limit(12) },
-    packet.extend({ items: z.array(quoteSchema).max(12) })),
+    packet.extend({ items: z.array(quoteSchema).max(12), vacio_por_filtro: z.literal(true).optional() })),
   "citas.captura": tool(6, { cita: quoteIdSchema }, assetIdSchema),
   "engagement.resumen": data(6, group),
   "sentimiento.resumen": data(6, group),

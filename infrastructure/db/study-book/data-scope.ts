@@ -13,7 +13,12 @@ export type Context = {
   map: string | null; start: string | null; end: string | null;
 };
 export function deny(): never { throw Error("acceso_denegado"); }
-export function unsupported(): never { throw Error("filtro_no_disponible"); }
+type Filter = "periodo"|"pais"|"foco"|"red"|"voz"|"idioma"|"marca"|"agrupar_por"|"motivo"|"topico"|
+  "direccion"|"orden"|"limite"|"cursor"|"corte"|"serie";
+export class UnsupportedFilter extends Error {
+  constructor(readonly filter:Filter) { super("filtro_no_disponible"); }
+}
+export function unsupported(filter:Filter): never { throw new UnsupportedFilter(filter); }
 
 // A publication grants access to a frozen edition, never to the working inputs.
 export async function authorizeStudyScope(db: PoolClient, s: StudyScope, lock = false): Promise<Context> {

@@ -38,7 +38,7 @@ async function marketFence(db:PoolClient,study:Axes,question:number|undefined,bi
     CROSS JOIN LATERAL (SELECT ${country} AS country) place`;
   let local="true";
   if (signalStudyMarketModeV1(market)==="chosen") {
-    if (!study.local) unsupported();
+    if (!study.local) unsupported("pais");
     const pages=bind(JSON.stringify(Object.fromEntries(study.local.pages.map(k=>[k,true]))));
     const terms=bind(study.local.terms);
     local=`(market.choice IS NOT DISTINCT FROM 'in_market' OR coalesce(${pages}::jsonb ? ${signalStudyPageSqlV1("mention.url",pattern)},false)
@@ -63,7 +63,7 @@ export async function answerCut(db: PoolClient,s: StudyScope,bind: (v: unknown)=
   const ids = await shared.questionIds(db,s.workspace,[...Object.values(axes),base.voice,base.promotion].map(a=>a.question_digest));
   function answer(alias: string,question: { question_digest: string }) {
     const id = ids.get(question.question_digest);
-    if (!id) unsupported();
+    if (!id) unsupported("corte");
     return `JOIN signal_listening_answers ${alias} ON ${alias}.question_id=${bind(id)}
       AND ${alias}.workspace_id=item.workspace_id AND ${alias}.root_id=item.root_id
       AND ${alias}.input_sha=decode(substr(item.input_digest,8),'hex')`;
@@ -72,7 +72,7 @@ export async function answerCut(db: PoolClient,s: StudyScope,bind: (v: unknown)=
   const rules = signalStudyRulesOfV1(study);
   const pair = cut.stance==="position" && methodology.position_direction && axes.opposition
     ? signalStudyPositionDirectionSqlV1(methodology.position_direction.line) : null;
-  if (cut.stance==="position" && !pair) unsupported();
+  if (cut.stance==="position" && !pair) unsupported("direccion");
   const probability = pair?.probability ?? signalStudyDirectionProbabilitySqlV1(rules);
   const choice = pair?.choice ?? "direction.choice";
   const lexical = signalStudyCutIsScopedV1(cut)
@@ -83,7 +83,7 @@ export async function answerCut(db: PoolClient,s: StudyScope,bind: (v: unknown)=
   let keptFilter="true";
   if (cut.base==="category_not_passing") {
     if (!kept || kept.contract_version!=="signal-category-base-v1" ||
-        signalCategoryLeavingDigestV1(kept.leaving_roots)!==kept.universe.leaving_digest) unsupported();
+        signalCategoryLeavingDigestV1(kept.leaving_roots)!==kept.universe.leaving_digest) unsupported("corte");
     keptFilter=`NOT item.root_id=ANY(${bind(kept.leaving_roots)}::uuid[])`;
   }
   const voices=bind(JSON.stringify(cut.also_voices ?? {}));
@@ -164,12 +164,12 @@ export async function readStudy(database: Database,s: StudyScope,monthly=false) 
         series.set(m.key,[...months].sort().map(month=>{
           const {up,down,tension}=cells.get(month) ?? {up:0,down:0,tension:0};
           const mentions=up+down+tension;
-          if (saved.has(month) && saved.get(month)!==mentions) unsupported();
+          if (saved.has(month) && saved.get(month)!==mentions) unsupported("serie");
           total.up+=up; total.down+=down; total.tension+=tension;
           return {month,mentions,up,down,tension};
         }));
         if (total.up!==m.trigger || total.down!==m.barrier || total.tension!==m.tension ||
-            total.up+total.down+total.tension!==m.mentions) unsupported();
+            total.up+total.down+total.tension!==m.mentions) unsupported("serie");
       }
     }
     return { ...output,series,period };

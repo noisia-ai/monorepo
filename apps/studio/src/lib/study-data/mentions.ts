@@ -26,7 +26,7 @@ export function fitMention(item:Mention):Mention {
 export async function mentions(c:Session,f:Input<"menciones.buscar">) {
   const topic=f.topico ? (await topicDirectory(c.db,c.s)).find(t=>t.key===f.topico) : undefined;
   const motive=f.motivo ? (await fixed(c,{})).motives.find(row=>row.motivo.k===f.motivo) : undefined;
-  if (f.topico && !topic || f.motivo && !motive) unsupported();
+  if (f.topico && !topic || f.motivo && !motive) unsupported(f.topico && !topic ? "topico" : "motivo");
   const page=await readMentions(c.db,c.s,{...f,periodo:f.periodo ?? c.period,topic:topic?.handle,motive:motive?.m.key});
   const items=page.items.map(row=>{
     const id="m_"+digest([c.s.workspace,c.s.brand,row.root]).slice(0,12);

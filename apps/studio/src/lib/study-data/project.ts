@@ -33,7 +33,7 @@ export function slugger(column=false) {
 }
 export function filters(f:F,allowed:(keyof F)[]) {
   for (const k of ["periodo","red","pais","idioma","marca","voz","foco"] as const)
-    if (f[k]!==undefined && !allowed.includes(k)) unsupported();
+    if (f[k]!==undefined && !allowed.includes(k)) unsupported(k);
 }
 export function base(c:Session,label:Base["label"],f:F={}):Base {
   const {red:network,pais:country,voz:voice,foco:focus}=f;

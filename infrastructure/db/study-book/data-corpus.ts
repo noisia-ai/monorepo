@@ -23,12 +23,12 @@ export async function voiceCut(db: PoolClient,s: StudyScope,map:string,voice:str
         AND a.choice IS NOT NULL) ORDER BY q.id DESC LIMIT 1`,[s.workspace,map]);
   const question = ids.rows[0];
   if (!question && !(await db.query(`SELECT FROM signal_mention_facets_current_v1
-    WHERE workspace_id=$1 AND facets#>>'{voice,value}' IS NOT NULL LIMIT 1`,[s.workspace])).rowCount) unsupported();
+    WHERE workspace_id=$1 AND facets#>>'{voice,value}' IS NOT NULL LIMIT 1`,[s.workspace])).rowCount) unsupported("voz");
   const join = question ? `JOIN signal_listening_answers v ON v.workspace_id=item.workspace_id
     AND v.question_id=${bind(question.id)} AND v.root_id=item.root_id AND v.input_sha=decode(substr(item.input_digest,8),'hex')` :
     "JOIN signal_mention_facets_current_v1 v ON v.workspace_id=item.workspace_id AND v.root_id=item.root_id";
   const value = question ? "v.choice" : "v.facets#>>'{voice,value}'";
-  if (voice && !["individual","media","brand_official","retail_promo","creator","institution","unknown"].includes(voice)) unsupported();
+  if (voice && !["individual","media","brand_official","retail_promo","creator","institution","unknown"].includes(voice)) unsupported("voz");
   return {join,where:voice ? `${value}=${bind(voice)}` : `${value} NOT IN ('media','brand_official','press','official')`};
 }
 
@@ -44,7 +44,7 @@ export function readCorpus(database:Database,s:StudyScope,f:Filters,group:Group)
       names_category:"r.names_category"},{category_focus:focusLabels(f.foco)});
     const key = {nada:"'total'::text",mes:"to_char(day,'YYYY-MM')",semana:"to_char(day,'IYYY-\"W\"IW')",
       pais:"coalesce(country,'ND')",red:"network",consulta:"coalesce(source,'sin_consulta')"}[group];
-    if (!key) unsupported();
+    if (!key) unsupported("agrupar_por");
     // One row per canonical root per query. A query can occur on several copies of a post.
     const byQuery = group==="consulta";
     const rows = await db.query<Bucket>(`WITH collected AS (
