@@ -54,7 +54,7 @@ const bundle = await build({
     const locale = document.documentElement.lang;
     window.readFault = fault => {
       const page = structuredClone(syntheticResolvedPage);
-      const slide = page.slides[2];
+      const slide = page.slides[fault==="present"?0:2];
       if(fault==="block") {
         slide.layout="two";
         slide.blocks[0].area="left";
@@ -62,7 +62,7 @@ const bundle = await build({
         slide.blocks.push({...page.slides[1].blocks[0],area:"right",id:"b2"});
       } else slide.layout="missing";
       root.render(<NextIntlClientProvider locale={locale} timeZone="UTC" messages={locale==="es-MX"?es:en}>
-        <UiStudyPage page={page} mode="read"/>
+        <UiStudyPage page={page} mode={fault==="present"?"present":"read"}/>
       </NextIntlClientProvider>);
     };
     const surface = innerWidth === 390 ? "story" : "page";
@@ -227,6 +227,19 @@ for (const reduce of [true,false]) test("reactivation and motion preference · "
   await page.evaluate(()=>window.show("kpi",true,true));
   await page.waitForTimeout(40);
   assert.equal(await kpi.textContent(),"2");
+});
+
+test("5 · presentation reports a broken slide and still navigates",async t=>{
+  const page=await open(t,1440,"reduce");
+  const reports=[];
+  page.on("console",m=>{if(m.type()==="error") reports.push(m.text());});
+  await page.evaluate(()=>window.readFault("present"));
+  await page.getByRole("status").filter({hasText:requireStudio("./messages/en-US.json").StudyPage.empty}).first().waitFor();
+  assert.ok(reports.some(line=>line.includes("study_render_failed")));
+  assert.doesNotMatch(await page.locator("body").innerText(),/study_render_failed|TypeError|stack trace/i);
+  await page.locator("[data-study-mode=present]").focus();
+  await page.keyboard.press("ArrowRight");
+  await page.locator("#s02").waitFor();
 });
 
 for(const fault of ["block","slide"]) test("13 · reading isolates a broken "+fault, async t=>{
