@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import { readTopicsDashboard } from "../signal-topics-dashboard";
 import { signalListeningEditsInternalsV1 as edits } from "../signal-listening-edits";
 import { mapHandle } from "../signal-listening-public";
@@ -7,15 +7,21 @@ import { signalMentionKeptConditionSqlV1 } from "../signal-mention-attributes-st
 import { focusLabels, voiceCut, previous, type Filters } from "./data-corpus";
 import { requireMap, scoped, unsupported, type StudyScope, type Database } from "./data-scope";
 
-export function topicDirectory(database:Database,s:StudyScope) {
-  return scoped(database,s,async (client,ctx)=>{
-    const map = await edits.finalMap(client,s.workspace);
-    if (!map || map.base_map_id!==await requireMap(client,s,ctx)) unsupported("topico");
-    return map.catalog.filter(t=>!map.merged.has(t.topic_key)).map((t,i)=>({
-      key:"t"+String(i+1).padStart(2,"0"), raw:t.topic_key, handle:mapHandle(s.workspace,"t",t.topic_key),
-      original:t.localization.original.name,es:t.localization.es.name,en:t.localization.en.name,
-    }));
-  });
+// The editorial map resolves merge chains to their final surviving key.
+export async function topicIndexOnMap(client:PoolClient,s:StudyScope,mapId:string) {
+  const map=await edits.finalMap(client,s.workspace);
+  if (!map || map.base_map_id!==mapId) unsupported("topico");
+  const active=map.catalog.filter(t=>!map.merged.has(t.topic_key)).map((t,i)=>({
+    key:"t"+String(i+1).padStart(2,"0"), raw:t.topic_key, handle:mapHandle(s.workspace,"t",t.topic_key),
+    original:t.localization.original.name,es:t.localization.es.name,en:t.localization.en.name,
+  }));
+  return {active,merged:map.merged};
+}
+export function studyTopicIndex(database:Database,s:StudyScope) {
+  return scoped(database,s,async (client,ctx)=>topicIndexOnMap(client,s,await requireMap(client,s,ctx)));
+}
+export async function topicDirectory(database:Database,s:StudyScope) {
+  return (await studyTopicIndex(database,s)).active;
 }
 export async function readTopics(database:Pick<Pool,"connect"|"query">,s:StudyScope,f:Filters) {
   const directory = await topicDirectory(database,s);

@@ -1,15 +1,30 @@
 import { anonymousExcerpt } from "@noisia/db/study-book/data-capture";
-import { readReviews, readSignals } from "@noisia/db/study-book/data-signals";
+import { readReviews, readSignals, type Engagement } from "@noisia/db/study-book/data-signals";
 import { unsupported } from "@noisia/db/study-book/data-scope";
 import type { Column, Row } from "../study-spec/dataset";
 import { base, code, dataset, dim, label, num, slugger, type Input } from "./project";
+import { small } from "./gates-numbers";
 import type { Session } from "./scope";
+
+// With one small cell a different partition can supply the grand total.
+// Withhold one additional sum of the same measure, consistently across replays.
+function masked(buckets:Engagement[], support:"interaction_posts"|"view_posts") {
+  const hidden=new Set(buckets.filter(b=>small(b[support])));
+  if (hidden.size===1) {
+    const complement=buckets.find(b=>b[support]>=5);
+    if (complement) hidden.add(complement);
+  }
+  return hidden;
+}
 
 export async function summary(c:Session, f:Input<"engagement.resumen">, metric:"engagement"|"sentiment") {
   if (f.marca) unsupported("marca");
   const group=f.agrupar_por;
   const buckets=await readSignals(c.db,c.s,{...f,periodo:f.periodo ?? c.period},group,metric);
   const networks=new Set<string>(), reporting=new Set<string>();
+  const engagement=buckets.filter((b):b is Engagement=>"interactions" in b);
+  const hideInteractions=masked(engagement,"interaction_posts"),hideViews=masked(engagement,"view_posts");
+  const sources=new Set<string>(), visibleReporting=new Set<string>();
   const slug=slugger();
   const rows=buckets.map((bucket,i):Row=>{
     const {key}=bucket;
@@ -20,15 +35,26 @@ export async function summary(c:Session, f:Input<"engagement.resumen">, metric:"
     const row={ [group]:label(local,title) };
     if ("interactions" in bucket) {
       for (const network of bucket.reporting) reporting.add(network);
-      return {...row,interacciones:bucket.interactions,vistas:bucket.views};
+      const interacciones=hideInteractions.has(bucket)?null:bucket.interactions;
+      const vistas=hideViews.has(bucket)?null:bucket.views;
+      if (interacciones!==null) for (const network of bucket.public_interactions) {
+        visibleReporting.add(network);
+        sources.add(network);
+      }
+      if (vistas!==null) for (const network of bucket.public_views) sources.add(network);
+      return {...row,interacciones,vistas};
     }
     return {...row,positivas:bucket.positive,neutras:bucket.neutral,negativas:bucket.negative};
   });
   const columns=metric==="engagement" ? [num("interacciones","interactions"),num("vistas","views")] :
-    [num("positivas"),num("neutras"),num("negativas")];
+    [num("positivas","mentions"),num("neutras","mentions"),num("negativas","mentions")];
   const b={...base(c,"conversacion_recolectada",f),sources:[...networks].sort()};
   const result=dataset(c,b,[dim(group,group==="mes"),...columns],rows);
-  if(metric==="engagement") result.engagement_networks=[...reporting].sort();
+  if(metric==="engagement") {
+    result.engagement_networks=[...reporting].sort();
+    c.internal.clientSources=[...sources].sort();
+    c.internal.clientReporting=[...visibleReporting].sort();
+  }
   return result;
 }
 

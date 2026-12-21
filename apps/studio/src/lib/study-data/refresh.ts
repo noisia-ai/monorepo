@@ -24,8 +24,25 @@ export function references(rows:Entry[],role:Options["role"]):References {
       if (role==="team" && source && typeof source==="object" && "writer" in source && typeof source.writer==="string")
         quote.author=source.writer;
       refs[e.ref_id]=quote;
-    } else if (e.snapshot && typeof e.snapshot==="object" && "rows" in e.snapshot)
-      refs[e.ref_id]=datasetSchema.parse(e.snapshot);
+    } else if (e.snapshot && typeof e.snapshot==="object" && "rows" in e.snapshot) {
+      const data=datasetSchema.parse(e.snapshot);
+      // Older snapshots can omit units. Restore the semantics on the parsed copy.
+      if (e.tool==="sentimiento.resumen") for (const col of data.columns) {
+        if (["positivas","neutras","negativas"].includes(col.name)) col.unit="mentions";
+      }
+      if (role==="client" && e.tool==="engagement.resumen") {
+        const {clientSources,clientReporting}=e.internal;
+        // A legacy packet has no proof of independent thresholds. Do not
+        // publish its sums until the reading has been refreshed.
+        if (!Array.isArray(clientSources) || !Array.isArray(clientReporting)) continue;
+        data.base.sources=data.base.sources?.filter(n=>clientSources.includes(n));
+        data.engagement_networks=data.engagement_networks?.filter(n=>clientReporting.includes(n));
+        if (!data.base.sources?.length && data.base.filters) delete data.base.filters.network;
+        // Preserve row indices used by signed drill links.
+        for (const row of data.rows) if (row.red && row.interacciones===null && row.vistas===null) row.red=null;
+      }
+      refs[e.ref_id]=data;
+    }
   }
   return refs;
 }

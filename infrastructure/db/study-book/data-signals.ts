@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { signalMentionKeptConditionSqlV1 } from "../signal-mention-attributes-store";
 import { receivedImports } from "../signal-workspace-topics-serving";
-import { focusLabels, voiceCut, type Filters } from "./data-corpus";
+import { focusLabels, mapAttributesJoin, voiceCut, type Filters } from "./data-corpus";
 import { mentionPage } from "./data-mentions";
 import { requireMap, scoped, unsupported, type Database, type StudyScope } from "./data-scope";
 
@@ -17,22 +17,25 @@ async function population(db: PoolClient, s: StudyScope, map: string, timezone: 
     f.red ?? null, f.idioma ?? null, f.pais ?? null];
   const bind = (value: unknown) => "$" + params.push(value);
   const voice = await voiceCut(db, s, map, f.voz, bind);
-  const focus = signalMentionKeptConditionSqlV1({ country: "r.attribute_country", category_focus: "r.category_focus",
+  const focus = signalMentionKeptConditionSqlV1({ country: "attr.country", category_focus: "r.category_focus",
     names_category: "r.names_category" }, { category_focus: focusLabels(f.foco) });
   const from = `FROM signal_studio_roots r
     JOIN signal_mass_labeling_items item USING(workspace_id,root_id)
-    ${voice.join}`;
+    ${mapAttributesJoin} ${voice.join}`;
   const where = `r.workspace_id=$1 AND item.map_id=$2 AND r.metrics AND r.llm
     AND r.conversation_segment='conversation' AND ${voice.where} AND ${focus ?? "true"}
     AND r.published_at>=($4::date::timestamp AT TIME ZONE $3)
     AND r.published_at<(($5::date+1)::timestamp AT TIME ZONE $3)
     AND ($6::text IS NULL OR lower(r.platform)=lower($6)) AND ($7::text IS NULL OR r.lang=$7)
-    AND ($8::text IS NULL OR r.attribute_country=$8)`;
+    AND ($8::text IS NULL OR attr.country=$8)`;
   return { params, bind, from, where };
 }
 
 type Bucket = { key: string; networks: string[] };
-type Engagement = Bucket & { interactions: number | null; views: number | null; reporting: string[] };
+export type Engagement = Bucket & {
+  interaction_posts: number; view_posts: number; interactions: number | null; views: number | null;
+  reporting: string[]; public_interactions: string[]; public_views: string[];
+};
 type Sentiment = Bucket & { positive: number; neutral: number; negative: number };
 export function readSignals<K extends "engagement" | "sentiment">(database: Database, s: StudyScope,
   f: Filters, group: Group, metric: K) {
@@ -52,19 +55,29 @@ export function readSignals<K extends "engagement" | "sentiment">(database: Data
         AND (a.import_batch_id IS NULL OR rights.id IS NOT NULL)
     ) q ON true` : "";
     const engagement = metric === "engagement";
-    const measures = engagement ? `sum(interactions)::float8 interactions,sum(views)::float8 views,
-      coalesce(array_agg(DISTINCT network ORDER BY network) FILTER(WHERE interactions IS NOT NULL),'{}') reporting` :
-      `count(*) FILTER(WHERE score>0.2)::int positive,
-       count(*) FILTER(WHERE score BETWEEN -0.2 AND 0.2)::int neutral,
-       count(*) FILTER(WHERE score< -0.2)::int negative`;
+    // Keep network support per measure too. A visible monthly total does
+    // not authorize naming a network with a single contributing post.
+    const totals = engagement ? `, by_network AS (
+        SELECT key,network,count(interactions) interaction_posts,count(views) view_posts,
+          sum(interactions) interactions,sum(views) views FROM observations GROUP BY key,network
+      ) SELECT key,array_agg(network ORDER BY network) networks,
+        sum(interaction_posts)::int interaction_posts,sum(view_posts)::int view_posts,
+        sum(interactions)::float8 interactions,sum(views)::float8 views,
+        coalesce(array_agg(network ORDER BY network) FILTER(WHERE interaction_posts>0),'{}') reporting,
+        coalesce(array_agg(network ORDER BY network) FILTER(WHERE interaction_posts>=5),'{}') public_interactions,
+        coalesce(array_agg(network ORDER BY network) FILTER(WHERE view_posts>=5),'{}') public_views
+        FROM by_network` :
+      `SELECT key,array_agg(DISTINCT network ORDER BY network) networks,
+        count(*) FILTER(WHERE score>0.2)::int positive,
+        count(*) FILTER(WHERE score BETWEEN -0.2 AND 0.2)::int neutral,
+        count(*) FILTER(WHERE score< -0.2)::int negative FROM observations`;
     const result = await db.query<K extends "engagement" ? Engagement : Sentiment>(`
       WITH ${queries ? receivedImports(true)+"," : ""} observations AS (
         SELECT ${key[group]} AS key,coalesce(nullif(trim(r.platform),''),'Web') network,
           r.interactions,r.views,r.sentiment_score score
         ${from} ${queries}
         WHERE ${where} AND ${engagement ? "(r.interactions IS NOT NULL OR r.views IS NOT NULL)" : "r.sentiment_score IS NOT NULL"}
-      ) SELECT key,array_agg(DISTINCT network ORDER BY network) networks,${measures}
-        FROM observations GROUP BY key ORDER BY key LIMIT 201`, params);
+      ) ${totals} GROUP BY key ORDER BY key LIMIT 201`, params);
     if (result.rows.length>200) throw Error("demasiadas_filas");
     return result.rows;
   });
@@ -117,7 +130,7 @@ export function readReviews(database: Database, s: StudyScope, f: ReviewFilters)
     if (f.vista === "mes") {
       if (f.cursor || f.limite) unsupported();
       const result = await db.query<Month>(`${reviews} SELECT to_char(local_day,'YYYY-MM') AS month,
-        count(*)::int mentions,avg(stars)::float8 stars FROM matching GROUP BY 1 ORDER BY 1 LIMIT 201`, params);
+        count(*)::int mentions,CASE WHEN count(stars)>=5 THEN avg(stars)::float8 END stars FROM matching GROUP BY 1 ORDER BY 1 LIMIT 201`, params);
       if (result.rows.length>200) throw Error("demasiadas_filas");
       return { months: result.rows };
     }

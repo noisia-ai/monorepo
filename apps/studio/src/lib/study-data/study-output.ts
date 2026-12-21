@@ -1,5 +1,5 @@
 import { readStudy, type Motive } from "@noisia/db/study-book/data-study";
-import { topicDirectory } from "@noisia/db/study-book/data-topics";
+import { readTopicUnions } from "@noisia/db/study-book/data-cross";
 import { unsupported } from "@noisia/db/study-book/data-scope";
 import type { F } from "../study-spec/tools";
 import { base,code,dataset,dim,filters,label,num,slugger } from "./project";
@@ -49,14 +49,19 @@ export async function studyOutput(c:Session,name:string,f:F & {motivo?:string;di
         rows.map(({m,motivo})=>({capa:label(slug(m.layer),m.layer),motivo,permiso:label(slug(m.permission),m.permission),
           mentions:m.mentions,cuota:m.share_of_directed})).sort((a,b)=>a.capa.l.localeCompare(b.capa.l)));
     case "estudio.motivo_por_topico": {
-      const topics=await topicDirectory(c.db,c.s);
-      return dataset(c,b,[dim("motivo"),dim("topico"),num("mentions")],rows.flatMap(({m,motivo})=>
-        m.listening_topics.map(({key,mentions})=>{
-          const t=topics.find(t=>t.raw===key);
-          if (!t) unsupported("topico");
-          c.internal[t.key]=t.raw;
-          return {motivo,topico:label(t.key,c.locale==="en-US"?t.en:t.es),mentions};
-        })));
+      const {m,motivo}=rows[0] ?? unsupported("motivo");
+      const {active,merged,totals,wanted}=await readTopicUnions(c.db,c.s,m.listening_topics.map(t=>t.key),m.key);
+      const seen=new Set<string>();
+      return dataset(c,b,[dim("motivo"),dim("topico"),num("mentions")],m.listening_topics.flatMap(topic=>{
+        const key=merged.get(topic.key) ?? topic.key;
+        if (seen.has(key)) return [];
+        seen.add(key);
+        const t=active.find(t=>t.raw===key) ?? unsupported("topico");
+        const mentions=wanted.has(key)?totals.get(key)?.mentions ?? unsupported("topico"):topic.mentions;
+        if (mentions>m.mentions) unsupported("topico");
+        c.internal[t.key]=t.raw;
+        return [{motivo,topico:label(t.key,c.locale==="en-US"?t.en:t.es),mentions}];
+      }));
     }
     default: return unsupported("corte");
   }

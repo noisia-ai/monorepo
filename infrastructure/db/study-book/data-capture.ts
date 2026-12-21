@@ -43,7 +43,7 @@ export async function captureQuote(database: Database, s: StudyScope, id: string
     const row = rows[0];
     if (!row) deny();
     const text = anonymousExcerpt(row.text,row.writer);
-    if (!/[\p{L}\p{N}]/u.test(text)) deny();
+    if (!/[\p{L}\p{N}]/u.test(text)) throw Error("cita_no_capturable");
     return { text, network: row.network, date: row.date };
   }
   // Identify a design independently of Chromium's PNG encoding. Recheck the

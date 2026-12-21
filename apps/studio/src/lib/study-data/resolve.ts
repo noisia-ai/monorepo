@@ -45,6 +45,10 @@ function hidden(row:Row,columns:Column[]) {
   if (typeof row.mentions==="number") return small(row.mentions);
   // A cross suppresses the single measure before storing the packet.
   const measures=columns.filter(col=>col.role==="measure");
+  // Engagement includes only posts reporting at least one metric. Both
+  // sums missing together means this group was suppressed at projection.
+  if (measures.length && measures.every(col=>(col.unit==="interactions" || col.unit==="views") &&
+      row[col.name]===null)) return true;
   if (measures.length===1 && (measures[0]!.unit==="mentions" || measures[0]!.name==="saldo") &&
       row[measures[0]!.name]===null) return true;
   return columns.some(col=>col.unit==="mentions" && small(row[col.name]));

@@ -4,6 +4,10 @@ import { requireMap, scoped, unsupported, type Database, type StudyScope } from 
 
 export type Period = {from:string;to:string};
 export type Filters = {periodo:Period; red?:string; idioma?:string; pais?:string; foco?:"todo"|"trata"|"de_paso"; voz?:string};
+// The map stores the result of signalMentionCountrySqlV1 for this root.
+// Keep unplaced roots when the reader has no country filter.
+export const mapAttributesJoin=`LEFT JOIN signal_mass_labeling_root_attributes attr
+  ON attr.workspace_id=item.workspace_id AND attr.map_id=item.map_id AND attr.root_id=item.root_id`;
 export function previous(period: Period): Period {
   const day = 86400000, start = Date.parse(period.from);
   const date = (ms:number)=>new Date(ms).toISOString().slice(0,10);
@@ -40,7 +44,7 @@ export function readCorpus(database:Database,s:StudyScope,f:Filters,group:Group)
     const params:unknown[] = [s.workspace,map,ctx.timezone,f.periodo.from,f.periodo.to,previous(f.periodo).from,
       f.red ?? null,f.idioma ?? null,f.pais ?? null];
     const voice = await voiceCut(db,s,map,f.voz,v=>"$"+params.push(v));
-    const focus = signalMentionKeptConditionSqlV1({country:"r.attribute_country",category_focus:"r.category_focus",
+    const focus = signalMentionKeptConditionSqlV1({country:"attr.country",category_focus:"r.category_focus",
       names_category:"r.names_category"},{category_focus:focusLabels(f.foco)});
     const key = {nada:"'total'::text",mes:"to_char(day,'YYYY-MM')",semana:"to_char(day,'IYYY-\"W\"IW')",
       pais:"coalesce(country,'ND')",red:"network",consulta:"coalesce(source,'sin_consulta')"}[group];
@@ -48,15 +52,15 @@ export function readCorpus(database:Database,s:StudyScope,f:Filters,group:Group)
     // One row per canonical root per query. A query can occur on several copies of a post.
     const byQuery = group==="consulta";
     const rows = await db.query<Bucket>(`WITH collected AS (
-      SELECT r.root_id, (r.published_at AT TIME ZONE $3)::date d,r.attribute_country country,
+      SELECT r.root_id, (r.published_at AT TIME ZONE $3)::date d,attr.country country,
         coalesce(nullif(trim(r.platform),''),'Web') network
       FROM signal_studio_roots r JOIN signal_mass_labeling_items item USING(workspace_id,root_id)
-      ${voice.join} WHERE r.workspace_id=$1 AND item.map_id=$2 AND r.metrics AND r.llm
+      ${mapAttributesJoin} ${voice.join} WHERE r.workspace_id=$1 AND item.map_id=$2 AND r.metrics AND r.llm
         AND r.conversation_segment='conversation' AND ${voice.where} AND ${focus ?? "true"}
         AND r.published_at>=($6::date::timestamp AT TIME ZONE $3)
         AND r.published_at<(($5::date+1)::timestamp AT TIME ZONE $3)
         AND ($7::text IS NULL OR lower(r.platform)=lower($7)) AND ($8::text IS NULL OR r.lang=$8)
-        AND ($9::text IS NULL OR r.attribute_country=$9)
+        AND ($9::text IS NULL OR attr.country=$9)
     ), aligned AS (
       SELECT c.*,d>=$4::date present,CASE WHEN d<$4 THEN d+($4::date-$6::date) ELSE d END AS day
         ${byQuery ? ",q.source" : ""} FROM collected c
