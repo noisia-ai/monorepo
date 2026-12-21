@@ -111,7 +111,7 @@ test("migrated study references and readers on a classified synthetic brand",{
         jsonb_build_object('about',count(*)),true,clock_timestamp()
       FROM signal_mass_labeling_root_attributes WHERE workspace_id=$1 GROUP BY workspace_id,map_id`,[s.workspace]);
     // Only observations matching the current provider record are eligible. Rating is not a review by itself.
-    await client.query(`UPDATE mentions m SET provider_record_id='reviews-'||m.id,title='Plaza Norte',url='https://example.invalid/post',
+    await client.query(`UPDATE mentions m SET language='fr',provider_record_id='reviews-'||m.id,title='Plaza Norte',url='https://example.invalid/post',
       sentiment_score=CASE n WHEN 1 THEN 0.8 WHEN 2 THEN -0.5 WHEN 3 THEN 0.2 END
       FROM labeled l WHERE l.w=$1 AND m.id=l.root AND n<=3`,[s.workspace]);
     await client.query(`INSERT INTO signal_provider_mention_observations
@@ -126,6 +126,16 @@ test("migrated study references and readers on a classified synthetic brand",{
         CASE n WHEN 1 THEN 0 WHEN 2 THEN 4 ELSE 3 END,CASE n WHEN 2 THEN 7 END
       FROM signal_provider_mention_observations o JOIN labeled l ON l.root=o.mention_id
       WHERE o.workspace_id=$1 AND n<=3 AND o.observation_version=2`,[s.workspace]);
+    const reviewMethod=randomUUID(),reviewCorpus=randomUUID();
+    await client.query(`INSERT INTO methodologies(id,slug,name,version,status,manifest_yaml)
+      VALUES($1,$2,'Fixture','1.0.0','active','{}')`,[reviewMethod,"reviews-"+reviewMethod]);
+    await client.query(`INSERT INTO study_corpora(id,name,brand_id,methodology_id,methodology_version_at_creation,
+      business_question,decision_to_inform,status) VALUES($1,'Fixture',$2,$3,'1.0.0','Q','D','corpus_approved')`,
+      [reviewCorpus,s.brand,reviewMethod]);
+    // Two memberships for the first post must not double either metric.
+    await client.query(`INSERT INTO mention_query_sources(mention_id,study_corpus_id,import_batch_id)
+      SELECT root,$2,m.source_file_id FROM labeled l JOIN mentions m ON m.id=l.root
+      CROSS JOIN LATERAL generate_series(1,3-l.n) copies WHERE l.w=$1 AND l.n<=2`,[s.workspace,reviewCorpus]);
     await seedTopicRefresh(pool);
     const exclude=(await client.query("SELECT id FROM signal_workspaces WHERE id<>$1",[s.workspace])).rows
       .map(r=>({workspace_id:r.id,step:"queue" as const,cooling:true}));
@@ -302,27 +312,41 @@ test("migrated study references and readers on a classified synthetic brand",{
       assert.match(list.rows[0].texto.l,/synthetic content/);
       assert.equal(list.rows[0].fecha.l,"2026-09-01");
       assert.equal(list.rows[0].estrellas,5);
+      const first=await reviews({...p,limite:1});
+      assert.ok(first.cursor);
+      const second=await reviews({...p,limite:1,cursor:first.cursor});
+      assert.equal(first.rows[0].estrellas,2);
+      assert.deepEqual(second.rows,list.rows);
+      assert.equal(second.cursor,undefined);
+      await assert.rejects(reviews({...p,limite:1,cursor:first.cursor,estrellas:2}),/filtro_no_disponible/);
+      await assert.rejects(reviews({...p,vista:"mes",limite:1}),/filtro_no_disponible/);
       const monthly=await reviews({...p,vista:"mes"});
       assert.deepEqual(monthly.rows,[{mes:{k:"2026-09",l:"2026-09"},mentions:2,estrellas:3.5}]);
       for (const filter of [{texto:"%"},{app_o_lugar:"Sur"},{tienda:"otro"},{estrellas:4},{pais:"US"},{voz:"media"}])
         assert.deepEqual((await reviews({...p,...filter})).rows,[]);
     });
     await t.test("engagement.resumen sums canonical metrics once and preserves unknown views",async()=>{
-      const summary=(agrupar_por:string)=>readSignal("engagement.resumen",{agrupar_por});
+      const summary=(agrupar_por:string)=>readSignal("engagement.resumen",{agrupar_por,idioma:"fr"});
       const month=await summary("mes");
       assert.deepEqual(month.rows,[{mes:{k:"2026-09",l:"2026-09"},interacciones:7,vistas:7}]);
       assert.deepEqual(month.engagement_networks,["Forum","News","Other"]);
       const news=(await summary("red")).rows.find((r:{red:{l:string}})=>r.red.l==="News");
       assert.equal(news.interacciones,0);
       assert.equal(news.vistas,null);
-      assert.equal((await summary("consulta")).rows[0].interacciones,7);
+      assert.deepEqual((await summary("consulta")).rows,[
+        {consulta:{k:"c01",l:"Consulta 1"},interacciones:4,vistas:7},
+        {consulta:{k:"c02",l:"Sin consulta"},interacciones:3,vistas:null}
+      ]);
     });
     await t.test("sentimiento.resumen only counts imported polarity, including neutral boundaries",async()=>{
       const summary=(agrupar_por:string)=>readSignal("sentimiento.resumen",{agrupar_por});
       assert.deepEqual((await summary("mes")).rows,
         [{mes:{k:"2026-09",l:"2026-09"},positivas:1,neutras:1,negativas:1}]);
       assert.equal((await summary("red")).rows.length,3);
-      assert.equal((await summary("consulta")).rows[0].positivas,1);
+      assert.deepEqual((await summary("consulta")).rows,[
+        {consulta:{k:"c01",l:"Consulta 1"},positivas:1,neutras:0,negativas:1},
+        {consulta:{k:"c02",l:"Sin consulta"},positivas:0,neutras:1,negativas:0}
+      ]);
       assert.deepEqual((await readSignal("sentimiento.resumen",{agrupar_por:"mes",periodo:{from:"2026-09-04",to:"2026-09-06"}})).rows,[]);
     });
     const result=await readStudy(pool,s);
@@ -391,6 +415,10 @@ test("migrated study references and readers on a classified synthetic brand",{
       const internal={[id]:{root,writer:"Private",position:0}};
       const binding={snapshot:quote,internal,base:{}};
       await putRef(pool,s,{...entry,...binding,digest:digest(binding),kind:"cita",ref_id:id,tool:"citas.candidatas"});
+      const unverified="c_000000000098";
+      const draft={snapshot:{...quote,id:unverified,verified:false},internal:{[unverified]:internal[id]},base:{}};
+      await putRef(pool,s,{...entry,...draft,digest:digest(draft),kind:"cita",ref_id:unverified,tool:"citas.candidatas"});
+      await assert.rejects(runStudyDataTool("citas.captura",{cita:unverified},ctx),{code:"acceso_denegado"});
       const {captureQuote}=await import(new URL("data-capture.ts",import.meta.url).href);
       const paint=async(value:unknown)=>{
         assert.deepEqual(value,{text:quote.text,network:"News",date:quote.date});

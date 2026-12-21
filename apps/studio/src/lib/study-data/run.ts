@@ -1,6 +1,8 @@
 import { digest, putRef, type Entry } from "@noisia/db/study-book/data-refs";
 import { deny,unsupported } from "@noisia/db/study-book/data-scope";
 import { dataTools,dataToolNameSchema,type DataToolName, type DataOutput } from "../study-spec/tools";
+import { captureQuote } from "@noisia/db/study-book/data-capture";
+import { reviews,summary } from "./signals";
 import { brand,plan } from "./brand";
 import { needsStudy } from "./catalog";
 import { corpus } from "./corpus";
@@ -8,7 +10,7 @@ import { brands, directions, cross } from "./directions";
 import { mentions, sample } from "./mentions";
 import { filters,safePacket,type Input } from "./project";
 import { quotes } from "./quotes";
-import { session,type Session,type StudyDataContext } from "./scope";
+import { session,teamScope,type Session,type StudyDataContext } from "./scope";
 import { studyOutput } from "./study-output";
 import { topics } from "./topics";
 
@@ -48,7 +50,9 @@ function dispatch(c:Session,name:DataToolName,p:Record<string,unknown>) {
     case "directions": return directions(c,p as Input<"topicos.direccion">);
     case "cross": return cross(c,p as Input<"estudio.cruce">);
     case "sample": return sample(c,p as Input<"menciones.muestra">);
-    case undefined: throw Error("no_disponible");
+    case "reviews": return reviews(c,p as Input<"resenas.buscar">);
+    case "engagement": case "sentiment": return summary(c,p as Input<"engagement.resumen">,reader);
+    case "capture": case undefined: throw Error("no_disponible");
     default: return reader satisfies never;
   }
 }
@@ -63,7 +67,8 @@ export async function evaluate(name:DataToolName,input:unknown,ctx:StudyDataCont
   if ("estudio" in p && p.estudio!=="actual") deny();
   if (p.marca!==undefined && p.marca!=="cliente") unsupported();
   const current=await session(ctx);
-  if (name.startsWith("corpus.") || name==="topicos.mapa" || name.startsWith("menciones.")) p.periodo ??= current.period;
+  if (name.startsWith("corpus.") || name==="topicos.mapa" || name.startsWith("menciones.") ||
+      name==="resenas.buscar" || name==="engagement.resumen" || name==="sentimiento.resumen") p.periodo ??= current.period;
   const params={input:p,locale:current.locale};
   const ref=reference(name,params,current);
   const c:Session={...current,ref,internal:{}};
@@ -91,6 +96,21 @@ export async function runStudyDataTool(name:string,input:unknown,ctx:StudyDataCo
   try {
     const key=dataToolNameSchema.safeParse(name.replace("__","."));
     if (!key.success) throw Error("no_disponible");
+    // An asset is a terminal result, never a dataset to replay on refresh.
+    if (key.data==="citas.captura") {
+      const tool=dataTools[key.data];
+      if (!tool.available) throw Error("no_disponible");
+      const result=tool.input.safeParse(input);
+      if (!result.success) throw Error("entrada_invalida");
+      filters(result.data,[]);
+      const scope=teamScope(ctx.actor,ctx.scope);
+      const asset=tool.output.parse(await captureQuote(ctx.database,scope,result.data.cita,async card=>{
+        const {paintQuote}=await import("./capture");
+        return paintQuote(card,ctx.locale ?? "en-US");
+      }));
+      safePacket({asset});
+      return asset;
+    }
     const {packet,entries,scope}=await evaluate(key.data,input,ctx);
     await putRef(ctx.database,scope,entries);
     return packet;

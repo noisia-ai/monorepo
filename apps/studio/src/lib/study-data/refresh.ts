@@ -12,6 +12,7 @@ export function references(rows:Entry[],role:Options["role"]):References {
   for (const e of rows) {
     // Sample packets are working evidence only, never a renderable dataset or quote.
     if (e.tool==="menciones.muestra") continue;
+    if (role==="client" && (e.params.input as {agrupar_por?:string} | undefined)?.agrupar_por==="consulta") continue;
     if (e.kind==="cita") {
       const quote=quoteSchema.parse(e.snapshot);
       const source=e.internal[e.ref_id];

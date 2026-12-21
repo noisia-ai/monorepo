@@ -29,8 +29,20 @@ const cases={
   "topicos.direccion":{topico:"t01"},
   "estudio.cruce":{...study,dimensiones:["motivo","red"],medida:"mentions"},
   "menciones.muestra":{estrato:"red",n:4},
+  "resenas.buscar":{tienda:"Reviews"},"sentimiento.resumen":{agrupar_por:"mes"},
+  "engagement.resumen":{agrupar_por:"red"},"citas.captura":{cita:"c_000000000001"},
   "marca.ficha":{marca:"cliente"},"estudio.plan":study,
 };
+test("signal readers reject unsupported cuts, excessive review pages and non-quote references",()=>{
+  for(const key of ["sentimiento.resumen","engagement.resumen"] as const)
+    assert.equal(dataTools[key].input.safeParse({agrupar_por:"semana"}).success,false);
+  for(const p of [{limite:21},{estrellas:0},{estrellas:6}])
+    assert.equal(dataTools["resenas.buscar"].input.safeParse(p).success,false);
+  assert.equal(dataTools["citas.captura"].input.safeParse({cita:"m_000000000001"}).success,false);
+  assert.doesNotThrow(()=>safePacket({asset:"a_123456789abc"}));
+  assert.throws(()=>safePacket({text:"a_123456789abc"}));
+});
+
 const names=Object.keys(cases) as (keyof typeof cases)[];
 const text={name:"Tiempo",definition:"Tiempo de espera",notes:"privado"};
 function fixture() {

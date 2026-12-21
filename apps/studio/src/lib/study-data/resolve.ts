@@ -32,6 +32,9 @@ export function verifyDrill(token:string,expected:Omit<Drill,"vence">,now=Date.n
 }
 
 const labels:Record<string,[string,string]>={
+  interacciones:["Interacciones","Interactions"],vistas:["Vistas","Views"],positivas:["Positivas","Positive"],
+  neutras:["Neutras","Neutral"],negativas:["Negativas","Negative"],estrellas:["Estrellas","Stars"],
+  resena:["Reseña","Review"],fecha:["Fecha","Date"],tienda:["Tienda","Store"],texto:["Texto","Text"],
   motivo:["Motivo","Motive"],mes:["Mes","Month"],marca:["Marca","Brand"],red:["Red","Network"],
   mentions:["Menciones","Mentions"],saldo:["Saldo","Balance"],preguntas:["Preguntas","Questions"],
   cuota:["Cuota","Share"],capa:["Capa","Layer"],permiso:["Permiso","Permission"],tension:["Tensión","Tension"],
