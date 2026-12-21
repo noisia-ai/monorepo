@@ -109,13 +109,14 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
   },[team,act,initialStudy,catalog]);
 
   const preview=view?.kind==="preview"?view:null;
+  const needsReview=view?.kind==="agent" && view.high;
   // Saving from the end of the long form otherwise leaves the new cover
   // and its heading partly behind the mobile shell.
   useEffect(()=>{
     if(!view?.kind)return;
     document.getElementById("app-content")?.scrollTo({top:0,behavior:"instant"});
     window.scrollTo({top:0,behavior:"instant"});
-  },[preview?.revision,view?.kind]);
+  },[preview?.revision,view?.kind,advice,needsReview]);
   const reader=preview?.reader??(view?.kind==="reader"?view:null);
   const current=reader?.pages[index];
 

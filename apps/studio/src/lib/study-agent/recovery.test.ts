@@ -383,3 +383,17 @@ test("9: pending action without a replayed payload gets one refusal before a fre
   assert.equal(t.answers[0]?.error, true);
   assert.equal(t.answers.length, 1);
 });
+
+test("10–11: replace only the prior hold backed by a recovered cumulative receipt", async () => {
+  const t = transport([first, idle]);
+  await managedTurn(t.args);
+  t.args.api.cost = async () => null;
+  await managedTurn({ ...t.args, key: "missing" });
+  assert.equal(stages.readUsage(t.journal(), "missing").actual, null);
+  t.args.api.cost = async () => String(t.sends() * 3);
+  await managedTurn({ ...t.args, key: "next" });
+  const restored = stages.recoveredUsage(t.journal());
+  assert.equal(restored("missing"), 30000);
+  assert.equal(restored("unrelated"), null);
+  assert.equal(stages.readUsage(t.journal(), "next").actual, 30000);
+});

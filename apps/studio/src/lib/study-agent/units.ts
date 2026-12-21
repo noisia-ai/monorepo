@@ -239,6 +239,16 @@ export function readUsage(data: unknown, turn: string) {
     bytes: attempt?.bytes ?? 0,
   };
 }
+// An absent attempt costs zero for a new unit. It is never sufficient
+// evidence to release a hold belonging to an earlier attempt.
+export function recoveredUsage(data: unknown) {
+  const journal = data as { receipts?: Record<string, string | null>; attempts?: Record<string, unknown> } | null;
+  return (turn: string) => {
+    const key = digest(turn);
+    if (!journal?.attempts?.[key] || journal.receipts?.[key] == null) return null;
+    return readUsage(data, turn).actual;
+  };
+}
 export type Start = { request: "start" | "wake" | "continue" | "approve" | "next"; expected?: string };
 export function limits() {
   const cap = Number(process.env.NOISIA_STUDY_AGENT_CAP_MICRO_USD);
@@ -374,6 +384,7 @@ export async function drive(
     const { u, rules } = pending;
     const timer = setInterval(() => void book.heartbeat(u).catch(() => {}), 30000);
     try {
+      let journal: unknown;
       const outcome = await runStage(u, rules, {
         read: () => store.read(),
         review: async () => {
@@ -383,10 +394,21 @@ export async function drive(
         },
         turn: (issues) => unitTurn(db, ctx, u, issues),
         validate: (doc, final) => validateStage(ctx, doc, final),
-        usage: async () => readUsage((await studyJournal(db, s, u.thread).read()).data, u.key),
+        usage: async () => {
+          journal = (await studyJournal(db, s, u.thread).read()).data;
+          return readUsage(journal, u.key);
+        },
       });
       if (!outcome) return;
-      await book.finish(u, outcome.status, outcome.actual, outcome.pause, outcome.pending, outcome.bytes);
+      await book.finish(
+        u,
+        outcome.status,
+        outcome.actual,
+        outcome.pause,
+        outcome.pending,
+        outcome.bytes,
+        recoveredUsage(journal),
+      );
       if (outcome.status !== "done" || u.name === "listo") return;
     } finally {
       clearInterval(timer);

@@ -161,7 +161,9 @@ test(
         expected: resumed.key,
         next: () => ({ name: "listo", eta: 1, instruction: "test" }),
       }))!;
-      await book.finish(ready, "done", 0);
+      await client.query("UPDATE study_agent_units SET actual=NULL WHERE key=$1", [resumed.key]);
+      await book.finish(ready, "done", 0, undefined, [], 0, (key) => (key === resumed.key ? 1000 : null));
+      assert.equal(Number((await book.state()).find((row) => row.key === resumed.key)?.actual), 1000);
       await book.pausePublication(2, 30000);
       await regression("4 repeat pause", async () => {
         await book.pausePublication(2, 30000);
@@ -249,6 +251,12 @@ test(
       assert.equal((await studyPublication(pool, s, { op: "withdraw", expectedRevision: id }))?.kind, "done");
       assert.equal((await studyPublication(pool, s, { op: "read" }))?.kind, "empty");
       await assert.rejects(chartRows(pool, { ...s, revision: id }));
+      await regression("7 legacy publication without study", async () => {
+        const legacy = { ...edition, manifest: { ...edition.manifest, version: 1 } };
+        assert.equal((await studyPublication(pool, s, { op: "publish", edition: legacy }))?.kind, "done");
+        await assert.rejects(studyPublication(pool, s, { op: "publish", edition, spec }), /publication_exists/);
+        assert.equal((await studyPublication(pool, s, { op: "withdraw" }))?.kind, "done");
+      });
       await regression("16 approve human edit", async () => {
         const separate = ledger(pool, s);
         await client.query("UPDATE study_agent_units SET status='approval',instruction='manual' WHERE key=$1", [

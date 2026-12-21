@@ -220,6 +220,7 @@ export function ledger(database: Database, s: Scope) {
       pause?: string,
       pending: string[] = [],
       contextBytes = 0,
+      recovered?: (key: string) => number | null,
     ) =>
       scoped(async (db) => {
         const head = await latest(db, s);
@@ -241,6 +242,24 @@ export function ledger(database: Database, s: Scope) {
           ],
         );
         if (!result.rowCount) throw Error("lease_changed");
+        if (!recovered) return;
+        // A recovered reading was already receipted by the journal trigger.
+        // Replace the matching unit hold without issuing a second debit.
+        const held = await db.query<{ key: string }>(
+          `SELECT key FROM study_agent_units
+          WHERE workspace_id=$1 AND study_id=$2 AND thread=$3 AND key<>$4
+          AND finished_at IS NOT NULL AND actual IS NULL AND reserved>0`,
+          [s.workspace, s.study, u.thread, u.key],
+        );
+        for (const prior of held.rows) {
+          const value = recovered(prior.key);
+          if (value === null || !Number.isSafeInteger(value) || value < 0) continue;
+          await db.query(
+            `UPDATE study_agent_units SET actual=$2 WHERE key=$1 AND actual IS NULL
+             AND workspace_id=$3 AND study_id=$4 AND thread=$5`,
+            [prior.key, value, s.workspace, s.study, u.thread],
+          );
+        }
       }),
     tables: () =>
       scoped(
