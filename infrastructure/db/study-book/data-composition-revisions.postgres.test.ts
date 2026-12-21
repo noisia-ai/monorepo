@@ -391,12 +391,12 @@ test(
             profile: fresh.thread, turnWait: { key: digest(key), since },
           }, "fresh-" + another.study);
         };
-        await clock(Date.now() - 910000, funded.key);
+        await clock((await session.clock()) - 910000, funded.key);
         assert.equal(await lost.claim(restartFresh), undefined);
-        await clock(Date.now());
+        await clock(await session.clock());
         assert.ok((await lost.state()).at(-1)!.restartInMs! > 0);
         assert.equal(await lost.claim(restartFresh), undefined);
-        await clock(Date.now() - 910000);
+        await clock((await session.clock()) - 910000);
         assert.deepEqual((await lost.state()).at(-1)?.pending, ["turno_agotado"]);
         assert.equal(await lost.claim(checkFresh), undefined);
         assert.equal(await lost.claim({ ...restartFresh, expectedHead: randomUUID() }), undefined);

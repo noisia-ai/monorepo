@@ -184,7 +184,7 @@ type Args = {
   meter?: Pick<ReturnType<typeof import("./managed-transport").managedSettings>, "profile" | "version"> & {
     legacy?: boolean;
   };
-  storage: ReturnType<typeof onboardingJournal>;
+  storage: ReturnType<typeof onboardingJournal> & { clock?(): Promise<number> };
   api: ManagedTransport;
   profile: string;
   limitCents: number;
@@ -314,12 +314,16 @@ export async function managedTurn(args: Args): Promise<Finish> {
   if (previous && previous.hash !== digest(args.personMessage ?? args.text)) throw Error("delivery_unknown");
   // Tie the clock to the waiting unit, including one blocked by a prior
   // turn before its own attempt exists. Polls must not renew the deadline.
+  // Composition always supplies the database clock. In-memory transports
+  // and non-composition journals can use the process clock.
+  const now = () => storage.clock?.() ?? Date.now();
+  const expired = async () => journal.turnWait?.key === key && (await now()) - journal.turnWait.since >= turnWaitMs;
   async function waitForTurn(): Promise<never> {
     if (journal.turnWait?.key !== key) {
-      journal.turnWait = { key, since: Date.now() };
+      journal.turnWait = { key, since: await now() };
       await save();
     }
-    if (Date.now() - journal.turnWait.since >= turnWaitMs) throw Error("previous_turn_timeout");
+    if (await expired()) throw Error("previous_turn_timeout");
     throw Error("previous_turn_pending");
   }
   async function adopt(turn: Turn, start: string, amount: string): Promise<Finish> {
@@ -332,8 +336,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
     await save();
     return turn.final;
   }
-  if (args.unit && (args.unit.reconcileOnly ||
-      (journal.turnWait?.key === key && Date.now() - journal.turnWait.since >= turnWaitMs))) {
+  if (args.unit && (args.unit.reconcileOnly || await expired())) {
     const receipt = await lateReceipt(journal, key, api);
     if (!receipt || !previous) throw Error("previous_turn_timeout");
     return adopt(previous, receipt.start, receipt.amount);
@@ -404,7 +407,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
     // An empty first history can lag behind delivery. Measure from the
     // observation (not the send) and keep the mark across workers and clicks.
     if (delivery === "absent" && !predecessor && previous.absentSince == null) {
-      previous.absentSince = Date.now();
+      previous.absentSince = await now();
       await save();
     }
     let latest = await cost(id);
@@ -415,7 +418,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
         previous.costChanged = true;
         await save();
       }
-      if (!predecessor && (previous.absentSince == null || Date.now() - previous.absentSince < 60_000))
+      if (!predecessor && (previous.absentSince == null || (await now()) - previous.absentSince < 60_000))
         return waitForTurn();
       // The SDK forwards headers, but events.send promises no deduplication.
       // The original send may have landed while we were checking its cost.
@@ -428,7 +431,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
       }
     }
     if (typeof delivery === "object") return adopt(previous, delivery.start, latest);
-    if (args.resumeOnly || previous.costChanged) return waitForTurn();
+    if (args.resumeOnly || previous.costChanged || await expired()) return waitForTurn();
     // Only two observations of idle non-delivery can offer a fresh session.
     if (previous.resent || sentHash !== digest(args.text)) throw Error("delivery_failed");
     delete journal.turnWait;

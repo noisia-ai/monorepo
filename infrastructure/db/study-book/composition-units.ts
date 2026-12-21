@@ -55,15 +55,16 @@ async function history(db: PoolClient, s: Scope) {
   // remaining delay to the team, never the journal or its remote identifiers.
   const last = rows.at(-1);
   if (last?.status === "paused" && last.pending?.includes("turno_pendiente")) {
-    const result = await db.query<{ wait: TurnWait | null }>(
-      `SELECT journal->'turnWait' AS wait FROM study_agent_sessions
+    const result = await db.query<{ wait: TurnWait | null; now_ms: string }>(
+      `SELECT journal->'turnWait' AS wait, floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms
+       FROM study_agent_sessions
        WHERE workspace_id=$1 AND organization_id=$2 AND brand_id=$3 AND actor_id=$4
          AND thread=$5 AND feature='studies'`,
       [s.workspace, s.organization, s.brand, last.actor_id, last.thread],
     );
     const wait = result.rows[0]?.wait;
     if (wait?.key === digest(last.key) && Number.isSafeInteger(wait.since)) {
-      const remaining = wait.since + turnWaitMs - Date.now();
+      const remaining = wait.since + turnWaitMs - Number(result.rows[0]!.now_ms);
       if (remaining > 0) last.restartInMs = remaining;
       else last.pending = last.pending.map(reason => reason === "turno_pendiente" ? "turno_agotado" : reason);
     }

@@ -13,7 +13,7 @@ type Journal = {
   turnWait?: { key: string; since: number };
 };
 const unit = { name: "plan", key: "plan", revision: 0, status: "paused" } as Unit;
-function session(legacy = false) {
+function session(legacy = false, clock?: () => Promise<number>) {
   let journal: Journal | undefined,
     revision = 0;
   const remote = {
@@ -70,6 +70,7 @@ function session(legacy = false) {
       assert.fail("must not replay a side effect");
     },
     storage: {
+      ...(clock ? { clock } : {}),
       async read() {
         return { revision: String(revision), data: structuredClone(journal) };
       },
@@ -345,4 +346,21 @@ test("the team sees Continue instead of Restart for a completed late delivery, w
   assert.deepEqual(requests, [{ request: "continue", expected: "plan", reconcileOnly: true }]);
   assert.deepEqual(journal(), before);
   assert.equal(remote.sendKeys.length, 1);
+});
+
+test("a skewed worker clock cannot authorize early resend or restart", async (t) => {
+  let db = 1_800_000_000_000;
+  let worker = db - 3600000;
+  t.mock.method(Date, "now", () => worker);
+  const { run, remote, journal } = session(false, async () => db);
+  await assert.rejects(run(), /delivery_unknown/);
+  await assert.rejects(run(), /previous_turn_pending/);
+  assert.equal(journal().turnWait?.since, db);
+  worker += 7200000;
+  db += 59999;
+  await assert.rejects(run(), /previous_turn_pending/);
+  assert.equal(remote.sendKeys.length, 1);
+  db++;
+  assert.equal((await run()).estado, "siguiente");
+  assert.equal(remote.sendKeys.length, 2);
 });
