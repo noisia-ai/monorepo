@@ -1470,7 +1470,7 @@
     },
     {
       "name": "engagement__resumen",
-      "description": "Suma interacciones y vistas reportadas por mes (AAAA-MM), red (clave normalizada) o consulta (c01…, sólo equipo). Con menos de cinco publicaciones se ocultan ambas sumas. null indica un dato ausente u oculto. engagement_networks enumera las redes con interacciones.",
+      "description": "Suma interacciones y vistas reportadas por mes (AAAA-MM), red (clave normalizada) o consulta (c01…, sólo equipo). Cada suma requiere cinco publicaciones que reporten esa medida. Si queda una sola celda pequeña, se oculta otra suma de la misma medida para impedir calcularla por diferencia. null indica un dato ausente u oculto. engagement_networks enumera las redes con interacciones.",
       "input_schema": {
         "type": "object",
         "properties": {
