@@ -23,6 +23,7 @@ import {
   studyFormFromBriefV1,
   studyNamesFromTextV1,
   studyBriefChoiceV1,
+  studyBriefLanguage,
 } from "@/lib/data-os/signal-study-api";
 import { pool } from "@/lib/db";
 import { isSignalListeningEnabled } from "@/lib/data-os/signal-listening-api";
@@ -123,7 +124,7 @@ async function planFor(s: PublicationScope, request: Request) {
     [s.workspace, context.identity, chosen.id, revision, subject, recipe.version],
     matches,
   );
-  return { subject, brief: chosen.id, revision, existing, key, map: context.map, objective, questions };
+  return { subject, language:studyBriefLanguage(answers), brief: chosen.id, revision, existing, key, map: context.map, objective, questions };
 }
 
 export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswer> {
@@ -237,6 +238,7 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
         ...access,
         name: ("T&B · " + plan.subject.name).slice(0, 200),
         subject: plan.subject,
+        language:plan.language,
         step_estimate: m.charge!.amount,
         idempotency_key: "assistant:" + plan.key,
         ...(ceiling ? { cap_micro_usd: Number(ceiling) } : {}),

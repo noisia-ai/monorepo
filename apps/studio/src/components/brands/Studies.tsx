@@ -12,7 +12,7 @@ import { UiButton } from "../ui/UiButton";
 
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { studyBriefChoiceV1, studyCanDiscardV1, studyContinueKindV1, studyControlBodyV1, studyCreateInputSchemaV1, studyCreatedLabelV1, studyFormCategoryFromV1, studyFormFromBriefV1, studyNamesFromTextV1, studyPeriodFromDaysV1, studyNeedsNewOneV1, type StudyContinueKindV1, studyStepKeyV1 } from "@/lib/data-os/signal-study-api";
+import { studyBriefLanguage, studyBriefChoiceV1, studyCanDiscardV1, studyContinueKindV1, studyControlBodyV1, studyCreateInputSchemaV1, studyCreatedLabelV1, studyFormCategoryFromV1, studyFormFromBriefV1, studyNamesFromTextV1, studyPeriodFromDaysV1, studyNeedsNewOneV1, type StudyContinueKindV1, studyStepKeyV1 } from "@/lib/data-os/signal-study-api";
 import { signalStudyStopReasonV1 } from "@/lib/data-os/signal-listening-stop-reason";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
 import { signalPlatformNameV1, signalPublishedDayV1 } from "../signal-v2/signal-display-text";
@@ -28,7 +28,7 @@ type StudyOutput = { priorities?:Array<{key:string;score:number}>;status: string
   motives: Array<{ motive_key: string; wording: { original: Wording; en: Wording; es: Wording }; layer: string; permission: string; mentions: number;
     share_of_directed: number; mentions_with_trigger_signal: number; mentions_with_barrier_signal: number; mentions_with_tension: number;
     verbatims: Array<{ quote: string; url: string; platform: string | null; published_at: string | null }> }> };
-type List = { guidedEnabled?:boolean; book_available?:boolean; contract_version: "signal-studies-v1"; workspace_id: string; can_edit: boolean; can_run: boolean; studies: StudyRow[];
+type List = { default_language?:"es-MX"|"en-US"; guidedEnabled?:boolean; book_available?:boolean; contract_version: "signal-studies-v1"; workspace_id: string; can_edit: boolean; can_run: boolean; studies: StudyRow[];
   promotions: Array<{ motive_key: string; defined_topic_key: string }>; latest?: { status: string } | null;
   /** The last study of the brand that finished: what it spent and how many mentions its cut had. */
   last_completed?: { study_id: string; spent_micro_usd: number; cut_mentions: number | null; completed_at: string } | null };
@@ -109,6 +109,9 @@ export function Studies({
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/studies`;
   const resource = useMfpResource<List>(endpoint, "signal-studies-v1", undefined, true);
   const create = useMfpMutation(endpoint, onAccessDenied);
+  const briefCopy=useTranslations("Briefs");
+  const [chosenLanguage,setLanguage]=useState<"es-MX"|"en-US">();
+  const [briefLanguage,setBriefLanguage]=useState<{id:string;revision:number;language?:string}>();
   const [guidedChoice,setGuided]=useState(mode==="create");
   const [form, setForm] = useState({
     name: "",
@@ -176,6 +179,7 @@ export function Studies({
       if (!live || !engagement?.data || !read) return;
       const from = { title: engagement.data.engagement.title, answers: read.answers }, brandCategory = settings?.category ?? null;
       setFilledFrom({ id: briefId, category: studyFormCategoryFromV1(written.current, from, brandCategory) });
+      setBriefLanguage({id:briefId,revision:read.revision,language:studyBriefLanguage(read.answers)});
       setForm(current => studyFormFromBriefV1(current, from, brandCategory));
     }).catch(() => undefined);
     return () => { live = false; };
@@ -183,17 +187,20 @@ export function Studies({
   // The period is optional: with no days the study reads everything collected, as it always did.
   const [days, setDays] = useState({ from: "", to: "" });
   const chosenPeriod = useMemo(() => studyPeriodFromDaysV1(days.from, days.to, timezone), [days, timezone]);
+  const readingBrief=briefId && !(briefLanguage?.id===briefId && briefLanguage.revision===briefRevision);
+  const language=chosenLanguage ?? (briefId && !readingBrief ? briefLanguage?.language : undefined) ?? list?.default_language;
   const input = useMemo(() => {
     if (chosenPeriod.error) return null;
     if (guided && !list?.book_available) return null;
-    const parsed = studyCreateInputSchemaV1.omit({ idempotency_key: true }).safeParse({ name: form.name,...(guided?{guided}:{}),
+    const parsed = studyCreateInputSchemaV1.omit({ idempotency_key: true }).safeParse({ name: form.name,
+      language:readingBrief ? chosenLanguage : language,...(guided?{guided}:{}),
       ...(chosenPeriod.period ? { period: chosenPeriod.period } : {}),
       subject: { kind: form.kind, name: form.subject, category: form.category, own_brand: form.own_brand, competitors: studyNamesFromTextV1(form.competitors),
         alternatives: studyNamesFromTextV1(form.alternatives), ...(form.kind === "alternative" ? { conventional_category: form.conventional_category } : {}) },
       ...(form.lexicon.trim() ? { lexicon_terms: studyNamesFromTextV1(form.lexicon, 400) } : {}),
       ...(chosenBrief ? { engagement: { id: chosenBrief.id, revision: chosenBrief.revision } } : {}) });
     return parsed.success ? parsed.data : null;
-  }, [form, chosenBrief, chosenPeriod,guided,list?.book_available]);
+  }, [form, chosenBrief, chosenPeriod,guided,list?.book_available,language,chosenLanguage,readingBrief]);
   if (!list)
     return present(resource.loading ? (
       <p role="status">{t("loading")}</p>
@@ -311,6 +318,10 @@ export function Studies({
                     {t(filledFrom.category === "brand" ? "form.fromBriefBrandCategory" : filledFrom.category === "brief" ? "form.fromBriefOwnCategory" : "form.fromBrief")}
                   </UiNotice>
                 ) : null}
+                <UiSelectField disabled={create.busy} label={briefCopy("fields.deliverable_language.label")}
+                  value={language} onChange={value=>setLanguage(value==="es-MX"?"es-MX":"en-US")}
+                  options={[{value:"es-MX",label:briefCopy("options.deliverable_language.spanish")},
+                    {value:"en-US",label:briefCopy("options.deliverable_language.english")}]}/>
                 {list.guidedEnabled && (mode!=="create"||list.last_completed)?<UiSelectField label={t("plan.method")} value={guided?"guided":"classic"}
                   options={["classic","guided"].map(value=>({value,label:t("plan."+value)}))}
                   onChange={value=>setGuided(value==="guided")}/>:null}

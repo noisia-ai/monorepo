@@ -17,6 +17,6 @@ export async function session(ctx:StudyDataContext) {
   const start = new Date(Date.parse(info.today)-29*86400000).toISOString().slice(0,10);
   // Inside a study, a reading without a period covers the study's own window.
   const period = info.start && info.end ? {from:info.start,to:info.end} : {from:start,to:info.today};
-  return {s,db:ctx.database,info,locale:ctx.locale ?? "en-US",period};
+  return {s,db:ctx.database,info,locale:info.language ?? ctx.locale ?? "en-US",period};
 }
 export type Session = Awaited<ReturnType<typeof session>> & {ref:string; internal:Record<string,unknown>};

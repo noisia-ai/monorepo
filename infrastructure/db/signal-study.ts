@@ -1,3 +1,4 @@
+import { marketLanguage, type StudyLanguage } from "./study-book/language";
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
@@ -41,6 +42,8 @@ const json = (value: unknown) => JSON.stringify(value, (_key, item: unknown) => 
   ? item.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD").replaceAll("\u0000", "") : item);
 
 export type SignalStudyCutV1 = { voice: "individual"; promotion_max: number; exclude_hashtag_only: true; require_category_lexicon: true;
+  /** Frozen at creation. Older records may predate editorial language. */
+  language?: StudyLanguage;
   /** Other voices counted as people speaking, each with its ceiling of promotion (template r16b-v3.6 on). */
   also_voices?: Partial<Record<string, number>>;
   /** Also the posts the map places in a confirmed topic of the category, worked out when the study starts. */
@@ -110,6 +113,7 @@ export type SignalStudyMotiveRowV1 = { study_id: string; motive_key: string; wor
  * or embedded again.
  */
 export async function requestSignalStudyV1(args: { database: Database; workspace_id: string; actor_user_id: string; name: string; subject: unknown;
+  language?: StudyLanguage;
   /** Nobody types it: without one the study runs under its automatic ceiling, and goes on with one click if it reaches it. */
   step_estimate?: number; cap_micro_usd?: number; idempotency_key: string; period?: { start_at: string; end_at: string } | null; template?: unknown;
   /** The study's own lexicon for its cut, when it is not about the category the brand listens to. */
@@ -122,6 +126,7 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
   const cap_micro_usd = args.cap_micro_usd ?? SIGNAL_STUDY_CEILING_MICRO_USD_V1;
   if (typeof args.idempotency_key !== "string" || args.idempotency_key.length < 8 || args.idempotency_key.length > 200) fail("study_request_invalid", 422);
   if (typeof args.name !== "string" || !args.name.trim() || args.name.length > 200) fail("study_request_invalid", 422);
+  if (args.language !== undefined && args.language !== "es-MX" && args.language !== "en-US") fail("study_request_invalid",422);
   let subject: SignalStudySubjectV1, template: SignalStudyTemplateV1, lexicon: string[] | null, lines: SignalStudyDirectionLinesV1 | null, market: SignalStudyMarketV1 | null, requested: SignalStudyMarketV1 | null;
   try {
     subject = validateSignalStudySubjectV1(args.subject); template = validateSignalStudyTemplateV1(args.template ?? SIGNAL_STUDY_DEFAULT_TEMPLATE_V1);
@@ -145,9 +150,8 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
     const { stored, configuration, configuration_digest, policy_revision } = await shared.compose(client, args.workspace_id);
     if (!lexicon && !configuration.lexicon_terms.length) fail("listening_lexicon_required", 422);
     // The market is the brand's countries unless the request names others. A brand without countries leaves none out.
+    const countries = market?.countries ?? await studyCountries(client,args.workspace_id);
     if (template.rules.cut.market && !market) {
-      const countries = (await client.query<{ countries: string[] | null }>(`SELECT brand.countries::text[] countries FROM signal_workspaces workspace
-        JOIN brands brand ON brand.id=workspace.brand_id WHERE workspace.id=$1`, [args.workspace_id])).rows[0]?.countries ?? [];
       try { market = validateSignalStudyCountriesV1(countries); } catch { fail("study_countries_invalid", 422); }
     }
     // A brand whose subject is a matter of public debate is asked for support and opposition, when the template knows how.
@@ -155,6 +159,7 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
     // Its lines are the one of its two questions, so a line the request raises is checked against that one.
     if (position && lines) { try { validateSignalStudyDirectionLinesV1(lines, signalStudyPositionRulesV1(template)); } catch { fail("study_request_invalid", 422); } }
     const cut: SignalStudyCutV1 = { ...signalStudyCutRulesV1(template.rules.cut, Boolean(lexicon)), start_at: period?.start_at ?? null, end_at: period?.end_at ?? null, ...(lexicon ? { lexicon_terms: lexicon } : {}), ...(lines ? { direction_lines: lines } : {}),
+      language: args.language ?? marketLanguage(countries),
       ...(position ? { stance: "position" as const } : {}),
       ...(template.rules.cut.market ? { market: signalStudyCutMarketOfRequestV1(template.rules.cut.market, requested, market) } : {}) };
     // The cut is read from the base listening answers (who speaks, and whether it is promotion). Without them it would be
@@ -1546,8 +1551,13 @@ export async function promoteSignalStudyMotivesV1(args: { database: Database; wo
   return { promoted: added, revision: saved.revision };
 }
 
+async function studyCountries(client:Queryable,workspace:string) {
+  return (await client.query<{countries:string[]|null}>(`SELECT brand.countries::text[] countries FROM signal_workspaces workspace
+    JOIN brands brand ON brand.id=workspace.brand_id WHERE workspace.id=$1`,[workspace])).rows[0]?.countries ?? [];
+}
+
 /** Studies of a workspace with their result, for the reader. */
-export async function readSignalStudiesV1(access: { database: Database; workspace_id: string; actor_user_id: string; study_id?: string }) {
+export async function readSignalStudiesV1(access: { database: Database; workspace_id: string; actor_user_id: string; study_id?: string; include_language?:boolean }) {
   return shared.transaction(access.database, async client => {
     await client.query("SET TRANSACTION READ ONLY");
     const caps = await shared.authorize(client, access, "view");
@@ -1571,6 +1581,8 @@ export async function readSignalStudiesV1(access: { database: Database; workspac
       `SELECT id study_id,spent_micro_usd::float8 spent_micro_usd,(output#>>'{cut,mentions}')::int cut_mentions,completed_at::text
        FROM signal_studies WHERE workspace_id=$1 AND status='completed' ORDER BY completed_at DESC LIMIT 1`, [access.workspace_id])).rows[0] ?? null;
     return { contract_version: "signal-studies-v1" as const, workspace_id: access.workspace_id, can_edit: caps.can_edit_topics, last_completed: last,
+      default_language:access.include_language && caps.can_edit_topics && caps.can_request_processing
+        ? marketLanguage(await studyCountries(client,access.workspace_id)) : undefined,
       can_run: caps.can_edit_topics && caps.can_request_processing,
       // What can be asked of each study now, said here so no screen works the rule out again: why it can go on (its
       // ceiling, or something outside it that stopped it), and whether it is still waiting or at work and can be stopped.

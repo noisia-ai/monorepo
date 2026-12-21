@@ -4,7 +4,7 @@ import { featureEnabled } from "@/lib/business-features";
 import { studyBookEstimate, SIGNAL_STUDY_AGENT_TEMPLATE_V1 as recipe } from "@noisia/query-engine";
 import { brandBriefRevisionForStudyV1, linkStudyToBrandEngagementV1, loadBrandEngagementV1, readSignalStudiesV1, requestSignalStudyV1 } from "@noisia/db";
 import { isSignalListeningEnabled, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
-import { teamStudies,finishedStudiesForClient, studyCreateInputSchemaV1 } from "@/lib/data-os/signal-study-api";
+import { studyBriefLanguage,teamStudies,finishedStudiesForClient, studyCreateInputSchemaV1 } from "@/lib/data-os/signal-study-api";
 import { pool } from "@/lib/db";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../topics/_lib";
 
@@ -31,7 +31,7 @@ export async function GET(_request: Request, context: Context) {
   const resolved = await access(context);
   if ("response" in resolved) return resolved.response;
   try {
-    const result = await readSignalStudiesV1(resolved.access);
+    const result = await readSignalStudiesV1({...resolved.access,include_language:resolved.team});
     if (!resolved.team) return topicResponse(finishedStudiesForClient(result.studies));
     // `latest` tells the page to keep reading while a study is still working.
     let book_quote = null;
@@ -45,7 +45,7 @@ export async function GET(_request: Request, context: Context) {
       (await availableStudies(pool,{workspace:access.workspace_id,brand:brandId,organization,actor:access.actor_user_id,team:true}))
         .map(entry=>[entry.id,entry.published?"published":"ready"] as const):[]);
     const studies=visible.studies.map(row=>({...row,edition:editions.get(row.id)}));
-    return topicResponse({ ...visible, studies, guidedEnabled, book_available: !!book_quote,
+    return topicResponse({ ...visible, studies, default_language:result.default_language, guidedEnabled, book_available: !!book_quote,
       latest:visible.studies.find(study => study.status === "queued" || (study.status === "running" && study.step!=="plan_ready")) ?? null });
   }
   catch (error) { return topicError(error, "studies_unavailable"); }
@@ -68,6 +68,7 @@ export async function POST(request: Request, context: Context) {
       return topicResponse({error:"study_quote_changed"},409);
     const ceiling=process.env.NOISIA_STUDY_CAP_MICRO_USD;
     const created = await requestSignalStudyV1({ ...resolved.access, ...options,
+      language:options.language ?? brief?.language,
       ...(ceiling===undefined?{}:{cap_micro_usd:Number(ceiling)}),
       ...(guided ? {template:{...recipe,author:{...recipe.author,...(brief?.context?{brief:brief.context}:{})}}}:{} ) });
     const linked = brief ? await linkStudyToBrandEngagementV1({ ...brief.scope, study_id: created.study_id, brief_revision: brief.revision })
@@ -94,5 +95,5 @@ async function briefOfStudy(
   const objective=String(answers?.decision??"").trim().slice(0,600);
   const questions=[answers?.business_question,answers?.research_question,answers?.recurring_questions]
     .flatMap(value=>typeof value==="string" && value.trim()?[value.trim().slice(0,400)]:[]);
-  return { scope, revision: engagement.revision,context:questions.length?{objective:objective||questions[0],questions}:null } as const;
+  return { scope, revision: engagement.revision,language:studyBriefLanguage(answers),context:questions.length?{objective:objective||questions[0],questions}:null } as const;
 }

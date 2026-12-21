@@ -2,7 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runtime } from "./compose";
 import { session, type StudyDataContext } from "../study-data/scope";
-import { studyCreateInputSchemaV1 } from "../data-os/signal-study-api";
+import { marketLanguage } from "@noisia/db/study-book/language";
+import { studyBriefLanguage, studyCreateInputSchemaV1 } from "../data-os/signal-study-api";
+
+test("single-choice answers override the market, bilingual briefs leave it in place",()=>{
+  const resolve=(answer:unknown,countries:string[])=>studyBriefLanguage({deliverable_language:answer})??marketLanguage(countries);
+  assert.equal(resolve(["english"],["MX"]),"en-US");
+  assert.equal(resolve("spanish",["US"]),"es-MX");
+  assert.equal(resolve(["both"],["MX"]),"es-MX");
+  assert.equal(resolve(undefined,["CO"]),"es-MX");
+  assert.equal(resolve([],["US"]),"en-US");
+});
 
 test("Nuevo estudio accepts only a supported edition language",()=>{
   const input={name:"Demo",idempotency_key:"synthetic-retry",subject:{kind:"own_brand",name:"Demo",

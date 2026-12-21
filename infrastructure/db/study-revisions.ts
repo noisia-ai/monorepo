@@ -1,3 +1,4 @@
+import {marketLanguage} from "./study-book/language";
 import {pinnedThemeAllowed} from "./study-book/style-layers";
 import {NOISIA_TEAM_ROLES_SQL_V1} from "./brand-common";
 import {surveyComparison} from "./agent-survey-batches";
@@ -112,14 +113,14 @@ async function load(db:PoolClient,s:PublicationScope,study:string){
   if(!source)return null;
   // Resolve the editorial default outside material(): changing a brand's market
   // must not invalidate the evidence digest or translate a saved revision.
-  const context=(await db.query<Budget & {countries:unknown}>(`SELECT
+  const context=(await db.query<Budget & {countries:unknown;language?:Language}>(`SELECT
     st.spent_micro_usd::float8 spent,st.cap_micro_usd::float8 cap,
-    coalesce(st.cut#>'{market,countries}',to_jsonb(b.countries)) countries
+    st.cut->>'language' language,coalesce(st.cut#>'{market,countries}',to_jsonb(b.countries)) countries
     FROM signal_studies st JOIN brands b ON b.id=$3 AND b.organization_id=$4
     WHERE st.workspace_id=$1 AND st.id=$2`,[s.workspace,study,s.brand,s.organization])).rows[0];
   if(!context)return null;
-  const {countries,...budget}=context;
-  const defaultLanguage:Language=Array.isArray(countries) && countries.includes("MX")?"es-MX":"en-US";
+  const {countries,language,...budget}=context;
+  const defaultLanguage:Language=language??marketLanguage(countries);
   const job=(await db.query<Job>(`SELECT id job,attempt,language,source_digest,status,
     CASE WHEN status='rejected' THEN receipt->'violations' END AS violations FROM study_writing_jobs
     WHERE workspace_id=$1 AND study_id=$2 ORDER BY attempt DESC LIMIT 1`,[s.workspace,study])).rows[0];

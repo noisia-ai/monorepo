@@ -11,7 +11,7 @@ import { sandboxPermission } from "../agent-tools/sandbox";
 import { datasetSchema } from "../study-spec/dataset";
 import { approvalMode, type ApprovalStep, type Rule } from "../study-spec/theme";
 import { studyRules } from "../study-style";
-import type { StudyDataContext } from "../study-data/scope";
+import { session, type StudyDataContext } from "../study-data/scope";
 import { composerEnabled, composerTools } from "./catalog";
 import { runTool, scope, sources, toolFailure, type Draft } from "./compose";
 import { inspect } from "./gates";
@@ -308,7 +308,7 @@ async function reserve(db: Pool, ctx: StudyDataContext, action: Start) {
   const s = scope(ctx),
     book = ledger(db, s);
   const settings = managedSettings("estudio"),
-    language = ctx.locale ?? "en-US";
+    { locale: language } = await session(ctx);
   reviewerOn();
   const thread = digest([
     "composition-v1",
