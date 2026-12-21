@@ -245,7 +245,7 @@ export function Studies({
               <UiNotice>{t("empty")}</UiNotice>
             ) : (
               <UiTable label={t("title")}
-                columns={["col.name","col.status","col.created","open"].map(key=>({label:t(key)}))}
+                columns={["col.name","col.status","col.created","open"].map(key=>({label:t(key),flexible:key==="col.status"}))}
                 rows={list.studies.map(study=>({key:study.id,cells:[
                   study.name,
                   <>
@@ -270,7 +270,7 @@ export function Studies({
                   <UiButton key="study-detail"
                           type="button"
                           disabled={study.status !== "completed"}
-                          aria-expanded={open === study.id}
+                          expanded={open === study.id}
                           onClick={() => setOpen((current) => (current === study.id ? null : study.id))}
                         >
                           {t(open === study.id ? "close" : "open")}
