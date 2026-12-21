@@ -30,9 +30,9 @@
     "./agents/estudio.md": {
       "kind": "agent",
       "id": "agent_01TnM1Awm64TNrnPHHuq9tzN",
-      "version": "5",
-      "hash": "a36b9f19b5f2e16453d05c3fcf705dd1",
-      "stamp": "5"
+      "version": "6",
+      "hash": "96ecf8465d22be4e74dffdec3bebd268",
+      "stamp": "6"
     },
     "./agents/fuentes.md": {
       "kind": "agent",
