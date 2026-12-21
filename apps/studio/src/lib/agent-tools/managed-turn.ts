@@ -62,6 +62,8 @@ type Turn = {
   refused?: number;
   blocked?: number;
   finalSave?: string;
+  finalSaves?: number;
+  finalSaveRetry?: boolean;
 };
 type Entry = {
   imageHashes?: string[];
@@ -107,7 +109,9 @@ type Journal = {
 };
 /** Calls an agent may run in one turn, and how many more are refused before the turn is stopped. */
 export const TOOL_CALLS = 32,
-  REFUSED_CALLS = 8;
+  REFUSED_CALLS = 8,
+  /** Attempts at the unit's own write once a limit is reached; a rejected save can be corrected. */
+  FINAL_SAVES = 3;
 // Closed list: adding a paid or external effect to the catalog cannot opt it
 // into automatic replay. The original tool id determines the write key.
 const replayable = new Set([
@@ -620,7 +624,9 @@ export async function managedTurn(args: Args): Promise<Finish> {
       // Each event reserves a call until its first durable result. A replay
       // only resends the answer and cannot refund the same call twice.
       if (current.finalSave === digest(event.id)) {
-        if (!entry.result.error && current.stopped === "tool_limit") delete current.stopped;
+        if (!entry.result.error) {
+          if (current.stopped === "tool_limit") delete current.stopped;
+        } else current.finalSaveRetry = true;
       } else if (output?.codigo === "filtro_no_disponible" || output?.codigo === "entrada_invalida") {
         current.calls--;
         current.refused = (current.refused ?? 0) + 1;
@@ -702,18 +708,30 @@ export async function managedTurn(args: Args): Promise<Finish> {
     if (pending.size && (current.calls >= TOOL_CALLS || (current.refused ?? 0) + pending.size >= REFUSED_CALLS))
       await settle();
     const limited = current.calls >= TOOL_CALLS || (current.refused ?? 0) >= REFUSED_CALLS;
-    const saveTool = !current.finalSave && current.stopped !== "infraestructura" ? args.unit?.saveTool : undefined;
+    const saveTool =
+      (!current.finalSave || current.finalSaveRetry) &&
+      (current.finalSaves ?? 0) < FINAL_SAVES &&
+      current.stopped !== "infraestructura"
+        ? args.unit?.saveTool
+        : undefined;
     if (limited && saveTool && !event.native && !event.thread && event.name === saveTool) {
       // Reserve the one final write before dispatch. Only a successful save
       // clears the failure, and the unit stays closed to all further calls.
       current.finalSave = ref;
+      current.finalSaves = (current.finalSaves ?? 0) + 1;
+      delete current.finalSaveRetry;
       current.stopped = "tool_limit";
     } else if (limited || current.stopped || current.finalSave) {
       current.blocked = (current.blocked ?? 0) + 1;
       if (!args.unit && current.blocked > REFUSED_CALLS) throw Error("tool_limit");
       if (args.unit && !current.finalSave) current.stopped ??= "tool_limit";
       const mensaje = saveTool
-        ? "Llegaste al límite. Guarda ahora lo que ya leíste con " + saveTool.replace("__", ".") + "."
+        ? ((current.refused ?? 0) >= REFUSED_CALLS
+            ? "Demasiadas llamadas rechazadas en esta etapa. "
+            : "Llegaste al límite de lecturas. ") +
+          "Guarda ahora lo que ya leíste con " +
+          saveTool.replace("__", ".") +
+          "."
         : TOOL_LIMIT_MESSAGE;
       const refused: Entry = (journal.events[ref] = {
         fingerprint,

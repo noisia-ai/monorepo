@@ -74,6 +74,19 @@ function brandMatrix(study:Record<string,unknown>,brief:unknown,motives:Record<s
   }
 }
 
+// Topic direction is optional too: a malformed or duplicated cell drops the
+// feature, never the motives every other study reader depends on.
+function topicDirections(study:Record<string,unknown>) {
+  try {
+    const rows=list(study.topic_direction).map(item=>({key:text(record(item).topic_key),...directionCell(item)}));
+    if (new Set(rows.map(t=>t.key)).size!==rows.length) invalid();
+    return rows;
+  } catch (error) {
+    if (error instanceof InvalidStudyOutput) return undefined;
+    throw error;
+  }
+}
+
 // Rebuild every level, including wording and breakdowns. New worker fields stay private.
 export function projectStudyOutput(output: unknown, brief?: unknown) {
   const study = record(output);
@@ -81,10 +94,7 @@ export function projectStudyOutput(output: unknown, brief?: unknown) {
   const features=Array.isArray(study.features)?study.features:[];
   const motives=list(study.motives).map(record);
   const matrix=features.includes("subjects")?brandMatrix(study,brief,motives):undefined;
-  const topicDirection=features.includes("topic_direction")?list(study.topic_direction).map(item=>({
-    key:text(record(item).topic_key),...directionCell(item),
-  })):undefined;
-  if (topicDirection && new Set(topicDirection.map(t=>t.key)).size!==topicDirection.length) invalid();
+  const topicDirection=features.includes("topic_direction")?topicDirections(study):undefined;
   return {
     ...(matrix?{subjects:matrix.subjects}:{}),...(topicDirection?{topicDirection}:{}),
     corpus_mentions: count(record(study.cut).corpus_mentions),

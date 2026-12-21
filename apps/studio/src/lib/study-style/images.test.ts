@@ -58,6 +58,30 @@ test("ten ordered blocks, white-label colors and diversity across studies", () =
   unsafe.scenes[0]!.brief = "Children outside";
   assert.throws(() => checkScenes(unsafe), /unsafe/);
 });
+test("a rejected scene plan names the scene or the axis to change", () => {
+  const issue = (change: (p: typeof plan) => void) => {
+    const copy = structuredClone(plan);
+    change(copy);
+    try {
+      checkScenes(copy);
+    } catch (error) {
+      return error as Error & { scene?: string; axis?: string };
+    }
+    assert.fail("expected a rejection");
+  };
+  const light = issue((p) => (p.scenes[1]!.light = p.scenes[0]!.light));
+  assert.equal(light.message, "repeated_scene");
+  assert.equal(light.axis, "light");
+  const setting = issue((p) => (p.scenes[1]!.setting = p.scenes[0]!.setting));
+  assert.equal(setting.axis, "setting");
+  const unsafe = issue((p) => (p.scenes[1]!.brief = "Children outside"));
+  assert.deepEqual([unsafe.message, unsafe.scene], ["unsafe_brief", "b"]);
+  // finding reaches the image prompt: no quoted text and no account handles.
+  for (const finding of ['"Está carísimo", dijo', "Como dijo @cuenta"]) {
+    const quoted = issue((p) => (p.scenes[0]!.finding = finding));
+    assert.deepEqual([quoted.message, quoted.scene, quoted.axis], ["unsafe_brief", "a", "finding"]);
+  }
+});
 test("one shot, one retry after review, every call has a reservation and receipt", async () => {
   const events: string[] = [];
   let images = 0;

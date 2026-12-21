@@ -7,6 +7,7 @@ import {
   type Result,
   TOOL_CALLS,
   REFUSED_CALLS,
+  FINAL_SAVES,
 } from "../agent-tools/managed-turn";
 import { compose, type Runtime } from "./compose";
 import { example, fixture } from "./eval";
@@ -954,6 +955,49 @@ test("the unit can still save once at the call or refusal limit without reopenin
     assert.deepEqual(ran.filter((id) => !/^\d+$/.test(id)), ["save"]);
     assert.equal(t.answers.at(-1)?.error, true);
   }
+});
+test("a rejected final save at the limit can be corrected, a bounded number of times", async () => {
+  for (const refuse of [true, false]) {
+    const t = transport([
+      first,
+      ...Array.from({ length: refuse ? REFUSED_CALLS : TOOL_CALLS }, (_, i) => tool("menciones__buscar", String(i))),
+      ...Array.from({ length: FINAL_SAVES + 1 }, (_, i) => tool("hallazgos__guardar", "save" + i)),
+      tool("corpus__total", "late"),
+      idle,
+    ]);
+    t.args.unit = { cents: 10, saveTool: "hallazgos__guardar" };
+    const ran: string[] = [];
+    t.args.execute = async (event) => {
+      ran.push(event.id);
+      if (refuse && event.name === "menciones__buscar") return { error: true, data: { codigo: "entrada_invalida" } };
+      if (event.name === "hallazgos__guardar")
+        return { error: true, data: { estado: "rechazada", codigo: "rechazada" } };
+      return { data: { estado: "guardada" } };
+    };
+    await managedTurn(t.args).catch(() => undefined);
+    assert.deepEqual(
+      ran.filter((id) => !/^\d+$/.test(id)),
+      Array.from({ length: FINAL_SAVES }, (_, i) => "save" + i),
+    );
+  }
+  const t = transport([
+    first,
+    ...Array.from({ length: TOOL_CALLS }, (_, i) => tool("menciones__buscar", String(i))),
+    tool("hallazgos__guardar", "wrong"),
+    tool("hallazgos__guardar", "fixed"),
+    tool("hallazgos__guardar", "extra"),
+    idle,
+  ]);
+  t.args.unit = { cents: 10, saveTool: "hallazgos__guardar" };
+  const ran: string[] = [];
+  t.args.execute = async (event) => {
+    ran.push(event.id);
+    return event.id === "wrong"
+      ? { error: true, data: { estado: "rechazada", codigo: "rechazada" } }
+      : { data: { estado: "guardada" } };
+  };
+  await managedTurn(t.args);
+  assert.deepEqual(ran.filter((id) => !/^\d+$/.test(id)), ["wrong", "fixed"]);
 });
 test("hallazgos asks for a first save as soon as evidence is ready, then another save to refine", () => {
   const prompt = stages.sequence().find((s) => s.name === "hallazgos")!.prompt;

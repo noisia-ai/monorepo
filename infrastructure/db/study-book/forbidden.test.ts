@@ -45,8 +45,12 @@ test("named directions trust the frozen roster and counts only, even with future
   assert.deepEqual(projected.motives[0]?.bySubject?.s02,{mentions:10,up:1,down:3,tension:6,saldo:-2});
   assert.deepEqual(projected.topicDirection,[{key:"key",mentions:10,up:1,down:3,tension:6,saldo:-2}]);
 
-  assert.throws(()=>projectStudyOutput({...study,topic_direction:[{...cell,topic_key:"key",mentions:9}]},brief));
-  assert.throws(()=>projectStudyOutput({...study,topic_direction:[...study.topic_direction,...study.topic_direction]},brief));
+  // A malformed or duplicated topic cell drops only that feature; motives stay readable.
+  for (const topic_direction of [[{...cell,topic_key:"key",mentions:9}],[...study.topic_direction,...study.topic_direction]]) {
+    const safe=projectStudyOutput({...study,topic_direction},brief);
+    assert.ok(!("topicDirection" in safe));
+    assert.equal(safe.motives[0]?.mentions,20);
+  }
   for(const [saved,frozen] of [
     [study,{...brief,competitors:["C"]}],[study,{...brief,competitors:[]}],
     [{...study,subjects:null},brief],[study,undefined],
