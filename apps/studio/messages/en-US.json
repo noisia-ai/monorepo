@@ -395,7 +395,7 @@
     "perfil_incompatible": "The assistant configuration changed. Check the version before continuing.",
     "turno_pendiente": "We could not verify that the turn has ended yet. Wait a moment and select Continue to check again.",
     "continuar_sin_efecto_revision_cambio": "The version changed. Review the updated status before continuing.",
-    "continuar_sin_efecto_sin_limites": "The spending limit is missing. Ask the team to check it before retrying.",
+    "continuar_sin_efecto_sin_limites": "Ask the team to set the limit for this stage before trying again.",
     "continuar_sin_efecto_requiere_reinicio": "Continue is no longer available for this stage.",
     "continuar_sin_efecto_interrupcion_fallida": "The previous session could not be stopped. Try restarting again.",
     "turno_recuperado": "The turn ended. Select Continue to check the saved work without resending the instruction.",

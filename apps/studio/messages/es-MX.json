@@ -395,7 +395,7 @@
     "perfil_incompatible": "Cambió la configuración del asistente. Revisa la versión antes de continuar.",
     "turno_pendiente": "Aún no se pudo comprobar el cierre del turno. Espera un momento y pulsa Continuar para volver a consultar.",
     "continuar_sin_efecto_revision_cambio": "La versión cambió. Revisa el estado actualizado antes de continuar.",
-    "continuar_sin_efecto_sin_limites": "Falta configurar el límite de gasto. Pide al equipo que lo revise antes de volver a intentar.",
+    "continuar_sin_efecto_sin_limites": "Pide al equipo que configure el límite de esta etapa antes de volver a intentarlo.",
     "continuar_sin_efecto_requiere_reinicio": "Continuar ya no está disponible para esta etapa.",
     "continuar_sin_efecto_interrupcion_fallida": "No se pudo detener la sesión anterior. Vuelve a intentar el reinicio.",
     "turno_recuperado": "El turno terminó. Pulsa Continuar para comprobar lo guardado sin reenviar la instrucción.",
