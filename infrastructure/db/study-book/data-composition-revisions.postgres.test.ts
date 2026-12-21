@@ -366,7 +366,8 @@ test(
         const restart = { ...check, request: "restart" as const, limits: { cap: 60000, turn: 20000 } };
         await assert.rejects(ledger(pool, { ...another, team: false }).claim(restart));
         assert.equal((await lost.claim({ ...restart, expectedHead: randomUUID() }))?.continuar_sin_efecto, "revision_cambio");
-        const fresh = await lost.claim(restart);
+        assert.equal((await lost.claim(restart))?.continuar_sin_efecto, "interrupcion_fallida");
+        const fresh = await lost.claim({ ...restart, interrupt: async (id) => { assert.equal(id, remote); } });
         assert.ok(fresh);
         assert.equal(fresh.status, "running");
         assert.equal(fresh.name, funded.name);

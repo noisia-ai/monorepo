@@ -255,11 +255,12 @@ export function ledger(database: Database, s: Scope) {
         } else if (last && !["next", "wake"].includes(opts.request)) return;
         const next = opts.next(rows, head?.document);
         if (!next || (restart && next.name !== last?.name)) return;
-        if (last && restart && opts.interrupt) {
+        if (last && restart) {
           // Only the winning Restart can interrupt. The bounded callback must
           // succeed before we release the old stage or fund a new session.
           const remote = (await compositionSession(db, s, last))?.remote_id;
           if (remote) {
+            if (!opts.interrupt) return unchanged("interrupcion_fallida");
             try {
               await opts.interrupt(remote);
             } catch {
@@ -348,7 +349,9 @@ export function ledger(database: Database, s: Scope) {
             u.lease,
             status,
             actual,
-            status === "paused" && waitingForTurn(pending) ? u.revision : head?.revision ?? 0,
+            // Late receipts still need the original baseline for the saved-work check.
+            status === "paused" && (waitingForTurn(pending) || pending.includes("turno_agotado"))
+              ? u.revision : head?.revision ?? 0,
             pause ?? null,
             s.study,
             s.actor,
