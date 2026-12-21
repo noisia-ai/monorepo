@@ -321,6 +321,36 @@ test(
         assert.ok(issue?.detalle && issue.arreglo);
         assert.ok(!JSON.stringify(resolved).includes(issue.detalle));
       });
+      // Chromium can decode a zero-sized SVG and still emit a non-empty PNG.
+      // Check the source dimensions before the canvas clamps either axis to 1.
+      for (const [width, height] of [
+        [0, 10],
+        [10, 0],
+      ]) {
+        await t.test(`an approved ${width}x${height} SVG leaves a private finding and no cached logo`, async (sub) => {
+          await conn.query("SAVEPOINT zero_logo");
+          sub.after(async () => {
+            await conn.query("ROLLBACK TO SAVEPOINT zero_logo");
+            await conn.query("RELEASE SAVEPOINT zero_logo");
+          });
+          await asset(
+            `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><circle cx="5" cy="5" r="5"/></svg>`,
+          );
+          const [theme, rules] = await Promise.all([api.loadStudyTheme(scope), api.studyRules(scope)]);
+          assert.equal(theme.logo === "ninguno", true, "zero-sized SVG was drawn as a PNG");
+          assert.equal(theme.firma, "Marca Sintética");
+          const resolved = resolvedPageSchema.parse({ ...syntheticResolvedPage, theme });
+          assertClientSafe(resolved);
+          const input = { document: syntheticDocument, role: "team" as const, rules, resolved };
+          const issue = api.ruleGates[0]!(input).find((r) => r.id === "regla:logo_no_disponible");
+          assert.equal(issue?.severidad, "aviso");
+          assert.equal(
+            (await conn.query("SELECT FROM study_style_assets WHERE study_id=$1 AND mime='image/png'", [studyId]))
+              .rowCount,
+            0,
+          );
+        });
+      }
       await t.test("a sealed PNG is reused from study_style_assets by hash", async (sub) => {
         await asset(
           '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9"/></svg>',
