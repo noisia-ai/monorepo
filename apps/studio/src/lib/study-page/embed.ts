@@ -6,6 +6,9 @@ import { studyHead } from "./policy";
 const svgPrefix = "data:image/svg+xml;base64,";
 const limit = 64 * 1024 * 1024;
 const cache = new Map<string, string>();
+// Keep only hashes, with a separate bound so a burst of failures cannot evict PNGs.
+const failures = new Map<string, number>();
+const retryAfter = 10 * 60 * 1000;
 const pending = new Map<string, Promise<string | undefined>>();
 let size = 0;
 
@@ -124,6 +127,11 @@ export async function embedArtwork(assets: Record<string, string>): Promise<Reco
       result[id] = cached;
       continue;
     }
+    const until = failures.get(hash);
+    if (until !== undefined) {
+      if (until > Date.now()) continue;
+      failures.delete(hash);
+    }
     if (!pending.has(hash) && !batch.has(hash)) {
       if (!validSvg(bytes)) continue;
       batch.set(hash, svgPrefix + bytes.toString("base64"));
@@ -139,6 +147,10 @@ export async function embedArtwork(assets: Record<string, string>): Promise<Reco
           pending.delete(hash);
           const png = results.get(hash);
           if (png) remember(hash, png);
+          else {
+            if (failures.size >= 4096) failures.delete(failures.keys().next().value!);
+            failures.set(hash, Date.now() + retryAfter);
+          }
           return png;
         }),
       );

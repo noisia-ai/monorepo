@@ -27,7 +27,7 @@ export function tablesOf(slide:NonNullable<Input["resolved"]>["slides"][number])
 export function freeText(html:string) {
   return decodeHTMLStrict(html.replace(/<[^>]*>/g," ")).replace(/[\u200b-\u200d\ufeff]/gu,"");
 }
-export function texts(input:Input,visit:(text:string,id:string,method?:boolean)=>void) {
+export function texts(input:Input,visit:(text:string,id:string,method?:boolean,freeBlock?:string)=>void) {
   for (const slide of input.document.page.slides) {
     const check=(v:string)=>visit(v,slide.id);
     check(slide.title);
@@ -38,7 +38,7 @@ export function texts(input:Input,visit:(text:string,id:string,method?:boolean)=
         let html:string;
         try { html=sanitizeFree(b.html); }
         catch { continue; } // Resolution reports this field limit with its block id.
-        check(freeText(html));
+        visit(freeText(html),slide.id,false,b.id);
       }
       if ("text" in b) for (const t of Object.values(b.text ?? {})) visit(t,slide.id,String(b.component)==="method");
     }
