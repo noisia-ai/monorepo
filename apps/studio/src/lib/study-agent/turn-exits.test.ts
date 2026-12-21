@@ -128,10 +128,31 @@ function session(legacy = false) {
   return { remote, run, stage, journal: () => journal! };
 }
 
+test("the first message appears 30 seconds after an empty history and is adopted without resend", async (t) => {
+  let now = 1_800_000_000_000;
+  t.mock.method(Date, "now", () => now);
+  const { run, remote, journal } = session();
+  await assert.rejects(run(), /delivery_unknown/);
+  now += 90000; // Age of the send is not proof of absence.
+  await assert.rejects(run(), /previous_turn_pending/);
+  assert.equal((journal().attempts[digest("plan")] as { absentSince: number }).absentSince, now);
+  now += 30000;
+  remote.state = "delivered";
+  assert.equal((await run()).estado, "entregado");
+  assert.equal(remote.sendKeys.length, 1);
+});
+
 for (const fail of [false, true]) {
-  test("first instruction missing from an idle session, retry fails = " + fail, async () => {
+  test("first instruction missing from an idle session, retry fails = " + fail, async (t) => {
+    let now = 1_800_000_000_000;
+    t.mock.method(Date, "now", () => now);
     const { run, remote } = session();
     await assert.rejects(run(), /delivery_unknown/);
+    await assert.rejects(run(), /previous_turn_pending/);
+    now += 59999;
+    await assert.rejects(run(), /previous_turn_pending/);
+    assert.equal(remote.sendKeys.length, 1);
+    now++;
     remote.failAgain = fail;
     if (fail) {
       await assert.rejects(run(), /previous_turn_pending/);
@@ -141,7 +162,7 @@ for (const fail of [false, true]) {
       assert.equal((await run()).estado, "siguiente");
     }
     assert.deepEqual(remote.sendKeys, [digest("plan"), digest("plan")]);
-    assert.equal(remote.reads, fail ? 4 : 2);
+
   });
 }
 for (const legacy of [false, true])

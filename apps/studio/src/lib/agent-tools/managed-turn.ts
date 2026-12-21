@@ -54,6 +54,7 @@ type Turn = {
   hash: string;
   sentHash?: string;
   resent?: boolean;
+  absentSince?: number;
   observedStart?: string;
   costChanged?: boolean;
   start?: string;
@@ -367,6 +368,12 @@ export async function managedTurn(args: Args): Promise<Finish> {
     };
     let delivery = await inspect();
     if (delivery === "unknown") return waitForTurn();
+    // An empty first history can lag behind delivery. Measure from the
+    // observation (not the send) and keep the mark across workers and clicks.
+    if (delivery === "absent" && !predecessor && previous.absentSince == null) {
+      previous.absentSince = Date.now();
+      await save();
+    }
     let latest = await cost(id);
     if (latest === null) return waitForTurn();
     if (delivery === "absent") {
@@ -375,6 +382,8 @@ export async function managedTurn(args: Args): Promise<Finish> {
         previous.costChanged = true;
         await save();
       }
+      if (!predecessor && (previous.absentSince == null || Date.now() - previous.absentSince < 60_000))
+        return waitForTurn();
       // The SDK forwards headers, but events.send promises no deduplication.
       // The original send may have landed while we were checking its cost.
       await args.authorize();
