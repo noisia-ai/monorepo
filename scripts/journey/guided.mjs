@@ -191,7 +191,15 @@ export async function guided(db,team,base,engagement,run){
   assert.doesNotMatch(await row.innerText(),/Published/);
   await press(row);
   await page.waitForURL(u=>u.pathname===path+"/"+id);
-  await press(team.main.getByRole("link",{name:"Prepare & publish",exact:true}));
+  // The server renders the link before the study detail replaces its skeleton.
+  // Wait for the reader to finish laying out the page before the mobile tap.
+  const prepare=team.main.getByRole("link",{name:"Prepare & publish",exact:true});
+  await prepare.waitFor();
+  assert.equal(await prepare.getAttribute("href"),path+"/online?study="+id);
+  await team.main.getByRole("heading",{level:1}).waitFor();
+  await prepare.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  await snap("07-study-detail");
+  await press(prepare);
   await page.waitForURL(u=>u.pathname===path+"/online" && u.searchParams.get("study")===id);
   await team.main.getByText(/There is not enough verified evidence for two chapters/).waitFor();
   await snap("07-open-finished");
