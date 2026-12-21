@@ -121,6 +121,7 @@ test(
   async () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg>';
     const logo = await sealedAsset("data:image/svg+xml;base64," + Buffer.from(svg).toString("base64"));
+    assert.ok(logo);
     assert.match(logo, /^data:image\/png;base64,/);
     const images = await previewSlides({ ...syntheticResolvedPage.theme, logo, firma: "Agencia Sintética" }, "es-MX");
     assert.equal(images.length, 3);

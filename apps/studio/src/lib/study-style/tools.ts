@@ -16,11 +16,10 @@ import { assetIdSchema } from "../study-spec/ref";
 import { changes, prepareRevision, readStyle, snapshot } from "./layers";
 import { proposalTools } from "./harvest";
 import { background } from "./backgrounds";
-import { sealedAsset } from "./media";
 import { metered } from "./config-agent";
 
 export async function assetForStudy(pool: Store, scope: Scope, id: string) {
-  return sealedAsset(await styleTransaction(pool, scope, (db) => getAsset(db, scope, assetIdSchema.parse(id))));
+  return styleTransaction(pool, scope, (db) => getAsset(db, scope, assetIdSchema.parse(id)));
 }
 export async function approveStudyLogo(pool: Store, scope: Scope, key: string) {
   return styleTransaction(pool, scope, (db) => approveLogo(db, scope, assetIdSchema.parse(key)));

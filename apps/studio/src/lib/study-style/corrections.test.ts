@@ -141,7 +141,11 @@ for (const [width, height, output] of [
         query: async (q: string) => {
           if (q.includes("FROM users")) return { rowCount: 1, rows: [{ primary_role: "noisia_admin" }] };
           if (q.includes("FROM brand_logo_assets"))
-            return { rows: [{ file: Buffer.from("<svg/>"), hash: "0123456789ab" }] };
+            return {
+              rows: [
+                { file: Buffer.from(`<svg id="case-${width}-${height}-${output.length}"/>`), hash: "0123456789ab" },
+              ],
+            };
           return { rowCount: 1, rows: [] };
         },
       }),

@@ -4,25 +4,14 @@ import { styleTransaction, type Store, type StyleScope } from "@noisia/db/study-
 import { syntheticResolvedPage } from "../study-spec/fixtures";
 import type { ResolvedTheme } from "../study-spec/theme";
 import { renderPage } from "../study-agent/render";
+import { validArtworkPng } from "../study-page/embed";
 import { sealedAsset } from "./media";
 
 async function sealedPng(source: string) {
   const result = await sealedAsset(source);
-  const data = /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/.exec(result)?.[1];
-  if (!data) throw Error("invalid_png");
-  return checkPng(Buffer.from(data, "base64"));
-}
-
-function checkPng(file: Buffer) {
-  if (
-    file.length < 45 ||
-    file.subarray(0, 16).toString("hex") !== "89504e470d0a1a0a0000000d49484452" ||
-    !file.readUInt32BE(16) ||
-    !file.readUInt32BE(20) ||
-    file.subarray(-12).toString("hex") !== "0000000049454e44ae426082"
-  )
-    throw Error("invalid_png");
-  return file;
+  const prefix = "data:image/png;base64,";
+  if (!result?.startsWith(prefix)) throw Error("invalid_png");
+  return Buffer.from(result.slice(prefix.length), "base64");
 }
 
 export async function sealedTheme(pool: Store, scope: StyleScope, theme: ResolvedTheme) {
@@ -40,7 +29,8 @@ async function resolveMarks(db: Parameters<typeof logoPng>[0], scope: StyleScope
     if (!id?.startsWith("a_")) continue;
     try {
       const file = await logoPng(db, scope, id, sealedPng);
-      result[key] = "data:image/png;base64," + checkPng(file).toString("base64");
+      if (!validArtworkPng(file)) throw Error("invalid_png");
+      result[key] = "data:image/png;base64," + file.toString("base64");
     } catch (error) {
       if (error instanceof Error && error.message === "study_forbidden") throw error;
       if (key === "logo") result.logo = "ninguno";
