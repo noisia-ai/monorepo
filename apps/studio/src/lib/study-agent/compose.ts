@@ -185,7 +185,8 @@ const pointerHint =
   "Usa q_<12 hex>.<columna>[<dimensión>=<clave>] con la ref, las columnas y las claves k del resultado de la herramienta de datos. Ejemplo: q_0123456789ab.mentions[motivo=m01].";
 const hints: Record<string, string> = {
   "Invalid pointer": pointerHint,
-  "Invalid reference": pointerHint,
+  "Invalid reference":
+    'Escribe la cifra como {"ref":"q_<12 hex>[<dimensión>=<clave>]","field":"<columna>"}, con la ref, la columna y las claves k del resultado de la herramienta de datos. Ejemplo: {"ref":"q_0123456789ab[motivo=m01]","field":"mentions"}.',
   "Invalid assertion":
     "Escribe expr como una comparación entre variables, por ejemplo a > b o a + b >= c, y declara cada variable en vars con un puntero.",
 };
