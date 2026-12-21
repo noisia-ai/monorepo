@@ -5,6 +5,11 @@ import type { Database } from "./data-scope";
 type Batch = { revision: number; signature: string; batch: number };
 export type Claim = Batch & { reserved: number; cap: number };
 export type ReviewRecord = { findings: unknown; dismissed_by: string | null };
+// Only an array is a completed review. A failed attempt records a closed
+// diagnostic in the same JSONB column without clearing earlier blockers.
+const failures = ["review_parse", "review_schema", "review_ids", "review_stop", "review_transport"] as const;
+export type ReviewFailure = { failure: (typeof failures)[number] };
+
 // Pre-P5 retries could leave multiple leases for a single batch. Count each
 // confirmed charge, plus one outstanding hold per logical batch, regardless of age.
 export const reviewCharges = `SELECT reserved,actual FROM study_agent_reviews
@@ -24,11 +29,11 @@ export function reviews(database: Database, s: Scope) {
           await db.query<ReviewRecord & { actual: string | null }>(
             `SELECT findings,dismissed_by,actual FROM study_agent_reviews
         WHERE study_id=$1 AND workspace_id=$2 AND split_part(signature,':',1)=$3 AND batch=$4 AND revision<=$5
-        ORDER BY (findings IS NOT NULL) DESC,(actual IS NULL) DESC,revision DESC,created_at DESC LIMIT 1`,
+        ORDER BY coalesce(jsonb_typeof(findings)='array',false) DESC,(actual IS NULL) DESC,revision DESC,created_at DESC LIMIT 1`,
             [s.study, s.workspace, v.signature, v.batch, v.revision],
           )
         ).rows[0];
-        if (existing?.findings) return { findings: existing.findings, dismissed_by: existing.dismissed_by };
+        if (Array.isArray(existing?.findings)) return { findings: existing.findings, dismissed_by: existing.dismissed_by };
         // A timeout cannot prove that the provider did not charge this request.
         if (existing?.actual === null) throw Error("review_unknown");
         const ticket = { ...v, signature: v.signature + ":" + randomUUID() };
@@ -55,8 +60,10 @@ export function reviews(database: Database, s: Scope) {
         );
         return { ticket };
       }),
-    settle: (v: Claim, actual: number | null, findings: unknown) =>
+    settle: (v: Claim, actual: number | null, findings: unknown[] | ReviewFailure) =>
       transaction(database, s, async (db) => {
+        if (!Array.isArray(findings) && !failures.includes(findings.failure)) throw Error("review_invalid");
+        const record = Array.isArray(findings) ? findings : { failure: findings.failure };
         const result = await db.query(
           `UPDATE study_agent_reviews SET actual=$7,findings=$8::jsonb
         WHERE workspace_id=$1 AND study_id=$2 AND revision=$3 AND actor_id=$4 AND batch=$5 AND signature=$6
@@ -69,7 +76,7 @@ export function reviews(database: Database, s: Scope) {
             v.batch,
             v.signature,
             actual,
-            findings === undefined ? null : JSON.stringify(findings),
+            JSON.stringify(record),
           ],
         );
         if (result.rowCount !== 1) throw Error("review_changed");
@@ -96,10 +103,11 @@ export function reviews(database: Database, s: Scope) {
         (
           await db.query<{ detail: string }>(
             `SELECT issue->>'detalle' AS detail
-      FROM study_agent_reviews r CROSS JOIN LATERAL jsonb_array_elements(r.findings) issue
+      FROM study_agent_reviews r CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(r.findings)='array' THEN r.findings ELSE '[]'::jsonb END) issue
       WHERE r.workspace_id=$1 AND r.study_id=$2 AND r.revision<=$3 AND issue->>'severidad'='alto' AND r.dismissed_by IS NULL
         AND NOT EXISTS(SELECT FROM study_agent_reviews newer WHERE newer.study_id=r.study_id
-          AND newer.workspace_id=r.workspace_id AND newer.batch=r.batch AND newer.findings IS NOT NULL AND newer.revision>r.revision AND newer.revision<=$3)`,
+          AND newer.workspace_id=r.workspace_id AND newer.batch=r.batch AND jsonb_typeof(newer.findings)='array' AND newer.revision>r.revision AND newer.revision<=$3)`,
             [s.workspace, s.study, revision],
           )
         ).rows.map((r) => r.detail),
@@ -113,7 +121,7 @@ export function reviews(database: Database, s: Scope) {
         FROM users u WHERE u.id=$1 AND u.status='active' AND u.user_type='noisia_internal' AND length(trim(u.full_name))>0
         AND r.workspace_id=$2 AND r.study_id=$3 AND r.revision<=$5 AND r.dismissed_by IS NULL
         AND r.findings @> '[{"severidad":"alto"}]' AND NOT EXISTS(SELECT FROM study_agent_reviews newer
-         WHERE newer.study_id=r.study_id AND newer.workspace_id=r.workspace_id AND newer.batch=r.batch AND newer.findings IS NOT NULL AND newer.revision>r.revision AND newer.revision<=$5)`,
+         WHERE newer.study_id=r.study_id AND newer.workspace_id=r.workspace_id AND newer.batch=r.batch AND jsonb_typeof(newer.findings)='array' AND newer.revision>r.revision AND newer.revision<=$5)`,
           [s.actor, s.workspace, s.study, reason, revision],
         );
         if (!changed.rowCount) throw Error("review_changed");
