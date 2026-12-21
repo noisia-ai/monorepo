@@ -74,19 +74,20 @@ async function queryMentions(database:Database,s:StudyScope,f:Search,stratum?:St
     const voice = await voiceCut(db,s,map,f.voz,bind);
     const study = studyFilter ? await answerCut(db,s,bind,!!f.motive) : null;
     const rank = f.orden==="fecha" ? "m.published_at" : f.orden==="engagement" ? "r.interactions" : study!.probability;
-    // Resolve lexical candidates once, before sorting. Never truncate them
-    // until all evidence, voice and study checks have been applied.
+    // Isolate the period's GIN search from the canonical-id equality. Pushing
+    // that equality into the scan makes Postgres underestimate matches and
+    // tokenize every row instead. Keep the visible cut and rights authoritative.
     const text=f.texto?.trim();
-    const matches=text ? `, matching AS MATERIALIZED (
-      SELECT m.id FROM mentions m WHERE m.workspace_id=$1 AND
-        (${lexicalSql(queryMode(text),params.push(text)).match})
-    )` : "";
+    const mentions=text ? `(SELECT m.id,m.workspace_id,m.canonical_mention_id,m.published_at,m.text_clean,m.url,m.source_author_label
+      FROM mentions m WHERE m.workspace_id=$1
+        AND m.published_at>=($3::date::timestamp AT TIME ZONE $5::text)
+        AND m.published_at<(($4::date+1)::timestamp AT TIME ZONE $5::text)
+        AND (${lexicalSql(queryMode(text),params.push(text)).match}) OFFSET 0)` : "mentions";
     const date=`(m.published_at AT TIME ZONE ${bind(timezone)})`;
     // The cut carries root keys only: country comes from the map's own attribute.
     const select=`hit.platform AS network,attr.country,attr.country_source AS source,
       attr.category_focus AS focus,r.interactions::float8,r.views::float8,${study?.direction ?? "NULL::text"} AS direction`;
-    const population=`FROM visible hit JOIN mentions m ON m.workspace_id=$1 AND m.id=hit.root_id AND m.id=m.canonical_mention_id
-      ${text ? "JOIN matching ON matching.id=hit.root_id" : ""}
+    const population=`FROM visible hit JOIN ${mentions} m ON m.workspace_id=$1 AND m.id=hit.root_id AND m.id=m.canonical_mention_id
       JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=${bind(map)} AND item.root_id=hit.root_id
       JOIN signal_mass_labeling_root_attributes attr ON attr.map_id=item.map_id AND attr.root_id=item.root_id AND attr.workspace_id=$1
       JOIN signal_studio_roots r ON r.workspace_id=$1 AND r.root_id=item.root_id
@@ -102,14 +103,14 @@ async function queryMentions(database:Database,s:StudyScope,f:Search,stratum?:St
       const group={red:"hit.platform",mes:`to_char(${date},'YYYY-MM')`,pais:"attr.country",
         idioma:"r.lang",foco:"attr.category_focus",direccion:study?.direction}[stratum];
       if (!group) unsupported("corte");
-      query=`WITH visible AS (${sql})${matches}, eligible AS MATERIALIZED (
+      query=`WITH visible AS (${sql}), eligible AS MATERIALIZED (
         SELECT hit.root_id,${select},${group} AS stratum ${population}
       ), chosen AS (${sampleSelection(bind(s.study),bind(f.limite))})
       SELECT e.root_id AS root,e.network,e.country,e.source,e.focus,e.interactions,e.views,e.direction,${detail}
       FROM chosen c JOIN eligible e USING(root_id) JOIN mentions m ON m.workspace_id=$1 AND m.id=c.root_id
       ORDER BY c.turn,c.tie,c.root_id`;
     } else {
-      query=`WITH visible AS (${sql})${matches} SELECT hit.root_id AS root,${select},${detail} ${population}
+      query=`WITH visible AS (${sql}) SELECT hit.root_id AS root,${select},${detail} ${population}
         ORDER BY ${rank} DESC NULLS LAST,m.published_at DESC,hit.root_id
         LIMIT ${bind(f.limite+1)} OFFSET ${bind(offset)}`;
     }

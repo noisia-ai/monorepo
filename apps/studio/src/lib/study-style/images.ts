@@ -35,6 +35,15 @@ export type Traits = Pick<Scene, "people" | "face" | "emotion" | "camera" | "lig
   phone: boolean;
   paper: boolean;
 };
+// Both the stored plan and resumed requests pass through the same strict
+// schema, which fixes field order and includes the crop and all text boxes.
+export function sceneHash(scene: Scene) {
+  return createHash("sha256").update(JSON.stringify(sceneSchema.parse(scene))).digest("hex");
+}
+const regions = new Intl.DisplayNames("en", { type: "region", fallback: "none" });
+function residents(market: string) {
+  return market.split(/,\s*/).map((value) => /^[A-Z]{2}$/.test(value) ? regions.of(value) ?? value : value).join(", ");
+}
 export function traits(s: Scene): Traits {
   const { people, face, emotion, camera, light, setting } = s;
   return {
@@ -108,7 +117,7 @@ export function promptBlocks(plan: Plan, s: Scene, style: ReturnType<typeof reso
     STYLE[s.shape],
     STYLE.never,
     STYLE.study + ": " + plan.title + ". " + plan.dek,
-    STYLE.residents + " " + plan.market + ".",
+    STYLE.residents + " " + residents(plan.market) + ".",
     `${s.camera}. ${s.people} adults, faces ${s.face}. ${s.brief}. Plain clothes with no prints, letters or logos. All objects unmarked, bottles with no labels, screens blurred. ${STYLE.moment} ${s.emotion}: ${s.finding}.` +
       (retry
         ? " Reframe with natural hands, candid faces, flawless perspective, blank surfaces and clear white copy space."
@@ -203,6 +212,7 @@ perspective and natural light. Reject any defect. Require ${STYLE[scene.shape]}`
           model,
           size,
           scene: key,
+          sceneHash: sceneHash(scene),
           market: plan.market,
           industry: plan.industry,
           traits: traits(scene),
@@ -215,6 +225,7 @@ perspective and natural light. Reject any defect. Require ${STYLE[scene.shape]}`
         },
       };
     } catch (error) {
+      if (error instanceof Error && error.message === "scene_limit") return { warning: "scene_limit" } as const;
       if (["cap", "theme_changed", "limit", "study_forbidden", "invalid_price"].includes((error as Error).message))
         throw error;
       if (!attempt) await new Promise((resolve) => setTimeout(resolve, 500));

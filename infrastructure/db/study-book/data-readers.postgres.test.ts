@@ -208,8 +208,8 @@ test("migrated study references and readers on a classified synthetic brand",{
     };
     const estudio="actual";
     await t.test("only a photo with the same scene key and digest can be reused",async()=>{
-      const {savedPhoto,saveAsset}=await import(new URL("style-assets.ts",import.meta.url).href);
-      const photo={kind:"photo",mime:"image/jpeg",file:Buffer.from("synthetic")};
+      const {savedPhoto,saveAsset}=await import("./style-assets");
+      const photo={kind:"photo" as const,mime:"image/jpeg",file:Buffer.from("synthetic")};
       const scene="portada";
       const lookup=(hash:string)=>savedPhoto(client,ctx.scope,scene,hash);
       await saveAsset(client,ctx.scope,{...photo,metadata:{scene}});
@@ -469,15 +469,18 @@ test("migrated study references and readers on a classified synthetic brand",{
     assert.ok(page.items.length>0);
     // An engagement search must not also rank the text by relevance for
     // each of the two scope checks. Count actual statements on PostgreSQL.
-    let searches=0,workspaceScan=false;
+    let searches=0,bodyScans=0;
     const counted={async connect(){
       const db=await pool.connect();
       return new Proxy(db,{get(target,key){
         if (key!=="query") return Reflect.get(target,key);
-        return (sql:string,params?:unknown[])=>{
+        return async (sql:string,params?:unknown[])=>{
           if (params?.includes("synthetic")) {
             searches++;
-            workspaceScan=/matching AS MATERIALIZED/i.test(sql);
+            // Exclude the native population checks. Only the lexical reader
+            // aliases the body as m (PostgreSQL may suffix it when inlining).
+            const plan=await target.query("EXPLAIN "+sql,params);
+            bodyScans=plan.rows.filter(row=>/ on mentions m(?:_\d+)?\s/.test(row["QUERY PLAN"])).length;
           }
           return target.query(sql,params);
         };
@@ -490,7 +493,7 @@ test("migrated study references and readers on a classified synthetic brand",{
       (!i || (matches.items[i-1]!.interactions ?? -1)>=(m.interactions ?? -1))));
     await t.test("text is applied once without materializing all workspace hits",()=>{
       assert.equal(searches,1,"apply text once before the engagement sort");
-      assert.equal(workspaceScan,false);
+      assert.equal(bodyScans,1,"read the matching body once");
     });
     await assert.rejects(readMentions(pool,s,{...query,cursor:matches.cursor,texto:"rostizado"}),/filtro_no_disponible/);
     assert.deepEqual((await readMentions(pool,s,{...query,texto:"rostizado"})).items,[]);

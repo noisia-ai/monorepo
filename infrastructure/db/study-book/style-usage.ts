@@ -79,13 +79,17 @@ export function billing(pool: Store, s: StyleScope, resumeId?: string): Billing 
           const spent = Number(totals.total);
           const needed = spent + reserve;
           let ceiling = Math.max(cap, Number(totals.ceiling));
+          // Count image reservations across turns and plan edits under the study lock.
+          // Reviews, pauses and other scene keys do not spend an image attempt.
+          const sceneLimit = kind === "image" && Number(totals.takes) >= 3;
           if (
-            (kind === "image" && (Number(totals.attempts) >= 15 || Number(totals.takes) >= 2)) ||
+            sceneLimit ||
+            (kind === "image" && Number(totals.attempts) >= 15) ||
             (kind === "logo" && Number(totals.attempts) >= 40) ||
             needed > SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1
           ) {
             await receipt(db, s, crypto.randomUUID(), model, reserve, 0, true);
-            return "limit";
+            return sceneLimit ? "scene_limit" : "limit";
           }
           if (resumeId) {
             const claim = await db.query(
@@ -150,7 +154,7 @@ export function billing(pool: Store, s: StyleScope, resumeId?: string): Billing 
         true,
       );
       if (!id) throw Error("cap");
-      if (id === "limit") throw Error("limit");
+      if (id === "limit" || id === "scene_limit") throw Error(id);
       resumeId = undefined;
       return id;
     },
