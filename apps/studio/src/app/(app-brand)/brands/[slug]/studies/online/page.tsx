@@ -4,9 +4,10 @@ import {reviews} from "@noisia/db/study-book/composition-reviews";
 import {revisionStore} from "@noisia/db/study-book/composition-revisions";
 import {studyPublication} from "@noisia/db/study-publication";
 import {composerEnabled} from "@/lib/study-agent/catalog";
-import {context,schedule,shouldCompose} from "@/lib/study-agent/units";
-import {sources} from "@/lib/study-agent/compose";
-import {publish,safePage} from "@/lib/study-agent/publish";
+import {context,schedule,shouldCompose,dispatchUnit,unitState} from "@/lib/study-agent/units";
+import {sources,editorialChoice,runtime,suggestionCards,type Draft} from "@/lib/study-agent/compose";
+import {boundedNotes,currentPending} from "@/lib/study-agent/notices";
+import {publish,safePage,PublicationGates} from "@/lib/study-agent/publish";
 import {linkedPage,drill} from "@/lib/study-agent/drill";
 import {studyDocumentSchema} from "@/lib/study-spec/layers";
 import {resolveDocument} from "@/lib/study-data/resolve";
@@ -88,7 +89,8 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
   async function act(raw:unknown):Promise<OnlineView>{
     "use server";
     const {s:actor,user}=await scope(slug);
-    const input=z.union([command,z.object({op:z.literal("unit"),study:z.string().uuid(),
+    const input=z.union([command,z.object({op:z.literal("editorial"),study:z.string().uuid(),expected:z.string().length(64),
+      action:z.enum(["accept","discard","keepStories"]),index:z.number().int().min(0).max(9).optional()}).strict(),z.object({op:z.literal("unit"),study:z.string().uuid(),
       request:z.enum(["start","approve","continue","dismiss"]),expected:z.string().length(64),reason:z.string().trim().min(1).max(300).optional()}).strict()]).safeParse(raw);
     if(!input.success)return null;
     const cmd=input.data;
@@ -102,32 +104,41 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           const ctx=context(pool,bound,who,prior?.language??(await getLocale()==="es-MX"?"es-MX":"en-US"));
           const store=revisionStore(pool,bound);
 
-          const head=await store.read();
+          let head=await store.read();
           const stamp=digest([bound,prior?.key,prior?.status,head?.id]);
           if(cmd.op==="publish"){
             try{
               const result=await publish(ctx,cmd.revision);
               if(result.kind==="changed")return result;
-              return {kind:"done"};
+              return {kind:"done",reviewUnavailable:result.reviewUnavailable};
             }catch(error){
+              if(error instanceof PublicationGates)return {kind:"gates",issues:error.issues};
+              if(error instanceof Error && error.message==="publication_exists")return {kind:"publication_exists"};
               if(!(error instanceof Error) || !["review_cap","review_required"].includes(error.message))throw error;
             }
-          }else if(cmd.op==="unit"){
-            if(cmd.expected!==stamp)return null;
-            if(cmd.request==="dismiss"){
+          }else if(cmd.op==="editorial"){
+            if(!head || cmd.expected!==stamp || !(prior?.status==="approval" || (prior?.status==="done" && prior.name==="listo")))return null;
+            await editorialChoice(await runtime(ctx),head,cmd.action,digest([stamp,cmd.action,cmd.index]),cmd.index);
+            head=await store.read();
+          }else if(cmd.op==="unit" || cmd.op==="select"){
+            if(cmd.op==="unit" && cmd.expected!==stamp)return null;
+            if(cmd.op==="unit" && cmd.request==="dismiss"){
               if(!head || !cmd.reason)return null;
               await reviews(pool,bound).dismiss(head.revision,cmd.reason);
-            }else if(cmd.request==="continue" && prior?.instruction==="review-publication"){
+            }else if(cmd.op==="unit" && cmd.request==="continue" && prior?.instruction==="review-publication"){
               await book.resumePublication(prior.key);
-            }else await schedule(pool,ctx,{request:cmd.request,expected:prior?.key});
-          }else if(cmd.op==="select"){
-            if(prior?.actor_id===actor.actor)await schedule(pool,ctx,{request:"wake",expected:prior.key});
+            }else await dispatchUnit(cmd,prior,start=>schedule(pool,ctx,{...start,expectedHead:head?.id}));
           }else return null;
-          const last=(await book.state()).at(-1);
+          const history=await book.state(),last=history.at(-1);
           const done=last?.name==="listo" && last.status==="done";
           const doc=studyDocumentSchema.safeParse(head?.document);
-          const state=last?.status==="done"&&!done?"running":last?.status??"new";
-          const agent={kind:"agent" as const,study:cmd.study,state,late:!!last?.late,eta:last?.eta_seconds??0,
+          const state=unitState(last);
+          const pending=done || state==="approval"?currentPending(last,head):state==="paused"?
+            last?.status==="paused" && last.pending?.length?boundedNotes(last.pending):["pausa"]:[];
+          const draft=head?.document as Draft|undefined;
+          const editable=done || state==="approval";
+          const agent={pending,suggestions:editable?suggestionCards(head):[],
+            keepStories:editable && head?.authorship?.stories==="persona" && !!draft?.stories && !!draft.stale?.length,kind:"agent" as const,study:cmd.study,state,late:!!last?.late,eta:last?.eta_seconds??0,
             step:last?.name,expected:digest([bound,last?.key,last?.status,head?.id])};
           if(last?.status==="approval" && head){
             const draft=head.document as import("@/lib/study-agent/compose").Draft;
@@ -140,13 +151,16 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
             return {...agent,summary:issues,high:issues.length>0};
           }
           if(!done || !head || !doc.success)return agent;
-          const {refs,theme}=await sources(ctx,doc.data,"client");
-          const page=safePage(resolveDocument(doc.data,refs,{role:"client",theme,locale:doc.data.edition.language}).page);
           const issues=await reviews(pool,bound).open(head.revision);
-          return {...agent,page,revision:head.id,summary:issues,high:issues.length>0};
+          const ready={...agent,summary:issues,high:issues.length>0};
+          try{
+            const {refs,theme}=await sources(ctx,doc.data,"client");
+            const page=safePage(resolveDocument(doc.data,refs,{role:"client",theme,locale:doc.data.edition.language}).page);
+            return {...ready,page,revision:head.id};
+          }catch{return {...ready,pending:boundedNotes(["revision_incompleta",...pending])};}
         }
       }
-      if(cmd.op==="unit")return null;
+      if(cmd.op==="unit" || cmd.op==="editorial")return null;
       if(composerEnabled() && (cmd.op==="read" || cmd.op==="download")){
         const result=await studyPublication(pool,actor,{op:"read",token:cmd.token});
         if(result?.kind==="reader" && result.spec){
@@ -164,7 +178,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
       const view = await deliverStudy(actor,cmd);
       if(view?.kind==="offer") return {kind:view.kind,study:view.study,offer:view.offer,language:view.language,paused:view.paused,problem:view.problem};
       return view;
-    }catch(error){return cmd.op==="unit"?null:reportStudyFailure(error,cmd.op,actor.team);}
+    }catch(error){return cmd.op==="unit" || cmd.op==="editorial"?null:reportStudyFailure(error,cmd.op,actor.team);}
   }
   return <OnlineStudy detail={composerEnabled()?detail:undefined} catalog={catalog} initialStudy={initialStudy} ready={team && access?.ask?ready:undefined} release={pause?release:undefined} key={slug+":"+(catalog?"catalog":initialStudy)} team={team} act={act} ask={access?.ask?ask:undefined}/>;
 }

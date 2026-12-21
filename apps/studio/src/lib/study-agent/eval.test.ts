@@ -62,10 +62,15 @@ test("a review reserves before delivery, validates the batch, charges malformed 
   assert.ok(blocking(await reviewBatches(page, 1, store, 1000000, send, paint)));
   await assert.rejects(reviewBatches(page, 2, store, 1, send, paint), /review_cap/);
   assert.equal(calls, 3);
-  await assert.rejects(
-    reviewBatches(page, 2, store, 1000000, async () => ({ text: "{}", input: 10, output: 10 }), paint),
-    /review_invalid/,
+  const failed = await reviewBatches(
+    page,
+    2,
+    store,
+    1000000,
+    async () => ({ text: "{}", input: 10, output: 10 }),
+    paint,
   );
+  assert.equal(failed.at(-1)?.regla, "revision_no_disponible");
   assert.equal(receipts, 4);
 });
 test("a chart row can only narrow the original scope and cannot invent a motive", () => {
@@ -84,23 +89,35 @@ test("a chart row can only narrow the original scope and cannot invent a motive"
   assert.equal(rowFilter({ ...row, internal: { m01: "synthetic" } }, -1), undefined);
 });
 
-test("all study controls resolve in the shipped reader catalogs in both languages", async () => {
+test("study controls resolve in the shipped catalogs for each audience in both languages", async () => {
   const { readFileSync } = await import("node:fs");
+  const { gunzipSync } = await import("node:zlib");
   const { createTranslator } = await import("next-intl");
-  const keys: string[] = JSON.parse(readFileSync(new URL("../../i18n/reader-keys.json", import.meta.url), "utf8"));
-  for (const locale of ["es-MX", "en-US"]) {
-    const messages = JSON.parse(
+  const { layoutMessages } = await import("../../i18n/layout-messages");
+  for (const locale of ["es-MX", "en-US"] as const) {
+    const dictionary = async () => JSON.parse(
       readFileSync(new URL("../../../messages/" + locale + ".json", import.meta.url), "utf8"),
     );
-    const t = createTranslator({
-      locale,
-      messages,
-      onError(e) {
-        throw e;
-      },
-    });
-    const controls = keys.filter((k) => k.startsWith("StudyAgent."));
-    assert.ok(controls.includes("StudyAgent.compose") && controls.includes("StudyAgent.publish"));
-    for (const k of controls) assert.notEqual(t(k, { minutes: 3, slides: "s01" }), k);
+    for (const actor of [
+      { userType: "client", primaryRole: "client_viewer" },
+      { userType: "noisia_internal", primaryRole: "analyst" },
+    ]) {
+      const pack = await layoutMessages("studies", actor, dictionary, dictionary, locale);
+      const messages = JSON.parse(gunzipSync(Buffer.from(pack, "base64")).toString());
+      const t = createTranslator({
+        locale,
+        messages,
+        onError(e) {
+          throw e;
+        },
+      });
+      const controls = Object.keys(messages.StudyAgent).sort();
+      if (actor.userType === "client") assert.deepEqual(controls, ["close", "empty", "mentions"]);
+      else assert.ok(controls.includes("compose") && controls.includes("publish"));
+      for (const key of controls) {
+        const path = "StudyAgent." + key;
+        assert.notEqual(t(path, { minutes: 3, slides: "1" }), path);
+      }
+    }
   }
 });

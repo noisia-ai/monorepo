@@ -13,7 +13,7 @@ import type { Finding } from "../study-spec/gates";
 import type { ResolvedScene, ResolvedStories } from "../study-spec/resolved";
 import { measureScene } from "./measure";
 
-type Options = { stories?: string[]; language?: Locale; width?: 540 | 1080 };
+type Options = { capture?: boolean; stories?: string[]; language?: Locale; width?: 540 | 1080 };
 type Rendered = { scene: string; image: Buffer; findings: Finding[] };
 
 function sheet() {
@@ -44,7 +44,7 @@ export function storyDocument(scene: ResolvedScene, language: Locale, css = shee
 
 // Bound Chromium memory across concurrent tool calls. Release only after close.
 let available: Promise<void> = Promise.resolve();
-export async function renderStoryScenes(resolved: ResolvedStories, { stories, language = "en-US", width = 1080 }: Options = {}) {
+export async function renderStoryScenes(resolved: ResolvedStories, { stories, language = "en-US", width = 1080, capture = true }: Options = {}) {
   if (language !== "en-US" && language !== "es-MX") throw Error("invalid_story_language");
   if (width !== 540 && width !== 1080) throw Error("invalid_story_size");
   const selected = resolved.stories.filter(s => !stories || stories.includes(s.id));
@@ -84,7 +84,7 @@ export async function renderStoryScenes(resolved: ResolvedStories, { stories, la
           const issues = await page.evaluate(measureScene);
           const findings: Finding[] = issues.map(detalle => ({ id: "encimado_escena", grupo: "historias",
             severidad: "bloquea", lamina: scene.from_slide, bloque: key, detalle, arreglo: "Shorten the scene to fit the safe area." }));
-          results.push({ scene: key, image: await page.screenshot({ type: "png" }), findings });
+          results.push({ scene: key, image: capture ? await page.screenshot({ type: "png" }) : Buffer.alloc(0), findings });
         }
       }
       return results;

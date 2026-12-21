@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { parseArgs } from "node:util";
 import { resolve } from "node:path";
 
+export const microUsd = (value) => Math.round(Number(value) * 1_000_000);
 async function main() {
   const { values } = parseArgs({
     strict: true,
@@ -13,7 +14,7 @@ async function main() {
       "cap-usd": { type: "string" },
     },
   });
-  const cap = Number(values["cap-usd"]) * 1_000_000;
+  const cap = microUsd(values["cap-usd"]);
   if (
     values.real &&
     (values.simulated ||
@@ -31,9 +32,10 @@ async function main() {
   const result = values.real ? await runner.real(root, values.study, cap) : await runner.simulated();
   console.log(JSON.stringify(result));
 }
-main().catch(() => {
-  console.error(
-    "Evaluación detenida. Revisa el modo, el estudio, los permisos y el tope. Uso: --simulated o --real --study <id> --cap-usd <n>.",
-  );
-  process.exitCode = 1;
-});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+  main().catch(() => {
+    console.error(
+      "Evaluación detenida. Revisa el modo, el estudio, los permisos y el tope. Uso: --simulated o --real --study <id> --cap-usd <n>.",
+    );
+    process.exitCode = 1;
+  });

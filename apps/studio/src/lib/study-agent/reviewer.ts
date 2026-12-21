@@ -68,7 +68,34 @@ const send: Send = async ({ images, body }) => {
   };
 };
 type Store = ReturnType<typeof reviews>;
-export const reviewerOn = () => process.env.NOISIA_STUDY_REVIEWER_ENABLED !== "false";
+const warning: Issue = {
+  lamina: "s00",
+  regla: "revision_no_disponible",
+  severidad: "medio",
+  detalle: "Revisión independiente no disponible.",
+  arreglo: "Revisa el estudio manualmente.",
+};
+let warned = false;
+export function reviewerOn() {
+  if (process.env.NOISIA_STUDY_REVIEWER_ENABLED === "false") return false;
+  const cap = Number(process.env.NOISIA_STUDY_REVIEWER_CAP_MICRO_USD);
+  if (Number.isSafeInteger(cap) && cap > 0) return true;
+  if (!warned) console.warn("study_reviewer_disabled_missing_cap");
+  warned = true;
+  return false;
+}
+const disabled = (): Issue[] => (process.env.NOISIA_STUDY_REVIEWER_ENABLED === "false" ? [] : [warning]);
+// Provider and parsing faults are advisory. Authorization, stale data, and
+// actual budget pauses must still propagate to the caller.
+export async function advisory(run: () => Promise<Issue[]>): Promise<Issue[]> {
+  try {
+    return await run();
+  } catch (e) {
+    if (e instanceof Error && ["review_invalid", "review_unknown", "review_transport"].includes(e.message))
+      return [warning];
+    throw e;
+  }
+}
 export const blocking = (list: Issue[]) => list.some((f) => f.severidad === "alto");
 export async function reviewBatches(
   page: ResolvedPage,
@@ -91,14 +118,21 @@ export async function reviewBatches(
     // Byte bound for text, 4096 tokens per sealed print image plus framing. Standard Sonnet rate, micro USD.
     const reserved = (Buffer.byteLength(body + system) + 1024 + 4096 * slides.length) * 3 + output * 15;
     const claim: Claim = { revision, signature, batch: i / 4, reserved, cap };
-    if (!Number.isSafeInteger(cap) || cap < 1) throw Error("review_cap");
-    const cached = await store.reserve(claim);
+    if (!Number.isSafeInteger(cap) || cap < 1) return [warning];
+    const cached = await store.reserve(claim).catch((e) => {
+      if (e instanceof Error && e.message === "review_unknown") return;
+      throw e;
+    });
+    if (!cached) return [...all, warning];
     if ("findings" in cached) {
-      if (!cached.dismissed_by) all.push(...issues.parse(cached.findings));
+      const parsed = issues.safeParse(cached.findings);
+      if (!parsed.success) return [...all, warning];
+      if (!cached.dismissed_by) all.push(...parsed.data);
       continue;
     }
     let actual: number | null = 0;
     let valid: Issue[] | undefined;
+    let lostClaim = false;
     try {
       const { images } = await paint(page, ids, "print");
       if (images.length !== ids.length) throw Error("missing_frames");
@@ -111,17 +145,23 @@ export async function reviewBatches(
       if (found.some((issue) => !ids.includes(issue.lamina)) || actual > reserved) throw Error("review_invalid");
       assertClientSafe(found);
       valid = found;
-      all.push(...found);
     } catch {
-      throw Error("review_invalid");
+      return [...all, warning];
     } finally {
-      await store.settle(cached.ticket, actual, valid);
+      try {
+        await store.settle(cached.ticket, actual, valid);
+      } catch (e) {
+        if (!(e instanceof Error) || e.message !== "review_changed") throw e;
+        lostClaim = true;
+      }
     }
+    if (lostClaim) return [...all, warning];
+    all.push(...valid);
   }
   return all;
 }
 export async function review(ctx: StudyDataContext, page: ResolvedPage, revision: number) {
-  if (!reviewerOn()) return [];
+  if (!reviewerOn()) return disabled();
   return reviewBatches(
     page,
     revision,
@@ -131,14 +171,19 @@ export async function review(ctx: StudyDataContext, page: ResolvedPage, revision
   );
 }
 export async function reviewCurrent(ctx: StudyDataContext) {
-  if (!reviewerOn()) return [];
+  if (!reviewerOn()) return disabled();
   const head = await revisionStore(ctx.database, scope(ctx)).read();
   if (!head) throw Error("revision_cambio");
   const d = studyDocumentSchema.parse(head.document);
   const { refs, theme } = await sources(ctx, d, "client");
-  return review(
-    ctx,
-    resolveDocument(d, refs, { role: "client", theme, locale: d.edition.language }).page,
-    head.revision,
-  );
+  let page: ResolvedPage;
+  try {
+    page = resolveDocument(d, refs, { role: "client", theme, locale: d.edition.language }).page;
+    assertClientSafe(page);
+  } catch {
+    // An incomplete draft cannot go to the reviewer. Publication independently
+    // checks the final client projection before it can be shared.
+    return [warning];
+  }
+  return review(ctx, page, head.revision);
 }

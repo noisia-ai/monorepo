@@ -6,7 +6,7 @@ import { assertClientSafe } from "../study-spec/privacy";
 import { compose, type Runtime, type Draft } from "./compose";
 import { blocked, inspect } from "./gates";
 import { nextStage, complete, permits } from "./units";
-import { reviewBatches, blocking } from "./reviewer";
+import { reviewBatches, blocking, reviewerOn } from "./reviewer";
 import { freeze } from "./publish";
 
 export function fixture() {
@@ -182,17 +182,27 @@ export async function simulated() {
   }
 }
 
+export function isEvalTarget(env: Record<string, string | undefined>) {
+  try {
+    const host = env.NOISIA_STUDY_EVAL_UAT_HOST?.trim().toLowerCase();
+    const db = new URL(env.DATABASE_URL ?? "");
+    return (
+      env.RAILWAY_ENVIRONMENT === "uat" &&
+      !!host &&
+      /^[a-z0-9.-]+$/.test(host) &&
+      ["postgresql:", "postgres:"].includes(db.protocol) &&
+      db.hostname.toLowerCase() === host &&
+      [...db.searchParams.keys()].every((k) => ["sslmode", "application_name", "connect_timeout"].includes(k))
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function real(root: string, study: string, cap: number) {
   const { composerEnabled } = await import("./catalog");
   const actor = process.env.NOISIA_STUDY_EVAL_ACTOR_ID;
-  if (
-    !composerEnabled() ||
-    !actor ||
-    process.env.RAILWAY_ENVIRONMENT !== "uat" ||
-    !process.env.DATABASE_URL ||
-    !Number.isSafeInteger(cap) ||
-    cap < 100000
-  )
+  if (!composerEnabled() || !actor || !isEvalTarget(process.env) || !Number.isSafeInteger(cap) || cap < 100000)
     throw Error("study_disabled");
   // One ceiling for all three spend paths. Never increase a service ceiling.
   const allocate = (key: string, percent: number) => {
@@ -201,7 +211,7 @@ export async function real(root: string, study: string, cap: number) {
     process.env[key] = String(Math.min(n, Math.floor((cap * percent) / 100)));
   };
   allocate("NOISIA_STUDY_AGENT_CAP_MICRO_USD", 70);
-  allocate("NOISIA_STUDY_REVIEWER_CAP_MICRO_USD", 20);
+  if (reviewerOn()) allocate("NOISIA_STUDY_REVIEWER_CAP_MICRO_USD", 20);
   allocate("NOISIA_STUDY_IMAGE_CAP_MICRO_USD", 10);
   const { pool } = await import("../db");
   const { auditScope, report } = await import("@noisia/db/study-book/composition-eval");

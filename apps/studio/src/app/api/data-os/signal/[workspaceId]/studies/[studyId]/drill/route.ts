@@ -8,7 +8,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const request = z
   .object({
-    token: z.string().regex(/^\d{13}\.[a-f0-9]{64}$/),
+    token: z.string().regex(/^(?:row|\d{13})\.[a-f0-9]{64}$/),
     link: z
       .string()
       .regex(/^[\w-]{43}$/)

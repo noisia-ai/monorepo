@@ -12,22 +12,24 @@ export function reviews(database: Database, s: Scope) {
         const head = await latest(db, s);
         if (head?.revision !== v.revision) throw Error("revision_cambio");
         const existing = (
-          await db.query<ReviewRecord & { actual: string | null }>(
-            `SELECT findings,dismissed_by,actual FROM study_agent_reviews
+          await db.query<ReviewRecord & { actual: string | null; expired: boolean }>(
+            `SELECT findings,dismissed_by,actual,created_at<clock_timestamp()-interval '10 minutes' expired FROM study_agent_reviews
         WHERE study_id=$1 AND workspace_id=$2 AND split_part(signature,':',1)=$3 AND batch=$4 AND revision<=$5
-        ORDER BY revision DESC,created_at DESC LIMIT 1`,
+        ORDER BY (findings IS NOT NULL) DESC,revision DESC,created_at DESC LIMIT 1`,
             [s.study, s.workspace, v.signature, v.batch, v.revision],
           )
         ).rows[0];
         if (existing?.findings) return { findings: existing.findings, dismissed_by: existing.dismissed_by };
-        // Keep ambiguous deliveries held. A known invalid reply retains its own receipt.
-        if (existing?.actual === null) throw Error("review_unknown");
+        // Only a live lease reserves funds. Keep every confirmed charge, even
+        // when its answer was invalid or arrived after the lease expired.
+        if (existing?.actual === null && !existing.expired) throw Error("review_unknown");
         const ticket = { ...v, signature: v.signature + ":" + randomUUID() };
         const budget = (
           await db.query(
             `SELECT (SELECT coalesce(sum(split_part(pause_key,':',2)::bigint),0) FROM study_agent_units
         WHERE study_id=$1 AND workspace_id=$2 AND status IN ('failed','done') AND pause_key ~ '^review:[0-9]+$') extra,
-        coalesce(sum(coalesce(actual,reserved)),0) amount FROM study_agent_reviews
+        coalesce(sum(coalesce(actual,reserved)) FILTER (
+          WHERE actual IS NOT NULL OR created_at>=clock_timestamp()-interval '10 minutes'),0) amount FROM study_agent_reviews
         WHERE study_id=$1 AND workspace_id=$2`,
             [s.study, s.workspace],
           )
@@ -89,7 +91,9 @@ export function reviews(database: Database, s: Scope) {
           await db.query<{ detail: string }>(
             `SELECT issue->>'detalle' AS detail
       FROM study_agent_reviews r CROSS JOIN LATERAL jsonb_array_elements(r.findings) issue
-      WHERE r.workspace_id=$1 AND r.study_id=$2 AND r.revision=$3 AND issue->>'severidad'='alto' AND r.dismissed_by IS NULL`,
+      WHERE r.workspace_id=$1 AND r.study_id=$2 AND r.revision<=$3 AND issue->>'severidad'='alto' AND r.dismissed_by IS NULL
+        AND NOT EXISTS(SELECT FROM study_agent_reviews newer WHERE newer.study_id=r.study_id
+          AND newer.workspace_id=r.workspace_id AND newer.batch=r.batch AND newer.findings IS NOT NULL AND newer.revision>r.revision AND newer.revision<=$3)`,
             [s.workspace, s.study, revision],
           )
         ).rows.map((r) => r.detail),
@@ -103,7 +107,7 @@ export function reviews(database: Database, s: Scope) {
         FROM users u WHERE u.id=$1 AND u.status='active' AND u.user_type='noisia_internal' AND length(trim(u.full_name))>0
         AND r.workspace_id=$2 AND r.study_id=$3 AND r.revision<=$5 AND r.dismissed_by IS NULL
         AND r.findings @> '[{"severidad":"alto"}]' AND NOT EXISTS(SELECT FROM study_agent_reviews newer
-         WHERE newer.study_id=r.study_id AND newer.batch=r.batch AND newer.revision>r.revision)`,
+         WHERE newer.study_id=r.study_id AND newer.workspace_id=r.workspace_id AND newer.batch=r.batch AND newer.findings IS NOT NULL AND newer.revision>r.revision AND newer.revision<=$5)`,
           [s.actor, s.workspace, s.study, reason, revision],
         );
         if (!changed.rowCount) throw Error("review_changed");

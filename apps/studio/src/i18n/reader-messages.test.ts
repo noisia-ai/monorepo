@@ -70,3 +70,15 @@ test("the agent notice is available in each brand section",async()=>{
     assert.equal(JSON.parse(gunzipSync(Buffer.from(payload,"base64")).toString()).BrandQuestions.title,"Questions");
   }
 });
+
+test("study editing and recovery messages are only sent to team members",async()=>{
+ for(const locale of ["en-US","es-MX"] as const){
+   const messages=locale==="en-US"?(await import("../../messages/en-US.json")).default:(await import("../../messages/es-MX.json")).default;
+   const dictionary=async()=>messages;
+   const load=async(userType:string,primaryRole:string)=>JSON.parse(gunzipSync(Buffer.from(await layoutMessages("studies",{userType,primaryRole},dictionary,dictionary,locale),"base64")).toString());
+   const reader=await load("client","client_viewer");
+   assert.deepEqual(Object.keys(reader.StudyAgent).sort(),["close","empty","mentions"]);
+   const team=await load("noisia_internal","noisia_admin");
+   assert.ok(team.StudyAgent.proveedor_no_disponible && team.StudyAgent.approve);
+ }
+});

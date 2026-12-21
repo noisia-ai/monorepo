@@ -27,6 +27,30 @@ export function posters(page: ResolvedPage, stories: ResolvedStories) {
 }
 export const exporters = () => load<typeof import("../study-page/export")>("study-page/export.ts");
 export type Paint = { data: { ids: string[]; findings: Finding[] }; images: string[] };
+export async function boundedPng(input: Buffer) {
+  try {
+    if (input.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") return;
+    const { default: sharp } = await import("sharp");
+    for (const width of [1279, 960, 640]) {
+      const png = await sharp(input, { limitInputPixels: 40000000 })
+        .resize({ width, height: 3200, fit: "inside", withoutEnlargement: true })
+        .png()
+        .toBuffer();
+      if (png.length < 5000000 && png.readUInt32BE(16) < 1280) return png;
+    }
+  } catch {
+    return;
+  }
+}
+async function imagesFor(buffers: Buffer[]) {
+  const out: string[] = [];
+  for (const input of buffers) {
+    const image = await boundedPng(input);
+    if (!image) throw Error("imagen_invalida");
+    out.push(image.toString("base64"));
+  }
+  return out;
+}
 export async function renderPage(
   page: ResolvedPage,
   slides: string[],
@@ -42,7 +66,7 @@ export async function renderPage(
   });
   return {
     data: { ids: frames.map((f) => f.id), findings: frames.flatMap((f) => f.findings) },
-    images: frames.map((f) => f.png.toString("base64")),
+    images: await imagesFor(frames.map((f) => f.png)),
   };
 }
 export async function renderStories(page: ResolvedPage, stories: ResolvedStories, ids: string[]): Promise<Paint> {
@@ -50,7 +74,7 @@ export async function renderStories(page: ResolvedPage, stories: ResolvedStories
   const { renderStoryScenes } = load<typeof import("../study-stories/render")>("study-stories/render.ts");
   const frames = await renderStoryScenes(posters(page, stories), { stories: ids, language: page.language });
   const data = { ids: frames.map((f) => f.scene), findings: frames.flatMap((f) => f.findings) };
-  if (frames.length <= 4) return { data, images: frames.map((f) => f.image.toString("base64")) };
+  if (frames.length <= 4) return { data, images: await imagesFor(frames.map((f) => f.image)) };
   // Preserve every scene in reading order in at most four contact sheets.
   const { withStudyPage } = load<typeof import("../study-page/chromium")>("study-page/chromium.ts");
   const { studyHead } = load<typeof import("../study-page/policy")>("study-page/policy.ts");
@@ -74,28 +98,52 @@ export async function renderStories(page: ResolvedPage, stories: ResolvedStories
     html,
     async (p) => {
       const out = [];
-      for (const strip of await p.locator("section").all())
-        out.push((await strip.screenshot()).toString("base64"));
+      for (const strip of await p.locator("section").all()) out.push(await strip.screenshot());
       return out;
     },
     { width: n * width, height: 960 },
   );
-  return { data, images };
+  return { data, images: await imagesFor(images) };
 }
-export async function visualChecks(page: ResolvedPage, stories?: ResolvedStories, selected?: string[]) {
+// Publication measures the sealed document. Only a tool explicitly requesting
+// pictures needs screenshots, contact sheets or a working image encoder.
+const measure = {
+  async slides(page: ResolvedPage, ids: string[]) {
+    const { renderStudyDocument } = load<typeof import("../study-page/document")>("study-page/document.ts");
+    const { renderSlides } = load<typeof import("../study-page/chromium")>("study-page/chromium.ts");
+    const frames = await renderSlides(renderStudyDocument(page, { mode: "print", slides: ids }), {
+      slides: ids,
+      capture: false,
+    });
+    return frames.flatMap((f) => f.findings);
+  },
+  async scenes(page: ResolvedPage, stories: ResolvedStories, ids: string[]) {
+    const { renderStoryScenes } = load<typeof import("../study-stories/render")>("study-stories/render.ts");
+    const frames = await renderStoryScenes(posters(page, stories), {
+      stories: ids,
+      language: page.language,
+      capture: false,
+    });
+    return frames.flatMap((f) => f.findings);
+  },
+};
+export async function visualChecks(
+  page: ResolvedPage,
+  stories?: ResolvedStories,
+  selected?: string[],
+  check = measure,
+) {
   const out: Finding[] = [];
   const ids = selected ?? page.slides.map((slide) => slide.id);
-  for (let n = 0; n < ids.length; n += 4) out.push(...(await renderPage(page, ids.slice(n, n + 4))).data.findings);
+  for (let n = 0; n < ids.length; n += 4) out.push(...(await check.slides(page, ids.slice(n, n + 4))));
   if (stories)
     for (let n = 0; n < stories.stories.length; n += 2)
       out.push(
-        ...(
-          await renderStories(
-            page,
-            stories,
-            stories.stories.slice(n, n + 2).map((s) => s.id),
-          )
-        ).data.findings,
+        ...(await check.scenes(
+          page,
+          stories,
+          stories.stories.slice(n, n + 2).map((s) => s.id),
+        )),
       );
   return out;
 }

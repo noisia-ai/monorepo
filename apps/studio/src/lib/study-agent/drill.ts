@@ -61,15 +61,70 @@ export function rowFilter(source: Source, fila: number): Search | undefined {
   if (source.tool.startsWith("estudio.") && !result.motive) return;
   return result;
 }
-function signature(ref: string, fila: number, rol: "client" | "team") {
+function signature(ref: string, fila: number, rol: "client" | "team", now: number) {
   const key = process.env.NOISIA_STUDY_DRILL_HMAC_KEY;
   if (!key || Buffer.byteLength(key) < 32) throw Error("detalle_no_disponible");
-  const vence = Date.now() + 300000;
+  const vence = now + 300000;
   return vence + "." + createHmac("sha256", key).update(JSON.stringify({ ref, fila, rol, vence })).digest("hex");
+}
+// A locator only identifies a rendered row. It cannot authorize a read.
+// Issue P1's short-lived token after revalidating the active link at click time.
+export function rowLocator(s: Grant, ref: string, fila: number) {
+  const key = process.env.NOISIA_STUDY_DRILL_HMAC_KEY;
+  if (!key || Buffer.byteLength(key) < 32) return;
+  return (
+    "row." +
+    createHmac("sha256", key)
+      .update(
+        JSON.stringify([
+          s.organization,
+          s.workspace,
+          s.brand,
+          s.study,
+          s.revision,
+          s.actor,
+          s.team,
+          s.token,
+          ref,
+          fila,
+        ]),
+      )
+      .digest("hex")
+  );
+}
+export function atClick(s: Grant, locator: string | undefined, ref: string, fila: number, now = Date.now()) {
+  if (!locator || rowLocator(s, ref, fila) !== locator) return;
+  return signature(ref, fila, s.team ? "team" : "client", now);
+}
+export function clientHits(rows: Awaited<ReturnType<typeof detail>>) {
+  return rows.flatMap(({ date, network, text }) => {
+    try {
+      assertClientSafe({ date, network });
+      // Public prose is not a system instruction. Remove identifier-like spans
+      // from that one excerpt without rejecting the remaining conversation.
+      return [
+        {
+          date,
+          network,
+          text: text.replace(
+            /\b(?:[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}|m_[\w-]+|[qca]_[\da-f]{12}|t[\da-f]{32})\b/gi,
+            "[…]",
+          ),
+        },
+      ];
+    } catch {
+      return [];
+    }
+  });
 }
 export async function linkedPage(db: Database, s: Grant, raw: unknown, token?: string) {
   const page = safePage(raw),
     rol = s.team ? "team" : "client";
+  for (const sl of page.slides) for (const b of sl.blocks) if (b.chart) delete b.chart.table.drill;
+  if (!rowLocator(s, "", 0)) {
+    if (token) throw Error("detalle_no_disponible");
+    return { page };
+  }
   const { timezone, rows } = await chartRows(db, s);
   for (const row of rows) {
     const table = page.slides.find((sl) => sl.id === row.slide)?.blocks.find((b) => b.id === row.block)
@@ -92,15 +147,17 @@ export async function linkedPage(db: Database, s: Grant, raw: unknown, token?: s
       if (matches.length !== 1) continue;
       const fila = matches[0]!,
         ref = row.ref_id;
-      if (token && !verifyDrill(token, { ref, fila, rol })) continue;
+      if (token) {
+        const signed = token.startsWith("row.") ? atClick(s, token, ref, fila) : token;
+        if (!signed || !verifyDrill(signed, { ref, fila, rol })) continue;
+      }
       const filter = rowFilter(row, fila);
       if (!filter) continue;
       if (token) {
         const hits = await detail(db, s, timezone, filter);
-        if (!s.team) assertClientSafe(hits);
-        return { hits };
+        return { hits: s.team ? hits : clientHits(hits) };
       }
-      (table.drill ??= {})[i] = signature(ref, fila, rol);
+      (table.drill ??= {})[i] = rowLocator(s, ref, fila)!;
     }
   }
   if (token) throw Error("detalle_no_disponible");
@@ -108,7 +165,7 @@ export async function linkedPage(db: Database, s: Grant, raw: unknown, token?: s
   return { page };
 }
 export async function drill(db: Database, s: PublicationScope, token: string, link?: string, study?: string) {
-  if (!composerEnabled() || !/^\d{13}\.[a-f0-9]{64}$/.test(token)) throw Error("detalle_no_disponible");
+  if (!composerEnabled() || !/^(?:row|\d{13})\.[a-f0-9]{64}$/.test(token)) throw Error("detalle_no_disponible");
   const release = await studyPublication(db, s, { op: "read", token: link });
   if (release?.kind !== "reader" || !release.spec || (study && study !== release.spec.study))
     throw Error("detalle_no_disponible");

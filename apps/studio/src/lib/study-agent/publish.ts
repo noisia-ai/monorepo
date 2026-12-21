@@ -8,10 +8,11 @@ import type { StudyDataContext } from "../study-data/scope";
 import { studyDocumentSchema, type StudyDocument } from "../study-spec/layers";
 import { assertClientSafe } from "../study-spec/privacy";
 import { resolvedPageSchema } from "../study-spec/resolved";
-import { inspect, blocked, type Sources } from "./gates";
+import { gateNotes } from "./notices";
+import { inspect, type Sources } from "./gates";
 import { exporters, posters, visualChecks } from "./render";
 import { scope, sources } from "./compose";
-import { review, blocking } from "./reviewer";
+import { advisory, review, blocking } from "./reviewer";
 
 export function freeze(d: StudyDocument, src: Sources, addPosters = posters) {
   const { page, stories } = resolveDocument(d, src.refs, {
@@ -29,6 +30,15 @@ export function safePage(raw: unknown) {
   assertClientSafe(page);
   return page;
 }
+export class PublicationGates extends Error {
+  constructor(readonly issues: string[]) {
+    super("gates");
+  }
+}
+export function requirePublishable(...args: Parameters<typeof gateNotes>) {
+  const issues = gateNotes(...args);
+  if (issues.length) throw new PublicationGates(issues);
+}
 export async function publish(ctx: StudyDataContext, id: string) {
   const s = scope(ctx),
     db = ctx.database;
@@ -43,12 +53,15 @@ export async function publish(ctx: StudyDataContext, id: string) {
   const changes = await refresh(d, ctx, { role: "client", theme: src.theme, locale: d.edition.language }, assets);
   if (changes.length) return { kind: "changed" as const, slides: [...new Set(changes.flatMap((c) => c.slides))] };
   const { findings } = inspect(d, src, true);
-  if (blocked(findings)) throw Error("gates");
+  requirePublishable(findings, d.page.slides, ctx.locale ?? d.edition.language);
   const resolved = freeze(d, src);
   const { page, stories } = resolved;
-  if (blocked(await visualChecks(page, stories))) throw Error("gates");
+  requirePublishable(await visualChecks(page, stories), d.page.slides, ctx.locale ?? d.edition.language);
+  let reviewUnavailable = false;
   try {
-    if (blocking(await review(ctx, page, head.revision))) throw Error("review_required");
+    const results = await advisory(() => review(ctx, page, head.revision));
+    if (blocking(results)) throw Error("review_required");
+    reviewUnavailable = results.some((f) => f.regla === "revision_no_disponible");
   } catch (error) {
     if (error instanceof Error && error.message === "review_cap")
       await ledger(db, s).pausePublication(head.revision, Number(process.env.NOISIA_STUDY_REVIEWER_CAP_MICRO_USD));
@@ -66,6 +79,7 @@ export async function publish(ctx: StudyDataContext, id: string) {
     document: fingerprint,
     language: page.language,
     version: 3,
+    ...(reviewUnavailable ? { reviewUnavailable } : {}),
   };
   const result = await studyPublication(db, s, {
     op: "publish",
@@ -73,5 +87,5 @@ export async function publish(ctx: StudyDataContext, id: string) {
     spec: { id, study: s.study, resolved, pdf, pptx },
   });
   if (result?.kind !== "done") throw Error("revision_cambio");
-  return { kind: "done" as const };
+  return { kind: "done" as const, reviewUnavailable };
 }
