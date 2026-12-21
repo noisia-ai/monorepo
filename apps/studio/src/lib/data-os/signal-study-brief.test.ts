@@ -25,3 +25,17 @@ test("explicit scope, existing choices, acronyms and names survive brief default
   const edited={...form,guided:false,alternatives:"Otra",own_brand:"Azul",competitors:"Norte"};
   assert.deepEqual(studyFormFromBriefV1(edited,brief),{...edited,subject:brief.answers.brand_subject,category:"Café",name:brief.title});
 });
+test("stored single-choice lists distinguish brand studies from explicit category scope",()=>{
+  for (const [study_subject,kind] of [
+    [["brand_vs_competitors"],"own_brand"],[["my_brand"],"own_brand"],[[],"own_brand"],[["whole_category"],"category"]
+  ] as const) {
+    const filled=studyFormFromBriefV1(form,{...brief,answers:{...brief.answers,study_subject}});
+    assert.equal(filled.kind,kind);
+  }
+});
+test("a label on its own line keeps the next names and leaves category notes out",()=>{
+  const competitors="Directos: A, B, C. Segundo nivel: D, E, F. Alternativa en casa:\nG (incluido H). Más la categoría en general. No hay otras marcas relevantes.";
+  const filled=studyFormFromBriefV1(form,{...brief,answers:{...brief.answers,competitors}});
+  assert.equal(filled.competitors,"A\nB\nC\nD\nE\nF");
+  assert.equal(filled.alternatives,"G\nH");
+});

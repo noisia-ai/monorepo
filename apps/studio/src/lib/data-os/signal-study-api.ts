@@ -57,7 +57,7 @@ function briefNames(value: unknown) {
     const text = (list ?? part).trim().replace(/\((?:incluid[oa]s?|incluye|including)\s+([^)]*)\)/giu, ", $1")
       .replace(/\([^)]*\)/gu, "");
     // Category commentary following a labelled list is not another brand.
-    if (/^(?:m[aá]s |adem[aá]s |plus |tambi[eé]n |(?:la |el |the )?(?:categor[ií]a|category|mercado|market)\b)/iu.test(text)) continue;
+    if (/^(?:no (?:hay|aplica|se |other|competitors)\b|sin (?:competidores|alternativas|marcas)\b|m[aá]s |adem[aá]s |plus |tambi[eé]n |(?:la |el |the )?(?:categor[ií]a|category|mercado|market)\b)/iu.test(text)) continue;
     for (const entry of text.split(/,|\s+(?:y|e|and)\s+/u)) {
       const name = entry.replace(/^\s*[-•]\s*|[.\s]+$/gu, "").trim();
       if (!name || name.length > 80 || !/[\p{L}\p{N}]/u.test(name) || names.size >= 20) continue;
@@ -77,7 +77,8 @@ export function studyFormFromBriefV1<T extends StudyFormSubjectV1>(form: T, brie
   const said = (key: string, max: number) => { const value = brief.answers[key]; return typeof value === "string" ? value.replace(/\s+/gu, " ").trim().slice(0, max) : ""; };
   const keep = (written: string, fromBrief: string) => written.trim() ? written : fromBrief;
   const untouched = !brief.kindEdited && ![form.name, form.subject, form.category, form.own_brand, form.competitors, form.alternatives].some(value => value?.trim());
-  const scope = brief.answers.study_subject;
+  const answer = brief.answers.study_subject;
+  const scope = Array.isArray(answer) ? answer[0] : answer;
   const subject = said("brand_subject", 240);
   const own = brief.brandName?.trim().slice(0, 240) || subject.split(":", 1)[0]!.trim();
   const { competitors, alternatives } = briefNames(brief.answers.competitors);
