@@ -25,6 +25,10 @@ const cases={
   "estudio.motivos":study,"estudio.motivo_por_capa":study,"estudio.motivo_por_mes":study,
   "estudio.motivo_por_red":study,"estudio.motivo_por_topico":{...study,motivo:"m01"},
   "citas.candidatas":{...study,motivo:"m01",n:1},"menciones.buscar":{orden:"fecha",limite:1},
+  "estudio.motivo_por_marca":{...study,marcas:["cliente","s02"]},
+  "topicos.direccion":{topico:"t01"},
+  "estudio.cruce":{...study,dimensiones:["motivo","red"],medida:"mentions"},
+  "menciones.muestra":{estrato:"red",n:4},
   "marca.ficha":{marca:"cliente"},"estudio.plan":study,
 };
 const names=Object.keys(cases) as (keyof typeof cases)[];
@@ -79,7 +83,7 @@ test("catalog is closed by default, never lists client tools or pending readers"
   assert.deepEqual(tools.map(t=>t.name).sort(),names.map(wireName).sort());
   assert.deepEqual(studyDataTools({...actor,userType:"client"},scope),[]);
   for (const name of Object.keys(dataTools) as DataToolName[]) {
-    if (dataTools[name].phase>2) assert.ok(!dataTools[name].available && dataTools[name].reason);
+    if (!Object.hasOwn(cases,name)) assert.ok(!dataTools[name].available && dataTools[name].reason);
   }
   process.env.NOISIA_STUDY_AGENT_ENABLED="false";
   try { assert.deepEqual(studyDataTools(actor,scope),[]); } finally {process.env.NOISIA_STUDY_AGENT_ENABLED="true";}
@@ -236,4 +240,19 @@ test("a changed internal quote binding versions both the quote and packet",async
   assert.notEqual(old.items[0]!.id,changed.items[0]!.id);
   assert.notEqual(old.ref,changed.ref);
   assert.deepEqual(changed,await read());
+});
+
+test("new readers reject unsupported axes, measures, strata and oversized samples",async()=>{
+  const {ctx,writes}=fixture();
+  for (const change of [{dimensiones:["motivo","motivo"]},{dimensiones:["motivo","red;"]},{medida:"sample"}])
+    await assert.rejects(run("estudio.cruce",{...cases["estudio.cruce"],...change},ctx),{code:"entrada_invalida"});
+  for (const change of [{n:61},{estrato:"author"}])
+    await assert.rejects(run("menciones.muestra",{...cases["menciones.muestra"],...change},ctx),{code:"entrada_invalida"});
+  assert.equal(writes.length,0);
+});
+test("old study outputs cannot stand in for named brands or topic direction",async()=>{
+  const {ctx,writes}=fixture();
+  for (const name of ["estudio.motivo_por_marca","topicos.direccion"] as const)
+    await assert.rejects(run(name,cases[name],ctx),{code:"filtro_no_disponible"});
+  assert.equal(writes.length,0);
 });
