@@ -1289,7 +1289,7 @@
     },
     {
       "name": "plan__proponer",
-      "description": "Vincula preguntas, capítulos, pruebas y fuentes en el plan inicial.",
+      "description": "Vincula preguntas, capítulos, pruebas y fuentes en el plan. Usa sólo las herramientas de datos que tienes y anota en empty la fuente que falte. Mientras la etapa del plan siga abierta puedes reemplazarlo completo.",
       "type": "custom",
       "input_schema": {
         "type": "object",
@@ -1504,7 +1504,7 @@
     },
     {
       "name": "hallazgos__guardar",
-      "description": "Guarda afirmaciones con referencias y las tres frases de síntesis.",
+      "description": "Guarda afirmaciones con referencias y las tres frases de síntesis. Cada ref y cada variable de asserts es un puntero q_<12 hex>.<columna>[<dimensión>=<clave>] con la ref, la columna y la clave k de un resultado de datos, por ejemplo q_0123456789ab.mentions[motivo=m01]. En quotes van los ids c_ de citas.candidatas.",
       "type": "custom",
       "input_schema": {
         "type": "object",
@@ -1626,7 +1626,7 @@
     },
     {
       "name": "pagina__guardar",
-      "description": "Edita láminas o bloques sobre la última revisión. Posiciones desde cero. En listas y tarjetas usa el mismo sufijo numérico por elemento en texto, valores, imágenes y citas (label_1, body_1, quote_1). Corrige cada rechazo.",
+      "description": "Edita láminas o bloques sobre la última revisión. Posiciones desde cero. Cada cifra del texto va como {{ref:<puntero>}} o {{ref:<puntero>|<formato>}}, con los mismos punteros de los hallazgos. En listas y tarjetas usa el mismo sufijo numérico por elemento en texto, valores, imágenes y citas (label_1, body_1, quote_1). Corrige cada rechazo.",
       "type": "custom",
       "input_schema": {
         "type": "object",

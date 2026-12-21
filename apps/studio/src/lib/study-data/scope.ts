@@ -15,6 +15,8 @@ export async function session(ctx:StudyDataContext) {
   const s = teamScope(ctx.actor,ctx.scope);
   const info = await scoped(ctx.database,s,async (_,record)=>record);
   const start = new Date(Date.parse(info.today)-29*86400000).toISOString().slice(0,10);
-  return {s,db:ctx.database,info,locale:ctx.locale ?? "en-US",period:{from:start,to:info.today}};
+  // Inside a study, a reading without a period covers the study's own window.
+  const period = info.start && info.end ? {from:info.start,to:info.end} : {from:start,to:info.today};
+  return {s,db:ctx.database,info,locale:ctx.locale ?? "en-US",period};
 }
 export type Session = Awaited<ReturnType<typeof session>> & {ref:string; internal:Record<string,unknown>};

@@ -95,6 +95,8 @@ const preconditions = [
   "lamina_invalida",
   "historias_pendientes",
   "plan_invalido",
+  "plan_con_hallazgos",
+  "plan_cerrado",
   "plan_sin_aprobar",
   "capitulo_ausente",
   "hallazgos_pendientes",
@@ -147,6 +149,46 @@ export function patch(d: Draft, changes: Patch[]) {
   d.page = pageSchema.parse(d.page);
 }
 const reject = (findings: Finding[]): Result => ({ error: true, data: { estado: "rechazada", findings } });
+// Name each proof the plan cannot use, so the agent can drop it and record the gap.
+function planIssues(chapters: Draft["plan"]["chapters"]) {
+  const ids = new Set<string>();
+  return chapters.flatMap((c, i) => {
+    const out: Finding[] = [];
+    if (ids.has(c.id))
+      out.push(problem("limite_campo", "chapters." + i + ".id", "El id " + c.id + " se repite. Usa ids únicos."));
+    ids.add(c.id);
+    c.proof.forEach((p, j) => {
+      const at = "chapters." + i + ".proof." + j;
+      if ("estudio" in p.params && p.params.estudio !== "actual")
+        out.push(problem("limite_campo", at, "Usa estudio «actual»."));
+      else if (!dataTools[p.tool].available)
+        out.push(
+          problem(
+            "limite_campo",
+            at,
+            p.tool + " todavía no está disponible. Quita esta prueba y anota la fuente que falta en empty.",
+          ),
+        );
+      else if (!dataTools[p.tool].input.safeParse(p.params).success)
+        out.push(
+          problem(
+            "limite_campo",
+            at,
+            "Los parámetros de " + p.tool + " no coinciden con su herramienta. Usa los mismos que aceptó la consulta.",
+          ),
+        );
+    });
+    return out;
+  });
+}
+const pointerHint =
+  "Usa q_<12 hex>.<columna>[<dimensión>=<clave>] con la ref, las columnas y las claves k del resultado de la herramienta de datos. Ejemplo: q_0123456789ab.mentions[motivo=m01].";
+const hints: Record<string, string> = {
+  "Invalid pointer": pointerHint,
+  "Invalid reference": pointerHint,
+  "Invalid assertion":
+    "Escribe expr como una comparación entre variables, por ejemplo a > b o a + b >= c, y declara cada variable en vars con un puntero.",
+};
 const saved = (r: Revision): Result => ({
   data: {
     revision: r.revision,
@@ -291,21 +333,16 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
     let old: Finding[] = [];
     let d: Draft;
     if (name === "plan.proponer") {
-      requireState(!current, "revision_cambio");
+      const prior = current?.document as Draft | undefined;
+      // The plan can be replaced while its stage is open and nothing depends on it yet.
+      if (prior) {
+        requireState(!prior.findings && !prior.page.slides.length, "plan_con_hallazgos");
+        requireState(origin === "persona" || !(await env.sources(prior)).approvals?.plan, "plan_cerrado");
+      }
       const plan = tools[name].parse(input);
-      requireState(
-        plan.chapters.length &&
-          new Set(plan.chapters.map((c) => c.id)).size === plan.chapters.length &&
-          plan.chapters.every((c) =>
-            c.proof.every(
-              (p) =>
-                (!("estudio" in p.params) || p.params.estudio === "actual") &&
-                dataTools[p.tool].available &&
-                dataTools[p.tool].input.safeParse(p.params).success,
-            ),
-          ),
-        "plan_invalido",
-      );
+      const issues = planIssues(plan.chapters);
+      if (!plan.chapters.length || issues.length)
+        return { error: true, data: { estado: "validacion", codigo: "plan_invalido", findings: issues } };
       d = {
         version: "study-agent-v1",
         edition: env.edition,
@@ -412,7 +449,7 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
         return problem(
           g?.id ?? "limite_campo",
           i.path.join(".") || "documento",
-          "Revisa el valor y el contrato del campo.",
+          hints[i.message] ?? "Revisa el valor y el contrato del campo.",
           g?.grupo ?? "texto",
         );
       });

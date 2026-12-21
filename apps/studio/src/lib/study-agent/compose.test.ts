@@ -79,6 +79,37 @@ test("only valid edits advance the revision, retries retain their number and sce
   assert.ok(draft.stale?.[0]?.scenes.length);
   assert.throws(() => patch(draft, [{ op: "quitar", lamina: "s99" }]));
 });
+test("the plan can be replaced while its stage is open and rejections name the fix", async () => {
+  process.env.NOISIA_STUDY_AGENT_ENABLED = "true";
+  const { docs, env } = setup();
+  const { questions, chapters, empty, image_style, literals, logos } = d.plan;
+  const plan = structuredClone({ questions, chapters, empty, image_style, literals, logos });
+  for (const c of plan.chapters) for (const p of c.proof) p.params.estudio = "actual";
+  const missing = structuredClone(plan);
+  missing.chapters[0]!.proof.push({ tool: "busquedas.serie", params: {}, why: "Synthetic" });
+  const invalid = await compose(env, "plan.proponer", missing, "missing");
+  assert.equal(invalid.error, true);
+  assert.equal((invalid.data as { codigo: string }).codigo, "plan_invalido");
+  assert.match(JSON.stringify(invalid.data), /busquedas\.serie todavía no está disponible/);
+  assert.equal(docs.length, 0);
+  const revision = (r: { data: unknown }) => (r.data as { revision?: number }).revision;
+  assert.equal(revision(await compose(env, "plan.proponer", plan, "a")), 1);
+  const smaller = { ...plan, chapters: plan.chapters.slice(0, 1) };
+  assert.equal(revision(await compose(env, "plan.proponer", plan, "b")), 2);
+  const pointer = structuredClone(d.findings);
+  pointer.claims[0]!.refs = ["q_000000000001.reviews.mentions"];
+  const bad = await compose(env, "hallazgos.guardar", { ...pointer, base_revision: 2 }, "pointer");
+  assert.equal(bad.error, true);
+  assert.match(JSON.stringify(bad.data), /q_<12 hex>\.<columna>\[<dimensión>=<clave>\]/);
+  assert.equal(revision(await compose(env, "hallazgos.guardar", { ...d.findings, base_revision: 2 }, "c")), 3);
+  const closed = await compose(env, "plan.proponer", smaller, "d");
+  assert.equal((closed.data as { codigo: string }).codigo, "plan_con_hallazgos");
+  const open = setup();
+  open.env.sources = async () => ({ refs, theme: syntheticResolvedPage.theme, rules: [], approvals: { plan: true } });
+  await compose(open.env, "plan.proponer", plan, "a");
+  const done = await compose(open.env, "plan.proponer", smaller, "b");
+  assert.equal((done.data as { codigo: string }).codigo, "plan_cerrado");
+});
 test("text gates cover bilingual editorial rules", () => {
   const doc = structuredClone(d);
   doc.plan.logos = [{ brand: "Synthetic", source: "texto" }];
