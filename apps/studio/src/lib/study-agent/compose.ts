@@ -18,7 +18,7 @@ import { approvalMode, type ApprovalStep } from "../study-spec/theme";
 import { gates, type Finding } from "../study-spec/gates";
 import { session, teamScope, type StudyDataContext } from "../study-data/scope";
 import { references } from "../study-data/refresh";
-import { rowLimitMessage, runStudyDataTool, StudyFilterError } from "../study-data/run";
+import { rowLimitMessage, runStudyDataTool, snapshotAction, StudyFilterError } from "../study-data/run";
 import { assetForStudy, loadStudyTheme, studyRules, styleTools } from "../study-style";
 import { library, composerEnabled } from "./catalog";
 import { inspect, blocked, type Sources, problem } from "./gates";
@@ -245,7 +245,6 @@ const validationCodes = new Set([
   ...preconditions,
   "entrada_invalida",
   "filtro_no_disponible",
-  "instantanea_demasiado_grande",
   "limite_campo",
   "free_too_long",
   "free_too_deep",
@@ -261,6 +260,8 @@ const validationCodes = new Set([
 export function toolFailure(error: unknown): Result {
   const e = error as { code?: string; message?: string } | null;
   const code = error instanceof z.ZodError ? "entrada_invalida" : (e?.code ?? e?.message ?? "");
+  if (code === "instantanea_demasiado_grande")
+    return { error: true, data: { estado: "validacion", codigo: code, accion: snapshotAction } };
   if (code === "cita_no_capturable")
     return { error: true, data: { estado: "validacion", codigo: code, accion: "Elige otra cita." } };
   if (code === "revision_cambio" || code === "referencia_cambiada")

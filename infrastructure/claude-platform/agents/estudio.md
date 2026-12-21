@@ -1119,7 +1119,7 @@
     },
     {
       "name": "menciones__buscar",
-      "description": "Busca evidencia. Reutiliza el cursor con los mismos filtros.",
+      "description": "Busca evidencia. Reutiliza el cursor con los mismos filtros. Para filtrar por la marca propia usa marca «cliente».",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1224,7 +1224,7 @@
     },
     {
       "name": "menciones__muestra",
-      "description": "Sólo equipo. Reparte n (máximo 60 en total) por estrato entre redes, meses, países, idiomas, focos o direcciones. Devuelve ref, base e items con id m_<hex>, text, network, date, country, focus y tags. No es tabla, cita ni fuente de cifras publicables.",
+      "description": "Sólo equipo. Para filtrar por la marca propia usa marca «cliente». Reparte n (máximo 60 en total) por estrato entre redes, meses, países, idiomas, focos o direcciones. Devuelve ref, base e items con id m_<hex>, text, network, date, country, focus y tags. No es tabla, cita ni fuente de cifras publicables.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1470,7 +1470,7 @@
     },
     {
       "name": "engagement__resumen",
-      "description": "Suma interacciones y vistas reportadas por mes (AAAA-MM), red (clave normalizada) o consulta (c01…, sólo equipo). null indica dato ausente. engagement_networks enumera las redes con interacciones.",
+      "description": "Suma interacciones y vistas reportadas por mes (AAAA-MM), red (clave normalizada) o consulta (c01…, sólo equipo). Con menos de cinco publicaciones se ocultan ambas sumas. null indica un dato ausente u oculto. engagement_networks enumera las redes con interacciones.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1616,7 +1616,7 @@
     },
     {
       "name": "resenas__buscar",
-      "description": "Reseñas y marketplaces. app_o_lugar busca literalmente en el título disponible, tienda por dominio o plataforma, texto literal y estrellas de 1 a 5. Vista resenas devuelve resena (r01…), fecha, tienda, texto y estrellas, hasta 20 con cursor. Vista mes devuelve mes (AAAA-MM), mentions y promedio estrellas de las calificadas, sin cursor ni limite.",
+      "description": "Reseñas y marketplaces. app_o_lugar busca literalmente en el título disponible, tienda por dominio o plataforma, texto literal y estrellas de 1 a 5. Vista resenas devuelve resena (r01…), fecha, tienda, texto y estrellas, hasta 20 con cursor. Vista mes devuelve mes (AAAA-MM), mentions y promedio estrellas con al menos cinco reseñas calificadas, sin cursor ni limite.",
       "input_schema": {
         "type": "object",
         "properties": {

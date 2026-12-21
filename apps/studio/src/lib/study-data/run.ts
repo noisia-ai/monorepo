@@ -15,6 +15,7 @@ import { studyOutput } from "./study-output";
 import { topics } from "./topics";
 
 export const rowLimitMessage="Acota el periodo o selecciona un motivo para ver hasta doscientas filas.";
+export const snapshotAction="Acota el periodo o pide menos elementos.";
 const messages:Record<string,string>={
   cita_no_capturable:"No se puede mostrar esta cita. Elige otra cita.",
   acceso_denegado:"No tienes acceso a este estudio o a esta marca.",
@@ -22,7 +23,7 @@ const messages:Record<string,string>={
   filtro_no_disponible:"Ese filtro no está disponible en este corte. Usa el periodo original y revisa las claves y los cortes disponibles.",
   referencia_privada:"Vuelve a vincular la evidencia con datos visibles para el cliente.",
   referencia_cambiada:"La referencia cambió. Actualiza las cifras antes de publicar.",
-  instantanea_demasiado_grande:"La lectura excede el tamaño permitido. Acota el periodo o pide menos columnas.",
+  instantanea_demasiado_grande:"La lectura excede el tamaño permitido. "+snapshotAction,
   demasiadas_filas:rowLimitMessage,
   no_disponible:"Esta herramienta aún no está disponible.",
 };

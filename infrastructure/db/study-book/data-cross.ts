@@ -1,5 +1,6 @@
 import { requireMap, scoped, unsupported, type Database, type StudyScope } from "./data-scope";
 import { answerCut, type Counts } from "./data-study";
+import { topicIndexOnMap } from "./data-topics";
 
 type Dimension = "motivo" | "marca" | "topico" | "red" | "mes" | "pais" | "direccion";
 type Cell = Counts & { x:string; y:string; mentions:number };
@@ -20,8 +21,11 @@ export function readCross(database:Database,s:StudyScope,dimensions:[Dimension,D
     };
     const [x,y]=dimensions;
     if (x===y || !Object.hasOwn(fields,x) || !Object.hasOwn(fields,y)) unsupported();
-    const topics=dimensions.includes("topico") ? `JOIN signal_mass_labeling_memberships_v1 topic
-      ON topic.workspace_id=item.workspace_id AND topic.map_id=item.map_id AND topic.root_id=item.root_id AND topic.belongs` : "";
+    // Apply the same editorial snapshot to the labels and to the 200-row limit.
+    const directory=dimensions.includes("topico") ? await topicIndexOnMap(db,s,map) : undefined;
+    const topics=directory ? `JOIN signal_mass_labeling_memberships_v1 topic
+      ON topic.workspace_id=item.workspace_id AND topic.map_id=item.map_id AND topic.root_id=item.root_id AND topic.belongs
+      AND topic.concept_key<>ALL(${bind([...directory.retired])}::text[])` : "";
     // Use the same map-bound attribute as readMentionCut. It materializes
     // signalMentionCountrySqlV1 (brand, provider, page) for this exact map.
     const countries=dimensions.includes("pais") ? `JOIN signal_mass_labeling_root_attributes attr
@@ -35,6 +39,6 @@ export function readCross(database:Database,s:StudyScope,dimensions:[Dimension,D
       count(*) FILTER(WHERE movement='down')::int down,count(*) FILTER(WHERE movement='tension')::int tension
       FROM pairs GROUP BY x,y ORDER BY x,y LIMIT 201`,params);
     if (result.rows.length>200) throw Error("demasiadas_filas");
-    return result.rows;
+    return {cells:result.rows,directory};
   });
 }

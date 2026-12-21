@@ -3,6 +3,7 @@ import { readReviews, readSignals } from "@noisia/db/study-book/data-signals";
 import { unsupported } from "@noisia/db/study-book/data-scope";
 import type { Column, Row } from "../study-spec/dataset";
 import { base, code, dataset, dim, label, num, slugger, type Input } from "./project";
+import { small } from "./gates-numbers";
 import type { Session } from "./scope";
 
 export async function summary(c:Session, f:Input<"engagement.resumen">, metric:"engagement"|"sentiment") {
@@ -20,6 +21,9 @@ export async function summary(c:Session, f:Input<"engagement.resumen">, metric:"
     const row={ [group]:label(local,title) };
     if ("interactions" in bucket) {
       for (const network of bucket.reporting) reporting.add(network);
+      // The support count stays server-side. Suppress before the packet is
+      // hashed or persisted, including for team-only query breakdowns.
+      if (small(bucket.posts)) return {...row,interacciones:null,vistas:null};
       return {...row,interacciones:bucket.interactions,vistas:bucket.views};
     }
     return {...row,positivas:bucket.positive,neutras:bucket.neutral,negativas:bucket.negative};
