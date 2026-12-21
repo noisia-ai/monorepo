@@ -109,7 +109,7 @@ export function Studies({
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/studies`;
   const resource = useMfpResource<List>(endpoint, "signal-studies-v1", undefined, true);
   const create = useMfpMutation(endpoint, onAccessDenied);
-  const briefCopy=useTranslations("Briefs");
+  const editionCopy=useTranslations("StudyExample");
   const [chosenLanguage,setLanguage]=useState<"es-MX"|"en-US">();
   const [briefLanguage,setBriefLanguage]=useState<{id:string;revision:number;language?:string}>();
   const [guidedChoice,setGuided]=useState(mode==="create");
@@ -318,10 +318,10 @@ export function Studies({
                     {t(filledFrom.category === "brand" ? "form.fromBriefBrandCategory" : filledFrom.category === "brief" ? "form.fromBriefOwnCategory" : "form.fromBrief")}
                   </UiNotice>
                 ) : null}
-                <UiSelectField disabled={create.busy} label={briefCopy("fields.deliverable_language.label")}
+                <UiSelectField disabled={create.busy} label={editionCopy("editionLanguage")}
                   value={language} onChange={value=>setLanguage(value==="es-MX"?"es-MX":"en-US")}
-                  options={[{value:"es-MX",label:briefCopy("options.deliverable_language.spanish")},
-                    {value:"en-US",label:briefCopy("options.deliverable_language.english")}]}/>
+                  options={[{value:"es-MX",label:"Español (México)"},
+                    {value:"en-US",label:"English (US)"}]}/>
                 {list.guidedEnabled && (mode!=="create"||list.last_completed)?<UiSelectField label={t("plan.method")} value={guided?"guided":"classic"}
                   options={["classic","guided"].map(value=>({value,label:t("plan."+value)}))}
                   onChange={value=>setGuided(value==="guided")}/>:null}
