@@ -142,6 +142,9 @@ async function read(db, s, who, base, email, denied) {
     "evidence slide in viewport",
   );
   assert.ok(url().hash === hash);
+  // The slide can be in view before the chart runtime chunk arrives in WebKit.
+  const plot = slide.locator('[data-study-chart="bar"] [data-plot-ready="true"]');
+  await plot.locator(phone ? "svg text" : "canvas").first().waitFor();
   await snap("p5-slide");
   await page.goBack();
   await active(2);
@@ -150,9 +153,15 @@ async function read(db, s, who, base, email, denied) {
   await snap("p5-page");
   await press(button("View as stories"));
   await active(2);
+  await press(button("Story 2 of 6"));
+  await press(page.getByRole("button", { name: /^3\. / }));
+  await active(3);
   await page.goBack();
   await button("View as stories").waitFor();
   assert.equal(url().pathname, path);
+  // Even desktop now opens the shared URL as stories in this tab.
+  await open(path + hash);
+  await active(1);
   await verify();
   assert.equal((await studyPublication(db, s, { op: "revoke", email }))?.kind, "done");
   for (const href of [path + "/historias/2", path]) {
