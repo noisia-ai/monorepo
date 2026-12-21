@@ -1,6 +1,6 @@
 import { recoverMassLabelingJevReceiptsV1 } from "./signal-mass-labeling-jev-recovery";
 import { materializeMassLabelingProductMapV2 } from "./signal-mass-labeling-product-map";
-import {assertMassJevConsumerV1} from "../providers/mass-labeling-consumer";
+import { JevAccessDenied,assertMassJevConsumerV1 } from "../providers/mass-labeling-consumer";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -65,6 +65,7 @@ export function processMassLabelingJevV1(args: {
   provider: JevProviderV1;
   lease_renewal_ms?: number;
   recovery_only?: boolean;
+  drain?: AbortSignal;
 }) {
   return processJevLabelingPageV1<MassLabelingInputV1, MassLabelingResultV1>({
     ...args,
@@ -167,7 +168,7 @@ export function createMassLabelingRuntimeStoreV1(
       }
     },
     loadRaw: async (args) =>
-      args.storage_key.startsWith("signal-jev/") ? pages.get(args.storage_key,args.workspace_id,args.run_id,args.call_id) : readSignalLabelingReceiptV1({
+      args.storage_key.startsWith("signal-jev/") ? pages.get(args.storage_key,args.workspace_id,args.run_id,args.call_id,args.raw_sha256,args.size_bytes) : readSignalLabelingReceiptV1({
         storage,
         workspace_id: args.workspace_id,
         run_id: args.run_id,
@@ -186,6 +187,13 @@ export function cachedJevProviderV1(create:()=>Promise<JevProviderV1>){
 }
 let paced=cachedJevProviderV1(pacedProvider);
 let connection:import("ioredis").Redis|undefined;
+/** Both the BullMQ worker and the independent drainer borrow this limiter. */
+export function closeMassLabelingLimiter(){
+  connection?.disconnect();
+  connection=undefined;
+  paced=cachedJevProviderV1(pacedProvider);
+}
+
 async function pacedProvider(){
   const url=process.env.REDIS_URL;
   if(!url)throw Error("jev_rate_limiter_unavailable");
@@ -201,6 +209,7 @@ export async function signalMassLabelingJevJobV1(job: {
   database?: Parameters<typeof createMassLabelingStoreV1>[0]["database"];
   store?: Store;
   provider?: JevProviderV1;
+  drain?: AbortSignal;
   provider_preflight?: { api_key?: string; fetch_impl?: typeof fetch };
 } = {}) {
   if (
@@ -208,12 +217,25 @@ export async function signalMassLabelingJevJobV1(job: {
     process.env.NOISIA_JEV_PROVIDER_ENABLED === "false"
   )
     throw new Error("mass_labeling_provider_disabled");
+  const pool = options.database ?? (await import("../db/client")).pool;
   await assertMassJevConsumerV1({
     api_key: options.provider_preflight?.api_key ?? process.env.TYPESAFE_API_KEY ?? "",
     enabled: process.env.NOISIA_JEV_PROVIDER_ENABLED !== "false",
     fetch_impl: options.provider_preflight?.fetch_impl,
+  }).catch(async error=>{
+    if(error instanceof JevAccessDenied){
+      // Fail only unclaimed work. Never overwrite another worker's lease or
+      // an ambiguous receipt with the result of an access probe.
+      await pool.query(`UPDATE signal_labeling_runs r SET status='failed',error_code=$2,updated_at=now()
+        WHERE r.id=$1 AND r.kind='mass_labeling' AND r.status IN ('queued','running')
+          AND (r.lease_until IS NULL OR r.lease_until<now())
+          AND EXISTS(SELECT FROM signal_labeler_versions WHERE id=r.labeler_version_id AND provider='typesafe')
+          AND NOT EXISTS(SELECT FROM signal_labeling_calls WHERE run_id=r.id AND
+            (status IN ('submitting','submitted','unknown') OR (raw_storage_key IS NOT NULL OR jev_checkpoint IS NOT NULL) AND NOT results_applied))`,
+        [job.data.run_id,error.reason]);
+    }
+    throw error;
   });
-  const pool = options.database ?? (await import("../db/client")).pool;
   const run = (
     await pool.query<{ workspace_id: string; request_version: string }>(
       `SELECT run.workspace_id,labeler.identity#>>'{params,request_version}' request_version
@@ -234,7 +256,7 @@ export async function signalMassLabelingJevJobV1(job: {
   const fast=run.request_version==="mass-labeling-jev-v2"&&!options.provider&&!options.store;
   if (!options.provider&&!fast) runtimeProvider ??= createTypesafeJevClientV1({ enabled: process.env.NOISIA_JEV_PROVIDER_ENABLED !== "false" });
   const outcome = await processMassLabelingProductPageV2({
-    database: pool, run_id: job.data.run_id,
+    database: pool, run_id: job.data.run_id, drain: options.drain,
     store: options.store ?? createMassLabelingRuntimeStoreV1(pool, { product_v2: fast }),
     provider: fast ? await paced() : options.provider ?? runtimeProvider!,
   });
@@ -257,6 +279,7 @@ export function massLabelingPageGoesOnV1(outcome: { status: string; roots?: numb
   return outcome.status === "running" && (outcome.roots ?? 0) > 0;
 }
 export function startMassLabelingJevDrainerV1(options: { job?: (job: { data: { run_id: string } }) => Promise<{ status: string; roots?: number }> } = {}) {
+  const drain=new AbortController();
   let active: Promise<void> | undefined,closed=false;
   const tick = async () => {
     if (
@@ -308,7 +331,9 @@ export function startMassLabelingJevDrainerV1(options: { job?: (job: { data: { r
     for (;;) {
       const run = (await pool.query<{ id: string }>(MASS_LABELING_NEXT_RUN_SQL_V1)).rows[0];
       if (!run) return;
-      const outcome = await (options.job ?? signalMassLabelingJevJobV1)({ data: { run_id: run.id } });
+      if (closed) return;
+      const job = { data:{run_id:run.id} };
+      const outcome = await (options.job ? options.job(job) : signalMassLabelingJevJobV1(job,{drain:drain.signal}));
       if (closed || !massLabelingPageGoesOnV1(outcome)) return;
       if(Date.now()>=until){
         setImmediate(start);
@@ -328,11 +353,13 @@ export function startMassLabelingJevDrainerV1(options: { job?: (job: { data: { r
   timer.unref?.();
   start();
   return {
+    wake:start,
     async close() {
       closed=true;
+      drain.abort();
       clearInterval(timer);
       if (active) await active;
-      connection?.disconnect();connection=undefined;paced=cachedJevProviderV1(pacedProvider);
+
     },
   };
 }

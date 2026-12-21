@@ -100,3 +100,31 @@ for (const mode of ["pointer", "keyboard", "client", "rejected"] as const) {
       [mode === "client" ? "/signal/demo/manage/brand-os" : "/go/brand/demo"]);
   });
 }
+
+test("the brand profile says things once and explains its two odd fields", async t => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  t.after(async () => { await act(async () => root.unmount()); host.remove(); });
+  const router = { push() {}, refresh() {} };
+  await act(async () => root.render(<AppRouterContext.Provider value={router as never}>
+    <NextIntlClientProvider locale="es-MX" messages={messages} timeZone="UTC">
+      <BrandEditForm brand={brand} organizations={[{ id: "org", name: "Org" }]} />
+    </NextIntlClientProvider>
+  </AppRouterContext.Provider>));
+  const text = host.textContent ?? "";
+  // The page is already called the brand's profile: its first block does not say it again, nor "edit".
+  assert.ok(!text.includes(messages.BrandOs.form.identityEyebrow));
+  assert.ok(!text.includes("Editar identidad"));
+  assert.ok(text.includes(messages.BrandEdit.formTitle));
+  assert.equal(messages.BrandEdit.relationsEyebrow, undefined);
+  // The visible name says when to fill it in; the address says what it is and what changing it does.
+  const hintOf = (name: string) => host.querySelector(`input[name="${name}"]`)!.closest(".ui-field")!.textContent ?? "";
+  assert.ok(hintOf("display_name").includes(messages.BrandEdit.displayNameHint));
+  assert.ok(hintOf("slug").includes("Los enlaces de esta marca usan /brands/demo."));
+});
+
+test("a field keeps its own height beside a taller neighbour", async () => {
+  const css = await readFile(new URL("../components/ui/ui.css", import.meta.url), "utf8");
+  assert.match(css, /\.ui-field \{[^}]*align-content: start;[^}]*\}/u);
+});

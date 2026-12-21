@@ -170,7 +170,9 @@ export async function studyJourney(db, team, clients, scope, run, base) {
   await db.query("UPDATE signal_studies SET lease_until=now()-interval '1 minute' WHERE id=$1", [id]);
   const paused = await drain(db, id, "paused");
   assert.equal(paused.spent_micro_usd, 0);
+  assert.equal(paused.cut.language, "es-MX");
   await say(team, "Study status", /Paused/, "paused");
+  assert.deepEqual(await studies(), [{ id }]);
   await say(team, "Continue", /Study resumed/, "resume");
   await drain(db, id, "plan_ready");
   await say(team, "Study status", /Ready to measure/, "amount");
@@ -267,10 +269,10 @@ export async function studyJourney(db, team, clients, scope, run, base) {
   });
   const { pages } = JSON.parse(gunzipSync(published.snapshot).toString());
   assert.equal(pages[8].title, "What happens while waiting for help?");
-  assert.match(pages[14].text.join(" "), /60% of rated survey responses/);
-  assert.doesNotMatch(pages[14].text.join(" "), /listening|mentions|5000|sentinel/i);
+  assert.match(pages[14].text.join(" "), /60% de las respuestas de encuesta con puntuación/);
+  assert.doesNotMatch(pages[14].text.join(" "), /escucha|menciones|listening|mentions|5000|sentinel/i);
   assert.ok(pages[0].text.some((s) => s.startsWith("40 ")));
-  assert.ok(pages.filter((_, i) => i !== 14).every((p) => !JSON.stringify(p).includes("rated survey")));
+  assert.ok(pages.filter((_, i) => i !== 14).every((p) => !/rated survey|respuestas de encuesta con puntuación/.test(JSON.stringify(p))));
   const originals = (
     await db.query("SELECT text_clean FROM mentions WHERE workspace_id=$1", [scope.workspace])
   ).rows;
@@ -294,7 +296,7 @@ export async function studyJourney(db, team, clients, scope, run, base) {
     await client.main.getByText("22 of 22", { exact: true }).waitFor();
     await say(client, "Open chapter 2", /What happens while waiting for help/, "chapter");
     await client.main.getByText("9 of 22", { exact: true }).waitFor();
-    await say(client, "Compare the survey", /60% of rated survey responses/, "table");
+    await say(client, "Compare the survey", /60% de las respuestas de encuesta con puntuación/, "table");
     await client.main.getByText("15 of 22", { exact: true }).waitFor();
     await team.page.bringToFront();
     if (client === clients.at(-1))

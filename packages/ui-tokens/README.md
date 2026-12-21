@@ -7,3 +7,11 @@
 - The values start from the ones the website (`apps/website-next/src/styles/tokens.css`) and the Pitch Kit already share.
 
 The system, its components and its rules are described in `docs/product/81_NOISIA_UI_SYSTEM.md`.
+
+## Studies
+
+- `motion.chart-*` controls chart entry, easing, staggering, drawing and updates. `motion.story-*` sets scene entry, displacement, exit and the long press to pause. Text uses the existing `ease`.
+- `plot` holds numeric ECharts geometry, smoothing, opacity and label sizes. Its `story-*` sizes use a logical width of 1080.
+- `scene` gives the automatic duration of each scene in milliseconds, independent of entry and exit.
+
+Keep these groups flat. The `chart` group is reserved for colour aliases.

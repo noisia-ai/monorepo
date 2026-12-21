@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { SignalStudyV1 } from "@noisia/db";
-import { agentStep, residualEstimate, runSignalStudyPassV1, timedSignalStudyStepV1 } from "./signal-study-job";
+import { agentStep, layerTokens, studyRemaining, residualEstimate, runSignalStudyPassV1, timedSignalStudyStepV1 } from "./signal-study-job";
 
 type Call = { sql: string; params: unknown[] };
 const market_run = "00000000-0000-4000-8000-0000000000b1";
@@ -114,4 +114,33 @@ test("retry pre-stream failures and paid invalid output without losing receipts"
     assert.deepEqual(await retry(),{ok:true});
     assert.deepEqual(await retry(),{ok:true});
   }
+});
+
+test("a dropped layer holds its allowance, retries once and never spends through the cap",async()=>{
+  const item=study(), answers:Record<string,unknown>={};
+  item.state.answers=answers;
+  let attempt=0, sent=0;
+  const database={query:async(sql:string,params:unknown[])=>{
+    if(sql.includes("RETURNING"))return {rows:[{attempts:++attempt}]};
+    assert.ok(!Object.hasOwn(answers,String(params[2])));
+    answers[String(params[2])]=JSON.parse(String(params[3]));
+    return {rowCount:1};
+  }} as never;
+  const author={model:"claude-sonnet-4-6" as const,max_tokens:layerTokens([{text:"example"}])};
+  assert.equal(author.max_tokens,16_000);
+  item.cap_micro_usd=900_000;
+  const run=()=>agentStep({database,study:item,key:"post_layers_a",payload:"{}",schema:{},system:"rules",author,
+    agent:async()=>{sent++;throw new StudyStreamInterrupted("fixture");}});
+  await assert.rejects(run(),(error:Error & {retryBeforeStart?:boolean})=>error.retryBeforeStart===true);
+  assert.equal(item.spent_micro_usd,0);
+  const held=(answers["post_layers_a:unknown:1"] as {reserve:number}).reserve;
+  assert.equal(studyRemaining(item),item.cap_micro_usd-held);
+  item.cap_micro_usd=2*held-1;
+  await assert.rejects(run(),/study_cap_reached/);
+  assert.equal(sent,1);
+  item.cap_micro_usd=2*held;
+  await assert.rejects(run(),(error:Error & {retryBeforeStart?:boolean})=>error.message==="study_author_delivery_unknown" && !error.retryBeforeStart);
+  await assert.rejects(run(),/delivery_unknown/);
+  assert.equal(sent,2);
+  assert.ok(answers["post_layers_a:unknown:2"]);
 });

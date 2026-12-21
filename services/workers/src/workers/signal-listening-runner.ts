@@ -42,12 +42,13 @@ const percentile = (sorted: number[], q: number) => sorted.length ? Math.round(s
  *   batch. At most two pages wait to be written; beyond that, sending pauses.
  * - `should_stop` is checked before each slice is loaded (spending cap, cancel).
  *
- * A crash loses at most the pages not yet flushed; their roots stay pending and
- * are simply asked again.
+ * With before_send, a dispatch without a committed page requires reconciliation.
  */
 export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(args: {
   client: JevPacedClientV1; max_in_flight: number; page_size: number;
   next(): Promise<Item[]>;
+  before_send?(roots: string[]): Promise<void>;
+  release_unsent?(root:string):Promise<void>;
   flush(page: ListeningStreamPageV1<Item>): Promise<void>;
   should_stop?(): boolean;
   signal?: AbortSignal;
@@ -57,8 +58,7 @@ export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(a
   const started = performance.now(), abort = new AbortController();
   // Every request in flight listens for the same stop.
   setMaxListeners(args.max_in_flight * 2 + 16, abort.signal);
-  const onAbort = () => abort.abort();
-  args.signal?.addEventListener("abort", onAbort, { once: true });
+  // SIGTERM stops admission. Already dispatched requests still settle and flush.
   if (args.signal?.aborted) abort.abort();
 
   const queue: Item[] = [], latencies: number[] = [];
@@ -69,7 +69,7 @@ export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(a
 
   // A failed load ends the stream, but what was already answered is still written.
   const load = () => loading ??= (async () => {
-    if (args.should_stop?.()) { stopped = true; exhausted = true; return; }
+    if (args.signal?.aborted || args.should_stop?.()) { stopped = true; exhausted = true; return; }
     const t = performance.now();
     try {
       const items = await args.next();
@@ -91,9 +91,25 @@ export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(a
     });
   };
 
+  // Batch requests ready in the same event-loop turn, without marking
+  // prefetched items that have not reached a worker.
+  let batch: { roots: string[]; ready: Promise<void> } | undefined;
+  function dispatch(root: string) {
+    if (!batch) {
+      const roots: string[] = [];
+      const ready = new Promise<void>(resolve => setImmediate(resolve)).then(() => {
+        batch = undefined;
+        return args.before_send!(roots);
+      });
+      batch = { roots, ready };
+    }
+    batch.roots.push(root);
+    return batch.ready;
+  }
+
   async function worker() {
     for (;;) {
-      if (abort.signal.aborted) return;
+      if (abort.signal.aborted || args.signal?.aborted) return;
       // Backpressure: never hold more than two unwritten pages in memory.
       while (pendingFlushes >= 2 && !abort.signal.aborted) await flushChain;
       let item = queue.shift();
@@ -103,9 +119,23 @@ export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(a
         item = queue.shift();
         if (!item) { if (exhausted) return; continue; }
       }
+      if (abort.signal.aborted || args.signal?.aborted) return;
       if (queue.length < args.max_in_flight && !exhausted && !loading) void load();
+      const draining=Error("listening_draining");
+      let dispatched=false;
       try {
-        const result = await args.client.evaluate(item.request, { signal: abort.signal });
+        const result = await args.client.evaluate(item.request, { signal: abort.signal, beforeSend:async()=>{
+          // The provider calls this after waiting for its account slot.
+          if(args.signal?.aborted)throw draining;
+          if(args.before_send && !dispatched){
+            await dispatch(item.root_id);
+            dispatched=true;
+            if(args.signal?.aborted){
+              await args.release_unsent?.(item.root_id);
+              throw draining;
+            }
+          }
+        } });
         totals.requests += result.attempts + result.throttled; totals.throttled += result.throttled;
         if (result.ok) {
           totals.roots_done++; totals.input_tokens += result.response.usage.input_tokens; latencies.push(result.latency_ms);
@@ -113,6 +143,7 @@ export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(a
         } else { totals.roots_failed++; failed.push({ item, code: result.code }); }
         schedule();
       } catch (error) {
+        if(error===draining)return;
         if (error instanceof JevFatalErrorV1) { fatal ??= error; abort.abort(); return; }
         if (abort.signal.aborted) return;
         flushError ??= error; abort.abort(); return;
@@ -124,7 +155,6 @@ export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(a
     await load();
     await Promise.all(Array.from({ length: args.max_in_flight }, worker));
   } catch (error) { flushError ??= error; abort.abort(); }
-  finally { args.signal?.removeEventListener("abort", onAbort); }
   // Whatever was answered and paid for is still written, even after a fatal stop.
   schedule(true);
   await flushChain;
@@ -136,4 +166,34 @@ export async function runListeningStreamV1<Item extends ListeningStreamItemV1>(a
     roots_per_second: wall > 0 ? Math.round(totals.roots_done / (wall / 1000) * 10) / 10 : 0,
     provider_p50_ms: percentile(latencies, 0.5), provider_p95_ms: percentile(latencies, 0.95),
     stop_reason: fatal ? "fatal" : stopped || args.signal?.aborted ? "stopped" : "exhausted", ...(fatal ? { fatal_code: fatal.code } : {}) };
+}
+
+/** Free lanes keep polling while another lease is busy. Each tick can fill
+ * each slot once, and shutdown waits for every active lease. */
+export function pollListeningLanesV1(width: number, interval: number, tick: (lane: number) => Promise<void|string>, name: string) {
+  const active = new Map<number, Promise<void>>();
+  let closed=false, soon:ReturnType<typeof setTimeout>|undefined;
+  function start(slots:number){
+    if(closed)return;
+    for(let lane=0;lane<slots;lane++){
+      if(active.has(lane))continue;
+      active.set(lane,tick(lane).then(outcome=>{
+        if(outcome==="continue" && !closed && !soon){
+          soon=setTimeout(()=>{soon=undefined;wake();},Math.min(100,interval));
+          soon.unref?.();
+        }
+      }).catch(()=>console.warn("["+name+"] drainer unavailable"))
+        .finally(()=>{active.delete(lane);}));
+    }
+  }
+  const wake=()=>start(width);
+  const timer=setInterval(wake,interval);
+  timer.unref?.();
+  start(1);
+  return {wake,async close(){
+    closed=true;
+    clearInterval(timer);
+    clearTimeout(soon);
+    await Promise.all(active.values());
+  }};
 }

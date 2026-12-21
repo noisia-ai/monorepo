@@ -1,4 +1,5 @@
 "use client";
+import { UiNotice } from "../ui/UiFeedback";
 import { UiChipRow } from "../ui/UiTag";
 import { UiSheet, UiSection, UiStack, UiFieldset } from "../ui/UiSheet";
 import { UiLabeledInput } from "../ui/UiField";
@@ -11,7 +12,7 @@ import { useEffect, useMemo, useState, useRef } from "react";
 import { useTranslations } from "next-intl";
 import type { SignalListeningStateV1 } from "@noisia/db";
 import { listeningKeyFromLabelV1, listeningQuestionInputSchemaV1, type ListeningQuestionInputV1 } from "@/lib/data-os/signal-listening-api";
-import { listeningRunButtonKeyV1, listeningRunStatusKeyV1 } from "@/lib/data-os/signal-listening-stop-reason";
+import { providerBlock, listeningRunButtonKeyV1, listeningRunStatusKeyV1 } from "@/lib/data-os/signal-listening-stop-reason";
 import { createOnDemandReadsV1 } from "@/lib/data-os/on-demand-reads";
 import { readMfpResource } from "@/lib/data-os/mfp-resource-read";
 import { useMfpMutation, useMfpResource, useOnDemandRead } from "./useMfpResource";
@@ -63,10 +64,12 @@ const estimateReads = createOnDemandReadsV1<Estimate>(async (endpoint) => {
 
 /** Brand OS: the questions with options this brand asks of its listening, and the button that asks what is pending. */
 export function ListeningQuestions({
+  mode="all",
   workspaceId,
   refreshSignal,
   onAccessDenied,
 }: {
+  mode?:"all"|"edit"|"run";
   workspaceId: string;
   /** Changes when the topic screen saved its settings or read its catalog again: the state here is read again. */
   refreshSignal?: string;
@@ -117,9 +120,9 @@ export function ListeningQuestions({
     : { ...question, options: question.options.map(option => option.id === optionId ? { ...option, ...change } : option) }));
   const label = (value: string) =>
     value.startsWith("question:")
-      ? (draft.find(question => question.key === value.slice(9))?.text ?? value.slice(9))
+      ? (draft.find(question => question.key === value.slice(9))?.text ?? t("questionText"))
       : value.startsWith("interest:")
-        ? (state.configuration.defined_topics.find(topic => topic.key === value.slice(9))?.name ?? value.slice(9))
+        ? (state.configuration.defined_topics.find(topic => topic.key === value.slice(9))?.name ?? t("baseVoice"))
         : t(value === "voice" ? "baseVoice" : value === "topics" ? "discoveredTopics" : "basePromotion");
 
   return (
@@ -128,13 +131,14 @@ export function ListeningQuestions({
         <UiSection
           title={t("title")}
           description={t("body")}
-          actions={
+          actions={mode==="all" || resource.error ?
             <UiButton type="button" disabled={resource.loading} onClick={() => void resource.read()}>
               {t("refresh")}
-            </UiButton>
+            </UiButton> : null
           }
         >
           <UiStack>
+            {mode!=="run"?<>
             <p>
               {t("baseHelp", { topics: state.configuration.defined_topics.filter(topic => topic.active).length })}
             </p>
@@ -168,15 +172,15 @@ export function ListeningQuestions({
                   checked={question.active}
                   onChange={(next) => edit(question.id, { active: next })}
                 />
-                {question.options.map((option) => (
+                {question.options.map(option => (
                   <div key={option.id}>
-                    <UiLabeledInput
+                    {option.key ? <strong>{option.definition.trim() || option.name.replaceAll("_"," ")}</strong> : <UiLabeledInput
                       label={t("optionName")}
                       maxLength={48}
                       value={option.name}
                       disabled={Boolean(option.key)}
                       onChange={(next) => editOption(question.id, option.id, { name: next })}
-                    />
+                    />}
                     <UiLabeledInput
                       label={t("optionDefinition")}
                       maxLength={600}
@@ -231,6 +235,9 @@ export function ListeningQuestions({
             {dirty && !input ? <p role="alert">{t("invalid")}</p> : null}
             {save.error ? <p role="alert">{t("saveError")}</p> : null}
 
+            </>:null}
+            {mode!=="edit"?<>
+            {dirty?<UiNotice tone="warning">{t("unsaved")}</UiNotice>:null}
             <UiCardHeader title={t("updateTitle")} />
             <p>{t("updateHelp")}</p>
             {!state.population ? (
@@ -268,7 +275,7 @@ export function ListeningQuestions({
               <p>{t("topicsWithoutWording", { count: estimate.topics_without_wording })}</p>
             ) : null}
             {state.unsaved_settings ? <p>{t("settingsChanged")}</p> : null}
-            {state.can_run && state.population && estimate ? (
+            {state.can_run && !providerBlock(state.run?.error_code) && state.population && estimate ? (
               <UiChipRow>
                 <UiButton
                   variant="primary"
@@ -280,7 +287,7 @@ export function ListeningQuestions({
                 </UiButton>
               </UiChipRow>
             ) : null}
-            {state.can_run && state.population && estimate && pending > 0 && !active ? (
+            {state.can_run && !providerBlock(state.run?.error_code) && state.population && estimate && pending > 0 && !active ? (
               <p>{t("ceiling")}</p>
             ) : null}
             {estimate && pending === 0 && state.population ? (
@@ -290,6 +297,7 @@ export function ListeningQuestions({
             {state.run ? (
               <p role="status">{t(listeningRunStatusKeyV1({ status: state.run.status, error_code: state.run.error_code, estimated: estimate !== null }), { done: state.run.roots_done.toLocaleString() })}</p>
             ) : null}
+            </>:null}
           </UiStack>
         </UiSection>
       </UiSheet>

@@ -1,3 +1,4 @@
+import { pollListeningLanesV1 } from "./signal-listening-runner";
 import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import type { Pool } from "pg";
@@ -390,6 +391,8 @@ export async function checkListeningDefinitionsV1(args: { database: Database; cy
     }
     const run = await settleSignalListeningDefinitionPassV1(database, cycle, round, number, run_id);
     if (run.status === "queued" || run.status === "running") return "waiting";
+    if(run.status==="failed" && run.error_code && /^jev_(http_40[123]|configuration_invalid)$/u.test(run.error_code))
+      throw Error(run.error_code);
     // The pass was charged just now: the step ends here, so whatever is spent next is checked against what is really left.
     // A pass that stopped short is read as far as it got: a sample it answered only in part decides nothing.
     return run.charged_now ? "again" : "ready";
@@ -491,6 +494,8 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
     const run = await settleSignalListeningRoundRunV1(database, cycle, round);
     if (run.status === "completed") return "continue";
     if (run.status === "queued" || run.status === "running") return "waiting";
+    if(run.status==="failed" && run.error_code && /^jev_(http_40[123]|configuration_invalid)$/u.test(run.error_code))
+      throw Error(run.error_code);
     await finishSignalListeningCycleV1(database, cycle, { status: "failed", error_code: `listening_round_run_${run.status}` });
     return "done";
   }
@@ -686,7 +691,7 @@ export function signalListeningCycleErrorDetailV1(error: unknown) {
 /** Runs queued discovery cycles. Off unless `NOISIA_SIGNAL_LISTENING_ENABLED=true`. */
 export function startSignalListeningCycleDrainerV1(options: { database?: Database; env?: NodeJS.ProcessEnv; interval_ms?: number; reviewer?: ListeningReviewerV1 } = {}) {
   const env = options.env ?? process.env;
-  let active: Promise<void> | undefined, ready = false, reviewer = options.reviewer;
+  let ready = false, reviewer = options.reviewer;
   const tick = async () => {
     if (env.NOISIA_SIGNAL_LISTENING_ENABLED !== "true") return;
     const database = options.database ?? (await import("../db/client")).pool;
@@ -721,8 +726,5 @@ export function startSignalListeningCycleDrainerV1(options: { database?: Databas
       await finishSignalListeningCycleV1(database, cycle, { status: "failed", error_code: code }).catch(() => undefined);
     } finally { clearInterval(beat); }
   };
-  const start = () => { active ??= tick().catch(() => console.warn("[listening-cycle] drainer unavailable")).finally(() => { active = undefined; }); };
-  const timer = setInterval(start, options.interval_ms ?? 10_000); timer.unref?.();
-  start();
-  return { async close() { clearInterval(timer); if (active) await active; } };
+  return pollListeningLanesV1(2, options.interval_ms ?? 10_000, tick, "listening-cycle");
 }

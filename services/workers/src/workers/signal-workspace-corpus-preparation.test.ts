@@ -142,3 +142,14 @@ test("preparation outbox retries retained terminal jobs authorized by its databa
     assert.equal(fixture.acknowledged(), true);
   }
 });
+
+test("slow pages shrink and fast pages recover without exceeding the configured limit", async()=>{
+  const {nextPreparationLimit}=await import("./signal-workspace-corpus-preparation");
+  let limit=nextPreparationLimit(100,1600,100);
+  assert.equal(limit,50);
+  assert.equal(nextPreparationLimit(limit,1000,100),50);
+  for(let i=0;i<6;i++)limit=nextPreparationLimit(limit,500,100);
+  assert.equal(limit,100);
+  assert.equal(nextPreparationLimit(1,5000,100),1);
+  assert.equal(nextPreparationLimit(1,500,100),2);
+});

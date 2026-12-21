@@ -8,6 +8,16 @@ import tokens from "../../../../../packages/ui-tokens/tokens.json";
 
 export const wideIndex = `(min-width: ${tokens.breakpoint.desktop})`;
 
+function listenToDesktop(refresh: () => void) {
+  const match = window.matchMedia?.(wideIndex);
+  match?.addEventListener("change", refresh);
+  return () => match?.removeEventListener("change", refresh);
+}
+
+export function useDesktopWidth() {
+  return useSyncExternalStore(listenToDesktop, () => window.matchMedia?.(wideIndex).matches ?? false, () => null);
+}
+
 const detail = `(min-width: ${tokens.breakpoint.detail})`;
 function listenToWidth(refresh: () => void) {
   const match = window.matchMedia?.(detail);

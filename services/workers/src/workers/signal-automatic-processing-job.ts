@@ -55,7 +55,9 @@ export function startSignalAutomaticProcessingDrainerV1(options: {
   let sampling:Promise<void>|undefined;
   const sample=()=>{
     if(sampling)return;
-    sampling=(async()=>samplePipelineStages(options.database??(await import("../db/client")).pool))()
+    const env = options.env ?? process.env;
+    const deliveryEnabled = Boolean(env.POSTHOG_KEY?.trim() && env.POSTHOG_HOST?.trim());
+    sampling=(async()=>samplePipelineStages(options.database??(await import("../db/client")).pool,deliveryEnabled))()
       .catch(()=>console.warn("[pipeline] sampling unavailable")).finally(()=>{sampling=undefined;});
   };
   const sampler=setInterval(sample,15000);
