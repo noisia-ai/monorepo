@@ -33,6 +33,8 @@ const bundle = await build({
         window.calls.push(cmd.request);
         if(window.afterContinue)window.reason=window.afterContinue;
       }
+      if(window.corrected)return {kind:"agent",study:"synthetic",expected:"stamp",state:"done",
+        changes:[{revision:7,person:"Persona sintética",tool:"historias.guardar"}]};
       if(window.expire && ++window.polls===2){window.expire=false;window.reason="turno_agotado";}
       return {kind:"agent",study:"synthetic",expected:"stamp",state:"paused",restartInMs:window.expire?100:undefined,pending:[...(window.calls.length && window.notice?[window.notice]:[]),window.reason??(window.waiting?"turno_pendiente":"entrega_fallida")]};
     };
@@ -41,7 +43,7 @@ const bundle = await build({
         <NextIntlClientProvider messages={messages} locale="es-MX" timeZone="UTC">
           {view==="draft"?<StoryEntry draft={{study:"synthetic",revision}} shared={false}/>:
           view==="reading"?<StoryReading team target={{study:"synthetic",revision}} initial={1} open={open}/>:
-          view==="pause"?<OnlineStudy team act={act} initialStudy="synthetic"/>:
+          view==="pause"||view==="client"?<OnlineStudy team={view==="pause"} act={act} initialStudy="synthetic"/>:
           <StoryReading team={false} initial={1} open={async()=>{throw Error("projection")}}/>}
         </NextIntlClientProvider>
       </AppRouterContext.Provider>));
@@ -87,6 +89,16 @@ for (const engine of [chromium, webkit]) {
     assert.equal(url.pathname, base);
     assert.equal(url.searchParams.get("view"), "page");
     assert.equal(url.hash, new URL(p.url()).hash);
+  });
+  test("chat changes stay in team editing · " + engine.name(), async (t) => {
+    const p = await load(t);
+    await p.evaluate(() => {
+      window.corrected = true;
+      window.show("pause");
+    });
+    await p.getByText("Cambios pedidos por Persona sintética · Revisión 7 · Historias").waitFor({ timeout: 5000 });
+    await p.evaluate(() => window.show("client"));
+    assert.equal(await p.getByText(/Persona sintética/).count(), 0);
   });
   test("P5.2 " + engine.name() + " a stranded unit offers only a restart", async (t) => {
     const p = await load(t);

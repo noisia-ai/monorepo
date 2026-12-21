@@ -2,7 +2,7 @@ import {requireBrandSection} from "@/lib/auth/app-guards";
 import {z} from "zod";
 import {ledger} from "@noisia/db/study-book/composition-units";
 import {reviews} from "@noisia/db/study-book/composition-reviews";
-import {revisionStore} from "@noisia/db/study-book/composition-revisions";
+import {chatChanges,revisionStore} from "@noisia/db/study-book/composition-revisions";
 import {studyPublication} from "@noisia/db/study-publication";
 import {composerEnabled} from "@/lib/study-agent/catalog";
 import {context,schedule,shouldCompose,dispatchUnit,previewRecovery,unitState,studyProgress} from "@/lib/study-agent/units";
@@ -149,7 +149,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           if(notice)pending.unshift(notice);
           const draft=head?.document as Draft|undefined;
           const editable=done || state==="approval";
-          const agent={pending,restartInMs:last?.restartInMs,suggestions:editable?suggestionCards(head):[],
+          const agent={pending,restartInMs:last?.restartInMs,changes:head?await chatChanges(pool,bound):[],suggestions:editable?suggestionCards(head):[],
             keepStories:editable && head?.authorship?.stories==="persona" && !!draft?.stories && !!draft.stale?.length,kind:"agent" as const,study:cmd.study,state,late:!!last?.late,eta:last?.eta_seconds??0,
             progress:studyProgress(history,draft),expected:digest([bound,last?.key,last?.status,head?.id])};
           if(last?.status==="approval" && head){

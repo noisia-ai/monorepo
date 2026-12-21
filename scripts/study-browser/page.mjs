@@ -383,8 +383,13 @@ for (const mode of ["read","print"]) test("offline geometry · "+mode, async t=>
   t.after(()=>page.close());
   const requests=[];
   await page.route("**/*",route=>{requests.push(route.request().resourceType());return route.abort()});
-  for (const input of [syntheticResolvedPage,libraryPage]) {
-    const html = renderStudyDocument(input,{mode});
+  const topics=structuredClone(syntheticResolvedPage);
+  const chart=topics.slides[2].blocks[0].chart;
+  chart.table.rows.forEach((row,i)=>{
+    row.motivo.l=(row.motivo.l+" en los restaurantes y cómo influye en la decisión de volver a pedir durante la semana en la ciudad").slice(0,80+i*3);
+  });
+  for (const input of [syntheticResolvedPage,libraryPage,topics]) {
+    const html = renderStudyDocument(input,{mode,slides:input===topics?["s03"]:undefined});
     await page.setContent(html);
     await page.evaluate(()=>document.fonts.ready);
     const findings=await page.evaluate(formGates);

@@ -142,7 +142,8 @@ test("long topic labels fit horizontal bars and the tooltip retains the full phr
   const chart=structuredClone(example("bar"));
   const names=chart.table.rows.map((row,i)=>{
     const l=(["Entrega", "Servicio", "Calidad", "Tiempo", "Pago", "Acceso", "Atención"][i]+
-      " en los restaurantes y cómo influye en la decisión de volver a pedir durante la semana en la ciudad").slice(0,80+i*3);
+      " en los restaurantes y cómo influye en la decisión de volver a pedir durante la semana en la ciudad").slice(0,80+i*3).trim();
+    assert.ok(l.length>=80 && l.length<=100);
     row.motivo={k:"m"+i,l};
     return l;
   });

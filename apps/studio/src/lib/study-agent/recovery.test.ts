@@ -233,7 +233,7 @@ function editing() {
 function chat(env: Runtime): Parameters<typeof chatEdit>[0] {
   return {
     study: "selected", selected: "selected", resume: false,
-    review: async () => ({ action: "escribir", revision: 0, section: -1, recipient: "none" }),
+    review: async () => ({ action: "corregir", revision: 0, section: -1, recipient: "none" }),
     units: async () => [{ name: "listo", status: "done" }],
     read: env.store.read, authorize: async () => {},
   };
@@ -253,6 +253,11 @@ test("chat edits a composed selection on the first turn with unit gates and pers
   assert.ok((await write("Otra edición sobre una base vieja")).error);
   await assert.rejects(chatEdit({ ...req, seen: "initial" }), /revision_cambio/);
   await assert.rejects(chatEdit({ ...req, resume: true }), /no_disponible/);
+  const pinned = { ...req, review: async () => ({ ...(await req.review())!, revision: 1 }) };
+  await assert.rejects(chatEdit(pinned), /revision_cambio/);
+  assert.equal((await chatEdit({ ...pinned, chain: { base: 1, head: get().id } })).chatBase, 2);
+  await assert.rejects(chatEdit({ ...pinned, chain: { base: 1, head: "someone-else" } }), /revision_cambio/);
+  await assert.rejects(chatEdit({ ...req, review: async () => ({ ...(await req.review())!, action: "none" }) }), /no_disponible/);
   await assert.rejects(chatEdit({ ...req, selected: "other", previous: req.study }), /no_disponible/);
   await assert.rejects(chatEdit({ ...req, review: async () => undefined }), /no_disponible/);
 });
@@ -269,8 +274,16 @@ test("chat finishes missing stories in successive revisions and rejects a diverg
   const send = async (name: string, body: object, key: string) =>
     compose({ ...env, ...await chatEdit({ ...chat(env), seen: get().id }) }, name,
       { base_revision: get().revision, ...body }, key);
+  env.sources = async () => ({ ...example, rules: [{
+    id: "aprobacion", layer: "noisia", status: "aprobada", text: "Revisar la lista",
+    check: { kind: "prompt", params: { historias: "una_vez" } },
+  }] });
   assert.ok(!(await send("historias.lista", { items: story_list!.items }, "list")).error);
   assert.equal(get().revision, 2);
+  assert.match(JSON.stringify((await send("historias.guardar", { cambios: stories }, "early")).data), /lista_sin_aprobar/);
+  assert.equal(get().revision, 2);
+  const pending = env.sources;
+  env.sources = async draft => ({ ...await pending(draft), approvals: { historias: true, plan: true, tres_frases: true } });
   const wrong = structuredClone(stories!);
   wrong.stories[0]!.scenes[0]!.from_slide = "s99";
   assert.match(JSON.stringify((await send("historias.guardar", { cambios: wrong }, "bad")).data), /historias_no_coinciden/);

@@ -405,6 +405,8 @@
     "restart": "Reiniciar esta etapa",
     "accept": "Aceptar sugerencia",
     "discard": "Descartar sugerencia",
+    "chatChanges": "Cambios pedidos por {person} · Revisión {revision}",
+    "chatPage": "Página",
     "keepStories": "Conservar mis historias tal como están",
     "suggestSlide": "Cambio propuesto en la página",
     "suggestFindings": "Hallazgos y síntesis propuestos",

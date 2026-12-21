@@ -77,9 +77,10 @@ function additive(col:Column) {
     (["count","views","interactions"].includes(col.unit ?? "") && /^(count|views|interactions|roots)$/.test(col.name))
   );
 }
-function prepare(data:Dataset,locale:Locale,limit=200,highlight?:string) {
+function prepare(data:Dataset,locale:Locale,limit=200,highlight?:string,field?:string) {
   const kept:Row[]=[],other:Row[]=[];
   for (const row of data.rows) (hidden(row,data.columns)?other:kept).push(row);
+  let ungrouped=kept;
   if (kept.length+Number(!!other.length)>limit) {
     const reserved=new Set<Row>();
     for (const key of ["cliente",highlight]) {
@@ -92,6 +93,12 @@ function prepare(data:Dataset,locale:Locale,limit=200,highlight?:string) {
     const chosen=new Set([...reserved,...kept.filter(row=>!reserved.has(row)).slice(0,slots)]);
     const visible=kept.filter(row=>chosen.has(row));
     other.push(...kept.filter(row=>!chosen.has(row)));
+    // Reclaim the last slot when there is no publishable aggregate.
+    if (chosen.size<limit) {
+      const next=kept.find(row=>!chosen.has(row));
+      if (next) chosen.add(next);
+    }
+    ungrouped=kept.filter(row=>chosen.has(row));
     kept.splice(0,kept.length,...visible);
   }
   if (other.length) {
@@ -107,6 +114,8 @@ function prepare(data:Dataset,locale:Locale,limit=200,highlight?:string) {
     // A suppressed direction must not be recoverable by subtracting the others.
     if (data.columns.some(c=>c.unit==="mentions" && group[c.name]===null))
       for (const col of data.columns) if (col.role==="measure") group[col.name]=null;
+    if (field ? typeof group[field]!=="number" : !data.columns.some(c=>c.role==="measure" && typeof group[c.name]==="number"))
+      return {kept:ungrouped,other:[]};
     kept.push(group);
   }
   return {kept,other};
@@ -211,7 +220,7 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
         return order==="desc"?right-left:left-right;
       });
     }
-    const {kept,other}=prepare({...data,rows},locale,spec?.options?.limit,spec?.options?.highlight?.key);
+    const {kept,other}=prepare({...data,rows},locale,spec?.options?.limit,spec?.options?.highlight?.key,spec?.encoding.value);
     const columns=data.columns.map(({name,role,type,unit})=>{
       const col={name,role,type,...(unit?{unit}:{})};
       const key=col.name;

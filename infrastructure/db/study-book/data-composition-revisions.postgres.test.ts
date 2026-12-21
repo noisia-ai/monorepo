@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { digest } from "./data-refs";
 import { plannedScenes } from "./style-assets";
-import { revisionStore } from "./composition-revisions";
+import { chatChanges, revisionStore } from "./composition-revisions";
 import { ledger } from "./composition-units";
 
 test(
@@ -495,7 +495,6 @@ test(
       await regression("only team editors see the person behind a chat revision", async () => {
         await book.finish((await book.state()).at(-1)!, "approval", 0);
         const edit = await revisionStore(pool, other).save({ ...chat, base: (await store.read())!.revision });
-        const { chatChanges } = await import(new URL("./composition-revisions.ts", import.meta.url).href);
         assert.deepEqual(await chatChanges(pool, s), [
           { revision: edit.revision, person: "Second operator", tool: "pagina.guardar" },
         ]);

@@ -21,7 +21,7 @@ import {UiPresentation,UiStudyVideo} from "./ui/UiPresentation";
 type UnitAction={op:"editorial";study:string;expected:string;action:"accept"|"discard"|"keepStories";index?:number}|{op:"unit";study:string;request:"start"|"approve"|"continue"|"restart"|"dismiss";expected:string;reason?:string};
 type Hit={text:string;date:string;network:string;author?:string};
 export type OnlineView=StudyView | {kind:"gates";issues:string[]} | {kind:"publication_exists"} | {kind:"done";reviewUnavailable:boolean} | {kind:"spec";page:ResolvedPage;stories?:boolean} | {kind:"changed";slides:string[]}
-  | {kind:"agent";study:string;state:string;suggestions?:{label:string;text:string}[];keepStories?:boolean;progress?:{label:string;number?:number;status:string}[];storyRevision?:number;restartInMs?:number;expected:string;late:boolean;eta:number;pending?:string[];summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
+  | {kind:"agent";study:string;state:string;changes?:{revision:number;person:string;tool:string}[];suggestions?:{label:string;text:string}[];keepStories?:boolean;progress?:{label:string;number?:number;status:string}[];storyRevision?:number;restartInMs?:number;expected:string;late:boolean;eta:number;pending?:string[];summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
 export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,detail}:{detail?:(token:string,link?:string)=>Promise<Hit[]|undefined>;catalog?:boolean;initialStudy?:string;ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:(input:unknown,study?:string)=>ReturnType<AskStudy>;act:(cmd:StudyCommand|UnitAction)=>Promise<OnlineView>}){
   const t=useTranslations("StudyExample");
   const [finished,notify]=useState(false);
@@ -211,6 +211,12 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       {team && view?.kind==="agent" && <UiSheet><UiSection title={a("title")}>
         <UiStack>
           {view.progress && <Progress steps={view.progress} state={view.state}/>}
+          {view.changes?.map(({revision,person,tool})=>
+            <UiNotice key={"chat-"+revision}>
+              {a("chatChanges",{person,revision})} · {a(tool==="historias.lista"?"phase_lista":
+                tool==="historias.guardar"?"phase_historias":tool==="hallazgos.guardar"?"phase_hallazgos":
+                tool==="plan.proponer"?"phase_plan":"chatPage")}
+            </UiNotice>)}
           {view.late && <UiNotice tone="warning">{a("late")}</UiNotice>}
           {view.state==="running" && <UiNotice>{a("running",{minutes:Math.ceil(view.eta/60)})}</UiNotice>}
           {view.state==="failed" && <UiNotice tone="warning">{a("failed")}</UiNotice>}
