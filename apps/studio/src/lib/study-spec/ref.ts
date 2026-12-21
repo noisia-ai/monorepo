@@ -32,6 +32,13 @@ export function printPointer({ ref, column, selector }: ReturnType<typeof parseP
   return pointerSchema.parse(refIdSchema.parse(ref) + "." + columnName.parse(column) + (filter ? "[" + filter + "]" : ""));
 }
 export function toPointer({ ref, field }: { ref: string; field: string }): Pointer {
+  // An agent often writes the whole pointer as the ref. It is the same value when the
+  // field names the pointer's own column.
+  if (syntax.test(ref)) {
+    const p = parsePointer(ref);
+    if (p.column !== columnName.parse(field)) throw Error("Invalid reference");
+    return printPointer(p);
+  }
   const start = ref.indexOf("[");
   return pointerSchema.parse((start < 0 ? ref : ref.slice(0, start)) + "." + columnName.parse(field) + (start < 0 ? "" : ref.slice(start)));
 }

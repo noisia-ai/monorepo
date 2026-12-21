@@ -11,6 +11,8 @@ const pointer = data.ref + ".mentions[marca=cliente,motivo=m01]";
 test("ref, story selector and marker round trip with exactly one row", () => {
   assert.equal(printPointer(parsePointer(pointer)), pointer);
   assert.equal(toPointer({ ref: data.ref + "[marca=cliente,motivo=m01]", field: "mentions" }), pointer);
+  assert.equal(toPointer({ ref: pointer, field: "mentions" }), pointer);
+  assert.throws(() => toPointer({ ref: pointer, field: "up" }));
   const raw = "{{ref:" + pointer + "|decimal1}}";
   assert.deepEqual(markers("Hello " + raw), [{ pointer, raw, format: "decimal1" }]);
   assert.deepEqual(strayDigits(raw + " A1 32 B2", ["A1", "B2"]), ["32"]);
