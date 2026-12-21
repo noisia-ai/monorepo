@@ -9,7 +9,7 @@ export function readQuotes(database:Database,s:StudyScope,m:Motive,country?:stri
     const params:unknown[] = [s.workspace,map,m.key,country ?? null,direction ?? null,
       JSON.stringify(m.verbatims.map((v,pos)=>({...v,pos}))),ctx.timezone];
     const cut = await answerCut(db,s,v=>"$"+params.push(v),true);
-    const rows = await db.query<Original>(`WITH originals AS (
+    const sql = `WITH originals AS (
       SELECT i.pos,original.id root,i.quote AS text,original.platform network,original.url,
         (original.published_at AT TIME ZONE $7)::date::text AS date,attr.country,
         original.source_author_label writer,${cut.direction} AS direction,count(*) OVER(PARTITION BY i.pos) matches
@@ -23,7 +23,13 @@ export function readQuotes(database:Database,s:StudyScope,m:Motive,country?:stri
       WHERE r.metrics AND r.llm AND r.evidence AND r.text_valid AND item.text=original.text_clean
         AND i.quote<>'' AND strpos(original.text_clean,i.quote)>0 AND motive.motive_key=$3 AND ${cut.where}
     ) SELECT * FROM originals WHERE matches=1 AND ($4::text IS NULL OR country=$4)
-      AND ($5::text IS NULL OR direction=$5) ORDER BY pos LIMIT 12`,params);
-    return rows.rows;
+      AND ($5::text IS NULL OR direction=$5) ORDER BY pos LIMIT 12`;
+    const {rows}=await db.query<Original>(sql,params);
+    // Compare only against verified originals in the same authorized snapshot.
+    if (rows.length || !(country || direction)) return {rows,filteredEmpty:false};
+    const unfiltered=[...params];
+    unfiltered[3]=unfiltered[4]=null;
+    const check=await db.query(`SELECT 1 FROM (${sql}) verified LIMIT 1`,unfiltered);
+    return {rows,filteredEmpty:check.rows.length>0};
   });
 }

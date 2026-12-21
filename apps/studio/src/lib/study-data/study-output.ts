@@ -6,21 +6,23 @@ import { base,code,dataset,dim,filters,label,num,slugger } from "./project";
 import type { Session } from "./scope";
 
 export async function fixed(c:Session,f:F,monthly=false,quotes=false) {
-  filters(f,quotes?["periodo","pais"]:["periodo"]);
+  const country=c.info.countries.length===1 && c.info.countries[0]===f.pais ? undefined : f.pais;
+  const cut={...f,pais:country};
+  filters(cut,quotes?["periodo","pais"]:["periodo"]);
   const source=await readStudy(c.db,c.s,monthly);
-  if (f.periodo && (f.periodo.from!==source.period.from || f.periodo.to!==source.period.to)) unsupported();
+  if (f.periodo && (f.periodo.from!==source.period.from || f.periodo.to!==source.period.to)) unsupported("periodo");
   const motives=source.motives.map((m,i)=>{
     const key=code("m",i);
     c.internal[key]=m.key;
     return {m,motivo:label(key,m.wording[c.locale==="en-US"?"en":"es"].name)};
   });
-  return {motives,subjects:source.subjects,topicDirection:source.topicDirection,series:source.series,b:base(c,"menciones_del_motivo",{...f,periodo:source.period})};
+  return {motives,country,subjects:source.subjects,topicDirection:source.topicDirection,series:source.series,b:base(c,"menciones_del_motivo",{...cut,periodo:source.period})};
 }
 const byDirection=(m:Motive)=>({up:m.trigger,down:m.barrier,tension:m.tension});
 export async function studyOutput(c:Session,name:string,f:F & {motivo?:string;direccion?:"up"|"down"|"tension"}) {
   const {motives,b,series}=await fixed(c,f,name==="estudio.motivo_por_mes");
   const rows=f.motivo ? motives.filter(row=>row.motivo.k===f.motivo) : motives;
-  if (f.motivo && !rows.length) unsupported();
+  if (f.motivo && !rows.length) unsupported("motivo");
   const slug=slugger();
   const directionColumns=[num("up"),num("down"),num("tension"),num("saldo","count")];
   switch(name) {
@@ -49,11 +51,11 @@ export async function studyOutput(c:Session,name:string,f:F & {motivo?:string;di
       return dataset(c,b,[dim("motivo"),dim("topico"),num("mentions")],rows.flatMap(({m,motivo})=>
         m.listening_topics.map(({key,mentions})=>{
           const t=topics.find(t=>t.raw===key);
-          if (!t) unsupported();
+          if (!t) unsupported("topico");
           c.internal[t.key]=t.raw;
           return {motivo,topico:label(t.key,c.locale==="en-US"?t.en:t.es),mentions};
         })));
     }
-    default: return unsupported();
+    default: return unsupported("corte");
   }
 }

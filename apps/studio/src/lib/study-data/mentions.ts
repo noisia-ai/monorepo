@@ -26,7 +26,7 @@ export function fitMention(item:Mention,maxBytes=4300):Mention {
 export async function mentions(c:Session,f:Input<"menciones.buscar">) {
   const topic=f.topico ? (await topicDirectory(c.db,c.s)).find(t=>t.key===f.topico) : undefined;
   const motive=f.motivo ? (await fixed(c,{})).motives.find(row=>row.motivo.k===f.motivo) : undefined;
-  if (f.topico && !topic || f.motivo && !motive) unsupported();
+  if (f.topico && !topic || f.motivo && !motive) unsupported(f.topico && !topic ? "topico" : "motivo");
   const page=await readMentions(c.db,c.s,{...f,periodo:f.periodo ?? c.period,topic:topic?.handle,motive:motive?.m.key});
   const items=page.items.map(row=>projectHit(c,row,{topics:topic?[topic.key]:[],motive:f.motivo,brand:f.marca}));
   return {ref:c.ref,base:base(c,"conversacion_recolectada",f),items,...(page.cursor?{cursor:page.cursor}:{})};

@@ -1,5 +1,5 @@
 import { digest, putRef, type Entry } from "@noisia/db/study-book/data-refs";
-import { deny,unsupported } from "@noisia/db/study-book/data-scope";
+import { deny,unsupported,UnsupportedFilter } from "@noisia/db/study-book/data-scope";
 import { dataTools,dataToolNameSchema,type DataToolName, type DataOutput } from "../study-spec/tools";
 import { captureQuote } from "@noisia/db/study-book/data-capture";
 import { reviews,summary } from "./signals";
@@ -26,7 +26,33 @@ const messages:Record<string,string>={
   demasiadas_filas:rowLimitMessage,
   no_disponible:"Esta herramienta aún no está disponible.",
 };
-export function publicError(e:unknown) {
+function filterHelp(name:DataToolName,field:UnsupportedFilter["filter"]) {
+  if (field==="cursor") return "Repite los mismos filtros o quita el cursor para empezar de nuevo.";
+  if (field==="agrupar_por") return "Usa nada, mes, semana, red, pais o consulta.";
+  if (field==="serie" || field==="corte") return "No se pudo verificar el corte. Consulta los totales en estudio.motivos.";
+  if (field==="motivo") return "Usa una clave de estudio.motivos del estudio actual.";
+  if (field==="topico") return "Comprueba las claves disponibles en topicos.mapa.";
+  if (name==="estudio.plan") return "Usa solo estudio actual y quita los filtros.";
+  if (name==="marca.ficha") return "Usa solo marca cliente.";
+  if (name==="citas.candidatas") return "Usa el periodo original, pais o direccion y quita los demás filtros.";
+  if (name.startsWith("estudio.")) return "Quita el filtro. El estudio ya tiene su mercado y periodo originales.";
+  if (field==="voz") return "Quita el filtro o usa una voz disponible, por ejemplo individual.";
+  if (field==="limite") return "Pide entre 1 y 50 menciones.";
+  if (name==="menciones.buscar") {
+    if (field==="pais" || field==="foco") return "Espera a que se actualicen los atributos de las menciones.";
+    return "Usa marca cliente y un estudio para motivo, direccion u orden por probabilidad.";
+  }
+  return "Quita el filtro. Puedes acotar por periodo, red, pais, idioma, voz o foco.";
+}
+// Only closed tool and filter names may enter the agent's validation message.
+export class StudyFilterError extends Error {
+  readonly code="filtro_no_disponible";
+  constructor(name:DataToolName,field:UnsupportedFilter["filter"]) {
+    super(field+" no está disponible en "+name+". "+filterHelp(name,field));
+  }
+}
+export function publicError(e:unknown,name?:DataToolName) {
+  if (e instanceof UnsupportedFilter && name) return new StudyFilterError(name,e.filter);
   const code=e instanceof Error && Object.hasOwn(messages,e.message) ? e.message : "lectura_incompleta";
   return Object.assign(new Error(messages[code] ?? "No se pudo comprobar la lectura. Vuelve a intentarlo."),{code});
 }
@@ -66,7 +92,7 @@ function checkedInput<K extends DataToolName>(name:K,input:unknown,ctx:StudyData
   const p:Record<string,unknown>={...result.data};
   if (needsStudy(name) && !ctx.scope.studyId) deny();
   if ("estudio" in p && p.estudio!=="actual") deny();
-  if (p.marca!==undefined && p.marca!=="cliente") unsupported();
+  if (p.marca!==undefined && p.marca!=="cliente") unsupported("marca");
   return result.data as Input<K>;
 }
 
@@ -100,8 +126,8 @@ export async function evaluate(name:DataToolName,input:unknown,ctx:StudyDataCont
 export async function runStudyDataTool<K extends DataToolName>(name:K,input:unknown,ctx:StudyDataContext):Promise<DataOutput<K>>;
 export async function runStudyDataTool(name:string,input:unknown,ctx:StudyDataContext):Promise<unknown>;
 export async function runStudyDataTool(name:string,input:unknown,ctx:StudyDataContext) {
+  const key=dataToolNameSchema.safeParse(name.replace("__","."));
   try {
-    const key=dataToolNameSchema.safeParse(name.replace("__","."));
     if (!key.success) throw Error("no_disponible");
     // An asset is a terminal result, never a dataset to replay on refresh.
     if (key.data==="citas.captura") {
@@ -120,5 +146,5 @@ export async function runStudyDataTool(name:string,input:unknown,ctx:StudyDataCo
     const {packet,entries,scope}=await evaluate(key.data,input,ctx);
     await putRef(ctx.database,scope,entries);
     return packet;
-  } catch (e) { throw publicError(e); }
+  } catch (e) { throw publicError(e,key.success ? key.data : undefined); }
 }

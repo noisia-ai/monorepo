@@ -2191,7 +2191,7 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
 // Internal worker entry. Never request another embedding. Replay the original
 // ordering receipt and fail if the signed-in reader would see a different cut.
 export type ExportSelection=(client:PoolClient,map:string|null,sql:string,params:unknown[])=>Promise<void>;
-export async function readMentionCut(args: SignalWorkspaceMentionsArgsV1, sink?: ExportSelection, order?:string): Promise<SignalWorkspaceMentionsResultV1 | null> {
+export async function readMentionCut(args: SignalWorkspaceMentionsArgsV1 & {rootKeysOnly?:boolean}, sink?: ExportSelection, order?:string): Promise<SignalWorkspaceMentionsResultV1 | null> {
   const request = mentionsRequest(args);
   const text=request.filters.search_query;
   const neighbors=text ? (await queryNeighbors(sink?{...args,embed:undefined}:args,text,order??request.cursor?.order) ?? []) : [];
@@ -2331,14 +2331,18 @@ export async function readMentionCut(args: SignalWorkspaceMentionsArgsV1, sink?:
       || !summary.cursor_exists || request.cursor && request.cursor.offset !== summary.cursor_offset) return fail("workspace_mentions_scope_changed");
     if(sink){
       if(!args.expected_scope_digest) return fail("workspace_mentions_scope_changed");
-      await sink(client,attributeMapId,`${population}, reserved AS (SELECT $9::uuid,$10::timestamptz,$11::uuid,$12::int)
+      // Study searches join the authorized keys to text and attributes themselves.
+      // Sorting every full body here would precede their own filter and order.
+      const selection=args.rootKeysOnly ? "SELECT root_id,platform FROM filtered_mentions" : `
         SELECT root.root_id,root.published_at,root.platform,mention.text_clean AS body,
           ${attributeMapId ? "CASE WHEN kept_row.root_id IS NULL THEN mention.country ELSE kept_row.country END" : "mention.country"} AS country,
           ${attributeMapId ? "kept_row.category_focus" : "NULL::text"} AS focus
         FROM filtered_mentions root
         JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=root.root_id
         ${keptRow}
-        ORDER BY ${search?"root.search_position":"root.published_at "+direction+" NULLS LAST,root.root_id ASC"}`,
+        ORDER BY ${search?"root.search_position":"root.published_at "+direction+" NULLS LAST,root.root_id ASC"}`;
+      await sink(client,attributeMapId,`${population}, reserved AS (SELECT $9::uuid,$10::timestamptz,$11::uuid,$12::int)
+        ${selection}`,
         [...params,null,null,null,null,request.filters.language??null,request.filters.author??null,...topicArgs,...(neighbors.length?[neighbors]:[])]);
     }
     const rows = result.rows.flatMap(row => row.item ? [{ ...row.item, focus_only: Boolean(row.focus_only) }] : []);

@@ -10,7 +10,7 @@ import { requireMap, scoped, unsupported, type StudyScope, type Database } from 
 export function topicDirectory(database:Database,s:StudyScope) {
   return scoped(database,s,async (client,ctx)=>{
     const map = await edits.finalMap(client,s.workspace);
-    if (!map || map.base_map_id!==await requireMap(client,s,ctx)) unsupported();
+    if (!map || map.base_map_id!==await requireMap(client,s,ctx)) unsupported("topico");
     return map.catalog.filter(t=>!map.merged.has(t.topic_key)).map((t,i)=>({
       key:"t"+String(i+1).padStart(2,"0"), raw:t.topic_key, handle:mapHandle(s.workspace,"t",t.topic_key),
       original:t.localization.original.name,es:t.localization.es.name,en:t.localization.en.name,
@@ -23,13 +23,13 @@ export async function readTopics(database:Pick<Pool,"connect"|"query">,s:StudySc
   const board = await readTopicsDashboard({database,workspace_id:s.workspace,actor_user_id:s.actor,timezone,
     range:f.periodo,compare:previous(f.periodo),networks:f.red ? [f.red] : undefined,
     countries:f.pais ? [f.pais] : undefined,passing:f.foco==="todo",language:f.idioma,readOnly:true,studyLimits:true});
-  if (board.map_status!=="ready") unsupported();
+  if (board.map_status!=="ready") unsupported("topico");
   const audience=await scoped(database,s,async (client,ctx)=>{
     // The dashboard has no voice or processing-license argument. Re-bin only
     // its already materialized memberships, never classifier answers.
     const map=await edits.finalMap(client,s.workspace);
     if (!map || map.base_map_id!==await requireMap(client,s,ctx) ||
-        !(await topicFactStamp(client,s.workspace,map))?.current) unsupported();
+        !(await topicFactStamp(client,s.workspace,map))?.current) unsupported("topico");
     const params:unknown[]=[s.workspace,map.base_map_id,timezone,f.periodo.from,f.periodo.to,
       previous(f.periodo).from,f.red ?? null,f.pais ?? null,f.idioma ?? null];
     const voice=await voiceCut(client,s,map.base_map_id,f.voz,v=>"$"+params.push(v));
@@ -69,7 +69,7 @@ export async function readTopics(database:Pick<Pool,"connect"|"query">,s:StudySc
   });
   return board.groups.flatMap(g=>g.topics).map(t=>{
     const topic = directory.find(d=>d.handle===t.key);
-    if (!topic) unsupported();
+    if (!topic) unsupported("topico");
     const bucket=audience.bins.get(topic.raw);
     const mentions=bucket?.now ?? 0,prior=bucket?.before ?? 0;
     const current={mentions,share:mentions/(audience.periods[0] || 1),

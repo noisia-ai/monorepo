@@ -4,7 +4,7 @@ import { base,dataset,dim,label,num,slugger,type Input } from "./project";
 import type { Session } from "./scope";
 
 export async function topics(c:Session,f:Input<"topicos.mapa">) {
-  if (f.marca) unsupported();
+  if (f.marca) unsupported("marca");
   const board=await readTopics(c.db,c.s,{...f,periodo:f.periodo ?? c.period});
   const score=(row:typeof board[number])=>row.current.mentions-(f.orden==="crecimiento"?row.previous?.mentions ?? 0:0);
   const first=board.sort((a,b)=>score(b)-score(a)||a.topic.key.localeCompare(b.topic.key)).slice(0,f.limite);

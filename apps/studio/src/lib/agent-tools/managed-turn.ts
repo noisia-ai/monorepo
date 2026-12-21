@@ -60,6 +60,8 @@ type Turn = {
   stopped?: "infraestructura" | "tool_limit";
   failure?: string;
   refused?: number;
+  blocked?: number;
+  finalSave?: string;
 };
 type Entry = {
   imageHashes?: string[];
@@ -166,7 +168,7 @@ type Authority = {
   rejections?: number;
 };
 type Args = {
-  unit?: { cents: number };
+  unit?: { cents: number; saveTool?: string };
   reviewer?: { tranche: number; run(): Promise<Review> };
   meter?: Pick<ReturnType<typeof import("./managed-transport").managedSettings>, "profile" | "version"> & {
     legacy?: boolean;
@@ -614,8 +616,16 @@ export async function managedTurn(args: Args): Promise<Finish> {
         ? { data: null, permission: args.allowNative?.(event.name, event.input) ? "allow" : "deny" }
         : await args.execute(event, (journal.tools ??= {}), id, authority);
       if (entry.result.images) entry.imageHashes = entry.result.images.map((image) => digest(image));
+      const output = entry.result.data as { estado?: string; codigo?: string } | null;
+      // Each event reserves a call until its first durable result. A replay
+      // only resends the answer and cannot refund the same call twice.
+      if (current.finalSave === digest(event.id)) {
+        if (!entry.result.error && current.stopped === "tool_limit") delete current.stopped;
+      } else if (output?.codigo === "filtro_no_disponible" || output?.codigo === "entrada_invalida") {
+        current.calls--;
+        current.refused = (current.refused ?? 0) + 1;
+      }
       if (args.unit) {
-        const output = entry.result.data as { estado?: string; codigo?: string } | null;
         current.bytes =
           (current.bytes ?? 0) +
           Buffer.byteLength(JSON.stringify([event.input, output])) +
@@ -688,25 +698,36 @@ export async function managedTurn(args: Args): Promise<Finish> {
       if (!pending.has(ref)) await dispatch(event, old);
       return;
     }
-    if (++current.calls > TOOL_CALLS || current.stopped) {
-      // The turn used its calls. A further one is refused without running, so the agent is told and can still close
-      // in words: a turn never ends mute. An agent that keeps asking anyway is stopped.
-      if (current.calls > TOOL_CALLS + REFUSED_CALLS && !args.unit) throw Error("tool_limit");
-      if (args.unit && current.calls > TOOL_CALLS) current.stopped ??= "tool_limit";
+    // Resolve reserved reads before deciding whether the unit is out of calls.
+    if (pending.size && (current.calls >= TOOL_CALLS || (current.refused ?? 0) + pending.size >= REFUSED_CALLS))
+      await settle();
+    const limited = current.calls >= TOOL_CALLS || (current.refused ?? 0) >= REFUSED_CALLS;
+    const saveTool = !current.finalSave && current.stopped !== "infraestructura" ? args.unit?.saveTool : undefined;
+    if (limited && saveTool && !event.native && !event.thread && event.name === saveTool) {
+      // Reserve the one final write before dispatch. Only a successful save
+      // clears the failure, and the unit stays closed to all further calls.
+      current.finalSave = ref;
+      current.stopped = "tool_limit";
+    } else if (limited || current.stopped || current.finalSave) {
+      current.blocked = (current.blocked ?? 0) + 1;
+      if (!args.unit && current.blocked > REFUSED_CALLS) throw Error("tool_limit");
+      if (args.unit && !current.finalSave) current.stopped ??= "tool_limit";
+      const mensaje = saveTool
+        ? "Llegaste al límite. Guarda ahora lo que ya leíste con " + saveTool.replace("__", ".") + "."
+        : TOOL_LIMIT_MESSAGE;
       const refused: Entry = (journal.events[ref] = {
         fingerprint,
         ...(args.unit ? { ref: event.id, native: event.native } : {}),
         result: event.native
           ? { data: null, permission: "deny" }
-          : { error: true, data: { codigo: current.stopped ?? "tool_limit", mensaje: TOOL_LIMIT_MESSAGE } },
+          : { error: true, data: { codigo: current.stopped ?? "tool_limit", mensaje } },
       });
       await save();
       await dispatch(event, refused);
-      if (args.unit) {
-        current.refused = (current.refused ?? 0) + 1;
-        if (current.refused > REFUSED_CALLS) throw Error(current.stopped);
-      }
+      if (current.blocked > REFUSED_CALLS) throw Error(current.stopped ?? "tool_limit");
       return;
+    } else {
+      current.calls++;
     }
     if (event.thread) {
       if (current.delegate && current.delegate !== event.thread) throw Error("delegate_limit");

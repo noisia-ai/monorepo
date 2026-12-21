@@ -11,14 +11,14 @@ const mark=(subject:{key:string;name:string})=>label(subject.key==="s01"?"client
 
 export async function brands(c:Session,f:Input<"estudio.motivo_por_marca">) {
   const {b,motives,subjects}=await fixed(c,f);
-  if (!subjects) unsupported();
+  if (!subjects) unsupported("marca");
   const selected=f.marcas.map(name=>{
     const id=name==="cliente"?"s01":name;
     const matches=subjects.filter(s=>s.key===id || s.name.toLowerCase()===name.toLowerCase());
-    if (matches.length!==1) unsupported();
+    if (matches.length!==1) unsupported("marca");
     return matches[0]!;
   });
-  if (new Set(selected).size!==selected.length) unsupported();
+  if (new Set(selected).size!==selected.length) unsupported("marca");
   return dataset(c,b,[dim("motivo"),dim("marca"),...counts],motives.flatMap(({m,motivo})=>
     selected.map(subject=>({motivo,marca:mark(subject),...(m.bySubject?.[subject.key] ?? unsupported())}))));
 }
@@ -29,13 +29,13 @@ async function topicLabels(c:Session) {
 }
 export async function directions(c:Session,f:Input<"topicos.direccion">) {
   const {b,topicDirection}=await fixed(c,f);
-  if (!topicDirection) unsupported();
+  if (!topicDirection) unsupported("topico");
   const labels=await topicLabels(c);
-  if (f.topico && ![...labels.values()].some(t=>t.k===f.topico)) unsupported();
+  if (f.topico && ![...labels.values()].some(t=>t.k===f.topico)) unsupported("topico");
   // The worker keeps the full directed subject (including unassigned roots)
   // and applies the template floor before freezing these rows.
   const rows=topicDirection.flatMap(({key,...cell})=>{
-    const topico=labels.get(key) ?? unsupported();
+    const topico=labels.get(key) ?? unsupported("topico");
     if (f.topico && topico.k!==f.topico) return [];
     c.internal[topico.k]=key;
     return [{topico,...cell}];
@@ -86,17 +86,17 @@ export async function cross(c:Session,f:Cross) {
   const {b,motives,subjects}=study;
   const [x,y]=f.dimensiones;
   const measure=f.medida;
-  if (f.dimensiones.includes("marca") && !subjects) unsupported();
+  if (f.dimensiones.includes("marca") && !subjects) unsupported("marca");
   const cells=await readCross(c.db,c.s,f.dimensiones);
   reconcile(cells,f.dimensiones,study);
   const topics=f.dimensiones.includes("topico") ? await topicLabels(c) : undefined;
   function axis(name:Cross["dimensiones"][number]) {
     const slug=slugger();
     return (value:string)=>{
-      if (name==="motivo") return motives.find(({m})=>m.key===value)?.motivo ?? unsupported();
-      if (name==="marca") return mark(subjects?.find(s=>s.key===value) ?? unsupported());
+      if (name==="motivo") return motives.find(({m})=>m.key===value)?.motivo ?? unsupported("motivo");
+      if (name==="marca") return mark(subjects?.find(s=>s.key===value) ?? unsupported("marca"));
       if (name==="topico") {
-        const topic=topics?.get(value) ?? unsupported();
+        const topic=topics?.get(value) ?? unsupported("topico");
         c.internal[topic.k]=value;
         return topic;
       }

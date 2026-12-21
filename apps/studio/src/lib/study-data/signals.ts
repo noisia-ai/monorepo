@@ -6,7 +6,7 @@ import { base, code, dataset, dim, label, num, slugger, type Input } from "./pro
 import type { Session } from "./scope";
 
 export async function summary(c:Session, f:Input<"engagement.resumen">, metric:"engagement"|"sentiment") {
-  if (f.marca) unsupported();
+  if (f.marca) unsupported("marca");
   const group=f.agrupar_por;
   const buckets=await readSignals(c.db,c.s,{...f,periodo:f.periodo ?? c.period},group,metric);
   const networks=new Set<string>(), reporting=new Set<string>();
@@ -33,7 +33,7 @@ export async function summary(c:Session, f:Input<"engagement.resumen">, metric:"
 }
 
 export async function reviews(c:Session,f:Input<"resenas.buscar">) {
-  if(f.marca) unsupported();
+  if(f.marca) unsupported("marca");
   const result=await readReviews(c.db,c.s,{...f,periodo:f.periodo ?? c.period});
   const b=base(c,"resenas",f);
   if(f.tienda) b.sources=[f.tienda];

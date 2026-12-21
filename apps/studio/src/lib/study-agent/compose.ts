@@ -18,7 +18,7 @@ import { approvalMode, type ApprovalStep } from "../study-spec/theme";
 import { gates, type Finding } from "../study-spec/gates";
 import { session, teamScope, type StudyDataContext } from "../study-data/scope";
 import { references } from "../study-data/refresh";
-import { rowLimitMessage, runStudyDataTool } from "../study-data/run";
+import { rowLimitMessage, runStudyDataTool, StudyFilterError } from "../study-data/run";
 import { assetForStudy, loadStudyTheme, studyRules, styleTools } from "../study-style";
 import { library, composerEnabled } from "./catalog";
 import { inspect, blocked, type Sources, problem } from "./gates";
@@ -267,6 +267,8 @@ export function toolFailure(error: unknown): Result {
     return { error: true, data: { estado: "revision_cambio", codigo: code, accion: "pagina.leer" } };
   if (code === "demasiadas_filas")
     return { error: true, data: { estado: "validacion", codigo: code, mensaje: rowLimitMessage } };
+  if (error instanceof StudyFilterError)
+    return { error: true, data: { estado: "validacion", codigo: code, mensaje: error.message } };
   if (validationCodes.has(code)) return { error: true, data: { estado: "validacion", codigo: code } };
   // The agent only sees a retryable failure. The operator needs the cause in the logs.
   console.error("study_tool_failure", String(code || (error instanceof Error ? error.name : typeof error)).slice(0, 120));

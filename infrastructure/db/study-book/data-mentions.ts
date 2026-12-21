@@ -1,4 +1,5 @@
 import { loadSignalWorkspaceMentionsV1, readMentionCut, type SignalWorkspaceMentionsArgsV1 } from "../signal-workspace-topics-serving";
+import { lexicalSql,queryMode } from "../mention-search";
 import { focusLabels, voiceCut, type Filters } from "./data-corpus";
 import { authorizeStudyScope, requireMap, scoped, unsupported, deny, type StudyScope, type Database } from "./data-scope";
 import { answerCut, type Direction } from "./data-study";
@@ -12,12 +13,12 @@ type Hit = { root:string; text:string; date:string; network:string; writer:strin
 // No native cursor leaves the server. A page is valid only for this reader,
 // filter set and population, even when two workspaces have the same volume.
 export function mentionPage(s:StudyScope,f:Search,population:string) {
-  if (!Number.isInteger(f.limite) || f.limite<1 || f.limite>50) unsupported();
+  if (!Number.isInteger(f.limite) || f.limite<1 || f.limite>50) unsupported("limite");
   const {cursor,...filters} = f;
   const hash = (n:number)=>digest([population,s.organization,s.workspace,s.brand,s.actor,s.study,filters,n]).slice(0,24);
   const offset = cursor===undefined ? 0 : Number(cursor.split(".")[0]);
   if (!Number.isSafeInteger(offset) || offset<0 || offset>=10000 ||
-    cursor!==undefined && cursor!==offset+"."+hash(offset)) unsupported();
+    cursor!==undefined && cursor!==offset+"."+hash(offset)) unsupported("cursor");
   const next=offset+f.limite;
   return {offset,next:next<10000 ? next+"."+hash(next) : undefined};
 }
@@ -41,7 +42,7 @@ export function sampleSelection(seed:string,limit:string) {
 export async function readSample(database:Database,s:StudyScope,f:Filters & {estrato:Stratum;n:number}) {
   if (!s.study || !s.team) deny();
   const {n,estrato,...filters}=f;
-  if (!Number.isInteger(n) || n<1 || n>60) unsupported();
+  if (!Number.isInteger(n) || n<1 || n>60) unsupported("limite");
   const page=await queryMentions(database,s,{...filters,orden:"fecha",limite:n},estrato);
   return page.items;
 }
@@ -55,28 +56,37 @@ async function queryMentions(database:Database,s:StudyScope,f:Search,stratum?:St
   const args:SignalWorkspaceMentionsArgsV1 = {
     database,studyLimits:true,workspace_id:s.workspace,actor_user_id:s.actor,timezone,imported_fallback:true,with_attributes:true,
     date_from:f.periodo.from,date_to:f.periodo.to,platforms:f.red ? [f.red] : [],language:f.idioma,
-    countries:f.pais ? [f.pais] : undefined,category_focus:focusLabels(f.foco),topic:f.topic,search_query:f.texto,limit:1,
+    countries:f.pais ? [f.pais] : undefined,category_focus:focusLabels(f.foco),topic:f.topic,limit:1,
   };
-  // Bind the second pass to the exact native population, including search and
-  // evidence rights. No embedding transport, even for free text.
+  // Both passes verify the same native population and evidence rights.
+  // mentionPage also binds the cursor to the text and study-only filters.
   const page = await loadSignalWorkspaceMentionsV1(args);
   if (!page || page.workspace_id!==s.workspace || !page.is_current) deny();
-  if (!page.mention_attributes?.current || !page.filters.category_focus) unsupported();
+  if (!page.mention_attributes?.current || !page.filters.category_focus) unsupported(f.pais ? "pais" : "foco");
   const studyFilter = !!(stratum==="direccion" || f.motive || f.direccion || f.marca || f.orden==="probabilidad");
-  if (studyFilter && !s.study || f.marca && f.marca!=="cliente") unsupported();
+  if (studyFilter && !s.study || f.marca && f.marca!=="cliente") unsupported(f.marca ? "marca" : f.motive ? "motivo" : f.direccion ? "direccion" : "orden");
   const {offset,next}=stratum ? {offset:0,next:undefined} : mentionPage(s,f,page.scope_digest);
   let hits:Hit[]|undefined;
-  await readMentionCut({...args,expected_scope_digest:page.scope_digest},async (db,map,sql,params)=>{
+  await readMentionCut({...args,rootKeysOnly:true,expected_scope_digest:page.scope_digest,known_collected:page.collected_version},async (db,map,sql,params)=>{
     const ctx = await authorizeStudyScope(db,s);
     if (!map || await requireMap(db,s,ctx)!==map) deny();
     const bind = (v:unknown)=>"$"+params.push(v);
     const voice = await voiceCut(db,s,map,f.voz,bind);
     const study = studyFilter ? await answerCut(db,s,bind,!!f.motive) : null;
     const rank = f.orden==="fecha" ? "m.published_at" : f.orden==="engagement" ? "r.interactions" : study!.probability;
+    // Resolve lexical candidates once, before sorting. Never truncate them
+    // until all evidence, voice and study checks have been applied.
+    const text=f.texto?.trim();
+    const matches=text ? `, matching AS MATERIALIZED (
+      SELECT m.id FROM mentions m WHERE m.workspace_id=$1 AND
+        (${lexicalSql(queryMode(text),params.push(text)).match})
+    )` : "";
     const date=`(m.published_at AT TIME ZONE ${bind(timezone)})`;
-    const select=`hit.platform AS network,hit.country,attr.country_source AS source,
+    // The cut carries root keys only: country comes from the map's own attribute.
+    const select=`hit.platform AS network,attr.country,attr.country_source AS source,
       attr.category_focus AS focus,r.interactions::float8,r.views::float8,${study?.direction ?? "NULL::text"} AS direction`;
     const population=`FROM visible hit JOIN mentions m ON m.workspace_id=$1 AND m.id=hit.root_id AND m.id=m.canonical_mention_id
+      ${text ? "JOIN matching ON matching.id=hit.root_id" : ""}
       JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=${bind(map)} AND item.root_id=hit.root_id
       JOIN signal_mass_labeling_root_attributes attr ON attr.map_id=item.map_id AND attr.root_id=item.root_id AND attr.workspace_id=$1
       JOIN signal_studio_roots r ON r.workspace_id=$1 AND r.root_id=item.root_id
@@ -89,23 +99,23 @@ async function queryMentions(database:Database,s:StudyScope,f:Search,stratum?:St
     const detail=`left(m.text_clean,2000) AS text,m.url,m.source_author_label writer,${date}::date::text AS date`;
     let query:string;
     if (stratum) {
-      const group={red:"hit.platform",mes:`to_char(${date},'YYYY-MM')`,pais:"hit.country",
+      const group={red:"hit.platform",mes:`to_char(${date},'YYYY-MM')`,pais:"attr.country",
         idioma:"r.lang",foco:"attr.category_focus",direccion:study?.direction}[stratum];
-      if (!group) unsupported();
-      query=`WITH visible AS (${sql}), eligible AS MATERIALIZED (
+      if (!group) unsupported("corte");
+      query=`WITH visible AS (${sql})${matches}, eligible AS MATERIALIZED (
         SELECT hit.root_id,${select},${group} AS stratum ${population}
       ), chosen AS (${sampleSelection(bind(s.study),bind(f.limite))})
       SELECT e.root_id AS root,e.network,e.country,e.source,e.focus,e.interactions,e.views,e.direction,${detail}
       FROM chosen c JOIN eligible e USING(root_id) JOIN mentions m ON m.workspace_id=$1 AND m.id=c.root_id
       ORDER BY c.turn,c.tie,c.root_id`;
     } else {
-      query=`WITH visible AS (${sql}) SELECT hit.root_id AS root,${select},${detail} ${population}
+      query=`WITH visible AS (${sql})${matches} SELECT hit.root_id AS root,${select},${detail} ${population}
         ORDER BY ${rank} DESC NULLS LAST,m.published_at DESC,hit.root_id
         LIMIT ${bind(f.limite+1)} OFFSET ${bind(offset)}`;
     }
     const result=await db.query<Hit>(query,params);
     hits = result.rows;
-  },page.search_order);
+  });
   if (!hits) deny();
   return {items:hits.slice(0,f.limite),...(hits.length>f.limite && next ? {cursor:next} : {})};
 }

@@ -36,7 +36,7 @@ const names = z.array(name).min(1);
 const study = { estudio: localKey };
 const byMotive = { ...study, motivo: localKey.optional() };
 const group = { agrupar_por: z.enum(["nada", "mes", "semana", "red", "pais", "marca", "consulta"]) };
-const search = { texto: name.optional(), direccion: direction.optional(), motivo: localKey.optional(), topico: localKey.optional() };
+const search = { texto: name.refine(value=>!value.includes("\0")).optional(), direccion: direction.optional(), motivo: localKey.optional(), topico: localKey.optional() };
 const signalGroup = { agrupar_por: z.enum(["mes", "red", "consulta"]) };
 const dimension = z.enum(["motivo", "marca", "mes", "red", "pais", "topico", "direccion"]);
 const dimensions = z.tuple([dimension, dimension]).refine(([a,b]) => a !== b, "Distinct dimensions required");
@@ -71,7 +71,7 @@ export const dataTools = {
     packet.extend({ items: z.array(mentionSchema).max(50), cursor: z.string().optional() }), "mentions"),
   "menciones.muestra": tool(4, { estrato: stratum, n: limit(60) }, packet.extend({ items: z.array(mentionSchema).max(60) }), "sample"),
   "citas.candidatas": tool(2, { ...study, motivo: localKey, direccion: direction.optional(), n: limit(12) },
-    packet.extend({ items: z.array(quoteSchema).max(12) }), "quotes"),
+    packet.extend({ items: z.array(quoteSchema).max(12), vacio_por_filtro: z.literal(true).optional() }), "quotes"),
   "citas.captura": tool(6, { cita: quoteIdSchema, estudio: study.estudio.optional() }, assetIdSchema, "capture"),
   "engagement.resumen": data(6, signalGroup, "engagement"),
   "sentimiento.resumen": data(6, signalGroup, "sentiment"),

@@ -32,7 +32,7 @@ export function sequence(d?: Draft): Stage[] {
     {
       name: "hallazgos",
       eta: 600,
-      prompt: "Lee menciones, contrasta motivos en ambas direcciones, guarda hallazgos y las tres frases.",
+      prompt: "Lee menciones y contrasta ambas direcciones. En cuanto tengas motivos, direcciones y citas, usa hallazgos.guardar para guardar los hallazgos y las tres frases. Después afina el resultado con otra llamada a hallazgos.guardar.",
       approval: "tres_frases",
     },
     { name: "apertura", eta: 420, prompt: "Compón portada, índice, respuestas, vista de conjunto y marco." },
@@ -76,19 +76,23 @@ export function nextStage(rows: Pick<Unit, "name" | "status">[], d?: Draft) {
 export function prompts(rules: Rule[]) {
   return rules.filter((r) => r.status === "aprobada" && r.check.kind === "prompt").map((r) => r.text);
 }
+const stageWrites: Record<string, string> = {
+  plan: "plan.proponer",
+  hallazgos: "hallazgos.guardar",
+  apertura: "pagina.guardar",
+  capitulo: "pagina.guardar",
+  cierre: "pagina.guardar",
+  revision: "pagina.guardar",
+  lista: "historias.lista",
+  historias: "historias.guardar",
+};
+export function unitWrite(unit: string) {
+  const stage = unit.split("-")[0]!;
+  return Object.hasOwn(stageWrites, stage) ? stageWrites[stage] : undefined;
+}
 export function permits(name: string, unit: string) {
-  const stage: Record<string, string[]> = {
-    "plan.proponer": ["plan"],
-    "hallazgos.guardar": ["hallazgos"],
-    "pagina.guardar": ["apertura", "capitulo", "cierre", "revision"],
-    "historias.lista": ["lista"],
-    "historias.guardar": ["historias"],
-    "reglas.proponer": [],
-    "correccion.anotar": [],
-  };
-  return (
-    !name.startsWith("exploracion.") && (!Object.hasOwn(stage, name) || stage[name]!.includes(unit.split("-")[0]!))
-  );
+  if (name.startsWith("exploracion.") || name === "reglas.proponer" || name === "correccion.anotar") return false;
+  return !Object.values(stageWrites).includes(name) || unitWrite(unit) === name;
 }
 export function complete(u: Pick<Unit, "name" | "revision">, revision: number, d?: Draft) {
   if (!d) return false;
@@ -209,7 +213,7 @@ export async function unitTurn(
       : u.instruction,
     personMessage: u.instruction,
     discardProse: true,
-    unit: { cents: Math.min(settings.cents, Number(u.reserved) / 10000) },
+    unit: { cents: Math.min(settings.cents, Number(u.reserved) / 10000), saveTool: unitWrite(u.name)?.replace(".", "__") },
     limitCents: settings.cents,
     meter: settings,
     continueStep: u.pause_key ? "step-" + u.pause_key : undefined,

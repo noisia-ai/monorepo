@@ -915,3 +915,72 @@ test("813.1 a failed resend only permits restart after fresh proof of idle non-d
   assert.deepEqual(failed.pending, ["entrega_fallida"]);
   assert.equal(remote.sends, 2);
 });
+
+test("input and filter refusals leave all 32 useful calls available", async () => {
+  const t = transport([
+    first,
+    ...Array.from({ length: 6 }, (_, i) => tool("estudio__motivos", "reject" + i)),
+    ...Array.from({ length: TOOL_CALLS }, (_, i) => tool("corpus__total", "read" + i)),
+    idle,
+  ]);
+  const execute = t.args.execute;
+  t.args.execute = async (event, ...rest) => event.id.startsWith("reject")
+    ? { error: true, data: { codigo: Number(event.id.at(-1)) % 2 ? "entrada_invalida" : "filtro_no_disponible" } }
+    : execute(event, ...rest);
+  await managedTurn(t.args);
+  assert.equal(t.calls(), TOOL_CALLS);
+});
+test("the unit can still save once at the call or refusal limit without reopening reads", async () => {
+  for (const refuse of [true, false]) {
+    const t = transport([
+      first,
+      ...Array.from({ length: refuse ? REFUSED_CALLS : TOOL_CALLS }, (_, i) => tool("menciones__buscar", String(i))),
+      tool("pagina__leer", "blocked"),
+      tool("pagina__guardar", "wrong"),
+      tool("hallazgos__guardar", "save"),
+      tool("hallazgos__guardar", "save"),
+      tool("corpus__total", "late"),
+      tool("hallazgos__guardar", "again"),
+      idle,
+    ]);
+    t.args.unit = { cents: 10, saveTool: "hallazgos__guardar" };
+    const ran: string[] = [];
+    t.args.execute = async (event) => {
+      ran.push(event.id);
+      if (refuse && event.name === "menciones__buscar") return { error: true, data: { codigo: "entrada_invalida" } };
+      return { data: { estado: "guardada" } };
+    };
+    await managedTurn(t.args);
+    assert.deepEqual(ran.filter((id) => !/^\d+$/.test(id)), ["save"]);
+    assert.equal(t.answers.at(-1)?.error, true);
+  }
+});
+test("hallazgos asks for a first save as soon as evidence is ready, then another save to refine", () => {
+  const prompt = stages.sequence().find((s) => s.name === "hallazgos")!.prompt;
+  assert.match(prompt, /en cuanto.*motivos.*direcciones.*citas/i);
+  assert.match(prompt, /hallazgos\.guardar.*afin.*hallazgos\.guardar/i);
+  assert.doesNotMatch(prompt, /\d+ (?:lecturas|llamadas)/);
+});
+
+test("each stage reserves exactly its permitted write, never a read or publication", () => {
+  for (const [stage, write] of Object.entries({
+    plan: "plan.proponer", hallazgos: "hallazgos.guardar", apertura: "pagina.guardar",
+    "capitulo-a": "pagina.guardar", cierre: "pagina.guardar", revision: "pagina.guardar",
+    lista: "historias.lista", historias: "historias.guardar",
+  })) {
+    assert.equal(stages.unitWrite(stage), write);
+    assert.ok(stages.permits(write, stage));
+  }
+  assert.equal(stages.unitWrite("listo"), undefined);
+});
+
+test("a final save cannot bypass an infrastructure stop", async () => {
+  const t = transport([first, tool("corpus__total", "a"), tool("corpus__total", "b"), tool("hallazgos__guardar"), idle]);
+  t.args.unit = { cents: 10, saveTool: "hallazgos__guardar" };
+  t.args.execute = async (event) => {
+    assert.equal(event.name, "corpus__total");
+    return { error: true, data: { codigo: "infraestructura" } };
+  };
+  await assert.rejects(managedTurn(t.args), /infraestructura/);
+  assert.equal(t.answers.at(-1)?.error, true);
+});

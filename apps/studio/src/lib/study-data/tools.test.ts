@@ -48,14 +48,14 @@ const text={name:"Tiempo",definition:"Tiempo de espera",notes:"privado"};
 function fixture() {
   const writes:unknown[][]=[];
   const queries:string[]=[];
-  const source={pairs:[] as unknown[],months:[{key:"2026-01",mentions:48}],mentions:48,trigger:28,industry:"Servicios",root:"original"};
+  const source={pairs:[] as unknown[],countries:["MX"],country:"MX" as string|null,hasQuotes:true,months:[{key:"2026-01",mentions:48}],mentions:48,trigger:28,industry:"Servicios",root:"original"};
   const client={release(){},async query(sql:string,p:unknown[]=[]) {
     queries.push(sql);
     const rows=(...values:unknown[])=>({rowCount:values.length,rows:values});
     if (sql.includes("workspace.status workspace_status")) return rows({workspace_status:"active",brand_status:"active",
       actor_status:p[1]==="blocked"?"suspended":"active",user_type:actor.userType,primary_role:actor.primaryRole});
     if (sql.includes("JOIN users u ON u.id")) return p[0]==="workspace" && p[1]==="brand" && p[2]==="org"?rows({}):rows();
-    if (sql.includes("st.cut->>")) return p[3]==="study"?rows({name:"Marca sintética",today:"2026-03-31",countries:["MX"],map:"map",
+    if (sql.includes("st.cut->>")) return p[3]==="study"?rows({name:"Marca sintética",today:"2026-03-31",countries:source.countries,map:"map",
       start:"2026-01-01",end:"2026-03-31",timezone:"UTC"}):rows();
     if (sql.includes("s.projection,s.interests")) return rows({interests:[]});
     if (sql.includes("bool_and")) return rows({ok:true});
@@ -72,8 +72,11 @@ function fixture() {
     if (sql.includes("question_digest=ANY")) return rows(...(p[1] as string[]).map((question_digest,i)=>({question_digest,id:i+1})));
     if (sql.includes("WITH pairs AS")) return rows(...source.pairs);
     if (sql.includes("WITH members AS")) return rows({key:"private_key",month:"2026-01",up:28,down:20,tension:0});
-    if (sql.includes("WITH originals AS")) return rows({text:"Texto sintético",direction:"up",pos:0,network:"Foro",
-      url:"https://example.invalid/demo",writer:"Persona privada",country:"MX",date:"2026-01-12",root:source.root});
+    if (sql.includes("WITH originals AS")) {
+      if (!source.hasQuotes || p[3] && p[3]!==source.country || p[4] && p[4]!=="up") return rows();
+      return rows({text:"Texto sintético",direction:"up",pos:0,network:"Foro",
+      url:"https://example.invalid/demo",writer:"Persona privada",country:source.country,date:"2026-01-12",root:source.root});
+    }
     if (sql.includes("FROM signal_listening_cycles cycle")) return rows({id:"loop",base_map_id:"map"});
     if (sql.includes("closing_merges")) return rows({id:"round",catalog:[{topic_key:"internal_topic",localization:{en:text,es:text,original:text}}]});
     if (sql.includes("signal_listening_human_edits")) return rows();
@@ -151,7 +154,7 @@ test("real runner saves only projected fields, local bindings stay on the server
 });
 test("bounded requests and unsupported filters never fall back to an unfiltered dataset",async()=>{
   const {ctx,writes}=fixture();
-  for (const p of [{pais:"MX"},{red:"Web"},{voz:"media"},{periodo:{from:"2025-01-01",to:"2026-01-01"}}])
+  for (const p of [{pais:"US"},{red:"Web"},{voz:"media"},{periodo:{from:"2025-01-01",to:"2026-01-01"}}])
     await assert.rejects(run("estudio.motivos",{...study,...p},ctx),{code:"filtro_no_disponible"});
   for (const [name,change] of [["topicos.mapa",{limite:41}],["menciones.buscar",{limite:51}],
     ["citas.candidatas",{n:13}],["menciones.buscar",{cursor:2}]] as const)
@@ -324,4 +327,56 @@ test("the agent receives the bounded cross error and guidance at 201 rows",async
       return true;
     });
   assert.equal(writes.length,0);
+});
+test("fixed study tools accept only the single market alongside the exact study period",async()=>{
+  const periodo={from:"2026-01-01",to:"2026-03-31"};
+  for (const name of ["estudio.motivos","estudio.motivo_por_topico","estudio.motivo_por_red","estudio.motivo_por_mes"] as const) {
+    const {ctx,source}=fixture();
+    const input={...cases[name],periodo};
+    const plain=await run(name,input,ctx);
+    const result=await run(name,{...input,pais:"MX"},ctx);
+    assert.deepEqual(result.rows,plain.rows);
+    assert.deepEqual(result.base,plain.base);
+    await assert.rejects(run(name,{...input,pais:"US"},ctx),{code:"filtro_no_disponible"});
+    source.countries.push("US");
+    await assert.rejects(run(name,{...input,pais:"MX"},ctx),{code:"filtro_no_disponible"});
+  }
+});
+test("quotes without a country survive the study market and flag only filter-induced emptiness",async()=>{
+  const {ctx,source}=fixture();
+  const input={...cases["citas.candidatas"],pais:"MX"};
+  source.country=null;
+  const result=await run("citas.candidatas",input,ctx);
+  assert.equal(result.items.length,1);
+  assert.equal(result.base.filters?.country,undefined);
+  assert.ok(!("vacio_por_filtro" in result));
+  source.countries.push("US");
+  for (const query of [input,{...cases["citas.candidatas"],direccion:"down"}]) {
+    const empty=await run("citas.candidatas",query,ctx);
+    assert.deepEqual(empty.items,[]);
+    assert.ok("vacio_por_filtro" in empty && empty.vacio_por_filtro===true);
+    assert.doesNotMatch(JSON.stringify(empty),/Texto sintético|Persona privada/);
+  }
+  source.hasQuotes=false;
+  assert.ok(!("vacio_por_filtro" in await run("citas.candidatas",input,ctx)));
+});
+test("filter errors name the field and remedy on the agent wire without echoing user or database text",async()=>{
+  const {toolFailure}=await import("../study-agent/compose");
+  const {ctx}=fixture();
+  for (const [name,field,value,help] of [
+    ["estudio.motivos","pais","US",/mercado/i],
+    ["estudio.motivo_por_red","red","valor privado",/periodo/i],
+    ["corpus.total","agrupar_por","marca",/mes/i],
+    ["citas.candidatas","idioma","valor privado",/pais/i],
+  ] as const) {
+    await assert.rejects(run(name,{...cases[name],[field]:value},ctx),error=>{
+      const {codigo,mensaje}=toolFailure(error).data as {codigo:string;mensaje:string};
+      assert.equal(codigo,"filtro_no_disponible");
+      assert.ok(mensaje?.includes(field) && mensaje.includes(name),String(mensaje));
+      assert.match(mensaje,help);
+      assert.doesNotMatch(mensaje,/privado|private_key/);
+      return true;
+    });
+  }
+  assert.doesNotMatch(JSON.stringify(toolFailure({code:"filtro_no_disponible",message:"SQL privado"})),/privado/);
 });
