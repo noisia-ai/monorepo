@@ -1,6 +1,5 @@
-import { readCross } from "@noisia/db/study-book/data-cross";
+import { readCross, readTopicUnions } from "@noisia/db/study-book/data-cross";
 import { unsupported } from "@noisia/db/study-book/data-scope";
-import { studyTopicIndex } from "@noisia/db/study-book/data-topics";
 import { small } from "./gates-numbers";
 import { dataset,dim,label,num,slugger,type Input } from "./project";
 import type { Session } from "./scope";
@@ -23,23 +22,27 @@ export async function brands(c:Session,f:Input<"estudio.motivo_por_marca">) {
     selected.map(subject=>({motivo,marca:mark(subject),...(m.bySubject?.[subject.key] ?? unsupported())}))));
 }
 
-type TopicIndex=Awaited<ReturnType<typeof studyTopicIndex>>;
+type TopicIndex=Awaited<ReturnType<typeof readTopicUnions>>;
 function topicLabels(c:Session,topics:TopicIndex["active"]) {
   return new Map(topics.map(t=>[t.raw,label(t.key,c.locale==="en-US"?t.en:t.es)]));
 }
 export async function directions(c:Session,f:Input<"topicos.direccion">) {
   const {b,topicDirection}=await fixed(c,f);
   if (!topicDirection) unsupported("topico");
-  const {active,retired}=await studyTopicIndex(c.db,c.s);
+  const {active,merged,totals,wanted}=await readTopicUnions(c.db,c.s,topicDirection.map(t=>t.key));
   const selected=f.topico ? active.find(t=>t.key===f.topico) ?? unsupported("topico") : undefined;
   const labels=topicLabels(c,active);
   // The worker keeps the full directed subject (including unassigned roots)
   // and applies the template floor before freezing these rows.
-  const rows=topicDirection.flatMap(({key,...cell})=>{
-    if ((selected && key!==selected.raw) || retired.has(key)) return [];
+  const seen=new Set<string>();
+  const rows=topicDirection.flatMap(({key:raw,...frozen})=>{
+    const key=merged.get(raw) ?? raw;
+    if ((selected && key!==selected.raw) || seen.has(key)) return [];
+    seen.add(key);
     const topico=labels.get(key) ?? unsupported("topico");
     c.internal[topico.k]=key;
-    return [{topico,...cell}];
+    const cell=wanted.has(key)?totals.get(key) ?? unsupported("topico"):frozen;
+    return [{topico,...cell,saldo:cell.up-cell.down}];
   });
   return dataset(c,{...b,label:"conversacion_recolectada"},[dim("topico"),...counts],rows);
 }
@@ -53,7 +56,7 @@ function checkDirections(rows:CrossResult["cells"],expected:{up:number;down:numb
   }
 }
 
-function reconcile({cells,directory}:CrossResult,dimensions:Cross["dimensiones"],study:Study) {
+function reconcile({cells,original}:CrossResult,dimensions:Cross["dimensiones"],study:Study) {
   const [x]=dimensions;
   if (dimensions.includes("motivo")) {
     const [key,other]=x==="motivo"?["x","y"] as const:["y","x"] as const;
@@ -62,9 +65,9 @@ function reconcile({cells,directory}:CrossResult,dimensions:Cross["dimensiones"]
       if (dimensions.includes("topico")) {
         // A root may belong to several topics. The worker freezes only the
         // six leading counts per motive, each independently comparable.
+        const frozen=original.filter(row=>row[key]===m.key);
         for (const topic of m.listening_topics) {
-          if (directory?.retired.has(topic.key)) continue;
-          const row=rows.find(r=>r[other]===topic.key);
+          const row=frozen.find(r=>r[other]===topic.key);
           if ((row?.mentions ?? 0)!==topic.mentions) unsupported();
         }
         if (rows.some(row=>row.mentions>m.mentions)) unsupported();
@@ -79,8 +82,7 @@ function reconcile({cells,directory}:CrossResult,dimensions:Cross["dimensiones"]
     // Named brands include competitors outside that frozen population.
     const key=x==="topico"?"x":"y";
     for (const topic of study.topicDirection ?? []) {
-      if (directory?.retired.has(topic.key)) continue;
-      checkDirections(cells.filter(row=>row[key]===topic.key),topic);
+      checkDirections(original.filter(row=>row[key]===topic.key),topic);
     }
   }
 }
