@@ -36,7 +36,7 @@ const text={name:"Tiempo",definition:"Tiempo de espera",notes:"privado"};
 function fixture() {
   const writes:unknown[][]=[];
   const queries:string[]=[];
-  const source={months:[{key:"2026-01",mentions:48}],mentions:48,trigger:28,industry:"Servicios",root:"original"};
+  const source={pairs:[] as unknown[],months:[{key:"2026-01",mentions:48}],mentions:48,trigger:28,industry:"Servicios",root:"original"};
   const client={release(){},async query(sql:string,p:unknown[]=[]) {
     queries.push(sql);
     const rows=(...values:unknown[])=>({rowCount:values.length,rows:values});
@@ -58,6 +58,7 @@ function fixture() {
       configuration:signalListeningBaseConfigurationV1({category:"water",lexicon_terms:["water"],candidate_language:"en",defined_topics:[]}),
       subject:{kind:"category",name:"water",category:"water",own_brand:"Demo",competitors:[],alternatives:[]}});
     if (sql.includes("question_digest=ANY")) return rows(...(p[1] as string[]).map((question_digest,i)=>({question_digest,id:i+1})));
+    if (sql.includes("WITH pairs AS")) return rows(...source.pairs);
     if (sql.includes("WITH members AS")) return rows({key:"private_key",month:"2026-01",up:28,down:20,tension:0});
     if (sql.includes("WITH originals AS")) return rows({text:"Texto sintético",direction:"up",pos:0,network:"Foro",
       url:"https://example.invalid/demo",writer:"Persona privada",country:"MX",date:"2026-01-12",root:source.root});
@@ -254,5 +255,21 @@ test("old study outputs cannot stand in for named brands or topic direction",asy
   const {ctx,writes}=fixture();
   for (const name of ["estudio.motivo_por_marca","topicos.direccion"] as const)
     await assert.rejects(run(name,cases[name],ctx),{code:"filtro_no_disponible"});
+  assert.equal(writes.length,0);
+});
+
+test("the agent receives the bounded cross error and guidance at 201 rows",async()=>{
+  const {toolFailure}=await import("../study-agent/compose");
+  const {ctx,source,writes}=fixture();
+  source.pairs=Array.from({length:201},()=>({x:"internal_topic",y:"2026-01",mentions:9,up:9,down:0,tension:0}));
+  await assert.rejects(run("estudio.cruce",{...study,dimensiones:["topico","mes"],medida:"mentions"},ctx),
+    (error:Error & {code:string})=>{
+      assert.equal(error.code,"demasiadas_filas");
+      assert.match(error.message,/periodo.*motivo/);
+      const expected={error:true,data:{estado:"validacion",codigo:error.code,mensaje:error.message}};
+      assert.deepEqual(toolFailure(error),expected);
+      assert.deepEqual(toolFailure({code:error.code,message:"private"}),expected);
+      return true;
+    });
   assert.equal(writes.length,0);
 });

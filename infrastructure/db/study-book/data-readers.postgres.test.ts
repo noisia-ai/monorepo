@@ -123,6 +123,25 @@ test("migrated study references and readers on a classified synthetic brand",{
       (SELECT count(*) FROM signal_studies) studies,(SELECT count(*) FROM signal_listening_answers) answers,
       (SELECT count(*) FROM signal_listening_questions) questions,(SELECT count(*) FROM signal_listening_runs) runs,
       (SELECT count(*) FROM study_refs) refs,(SELECT count(*) FROM mentions) mentions`)).rows[0];
+    async function variant(saved:typeof output) {
+      const id=randomUUID();
+      await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,
+        name,methodology,subject,cut,status,step,cap_micro_usd,output,completed_at)
+        SELECT $2,workspace_id,base_map_id,configuration_id,lexicon_revision,name,methodology,subject,cut,status,step,
+          cap_micro_usd,$3,completed_at FROM signal_studies WHERE id=$1`,[s.study,id,saved]);
+      await client.query(`INSERT INTO signal_study_motives(study_id,motive_key,wording,layer,permission,question_id)
+        SELECT $2,motive_key,wording,layer,permission,question_id FROM signal_study_motives WHERE study_id=$1`,[s.study,id]);
+      return id;
+    }
+    const changed=structuredClone(output);
+    changed.subjects[1]!.name="Different";
+    const otherRoster=await variant(changed);
+    const divergent=structuredClone(output);
+    divergent.motives[0]!.listening_topics[0]!.mentions=9;
+    const staleTopics=await variant(divergent);
+    const matching=structuredClone(output);
+    Object.assign(matching.topic_direction[0]!,{mentions:1,trigger:1,barrier:0,tension:0});
+    const matchingTopics=await variant(matching);
     const baseline=await before();
     // Exercise the same schema, scope, projections and versioned packet as a tool call.
     const studio=new URL("../../../apps/studio/src/lib/",import.meta.url);
@@ -148,6 +167,19 @@ test("migrated study references and readers on a classified synthetic brand",{
       return result;
     };
     const estudio="actual";
+    await t.test("a different competitor list keeps totals, reconstructed months and non-brand readers usable",async()=>{
+      const context={...ctx,scope:{...ctx.scope,studyId:otherRoster}};
+      const call=async(name:string,params:object={estudio})=>(await evaluate(name,params,context)).packet;
+      assert.equal((await call("estudio.motivos")).rows[0].mentions,11);
+      const monthly=await call("estudio.motivo_por_mes");
+      assert.deepEqual(monthly.rows.map((r:{mentions:number})=>r.mentions),[11,0,0]);
+      assert.equal((await call("estudio.motivo_por_red")).rows[0].mentions,3);
+      assert.equal((await call("topicos.direccion",{})).rows[0].mentions,21);
+      const cross=await call("estudio.cruce",{estudio,dimensiones:["mes","motivo"],medida:"mentions"});
+      assert.equal(cross.rows[0].mentions,11);
+      await assert.rejects(runStudyDataTool("estudio.motivo_por_marca",{estudio,marcas:["cliente","s02"]},context),
+        {code:"filtro_no_disponible"});
+    });
     await t.test("estudio.motivo_por_marca reads named competitors separately from the client",async()=>{
       const {packet:p}=await read("estudio.motivo_por_marca",{estudio,marcas:["cliente","East","s03"]});
       assert.equal(p.rows.length,3);
@@ -169,8 +201,7 @@ test("migrated study references and readers on a classified synthetic brand",{
       const cross=(a:string,b:string,medida="mentions")=>read("estudio.cruce",{estudio,dimensiones:[a,b],medida});
       const {packet:p}=await cross("motivo","red");
       assert.equal(p.rows.length,4);
-      assert.equal(resolvePointer(p.ref+".mentions[motivo=m01,red=web]",p),3);
-      assert.equal(p.rows.reduce((n:number,r:{mentions:number})=>n+r.mentions,0),11);
+      assert.equal(resolvePointer(p.ref+".mentions[motivo=m01,red=web]",p),null);
       const month=(await cross("mes","motivo","saldo")).packet;
       assert.equal(resolvePointer(month.ref+".saldo[motivo=m01,mes=2026-09]",month),1);
       const matrix=(await cross("motivo","marca","tension")).packet;
@@ -178,11 +209,40 @@ test("migrated study references and readers on a classified synthetic brand",{
       assert.equal(matrix.rows.length,3);
       const network=(await cross("red","motivo","saldo")).packet;
       assert.equal(network.rows.find((r:{red:{k:string}})=>r.red.k==="web").saldo,null);
-      const topics=(await cross("topico","pais","up")).packet;
+      const topics=(await cross("topico","motivo","up")).packet;
       assert.ok(topics.rows.length>0);
       for(const row of topics.rows) assert.match(row.topico.k,/^t[0-9]+$/);
       const directed=(await cross("direccion","marca")).packet;
       assert.equal(resolvePointer(directed.ref+".mentions[direccion=tension,marca=s02]",directed),6);
+    });
+    await t.test("every cross measure hides a small cell before the packet is saved",async()=>{
+      for(const medida of ["up","down","tension","mentions","saldo"]) {
+        const {packet}=await read("estudio.cruce",{estudio,dimensiones:["motivo","red"],medida});
+        assert.ok(packet.rows.every((r:Record<string,unknown>)=>r[medida]===null),medida);
+      }
+    });
+    await t.test("the country axis uses the same map country as mention search when the roots cache differs",async()=>{
+      await client.query(`UPDATE signal_studio_roots SET attribute_country='CA'
+        WHERE workspace_id=$1 AND root_id IN (SELECT root FROM labeled WHERE w=$1 AND n=1)`,[s.workspace]);
+      const hits=await readMentions(pool,s,{periodo:{from:"2026-09-01",to:"2026-11-30"},motive:"time",limite:50,orden:"fecha"});
+      const countries=[...new Set(hits.items.map(hit=>hit.country))].sort();
+      assert.deepEqual(countries,["MX","US"]);
+      const {packet}=await read("estudio.cruce",{estudio,dimensiones:["motivo","pais"],medida:"mentions"});
+      assert.deepEqual(packet.rows.map((r:{pais:{l:string}})=>r.pais.l).sort(),countries);
+    });
+    await t.test("a topic cross rejects changed per-topic counts without summing overlapping memberships",async()=>{
+      for(const dimensiones of [["motivo","topico"],["topico","motivo"]]) {
+        const input={estudio,dimensiones,medida:"mentions"};
+        assert.ok((await read("estudio.cruce",input)).packet.rows.length>1);
+        await assert.rejects(evaluate("estudio.cruce",input,{...ctx,scope:{...ctx.scope,studyId:staleTopics}}),/filtro_no_disponible/);
+      }
+      // The fixture's saved topic direction is deliberately higher than its current memberships.
+      for(const dimensiones of [["topico","pais"],["mes","topico"]]) {
+        const input={estudio,dimensiones,medida:"up"};
+        const current=await evaluate("estudio.cruce",input,{...ctx,scope:{...ctx.scope,studyId:matchingTopics}});
+        assert.ok(current.packet.rows.length>1);
+        await assert.rejects(evaluate("estudio.cruce",input,ctx),/filtro_no_disponible/);
+      }
     });
     await t.test("menciones.muestra balances eligible strata deterministically and stays with the team",async()=>{
       const request={estrato:"red",n:8};

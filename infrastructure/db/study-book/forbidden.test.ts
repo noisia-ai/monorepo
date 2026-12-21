@@ -44,8 +44,19 @@ test("named directions trust the frozen roster and counts only, even with future
   assert.doesNotMatch(JSON.stringify(projected),/private|s03/);
   assert.deepEqual(projected.motives[0]?.bySubject?.s02,{mentions:10,up:1,down:3,tension:6,saldo:-2});
   assert.deepEqual(projected.topicDirection,[{key:"key",mentions:10,up:1,down:3,tension:6,saldo:-2}]);
-  assert.throws(()=>projectStudyOutput(study,{...brief,competitors:["C"]}));
+
   assert.throws(()=>projectStudyOutput({...study,topic_direction:[{...cell,topic_key:"key",mentions:9}]},brief));
   assert.throws(()=>projectStudyOutput({...study,topic_direction:[...study.topic_direction,...study.topic_direction]},brief));
-  assert.throws(()=>projectStudyOutput({...study,motives:[{...motive,by_subject:{s01:cell}}]},brief));
+  for(const [saved,frozen] of [
+    [study,{...brief,competitors:["C"]}],[study,{...brief,competitors:[]}],
+    [{...study,subjects:null},brief],[study,undefined],
+    ...[undefined,{s01:cell},{s01:cell,s02:{...cell,mentions:9}}].map(by_subject=>
+      [{...study,motives:[...study.motives,{...motive,by_subject}]},brief]),
+  ]) {
+    const safe=projectStudyOutput(saved,frozen);
+    assert.ok(!("subjects" in safe));
+    assert.ok(safe.motives.every(m=>!("bySubject" in m)));
+    assert.deepEqual(safe.topicDirection,projected.topicDirection);
+    assert.equal(safe.motives[0]?.mentions,20);
+  }
 });
