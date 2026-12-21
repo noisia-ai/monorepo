@@ -1,8 +1,18 @@
 import { z } from "zod";
 
+export function studyBriefLanguage(answers?:Record<string,unknown>) {
+  const raw=answers?.deliverable_language;
+  const choice=Array.isArray(raw) ? (raw.length===1 ? raw[0] : undefined) : raw;
+  if (choice==="spanish") return "es-MX" as const;
+  if (choice==="english") return "en-US" as const;
+  // "both" leaves the market default in place for a single edition.
+  return undefined;
+}
+
 const text = (max: number) => z.string().trim().min(1).max(max);
 /** What the Studio form sends to create a study. The database layer validates the subject and the methodology again. */
 export const studyCreateInputSchemaV1 = z.object({
+  language:z.enum(["es-MX","en-US"]).optional(),
   name: text(200), guided:z.boolean().optional(), book_estimate:z.number().int().positive().optional(),
   subject: z.object({
     kind: z.enum(["category", "own_brand", "alternative"]), name: text(240), category: text(240), own_brand: text(240),

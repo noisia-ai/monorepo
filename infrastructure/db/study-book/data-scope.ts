@@ -1,3 +1,4 @@
+import { marketLanguage, type StudyLanguage } from "./language";
 import { studyReadLimits } from "../study-read-limits";
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
@@ -8,7 +9,7 @@ import { studioMap } from "../signal-workspace-topics-serving";
 export type Database = Pick<Pool,"connect">;
 export type StudyScope = PublicationScope & { study?: string; token?: string };
 export type Context = {
-  name: string; countries: string[]; timezone: string; today: string;
+  language?:StudyLanguage; market?:string[]; name: string; countries: string[]; timezone: string; today: string;
   map: string | null; start: string | null; end: string | null;
 };
 export function deny(): never { throw Error("acceso_denegado"); }
@@ -31,7 +32,11 @@ export async function authorizeStudyScope(db: PoolClient, s: StudyScope, lock = 
   }
   const row = (await db.query<Context>(`SELECT coalesce(nullif(b.display_name,''),b.name) name,
     coalesce(b.countries,'{}') countries,w.timezone,(now() AT TIME ZONE w.timezone)::date::text today,
-    coalesce(st.base_map_id,sm.map_id) map,
+    coalesce(st.base_map_id,sm.map_id) map,st.cut#>'{market,countries}' market,
+    coalesce(st.cut->>'language',
+      (SELECT u.language FROM study_agent_units u WHERE u.workspace_id=w.id AND u.study_id=st.id ORDER BY u.started_at,u.key LIMIT 1),
+      (SELECT rev.document#>>'{edition,language}' FROM study_spec_revisions rev
+        WHERE rev.workspace_id=w.id AND rev.study_id=st.id ORDER BY rev.revision DESC LIMIT 1)) language,
     ((st.cut->>'start_at')::timestamptz AT TIME ZONE w.timezone)::date::text AS start,
     (((st.cut->>'end_at')::timestamptz - interval '1 microsecond') AT TIME ZONE w.timezone)::date::text AS "end"
     FROM signal_workspaces w JOIN brands b ON b.id=w.brand_id AND b.organization_id=w.organization_id
@@ -41,6 +46,7 @@ export async function authorizeStudyScope(db: PoolClient, s: StudyScope, lock = 
     WHERE w.id=$1 AND b.id=$2 AND w.organization_id=$3 AND ($4::uuid IS NULL OR st.id IS NOT NULL)`,
     [s.workspace,s.brand,s.organization,s.study ?? null])).rows[0];
   if (!row) deny();
+  if (s.study && row.language!=="es-MX" && row.language!=="en-US") row.language=marketLanguage(row.market ?? row.countries);
   return row;
 }
 
