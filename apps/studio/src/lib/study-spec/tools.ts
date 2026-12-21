@@ -37,31 +37,40 @@ const study = { estudio: localKey };
 const byMotive = { ...study, motivo: localKey.optional() };
 const group = { agrupar_por: z.enum(["nada", "mes", "semana", "red", "pais", "marca", "consulta"]) };
 const search = { texto: name.optional(), direccion: direction.optional(), motivo: localKey.optional(), topico: localKey.optional() };
+const dimension = z.enum(["motivo", "marca", "mes", "red", "pais", "topico", "direccion"]);
+const dimensions = z.tuple([dimension, dimension]).refine(([a,b]) => a !== b, "Distinct dimensions required");
+const measure = z.enum(["mentions", "up", "down", "tension", "saldo"]);
+const stratum = z.enum(["mes", "red", "pais", "idioma", "foco", "direccion"]);
+
+// Names only: the shared contract is also imported in the browser. The
+// server must implement every reader in its exhaustive dispatch.
+type Reader = "brand" | "plan" | "corpus" | "sources" | "topics" | "study" | "mentions" | "quotes" |
+  "brands" | "directions" | "cross" | "sample";
 type Phase = 1 | 2 | 3 | 4 | 5 | 6;
-function tool<S extends z.ZodRawShape, O extends z.ZodTypeAny>(phase: Phase, fields: S, output: O) {
-  return { phase, input: filtersSchema.extend(fields), output,
-    get available() { return phase <= 2 && process.env.NOISIA_STUDY_AGENT_ENABLED === "true"; },
-    get reason() { return this.available ? "" : phase <= 2 ? "El agente de estudios está apagado." :
+function tool<S extends z.ZodRawShape, O extends z.ZodTypeAny>(phase: Phase, fields: S, output: O, reader?: Reader) {
+  return { phase, reader, input: filtersSchema.extend(fields), output,
+    get available() { return !!reader && process.env.NOISIA_STUDY_AGENT_ENABLED === "true"; },
+    get reason() { return this.available ? "" : reader ? "El agente de estudios está apagado." :
       "Lector pendiente de la fase " + phase; } };
 }
-const data = <S extends z.ZodRawShape>(phase: Phase, fields: S) => tool(phase, fields, datasetSchema);
+const data = <S extends z.ZodRawShape>(phase: Phase, fields: S, reader?: Reader) => tool(phase, fields, datasetSchema, reader);
 export const dataTools = {
-  "corpus.total": data(2, group),
-  "corpus.fuentes": data(2, {}),
-  "topicos.mapa": data(2, { orden: z.enum(["peso", "crecimiento"]), limite: limit(40) }),
-  "topicos.direccion": data(3, { topico: localKey.optional() }),
-  "estudio.motivos": data(1, { ...study, direccion: direction.optional() }),
-  "estudio.motivo_por_mes": data(1, byMotive),
-  "estudio.motivo_por_red": data(1, byMotive),
-  "estudio.motivo_por_capa": data(1, study),
-  "estudio.motivo_por_marca": data(3, { ...study, marcas: names }),
-  "estudio.motivo_por_topico": data(1, { ...study, motivo: localKey }),
-  "estudio.cruce": data(4, { ...study, dimensiones: z.tuple([name, name]), medida: name }),
+  "corpus.total": data(2, group, "corpus"),
+  "corpus.fuentes": data(2, {}, "sources"),
+  "topicos.mapa": data(2, { orden: z.enum(["peso", "crecimiento"]), limite: limit(40) }, "topics"),
+  "topicos.direccion": data(3, { topico: localKey.optional() }, "directions"),
+  "estudio.motivos": data(1, { ...study, direccion: direction.optional() }, "study"),
+  "estudio.motivo_por_mes": data(1, byMotive, "study"),
+  "estudio.motivo_por_red": data(1, byMotive, "study"),
+  "estudio.motivo_por_capa": data(1, study, "study"),
+  "estudio.motivo_por_marca": data(3, { ...study, marcas: names.max(21) }, "brands"),
+  "estudio.motivo_por_topico": data(1, { ...study, motivo: localKey }, "study"),
+  "estudio.cruce": data(4, { ...study, dimensiones: dimensions, medida: measure }, "cross"),
   "menciones.buscar": tool(2, { ...search, orden: z.enum(["fecha", "engagement", "probabilidad"]), cursor: z.string().optional(), limite: limit(50) },
-    packet.extend({ items: z.array(mentionSchema).max(50), cursor: z.string().optional() })),
-  "menciones.muestra": tool(4, { estrato: name, n: limit(60) }, packet.extend({ items: z.array(mentionSchema).max(60) })),
+    packet.extend({ items: z.array(mentionSchema).max(50), cursor: z.string().optional() }), "mentions"),
+  "menciones.muestra": tool(4, { estrato: stratum, n: limit(60) }, packet.extend({ items: z.array(mentionSchema).max(60) }), "sample"),
   "citas.candidatas": tool(2, { ...study, motivo: localKey, direccion: direction.optional(), n: limit(12) },
-    packet.extend({ items: z.array(quoteSchema).max(12) })),
+    packet.extend({ items: z.array(quoteSchema).max(12) }), "quotes"),
   "citas.captura": tool(6, { cita: quoteIdSchema }, assetIdSchema),
   "engagement.resumen": data(6, group),
   "sentimiento.resumen": data(6, group),
@@ -70,8 +79,8 @@ export const dataTools = {
   "anuncios.buscar": data(5, { anunciante: name }),
   "geo.preguntar": data(5, { preguntas: names, asistentes: names }),
   "contexto.investigar": data(5, { pregunta: name }),
-  "marca.ficha": data(2, { marca: name }),
-  "estudio.plan": data(2, study),
+  "marca.ficha": data(2, { marca: name }, "brand"),
+  "estudio.plan": data(2, study, "plan"),
 };
 export type DataToolName = keyof typeof dataTools;
 export const dataToolNameSchema = z.enum(Object.keys(dataTools) as [DataToolName, ...DataToolName[]]);

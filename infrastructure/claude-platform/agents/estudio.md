@@ -267,7 +267,7 @@
     },
     {
       "name": "corpus__total",
-      "description": "Cuenta conversación recolectada y compara el periodo anterior. No agrupa por marca. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Cuenta conversación recolectada y compara el periodo anterior. No agrupa por marca.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -344,7 +344,7 @@
     },
     {
       "name": "corpus__fuentes",
-      "description": "Cuenta menciones por red. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Cuenta menciones por red.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -406,7 +406,7 @@
     },
     {
       "name": "topicos__mapa",
-      "description": "Ordena hasta cuarenta tópicos con serie, redes y cuota. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Ordena hasta cuarenta tópicos con serie, redes y cuota.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -483,8 +483,75 @@
       "type": "custom"
     },
     {
+      "name": "topicos__direccion",
+      "description": "Dirección del estudio por tópico, incluso sin motivo. topico opcional usa t01… de topicos.mapa. Columnas topico, mentions, up, down, tension y saldo (up menos down). Puntero q_<hex>.saldo[topico=t01].",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "periodo": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date"
+              },
+              "to": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "pais": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "foco": {
+            "type": "string",
+            "enum": [
+              "trata",
+              "de_paso",
+              "todo"
+            ]
+          },
+          "red": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "voz": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "idioma": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "marca": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "topico": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "maxLength": 80
+          }
+        },
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "type": "custom"
+    },
+    {
       "name": "estudio__motivos",
-      "description": "Lee motivos, permisos y direcciones del estudio. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Lee motivos, permisos y direcciones del estudio. Usa estudio «actual».",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -562,7 +629,7 @@
     },
     {
       "name": "estudio__motivo_por_mes",
-      "description": "Desglosa un motivo o todos por mes y dirección. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Desglosa un motivo o todos por mes y dirección. Usa estudio «actual».",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -637,7 +704,7 @@
     },
     {
       "name": "estudio__motivo_por_red",
-      "description": "Desglosa los motivos por red. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Desglosa los motivos por red. Usa estudio «actual».",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -712,7 +779,7 @@
     },
     {
       "name": "estudio__motivo_por_capa",
-      "description": "Compara motivos y peso por capa. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Compara motivos y peso por capa. Usa estudio «actual».",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -781,8 +848,89 @@
       "type": "custom"
     },
     {
+      "name": "estudio__motivo_por_marca",
+      "description": "Matriz del estudio. Pide marcas por nombre del estudio o clave (cliente, s02, s03…). Devuelve motivo (m01… de estudio.motivos), marca, mentions, up, down, tension y saldo. Puntero q_<hex>.saldo[motivo=m01,marca=cliente]. Usa estudio «actual».",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "periodo": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date"
+              },
+              "to": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "pais": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "foco": {
+            "type": "string",
+            "enum": [
+              "trata",
+              "de_paso",
+              "todo"
+            ]
+          },
+          "red": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "voz": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "idioma": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "marca": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "estudio": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "maxLength": 80
+          },
+          "marcas": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "minItems": 1,
+            "maxItems": 21
+          }
+        },
+        "required": [
+          "estudio",
+          "marcas"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "type": "custom"
+    },
+    {
       "name": "estudio__motivo_por_topico",
-      "description": "Encuentra los tópicos de un motivo. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Encuentra los tópicos de un motivo. Usa estudio «actual».",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -857,8 +1005,121 @@
       "type": "custom"
     },
     {
+      "name": "estudio__cruce",
+      "description": "Dos dimensiones distintas y una medida. motivo m01…, marca cliente o s02…, topico t01…, mes AAAA-MM, red y pais con clave normalizada, direccion up, down o tension. Devuelve esas dos columnas y mentions, up, down, tension o saldo según medida. Copia k de cada dimensión, por ejemplo q_<hex>.mentions[motivo=m01,red=web]. Usa estudio «actual».",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "periodo": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date"
+              },
+              "to": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "pais": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "foco": {
+            "type": "string",
+            "enum": [
+              "trata",
+              "de_paso",
+              "todo"
+            ]
+          },
+          "red": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "voz": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "idioma": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "marca": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "estudio": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]+$",
+            "maxLength": 80
+          },
+          "dimensiones": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": [
+              {
+                "type": "string",
+                "enum": [
+                  "motivo",
+                  "marca",
+                  "mes",
+                  "red",
+                  "pais",
+                  "topico",
+                  "direccion"
+                ]
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "motivo",
+                  "marca",
+                  "mes",
+                  "red",
+                  "pais",
+                  "topico",
+                  "direccion"
+                ]
+              }
+            ]
+          },
+          "medida": {
+            "type": "string",
+            "enum": [
+              "mentions",
+              "up",
+              "down",
+              "tension",
+              "saldo"
+            ]
+          }
+        },
+        "required": [
+          "estudio",
+          "dimensiones",
+          "medida"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "type": "custom"
+    },
+    {
       "name": "menciones__buscar",
-      "description": "Busca evidencia. Reutiliza el cursor con los mismos filtros. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Busca evidencia. Reutiliza el cursor con los mismos filtros.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -962,8 +1223,90 @@
       "type": "custom"
     },
     {
+      "name": "menciones__muestra",
+      "description": "Sólo equipo. Reparte n (máximo 60 en total) por estrato entre redes, meses, países, idiomas, focos o direcciones. Devuelve ref, base e items con id m_<hex>, text, network, date, country, focus y tags. No es tabla, cita ni fuente de cifras publicables.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "periodo": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date"
+              },
+              "to": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false
+          },
+          "pais": {
+            "type": "string",
+            "pattern": "^[A-Z]{2}$"
+          },
+          "foco": {
+            "type": "string",
+            "enum": [
+              "trata",
+              "de_paso",
+              "todo"
+            ]
+          },
+          "red": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "voz": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "idioma": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "marca": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "estrato": {
+            "type": "string",
+            "enum": [
+              "mes",
+              "red",
+              "pais",
+              "idioma",
+              "foco",
+              "direccion"
+            ]
+          },
+          "n": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 60
+          }
+        },
+        "required": [
+          "estrato",
+          "n"
+        ],
+        "additionalProperties": false,
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "type": "custom"
+    },
+    {
       "name": "citas__candidatas",
-      "description": "Busca citas literales verificadas de un motivo. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Busca citas literales verificadas de un motivo. Usa estudio «actual».",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1053,7 +1396,7 @@
     },
     {
       "name": "marca__ficha",
-      "description": "Consulta el sector, mercado y competidores declarados. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Consulta el sector, mercado y competidores declarados. Usa marca «cliente».",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -1118,7 +1461,7 @@
     },
     {
       "name": "estudio__plan",
-      "description": "Consulta el brief público y las preguntas del estudio. Usa estudio «actual», marca «cliente» y claves locales del resultado.",
+      "description": "Consulta el brief público y las preguntas del estudio. Usa estudio «actual».",
       "input_schema": {
         "type": "object",
         "properties": {

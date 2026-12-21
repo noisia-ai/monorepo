@@ -126,7 +126,7 @@ test("migrated study references and readers on a classified synthetic brand",{
     const baseline=await before();
     // Exercise the same schema, scope, projections and versioned packet as a tool call.
     const studio=new URL("../../../apps/studio/src/lib/",import.meta.url);
-    const {evaluate}=await import(new URL("study-data/run.ts",studio).href);
+    const {evaluate,runStudyDataTool}=await import(new URL("study-data/run.ts",studio).href);
     const {references}=await import(new URL("study-data/refresh.ts",studio).href);
     const {resolvePointer}=await import(new URL("study-spec/ref.ts",studio).href);
     const actor={id:s.actor,userType:"noisia_internal",primaryRole:"analyst",status:"active",organizationId:null};
@@ -176,6 +176,13 @@ test("migrated study references and readers on a classified synthetic brand",{
       const matrix=(await cross("motivo","marca","tension")).packet;
       assert.equal(resolvePointer(matrix.ref+".tension[motivo=m01,marca=s02]",matrix),6);
       assert.equal(matrix.rows.length,3);
+      const network=(await cross("red","motivo","saldo")).packet;
+      assert.equal(network.rows.find((r:{red:{k:string}})=>r.red.k==="web").saldo,null);
+      const topics=(await cross("topico","pais","up")).packet;
+      assert.ok(topics.rows.length>0);
+      for(const row of topics.rows) assert.match(row.topico.k,/^t[0-9]+$/);
+      const directed=(await cross("direccion","marca")).packet;
+      assert.equal(resolvePointer(directed.ref+".mentions[direccion=tension,marca=s02]",directed),6);
     });
     await t.test("menciones.muestra balances eligible strata deterministically and stays with the team",async()=>{
       const request={estrato:"red",n:8};
@@ -186,6 +193,13 @@ test("migrated study references and readers on a classified synthetic brand",{
       assert.deepEqual([...counts.values()],[2,2,2,2]);
       assert.deepEqual((await read("menciones.muestra",request)).packet,packet);
       assert.deepEqual(references(entries,"client"),{});
+      const directed=(await read("menciones.muestra",{estrato:"direccion",n:2})).packet;
+      assert.deepEqual(directed.items.map((m:{tags:{direction:string}})=>m.tags.direction).sort(),["down","up"]);
+      for(const estrato of ["pais","idioma","foco"]) {
+        const sample=(await read("menciones.muestra",{estrato,n:60})).packet;
+        assert.equal(sample.items.length,60);
+        assert.equal(new Set(sample.items.map((m:{id:string})=>m.id)).size,60);
+      }
       await assert.rejects(evaluate("menciones.muestra",request,{...ctx,actor:{...actor,userType:"client"}}),/acceso_denegado/);
       const filtered=(await read("menciones.muestra",{estrato:"mes",n:60,pais:"MX",red:"News"})).packet;
       assert.ok(filtered.items.length>0 && filtered.items.length<=60);
@@ -222,6 +236,32 @@ test("migrated study references and readers on a classified synthetic brand",{
     await assert.rejects(getRefs(pool,{...s,study:undefined},[entry.ref_id]));
     await assert.rejects(putRef(pool,s,{...entry,ref_id:"q_000000000002",snapshot:{body:"x".repeat(262144)}}));
     assert.equal(Number((await before()).refs),Number(baseline.refs)+1);
+    await t.test("saved directions resolve for each audience, samples and small cells stay private",async()=>{
+      const {resolveDocument}=await import(new URL("study-data/resolve.ts",studio).href);
+      const {syntheticDocument,syntheticResolvedPage}=await import(new URL("study-spec/fixtures.ts",studio).href);
+      const brands=await runStudyDataTool("estudio__motivo_por_marca",{estudio,marcas:["s02"]},ctx);
+      const sample=await runStudyDataTool("menciones__muestra",{estrato:"red",n:8},ctx);
+      const cross=await runStudyDataTool("estudio__cruce",{estudio,dimensiones:["red","motivo"],medida:"mentions"},ctx);
+      const saved=await getRefs(pool,s,[brands.ref,sample.ref,cross.ref]);
+      assert.deepEqual(saved.find(r=>r.ref_id===sample.ref)?.snapshot,JSON.parse(JSON.stringify(sample)));
+      await assert.rejects(getRefs(pool,{...s,team:false},[sample.ref]),/acceso_denegado/);
+      const doc=structuredClone(syntheticDocument);
+      doc.page.slides=[doc.page.slides[1]];
+      doc.findings.claims=[];doc.plan.chapters=[];delete doc.stories;delete doc.story_list;
+      for(const role of ["team","client"]) {
+        const refs=references(saved,role);
+        assert.ok(!Object.hasOwn(refs,sample.ref));
+        const render=(total:string)=>{
+          doc.page.slides[0].blocks[0].data={total};
+          return resolveDocument(doc,refs,{role,locale:"es-MX",theme:syntheticResolvedPage.theme});
+        };
+        const visible=render(brands.ref+".tension[motivo=m01,marca=s02]");
+        assert.match(JSON.stringify(visible.page),/"value":6/);
+        assert.doesNotMatch(JSON.stringify(visible.page),/m_[0-9a-f]{12}|root_id|answered|sample|kappa|funnel|analyzed/);
+        assert.throws(()=>render(sample.ref+".mentions"),/ref_resuelve/);
+        assert.throws(()=>render(cross.ref+".mentions[motivo=m01,red=web]"),/celda_menor_5/);
+      }
+    });
     assert.deepEqual(accepted,[],"the migrated schema must reject mutations and a foreign study");
   } finally {client.release();await pool.end();}
 });

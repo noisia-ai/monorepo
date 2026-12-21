@@ -22,7 +22,21 @@ export function mentionPage(s:StudyScope,f:Search,population:string) {
   return {offset,next:next<10000 ? next+"."+hash(next) : undefined};
 }
 
-export async function readMentions(database:Database,s:StudyScope,f:Search) {
+type Stratum = "red"|"mes"|"pais"|"idioma"|"foco"|"direccion";
+
+export async function readSample(database:Database,s:StudyScope,f:Filters & {estrato:Stratum;n:number}) {
+  if (!s.study || !s.team) deny();
+  const {n,estrato,...filters}=f;
+  if (!Number.isInteger(n) || n<1 || n>60) unsupported();
+  const page=await queryMentions(database,s,{...filters,orden:"fecha",limite:n},estrato);
+  return page.items;
+}
+
+export function readMentions(database:Database,s:StudyScope,f:Search) {
+  return queryMentions(database,s,f);
+}
+
+async function queryMentions(database:Database,s:StudyScope,f:Search,stratum?:Stratum) {
   const timezone = await scoped(database,s,async (_,ctx)=>ctx.timezone);
   const args:SignalWorkspaceMentionsArgsV1 = {
     database,studyLimits:true,workspace_id:s.workspace,actor_user_id:s.actor,timezone,imported_fallback:true,with_attributes:true,
@@ -34,9 +48,9 @@ export async function readMentions(database:Database,s:StudyScope,f:Search) {
   const page = await loadSignalWorkspaceMentionsV1(args);
   if (!page || page.workspace_id!==s.workspace || !page.is_current) deny();
   if (!page.mention_attributes?.current || !page.filters.category_focus) unsupported();
-  const studyFilter = !!(f.motive || f.direccion || f.marca || f.orden==="probabilidad");
+  const studyFilter = !!(stratum==="direccion" || f.motive || f.direccion || f.marca || f.orden==="probabilidad");
   if (studyFilter && !s.study || f.marca && f.marca!=="cliente") unsupported();
-  const {offset,next}=mentionPage(s,f,page.scope_digest);
+  const {offset,next}=stratum ? {offset:0,next:undefined} : mentionPage(s,f,page.scope_digest);
   let hits:Hit[]|undefined;
   await readMentionCut({...args,expected_scope_digest:page.scope_digest},async (db,map,sql,params)=>{
     const ctx = await authorizeStudyScope(db,s);
@@ -45,9 +59,21 @@ export async function readMentions(database:Database,s:StudyScope,f:Search) {
     const voice = await voiceCut(db,s,map,f.voz,bind);
     const study = studyFilter ? await answerCut(db,s,bind,!!f.motive) : null;
     const rank = f.orden==="fecha" ? "m.published_at" : f.orden==="engagement" ? "r.interactions" : study!.probability;
+    const date=`(m.published_at AT TIME ZONE ${bind(timezone)})`;
+    let order=`${rank} DESC NULLS LAST,m.published_at DESC,hit.root_id`;
+    if (stratum) {
+      const group={red:"hit.platform",mes:`to_char(${date},'YYYY-MM')`,pais:"hit.country",
+        idioma:"r.lang",foco:"attr.category_focus",direccion:study?.direction}[stratum];
+      if (!group) unsupported();
+      // Draw one eligible root per stratum per round. The study seed makes
+      // a replay stable, including ties when the last round is incomplete.
+      const seed=bind(s.study);
+      order=`row_number() OVER (PARTITION BY ${group} ORDER BY md5(hit.root_id::text || ${seed}::text),hit.root_id),
+        md5((${group})::text || ${seed}::text),hit.root_id`;
+    }
     const result = await db.query<Hit>(`WITH visible AS (${sql})
       SELECT hit.root_id AS root,left(hit.body,2000) AS text,m.url,m.source_author_label writer,
-        (m.published_at AT TIME ZONE ${bind(timezone)})::date::text AS date,hit.platform network,hit.country,
+        ${date}::date::text AS date,hit.platform network,hit.country,
         attr.country_source AS source,attr.category_focus AS focus,r.interactions::float8,r.views::float8,
         ${study?.direction ?? "NULL::text"} AS direction
       FROM visible hit JOIN mentions m ON m.workspace_id=$1 AND m.id=hit.root_id AND m.id=m.canonical_mention_id
@@ -60,8 +86,8 @@ export async function readMentions(database:Database,s:StudyScope,f:Search) {
         ${f.marca ? "AND target.choice='own_brand'" : ""}
         ${f.motive ? "AND motive.motive_key="+bind(f.motive) : ""}
         ${f.direccion ? "AND ("+study!.direction+")="+bind(f.direccion) : ""}
-      ORDER BY ${rank} DESC NULLS LAST,m.published_at DESC,hit.root_id
-      LIMIT ${bind(f.limite+1)} OFFSET ${bind(offset)}`,params);
+      ORDER BY ${order}
+      LIMIT ${bind(stratum?f.limite:f.limite+1)} OFFSET ${bind(offset)}`,params);
     hits = result.rows;
   },page.search_order);
   if (!hits) deny();

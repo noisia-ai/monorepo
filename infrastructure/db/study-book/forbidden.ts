@@ -35,17 +35,48 @@ function breakdown(value: unknown) {
   });
 }
 
+function directionCell(value:unknown) {
+  const row=record(value);
+  const mentions=count(row.mentions),up=count(row.trigger),down=count(row.barrier),tension=count(row.tension);
+  if (mentions!==up+down+tension) invalid();
+  return {mentions,up,down,tension,saldo:up-down};
+}
+
+// The brief is frozen with this study. The brand's current competitors may
+// have changed order or membership since that date.
+function roster(value:unknown,brief:unknown) {
+  const subject=record(brief);
+  const names=[text(subject.own_brand),...list(subject.competitors).map(text)];
+  const rows=list(value);
+  if (rows.length!==names.length) invalid();
+  return rows.map((item,i)=>{
+    const row=record(item);
+    if (row.key!=="s"+String(i+1).padStart(2,"0") || row.name!==names[i] ||
+        row.kind!==(i===0?"own":"competitor")) invalid();
+    return {key:text(row.key),name:text(row.name)};
+  });
+}
+
 // Rebuild every level, including wording and breakdowns. New worker fields stay private.
-export function projectStudyOutput(output: unknown) {
+export function projectStudyOutput(output: unknown, brief?: unknown) {
   const study = record(output);
   if (study.contract_version !== "signal-study-output-v1") invalid();
+  const features=Array.isArray(study.features)?study.features:[];
+  const subjects=features.includes("subjects")?roster(study.subjects,brief):undefined;
+  const topicDirection=features.includes("topic_direction")?list(study.topic_direction).map(item=>({
+    key:text(record(item).topic_key),...directionCell(item),
+  })):undefined;
+  if (topicDirection && new Set(topicDirection.map(t=>t.key)).size!==topicDirection.length) invalid();
   return {
+    ...(subjects?{subjects}:{}),...(topicDirection?{topicDirection}:{}),
     corpus_mentions: count(record(study.cut).corpus_mentions),
     motives: list(study.motives).map(value => {
       const m = record(value), w = record(m.wording), layer = record(m.layer_record);
       const ratio = m.share_of_directed;
       if (typeof ratio !== "number" || !(ratio >= 0 && ratio <= 1)) invalid();
       return {
+        ...(subjects?{bySubject:Object.fromEntries(subjects.map(({key})=>
+          [key,directionCell(record(m.by_subject)[key])]))}:{}),
         key: text(m.motive_key),
         wording: { original_language: text(w.original_language), original: words(w.original), en: words(w.en), es: words(w.es) },
         layer: text(m.layer), permission: text(m.permission), mentions: count(m.mentions), share_of_directed: ratio,
