@@ -1,3 +1,4 @@
+import { embedArtwork } from "../study-page/embed";
 import type { Page } from "playwright";
 
 export async function offline<T>(run: (page: Page) => Promise<T>) {
@@ -97,4 +98,10 @@ export async function contactSheet(files: Buffer[]) {
       files.map((file) => "data:image/jpeg;base64," + file.toString("base64")),
     ),
   );
+}
+
+// Theme marks use the same cache and renderer as the document batch.
+export async function sealedAsset(source: string) {
+  const { image } = await embedArtwork({ image: source });
+  return image;
 }

@@ -19,6 +19,7 @@ import { UiChipRow, UiTag } from "../../components/ui/UiTag";
 import { UiNotice, UiMessage } from "../../components/ui/UiFeedback";
 import { UiTabs } from "../../components/ui/UiTabs";
 import { UiList } from "../../components/ui/UiList";
+import { RuleReview, QuarterlyReview } from "./RuleReview";
 import type { Screen, StyleAction } from "./settings";
 import type { Changes } from "./layers";
 
@@ -92,6 +93,7 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
   const { local, effective } = view;
   const [request, setRequest] = useState("");
   const [pending, setPending] = useState(false);
+  const [reviewNotice, setReviewNotice] = useState(false);
   const [notice, setNotice] = useState("");
   const [affected, setAffected] = useState<string | null>();
   const editable = screen.admin || layer === "marca";
@@ -106,6 +108,7 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
     setRequest("");
   }
   async function send(input: Parameters<StyleAction>[0]) {
+    setReviewNotice(input.action === "review");
     setPending(true);
     setNotice("");
     try {
@@ -122,7 +125,13 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
       if (result.screen) {
         setScreen(result.screen);
         clear();
-        setNotice("saved");
+        setNotice(
+          result.alreadyApproved
+            ? "alreadyApproved"
+            : input.action === "review" && !input.approve
+              ? "discarded"
+              : "saved",
+        );
       }
     } catch {
       setNotice("invalid");
@@ -145,6 +154,12 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
       t("none")
     );
   const onToken = (value: Changes["tokens"]) => edit({ ...manual, tokens: { ...manual.tokens, ...value } });
+  const message = notice && (
+    <UiNotice tone={notice === "saved" || notice === "discarded" || notice === "alreadyApproved" ? "success" : "error"}>
+      {t(notice)}
+      {notice === "contrast" && affected ? " " + affected : ""}
+    </UiNotice>
+  );
   const source = proposal?.preview.theme.logo;
   return (
     <UiPage measure="settings" title={t("title")} subtitle={t("subtitle")} busy={pending}>
@@ -201,12 +216,7 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
                     {t("suggest")}
                   </UiButton>
                 </UiChipRow>
-                {notice && (
-                  <UiNotice tone={notice === "saved" ? "success" : "error"}>
-                    {t(notice)}
-                    {notice === "contrast" && affected ? " " + affected : ""}
-                  </UiNotice>
-                )}
+                {!reviewNotice && message}
                 {screen.pauses
                   .filter((p) => p.layer === layer)
                   .map((p) => (
@@ -230,6 +240,25 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
                         (source === effective.theme.logo ? view.logo : null)
                       }
                     />
+                    {proposal.slides.length === 0 ? (
+                      <UiNotice>{t("previewUnavailable")}</UiNotice>
+                    ) : (
+                      <UiSection title={t("sample")}>
+                        <UiStack>
+                          {proposal.slides.map((src, i) => (
+                            <svg
+                              key={i}
+                              role="img"
+                              aria-label={t("slide") + " " + (i + 1)}
+                              width="100%"
+                              viewBox="0 0 1280 720"
+                            >
+                              <image href={src} width={1280} height={720} />
+                            </svg>
+                          ))}
+                        </UiStack>
+                      </UiSection>
+                    )}
                     {patchLabels(proposal.cambios, t).join(", ")}
                     {proposal.cambios.locks && lockList(proposal.cambios.locks)}
                     {proposal.cambios.rules?.map((r) => (
@@ -327,11 +356,32 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
                 id: r.id,
                 title: r.text,
                 tag: <UiTag>{t(r.check.kind)}</UiTag>,
+                trailing: view.evidence?.[r.id] ? t("corrections") + " · " + view.evidence[r.id] : undefined,
                 description:
                   t(r.layer) + " · " + (view.hits[r.id] ? t("triggered") + " " + date(view.hits[r.id]!) : t("never")),
               }))}
             />
           </UiSection>
+          {screen.admin && (
+            <UiSection title={t("proposals")}>
+              <UiStack>
+                {reviewNotice && message}
+                {screen.review.length
+                  ? screen.review.map((item) => (
+                      <RuleReview
+                        key={item.id}
+                        item={item}
+                        t={t}
+                        pending={pending}
+                        global={!!screen.quarter}
+                        send={send}
+                      />
+                    ))
+                  : t("none")}
+              </UiStack>
+            </UiSection>
+          )}
+          {screen.quarter && <QuarterlyReview data={screen.quarter} t={t} />}
           <UiSection title={t("history")}>
             <UiStack>
               {!view.history.length && t("inherited")}

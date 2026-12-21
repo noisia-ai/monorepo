@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { revisionStore } from "@noisia/db/study-book/composition-revisions";
 import { ledger } from "@noisia/db/study-book/composition-units";
 import { studyPublication } from "@noisia/db/study-publication";
+import { harvest } from "../study-style/harvest";
 import { refresh } from "../study-data/refresh";
 import { resolveDocument } from "../study-data/resolve";
 import type { StudyDataContext } from "../study-data/scope";
@@ -81,6 +82,11 @@ export async function publish(ctx: StudyDataContext, id: string) {
     edition: { manifest, snapshot, fingerprint },
     spec: { id, study: s.study, resolved, pdf, pptx },
   });
+  // A failed harvest cannot undo a committed publication. Repeated calls
+  // only collect evidence missing for this exact revision.
+  if (result?.kind === "done") {
+    await harvest(db, ctx.scope, d, id).catch(() => console.warn("study_rule_harvest_unavailable"));
+  }
   if (result?.kind !== "done") throw Error("revision_cambio");
   return { kind: "done" as const, reviewUnavailable };
 }

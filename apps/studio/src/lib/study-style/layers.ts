@@ -188,36 +188,39 @@ export async function changeLayer(
     layer === "noisia" ||
     layer === "organizacion" ||
     (typeof change !== "number" && (change.locks !== undefined || change.rules !== undefined));
-  return styleTransaction(
-    pool,
-    scope,
-    async (db) => {
-      const restore =
-        typeof change === "number"
-          ? (await layerRows(db, scope, true)).find((r) => r.scope === levels[layer] && r.revision === change)
-          : null;
-      const base: Snapshot[] = [];
-      const revision = await saveRevision(db, scope, levels[layer], expected, (rows) => {
-        if (typeof change === "number" && !restore) throw Error("invalid_revision");
-        const latest = rows.map(snapshot);
-        const { candidate } = prepareRevision(
-          latest,
-          layer,
-          restore ? { tokens: restore.tokens, rules: restore.rules, locks: restore.locks } : change,
-          !!restore,
-        );
-        base.push(...latest.filter((r) => layerOrder.indexOf(r.layer) < layerOrder.indexOf(layer)), candidate);
-        return {
-          tokens: candidate.tokens,
-          rules: candidate.rules,
-          locks: candidate.locks ?? [],
-          reason: reason.trim().slice(0, 500),
-        };
-      });
-      validateDescendants(base, await descendantLayers(db, scope, levels[layer]));
-      return revision;
-    },
-    false,
-    adminOnly,
-  );
+  return styleTransaction(pool, scope, (db) => saveLayer(db, scope, layer, expected, change, reason), false, adminOnly);
+}
+
+export async function saveLayer(
+  db: Parameters<typeof layerRows>[0],
+  scope: StyleScope,
+  layer: Layer,
+  expected: number,
+  change: Changes | number,
+  reason: string,
+) {
+  const restore =
+    typeof change === "number"
+      ? (await layerRows(db, scope, true)).find((r) => r.scope === levels[layer] && r.revision === change)
+      : null;
+  const base: Snapshot[] = [];
+  const revision = await saveRevision(db, scope, levels[layer], expected, (rows) => {
+    if (typeof change === "number" && !restore) throw Error("invalid_revision");
+    const latest = rows.map(snapshot);
+    const { candidate } = prepareRevision(
+      latest,
+      layer,
+      restore ? { tokens: restore.tokens, rules: restore.rules, locks: restore.locks } : change,
+      !!restore,
+    );
+    base.push(...latest.filter((r) => layerOrder.indexOf(r.layer) < layerOrder.indexOf(layer)), candidate);
+    return {
+      tokens: candidate.tokens,
+      rules: candidate.rules,
+      locks: candidate.locks ?? [],
+      reason: reason.trim().slice(0, 500),
+    };
+  });
+  validateDescendants(base, await descendantLayers(db, scope, levels[layer]));
+  return revision;
 }

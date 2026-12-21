@@ -6,16 +6,15 @@ import {
   comparisonPhotos,
   getAsset,
   plannedScenes,
-  proposeRule,
   recentScenes,
   saveAsset,
   savedPhoto,
 } from "@noisia/db/study-book/style-assets";
 import { billing } from "@noisia/db/study-book/style-usage";
-import { compositionTools, styleToolInputs, type Handler, type Scope } from "../study-spec/tools";
+import { styleToolInputs, type Handler, type Scope } from "../study-spec/tools";
 import { assetIdSchema } from "../study-spec/ref";
 import { changes, prepareRevision, readStyle, snapshot } from "./layers";
-import { checkedRule } from "./rules";
+import { proposalTools } from "./harvest";
 import { background } from "./backgrounds";
 import { metered } from "./config-agent";
 
@@ -73,13 +72,9 @@ export function createStyleTools(
       );
       return { preview: preview.theme, confirmationRequired: true };
     }),
-    "reglas.proponer": handler(async (data, s, pool) => {
-      const { reglas } = compositionTools["reglas.proponer"].parse(data);
-      return styleTransaction(pool, s, async (db) => {
-        for (const rule of reglas) await proposeRule(db, s, checkedRule.parse({ ...rule, status: "propuesta" }));
-        return { proposed: reglas.length };
-      });
-    }),
+    "reglas.proponer": handler(async (data, s, pool) =>
+      styleTransaction(pool, s, (db) => proposalTools(db, s)["reglas.proponer"](data)),
+    ),
     "icono.buscar": handler(async (data, s, pool, rows) => {
       const { termino } = styleToolInputs["icono.buscar"].parse(data);
       const { icon } = await import("./icons");

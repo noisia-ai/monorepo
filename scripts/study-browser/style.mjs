@@ -9,6 +9,26 @@ const studio = resolve("apps/studio"),
   require = createRequire(join(studio, "package.json"));
 const out = process.env.RUNNER_TEMP ? resolve(process.env.RUNNER_TEMP, "studio-ui") : resolve(".data", "study-style");
 await mkdir(out, { recursive: true });
+// Use the exact Node entry point and print renderer used by settings, with no provider.
+process.chdir(studio);
+const { require: load } = require("tsx/cjs/api");
+const { previewSlides } = load("./src/lib/study-style/preview.ts", join(studio, "package.json"));
+const { syntheticResolvedPage } = load("./src/lib/study-spec/fixtures.ts", join(studio, "package.json"));
+const sample = {
+  ...syntheticResolvedPage.theme,
+  logo: "ninguno",
+  firma: "Agencia Sintética",
+  palette: {
+    ...syntheticResolvedPage.theme.palette,
+    ink: "#172236",
+    background: "#fafbfe",
+    muted: "#525c71",
+    up: "#386182",
+    down: "#843f64",
+  },
+};
+const previews = {};
+for (const language of ["es-MX", "en-US"]) previews[language] = await previewSlides(sample, language);
 const css = (
   await Promise.all(
     ["app/globals", "app/signal-v2/signal-v2", "app/workspace-shell", "components/ui/tokens", "components/ui/ui"].map(
@@ -59,11 +79,20 @@ const bundle = await build({
    const row=layer=>({layer,local:local(layer),effective:{theme,settings:{},locks:["logo","firma"],rules:[{
      layer,id:"close",text:locale==="es-MX"?"Cierra con una recomendación.":"End with a recommendation.",check:{kind:"gate"}}]},hits:{},
      history:[1,2].reverse().map(revision=>({revision,reason:words.manual,date:"2026-12-01"}))});
-   const initial={admin:!window.brand,active:(window.brand?["organizacion","marca"]:["noisia"]).map(row),logos:[],marks:[],pending:[],pauses:[]};
+   const rule={layer:"marca",id:"max",text:"At most 12 slides",example:"Slide 12",check:{kind:"limit",gate:"max_laminas",params:{max:12}}};
+   const review=window.brand?[]:["first","second"].map((id,i)=>({id,brand:"Marca Sintética",study:"Agencia Sintética",count:2,rule:i?{...rule,text:"At most 18 slides"}:rule}));
+   const quarter=window.brand?null:{inactive:[{rule,name:"Marca Sintética"}],conflicts:[{parent:{rule:{...rule,layer:"organizacion"},name:"Agencia Sintética"},child:{rule:{...rule,text:"At least 15 slides"},name:"Marca Sintética"}}]};
+   const initial={review,quarter,admin:!window.brand,active:(window.brand?["organizacion","marca"]:["noisia"]).map(row),logos:[],marks:[],pending:[],pauses:[]};
    const action=async input=>{
+     if(input.action==="suggest"&&input.request==="Agencia Sintética")return {proposal:{slides:[],capa:input.layer,cambios:{tokens:{firma:"Agencia Sintética"}},explicacion:words.firma,ejemplos:[],preview:initial.active[0].effective}};
      if(input.action==="suggest")return {error:"cap",pauses:[{id:"synthetic",layer:input.layer,name:null}]};
-     if(input.action==="continue"&&input.id==="synthetic")return {pauses:[],proposal:{capa:window.brand?"marca":"noisia",cambios:{tokens:{firma:"Marca Sintética"}},explicacion:"Marca Sintética",ejemplos:[],
-       preview:{...initial.active[0].effective,theme:{...theme,firma:"Marca Sintética"}}}};
+     if(input.action==="continue"&&input.id==="synthetic")return {pauses:[],proposal:{slides:window.slides,capa:window.brand?"marca":"noisia",cambios:{tokens:{palette:{muted:"#525c71"}}},explicacion:words.palette,ejemplos:[],
+       preview:{...initial.active[0].effective,theme:{...theme}}}};
+     if(input.action==="review"){
+       if((input.id==="first"&&input.approve?.check.params.max!==10)||(input.id==="second"&&input.approve!==null)) throw Error("invalid decision");
+       initial.review=initial.review.filter(item=>item.id!==input.id);
+       return {screen:{...initial},alreadyApproved:input.id==="first"};
+     }
      if(input.action==="apply")return {screen:initial};
      throw Error("unexpected action");
    };
@@ -97,9 +126,13 @@ for (const engine of [chromium, webkit]) {
             '"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div></body></html>',
         );
         await page.addStyleTag({ content: css });
-        await page.evaluate((b) => {
-          window.brand = b;
-        }, brand);
+        await page.evaluate(
+          ({ brand, slides }) => {
+            window.brand = brand;
+            window.slides = slides;
+          },
+          { brand, slides: previews[locale] },
+        );
         await page.addScriptTag({ content: bundle.outputFiles[0].text });
         const words = require("./messages/" + locale + ".json").StudyStyle;
         await page
@@ -135,11 +168,57 @@ for (const engine of [chromium, webkit]) {
         await click(page.getByRole("button", { name: words.suggest }));
         await check();
         await click(page.getByRole("button", { name: words.continue, exact: true }));
+        await page.getByRole("img", { name: words.slide + " 3", exact: true }).waitFor();
+        assert.equal(
+          await page.locator("image").evaluateAll(async (images) => {
+            const sizes = await Promise.all(
+              images.map(async (node) => {
+                const img = new Image();
+                img.src = node.getAttribute("href");
+                await img.decode();
+                // renderPage limits the 1280 × 720 frame to a width below 1280 px.
+                return (
+                  img.naturalWidth === 1279 && img.naturalHeight === 719 && node.getBoundingClientRect().width > 200
+                );
+              }),
+            );
+            return sizes.filter(Boolean).length;
+          }),
+          3,
+        );
+        await check();
+        await page.screenshot({ path: join(out, name + "-slides.png"), fullPage: true });
+        await click(page.getByRole("button", { name: words.apply }));
+        await page.getByText(words.saved).waitFor();
+        await page.getByLabel(words.ask).fill("Agencia Sintética");
+        await click(page.getByRole("button", { name: words.suggest }));
+        await page.getByText(words.previewUnavailable).waitFor({ timeout: 5000 });
+        await check();
+        await page.screenshot({ path: join(out, name + "-fallback.png"), fullPage: true });
         await click(page.getByRole("button", { name: words.apply }));
         await page.getByText(words.saved).waitFor();
         await click(page.locator("summary").first());
         await check();
         await click(page.getByRole("button", { name: words.revert }));
+        if (!brand) {
+          await page.getByText(words.conflicts, { exact: true }).waitFor();
+          await click(page.locator("summary").filter({ hasText: "At most 12 slides" }));
+          await page.getByLabel(words.phrase, { exact: true }).first().fill("At most 10 slides");
+          await page.getByLabel(words.example, { exact: true }).first().fill("End the study on slide 10.");
+          await page.getByLabel(words.quantity, { exact: true }).first().fill("10");
+          await check();
+          await page.screenshot({ path: join(out, name + "-review.png"), fullPage: true });
+          await click(page.getByRole("button", { name: words.approveRule }));
+          await page
+            .locator("summary")
+            .filter({ hasText: "At most 12 slides" })
+            .waitFor({ state: "detached", timeout: 5000 });
+          await page.getByText(words.alreadyApproved).waitFor({ timeout: 5000 });
+          await page.screenshot({ path: join(out, name + "-evidence.png"), fullPage: true });
+          await click(page.locator("summary").filter({ hasText: "At most 18 slides" }));
+          await click(page.getByRole("button", { name: words.discardRule }));
+          await page.getByText(words.discarded).waitFor({ timeout: 5000 });
+        } else assert.equal(await page.getByText(words.proposals).count(), 0);
         assert.deepEqual(errors, []);
         console.log("ok", name);
         await page.close();

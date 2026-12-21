@@ -191,13 +191,14 @@ test(
       await proposeRule(db, study, rule);
       assert.equal((await db.query("SELECT FROM study_rule_proposals")).rowCount, 1);
       await db.query(`CREATE TABLE study_revisions(id uuid,study_id uuid);
-        CREATE TABLE study_example_publications(revision_id uuid,withdrawn_at timestamptz)`);
+        CREATE TABLE study_spec_revisions(id uuid,workspace_id uuid,study_id uuid);
+        CREATE TABLE study_example_publications(revision_id uuid,withdrawn_at timestamptz,workspace_id uuid,spec_revision_id uuid)`);
       const pastStudy = randomUUID(),
         otherWorkspace = randomUUID();
       await db.query("INSERT INTO signal_workspaces VALUES($1,$2,$3)", [otherWorkspace, randomUUID(), randomUUID()]);
       await db.query("INSERT INTO signal_studies VALUES($1,$2,'Marca Sintética')", [pastStudy, otherWorkspace]);
       await db.query("INSERT INTO study_revisions VALUES($1,$1)", [pastStudy]);
-      await db.query("INSERT INTO study_example_publications VALUES($1,NULL)", [pastStudy]);
+      await db.query("INSERT INTO study_example_publications VALUES($1,NULL,$2,NULL)", [pastStudy, otherWorkspace]);
       const photo = (market: string, index: number) =>
         saveAsset(
           db,
@@ -213,6 +214,25 @@ test(
       assert.equal((await recentScenes(db, study, "sector", "market")).length, 0);
       await photo("market", 1);
       assert.equal((await recentScenes(db, study, "sector", "market")).length, 1);
+      await db.query("UPDATE study_example_publications SET workspace_id=NULL");
+      assert.equal(
+        (await recentScenes(db, study, "sector", "market")).length,
+        1,
+        "legacy publication without workspace still counts",
+      );
+      await db.query("UPDATE study_example_publications SET workspace_id=$1", [randomUUID()]);
+      assert.equal((await recentScenes(db, study, "sector", "market")).length, 0, "another workspace never counts");
+      await db.query("UPDATE study_example_publications SET workspace_id=$1", [otherWorkspace]);
+      await db.query("INSERT INTO study_spec_revisions VALUES($1,$2,$1)", [pastStudy, otherWorkspace]);
+      await db.query("UPDATE study_example_publications SET spec_revision_id=revision_id,revision_id=NULL");
+      assert.equal((await recentScenes(db, study, "sector", "market")).length, 1);
+      await db.query("UPDATE study_example_publications SET workspace_id=NULL");
+      assert.equal(
+        (await recentScenes(db, study, "sector", "market")).length,
+        0,
+        "spec publications always require workspace",
+      );
+      await db.query("UPDATE study_example_publications SET workspace_id=$1", [otherWorkspace]);
       await db.query("UPDATE study_style_assets SET created_at=now()-interval '91 days' WHERE kind='photo'");
       assert.equal((await recentScenes(db, study, "sector", "market")).length, 0);
       for (let i = 2; i <= 33; i++) await photo("market", i);
