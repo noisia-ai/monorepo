@@ -508,10 +508,11 @@ test("audit examples · evidence and touch",async t=>{
     }
     const labels=await page.locator("[data-plot] svg text").allTextContents();
     if (id===1) {
-      assert.ok(labels.includes("Facilidad") && labels.includes("Otros"));
+      assert.ok(["Variedad","Entrega","Facilidad"].every(label=>labels.includes(label)));
+      assert.ok(!labels.includes("Otros"));
       assert.ok(!labels.includes("1,000"));
     }
-    if (id===4) assert.ok(labels.includes("Otros") && !labels.includes("Facilidad"));
+    if (id===4) assert.ok(labels.includes("Precio") && !labels.includes("Otros") && !labels.includes("Facilidad"));
     if (id===7) assert.ok(!labels.includes("180"));
     if (id===9) assert.equal(await page.locator("body").getAttribute("data-drill"),null);
     await page.screenshot({path:join(destination,engine.name()+"-audit-"+id+".png")});
