@@ -18,8 +18,8 @@ import {UiPresentation,UiStudyVideo} from "./ui/UiPresentation";
 
 type UnitAction={op:"unit";study:string;request:"start"|"approve"|"continue"|"dismiss";expected:string;reason?:string};
 type Hit={text:string;date:string;network:string;author?:string};
-export type OnlineView=StudyView | {kind:"spec";page:ResolvedPage} | {kind:"changed";slides:string[]}
-  | {kind:"agent";study:string;state:string;step?:string;expected:string;late:boolean;eta:number;summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
+export type OnlineView=StudyView | {kind:"publication_exists"} | {kind:"done";reviewUnavailable:boolean} | {kind:"spec";page:ResolvedPage} | {kind:"changed";slides:string[]}
+  | {kind:"agent";study:string;state:string;step?:string;expected:string;late:boolean;eta:number;pending?:string[];summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
 export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,detail}:{detail?:(token:string,link?:string)=>Promise<Hit[]|undefined>;catalog?:boolean;initialStudy?:string;ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:(input:unknown,study?:string)=>ReturnType<AskStudy>;act:(cmd:StudyCommand|UnitAction)=>Promise<OnlineView>}){
   const t=useTranslations("StudyExample");
   const [finished,notify]=useState(false);
@@ -39,6 +39,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
   const [view,setView]=useState<OnlineView>();
   const a=useTranslations("StudyAgent");
   const [detailRows,showDetail]=useState<Hit[]>();
+  const [advice,advise]=useState<"publication_exists"|"revision_no_disponible">();
   const [reason,setReason]=useState("");
   useEffect(()=>{
     showDetail(undefined);
@@ -119,10 +120,12 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
   const current=reader?.pages[index];
 
   async function submit(cmd:StudyCommand|UnitAction){
-    setBusy(true);say(null);
+    setBusy(true);say(null);advise(undefined);
     try{
       const result=await act(cmd);
       if(!result){say("error");return;}
+      if(result.kind==="publication_exists"){advise(result.kind);return;}
+      if(result.kind==="done" && "reviewUnavailable" in result && result.reviewUnavailable)advise("revision_no_disponible");
       if(result.kind==="failure"){say(result.reason);return;}
       if(result.kind==="link")setLink(window.location.origin+window.location.pathname+"#"+result.token);
       if(result.kind==="done" && (cmd.op==="withdraw" || cmd.op==="revoke" || cmd.op==="publish"))setLink("");
@@ -165,6 +168,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
     <UiStack>
       {view===undefined?<UiSkeleton label={t("loading")}/>:!view?<UiNotice tone="warning">{t("error")}</UiNotice>:null}
       {team && view?.kind==="failure" && <UiNotice tone="error">{t(view.reason)}</UiNotice>}
+      {team && advice && <UiNotice tone="warning">{a(advice)}</UiNotice>}
       {team && finished && <UiNotice>{t("chat.ready")}</UiNotice>}
       {team && release && <UiNotice tone="warning">{t("chat.clientPause")} <UiButton onClick={()=>void release()}>{t("chat.resume")}</UiButton></UiNotice>}
       {ask && view && (team||view.kind==="reader"||view.kind==="spec") && <StudyConversation ask={raw=>ask(raw,team && (view.kind==="agent" || view.kind==="preview" || view.kind==="offer")?view.study:undefined)} team={team}
@@ -200,6 +204,8 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
           {view.late && <UiNotice tone="warning">{a("late")}</UiNotice>}
           {view.state==="running" && <UiNotice>{a("running",{minutes:Math.ceil(view.eta/60)})}</UiNotice>}
           {view.state==="failed" && <UiNotice tone="warning">{a("failed")}</UiNotice>}
+          {!!view.pending?.length && <UiNotice tone="warning">{a("pending")}</UiNotice>}
+          {view.pending?.map((note,i)=><UiNotice key={"pending-"+i}>{a.has(note)?a(note):note}</UiNotice>)}
           {view.summary?.map((item,i)=><UiNotice key={i}>{item}</UiNotice>)}
           {view.high && <>
             <UiLabeledInput label={a("reason")} maxLength={300} value={reason} onChange={setReason}/>

@@ -62,10 +62,15 @@ test("a review reserves before delivery, validates the batch, charges malformed 
   assert.ok(blocking(await reviewBatches(page, 1, store, 1000000, send, paint)));
   await assert.rejects(reviewBatches(page, 2, store, 1, send, paint), /review_cap/);
   assert.equal(calls, 3);
-  await assert.rejects(
-    reviewBatches(page, 2, store, 1000000, async () => ({ text: "{}", input: 10, output: 10 }), paint),
-    /review_invalid/,
+  const failed = await reviewBatches(
+    page,
+    2,
+    store,
+    1000000,
+    async () => ({ text: "{}", input: 10, output: 10 }),
+    paint,
   );
+  assert.equal(failed.at(-1)?.regla, "revision_no_disponible");
   assert.equal(receipts, 4);
 });
 test("a chart row can only narrow the original scope and cannot invent a motive", () => {

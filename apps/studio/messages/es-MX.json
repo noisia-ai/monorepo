@@ -375,6 +375,15 @@
     }
   },
   "StudyAgent": {
+    "pending": "Revisa estos puntos antes de publicar.",
+    "revision_incompleta": "Revisa la edición incompleta en la conversación.",
+    "unidad_incompleta": "Un paso terminó sin todo el contenido previsto.",
+    "visual": "Revisa la distribución. La comprobación visual no pudo terminar.",
+    "tool_limit": "Un paso alcanzó su límite de herramientas. Revisa si falta contenido.",
+    "infraestructura": "Un servicio no respondió. Revisa los cambios guardados.",
+    "sugerencia": "El asistente dejó sugerencias para tus cambios. Pídelas en la conversación.",
+    "revision_no_disponible": "Revisión independiente no disponible. Revisa el estudio manualmente.",
+    "publication_exists": "Retira primero la publicación vigente.",
     "title": "Composición del estudio",
     "late": "El estudio puede tardar más de tres horas.",
     "running": "Paso actual · unos {minutes} min",

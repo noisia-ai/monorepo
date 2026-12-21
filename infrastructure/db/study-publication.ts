@@ -45,7 +45,7 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command & {expectedRevis
       const old=(await db.query(`SELECT p.id,r.id revision,r.study_id FROM study_example_publications p
         LEFT JOIN study_spec_revisions r ON r.id=p.spec_revision_id WHERE p.workspace_id=$1 AND p.withdrawn_at IS NULL`,[s.workspace])).rows[0];
       if(old){
-        if(old.study_id!==study)return null;
+        if(old.study_id!==study)throw Error("publication_exists");
         if(old.revision===id)return {kind:"done"};
         await db.query("UPDATE study_example_publications SET withdrawn_at=now() WHERE id=$1",[old.id]);
         await db.query("UPDATE study_example_links SET revoked_at=now() WHERE publication_id=$1 AND revoked_at IS NULL",[old.id]);

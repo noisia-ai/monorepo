@@ -47,7 +47,7 @@ test(
         document: { version: "study-agent-v1" },
         reason: "plan",
         origin: "turno" as const,
-        key: "first",
+        key: "unit:" + "1".repeat(64),
         input: { op: "plan" },
       };
       const [a, b] = await Promise.all([store.save(request), store.save(request)]);
@@ -108,6 +108,8 @@ test(
         v = await ledger(pool, other).claim(takeover);
         assert.equal(v?.thread, u.thread);
         assert.equal(v?.actor_id, operator);
+        assert.equal((await revisionStore(pool, other).save(request)).id, a.id);
+        assert.equal((await store.read())?.revision, 2);
         assert.deepEqual((await studyJournal(pool, other, u.thread).read()).data, { profile: u.thread });
         assert.equal((await initial.read()).data, undefined);
       });
@@ -148,7 +150,11 @@ test(
       assert.ok("ticket" in uncertain);
       await review.settle(uncertain.ticket, null, undefined);
       await assert.rejects(review.reserve({ ...claim, batch: 2 }), /review_unknown/);
-      await book.finish(resumed, "done", 1000);
+      await book.finish(resumed, "done", 1000, undefined, ["visual"], 200);
+      const degraded = (await book.state()).at(-1)!;
+      assert.equal(degraded.degraded, true);
+      assert.deepEqual(degraded.pending, ["visual"]);
+      assert.equal(Number(degraded.context_bytes), 200);
       const ready = (await book.claim({
         ...opts,
         request: "next",
@@ -248,7 +254,21 @@ test(
         await client.query("UPDATE study_agent_units SET status='approval',instruction='manual' WHERE key=$1", [
           paused.key,
         ]);
-        await store.save({ ...request, key: "persona", origin: "persona", base: 2 });
+        await store.save({
+          ...request,
+          key: "persona",
+          origin: "persona",
+          base: 2,
+          authorship: { claims: "persona", three: "persona" },
+          suggestions: [{ name: "hallazgos.guardar", input: {} }],
+          pending: ["visual"],
+          degraded: true,
+        });
+        const personal = await store.read();
+        assert.deepEqual(personal?.authorship, { claims: "persona", three: "persona" });
+        assert.equal(personal?.suggestions?.[0]?.name, "hallazgos.guardar");
+        assert.equal(personal?.degraded, true);
+        assert.deepEqual(personal?.pending, ["visual"]);
         const approved = await separate.claim({ ...opts, request: "approve", expected: paused.key });
         assert.equal(approved?.revision, 3);
       });

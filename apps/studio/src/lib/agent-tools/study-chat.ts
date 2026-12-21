@@ -263,7 +263,7 @@ export async function studyChat(
         try{
           const bound={...s,study:m.study};
           const ctx=context(pool,bound,actor,language);
-          const editing=["exploracion.agregar","exploracion.guardar","correccion.anotar","pagina.guardar","historias.guardar","historias.lista"].includes(herramienta);
+          const editing=["exploracion.agregar","exploracion.guardar","correccion.anotar","hallazgos.guardar","pagina.guardar","historias.guardar","historias.lista"].includes(herramienta);
           const readOnly=/^(?:estilo\.(catalogo|tema)|pagina\.(leer|renderizar)|historias\.renderizar|compuertas\.correr|corpus\.|marca\.|menciones\.|citas\.|topicos\.|estudio\.|exploracion\.(crear|ajustar))/u.test(herramienta);
           if(!editing && !readOnly)return refuse;
           const revisions=revisionStore(pool,bound);
@@ -272,11 +272,12 @@ export async function studyChat(
             const decision=await authority.review();
             if(!decision || !["escribir","titulo","lectura","tema"].includes(decision.action))return refuse;
             const head=await revisions.read();
+            const last=(await ledger(pool,bound).state()).at(-1);
             if(!head || m.head!==head.id || decision.revision && decision.revision!==head.revision ||
-              !(await ledger(pool,bound).state()).some(u=>u.name==="listo" && u.status==="done"))return refuse;
+              !(last?.status==="approval" || last?.status==="done" && last.name==="listo"))return refuse;
             await storage.authorizeMutation();
           }
-          const result=await runTool(ctx,herramienta,event.input,digest([turn,event.id]));
+          const result=await runTool(ctx,herramienta,event.input,digest([turn,event.id]),{origin:"persona",rejections:authority.rejections});
           if(!result.error && (editing || herramienta==="pagina.leer")){
             const head=await revisions.read();
             if(head && result.data && typeof result.data==="object" && "revision" in result.data && result.data.revision===head.revision){

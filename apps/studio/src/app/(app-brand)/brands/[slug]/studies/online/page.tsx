@@ -108,8 +108,9 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
             try{
               const result=await publish(ctx,cmd.revision);
               if(result.kind==="changed")return result;
-              return {kind:"done"};
+              return {kind:"done",reviewUnavailable:result.reviewUnavailable};
             }catch(error){
+              if(error instanceof Error && error.message==="publication_exists")return {kind:"publication_exists"};
               if(!(error instanceof Error) || !["review_cap","review_required"].includes(error.message))throw error;
             }
           }else if(cmd.op==="unit"){
@@ -121,13 +122,15 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
               await book.resumePublication(prior.key);
             }else await schedule(pool,ctx,{request:cmd.request,expected:prior?.key});
           }else if(cmd.op==="select"){
-            if(prior?.actor_id===actor.actor)await schedule(pool,ctx,{request:"wake",expected:prior.key});
+            if(prior)await schedule(pool,ctx,{request:"wake",expected:prior.key});
           }else return null;
-          const last=(await book.state()).at(-1);
+          const history=await book.state(),last=history.at(-1);
           const done=last?.name==="listo" && last.status==="done";
           const doc=studyDocumentSchema.safeParse(head?.document);
           const state=last?.status==="done"&&!done?"running":last?.status??"new";
-          const agent={kind:"agent" as const,study:cmd.study,state,late:!!last?.late,eta:last?.eta_seconds??0,
+          const pending=done?[...new Set([...history.flatMap(row=>row.pending??[]),...(head?.pending??[]),
+            ...(head?.suggestions?.length?["sugerencia"]:[])])]:[];
+          const agent={pending,kind:"agent" as const,study:cmd.study,state,late:!!last?.late,eta:last?.eta_seconds??0,
             step:last?.name,expected:digest([bound,last?.key,last?.status,head?.id])};
           if(last?.status==="approval" && head){
             const draft=head.document as import("@/lib/study-agent/compose").Draft;
@@ -140,10 +143,13 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
             return {...agent,summary:issues,high:issues.length>0};
           }
           if(!done || !head || !doc.success)return agent;
-          const {refs,theme}=await sources(ctx,doc.data,"client");
-          const page=safePage(resolveDocument(doc.data,refs,{role:"client",theme,locale:doc.data.edition.language}).page);
           const issues=await reviews(pool,bound).open(head.revision);
-          return {...agent,page,revision:head.id,summary:issues,high:issues.length>0};
+          const ready={...agent,summary:issues,high:issues.length>0};
+          try{
+            const {refs,theme}=await sources(ctx,doc.data,"client");
+            const page=safePage(resolveDocument(doc.data,refs,{role:"client",theme,locale:doc.data.edition.language}).page);
+            return {...ready,page,revision:head.id};
+          }catch{return {...ready,pending:[...new Set([...pending,"revision_incompleta"])]};}
         }
       }
       if(cmd.op==="unit")return null;

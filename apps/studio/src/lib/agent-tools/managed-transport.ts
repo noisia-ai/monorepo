@@ -189,6 +189,13 @@ export function managedTransport(
       const extra = attach ? await attach() : [];
       return (await sessions.create({ ...spec, resources: [...(spec.resources ?? []), ...extra] })).id;
     },
+    async lower(id,totalCents){
+      const current=await sessions.retrieve(id);
+      if(!current.budget || Number(current.budget.max_list_cost.amount)<totalCents)throw Error("budget_changed");
+      if(Number(current.budget.max_list_cost.amount)===totalCents)return;
+      const updated=await sessions.update(id,{budget:{type:"limit",max_list_cost:{currency:"USD",amount:String(totalCents)}}});
+      if(Number(updated.budget?.max_list_cost.amount)!==totalCents)throw Error("budget_changed");
+    },
     async raise(id, totalCents) {
       const target = String(totalCents);
       const existing = await sessions.retrieve(id);
@@ -215,12 +222,20 @@ export function managedTransport(
           });
           return;
         }
+        let content;
+        try {
+          content = answerContent(result, tool);
+        } catch (error) {
+          if (!(error instanceof Error) || error.message !== "invalid_tool_images") throw error;
+          result = { error: true, data: { estado: "validacion", codigo: "imagen_invalida" } };
+          content = answerContent(result);
+        }
         await sessions.events.send(id, {
           events: [
             {
               type: "user.custom_tool_result",
               custom_tool_use_id: ref,
-              content: answerContent(result,tool),
+              content,
               is_error: result.error,
             },
           ],

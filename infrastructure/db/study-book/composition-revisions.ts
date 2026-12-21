@@ -5,7 +5,19 @@ import { scoped, deny, type StudyScope, type Database } from "./data-scope";
 import { digest } from "./data-refs";
 
 export type Scope = StudyScope & { study: string };
-export type Revision = { id: string; revision: number; document: unknown };
+export type Editorial = {
+  degraded?: boolean;
+  pending?: string[];
+  authorship?: Record<string, "persona">;
+  suggestions?: { name: string; input: unknown }[];
+};
+export type Revision = Editorial & {
+  reason?: string;
+  origin?: "persona" | "turno";
+  id: string;
+  revision: number;
+  document: unknown;
+};
 export function transaction<T>(database: Database, s: Scope, work: (client: PoolClient) => Promise<T>) {
   if (!s.team || !s.study) deny();
   return scoped(
@@ -23,14 +35,14 @@ export function transaction<T>(database: Database, s: Scope, work: (client: Pool
 export async function latest(db: PoolClient, s: Scope, revision?: number) {
   return (
     await db.query<Revision>(
-      `SELECT id,revision,document FROM study_spec_revisions
+      `SELECT id,revision,document,reason,origin,degraded,pending,authorship,suggestions FROM study_spec_revisions
     WHERE workspace_id=$1 AND study_id=$2 AND ($3::int IS NULL OR revision=$3)
     ORDER BY revision DESC LIMIT 1`,
       [s.workspace, s.study, revision ?? null],
     )
   ).rows[0];
 }
-export type Save = {
+export type Save = Editorial & {
   base: number;
   key: string;
   reason: string;
@@ -39,13 +51,16 @@ export type Save = {
   document: unknown;
 };
 export function revisionStore(database: Database, s: Scope) {
-  const identity = (key: string) => digest([s.workspace, s.study, s.actor, key]);
+  // A unit belongs to the study, even after an authorized team handoff.
+  // Person/chat keys remain private to their editor.
+  const automatic = (key: string) => /^unit:[a-f0-9]{64}$/.test(key);
+  const identity = (key: string) => digest([s.workspace, s.study, automatic(key) ? "unit" : s.actor, key]);
   async function existing(db: PoolClient, key: string, input: unknown) {
     const row = (
       await db.query<Revision & { request_digest: string }>(
-        `SELECT id,revision,document,request_digest
-      FROM study_spec_revisions WHERE workspace_id=$1 AND study_id=$2 AND editor=$3 AND turn_key=$4`,
-        [s.workspace, s.study, s.actor, identity(key)],
+        `SELECT id,revision,document,reason,origin,degraded,pending,authorship,suggestions,request_digest
+      FROM study_spec_revisions WHERE workspace_id=$1 AND study_id=$2 AND (editor=$3 OR ($5::boolean AND origin='turno')) AND turn_key=$4`,
+        [s.workspace, s.study, s.actor, identity(key), automatic(key)],
       )
     ).rows[0];
     if (row && row.request_digest !== digest(input)) throw Error("turno_distinto");
@@ -63,8 +78,8 @@ export function revisionStore(database: Database, s: Scope) {
         return (
           await db.query<Revision>(
             `INSERT INTO study_spec_revisions
-        (workspace_id,study_id,revision,parent,editor,origin,turn_key,request_digest,reason,document)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,revision,document`,
+        (workspace_id,study_id,revision,parent,editor,origin,turn_key,request_digest,reason,document,degraded,pending,authorship,suggestions)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id,revision,document,reason,origin,degraded,pending,authorship,suggestions`,
             [
               s.workspace,
               s.study,
@@ -76,6 +91,10 @@ export function revisionStore(database: Database, s: Scope) {
               digest(v.input),
               v.reason,
               v.document,
+              v.degraded ?? false,
+              v.pending ?? [],
+              v.authorship ?? {},
+              JSON.stringify(v.suggestions ?? []),
             ],
           )
         ).rows[0]!;

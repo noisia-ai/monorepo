@@ -409,9 +409,13 @@ export async function studyStep(ctx: Input, call: StudyCall): Promise<StudyAnswe
     const head=await revisionStore(pool,{...s,study}).read();
     if(head){
       check(m.head===head.id && call.revision===head.revision,"revision_cambio");
-      const result=await publish(context(pool,{...s,study},ctx.actor,language),head.id);
+      const result=await publish(context(pool,{...s,study},ctx.actor,language),head.id).catch(error=>{
+        if(error instanceof Error && error.message==="publication_exists")return null;
+        throw error;
+      });
+      if(!result)return answer("cambio",t("Withdraw the current publication first.","Retira primero la publicación vigente."));
       if(result.kind==="changed")return answer("cambio",t("Data changed on slides ","Cambiaron los datos en las láminas ")+result.slides.join(", "));
-      return answer("publicado",t("Study published.","Estudio publicado."),head.revision);
+      return answer("publicado",result.reviewUnavailable?t("Study published. Independent review unavailable.","Estudio publicado. Revisión independiente no disponible."):t("Study published.","Estudio publicado."),head.revision);
     }
   }
   const record = await readStudyDraft(pool, s, study);
