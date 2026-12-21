@@ -1250,7 +1250,7 @@
     },
     {
       "name": "imagen__generar",
-      "description": "Genera una escena aprobada del plan.",
+      "description": "Genera una foto del plan aprobado. En escena envía la key exacta de la ficha de image_style.scenes, por ejemplo {\"escena\":\"portada\"}. El servidor obtiene title y dek del estudio, market de la edición e industry de la marca.",
       "type": "custom",
       "input_schema": {
         "type": "object",
@@ -1270,7 +1270,7 @@
     },
     {
       "name": "fondo__generar",
-      "description": "Genera un fondo del tema para la lámina.",
+      "description": "Genera un fondo del tema desde s02. Para la portada s01 usa imagen.generar.",
       "type": "custom",
       "input_schema": {
         "type": "object",
@@ -1289,7 +1289,7 @@
     },
     {
       "name": "plan__proponer",
-      "description": "Vincula preguntas, capítulos, pruebas y fuentes en el plan. Usa sólo las herramientas de datos que tienes y anota en empty la fuente que falte. Mientras la etapa del plan siga abierta puedes reemplazarlo completo.",
+      "description": "Vincula preguntas, capítulos, pruebas y fuentes en el plan. Usa sólo las herramientas de datos que tienes y anota en empty la fuente que falte. Mientras la etapa del plan siga abierta puedes reemplazarlo completo. En image_style incluye count y una ficha por foto en scenes, por ejemplo {\"key\":\"portada\",\"shape\":\"cover\",\"finding\":\"La facilidad decide\",\"people\":1,\"face\":\"visible\",\"emotion\":\"curiosidad\",\"camera\":\"plano medio\",\"light\":\"natural\",\"setting\":\"inside\",\"brief\":\"Una adulta elige su comida\",\"place\":\"Restaurante\",\"boxes\":[[40,10,300,90]]}. Usa una key única por ficha y repítela en escena de imagen.generar. Omite title y dek del estudio, market de la edición e industry de la marca. El servidor los añade.",
       "type": "custom",
       "input_schema": {
         "type": "object",
@@ -1442,13 +1442,126 @@
               "scenes": {
                 "type": "array",
                 "items": {
-                  "type": "string",
-                  "minLength": 1
-                }
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "shape": {
+                      "type": "string",
+                      "enum": [
+                        "cover",
+                        "divider",
+                        "portrait"
+                      ]
+                    },
+                    "finding": {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 800
+                    },
+                    "people": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 50
+                    },
+                    "face": {
+                      "type": "string",
+                      "enum": [
+                        "visible",
+                        "profile",
+                        "hidden"
+                      ]
+                    },
+                    "emotion": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "camera": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "light": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100
+                    },
+                    "setting": {
+                      "type": "string",
+                      "enum": [
+                        "inside",
+                        "outside"
+                      ]
+                    },
+                    "brief": {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 800
+                    },
+                    "place": {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 800
+                    },
+                    "boxes": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "minItems": 4,
+                        "maxItems": 4,
+                        "items": [
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1920
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1920
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1920
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 1920
+                          }
+                        ]
+                      },
+                      "minItems": 1,
+                      "maxItems": 5
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "shape",
+                    "finding",
+                    "people",
+                    "face",
+                    "emotion",
+                    "camera",
+                    "light",
+                    "setting",
+                    "brief",
+                    "place",
+                    "boxes"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 15
               },
               "count": {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0,
+                "maximum": 15
               }
             },
             "required": [

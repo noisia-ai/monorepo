@@ -14,11 +14,11 @@ export const library = () => ({ components, charts });
 const descriptions: Record<keyof typeof compositionTools | keyof typeof styleToolInputs, string> = {
   "estilo.catalogo": "Consulta componentes, límites de altura, variantes y gráficas disponibles.",
   "estilo.tema": "Lee el tema autorizado.",
-  "imagen.generar": "Genera una escena aprobada del plan.",
+  "imagen.generar": "Genera una foto del plan aprobado. En escena envía la key exacta de la ficha de image_style.scenes, por ejemplo {\"escena\":\"portada\"}. El servidor obtiene title y dek del estudio, market de la edición e industry de la marca.",
   "logo.buscar": "Busca el logo permitido de una marca.",
   "icono.buscar": "Busca un ícono para el término.",
-  "fondo.generar": "Genera un fondo del tema para la lámina.",
-  "plan.proponer": "Vincula preguntas, capítulos, pruebas y fuentes en el plan. Usa sólo las herramientas de datos que tienes y anota en empty la fuente que falte. Mientras la etapa del plan siga abierta puedes reemplazarlo completo.",
+  "fondo.generar": "Genera un fondo del tema desde s02. Para la portada s01 usa imagen.generar.",
+  "plan.proponer": "Vincula preguntas, capítulos, pruebas y fuentes en el plan. Usa sólo las herramientas de datos que tienes y anota en empty la fuente que falte. Mientras la etapa del plan siga abierta puedes reemplazarlo completo. En image_style incluye count y una ficha por foto en scenes, por ejemplo {\"key\":\"portada\",\"shape\":\"cover\",\"finding\":\"La facilidad decide\",\"people\":1,\"face\":\"visible\",\"emotion\":\"curiosidad\",\"camera\":\"plano medio\",\"light\":\"natural\",\"setting\":\"inside\",\"brief\":\"Una adulta elige su comida\",\"place\":\"Restaurante\",\"boxes\":[[40,10,300,90]]}. Usa una key única por ficha y repítela en escena de imagen.generar. Omite title y dek del estudio, market de la edición e industry de la marca. El servidor los añade.",
   "hallazgos.guardar": "Guarda afirmaciones con referencias y las tres frases de síntesis. Cada ref y cada variable de asserts es un puntero q_<12 hex>.<columna>[<dimensión>=<clave>] con la ref, la columna y la clave k de un resultado de datos, por ejemplo q_0123456789ab.mentions[motivo=m01]. En quotes van los ids c_ de citas.candidatas.",
   "pagina.leer": "Lee la revisión de trabajo y las láminas solicitadas. La revisión inicial es cero.",
   "pagina.guardar":

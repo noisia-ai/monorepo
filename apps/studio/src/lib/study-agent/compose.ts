@@ -184,6 +184,9 @@ function planIssues(chapters: Draft["plan"]["chapters"]) {
 const pointerHint =
   "Usa q_<12 hex>.<columna>[<dimensión>=<clave>] con la ref, las columnas y las claves k del resultado de la herramienta de datos. Ejemplo: q_0123456789ab.mentions[motivo=m01].";
 const hints: Record<string, string> = {
+  invalid_box: "Usa [izquierda, arriba, derecha, abajo] dentro de 1920 × 1080 o 1024 × 1536 para retrato.",
+  scene_count: "Iguala count al número de fichas de image_style.scenes.",
+  duplicate_scene: "Usa una key distinta por escena.",
   "Invalid pointer": pointerHint,
   "Invalid reference":
     'Escribe la cifra como {"ref":"q_<12 hex>[<dimensión>=<clave>]","field":"<columna>"}, con la ref, la columna y las claves k del resultado de la herramienta de datos. Ejemplo: {"ref":"q_0123456789ab[motivo=m01]","field":"mentions"}.',
@@ -207,24 +210,36 @@ const writable = new Set([
   "historias.lista",
   "historias.guardar",
 ]);
-function matches(d: Draft) {
-  const items = d.story_list?.items;
-  return (
-    items &&
-    items.length === d.stories?.stories.length &&
-    d.stories.stories.every((story, i) => {
-      const item = items[i];
-      return (
-        item &&
-        item.id === story.id &&
-        item.kind === story.kind &&
-        item.scenes.length === story.scenes.length &&
-        story.scenes.every(
-          (s, j) => s.type === item.scenes[j]?.type && s.from_slide === item.scenes[j]?.from_slide,
-        )
-      );
-    })
-  );
+// Report the first divergence in list order. Do not echo story content or evidence.
+function storyMismatch(d: Draft) {
+  const items = d.story_list?.items ?? [];
+  const stories = d.stories?.stories ?? [];
+  for (let i = 0; i < Math.max(items.length, stories.length); i++) {
+    const item = items[i],
+      story = stories[i];
+    const historia = item?.id ?? story?.id;
+    if (!item || !story || item.id !== story.id || item.kind !== story.kind)
+      return {
+        historia,
+        posicion: i + 1,
+        esperado: item ? { id: item.id, kind: item.kind } : null,
+        recibido: story ? { id: story.id, kind: story.kind } : null,
+        arreglo: "Respeta la cantidad, el orden, el id y el tipo de cada historia de historias.lista.",
+      };
+    for (let j = 0; j < Math.max(item.scenes.length, story.scenes.length); j++) {
+      const expected = item.scenes[j],
+        actual = story.scenes[j];
+      if (!expected || !actual || expected.type !== actual.type || expected.from_slide !== actual.from_slide)
+        return {
+          historia,
+          escena: j + 1,
+          esperado: expected ? { type: expected.type, from_slide: expected.from_slide } : null,
+          recibido: actual ? { type: actual.type, from_slide: actual.from_slide } : null,
+          arreglo:
+            "Ajusta la escena a historias.lista. Las posiciones comienzan en uno y null indica una escena ausente.",
+        };
+    }
+  }
 }
 const validationCodes = new Set([
   ...preconditions,
@@ -346,6 +361,24 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
       }
       const plan = tools[name].parse(input);
       const issues = planIssues(plan.chapters);
+      if (plan.image_style.scenes.length) {
+        const { checkScenes } = await import("../study-style/images");
+        try {
+          checkScenes(plan.image_style);
+        } catch (error) {
+          if (!(error instanceof Error) || !["unsafe_brief", "repeated_scene"].includes(error.message))
+            throw error;
+          issues.push(
+            problem(
+              "limite_campo",
+              "image_style.scenes",
+              error.message === "unsafe_brief"
+                ? "Describe adultos en una escena documental sin marcas, textos ni figuras públicas."
+                : "Varía cámara, emoción y luz en cada escena. Alterna interiores y exteriores y la cantidad de personas.",
+            ),
+          );
+        }
+      }
       if (!plan.chapters.length || issues.length)
         return { error: true, data: { estado: "validacion", codigo: "plan_invalido", findings: issues } };
       d = {
@@ -416,7 +449,12 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
             "lista_sin_aprobar",
           );
           d.stories = tools[name].parse(input).cambios;
-          requireState(matches(d), "historias_no_coinciden");
+          const mismatch = storyMismatch(d);
+          if (mismatch)
+            return {
+              error: true,
+              data: { estado: "validacion", codigo: "historias_no_coinciden", ...mismatch },
+            };
           delete d.stale;
         }
       }
@@ -454,7 +492,10 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
         return problem(
           g?.id ?? "limite_campo",
           i.path.join(".") || "documento",
-          hints[i.message] ?? "Revisa el valor y el contrato del campo.",
+          hints[i.message] ??
+            (i.path[0] === "image_style" && i.path[1] === "scenes"
+              ? "Usa una ficha completa por escena, con key, shape y los campos del esquema, en lugar de una frase."
+              : "Revisa el valor y el contrato del campo."),
           g?.grupo ?? "texto",
         );
       });
@@ -523,7 +564,10 @@ export async function runTool(
       name === "reglas.proponer"
         ? tools[name].parse(input)
         : styleToolInputs[name as keyof typeof styleToolInputs].parse(input);
-    return { data: await styleTools[name]!(parsed, ctx.scope) };
+    const data = await styleTools[name]!(parsed, ctx.scope);
+    if (data && typeof data === "object" && "estado" in data && data.estado === "validacion")
+      return { error: true, data };
+    return { data };
   }
   return compose({ ...(await runtime(ctx)), ...edit }, name, input, key);
 }
