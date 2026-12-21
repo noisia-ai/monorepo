@@ -1018,12 +1018,13 @@ test("each stage reserves exactly its permitted write, never a read or publicati
   assert.equal(stages.unitWrite("listo"), undefined);
 });
 
-test("the story stage can redo its own list but never edit slides, and a closed tool says what is open", () => {
+test("the story stage can redo its own list and adjust slides, and a closed tool says what is open", () => {
   assert.ok(stages.permits("historias.lista", "historias"));
-  assert.ok(!stages.permits("pagina.guardar", "historias"));
+  assert.ok(stages.permits("pagina.guardar", "historias"));
+  assert.ok(!stages.permits("pagina.guardar", "lista"));
   assert.ok(!stages.permits("historias.lista", "revision"));
   assert.ok(!stages.permits("historias.guardar", "lista"));
-  assert.match(stages.closedToolMessage("historias"), /historias\.guardar o historias\.lista/);
+  assert.match(stages.closedToolMessage("historias"), /historias\.guardar o historias\.lista o pagina\.guardar/);
   assert.match(stages.closedToolMessage("capitulo-c2"), /pagina\.guardar/);
   assert.doesNotMatch(stages.closedToolMessage("listo"), /guardar/);
 });

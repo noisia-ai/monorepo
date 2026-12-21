@@ -5,7 +5,7 @@ import { validateResolvedChart } from "../study-page/gates-chart";
 import { columnSchema, type Dataset } from "../study-spec/dataset";
 import type { Gate, Finding, gatesByGroup } from "../study-spec/gates";
 import { storiesSchema, type Scene, type StudyDocument } from "../study-spec/layers";
-import { parsePointer, strayDigits, toPointer, type RefValue } from "../study-spec/ref";
+import { markers, parsePointer, printPointer, strayDigits, toPointer, type RefValue } from "../study-spec/ref";
 import { resolvedStoriesSchema, type ResolvedChart, type ResolvedPage, type ResolvedScene, type ResolvedTable, type ResolvedValue } from "../study-spec/resolved";
 
 type Id = typeof gatesByGroup.historias[number];
@@ -15,6 +15,18 @@ function bindings(document: StudyDocument, resolved: ResolvedPage, id: string) {
   const tables = new Map<string, ResolvedTable[]>();
   const points = new Map<string, { value: ResolvedValue; footnote: string }[]>();
   const charts = new Map<string, ChartSpec>();
+  // A figure written into a slide's text with a reference marker is on the page too:
+  // the page and the story resolve the same pointer from the same refs.
+  const written = new Set<string>();
+  const scan = (text: unknown) => {
+    if (typeof text !== "string") return;
+    try {
+      for (const m of markers(text)) written.add(samePointer(m.pointer));
+    } catch {
+      // A malformed marker is reported by the page gates, not here.
+    }
+  };
+  let footnote = "";
   const quotes = resolved.slides.filter(s => s.id === id).flatMap(s => s.blocks.flatMap(b => Object.values(b.quotes).flat()));
   const add = (ref: string, table?: ResolvedTable) => {
     if (table) tables.set(ref, [...(tables.get(ref) ?? []), table]);
@@ -23,9 +35,13 @@ function bindings(document: StudyDocument, resolved: ResolvedPage, id: string) {
     if (slide.id !== id) continue;
     const page = resolved.slides.find(s => s.id === slide.id);
     if (!page) continue;
+    footnote = page.footnote;
+    scan(slide.title);
+    scan(slide.footnote?.extra);
     for (const block of slide.blocks) {
       const b = page.blocks.find(item => item.id === block.id);
       if (!b || b.component !== block.component) continue;
+      if ("text" in block && block.text) for (const text of Object.values(block.text)) scan(text);
       if ("chart" in block && b.chart) {
         charts.set(slide.id + "/" + block.id, block.chart);
         if ("ref" in block.chart.data) add(block.chart.data.ref, b.chart.table);
@@ -38,7 +54,14 @@ function bindings(document: StudyDocument, resolved: ResolvedPage, id: string) {
       }
     }
   }
-  return { tables, points, charts, quotes };
+  return { tables, points, charts, quotes, written, footnote };
+}
+function samePointer(pointer: string) {
+  try {
+    return printPointer(parsePointer(pointer));
+  } catch {
+    return pointer;
+  }
 }
 
 function values<T extends Scene | ResolvedScene>(scene: T) {
@@ -47,9 +70,10 @@ function values<T extends Scene | ResolvedScene>(scene: T) {
   return "value" in scene && scene.value ? [scene.value] : [];
 }
 function same(a: ResolvedValue, b: ResolvedValue) { return a.value === b.value && a.text === b.text; }
-function present({ tables, points }: Bindings, item: RefValue, value: ResolvedValue, note?: string) {
+function present({ tables, points, written, footnote }: Bindings, item: RefValue, value: ResolvedValue, note?: string) {
   const pointer = toPointer(item);
   if (points.get(pointer)?.some(v => same(v.value, value) && (!note || v.footnote.includes(note)))) return true;
+  if (written.has(samePointer(pointer))) return !note || footnote.includes(note);
   const { ref, selector, column } = parsePointer(pointer);
   return tables.get(ref)?.some(table => {
     if (note && table.base !== note) return false;

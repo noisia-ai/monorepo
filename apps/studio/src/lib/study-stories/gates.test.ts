@@ -129,3 +129,20 @@ test("free numbers and calls to action in secondary copy are checked too", () =>
     assert.ok(failures.includes("una_cifra_por_pantalla"), type);
   }
 });
+
+test("a figure written into the slide text with a marker counts as shown on the page", async () => {
+  const { toPointer } = await import("../study-spec/ref");
+  const input = example();
+  const scenes = [input.document.stories!.stories[1]!.scenes, input.stories.stories[1]!.scenes];
+  const stat = scenes[0]!.find(s => s.type === "stat")!;
+  assert.ok(stat.type === "stat" && "ref" in stat.value);
+  const pointer = toPointer(stat.value as { ref: string; field: string });
+  // Move the stat to a slide that shows only a quotation.
+  for (const group of scenes) for (const s of group) if (s.type === "stat") s.from_slide = "s05";
+  assert.ok(ids(input).includes("cifra_en_pagina"), "a slide without the figure does not show it");
+  const block = input.document.page.slides.find(s => s.id === "s05")!.blocks[0]! as { text?: Record<string, string> };
+  block.text = { ...block.text, caption: "{{ref:" + pointer + "}} menciones" };
+  assert.ok(!ids(input).includes("cifra_en_pagina"), "the same pointer written in the slide text is on the page");
+  block.text = { caption: "{{ref:" + pointer.replace("m01", "m02") + "}} menciones" };
+  assert.ok(ids(input).includes("cifra_en_pagina"), "another selector in the text is not the same figure");
+});

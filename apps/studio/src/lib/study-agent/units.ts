@@ -90,9 +90,11 @@ export function unitWrite(unit: string) {
   const stage = unit.split("-")[0]!;
   return Object.hasOwn(stageWrites, stage) ? stageWrites[stage] : undefined;
 }
-// The story stage may redo the agent's own list: a scene the list asked for can turn out
-// impossible (a verbatim quote longer than a story admits) and nobody approves lists by hand.
-const stageExtras: Record<string, string[]> = { historias: ["historias.lista"] };
+// The story stage may redo the agent's own list and adjust a slide a story needs: a scene
+// the list asked for can turn out impossible (a verbatim quote longer than a story admits,
+// a figure the slide only implies), and nobody approves lists or slides by hand. The final
+// stage still runs every page gate afterwards.
+const stageExtras: Record<string, string[]> = { historias: ["historias.lista", "pagina.guardar"] };
 export function permits(name: string, unit: string) {
   if (name.startsWith("exploracion.") || name === "reglas.proponer" || name === "correccion.anotar") return false;
   return (
