@@ -150,6 +150,11 @@ export async function sources(team, db, scope, base, run) {
   await main.getByRole("link",{name:"Continue to Processing"}).waitFor();
   await main.getByText("Demo "+run,{exact:true}).first().waitFor();
   assert.doesNotMatch(await main.innerText(),/0 failed attempts|0 duplicate attempts|Primary brand|counts describe received files/u);
+  // Once the page remounts, the server receipt must replace the provisional
+  // upload, with no duplicate row and no stale transfer badge.
+  const imported = main.locator("tbody tr").filter({hasText: "synthetic.csv"});
+  await imported.getByText("Done", {exact:true}).waitFor();
+  assert.equal(await imported.count(), 1);
   await team.snap("04-next");
   const batches = await db.query(
     `SELECT status,record_count,duplicate_count,connector_run_id IS NOT NULL api,
