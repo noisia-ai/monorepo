@@ -227,6 +227,54 @@ test("R5 a small base needs a directional reading and linked count", () => {
   slide.title = "Lectura direccional con {{ref:q_000000000002.mentions[motivo=m01]}} menciones";
   assert.ok(!rule(doc, src, 5).some((f) => f.lamina === slide.id));
 });
+test("R5 a small base cannot borrow the size of a different table", () => {
+  const { doc, src } = fresh();
+  const ref = src.refs.q_000000000002!;
+  assert.ok(typeof ref === "object" && "rows" in ref);
+  ref.flags = ["base_chica"];
+  const slide = doc.page.slides[2]!;
+  slide.title = "Lectura direccional con {{ref:q_000000000001.mentions}} menciones";
+  assert.ok(
+    rule(doc, src, 5).some((f) => f.lamina === slide.id),
+    "the linked total belongs to another dataset",
+  );
+});
+
+test("R5 a label is not a number in the same sentence", () => {
+  const { doc, src } = fresh();
+  const slide = doc.page.slides[2]!;
+  slide.title = "La mayoría elige {{ref:q_000000000002.motivo[motivo=m01]}}";
+  assert.ok(
+    rule(doc, src, 5).some((f) => f.lamina === slide.id),
+    "the linked value is a label",
+  );
+  slide.title += " con {{ref:q_000000000002.mentions[motivo=m01]}} menciones";
+  assert.equal(rule(doc, src, 5).length, 0);
+});
+
+for (const second of [
+  "q_000000000002.mentions[motivo=m01]|entero",
+  "q_000000000002.motivo[motivo=m01]",
+  "q_000000000002.down[motivo=m02]",
+]) {
+  test("R7 requires two distinct, nonempty measures alongside the question · " + second, () => {
+    const { doc, src } = fresh();
+    const slide = doc.page.slides[7]!;
+    const block = slide.blocks[0]!;
+    assert.ok("text" in block && block.text);
+    const ref = src.refs.q_000000000002!;
+    assert.ok(typeof ref === "object" && "rows" in ref);
+    ref.rows[1]!.down = null;
+    block.text.subtitle = "{{ref:q_000000000002.mentions[motivo=m01]}} y {{ref:" + second + "}}";
+    assert.ok(
+      rule(doc, src, 7).some((f) => f.lamina === slide.id),
+      "only one distinct numeric cell was linked",
+    );
+    block.text.subtitle = "{{ref:q_000000000002.mentions[motivo=m01]}} y {{ref:q_000000000002.up[motivo=m01]}}";
+    assert.ok(!rule(doc, src, 7).some((f) => f.lamina === slide.id));
+  });
+}
+
 test("R15 arbitrary extra copy cannot stand in for the base", () => {
   const { doc, src } = fresh();
   const slide = doc.page.slides[9]!;
@@ -287,5 +335,8 @@ test("R2 reserves eyebrows for the cover and chapter dividers", async () => {
   block.text.subtitle = "DETALLE\n" + block.text.subtitle;
   assert.ok(studyDocumentSchema.safeParse(doc).success);
   const all = inspect(doc, src, true).findings;
-  assert.deepEqual(all.filter(f => ["eyebrow", "regla:R2"].includes(f.id)), []);
+  assert.deepEqual(
+    all.filter((f) => ["eyebrow", "regla:R2"].includes(f.id)),
+    [],
+  );
 });

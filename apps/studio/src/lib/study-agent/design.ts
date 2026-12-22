@@ -2,6 +2,8 @@ import type { StudyDocument } from "../study-spec/layers";
 import type { Slide, Block } from "../study-spec/page";
 import type { ResolvedPage } from "../study-spec/resolved";
 import type { Finding } from "../study-spec/gates";
+import { markers, parsePointer, resolvePointer } from "../study-spec/ref";
+import { datasetFor } from "../study-data/gates-numbers";
 import { quoteForRole } from "../study-data/project";
 import { components } from "../study-spec/components";
 import { editorialWords } from "../study-style/rules";
@@ -17,8 +19,8 @@ const fixes = {
     "Add a chart with a ref, conversation_total with total or a dashboard with bound figures.",
   ],
   R5: [
-    "Sustituye la proporción verbal por una cifra {{ref:…}} en la misma frase. Para bases pequeñas indica el tamaño y la lectura direccional.",
-    "Add a referenced figure in the same sentence. Label small bases as directional and show their size.",
+    "Sustituye la proporción verbal por una cifra {{ref:…}} en la misma frase. Para cada base pequeña cita su tamaño con una referencia de esa tabla e indica que la lectura es direccional.",
+    "Add a referenced figure in the same sentence. Label each small base as directional and reference its size from the same table.",
   ],
   R6: [
     "Vincula cada capítulo a una pregunta distinta del brief. Usa de tres a cinco capítulos con dos láminas de contenido cada uno. Integra las fuentes dentro de la pregunta.",
@@ -177,6 +179,19 @@ function copy(s: Slide) {
     ),
   ];
 }
+// A presentation format or a different ordering of selectors does not change the cell.
+function measure(raw: string, refs: Sources["refs"]) {
+  try {
+    const pointer = markers(raw)[0]?.pointer;
+    if (!pointer) return;
+    const { ref, column, selector } = parsePointer(pointer);
+    if (typeof resolvePointer(pointer, datasetFor(ref, refs)) !== "number") return;
+    return { ref, column, key: JSON.stringify([ref, column, Object.entries(selector).sort()]) };
+  } catch {
+    // The number gates report invalid pointers. They cannot serve as evidence here.
+    return;
+  }
+}
 function recommendations(s: Slide, slides: Slide[], page?: ResolvedPage) {
   const b = s.blocks.find((b) => b.component === "recommendations");
   if (!b || !("data" in b) || s.blocks.length !== 1) return false;
@@ -240,7 +255,9 @@ export function pageDesign(doc: StudyDocument, src: Sources, page?: ResolvedPage
       q = questions.find((q) => q.id === chapter.question || norm(q.text) === norm(chapter.question));
     const block = slide?.blocks.find((b) => b.component === "chapter_divider");
     const caption = block && "data" in block ? (block.text?.subtitle ?? "") : "";
-    const figures = new Set(caption.match(/\{\{ref:[^}]+\}\}/gu));
+    const figures = new Set(
+      (caption.match(/\{\{ref:[^}]+\}\}/gu) ?? []).map((raw) => measure(raw, src.refs)?.key).filter(Boolean),
+    );
     const title = norm((slide?.title ?? "") + " " + caption);
     if (
       !slide ||
@@ -294,13 +311,26 @@ export function pageDesign(doc: StudyDocument, src: Sources, page?: ResolvedPage
         ].flatMap((t) => t.match(/q_[0-9a-f]{12}/gu) ?? []),
       ),
     ];
+    const sizes = new Set<string>();
+    const prose = strings.map((t) =>
+      t.replace(/\{\{ref:[^}]+\}\}/gu, (raw) => {
+        const value = measure(raw, src.refs);
+        if (!value) return " ";
+        if (/^(?:mentions|count|n|base)$/u.test(value.column)) sizes.add(value.ref);
+        return "\u0000";
+      }),
+    );
+    const directional = prose.some((t) => /\b(?:direccional|directional)\b/iu.test(t));
     if (
       refs.some((ref) => {
         const table = src.refs[ref];
-        return typeof table === "object" && "rows" in table && table.flags?.includes("base_chica");
-      }) &&
-      (!strings.some((t) => /\b(?:direccional|directional)\b/iu.test(t)) ||
-        !strings.some((t) => /\{\{ref:q_[0-9a-f]{12}\.(?:mentions|count|n|base)\b/u.test(t)))
+        return (
+          typeof table === "object" &&
+          "rows" in table &&
+          table.flags?.includes("base_chica") &&
+          (!directional || !sizes.has(ref))
+        );
+      })
     )
       fail("R5");
     if (/^(?:(?:qué|que|what) )?(?:frena|empuja|frenan|empujan|pushes|holds back)\b/iu.test(s.title)) fail("R23");
@@ -315,9 +345,8 @@ export function pageDesign(doc: StudyDocument, src: Sources, page?: ResolvedPage
       fail("R15");
     if (!has(s, "method") && strings.some((t) => meta.some((word) => norm(t).includes(word)))) fail("R12");
     if (
-      strings.some((t) =>
+      prose.some((t) =>
         t
-          .replace(/\{\{ref:[^}]+\}\}/gu, "\u0000")
           .split(/[.!?;\n]/u)
           .some((sentence) => !sentence.includes("\u0000") && amounts.some((word) => norm(sentence).includes(word))),
       )
