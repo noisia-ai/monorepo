@@ -43,7 +43,7 @@ RUN DATABASE_URL=postgresql://test@127.0.0.1:1/noisia_build \
     KINDE_POST_LOGOUT_REDIRECT_URL=https://build-studio.example.invalid \
     KINDE_POST_LOGIN_REDIRECT_URL=https://build-studio.example.invalid/auth/continue \
     NEXT_PUBLIC_APP_URL=https://mfp-studio-dev-test.up.railway.app \
-    pnpm --filter @noisia/studio build
+    NODE_OPTIONS=--max-old-space-size=4096 pnpm --filter @noisia/studio build
 ENV NODE_ENV=production
 EXPOSE 3001
 CMD ["sh", "apps/studio/start-mfp-dev-test.sh"]
