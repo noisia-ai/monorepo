@@ -12,8 +12,10 @@ Ejecutar las pruebas específicas de cada defecto, comprobar el registro, los ti
 
 - Se inventariaron las rutas y los archivos con cambios de otros PR. Se inició un entorno aislado para la línea base.
 - Se contrastaron las 33 entradas del informe con 60 rutas y estados locales, incluidos una marca vacía, un lector y la simulación de cliente. Se guardaron capturas a ambos anchos en los dos motores.
-- Se aislaron las ramas de Estudios (#851), Marca y Escucha (#852), Equipo y Cliente (#854), Tópicos y Menciones (#855), Brief y Alta (#856) y Ajustes y Consumo. La ruta de historias pertenece a #843.
+- Se aislaron las ramas de Estudios (#851), Marca y Escucha (#852), Equipo y Cliente (#854), Tópicos y Menciones (#855), Brief y Alta (#856) y Ajustes y Consumo (#857). La ruta de historias pertenece a #843.
 - Se verificaron localmente los permisos de la lista y del detalle con clientes reales de prueba y la vista previa. Se añadieron pruebas para la localización, el reintento del alta, la moneda y las rutas.
+
+- Pasaron las doce combinaciones locales de historias con una publicación sintética y los ocho ejercicios de apertura del editor de consumo y funciones. La revisión de las capturas añadió un selector compacto para ajustes de marca y un resumen para la selección múltiple de subindustria.
 
 ## Sorpresas y descubrimientos
 
@@ -26,6 +28,8 @@ Ejecutar las pruebas específicas de cada defecto, comprobar el registro, los ti
 
 - La línea base procede del mismo commit de develop para todas las áreas. Se usarán ramas independientes cuando una misma pantalla contenga piezas de varios dominios.
 - Se conservan las pruebas de permisos y privacidad. La captura de áreas protegidas usa los mismos guardias que el producto.
+
+- Se contrastaron los cambios de las páginas de ajustes con el ancestro común de #730 y #785. Los dos accesos al estilo se añadieron en develop después de esa bifurcación. Se integraron en las pestañas de marca y el encabezado de cuenta sin tocar los cambios de procesamiento.
 
 ## Resultado y retrospectiva
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type ReactNode } from "react";
 
@@ -31,6 +31,7 @@ export function AppShell({
   user: AppShellUser;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const t = useTranslations("App");
   const name = user.fullName ?? user.email;
   const home = navigation.global[0]?.href ?? "/brands";
@@ -43,7 +44,7 @@ export function AppShell({
       <WorkspaceMain className="admin-shell__main ui-frame-main" id="app-content">
         <div className="admin-shell__content" data-width={pathname.includes("/settings/") || pathname === "/settings" ? "settings"
           : pathname.startsWith("/new/") ? "form" : undefined}>
-          <UiBrandTabs navigation={navigation} active={navigation.brand && activeAppNavigationKey(navigation.brand.items,pathname)} />
+          <UiBrandTabs navigation={navigation} pathname={pathname} select={href => router.push(href)} active={navigation.brand && activeAppNavigationKey(navigation.brand.items,pathname)} />
           <UiBrandSection navigation={navigation} pathname={pathname}>{children}</UiBrandSection>
         </div>
       </WorkspaceMain>

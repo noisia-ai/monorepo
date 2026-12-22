@@ -32,7 +32,7 @@ export function byMonth(receipts:Receipt[]) {
   return Array.from(groups.values());
 }
 
-export function AccountFeatures({initial,save,saveBrand,toggle}:{initial:Settings;toggle?:(input:unknown)=>Promise<string|null>;save:(change:Change)=>Promise<boolean>;
+export function AccountFeatures({initial,save,saveBrand,toggle,styleLink}:{initial:Settings;styleLink?:React.ReactNode;toggle?:(input:unknown)=>Promise<string|null>;save:(change:Change)=>Promise<boolean>;
   saveBrand?:(change:{workspace:string;enabled:boolean})=>Promise<boolean>}) {
   const t=useTranslations("AccountFeatures");
   const [query,search]=useState("");
@@ -90,7 +90,7 @@ export function AccountFeatures({initial,save,saveBrand,toggle}:{initial:Setting
         value={value==null?"inherit":value?"on":"off"} onChange={v=>update(v==="inherit"?null:v==="on")}/>
     }>{t(feature+".description")}</UiProperty>;
   })}</UiProperties>;
-  return <UiPage title={t("title")} actions={!current && <span role="status">{notice}</span>}>
+  return <UiPage title={t("title")} actions={<UiChipRow>{!current && notice && <span role="status">{notice}</span>}{styleLink}</UiChipRow>}>
     <UiSheet>
       <UiSection title={t("functions")}>{switches(null)}</UiSection>
       <UiSection title={t("organizations")} description={t("help")}>
@@ -226,7 +226,7 @@ export function StepLimits({caps,organizations,save}:{caps:StepCap[];organizatio
   }
   return <UiSection title={t("automatic.limits")} description={t("automatic.help")}>
     <UiTable label={t("automatic.limits")} state={limits.length?undefined:t("empty")} rows={limits}
-      columns={[{label:t("organization")},{label:t("cap"),flexible:true},{label:t("edit")}]}/>
+      columns={[{label:t("organization")},{label:t("cap"),flexible:true},{label:t("edit"),summary:true}]}/>
     {current && <Overlay kind="sheet" open title={current.name} onOpenChange={open=>{
       if(!open && !busy){edit(undefined);setValues({});}
     }}>

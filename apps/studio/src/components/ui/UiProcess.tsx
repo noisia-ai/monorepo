@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import type { AppBrandSectionKey, AppNavigation } from "@/lib/navigation/app-navigation";
 import Link from "next/link";
+import { UiSelectField } from "./primitives/inputs";
 import { UiTag } from "./UiTag";
 import { UiScrollArea } from "./UiScrollArea";
 
@@ -29,19 +30,28 @@ export function UiPageHeader({title,context,status,action,secondary,level=2}:Hea
 }
 
 /** Actual sibling pages. Native links retain open-in-new-tab and Back. */
-export function UiSectionTabs({label,items,current}:{
+export function UiSectionTabs({label,items,current,select}:{
+  select?:(href:string)=>void;
   label:string;items:readonly {label:string;href:string;navigate?:()=>void}[];current:string;
 }) {
   if(items.length<2)return null;
-  return <nav aria-label={label}><UiScrollArea axis="x" className="ui-tabs">
+  const compact = select && items.length > 3;
+  return <nav aria-label={label}>
+    {compact && <div className="tw:md:hidden">
+      <UiSelectField hideLabel label={label} value={current} options={items.map(item=>({value:item.href,label:item.label}))}
+        onChange={href=>{if(items.some(item=>item.href===href)) select(href);}}/>
+    </div>}
+    <div className={compact ? "tw:hidden tw:md:block" : "tw:contents"}>
+    <UiScrollArea axis="x" className="ui-tabs">
     {items.map(item=><Link className="ui-tabs__tab" key={item.href} href={item.href} prefetch={false}
       onNavigate={item.navigate ? event => { event.preventDefault(); item.navigate?.(); } : undefined}
       aria-current={item.href===current?"page":undefined}>{item.label}</Link>)}
-  </UiScrollArea></nav>;
+  </UiScrollArea></div></nav>;
 }
 
 /** Only use links already authorized for this brand, including the flat client menu. */
-export function UiBrandTabs({navigation,active,onNavigateBrand}:{
+export function UiBrandTabs({navigation,active,onNavigateBrand,pathname,select}:{
+  pathname?:string;select?:(href:string)=>void;
   navigation:AppNavigation;active?:AppBrandSectionKey|null;
   onNavigateBrand?:(key:AppBrandSectionKey)=>(()=>void)|undefined;
 }) {
@@ -56,8 +66,15 @@ export function UiBrandTabs({navigation,active,onNavigateBrand}:{
   if (!group) return null;
   const siblings = items.filter(item=>groupOf(item)===group)
     .map(item=>({label:t(`brand.${item.key}`),href:item.href,navigate:onNavigateBrand?.(item.key)}));
+  let selected = current.href;
+  const operations = items.find(item=>item.key==="brand-settings");
+  if (group==="settings" && operations && navigation.audience==="team") {
+    const href = operations.href.replace(/\/operations$/, "/studies");
+    siblings.push({href, label:t("brand.study-style"), navigate:undefined});
+    if (pathname?.replace(/\/+$/, "") === href) selected = href;
+  }
   return <div className="ui-brand-tabs">
-    <UiSectionTabs label={t(`groups.${group}`)} current={current.href} items={siblings}/>
+    <UiSectionTabs label={t(`groups.${group}`)} current={selected} items={siblings} select={select}/>
   </div>;
 }
 
