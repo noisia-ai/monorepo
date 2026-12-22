@@ -112,6 +112,7 @@ export function quantitative(s: Slide) {
           b.component === "chapter_dashboard" ||
           b.component === "conversation_total" ||
           b.component === "answers" ||
+          b.component === "layers_frame" ||
           b.component === "three_readings" ||
           b.component === "recommendations") &&
         bindings(b).some(

@@ -133,7 +133,7 @@ export function designFixture(d: StudyDocument) {
     columns: [syntheticRefs.q_000000000002.columns[0]!, ...monthly.columns],
   };
   add("s15", "Todos los motivos mes a mes", { ...main, component: "heatmap", data: { series: "q_000000000007" } });
-  const layers = add("s16", "Las capas de la decisión", {
+  add("s16", "Las capas de la decisión", {
     ...main,
     component: "layers_frame",
     text: {
@@ -142,11 +142,8 @@ export function designFixture(d: StudyDocument) {
       label_2: "Psicológica",
       body_2: "Anticipar la llegada",
     },
-    data: {},
+    data: { figure_1: count, figure_2: down },
   });
-  layers.layout = "two";
-  layers.blocks[0]!.area = "left";
-  layers.blocks.push({ id: "b2", area: "right", component: "chapter_dashboard", data: { ideas: count, precio: down } });
   const pairs = [
     ["s03", "s05"],
     ["s06", "s08"],
