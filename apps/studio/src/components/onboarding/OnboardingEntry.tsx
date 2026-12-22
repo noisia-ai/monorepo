@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useFormatter, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 import { Actions } from "@/components/ui/primitives/surfaces";
 import { UiDisclosure, UiLabeledInput, UiButton, UiChipRow, UiLinkButton, UiNotice, UiProperties, UiProperty, UiSection, UiSheet, UiStack } from "@/components/ui";
@@ -19,7 +19,7 @@ export function OnboardingEntry({ open, path, now, notice = null }: {
   /** Said when the conversation the address named could not be opened. */
   notice?: "not_found" | null;
 }) {
-  const t = useTranslations("Onboarding"), format = useFormatter(), router = useRouter();
+  const t = useTranslations("Onboarding"), format = new Intl.RelativeTimeFormat(useLocale(), { numeric: "auto" }), router = useRouter();
   const [busy, setBusy] = useState(false), [failed, setFailed] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [discarding, setDiscarding] = useState<string | null>(null);
@@ -74,7 +74,7 @@ export function OnboardingEntry({ open, path, now, notice = null }: {
     action={confirming !== item.id && !busy && !discarding && <Actions menu items={[
       {label:t("entry.discard"),danger:true,run:()=>setConfirming(item.id)}
     ]}/>}
-    label={format.relativeTime(new Date(item.updated_at), {now:now ?? Date.parse(item.updated_at),unit:"day"})}>
+    label={format.format(-age(item), "day")}>
     <UiLinkButton variant="quiet" href={`${path}?c=${item.id}`}>{item.name ?? t("entry.unnamed")}</UiLinkButton>
     {confirming === item.id && <UiStack>
       <UiNotice tone="warning">{t("entry.discardWarning")}</UiNotice>

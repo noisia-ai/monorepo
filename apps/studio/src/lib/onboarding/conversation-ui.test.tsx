@@ -416,3 +416,13 @@ test("start with a name only sends it on submit and retries the same conversatio
     assert.equal(pushed.at(-1),"/new/brand?c="+id);
   } finally {await page.close();}
 });
+
+for (const [locale, label] of [["es-MX", "hoy"], ["en-US", "today"]] as const) {
+  test(locale + " describes a recent draft without zero days", async () => {
+    const page = await mount(createElement(OnboardingEntry, {
+      path: "/new/brand", open: [{id, name: "Blue Hills", updated_at: at}], now: Date.parse(at) + 120000,
+    }), locale);
+    try { assert.ok(page.text().toLowerCase().includes(label), page.text()); }
+    finally { await page.close(); }
+  });
+}
