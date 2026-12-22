@@ -723,8 +723,9 @@ test("Semantic Review backend reconciles candidates, decisions, canonical roots 
       alias_resolved_to_root: aliasTarget === IDS.primaryFromCompetitor
     };
     // The operator route continues against this fixture after this test.
-    // Its current reader uses the registry invalidation table from 0319.
+    // Its current reader needs registry invalidation and the daily root series.
     await applyMigration(setup, "0319_registry_facets.sql");
+    await applyMigration(setup, "0368_registry_readiness.sql");
     process.stdout.write(`${JSON.stringify({ ok: true, observed }, null, 2)}\n`);
   } finally {
     await setup.end();
