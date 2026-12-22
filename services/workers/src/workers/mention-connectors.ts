@@ -1,3 +1,6 @@
+import {startSourcePlanTimer} from "./source-plan-timer";
+import {deleteSettledOutputs} from "../providers/monid-storage";
+import { advanceSourcePlans } from "@noisia/db/source-plans";
 import { Queue, Worker } from "bullmq";
 import { connectorDigest, connectorTestLimit, dueConnectors, reserveConnector, scheduleConnectors, settleConnector,
   type ConnectorJob, type ConnectorRegistry, type ConnectorResult } from "@noisia/db";
@@ -29,6 +32,9 @@ export function startMentionConnectors() {
   if(!namespace || !adapters.length) throw new Error("connector_configuration_missing");
   const registry:ConnectorRegistry=new Map(adapters.map(adapter=>[adapter.format,adapter]));
   const lanes=new Map<string,{queue:Queue;worker:Worker}>();
+  const sources=registry.has("monid-v1")?startSourcePlanTimer(async()=>{
+    try {await advanceSourcePlans(pool);} finally {await deleteSettledOutputs(pool);}
+  }):undefined;
   let busy=false, closed=false, nextSchedule=0;
   async function tick() {
     if(busy || closed) return;
@@ -60,7 +66,7 @@ export function startMentionConnectors() {
   const timer=setInterval(()=>void tick(),3000);
   void tick();
   return {async close() {
-    closed=true;clearInterval(timer);
+    closed=true;clearInterval(timer);await sources?.close();
     while(busy) await new Promise(resolve=>setTimeout(resolve,25));
     await Promise.all([...lanes.values()].map(async ({queue,worker})=>{await worker.close();await queue.close();}));
   }};

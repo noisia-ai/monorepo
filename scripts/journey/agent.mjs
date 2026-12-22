@@ -326,7 +326,7 @@ export default class Agent {
                 type: "agent.custom_tool_use",
                 evaluated_permission: "allow",
                 id: id(),
-                name: "fuentes__preparar",
+                name: "fuentes__lanzar",
                 input: {},
               });
               return { data: [message] };

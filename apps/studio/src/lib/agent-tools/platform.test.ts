@@ -83,6 +83,9 @@ test("the deployed catalogs match the active contracts and isolate the recipient
     // Replay the entire planning catalog against every deployed allowlist.
     // Planned future tools are deliberately denied. No real tool is executed.
     const names = new Set(custom.map(t => t.name));
+    const sourceCalls=["catalogo","probar","proponer_plan","lanzar","estado","ajustar","vocabulario"]
+      .map(tool=>"fuentes__"+tool);
+    if(id==="fuentes")assert.deepEqual([...names],sourceCalls);
     const expected: string[] = [];
     const events = packets.flatMap(packet => packet.calls.map((tool, index) => {
       const name = tool.replace(".", "__");
@@ -91,6 +94,13 @@ test("the deployed catalogs match the active contracts and isolate the recipient
       return { id: ref, type: "agent.custom_tool_use", name, input: {},
         evaluated_permission: names.has(name) ? "allow" : "deny" };
     }));
+    // The 144 general scenarios predate source discovery. Exercise the seven
+    // new calls against every profile, including the recipient denials.
+    for(const name of sourceCalls){
+      const ref="sources/"+name;
+      if(id==="fuentes")expected.push(ref);
+      events.push({id:ref,type:"agent.custom_tool_use",name,input:{},evaluated_permission:names.has(name)?"allow":"deny"});
+    }
     const api = managedTransport({ beta: { sessions: {
       events: { async *list() { yield* events; }, async *stream() {} }
     } } } as unknown as Anthropic, spec);

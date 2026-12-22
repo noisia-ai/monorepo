@@ -5,7 +5,11 @@ export const connectorDigest = (value: unknown) =>
 
 export type ConnectorRecovery = {runId?:string; download?:string; microUsd?:string; stored?:{storage_key:string;sha256:string;size_bytes:number;media_type:string}};
 export type ConnectorInput = {
+  trackOutput?:(sha256:string,size:number)=>Promise<void>;
   attempt?:{workspace_id:string;execution_id:string};
+  backup?:boolean;
+  cacheable?:boolean;
+  replay?:ConnectorArchive;
   recovery?:ConnectorRecovery;
   checkpoint?:(cursor:ConnectorRecovery)=>Promise<void>;
   provider: string; format: string; syntax: string; query: string; project: string;
@@ -20,11 +24,14 @@ export type ConnectorMention = {
   author?:string; shares?:number; views?:number; followers?:number; rating?:number;
   sentiment?:string; likes?:number; comments?:number; thread?:string;
 };
-export type ConnectorPage = { rows:ConnectorMention[]; delivered:number; bytes:number; cursor:string|null;
+// The part needed to apply another local date window. Never retain the raw provider response.
+export type ConnectorArchive = {rows:ConnectorMention[];places?:string[];next?:string|number};
+export type ConnectorPage = { archive?:ConnectorArchive; rows:ConnectorMention[]; delivered:number; bytes:number; cursor:string|null;
   microUsd?:string; retryAfterSeconds?:number; outcome?:'server'|'rate'; skipped?:number };
 export type ConnectorAdapter = {
   provider:string; format:string; adapter:string; syntax:string; days:number|null;
   leaseSeconds?:number; parallel:number; maxRows:number; maxBytes:number; count:false;
+  requestKey?(input:ConnectorInput):string;
   reserveMicroUsd?(input:ConnectorInput):string;
   supports(input:ConnectorInput):boolean;
   fetch(input:ConnectorInput):Promise<ConnectorPage>;
@@ -71,17 +78,17 @@ export function reservationDecision(remaining:bigint[], maximum:bigint[], spend:
 
 // Canonical delimited stream for the existing parser. Its header seals the scope,
 // but never pretends to be the 47-column export. Each page can be replayed alone.
-export function connectorPart(rows:ConnectorMention[], scopeHash:string|null, provider:string) {
+export function connectorPart(rows:ConnectorMention[], scopeHash:string|null, provider:string, language?:string) {
   const encode=(cells:(string|number|undefined)[])=>cells.map(value=>'"'+String(value??"").replace(/"/g,'""')+'"').join(",")+"\n";
   const monid=provider==="monid";
   const header=["id","Specific type","Title","Content of posts","Created","Added to system","Link to the source",
     "Language","Country","Sentiment","likes","comments","Thread ID","Platform","Record alias"];
-  if(monid) header.push("Author","shares","views","followers","Rating","Provider ID");
+  if(monid) header.push("Author","shares","views","followers","Rating","Provider ID","Brief language");
   return Buffer.from((scopeHash?encode([...header,"scope_"+scopeHash]):"")+rows.map(row=>encode([
     provider==="sentione" ? row.alias??row.id : provider+"-"+connectorDigest(monid?[row.platform,row.type,row.id]:row.id), row.type,row.title,row.text,
     row.published,row.collected,row.url,row.language,row.country,row.sentiment,row.likes,row.comments,row.thread,
     row.platform,row.alias?connectorDigest(row.id):undefined,
-    ...(monid?[row.author,row.shares,row.views,row.followers,row.rating,row.id]:[]),""
+    ...(monid?[row.author,row.shares,row.views,row.followers,row.rating,row.id,language]:[]),""
   ])).join(""),"utf8");
 }
 

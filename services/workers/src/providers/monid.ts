@@ -90,21 +90,24 @@ function unpack(output: unknown) {
 type Prepared = ReturnType<typeof prepareRequest>;
 function advance(i: ConnectorInput, p: Prepared, output: unknown) {
   const { state, filters, plan, target, end } = p;
-  const { items, next } = unpack(output);
+  const { items, next } = i.replay ? { items: [], next: i.replay.next } : unpack(output);
+  const archive: NonNullable<ConnectorPage["archive"]> | undefined =
+    i.cacheable && !i.replay ? { rows: [], next } : undefined;
   const delivered = items.length;
   let skipped = 0;
   const finish = (cursor: string | null) => {
     if (delivered && skipped === delivered) throw Error("invalid_monid_output");
-    return { rows, delivered, cursor, skipped };
+    return { rows, delivered: i.replay ? rows.length : delivered, cursor, skipped, ...(archive ? {archive} : {}) };
   };
   const rows: ConnectorPage["rows"] = [];
   if (i.project === "maps" && state.phase === "posts") {
-    const places = new Set<string>();
+    const places = new Set<string>(i.replay?.places);
     for (const item of items) {
       const id = field(item, "place_id", "placeId", "id");
       if (id) places.add(id);
       else skipped++;
     }
+    if (archive) archive.places = [...places];
     const parents = Array.from(places, (id) => ({ id, activity: 0 }));
     return finish(parents.length ? JSON.stringify({ ...initial(state.start), phase: "reviews", parents }) : null);
   }
@@ -116,6 +119,7 @@ function advance(i: ConnectorInput, p: Prepared, output: unknown) {
     until = Date.parse(i.until);
   const anchor = Date.parse(i.windowAnchor!);
   let latest = -Infinity;
+  const normalized = i.replay?.rows ?? archive?.rows ?? [];
   for (const item of items) {
     let row;
     try {
@@ -128,6 +132,9 @@ function advance(i: ConnectorInput, p: Prepared, output: unknown) {
       skipped++;
       continue;
     }
+    normalized.push(row);
+  }
+  for (const row of normalized) {
     const time = Date.parse(row.published);
     latest = Math.max(latest, time);
     current.add(row.id);
@@ -169,7 +176,7 @@ function advance(i: ConnectorInput, p: Prepared, output: unknown) {
     return finish(JSON.stringify(state));
   }
   if (state.phase === "posts" && end < until) {
-    return finish(JSON.stringify({ ...initial(end), parents: state.parents, seen: state.seen }));
+    return finish(JSON.stringify({ ...initial(end), backup: !!i.backup, parents: state.parents, seen: state.seen }));
   }
   if (state.phase !== "posts") state.parents.shift();
   return finish(
@@ -198,6 +205,7 @@ export function monidConnector(key: string, io: Transport = network) {
       i.axis === "publishedAt" &&
       Object.hasOwn(recipes, i.project) &&
       parsed.success &&
+      (!i.backup || !!recipes[i.project]?.posts.backup) &&
       (!parsed.data.comments || !!recipes[i.project]?.comments) &&
       (i.project === "maps" ? !!parsed.data.location : !parsed.data.location) &&
       (i.project !== "instagram" || /^#?[\p{L}\p{N}_]+$/u.test(i.query.trim())) &&
@@ -226,9 +234,12 @@ export function monidConnector(key: string, io: Transport = network) {
     count: false,
     leaseSeconds: 420,
     reserveMicroUsd,
+    requestKey: (input: ConnectorInput) =>
+      createHash("sha256").update(JSON.stringify(prepare(input).body)).digest("hex"),
   } as const;
   async function fetchPage(i: ConnectorInput): Promise<ConnectorPage> {
     const p = prepare(i);
+    if (i.replay) return { ...advance(i,p,null), bytes:0, microUsd:"0" };
     const signal = AbortSignal.timeout(360000);
     let bytes = 0,
       microUsd: string | undefined;

@@ -189,7 +189,8 @@ export function ReceiptHistory({initial,load}:{initial:Awaited<ReturnType<typeof
     </>;
 }
 
-export function StepLimits({caps,organizations,save}:{caps:StepCap[];organizations:Settings["organizations"];
+type UsageLimit=Omit<StepCap,"step"> & {step:StepCap["step"]|"source_plan"};
+export function StepLimits({caps,organizations,save}:{caps:UsageLimit[];organizations:Settings["organizations"];
   save:(input:unknown)=>Promise<string|null>}){
   const t=useTranslations("AccountFeatures");
   const [rows,setRows]=useState(caps);
@@ -210,7 +211,7 @@ export function StepLimits({caps,organizations,save}:{caps:StepCap[];organizatio
   const [values,setValues]=useState<Record<string,string>>({});
 
   const [notice,setNotice]=useState("");
-  async function update(row:StepCap,amount:string){
+  async function update(row:UsageLimit,amount:string){
     if(busy)return;
     setBusy(true);setNotice("");
     try{
@@ -218,7 +219,7 @@ export function StepLimits({caps,organizations,save}:{caps:StepCap[];organizatio
       const next=await save({organization,step,policy,amount});
       if(!next)throw Error();
       const cap=String(Math.round(Number(amount.replace(",","."))*1e6));
-      setRows(old=>old.map(item=>item.organization===organization?
+      setRows(old=>old.map(item=>item.organization===organization && (item.step==="source_plan")===(step==="source_plan")?
         {...item,policy:next,cap:item.step===step?cap:item.cap}:item));
       setNotice(t("saved"));
     }catch{setNotice(t("automatic.refused"));}

@@ -6,6 +6,7 @@ import {requireAppUser} from "@/lib/auth/app-guards";
 import {canConfigure,deployed} from "@/lib/business-features";
 import {changeBusinessFeature,featureKeys,readBusinessSettings,readSpending,readUsage} from "@noisia/db/noisia-features";
 import {changeSignalAutomaticProcessingV1,readSignalAutomaticProcessingSwitchesV1} from "@noisia/db/signal-automatic-processing";
+import {readSourceLimits,setSourceLimit} from "@noisia/db/source-authority";
 import {changeStep,readStepCaps,readStepSettings} from "@noisia/db/signal-first-build-policy";
 import {pool} from "@/lib/db";
 
@@ -24,7 +25,7 @@ export async function loadSettings(){
 export async function loadUsage(page:number){
   await admin();
   const data=await readUsage(pool,page);
-  return {data,caps:await readStepCaps(pool),initial:await readBusinessSettings(pool)};
+  return {data,caps:[...await readStepCaps(pool),...await readSourceLimits(pool)],initial:await readBusinessSettings(pool)};
 }
 
 const schema=z.object({
@@ -71,10 +72,13 @@ export async function switchStep(value:unknown){
 
 export async function setStepCap(value:unknown){
   const actor=await admin();
-  const parsed=step.extend({amount:z.string().regex(/^\d{1,3}(?:[.,]\d{1,6})?$/u)}).strict().safeParse(value);
+  const parsed=step.extend({step:z.enum(["mass_labeling_jev","listening_jev","source_plan"]),amount:z.string().regex(/^\d{1,3}(?:[.,]\d{1,6})?$/u)}).strict().safeParse(value);
   if(!parsed.success)return null;
   const {amount,...key}=parsed.data;
   const cap=Math.round(Number(amount.replace(",","."))*1e6);
   if(cap<1||cap>200_000_000)return null;
-  try{return await changeStep(pool,actor,{...key,cap});}catch{return null;}
+  try{
+    if(key.step==="source_plan")return await setSourceLimit(pool,actor,key.organization,key.policy,cap);
+    return await changeStep(pool,actor,{...key,step:key.step,cap});
+  }catch{return null;}
 }

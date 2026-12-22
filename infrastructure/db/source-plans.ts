@@ -1,0 +1,494 @@
+import { sourceActor, bindSources } from "./source-authority";
+import type { Pool, PoolClient } from "pg";
+import { approvedSourceContext, recordSourcePreparation } from "./agent-sources";
+import { businessFeature } from "./noisia-features";
+import { ConnectorUnavailable, queueSourceStep, releaseSourceProbe } from "./signal-connectors";
+import {
+  catalog,
+  collection,
+  sourceWindows,
+  latest,
+  decide,
+  candidate,
+  nextSteps,
+  revert,
+  changeRecipe,
+  vocabulary,
+  type Capture,
+  type Plan,
+  type Network,
+} from "./source-discovery";
+
+type Approval = Parameters<typeof approvedSourceContext>[1];
+type Context = NonNullable<Awaited<ReturnType<typeof approvedSourceContext>>>;
+type Scope = Approval & { workspace: string; organization: string };
+type Database = Pick<Pool, "connect" | "query">;
+type Target = { query: string; version: number; verified: boolean };
+type State = Plan & {
+  replaced?: boolean;
+  targets: Partial<Record<Network, Target>>;
+  suggestions: Partial<Record<Network, ReturnType<typeof vocabulary>>>;
+};
+const traffic = () =>
+  process.env.NOISIA_CONNECTORS_ENABLED === "true" && process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED === "true";
+async function tx<T>(pool: Database, fn: (db: PoolClient) => Promise<T>) {
+  const db = await pool.connect();
+  try {
+    await db.query("BEGIN");
+    const result = await fn(db);
+    await db.query("COMMIT");
+    return result;
+  } catch (e) {
+    await db.query("ROLLBACK");
+    throw e;
+  } finally {
+    db.release();
+  }
+}
+
+async function propose(db: PoolClient, row: Context, bind = true) {
+  const brief = (
+    await db.query(
+      `SELECT rev.answers,e.approved_at FROM brand_engagement_brief_revisions rev
+    JOIN brand_engagements e ON e.id=rev.engagement_id WHERE rev.id=$1`,
+      [row.revision_id],
+    )
+  ).rows[0];
+  const config = collection(brief.answers, row.name, row.locale);
+  const windows = sourceWindows(brief.approved_at, config.months);
+  const targets = await currentTargets(db, row, { ...config, windows }, bind);
+  return { ...config, windows, targets, suggestions: {} } as State;
+}
+async function currentTargets(db: PoolClient, row: Context, config: Plan, bind = true) {
+  const { windows } = config;
+  if (bind) {
+    const { provisionMonid } = await import("./source-provision");
+    await provisionMonid(db, row.workspace, row.revision_id, config);
+    await bindSources(
+      db,
+      row.workspace,
+      row.revision_id,
+      config.channels.map((c) => c.network),
+    );
+  }
+  const targets: State["targets"] = {};
+  const rows = (
+    await db.query<Target & { network: Network }>(
+      `SELECT c.query_id query,c.project_ref network,p.plan_version version,c.coverage_verified verified
+ FROM signal_connector_connections c JOIN signal_acquisition_query_versions q ON q.id=c.query_id AND q.workspace_id=c.workspace_id
+ JOIN signal_acquisition_plans p ON p.id=q.plan_id AND p.workspace_id=c.workspace_id
+ WHERE c.workspace_id=$1 AND c.source_revision_id=$2 AND c.active AND c.expires_at>now()
+ AND q.status='current' AND p.status='current' AND q.provider_schema_version='monid-v1'
+ AND (q.default_period_start::timestamp AT TIME ZONE q.timezone)<=$3::timestamptz
+ AND ((q.default_period_end+1)::timestamp AT TIME ZONE q.timezone)>=$4::timestamptz`,
+      [row.workspace, row.revision_id, windows.at(-1)?.from, windows[0]?.until],
+    )
+  ).rows;
+  for (const { network } of config.channels) {
+    const matches = rows.filter((t) => t.network === network);
+    if (matches.length === 1) targets[network] = matches[0];
+  }
+  return targets;
+}
+
+async function save(db: PoolClient, row: Context, state: State) {
+  await db.query(
+    `UPDATE signal_source_plans SET state=$3,next_check=now()+interval '10 seconds'
+  WHERE workspace_id=$1 AND revision_id=$2`,
+    [row.workspace, row.revision_id, state],
+  );
+}
+
+async function history(db: PoolClient, row: Context) {
+  return (
+    await db.query<Capture>(
+      `SELECT id,status,reason,source_step step,
+   CASE WHEN source_expiry>now() THEN source_summary END summary FROM signal_connector_runs
+   WHERE workspace_id=$1 AND source_revision_id=$2 ORDER BY created_at,coalesce((source_step->>'retry')::integer,0),id`,
+      [row.workspace, row.revision_id],
+    )
+  ).rows;
+}
+async function dispatch(db: PoolClient, row: Context, actor: string, state: State, runs: Capture[]) {
+  const connected = state.channels.filter((c) => state.targets[c.network]?.verified);
+  for (const step of nextSteps({ ...state, channels: connected }, runs)) {
+    const target = state.targets[step.network];
+    if (!target) continue;
+    try {
+      await queueSourceStep(db, { workspace: row.workspace, actor }, row.revision_id, target.query, step);
+    } catch (error) {
+      if (!(error instanceof ConnectorUnavailable)) throw error;
+      target.verified = false;
+    }
+  }
+}
+
+// Closing a run must not free the unconfirmed amount for another purchase.
+async function closeRuns(
+  db: PoolClient,
+  workspace: string,
+  revision: string,
+  reason: "superseded" | "closed",
+  id?: string,
+) {
+  const closed = await db.query(
+    `UPDATE signal_connector_runs SET status='failed',reason=$3,lease=NULL,lease_until=NULL,generation=generation+1
+    WHERE workspace_id=$1 AND source_revision_id=$2 AND
+    (($4::uuid IS NULL AND status IN ('queued','waiting','paused_budget','reconciliation_required'))
+       OR (id=$4 AND status='reconciliation_required')) RETURNING id`,
+    [workspace, revision, reason, id],
+  );
+  if (id && !closed.rowCount) throw new ConnectorUnavailable();
+  if (closed.rowCount)
+    await db.query(
+      `INSERT INTO signal_connector_receipts(attempt_id,outcome,requests,deliveries,bytes,micro_usd)
+   SELECT a.id,'reserved_maximum',a.requests,a.deliveries,a.bytes,a.micro_usd FROM signal_connector_attempts a
+   WHERE a.workspace_id=$1 AND a.run_id=ANY($2::uuid[]) AND NOT EXISTS(SELECT FROM signal_connector_receipts WHERE attempt_id=a.id)
+   ON CONFLICT DO NOTHING`,
+      [workspace, closed.rows.map((r) => r.id)],
+    );
+}
+export async function resolveSourceRun(pool: Database, s: Scope, revision: string, id: string) {
+  return tx(pool, async (db) => {
+    const row = await checked(db, s);
+    if (row.revision_id !== revision || !(await load(db, row))) throw new ConnectorUnavailable();
+    await closeRuns(db, s.workspace, revision, "closed", id);
+  });
+}
+async function launch(db: PoolClient, row: Context, state: State) {
+  const actor = sourceActor;
+  if (!traffic() || !Object.keys(state.targets).length) return false;
+  const old = await db.query(
+    `UPDATE signal_source_plans SET next_check='infinity',
+      state=state||jsonb_build_object('cancelled','superseded')
+    WHERE workspace_id=$1 AND revision_id<>$2 AND NOT state?'cancelled' RETURNING revision_id`,
+    [row.workspace, row.revision_id],
+  );
+  for (const r of old.rows) await closeRuns(db, row.workspace, r.revision_id, "superseded");
+  state.replaced = !!old.rowCount;
+  // Leave missing connections visible without spending on them or blocking other networks.
+  const inserted = await db.query(
+    `INSERT INTO signal_source_plans(workspace_id,revision_id,actor_id,state)
+  VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
+    [row.workspace, row.revision_id, actor, state],
+  );
+  if (inserted.rowCount) await dispatch(db, row, actor, state, []);
+  return true;
+}
+
+export async function startBriefSources(db: PoolClient, scope: Omit<Approval, "actor">) {
+  if (!traffic() || process.env.NOISIA_AGENT_SOURCES_ENABLED !== "true") return false;
+  const service = { ...scope, actor: sourceActor };
+  const row = await approvedSourceContext(db, service);
+  if (!row || !(await businessFeature(db, "connectors", row.organization))) return false;
+  return prepareMonidSources(db, row, service);
+}
+
+export async function prepareMonidSources(db: PoolClient, row: Context, scope: Approval) {
+  if (!traffic()) return false;
+  if (
+    (
+      await db.query(
+        `SELECT FROM signal_source_plans p JOIN brand_engagement_brief_revisions v ON v.id=p.revision_id
+    JOIN brand_engagements e ON e.id=v.engagement_id JOIN brand_engagement_brief_revisions target ON target.id=$2
+    JOIN brand_engagements t ON t.id=target.engagement_id
+    WHERE p.workspace_id=$1 AND ((p.revision_id=$2 AND p.state?'cancelled') OR
+      (e.id<>t.id AND e.status='approved' AND e.approved_at>t.approved_at))`,
+        [row.workspace, row.revision_id],
+      )
+    ).rowCount
+  )
+    return false;
+  const existing = await load(db, row);
+  const state = existing?.state ?? (await propose(db, row));
+  if (!existing && !(await launch(db, row, state))) return false;
+  const version = Object.values(state.targets)[0]?.version;
+  if (!version) return false;
+  await recordSourcePreparation(db, row.conversation, scope.revision, version, [], false);
+  return true;
+}
+
+async function load(db: PoolClient, row: Context) {
+  return (
+    await db.query<{ state: State; actor_id: string; resume_version: number }>(
+      `SELECT state,actor_id,resume_version FROM signal_source_plans
+ WHERE workspace_id=$1 AND revision_id=$2 AND NOT state?'cancelled' FOR UPDATE`,
+      [row.workspace, row.revision_id],
+    )
+  ).rows[0];
+}
+
+async function learn(db: PoolClient, row: Context, state: State) {
+  // The same authorized connection may receive a new batch via the existing
+  // cadence. Consume it once without modifying that schedule or its switch.
+  const batches = await db.query<{ run: string; batch: string; network: Network }>(
+    `SELECT r.id run,b.id batch,coalesce(r.source_step->>'network',c.project_ref) network
+  FROM signal_connector_runs r JOIN import_batches b ON b.workspace_id=r.workspace_id AND b.connector_run_id=r.id
+  JOIN signal_connector_connections c ON c.id=r.connection_id AND c.workspace_id=r.workspace_id
+  JOIN signal_source_plans p ON p.revision_id=c.source_revision_id AND p.workspace_id=r.workspace_id
+  WHERE r.workspace_id=$1 AND c.source_revision_id=$2 AND r.status='accepted' AND r.source_reviewed_at IS NULL
+   AND (r.source_revision_id=$2 OR (r.source_revision_id IS NULL AND r.mode='incremental' AND r.created_at>=p.created_at))
+  ORDER BY r.created_at LIMIT 10 FOR UPDATE OF r SKIP LOCKED`,
+    [row.workspace, row.revision_id],
+  );
+  for (const b of batches.rows) {
+    const c = state.channels.find((ch) => ch.network === b.network);
+    if (!c) {
+      await db.query("UPDATE signal_connector_runs SET source_reviewed_at=now() WHERE workspace_id=$1 AND id=$2", [
+        row.workspace,
+        b.run,
+      ]);
+      continue;
+    }
+    const evidence = (
+      await db.query<{ text: string; relevance: string | null; recent: boolean }>(
+        `WITH sample AS (
+   (SELECT id,text_clean,true recent FROM mentions WHERE workspace_id=$1 AND canonical_mention_id=id
+     AND source_file_id=$2 AND inclusion_status='included' ORDER BY id LIMIT 1500)
+    UNION ALL
+   (SELECT id,text_clean,false FROM mentions WHERE workspace_id=$1 AND canonical_mention_id=id
+     AND source_file_id<>$2 AND inclusion_status='included' ORDER BY published_at DESC,id LIMIT 1500))
+   SELECT left(s.text_clean,2000) AS text,s.recent,f.relevance FROM sample s
+   LEFT JOIN signal_mention_facets_current_v1 f ON f.workspace_id=$1 AND f.root_id=s.id AND NOT f.requires_context_review`,
+        [row.workspace, b.batch],
+      )
+    ).rows;
+    const suggestions = vocabulary(
+      evidence.filter((v) => v.recent),
+      evidence.filter((v) => !v.recent),
+      c.versions[0]!.terms,
+    );
+    state.suggestions[c.network] = suggestions;
+    for (const item of suggestions.include) {
+      if (candidate(c, item.term, "cooccurrence " + item.hits + "/" + item.background)) break;
+    }
+    await db.query(`UPDATE signal_connector_runs SET source_reviewed_at=now() WHERE id=$1 AND workspace_id=$2`, [
+      b.run,
+      row.workspace,
+    ]);
+  }
+}
+
+async function checked(db: PoolClient, s: Scope) {
+  const row = await approvedSourceContext(db, s, "read");
+  if (
+    !row ||
+    row.workspace !== s.workspace ||
+    row.organization !== s.organization ||
+    !(await businessFeature(db, "connectors", s.organization))
+  )
+    throw new ConnectorUnavailable();
+  return row;
+}
+
+export async function advanceSourcePlans(
+  pool: Database,
+  admit?: typeof import("./signal-workspace-numeric-producer").admitSignalWorkspaceNumericUpdateV1,
+) {
+  if (!traffic() || process.env.NOISIA_AGENT_SOURCES_ENABLED !== "true") return;
+  const due = await pool.query<Scope>(`WITH due AS (SELECT workspace_id,revision_id FROM signal_source_plans
+   WHERE NOT state?'cancelled' AND next_check<=now() AND EXISTS (
+     SELECT 1 FROM brand_engagement_brief_revisions current_brief JOIN brand_engagements active ON active.id=current_brief.engagement_id
+     WHERE current_brief.id=signal_source_plans.revision_id AND active.status='approved' AND active.approved_revision=current_brief.revision)
+   ORDER BY next_check LIMIT 8 FOR UPDATE SKIP LOCKED)
+ UPDATE signal_source_plans p SET next_check=now()+interval '1 minute'
+ FROM due JOIN brand_engagement_brief_revisions rev ON rev.id=due.revision_id
+ JOIN brand_engagements e ON e.id=rev.engagement_id JOIN signal_workspaces w ON w.id=due.workspace_id AND w.brand_id=e.brand_id
+ WHERE p.workspace_id=due.workspace_id AND p.revision_id=due.revision_id AND e.status='approved' AND e.approved_revision=rev.revision
+ RETURNING p.actor_id actor,w.id workspace,w.organization_id organization,e.id engagement,e.brand_id brand,rev.revision`);
+  for (const s of due.rows) {
+    try {
+      if (process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED === "true") {
+        const revision = await tx(pool, async (db) => (await checked(db, s)).revision_id);
+        const { advanceSourceProcessing } = await import("./source-processing");
+        await advanceSourceProcessing(pool, s.workspace, s.actor, revision, admit);
+      }
+      await tx(pool, async (db) => {
+        const row = await checked(db, s);
+        const saved = await load(db, row);
+        if (!saved || saved.actor_id !== s.actor) return;
+        const { state } = saved;
+        state.targets = await currentTargets(db, row, state);
+        const runs = await history(db, row);
+        const sampling = runs.some(
+          (r) => r.step.probe === "initial" && ["queued", "sending", "waiting"].includes(r.status) && !r.summary,
+        );
+        for (const run of runs) {
+          if (run.status === "failed" && (run.step.retry ?? 0) >= 3 && run.step.probe === "candidate") {
+            const channel = state.channels.find((ch) => ch.network === run.step.network)!;
+            if (channel?.pending.some((p) => p.term === run.step.term))
+              decide(channel, { fresh: 0, relevant: 0, texts: [] }, run.step.term);
+          }
+          if (run.reason !== "sample_review" || !run.summary || sampling) continue;
+          const c = state.channels.find((ch) => ch.network === run.step.network)!;
+          if (!c) continue;
+          const trial = run.step.probe === "candidate";
+          const stale = trial && !c.pending.some((p) => p.term === run.step.term);
+          const action = stale ? "reject" : decide(c, run.summary, trial ? run.step.term : undefined, run.step.reason);
+          await releaseSourceProbe(db, s, row.revision_id, run.id, action !== "continue");
+        }
+        await learn(db, row, state);
+        await dispatch(db, row, s.actor, state, await history(db, row));
+        await save(db, row, state);
+      });
+    } catch (error) {
+      if (!(error instanceof ConnectorUnavailable)) console.warn("[sources] advance unavailable");
+    }
+  }
+}
+
+export type Adjustment = {
+  red: Network;
+  version: number;
+  motivo: string;
+  restaurar?: number;
+  consulta?: string;
+  respaldo?: boolean;
+};
+function adjust(state: State, input: Adjustment) {
+  const c = state.channels.find((item) => item.network === input.red);
+  if (!c || !state.targets[c.network] || c.versions.length !== input.version) throw Error("stale_version");
+  if (input.restaurar !== undefined) revert(c, input.restaurar, input.version);
+  else if (input.respaldo !== undefined) changeRecipe(c, input.respaldo, input.motivo);
+  else if (input.consulta) candidate(c, input.consulta, input.motivo);
+  else throw Error("invalid_adjustment");
+}
+function projection(state: State) {
+  return state.channels.map((c) => ({
+    network: c.network,
+    versions: c.versions,
+    recipe: latest(c).backup ? (catalog[c.network] as { fallback?: string }).fallback : catalog[c.network].primary,
+    comments: catalog[c.network].comments ? state.comments : undefined,
+    connected: !!state.targets[c.network]?.verified,
+    pending: c.pending.map((item) => item.term),
+  }));
+}
+export async function sourceTool(
+  pool: Database,
+  s: Scope,
+  name: string,
+  input?: Adjustment | { red: Network; consulta: string },
+) {
+  return tx(pool, async (db) => {
+    const row = await checked(db, s);
+    const saved = await load(db, row);
+    const state = saved?.state ?? (await propose(db, row, name === "fuentes__lanzar" || name === "fuentes__probar"));
+    if (name === "fuentes__catalogo") return { catalog, plan: projection(state), windows: state.windows };
+    if (name === "fuentes__vocabulario") return state.suggestions;
+    if (name === "fuentes__ajustar") {
+      if (!saved || !input || !("version" in input)) throw Error("missing_plan");
+      adjust(state, input);
+      await save(db, row, state);
+    } else if (name === "fuentes__probar" || name === "fuentes__lanzar") {
+      if (!saved && !(await launch(db, row, state))) return { estado: "sin_conexion", plan: projection(state) };
+      if (input) {
+        const c = state.channels.find((item) => item.network === input.red);
+        if (!c || !state.targets[c.network] || !input.consulta) throw Error("missing_query");
+        if (candidate(c, input.consulta, "sample")) await save(db, row, state);
+      }
+    } else if (!["fuentes__estado", "fuentes__proponer_plan"].includes(name)) throw Error("unknown_tool");
+    const runs = await history(db, row);
+    return {
+      estado: saved || runs.length ? "en_seguimiento" : "propuesto",
+      plan: projection(state),
+      windows: state.windows,
+      runs: runs
+        .filter((r) => !input || (r.step.network === input.red && r.step.term === input.consulta))
+        .slice(-15)
+        .map((r) => ({ step: r.step, status: r.status, summary: r.summary })),
+    };
+  });
+}
+
+export async function sourcePanel(pool: Database, workspace: string, actor: string) {
+  return tx(pool, async (db) => {
+    const s = (
+      await db.query<Scope>(
+        `SELECT p.workspace_id workspace,w.organization_id organization,e.brand_id brand,
+   rev.engagement_id engagement,rev.revision,$2::uuid actor FROM signal_source_plans p
+   JOIN brand_engagement_brief_revisions rev ON rev.id=p.revision_id
+   JOIN brand_engagements e ON e.id=rev.engagement_id AND e.status='approved' AND e.approved_revision=rev.revision
+   JOIN signal_workspaces w ON w.id=p.workspace_id AND w.brand_id=e.brand_id
+   WHERE p.workspace_id=$1 AND NOT p.state?'cancelled' ORDER BY e.approved_at DESC LIMIT 1`,
+        [workspace, actor],
+      )
+    ).rows[0];
+    if (!s) return null;
+    const row = await checked(db, s);
+    const { state, resume_version } = (await load(db, row))!;
+    const daily = (
+      await db.query<{ network: Network; day: string; count: number }>(
+        `SELECT r.source_step->>'network' network,
+    to_char(m.published_at AT TIME ZONE $3,'YYYY-MM-DD') AS "day",count(*)::int AS count
+    FROM signal_connector_runs r JOIN import_batches b ON b.workspace_id=r.workspace_id AND b.connector_run_id=r.id
+    JOIN mentions m ON m.workspace_id=b.workspace_id AND m.source_file_id=b.id AND m.canonical_mention_id=m.id
+    WHERE r.workspace_id=$1 AND r.source_revision_id=$2 AND b.status='completed'
+    GROUP BY 1,2 ORDER BY 2 DESC`,
+        [workspace, row.revision_id, row.zone],
+      )
+    ).rows;
+    const all = await history(db, row);
+    const paused = all.some(
+      (r) =>
+        r.status === "paused_budget" &&
+        (r.reason === "source_limit" || r.reason === "ceiling" || r.reason === "over_reservation"),
+    );
+    const latestRuns = new Map<string, Capture>();
+    for (const r of all) {
+      if (r.reason === "sample_rejected") continue;
+      const { network, term, from, backup } = r.step;
+      latestRuns.set(JSON.stringify([network, term, from, backup]), r);
+    }
+    const runs = [...latestRuns.values()].map((r) => ({
+      until: r.step.until,
+      network: r.step.network,
+      term: r.step.term,
+      from: r.step.from,
+      status: r.reason === "sample_review" ? "sample" : r.status,
+    }));
+    return {
+      scope: s,
+      view: {
+        replaced: !!state.replaced,
+        review: all
+          .filter((r) => r.status === "reconciliation_required")
+          .map((r) => ({ id: r.id, network: r.step.network })),
+        continueGrant: paused ? resume_version : null,
+        revision: row.revision_id,
+        channels: projection(state),
+        windows: state.windows,
+        daily,
+        runs,
+      },
+    };
+  });
+}
+
+export async function continueSourcePlan(pool: Database, s: Scope, revision: string, version: number) {
+  return tx(pool, async (db) => {
+    const row = await checked(db, s);
+    const plan = await load(db, row);
+    if (!traffic() || row.revision_id !== revision || plan?.resume_version !== version)
+      throw new ConnectorUnavailable();
+    const resumed = await db.query<{ reason: string }>(
+      `WITH paused AS (
+      SELECT r.id,r.reason,a.tranche_micro_usd FROM signal_connector_runs r
+      JOIN signal_connector_connections c ON c.workspace_id=r.workspace_id AND c.id=r.connection_id
+      JOIN signal_connector_accounts a ON a.id=c.account_id
+      WHERE r.workspace_id=$1 AND r.source_revision_id=$2 AND r.status='paused_budget'
+        AND r.reason IN ('source_limit','ceiling','over_reservation') AND r.actor_id=$3 AND c.source_revision_id=$2
+      FOR UPDATE OF r)
+      UPDATE signal_connector_runs r SET status='queued',due_at=now(),generation=generation+1,reason=NULL,
+        tranche=tranche+CASE WHEN p.reason IN ('ceiling','over_reservation') THEN 1 ELSE 0 END,
+        ceiling=ceiling+CASE WHEN p.reason IN ('ceiling','over_reservation') THEN p.tranche_micro_usd ELSE 0 END
+      FROM paused p WHERE r.id=p.id RETURNING p.reason`,
+      [s.workspace, revision, sourceActor],
+    );
+    if (!resumed.rowCount) throw new ConnectorUnavailable();
+    await db.query(
+      `UPDATE signal_source_plans SET resume_version=resume_version+1,grants=grants+$3::int
+      WHERE workspace_id=$1 AND revision_id=$2`,
+      [s.workspace, revision, resumed.rows.some((r) => r.reason === "source_limit") ? 1 : 0],
+    );
+  });
+}

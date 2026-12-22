@@ -1,3 +1,4 @@
+import {prepareMonidSources} from "@noisia/db/source-plans";
 import {businessFeature} from "@noisia/db/noisia-features";
 import {approvedQueryTarget,approvedSourceContext, recordSourcePreparation, startApprovedConnector} from "@noisia/db";
 import {loadSignalAcquisitionLiveAuthorityV1,loadSignalAcquisitionPlanV1,reconcileSignalAcquisitionPlanDraftV1,
@@ -34,6 +35,7 @@ export async function prepareApprovedSources(...[db,scope]:Parameters<typeof app
   if(!sourcesEnabled())return;
   const row=await approvedSourceContext(db,scope);
   if(!row || !await businessFeature(db,"connectors",row.organization))return;
+  if(await prepareMonidSources(db,row,scope))return;
   const workspace={contractVersion:"signal-backend-v1" as const,id:row.workspace,organizationId:row.organization,
     name:row.name,slug:row.slug,subject:{type:"brand" as const,id:scope.brand},timezone:row.zone,status:"active",corpora:[]};
   const actor={id:scope.actor,userType:"noisia_internal",organizationId:row.actor_org};

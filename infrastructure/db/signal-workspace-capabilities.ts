@@ -1,3 +1,4 @@
+import {sourceActor} from "./source-authority";
 import { signalWorkspaceFeatureEnabledV1 } from "./signal-workspace-features";
 export type SignalWorkspaceCapabilitiesV1 = {
   can_view: boolean;
@@ -96,6 +97,14 @@ export async function loadSignalWorkspaceCapabilitiesStoreV1(args: {
     ) grant_access ON true
     WHERE workspace.id=$1::uuid
   `, [args.workspace_id, args.actor_user_id])).rows[0] ?? null;
+  if(args.actor_user_id===sourceActor && authority?.user_type==="noisia_internal" && authority.primary_role==="source_service"
+    && authority.actor_status==="active" && authority.organization_status==="active" && authority.brand_status==="active"
+    && authority.workspace_status==="active" && authority.brand_same_organization) {
+    const approved=await args.queryable.query(`SELECT 1 FROM signal_workspaces w JOIN brand_engagements e ON e.brand_id=w.brand_id
+      WHERE w.id=$1 AND e.status='approved' AND e.approved_revision IS NOT NULL LIMIT 1`,[args.workspace_id]);
+    if(approved.rows.length) return {can_view:true,can_import_mentions:true,can_execute_topics:true,can_request_processing:true,
+      can_edit_topics:false,can_adopt_topics:false,can_select_signal:false};
+  }
   const mfpDiscoveryEnabled = authority?.user_type === "client" && await signalWorkspaceFeatureEnabledV1({
     queryable: args.queryable, workspace_id: args.workspace_id, feature: "mfp_discovery" });
   return resolveSignalWorkspaceCapabilitiesV1(authority, mfpDiscoveryEnabled);

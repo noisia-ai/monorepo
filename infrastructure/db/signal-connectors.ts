@@ -1,3 +1,5 @@
+import {sourceBudgetAllows} from "./source-authority";
+import {summarize,type SourceStep} from "./source-discovery";
 import {businessFeature} from "./noisia-features";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
@@ -8,6 +10,7 @@ import { connectorReceiptOutcome, connectorCycleLimits, connectorDigest, connect
 type Scope={workspace:string;actor:string};
 type Mode="incremental"|"backfill";
 type Authority={
+  brand:string;source_revision_id:string|null;
   organization:string; workspace:string; connection:string; account:string; query_id:string; plan:string; slot:string;
   provider:string; format:string; syntax:string; query:string; project:string; filters:Record<string,unknown>;
   fingerprint:string; enterprise:boolean; start:Date; end:Date; previous:Date|null; revision:number;
@@ -15,7 +18,7 @@ type Authority={
   request_limit:string; delivery_limit:string; byte_limit:string; window_limit:number; parallelism:number;
   definition:string; zone:string; cadence:string; auto_actor:string|null; auto_until:Date|null;
 };
-type Run={recovery_cursor:string|null;quoted_at:Date;partial:boolean;reason:string|null;automatic:boolean;id:string;workspace_id:string;actor_id:string;query_id:string;authority_hash:string;connection_id:string;
+type Run={source_revision_id:string|null;source_step:SourceStep|null;recovery_cursor:string|null;quoted_at:Date;partial:boolean;reason:string|null;automatic:boolean;id:string;workspace_id:string;actor_id:string;query_id:string;authority_hash:string;connection_id:string;
   mode:Mode;page:number;generation:string;tranche:number;ceiling:string;business_key:string;
   status:string;cursor_private:string|null;from_at:Date;until_at:Date;lease:string;failures:number};
 type Command={query:string;mode:Mode;quote:string;key:string;resume?:string};
@@ -59,13 +62,16 @@ const targetSql=`
 async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:boolean) {
   await permitted(db,s,write);
   const a=(await db.query<Authority>(`
-    SELECT w.organization_id organization,w.id workspace,c.id connection,a.id account,q.id query_id,p.id plan,s.id slot,
+    SELECT (SELECT rev.id FROM brand_engagement_brief_revisions rev JOIN brand_engagements e ON e.id=rev.engagement_id
+      WHERE rev.id=c.source_revision_id AND e.brand_id=w.brand_id AND e.status='approved' AND e.approved_revision=rev.revision
+        AND NOT EXISTS (SELECT 1 FROM brand_engagement_brief_revisions later WHERE later.engagement_id=e.id AND later.revision>rev.revision)
+      ) source_revision_id,w.brand_id brand,w.organization_id organization,w.id workspace,c.id connection,a.id account,q.id query_id,p.id plan,s.id slot,
       a.provider,q.provider_schema_version format,q.provider_syntax_version syntax,q.query_text_private query,
       c.project_ref project,c.filters,a.credential_fingerprint fingerprint,a.enterprise,
       (q.default_period_start::timestamp AT TIME ZONE q.timezone) AS start,
       ((q.default_period_end+1)::timestamp AT TIME ZONE q.timezone) AS end,
       (SELECT max(r.until_at) FROM signal_connector_runs r
-        WHERE r.workspace_id=w.id AND r.connection_id=c.id AND r.query_id=q.id AND r.mode=$3
+        WHERE r.workspace_id=w.id AND r.connection_id=c.id AND r.query_id=q.id AND r.mode=$3 AND r.source_revision_id IS NULL
         AND r.status IN ('accepted','empty')) previous,c.revision,b.definition_hash rights,
       least(c.expires_at,b.effective_to,t.retain_until,t.effective_to,l.effective_to,g.effective_to) expiry,
       a.tariff_revision tariff,a.page_micro_usd price,a.tranche_micro_usd tranche,
@@ -93,11 +99,24 @@ async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:bool
   requireFact(a);
   return a;
 }
+// JSONB may reorder keys. Seal an ordered projection of every execution parameter.
+function sourceSeal(a:Authority,revision:string,t:SourceStep){
+  return connectorDigest([seal(a),revision,t.network,t.version,t.term,t.backup,t.from,t.until,
+    t.comments?.topPosts,t.comments?.perPost,t.language,t.probe,t.reason]);
+}
 function stillAuthorized(r:Run,a:Authority) {
+  if(r.source_step) return !!r.source_revision_id && r.source_revision_id===a.source_revision_id
+    && r.authority_hash===sourceSeal(a,r.source_revision_id,r.source_step)
+    && +r.from_at===Date.parse(r.source_step.from) && +r.until_at===Date.parse(r.source_step.until);
   return seal(a) === r.authority_hash && (!r.automatic ||
     (a.auto_actor === r.actor_id && a.auto_until !== null && +a.auto_until > Date.now()));
 }
 
+// requestKey hashes the normalized provider body, including its actual
+// date filter. Local date windows are always reapplied on replay.
+function pageKey(a:Authority,input:ConnectorInput,request:string){
+  return connectorDigest([a.workspace,a.brand,a.account,a.rights,a.project,a.format,a.syntax,input.query,input.backup,request]);
+}
 function seal(a:Authority) {
   return connectorDigest([a.workspace,a.connection,a.account,a.query_id,a.definition,a.format,a.syntax,
     a.project,a.filters,a.rights,a.revision,a.enterprise,a.tariff,a.price,a.tranche,a.expiry]);
@@ -298,6 +317,8 @@ export async function dueConnectors(pool:Pick<Pool,"connect"|"query">) {
     AND NOT EXISTS (SELECT 1 FROM signal_connector_connections c JOIN signal_connector_accounts a ON a.id=c.account_id
       WHERE c.id=signal_connector_runs.connection_id AND a.provider='monid')`);
   await pool.query(`UPDATE signal_connector_runs r SET status=CASE WHEN b.status='completed' THEN 'accepted' ELSE 'failed' END,
+    source_input_revision=CASE WHEN b.status='completed' AND r.source_revision_id IS NOT NULL THEN
+      (SELECT input_revision FROM signal_corpus_preparation_input_state i WHERE i.workspace_id=r.workspace_id) END,
     reason=CASE WHEN b.status='failed' THEN 'import_failed' END
     FROM import_batches b WHERE b.connector_run_id=r.id AND b.workspace_id=r.workspace_id AND r.status='importing'
     AND b.status IN ('completed','failed')`);
@@ -306,7 +327,8 @@ export async function dueConnectors(pool:Pick<Pool,"connect"|"query">) {
       JOIN signal_retention_policies t ON t.id=b.retention_policy_id
     WHERE r.connection_id=c.id AND r.workspace_id=c.workspace_id AND r.recovery_cursor IS NOT NULL
       AND least(c.expires_at,b.effective_to,t.retain_until,t.effective_to)<=now()`);
-  await pool.query("UPDATE signal_connector_pages SET body=NULL WHERE expires_at<now() AND body IS NOT NULL");
+  await pool.query("UPDATE signal_connector_runs SET source_summary=NULL WHERE source_expiry<=now() AND source_summary IS NOT NULL");
+  await pool.query("UPDATE signal_connector_pages SET body=NULL,source_archive=NULL WHERE expires_at<now() AND body IS NOT NULL");
   return (await pool.query<ConnectorJob>(`WITH due AS (
       SELECT r.id,c.account_id FROM signal_connector_runs r JOIN signal_connector_connections c ON c.id=r.connection_id
       WHERE r.status IN ('queued','waiting') AND r.due_at<=now() ORDER BY r.due_at LIMIT 30 FOR UPDATE OF r SKIP LOCKED
@@ -338,7 +360,10 @@ export async function scheduleConnectors(pool:Pick<Pool,"connect"|"query">) {
   }
 }
 function inputOf(a:Authority,r:Run):ConnectorInput {
-  return {windowAnchor:r.quoted_at.toISOString(),provider:a.provider,format:a.format,syntax:a.syntax,query:a.query,project:a.project,filters:a.filters,
+  const step=r.source_step;
+  const project=step?.network??a.project;
+  const filters=step?{...(project==="maps"?{location:a.filters.location}:{}),...(step.comments?{comments:step.comments}:{})}:a.filters;
+  return {windowAnchor:r.quoted_at.toISOString(),provider:a.provider,format:a.format,syntax:a.syntax,query:step?.term??a.query,project,filters,backup:step?.backup,cacheable:!!step,
     fingerprint:a.fingerprint,enterprise:a.enterprise,axis:a.provider!=="monid" && a.enterprise && r.mode==="incremental"?"collectedAt":"publishedAt",
     cursor:r.cursor_private,from:r.from_at.toISOString(),until:r.until_at.toISOString(),publishedFrom:a.start.toISOString(),
     publishedUntil:new Date(Math.min(+r.until_at,+a.end)).toISOString()};
@@ -349,7 +374,7 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
   return transaction(pool,async db=>{
     const r=(await db.query<Run>(`SELECT * FROM signal_connector_runs
       WHERE id=$1 AND generation=$2 AND status IN ('queued','waiting') FOR UPDATE`,[job.id,job.generation])).rows[0];
-    if(!r) return null;
+    if(!r || r.reason==="sample_review") return null;
     const stop=async (state:string,reason:string,seconds=0)=>{
       await db.query(`UPDATE signal_connector_runs SET status=$2,reason=$3,due_at=now()+$4*interval '1 second',
         generation=generation+1 WHERE id=$1`,[r.id,state,reason,seconds]);
@@ -389,6 +414,13 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
       await db.query(`UPDATE signal_connector_runs SET status='sending',lease=$2,lease_until=now()+$3*interval '1 second'
         WHERE id=$1`,[r.id,token,adapter.leaseSeconds??90]);
       input.attempt={workspace_id:s.workspace,execution_id:token};
+      if(a.provider==="monid")input.trackOutput=async(sha256,size)=>{
+        const tracked=await pool.query(`INSERT INTO signal_monid_outputs(attempt_id,sha256,size_bytes,expires_at)
+          SELECT $2,$3,$4,$5 FROM signal_connector_runs WHERE id=$1 AND lease=$2 AND status='sending' AND lease_until>now()
+          ON CONFLICT(attempt_id) DO UPDATE SET expires_at=least(signal_monid_outputs.expires_at,excluded.expires_at)
+          WHERE signal_monid_outputs.sha256=excluded.sha256 AND signal_monid_outputs.size_bytes=excluded.size_bytes`,[r.id,token,sha256,size,a.expiry]);
+        requireFact(tracked.rowCount===1);
+      };
       input.checkpoint=async cursor=>{
         requireFact(Buffer.byteLength(JSON.stringify(cursor))<=16384);
         const saved=await pool.query(`UPDATE signal_connector_runs SET recovery_cursor=$4
@@ -398,6 +430,25 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
       };
       return {token,run:r,input,adapter,scope:s,price,reset:a.reset};
     };
+    // A provider without a precise date filter may receive an identical
+    // body across months. Recheck the current rights and original expiry on every reuse.
+    if(r.source_revision_id && adapter.requestKey && (!r.recovery_cursor || r.recovery_cursor==='{"replay":true}')){
+      const request=pageKey(a,input,adapter.requestKey(input));
+      const cached=await db.query(`SELECT source_archive FROM signal_connector_pages
+        WHERE workspace_id=$1 AND source_request=$2 AND source_archive IS NOT NULL AND expires_at>now() LIMIT 1`,
+        [s.workspace,request]);
+      if(cached.rowCount){
+        input.replay=cached.rows[0].source_archive;
+        if(r.recovery_cursor)return dispatch(r.lease,"0");
+        const token=randomUUID();
+        await db.query(`INSERT INTO signal_connector_attempts(id,workspace_id,run_id,account_id,page,generation,cycle_start,
+          tariff_revision,requests,deliveries,bytes,micro_usd) VALUES($1,$2,$3,$4,$5,$6,$7,$8,0,0,0,0)`,
+          [token,s.workspace,r.id,a.account,r.page,r.generation,a.cycle,a.tariff]);
+        await db.query(`UPDATE signal_connector_runs SET recovery_cursor='{"replay":true}' WHERE id=$1`,[r.id]);
+        return dispatch(token,"0");
+      }
+      if(r.recovery_cursor)return stop("failed","expired_page");
+    }
     if(r.recovery_cursor!==null){
       const previous=(await db.query(`SELECT att.micro_usd FROM signal_connector_attempts att
         WHERE att.id=$1 AND att.run_id=$2 AND att.workspace_id=$3 AND att.account_id=$4 AND att.page=$5
@@ -410,6 +461,8 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
     const price=adapter.reserveMicroUsd?.(input)??a.price;
     if(a.provider==="monid" && BigInt(price)<=0) return stop("failed","tariff");
     if(Number(used.recent)>=(a.provider==="monid"?a.window_limit:Math.min(a.window_limit,a.enterprise?20:100))) return stop("waiting","rate",900);
+    if(r.source_revision_id && !await sourceBudgetAllows(db,s.workspace,r.source_revision_id,price))
+      return stop("paused_budget","source_limit");
     if(limit!==null && Number(used.test_rows)+adapter.maxRows>limit*r.tranche) return stop("paused_budget","test_limit");
     const limits=connectorCycleLimits(a);
     const remaining=[limits.requests-BigInt(used.requests),limits.deliveries-BigInt(used.deliveries),
@@ -460,7 +513,7 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
     const outcome=connectorReceiptOutcome("error" in result?result.error:page?.outcome??"received",charged,held.price);
     const over=outcome==="over_reservation";
     await db.query(`INSERT INTO signal_connector_receipts(attempt_id,outcome,requests,deliveries,bytes,micro_usd,skipped_rows)
-      VALUES($1,$2,$3,$4,$5,$6,$7)`,[token,outcome,rate||localRejection?0:1,page?.delivered??0,page?.bytes??0,charged,page?.skipped??0]);
+      VALUES($1,$2,$3,$4,$5,$6,$7)`,[token,held.input.replay?"reused_page":outcome,rate||localRejection||held.input.replay?0:1,held.input.replay?0:page?.delivered??0,page?.bytes??0,charged,page?.skipped??0]);
     if("error" in result && result.error==="missing_run") return stop("reconciliation_required","missing_run");
     if(r.recovery_cursor) await db.query("UPDATE signal_connector_runs SET recovery_cursor=NULL WHERE id=$1",[r.id]);
     if(!page && over) return stop("reconciliation_required","over_reservation");
@@ -488,13 +541,26 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
       // Keep paid rows even on a cycle. Never issue another POST for a previous cursor.
       next=null;
     }
-    const body=connectorPart(page.rows,r.page===0?r.business_key:null,a.provider);
+    const body=connectorPart(page.rows,r.page===0?r.business_key:null,a.provider,r.source_step?.language);
     const digest=createHash("sha256").update(body).digest("hex");
     await db.query(`INSERT INTO signal_connector_pages(workspace_id,run_id,page,attempt_id,cursor_hash,digest,body,expires_at,row_count)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[scope.workspace,r.id,r.page,token,connectorDigest(r.cursor_private),digest,body,a.expiry,page.rows.length]);
+    if(page.archive && r.source_revision_id && adapter.requestKey){
+      const request=pageKey(a,held.input,adapter.requestKey(held.input));
+      await db.query(`UPDATE signal_connector_pages SET source_request=$2,source_archive=$3
+        WHERE attempt_id=$1 AND workspace_id=$4`,[token,request,page.archive,scope.workspace]);
+    }
     await db.query(`UPDATE signal_connector_runs SET page=page+1,cursor_private=$2,lease=NULL,lease_until=NULL,reason=NULL,
       failures=0,generation=generation+1,due_at=now(),status=$3 WHERE id=$1`,[r.id,next,next?"queued":"importing"]);
     if(over && next) return stop("paused_budget","over_reservation");
+    if(r.source_step?.probe && (r.page===0 || (a.project==="maps" && r.page===1))){
+      // Places are parents, so take the first page of reviews as the sample.
+      if(a.project==="maps" && !r.page && next)return;
+      const summary=await probeSummary(db,r,page.rows);
+      await db.query(`UPDATE signal_connector_runs SET status='waiting',reason='sample_review',due_at='infinity',
+        source_summary=$2 WHERE id=$1`,[r.id,summary]);
+      return;
+    }
     if(!next) await finishCapture(db,r,a,adapter.adapter);
   });
 }
@@ -576,4 +642,49 @@ export async function connectorObject(pool:Pick<Pool,"connect"|"query">,batch:st
       controller.enqueue(p.body);
     }
   })};
+}
+
+export async function queueSourceStep(db:PoolClient,s:Scope,revision:string,query:string,step:SourceStep) {
+ const a=await authority(db,s,query,"backfill",true);
+ requireFact(a.provider==="monid" && a.format==="monid-v1" && a.source_revision_id===revision
+   && a.project===step.network
+   && Date.parse(step.from)>=+a.start && Date.parse(step.until)<=Math.min(+a.end,Date.now())
+   && await businessFeature(db,"connectors",a.organization));
+ const business=connectorDigest([s.workspace,revision,a.connection,step.network,step.term,step.backup,step.from,step.until,step.retry??0]);
+ const run=(await db.query<{id:string}>(`INSERT INTO signal_connector_runs(workspace_id,connection_id,query_id,actor_id,business_key,
+  authority_hash,mode,from_at,until_at,partial,ceiling,source_revision_id,source_step,source_expiry)
+  VALUES($1,$2,$3,$4,$5,$6,'backfill',$7,$8,true,$9,$10,$11,$12)
+  ON CONFLICT DO NOTHING RETURNING id`,[s.workspace,a.connection,query,s.actor,business,sourceSeal(a,revision,step),
+  step.from,step.until,a.tranche,revision,step,a.expiry])).rows[0];
+ if(run && step.retry) await db.query("UPDATE signal_connector_runs SET due_at=now()+$2*interval '1 minute' WHERE id=$1",[run.id,2**(step.retry-1)]);
+ return run?.id;
+}
+
+async function probeSummary(db:PoolClient,r:Run,rows:ConnectorPage["rows"]){
+ const plan=(await db.query(`SELECT state FROM signal_source_plans WHERE workspace_id=$1 AND revision_id=$2`,
+  [r.workspace_id,r.source_revision_id])).rows[0].state;
+ const id=(row:ConnectorPage["rows"][number])=>"monid-"+connectorDigest([row.platform,row.type,row.id]);
+ const existing=await db.query<{provider_record_id:string;url:string|null}>(`SELECT provider_record_id,url FROM mentions
+  WHERE workspace_id=$1 AND canonical_mention_id=id AND
+   (provider_record_id=ANY($2::text[]) OR (content_type='post' AND url=ANY($3::text[])))`,
+  [r.workspace_id,rows.map(id),rows.filter(row=>row.type==="post").map(row=>row.url)]);
+ const ids=new Set(existing.rows.map(row=>row.provider_record_id)),urls=new Set(existing.rows.map(row=>row.url));
+ const fresh=rows.filter(row=>{
+  if(ids.has(id(row)) || (row.type==="post" && row.url && urls.has(row.url)))return false;
+  ids.add(id(row));if(row.type==="post" && row.url)urls.add(row.url);return true;
+ });
+ const channel=plan.channels.find((c:{network:string})=>c.network===r.source_step?.network);
+ return {...summarize(fresh,channel.versions[0].terms),raw:rows.length};
+}
+
+// Continue the very same cursor or publish its final page. Never replay a probe.
+export async function releaseSourceProbe(db:PoolClient,s:Scope,revision:string,id:string,reject:boolean){
+ const r=(await db.query<Run>(`SELECT * FROM signal_connector_runs WHERE workspace_id=$1 AND source_revision_id=$2
+  AND actor_id=$3 AND id=$4 AND reason='sample_review' AND status='waiting' FOR UPDATE`,[s.workspace,revision,s.actor,id])).rows[0];
+ requireFact(r);
+ const a=await authority(db,s,r.query_id,r.mode,true);
+ requireFact(stillAuthorized(r,a));
+ await db.query(`UPDATE signal_connector_runs SET status=$2,reason=$3,due_at=now(),generation=generation+1 WHERE id=$1`,
+ [id,reject?"partial":r.cursor_private?"queued":"importing",reject?"sample_rejected":null]);
+ if(!reject && !r.cursor_private)await finishCapture(db,{...r,page:r.page-1},a,"monid-run-v1");
 }

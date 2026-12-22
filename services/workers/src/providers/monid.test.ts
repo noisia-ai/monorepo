@@ -519,3 +519,100 @@ test("an unfamiliar wrapper keeps recognizable paid rows and counts rejects", as
   assert.equal(page.delivered, 3);
   await assert.rejects(mock(done({ unknown: [{ bad: true }] })).adapter.fetch(input), { kind: "uncertain" });
 });
+import {candidate,collection,decide,latest,nextSteps,stepFor,summarize,vocabulary,type Capture} from "@noisia/db/source-discovery";
+import {SIGNAL_PROCESSING_ACTIONS_V1} from "@noisia/db/signal-processing-policy";
+
+test("approved brief, four first pages, latest batch, incremental processing, tested expansion and history",async()=>{
+ const brief=collection({networks:["tiktok","instagram","youtube","facebook"],keywords:"Nube"},"Example","es-MX");
+ assert.equal(brief.months,3);
+ const windows=Array.from({length:brief.months},(_,i)=>({from:new Date(Date.UTC(2026,11-i,1)).toISOString(),
+   until:new Date(Date.UTC(2026,12-i,1)).toISOString()}));
+ const plan={...brief,windows};
+ const runs:Capture[]=[],published:string[]=[];
+ const motor=(rows:ConnectorPage["rows"])=>{
+   assert.ok(rows.length);
+   for(const action of ["topic_fit_incremental","topic_interpretation_incremental"] as const){
+     assert.ok(SIGNAL_PROCESSING_ACTIONS_V1.includes(action));published.push(action);
+   }
+   return rows.map(row=>({...row,relevance:"relevant"}));
+ };
+ for(let n=0;n<12;n++){
+  const steps=nextSteps(plan,runs);
+  if(!steps.length)break;
+  if(n===0)assert.equal(steps.filter(s=>s.probe==="initial").length,4);
+  if(n===1)assert.equal(steps[0]!.probe,"candidate");
+  for(const step of steps){
+   const c=plan.channels.find(ch=>ch.network===step.network)!;
+   assert.equal(step.comments,undefined);
+   const stamp=Date.parse(step.from)+3600000;
+   const items=[1,2,3,4,5].map(id=>({id:step.network+id,createdAt:stamp,lang:"es",region:"PE",
+    text:"Nube "+(c.network==="tiktok"?"#Amanecer ":"")+id}));
+   const m=mock(...Array.from({length:5},()=>done({data:items})));
+   const {rows}=await m.run({...step,project:c.network,query:step.term,windowAnchor:"2027-01-01T12:00:00Z",
+     publishedFrom:step.from,publishedUntil:step.until});
+   const summary=summarize(rows,c.versions[0]!.terms);
+   assert.equal(summary.fresh,5);assert.equal(summary.country,"PE");assert.equal(summary.language,"es");
+   if(step.probe)assert.equal(decide(c,summary,step.probe==="candidate"?step.term:undefined),"continue");
+   const run={id:String(runs.length),step,status:"accepted",reason:null,summary};
+   runs.push(run);
+   const prepared=motor(rows);
+   for(const term of vocabulary(prepared,[{text:"otros asuntos"}],latest(c).terms).include)candidate(c,term.term,"cooccurrence");
+  }
+ }
+ assert.equal(runs.length,15);
+ assert.deepEqual(runs.slice(0,4).map(r=>r.step.probe),Array(4).fill("initial"));
+ assert.equal(runs[4]!.step.term,"#amanecer");
+ assert.deepEqual(latest(plan.channels[0]!).terms,["Nube","#amanecer"]);
+ assert.deepEqual(runs.map(r=>r.step.from),windows.flatMap(w=>Array(5).fill(w.from)));
+ assert.equal(published.length,30);
+});
+
+test("approved N and M govern the paid pages and keep the reply attached",async()=>{
+ const config=collection({networks:["tiktok"],comments:["yes"],top_posts:"1",comments_per_post:"1"},"Example","es-MX");
+ const step=stepFor({...config,windows:[{from,until}]},config.channels[0]!,{from,until},"Example","initial");
+ const m=mock(videos,tail,done({data:{comments:[1,2].map(i=>({commentId:"c"+i,text:"reply",createdAt:Date.parse(date)}))}}));
+ const {rows}=await m.run({project:step.network,filters:{comments:step.comments}});
+ assert.deepEqual(rows.filter(row=>row.type==="comment").map(row=>row.thread),["3"]);
+ assert.equal(m.requests.length,3);
+ assert.throws(()=>collection({comments:["yes"],top_posts:"51",comments_per_post:"1"},"Example","en-US"));
+});
+
+test("a dry probe changes to the actual fallback provider",async()=>{
+ const c=collection({networks:["x"]},"Example","en-US").channels[0]!;
+ const primary=mock(x());
+ const {rows}=await primary.run();
+ assert.equal(decide(c,summarize(rows,["Example"])),"retry");
+ const fallback=mock(x(tweet("ok")));
+ await fallback.run({backup:latest(c).backup});
+ assert.equal(fallback.bodies()[0].provider,"apify");
+});
+
+test("historical windows replay an identical page locally, retaining older rows without a second POST",async()=>{
+ const m=mock(done({data:[{id:"old",text:"November",createdAt:"2026-11-20T10:00:00Z"},
+   {id:"current",text:"December",createdAt:date}]}));
+ const current={...input,project:"youtube",cacheable:true};
+ const previous={...current,from:"2026-11-01T00:00:00Z",until:from,publishedFrom:"2026-11-01T00:00:00Z"};
+ const first=await m.adapter.fetch(current);
+ assert.deepEqual(first.rows.map(r=>r.id),["current"]);
+ assert.ok(first.archive,"The first page must retain rows for older windows");
+ assert.equal(m.adapter.requestKey!(current),m.adapter.requestKey!(previous));
+ assert.notEqual(m.adapter.requestKey!(current),m.adapter.requestKey!({...previous,query:"other"}));
+ const second=await m.adapter.fetch({...previous,replay:first.archive});
+ assert.deepEqual(second.rows.map(r=>r.id),["old"]);
+ assert.equal(second.microUsd,"0");
+ assert.equal(m.requests.length,1);
+});
+
+test("Monid retention deletes only output parts and manifest of the settled attempt",async()=>{
+ const {createWorkspaceEngineStorageV1}=await import("../workers/signal-workspace-engine-storage");
+ const sent:string[][]=[];
+ const storage=createWorkspaceEngineStorageV1({url:"https://storage.invalid",service_role_key:"fake",fetch:async(_,init)=>{
+   assert.equal(init?.method,"DELETE");
+   sent.push(JSON.parse(String(init?.body)).prefixes);
+   return Response.json([]);
+ }});
+ const workspace_id=randomUUID(),execution_id=randomUUID(),sha256="sha256:"+"a".repeat(64);
+ const prefix="workspace-engine/"+workspace_id+"/"+execution_id+"/output.json."+sha256.slice(7);
+ await storage.deleteMonidOutput!({workspace_id,execution_id,sha256,size_bytes:12});
+ assert.deepEqual(sent,[[prefix+".part-000000",prefix+".parts.json"]]);
+});
