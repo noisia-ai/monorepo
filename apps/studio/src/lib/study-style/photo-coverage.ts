@@ -19,8 +19,7 @@ export async function coverage(pool: Store, s: StyleScope, scenes: Scenes, avail
         const asset = rows.find((r) => r.kind === "photo")?.key;
         const failed =
           !asset &&
-          (!available || rows.some((r) => r.kind === "candidate" && r.reason !== "pending") ||
-            sent.has(scene.key));
+          (!available || rows.some((r) => r.kind === "candidate" && r.reason !== "pending") || sent.has(scene.key));
         return [scene.key, { asset, failed }];
       }),
     );

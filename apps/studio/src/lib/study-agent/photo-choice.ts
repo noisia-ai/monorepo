@@ -6,16 +6,17 @@ import type { StudyDataContext } from "../study-data/scope";
 import { sceneHash } from "../study-style/images";
 import { bakePhoto } from "../study-style/media";
 import { studyDocumentSchema, type StudyDocument } from "../study-spec/layers";
+import { dividerCards } from "./design";
 import { patch, scope } from "./compose";
 
 function sceneFor(doc: StudyDocument, key: unknown) {
   const scenes = doc.plan.image_style.scenes.filter((s) => typeof s !== "string");
   const scene = scenes.find((s) => s.key === key);
   if (!scene) throw Error("theme_changed");
-  const index = scenes.filter((s) => s.shape === scene.shape).indexOf(scene);
+  const index = scene.shape === "divider" ? dividerCards(doc.plan).indexOf(scene) : 0;
   const chapter = doc.plan.chapters[index]?.id;
   const target =
-    scene.shape === "portrait"
+    scene.shape === "portrait" || index < 0
       ? undefined
       : doc.page.slides.find((s) =>
           scene.shape === "cover"

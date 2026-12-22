@@ -22,7 +22,7 @@ const evidence = (source: Source, max: number) =>
 
 export const components = {
   cover: piece("plan", ["text", "asset"], 1, 1, 12, { brand: 60, subtitle: 110 }),
-  contents: piece("plan", ["text", "asset"], 3, 8, 12, { label: 50, body: 70 }, undefined, ["default", "text"]),
+  contents: piece("plan", ["text", "asset"], 1, 8, 12, { label: 50, body: 70 }, undefined, ["default", "text"]),
   answers: list("findings", 1, 8),
   conversation_total: piece("corpus.total", ["pointer"], 1, 1, 3, { label: 60 }),
   brand_share: preset("corpus.total", "bar", 8),

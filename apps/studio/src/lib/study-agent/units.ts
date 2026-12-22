@@ -34,7 +34,7 @@ export function sequence(d?: Draft): Stage[] {
     {
       name: "plan",
       eta: 300,
-      prompt: "Consulta estudio.plan y marca.ficha. Propón unas veinte láminas. Usa de tres a cinco capítulos en total, uno por pregunta literal del brief y hasta cuatro en una muestra. Registra los números de capítulo y las páginas citadas en literals. Nunca organices por fuente. Pide estudio.motivo_por_marca con marcas por nombre para cada competidor. Anota en empty el nombre y la causa si falta un sujeto. Prepara una ficha cover y una divider por capítulo en orden. Guarda el plan.",
+      prompt: "Consulta estudio.plan y marca.ficha. Propón unas veinte láminas. Organiza de tres a cinco capítulos, cada uno con una pregunta distinta del brief. Si el brief tiene una o dos preguntas, dedica un capítulo a cada una. Registra los números de capítulo y las páginas citadas en literals. Nunca organices por fuente. Pide estudio.motivo_por_marca con marcas por nombre para cada competidor. Anota en empty el nombre y la causa si falta un sujeto. Prepara una ficha cover y una divider por capítulo en orden. Guarda el plan.",
       approval: "plan",
     },
     {

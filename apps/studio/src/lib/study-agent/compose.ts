@@ -1,6 +1,6 @@
 import { storyQuoteLimit } from "../study-stories/schema";
 import { coverage, providerAvailable } from "../study-style/photo-coverage";
-import { planDesign, photoForSlide } from "./design";
+import { briefCompetitors, planDesign, photoForSlide } from "./design";
 import { studyBrief } from "../study-data/brand";
 import { embedArtwork } from "../study-page/embed";
 import { library as explorations } from "@noisia/db/study-book/composition-explorations";
@@ -86,8 +86,7 @@ export async function sources(
     photosUnavailable: !providerAvailable(),
     sample:brief.sample,
     questions:brief.questions??[],
-    competitors: [...new Set([brief.answers.competitors,brief.answers.report_competitors]
-      .flat().flatMap(v=>v?.split(/[,;\n|]+/u)??[]).map(v=>v.trim()).filter(Boolean))],
+    competitors: briefCompetitors(brief.answers.competitors, brief.answers.report_competitors),
     approvals: { plan: done.has("plan"), tres_frases: done.has("hallazgos"), historias: done.has("lista") },
   };
 }

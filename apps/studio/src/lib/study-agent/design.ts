@@ -23,8 +23,8 @@ const fixes = {
     "Add a referenced figure in the same sentence. Label each small base as directional and reference its size from the same table.",
   ],
   R6: [
-    "Vincula cada capítulo a una pregunta distinta del brief. Usa de tres a cinco capítulos con dos láminas de contenido cada uno. Integra las fuentes dentro de la pregunta.",
-    "Use three to five chapters, each linked to a distinct brief question with at least two content slides. Treat channels as sources.",
+    "Vincula cada capítulo a una pregunta distinta del brief. Usa de tres a cinco capítulos, o uno por pregunta si hay menos de tres. Añade dos láminas de contenido por capítulo. Integra las fuentes dentro de la pregunta.",
+    "Use three to five chapters, or one per question for shorter briefs. Give each a distinct question and two content slides. Treat channels as sources.",
   ],
   R7: [
     "Abre cada capítulo con su número y pregunta. Añade dos cifras distintas en subtitle con {{ref:…}}, la foto del capítulo y la misma miniatura en el índice.",
@@ -71,8 +71,8 @@ const fixes = {
     "Remove the next-phase slide. Put limits in the method and future scope in the closing.",
   ],
   R21: [
-    "En una muestra usa de quince a veintidós láminas y hasta cuatro subportadas. Combina los bloques de texto con evidencia.",
-    "Use fifteen to twenty-two slides and up to four dividers for a sample. Pair plain text with evidence.",
+    "En una muestra usa de quince a veintidós láminas y hasta cinco subportadas. Combina los bloques de texto con evidencia.",
+    "Use fifteen to twenty-two slides and up to five dividers for a sample. Pair plain text with evidence.",
   ],
   R23: [
     "Cambia las etiquetas de dirección por el par de verbos de la edición.",
@@ -128,17 +128,40 @@ export function designMetrics(slides: Slide[]) {
   };
 }
 type Plan = StudyDocument["plan"];
+function aliases(value: string) {
+  return norm(value)
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .split(/[()]/u)
+    .map((name) => name.trim())
+    .filter((name) => name && !/^(?:ningun[oa]|none|n\s*\/\s*a|no aplica)\.?$/u.test(name));
+}
+
+export function briefCompetitors(...fields: (string | string[] | undefined)[]) {
+  return [
+    ...new Set(
+      fields
+        .flat()
+        .flatMap((v) => v?.split(/[,;\n|]+/u) ?? [])
+        .map((name) => name.trim())
+        .filter((name) => aliases(name).length),
+    ),
+  ];
+}
+
 export function planDesign(plan: Plan, src: Sources, slides?: Slide[]) {
   const out: Finding[] = [];
   const linked = new Set<string>();
   const { chapters, questions } = plan;
-  if (chapters.length < 3 || chapters.length > 5 || new Set(questions.map((q) => q.id)).size !== questions.length)
+  const brief = new Set(src.questions?.map(norm).filter(Boolean));
+  const minimum = Math.min(3, brief.size || questions.length || 3);
+  if (chapters.length < minimum || chapters.length > 5 || new Set(questions.map((q) => q.id)).size !== questions.length)
     out.push(issue("R6", "chapters"));
   for (const c of chapters) {
     const q = questions.find((q) => q.id === c.question || norm(q.text) === norm(c.question));
     const invalid =
       !q ||
-      (!!src.questions?.length && !src.questions.some((text) => norm(text) === norm(q.text))) ||
+      (brief.size > 0 && !brief.has(norm(q.text))) ||
       linked.has(norm(q.text)) ||
       /^(reseñas|reviews|redes|social media|canales|channels|tiktok|facebook|instagram|x|web|fuentes|sources)$/u.test(
         norm(q.text),
@@ -153,12 +176,13 @@ export function planDesign(plan: Plan, src: Sources, slides?: Slide[]) {
         .filter((p) => p.tool === "estudio.motivo_por_marca" && p.params.estudio === "actual")
         .flatMap((p) => (Array.isArray(p.params.marcas) ? p.params.marcas.map(String) : [])),
     )
-    .map(norm);
-  for (const [i, name] of (src.competitors ?? []).entries()) {
-    if (requests.includes(norm(name))) continue;
+    .flatMap(aliases);
+  for (const [i, name] of briefCompetitors(src.competitors).entries()) {
+    const names = aliases(name);
+    if (names.some((alias) => requests.includes(alias))) continue;
     const gap = plan.empty.some(
       (e) =>
-        norm(e.question) === norm(name) &&
+        aliases(e.question).some((alias) => names.includes(alias)) &&
         e.reason.trim().length >= 8 &&
         !/^(?:no disponible|sin datos|not available|unavailable|no data)[.!]?$/iu.test(e.reason.trim()),
     );
@@ -223,20 +247,29 @@ function recommendations(s: Slide, slides: Slide[], page?: ResolvedPage) {
     })
   );
 }
+// Preserve explicit chapter keys even if another card is missing. Older
+// plans assigned free-form keys to the remaining chapters in document order.
+export function dividerCards(plan: Plan) {
+  const cards = plan.image_style.scenes.filter((s) => typeof s !== "string").filter((s) => s.shape === "divider");
+  const other = cards.filter((card) => !plan.chapters.some((c) => c.id === card.key));
+  return plan.chapters.map((chapter) => cards.find((c) => c.key === chapter.id) ?? other.shift());
+}
+
 export function photoForSlide(plan: Plan, slide: Slide, src: Sources) {
-  const scenes = plan.image_style.scenes.filter(scene => typeof scene !== "string");
-  const divider = has(slide,"chapter_divider");
-  if (!divider && !has(slide,"cover")) return;
-  const index = plan.chapters.findIndex(c => c.id === slide.chapter);
-  const cards = scenes.filter(scene => scene.shape === "divider");
-  const scene = !divider ? scenes.find(scene => scene.shape === "cover") :
-    cards.some(c => plan.chapters.some(ch => ch.id === c.key))
-      ? cards.find(c => c.key === slide.chapter)
-      : cards[index];
+  const divider = has(slide, "chapter_divider");
+  if (!divider && !has(slide, "cover")) return;
+  const scene = divider
+    ? dividerCards(plan)[plan.chapters.findIndex((c) => c.id === slide.chapter)]
+    : plan.image_style.scenes.filter((s) => typeof s !== "string").find((s) => s.shape === "cover");
   const fact = scene && src.photos?.[scene.key];
-  const fallback = !fact?.asset && (fact?.failed || (divider && !scene) ||
-    src.photosUnavailable || src.theme.image.no_photos || !src.theme.image.count);
-  return { asset:fact?.asset, fallback };
+  const fallback =
+    !fact?.asset &&
+    (fact?.failed ||
+      (divider && !scene) ||
+      src.photosUnavailable ||
+      src.theme.image.no_photos ||
+      !src.theme.image.count);
+  return { asset: fact?.asset, fallback };
 }
 export function pageDesign(doc: StudyDocument, src: Sources, page?: ResolvedPage) {
   const { slides } = doc.page,
@@ -249,7 +282,7 @@ export function pageDesign(doc: StudyDocument, src: Sources, page?: ResolvedPage
   const thumbnails = index?.blocks.find((b) => b.component === "contents");
   const cover = slides[0];
   const art = (s: Slide, shape: "divider" | "cover") => {
-    const fact = photoForSlide(doc.plan,s,src);
+    const fact = photoForSlide(doc.plan, s, src);
     if (!s.image && s.background === "tema" && fact?.fallback) {
       out.push({
         ...issue(shape === "cover" ? "R8" : "R7", s.id),
@@ -286,7 +319,7 @@ export function pageDesign(doc: StudyDocument, src: Sources, page?: ResolvedPage
     )
       out.push(issue("R7", slide?.id ?? chapter.id));
   });
-  if (src.sample !== false && (slides.length < 15 || slides.length > 22 || covers.length > 4))
+  if (src.sample !== false && (slides.length < 15 || slides.length > 22 || covers.length > 5))
     out.push(issue("R21", "pagina"));
   const last = slides.at(-1),
     closing = last?.blocks.find((b) => b.component === "closing");
