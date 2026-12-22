@@ -266,6 +266,7 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
             AND old.root_id=item.root_id AND old.root_fingerprint=item.fingerprint)`, [args.workspace_id, preparation.id, parent.id])).rows[0]!.chunks;
       const held = (await client.query<{ chunks: number; roots: number }>("SELECT count(*)::int chunks,count(DISTINCT root_id)::int roots FROM mass_chunks")).rows[0]!;
       if (held.roots !== asked || held.chunks !== expected) fail("mass_labeling_vectors_incomplete");
+      await client.query("ANALYZE mass_chunks");
       await score(client, map_id);
       // They take the first places of the map, and their digest carries the family's: the next extension keeps it.
       await write(client, { workspace_id: args.workspace_id, map_id, catalog: parent.catalog, map_digest: family.map_digest, expected_roots: asked });
@@ -276,15 +277,12 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
       [args.workspace_id, parent.id])).rows[0]?.last ?? 0;
     let copied = 0;
     for (let at = 0; at < last; at += page) {
-      copied += (await client.query(`INSERT INTO signal_mass_labeling_items(${ITEM_COLUMNS})
-        SELECT old.workspace_id,$3,old.root_id,$6::int+$7::int+(row_number() OVER (ORDER BY old.ordinal))::int,old.input_digest,old.root_fingerprint,old.chunk_index,old.chunk_sha256,old.text,old.candidates
-        FROM signal_mass_labeling_items old
-        JOIN signal_corpus_preparation_items now ON now.workspace_id=old.workspace_id AND now.run_id=$4 AND now.root_id=old.root_id
-          AND now.disposition='eligible' AND now.fingerprint=old.root_fingerprint
-        WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$5 AND old.ordinal<=$5+$8::int`,
+      copied += (await client.query(familyCopySqlV1.items,
         [args.workspace_id, parent.id, map_id, preparation.id, at, asked, copied, page])).rowCount ?? 0;
     }
     if (copied !== counts.copied) fail("mass_labeling_extension_incomplete");
+    await client.query("SET LOCAL lock_timeout='5s'");
+    await client.query("ANALYZE signal_mass_labeling_items (workspace_id,map_id,root_id,ordinal)");
     const written = (await client.query<{ items: number; last: number }>("SELECT count(*)::int items,COALESCE(max(ordinal),0)::int last FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2",
       [args.workspace_id, map_id])).rows[0]!;
     if (written.items !== root_count || written.last !== root_count) fail("mass_labeling_extension_incomplete");
@@ -303,25 +301,161 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
     // call and the same pass, and its answers about each interest of the study. Both tables check every row they take
     // (the call holds this result for this mention and this digest; the interest is one the study has), so a carried
     // row is as backed as the one it comes from. In pages of the map it extends, as the mentions were.
+    // A rolling deployment can precede 0404. Keep the original row guards
+    // until both inherited columns and their statement guards are installed.
+    const deployed=(await client.query(`SELECT count(*)=2 AS ready FROM pg_attribute a
+      JOIN pg_trigger g ON g.tgrelid=a.attrelid AND g.tgenabled IN ('O','A')
+      WHERE a.attname='inherited' AND NOT a.attisdropped AND (
+        a.attrelid='public.signal_mass_labeling_results'::regclass AND g.tgname='mass_labeling_inherited_result_check'
+        OR a.attrelid='public.signal_mass_labeling_study_interest_results'::regclass AND g.tgname='mass_labeling_inherited_interest_check')`)).rows[0]?.ready;
+    const copy=deployed?familyCopySqlV1:legacyCopy;
     let carried = 0, interests = 0;
     for (let at = 0; at < last; at += page) {
       const range = [args.workspace_id, parent.id, map_id, at, page];
-      carried += (await client.query(`INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,created_at)
-        SELECT result.workspace_id,$3,result.root_id,result.run_id,result.call_id,result.status,result.probabilities,result.error_code,result.created_at
-        FROM signal_mass_labeling_items old
-        JOIN signal_mass_labeling_items kept ON kept.workspace_id=old.workspace_id AND kept.map_id=$3 AND kept.root_id=old.root_id AND kept.input_digest=old.input_digest
-        JOIN signal_mass_labeling_results result ON result.map_id=old.map_id AND result.root_id=old.root_id AND result.status<>'error'
-        WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$4 AND old.ordinal<=$4+$5::int`, range)).rowCount ?? 0;
-      interests += (await client.query(`INSERT INTO signal_mass_labeling_study_interest_results(workspace_id,map_id,interest_key,definition_digest,root_id,
-          input_digest,probability,request_digest,response_digest,usage,created_by_user_id,created_at)
-        SELECT stored.workspace_id,$3,stored.interest_key,stored.definition_digest,stored.root_id,stored.input_digest,stored.probability,
-          stored.request_digest,stored.response_digest,stored.usage,stored.created_by_user_id,stored.created_at
-        FROM signal_mass_labeling_items old
-        JOIN signal_mass_labeling_items kept ON kept.workspace_id=old.workspace_id AND kept.map_id=$3 AND kept.root_id=old.root_id AND kept.input_digest=old.input_digest
-        JOIN signal_mass_labeling_study_interest_results stored ON stored.workspace_id=old.workspace_id AND stored.map_id=old.map_id AND stored.root_id=old.root_id
-        WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$4 AND old.ordinal<=$4+$5::int`, range)).rowCount ?? 0;
+      carried += (await client.query(copy.results, range)).rowCount ?? 0;
+      interests += (await client.query(copy.interests, range)).rowCount ?? 0;
     }
     if (carried !== carry.results || interests !== carry.interests) fail("mass_labeling_extension_incomplete");
+    await analyzeExtensionV1(client);
     return { map_id, extends_map_id: parent.id, family_map_id, root_count, replayed: false, extension };
   });
 }
+
+// Avoid sampling large JSON payloads. The pending anti-join runs immediately,
+// before autovacuum can observe the new population.
+export async function analyzeExtensionV1(client: Client) {
+  await client.query(`ANALYZE signal_mass_labeling_results (workspace_id,map_id,root_id,status),
+    signal_mass_labeling_study_interest_results (workspace_id,map_id,root_id,interest_key),
+    signal_mass_labeling_root_segments (workspace_id,map_id,root_id),
+    signal_mass_labeling_topic_probabilities (workspace_id,map_id,root_id,concept_key)`);
+}
+
+export type FamilyPageV1 = {
+  workspace_id: string; parent_id: string; preparation_id: string; target_id: string;
+  first_ordinal: number; page_size: number;
+};
+
+/** Private staging only. The caller holds the workspace lock and has checked
+ * authority. One DB transaction per call. The last committed page is the cursor.
+ * A new map is never visible through these rows until its header is published. */
+export async function stageFamilyPageV1(client: Client, input: FamilyPageV1) {
+  const {workspace_id, parent_id, preparation_id, target_id, first_ordinal, page_size} = input;
+  if (!Number.isSafeInteger(page_size) || page_size<1 || page_size>5000 ||
+      !Number.isSafeInteger(first_ordinal) || first_ordinal<1) fail("mass_labeling_extension_invalid",422);
+  const cursor = (await client.query<{through_ordinal:number;next_offset:number;parent_id:string;preparation_id:string;start_offset:number}>(`
+    SELECT through_ordinal,ordinal_offset+cardinality(roots) next_offset,parent_id,preparation_id,
+      first_value(ordinal_offset) OVER (ORDER BY after_ordinal) start_offset
+    FROM signal_mass_labeling_family_pages WHERE workspace_id=$1 AND target_id=$2 ORDER BY after_ordinal DESC LIMIT 1`,
+    [workspace_id,target_id])).rows[0];
+  if(cursor && (cursor.parent_id!==parent_id || cursor.preparation_id!==preparation_id || cursor.start_offset!==first_ordinal-1))
+    fail("mass_labeling_extension_incomplete");
+  const after=cursor?.through_ordinal??0;
+  const offset=cursor?.next_offset??first_ordinal-1;
+  const page=(await client.query<{through_ordinal:number;kept:number;pending:string[]}>(`
+    WITH bounds AS (
+      SELECT least(root_count,$5::int+$6::int) stop FROM signal_mass_labeling_maps
+      WHERE workspace_id=$1 AND id=$2 AND root_count>$5
+    ), kept AS (
+      SELECT i.ordinal,i.root_id,CASE WHEN r.root_id IS NULL THEN $4::uuid ELSE i.source_id END source_id FROM signal_family_items_v1 i
+      JOIN signal_corpus_preparation_items a ON a.workspace_id=i.workspace_id AND a.run_id=$3
+        AND a.root_id=i.root_id AND a.disposition='eligible' AND a.fingerprint=i.root_fingerprint
+      LEFT JOIN signal_mass_labeling_results r ON r.workspace_id=i.workspace_id AND r.map_id=i.source_id
+        AND r.root_id=i.root_id AND r.status<>'error'
+      WHERE i.workspace_id=$1 AND i.map_id=$2 AND i.ordinal>$5 AND i.ordinal<=$5+$6
+    )
+    INSERT INTO signal_mass_labeling_family_pages(workspace_id,parent_id,preparation_id,target_id,
+      after_ordinal,through_ordinal,ordinal_offset,roots,sources)
+    SELECT $1,$2,$3,$4,$5,stop,$7,ARRAY(SELECT root_id FROM kept ORDER BY ordinal),
+      ARRAY(SELECT source_id FROM kept ORDER BY ordinal) FROM bounds
+    RETURNING through_ordinal,cardinality(roots) kept,ARRAY(SELECT root_id FROM kept WHERE source_id=$4 ORDER BY ordinal) pending`,
+    [workspace_id,parent_id,preparation_id,target_id,after,page_size,offset])).rows[0];
+  return {done:!page,pending:page?.pending??[],through:page?.through_ordinal??after,next_offset:offset+(page?.kept??0)};
+}
+
+/** Private writer. Run after topics, in the same transaction as the header.
+ * Re-read every committed page so a restart cannot strand pending roots. */
+export async function writePendingFamilyItemsV1(client: Client, workspace: string, target: string) {
+  return (await client.query(`INSERT INTO signal_mass_labeling_items
+      (workspace_id,map_id,root_id,ordinal,input_digest,root_fingerprint,chunk_index,chunk_sha256,text,candidates)
+    SELECT p.workspace_id,p.target_id,s.root_id,p.ordinal_offset+s.pos,i.input_digest,i.root_fingerprint,
+      i.chunk_index,i.chunk_sha256,i.text,i.candidates
+    FROM signal_mass_labeling_family_pages p
+    CROSS JOIN LATERAL unnest(p.roots,p.sources) WITH ORDINALITY s(root_id,source_id,pos)
+    JOIN signal_mass_labeling_items i ON i.workspace_id=p.workspace_id AND i.map_id=p.parent_id AND i.root_id=s.root_id
+    WHERE p.workspace_id=$1 AND p.target_id=$2 AND s.source_id=p.target_id`,[workspace,target])).rowCount;
+}
+
+/** Only unpublished pages can be discarded. A published target is sealed. */
+export async function discardFamilyPagesV1(client: Client, workspace: string, target: string) {
+  return (await client.query(`DELETE FROM signal_mass_labeling_family_pages
+    WHERE workspace_id=$1 AND target_id=$2`,[workspace,target])).rowCount;
+}
+
+/** Retry only the snapshot race and always with a new transaction and authority check.
+ * The trigger still rejects a persistent mismatch. */
+export async function stageFamilyPageWithRetryV1(database: LabelingDatabaseV1, actor_user_id: string, input: FamilyPageV1) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await transaction(database, async client => {
+        const workspace_id = input.workspace_id;
+        const rights = await loadSignalWorkspaceCapabilitiesStoreV1({ queryable:client, workspace_id, actor_user_id, lock_authority:true });
+        if (!rights.can_request_processing || !rights.can_edit_topics) fail("mass_labeling_forbidden",403);
+        if (!await signalWorkspaceFeatureEnabledV1({ queryable:client, workspace_id, feature:"mass_labeling" })) fail("mass_labeling_not_enabled",404);
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended('mfp-labeling:'||$1,0))",[workspace_id]);
+        if (attempt===0) await sweepFamilyPagesV1(client,workspace_id,input.target_id);
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended('family:'||$1::uuid::text,0))",[input.target_id]);
+        return stageFamilyPageV1(client,input);
+      });
+    } catch (error) {
+      if (attempt>=2 || !(error instanceof Error) || error.message!=="family_lineage_invalid") throw error;
+    }
+  }
+}
+
+/** Caller owns a READ COMMITTED transaction. Sweep whole abandoned drafts, never
+ * individual pages from an active chain. Recheck after acquiring the publication lock. */
+export async function sweepFamilyPagesV1(client: Client, workspace: string, resuming?:string) {
+  const targets = await client.query<{target_id:string}>(`SELECT target_id FROM signal_mass_labeling_family_pages p
+    WHERE workspace_id=$1 AND target_id IS DISTINCT FROM $2::uuid AND NOT EXISTS(SELECT FROM signal_mass_labeling_maps WHERE id=p.target_id)
+    GROUP BY target_id HAVING max(staged_at)<now()-interval '24 hours'
+    ORDER BY max(staged_at),target_id LIMIT 25`,[workspace,resuming??null]);
+  let removed=0;
+  for(const {target_id} of targets.rows) {
+    const lock = await client.query("SELECT pg_try_advisory_xact_lock(hashtextextended('family:'||$1,0)) acquired",[target_id]);
+    if (!lock.rows[0]?.acquired) continue;
+    removed += (await client.query(`DELETE FROM signal_mass_labeling_family_pages p
+      WHERE workspace_id=$1 AND target_id=$2 AND NOT EXISTS(SELECT FROM signal_mass_labeling_maps WHERE id=$2)
+        AND NOT EXISTS(SELECT FROM signal_mass_labeling_family_pages WHERE workspace_id=$1 AND target_id=$2
+          AND staged_at>=now()-interval '24 hours')`,[workspace,target_id])).rowCount ?? 0;
+  }
+  return removed;
+}
+
+// Shared by the compatibility writer and its migrated-schema scale test.
+function copyStatements(inherited:boolean){
+  const column=inherited?",inherited":"",marker=inherited?",true":"";
+  return {
+  items: `INSERT INTO signal_mass_labeling_items(${ITEM_COLUMNS})
+        SELECT old.workspace_id,$3,old.root_id,$6::int+$7::int+(row_number() OVER (ORDER BY old.ordinal))::int,old.input_digest,old.root_fingerprint,old.chunk_index,old.chunk_sha256,old.text,old.candidates
+        FROM signal_mass_labeling_items old
+        JOIN signal_corpus_preparation_items now ON now.workspace_id=old.workspace_id AND now.run_id=$4 AND now.root_id=old.root_id
+          AND now.disposition='eligible' AND now.fingerprint=old.root_fingerprint
+        WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$5 AND old.ordinal<=$5+$8::int`,
+  results: `INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code,created_at${column})
+        SELECT result.workspace_id,$3,result.root_id,result.run_id,result.call_id,result.status,result.probabilities,result.error_code,result.created_at${marker}
+        FROM signal_mass_labeling_items old
+        JOIN signal_mass_labeling_items kept ON kept.workspace_id=old.workspace_id AND kept.map_id=$3 AND kept.root_id=old.root_id AND kept.input_digest=old.input_digest
+        JOIN signal_mass_labeling_results result ON result.map_id=old.map_id AND result.root_id=old.root_id AND result.status<>'error'
+        WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$4 AND old.ordinal<=$4+$5::int`,
+  interests: `INSERT INTO signal_mass_labeling_study_interest_results(workspace_id,map_id,interest_key,definition_digest,root_id,
+          input_digest,probability,request_digest,response_digest,usage,created_by_user_id,created_at${column})
+        SELECT stored.workspace_id,$3,stored.interest_key,stored.definition_digest,stored.root_id,stored.input_digest,stored.probability,
+          stored.request_digest,stored.response_digest,stored.usage,stored.created_by_user_id,stored.created_at${marker}
+        FROM signal_mass_labeling_items old
+        JOIN signal_mass_labeling_items kept ON kept.workspace_id=old.workspace_id AND kept.map_id=$3 AND kept.root_id=old.root_id AND kept.input_digest=old.input_digest
+        JOIN signal_mass_labeling_study_interest_results stored ON stored.workspace_id=old.workspace_id AND stored.map_id=old.map_id AND stored.root_id=old.root_id
+        WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$4 AND old.ordinal<=$4+$5::int`
+} as const;
+}
+export const familyCopySqlV1=copyStatements(true);
+const legacyCopy=copyStatements(false);
