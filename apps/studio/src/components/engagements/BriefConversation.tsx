@@ -1,7 +1,7 @@
 "use client";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import type { BriefMessage } from "@noisia/db/brief-chat";
 import {
   UiStack,
@@ -48,9 +48,12 @@ export function BriefConversation({ initial, subtitle, actions, ...props }: Brie
   const comments = props.answers.comments?.[0] === "yes";
   const base = `/api/brands/${props.brandId}/engagements/${props.engagementId}`;
   const end = useRef<HTMLDivElement>(null);
-  function follow() {
-    requestAnimationFrame(() => end.current?.scrollIntoView({ block: "center" }));
-  }
+  // Wait for the reply and composer to be in the DOM. A frame scheduled
+  // before the React commit can still see the smaller progress indicator.
+  useLayoutEffect(() => {
+    if (!manual && panel === "chat" && messages.length)
+      end.current?.scrollIntoView({ block: "center", behavior: "instant" });
+  }, [messages, manual, panel, busy]);
   async function post(action: "send" | "approve") {
     if (busy || approved) return;
     setFailure(null);
@@ -63,7 +66,6 @@ export function BriefConversation({ initial, subtitle, actions, ...props }: Brie
     if (action === "send" && !interrupted) {
       setMessages([...messages, message]);
       setText("");
-      follow();
     }
     try {
       const response = await fetch(base + (action === "send" ? "/chat" : "/approve"), {
@@ -84,7 +86,6 @@ export function BriefConversation({ initial, subtitle, actions, ...props }: Brie
       if (action === "send") {
         const { data } = await response.json();
         setMessages(data.messages);
-        follow();
       }
       transition(() => router.refresh());
     } catch {

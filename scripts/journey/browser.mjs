@@ -313,17 +313,26 @@ export async function brief(team, base, run) {
     assert.equal(response.status(),200,"brief reply "+n);
     assert.equal((await response.json()).data.messages.length,n*2);
     await main.getByText(reply,{exact:true}).waitFor();
+    await until(()=>field.isEnabled(),"expected a refreshed draft and enabled composer");
+    if(page.viewportSize().width===390) {
+      const send=await button("Send").boundingBox();
+      const chat=await main.getByRole("tab",{name:"Chat",exact:true}).boundingBox();
+      assert.ok(send && chat && send.y>=0 && send.y+send.height<=chat.y,"Send must clear the mobile tabs");
+    }
     await team.snap("02-turn-"+n);
   }
   await turn("We need to improve delivery.","Which markets should I include?",1);
   await team.visit(path,data.title,"02-resume");
   await main.getByText("Which markets should I include?",{exact:true}).waitFor();
-  await turn("Mexico, news and X. Three months, posts only.","What question should the study answer?",2);
+  await turn("Mexico, Facebook and Instagram. Three months, posts only.","What question should the study answer?",2);
   await turn("How does it affect loyalty?","Your draft is ready to review.",3);
   if(page.viewportSize().width===390)await press(main.getByRole("tab",{name:"Document"}));
   await main.getByText("How does delivery affect loyalty?",{exact:true}).waitFor();
   await main.getByText("Initial keywords",{exact:true}).first().waitFor();
+  await main.getByText("Facebook, Instagram",{exact:true}).first().waitFor();
   await team.snap("02-document");
+  await button("Approve brief").evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+  await team.snap("02-collection");
   await press(button("Edit by hand"));
   await press(button("Edit · Name of the brief"));
   await main.getByRole("textbox",{name:/^Name of the brief/}).fill("Journey");
