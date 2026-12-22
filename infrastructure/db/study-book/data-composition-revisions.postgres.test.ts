@@ -213,6 +213,22 @@ test(
         await review.dismiss(2, "synthetic");
         assert.deepEqual(await review.open(2), []);
       });
+      await regression("B4 retry a settled outage once and retain both unknown charges", async () => {
+        const request = { ...claim, batch: 88, cap: 60000 };
+        const first = await review.reserve(request);
+        assert.ok("ticket" in first);
+        const retry = { ...request, retryAfter: first.ticket.signature };
+        await assert.rejects(review.reserve(retry), /review_unknown/);
+        await review.settle(first.ticket, null, {failure:"review_transport"});
+        await assert.rejects(review.reserve({...retry,cap:30000}),/review_cap/);
+        const second = await review.reserve(retry);
+        assert.ok("ticket" in second);
+        await assert.rejects(review.reserve(retry), /review_unknown/);
+        await review.settle(second.ticket, null, {failure:"review_transport"});
+        await assert.rejects(review.reserve(retry), /review_unknown/);
+        await assert.rejects(review.reserve({...request,batch:89}), /review_cap/);
+      });
+      await client.query("UPDATE study_agent_reviews SET actual=0 WHERE study_id=$1 AND batch=88 AND actual IS NULL",[s.study]);
       const first = await review.reserve(claim);
       assert.ok("ticket" in first);
       await assert.rejects(review.reserve(claim), /review_unknown/);

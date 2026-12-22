@@ -82,8 +82,14 @@ export function boundedNotes(notes: string[]) {
 export function currentPending(
   last: { revision: number; pending?: string[] } | undefined,
   head: { revision: number; pending?: string[] } | undefined,
+  history: { name: string; status:string; pending?: string[] }[] = [],
 ) {
+  // Only unresolved step failures survive a later revision. Editorial notes
+  // come from the current document. A successful retry supersedes its predecessor.
+  const latest = new Map(history.filter(u=>u.status==="done").map(u=>[u.name,u.pending ?? []]));
+  const durable = new Set(["unidad_incompleta","falta_plan","falta_hallazgos","proveedor_no_disponible","infraestructura"]);
   return boundedNotes([
+    ...[...latest.values()].flat().filter(note=>durable.has(note)),
     ...(head?.pending ?? []),
     ...(last?.revision === (head?.revision ?? 0) ? (last?.pending ?? []) : []),
   ]);

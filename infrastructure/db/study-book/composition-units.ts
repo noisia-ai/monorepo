@@ -257,7 +257,10 @@ export function ledger(database: Database, s: Scope) {
         } else if (last && !["next", "wake"].includes(opts.request)) return;
         const next = opts.next(rows, head?.document, head?.revision ?? 0);
         if (!next || (restart && next.name !== last?.name)) return;
-        const rotate = !restart && next.rotate && last?.status === "done" && last.actual != null;
+        // A disconnected provider keeps the full outstanding reservation. Never
+        // splice a new instruction into that uncertain session.
+        const rotate = !restart && next.rotate && last?.status === "done" &&
+          (last.actual != null || last.pending?.includes("proveedor_no_disponible"));
         if (rotate) thread = digest([opts.thread, "group", last.key, next.name]);
         if (last && restart) {
           // Only the winning Restart can interrupt. The bounded callback must

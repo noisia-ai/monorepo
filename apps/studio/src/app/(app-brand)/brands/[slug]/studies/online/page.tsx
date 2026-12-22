@@ -161,7 +161,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           const done=last?.name==="listo" && last.status==="done";
           const doc=studyDocumentSchema.safeParse(head?.document);
           const state=unitState(last);
-          const pending=done || state==="approval"?currentPending(last,head):state==="paused"?
+          const pending=done || state==="approval"?currentPending(last,head,history):state==="paused"?
             last?.status==="paused" ? (last.pending?.length?boundedNotes(last.pending):["limitReached"]):["pausa"]:[];
           if(doc.success && doc.data.page.slides.some(slide=>slide.background==="tema"&&!slide.image&&
             slide.blocks.some(b=>b.component==="cover"||b.component==="chapter_divider")))pending.push("themeFallback");

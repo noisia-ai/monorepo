@@ -3,7 +3,7 @@ import { latest, transaction, type Scope } from "./composition-revisions";
 import type { Database } from "./data-scope";
 
 type Batch = { revision: number; signature: string; batch: number };
-export type Claim = Batch & { reserved: number; cap: number };
+export type Claim = Batch & { reserved: number; cap: number; retryAfter?: string };
 export type ReviewRecord = { findings: unknown; dismissed_by: string | null };
 // Only an array is a completed review. A failed attempt records a closed
 // diagnostic in the same JSONB column without clearing earlier blockers.
@@ -17,7 +17,7 @@ export const reviewCharges = `SELECT reserved,actual FROM study_agent_reviews
   UNION ALL
   SELECT max(reserved) AS reserved,NULL::bigint AS actual FROM study_agent_reviews
   WHERE study_id=$1 AND workspace_id=$2 AND actual IS NULL
-  GROUP BY split_part(signature,':',1),batch`;
+  GROUP BY split_part(signature,':',1),batch,(split_part(signature,':',2)='retry')`;
 
 export function reviews(database: Database, s: Scope) {
   return {
@@ -26,17 +26,23 @@ export function reviews(database: Database, s: Scope) {
         const head = await latest(db, s);
         if (head?.revision !== v.revision) throw Error("revision_cambio");
         const existing = (
-          await db.query<ReviewRecord & { actual: string | null }>(
-            `SELECT findings,dismissed_by,actual FROM study_agent_reviews
+          await db.query<ReviewRecord & { actual: string | null; signature: string }>(
+            `SELECT findings,dismissed_by,actual,signature FROM study_agent_reviews
         WHERE study_id=$1 AND workspace_id=$2 AND split_part(signature,':',1)=$3 AND batch=$4 AND revision<=$5
-        ORDER BY coalesce(jsonb_typeof(findings)='array',false) DESC,(actual IS NULL) DESC,revision DESC,created_at DESC LIMIT 1`,
+        ORDER BY coalesce(jsonb_typeof(findings)='array',false) DESC,(actual IS NULL) DESC,(split_part(signature,':',2)='retry') DESC,revision DESC,created_at DESC LIMIT 1`,
             [s.study, s.workspace, v.signature, v.batch, v.revision],
           )
         ).rows[0];
         if (Array.isArray(existing?.findings)) return { findings: existing.findings, dismissed_by: existing.dismissed_by };
         // A timeout cannot prove that the provider did not charge this request.
-        if (existing?.actual === null) throw Error("review_unknown");
-        const ticket = { ...v, signature: v.signature + ":" + randomUUID() };
+        // Only the caller that settled this exact failed delivery can fund one more
+        // attempt. An active ticket, another retry or a lost lease never qualifies.
+        if (v.retryAfter && (!existing || existing.signature !== v.retryAfter ||
+          existing.signature.includes(":retry:") ||
+          (existing.findings as ReviewFailure | null)?.failure !== "review_transport"))
+          throw Error("review_unknown");
+        if (existing?.actual === null && !v.retryAfter) throw Error("review_unknown");
+        const ticket = { ...v, signature: v.signature + (v.retryAfter ? ":retry:" : ":") + randomUUID() };
         const budget = (
           await db.query(
             `SELECT (SELECT coalesce(sum(split_part(pause_key,':',2)::bigint),0) FROM study_agent_units

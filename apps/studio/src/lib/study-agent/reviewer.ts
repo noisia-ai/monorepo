@@ -1,3 +1,4 @@
+import { providerEvent } from "./provider";
 import { z } from "zod/v4";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { reviews, type Claim, type ReviewFailure } from "@noisia/db/study-book/composition-reviews";
@@ -159,50 +160,61 @@ export async function reviewBatches(
     const reserved = (Buffer.byteLength(body) + framing + 4096 * slides.length) * 3 + output * 15;
     const claim: Claim = { revision, signature, batch: i / 4, reserved, cap };
     if (!Number.isSafeInteger(cap) || cap < 1) return [warning];
-    const cached = await store.reserve(claim).catch((e) => {
-      if (e instanceof Error && e.message === "review_unknown") return;
-      throw e;
-    });
-    if (!cached) {
-      all.push(unavailable(ids));
-      continue;
-    }
-    if ("findings" in cached) {
-      const found = validate(cached.findings, ids);
-      if (!Array.isArray(found)) all.push(unavailable(ids));
-      else if (!cached.dismissed_by) all.push(...found);
-      continue;
-    }
+    for (;;) {
+      const cached = await store.reserve(claim).catch((e) => {
+        if (e instanceof Error && e.message === "review_unknown") return;
+        throw e;
+      });
+      if (!cached) {
+        all.push(unavailable(ids));
+        break;
+      }
+      if ("findings" in cached) {
+        const found = validate(cached.findings, ids);
+        if (!Array.isArray(found)) all.push(unavailable(ids));
+        else if (!cached.dismissed_by) all.push(...found);
+        break;
+      }
 
-    // Before delivery there is no charge. After dispatch, a missing receipt
-    // must keep its hold, even if other batches subsequently succeed.
-    let actual: number | null = 0;
-    let result: Issue[] | ReviewFailure;
-    try {
-      const { images } = await paint(page, ids, "print");
-      if (images.length !== ids.length) throw Error("missing_frames");
-      actual = null;
-      const reply = await transport({ body, images });
-      const cost = reply.input * 3 + reply.output * 15;
-      if (![reply.input, reply.output, cost].every((n) => Number.isSafeInteger(n) && n >= 0))
-        throw Error("review_usage");
-      actual = cost;
-      result = actual > reserved ? { failure: "review_transport" } : decode(reply, ids);
-    } catch (e) {
-      // A request the API refused outright was never processed: it costs nothing and the batch may retry.
-      const status = (e as { status?: unknown } | null)?.status;
-      if (actual === null && typeof status === "number" && [400, 401, 403, 404, 413, 422, 429].includes(status)) actual = 0;
-      result = { failure: "review_transport" };
+      // Before delivery there is no charge. After dispatch, a missing receipt
+      // must keep its hold, even if other batches subsequently succeed.
+      let refusedTemporarily = false;
+      let actual: number | null = 0;
+      let result: Issue[] | ReviewFailure;
+      try {
+        const { images } = await paint(page, ids, "print");
+        if (images.length !== ids.length) throw Error("missing_frames");
+        actual = null;
+        const reply = await transport({ body, images });
+        const cost = reply.input * 3 + reply.output * 15;
+        if (![reply.input, reply.output, cost].every((n) => Number.isSafeInteger(n) && n >= 0))
+          throw Error("review_usage");
+        actual = cost;
+        result = actual > reserved ? { failure: "review_transport" } : decode(reply, ids);
+      } catch (e) {
+        if (actual === null) providerEvent("revisor", e);
+        // A request the API refused outright was never processed: it costs nothing and the batch may retry.
+        const status = (e as { status?: unknown } | null)?.status;
+        refusedTemporarily = status === 429;
+        if (actual === null && typeof status === "number" && [400, 401, 403, 404, 413, 422, 429].includes(status)) actual = 0;
+        result = { failure: "review_transport" };
+      }
+      try {
+        await store.settle(cached.ticket, actual, result);
+      } catch (e) {
+        if (!(e instanceof Error) || e.message !== "review_changed") throw e;
+        all.push(unavailable(ids));
+        break;
+      }
+      if (!Array.isArray(result) && result.failure === "review_transport" && !claim.retryAfter &&
+          (actual === null || refusedTemporarily)) {
+        claim.retryAfter = cached.ticket.signature;
+        continue;
+      }
+      if (Array.isArray(result)) all.push(...result);
+      else all.push(unavailable(ids));
+      break;
     }
-    try {
-      await store.settle(cached.ticket, actual, result);
-    } catch (e) {
-      if (!(e instanceof Error) || e.message !== "review_changed") throw e;
-      all.push(unavailable(ids));
-      continue;
-    }
-    if (Array.isArray(result)) all.push(...result);
-    else all.push(unavailable(ids));
   }
   return all;
 }
