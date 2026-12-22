@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
+import { scenesAtCreation } from "./style-history";
 import { trackUpload } from "../agent-platform";
 import { styleTransaction, type Store, type StyleScope } from "./style-layers";
 
@@ -248,15 +249,30 @@ export async function comparisonPhotos(db: PoolClient, s: StyleScope, scene: str
   ).rows.map((row) => row.file);
 }
 
-export async function savedPhoto(db: PoolClient, s: StyleScope, key: string) {
+export async function savedPhoto(db: PoolClient, s: StyleScope, key: string, sceneHash: string, scene?: unknown) {
   const [row] = (
     await db.query<{ key: string }>(
       `SELECT key FROM study_style_assets
-    WHERE study_id=$1 AND kind='photo' AND metadata->>'scene'=$2 ORDER BY created_at DESC LIMIT 1`,
-      [s.studyId, key],
+    WHERE study_id=$1 AND kind='photo' AND metadata->>'scene'=$2 AND metadata->>'sceneHash'=$3
+    ORDER BY created_at DESC LIMIT 1`,
+      [s.studyId, key, sceneHash],
     )
   ).rows;
-  return row?.key;
+  if (row || !scene) return row?.key;
+  // Keep the existing key and bytes, even if another reader just filled in the same hash.
+  const legacy = await db.query<{ key: string }>(
+    `UPDATE study_style_assets SET metadata=metadata || jsonb_build_object('sceneHash',$3::text)
+     WHERE study_id=$1 AND (metadata->>'sceneHash' IS NULL OR metadata->>'sceneHash'=$3)
+       AND key=(
+         SELECT entry.key FROM study_style_assets entry
+         WHERE entry.study_id=$1 AND entry.kind='photo' AND entry.metadata->>'scene'=$2
+           AND (entry.metadata->>'sceneHash'=$3 OR
+             (entry.metadata->>'sceneHash' IS NULL AND $4::jsonb IN (${scenesAtCreation})))
+         ORDER BY entry.created_at DESC LIMIT 1
+       ) RETURNING key`,
+    [s.studyId, key, sceneHash, JSON.stringify(scene)],
+  );
+  return legacy.rows[0]?.key;
 }
 
 // Do not queue Chromium work behind another Studio process on the same brand.

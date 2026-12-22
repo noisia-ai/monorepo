@@ -20,9 +20,11 @@ import {UiPresentation,UiStudyVideo} from "./ui/UiPresentation";
 
 type UnitAction={op:"editorial";study:string;expected:string;action:"accept"|"discard"|"keepStories";index?:number}|{op:"unit";study:string;request:"start"|"approve"|"continue"|"restart"|"dismiss";expected:string;reason?:string};
 type Hit={text:string;date:string;network:string;author?:string};
+type ChatHistory=Awaited<ReturnType<typeof import("@noisia/db/study-book/composition-revisions").chatChanges>>;
+type OlderChanges=(study:string,before:number)=>Promise<ChatHistory|null>;
 export type OnlineView=StudyView | {kind:"gates";issues:string[]} | {kind:"publication_exists"} | {kind:"done";reviewUnavailable:boolean} | {kind:"spec";page:ResolvedPage;stories?:boolean} | {kind:"changed";slides:string[]}
-  | {kind:"agent";study:string;state:string;suggestions?:{label:string;text:string}[];keepStories?:boolean;progress?:{label:string;number?:number;status:string}[];storyRevision?:number;restartInMs?:number;expected:string;late:boolean;eta:number;pending?:string[];summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
-export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,detail}:{detail?:(token:string,link?:string)=>Promise<Hit[]|undefined>;catalog?:boolean;initialStudy?:string;ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:(input:unknown,study?:string)=>ReturnType<AskStudy>;act:(cmd:StudyCommand|UnitAction)=>Promise<OnlineView>}){
+  | {kind:"agent";study:string;state:string;changes?:ChatHistory["changes"];moreChanges?:boolean;suggestions?:{label:string;text:string}[];keepStories?:boolean;progress?:{label:string;number?:number;status:string}[];storyRevision?:number;restartInMs?:number;expected:string;late:boolean;eta:number;pending?:string[];summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
+export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,detail,older}:{older?:OlderChanges;detail?:(token:string,link?:string)=>Promise<Hit[]|undefined>;catalog?:boolean;initialStudy?:string;ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:(input:unknown,study?:string)=>ReturnType<AskStudy>;act:(cmd:StudyCommand|UnitAction)=>Promise<OnlineView>}){
   const t=useTranslations("StudyExample");
   const [finished,notify]=useState(false);
   useEffect(()=>{
@@ -211,6 +213,8 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       {team && view?.kind==="agent" && <UiSheet><UiSection title={a("title")}>
         <UiStack>
           {view.progress && <Progress steps={view.progress} state={view.state}/>}
+          {view.changes?.length ? <ChangeLog key={view.study+":"+view.changes[0]!.revision}
+            study={view.study} initial={{changes:view.changes,moreChanges:!!view.moreChanges}} older={older}/> : null}
           {view.late && <UiNotice tone="warning">{a("late")}</UiNotice>}
           {view.state==="running" && <UiNotice>{a("running",{minutes:Math.ceil(view.eta/60)})}</UiNotice>}
           {view.state==="failed" && <UiNotice tone="warning">{a("failed")}</UiNotice>}
@@ -309,6 +313,35 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
   </UiPage>;
 }
 
+
+function ChangeLog({study,initial,older}:{study:string;initial:ChatHistory;older?:OlderChanges}){
+  const a=useTranslations("StudyAgent"), t=useTranslations("StudyExample");
+  const [{changes,moreChanges},setHistory]=useState(initial);
+  const [busy,setBusy]=useState(false);
+  const [failed,setFailed]=useState(false);
+  async function more(){
+    const before=changes.at(-1)?.revision;
+    if(!older || !before || busy)return;
+    setBusy(true);
+    setFailed(false);
+    try{
+      const page=await older(study,before);
+      if(!page){setFailed(true);return;}
+      setHistory({changes:[...changes,...page.changes],moreChanges:page.moreChanges});
+    }catch{setFailed(true);}
+    finally{setBusy(false);}
+  }
+  return <>
+    {changes.map(({revision,person,tool})=>
+      <UiNotice key={revision}>
+        {a("chatChanges",{person,revision})} · {a(tool==="historias.lista"?"phase_lista":
+          tool==="historias.guardar"?"phase_historias":tool==="hallazgos.guardar"?"phase_hallazgos":
+          tool==="plan.proponer"?"phase_plan":tool==="exploracion.agregar"?"chatExploration":"chatPage")}
+      </UiNotice>)}
+    {failed && <UiNotice tone="warning">{t("error")}</UiNotice>}
+    {moreChanges && older && <UiButton busy={busy} disabled={busy} onClick={()=>void more()}>{a("moreChanges")}</UiButton>}
+  </>;
+}
 
 function Progress({steps,state}:{steps:NonNullable<Extract<OnlineView,{kind:"agent"}>["progress"]>;state:string}){
   const t=useTranslations("StudyAgent");

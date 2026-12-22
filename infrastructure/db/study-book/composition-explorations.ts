@@ -1,10 +1,12 @@
-import { transaction, latest, type Scope } from "./composition-revisions";
+import { transaction, latest, requireIdle, type Scope } from "./composition-revisions";
 import { digest } from "./data-refs";
 import type { Database } from "./data-scope";
 export function library(db: Database, s: Scope) {
   return {
-    save: (key: string, name: string, spec: unknown) =>
+    save: (key: string, name: string, spec: unknown, revision: number) =>
       transaction(db, s, async (client) => {
+        await requireIdle(client, s);
+        if ((await latest(client, s))?.revision !== revision) throw Error("revision_cambio");
         const result = await client.query(
           `INSERT INTO study_explorations AS e(workspace_id,brand_id,study_id,actor_id,turn_key,name,spec)
         VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(turn_key) DO UPDATE SET name=e.name
@@ -29,6 +31,7 @@ export function library(db: Database, s: Scope) {
       ),
     note: (key: string, revision: number, slide: string, reason: string, reach: string) =>
       transaction(db, s, async (client) => {
+        await requireIdle(client, s);
         if ((await latest(client, s))?.revision !== revision) throw Error("revision_cambio");
         await client.query(
           `INSERT INTO study_corrections(workspace_id,study_id,actor_id,turn_key,revision,slide,reason,scope)

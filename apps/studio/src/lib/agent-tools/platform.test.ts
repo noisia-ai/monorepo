@@ -169,7 +169,11 @@ test("a legacy study keeps its own profile version and editing tools without exp
   for(const name of ["componer","verificar","renderizar","versionar"]){
     assert.ok(old.includes("estudio__"+name));assert.ok(!next.includes("estudio__"+name));
   }
-  assert.ok(!old.includes("pagina__guardar") && next.includes("pagina__guardar"));
+  for (const name of ["pagina__guardar","historias__lista","historias__guardar","exploracion__agregar","hallazgos__guardar"]) {
+    assert.ok(!old.includes(name) && next.includes(name));
+    for (const who of [{...actor,userType:"client",primaryRole:"client_admin"}, {...actor,status:"inactive"}])
+      assert.ok(!studyTools(who).some(t=>t.name===name));
+  }
   assert.equal(studySettings(false,env).version,4);
   const pinned={...env,NOISIA_AGENT_ESTUDIO_LEGACY_VERSION:"3",NOISIA_STUDY_AGENT_ENABLED:"true"};
   assert.equal(studySettings(true,pinned).version,3);

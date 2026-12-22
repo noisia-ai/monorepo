@@ -76,12 +76,14 @@ type Context = ReturnType<typeof context>;
 
 function bars(c: Context) {
   const { rows, chart, grid, numeric, category, story, font, figure, width, height, palette, focus, item, tint, motion, markLine } = c;
-  const horizontal = story || chart.type === "diverging" || width / rows.length < font * 6;
+  const slot = width / rows.length;
+  const long = rows.some(p => p.name.length * font * .6 > slot - font);
+  const horizontal = story || chart.type === "diverging" || slot < font * 6 || long;
   const values = rows.map(p => p.amount ?? 0);
   const min = Math.min(0, ...values), max = Math.max(0, ...values);
   const axis = { ...numeric, min, max: max || (min < 0 ? 0 : 1), show: !story };
   const labels = { ...category(rows.map(p => p.amount===null ? p.name+"  –" : p.name)), inverse: horizontal, show: !story,
-    axisLabel: { ...c.tick, interval: 0, margin: min < 0 ? figure * 3.2 : 8, width: horizontal ? width * .27 : width / rows.length - font, overflow: "break" } };
+    axisLabel: { ...c.tick, interval: 0, margin: min < 0 ? figure * 3.2 : 8, width: horizontal ? width * .27 : slot - font, overflow: "truncate", ellipsis: "…" } };
   const radius = plot["bar-radius"] * c.scale;
   const gap = story ? font * 1.8 : font;
   const band = (height - gap * 2) / rows.length;
@@ -94,7 +96,7 @@ function bars(c: Context) {
     graphic: story ? rows.flatMap((p, i) => {
       const top = gap + band * i + offset - font * 1.1;
       return [{ type: "text", left: font, top, silent: true, style: { text: p.name, fill: palette.ink,
-        fontFamily: family, fontSize: font, width: width - figure * 6, overflow: "break" } },
+        fontFamily: family, fontSize: font, width: width - figure * 6, overflow: "truncate", ellipsis: "…" } },
       ...(focus === p || p.amount === null ? [{ type: "text", right: font, top: top - (figure - font), silent: true,
         style: { text: p.text, fill: palette.ink, fontSize: figure, fontWeight: 700, fontFamily: family } }] : [])];
     }) : undefined,

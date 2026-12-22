@@ -101,6 +101,11 @@ function checkedInput<K extends DataToolName>(name:K,input:unknown,ctx:StudyData
 export async function evaluate(name:DataToolName,input:unknown,ctx:StudyDataContext) {
   const p:Record<string,unknown>={...checkedInput(name,input,ctx)};
   const current=await session(ctx);
+  if (name==="menciones.buscar" && p.texto && !p.periodo) {
+    const {from,to}=current.period;
+    const start=new Date(Date.parse(to)-29*86400000).toISOString().slice(0,10);
+    p.periodo={from:from>start?from:start,to};
+  }
   if (name.startsWith("corpus.") || name==="topicos.mapa" || name.startsWith("menciones.") ||
       name==="resenas.buscar" || name==="engagement.resumen" || name==="sentimiento.resumen") p.periodo ??= current.period;
   const params={input:p,locale:current.locale};

@@ -48,7 +48,6 @@ export function points(chart: ResolvedChart, locale: Locale, other = otherLabel(
   const headline = type === "kpi" && field === "mentions";
   const rows: Point[] = [];
   let grouped: Point | undefined;
-  let hidden = false;
   for (const [index, original] of table.rows.entries()) {
     const small = counts.some(c=>{
       if (headline && c.name === "anterior") return false;
@@ -60,7 +59,7 @@ export function points(chart: ResolvedChart, locale: Locale, other = otherLabel(
     // suppressed observations as gaps, without labels, values or drill tokens.
     if (time && key(original[time])==="otros") continue;
     if (type === "kpi" && (small || number(original[field]) === null)) continue;
-    if (small && !time) { hidden=true; continue; }
+    if (small && !time) continue;
     const row: Row = {};
     for (const [k,v] of Object.entries(original)) {
       if (headline && k === "anterior" && (number(v) ?? 0) < 5) {
@@ -76,7 +75,11 @@ export function points(chart: ResolvedChart, locale: Locale, other = otherLabel(
       text:small ? "" : label(row[field]) || "–",
       focus:!!focus && Object.values(row).some(v=>key(v)===focus),
     };
-    if (aggregate && !time) grouped=point;
+    if (aggregate && !time) {
+      // Only display a server aggregate with a value for the visible measure.
+      if (field ? point.amount !== null : table.columns.some(c=>c.role==="measure" && number(row[c.name])!==null))
+        grouped={...point,name:other};
+    }
     else rows.push(point);
   }
   if (bars && time) {
@@ -98,24 +101,14 @@ export function points(chart: ResolvedChart, locale: Locale, other = otherLabel(
       b.amount===null ? -1 : (a.amount-b.amount)*(sort==="asc"?1:-1));
     // P1 includes the group in the limit. Keep the focus and the client
     // ahead of any cutoff, without changing their displayed sort order.
-    if (limit && rows.length+Number(!!grouped || hidden)>limit) {
+    if (limit && rows.length+Number(!!grouped)>limit) {
       const protectedRows = rows.filter(p=>p.focus || key(p.row[e.label!])==="cliente");
       const keep = new Set(protectedRows);
-      for (const p of rows) if (keep.size<limit-1) keep.add(p);
-      hidden ||= keep.size<rows.length;
+      for (const p of rows) if (keep.size<limit-Number(!!grouped)) keep.add(p);
       for (let i=rows.length-1;i>=0;i--) if (!keep.has(rows[i]!)) rows.splice(i,1);
     }
   }
-  if (hidden) {
-    // No local aggregate is evidence. With no verified measure we can
-    // represent the missing category but must never infer its magnitude.
-    const row:Row={};
-    for (const col of table.columns)
-      row[col.name]=col.role==="dimension" ? {k:"otros",l:other} : {value:null,text:"–"};
-    grouped={row,index:-1,name:other,amount:null,text:"–",focus:false};
-  }
-  if (grouped && (grouped.amount!==null || !["pie","waffle","treemap","sankey","funnel","map","scatter","bubble"].includes(type)))
-    rows.push(grouped);
+  if (grouped) rows.push(grouped);
   return rows;
 }
 

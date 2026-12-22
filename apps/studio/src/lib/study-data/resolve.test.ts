@@ -50,7 +50,11 @@ test("two small categories collapse, one small category cannot be read by pointe
   assert.deepEqual(t.rows[1]!.red,{k:"otros",l:"Otros"});
   assert.deepEqual(t.rows[1]!.mentions,{text:"6",value:6});
   rows[1]!.mentions=9;
-  assert.equal(resolve(refs).page.slides[8]!.blocks[0]!.chart!.table.rows.at(-1)!.mentions,null);
+  const suppressed=resolve(refs);
+  const visible=suppressed.page.slides[8]!.blocks[0]!.chart!.table;
+  assert.equal(visible.rows.length,2);
+  assert.ok(!visible.flags?.includes("agrupado_otros"));
+  assert.deepEqual(Object.keys(suppressed.derivedRefs??{}),[]);
   refs.q_000000000001.rows[0]!.mentions=2;
   assert.throws(()=>resolve(refs),/celda_menor_5/);
 });
@@ -173,4 +177,15 @@ test("reserve focus and client, with an independently citable counts-only remain
   assert.equal(derived!.rows[0]?.mentions,159);
   assert.ok(!JSON.stringify(out.page).includes(derived!.ref));
   assert.ok(!resolveDocument(doc,refs,{...options,role:"client"}).derivedRefs);
+});
+
+test("a topic limit keeps visible categories instead of an empty non-additive Other",()=>{
+  const doc=structuredClone(syntheticDocument);
+  const block=doc.page.slides[2]!.blocks[0]!;
+  assert.ok("chart" in block);
+  block.chart.options={limit:3};
+  const table=resolve(syntheticRefs,doc).page.slides[2]!.blocks[0]!.chart!.table;
+  assert.equal(table.rows.length,3);
+  assert.ok(table.rows.every(row=>row.mentions && !("k" in row.mentions)));
+  assert.ok(!table.flags?.includes("agrupado_otros"));
 });

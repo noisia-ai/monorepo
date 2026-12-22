@@ -13,6 +13,8 @@ type ToolEvent = {
   input: unknown;
 };
 export type RemoteEvent =
+  | { kind: "tokens"; id: string; read: number; write: number; input: number; at: number }
+  | { kind: "compaction"; id: string }
   | ToolEvent
   | { kind: "message"; id: string; text: string }
   | { kind: "person"; id: string }
@@ -61,6 +63,10 @@ type Turn = {
   final?: Finish;
   calls: number;
   bytes?: number;
+  contextProfile?: {
+    requests: number; read: number; write: number; peak: number;
+    compactions: number; cold: number; coldAfterGap: number;
+  };
   rejections?: number;
   failures?: number;
   stopped?: "infraestructura" | "tool_limit";
@@ -881,6 +887,11 @@ export async function managedTurn(args: Args): Promise<Finish> {
       let started = false,
         text = "";
       const seen = new Set<string>();
+      // Rebuild from ordered history on a reconnect. Never add a replay to
+      // saved totals. Diagnostic events do not consume the tool/event budget.
+      const spans = new Set<string>();
+      const profile = { requests: 0, read: 0, write: 0, peak: 0, compactions: 0, cold: 0, coldAfterGap: 0 };
+      let previousEnd: number | undefined;
       connectionAbort = new AbortController();
       const events = api.events(id, connectionAbort.signal)[Symbol.asyncIterator]();
       try {
@@ -888,6 +899,27 @@ export async function managedTurn(args: Args): Promise<Finish> {
           const next = await events.next().catch(() => null);
           if (lost || failure || !next || next.done) break;
           const event = next.value;
+          if (event.kind === "tokens" || event.kind === "compaction") {
+            if (!args.unit || spans.has(event.id)) continue;
+            spans.add(event.id);
+            if (event.kind === "tokens") {
+              if (started) {
+                profile.requests++;
+                profile.read += event.read;
+                profile.write += event.write;
+                profile.peak = Math.max(profile.peak, event.input + event.read + event.write);
+                if (!event.read && event.write) {
+                  profile.cold++;
+                  // End-to-end gap is a clue, not a cache eviction reason.
+                  if (previousEnd != null && event.at - previousEnd >= 300_000) profile.coldAfterGap++;
+                }
+              }
+              previousEnd = event.at;
+            } else if (started) profile.compactions++;
+            if (started && profile.requests >= (current.contextProfile?.requests ?? 0))
+              current.contextProfile = profile;
+            continue;
+          }
           if (seen.has(event.id)) continue;
           seen.add(event.id);
           if (event.kind === "person") {

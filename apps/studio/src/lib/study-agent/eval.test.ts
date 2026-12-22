@@ -141,7 +141,10 @@ test("study controls resolve in the shipped catalogs for each audience in both l
       else assert.ok(controls.includes("compose") && controls.includes("publish"));
       for (const key of controls) {
         const path = "StudyAgent." + key;
-        assert.notEqual(t(path, { minutes: 3, slides: "1", n: 2 }), path);
+        const text = t(path, { minutes: 3, slides: "1", n: 2, person: "Alex", revision: 7 });
+        assert.notEqual(text, path);
+        if (key === "chatChanges")
+          assert.equal(text, locale === "es-MX" ? "Cambios pedidos por Alex · Revisión 7" : "Changes requested by Alex · Revision 7");
       }
     }
   }

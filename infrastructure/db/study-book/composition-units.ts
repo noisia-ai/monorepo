@@ -34,7 +34,7 @@ export type Unit = Partial<NoEffect> & {
   context_bytes?: string | number;
 };
 export type Budget = { cap: number; turn: number };
-export function allocation(rows: Unit[], limits: Budget, extend = false) {
+export function allocation(rows: Unit[], limits: Budget, extend = false, thread?: string) {
   const { turn, cap } = limits;
   const spent = rows.reduce((n, u) => n + Number(u.actual ?? u.reserved), 0);
   const allowance = Math.max(cap, ...rows.map((u) => Number(u.allowance))) + (extend ? cap : 0);
@@ -42,7 +42,9 @@ export function allocation(rows: Unit[], limits: Budget, extend = false) {
     throw Error("budget_invalid");
   // Reserve a conservative context margin (one token per byte at 15 micro USD).
   // It is a hold, never a grant to exceed the configured provider turn limit.
-  const context = rows.reduce((n, r) => n + Number(r.context_bytes ?? 0), 0);
+  // All charges and unresolved holds count across sessions. Only history
+  // accessible in this session contributes to the context margin.
+  const context = rows.reduce((n, r) => n + (thread && r.thread !== thread ? 0 : Number(r.context_bytes ?? 0)), 0);
   const estimate = turn + Math.ceil((context * 15) / 10000) * 10000;
   if (!Number.isSafeInteger(estimate) || estimate < turn) throw Error("budget_invalid");
   return { allowance, amount: Math.max(0, Math.floor(Math.min(estimate, allowance - spent) / 10000) * 10000) };
@@ -87,7 +89,7 @@ async function compositionSession(db: PoolClient, s: Scope, last: Unit) {
 function waitingForTurn(pending?: string[]) {
   return pending?.includes("entrega_incierta") || pending?.includes("turno_pendiente");
 }
-type Next = { name: string; eta: number; instruction: string };
+type Next = { rotate?: boolean; name: string; eta: number; instruction: string };
 export function ledger(database: Database, s: Scope) {
   function scoped<T>(work: (db: PoolClient) => Promise<T>) {
     return transaction(database, s, work);
@@ -171,7 +173,7 @@ export function ledger(database: Database, s: Scope) {
       mode?: "tools" | "mount";
       language: Unit["language"];
       limits: Budget | null;
-      next: (rows: Unit[], document: unknown) => Next | undefined;
+      next: (rows: Unit[], document: unknown, revision: number) => Next | undefined;
     }) {
       return scoped(async (db) => {
         const rows = await history(db, s),
@@ -189,10 +191,10 @@ export function ledger(database: Database, s: Scope) {
         if (opts.reconcileOnly && !reconcile) return unchanged("revision_cambio");
         // A restart has its own journal and provider session. Keep all old
         // receipts and uncertain holds in the study's allocation.
-        const thread =
+        let thread =
           restart && last ? digest([opts.thread, "restart", last.key]) : (last?.thread ?? opts.thread);
         const handoff = async () => {
-          if (!last || restart || last.actor_id === s.actor) return;
+          if (!last || thread !== last.thread || last.actor_id === s.actor) return;
           // Only transfer the composition session bound to the locked study, never a chat selected by the caller.
           await db.query(
             `UPDATE study_agent_sessions SET actor_id=$1, revision=revision+1,updated_at=now()
@@ -253,8 +255,10 @@ export function ledger(database: Database, s: Scope) {
         } else if (last && (last.status === "paused" || last.status === "failed")) {
           if (opts.request !== "continue" && !restart) return;
         } else if (last && !["next", "wake"].includes(opts.request)) return;
-        const next = opts.next(rows, head?.document);
+        const next = opts.next(rows, head?.document, head?.revision ?? 0);
         if (!next || (restart && next.name !== last?.name)) return;
+        const rotate = !restart && next.rotate && last?.status === "done" && last.actual != null;
+        if (rotate) thread = digest([opts.thread, "group", last.key, next.name]);
         if (last && restart) {
           // Only the winning Restart can interrupt. The bounded callback must
           // succeed before we release the old stage or fund a new session.
@@ -279,11 +283,11 @@ export function ledger(database: Database, s: Scope) {
           opts.limits !== null &&
           opts.request === "continue" &&
           !reviewPause &&
-          !allocation(rows, opts.limits).amount;
+          !allocation(rows, opts.limits, false, thread).amount;
         // 0390 requires a positive allowance. One micro-USD is below the minimum
         // cent and can never fund a turn. Keep any existing allowance unchanged.
         const { amount, allowance } = opts.limits
-          ? allocation(rows, opts.limits, extra)
+          ? allocation(rows, opts.limits, extra, thread)
           : { amount: 0, allowance: Number(last?.allowance ?? 1) };
         const status = amount ? "running" : "paused";
         const row = (
@@ -307,8 +311,8 @@ export function ledger(database: Database, s: Scope) {
               next.instruction,
               last?.status === "paused" && !restart && !reviewPause ? last.pause_key : null,
               opts.language,
-              (restart ? opts.version : last?.profile_version ?? opts.version) ?? null,
-              (restart ? opts.mode : last?.sandbox_mode ?? opts.mode) ?? null,
+              (restart || rotate ? opts.version : last?.profile_version ?? opts.version) ?? null,
+              (restart || rotate ? opts.mode : last?.sandbox_mode ?? opts.mode) ?? null,
               opts.limits ? [] : ["presupuesto_invalido"],
             ],
           )

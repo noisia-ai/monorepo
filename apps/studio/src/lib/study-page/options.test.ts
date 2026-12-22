@@ -26,10 +26,8 @@ for (const type of Object.keys(charts) as ChartType[]) {
 test("ordering, original evidence indices, grouped tail and year boundaries", () => {
   const chart = example("bar");
   const rows = points({ ...chart, options: { sort: "asc", limit: 3 } }, "es-MX", "Otros");
-  assert.deepEqual(rows.map(r => r.index), [6,5,-1]);
-  assert.equal(rows[2]?.amount, null);
-  assert.equal(rows[2]?.text, "–");
-  assert.equal(rows[2]?.name, "Otros");
+  assert.deepEqual(rows.map(r => r.index), [6,5,4]);
+  assert.ok(rows.every(p=>p.amount!==null && p.name!=="Otros"));
   assert.deepEqual(dateTicks(["2025-12","2026-01","2026-02"], "en-US"), ["Dec 25","Jan 26","Feb"]);
 });
 test("the editing gate checks the original market and offers alternatives", () => {
@@ -48,15 +46,15 @@ test("only the resolver can assign a measure to Other, which never owns a drill 
   const chart=structuredClone(example("bar"));
   chart.options={limit:3,sort:"asc",highlight:{key:"m01"}};
   const data=points(chart,"es-MX");
-  assert.deepEqual(data.map(p=>p.index),[6,0,-1]);
-  assert.ok(data[1]!.focus);
-  for (const c of chart.table.columns.filter(c=>c.role==="measure"))
-    assert.deepEqual(data[2]!.row[c.name],{value:null,text:"–"});
+  assert.deepEqual(data.map(p=>p.index),[6,5,0]);
+  assert.ok(data[2]!.focus);
   chart.table.rows=[...chart.table.rows.slice(0,2),{motivo:{k:"otros",l:"Otros"},mentions:{value:1000,text:"1,000"}}];
   chart.table.flags=["agrupado_otros"];
   const last=points(chart,"es-MX").at(-1)!;
   assert.equal(last.text,"1,000");
   assert.equal(last.index,-1);
+  chart.table.rows[2]!.mentions=null;
+  assert.equal(points(chart,"es-MX").length,2);
   assert.equal(chartOptions(example("pie"),layout).graphic,undefined);
 });
 
@@ -84,7 +82,7 @@ test("small mention cells do not expose values, categories or evidence identifie
       assert.equal(result[0]!.index,-1);
     } else {
       assert.ok(!JSON.stringify(result).includes("Facilidad"));
-      assert.equal(result.at(-1)?.name,"Otros");
+      assert.ok(!result.some(p=>p.name==="Otros"));
     }
   }
 });
@@ -137,5 +135,28 @@ test("email labels are rejected in full while standalone handles stay redactable
     if (field==="value") chart.table.rows[0]!.mentions={value:50,text:email};
     assert.deepEqual(validateResolvedChart(chart,"page"),{error:"private_label",suggestion:"table"},field);
     assert.throws(()=>chartOptions(chart,layout),/private_label/);
+  }
+});
+
+test("long topic labels fit horizontal bars and the tooltip retains the full phrase", async ()=>{
+  const chart=structuredClone(example("bar"));
+  const names=chart.table.rows.map((row,i)=>{
+    const l=(["Entrega", "Servicio", "Calidad", "Tiempo", "Pago", "Acceso", "Atención"][i]+
+      " en los restaurantes y cómo influye en la decisión de volver a pedir durante la semana en la ciudad").slice(0,80+i*3).trim();
+    assert.ok(l.length>=80 && l.length<=100);
+    row.motivo={k:"m"+i,l};
+    return l;
+  });
+  const {chartPoster}=await import("./poster");
+  for (const width of [520,1200]) {
+    const size={width,height:400,surface:"page" as const};
+    const option=chartOptions(chart,size);
+    assert.equal((option.yAxis as {type:string}).type,"category");
+    const svg=chartPoster(chart,size);
+    assert.equal(svg.match(/…/gu)?.length,names.length);
+    const series=option.series as {data:{caption:string}[]}[];
+    const tip=option.tooltip as {formatter:(hit:unknown)=>string};
+    for (const [i,data] of series[0]!.data.entries())
+      assert.equal(tip.formatter({data}).split("\t")[0],names[i]);
   }
 });
