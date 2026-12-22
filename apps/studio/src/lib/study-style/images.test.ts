@@ -151,7 +151,8 @@ test(
     const jpeg = await bakePhoto(source, "cover", [[10, 10, 400, 400]]);
     assert.ok((await contactSheet([jpeg, jpeg])).length > 100);
     assert.equal(jpeg.subarray(0, 2).toString("hex"), "ffd8");
-    assert.ok((await bakePhoto(source, "divider", [[1400, 10, 1800, 600]])).length);
+    assert.deepEqual(await bakePhoto(source, "cover", [[20, 20, 500, 350]]),jpeg);
+    await assert.rejects(bakePhoto(source, "divider", [[1400, 10, 1800, 600]]), /low_luminance/);
     await assert.rejects(bakePhoto(source, "divider", [[1940, 10, 2400, 100]]), /invalid_box/);
   },
 );

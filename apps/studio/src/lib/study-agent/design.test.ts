@@ -340,3 +340,40 @@ test("R2 reserves eyebrows for the cover and chapter dividers", async () => {
     [],
   );
 });
+
+for (const count of [1,2]) test("R6 uses the " + count + " questions in a short brief and accepts its index", async () => {
+  const { doc, src } = fresh();
+  doc.plan.chapters.length = doc.plan.questions.length = count;
+  src.questions = doc.plan.questions.map(q => q.text);
+  assert.deepEqual(rule(doc,src,6), []);
+  const { components } = await import("../study-spec/components");
+  assert.ok(components.contents.min <= count, "an index must fit the brief");
+  doc.plan.chapters.pop();
+  assert.ok(rule(doc,src,6).length, "one chapter per available question");
+});
+test("R21 permits the same fifth chapter as R6 within the slide limit", () => {
+  const {doc,src}=fresh();
+  doc.plan.questions.push({id:"q5",text:"¿Qué opciones quedan?"});
+  doc.plan.chapters.push({...doc.plan.chapters[0]!,id:"c5",question:"q5"});
+  const fifth=structuredClone(doc.page.slides[7]!);
+  fifth.chapter="c5"; fifth.id="s28";
+  doc.page.slides.splice(4,1,fifth);
+  assert.deepEqual(rule(doc,src,21),[]);
+});
+test("R10 ignores no-competitor answers and accepts accented names and aliases in both directions", () => {
+  const {doc,src}=fresh();
+  src.competitors=["Ninguno","NONE","N/A","No aplica","  ","Café de la Plaza (CaféP)","Té del Río"];
+  doc.plan.chapters[0]!.proof.push({tool:"estudio.motivo_por_marca",params:{estudio:"actual",marcas:["cafep","TDR (TE DEL RIO)"]},why:"Contrastar"});
+  assert.deepEqual(rule(doc,src,10),[]);
+  src.competitors.push("Café de otro lugar");
+  assert.equal(rule(doc,src,10).length,1);
+});
+test("R7 missing divider card can fall back without hiding a missing thumbnail for an approved photo", () => {
+  const {doc,src}=fresh();
+  const slide=doc.page.slides.find(s=>s.chapter==="c4" && s.image)!;
+  doc.plan.image_style.scenes.pop(); doc.plan.image_style.count--;
+  delete slide.image; slide.background="tema";
+  const block=doc.page.slides[1]!.blocks[0]!;
+  assert.ok("data" in block); delete block.data.image_4;
+  assert.deepEqual(rule(doc,src,7).map(f=>f.severidad),["aviso"]);
+});

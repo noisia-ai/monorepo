@@ -270,23 +270,22 @@ test("migrated study references and readers on a classified synthetic brand",{
       const current=async()=> (await coverage(pool,ctx.scope,[changed]))[changed.key];
       assert.equal((await current()).asset,undefined);
       assert.equal((await current()).failed,false);
-      await ledger.settle(await versioned(changed),1);
-      assert.equal((await current()).failed,true);
+      await assert.rejects(versioned(changed),/scene_limit/);
       assert.equal(await savedPhoto(client,ctx.scope,oldScene.key,sceneHash(changed),changed),undefined);
       assert.equal((await client.query("SELECT count(*)::int n FROM study_style_calls WHERE study_id=$1 AND scene='old'",[s.study])).rows[0].n,3);
     });
-    await t.test("scene attempts follow the scene digest and never reset the study ceiling",async()=>{
+    await t.test("scene attempts share a key across card edits and never reset the study ceiling",async()=>{
       const {billing}=await import("./style-usage");
       const {sceneHash}=await import(new URL("study-style/images.ts",studio).href);
       const ledger=billing(pool,{...ctx.scope,studyId:versionedStudy});
-      const reserve=(i:number)=>{
-        const spec={...oldScene,brief:"Ficha de fotografía "+i};
+      const reserve=(i:number,edit=0)=>{
+        const spec={...oldScene,key:"card"+i,brief:"Ficha de fotografía "+edit};
         const call={kind:"image" as const,model:"synthetic",scene:spec.key,reserve:1,cap:100,
           version:{hash:sceneHash(spec),spec}};
         return ledger.reserve(call);
       };
       for(let i=0;i<5;i++){
-        const attempts=await Promise.allSettled(Array.from({length:4},()=>reserve(i)));
+        const attempts=await Promise.allSettled(Array.from({length:4},(_,edit)=>reserve(i,edit)));
         assert.equal(attempts.filter(a=>a.status==="fulfilled").length,3);
         await assert.rejects(reserve(i),/scene_limit/);
       }

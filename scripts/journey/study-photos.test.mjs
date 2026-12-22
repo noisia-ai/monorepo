@@ -102,6 +102,15 @@ function setup(layers = [], approved = true, designed = false) {
         });
       if (sql.includes("FROM noisia_features")) return result({ enabled: true });
       if (sql.includes("SELECT FROM study_agent_units")) return result();
+      if (sql.includes("SELECT key,file FROM study_style_assets")) {
+        const found = [...assets].reverse().find(([,a]) => a.kind === "candidate" && !a.metadata.approved && a.metadata.scene === args[1]);
+        return found ? result({ key: found[0], file: found[1].file }) : result();
+      }
+      if (sql.includes("metadata->>'reason' reason")) {
+        return result(...[...assets].reverse().filter(([,a])=>!a.metadata.approved).map(([key,a])=>({
+          key, kind:a.kind, scene:a.metadata.scene, hash:a.metadata.sceneHash, reason:a.metadata.reason, defects:a.metadata.defects
+        })));
+      }
       if (sql.includes("SELECT file,metadata,kind,mime FROM study_style_assets")) {
         const a = assets.get(args[1]);
         return args[0] === scope.studyId && a?.kind === "candidate" && !a.metadata.approved ? result(a) : result();
@@ -338,11 +347,11 @@ test("a loop gets an actionable scene limit before a fourth generation", async (
   const revised = structuredClone(plan);
   revised.image_style.scenes[0].boxes = [[41,10,300,90]];
   assert.ok(!(await run("plan.proponer", revised)).error);
-  assert.equal((await photo()).warning, "without_photo");
-  assert.equal(fetch.mock.callCount(), 4);
+  assert.equal((await photo()).codigo, "limite_intentos_escena", "changing the boxes cannot buy a fourth image");
+  assert.equal(fetch.mock.callCount(), 3);
   assert.ok(!(await run("plan.proponer", plan)).error);
   assert.equal((await photo()).codigo, "limite_intentos_escena");
-  assert.equal(fetch.mock.callCount(), 4);
+  assert.equal(fetch.mock.callCount(), 3);
 });
 
 test("the agent describes text boxes by their two corners and canvas", () => {
@@ -350,6 +359,13 @@ test("the agent describes text boxes by their two corners and canvas", () => {
   const description = tools.find((tool) => tool.name === "plan__proponer").description;
   assert.match(description, /boxes.*texto.*izquierda.*superior.*derecha.*inferior/i);
   assert.match(description, /1920×1080.*1024×1536.*vertical/i);
+});
+
+test("the image tool describes warnings, failure reasons and the repair", () => {
+  const tools = composerTools({ id: scope.actorId, userType: "noisia_internal", status: "active", primaryRole: "noisia_admin" });
+  const image = tools.find((tool) => tool.name === "imagen__generar").description;
+  for (const code of ["asset","warnings","without_photo","low_luminance","bake_failed","review_rejected","generation_failed","timeout"])
+    assert.ok(image.includes(code), code);
 });
 
 test("structured plan → five photos → cover and dividers → three answers → all gates", async (t) => {
@@ -412,29 +428,59 @@ test("structured plan → five photos → cover and dividers → three answers �
   assert.deepEqual(gates.data, { revision: docs.length, findings: [] });
 });
 
-test("clip intersecting boxes in final canvas, reject empty boxes before buying", async () => {
-  const t = setup();
-  t.plan.image_style.scenes[0].boxes = [[-2, 120, 2040, 560]];
-  const result = await t.run("plan.proponer", t.plan);
-  assert.equal(result.error, undefined);
-  assert.deepEqual(t.docs[0].document.plan.image_style.scenes[0].boxes, [[0, 120, 1920, 560]]);
+test("reject boxes outside the canvas instead of clipping them before buying", async () => {
   for (const box of [
-    [2130, 21, 2160, 400],
+    [-2, 120, 1840, 560],
+    [1870, 1020, 2100, 1100],
     [10, 100, 50, 50],
     [1, 2, 1, 10],
   ]) {
     const bad = setup();
     bad.plan.image_style.scenes[0].boxes = [box];
-    assert.match(JSON.stringify((await bad.run("plan.proponer", bad.plan)).data), /1920.*1080/);
+    const result = await bad.run("plan.proponer", bad.plan);
+    assert.equal(result.error, true, "out-of-bounds box was accepted");
+    assert.match(JSON.stringify(result.data), /1920.*1080/);
     assert.equal(bad.calls.length, 0);
   }
 });
-test("dark photo with copy on the right → two rejected originals → manual approval", async (t) => {
+test("dark photo on the right gives a repair, new boxes reuse its PNG without a second purchase", async (t) => {
+  await offlinePhotos(t);
+  const { plan, run, style, assets, calls } = setup([],false);
+  plan.image_style.scenes[0].boxes = [[1000, 120, 1840, 560]];
+  assert.equal((await run("plan.proponer", plan)).error, undefined);
+  const get = () => style("imagen.generar", { escena: "portada" });
+  const failure = await get();
+  assert.equal(failure.reason, "low_luminance");
+  assert.match(failure.arreglo, /caja.*lado blanco.*sujeto/i);
+  assert.deepEqual(calls, ["image"]);
+  const [key, candidate] = [...assets][0];
+  assert.equal(candidate.metadata.reason, "low_luminance");
+  const updated = structuredClone(plan);
+  updated.image_style.scenes[0].boxes = [[10,10,350,90]];
+  assert.equal((await run("plan.proponer", updated)).error, undefined);
+  const asset = await get();
+  assert.equal(assets.get(asset).metadata.candidate, key);
+  assert.notEqual(assets.get(asset).metadata.sceneHash, candidate.metadata.sceneHash);
+  assert.equal(await get(), asset);
+  assert.deepEqual(calls, ["image","review"]);
+});
+
+test("a paid candidate gets priority by key after a card edit, most recent first", async (t) => {
+  await offlinePhotos(t);
+  const {plan, run, style, assets, calls} = setup();
+  assert.equal((await run("plan.proponer", plan)).error, undefined);
+  const file = await sharp({create:{width:1536,height:1024,channels:3,background:"#272727"}}).png().toBuffer();
+  for (const [i,scene] of ["portada","portada","mesa"].entries()) {
+    assets.set("a_00000000000"+i,{kind:"candidate",file,mime:"image/png",metadata:{scene,sceneHash:"old",reason:"bake_failed"}});
+  }
+  const result = await style("imagen.generar",{escena:"portada"});
+  assert.deepEqual(calls,["review"]);
+  assert.equal(assets.get(result).metadata.candidate,"a_000000000001");
+});
+
+test("team can rebake a rejected candidate with the current card but never approve a pending one", async (t) => {
   const { plan, run, style, assets, calls, docs, d, db } = setup();
-  plan.image_style.scenes[0].boxes = [
-    [1000, 120, 1840, 560],
-    [1870, 1020, 2100, 1100],
-  ];
+  plan.image_style.scenes[0].boxes = [[20, 10, 380, 120]];
   Object.assign(process.env, {
     OPENAI_API_KEY: "offline",
     ANTHROPIC_API_KEY: "offline",
@@ -466,7 +512,7 @@ test("dark photo with copy on the right → two rejected originals → manual ap
     assert.deepEqual(a.file, raw);
     assert.equal(a.metadata.reason, "review_rejected");
   }
-  const { preparePhoto, choosePhoto } = local("./src/lib/study-agent/photo-choice.ts");
+  const { preparePhoto, choosePhoto, photoOptions } = local("./src/lib/study-agent/photo-choice.ts");
   const [key, candidate] = candidates[0];
   d.plan.image_style = docs[0].document.plan.image_style;
   d.page.slides[0].background = "tema";
@@ -475,6 +521,11 @@ test("dark photo with copy on the right → two rejected originals → manual ap
     scope,
     actor: { id: scope.actorId, userType: "noisia_internal", primaryRole: "noisia_admin", status: "active" },
   };
+  d.plan.image_style.scenes[0].boxes = [[60, 20, 300, 250]];
+  const other = candidates[1][1];
+  other.metadata.reason = "pending";
+  assert.deepEqual((await photoOptions(ctx,d)).map(p=>p.key),[key]);
+  await assert.rejects(preparePhoto(d, candidates[1][0], other), /theme_changed/);
   const head = { document: d, id: "review", revision: 2 };
   docs.push(head);
   await assert.rejects(
@@ -492,12 +543,42 @@ test("dark photo with copy on the right → two rejected originals → manual ap
   assert.deepEqual(assets.get(key).file, raw);
   await assert.rejects(choosePhoto(ctx, docs.at(-1), key, "approve"), /theme_changed/);
   const pixels = await sharp(approved.file).extract({ left: 1000, top: 120, width: 840, height: 440 }).raw().toBuffer();
-  assert.ok(pixels.every((c) => c >= 250));
+  assert.ok(pixels.some((c) => c < 60), "the dark subject must remain visible");
   assert.equal(approved.metadata.candidate, key);
   assert.equal(next.page.slides[0].image, candidate.metadata.approved);
   assert.equal(next.page.slides[0].background, undefined);
   assert.equal(d.page.slides[0].image, undefined);
-  d.plan.image_style.scenes[0].brief = "Otra escena";
+  const {sceneHash} = local("./src/lib/study-style/images.ts");
+  assert.equal(approved.metadata.sceneHash,sceneHash(d.plan.image_style.scenes[0]));
+  other.metadata.reason = "review_rejected";
+  d.plan.image_style.scenes[0].key = "otra";
   await assert.rejects(preparePhoto(d, candidates[1][0], candidates[1][1]), /theme_changed/);
   assert.equal(calls.length, 4);
+});
+
+test("missing keys and divider cards use the theme and report notices without buying", async (t) => {
+  const { coverage } = local("./src/lib/study-style/photo-coverage.ts");
+  const { plan, run, docs, d, style, store, env, calls } = setup([], true, true);
+  const saved = process.env.OPENAI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  t.after(()=>{ if(saved===undefined)delete process.env.OPENAI_API_KEY;else process.env.OPENAI_API_KEY=saved; });
+  plan.image_style.scenes.pop();
+  plan.image_style.count--;
+  const photos=await coverage(await store(),scope,plan.image_style.scenes);
+  const sources=await env.sources();
+  env.sources=async()=>({...sources,photos});
+  assert.equal((await run("plan.proponer",plan)).error,undefined);
+  assert.equal((await style("imagen.generar",{escena:"portada"})).reason,"unavailable");
+  await run("hallazgos.guardar",{...d.findings,base_revision:1});
+  const slides=d.page.slides;
+  for(const slide of slides) delete slide.image;
+  const index=slides[1].blocks[0];
+  index.data={};
+  const result=await run("pagina.guardar",{base_revision:2,cambios:slides.map(valor=>({op:"agregar",lamina:valor.id,valor}))});
+  assert.equal(result.error,undefined);
+  const doc=docs.at(-1).document;
+  assert.equal(doc.page.slides.filter(s=>s.background==="tema").length,5);
+  const findings=inspect(doc,await env.sources(),true).findings.filter(f=>/^regla:R[78]$/.test(f.id));
+  assert.deepEqual(findings.map(f=>f.severidad),Array(5).fill("aviso"));
+  assert.deepEqual(calls,[]);
 });
