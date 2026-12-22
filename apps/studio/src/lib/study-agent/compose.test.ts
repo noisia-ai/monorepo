@@ -285,10 +285,10 @@ test("previews and checks resolve the client edition, so a quote's writer never 
 function readingPage() {
   const doc = fixture();
   const first = "c_000000000001", long = "c_000000000003";
-  const plain = "En Mcdonald's pedí café & té.";
+  const plain = "En Brasaluz's pedí café & té.";
   const sources = structuredClone(example);
   const voice = sources.refs[first];
-  voice.text = "En Mcdonald&apos;s pedí caf&#233; &amp; té.";
+  voice.text = "En Brasaluz&apos;s pedí caf&#233; &amp; té.";
   const refs = { ...sources.refs, [long]: { ...voice, id: long, text: "La espera fue larga. ".repeat(14).trim() } };
   const reading = doc.page.slides[1]!;
   reading.title = "Cómo leer la conversación";

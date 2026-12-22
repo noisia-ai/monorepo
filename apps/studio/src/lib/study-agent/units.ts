@@ -516,8 +516,8 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
         status = "paused";
         pending.push("unidad_incompleta");
         if (u.name === "apertura") pending.push(u.language === "es-MX"
-          ? "Muestra el total de la conversación recolectada con su referencia en la lámina de lectura o de base."
-          : "Show the collected conversation total with its reference on the reading or base slide.");
+          ? "Muestra el total de la conversación recolectada con su referencia en la lámina de lectura o de base. Pídelo con corpus.total, agrupar_por \"nada\", el periodo de la edición y sin otros filtros."
+          : "Show the collected conversation total with its reference on the reading or base slide. Request it with corpus.total, agrupar_por \"nada\", the edition period and no other filters.");
         if (u.name === "plan" || u.name === "hallazgos") pending.push("falta_" + u.name);
       }
       if (["revision", "listo"].includes(u.name)) {
