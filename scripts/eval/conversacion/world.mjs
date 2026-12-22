@@ -512,7 +512,7 @@ export function world(row, tools, persist) {
       });
       return { data: { guardada: preferenceNote } };
     }
-    if (name === "fuentes__preparar") {
+    if (name === "fuentes__proponer_plan") {
       if (!state.canProcess) {
         effect("fuentes", false);
         return refuse();

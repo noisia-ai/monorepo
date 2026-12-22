@@ -243,6 +243,37 @@
     "error": "No se pudieron abrir las menciones.",
     "empty": "No hay menciones disponibles."
   },
+  "ContinuousIngestion": {
+    "title": "Actualización de menciones",
+    "detail": "Cada día revisamos las últimas 48 horas de las búsquedas aprobadas. Al desactivar la actualización, conservas las menciones que ya entraron.",
+    "toggle": "Traer menciones nuevas",
+    "daily": "Diaria",
+    "off": "Desactivado",
+    "waiting": "En espera de una conexión aprobada",
+    "expired": "Autorización vencida",
+    "renew": "Desactiva la actualización y vuelve a activarla para renovar la autorización.",
+    "failing": "Requiere atención",
+    "alert": "Una búsqueda falló tres días seguidos. Revisa las conexiones de esta marca en Fuentes.",
+    "last": "Última corrida",
+    "never": "Sin corridas",
+    "saving": "Guardando…",
+    "week": "Menciones nuevas por red en los últimos 7 días",
+    "empty": "Sin menciones nuevas en este periodo.",
+    "unavailable": "Las conexiones están desactivadas para esta organización.",
+    "error": "No se pudo confirmar el cambio. Actualiza la página y vuelve a intentarlo.",
+    "run": {
+      "accepted": "Completada",
+      "empty": "Sin resultados",
+      "failed": "Fallida",
+      "partial": "Parcial",
+      "waiting": "En espera",
+      "queued": "En cola",
+      "sending": "En curso",
+      "importing": "Importando",
+      "paused_budget": "En pausa",
+      "reconciliation_required": "En revisión"
+    }
+  },
   "ConnectorStatus": {
     "planReady": "Plan de fuentes preparado.",
     "retry": "Reintentar",

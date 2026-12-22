@@ -18,7 +18,7 @@ const save = (title, text) => page("guardar", {
     },
   }],
 });
-const prepare = ["fuentes__preparar", {}];
+const prepare = ["fuentes__proponer_plan", {}];
 const scripts = {
   "analista-04": [[["archivo__incorporar", { archivo: "survey.json" }]]],
   "analista-05": [[["archivo__incorporar", { archivo: "table.json" }]]],

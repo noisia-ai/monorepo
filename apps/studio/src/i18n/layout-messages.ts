@@ -14,7 +14,7 @@ const scopes={
   workspace:[...shell,...study,"SignalV2","Listening","Mfp"],
   brand:[...shell,"BrandProgress","Briefs","BriefReview","Engagements"],
   settings:[...shell,...operations,"BrandAccess","BrandOs","BrandDetail","BrandEdit","CompetitorManager",
-    "KnowledgeBaseManager","Team","AccountFeatures","ConnectorStatus"],
+    "KnowledgeBaseManager","Team","AccountFeatures","ConnectorStatus","ContinuousIngestion"],
   sources:[...shell,"ClientBrandContextProcessing","Listening","LabelingStudySettings","StudyLabeling","StudyStance",
     "SignalV2","ConversationExport","ImportReceipts","SearchSpaces","ConnectorStatus","BrandOs"],
   studies:[...shell,...operations,...study,"AnalysisReview","StudyPage","StudyStories","Engagements","Briefs","BriefReview","SignalV2","NewStudy","NewStudyPage"],

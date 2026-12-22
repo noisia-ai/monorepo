@@ -1,7 +1,7 @@
 // Synthetic records only. Used by the ephemeral Next app, never by a Studio build.
 const workspace = {id:"workspace",slug:"demo",name:"Demo",status:"active",timezone:"UTC",
   subject:{type:"brand",id:"brand"},corpora:[]};
-const brand = {id:"brand",slug:"demo",name:"Demo",workspace};
+const brand = {id:"brand",organizationId:"organization",slug:"demo",name:"Demo",workspace};
 const session = {appUser:{id:"actor",primaryRole:"insights_manager",userType:"noisia_internal",email:"test@example.invalid"}};
 export const requireBrandAccess = async () => {
   const {buildAppNavigation}=await import("../apps/studio/src/lib/navigation/app-navigation");
@@ -14,6 +14,11 @@ export const listSignalWorkspaceOptionsForUser = async () => [];
 export const loadSignalStrategicReleasesV1 = async () => ({history:[]});
 export const allowImportedSignalFallbackV1 = () => false;
 export const pool = {};
+export const ingestionTeam = (actor,organization) => actor.primaryRole==="insights_manager" && organization===brand.organizationId;
+export const ingestionAlert = async (db,scope) => {
+  if(db!==pool || scope.actor!==session.appUser.id || scope.brand!==brand.id || scope.organization!==brand.organizationId) unavailable();
+  return false;
+};
 export const listBrandEngagementsV1 = async () => [];
 export const listeningBounds = async () => ({date_from:"2026-01-01",date_to:"2026-11-29"});
 export const resolveSignalComparisonV1 = () => ({mode:"none",date_range:null});
