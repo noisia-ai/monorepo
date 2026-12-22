@@ -423,6 +423,18 @@ export async function approveBrandEngagementBriefV1(args: Scope & { engagement_i
       `UPDATE brand_engagements SET status='approved', approved_revision=$2, approved_by_user_id=$3::uuid,
          approved_at=clock_timestamp(), updated_at=clock_timestamp() WHERE id=$1::uuid`,
       [row.id, args.revision, args.actor_user_id]);
+    if(access && process.env.NOISIA_AGENT_SOURCES_ENABLED==="true" && process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED==="true"){
+      const {startBriefSources}=await import("./source-plans");
+      // A temporarily unavailable connector must not roll back a person's approval.
+      await client.query("SAVEPOINT brief_sources");
+      try{
+        await startBriefSources(client,{brand:args.brand_id,engagement:row.id,revision:args.revision});
+      }catch{
+        await client.query("ROLLBACK TO SAVEPOINT brief_sources");
+        console.warn("approved_source_preparation_pending");
+      }
+      await client.query("RELEASE SAVEPOINT brief_sources");
+    }
     return {...engagement(await loadEngagementRow(client, args.brand_id, row.id)),newlyApproved:true};
   });
   return approved;
@@ -435,6 +447,31 @@ export async function retryApprovedSourcesV1(args: Scope & {
   proposeSources?: SourceProposal;
   prepareSources: (client:PoolClient,scope:{brand:string;engagement:string;actor:string;revision:number})=>Promise<void>
 }) {
+  // A client has no team session. Recheck ownership and the exact approval
+  // before handing an unprepared brief to the server's SentiOne fallback.
+  if(args.chat && process.env.NOISIA_AGENT_SOURCES_ENABLED==="true"){
+    const {sourceActor}=await import("./source-authority");
+    const {approvedSourceContext}=await import("./agent-sources");
+    for(let attempt=0;attempt<2;attempt++){
+      try{
+        const handled=await transaction(args.database,async db=>{
+          const access=await briefAccess(db,args);
+          if(access.team)return false;
+          const current=await db.query(`SELECT FROM brand_engagements WHERE id=$1 AND brand_id=$2
+            AND approved_by_user_id=$3 AND status='approved' AND approved_revision=$4 FOR UPDATE`,
+            [args.engagement_id,args.brand_id,args.actor_user_id,args.revision]);
+          if(!current.rowCount)return true;
+          const scope={brand:args.brand_id,engagement:args.engagement_id,revision:args.revision,actor:sourceActor};
+          if(await approvedSourceContext(db,scope))await args.prepareSources(db,scope);
+          return true;
+        });
+        if(handled)return;
+        break;
+      }catch{
+        if(attempt===1){console.warn("approved_source_preparation_pending");return;}
+      }
+    }
+  }
   if(args.proposeSources){
     // No provider wait while a database lock is held. Recheck the exact
     // approved engagement and all capabilities inside the final transaction.

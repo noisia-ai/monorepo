@@ -1,3 +1,4 @@
+import {canManageSources} from "@noisia/db/source-authority";
 import {SourceDiscovery} from "@/components/admin/SourceDiscovery";
 import { requireBrandSection } from "@/lib/auth/app-guards";
 import { UiPage } from "@/components/ui/primitives/surfaces";
@@ -20,7 +21,7 @@ export default async function BrandSourcesPage({ params }: { params: Promise<{ s
     <UiPage title={t("data.title")}>
       {identity.workspaceId ? (
         <>
-        {session.appUser.userType==="noisia_internal" && process.env.NOISIA_AGENT_SOURCES_ENABLED==="true"?
+        {canManageSources(session.appUser) && process.env.NOISIA_AGENT_SOURCES_ENABLED==="true"?
           <SourceDiscovery key={"discovery-"+identity.workspaceId} workspace={identity.workspaceId} timezone={identity.timezone??"UTC"}/>:null}
         <AcquisitionPlanManager
           surface="searches" brandName={identity.brandName}

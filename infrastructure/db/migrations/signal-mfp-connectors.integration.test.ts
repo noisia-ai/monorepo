@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {createHash,randomUUID} from "node:crypto";
 import test from "node:test";
 import type {Pool} from "pg";
-import { signalQualityPolicyDefinitionHashV1, signalRetentionPolicyDefinitionHashV1,
+import { buildSignalWorkspaceIncrementalRootDeltaV1,signalQualityPolicyDefinitionHashV1, signalRetentionPolicyDefinitionHashV1,
   signalProvenancePolicyBindingDefinitionHashV1 } from "@noisia/query-engine";
 import { withBrandContextSyntheticRollbackV1 } from "./signal-brand-context.rollback.fixture";
 import { seed, dispatchAndBegin, processingBatch } from "./signal-import-finalization.synthetic.fixture";
@@ -11,9 +11,20 @@ import {createSignalSentioneCsvIngester} from "../sentione-csv-ingest";
 import type { ConnectorAdapter } from "../signal-connector-contract";
 const sha=(value:string)=>"sha256:"+createHash("sha256").update(value).digest("hex");
 
-for(const scenario of ["sentione","monid","running","rejected","oversized"] as const) {
+for(const scenario of ["sentione","monid","client","multiple","unverified","fallback","running","rejected","oversized"] as const) {
 const provider=scenario==="sentione"?"sentione":"monid";
-test(scenario+": "+(provider==="monid"?"Monid persists exact cost, retries, guards the next call and imports typed replies":"a capture reserves against one account, pauses, resumes and seals one server import"),{
+const cases={
+  sentione:"a capture pauses, resumes and seals one server import",
+  monid:"team approval starts Monid, incremental processing, vocabulary and history",
+  client:"client approval creates the connection, runs incremental processing and covers 90 days",
+  multiple:"one approved query schedules the four requested networks and their fallbacks",
+  unverified:"verification after approval starts the first capture without another approval",
+  fallback:"a client approval with no Monid account uses the server-side fallback",
+  running:"a stuck Monid run stops after five recovery failures",
+  rejected:"local rejection releases the reservation without charging",
+  oversized:"a page may not deliver more rows than reserved"
+};
+test(scenario+": "+cases[scenario],{
   skip:process.env.NOISIA_MFP_PG_CI!=="true"
 },async()=>{
   const {openDatabase}=await import(new URL("../../../scripts/dev-corpus/guard.mjs",import.meta.url).href);
@@ -99,7 +110,7 @@ test(scenario+": "+(provider==="monid"?"Monid persists exact cost, retries, guar
         await client.query(`INSERT INTO signal_connector_accounts(id,provider,account_key,credential_fingerprint,active,
           cycle_start,cycle_end,request_limit,delivery_limit,byte_limit,window_limit,parallelism,page_micro_usd,
           tranche_micro_usd,tariff_revision) VALUES($1,$4,$2,$3,true,now()-interval '1 day',now()+interval '1 day',
-          100,10000,1000000000,100,2,$5,$6,1)`,[account,randomUUID(),sha(account).slice(7),provider,monid?1000:1,monid?7200:1]);
+          100,10000,1000000000,100,2,$5,$6,1)`,[account,randomUUID(),sha(account).slice(7),provider,monid?1000:1,scenario==="multiple"?100000:monid?7200:1]);
         await client.query(`INSERT INTO signal_connector_connections(workspace_id,organization_id,brand_id,account_id,data_source_id,
           query_id,binding_id,rights_hash,project_ref,coverage_verified,active,expires_at,revision)
           SELECT $1,$2,$3,$4,$5,$6,id,definition_hash,$7,true,true,now()+interval '1 day',1 FROM signal_provenance_policy_bindings
@@ -107,44 +118,165 @@ test(scenario+": "+(provider==="monid"?"Monid persists exact cost, retries, guar
         if(monid) await client.query(`UPDATE signal_connector_connections SET filters='{"comments":{"topPosts":1,"perPost":1}}' WHERE query_id=$1`,[query]);
         await client.query("COMMIT");
         const scope={workspace,actor};
-        if(monid){
+        if(scenario==="monid" || scenario==="client" || scenario==="multiple" || scenario==="unverified" || scenario==="fallback"){
           await client.query("BEGIN");
-          const previous=[process.env.NOISIA_CONNECTORS_ENABLED,process.env.NOISIA_AGENT_SOURCES_ENABLED];
+          const previous=[process.env.NOISIA_CONNECTORS_ENABLED,process.env.NOISIA_AGENT_SOURCES_ENABLED,process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED];
+          process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED="true";
           process.env.NOISIA_CONNECTORS_ENABLED=process.env.NOISIA_AGENT_SOURCES_ENABLED="true";
           try{
-            const {advanceSourcePlans,prepareMonidSources,sourcePanel,sourceTool}=await import("../source-plans");
-            const {approvedSourceContext}=await import("../agent-sources");
+            const {advanceSourcePlans,continueSourcePlan,sourcePanel,sourceTool}=await import("../source-plans");
+            const {approveBrandEngagementBriefV1}=await import("../brand-engagements");
             const {monidConnector}=await import("../../../services/workers/src/providers/monid");
             const engagement=randomUUID(),revision=randomUUID(),conversation=randomUUID();
             const s={...scope,brand,organization,engagement,revision:1};
+            const owner=scenario==="client" || scenario==="multiple" || scenario==="fallback"?randomUUID():actor;
+            if(scenario==="unverified")await client.query("UPDATE signal_connector_connections SET coverage_verified=false WHERE query_id=$1",[query]);
+            if(owner!==actor) {
+              await client.query("INSERT INTO users(id,email,user_type,primary_role,organization_id,status) VALUES($1,$2,'client','client_admin',$3,'active')",[owner,owner+"@example.invalid",organization]);
+              await client.query("INSERT INTO user_brand_access(user_id,brand_id,access_level) VALUES($1,$2,'admin')",[owner,brand]);
+              await client.query("DELETE FROM signal_connector_connections WHERE query_id=$1",[query]);
+            }
             await client.query(`INSERT INTO brand_engagements(id,brand_id,kind,title,created_by_user_id)
-              VALUES($1,$2,'brand_study','Synthetic engagement',$3)`,[engagement,brand,actor]);
+              VALUES($1,$2,'brand_study','Synthetic engagement',$3)`,[engagement,brand,owner]);
             await client.query(`INSERT INTO brand_engagement_brief_revisions(id,engagement_id,revision,template_key,template_version,
               answers,content_digest,provenance,created_by_user_id) VALUES($1,$2,1,'synthetic',1,$3,$4,'human',$5)`,
-              [revision,engagement,{networks:["tiktok"],keywords:"Nube"},sha("Nube"),actor]);
-            await client.query(`UPDATE brand_engagements SET status='approved',approved_revision=1,
-              approved_by_user_id=$2,approved_at=now() WHERE id=$1`,[engagement,actor]);
+              [revision,engagement,{networks:scenario==="multiple"?["tiktok","x","instagram","facebook"]:["tiktok"],keywords:"Nube",history_months:["m3"]},sha("Nube"),owner]);
             await client.query(`INSERT INTO brand_onboarding_conversations(id,opened_by_user_id,brand_id,engagement_id,locale,linked_at)
-              VALUES($1,$2,$3,$4,'es-MX',now())`,[conversation,actor,brand,engagement]);
+              VALUES($1,$2,$3,$4,'es-MX',now())`,[conversation,owner,brand,engagement]);
             await client.query("INSERT INTO onboarding_agent_sessions(conversation_id) VALUES($1)",[conversation]);
-            const context=await approvedSourceContext(client,s);assert.ok(context);
-            assert.equal(await prepareMonidSources(client,context,s),false);
-            await client.query("UPDATE signal_connector_connections SET source_revision_id=$1 WHERE query_id=$2",[revision,query]);
-            await sourceTool(pool,s,"fuentes__probar");
-            await sourceTool(pool,s,"fuentes__lanzar");
-            assert.equal(await prepareMonidSources(client,context,s),true);
-            assert.equal((await sourcePanel(pool,workspace,actor))?.view.windows.length,3);
-            await assert.rejects(sourceTool(pool,{...s,workspace:randomUUID()},"fuentes__estado"));
-            const tick=async()=>{
+            if(scenario==="fallback")await client.query("UPDATE signal_connector_accounts SET active=false WHERE id=$1",[account]);
+            const approval={database:pool,actor_user_id:owner,brand_id:brand,engagement_id:engagement,revision:1,chat:true};
+            assert.equal((await approveBrandEngagementBriefV1(approval)).newlyApproved,true);
+            assert.equal((await approveBrandEngagementBriefV1(approval)).newlyApproved,false);
+            if(scenario==="fallback"){
+              const {retryApprovedSourcesV1}=await import("../brand-engagements");
+              const {sourceActor}=await import("../source-authority");
+              const prepared:string[]=[];
+              await retryApprovedSourcesV1({...approval,proposeSources:async()=>{throw Error("no client proposal")},
+                prepareSources:async(_db,current)=>{prepared.push(current.actor)}});
+              assert.deepEqual(prepared,[sourceActor],"without Monid the server hands the approved revision to ordinary preparation");
+              assert.equal((await dueConnectors(pool)).length,0);
+              return;
+            }
+            if(scenario==="unverified"){
+              assert.equal((await dueConnectors(pool)).length,0);
+              await client.query("UPDATE signal_connector_connections SET coverage_verified=true WHERE query_id=$1",[query]);
               await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
               await advanceSourcePlans(pool);
+              assert.equal((await dueConnectors(pool)).length,1,"late verification starts the first capture");
+              return;
+            }
+            if(scenario==="multiple"){
+              const view=(await sourcePanel(pool,workspace,actor))?.view;
+              assert.deepEqual(view?.channels.filter(c=>c.connected).map(c=>c.network),["tiktok","x","instagram","facebook"]);
+              // The query has one active backfill lane. The worker visits each network in turn.
+              for(const network of ["tiktok","tiktok","x","x","instagram","instagram","facebook"]){
+                const job=(await dueConnectors(pool))[0];assert.ok(job);
+                const adapter=monidConnector(account,{send:async()=>{throw Error("unexpected transport")},sleep:async()=>{}});
+                const held=await reserveConnector(pool,job,new Map([[adapter.format,adapter]]));
+                assert.ok(held);assert.equal(held.input.project,network);
+                await settleConnector(pool,held,{page:{rows:[],cursor:null,delivered:0,bytes:5,microUsd:"1"}});
+                await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
+                await advanceSourcePlans(pool);
+              }
+              return;
+            }
+            const planned=await client.query(`SELECT p.actor_id,u.primary_role,r.actor_id run_actor FROM signal_source_plans p
+              JOIN signal_connector_runs r USING(workspace_id) JOIN users u ON u.id=p.actor_id
+              WHERE p.revision_id=$1 AND r.source_revision_id=p.revision_id`,[revision]);
+            assert.equal(planned.rowCount,1,"approval starts a plan without chat or manual binding");
+            const service=planned.rows[0].actor_id;
+            assert.notEqual(service,owner);
+            assert.equal(planned.rows[0].run_actor,service);
+            assert.equal(planned.rows[0].primary_role,"source_service");
+            const windows=(await sourcePanel(pool,workspace,actor))!.view.windows;
+            assert.equal(windows.length,3);
+            assert.equal(Date.parse(windows[0]!.until)-Date.parse(windows[2]!.from),90*86400000);
+            assert.ok(windows.every(w=>Date.parse(w.until)-Date.parse(w.from)===30*86400000));
+            await assert.rejects(sourceTool(pool,{...s,workspace:randomUUID()},"fuentes__estado"));
+            // Run the real numeric admission and root delta with local one-chunk manifests.
+            // The fixture has no paid model, embeddings or editorial authorization.
+            const {admitSignalWorkspaceNumericUpdateV1}=await import("../signal-workspace-numeric-producer");
+            const manifest=async()=>(await client.query(`SELECT id,text_clean FROM mentions WHERE workspace_id=$1
+              AND canonical_mention_id=id AND inclusion_status='included' ORDER BY id`,[workspace])).rows.map(m=>({
+                root_id:m.id,root_fingerprint:sha(m.id),asset_sha256:sha(m.text_clean),expected_chunks:1,
+                chunk_coverage_digest:sha(m.text_clean),correction_digest:sha("")
+              }));
+            let prior=await manifest();
+            const updates:number[]=[];
+            const admit:typeof admitSignalWorkspaceNumericUpdateV1=async args=>{
+              const result=await admitSignalWorkspaceNumericUpdateV1(args);
+              assert.equal(args.workspace_id,workspace);
+              assert.equal(result.admitted,false);
+              const after=await manifest();
+              const delta=buildSignalWorkspaceIncrementalRootDeltaV1(prior,after);
+              if(after.length>prior.length) {
+                const plan=await sourcePanel(pool,workspace,actor);
+                if(!prior.length)assert.deepEqual(plan?.view.channels[0]?.pending,[]);
+                updates.push(delta.filter(r=>r.transition==="added").length);
+              }
+              prior=after;
+              return result;
             };
+            const tick=async(observe=true)=>{
+              await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
+              await advanceSourcePlans(pool,observe?admit:undefined);
+            };
+            await client.query("BEGIN");
+            await assert.rejects(client.query("UPDATE users SET last_login_at=now() WHERE id=$1",[service]),{code:"23514"});
+            await client.query("ROLLBACK");
+            await client.query("BEGIN");
+            await client.query("UPDATE signal_connector_connections SET coverage_verified=false WHERE query_id=$1",[query]);
+            await tick();
+            assert.equal((await sourcePanel(pool,workspace,actor))!.view.channels[0]!.connected,false);
+            await client.query("UPDATE signal_connector_connections SET coverage_verified=true,source_revision_id=NULL WHERE query_id=$1",[query]);
+            await tick();
+            assert.equal((await sourcePanel(pool,workspace,actor))!.view.channels[0]!.connected,true);
+            await client.query("ROLLBACK");
+            await client.query("BEGIN");
+            if(scenario==="client"){
+              await client.query("UPDATE users SET primary_role='insights_manager' WHERE id=$1",[actor]);
+              assert.ok(await sourcePanel(pool,workspace,actor));
+              await client.query("UPDATE users SET primary_role='analyst' WHERE id=$1",[actor]);
+              await assert.rejects(sourcePanel(pool,workspace,actor));
+            }else{
+              const {readSourceLimits,setSourceLimit}=await import("../source-authority");
+              const current=async()=>(await readSourceLimits(client)).find(l=>l.organization===organization)!;
+              assert.equal((await current()).cap,"50000000");
+              assert.equal(await setSourceLimit(client,service,organization,organization,4000),null);
+              const version=await setSourceLimit(client,actor,organization,organization,4000);
+              assert.ok(version);
+              assert.equal(await setSourceLimit(client,actor,organization,organization,9000),null);
+              assert.equal((await current()).cap,"4000");
+              const adapter=monidConnector(account,{send:async()=>{throw Error("unexpected transport")},sleep:async()=>{}});
+              const reserve=async()=>reserveConnector(pool,(await dueConnectors(pool))[0]!,new Map([[adapter.format,adapter]]));
+              assert.ok(await reserve()===null,"plan limit blocks before the first request");
+              const paused=(await sourcePanel(pool,workspace,actor))!;
+              assert.equal(paused.view.continueGrant,1);
+              await continueSourcePlan(pool,s,revision,1);
+              await assert.rejects(continueSourcePlan(pool,s,revision,1));
+              assert.ok(await reserve());
+            }
+            await client.query("ROLLBACK");
+            await client.query("BEGIN");
+            for(let retry=0;retry<=3;retry++){
+              const failed=await client.query(`UPDATE signal_connector_runs SET status='failed',reason='server'
+                WHERE workspace_id=$1 AND status='queued' RETURNING id`,[workspace]);
+              assert.equal(failed.rowCount,1);
+              await tick();
+              const queued=(await client.query(`SELECT extract(epoch FROM due_at-now())::integer seconds
+                FROM signal_connector_runs WHERE workspace_id=$1 AND status='queued' ORDER BY created_at DESC`,[workspace])).rows;
+              if(retry<3)assert.deepEqual(queued,[{seconds:60*2**retry}]);
+            }
+            const incomplete=(await sourcePanel(pool,workspace,actor))!.view.runs.filter(r=>r.status==="failed");
+            assert.deepEqual(incomplete,[{network:"tiktok",term:"Nube",...windows[0],status:"failed"}]);
+            await client.query("ROLLBACK");
             const capture=async(term:string,words:string[])=>{
               const jobs=await dueConnectors(pool);assert.equal(jobs.length,1);
               let when=0;
-              const adapter=monidConnector(account,{send:async()=>Response.json({cost:{value:"0.00038"},output:{data:
+              const adapter=monidConnector(account,{send:async()=>Response.json({runId:"synthetic",cost:{value:"0.00038"},output:{data:
                 words.map((text,i)=>({id:term+i,text,language:"en",region:"PE",createdAt:when,
-                  url:"https://example.test/"+term+Math.min(i,1)}))}}),sleep:async()=>{}});
+                  url:"https://example.test/"+term+(term==="Nube"?Math.min(i,1):i)}))}}),sleep:async()=>{}});
               const held=await reserveConnector(pool,jobs[0]!,new Map([[adapter.format,adapter]]));
               assert.ok(held);assert.equal(held.input.query,term);assert.deepEqual(held.input.filters,{});
               when=Date.parse(held.input.from)+1;
@@ -154,32 +286,40 @@ test(scenario+": "+(provider==="monid"?"Monid persists exact cost, retries, guar
               return held.run.id;
             };
             const run=await capture("Nube",["Nube #Alba 1","Nube #Alba 2","Nube #Alba duplicate URL"]);
-            const sealed=(await client.query("SELECT id,worker_job_id FROM import_batches WHERE connector_run_id=$1",[run])).rows[0];
-            assert.ok(sealed,"the last probe page is sealed without a second reservation");
-            await dispatchAndBegin(client,sealed.id,sealed.worker_job_id);
-            const reader=createSignalSentioneCsvIngester(pool);
-            const stored=await connectorObject(pool,sealed.id,workspace,source);
-            const inspection=await reader.inspectSentioneCsvStream({connectorFormat:stored.format,stream:stored.stream});
-            const imported=await reader.ingestSentioneCsvStream({workspaceId:workspace,dataSourceId:source,
-              importBatchId:sealed.id,sourceFileName:"monid-v1",sourceTimezone:"UTC",connectorFormat:stored.format,
-              stream:(await connectorObject(pool,sealed.id,workspace,source)).stream});
-            const stats=imported.stats;
-            assert.equal(stats.duplicate_count,1);
-            assert.equal(stats.included_count,2);
-            const inputRevision=async()=>Number((await client.query("SELECT input_revision FROM signal_corpus_preparation_input_state WHERE workspace_id=$1",[workspace])).rows[0]?.input_revision??0);
-            const before=await inputRevision();
-            await client.query("SELECT * FROM complete_signal_workspace_import_v1($1,$2,$3,$4,$5,$6,$7,$8)",
-              [sealed.id,sealed.worker_job_id,imported.fileHash,stats.record_count,stats.included_count,stats.excluded_count,stats.duplicate_count,inspection.sizeBytes]);
-            assert.ok(await inputRevision()>before);
-            assert.equal((await client.query(`SELECT id FROM mentions WHERE workspace_id=$1 AND source_file_id=$2
-              AND country='PE' AND quality_flags->>'language_mismatch'='true'`,[workspace,sealed.id])).rowCount,2);
-            await dueConnectors(pool);
+            const complete=async(id:string,count:number,duplicates:number)=>{
+              const sealed=(await client.query("SELECT id,worker_job_id FROM import_batches WHERE connector_run_id=$1",[id])).rows[0];
+              assert.ok(sealed,"the last probe page is sealed without a second reservation");
+              await dispatchAndBegin(client,sealed.id,sealed.worker_job_id);
+              const reader=createSignalSentioneCsvIngester(pool);
+              const stored=await connectorObject(pool,sealed.id,workspace,source);
+              const inspection=await reader.inspectSentioneCsvStream({connectorFormat:stored.format,stream:stored.stream});
+              const imported=await reader.ingestSentioneCsvStream({workspaceId:workspace,dataSourceId:source,
+                importBatchId:sealed.id,sourceFileName:"monid-v1",sourceTimezone:"UTC",connectorFormat:stored.format,
+                stream:(await connectorObject(pool,sealed.id,workspace,source)).stream});
+              const stats=imported.stats;
+              assert.equal(stats.duplicate_count,duplicates);
+              assert.equal(stats.included_count,count);
+              const inputRevision=async()=>Number((await client.query("SELECT input_revision FROM signal_corpus_preparation_input_state WHERE workspace_id=$1",[workspace])).rows[0]?.input_revision??0);
+              const before=await inputRevision();
+              await client.query("SELECT * FROM complete_signal_workspace_import_v1($1,$2,$3,$4,$5,$6,$7,$8)",
+                [sealed.id,sealed.worker_job_id,imported.fileHash,stats.record_count,stats.included_count,stats.excluded_count,stats.duplicate_count,inspection.sizeBytes]);
+              assert.ok(await inputRevision()>before);
+              assert.equal((await client.query(`SELECT id FROM mentions WHERE workspace_id=$1 AND source_file_id=$2
+                AND country='PE' AND quality_flags->>'language_mismatch'='true'`,[workspace,sealed.id])).rowCount,count);
+              await dueConnectors(pool);
+            };
+            await complete(run,2,1);
+            await client.query("BEGIN");
+            await client.query("UPDATE signal_source_plans SET state=jsonb_set(state,'{channels}','[]') WHERE revision_id=$1",[revision]);
+            await tick(false);
+            assert.ok((await client.query("SELECT source_reviewed_at FROM signal_connector_runs WHERE id=$1",[run])).rows[0].source_reviewed_at);
+            await client.query("ROLLBACK");
             // TikTok sends the same relative-window body for both months.
             // Re-filter from stored normalized rows even after losing the worker.
             await client.query("BEGIN");
             const {queueSourceStep}=await import("../signal-connectors");
             const older=(await sourcePanel(pool,workspace,actor))!.view.windows[1]!;
-            const replayId=await queueSourceStep(client,scope,revision,query,{...older,network:"tiktok",term:"Nube",
+            const replayId=await queueSourceStep(client,{workspace,actor:service},revision,query,{...older,network:"tiktok",term:"Nube",
               version:1,language:"es",backup:false});
             const local=monidConnector(account,{send:async()=>{throw Error("unexpected transport")},sleep:async()=>{}});
             const takeLocal=async()=>{
@@ -196,20 +336,44 @@ test(scenario+": "+(provider==="monid"?"Monid persists exact cost, retries, guar
             assert.deepEqual(localReceipt,{requests:0,micro_usd:"0",outcome:"reused_page"});
             await client.query("ROLLBACK");
             await tick();
-            await capture("#alba",["Nube #Alba prueba"]);
+            assert.deepEqual(updates,[2],"the incremental pass runs before the candidate probe");
+            const candidateRun=await capture("#alba",Array.from({length:5},(_,i)=>"Nube #Alba "+(i+20)));
             const panel=await sourcePanel(pool,workspace,actor);
             assert.deepEqual(panel?.view.channels[0]?.versions.at(-1)?.terms,["Nube","#alba"]);
             assert.equal(panel?.view.daily[0]?.count,2);
+            await client.query("BEGIN");
+            await complete(candidateRun,5,0);
+            await tick();
+            assert.deepEqual(updates,[2,5]);
+            // The third window is outside TikTok's relative cutoff and uses a different request.
+            const archive=monidConnector(account,{send:async()=>Response.json({
+              runId:"historic",cost:{value:"0.00038"},output:{data:[]}}),sleep:async()=>{}});
+            const periods=[];
+            for(let index=0;index<4;index++){
+              const jobs=await dueConnectors(pool);
+              assert.equal(jobs.length,1);
+              const connector=index<2?local:archive;
+              const history=await reserveConnector(pool,jobs[0]!,new Map([[connector.format,connector]]));
+              assert.ok(history);
+              periods.push([history.input.from,history.input.query]);
+              assert.equal(history.price,index<2?"0":"7200");
+              await settleConnector(pool,history,{page:await connector.fetch(history.input)});
+              await tick();
+            }
+            assert.deepEqual(periods,windows.slice(1).flatMap(w=>[[w.from,"Nube"],[w.from,"#alba"]]));
+            assert.equal((await dueConnectors(pool)).length,0);
+            await client.query("ROLLBACK");
             await sourceTool(pool,s,"fuentes__ajustar",{red:"tiktok",version:2,restaurar:1,motivo:"fixture"});
             assert.deepEqual((await sourcePanel(pool,workspace,actor))?.view.channels[0]?.versions.at(-1)?.terms,["Nube"]);
             assert.equal((await client.query("SELECT 1 FROM signal_connector_attempts WHERE workspace_id=$1",[workspace])).rowCount,2);
           }finally{
-            for(const [i,key] of ["NOISIA_CONNECTORS_ENABLED","NOISIA_AGENT_SOURCES_ENABLED"].entries()){
+            for(const [i,key] of ["NOISIA_CONNECTORS_ENABLED","NOISIA_AGENT_SOURCES_ENABLED","NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED"].entries()){
               if(previous[i]===undefined)delete process.env[key];else process.env[key]=previous[i];
             }
             await client.query("ROLLBACK");
           }
         }
+        if(scenario==="client")return;
         const status=async()=> (await connectorStatus(pool,scope)).slots[0]!;
         const realTime=Date.now;
         const quotedAt=Math.floor(realTime()/60_000)*60_000-60_000;

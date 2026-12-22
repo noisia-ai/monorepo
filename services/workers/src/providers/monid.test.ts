@@ -545,13 +545,13 @@ test("approved brief, four first pages, latest batch, incremental processing, te
    const c=plan.channels.find(ch=>ch.network===step.network)!;
    assert.equal(step.comments,undefined);
    const stamp=Date.parse(step.from)+3600000;
-   const items=[1,2].map(id=>({id:step.network+id,createdAt:stamp,lang:"es",region:"PE",
+   const items=[1,2,3,4,5].map(id=>({id:step.network+id,createdAt:stamp,lang:"es",region:"PE",
     text:"Nube "+(c.network==="tiktok"?"#Amanecer ":"")+id}));
    const m=mock(...Array.from({length:5},()=>done({data:items})));
    const {rows}=await m.run({...step,project:c.network,query:step.term,windowAnchor:"2027-01-01T12:00:00Z",
      publishedFrom:step.from,publishedUntil:step.until});
    const summary=summarize(rows,c.versions[0]!.terms);
-   assert.equal(summary.fresh,2);assert.equal(summary.country,"PE");assert.equal(summary.language,"es");
+   assert.equal(summary.fresh,5);assert.equal(summary.country,"PE");assert.equal(summary.language,"es");
    if(step.probe)assert.equal(decide(c,summary,step.probe==="candidate"?step.term:undefined),"continue");
    const run={id:String(runs.length),step,status:"accepted",reason:null,summary};
    runs.push(run);

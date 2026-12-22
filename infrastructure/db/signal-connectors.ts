@@ -1,3 +1,4 @@
+import {sourceBudgetAllows} from "./source-authority";
 import {summarize,type SourceStep} from "./source-discovery";
 import {businessFeature} from "./noisia-features";
 import { createHash, randomUUID } from "node:crypto";
@@ -311,6 +312,8 @@ export async function dueConnectors(pool:Pick<Pool,"connect"|"query">) {
     AND NOT EXISTS (SELECT 1 FROM signal_connector_connections c JOIN signal_connector_accounts a ON a.id=c.account_id
       WHERE c.id=signal_connector_runs.connection_id AND a.provider='monid')`);
   await pool.query(`UPDATE signal_connector_runs r SET status=CASE WHEN b.status='completed' THEN 'accepted' ELSE 'failed' END,
+    source_input_revision=CASE WHEN b.status='completed' AND r.source_revision_id IS NOT NULL THEN
+      (SELECT input_revision FROM signal_corpus_preparation_input_state i WHERE i.workspace_id=r.workspace_id) END,
     reason=CASE WHEN b.status='failed' THEN 'import_failed' END
     FROM import_batches b WHERE b.connector_run_id=r.id AND b.workspace_id=r.workspace_id AND r.status='importing'
     AND b.status IN ('completed','failed')`);
@@ -353,8 +356,9 @@ export async function scheduleConnectors(pool:Pick<Pool,"connect"|"query">) {
 }
 function inputOf(a:Authority,r:Run):ConnectorInput {
   const step=r.source_step;
-  const filters=step?{...(a.project==="maps"?{location:a.filters.location}:{}),...(step.comments?{comments:step.comments}:{})}:a.filters;
-  return {windowAnchor:r.quoted_at.toISOString(),provider:a.provider,format:a.format,syntax:a.syntax,query:step?.term??a.query,project:a.project,filters,backup:step?.backup,cacheable:!!step,
+  const project=step?.network??a.project;
+  const filters=step?{...(project==="maps"?{location:a.filters.location}:{}),...(step.comments?{comments:step.comments}:{})}:a.filters;
+  return {windowAnchor:r.quoted_at.toISOString(),provider:a.provider,format:a.format,syntax:a.syntax,query:step?.term??a.query,project,filters,backup:step?.backup,cacheable:!!step,
     fingerprint:a.fingerprint,enterprise:a.enterprise,axis:a.provider!=="monid" && a.enterprise && r.mode==="incremental"?"collectedAt":"publishedAt",
     cursor:r.cursor_private,from:r.from_at.toISOString(),until:r.until_at.toISOString(),publishedFrom:a.start.toISOString(),
     publishedUntil:new Date(Math.min(+r.until_at,+a.end)).toISOString()};
@@ -445,6 +449,8 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
     const price=adapter.reserveMicroUsd?.(input)??a.price;
     if(a.provider==="monid" && BigInt(price)<=0) return stop("failed","tariff");
     if(Number(used.recent)>=(a.provider==="monid"?a.window_limit:Math.min(a.window_limit,a.enterprise?20:100))) return stop("waiting","rate",900);
+    if(r.source_revision_id && !await sourceBudgetAllows(db,s.workspace,r.source_revision_id,price))
+      return stop("paused_budget","source_limit");
     if(limit!==null && Number(used.test_rows)+adapter.maxRows>limit*r.tranche) return stop("paused_budget","test_limit");
     const limits=connectorCycleLimits(a);
     const remaining=[limits.requests-BigInt(used.requests),limits.deliveries-BigInt(used.deliveries),
@@ -628,15 +634,19 @@ export async function connectorObject(pool:Pick<Pool,"connect"|"query">,batch:st
 
 export async function queueSourceStep(db:PoolClient,s:Scope,revision:string,query:string,step:SourceStep) {
  const a=await authority(db,s,query,"backfill",true);
- requireFact(a.provider==="monid" && a.format==="monid-v1" && a.source_revision_id===revision && a.project===step.network
+ requireFact(a.provider==="monid" && a.format==="monid-v1" && a.source_revision_id===revision
+   && (a.project===step.network || (a.project==="monid-brief" && step.network!=="maps" &&
+      (await db.query(`SELECT 1 FROM signal_source_plans WHERE workspace_id=$1 AND revision_id=$2 AND actor_id=$3
+        AND state->'channels' @> jsonb_build_array(jsonb_build_object('network',$4::text))`,[s.workspace,revision,s.actor,step.network])).rowCount))
    && Date.parse(step.from)>=+a.start && Date.parse(step.until)<=Math.min(+a.end,Date.now())
    && await businessFeature(db,"connectors",a.organization));
- const business=connectorDigest([s.workspace,revision,a.connection,step.network,step.term,step.backup,step.from,step.until]);
+ const business=connectorDigest([s.workspace,revision,a.connection,step.network,step.term,step.backup,step.from,step.until,step.retry??0]);
  const run=(await db.query<{id:string}>(`INSERT INTO signal_connector_runs(workspace_id,connection_id,query_id,actor_id,business_key,
   authority_hash,mode,from_at,until_at,partial,ceiling,source_revision_id,source_step,source_expiry)
   VALUES($1,$2,$3,$4,$5,$6,'backfill',$7,$8,true,$9,$10,$11,$12)
   ON CONFLICT DO NOTHING RETURNING id`,[s.workspace,a.connection,query,s.actor,business,sourceSeal(a,revision,step),
   step.from,step.until,a.tranche,revision,step,a.expiry])).rows[0];
+ if(run && step.retry) await db.query("UPDATE signal_connector_runs SET due_at=now()+$2*interval '1 minute' WHERE id=$1",[run.id,2**(step.retry-1)]);
  return run?.id;
 }
 
@@ -654,7 +664,7 @@ async function probeSummary(db:PoolClient,r:Run,rows:ConnectorPage["rows"]){
   ids.add(id(row));if(row.type==="post" && row.url)urls.add(row.url);return true;
  });
  const channel=plan.channels.find((c:{network:string})=>c.network===r.source_step?.network);
- return summarize(fresh,channel.versions[0].terms);
+ return {...summarize(fresh,channel.versions[0].terms),raw:rows.length};
 }
 
 // Continue the very same cursor or publish its final page. Never replay a probe.

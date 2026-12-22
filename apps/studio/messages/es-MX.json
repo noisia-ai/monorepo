@@ -15,7 +15,9 @@
     "restore": "Restaurar",
     "restored": "Se restauró la versión {n}",
     "brief": "Brief aprobado",
-    "low_yield": "La muestra no trajo menciones nuevas. Cambiamos de proveedor.",
+    "continue": "Continuar",
+    "incomplete": "Ventana incompleta",
+    "low_yield": "La muestra no trajo filas. Cambiamos de proveedor.",
     "matched": "Coincidencias junto a la marca y en la muestra de referencia ({n}). La prueba fue relevante.",
     "sample": "La muestra confirmó la relación con la marca.",
     "chat": "Habla con Fuentes",
@@ -138,6 +140,7 @@
     "automatic": {
       "title": "Procesamiento automático",
       "mass_labeling_jev": "Clasificar",
+      "source_plan": "Fuentes por plan",
       "listening_jev": "Escuchar",
       "configured": "Tope configurado",
       "missing": "Configura el tope en Consumo",

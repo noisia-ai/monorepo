@@ -1,3 +1,4 @@
+import { briefCollection } from "./brief-collection";
 import type { ConnectorMention } from "./signal-connector-contract";
 
 export const catalog = {
@@ -53,7 +54,14 @@ export const catalog = {
   maps: { content: "reviews", dates: "local", yield: "100/place", primary: "Crawl4AI", cost: "cheap", comments: false },
 } as const;
 export type Network = keyof typeof catalog;
-export type Probe = { fresh: number; relevant: number; texts: string[]; language?: string; country?: string };
+export type Probe = {
+  raw?: number;
+  fresh: number;
+  relevant: number;
+  texts: string[];
+  language?: string;
+  country?: string;
+};
 type Version = { terms: string[]; backup: boolean; reason: string };
 export type Channel = {
   network: Network;
@@ -64,6 +72,7 @@ export type Channel = {
 type Comments = { topPosts: number; perPost: number };
 export type Period = { from: string; until: string };
 export type SourceStep = Period & {
+  retry?: number;
   network: Network;
   version: number;
   term: string;
@@ -84,50 +93,27 @@ export function queryFor(network: Network, input: string) {
   if (!tag) throw Error("invalid_hashtag");
   return "#" + tag;
 }
-// Temporary adapter until brief-chat (#842) exports briefCollection on develop.
 export function collection(answers: Record<string, unknown>, name: string, locale: string) {
-  const raw = answers.history_months ?? 3;
-  const months = Number(Array.isArray(raw) ? String(raw[0]).replace(/^m/, "") : raw);
-  const networks = answers.networks ?? Object.keys(catalog);
-  const keywords = answers.keywords ?? "";
-  const terms = (typeof keywords === "string" ? keywords.split(/[\n,]+/u) : Array.isArray(keywords) ? keywords : [])
-    .map((t) => String(t).trim())
-    .filter(Boolean);
-  if (!terms.length) terms.push(name);
-  if (![1, 3, 12, 24].includes(months) || !Array.isArray(networks) || !networks.length || terms.length > 100)
-    throw Error("invalid_collection");
-  const channels = [...new Set(networks.map((n) => (n === "google_maps" ? "maps" : String(n))))].map((n): Channel => {
-    if (!Object.hasOwn(catalog, n)) throw Error("invalid_network");
-    const network = n as Network;
-    return {
-      network,
-      versions: [{ terms: [...new Set(terms.map((t) => queryFor(network, t)))], backup: false, reason: "brief" }],
-      tested: [],
-      pending: [],
-    };
+  const input = briefCollection(answers);
+  const terms = input.keywords.length ? input.keywords : [name];
+  const channels = input.networks.map((n): Channel => {
+    const network = (n === "google_maps" ? "maps" : n) as Network;
+    const initial = [...new Set(terms.map((t) => queryFor(network, t)))].slice(0, 30);
+    return { network, versions: [{ terms: initial, backup: false, reason: "brief" }], tested: [], pending: [] };
   });
-  const settings = Array.isArray(answers.comments)
-    ? answers.comments[0] === "yes"
-      ? answers
-      : null
-    : answers.comments;
-  let comments: Comments | undefined;
-  if (settings && typeof settings === "object" && "top_posts" in settings && "comments_per_post" in settings) {
-    comments = { topPosts: Number(settings.top_posts), perPost: Number(settings.comments_per_post) };
-    if (
-      !Number.isInteger(comments.topPosts) ||
-      !Number.isInteger(comments.perPost) ||
-      comments.topPosts < 1 ||
-      comments.topPosts > 50 ||
-      comments.perPost < 1 ||
-      comments.perPost > 500
-    )
-      throw Error("invalid_comments");
-  } else if (settings) throw Error("invalid_comments");
-  const language = String(answers.language ?? locale)
-    .toLowerCase()
-    .split(/[-_]/)[0]!;
-  return { months, channels, comments, language };
+  const comments =
+    typeof input.comments === "object"
+      ? { topPosts: input.comments.top_posts, perPost: input.comments.comments_per_post }
+      : undefined;
+  return { months: input.history_months, channels, comments, language: locale.toLowerCase().split("-")[0]! };
+}
+export function sourceWindows(approved: Date, months: number) {
+  const end = approved.getTime() - 10 * 60_000,
+    span = 30 * 86400000;
+  return Array.from({ length: months }, (_, n) => ({
+    from: new Date(end - (n + 1) * span).toISOString(),
+    until: new Date(end - n * span).toISOString(),
+  }));
 }
 export function stepFor(
   plan: Plan,
@@ -154,6 +140,7 @@ export function changeRecipe(c: Channel, backup: boolean, reason: string) {
   if (latest(c).backup !== backup) c.versions.push({ ...latest(c), backup, reason });
 }
 export function candidate(c: Channel, value: string, reason: string) {
+  if (latest(c).terms.length + c.pending.length >= c.versions[0]!.terms.length + 20) return false;
   const term = queryFor(c.network, value);
   if (
     [...c.tested, ...c.versions.flatMap((v) => v.terms), ...c.pending.map((p) => p.term)].some(
@@ -169,9 +156,10 @@ export function decide(c: Channel, p: Probe, term?: string, reason = "cooccurren
   if (term) {
     c.pending = c.pending.filter((item) => item.term !== term);
     c.tested.push(term);
-    if (!p.fresh || p.relevant * 2 <= p.fresh) return "reject";
+    if (p.fresh < 5 || p.relevant * 2 <= p.fresh || current.terms.length >= c.versions[0]!.terms.length + 20)
+      return "reject";
     c.versions.push({ ...current, terms: [...current.terms, term], reason });
-  } else if (!p.fresh && !current.backup && "fallback" in catalog[c.network]) {
+  } else if (!(p.raw ?? p.fresh) && !current.backup && "fallback" in catalog[c.network]) {
     changeRecipe(c, true, "low_yield");
     return "retry";
   }
@@ -252,6 +240,18 @@ export function vocabulary(batch: Evidence[], background: Evidence[], terms: str
 export type Capture = { id: string; status: string; reason: string | null; step: SourceStep; summary?: Probe | null };
 const finished = (r: Capture) => ["accepted", "empty", "partial", "failed"].includes(r.status);
 export function nextSteps(plan: Plan, runs: Capture[]) {
+  const retries = plan.channels.flatMap((c) => {
+    const prior = runs.filter((r) => r.step.network === c.network).at(-1);
+    if (
+      prior?.status !== "failed" ||
+      (prior.step.retry ?? 0) >= 3 ||
+      prior.reason === "authority" ||
+      prior.reason === "scope"
+    )
+      return [];
+    return [{ ...prior.step, retry: (prior.step.retry ?? 0) + 1 }];
+  });
+  if (retries.length) return retries;
   const initial = runs.filter((r) => r.step.probe === "initial");
   const missing = plan.channels.filter(
     (c) => !initial.some((r) => r.step.network === c.network && r.step.backup === latest(c).backup),

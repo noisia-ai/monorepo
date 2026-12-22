@@ -27,6 +27,7 @@ export async function advanceSourceProcessing(
   workspace_id: string,
   actor_user_id: string,
   revision: string,
+  admit = admitSignalWorkspaceNumericUpdateV1,
 ) {
   if (
     process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED !== "true" ||
@@ -36,11 +37,13 @@ export async function advanceSourceProcessing(
   const current = await database.query(
     `SELECT 1 FROM signal_corpus_preparation_input_state i
  JOIN signal_connector_runs r ON r.workspace_id=i.workspace_id AND r.source_input_revision=i.input_revision
+ JOIN signal_connector_connections c ON c.workspace_id=r.workspace_id AND c.id=r.connection_id AND c.active
+   AND c.source_revision_id=r.source_revision_id AND c.expires_at>now()
  WHERE i.workspace_id=$1 AND r.source_revision_id=$2 AND r.status='accepted' AND r.source_expiry>now() LIMIT 1`,
     [workspace_id, revision],
   );
   if (!current.rowCount) return;
-  const numeric = await admitSignalWorkspaceNumericUpdateV1({ database, workspace_id });
+  const numeric = await admit({ database, workspace_id });
   if (
     !numeric.execution_id ||
     !numeric.desired_revision ||

@@ -15,7 +15,9 @@
     "restore": "Restore",
     "restored": "Restored version {n}",
     "brief": "Approved brief",
-    "low_yield": "The sample returned no new mentions. We switched providers.",
+    "continue": "Continue",
+    "incomplete": "Incomplete window",
+    "low_yield": "The sample returned no rows. We switched providers.",
     "matched": "Matches alongside the brand and in the reference sample ({n}). The trial confirmed relevance.",
     "sample": "The sample confirmed the connection to the brand.",
     "chat": "Talk to Sources",
@@ -138,6 +140,7 @@
     "automatic": {
       "title": "Automatic processing",
       "mass_labeling_jev": "Classify",
+      "source_plan": "Sources per plan",
       "listening_jev": "Listen",
       "configured": "Limit configured",
       "missing": "Set the limit in Usage",

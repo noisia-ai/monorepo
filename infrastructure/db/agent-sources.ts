@@ -1,3 +1,4 @@
+import {canManageSources,sourceActor} from "./source-authority";
 import type {PoolClient, Pool} from "pg";
 import {loadSignalWorkspaceCapabilitiesStoreV1} from "./signal-workspace-capabilities";
 
@@ -9,12 +10,12 @@ export type PreparedFile={slot:string;label:string;query:string;collection?:Coll
  * Do not let a supplied workspace, category or account select the target. */
 export async function approvedSourceContext(db:PoolClient,scope:Approval,mode: 'prepare'|'read'='prepare') {
   const row=(await db.query<{
-    conversation:string;locale:"es-MX"|"en-US";workspace:string;organization:string;slug:string;zone:string;name:string;industry:string|null;
+    role:string;conversation:string;locale:"es-MX"|"en-US";workspace:string;organization:string;slug:string;zone:string;name:string;industry:string|null;
     collection:Collection|null;approved_day:string;
     revision_id:string;aliases:unknown;prepared:number|null;actor_org:string|null;
   }>(`SELECT rev.id revision_id,c.id conversation,c.locale,w.id workspace,w.organization_id organization,w.slug,w.timezone zone,
       (e.approved_at AT TIME ZONE w.timezone)::date::text approved_day,
-      b.name,b.industry,u.organization_id actor_org,p.metadata->'aliases' aliases,
+      b.name,b.industry,u.primary_role role,u.organization_id actor_org,p.metadata->'aliases' aliases,
       CASE WHEN j.journal#>>'{approvedBrief,revision}'=e.approved_revision::text
         THEN j.journal#>'{approvedBrief,collection}' END collection,
       CASE WHEN j.journal#>>'{preparedSources,pending}' IS DISTINCT FROM 'true'
@@ -35,7 +36,9 @@ export async function approvedSourceContext(db:PoolClient,scope:Approval,mode: '
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["workspace-manual-import-setup:"+row.workspace]);
   const caps=await loadSignalWorkspaceCapabilitiesStoreV1({queryable:db,workspace_id:row.workspace,
     actor_user_id:scope.actor,lock_authority:true});
-  if(!caps.can_request_processing || !caps.can_import_mentions || !caps.can_execute_topics) throw Error("source_access_denied");
+  const management=mode==="read" && scope.actor!==sourceActor;
+  const authorized=management ? canManageSources({userType:"noisia_internal",primaryRole:row.role}) : caps.can_request_processing;
+  if(!authorized || !caps.can_import_mentions || !caps.can_execute_topics) throw Error("source_access_denied");
   return {...row,process:caps.can_request_processing};
 }
 

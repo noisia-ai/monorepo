@@ -1,3 +1,4 @@
+import { sourceActor } from "@noisia/db/source-authority";
 import { boundAccount, initialRole, matchesBinding, verifiedIdentity, type Binding } from "./verified-identity";
 import { and, eq, sql } from "drizzle-orm";
 
@@ -53,7 +54,7 @@ export async function resolveAuthenticatedAppSession() {
           WHERE subject = ${kindeUser.id} LIMIT 2`);
         if (existingLinks.rows.length) {
           const id = boundAccount(kindeUser.id, claims, configured, existingLinks.rows);
-          if (!id) return null;
+          if (!id || id===sourceActor) return null;
           const [linked] = await tx.select().from(users).where(eq(users.id, id)).limit(1);
           if (!linked) return null;
           const fullName = [kindeUser.given_name, kindeUser.family_name].filter(Boolean).join(" ") || null;
@@ -71,6 +72,7 @@ export async function resolveAuthenticatedAppSession() {
           .where(eq(sql`lower(${users.email})`, email)).limit(2);
         if (candidates.length > 1) return null;
         const [existingUser] = candidates;
+        if(existingUser?.id===sourceActor)return null;
         const bindings = await tx.execute<Binding>(sql`
           SELECT user_id, issuer, subject FROM public.studio_identity_bindings
           WHERE (issuer = ${issuer} AND subject = ${subject}) OR user_id = ${existingUser?.id ?? null}::uuid`);
@@ -143,7 +145,7 @@ export async function resolveAuthenticatedAppSession() {
             invitedByUserId: invitation?.invitedByUserId ?? null
           }).onConflictDoNothing().returning();
 
-        if (!appUser) {
+        if (!appUser || appUser.id===sourceActor) {
           throw new Error("Could not resolve app user.");
         }
 
@@ -195,7 +197,7 @@ async function getLocalAuthenticatedAppUser() {
     .where(eq(sql`lower(${users.email})`, email))
     .limit(1);
 
-  if (!appUser) {
+  if (!appUser || appUser.id===sourceActor) {
     throw new Error(`NOISIA_LOCAL_AUTH_EMAIL does not match an existing local user: ${email}`);
   }
 

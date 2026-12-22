@@ -1,3 +1,4 @@
+import { sourceActor, bindSources } from "./source-authority";
 import type { Pool, PoolClient } from "pg";
 import { approvedSourceContext, recordSourcePreparation } from "./agent-sources";
 import { businessFeature } from "./noisia-features";
@@ -5,6 +6,7 @@ import { ConnectorUnavailable, queueSourceStep, releaseSourceProbe } from "./sig
 import {
   catalog,
   collection,
+  sourceWindows,
   latest,
   decide,
   candidate,
@@ -21,7 +23,7 @@ type Approval = Parameters<typeof approvedSourceContext>[1];
 type Context = NonNullable<Awaited<ReturnType<typeof approvedSourceContext>>>;
 type Scope = Approval & { workspace: string; organization: string };
 type Database = Pick<Pool, "connect" | "query">;
-type Target = { query: string; version: number };
+type Target = { query: string; version: number; verified: boolean };
 type State = Plan & {
   targets: Partial<Record<Network, Target>>;
   suggestions: Partial<Record<Network, ReturnType<typeof vocabulary>>>;
@@ -43,38 +45,35 @@ async function tx<T>(pool: Database, fn: (db: PoolClient) => Promise<T>) {
   }
 }
 
-async function propose(db: PoolClient, row: Context) {
+async function propose(db: PoolClient, row: Context, bind = true) {
   const brief = (
     await db.query(
-      `SELECT CASE WHEN j.journal#>>'{approvedBrief,revision}'=rev.revision::text
-   THEN coalesce(j.journal#>'{approvedBrief,collection}',rev.answers) ELSE rev.answers END answers,
-   e.approved_at FROM brand_engagement_brief_revisions rev JOIN brand_engagements e ON e.id=rev.engagement_id
-   JOIN onboarding_agent_sessions j ON j.conversation_id=$2 WHERE rev.id=$1`,
-      [row.revision_id, row.conversation],
+      `SELECT rev.answers,e.approved_at FROM brand_engagement_brief_revisions rev
+    JOIN brand_engagements e ON e.id=rev.engagement_id WHERE rev.id=$1`,
+      [row.revision_id],
     )
   ).rows[0];
   const config = collection(brief.answers, row.name, row.locale);
-  // Current local calendar month first, then complete months. All bounds are
-  // anchored once, even if the worker crosses midnight or a DST boundary.
-  const windows = (
-    await db.query<{ start: Date; stop: Date }>(
-      `WITH cutoff AS (SELECT least(now(),$1::timestamptz)-interval '10 minutes' AS t),
- start AS (SELECT t,date_trunc('month',t AT TIME ZONE $2) AS d FROM cutoff)
- SELECT (d-n*interval '1 month') AT TIME ZONE $2 AS start,
- least(t,(d+(1-n)*interval '1 month') AT TIME ZONE $2) AS stop
- FROM start,generate_series(0,$3::integer-1) n ORDER BY n`,
-      [brief.approved_at, row.zone, config.months],
-    )
-  ).rows
-    .filter((w) => +w.start < +w.stop)
-    .map((w) => ({ from: w.start.toISOString(), until: w.stop.toISOString() }));
+  const windows = sourceWindows(brief.approved_at, config.months);
+  const targets = await currentTargets(db, row, { ...config, windows }, bind);
+  return { ...config, windows, targets, suggestions: {} } as State;
+}
+async function currentTargets(db: PoolClient, row: Context, config: Plan, bind = true) {
+  const { windows } = config;
+  if (bind)
+    await bindSources(
+      db,
+      row.workspace,
+      row.revision_id,
+      config.channels.map((c) => c.network),
+    );
   const targets: State["targets"] = {};
   const rows = (
-    await db.query<Target & { network: Network }>(
-      `SELECT c.query_id query,c.project_ref network,p.plan_version version
+    await db.query<Target & { network: Network | "monid-brief" }>(
+      `SELECT c.query_id query,c.project_ref network,p.plan_version version,c.coverage_verified verified
  FROM signal_connector_connections c JOIN signal_acquisition_query_versions q ON q.id=c.query_id AND q.workspace_id=c.workspace_id
  JOIN signal_acquisition_plans p ON p.id=q.plan_id AND p.workspace_id=c.workspace_id
- WHERE c.workspace_id=$1 AND c.source_revision_id=$2 AND c.active AND c.coverage_verified AND c.expires_at>now()
+ WHERE c.workspace_id=$1 AND c.source_revision_id=$2 AND c.active AND c.expires_at>now()
  AND q.status='current' AND p.status='current' AND q.provider_schema_version='monid-v1'
  AND (q.default_period_start::timestamp AT TIME ZONE q.timezone)<=$3::timestamptz
  AND ((q.default_period_end+1)::timestamp AT TIME ZONE q.timezone)>=$4::timestamptz`,
@@ -82,10 +81,13 @@ async function propose(db: PoolClient, row: Context) {
     )
   ).rows;
   for (const { network } of config.channels) {
-    const matches = rows.filter((t) => t.network === network);
+    const exact = rows.filter((t) => t.network === network);
+    // Only a connection provisioned for the approved brief can serve several
+    // networks. Maps also requires an explicit location on its connection.
+    const matches = exact.length || network === "maps" ? exact : rows.filter((t) => t.network === "monid-brief");
     if (matches.length === 1) targets[network] = matches[0];
   }
-  return { ...config, windows, targets, suggestions: {} } as State;
+  return targets;
 }
 
 async function save(db: PoolClient, row: Context, state: State) {
@@ -101,20 +103,27 @@ async function history(db: PoolClient, row: Context) {
     await db.query<Capture>(
       `SELECT id,status,reason,source_step step,
    CASE WHEN source_expiry>now() THEN source_summary END summary FROM signal_connector_runs
-   WHERE workspace_id=$1 AND source_revision_id=$2 ORDER BY created_at,id`,
+   WHERE workspace_id=$1 AND source_revision_id=$2 ORDER BY created_at,coalesce((source_step->>'retry')::integer,0),id`,
       [row.workspace, row.revision_id],
     )
   ).rows;
 }
 async function dispatch(db: PoolClient, row: Context, actor: string, state: State, runs: Capture[]) {
-  const connected = state.channels.filter((c) => state.targets[c.network]);
+  const connected = state.channels.filter((c) => state.targets[c.network]?.verified);
   for (const step of nextSteps({ ...state, channels: connected }, runs)) {
     const target = state.targets[step.network];
-    if (target) await queueSourceStep(db, { workspace: row.workspace, actor }, row.revision_id, target.query, step);
+    if (!target) continue;
+    try {
+      await queueSourceStep(db, { workspace: row.workspace, actor }, row.revision_id, target.query, step);
+    } catch (error) {
+      if (!(error instanceof ConnectorUnavailable)) throw error;
+      target.verified = false;
+    }
   }
 }
 
-async function launch(db: PoolClient, row: Context, actor: string, state: State) {
+async function launch(db: PoolClient, row: Context, state: State) {
+  const actor = sourceActor;
   if (!traffic() || !Object.keys(state.targets).length) return false;
   // Leave missing connections visible without spending on them or blocking other networks.
   const inserted = await db.query(
@@ -126,20 +135,29 @@ async function launch(db: PoolClient, row: Context, actor: string, state: State)
   return true;
 }
 
+export async function startBriefSources(db: PoolClient, scope: Omit<Approval, "actor">) {
+  if (!traffic() || process.env.NOISIA_AGENT_SOURCES_ENABLED !== "true") return false;
+  const service = { ...scope, actor: sourceActor };
+  const row = await approvedSourceContext(db, service);
+  if (!row || !(await businessFeature(db, "connectors", row.organization))) return false;
+  return prepareMonidSources(db, row, service);
+}
+
 export async function prepareMonidSources(db: PoolClient, row: Context, scope: Approval) {
   if (!traffic()) return false;
   const existing = await load(db, row);
   const state = existing?.state ?? (await propose(db, row));
-  if (!existing && !(await launch(db, row, scope.actor, state))) return false;
-  const version = Object.values(state.targets)[0]!.version;
+  if (!existing && !(await launch(db, row, state))) return false;
+  const version = Object.values(state.targets)[0]?.version;
+  if (!version) return false;
   await recordSourcePreparation(db, row.conversation, scope.revision, version, [], false);
   return true;
 }
 
 async function load(db: PoolClient, row: Context) {
   return (
-    await db.query<{ state: State; actor_id: string }>(
-      `SELECT state,actor_id FROM signal_source_plans
+    await db.query<{ state: State; actor_id: string; resume_version: number }>(
+      `SELECT state,actor_id,resume_version FROM signal_source_plans
  WHERE workspace_id=$1 AND revision_id=$2 FOR UPDATE`,
       [row.workspace, row.revision_id],
     )
@@ -150,7 +168,7 @@ async function learn(db: PoolClient, row: Context, state: State) {
   // The same authorized connection may receive a new batch via the existing
   // cadence. Consume it once without modifying that schedule or its switch.
   const batches = await db.query<{ run: string; batch: string; network: Network }>(
-    `SELECT r.id run,b.id batch,c.project_ref network
+    `SELECT r.id run,b.id batch,coalesce(r.source_step->>'network',c.project_ref) network
   FROM signal_connector_runs r JOIN import_batches b ON b.workspace_id=r.workspace_id AND b.connector_run_id=r.id
   JOIN signal_connector_connections c ON c.id=r.connection_id AND c.workspace_id=r.workspace_id
   JOIN signal_source_plans p ON p.revision_id=c.source_revision_id AND p.workspace_id=r.workspace_id
@@ -161,7 +179,13 @@ async function learn(db: PoolClient, row: Context, state: State) {
   );
   for (const b of batches.rows) {
     const c = state.channels.find((ch) => ch.network === b.network);
-    if (!c) continue;
+    if (!c) {
+      await db.query("UPDATE signal_connector_runs SET source_reviewed_at=now() WHERE workspace_id=$1 AND id=$2", [
+        row.workspace,
+        b.run,
+      ]);
+      continue;
+    }
     const evidence = (
       await db.query<{ text: string; relevance: string | null; recent: boolean }>(
         `WITH sample AS (
@@ -184,11 +208,10 @@ async function learn(db: PoolClient, row: Context, state: State) {
     for (const item of suggestions.include) {
       if (candidate(c, item.term, "cooccurrence " + item.hits + "/" + item.background)) break;
     }
-    await db.query(
-      `UPDATE signal_connector_runs SET source_reviewed_at=now(),source_input_revision=(
-     SELECT input_revision FROM signal_corpus_preparation_input_state WHERE workspace_id=$2) WHERE id=$1 AND workspace_id=$2`,
-      [b.run, row.workspace],
-    );
+    await db.query(`UPDATE signal_connector_runs SET source_reviewed_at=now() WHERE id=$1 AND workspace_id=$2`, [
+      b.run,
+      row.workspace,
+    ]);
   }
 }
 
@@ -204,7 +227,10 @@ async function checked(db: PoolClient, s: Scope) {
   return row;
 }
 
-export async function advanceSourcePlans(pool: Database) {
+export async function advanceSourcePlans(
+  pool: Database,
+  admit?: typeof import("./signal-workspace-numeric-producer").admitSignalWorkspaceNumericUpdateV1,
+) {
   if (!traffic() || process.env.NOISIA_AGENT_SOURCES_ENABLED !== "true") return;
   const due = await pool.query<Scope>(`WITH due AS (SELECT workspace_id,revision_id FROM signal_source_plans
    WHERE next_check<=now() AND EXISTS (
@@ -218,23 +244,30 @@ export async function advanceSourcePlans(pool: Database) {
  RETURNING p.actor_id actor,w.id workspace,w.organization_id organization,e.id engagement,e.brand_id brand,rev.revision`);
   for (const s of due.rows) {
     try {
-      const revision = await tx(pool, async (db) => {
+      if (process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED === "true") {
+        const revision = await tx(pool, async (db) => (await checked(db, s)).revision_id);
+        const { advanceSourceProcessing } = await import("./source-processing");
+        await advanceSourceProcessing(pool, s.workspace, s.actor, revision, admit);
+      }
+      await tx(pool, async (db) => {
         const row = await checked(db, s);
         const saved = await load(db, row);
         if (!saved || saved.actor_id !== s.actor) return;
         const { state } = saved;
+        state.targets = await currentTargets(db, row, state);
         const runs = await history(db, row);
         const sampling = runs.some(
           (r) => r.step.probe === "initial" && ["queued", "sending", "waiting"].includes(r.status) && !r.summary,
         );
         for (const run of runs) {
-          if (run.status === "failed" && run.step.probe === "candidate") {
+          if (run.status === "failed" && (run.step.retry ?? 0) >= 3 && run.step.probe === "candidate") {
             const channel = state.channels.find((ch) => ch.network === run.step.network)!;
-            if (channel.pending.some((p) => p.term === run.step.term))
+            if (channel?.pending.some((p) => p.term === run.step.term))
               decide(channel, { fresh: 0, relevant: 0, texts: [] }, run.step.term);
           }
           if (run.reason !== "sample_review" || !run.summary || sampling) continue;
           const c = state.channels.find((ch) => ch.network === run.step.network)!;
+          if (!c) continue;
           const trial = run.step.probe === "candidate";
           const stale = trial && !c.pending.some((p) => p.term === run.step.term);
           const action = stale ? "reject" : decide(c, run.summary, trial ? run.step.term : undefined, run.step.reason);
@@ -243,12 +276,7 @@ export async function advanceSourcePlans(pool: Database) {
         await learn(db, row, state);
         await dispatch(db, row, s.actor, state, await history(db, row));
         await save(db, row, state);
-        return row.revision_id;
       });
-      if (revision && process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED === "true") {
-        const { advanceSourceProcessing } = await import("./source-processing");
-        await advanceSourceProcessing(pool, s.workspace, s.actor, revision);
-      }
     } catch (error) {
       if (!(error instanceof ConnectorUnavailable)) console.warn("[sources] advance unavailable");
     }
@@ -277,7 +305,7 @@ function projection(state: State) {
     versions: c.versions,
     recipe: latest(c).backup ? (catalog[c.network] as { fallback?: string }).fallback : catalog[c.network].primary,
     comments: catalog[c.network].comments ? state.comments : undefined,
-    connected: !!state.targets[c.network],
+    connected: !!state.targets[c.network]?.verified,
     pending: c.pending.map((item) => item.term),
   }));
 }
@@ -290,7 +318,7 @@ export async function sourceTool(
   return tx(pool, async (db) => {
     const row = await checked(db, s);
     const saved = await load(db, row);
-    const state = saved?.state ?? (await propose(db, row));
+    const state = saved?.state ?? (await propose(db, row, name === "fuentes__lanzar" || name === "fuentes__probar"));
     if (name === "fuentes__catalogo") return { catalog, plan: projection(state), windows: state.windows };
     if (name === "fuentes__vocabulario") return state.suggestions;
     if (name === "fuentes__ajustar") {
@@ -298,8 +326,7 @@ export async function sourceTool(
       adjust(state, input);
       await save(db, row, state);
     } else if (name === "fuentes__probar" || name === "fuentes__lanzar") {
-      if (!saved && !(await launch(db, row, s.actor, state)))
-        return { estado: "sin_conexion", plan: projection(state) };
+      if (!saved && !(await launch(db, row, state))) return { estado: "sin_conexion", plan: projection(state) };
       if (input) {
         const c = state.channels.find((item) => item.network === input.red);
         if (!c || !state.targets[c.network] || !input.consulta) throw Error("missing_query");
@@ -334,7 +361,7 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
     ).rows[0];
     if (!s) return null;
     const row = await checked(db, s);
-    const { state } = (await load(db, row))!;
+    const { state, resume_version } = (await load(db, row))!;
     const daily = (
       await db.query<{ network: Network; day: string; count: number }>(
         `SELECT r.source_step->>'network' network,
@@ -346,7 +373,18 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
         [workspace, row.revision_id, row.zone],
       )
     ).rows;
-    const runs = (await history(db, row)).map((r) => ({
+    const all = await history(db, row);
+    const paused = all.some(
+      (r) => r.status === "paused_budget" && (r.reason === "source_limit" || r.reason === "ceiling"),
+    );
+    const latestRuns = new Map<string, Capture>();
+    for (const r of all) {
+      if (r.reason === "sample_rejected") continue;
+      const { network, term, from, backup } = r.step;
+      latestRuns.set(JSON.stringify([network, term, from, backup]), r);
+    }
+    const runs = [...latestRuns.values()].map((r) => ({
+      until: r.step.until,
       network: r.step.network,
       term: r.step.term,
       from: r.step.from,
@@ -354,7 +392,43 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
     }));
     return {
       scope: s,
-      view: { revision: row.revision_id, channels: projection(state), windows: state.windows, daily, runs },
+      view: {
+        continueGrant: paused ? resume_version : null,
+        revision: row.revision_id,
+        channels: projection(state),
+        windows: state.windows,
+        daily,
+        runs,
+      },
     };
+  });
+}
+
+export async function continueSourcePlan(pool: Database, s: Scope, revision: string, version: number) {
+  return tx(pool, async (db) => {
+    const row = await checked(db, s);
+    const plan = await load(db, row);
+    if (!traffic() || row.revision_id !== revision || plan?.resume_version !== version)
+      throw new ConnectorUnavailable();
+    const resumed = await db.query<{ reason: string }>(
+      `WITH paused AS (
+      SELECT r.id,r.reason,a.tranche_micro_usd FROM signal_connector_runs r
+      JOIN signal_connector_connections c ON c.workspace_id=r.workspace_id AND c.id=r.connection_id
+      JOIN signal_connector_accounts a ON a.id=c.account_id
+      WHERE r.workspace_id=$1 AND r.source_revision_id=$2 AND r.status='paused_budget'
+        AND r.reason IN ('source_limit','ceiling') AND r.actor_id=$3 AND c.source_revision_id=$2
+      FOR UPDATE OF r)
+      UPDATE signal_connector_runs r SET status='queued',due_at=now(),generation=generation+1,reason=NULL,
+        tranche=tranche+CASE WHEN p.reason='ceiling' THEN 1 ELSE 0 END,
+        ceiling=ceiling+CASE WHEN p.reason='ceiling' THEN p.tranche_micro_usd ELSE 0 END
+      FROM paused p WHERE r.id=p.id RETURNING p.reason`,
+      [s.workspace, revision, sourceActor],
+    );
+    if (!resumed.rowCount) throw new ConnectorUnavailable();
+    await db.query(
+      `UPDATE signal_source_plans SET resume_version=resume_version+1,grants=grants+$3::int
+      WHERE workspace_id=$1 AND revision_id=$2`,
+      [s.workspace, revision, resumed.rows.some((r) => r.reason === "source_limit") ? 1 : 0],
+    );
   });
 }

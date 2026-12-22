@@ -68,3 +68,39 @@ test("editorial interpretation uses the narrowest current allowance, never an op
   assert.equal(sourceGrant([300, "0", 400]), null);
   assert.equal(sourceGrant(["200", "127", 300]), 127);
 });
+
+import { nextSteps, type Capture } from "../source-discovery";
+test("brief validation shares the strict collection format", () => {
+  assert.throws(() => collection({ history_months: 3, keywords: ["x"] }, "Marca", "es-MX"));
+  assert.throws(() => collection({ networks: ["x", "x"] }, "Marca", "es-MX"));
+});
+test("a network uses at most thirty brief terms and twenty adopted terms", () => {
+  const c = collection(
+    { networks: ["x"], keywords: Array.from({ length: 40 }, (_, i) => "t" + i).join(",") },
+    "Nube",
+    "es-MX",
+  ).channels[0]!;
+  assert.equal(c.versions[0]!.terms.length, 30);
+  for (let n = 0; n < 21; n++) decide(c, { fresh: 5, relevant: 4, texts: [] }, "added" + n);
+  assert.equal(c.versions.at(-1)!.terms.length, 50);
+  assert.equal(candidate(c, "extra", "sample"), false);
+});
+test("a candidate needs five new rows and a strict majority", () => {
+  assert.equal(decide(channel(), { fresh: 4, relevant: 4, texts: [] }, "term"), "reject");
+  assert.equal(decide(channel(), { fresh: 5, relevant: 3, texts: [] }, "term"), "continue");
+});
+test("a productive page of duplicates avoids the fallback", () => {
+  const p = { raw: 6, fresh: 0, relevant: 0, texts: [] };
+  assert.equal(decide(channel(), p), "continue");
+});
+test("a failed term backs off three times, then leaves the window incomplete", () => {
+  const plan = { channels: [channel()], windows: [{ from: "2026-01-01", until: "2026-01-31" }], language: "es" };
+  const runs: Capture[] = [];
+  for (let n = 0; n <= 3; n++) {
+    const step = nextSteps(plan, runs)[0];
+    assert.ok(step);
+    if (n) assert.equal(step.retry, n);
+    runs.push({ id: String(n), status: "failed", reason: "server", step });
+  }
+  assert.deepEqual(nextSteps(plan, runs), []);
+});

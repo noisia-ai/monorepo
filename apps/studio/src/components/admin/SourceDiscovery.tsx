@@ -90,13 +90,22 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
           until: date.format(new Date(view.windows[0]!.until)),
         })}
       >
+        {view.continueGrant !== null ? (
+          <Button
+            variant="primary"
+            disabled={busy}
+            onClick={() => void send({ action: "continue", grant: view.continueGrant })}
+          >
+            {t("continue")}
+          </Button>
+        ) : null}
         {error ? <UiNotice tone="error">{error}</UiNotice> : null}
       </UiSection>
       {view.channels.map((c) => {
         const current = c.versions.at(-1)!;
         const counts = view.daily.filter((d) => d.network === c.network);
         const runs = view.runs.filter((r) => r.network === c.network);
-        const active = runs.filter((r) => !["accepted", "empty", "partial"].includes(r.status));
+        const active = runs.filter((r) => !["accepted", "empty"].includes(r.status));
         return (
           <UiSection
             key={c.network}
@@ -110,8 +119,11 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
                 {c.comments ? <UiProperty label={t("comments")}>{t("limit", c.comments)}</UiProperty> : null}
                 {c.pending.length ? <UiProperty label={t("testing")}>{c.pending.join(" · ")}</UiProperty> : null}
                 {active.map((r, i) => (
-                  <UiProperty key={i} label={t("status." + r.status)}>
-                    {r.term} · {date.format(new Date(r.from))}
+                  <UiProperty
+                    key={i}
+                    label={["partial", "failed"].includes(r.status) ? t("incomplete") : t("status." + r.status)}
+                  >
+                    {r.term} · {date.format(new Date(r.from))} – {date.format(new Date(r.until))}
                   </UiProperty>
                 ))}
               </UiProperties>

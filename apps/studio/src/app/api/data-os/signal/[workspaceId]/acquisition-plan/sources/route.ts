@@ -1,5 +1,6 @@
+import { canManageSources } from "@noisia/db/source-authority";
 import { z } from "zod";
-import { sourcePanel, sourceTool } from "@noisia/db/source-plans";
+import { continueSourcePlan, sourcePanel, sourceTool } from "@noisia/db/source-plans";
 import { sourcesEnabled } from "@/lib/agent-tools/approved-sources";
 import { chatSources } from "@/lib/agent-tools/brand-skills";
 import { loadSignalWorkspaceContextForManagement } from "@/app/api/data-os/_lib/load";
@@ -12,7 +13,7 @@ const reply = (data: unknown, status = 200) =>
 async function current(ctx: Context) {
   const loaded = await loadSignalWorkspaceContextForManagement((await ctx.params).workspaceId);
   if ("response" in loaded) return loaded.response;
-  if (loaded.session.appUser.userType !== "noisia_internal" || !sourcesEnabled()) return reply(null, 403);
+  if (!canManageSources(loaded.session.appUser) || !sourcesEnabled()) return reply(null, 403);
   return sourcePanel(pool, loaded.workspace.id, loaded.session.appUser.id);
 }
 export async function GET(_request: Request, ctx: Context) {
@@ -24,6 +25,7 @@ export async function GET(_request: Request, ctx: Context) {
   }
 }
 const input = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("continue"), revision: z.string().uuid(), grant: z.number().int().positive() }).strict(),
   z
     .object({
       action: z.literal("chat"),
@@ -44,7 +46,7 @@ const input = z.discriminatedUnion("action", [
     .strict(),
 ]);
 export async function POST(request: Request, ctx: Context) {
-  const panel = await current(ctx);
+  const panel = await current(ctx).catch(() => reply(null, 403));
   if (panel instanceof Response) return panel;
   if (request.headers.get("origin") !== getAppOrigin(request)) return reply(null, 403);
   const parsed = input.safeParse(await request.json().catch(() => null));
@@ -53,6 +55,10 @@ export async function POST(request: Request, ctx: Context) {
     const data = parsed.data;
     if (!panel || panel.view.revision !== data.revision) return reply(null, 409);
     const s = panel.scope;
+    if (data.action === "continue") {
+      await continueSourcePlan(pool, s, data.revision, data.grant);
+      return reply({ ok: true });
+    }
     if (data.action === "chat")
       return reply(
         await chatSources({ ...s, team: true }, s.engagement, s.revision, data.key, data.message, data.locale),
