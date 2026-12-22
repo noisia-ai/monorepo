@@ -115,6 +115,8 @@ test('engine chunk export keeps the EOF sentinel after a completed cursor root',
   assert.ok(last);
   const eof=await engine.readSignalWorkspaceEngineChunksV1({database:f.database,lease,after:last,limit:128});
   assert.equal(eof.done,true);assert.deepEqual(eof.items,[]);assert.deepEqual(eof.next_cursor,last);
+  const {measureResumeExport}=await import("./signal-resume-export.synthetic.fixture");
+  await measureResumeExport(f.database,lease);
  }finally{await f.cleanup();}
 });
 test('engine exports every chunk with zero interests, autonomous cached context, private artifact authority and draft model', {skip:!enabled,timeout:120_000},async()=>{
