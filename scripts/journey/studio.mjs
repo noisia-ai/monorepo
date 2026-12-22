@@ -112,7 +112,9 @@ export async function build(dir) {
     `import config from "./app.config.mjs";
     export default async function journeyConfig(phase, context){
     const app=typeof config==="function"?await config(phase,context):config;
-    return {...app,devIndicators:false,experimental:{...app.experimental,cpus:2,webpackBuildWorker:true,webpackMemoryOptimizations:true},
+    // The loopback server streams the RSC payload directly to both browsers.
+    // Avoid an extra gzip buffer during the small status and draft refreshes.
+    return {...app,compress:false,devIndicators:false,experimental:{...app.experimental,cpus:2,webpackBuildWorker:true,webpackMemoryOptimizations:true},
       typescript:{ignoreBuildErrors:true},eslint:{ignoreDuringBuilds:true},
       webpack(config,options){
         config=app.webpack?.(config,options)??config;
