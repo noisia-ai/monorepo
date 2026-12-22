@@ -1967,7 +1967,7 @@
   margin: 12px 8px 4px;
   color: #6b6b6b;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: var(--ui-font-bold);
   letter-spacing: 0.01em;
 }
 
@@ -2268,7 +2268,7 @@
   margin: 0;
   color: #303030;
   font-size: 18px;
-  font-weight: 600;
+  font-weight: var(--ui-font-bold);
   line-height: 23px;
   letter-spacing: -0.012em;
 }
@@ -3744,7 +3744,7 @@
   margin-top: 1px;
   color: #303030;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: var(--ui-font-bold);
   line-height: 17px;
 }
 
@@ -3886,7 +3886,7 @@
 .signal-v2-tn__definition strong {
   display: block;
   font-size: 15px;
-  font-weight: 600;
+  font-weight: var(--ui-font-bold);
   line-height: 20px;
 }
 
@@ -4140,7 +4140,7 @@
 .signal-v2-tn__relationship-toolbar strong {
   color: #3f3f3f;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: var(--ui-font-bold);
 }
 
 .signal-v2-tn__relationship-toolbar small {
@@ -4160,7 +4160,7 @@
 .signal-v2-tn__co-list > strong {
   color: #303030;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: var(--ui-font-bold);
   line-height: 18px;
 }
 
@@ -5609,7 +5609,7 @@
   margin: 1px 0 2px;
   color: #303030;
   font-size: 16px;
-  font-weight: 600;
+  font-weight: var(--ui-font-bold);
   line-height: 21px;
   letter-spacing: -0.01em;
 }
@@ -5704,7 +5704,7 @@
   margin: 0;
   color: #303030;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: var(--ui-font-bold);
   line-height: 17px;
 }
 
@@ -7090,7 +7090,7 @@
   background: #f7f7f7;
   color: #696969;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: var(--ui-font-bold);
 }
 
 .signal-v2-mentions-table th > span {

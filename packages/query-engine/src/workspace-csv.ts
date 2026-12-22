@@ -49,6 +49,10 @@ export function openGzipCsv(raw:ReadableStream<Uint8Array>,options:{
 
 export async function inspectGzipCsv(file:Blob,cancelled:()=>boolean){
   if(file.size>CSV_BYTES)throw new Error("CSV input too large");
+  if(cancelled())throw new Error("CSV input rejected");
+  // Only the optional browser preflight can skip expansion. The worker
+  // always uses openGzipCsv and enforces the expanded limit independently.
+  if(typeof DecompressionStream!=="function")return;
   const reader=openGzipCsv(file.stream(),{cancelled}).stream.getReader();
   try{while(!(await reader.read()).done){ /* verify without retaining rows */ }}
   finally{reader.releaseLock();}

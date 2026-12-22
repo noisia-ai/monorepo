@@ -159,3 +159,48 @@ for (const locale of ["es-MX", "en-US"] as const) {
     await kept.close();
   });
 }
+
+for (const screen of ["proposal","call"] as const) {
+  test(`${screen}: changing scope during the quote releases the control without starting a run`,async()=>{
+    const {CallIntake}=await import("../../components/engagements/CallIntake");
+    const {emptyFirstEngagement}=await import("./first-engagement");
+    const messages=JSON.parse(await readFile(new URL("../../../messages/en-US.json",import.meta.url),"utf8"));
+    const element=document.createElement("div");
+    document.body.appendChild(element);
+    const root=createRoot(element);
+    const original=globalThis.fetch;
+    const requests:string[]=[];
+    let resolve!:(r:Response)=>void;
+    const pending=new Promise<Response>(done=>{resolve=done;});
+    browser.sessionStorage.setItem("noisia:new-brand:call", JSON.stringify({kind:"brand_study",transcript_id:"example"}));
+    globalThis.fetch=async url=>{
+      if(String(url).includes("?kind="))return Response.json({data:{reading:null,transcript:{id:"example",
+        status:"text_ready",file_name:"example.txt",text_chars:30}}});
+      requests.push(String(url));
+      return pending;
+    };
+    const render=async (kind:string)=>act(async()=>root.render(
+      <NextIntlClientProvider locale="en-US" messages={messages} timeZone="UTC">
+        {screen==="proposal" ? <BrandOsProposal approved brandId="brand" engagementId={kind}/> :
+          <CallIntake value={emptyFirstEngagement(kind)} onBrandFields={()=>[]} disabled={false}
+            onBusyChange={()=>{}} onChange={()=>{}}/>}
+      </NextIntlClientProvider>));
+    const ask=()=>[...element.querySelectorAll("button")].find(item=>item.textContent===messages.Engagements[screen].ask);
+    try {
+      await render("brand_study");
+      const button=ask();
+      assert.ok(button);
+      await act(async()=>button.click());
+      assert.equal(requests.length,1);
+      await render("brand_report");
+      await act(async()=>resolve(Response.json({data:{...estimate,reference:"quote"}})));
+      assert.equal(ask()?.disabled,false);
+      assert.equal(requests.length,1);
+    } finally {
+      await act(async()=>root.unmount());
+      globalThis.fetch=original;
+      browser.sessionStorage.clear();
+      element.remove();
+    }
+  });
+}

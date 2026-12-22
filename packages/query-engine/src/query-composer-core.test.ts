@@ -105,6 +105,10 @@ test("legacy Study OS adapter preserves the canonical construction result withou
     memoryBrand: []
   };
   const adapted = adaptStudyQueryComposerInputV1(legacy);
+  const unnamed = adaptStudyQueryComposerInputV1({
+    ...legacy, corpus: { ...legacy.corpus, businessQuestion: "", name: "" }
+  });
+  assert.equal(unnamed.brief.objective, `Find conversations about ${legacy.subject.name}`);
   assert.equal("corpus" in adapted, false);
   assert.equal(adapted.brief.optional_study_context?.reference_hash.includes(legacy.corpus.id), false);
   assert.match(buildQueryComposerPrompt(adapted), /Brand OS \+ Study OS/u);

@@ -99,7 +99,7 @@ export function buildSignalTopicSentimentOption(
       style: {
         text: String(total),
         fill: TEXT,
-        font: "700 24px Product Sans, Google Sans, sans-serif",
+        font: `${tokens.font.bold} 24px ${tokens.font.family}`,
         textAlign: "center",
         textVerticalAlign: "middle"
       }

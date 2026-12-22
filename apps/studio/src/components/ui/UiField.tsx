@@ -31,9 +31,9 @@ export function UiTextInput({ prefix, suffix, type = "text", invalid, disabled, 
 }
 
 /** Several lines of text. */
-export function UiTextArea({ rows = 4, invalid, disabled, onChange, ...input }: Text & { rows?: number; onInput?:React.FormEventHandler<HTMLTextAreaElement> }) {
+export function UiTextArea({ rows = 4, literal, invalid, disabled, onChange, ...input }: Text & { rows?: number; literal?: boolean; onInput?:React.FormEventHandler<HTMLTextAreaElement> }) {
   return <span className={frame(invalid, disabled, true)}>
-    <textarea className="ui-input__control" rows={rows} disabled={disabled} aria-invalid={invalid || undefined} onChange={event => onChange?.(event.target.value)} {...input} />
+    <textarea className="ui-input__control" data-literal={literal || undefined} spellCheck={literal ? false : undefined} rows={rows} disabled={disabled} aria-invalid={invalid || undefined} onChange={event => onChange?.(event.target.value)} {...input} />
   </span>;
 }
 

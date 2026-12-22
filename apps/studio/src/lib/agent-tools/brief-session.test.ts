@@ -70,3 +70,14 @@ test("a viewer cannot send an edit even with a valid link",async()=>{
   row.actor.organizationId="org";
   await assert.rejects(briefSession(row,{action:"open",link}));
 });
+
+test("an internal reader can distinguish a restricted action from an empty contact list",async()=>{
+  const row=example();
+  row.people=[];
+  assert.equal((await briefSession(row,{action:"open"})).result.team?.mayShare,true);
+  row.actor.primaryRole="insights_manager";
+  const view=(await briefSession(row,{action:"open"})).result.team;
+  assert.equal(view?.mayShare,false);
+  assert.deepEqual(view?.links,[]);
+  await assert.rejects(briefSession(row,{action:"share",email:"reader@example.test",base:1,edit:false}));
+});
