@@ -3,7 +3,11 @@ import { createHash } from "node:crypto";
 export const connectorDigest = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
+export type ConnectorRecovery = {runId?:string; download?:string; microUsd?:string; stored?:{storage_key:string;sha256:string;size_bytes:number;media_type:string}};
 export type ConnectorInput = {
+  attempt?:{workspace_id:string;execution_id:string};
+  recovery?:ConnectorRecovery;
+  checkpoint?:(cursor:ConnectorRecovery)=>Promise<void>;
   provider: string; format: string; syntax: string; query: string; project: string;
   filters: Record<string,unknown>; enterprise: boolean; fingerprint: string;
   windowAnchor?: string;
@@ -13,12 +17,15 @@ export type ConnectorInput = {
 export type ConnectorMention = {
   id:string; alias?:string; platform:string; type:string; title?:string; text:string;
   published:string; collected?:string; url?:string; language?:string; country?:string;
+  author?:string; shares?:number; views?:number; followers?:number; rating?:number;
   sentiment?:string; likes?:number; comments?:number; thread?:string;
 };
-export type ConnectorPage = { rows:ConnectorMention[]; delivered:number; bytes:number; cursor:string|null };
+export type ConnectorPage = { rows:ConnectorMention[]; delivered:number; bytes:number; cursor:string|null;
+  microUsd?:string; retryAfterSeconds?:number; outcome?:'server'|'rate'; skipped?:number };
 export type ConnectorAdapter = {
   provider:string; format:string; adapter:string; syntax:string; days:number|null;
-  parallel:number; maxRows:number; maxBytes:number; count:false;
+  leaseSeconds?:number; parallel:number; maxRows:number; maxBytes:number; count:false;
+  reserveMicroUsd?(input:ConnectorInput):string;
   supports(input:ConnectorInput):boolean;
   fetch(input:ConnectorInput):Promise<ConnectorPage>;
 };
@@ -66,11 +73,18 @@ export function reservationDecision(remaining:bigint[], maximum:bigint[], spend:
 // but never pretends to be the 47-column export. Each page can be replayed alone.
 export function connectorPart(rows:ConnectorMention[], scopeHash:string|null, provider:string) {
   const encode=(cells:(string|number|undefined)[])=>cells.map(value=>'"'+String(value??"").replace(/"/g,'""')+'"').join(",")+"\n";
+  const monid=provider==="monid";
   const header=["id","Specific type","Title","Content of posts","Created","Added to system","Link to the source",
     "Language","Country","Sentiment","likes","comments","Thread ID","Platform","Record alias"];
+  if(monid) header.push("Author","shares","views","followers","Rating","Provider ID");
   return Buffer.from((scopeHash?encode([...header,"scope_"+scopeHash]):"")+rows.map(row=>encode([
-    provider==="sentione" ? row.alias??row.id : provider+"-"+connectorDigest(row.id), row.type,row.title,row.text,
+    provider==="sentione" ? row.alias??row.id : provider+"-"+connectorDigest(monid?[row.platform,row.type,row.id]:row.id), row.type,row.title,row.text,
     row.published,row.collected,row.url,row.language,row.country,row.sentiment,row.likes,row.comments,row.thread,
-    row.platform,row.alias?connectorDigest(row.id):undefined,""
+    row.platform,row.alias?connectorDigest(row.id):undefined,
+    ...(monid?[row.author,row.shares,row.views,row.followers,row.rating,row.id]:[]),""
   ])).join(""),"utf8");
+}
+
+export function connectorReceiptOutcome(outcome:string,actual:string,held:string){
+  return BigInt(actual)>BigInt(held)?"over_reservation":outcome;
 }

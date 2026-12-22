@@ -191,3 +191,17 @@ test("content revisions require an explicit supported mode and default to append
   assert.equal(validateSignalAcquisitionImportInputV2({...base,content_revision_mode:"revise_existing"}).content_revision_mode,"revise_existing");
   for(const invalid of [true,"overwrite",{},1]) assert.throws(()=>validateSignalAcquisitionImportInputV2({...base,content_revision_mode:invalid}),/revision mode/);
 });
+
+test("Monid acquisition uses its own reviewed source, syntax and schema",()=>{
+  const source={contract_version:"signal-data-source-connector-v1",name:"Synthetic connector",provider:"monid",
+    source_type:"social-listening",connection_method:"api"};
+  assert.deepEqual(validateSignalConnectorSourceInputV1(source),source);
+  const query={source_key:sourceKey,provider:"monid",provider_syntax_version:"keyword-v1",
+    provider_schema_version:"monid-v1",query_text:"synthetic",structured_terms:{include:[],exclude:[],aliases:[]},
+    cadence:"manual",default_period:null};
+  assert.equal(validateSignalAcquisitionQueryVersionInputV1(query).provider,"monid");
+  for(const invalid of [{provider:"sentione"},{provider_schema_version:"sentione-csv-47-v1"},
+    {provider_syntax_version:"lql-v2"},{endpoint:"/custom"},{query_text:"x".repeat(501)}]){
+    assert.throws(()=>validateSignalAcquisitionQueryVersionInputV1({...query,...invalid}));
+  }
+});

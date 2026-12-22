@@ -11,8 +11,8 @@ import { UiSkeleton } from "../ui/UiEmpty";
 export type Slot={
   slot_key?:string;page?:number;
   id:string;label:string;query:string;status:string;run:string|null;version:number;coverage:boolean|null;
-  records:number|null;duplicates:number|null;delivered:string|null;spent:string|null;partial:boolean;
-  quote:{resume?:string;overlap?:boolean;from:string;until:string;pageMicroUsd:string;ceilingMicroUsd:string;mode:string;quote:string;partial:boolean}|null;
+  records:number|null;duplicates:number|null;delivered:string|null;partial:boolean;
+  quote:{resume?:string;overlap?:boolean;from:string;until:string;mode:string;quote:string;partial:boolean}|null;
 };
 
 export function ConnectorStatus({workspace,brandName,children}:{workspace:string;brandName?:string;
