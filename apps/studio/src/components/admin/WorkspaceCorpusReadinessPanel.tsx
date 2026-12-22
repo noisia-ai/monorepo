@@ -161,6 +161,7 @@ export function WorkspaceCorpusReadinessPanel({
                 onAccessDenied={onAccessDenied}
                 workspaceId={workspaceId}
                 hasReceivedFiles={data ? data.accepted_files > 0 : null}
+                receiptFailed={!data && error === "load"}
                 receiptObservedAt={data?.observed_at ?? ""}
               />
             ) : null}

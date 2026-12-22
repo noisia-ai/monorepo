@@ -86,6 +86,7 @@ export function WorkspaceCorpusPreparationPanel({
   workspaceId,
   hasReceivedFiles,
   receiptObservedAt,
+  receiptFailed = false,
   initial = null,
   canProcess = true,
   singleRefresh = false,
@@ -94,6 +95,7 @@ export function WorkspaceCorpusPreparationPanel({
   workspaceId: string;
   hasReceivedFiles: boolean | null;
   receiptObservedAt: string;
+  receiptFailed?: boolean;
   initial?: CorpusPreparationView | null;
   canProcess?: boolean;
   singleRefresh?:boolean;
@@ -253,6 +255,8 @@ export function WorkspaceCorpusPreparationPanel({
     }
   }
 
+  // Readiness owns the receipt error and retry. A live run can still report progress.
+  if (receiptFailed && !run && !error) return null;
   const failed = run?.status === "failed";
   const failureReason = preparationFailureReason(run?.error_code ?? null);
   const requestReason = preparationFailureReason(requestFailure);

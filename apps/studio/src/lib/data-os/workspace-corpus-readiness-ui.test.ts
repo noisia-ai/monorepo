@@ -51,6 +51,8 @@ for (const locale of ["es-MX", "en-US"]) {
   test(`${locale}: missing response is loading, while a confirmed empty receipt displays real zeroes`, () => {
     const unavailable = render(null);
     assert.ok(unavailable.includes(copy.loading));
+    for (const label of Object.values(copy.counts))
+      assert.ok(unavailable.includes(`aria-label="${label}"`));
     assert.equal(unavailable.split(copy.countsHelp).length-1,1);
     assert.equal((unavailable.match(/class="ui-metric"/gu)??[]).length,4);
     assert.ok((unavailable.match(/ui-skeleton/gu)??[]).length>=5);

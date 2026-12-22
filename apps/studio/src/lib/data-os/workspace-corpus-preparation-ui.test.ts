@@ -27,9 +27,16 @@ const running = { ...complete, id: "run-active", status: "running" as const, pha
 for (const locale of ["es-MX", "en-US"]) {
   const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
   const copy = messages.AdminWorkspace.data.corpusPreparation;
-  const render = (initial: CorpusPreparationView | null, hasReceivedFiles = true) => renderToStaticMarkup(createElement(NextIntlClientProvider,
+  const render = (initial: CorpusPreparationView | null, hasReceivedFiles: boolean | null = true, receiptFailed = false) => renderToStaticMarkup(createElement(NextIntlClientProvider,
     { locale, messages, timeZone: "UTC" } as ComponentProps<typeof NextIntlClientProvider>,
-    createElement(WorkspaceCorpusPreparationPanel, { initial, workspaceId: base.workspace_id, hasReceivedFiles, receiptObservedAt: base.observed_at })));
+    createElement(WorkspaceCorpusPreparationPanel, { initial, workspaceId: base.workspace_id, hasReceivedFiles, receiptFailed, receiptObservedAt: base.observed_at })));
+
+  test(`${locale}: a failed receipt ends the wait while the parent offers retry, keeping any live run`, () => {
+    assert.match(render(base, null), /ui-skeleton/u);
+    const failed = render(base, null, true);
+    assert.doesNotMatch(failed, /ui-skeleton|<button/u);
+    assert.match(render({ ...base, active_run: running, latest_run: running }, null, true), /<progress/u);
+  });
 
   test(`${locale}: preparation is available only for an authorized workspace with received files`, () => {
     assert.ok(render(base).includes(copy.actions.prepare));
