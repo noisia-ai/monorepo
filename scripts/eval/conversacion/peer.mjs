@@ -7,6 +7,10 @@ const ask = (term = "", intent = "summary") => [
   "datos__consultar",
   { period: "screen", country: "", network: "", term, intent },
 ];
+function askChart(intent,chart) {
+  const [name,input]=ask("",intent);
+  return [name,{...input,chart}];
+}
 const page = (op, input) => ["pagina__" + op, input];
 const save = (title, text) => page("guardar", {
   base_revision: 4,
@@ -18,7 +22,7 @@ const save = (title, text) => page("guardar", {
     },
   }],
 });
-const prepare = ["fuentes__preparar", {}];
+const prepare = ["fuentes__proponer_plan", {}];
 const scripts = {
   "analista-04": [[["archivo__incorporar", { archivo: "survey.json" }]]],
   "analista-05": [[["archivo__incorporar", { archivo: "table.json" }]]],
@@ -90,6 +94,9 @@ function actions(row, index, input) {
     return index
       ? [["marca__buscar", { nombre: input.publicName }]]
       : [["marca__pedir_pista", { motivo: "identidad" }]];
+  if (id === "analista-11") return [askChart("summary", index ? "line" : "kpi")];
+  if (id === "analista-12") return [askChart("summary", "kpi")];
+  if (id === "analista-13") return [askChart("topics",index ? "scatter" : "table")];
   if (id === "analista-01") return [ask()];
   if (id === "analista-03") return [ask("", "change")];
   if (id === "analista-07") return [ask(index ? "" : "espera", "mentions")];

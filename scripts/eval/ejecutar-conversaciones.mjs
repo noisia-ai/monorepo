@@ -24,7 +24,7 @@ try {
   )
     throw Error();
   const max = limit(values.tope ?? "15");
-  if (cases().length !== 10 * profiles.length) throw Error();
+  if (cases().length < 10 * profiles.length) throw Error();
   const result = spawnSync(
     process.execPath,
     [

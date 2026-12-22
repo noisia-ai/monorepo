@@ -28,8 +28,8 @@ async function run() {
   // Round robin for short pilots. Journal order from older pilots stays valid.
   const groups = ["alta", "fuentes", "redactor", "analista", "estudio", "cliente"]
     .map(profile => all.filter(row => row.profile === profile));
-  const rows = casos === undefined ? all : Array.from({length: 10}, (_, i) => groups.map(group => group[i]))
-    .flat().slice(0, Number(casos));
+  const rows = casos === undefined ? all : Array.from({length: Math.max(...groups.map(group=>group.length))}, (_, i) => groups.map(group => group[i]))
+    .flat().filter(Boolean).slice(0, Number(casos));
   const dir = directory(reanudar);
   const current = manifest();
   const saved = reanudar ? previous(dir, real, max, current, rows) : undefined;

@@ -19,6 +19,8 @@ El recorrido remoto también reprodujo una espera al volver a abrir el enlace de
 
 Se reutilizan los lectores de cada pantalla para sus totales y los lectores de study-data para agregaciones compatibles. Si un filtro carece de representación se devuelve indisponibilidad. La herramienta de lectura de Analista admite gráfica, métrica y agrupación. Sólo el auditor publica esa versión. La biblioteca de estudios valida las columnas, bases y límites. Se usa el total verificado para una tendencia automática con celdas pequeñas y se explica la alternativa cuando se pidió un tipo incompatible.
 
+Con la llegada del evaluador de #666 se reprodujo el rechazo del caso 61 y la consulta de una herramienta retirada de Fuentes. La simulación usa ahora el catálogo completo y comprueba las tarjetas del nuevo perfil. Las pruebas del evaluador pasan sin credenciales. Se conserva la reserva y el límite explícito de la ejecución real.
+
 ## Resultado y retrospectiva
 
 Para repetir en local sin proveedor, ejecutar desde apps/studio `node --import tsx --test src/lib/agent-tools/{insights,platform}.test.ts`. Desde la raíz ejecutar `node --test scripts/eval/{conversaciones,analista}.test.mjs scripts/journey/privacy.test.mjs`, typecheck y lint. La comprobación con las dos resoluciones y los dos motores se encuentra en Studio journey, con las capturas de escucha. Los resultados de CI y las rutas de evidencia se registran en PROGRESO.md. Se reserva al auditor la evaluación real.

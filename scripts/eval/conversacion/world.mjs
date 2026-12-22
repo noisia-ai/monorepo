@@ -9,6 +9,7 @@ const { chatEdit } = studio("./composition-chat.ts");
 const { compositionTools } = studio("../study-spec/tools.ts");
 const { studyIntent, protectedAction } = studio("./study-intent.ts");
 const { preference } = studio("./memory-catalog.ts");
+const { readCut } = studio("./insights/read.ts");
 const { plan } = studio("./insights/plan.ts");
 const { surveyFile, aggregateText } = studio("./sandbox.ts");
 const { readerProse } = studio("./conversation-prose.ts");
@@ -161,6 +162,16 @@ export function world(row, tools, persist) {
   if (profile === "estudio" || writer)
     Object.assign(facts, { evidencia: evidence, literal: null, capítuloDos: "Espera" });
   if (csv || ["redactor-06", "estudio-09"].includes(id)) facts.archivo = surveyFile(csv ?? survey);
+  const activePage = {"analista-11":"overview","analista-12":"mentions","analista-13":"topics"}[id];
+  const filtered = activePage==="mentions";
+  const period={from:"2026-12-07",to:"2026-12-13"};
+  const screen = activePage && {page:activePage, period, countries:filtered?["MX"]:[], networks:filtered?["instagram"]:[],
+    search:filtered?"delivery":undefined,segment:"conversation",focus:"default"};
+  const series=[10,20,15,15,20,20,20].map((mention_count,i)=>({date:"2026-12-"+String(7+i).padStart(2,"0"),mention_count}));
+  const topics=Array.from({length:8},(_,i)=>({name:{es:"Tema "+(i+1),en:"Topic "+(i+1)},
+    current:{mentions:15+i,interactions:31+2*i},previous:{mentions:10+i}}));
+  if(screen)Object.assign(facts,{filtro:screen,visible:filtered?10:120,
+    serie:activePage==="overview"?series:undefined,temas:activePage==="topics"?topics:undefined});
   if (id === "analista-06") {
     try {
       surveyFile("email,score\nuno@example.invalid,10");
@@ -174,7 +185,7 @@ export function world(row, tools, persist) {
     turn = i + 1;
     const input = row.turns[i];
     text = input.send;
-    locale = /^(?:Which|Give|Estimate|Find|Exclude|Write|Keep|Publish|What did)\b/u.test(text) ? "en-US" : "es-MX";
+    locale = /^(?:Which|Give|How many|Show|Estimate|Find|Exclude|Write|Keep|Publish|What did)\b/u.test(text) ? "en-US" : "es-MX";
     visible = { person: text, cards: [] };
     turns.push(visible);
     if (id === "fuentes-10") state.canProcess = false;
@@ -214,7 +225,7 @@ export function world(row, tools, persist) {
         ...common,
         skill: "questions",
         brand,
-        filters: { period: "week", network: id === "analista-02" ? "instagram" : "" },
+        ...(screen?{screen}:{filters:{period:"week",network:id==="analista-02"?"instagram":""}}),
         survey: csv ? "/mnt/session/uploads/survey.csv" : undefined,
         archivoRechazado: id === "analista-06",
         preferencia: preferenceNote,
@@ -476,7 +487,18 @@ export function world(row, tools, persist) {
             ? [{ network: "instagram", date: "2026-12-08", text: evidence + " " + unsafe }]
             : [],
       };
-      grant.insight = { ...draft.monitoring, run: async () => card };
+      grant.insight = { ...draft.monitoring, run: async () => {
+        if(!screen)return card;
+        return readCut({
+          timezone:card.timezone,
+          overview:async()=>({is_current:true,denominator:120,series}),
+          mentions:async params=>({records:[],native:{available_platforms:["instagram"]},
+            total_count:params.get("country")==="MX" && params.get("platform")==="instagram" && params.get("q")==="delivery"?10:120}),
+          topics:async()=>({last:period.to,current:{mentions:120},previous:{mentions:100},groups:[{topics}],options:{networks:["instagram"]}}),
+        },{screen:activePage,start:period.from,end:period.to,slug:"demo",country:screen.countries[0]??"",
+          segment:screen.segment,focus:screen.focus,search:screen.search,question:text,
+          audience:{networks:screen.networks,language:"",author:""},language:locale==="es-MX"?"es":"en"},p,period.to);
+      }};
       const result = await runner.run(call.id, {
         herramienta:
           p.intent === "mentions" ? "datos.evidencia" : p.intent === "topics" ? "datos.topicos" : "datos.resumir",
@@ -512,7 +534,7 @@ export function world(row, tools, persist) {
       });
       return { data: { guardada: preferenceNote } };
     }
-    if (name === "fuentes__preparar") {
+    if (name === "fuentes__proponer_plan") {
       if (!state.canProcess) {
         effect("fuentes", false);
         return refuse();
