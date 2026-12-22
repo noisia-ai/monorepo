@@ -17,7 +17,7 @@ const require = createRequire(import.meta.url);
 process.env.TSX_TSCONFIG_PATH = join(studio, "tsconfig.json");
 require("tsx/cjs");
 globalThis.React = local("react");
-const { syntheticResolvedStories } = local("./src/lib/study-spec/fixtures.ts");
+const { syntheticResolvedStories, syntheticResolvedPage } = local("./src/lib/study-spec/fixtures.ts");
 const { measureScene } = local("./src/lib/study-stories/measure.ts");
 const { renderStoryScenes } = local("./src/lib/study-stories/render.ts");
 
@@ -161,7 +161,9 @@ async function checkRender() {
     assert.deepEqual([image.readUInt32BE(16), image.readUInt32BE(20)], [1080, 1920]);
     await writeFile(join(output, "scene-" + scene.replace("/", "-") + ".png"), image);
   }
-  const [compact] = await renderStoryScenes(data, { width: 540, stories: ["a"] });
+  const page = structuredClone(syntheticResolvedPage);
+  page.slides[0].image = "/cover.png";
+  const [compact] = await renderStoryScenes(data, { page, width: 540, stories: ["a"] });
   assert.deepEqual([compact.image.readUInt32BE(16), compact.image.readUInt32BE(20)], [540, 960]);
   const long = structuredClone(data);
   for (const s of long.stories.flatMap(s => s.scenes)) {

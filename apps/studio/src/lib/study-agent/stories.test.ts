@@ -107,7 +107,8 @@ test("the live projection binds photos, source bars and the anonymous card to th
 test("seven stories can be published with a measured climax and three ordered recommendations",async()=>{
   const {inspect}=await import("./gates");
   const {studyDocumentSchema}=await import("../study-spec/layers");
-  const doc=fixture();
+  const {designFixture}=await import("./design-fixture");
+  const {doc,src:example}=designFixture(fixture());
   const list=doc.story_list!.items;
   const stories=doc.stories!.stories;
   const comparison=structuredClone(stories[1]!);
@@ -125,13 +126,19 @@ test("seven stories can be published with a measured climax and three ordered re
   const closing=stories.at(-1)!;
   const actions=["Facilitar la elección.","Anticipar el precio.","Confirmar la entrega."];
   const refs=actions.map((_,i)=>"q_000000000002.mentions[motivo=m0"+(i+1)+"]");
-  doc.page.slides.splice(-1,0,{id:"s13",title:"Las prioridades",title_kind:"hallazgo",layout:"full",blocks:[
+  doc.page.slides.find(slide=>slide.id==="s11")!.blocks=[
     {id:"b1",area:"main",component:"recommendations",
-      data:Object.fromEntries(refs.map((ref,i)=>["figure_"+(i+1),ref])),
-      text:Object.fromEntries(actions.map((text,i)=>["label_"+(i+1),text]))},
-  ]});
+      data:Object.fromEntries(refs.flatMap((ref,i)=>[
+        ["figure_"+(i+1),ref],["image_"+(i+1),"a_"+String(i+1).padStart(12,"0")]])),
+
+      text:Object.fromEntries(actions.flatMap((text,i)=>[["label_"+(i+1),text],["body_"+(i+1),[
+        "Coloca el acceso en la primera pantalla. Ver p. 9. Precedente Tienda Alfa probó el acceso directo.",
+        "Expón el total al elegir. Ver p. 9. Territorio abierto. Buscamos precios en las tiendas.",
+        "Envía un aviso al salir. Ver p. 9. Territorio abierto. Buscamos avisos de entrega en tiendas.",
+      ][i]!]]))},
+  ];
   closing.scenes.splice(1,1,...actions.map((text,i)=>({
-    type:"bet" as const,text,from_slide:"s13",note:"Menciones del motivo",value:{ref:refs[i]!,field:"mentions"},
+    type:"bet" as const,text,from_slide:"s11",note:"Menciones del motivo",value:{ref:refs[i]!,field:"mentions"},
     ...(i?{open_field:true as const}:{precedent:"El acceso directo ya funciona."}),
   })));
   list.at(-1)!.scenes=closing.scenes.map(({type,from_slide})=>({type,from_slide}));

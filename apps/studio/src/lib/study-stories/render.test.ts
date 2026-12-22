@@ -10,6 +10,7 @@ import { assertClientSafe } from "../study-spec/privacy";
 import { UiStoryChart } from "../../components/ui/UiStoryChart";
 import { sourceText } from "../../components/ui/UiStoryScenes";
 import { UiStoryPlayer } from "../../components/ui/UiStoryPlayer";
+import { sceneMedia } from "./media";
 import { storyDocument, renderStoryScenes } from "./render";
 import en from "../../../messages/en-US.json";
 import es from "../../../messages/es-MX.json";
@@ -125,10 +126,13 @@ test("only a shared link blurs post captures, signed-in team and client see the 
   }
 });
 
-test("sealed story previews fall back to the theme for root-relative media", async () => {
+test("sealed story previews fall back to the theme for root-relative media", () => {
   const page = structuredClone(syntheticResolvedPage);
   page.slides[0]!.image = "/cover.png";
-  await renderStoryScenes(syntheticResolvedStories, { page, stories: ["a"], capture: false });
+  const cover = syntheticResolvedStories.stories[0]!.scenes[0]!;
+  const media = sceneMedia(page, cover);
+  assert.equal(media.cover, "/cover.png");
+  assert.doesNotMatch(storyDocument(cover, "en-US", undefined, media), /src="\/cover.png"/);
   for (const scene of syntheticResolvedStories.stories.flatMap(s => s.scenes)) {
     const body = storyDocument(scene, "en-US", undefined, { cover: "/cover.png", capture: "/post.png", logo: "/logo.png" }).split("<body>")[1]!;
     assert.ok(!body.includes('src="/'));
