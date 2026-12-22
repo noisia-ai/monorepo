@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import {UiMessage} from "../ui/UiFeedback";
 import { UiSheet, UiSection, UiProperties, UiProperty, UiStack, UiDisclosure } from "../ui/UiSheet";
 import { Button as UiButton } from "../ui/primitives/button";
-import { UiNotice } from "../ui/UiFeedback";
+import { UiNotice, UiStep } from "../ui/UiFeedback";
 import { UiSkeleton } from "../ui/UiEmpty";
 
 export type Slot={
@@ -79,14 +79,19 @@ export function ConnectorStatus({workspace,brandName,children}:{workspace:string
           </UiProperties>
           {s.quote?.overlap?<UiNotice>{t("overlap")}</UiNotice>:null}
           {s.partial || s.quote?.partial?<UiNotice>{t("gap")}</UiNotice>:null}
-          {s.quote?<UiButton variant="primary" disabled={busy} onClick={()=>void submit(s)}>{t(s.status==="paused_budget"?"continue":s.status==="failed"||s.status==="partial"?"retry":"start")}</UiButton>:null}
+          {s.quote && s.status!=="paused_budget"?<UiButton variant="primary" disabled={busy} onClick={()=>void submit(s)}>{t(s.status==="failed"||s.status==="partial"?"retry":"start")}</UiButton>:null}
         </UiStack>
   );
-  if(children)return <>{notice?<UiNotice>{t(notice)}</UiNotice>:null}{children(slots??[],details,prepared)}</>;
+  const pauses=slots?.filter(s=>s.status==="paused_budget" && s.quote?.resume).map(s=>(
+    <UiStep key={s.id} state="paused" title={s.label+" · "+t("state.paused_budget")}
+      action={<UiButton variant="primary" disabled={busy} onClick={()=>void submit(s)}>{t("continue")}</UiButton>}/>
+  ));
+  if(children)return <>{pauses}{notice?<UiNotice>{t(notice)}</UiNotice>:null}{children(slots??[],details,prepared)}</>;
   return <UiSheet>
     <UiSection title={t("title")} description={t("scope")} actions={
       <UiButton variant="secondary" disabled={busy} onClick={()=>{setNotice("");setRefresh(r=>r+1);}}>{t("refresh")}</UiButton>}>
       {notice?<UiNotice tone={notice==="error"?"error":"success"}>{t(notice)}</UiNotice>:null}
+      {pauses}
       {prepared ? <UiNotice tone="success">{t("planReady")}</UiNotice> : null}
       {slots===null?<UiSkeleton/>:!slots.length?<UiNotice>{t("pending")}</UiNotice>:null}
       <UiStack>{slots?.map(s=><UiDisclosure key={s.id} title={(isPrimaryBrandSlot(s.slot_key??s.id) && brandName ? brandName : s.label)+" · "+t("state."+s.status)}>

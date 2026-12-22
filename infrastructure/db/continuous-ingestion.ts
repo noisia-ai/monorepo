@@ -14,6 +14,14 @@ export function ingestionTeam(
     briefTeamRole(user.primaryRole)
   );
 }
+const teamWorkspace = `
+     SELECT w.id workspace,u.primary_role "primaryRole",u.user_type "userType"
+     FROM signal_workspaces w JOIN brands b ON b.id=w.brand_id AND b.organization_id=w.organization_id
+     JOIN organizations o ON o.id=w.organization_id JOIN users u ON u.id=$1
+     WHERE w.brand_id=$2 AND w.organization_id=$3 AND w.status='active' AND b.status='active'
+       AND o.status='active' AND u.status='active' AND (u.organization_id IS NULL OR u.organization_id=o.id)
+       AND u.user_type='noisia_internal' AND u.primary_role IN ('noisia_admin','admin','founder','insights_manager')`;
+
 async function scoped<T>(
   pool: Database,
   s: Scope,
@@ -25,13 +33,7 @@ async function scoped<T>(
     await db.query("BEGIN");
     const row = (
       await db.query<{ workspace: string; primaryRole: string; userType: string }>(
-        `
-     SELECT w.id workspace,u.primary_role "primaryRole",u.user_type "userType"
-     FROM signal_workspaces w JOIN brands b ON b.id=w.brand_id AND b.organization_id=w.organization_id
-     JOIN organizations o ON o.id=w.organization_id JOIN users u ON u.id=$1
-     WHERE w.brand_id=$2 AND w.organization_id=$3 AND w.status='active' AND b.status='active'
-       AND o.status='active' AND u.status='active' AND (u.organization_id IS NULL OR u.organization_id=o.id)
-     FOR SHARE OF u,b,o ` + (write ? "FOR UPDATE OF w" : "FOR SHARE OF w"),
+        teamWorkspace + ` FOR SHARE OF u,b,o ` + (write ? "FOR UPDATE OF w" : "FOR SHARE OF w"),
         [s.actor, s.brand, s.organization],
       )
     ).rows[0];
@@ -63,7 +65,12 @@ async function refresh(db: PoolClient, workspace: string) {
   await db.query(
     `WITH current_grant AS (
     SELECT * FROM signal_ingestion_changes WHERE workspace_id=$1 ORDER BY id DESC LIMIT 1
-  ) UPDATE signal_connector_connections c SET daily_grant=g.id,auto_actor=g.actor_id,auto_until=now()+interval '30 days'
+  ) UPDATE signal_connector_connections c SET daily_grant=g.id,
+    auto_actor=coalesce(c.auto_actor,g.actor_id),
+    auto_until=CASE WHEN c.daily_until IS NOT NULL OR (c.daily_grant IS NULL AND c.auto_actor IS NOT NULL)
+      THEN c.auto_until ELSE now()+interval '30 days' END,
+    daily_until=CASE WHEN c.daily_until IS NOT NULL OR (c.daily_grant IS NULL AND c.auto_actor IS NOT NULL)
+      THEN now()+interval '30 days' END
     FROM current_grant g
     JOIN users u ON u.id=g.actor_id AND u.user_type='noisia_internal' AND u.status='active'
       AND u.primary_role IN ('noisia_admin','admin','founder','insights_manager') AND (u.organization_id IS NULL OR u.organization_id=g.organization_id)
@@ -75,7 +82,7 @@ async function refresh(db: PoolClient, workspace: string) {
     JOIN signal_acquisition_slots s ON s.id=q.slot_id AND s.plan_id=p.id AND s.desired_state='active'
     WHERE g.enabled AND c.workspace_id=w.id AND c.brand_id=w.brand_id AND c.organization_id=w.organization_id
       AND c.active AND c.coverage_verified AND c.expires_at>now() AND c.query_id=q.id AND c.data_source_id=q.data_source_id
-      AND (c.daily_grant IS DISTINCT FROM g.id OR (c.auto_until>now() AND c.auto_until<now()+interval '7 days'))
+      AND (c.daily_grant IS DISTINCT FROM g.id OR (coalesce(c.daily_until,c.auto_until)>now() AND coalesce(c.daily_until,c.auto_until)<now()+interval '7 days'))
       AND (SELECT decision FROM signal_acquisition_query_review_events e WHERE e.workspace_id=w.id
        AND e.query_version_id=q.id ORDER BY event_sequence DESC LIMIT 1)='approved'`,
     [workspace],
@@ -89,8 +96,8 @@ export async function refreshIngestion(pool: Database) {
   for (const s of rows.rows) {
     try {
       await scoped(pool, s, false, refresh);
-    } catch (e) {
-      if (!(e instanceof Error && e.message === "ingestion_forbidden")) throw e;
+    } catch {
+      console.warn("ingestion_refresh_failed", { brand: s.brand });
     }
   }
 }
@@ -108,8 +115,11 @@ export async function setIngestion(pool: Database, s: Scope, enabled: boolean) {
     if (enabled) await refresh(db, workspace);
     else
       await db.query(
-        `UPDATE signal_connector_connections SET daily_grant=NULL,auto_actor=NULL,auto_until=NULL
-     WHERE workspace_id=$1 AND brand_id=$2 AND organization_id=$3 AND daily_grant IS NOT NULL`,
+        `UPDATE signal_connector_connections c SET daily_grant=NULL,daily_until=NULL,
+       auto_actor=CASE WHEN c.daily_until IS NOT NULL OR c.auto_actor IS DISTINCT FROM g.actor_id THEN c.auto_actor END,
+       auto_until=CASE WHEN c.daily_until IS NOT NULL OR c.auto_actor IS DISTINCT FROM g.actor_id THEN c.auto_until END
+     FROM signal_ingestion_changes g
+     WHERE c.workspace_id=$1 AND c.brand_id=$2 AND c.organization_id=$3 AND c.daily_grant=g.id AND g.workspace_id=c.workspace_id`,
         [workspace, s.brand, s.organization],
       );
   });
@@ -117,7 +127,8 @@ export async function setIngestion(pool: Database, s: Scope, enabled: boolean) {
 
 // Count distinct local days per query, not retries, pages or unrelated networks.
 // Keep the alert through the next pending run and clear it after recovery.
-async function failing(db: PoolClient, workspace: string) {
+async function failing(db: Pick<PoolClient, "query">, scope: string | Scope) {
+  const authorized = typeof scope === "string" ? "SELECT $1::uuid" : `SELECT workspace FROM (${teamWorkspace}) team`;
   return (
     (
       await db.query(
@@ -129,19 +140,18 @@ async function failing(db: PoolClient, workspace: string) {
      FROM signal_connector_runs r WHERE r.workspace_id=c.workspace_id AND r.query_id=c.query_id
        AND r.daily_grant=c.daily_grant AND r.connection_id=c.id AND r.status IN ('failed','empty','accepted','partial')
      GROUP BY 1 ORDER BY 1 DESC LIMIT 3
-   ) d WHERE c.workspace_id=$1 AND c.active AND c.daily_grant IS NOT NULL
+   ) d WHERE c.workspace_id IN (${authorized}) AND c.active AND c.daily_grant IS NOT NULL
  ) SELECT 1 FROM recent GROUP BY id HAVING count(*)=3 AND max(day)-min(day)=2 AND bool_and(failed) LIMIT 1`,
-        [workspace],
+        typeof scope === "string" ? [scope] : [scope.actor, scope.brand, scope.organization],
       )
     ).rows.length > 0
   );
 }
 export async function ingestionAlert(pool: Database, s: Scope) {
   try {
-    return await scoped(pool, s, false, failing);
-  } catch (e) {
-    if (e instanceof Error && e.message === "ingestion_forbidden") return false;
-    throw e;
+    return await failing(pool, s);
+  } catch {
+    return false;
   }
 }
 export function readIngestion(pool: Database, s: Scope) {
@@ -151,8 +161,8 @@ export function readIngestion(pool: Database, s: Scope) {
     const available = await businessFeature(db, "connectors", s.organization);
     const live = (
       await db.query<{ ready: boolean; expired: boolean }>(
-        `SELECT bool_or(c.auto_until>now()) ready,
-    bool_or(c.auto_until IS NULL OR c.auto_until<=now()) expired FROM signal_connector_connections c
+        `SELECT bool_or(coalesce(c.daily_until,c.auto_until)>now()) ready,
+    bool_or(coalesce(c.daily_until,c.auto_until) IS NULL OR coalesce(c.daily_until,c.auto_until)<=now()) expired FROM signal_connector_connections c
     JOIN signal_acquisition_query_versions q ON q.id=c.query_id AND q.workspace_id=c.workspace_id AND q.status='current'
     WHERE c.workspace_id=$1 AND c.daily_grant=$2 AND c.active AND c.coverage_verified AND c.expires_at>now()`,
         [workspace, grant?.id],

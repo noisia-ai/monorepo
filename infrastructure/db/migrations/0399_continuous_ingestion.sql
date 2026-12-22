@@ -23,7 +23,9 @@ END $$;
 CREATE TRIGGER signal_ingestion_history BEFORE UPDATE OR DELETE ON public.signal_ingestion_changes
   FOR EACH ROW EXECUTE FUNCTION public.signal_connector_guard();
 
-ALTER TABLE public.signal_connector_connections ADD COLUMN daily_grant bigint,
+-- A pre-existing schedule (including Fuentes) owns its auto_actor and
+-- auto_until. Give the switch its own expiry on those connections.
+ALTER TABLE public.signal_connector_connections ADD COLUMN daily_grant bigint, ADD COLUMN daily_until timestamptz,
   ADD FOREIGN KEY(workspace_id,daily_grant) REFERENCES public.signal_ingestion_changes(workspace_id,id);
 ALTER TABLE public.signal_connector_runs ADD COLUMN daily_grant bigint, ADD COLUMN vocabulary_at timestamptz,
   ADD FOREIGN KEY(workspace_id,daily_grant) REFERENCES public.signal_ingestion_changes(workspace_id,id);
@@ -46,12 +48,12 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
     WHERE r.id=batch.connector_run_id AND r.workspace_id=batch.workspace_id
       AND r.query_id=batch.acquisition_query_version_id AND r.query_id=c.query_id AND r.status='importing'
       AND r.automatic AND r.mode='incremental' AND r.daily_grant=g.id AND g.enabled
-      AND c.active AND c.coverage_verified AND c.expires_at>now() AND c.auto_until>now()
+      AND c.active AND c.coverage_verified AND c.expires_at>now() AND coalesce(c.daily_until,c.auto_until)>now()
       AND c.brand_id=g.brand_id AND c.organization_id=g.organization_id
-      AND r.actor_id=c.auto_actor AND g.actor_id=r.actor_id AND r.actor_id=batch.imported_by_user_id
+      AND (c.daily_until IS NOT NULL OR r.actor_id=c.auto_actor) AND g.actor_id=r.actor_id AND r.actor_id=batch.imported_by_user_id
       AND batch.acquisition_query_evidence_class='provider_verified'
       AND batch.acquisition_contract_version='signal-acquisition-import-v2'
-      AND r.until_at<=now() AND r.until_at-r.from_at<=interval '48 hours'
+      AND r.until_at<=now() AND r.until_at-r.from_at<=interval '7 days'
       AND batch.capture_timezone=q.timezone
       AND batch.capture_period_start=(r.from_at AT TIME ZONE q.timezone)::date
       AND batch.capture_period_end=((r.until_at-interval '1 microsecond') AT TIME ZONE q.timezone)::date

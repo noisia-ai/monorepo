@@ -21,6 +21,15 @@ const bundle = await build({
     import {NextIntlClientProvider} from "next-intl";
     import messages from "./messages/es-MX.json";
     import {ContinuousIngestion} from "./src/components/brands/ContinuousIngestion";
+    import {ConnectorStatus} from "./src/components/admin/ConnectorStatus";
+    window.resumes=[];
+    // about:blank has no secure-context UUID API.
+    Object.defineProperty(crypto,"randomUUID",{value:()=>"12345678-abcd-4abc-9def-123456789012"});
+    window.fetch=async(_,init)=>{
+      if(init.method==="POST"){window.resumes.push(JSON.parse(init.body));return Response.json({ok:true});}
+      return Response.json({slots:window.resumes.length?[]:[{id:"query",label:"Prueba",status:"paused_budget",
+        quote:{quote:"stamp",mode:"incremental",resume:"paused"}}]});
+    };
     const state={enabled:true,available:true,status:"failing",last:{at:"2026-12-21T10:00:00Z",status:"failed"},networks:[{network:"Instagram",count:12}]};
     window.changes=[];
     const save=async enabled=>{
@@ -29,6 +38,7 @@ const bundle = await build({
     };
     createRoot(document.querySelector("main")).render(<NextIntlClientProvider locale="es-MX" timeZone="UTC" messages={messages}>
      <ContinuousIngestion initial={state} save={save}/>
+     <ConnectorStatus workspace="test">{()=>null}</ConnectorStatus>
     </NextIntlClientProvider>);
   `,
   },
@@ -50,6 +60,15 @@ for (const engine of [chromium, webkit])
       const toggle = page.getByRole("switch", { name: "Traer menciones nuevas" });
       await toggle.waitFor({ timeout: 5000 });
       assert.equal(await toggle.isChecked(), true);
+      const resume = page.getByRole("button", { name: "Continuar", exact: true });
+      await resume.waitFor({ timeout: 5000 });
+      assert.match(await page.locator("main").innerText(), /En pausa/);
+      if (width === 390) await resume.tap();
+      else await resume.click();
+      await resume.waitFor({ state: "detached", timeout: 5000 });
+      assert.deepEqual(await page.evaluate(() => window.resumes), [
+        { query: "query", mode: "incremental", quote: "stamp", resume: "paused" },
+      ]);
       const body = await page.locator("main").innerText();
       for (const re of [/Instagram/, /12/, /tres días/i, /Última corrida/]) assert.match(body, re);
       assert.doesNotMatch(body, /\$|USD|micro_usd/);

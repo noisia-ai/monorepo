@@ -8,8 +8,13 @@ import {
 } from "@noisia/query-engine";
 const sha = (value: string) => "sha256:" + createHash("sha256").update(value).digest("hex");
 
-export async function seedConnector(client: PoolClient, account: string, continuous: boolean | "unreviewed" = false, provider:"monid"|"sentione"="sentione") {
-  const monid=provider==="monid";
+export async function seedConnector(
+  client: PoolClient,
+  account: string,
+  continuous: boolean | "unreviewed" = false,
+  provider: "monid" | "sentione" = "sentione",
+) {
+  const monid = provider === "monid";
   await client.query("BEGIN");
   const fixture = await seed(client);
   const { workspace, organization, actor, brand } = fixture;
@@ -22,7 +27,7 @@ export async function seedConnector(client: PoolClient, account: string, continu
     connection_method,name,source_contract_version,status,visibility)
     VALUES($1,$2,$3,$4,'social-listening',$5,$6,'Synthetic connector',
       'signal-data-source-connector-v1','active','internal')`,
-    [source, workspace, organization, brand,provider,monid?'api':'csv'],
+    [source, workspace, organization, brand, provider, monid ? "api" : "csv"],
   );
 
   const qualityHash = signalQualityPolicyDefinitionHashV1({
@@ -162,7 +167,10 @@ export async function seedConnector(client: PoolClient, account: string, continu
       continuous ? "manual" : "daily",
       continuous ? 3 : 0,
       continuous === true ? "draft" : "current",
-      revision,provider,monid?"keyword-v1":"lql-v2",monid?"monid-v1":"sentione-listen-v2",
+      revision,
+      provider,
+      monid ? "keyword-v1" : "lql-v2",
+      monid ? "monid-v1" : "sentione-listen-v2",
     ],
   );
   if (continuous === true) {
@@ -189,16 +197,20 @@ export async function seedConnector(client: PoolClient, account: string, continu
     cycle_start,cycle_end,request_limit,delivery_limit,byte_limit,window_limit,parallelism,page_micro_usd,
     tranche_micro_usd,tariff_revision) VALUES($1,$4,$2,$3,true,now()-interval '1 day',now()+interval '1 day',
     100,10000,1000000000,100,2,$5,$6,1)`,
-    [account, randomUUID(), sha(account).slice(7),provider,monid?1000:1,monid?7200:1],
+    [account, randomUUID(), sha(account).slice(7), provider, monid ? 1000 : 1, monid ? 7200 : 1],
   );
   await client.query(
     `INSERT INTO signal_connector_connections(workspace_id,organization_id,brand_id,account_id,data_source_id,
     query_id,binding_id,rights_hash,project_ref,coverage_verified,active,expires_at,revision)
     SELECT $1,$2,$3,$4,$5,$6,id,definition_hash,$7,true,true,now()+interval '1 day',1 FROM signal_provenance_policy_bindings
     WHERE workspace_id=$1 AND data_source_id=$5`,
-    [workspace, organization, brand, account, source, query,monid?'tiktok':'123'],
+    [workspace, organization, brand, account, source, query, monid ? "tiktok" : "123"],
   );
-  if (monid && !continuous) await client.query(`UPDATE signal_connector_connections SET filters='{"comments":{"topPosts":1,"perPost":1}}' WHERE query_id=$1`,[query]);
+  if (monid && !continuous)
+    await client.query(
+      `UPDATE signal_connector_connections SET filters='{"comments":{"topPosts":1,"perPost":1}}' WHERE query_id=$1`,
+      [query],
+    );
   await client.query("COMMIT");
   return { fixture, query, source, workspace, organization, actor, brand };
 }

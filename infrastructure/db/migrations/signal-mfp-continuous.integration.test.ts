@@ -8,6 +8,8 @@ import { dispatchAndBegin } from "./signal-import-finalization.synthetic.fixture
 import { createSignalSentioneCsvIngester } from "../sentione-csv-ingest";
 import { scheduleSignalWorkspaceCorpusPreparationV1 } from "../signal-workspace-corpus-preparation";
 import {
+  connectorCommand,
+  connectorStatus,
   connectorObject,
   dueConnectors,
   reserveConnector,
@@ -15,7 +17,13 @@ import {
   settleConnector,
 } from "../signal-connectors";
 import type { ConnectorAdapter } from "../signal-connector-contract";
-import { setIngestion, readIngestion, ingestionAlert, reviewVocabulary } from "../continuous-ingestion";
+import {
+  refreshIngestion,
+  setIngestion,
+  readIngestion,
+  ingestionAlert,
+  reviewVocabulary,
+} from "../continuous-ingestion";
 
 test("daily connector grants", { skip: process.env.NOISIA_MFP_PG_CI !== "true" }, async (t) => {
   const { openDatabase } = await import(new URL("../../../scripts/dev-corpus/guard.mjs", import.meta.url).href);
@@ -25,6 +33,10 @@ test("daily connector grants", { skip: process.env.NOISIA_MFP_PG_CI !== "true" }
     clock = Math.floor(saved() / 60000) * 60000,
     account = randomUUID();
   Date.now = () => clock;
+  // Exercise the same server-issued offer as the team screen. Both providers
+  // below use only injected transports and synthetic responses.
+  const traffic=process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED;
+  process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED="true";
   try {
     await withBrandContextSyntheticRollbackV1({
       client: connection,
@@ -51,6 +63,229 @@ test("daily connector grants", { skip: process.env.NOISIA_MFP_PG_CI !== "true" }
             }
           });
         }
+        const pause = async () => {
+          await setIngestion(pool, s, true);
+          await scheduleConnectors(pool);
+          const take = async () =>
+            reserveConnector(pool, (await dueConnectors(pool)).find((j) => j.account === account)!, adapters);
+          const held = await take();
+          assert.ok(held);
+          assert.deepEqual(held.input.filters.comments, { topPosts: 2, perPost: 7 });
+          await settleConnector(pool, held, { page: { rows: [], bytes: 30, delivered: 0, cursor: "next" } });
+          assert.equal(await take(), null);
+          assert.equal((await runs())[0].status, "paused_budget");
+          return take;
+        };
+        await check("Continue keeps the automatic brief filters, authorization and cursor", async () => {
+          const take = await pause();
+          const scope = { workspace, actor };
+          const quote = (await connectorStatus(pool, scope)).slots.find((slot) => slot.id === query)?.quote;
+          assert.equal(quote?.resume, (await runs())[0].id);
+          await connectorCommand(pool, scope, {
+            query,
+            key: randomUUID(),
+            quote: quote!.quote,
+            resume: quote!.resume,
+            mode: "incremental",
+          });
+          const second = await take();
+          assert.ok(second);
+          assert.equal(second.input.cursor, "next");
+          assert.equal(second.run.automatic, true);
+          assert.deepEqual(second.input.filters.comments, { topPosts: 2, perPost: 7 });
+        });
+        await check("a second authorized operator can continue a team pause without taking the grant", async () => {
+          const take = await pause();
+          const other = randomUUID();
+          await db.query(
+            `INSERT INTO users(id,email,full_name,user_type,primary_role,organization_id,status)
+            VALUES($1,$2,'Team','noisia_internal','insights_manager',$3,'active')`,
+            [other, other + "@example.test", organization],
+          );
+          const scope = { workspace, actor: other };
+          const quote = (await connectorStatus(pool, scope)).slots[0]!.quote;
+          assert.equal(quote?.resume, (await runs())[0].id);
+          await connectorCommand(pool, scope, {
+            query,
+            key: randomUUID(),
+            mode: "incremental",
+            quote: quote!.quote,
+            resume: quote!.resume,
+          });
+          assert.equal((await take())?.run.actor_id, actor);
+        });
+        await check("a budget pause survives the next day and a second worker", async () => {
+          await pause();
+          await db.query("UPDATE signal_connector_runs SET commanded_at=now()-interval '2 days' WHERE query_id=$1", [
+            query,
+          ]);
+          await scheduleConnectors(pool);
+          assert.equal((await runs())[0].status, "paused_budget");
+          assert.equal((await runs())[0].tranche, 1);
+        });
+        await check("a worker that selected the grant before switch-off cannot start a manual run", async () => {
+          await db.query(
+            "UPDATE signal_connector_connections SET auto_actor=$2,auto_until=now()+interval '10 days' WHERE query_id=$1",
+            [query, actor],
+          );
+          await setIngestion(pool, s, true);
+          const daily = (
+            await db.query("SELECT daily_grant FROM signal_connector_connections WHERE query_id=$1", [query])
+          ).rows[0];
+          await setIngestion(pool, s, false);
+          const stale = {
+            connect: pool.connect.bind(pool),
+            query: async (sql: string) =>
+              sql.includes("q.id query FROM signal_connector_connections")
+                ? { rows: [{ workspace, actor, query, ...daily }] }
+                : pool.query(sql),
+          } as typeof pool;
+          await scheduleConnectors(stale);
+          assert.equal((await runs()).length, 0);
+        });
+        await check("switch leaves a pre-existing Fuentes authorization intact", async () => {
+          await db.query(
+            "UPDATE signal_connector_connections SET auto_actor=$2,auto_until=now()+interval '10 days' WHERE query_id=$1",
+            [query, actor],
+          );
+          const before = await grant();
+          await setIngestion(pool, s, true);
+          await setIngestion(pool, s, false);
+          assert.deepEqual(await grant(), before);
+          await scheduleConnectors(pool);
+          assert.equal((await runs()).length, 0);
+        });
+        await check("a stale second scheduler rechecks the daily guard after taking the lock", async () => {
+          await setIngestion(pool, s, true);
+          await scheduleConnectors(pool);
+          await db.query("UPDATE signal_connector_runs SET status='failed' WHERE query_id=$1", [query]);
+          Date.now = () => clock + 60_000;
+          const stale = {
+            connect: pool.connect.bind(pool),
+            query: async (sql: string) =>
+              sql.includes("q.id query FROM signal_connector_connections")
+                ? { rows: [{ workspace, actor, query }] }
+                : pool.query(sql),
+          } as typeof pool;
+          await scheduleConnectors(stale);
+          assert.equal((await runs()).length, 1);
+        });
+        await check("daily Monid uses the approved query, comment limits and simulated transport", async () => {
+          const id = randomUUID();
+          const other = await seedConnector(db, id, true, "monid");
+          await setIngestion(pool, other, true);
+          await scheduleConnectors(pool);
+          const { monidConnector } = await import("../../../services/workers/src/providers/monid");
+          const calls: string[] = [];
+          const monid = monidConnector(id, {
+            send: async ({ init }) => {
+              calls.push(init.method!);
+              if (calls.length === 2)
+                return Response.json({
+                  runId: "synthetic-daily-comments",
+                  cost: { value: "0.000012" },
+                  output: {
+                    data: {
+                      comments: [
+                        { commentId: "c", text: "ok", createdAt: clock - 1800000, region: "PE", like_count: 3 },
+                      ],
+                    },
+                  },
+                });
+              return Response.json({
+                runId: "synthetic-daily",
+                cost: { value: 0.00038 },
+                output: {
+                  data: [
+                    {
+                      id: "day",
+                      create_time: Math.floor(clock / 1000) - 3600,
+                      text: "Synthetic daily post for the importer",
+                      url: "https://example.test/daily",
+                      author: "Ada",
+                      comment_count: 0,
+                    },
+                  ],
+                },
+              });
+            },
+            sleep: async () => {},
+          });
+          const job = (await dueConnectors(pool)).find((j) => j.account === id)!;
+          const held = await reserveConnector(pool, job, new Map([[monid.format, monid]]));
+          assert.ok(held);
+          assert.equal(held.input.query, "synthetic");
+          assert.equal(held.input.axis, "publishedAt");
+          assert.deepEqual(held.input.filters.comments, { topPosts: 2, perPost: 7 });
+          const page = await monid.fetch(held.input);
+          assert.equal(page.rows.length, 1);
+          await settleConnector(pool, held, { page });
+          const take = async () =>
+            reserveConnector(
+              pool,
+              (await dueConnectors(pool)).find((j) => j.id === job.id)!,
+              new Map([[monid.format, monid]]),
+            );
+          assert.equal(await take(), null);
+          const scope = { workspace: other.workspace, actor: other.actor };
+          const offer = (await connectorStatus(pool, scope)).slots[0]!.quote!;
+          assert.equal(offer.resume, job.id);
+          await connectorCommand(pool, scope, {
+            query: other.query,
+            quote: offer.quote,
+            resume: job.id,
+            mode: "incremental",
+            key: randomUUID(),
+          });
+          const comments = await take();
+          assert.ok(comments);
+          await settleConnector(pool, comments, { page: await monid.fetch(comments.input) });
+          assert.deepEqual(calls, ["POST", "POST"]);
+          assert.equal(
+            (await db.query("SELECT source_system FROM import_batches WHERE connector_run_id=$1", [job.id])).rows[0]
+              .source_system,
+            "monid",
+          );
+        });
+        await check("the first daily run starts exactly where completed history ended", async()=>{
+          const until=new Date(clock-12*3600000);
+          await db.query(`INSERT INTO signal_connector_runs(workspace_id,connection_id,query_id,actor_id,business_key,
+            authority_hash,mode,from_at,until_at,partial,ceiling,status)
+            SELECT workspace_id,id,query_id,$2,$3,'synthetic','backfill',$4::timestamptz-interval '30 days',$4,false,0,'accepted'
+            FROM signal_connector_connections WHERE query_id=$1`,[query,actor,randomUUID(),until]);
+          await setIngestion(pool,s,true);
+          await scheduleConnectors(pool);
+          const current=(await runs()).find(r=>r.daily_grant);
+          assert.ok(current);
+          assert.equal(+current.from_at,+until);
+          assert.equal(+current.until_at,clock-600000);
+        });
+        await check("Monid fills a long outage from previous.until in bounded daily batches", async () => {
+          const other = await seedConnector(db, randomUUID(), true, "monid");
+          await setIngestion(pool, other, true);
+          const day = 86400000;
+          const tick = async (daysAgo: number) => {
+            Date.now = () => clock - daysAgo * day;
+            await scheduleConnectors(pool);
+            const run = (
+              await db.query("SELECT * FROM signal_connector_runs WHERE query_id=$1 AND status='queued'", [other.query])
+            ).rows[0];
+            assert.ok(run);
+            await db.query(
+              "UPDATE signal_connector_runs SET status='empty',commanded_at=now()-interval '2 days' WHERE id=$1",
+              [run.id],
+            );
+            return run;
+          };
+          const first = await tick(14);
+          const second = await tick(1);
+          assert.equal(+second.from_at, +first.until_at);
+          assert.equal(+second.until_at - Number(second.from_at), 7 * day);
+          assert.equal(second.partial, false);
+          const third = await tick(0);
+          assert.equal(+third.from_at, +second.until_at);
+          assert.equal(+third.until_at, clock - 600000);
+        });
         await check("client cannot enable or inspect, wrong organization fails closed", async () => {
           const client = randomUUID();
           await db.query(
@@ -296,6 +531,8 @@ test("daily connector grants", { skip: process.env.NOISIA_MFP_PG_CI !== "true" }
       },
     });
   } finally {
+    if (traffic===undefined) delete process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED;
+    else process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED=traffic;
     Date.now = saved;
     connection.release();
     await physical.end();
@@ -324,3 +561,35 @@ const adapter: ConnectorAdapter = {
   },
 };
 const adapters = new Map([[adapter.format, adapter]]);
+
+test("refresh isolates a failing brand without disclosing the database error", async (t) => {
+  let next = 0;
+  const log = t.mock.method(console, "warn", () => {});
+  const pool = {
+    query: async () => ({ rows: [{ actor: "a" }, { actor: "b" }] }),
+    connect: async () => {
+      next++;
+      throw Error("private database text");
+    },
+  } as unknown as Pool;
+  await refreshIngestion(pool);
+  assert.equal(next, 2);
+  assert.equal(log.mock.callCount(), 2);
+  assert.doesNotMatch(JSON.stringify(log.mock.calls.map((c) => c.arguments)), /private database text/);
+});
+test("layout alert reads without shared locks and fails closed on a database outage", async () => {
+  const scope = { actor: "a", organization: "o", brand: "b" };
+  const statements: string[] = [];
+  const query = async (sql: string) => {
+    statements.push(sql);
+    return { rows: [] };
+  };
+  const pool = { query, connect: async () => ({ query, release() {} }) } as unknown as Pool;
+  assert.equal(await ingestionAlert(pool, scope), false);
+  assert.equal(statements.length, 1);
+  assert.doesNotMatch(statements.join(" "), /FOR SHARE|FOR UPDATE|BEGIN/i);
+  const fail = async () => {
+    throw Error("offline");
+  };
+  assert.equal(await ingestionAlert({ query: fail, connect: fail } as unknown as Pool, scope), false);
+});
