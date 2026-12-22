@@ -103,3 +103,10 @@ test("a client can open and edit a private brief without the team dictionary",as
     assert.equal(visible.Briefs.sections.internal,undefined);
   }
 });
+
+test("the reader gets the two catalog labels directly, without fallbacks", async () => {
+  const {readFile} = await import("node:fs/promises");
+  for (const key of ["original","date"]) assert.ok(keys.includes("AdminWorkspace.topics.list."+key));
+  const manager = await readFile(new URL("../components/brands/TopicsManager.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(manager,/t\.has\("(list\.)?(original|date)"\)/);
+});

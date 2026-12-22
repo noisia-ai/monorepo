@@ -11,7 +11,7 @@ import { UiStack } from "../ui/UiSheet";
 import { UiLinkButton } from "../ui/UiButton";
 import { UiTabs } from "../ui/UiTabs";
 import { localizedSignalTopic, matchesSignalTopic } from "../signal-v2/signal-topic-localization";
-import { formatSignalEvidenceDateV1 } from "../signal-v2/signal-evidence-date";
+import { formatStudioDate } from "../../lib/studio-date";
 import { DataTable } from "../ui/UiControls";
 import { useDesktopWidth } from "../ui/useUiIndexSelection";
 import { UiPageRange } from "../ui/UiTrail";
@@ -74,7 +74,6 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
   mfpEnabled: legacyMfpEnabled = false, massLabelingEnabled = false }: TopicsManagerProps) {
   const mfpEnabled = legacyMfpEnabled && !massLabelingEnabled;
   const t = useTranslations("AdminWorkspace.topics");
-  const sourceName=useTranslations("SignalV2.cards.topics");
   const tEvidence = useTranslations("AdminWorkspace.brandOs.fullEvidenceTopicCandidates");
   const locale = useLocale();
   const [data, setData] = useState(initial);
@@ -515,7 +514,7 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
                             </span>
                             <UiSection title={localizedSignalTopic(topic,locale).label} />
                             <p>{localizedSignalTopic(topic,locale).definition}</p>
-                            {!topic.localization && <UiTag>{t.has("list.original") ? t("list.original") : sourceName("original")}</UiTag>}
+                            {!topic.localization && <UiTag>{t("list.original")}</UiTag>}
                             <UiTag tone={topicStatusTone(topic)}> {topicStatusLabel(topic)}</UiTag>
                           </div>
                           <UiButton
@@ -1492,8 +1491,8 @@ function TopicCatalog({items,selectedKey,busy,timeZone,onOpen,status,counts}:{
     if(expanded(topic)) setOpen(undefined);
     else if(topic.term_key===selectedKey || onOpen(topic)) setOpen(topic.term_key);
   }
-  const updated=(topic:Topic)=>formatSignalEvidenceDateV1(topic.updated_at,locale,timeZone);
-  const original=(topic:Topic)=>!topic.localization && <UiTag>{t.has("original") ? t("original") : labels("SignalV2.cards.topics.original")}</UiTag>;
+  const updated=(topic:Topic)=>formatStudioDate(topic.updated_at,{locale,timeZone});
+  const original=(topic:Topic)=>!topic.localization && <UiTag>{t("original")}</UiTag>;
   function description(topic:Topic){
     const source=topic.localization?.original;
     const label=shown(topic);
@@ -1509,7 +1508,7 @@ function TopicCatalog({items,selectedKey,busy,timeZone,onOpen,status,counts}:{
       </UiStack>},
       {id:"status",header:labels("Controls.status"),cell:({row})=>status(row.original)},
       ...(counts?[{id:"count",header:labels("Controls.count"),cell:({row}:{row:{original:Topic}})=>counts(row.original)}]:[]),
-      {id:"updated",header:t.has("date") ? t("date") : labels("UiSystem.charts.date"),cell:({row})=>updated(row.original)}
+      {id:"updated",header:t("date"),cell:({row})=>updated(row.original)}
     ]}/> : <UiList label={t("title")} items={rows.map(topic=>({
       id:topic.term_key, title:shown(topic).label,disabled:busy,expanded:expanded(topic),onToggle:()=>toggle(topic),
       tag:<>{status(topic)}{original(topic)}</>,
