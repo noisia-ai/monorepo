@@ -115,6 +115,32 @@ test(
         await scalar(db, "SELECT count(*)::int FROM signal_acquisition_plans WHERE workspace_id=$1", [workspace]),
         3,
       );
+
+      // A daily collector also reads the brief. An approval holding the
+      // engagement must still be able to lock the account and publish.
+      const { scheduleConnectors } = await import("../signal-connectors");
+      await db.query(
+        `WITH g AS (
+           INSERT INTO signal_ingestion_changes(workspace_id,organization_id,brand_id,actor_id,enabled)
+           VALUES($1,$2,$3,$4,true) RETURNING id
+         ) UPDATE signal_connector_connections c SET daily_grant=g.id,daily_until=now()+interval '10 days'
+         FROM g, signal_acquisition_query_versions q JOIN signal_acquisition_plans p ON p.id=q.plan_id
+         WHERE c.query_id=q.id AND c.workspace_id=$1 AND p.status='current'`,
+        [workspace, organization, brand, actor],
+      );
+      await left.query("BEGIN");
+      await left.query("SELECT FROM brand_engagements WHERE id=$1 FOR UPDATE", [engagement]);
+      const collector = scheduleConnectors({
+        query: database.query.bind(database),
+        connect: (async () => ({ query: right.query.bind(right), release() {} })) as unknown as typeof database.connect,
+      });
+      try {
+        await waitForLock(db, pid);
+        await left.query(lock + " NOWAIT", [account]);
+      } finally {
+        await left.query("ROLLBACK");
+        await collector;
+      }
       const { approveBrandEngagementBriefV1 } = await import("../brand-engagements");
       const { advanceSourcePlans, sourcePanel } = await import("../source-plans");
       const flags = ["NOISIA_AGENT_SOURCES_ENABLED", "NOISIA_CONNECTORS_ENABLED", "NOISIA_CONNECTOR_TRAFFIC_ENABLED"];

@@ -73,7 +73,13 @@ export async function deleteSettledOutputs(db: Pick<import("pg").Pool, "query">,
       });
       await db.query("DELETE FROM signal_monid_outputs WHERE attempt_id=$1", [row.attempt_id]);
     } catch {
-      console.warn("[monid] output cleanup pending");
+      const failed = await db.query(
+        `UPDATE signal_monid_outputs SET failures=least(failures+1,10),
+           next_check=now()+least(interval '1 day',interval '5 minutes' * power(2,least(failures,9)))
+         WHERE attempt_id=$1 RETURNING failures`,
+        [row.attempt_id],
+      );
+      if (failed.rows[0]?.failures === 1) console.warn("[monid] output cleanup pending");
     }
   }
 }

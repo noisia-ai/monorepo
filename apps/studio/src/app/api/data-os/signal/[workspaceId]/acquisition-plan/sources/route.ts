@@ -26,6 +26,7 @@ export async function GET(_request: Request, ctx: Context) {
 }
 const input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("close"), revision: z.string().uuid(), id: z.string().uuid() }).strict(),
+  z.object({ action: z.literal("retry"), revision: z.string().uuid(), id: z.string().uuid() }).strict(),
   z.object({ action: z.literal("continue"), revision: z.string().uuid(), grant: z.number().int().positive() }).strict(),
   z
     .object({
@@ -56,8 +57,8 @@ export async function POST(request: Request, ctx: Context) {
     const data = parsed.data;
     if (!panel || panel.view.revision !== data.revision) return reply(null, 409);
     const s = panel.scope;
-    if (data.action === "close") {
-      await resolveSourceRun(pool, s, data.revision, data.id);
+    if (data.action === "close" || data.action === "retry") {
+      await resolveSourceRun(pool, s, data.revision, data.id, data.action);
       return reply({ ok: true });
     }
     if (data.action === "continue") {

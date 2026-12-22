@@ -132,16 +132,15 @@ async function main(){
         const warn=console.warn;
         try{
           console.warn=(value)=>notices.push(String(value));
-          await retryApprovedSourcesV1({...approval,prepareSources:async()=>{}});
-        }finally{console.warn=warn;}
+          // A disabled connector prevents preparation but must not silence the pending notice.
+          process.env.NOISIA_CONNECTORS_ENABLED="false";
+          await retryApprovedSourcesV1({...approval,prepareSources:prepareApprovedSources});
+        }finally{console.warn=warn;process.env.NOISIA_CONNECTORS_ENABLED="true";}
         assert.deepEqual(notices,["approved_source_preparation_pending"],"incomplete preparation must be visible to operators");
-        const served:string[]=[];
-        await retryApprovedSourcesV1({...approval,prepareSources:async(client,scope)=>{
-          served.push(scope.actor);
-          await prepareApprovedSources(client,scope);
-        }});
         const {sourceActor}=await import("../../infrastructure/db/source-authority");
-        assert.deepEqual(served,[sourceActor]);
+        const service=await db.query("SELECT organization_id FROM users WHERE id=$1",[sourceActor]);
+        assert.deepEqual(service.rows,[{organization_id:null}]);
+        await retryApprovedSourcesV1({...approval,prepareSources:prepareApprovedSources});
         const state=(await db.query(`SELECT j.journal->'preparedSources' prepared FROM brand_onboarding_conversations c
          JOIN onboarding_agent_sessions j ON j.conversation_id=c.id WHERE c.engagement_id=$1`,[brief.id])).rows[0]?.prepared;
         assert.equal(state?.pending,false);

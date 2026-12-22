@@ -58,6 +58,8 @@ export async function loadSignalWorkspaceCapabilitiesStoreV1(args: {
   actor_user_id: string;
   /** Mutations call this only inside their transaction, after the taxonomy advisory lock. */
   lock_authority?: boolean;
+  /** Server-selected approval or an already dispatched page. Never populated from a client payload. */
+  source?: {workspace:string;revision:string;finishingRun?:string};
 }): Promise<SignalWorkspaceCapabilitiesV1> {
   if (args.lock_authority) {
     // Hold mutable authority through the receipt/result read and commit. A grant
@@ -97,11 +99,18 @@ export async function loadSignalWorkspaceCapabilitiesStoreV1(args: {
     ) grant_access ON true
     WHERE workspace.id=$1::uuid
   `, [args.workspace_id, args.actor_user_id])).rows[0] ?? null;
-  if(args.actor_user_id===sourceActor && authority?.user_type==="noisia_internal" && authority.primary_role==="source_service"
+  if(args.source?.workspace===args.workspace_id && args.actor_user_id===sourceActor && authority?.user_type==="noisia_internal" && authority.primary_role==="source_service"
     && authority.actor_status==="active" && authority.organization_status==="active" && authority.brand_status==="active"
     && authority.workspace_status==="active" && authority.brand_same_organization) {
     const approved=await args.queryable.query(`SELECT 1 FROM signal_workspaces w JOIN brand_engagements e ON e.brand_id=w.brand_id
-      WHERE w.id=$1 AND e.status='approved' AND e.approved_revision IS NOT NULL LIMIT 1`,[args.workspace_id]);
+      JOIN brand_engagement_brief_revisions v ON v.engagement_id=e.id AND v.id=$2
+      WHERE w.id=$1 AND ((e.status='approved' AND e.approved_revision=v.revision
+          AND NOT EXISTS(SELECT FROM brand_engagement_brief_revisions later WHERE later.engagement_id=e.id AND later.revision>v.revision))
+        OR EXISTS(SELECT FROM signal_connector_runs r JOIN signal_source_plans p
+          ON p.workspace_id=r.workspace_id AND p.revision_id=r.source_revision_id AND p.actor_id=r.actor_id
+          WHERE r.id=$3 AND r.workspace_id=w.id AND r.source_revision_id=v.id AND r.actor_id=$4
+            AND r.status IN ('sending','importing') AND p.state->>'cancelled'='superseded'))`,
+      [args.workspace_id,args.source.revision,args.source.finishingRun,sourceActor]);
     if(approved.rows.length) return {can_view:true,can_import_mentions:true,can_execute_topics:true,can_request_processing:true,
       can_edit_topics:false,can_adopt_topics:false,can_select_signal:false};
   }

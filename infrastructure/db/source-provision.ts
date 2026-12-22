@@ -266,7 +266,7 @@ export async function provisionMonid(
   }
   if (current)
     await db.query(
-      "UPDATE signal_acquisition_plans SET status='retired',retired_by_user_id=$2,retired_at=now(),effective_to=now() WHERE id=$1",
+      "UPDATE signal_acquisition_plans SET status='retired',retired_by_user_id=$2,retired_at=statement_timestamp(),effective_to=statement_timestamp() WHERE id=$1",
       [current.id, actor],
     );
   await db.query(
