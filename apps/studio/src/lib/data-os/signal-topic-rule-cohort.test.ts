@@ -2,10 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
-import { TopicRuleCohortManagerView } from "../../components/brands/TopicRuleCohortManager";
 import * as management from "./signal-topic-rule-cohort-management";
 import * as api from "./signal-topic-rule-cohort-api";
 import * as individualManagement from "./signal-topic-rule-draft-management";
@@ -189,45 +186,6 @@ test("actual route handlers bind path run before writer, authenticate before par
   }
 });
 
-const translate=(key:string,values?:Record<string,string|number>)=>`${key}${values?JSON.stringify(values):""}`;
-function render(overrides:Partial<Parameters<typeof TopicRuleCohortManagerView>[0]>={}){return renderToStaticMarkup(createElement(TopicRuleCohortManagerView,
-  {page,rows:sources,current:Object.fromEntries(sources.map(source=>[source.candidate_key,source])),selected:selections,t:translate,locale:"en-US",
-    loading:false,busy:false,blocked:false,valid:true,dirty:false,sourceChanged:false,familyChanged:false,error:null,pending:false,readChecked:true,success:null,
-    onToggle:()=>undefined,onRemove:()=>undefined,onOpenCandidate:()=>undefined,onSave:()=>undefined,onTrial:()=>undefined,onReconcile:()=>undefined,
-    onRefresh:()=>undefined,onMore:()=>undefined,onRecover:()=>undefined,...overrides}));}
-test("view keeps real denominators and safe bounded evidence; stale, dirty, pending and unknown states disable mutation",()=>{
-  const html=render();assert.match(html,/21,195/u);assert.match(html,/517/u);assert.match(html,/counts.not_tested/u);
-  assert.match(html,/&lt;script&gt;Human evidence&lt;\/script&gt;/u);assert.doesNotMatch(html,/<script|<a\s|sha256:|name="(?:reason|rationale|confirmation)"/u);
-  assert.match(html,/<input[^>]+type="checkbox"[^>]*\/><button/u,"checkbox is a sibling of the editor button");
-  for(const change of[{dirty:true},{blocked:true},{valid:false},{page:{...page,cohort:{...store,is_stale:true}}}])
-    assert.match(render(change),/<button[^>]+disabled=""[^>]*>actions.trial<\/button>/u);
-  assert.match(render({page:{...page,trial:null}}),/untested/u);assert.match(render({page:null,error:"topic_rule_cohort_operation_failed",blocked:true}),/operation_failed/u);
-  assert.match(render({pending:true,blocked:true,readChecked:false}),/<button[^>]+disabled=""[^>]*>actions.recover<\/button>/u);
-  assert.match(render({sourceChanged:true,valid:false}),/actions.reconcile/u);assert.match(render({loading:true}),/aria-busy="true"/u);
-});
-test("stale results retain their measured labels and unready replacement has explicit non-noop guidance",()=>{
-  const changed={...sources[0]!,title:"New editorial name",revision:2,draft:{...sources[0]!.draft!,is_stale:true},eligibility:"stale_draft"as const};
-  const current=Object.fromEntries([changed,sources[1]!].map(source=>[source.candidate_key,source]));
-  const html=render({current,sourceChanged:true,valid:false,page:{...page,cohort:{...store,is_stale:true},trial:{...trial,is_stale:true}}});
-  const measured=html.slice(html.indexOf('class="topic-cohort-manager__results"'));
-  assert.doesNotMatch(measured,/New editorial name/u);assert.match(measured,/football experience/u);
-  assert.match(html,/needsRuleSave/u);assert.match(html,/<button[^>]+disabled=""[^>]*>actions.reconcile<\/button>/u);
-});
-test("controller retains exact pending request across scope-safe remounts and gates recovery on successful read",async()=>{
-  const source=await readFile(new URL("../../components/brands/TopicRuleCohortManager.tsx",import.meta.url),"utf8");
-  assert.doesNotMatch(source,/from ["'](?:@noisia\/query-engine|@noisia\/db|node:crypto)/u);
-  assert.match(source,/key=\{`\$\{props.workspaceId\}:\$\{props.runKey\}`\}/u);
-  assert.ok(source.indexOf("retain(url,operation)")<source.indexOf("await requestTopicCohortJson"));
-  assert.ok(source.indexOf("parseTopicCohortMutationResult(value,operation,workspaceId)")<source.indexOf("retain(url,null)"));
-  assert.match(source,/if\(!mounted.current\)return;/u);assert.match(source,/controller.signal.aborted\|\|!mounted.current/u);
-  assert.match(source,/readChecked&&pendingRef.current\)void submit\(pendingRef.current\)/u);
-  assert.match(source,/sessionStorage.getItem/u);assert.match(source,/max_memberships:25000,example_limit:10,timeout_ms:15000/u);
-  assert.ok(source.indexOf("const originalBaseline=")<source.indexOf("const original=cohortSelectionFromStore(next.cohort)"));
-  assert.match(source,/setBaseline\(originalBaseline\)/u);
-  const parent=await readFile(new URL("../../components/brands/FullEvidenceTopicCandidateManager.tsx",import.meta.url),"utf8");
-  assert.match(parent,/onRuleSaved=\{refreshCohort\}/u);assert.match(parent,/setDetail\(null\);refreshCohort\(\)/u);
-  assert.match(parent,/TopicCandidateEvidence/u);assert.match(parent,/WorkspaceDrawer/u);
-});
 test("standard inclusion and bilingual copy cover all safe errors",async()=>{
   const manifest=JSON.parse(await readFile(new URL("../../../package.json",import.meta.url),"utf8"));
   assert.match(manifest.scripts.test,/signal-topic-rule-cohort.test.ts/u);

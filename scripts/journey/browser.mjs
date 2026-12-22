@@ -42,7 +42,7 @@ export async function session(browser, origin, width, role, run, output) {
   context.on("response", (response) => {
       const path = new URL(response.url()).pathname;
       const reviewed = /^\/api\/(?:brand-context\/preparation-quote|brands\/(?:call-transcripts\/[^/]+(?:\/intake(?:\/estimate)?)?|[^/]+\/engagements\/[^/]+\/brand-os-proposal(?:\/estimate)?)|data-os\/signal\/[^/]+\/(?:topics\/consolidation(?:\/editorial(?:\/renewal)?)?|semantic-context\/(?:preflight|proposals(?:\/[^/]+(?:\/retry|\/revalidate)?)?)|monitoring\/monthly-insights(?:\/quote)?|reports\/triggers-barriers\/runs(?:\/[^/]+)?|acquisition-plan\/query-generation))$/u.test(path);
-      if (role === "team" && !reviewed && !/^\/api\/(?:onboarding\/conversations|brands\/intake-suggestions|data-os\/signal\/[^/]+\/(?:listening(?:\/cycle)?|labeling|topics(?:\/analysis(?:\/incremental-quote)?|\/preparation(?:\/quote)?)?|corpus\/embeddings(?:\/quote)?|topic-evaluation|memberships\/configuration))(?:\/[^/]+)?$/u.test(path)) return;
+      if (role === "team" && !reviewed && !/^\/api\/(?:onboarding\/conversations|brands\/intake-suggestions|data-os\/signal\/[^/]+\/(?:listening(?:\/cycle)?|labeling|topics(?!\/preparation(?:\/|$))(?:\/analysis(?:\/incremental-quote)?)?|corpus\/embeddings(?:\/quote)?|topic-evaluation|memberships\/configuration))(?:\/[^/]+)?$/u.test(path)) return;
       const type = response.headers()["content-type"] ?? "";
       if (
         !/text\/(?:html|x-component)|application\/json/i.test(type) ||

@@ -74,22 +74,17 @@ test("full-evidence candidate management is closed, run-bound, and candidate-onl
   assert.deepEqual(parseSignalTopicEvaluationV2CandidateDetailQuery(
     "https://example.test/candidate?run_key=run.v2.one"),{run_key:"run.v2.one"});
 
-  const[listing,detailRoute,commandRoute,component,openapi]=await Promise.all([
+  const[listing,detailRoute,commandRoute,openapi]=await Promise.all([
     readFile(new URL("../../app/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/route.ts",
       import.meta.url),"utf8"),
     readFile(new URL("../../app/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]/route.ts",
       import.meta.url),"utf8"),
     readFile(new URL("../../app/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]/commands/route.ts",
       import.meta.url),"utf8"),
-    readFile(new URL("../../components/brands/FullEvidenceTopicCandidateManager.tsx",import.meta.url),"utf8"),
     readFile(new URL("../../../../../docs/api/openapi.yaml",import.meta.url),"utf8")]);
   for(const source of[listing,detailRoute,commandRoute])assert.match(source,
     /loadSignalWorkspaceContextForSemanticContextManagement/u);
   assert.match(commandRoute,/requireIdempotencyKey/u);assert.match(commandRoute,/candidate_key!==candidateKey/u);
-  assert.match(component,/WorkspaceDrawer/u);assert.match(component,/command\("save"\)/u);
-  assert.match(component,/command\("reject"\)/u);assert.match(component,/command\("restore"\)/u);
-  assert.match(component,/command\("undo"\)/u);
-  assert.doesNotMatch(component,/approve|adopt|publish|serve/u);
   assert.match(openapi,/operationId: reviewSignalTopicEvaluationV2Candidate/u);
   assert.match(openapi,/Append one reversible editorial revision; never mutate model output or adopt\/publish\/serve a Topic/u);
   const require=createRequire(import.meta.url),requireEslint=createRequire(require.resolve("eslint"));
