@@ -1,6 +1,10 @@
+import Image from "next/image";
+import { UiChipRow } from "@/components/ui/UiTag";
 import { UiButton, UiLinkButton } from "@/components/ui/UiButton";
 import { UiPage } from "@/components/ui/primitives/surfaces";
 import { UiStack, UiSheet, UiSection } from "@/components/ui/UiSheet";
+
+const ProductImage = (Image as typeof Image & {default?: typeof Image}).default ?? Image;
 
 const copy = {
   "en-US": {
@@ -8,7 +12,9 @@ const copy = {
     unavailable: "This link is unavailable",
     denied: "You don’t have access to this page",
     failed: "This page couldn’t load",
-    exit: "Sign out",
+    exit: "Switch accounts",
+    help: "Use an account with access or return to your brands.",
+    link: "Check the address or return to Studio to find the page.",
     home: "Back to Studio",
     retry: "Try again",
   },
@@ -17,7 +23,9 @@ const copy = {
     unavailable: "Este enlace no está disponible",
     denied: "No tienes acceso a esta página",
     failed: "No se pudo cargar la página",
-    exit: "Cerrar sesión",
+    exit: "Cambiar de cuenta",
+    help: "Usa una cuenta con acceso o vuelve a tus marcas.",
+    link: "Revisa la dirección o busca la página desde Studio.",
     home: "Volver a Studio",
     retry: "Reintentar",
   },
@@ -38,18 +46,20 @@ export function StudioRecovery({
       <UiStack narrow>
         <UiSheet>
           <UiSection>
-            <UiPage title={t[state]} subtitle="Noisia Studio">
-              <div>
+            <ProductImage src="/assets/logos/logo_black.svg" alt="Noisia" width={84} height={29} unoptimized />
+            <UiPage title={t[state]} subtitle={state === "denied" ? t.help : state === "failed" ? undefined : t.link}>
+              <UiChipRow>
                 {retry ? (
                   <UiButton variant="primary" onClick={retry}>
                     {t.retry}
                   </UiButton>
                 ) : (
-                  <UiLinkButton variant="primary" href={state === "denied" ? "/api/auth/logout" : "/"}>
-                    {state === "denied" ? t.exit : t.home}
+                  <UiLinkButton variant="primary" href="/">
+                    {t.home}
                   </UiLinkButton>
                 )}
-              </div>
+                {state === "denied" && <UiLinkButton href="/api/auth/logout">{t.exit}</UiLinkButton>}
+              </UiChipRow>
             </UiPage>
           </UiSection>
         </UiSheet>

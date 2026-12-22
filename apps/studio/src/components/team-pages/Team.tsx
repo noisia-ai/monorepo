@@ -23,7 +23,7 @@ export default async function TeamPage() {
   ]);
 
   return (
-    <UiPage title={t("title")} subtitle={t("subtitle")} crumbs={t("eyebrow")}>
+    <UiPage title={t("title")} subtitle={t("subtitle")}>
       <TeamManager
         currentUserId={session.appUser.id}
         members={members.map((m) => ({

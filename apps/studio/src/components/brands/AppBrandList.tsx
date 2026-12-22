@@ -51,7 +51,6 @@ export async function AppBrandList({
               title: brand.name,
               description: brand.industry ?? undefined,
               href: brand.href,
-              trailing: t("open"),
             }))}
           />
         )}

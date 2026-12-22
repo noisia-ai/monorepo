@@ -6111,6 +6111,7 @@
       }
     },
     "clients": {
+      "newClient": "New client and brand",
       "eyebrow": "Noisia",
       "title": "Clients",
       "subtitle": "Every client and its brands.",

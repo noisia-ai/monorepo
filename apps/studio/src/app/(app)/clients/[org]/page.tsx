@@ -36,10 +36,9 @@ export default async function ClientPage({
     <UiPage
       title={organization.displayName ?? organization.legalName}
       subtitle={t("clientSubtitle")}
-      crumbs={t("clientEyebrow")}
+      crumbs={<UiLinkButton variant="quiet" href="/clients">{t("back")}</UiLinkButton>}
       actions={
         <UiChipRow>
-          <UiLinkButton href="/clients">{t("back")}</UiLinkButton>
           {isConversationalOnboardingEnabled() ? <UiLinkButton variant="primary" icon="add" href={APP_NEW_BRAND_PATH}>
             {t("newBrand")}
           </UiLinkButton> : null}
