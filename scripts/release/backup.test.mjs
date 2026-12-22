@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import test from "node:test";
-import { checkTarget, inventory, latestMigration, checkLateMarkers } from "./backup.mjs";
+import { checkTarget, inventory, latestMigration, checkLateMarkers, migrationMarkers } from "./backup.mjs";
 
 const env = {
   RELEASE_TARGET: "promote-uat",
@@ -27,10 +27,24 @@ const file = {
 };
 const contents = [file, { ...file, id: "second", name: "private/duplicate.csv" }, { bucket: "empty", id: null }];
 
+test("a 0402 database already has both triggers replaced by family pages in 0404", () => {
+  const markers = migrationMarkers([
+    ["0271", "CREATE TRIGGER mass_labeling_result_lineage BEFORE INSERT ON signal_mass_labeling_results"],
+    ["0282", "CREATE TRIGGER mass_labeling_study_interest BEFORE INSERT ON signal_mass_labeling_study_interest_results"],
+    ["0404", [
+      "CREATE OR REPLACE TRIGGER mass_labeling_result_lineage BEFORE INSERT ON signal_mass_labeling_results",
+      "CREATE OR REPLACE TRIGGER mass_labeling_study_interest BEFORE INSERT ON signal_mass_labeling_study_interest_results",
+      "CREATE TRIGGER family_leaf_retired AFTER DELETE ON signal_mass_labeling_maps",
+    ].join("\n")],
+  ]);
+  assert.deepEqual(markers[0].triggers, ["family_leaf_retired"]);
+});
+
 const late = {
   "0366": ["envelope_reason", 1], "0368": ["registry_columns", 4], "0370": ["results_by_key", 1],
   "0380": ["first_build_policy", 1], "0393": ["subject_roster", 1], "0394": ["recovery_columns", 9],
   "0395": ["review_basis", 2], "0396": ["connector_recovery", 5],
+  "0403": ["source_settlement", 2],
 };
 const lateAt = through => Object.fromEntries(Object.entries(late).map(([version,[key,count]]) =>
   [key, version <= through ? count : 0]));

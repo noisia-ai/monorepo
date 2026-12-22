@@ -8,36 +8,47 @@ import { check, cli, options, target } from "./plan.mjs";
 const alias = (key, ...parts) => createHmac("sha256", key).update(JSON.stringify(parts)).digest("hex");
 const identifier = (name) => '"' + name.replaceAll('"', '""') + '"';
 // Display only known schema names. Out-of-band tables can be named after a tenant.
-const knownTables = new Set();
+
 const migrations = new URL("../../infrastructure/db/migrations/", import.meta.url);
 const files = readdirSync(migrations).filter(name => /^\d{4}_[a-z0-9_-]+\.sql$/i.test(name)).sort();
 export const latestMigration = files.at(-1).slice(0, 4);
-const markers = [];
-for (const file of files) {
-  const sql = readFileSync(new URL(file, migrations), "utf8");
-  const version = file.slice(0,4);
-  const tables = [];
-  for (const match of sql.matchAll(
-    /\bCREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"?public"?\.)?"?([a-z_][a-z0-9_]*)"?/gi,
-  )) {
-    knownTables.add(match[1]);
-    tables.push(match[1]);
+export function migrationMarkers(entries, tablesSeen = new Set()) {
+  const markers = [];
+  const triggersSeen = new Set();
+  for (const [file, sql] of entries) {
+    const version = file.slice(0,4);
+    const tables = [];
+    for (const match of sql.matchAll(
+      /\bCREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"?public"?\.)?"?([a-z_][a-z0-9_]*)"?/gi,
+    )) {
+      tablesSeen.add(match[1]);
+      tables.push(match[1]);
+    }
+    // The first appearance may predate the release range, e.g. 0271 and 0282.
+    const triggers = [];
+    for (const [, name] of sql.matchAll(/^\s*CREATE\s+(?:OR REPLACE\s+)?TRIGGER\s+([a-z_][a-z0-9_]*)\b/gim)) {
+      const key = name.toLowerCase();
+      if (!triggersSeen.has(key)) triggers.push(key);
+      triggersSeen.add(key);
+    }
+    if (version > "0344") {
+      // A trigger reused by a later migration is not a new presence marker.
+      const indexes = Array.from(sql.matchAll(
+        /^CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+(?:IF NOT EXISTS\s+)?([a-z_][a-z0-9_]*)\b/gim
+      ), match => match[1]);
+      const replaced = new Set(Array.from(sql.matchAll(
+        /^DROP\s+TRIGGER\s+(?:IF EXISTS\s+)?([a-z_][a-z0-9_]*)\b/gim
+      ), match => match[1]));
+      markers.push({version, tables, indexes, triggers: triggers.filter(name => !replaced.has(name))});
+    }
   }
-  if (version > "0344") {
-    const triggers = Array.from(sql.matchAll(
-      /^CREATE\s+(?:OR REPLACE\s+)?TRIGGER\s+([a-z_][a-z0-9_]*)\b/gim
-    ), match => match[1]);
-    // A trigger reused by a later migration is not a new presence marker.
-    const indexes = Array.from(sql.matchAll(
-      /^CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+(?:IF NOT EXISTS\s+)?([a-z_][a-z0-9_]*)\b/gim
-    ), match => match[1]);
-    const replaced = new Set(Array.from(sql.matchAll(
-      /^DROP\s+TRIGGER\s+(?:IF EXISTS\s+)?([a-z_][a-z0-9_]*)\b/gim
-    ), match => match[1]));
-    markers.push({version, tables, indexes, triggers: triggers.filter(name =>
-      !replaced.has(name) && !markers.some(entry => entry.triggers.includes(name)))});
-  }
+  return markers;
 }
+function* migrationSources() {
+  for (const file of files) yield [file, readFileSync(new URL(file, migrations), "utf8")];
+}
+const knownTables = new Set();
+const markers = migrationMarkers(migrationSources(), knownTables);
 const sha = (value) => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
 function pathSegment(value) {
   check(typeof value === "string" && value && value !== "." && value !== ".." && !/[\\/\0]/.test(value));
@@ -99,6 +110,7 @@ const lateMarkers = {
   "0394": ["recovery_columns", 9],
   "0395": ["review_basis", 2],
   "0396": ["connector_recovery", 5],
+  "0403": ["source_settlement", 2],
 };
 
 export function checkLateMarkers(marker, through) {
@@ -146,6 +158,11 @@ export async function verifyMigrationCut(client, through) {
                              'public.signal_provider_mention_observations'::regclass)
             OR (conrelid='public.import_batches'::regclass AND conname='import_batches_acquisition_shape'
                 AND position('monid-run-v1' IN pg_catalog.pg_get_constraintdef(oid)) > 0))))::int AS connector_recovery,
+    ((SELECT count(*) FROM pg_catalog.pg_attribute WHERE NOT attisdropped
+       AND attrelid=pg_catalog.to_regclass('public.signal_monid_outputs')
+       AND attname='failures' AND atttypid='integer'::regtype AND attnotnull)
+       + (position('sp.state->>''cancelled''=''superseded''' IN pg_catalog.pg_get_functiondef(
+           'public.enforce_signal_acquisition_import_seal_v1()'::regprocedure)) > 0)::int)::int AS source_settlement,
     position('step_estimate' IN pg_catalog.pg_get_functiondef('public.record_noisia_usage()'::regprocedure)) > 0 AS first_debit,
     EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgname='usage_metric_interpretation'
       AND tgrelid='public.metric_interpretation_runs'::regclass AND tgenabled IN ('O','A')
