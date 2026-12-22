@@ -211,6 +211,13 @@ for (const width of [1440, 390])
       await head.waitFor({ timeout: 8000 }).catch((error) => {
         throw new Error(errors.join(", ") || error.message);
       });
+      // A scroll container used to hide an 870 px segment on a 390 px phone.
+      const longSegments = await page.locator('[role="tablist"] [role="tab"]').evaluateAll(tabs =>
+        tabs.filter(tab => tab.textContent.length > 80 && tab.clientWidth > 0)
+          .map(tab => ({ width: tab.getBoundingClientRect().width, available: tab.closest('[role="tablist"]').clientWidth }))
+      );
+      assert.ok(longSegments.every(tab => tab.width <= tab.available + 1), JSON.stringify(longSegments));
+
       await page.evaluate(() => document.fonts.ready);
       const form = page.locator(".ui-form-help form").first();
       await form.scrollIntoViewIfNeeded();
