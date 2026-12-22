@@ -2,16 +2,18 @@ import type {PoolClient, Pool} from "pg";
 import {loadSignalWorkspaceCapabilitiesStoreV1} from "./signal-workspace-capabilities";
 
 type Approval={brand:string;engagement:string;revision:number;actor:string};
-export type PreparedFile={slot:string;label:string;query:string};
+type Collection = ReturnType<typeof import("./brief-collection").briefCollection>;
+export type PreparedFile={slot:string;label:string;query:string;collection?:Collection};
 
 /** The post-commit retry holds the engagement lock and revalidates the exact revision.
  * Do not let a supplied workspace, category or account select the target. */
 export async function approvedSourceContext(db:PoolClient,scope:Approval,mode: 'prepare'|'read'='prepare') {
   const row=(await db.query<{
     conversation:string;locale:"es-MX"|"en-US";workspace:string;organization:string;slug:string;zone:string;name:string;industry:string|null;
-    collection:ReturnType<typeof import("./brief-collection").briefCollection>|null;
+    collection:Collection|null;approved_day:string;
     revision_id:string;aliases:unknown;prepared:number|null;actor_org:string|null;
   }>(`SELECT rev.id revision_id,c.id conversation,c.locale,w.id workspace,w.organization_id organization,w.slug,w.timezone zone,
+      (e.approved_at AT TIME ZONE w.timezone)::date::text approved_day,
       b.name,b.industry,u.organization_id actor_org,p.metadata->'aliases' aliases,
       CASE WHEN j.journal#>>'{approvedBrief,revision}'=e.approved_revision::text
         THEN j.journal#>'{approvedBrief,collection}' END collection,
@@ -63,16 +65,18 @@ export async function preparedSourceFiles(db:Pick<Pool,"query">,workspace:string
 }
 
 // Never infer source rights or select arbitrarily among multiple accounts.
-export async function approvedQueryTarget(db:PoolClient,workspace:string,zone:string) {
+export async function approvedQueryTarget(db:PoolClient,workspace:string,zone:string,months?:number,approvedDay?:string) {
   const targets=await db.query<{source_key:string;start:string;end:string}>(`
-    SELECT DISTINCT d.source_key, ((statement_timestamp() AT TIME ZONE $2)::date-6)::text AS start,
-      (statement_timestamp() AT TIME ZONE $2)::date::text AS "end"
+    SELECT DISTINCT d.source_key,
+      CASE WHEN $3::int IS NULL THEN (statement_timestamp() AT TIME ZONE $2)::date-6
+        ELSE (($4::date+1) - make_interval(months => $3))::date END::text AS start,
+      CASE WHEN $3::int IS NULL THEN (statement_timestamp() AT TIME ZONE $2)::date ELSE $4::date END::text AS "end"
     FROM data_sources d JOIN signal_provenance_policy_bindings b
       ON b.workspace_id=d.workspace_id AND b.data_source_id=d.id
     WHERE d.workspace_id=$1 AND d.provider='sentione' AND d.status='active'
       AND d.source_contract_version='signal-data-source-connector-v1'
       AND b.import_batch_id IS NULL AND b.status='active' AND b.effective_from<=statement_timestamp()
-      AND (b.effective_to IS NULL OR b.effective_to>statement_timestamp()) LIMIT 2`,[workspace,zone]);
+      AND (b.effective_to IS NULL OR b.effective_to>statement_timestamp()) LIMIT 2`,[workspace,zone,months??null,approvedDay??null]);
   return targets.rows.length===1?targets.rows[0]:undefined;
 }
 

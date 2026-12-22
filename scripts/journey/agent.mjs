@@ -160,7 +160,7 @@ export default class Agent {
                 [["brief__contexto",{}],["brief__leer",{encargo:"Brief",modo:"detallado"}],
                  ["web__investigar",{marca:data.brand}],["web__guardar_fuente",{resultado:"fuente-1",campo:"keywords",base}],
                  write({decision:"Improve delivery",keywords:data.brand+"\nGrocery"})],
-                [write({markets:"Mexico",history_months:["m3"],networks:["news","x"],comments:["no"]})],
+                [write({markets:"Mexico",history_months:["m3"],networks:["facebook","instagram"],comments:["no"]})],
                 [write({business_question:"How does delivery affect loyalty?"})]
               ][log.turn-1];
             }else{

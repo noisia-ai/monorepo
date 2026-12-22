@@ -33,10 +33,17 @@ export async function PUT(request: Request, context: Context) {
   const template=chatTemplate(currentBriefTemplate(stored.value.engagement.kind)!);
   if(briefAnswerIssues(access.team?template:publicBrief(template),body.answers??{}).length)
     return Response.json({error:"engagement_brief_invalid"},{status:422});
+  // A client can accept the displayed text verbatim. Never accept verification,
+  // attribution, quotes or material references from a browser.
+  const accepted = Object.fromEntries(publicFields(template.key).flatMap(key => {
+    const source = (body.field_sources as Record<string, unknown> | undefined)?.[key];
+    return source && typeof source === "object" && "by" in source && source.by === "human"
+      ? [[key, { by: "human" }]] : [];
+  }));
   return engagementResponse(() => saveBrandEngagementBriefV1({
     database: pool, ...access.actor, engagement_id: access.engagementId!, expected_revision: body.expected_revision as number,
     expected_title: body.expected_title,
     template_key: template.key, template_version: template.version,publicFields:publicFields(template.key),
-    answers: body.answers ?? {}, field_sources: access.team?body.field_sources:undefined, note: body.note, title: body.title, provenance: "human"
+    answers: body.answers ?? {}, field_sources: access.team ? body.field_sources : accepted, note: body.note, title: body.title, provenance: "human"
   }));
 }

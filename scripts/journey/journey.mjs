@@ -61,7 +61,7 @@ export async function journey(db, browser, origin, width, dir, output) {
     assert.equal(frozen.length,1);
     assert.equal(frozen[0].messages.length,6);
     assert.equal(frozen[0].answers.business_question,"What brings people back and what makes them leave?");
-    assert.deepEqual(frozen[0].approved,{revision:7,collection:{history_months:3,networks:["news","x"],comments:false,keywords:["Demo "+run,"Grocery"]}});
+    assert.deepEqual(frozen[0].approved,{revision:7,collection:{history_months:3,networks:["facebook","instagram"],comments:false,keywords:["Demo "+run,"Grocery"]}});
     assert.equal((await db.query("SELECT FROM noisia_usage_events WHERE brand_id=$1 AND feature='brief' AND profile='brief'",[scope.brand])).rowCount,3);
     assert.equal((await db.query("SELECT FROM noisia_usage_events WHERE brand_id=$1 AND feature='brief' AND profile IS NULL",[scope.brand])).rowCount,1);
     for (const client of clients) {
@@ -92,6 +92,19 @@ export async function journey(db, browser, origin, width, dir, output) {
     assert.equal((await clients[1].context.request.get(ownUrl+"/chat")).status(),403);
     log("2 brief");
     await sources(team, db, scope, base, run);
+    // Verify what Sources actually prepared after resuming, not only the approval snapshot.
+    const prepared=(await db.query(`SELECT j.journal#>'{preparedSources,files}' files,
+      (q.default_period_start=((q.default_period_end+1)-interval '3 months')::date) AS full_window,
+      q.query_text_private AS query
+      FROM brand_onboarding_conversations c JOIN onboarding_agent_sessions j ON j.conversation_id=c.id
+      JOIN signal_acquisition_query_versions q ON q.workspace_id=$2 AND q.status='current'
+      JOIN signal_acquisition_slots s ON s.id=q.slot_id AND s.slot_key='primary-brand'
+      WHERE c.engagement_id=$1`,[engagement,scope.workspace])).rows;
+    assert.equal(prepared.length,1);
+    assert.equal(prepared[0].full_window,true);
+    assert.match(prepared[0].query,/"Grocery"/u);
+    assert.equal(prepared[0].files.length,3);
+    for(const file of prepared[0].files) assert.deepEqual(file.collection,frozen[0].approved.collection);
     const beforeClassification=await briefChat(db,{brand_id:scope.brand,engagement_id:engagement,actor_user_id:adminId}).context();
     assert.equal(beforeClassification.corpus.total,2*size,"count authorized receipts before the map is built");
     assert.equal(beforeClassification.corpus.redes.length,2);

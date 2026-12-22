@@ -158,3 +158,111 @@ test("only a team manager can approve a request for comments, and retries schedu
   }
   assert.equal(after.mock.callCount(), 1);
 });
+
+test("accepting identical text survives a client reload and a later agent edit", async (t) => {
+  const { db, pool } = load("../db");
+  const chain = { from: () => chain, where: () => chain, limit: async () => [admin] };
+  t.mock.method(db, "select", () => chain);
+  const row = {
+    id: other,
+    brand_id: id,
+    kind: "brand_study",
+    status: "draft",
+    title: "Draft",
+    created_at: new Date(),
+    updated_at: new Date(),
+    revision: 1,
+  };
+  const saved = {
+    answers: { decision: "Original", keywords: "Fresh" },
+    field_sources: { decision: { by: "agent" }, keywords: { by: "agent" } },
+  };
+  t.mock.method(pool, "connect", async () => ({
+    release() {},
+    async query(sql: string, binds: string[]) {
+      if (/^(BEGIN|ROLLBACK|COMMIT|SET LOCAL)/.test(sql) || sql.includes("FROM brand_engagement_studies"))
+        return { rows: [] };
+      if (sql.includes("FROM users u JOIN brands b")) return { rows: [{ ...admin, organization: id }] };
+      if (
+        sql.includes("FROM user_brand_access") ||
+        sql.includes("SELECT 1 FROM brand_engagements") ||
+        sql.includes("SELECT id FROM brand_engagements") ||
+        sql.includes("FROM brand_engagements engagement")
+      )
+        return { rows: [row] };
+      if (sql.includes("SELECT revision, content_digest")) return { rows: [{ revision: row.revision }] };
+      if (sql.includes("SELECT revision.revision") || sql.includes("SELECT answers,field_sources"))
+        return { rows: [{ ...saved, revision: row.revision, created_at: new Date() }] };
+      if (sql.includes("INSERT INTO brand_engagement_brief_revisions")) {
+        saved.answers = JSON.parse(binds[4]!);
+        saved.field_sources = JSON.parse(binds[5]!);
+        row.revision++;
+        return { rows: [] };
+      }
+      if (sql.startsWith("UPDATE brand_engagements SET updated_at")) return { rows: [] };
+      throw Error("unexpected query");
+    },
+  }));
+  const { GET, PUT } = load("../../app/api/brands/[id]/engagements/[engagementId]/route");
+  const params = Promise.resolve({ id, engagementId: other });
+  const response = await PUT(
+    new Request("https://studio.invalid/", {
+      method: "PUT",
+      body: JSON.stringify({
+        expected_revision: 1,
+        expected_title: "Draft",
+        answers: saved.answers,
+        field_sources: {
+          decision: { by: "human" },
+          keywords: { by: "agent", verified: true, quote: "untrusted" },
+        },
+      }),
+    }),
+    { params },
+  );
+  assert.equal(response.status, 200);
+  const doc = await (await GET(new Request("https://studio.invalid/"), { params })).json();
+  assert.equal(doc.data.revisions[0].field_sources.decision.by, "human");
+  assert.deepEqual(saved.field_sources.keywords, { by: "agent" });
+  await load("@noisia/db").saveBrandEngagementBriefV1({
+    database: pool,
+    brand_id: id,
+    actor_user_id: id,
+    engagement_id: other,
+    chat: true,
+    expected_revision: 2,
+    expected_title: "Draft",
+    template_key: row.kind,
+    template_version: 2,
+    publicFields: ["decision", "keywords"],
+    provenance: "agent",
+    answers: { decision: "Replace", keywords: "New" },
+  });
+  assert.deepEqual(saved.answers, { decision: "Original", keywords: "New" });
+});
+
+test("a bounded brief prepares keyword queries and cannot start an unrestricted legacy connector", async () => {
+  const { briefCollection } = load("@noisia/db/brief-collection");
+  const { planBriefCapture } = load("./brief-capture");
+  const collection = briefCollection({
+    history_months: ["m12"],
+    networks: ["news"],
+    comments: ["yes"],
+    top_posts: "10",
+    comments_per_post: "20",
+    keywords: '#Winter,Some "term"',
+  });
+  const slots = [{ slot_key: "primary", scope: "primary_brand", label: "Main", desired_state: "active" }];
+  const identity = { name: "Demo", aliases: [], competitors: [], categories: [] };
+  const calls: string[] = [];
+  const start = async (slot: string) => {
+    calls.push(slot);
+    return true;
+  };
+  const files = await planBriefCapture(identity, slots, collection, true, start);
+  assert.deepEqual(calls, []);
+  assert.equal(files[0].query, '"Demo" OR "Winter" OR "Some term"');
+  assert.deepEqual(files[0].collection, collection);
+  assert.deepEqual(await planBriefCapture(identity, slots, null, true, start), []);
+  assert.deepEqual(calls, ["primary"]);
+});
