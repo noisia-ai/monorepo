@@ -88,10 +88,53 @@ async function catalogue(client) {
   return rows;
 }
 
-async function database(client, env) {
+// Replacements and column-only migrations have no distinct relation name.
+// Count individual changes so a partially applied group fails on either side.
+const lateMarkers = {
+  "0366": ["envelope_reason", 1],
+  "0368": ["registry_columns", 4],
+  "0370": ["results_by_key", 1],
+  "0380": ["first_build_policy", 1],
+  "0393": ["subject_roster", 1],
+  "0394": ["recovery_columns", 9],
+  "0395": ["review_basis", 2],
+};
+
+export function checkLateMarkers(marker, through) {
+  for (const [version, [key, count]] of Object.entries(lateMarkers)) {
+    if (marker[key] !== (version <= through ? count : 0))
+      throw new Error("Release marker mismatch at " + version);
+  }
+}
+
+export async function verifyMigrationCut(client, through) {
+  check(files.some(file => file.slice(0,4) === through) && through >= "0343");
   const {
     rows: [marker],
   } = await client.query(`SELECT
+    (SELECT count(*)::int FROM pg_catalog.pg_constraint
+      WHERE conrelid='public.signal_workspace_interpretation_insufficiency_decisions'::regclass
+        AND conname='workspace_insufficiency_decision_reason'
+        AND position('envelope_invalid' IN pg_catalog.pg_get_constraintdef(oid)) > 0) AS envelope_reason,
+    (SELECT count(*)::int FROM pg_catalog.pg_attribute
+      WHERE attrelid=pg_catalog.to_regclass('public.signal_registry_facets') AND NOT attisdropped
+        AND attname IN ('readiness','readiness_revision','readiness_until','root_dates')) AS registry_columns,
+    (position('asked.positions->>pair.concept_key' IN pg_catalog.pg_get_functiondef(
+       'public.materialize_signal_mass_labeling_serving_results_v1()'::regprocedure)) > 0)::int AS results_by_key,
+    (pg_catalog.to_regprocedure('public.signal_first_build_policy_v1(uuid,uuid,uuid,text,boolean,bigint)')
+       IS NOT NULL)::int AS first_build_policy,
+    (SELECT count(*)::int FROM pg_catalog.pg_constraint
+      WHERE conrelid='public.signal_studies'::regclass AND conname='signal_study_subject_roster_v1') AS subject_roster,
+    (SELECT count(*)::int FROM pg_catalog.pg_attribute WHERE NOT attisdropped AND (
+      (attrelid=pg_catalog.to_regclass('public.study_agent_units')
+        AND attname IN ('degraded','pending','profile_version','sandbox_mode','context_bytes')) OR
+      (attrelid=pg_catalog.to_regclass('public.study_spec_revisions')
+        AND attname IN ('degraded','pending','authorship','suggestions')))) AS recovery_columns,
+    ((SELECT count(*) FROM pg_catalog.pg_attribute WHERE NOT attisdropped
+      AND attrelid='public.signal_acquisition_query_review_events'::regclass AND attname='decision_basis')
+      + (SELECT count(*) FROM pg_catalog.pg_constraint
+      WHERE conrelid='public.signal_acquisition_query_review_events'::regclass
+        AND conname='acquisition_review_basis_check' AND convalidated))::int AS review_basis,
     position('step_estimate' IN pg_catalog.pg_get_functiondef('public.record_noisia_usage()'::regprocedure)) > 0 AS first_debit,
     EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgname='usage_metric_interpretation'
       AND tgrelid='public.metric_interpretation_runs'::regclass AND tgenabled IN ('O','A')
@@ -109,7 +152,7 @@ async function database(client, env) {
       'public.guard_signal_mass_labeling_jev_recovery_v1()'::regprocedure)) > 0 AS page_recovery,
     (SELECT count(*)::int FROM pg_catalog.pg_proc WHERE pronamespace='public'::regnamespace AND pronargs=0
       AND proname IN ('refresh_signal_mass_labeling_serving_text_v1','refresh_signal_mass_labeling_category_text_v1')) AS old_projection_functions`);
-  const through = env.RELEASE_APPLIED_THROUGH;
+  checkLateMarkers(marker, through);
   check(marker.first_debit && marker.interpretations === (through >= "0344"));
   // The release branch can be ahead of the database. Compare both sides of
   // the declared cut and reject a partial application or an unknown marker.
@@ -140,12 +183,20 @@ async function database(client, env) {
     } else if (entry.version === "0362") {
       check(marker.measured_import === expected);
     } else {
-      check(!expected || entry.tables.length + entry.triggers.length + entry.indexes.length > 0);
+      if (expected && !Object.hasOwn(lateMarkers, entry.version) &&
+          entry.tables.length + entry.triggers.length + entry.indexes.length === 0)
+        throw new Error("Missing release marker for " + entry.version);
     }
     check(entry.indexes.every(name => indexes.has(name) === expected));
     check(entry.tables.every(name => tables.has(name) === expected));
     check(entry.triggers.every(name => triggers.has(name) === expected));
   }
+  return rows;
+}
+
+async function database(client, env) {
+  const through = env.RELEASE_APPLIED_THROUGH;
+  const rows = await verifyMigrationCut(client, through);
   const counts = [];
   for (const { name } of rows) {
     const result = await client.query("SELECT count(*)::text AS n FROM public." + identifier(name));

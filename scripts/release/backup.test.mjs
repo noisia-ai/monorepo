@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import test from "node:test";
-import { checkTarget, inventory, latestMigration } from "./backup.mjs";
+import { checkTarget, inventory, latestMigration, checkLateMarkers } from "./backup.mjs";
 
 const env = {
   RELEASE_TARGET: "promote-uat",
@@ -27,6 +27,25 @@ const file = {
 };
 const contents = [file, { ...file, id: "second", name: "private/duplicate.csv" }, { bucket: "empty", id: null }];
 
+const late = {
+  "0366": ["envelope_reason", 1], "0368": ["registry_columns", 4], "0370": ["results_by_key", 1],
+  "0380": ["first_build_policy", 1], "0393": ["subject_roster", 1], "0394": ["recovery_columns", 9],
+  "0395": ["review_basis", 2],
+};
+const lateAt = through => Object.fromEntries(Object.entries(late).map(([version,[key,count]]) =>
+  [key, version <= through ? count : 0]));
+
+test("each late marker detects partial, earlier and later schemas before storage", () => {
+  for (const [version,[key,count]] of Object.entries(late)) {
+    const before = String(Number(version)-1).padStart(4,"0");
+    checkLateMarkers(lateAt(before),before);
+    checkLateMarkers(lateAt(version),version);
+    assert.throws(()=>checkLateMarkers(lateAt(before),version));
+    assert.throws(()=>checkLateMarkers(lateAt(version),before));
+    if(count>1)assert.throws(()=>checkLateMarkers({...lateAt(version),[key]:count-1},version));
+  }
+});
+
 function fake(first = contents, second = first, interpretations = true, extra = []) {
   let reads = 0;
   const commands = [];
@@ -35,7 +54,7 @@ function fake(first = contents, second = first, interpretations = true, extra = 
     async query(sql) {
       commands.push(sql);
       assert.match(sql, /^(?:BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY|SELECT\s|SET LOCAL |ROLLBACK)/);
-      if (sql.includes("pg_get_functiondef")) return { rows: [{ first_debit: true, interpretations, journal_columns: 0, journal_validated: null, measured_import: false, decision_origin: false, page_recovery: false, old_projection_functions: 2 }] };
+      if (sql.includes("pg_get_functiondef")) return { rows: [{ ...lateAt("0344"), first_debit: true, interpretations, journal_columns: 0, journal_validated: null, measured_import: false, decision_origin: false, page_recovery: false, old_projection_functions: 2 }] };
       if (sql.includes("pg_catalog.pg_trigger")) return { rows: extra.map(name => ({ name })) };
       if (sql.includes("pg_catalog.pg_class"))
         return { rows: [{ name: "users" }, { name: 'foreign"identifier' }, ...extra.map(name => ({ name }))] };
