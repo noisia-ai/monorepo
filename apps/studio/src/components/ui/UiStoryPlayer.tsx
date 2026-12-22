@@ -108,9 +108,11 @@ const styles = `
 .ui-story-scroll{height:100%;overflow-y:auto;overscroll-behavior-y:contain;scroll-snap-type:y mandatory;scrollbar-width:none;overflow-anchor:none}
 .ui-story-scroll::-webkit-scrollbar{display:none}
 .ui-story-slot{height:100%;display:grid;place-items:center;scroll-snap-align:start;scroll-snap-stop:always;background:var(--ui-color-work);width:min(100%,56.25dvh);margin:auto;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-.ui-story-stage{position:relative;min-width:0;min-height:0;width:100%;height:100%;background:var(--ui-color-work) url("/study-art/v-soft.jpg") center/cover}
+/* Only the current and adjacent slots are mounted. Keep their backgrounds
+   composited during a swipe, separate from the live chart and fixed controls. */
+.ui-story-stage{position:relative;min-width:0;min-height:0;width:100%;height:100%;contain:layout paint;will-change:transform}
 .ui-story-stage [data-story-canvas]{height:100%;aspect-ratio:auto!important}
-.ui-story-stage [data-story-still]{height:100%;object-fit:contain}
+.ui-story-stage [data-story-still]{height:100%;object-fit:contain;background:var(--ui-color-work) url("/study-art/v-soft.jpg") center/cover}
 .ui-story-leaving{position:absolute;inset:0;pointer-events:none;animation:ui-story-out var(--ui-motion-story-exit) var(--ui-motion-ease) forwards}
 @keyframes ui-story-out{to{opacity:0}}
 .ui-story-bar,.ui-story-controls{position:absolute;left:50%;transform:translateX(-50%);width:min(100%,56.25dvh);box-sizing:border-box;display:grid;gap:var(--ui-space-2);padding:var(--ui-space-3);pointer-events:none}
