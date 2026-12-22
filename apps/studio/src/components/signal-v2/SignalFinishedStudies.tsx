@@ -1,5 +1,6 @@
 "use client";
 
+import { Books } from "@phosphor-icons/react";
 import { useOfferCommands } from "../ui/UiCommandEntries";
 import {UiDisclosure,UiTeamOnly,UiHelp} from "@/components/ui";
 import {lazy,Suspense} from "react";
@@ -128,7 +129,7 @@ export function SignalFinishedStudies({ workspaceId, base, startLabel, team=fals
       <UiSection>
         {studies === null ? <UiList loading items={[]} label={t("loading")} />
           : failed ? <UiNotice tone="error">{t("unavailable")}</UiNotice>
-          : !studies.length ? <UiEmpty>{team && startLabel ? t("emptyTeam", { action: startLabel }) : t("empty")}</UiEmpty>
+          : !studies.length ? <UiEmpty icon={<Books aria-hidden size={22}/>}>{team && startLabel ? t("emptyTeam", { action: startLabel }) : t("empty")}</UiEmpty>
           : <><span className="ui-secondary">{t("help")}</span><UiList preview label={t("title")} items={studies.map(study => ({
             id: study.id, title: studyCard(study).name,
             ...(base?{href:base+"/"+encodeURIComponent(study.id),trailing:team && study.edition?

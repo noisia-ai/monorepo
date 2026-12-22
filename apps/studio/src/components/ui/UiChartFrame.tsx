@@ -19,7 +19,7 @@ export function UiChartFrame({ title, legend, source, summary, state = "ready", 
     {state === "ready" ? <>
       <span className="ui-chart__legend">{legend}</span>
       {children}
-      <span className="ui-chart__summary">{summary}</span>
+      <span className="ui-section__description">{summary}</span>
     </> : state === "loading" ? <UiSkeleton label={t("loading")} /> :
       state === "error" ? <UiNotice tone="error">{t("error")}
         {onRetry ? <UiButton onClick={onRetry}>{t("retry")}</UiButton> : null}</UiNotice>

@@ -1,5 +1,5 @@
 "use client";
-import { UiPageAccessory, UiPageTitle } from "@/components/ui/UiPageTitle";
+import { UiPageTitle } from "@/components/ui/UiPageTitle";
 import { measureMomentum } from "./momentum";
 import { signalDisplayTextV1, signalPlatformNameV1 } from "../signal-v2/signal-display-text";
 
@@ -963,7 +963,6 @@ export function UiAnalysisLayout({
               <span className="tw:text-muted-foreground tw:leading-normal">{subtitle}</span>
             </header>
           )}
-          <UiPageAccessory />
           {!phone && <div className="tw:min-h-touch">{filters}</div>}
           {children}
         </div>

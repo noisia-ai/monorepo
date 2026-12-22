@@ -951,8 +951,6 @@
 
 .ui-doc__intro,
 .ui-doc__piece,
-.ui-doc__choices,
-.ui-doc__choice,
 .ui-doc__stack,
 .ui-doc__stage {
   display: grid;
@@ -960,44 +958,26 @@
   min-width: 0;
 }
 
-.ui-doc__choices,
 .ui-doc__piece {
   gap: var(--ui-space-4);
 }
 
 .ui-doc__title,
 .ui-doc__name,
-.ui-doc__question,
 .ui-doc__use,
-.ui-doc__option-name,
 .ui-doc__intro p {
   margin: 0;
 }
 
 .ui-doc__title { color: var(--ui-color-ink); font-size: var(--ui-text-lg); font-weight: var(--ui-font-medium); }
 .ui-doc__name { color: var(--ui-color-ink); font-size: var(--ui-text-md); font-weight: var(--ui-font-medium); }
-.ui-doc__question { color: var(--ui-color-ink); font-size: var(--ui-text-sm); font-weight: var(--ui-font-medium); }
 .ui-doc__use,
 .ui-doc__intro p { color: var(--ui-color-muted); font-size: var(--ui-text-sm); }
-.ui-doc__option-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-2); font-size: var(--ui-text-sm); }
 
-.ui-doc__options,
 .ui-doc__grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--ui-space-4);
-}
-
-.ui-doc__option {
-  display: grid;
-  gap: var(--ui-space-2);
-  min-width: 0;
-}
-
-.ui-doc__canvas {
-  padding: var(--ui-space-4);
-  border-radius: var(--ui-radius-surface);
-  background: var(--ui-color-work);
 }
 
 .ui-doc__icon {
@@ -1009,7 +989,6 @@
 }
 
 @media (min-width: 980px) {
-  .ui-doc__options,
   .ui-doc__grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1078,7 +1057,6 @@
   background: var(--ui-color-teal);
   border-radius: var(--ui-radius-control);
 }
-.ui-chart__summary { position: absolute; clip-path: inset(50%); width: var(--ui-space-1); height: var(--ui-space-1); overflow: hidden; }
 .ui-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ui-space-3); }
 .ui-bars li {
   display: grid;

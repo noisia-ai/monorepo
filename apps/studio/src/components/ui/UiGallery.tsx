@@ -18,7 +18,7 @@ import { ControlsGallery } from "./UiControls";
 import {MatrixTable,UiPendingTable} from "./UiTable";
 import { UiAudienceChecks } from "./UiAudienceFilters";
 import {ChoiceFilter, UiFilterWithHelp} from "./UiFilterBar";
-import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import {
@@ -29,28 +29,8 @@ import {
 
 /**
  * The system's own page: every piece, in every variant and state, with when to use it. It is the documentation and
- * the way to look at a change of style at once: change a value and every use of it is here. At the top, what is
- * still to be chosen, each option drawn beside the other with the recommended one marked.
+ * the way to look at a change of style at once: change a value and every use of it is here. Examples use the production defaults.
  */
-
-/** A small sample of the system, drawn under a set of overridden values so two options can be compared by eye. */
-function Sample({ t }: { t: ReturnType<typeof useTranslations> }) {
-  const [name, setName] = useState("Synthetic Fryers");
-  return <UiSheet>
-    <UiSection title={t("sample.title")} description={t("sample.description")}>
-      <UiField label={t("sample.field")} htmlFor={undefined}><UiTextInput value={name} onChange={setName} /></UiField>
-      <UiChipRow><UiAddChip label={t("sample.optional")} onOpen={() => undefined} /><UiTag tone="finding">{t("sample.tag")}</UiTag></UiChipRow>
-      <UiChipRow><UiButton variant="primary">{t("sample.primary")}</UiButton><UiButton>{t("sample.secondary")}</UiButton></UiChipRow>
-    </UiSection>
-  </UiSheet>;
-}
-
-/** What is still to be chosen. Each option is the same sample under other values; the first is the recommended one. */
-const CHOICES: ReadonlyArray<{ key: string; options: ReadonlyArray<{ key: string; values: Record<string, string> }> }> = [
-  { key: "radius", options: [{ key: "site", values: {} }, { key: "shopify", values: { "--ui-radius-control": "8px", "--ui-radius-surface": "12px", "--ui-radius-float": "16px" } }] },
-  { key: "button", options: [{ key: "pill", values: {} }, { key: "rounded", values: { "--ui-radius-pill": "var(--ui-radius-control)" } }] },
-  { key: "background", options: [{ key: "soft", values: {} }, { key: "white", values: { "--ui-color-work": "var(--ui-color-canvas)" } }] },
-];
 
 const DEMO_OPTIONS = ["Retail", "Fashion", "Technology", "Toys & Games"].map(item => ({ value: item, label: item }));
 
@@ -88,19 +68,6 @@ export function UiGallery() {
 
   return <div className="ui-scope ui-doc">
     <header className="ui-doc__intro"><h1 className="ui-doc__title">{t("title")}</h1><p>{t("intro")}</p></header>
-
-    <section className="ui-doc__choices" aria-label={t("choices.title")}>
-      <header><h2 className="ui-doc__name">{t("choices.title")}</h2><p className="ui-doc__use">{t("choices.intro")}</p></header>
-      {CHOICES.map(choice => <div key={choice.key} className="ui-doc__choice">
-        <h3 className="ui-doc__question">{t(`choices.${choice.key}.question`)}</h3>
-        <div className="ui-doc__options">
-          {choice.options.map((option, index) => <div key={option.key} className="ui-scope ui-doc__option" style={option.values as CSSProperties}>
-            <p className="ui-doc__option-name">{t(`choices.${choice.key}.${option.key}`)} {index === 0 ? <UiTag tone="finding">{t("choices.recommended")}</UiTag> : null}</p>
-            <div className="ui-doc__canvas"><Sample t={t} /></div>
-          </div>)}
-        </div>
-      </div>)}
-    </section>
 
     {/* study pieces (P2a) */}
     <section aria-label={t("pieces.studyPage.name")}><UiStack>
@@ -195,7 +162,7 @@ export function UiGallery() {
     </UiStack>)}
     {piece("contentStates", <UiStack>
       <UiEmpty>{t("pieces.contentStates.empty")}</UiEmpty>
-      <UiEmpty action={<UiButton variant="quiet">{t("pieces.contentStates.label")}</UiButton>}>{t("pieces.contentStates.empty")}</UiEmpty>
+      <UiEmpty icon={<UiIcon name="paused" />} action={<UiButton variant="quiet">{t("pieces.contentStates.label")}</UiButton>}>{t("pieces.contentStates.empty")}</UiEmpty>
       <UiSkeleton label={t("pieces.contentStates.loading")} />
     </UiStack>)}
     {piece("list", <UiStack>
