@@ -132,6 +132,13 @@ async function read(db, s, who, base, email, denied) {
   who.denied.push(...denied);
   const shared = await studyPublication(db, s, { op: "share", email });
   assert.equal(shared?.kind, "link");
+  // A shared transition must reach the guarded document even while a previous
+  // server action is completing. Its token must never enter the document URL
+  // sent to the server.
+  const documents = [];
+  page.on("request", request => {
+    if (request.resourceType() === "document") documents.push(request.url());
+  });
   const hash = "#" + shared.token;
   const phone = page.viewportSize().width === 390;
   await open(path + hash);
@@ -146,9 +153,14 @@ async function read(db, s, who, base, email, denied) {
   await verify();
   await press(button("Evidence"));
   await snap("p5-evidence");
+  const beforeEvidence = documents.length;
   await press(button("View in study"));
   const slide = page.locator('section[data-slide="s03"]').first();
   await slide.waitFor();
+  assert.ok(documents.slice(beforeEvidence).some(value => {
+    const url = new URL(value);
+    return url.pathname === path && url.searchParams.get("slide") === "s03";
+  }), "evidence opens a fresh study document");
   await until(
     () =>
       slide.evaluate((el) => {
@@ -196,6 +208,7 @@ async function read(db, s, who, base, email, denied) {
     assert.equal(await page.locator(".ui-story-player,section[data-slide]").count(), 0);
     await verify();
   }
+  assert.ok(documents.every(value => !value.includes(shared.token)), "share token in a document request");
   await snap("p5-revoked");
 }
 

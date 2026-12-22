@@ -14,6 +14,16 @@ import { UiButton, UiLinkButton } from "./ui/UiButton";
 import { UiChipRow } from "./ui/UiTag";
 import { UiStack } from "./ui/UiSheet";
 
+// A server action can still be settling when a shared reader switches views.
+// Give the destination its own document so its navigation cannot be discarded
+// by an update to the previous tree. Keep the share token in the fragment.
+function openShared(href: string, replace: boolean) {
+  const destination = new URL(href, location.href);
+  if (destination.origin !== location.origin) throw new Error("invalid_study_destination");
+  if (replace) location.replace(destination.href);
+  else location.assign(destination.href);
+}
+
 type Edition = Awaited<ReturnType<typeof readStories>>;
 type ReaderProps = {
   studyId:string;
@@ -102,7 +112,8 @@ export function StoryReading({ studyId, team, target, initial, open, detail }: R
       onStudy={(index, slide) => {
         rememberMode("page");
         const url = pagePath(path, index + 1, target, hash, slide);
-        if (slide) router.push(url);
+        if (!team) openShared(url, !slide);
+        else if (slide) router.push(url);
         else router.replace(url);
       }}
       onDrill={
@@ -123,11 +134,12 @@ export function StoryReading({ studyId, team, target, initial, open, detail }: R
 export function StoryRedirect({ latest }: { latest: (token: string) => Promise<string | undefined> }) {
   const t = useTranslations("StudyExample");
   const resolve = useRef(latest);
-  const router = useRouter();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let request = 0;
+    let frame: number | undefined;
     function read() {
+      if (frame !== undefined) cancelAnimationFrame(frame);
       const id = ++request;
       const hash = location.hash;
       if (!/^#[\w-]{43}$/.test(hash)) {
@@ -137,17 +149,24 @@ export function StoryRedirect({ latest }: { latest: (token: string) => Promise<s
       setFailed(false);
       void resolve.current(hash.slice(1)).catch(() => undefined).then((href) => {
         if (id !== request || location.hash !== hash) return;
-        if (href) router.replace(href + hash);
-        else setFailed(true);
+        if (!href) {
+          setFailed(true);
+          return;
+        }
+        // Let the action finish delivering the document before unloading it.
+        frame = requestAnimationFrame(() => {
+          if (id === request && location.hash === hash) openShared(href + hash, true);
+        });
       });
     }
     read();
     window.addEventListener("hashchange", read);
     return () => {
       request++;
+      if (frame !== undefined) cancelAnimationFrame(frame);
       window.removeEventListener("hashchange", read);
     };
-  }, [router]);
+  }, []);
   return failed ? <UiNotice tone="warning">{t("error")}</UiNotice> : <UiSkeleton label={t("loading")} />;
 }
 
@@ -166,21 +185,23 @@ export function StoryEntry({
   useEffect(() => {
     if (!automatic || !opensStories()) return;
     const target = {study,revision};
-    router.replace(storyPath(location.pathname, 1, target, shared ? location.hash : ""));
+    const href = storyPath(location.pathname, 1, target, shared ? location.hash : "");
+    if (shared) openShared(href, true);
+    else router.replace(href);
   }, [automatic, router, study, revision, shared]);
   return (
     <UiButton
       onClick={() => {
         const from = new URLSearchParams(location.search).get("fromStory") ?? "";
         rememberMode("stories");
-        router.push(
-          storyPath(
-            location.pathname,
-            /^[1-9]\d?$/.test(from) ? Number(from) : 1,
-            {study,revision},
-            shared ? location.hash : "",
-          ),
+        const href = storyPath(
+          location.pathname,
+          /^[1-9]\d?$/.test(from) ? Number(from) : 1,
+          {study,revision},
+          shared ? location.hash : "",
         );
+        if (shared) openShared(href, false);
+        else router.push(href);
       }}
     >
       {t("open")}
