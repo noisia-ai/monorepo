@@ -44,7 +44,7 @@ export function BriefConversation({ initial, ...props }: BriefEditorProps & { in
   const base = `/api/brands/${props.brandId}/engagements/${props.engagementId}`;
   const end = useRef<HTMLDivElement>(null);
   function follow() {
-    requestAnimationFrame(() => end.current?.scrollIntoView({ block: "nearest" }));
+    requestAnimationFrame(() => end.current?.scrollIntoView({ block: "center" }));
   }
   async function post(action: "send" | "approve") {
     if (busy || approved) return;

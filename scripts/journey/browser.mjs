@@ -326,7 +326,7 @@ export async function brief(team, base, run) {
   await team.snap("02-document");
   await press(button("Edit by hand"));
   await press(button("Edit · Name of the brief"));
-  await main.getByLabel("Name of the brief",{exact:true}).fill("Journey");
+  await main.getByRole("textbox",{name:/^Name of the brief/}).fill("Journey");
   await press(button("Done"));
   await main.getByText("Journey",{exact:true}).first().waitFor();
   async function edit(section, label, value, revision) {
