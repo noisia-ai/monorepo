@@ -100,12 +100,12 @@ Hipótesis en dólares por millón de tokens, sin caché. Sustituir por las tari
 
 | Concepto | Unidades | Entrada y salida por unidad | Tarifas de entrada y salida | Subtotal |
 |---|---:|---|---|---:|
-| Cinco perfiles Sonnet 5.5 | 50 | 30.000 y 3.000 | 2 y 10 | 4,50 |
-| Redactor aislado Opus 5.5 | 10 | 30.000 y 3.000 | 5 y 25 | 2,25 |
+| Cuatro perfiles Sonnet 5.5 | 40 | 30.000 y 3.000 | 2 y 10 | 3,60 |
+| Estudio y Redactor Opus 5.5 | 20 | 30.000 y 3.000 | 5 y 25 | 4,50 |
 | Revisiones de autoridad Sonnet 5.5 | 40 | 12.288 y 512 | 2 y 10 | 1,18784 |
 | Dos jueces Sonnet 4.6 | 120 | 5.000 y 500 | 3 y 15 | 2,70 |
 
-Estimación nominal de 10,63784 USD. Con margen del 30 por ciento, 13,83 USD. Proponer un tope agregado de 15 USD que incluya cómputo y cargos asociados. Reservar por anticipado el máximo del siguiente paso y detenerse si no cabe. No ampliar automáticamente ni repetir llamadas con resultado incierto. Registrar uso observado y desviación por perfil y por juez en el informe privado. Si cambian tarifas, longitud de contexto o servicios simulados hay que recalcular antes de empezar.
+Estimación nominal de 11,98784 USD. Con margen del 30 por ciento, 15,59 USD. El tope agregado sigue en 15 USD, incluidos cómputo y cargos asociados. El ensayo puede quedar parcial si lo alcanza. El tope individual de Estudio sigue en 16 centavos y también puede interrumpir un caso. Reservar por anticipado el máximo del siguiente paso y detenerse si no cabe. No ampliar automáticamente ni repetir llamadas con resultado incierto. Registrar uso observado y desviación por perfil y por juez en el informe privado. Si cambian tarifas, longitud de contexto o servicios simulados hay que recalcular antes de empezar.
 
 ## Ejecutar la matriz completa
 

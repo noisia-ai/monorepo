@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { profiles } from "../conversaciones.mjs";
+import { profiles, evaluationModel } from "../conversaciones.mjs";
 import { peer, offlineDecision } from "./peer.mjs";
 import { judgeRequest, verdict } from "./judge.mjs";
 
@@ -27,7 +27,7 @@ const contracts = Object.fromEntries(
     const path = "./agents/" + profile + ".md";
     const { id: agent, version } = resources[path];
     const def = JSON.parse(read(path).split("---")[1]);
-    assert(def.model === (profile === "redactor" ? "claude-opus-5-5" : "claude-sonnet-5-5"));
+    assert(def.model === evaluationModel(profile));
     const tools = new Set(def.tools.map((t) => t.name).filter(Boolean));
     const skills = def.skills.map((path) => resources[path.replace("../", "./")]);
     const config = {
