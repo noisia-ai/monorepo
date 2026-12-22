@@ -14,7 +14,7 @@ import { latestMigration, verifyMigrationCut } from "../release/backup.mjs";
 
 // Match stories-perf on runners without a GPU. Every WebKit launch in
 // this process (including the shared reader) inherits the same backend.
-if (process.platform === "linux" && !existsSync("/dev/dri")) {
+if (process.platform === "linux" && (process.env.CI === "true" || !existsSync("/dev/dri"))) {
   process.env.WEBKIT_SKIA_ENABLE_CPU_RENDERING = "1";
   console.log("WebKit using Skia CPU rendering");
 }

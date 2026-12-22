@@ -141,9 +141,24 @@ async function read(db, s, who, base, email, denied) {
   });
   const hash = "#" + shared.token;
   const phone = page.viewportSize().width === 390;
-  await open(path + hash);
+  // An old player can remain visible during Back or a document replacement.
+  // Check the canonical destination and the player under one deadline.
+  async function sharedStory(number) {
+    const deadline = Date.now() + 10000;
+    const expected = path + "/historias/" + publicStudyId(s.study) + "/" + number;
+    await until(() => {
+      const current = new URL(page.url());
+      return current.pathname === expected && current.hash === hash;
+    }, "shared story document " + number, deadline);
+    await page.locator(`.ui-story-player[data-active="${number - 1}"]`).waitFor({
+      timeout: Math.max(1,deadline-Date.now()),
+    });
+    assert.equal(new URL(page.url()).pathname,expected);
+    assert.ok(new URL(page.url()).hash === hash);
+  }
+  assert.equal((await open(path + hash))?.status(),200);
   if (!phone) await press(button("View as stories"));
-  await active(1);
+  await sharedStory(1);
   await snap("p5-stories");
   await press(button("Story 1 of 6"));
   await press(page.getByRole("button", { name: /^2\. / }));
@@ -178,12 +193,12 @@ async function read(db, s, who, base, email, denied) {
     .waitFor();
   await snap("p5-slide");
   await page.goBack();
-  await active(2);
+  await sharedStory(2);
   await press(button("View full study"));
   await button("View as stories").waitFor();
   await snap("p5-page");
   await press(button("View as stories"));
-  await active(2);
+  await sharedStory(2);
   await press(button("Story 2 of 6"));
   await press(page.getByRole("button", { name: /^3\. / }));
   await active(3);
@@ -196,9 +211,7 @@ async function read(db, s, who, base, email, denied) {
     await page.goto("about:blank");
     const response = await open(href + hash);
     assert.equal(response?.status(), 200);
-    await active(number);
-    assert.equal(url().pathname, path + "/historias/" + publicStudyId(s.study) + "/" + number);
-    assert.equal(url().hash, hash);
+    await sharedStory(number);
     await verify();
   }
   await reopen(path, 1);
