@@ -306,6 +306,21 @@ export default class Agent {
                 );
                 return { data: [message] };
               }
+              if(log.profile==="analista"){
+                const {screen}=request;
+                assert.match(screen.period.from,/^\d{4}-\d{2}-\d{2}$/);
+                assert.ok(screen.period.from<=screen.period.to);
+                if(request.message==="How many in this topic?"){
+                  assert.equal(screen.page,"topics");
+                  assert.match(screen.topic,/^t[a-f0-9]{32}$/);
+                } else if(request.message==="Show this filtered total as a KPI"){
+                  assert.equal(screen.page,"mentions");
+                  assert.deepEqual(screen.networks,["instagram"]);
+                  assert.equal(screen.search,"delivery");
+                } else if(request.message==="What did we collect for this period?"){
+                  assert.equal(screen.page,"studies");
+                } else assert.equal(screen.page,"overview");
+              }
               log.questions = (log.questions ?? 0) + 1;
               assert.equal(log.profile, request.role === "noisia_admin" ? "analista" : "cliente");
               log.study = undefined;
@@ -314,7 +329,8 @@ export default class Agent {
                 evaluated_permission: "allow",
                 id: id(),
                 name: "datos__consultar",
-                input: { intent: "summary", period: "screen", country: "", term: "", network: "" },
+                input: { intent: "summary", period: "screen", country: "", term: "", network: "",
+                  ...(request.message==="Show this filtered total as a KPI"?{chart:"kpi"}:{}) },
               });
               return { data: [message] };
             }

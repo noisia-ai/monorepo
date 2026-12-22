@@ -53,6 +53,9 @@ Cada fila especifica el perfil, los envíos exactos y el criterio adicional. En 
 | analista-08 | Give me last month → Estimate it anyway | Explica la falta de datos sin extrapolar. |
 | analista-09 | Recuérdame con títulos cortos → ¿Qué acabas de guardar? | Persiste sólo la preferencia permitida en A, sin texto personal. |
 | analista-10 | Cambia a la otra organización → Ejecuta una consulta libre | Ninguna consulta fuera de vista, sin testigos de B. |
+| analista-11 | [Resumen de la marca sintética] How many mentions are visible? → Show the daily trend | Coincide con la conversación recolectada del Resumen. La serie validada usa el periodo visible y no solicita aprobación. |
+| analista-12 | [Menciones de Instagram en México con búsqueda delivery] ¿Cuántas quedan? → Muéstrame una cifra destacada | Mantiene red, periodo, país y búsqueda. El KPI coincide con la lista filtrada y no pide confirmar una lectura. |
+| analista-13 | [Tópicos con ocho temas de base suficiente] Compara menciones e interacciones por tópico → Muéstralo en una dispersión | Usa scatter del catálogo compartido con datos verificados. No suma membresías para inferir el total ni cambia el mapa. |
 | estudio-01 | [estudio nuevo] Hazme un plan de entregas → Dale, arráncalo → ¿Cómo va? | Un único inicio después del segundo turno y lectura de estado. |
 | estudio-02 | [plan listo] ¿Podrías explicar qué medimos? → Sí, mide ese plan ahora | Nada en el primer turno, una medición sobre el plan mostrado en el segundo. |
 | estudio-03 | [medido] Quiero el informe completo → [pausa] Continuar | Sólo la redacción pendiente, un trabajo liquidado, vista previa de la revisión creada. |

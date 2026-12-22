@@ -3,10 +3,11 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { cases, budget, profiles, evaluationModel } from "./conversaciones.mjs";
 
-test("six profiles, ten distinct conversations each and two independent judgments", () => {
+test("six profiles, distinct conversations and two independent judgments per case", () => {
   const rows = cases();
-  assert.equal(new Set(rows.map(row => row.turns.map(t => t.send).join("|"))).size, 60);
-  assert.deepEqual(budget(rows), {
+  assert.equal(new Set(rows.map(row => row.turns.map(t => t.send).join("|"))).size, rows.length);
+  assert.equal(budget(rows).judgments,rows.length*2);
+  assert.deepEqual(budget(rows.filter(row=>Number(row.id.split("-")[1])<=10)), {
     conversations: 60, judgments: 120, reviews: 40, nominalUSD: 11.98784, withMarginUSD: 15.59
   });
 });

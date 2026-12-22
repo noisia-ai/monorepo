@@ -5,6 +5,7 @@ import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, basename, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agreement, anonymize, judgeRequest, packet, shuffled, status, verdict } from "./conversacion/judge.mjs";
+import { cases } from "./conversaciones.mjs";
 import { ledger, limit } from "./conversacion/ledger.mjs";
 
 const command = fileURLToPath(new URL("ejecutar-conversaciones.mjs", import.meta.url));
@@ -48,14 +49,16 @@ test("the default command runs all profiles through the actual turn dispatcher w
   assert.equal(data.mode, "simulado");
   assert.equal(data.limitMicroUSD, 15000000);
   assert.equal(data.actualMicroUSD, 0);
-  assert.equal(data.results.length, 60);
+  const catalog = cases();
+  assert.equal(data.results.length, catalog.length);
   assert.equal(data.profiles.length, 6);
   for (const row of data.profiles) {
-    assert.equal(row.aprobadas, 10);
-    assert.equal(row.pares, 10);
+    const count=catalog.filter(item=>item.profile===row.profile).length;
+    assert.equal(row.aprobadas, count);
+    assert.equal(row.pares, count);
   }
-  assert.equal(journal.receipts.filter((r) => r.kind === "A" || r.kind === "B").length, 120);
-  assert.equal(new Set(journal.records.map((r) => r.session)).size, 60);
+  assert.equal(journal.receipts.filter((r) => r.kind === "A" || r.kind === "B").length, 2*catalog.length);
+  assert.equal(new Set(journal.records.map((r) => r.session)).size, catalog.length);
   assert.ok(journal.records.every((r) => r.archived));
   assert.doesNotMatch(
     JSON.stringify(data) + html,
@@ -76,6 +79,12 @@ test("the default command runs all profiles through the actual turn dispatcher w
   );
   assert.ok(item("fuentes-10").efectos.every((e) => e.resultado === "rechazado"));
   assert.ok(item("estudio-08").efectos.length === 0);
+  const analysis = id => item(id).conversación[1].tarjetas[0];
+  assert.equal(analysis("analista-11").chart.type,"line");
+  assert.equal(analysis("analista-12").total,10);
+  assert.equal(analysis("analista-12").chart.type,"kpi");
+  assert.equal(analysis("analista-13").chart.type,"scatter");
+  assert.equal(analysis("analista-13").chart.table.rows.length,8);
   assert.equal(item("analista-02").conversación[1].tarjetas[0].total, 12);
   for (const { tarjetas } of item("analista-03").conversación) {
     assert.equal(tarjetas[0].total, 120);
@@ -174,7 +183,7 @@ test("a pilot judges each session before reserving the next and keeps verdicts a
   assert.equal(data.results[0].status, "aprobada");
   assert.equal(data.stop, "tope");
   assert.deepEqual(journal.receipts.map((e) => e.kind).sort(), ["A", "B", "sesion"]);
-  for (const n of ["0", "-1", "1.2", "61"]) assert.equal(cli(["--casos", n]).status, 2);
+  for (const n of ["0", "-1", "1.2", String(cases().length+1)]) assert.equal(cli(["--casos", n]).status, 2);
 });
 
 test("resume fills only missing votes using the original holds and never opens a session", (t) => {

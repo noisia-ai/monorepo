@@ -7667,6 +7667,9 @@
     "error": "The study could not be opened."
   },
   "BrandQuestions": {
+    "metric": "Here are the figures for these filters.",
+    "topic": "{subject} recorded {count} mentions.",
+    "suggestion": "This view cannot show the requested chart. Try {type} or narrow the filters.",
     "surveyTitle": "Attach survey (CSV)", "surveyRemove": "Remove file", "survey": "Columns: score or q1–q12 (0–10), or group,count (A–Z). Up to 5,000 rows. Each file has its own chat.",
     "resumeError": "Could not resume. Refresh to check the current step.",
     "sourceEstimate": "Ready to process.",
@@ -7679,7 +7682,7 @@
     "sourcePause": "Preparing sources from the approved brief is paused.",
     "topicLink": "Explore topic",
     "title": "Ask about this brand",
-    "intro": "Ask about mentions or growing topics. I’ll use the Overview dates unless you specify another period.",
+    "intro": "Ask about mentions or growing topics. I’ll use the filters on this screen.",
     "reading": "Reading the conversation",
     "spent": "Reading complete.",
     "error": "I couldn’t open this view. Check access and dates in Overview.",

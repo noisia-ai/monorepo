@@ -2,6 +2,7 @@
 
 import { Database } from "@phosphor-icons/react";
 import { UiEmpty } from "../ui/UiEmpty";
+import {BrandQuestions, type AskBrand} from "./BrandQuestions";
 import { ConversationExport } from "./ConversationExport";
 import { useSearchParams } from "next/navigation";
 
@@ -125,7 +126,9 @@ export function TopicDashboardPage({
   mentionsPath,
   emptyAction,
   calendar,
+  assistant,
 }: {
+  assistant?:{ask:AskBrand;slug:string};
   brandName: string;
   calendar?: import("@/lib/navigation/listening-period").ListeningBounds|null;
   workspaceId: string;
@@ -232,7 +235,7 @@ export function TopicDashboardPage({
     />
   );
   return (
-    <UiAnalysisLayout
+    <><UiAnalysisLayout
       title={title}
       subtitle={t("sub")}
       crumbs={
@@ -317,6 +320,11 @@ export function TopicDashboardPage({
         )}
       </UiRefresh>
     </UiAnalysisLayout>
+    {assistant && data && !overview.pending ? <BrandQuestions team ask={assistant.ask} filters={{
+      slug:assistant.slug,screen:"topics",start:s.period.from,end:s.period.to,country:s.countries[0]??"",
+      countries:s.countries,passing:s.passing,segment:"conversation",focus:"default",
+      topic:shown.has("topico")?chosen?.key:undefined,audience:{networks:s.networks,language:s.language,author:s.author}
+    }}/> : null}</>
   );
 }
 
