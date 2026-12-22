@@ -13,6 +13,8 @@ El equipo debe poder preguntar desde Resumen, Tópicos, Menciones o Estudios y c
 
 El mapa permite pertenencias superpuestas. La suma de los tópicos contaría algunas menciones varias veces. El contador animado podía enseñar una cifra intermedia al capturar. El diccionario comprimido de hidratación requiere descompresión antes del control de privacidad.
 
+El recorrido remoto también reprodujo una espera al volver a abrir el enlace de historias después de Atrás. El paso de nueva visita usa el mismo documento nuevo que la corrección de #847 y verifica estado HTTP, ruta, posición, fragmento y privacidad. La navegación anterior con Atrás se sigue verificando en la misma pestaña.
+
 ## Registro de decisiones
 
 Se reutilizan los lectores de cada pantalla para sus totales y los lectores de study-data para agregaciones compatibles. Si un filtro carece de representación se devuelve indisponibilidad. La herramienta de lectura de Analista admite gráfica, métrica y agrupación. Sólo el auditor publica esa versión. La biblioteca de estudios valida las columnas, bases y límites. Se usa el total verificado para una tendencia automática con celdas pequeñas y se explica la alternativa cuando se pidió un tipo incompatible.
