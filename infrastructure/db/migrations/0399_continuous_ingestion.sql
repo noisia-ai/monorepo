@@ -35,6 +35,42 @@ ALTER TABLE public.signal_connector_runs ADD COLUMN daily_grant bigint, ADD COLU
 CREATE INDEX signal_daily_runs ON public.signal_connector_runs(workspace_id,query_id,commanded_at DESC)
   WHERE daily_grant IS NOT NULL;
 
+-- A paid pause outlives the transaction that created it. Retire just the
+-- invalid daily cursor, preserving its pages, imports and billing history.
+CREATE FUNCTION public.signal_close_daily_pause() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+BEGIN
+  UPDATE public.signal_connector_runs r
+    SET status='failed',reason='authority_changed',lease=NULL,lease_until=NULL
+    WHERE r.workspace_id=OLD.workspace_id AND r.connection_id=OLD.id
+      AND r.automatic AND r.daily_grant IS NOT NULL AND r.status='paused_budget'
+      AND (r.daily_grant IS DISTINCT FROM NEW.daily_grant
+        OR r.daily_plan->>'revision' IS DISTINCT FROM NEW.source_revision_id::text);
+  RETURN NEW;
+END $$;
+CREATE TRIGGER signal_daily_grant_changed AFTER UPDATE OF daily_grant,source_revision_id
+  ON public.signal_connector_connections FOR EACH ROW
+  WHEN (OLD.daily_grant IS DISTINCT FROM NEW.daily_grant OR OLD.source_revision_id IS DISTINCT FROM NEW.source_revision_id)
+  EXECUTE FUNCTION public.signal_close_daily_pause();
+
+-- A later revision invalidates the source even before its replacement is
+-- approved or bound to the connection. Scope the snapshot to the same brand.
+CREATE FUNCTION public.signal_close_superseded_daily_pause() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+BEGIN
+  UPDATE public.signal_connector_runs r
+    SET status='failed',reason='authority_changed',lease=NULL,lease_until=NULL
+    FROM public.brand_engagement_brief_revisions prior
+    JOIN public.brand_engagements e ON e.id=prior.engagement_id
+    JOIN public.signal_connector_connections c ON c.brand_id=e.brand_id AND c.source_revision_id=prior.id
+    WHERE prior.engagement_id=NEW.engagement_id AND prior.revision<NEW.revision
+      AND r.workspace_id=c.workspace_id AND r.connection_id=c.id AND r.daily_plan->>'revision'=prior.id::text
+      AND r.automatic AND r.daily_grant IS NOT NULL AND r.status='paused_budget';
+  RETURN NEW;
+END $$;
+CREATE TRIGGER signal_daily_brief_changed AFTER INSERT ON public.brand_engagement_brief_revisions
+  FOR EACH ROW EXECUTE FUNCTION public.signal_close_superseded_daily_pause();
+
 -- A historical end date cannot authorize a rolling capture on its own.
 -- Extend only the upper bound for the matching 0322 receipt, never for a
 -- manual upload, another workspace or a backfill. Preserve every other check

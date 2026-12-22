@@ -203,6 +203,34 @@ test(scenario+": "+cases[scenario],{
                 const daily=(await client.query("SELECT * FROM signal_connector_runs WHERE workspace_id=$1 AND automatic",[workspace])).rows;
                 assert.equal(daily.length,1,"the approved source connection must be eligible without a second human review");
                 assert.equal(+daily[0].from_at,+end);
+                // Fork the scenario within the fixture transaction. A new brief invalidates
+                // the previous pause before the new historical plan is even attached.
+                await pool.query("BEGIN");
+                try {
+                  const replacement=randomUUID();
+                  await client.query("UPDATE signal_connector_runs SET status='paused_budget',reason='ceiling' WHERE id=$1",[daily[0].id]);
+                  await client.query(`INSERT INTO brand_engagement_brief_revisions(id,engagement_id,revision,template_key,template_version,
+                    answers,content_digest,provenance,created_by_user_id)
+                    SELECT $2,engagement_id,2,template_key,template_version,answers,$3,provenance,created_by_user_id
+                      FROM brand_engagement_brief_revisions WHERE id=$1`,[revision,replacement,sha("revised")]);
+                  const closed=(await client.query("SELECT status,reason FROM signal_connector_runs WHERE id=$1",[daily[0].id])).rows[0];
+                  assert.deepEqual(closed,{status:"failed",reason:"authority_changed"});
+                  await client.query("UPDATE brand_engagements SET approved_revision=2 WHERE id=$1",[engagement]);
+                  await client.query(`INSERT INTO signal_source_plans(workspace_id,revision_id,actor_id,state)
+                      SELECT workspace_id,$2,actor_id,state FROM signal_source_plans WHERE revision_id=$1`,[revision,replacement]);
+                  await client.query("UPDATE signal_connector_connections SET source_revision_id=$2 WHERE source_revision_id=$1",[revision,replacement]);
+                  await client.query(`INSERT INTO signal_connector_runs(workspace_id,connection_id,query_id,actor_id,business_key,authority_hash,
+                    mode,from_at,until_at,partial,ceiling,status,source_revision_id,source_step,source_expiry)
+                    SELECT workspace_id,connection_id,query_id,actor_id,$3,authority_hash,mode,from_at,until_at,partial,ceiling,
+                      status,$2,source_step,source_expiry FROM signal_connector_runs WHERE source_revision_id=$1 LIMIT 1`,
+                    [revision,replacement,randomUUID()]);
+                  await scheduleConnectors(pool);
+                  const next=(await client.query("SELECT * FROM signal_connector_runs WHERE workspace_id=$1 AND automatic AND status='queued'",[workspace])).rows;
+                  assert.equal(next.length,1);
+                  assert.equal(next[0].daily_plan.revision,replacement);
+                  assert.equal(+next[0].from_at,+end);
+                } finally {await pool.query("ROLLBACK");}
+
                 const sent:string[]=[];
                 const adapter=monidConnector(account,{send:async()=>Response.json({runId:"synthetic"+sent.length,cost:{value:0},
                   output:{data:[{id:"new"+sent.length,text:"Nube #Nueva "+sent.length,language:"en",region:"PE",

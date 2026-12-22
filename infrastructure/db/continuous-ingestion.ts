@@ -96,6 +96,11 @@ async function refresh(db: PoolClient, workspace: string) {
     [workspace],
   );
 }
+export function ingestionErrorCode(error: unknown) {
+  const code = error && typeof error === "object" && "code" in error ? error.code : null;
+  return typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) ? code : "unknown";
+}
+
 export async function refreshIngestion(pool: Database) {
   const rows = await pool.query<{ actor: string; brand: string; organization: string }>(`
     SELECT actor_id actor,brand_id brand,organization_id organization FROM (
@@ -104,8 +109,8 @@ export async function refreshIngestion(pool: Database) {
   for (const s of rows.rows) {
     try {
       await scoped(pool, s, false, refresh);
-    } catch {
-      console.warn("ingestion_refresh_failed", { brand: s.brand });
+    } catch (error) {
+      console.warn("ingestion_refresh_failed", { brand: s.brand, code: ingestionErrorCode(error) });
     }
   }
 }

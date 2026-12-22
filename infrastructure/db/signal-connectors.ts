@@ -1,7 +1,7 @@
 import {sourceBudgetAllows} from "./source-authority";
 import {latest,summarize,type SourceStep,type Plan as SourcePlan} from "./source-discovery";
 import {briefCollection} from "./brief-collection";
-import { refreshIngestion } from "./continuous-ingestion";
+import { ingestionErrorCode, refreshIngestion } from "./continuous-ingestion";
 import {businessFeature} from "./noisia-features";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
@@ -15,7 +15,7 @@ type Authority={
   brand:string;bound:boolean;source_revision_id:string|null;
   organization:string; workspace:string; connection:string; account:string; query_id:string; plan:string; slot:string;
   provider:string; format:string; syntax:string; query:string; project:string; filters:Record<string,unknown>;
-  fingerprint:string; enterprise:boolean; start:Date; end:Date; previous:Date|null; history:Date|null; revision:number;
+  fingerprint:string; enterprise:boolean; start:Date; end:Date; previous:Date|null; interrupted:Date|null; history:Date|null; revision:number;
   rights:string; expiry:Date; tariff:number; price:string; tranche:string; cycle:Date; reset:Date;
   request_limit:string; delivery_limit:string; byte_limit:string; window_limit:number; parallelism:number;
   definition:string; zone:string; cadence:string; auto_actor:string|null; auto_until:Date|null;daily_grant:string|null;brief:string|null;
@@ -78,6 +78,9 @@ async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:bool
       (SELECT max(r.until_at) FROM signal_connector_runs r
         WHERE r.workspace_id=w.id AND r.connection_id=c.id AND r.query_id=q.id AND r.mode=$3 AND r.source_revision_id IS NULL
         AND r.status IN ('accepted','empty')) previous,
+      (SELECT max(r.until_at) FROM signal_connector_runs r
+        WHERE r.workspace_id=w.id AND r.connection_id=c.id AND r.query_id=q.id AND r.daily_grant IS NOT NULL
+          AND r.status='failed' AND r.reason='authority_changed') interrupted,
       (SELECT max(h.until_at) FROM signal_connector_runs h WHERE h.workspace_id=w.id
         AND h.connection_id=c.id AND h.query_id=q.id AND h.daily_grant IS NULL AND h.source_revision_id IS NOT DISTINCT FROM c.source_revision_id
         AND h.status IN ('accepted','empty')) history,c.revision,b.definition_hash rights,
@@ -144,6 +147,7 @@ function sourceSeal(a:Authority,revision:string,t:SourceStep){
     t.comments?.topPosts,t.comments?.perPost,t.language,t.probe,t.reason]);
 }
 function stillAuthorized(r:Run,a:Authority) {
+  if(r.reason==="authority_changed") return false;
   if(r.source_step) return !!r.source_revision_id && r.source_revision_id===a.source_revision_id
     && r.authority_hash===sourceSeal(a,r.source_revision_id,r.source_step)
     && +r.from_at===Date.parse(r.source_step.from) && +r.until_at===Date.parse(r.source_step.until);
@@ -191,7 +195,10 @@ function dailyWindow(a:Authority,at:number) {
   // Keep the late-publication overlap on ordinary days. After an outage
   // process the oldest uncovered week first and advance only after success.
   const recent=end-48*3_600_000;
-  const from=Math.max(+a.start,history ?? (a.previous?Math.min(+a.previous,recent):recent));
+  // The ten-minute provider delay applies to the end only. Do not add
+  // ten minutes of overlap to the last week of a catch-up chain.
+  const restart=a.previous && (+a.previous<=at-2*86400000 || (a.interrupted && a.interrupted>a.previous));
+  const from=Math.max(+a.start,history ?? (a.previous?(restart?+a.previous:Math.min(+a.previous,recent)):recent));
   if(from>=end)return null;
   const until=Math.min(end,from+7*86400000);
   return {from:new Date(from).toISOString(),until:new Date(until).toISOString(),
@@ -245,6 +252,12 @@ export async function connectorCommand(pool:Pick<Pool,"connect"|"query">,s:Scope
   return transaction(pool,db=>commandInTransaction(db,s,cmd,automatic));
 }
 
+// Use this predicate both when listing work and under the account lock.
+// Only a successful, still-stale window can skip the normal cooldown.
+const dailyCooldown=`r.daily_grant IS NOT NULL AND r.commanded_at>now()-interval '1 day'
+  AND r.reason IS DISTINCT FROM 'authority_changed'
+  AND (r.status NOT IN ('accepted','empty') OR r.until_at>=now()-interval '2 days')`;
+
 async function commandInTransaction(db:PoolClient,s:Scope,cmd:Command,automatic:boolean,expectedGrant?:string|null) {
     // Only a saved automatic run may select daily authority on a manual
     // Continue. The request never supplies the filters or the grant.
@@ -262,9 +275,13 @@ async function commandInTransaction(db:PoolClient,s:Scope,cmd:Command,automatic:
     if(automatic && a.daily_grant && !cmd.resume) {
       // A second worker can have read the same due list before the account
       // lock. Use a fresh statement under that lock, even after a quick failure.
-      const recent=await db.query(`SELECT 1 FROM signal_connector_runs WHERE workspace_id=$1 AND query_id=$2
-        AND (status NOT IN ('accepted','empty','partial','failed')
-          OR (daily_grant IS NOT NULL AND commanded_at>now()-interval '1 day')) LIMIT 1`,[s.workspace,cmd.query]);
+      const last=Math.max(Number(a.previous),Number(a.history));
+      const catchingUp=last>0 && last<Date.now()-2*86400000;
+      if(catchingUp) await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["daily:"+a.brand]);
+      const recent=await db.query(`SELECT 1 FROM signal_connector_runs r
+        WHERE r.workspace_id=$1 AND ((r.query_id=$2 AND (r.status NOT IN ('accepted','empty','partial','failed')
+          OR (${dailyCooldown}))) OR ($3 AND r.daily_grant IS NOT NULL AND r.status IN ('queued','sending','waiting','importing')))
+        LIMIT 1`,[s.workspace,cmd.query,catchingUp]);
       requireFact(!recent.rowCount);
     }
     const paused=cmd.resume?(await db.query<Run>(`SELECT * FROM signal_connector_runs WHERE workspace_id=$1 AND query_id=$2
@@ -279,7 +296,8 @@ async function commandInTransaction(db:PoolClient,s:Scope,cmd:Command,automatic:
       .find(item=>item.offer?.quote===cmd.quote);
     requireFact(match?.offer);
     const {offer,at}=match;
-    const business=connectorDigest([a.workspace,a.query_id,a.connection,cmd.mode,a.filters,a.zone,offer.from,offer.until]);
+    const business=connectorDigest([a.workspace,a.query_id,a.connection,cmd.mode,a.filters,a.zone,offer.from,offer.until,
+      ...(automatic && a.daily_grant?[a.daily_grant,a.source_revision_id]:[])]);
     let id=paused?.id;
     if(paused?.reason==="import_failed") {
       // Failed imports are immutable. Reuse sealed storage under the CSV
@@ -421,16 +439,16 @@ export async function dueConnectors(pool:Pick<Pool,"connect"|"query">) {
 }
 export async function scheduleConnectors(pool:Pick<Pool,"connect"|"query">) {
   await refreshIngestion(pool);
-  const standing=(await pool.query<Scope & {query:string;daily_grant:string|null}>(`
-    SELECT c.workspace_id workspace,c.daily_grant,coalesce(g.actor_id,c.auto_actor) actor,q.id query FROM signal_connector_connections c
+  const standing=(await pool.query<Scope & {brand:string;query:string;daily_grant:string|null}>(`
+    SELECT c.workspace_id workspace,c.brand_id brand,c.daily_grant,coalesce(g.actor_id,c.auto_actor) actor,q.id query FROM signal_connector_connections c
     LEFT JOIN signal_ingestion_changes g ON g.id=c.daily_grant AND g.workspace_id=c.workspace_id AND g.enabled
     JOIN signal_acquisition_query_versions q ON q.id=c.query_id AND q.workspace_id=c.workspace_id AND q.status='current'
     WHERE c.active AND coalesce(c.daily_until,c.auto_until)>now() AND c.coverage_verified
       AND (g.id IS NOT NULL OR (c.auto_actor IS NOT NULL AND q.cadence IN ('weekly','monthly')))
       AND NOT EXISTS (SELECT 1 FROM signal_connector_runs r WHERE r.query_id=q.id AND
         (r.status NOT IN ('accepted','empty','partial','failed')
-          OR ((c.daily_grant IS NULL OR r.daily_grant IS NOT NULL) AND r.commanded_at>now()-CASE
-            WHEN c.daily_grant IS NOT NULL THEN interval '1 day'
+          OR (c.daily_grant IS NOT NULL AND ${dailyCooldown})
+          OR (c.daily_grant IS NULL AND r.commanded_at>now()-CASE
             WHEN q.cadence='weekly' THEN interval '7 days' ELSE interval '1 month' END)))
     ORDER BY c.id`)).rows;
   for(const s of standing) {
@@ -441,7 +459,9 @@ export async function scheduleConnectors(pool:Pick<Pool,"connect"|"query">) {
         return estimate(a,"incremental",clock(),undefined,true);
       });
       if(offer) await transaction(pool,db=>commandInTransaction(db,s,{query:s.query,mode:"incremental",quote:offer.quote,key:randomUUID()},true,s.daily_grant));
-    } catch(e) {if(!(e instanceof ConnectorUnavailable)) throw e;}
+    } catch(e) {
+      if(!(e instanceof ConnectorUnavailable)) console.warn("connector_schedule_failed",{brand:s.brand,code:ingestionErrorCode(e)});
+    }
   }
 }
 function inputOf(a:Authority,r:Run):ConnectorInput {

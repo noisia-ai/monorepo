@@ -75,6 +75,82 @@ test("daily connector grants", { skip: process.env.NOISIA_MFP_PG_CI !== "true" }
           assert.equal((await runs())[0].status, "paused_budget");
           return take;
         };
+        await check("switching off closes a daily pause and the new grant restarts at the last complete end",async()=>{
+          await pause();
+          const [old]=await runs();
+          const end=new Date(clock-12*3600000);
+          await db.query(`INSERT INTO signal_connector_runs(workspace_id,connection_id,query_id,actor_id,business_key,
+            authority_hash,mode,from_at,until_at,partial,ceiling,status,daily_grant,automatic,commanded_at)
+            SELECT workspace_id,connection_id,query_id,actor_id,$2,authority_hash,mode,$3::timestamptz-interval '1 day',
+              $3,false,0,'empty',daily_grant,true,now()-interval '3 days' FROM signal_connector_runs WHERE id=$1`,
+            [old.id,randomUUID(),end]);
+          await setIngestion(pool,s,false);
+          const closed=(await runs()).find(r=>r.id===old.id);
+          assert.deepEqual([closed.status,closed.reason],["failed","authority_changed"]);
+          await setIngestion(pool,s,true);
+          await scheduleConnectors(pool);
+          const next=(await runs()).find(r=>r.status==="queued");
+          assert.ok(next);
+          assert.notEqual(next.daily_grant,old.daily_grant);
+          assert.equal(+next.from_at,+end);
+          await scheduleConnectors(pool);
+          assert.equal((await runs()).length,3);
+        });
+        await check("a grant replaced in the same minute can retry the exact interrupted interval",async()=>{
+          await pause();
+          const [old]=await runs();
+          await setIngestion(pool,s,false);
+          await setIngestion(pool,s,true);
+          await scheduleConnectors(pool);
+          const next=(await runs()).find(r=>r.status==="queued");
+          assert.ok(next);
+          assert.notEqual(next.id,old.id);
+          assert.equal(+next.from_at,+old.from_at);
+          assert.equal(+next.until_at,+old.until_at);
+        });
+        await check("a constraint failure for one brand leaves the next one eligible",async()=>{
+          const other=await seedConnector(db,randomUUID(),true);
+          await setIngestion(pool,s,true);
+          await setIngestion(pool,other,true);
+          const [first,second]=(await db.query("SELECT query_id FROM signal_connector_connections WHERE query_id=ANY($1::uuid[]) ORDER BY id",[[query,other.query]])).rows;
+          const log=t.mock.method(console,"warn",()=>{});
+          try {
+            await db.query(`CREATE FUNCTION pg_temp.refuse_brand() RETURNS trigger LANGUAGE plpgsql AS $$
+              BEGIN IF NEW.query_id='${first.query_id}' THEN RAISE EXCEPTION 'sensitive text' USING ERRCODE='23514'; END IF; RETURN NEW; END $$;
+              CREATE TRIGGER synthetic_refusal BEFORE INSERT ON signal_connector_runs FOR EACH ROW EXECUTE FUNCTION pg_temp.refuse_brand()`);
+            await scheduleConnectors(pool);
+            const warnings=JSON.stringify(log.mock.calls.map(c=>c.arguments));
+            assert.match(warnings,/23514/);
+            assert.doesNotMatch(warnings,/sensitive text/);
+            assert.equal((await db.query("SELECT FROM signal_connector_runs WHERE query_id=$1 AND status='queued'",[second.query_id])).rowCount,1);
+          } finally {log.mock.restore();}
+        });
+        await check("thirty days of downtime catch up immediately then the daily guard resumes",async()=>{
+          const other=await seedConnector(db,randomUUID(),true,"monid");
+          await setIngestion(pool,other,true);
+          const all=async()=>(await db.query("SELECT * FROM signal_connector_runs WHERE query_id=$1 ORDER BY until_at",[other.query])).rows;
+          let end=clock-30*86400000;
+          await db.query(`INSERT INTO signal_connector_runs(workspace_id,connection_id,query_id,actor_id,business_key,
+            authority_hash,mode,from_at,until_at,partial,ceiling,status,daily_grant,automatic,commanded_at)
+            SELECT workspace_id,id,query_id,$2,$3,'synthetic','incremental',$4::timestamptz-interval '1 day',
+             $4,false,0,'empty',daily_grant,true,now()-interval '30 days' FROM signal_connector_connections WHERE query_id=$1`,
+            [other.query,other.actor,randomUUID(),new Date(end)]);
+          for(let i=1;i<=5;i++){
+            await scheduleConnectors(pool);
+            await scheduleConnectors(pool);
+            const active=(await all()).filter(r=>r.status==="queued");
+            assert.equal(active.length,1,"week "+i);
+            const [run]=active;
+            assert.equal(+run.from_at,end);
+            end=Math.min(end+7*86400000,clock-600000);
+            assert.equal(+run.until_at,end);
+            await db.query("UPDATE signal_connector_runs SET status='empty' WHERE id=$1",[run.id]);
+          }
+          assert.equal(end,clock-600000);
+          Date.now=()=>clock+3600000;
+          await scheduleConnectors(pool);
+          assert.equal((await all()).length,6);
+        });
         await check("Continue keeps the automatic brief filters, authorization and cursor", async () => {
           const take = await pause();
           const scope = { workspace, actor };
@@ -556,12 +632,14 @@ test("refresh isolates a failing brand without disclosing the database error", a
     query: async () => ({ rows: [{ actor: "a" }, { actor: "b" }] }),
     connect: async () => {
       next++;
-      throw Error("private database text");
+      throw Object.assign(Error("private database text"),{code:next===1?"23514":"private database text"});
     },
   } as unknown as Pool;
   await refreshIngestion(pool);
   assert.equal(next, 2);
   assert.equal(log.mock.callCount(), 2);
+  assert.match(JSON.stringify(log.mock.calls[0]!.arguments),/23514/);
+  assert.match(JSON.stringify(log.mock.calls[1]!.arguments),/unknown/);
   assert.doesNotMatch(JSON.stringify(log.mock.calls.map((c) => c.arguments)), /private database text/);
 });
 test("layout alert reads without shared locks and fails closed on a database outage", async () => {
