@@ -26,3 +26,10 @@ Las páginas declaran su ancho útil en UiPage y conservan el borde inicial del 
 En ambas resoluciones de escritorio el alta alcanza 1164 px, el brief 1052, Consumo 960 e Importaciones 720. La tabla de búsquedas crece de 1174 a 1654 al pasar de 1440 a 1920. Las pruebas de navegador abren la consulta plegada y revisan que el texto conserve sus signos. El recorrido comprueba los enlaces por destinatario, que cada sección genera una revisión al terminar y que una investigación ajena del mismo autor sigue sin asignar.
 
 Para repetir el control compilar los tokens, correr las pruebas de Studio y abrir las vistas con sesión sintética en scripts/studio-ui-browser.mjs. Medir el rectángulo de cabecera, la unión de los paneles visibles y el ancho del formulario o tabla dentro de la hoja. Verificar que al reducir el ancho se apilen los paneles sin desplazar el documento horizontalmente. Revisar los resultados de cada PR, incluidos verify y migrated-schema, antes de la entrega.
+
+## Continuación del 18 de diciembre
+
+- Progreso. Se reprodujo el desfase del periodo y se verificó la lectura al elegir un CSV, su corrección y el arrastre. Siguen la continuidad al navegar, el resumen de importaciones y la lectura de Procesamiento. Medir también HTML y RSC en Ajustes de tópicos y Procesamiento.
+- Descubrimiento. El periodo propuesto dependía de la consulta aunque las filas cubrieran otras fechas. El calendario flotante dentro del panel dejaba poco espacio en móvil.
+- Decisión. Recorrer el archivo local por bloques antes de enviar, conservar únicamente rango y número de filas y usar la hoja inferior para corregir. El servidor conserva la validación definitiva.
+- Resultado. Con dos filas desordenadas se conserva el intervalo observado en ambos navegadores. Repetir con el recorrido de fuentes en CI, comparar las dos lecturas con 100 mil menciones en PostgreSQL 17 y revisar el peso de ambas páginas antes de entregar.

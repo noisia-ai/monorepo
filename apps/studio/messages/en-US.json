@@ -124,6 +124,11 @@
     "version": "Version {version}",
     "pages": "{count} pages",
     "files": "Recent files",
+    "releaseFile": "Drop file here",
+    "manualDates": "Choose the dates of the file. This browser cannot preview compressed files.",
+    "readingDates": "Reading dates from the file…",
+    "invalidDates": "Could not read coverage. Check the CSV and its date column.",
+    "fileCoverage": "Coverage · {count, number} records",
     "drop": "Drop a .csv or .csv.gz here or select a file",
     "invalidGzip": "Check that this is a gzip-compressed CSV no larger than 2 GB after decompression.",
     "states": {

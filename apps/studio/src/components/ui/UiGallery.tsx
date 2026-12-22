@@ -4,6 +4,7 @@ import { UiStudyPage, UiStudySlide, UiStudyBlocks, UiStudyEvidence, UiStudyCompa
 import { blockExample } from "../../lib/study-page/samples";
 import { UiStudyChart } from "./UiStudyChart";
 import { syntheticResolvedPage } from "../../lib/study-spec/fixtures";
+import {UiFileDrop} from "./UiFileDrop";
 import { SignalSourceIcon } from "./SignalSourceIcon";
 import { UiMention } from "./UiMention";
 import { syntheticResolvedStories } from "../../lib/study-spec/fixtures";
@@ -45,6 +46,7 @@ export function UiGallery() {
   const t = useTranslations("UiSystem");
   const [showStudy, setShowStudy] = useState(false);
   const exampleChart = syntheticResolvedPage.slides[2]!.blocks[0]!.chart!;
+  const fileWords = useTranslations("SearchSpaces");
   const nav = useTranslations("App.nav");
   const source = useTranslations("AdminWorkspace.data.acquisition.fields");
   const [retry, setRetry] = useState(false);
@@ -102,6 +104,7 @@ export function UiGallery() {
     {piece("iconButton", <UiChipRow><UiIconButton icon="edit" label={t("demo.edit")} /><UiIconButton icon="close" label={t("demo.close")} /><UiIconButton icon="attach" label={t("demo.attach")} /></UiChipRow>)}
     {piece("attach", <UiAttach label={t("demo.attach")} remove={t("demo.remove")} hint={t("demo.attachHint")} accept=".csv,text/csv"><UiButton variant="primary">{t("demo.send")}</UiButton></UiAttach>)}
     {piece("field", <div className="ui-doc__grid">
+      <UiFileDrop label="CSV" name="sample" accept=".csv,.csv.gz" idle={fileWords("drop")} active={fileWords("releaseFile")} onFile={()=>undefined} />
       <UiField label={t("demo.brand")} htmlFor="ui-doc-brand" required><UiTextInput id="ui-doc-brand" value={text} onChange={setText} placeholder={t("demo.brandPlaceholder")} /></UiField>
       <UiFieldset title={t("sample.title")}>
         <UiLabeledInput label={t("demo.notes")} rows={2} defaultValue=""/>
