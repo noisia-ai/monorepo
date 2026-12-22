@@ -93,6 +93,15 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.match(completed,locale==="es-MX" ? /7,530 menciones incluidas.*2,816/ : /7,530 mentions included.*2,816/);
     assert.doesNotMatch(completed,/PRIVATE_COUNTRY/);
   });
+  test(`${locale}: one skipped mention stays distinct from a repeated upload`,()=>{
+    const result={status:"completed",phase:"completed",failure:null,observed:null,
+      progress:{percent:100,records_processed:2},
+      final_counts:{record_count:2,included_count:1,duplicate_count:1,excluded_count:0}};
+    const receipt=renderToStaticMarkup(createElement(NextIntlClientProvider,{locale,messages,timeZone:"UTC",
+      children:createElement(ImportReceipt,{item:result})}));
+    assert.ok(receipt.includes(locale==="es-MX" ? "1 mención repetida que se omitió" : "1 repeated mention skipped"));
+    assert.ok(receipt.includes(messages.ImportReceipts.why));
+  });
   test(`${locale}: date failures explain the correction in the upload result and shared history notice`, () => {
     for (const code of ["source_timezone_required", "source_timezone_invalid", "source_timestamp_required",
       "source_timestamp_invalid", "source_timestamp_ambiguous", "source_timestamp_nonexistent"]) {
