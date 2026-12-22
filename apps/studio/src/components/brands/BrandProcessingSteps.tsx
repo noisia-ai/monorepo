@@ -7,6 +7,7 @@ import { useDesktopWidth } from "../ui/useUiIndexSelection";
 import { UiSelectField } from "../ui/primitives/inputs";
 import { WorkspaceCorpusReadinessPanel } from "../admin/WorkspaceCorpusReadinessPanel";
 import { UiTabs } from "../ui/UiTabs";
+import { UiHelp } from "../ui/primitives/surfaces";
 import { UiTable } from "../ui/UiTable";
 import { UiButton } from "../ui/UiButton";
 import { UiSection, UiSheet } from "../ui/UiSheet";
@@ -27,7 +28,7 @@ import { WorkspaceAnalysisControls } from "./WorkspaceAnalysisControls";
  * It is for the team. Whoever mounts it decides that on the server, from what the person may do; the page it is on
  * says nothing about it. Each step is the component the product already had: this only puts them one after another.
  */
-const panels=["overview","prepare","map","classify","listen","configure","details"] as const;
+const panels=["overview","prepare","map","listen","configure"] as const;
 type Panel=typeof panels[number];
 
 export function BrandProcessingSteps({ overview,details,brandId, workspaceId, catalogVersion, signalHref, onAccessDenied, onCatalogAvailable, onAssociationsAvailable }: {
@@ -54,35 +55,35 @@ export function BrandProcessingSteps({ overview,details,brandId, workspaceId, ca
   if (denied) return <UiNotice tone="error">{t("requestErrors.forbidden")}</UiNotice>;
   const divided=Boolean(overview);
   return <UiStack>
-    {divided ? desktop===null?<UiSkeleton lines={1}/> : desktop ? <UiTabs label={t("clock.title")} value={panel} onChange={show}
+    {divided ? desktop===null?<UiSkeleton lines={1}/> : desktop ? <UiTabs label={t("clock.sections")} value={panel} onChange={show}
       items={panels.map(id=>({id,label:t(`clock.tabs.${id}`),panelId:"processing-"+id}))} />
-      : <UiSelectField label={t("clock.title")} value={panel} onChange={id=>show(id as Panel)}
+      : <UiSelectField label={t("clock.sections")} value={panel} onChange={id=>show(id as Panel)}
         options={panels.map(value=>({value,label:t(`clock.tabs.${value}`)}))}/> : null}
     {divided && desktop ? panels.filter(id=>id!==panel).map(id=>
       <div key={id} role="tabpanel" hidden id={"processing-"+id} aria-label={t(`clock.tabs.${id}`)}/>) : null}
     <div role={divided && desktop?"tabpanel":undefined} aria-label={divided && desktop?t(`clock.tabs.${panel}`):undefined} id={"processing-"+panel}>
     <UiStack>
-    <div hidden={panel!=="overview" && panel!=="classify"}>
-    {pause && (panel==="overview" || pause.stage==="classification")?<UiNotice tone="error">
+    <div hidden={panel!=="overview"}>
+    {pause && panel==="overview"?<UiNotice tone="error">
       {t(`clock.pause.${pause.code}`,{stage:t(`clock.${pause.stage}`)})}
       {["policy","quote","ceiling","expired","attempts_exhausted"].includes(pause.code)
         ? <UiButton disabled={pending} onClick={()=>void resume()}>{t("clock.pause.resume")}</UiButton>:null}
       {failed?t("clock.pause.error"):null}
     </UiNotice>:null}
     <ProcessingTimeline
-      rows={panel==="classify"?rows.filter(row=>row.stage==="classification"):rows}
+      rows={rows}
       open={divided && panel==="overview"?show:undefined} /></div>
     {divided ? <div hidden={panel!=="overview" && panel!=="prepare"}>
       <WorkspaceCorpusReadinessPanel singleRefresh initial={null} workspaceId={workspaceId} showProcessingControls={panel==="prepare"} />
     </div> : null}
-    {panel==="details"?details:null}
+    {panel==="configure"?details:null}
     <div hidden={divided && panel!=="configure"}>
     <LabelingStudySettings inactive={divided && panel!=="configure"} workspaceId={workspaceId} onAccessDenied={deny}
       onReadyChange={setSettingsReady} onSaved={() => setRefresh(value => value + 1)} />
     </div>
     {!divided || opened.includes("map") ? <div hidden={divided && panel!=="map"}><WorkspaceAnalysisControls brandId={brandId} workspaceId={workspaceId} catalogVersion={catalogVersion} disabled={!settingsReady}
       onCatalogAvailable={onCatalogAvailable} onAssociationsAvailable={onAssociationsAvailable} signalHref={signalHref} /></div> : null}
-    {!divided || opened.includes("classify") ? <div hidden={divided && panel!=="classify"}><StudyLabelingControls workspaceId={workspaceId} signalHref={signalHref}
+    {!divided || opened.includes("map") ? <div hidden={divided && panel!=="map"}><StudyLabelingControls workspaceId={workspaceId} signalHref={signalHref}
       clockActive={classification==="queued" || classification==="running"}
       disabled={!settingsReady} refreshSignal={refresh+":"+(classification??"")} onAccessDenied={deny} /></div> : null}
     {(!divided || opened.includes("configure") || opened.includes("listen")) ? <div hidden={divided && panel!=="configure" && panel!=="listen"}>
@@ -149,8 +150,8 @@ export function ProcessingTimeline({rows,open}:{rows:Step[];open?:(panel:Panel)=
   const number=new Intl.NumberFormat(locale);
   const time=(s:number)=>new Date(Date.now()+1000*s).toLocaleTimeString(locale,{hour:"2-digit",minute:"2-digit"});
   const path=["import","preparation","vectors","map","classification","listening","study"] as const;
-  const action={import:"prepare",preparation:"prepare",vectors:"prepare",map:"map",extension:"classify",classification:"classify",
-    listening:"listen",map_review:"listen",study:"details"} as const;
+  const action={import:"prepare",preparation:"prepare",vectors:"prepare",map:"map",extension:"map",classification:"map",
+    listening:"listen",map_review:"listen",study:"configure"} as const;
   const current=rows.find(r=>r.provider_stop) ?? rows.find(r=>r.status==="stopped") ?? rows.find(r=>r.status==="running")
     ?? rows.find(r=>r.status==="queued") ?? rows[rows.length-1]!;
   const next=current.stage==="extension"?"classification":current.stage==="map_review"?undefined:path[path.indexOf(current.stage)+1];
@@ -161,7 +162,7 @@ export function ProcessingTimeline({rows,open}:{rows:Step[];open?:(panel:Panel)=
     if(row.items==null || (row.status==="stopped" && (row.total==null || row.items>=row.total)))return "—";
     return number.format(row.items)+(row.total!=null?" / "+number.format(row.total):"");
   };
-  return <UiSheet><UiSection title={t("title")}>
+  return <UiSheet><UiSection title={t("title")} actions={<UiHelp content={{title:t("rate"),body:t("rateHelp")}}/>}>
     <UiStack>
       <UiNotice tone={stopped?"error":"info"}>
         {stopped?t(current.provider_stop?`pause.${current.provider_stop}`:"interrupted",{stage:t(current.stage)}):t(current.stage)+" · "+t(current.status)}

@@ -261,8 +261,8 @@ export async function journey(db, browser, origin, width, dir, output) {
 
 async function processingReview(team,width,log){
   const {main,press,page,snap}=team;
-  const tabs=main.getByRole("tablist",{name:"Processing times",exact:true});
-  const select=main.getByRole("combobox",{name:"Processing times",exact:true});
+  const tabs=main.getByRole("tablist",{name:"Processing sections",exact:true});
+  const select=main.getByRole("combobox",{name:"Processing sections",exact:true});
   const choose=async name=>{
     if(width===390){
       await press(select);
@@ -281,7 +281,7 @@ async function processingReview(team,width,log){
   assert.ok(width===390 || height<=3000);
   const check=async name=>{
     if(width===1440)assert.ok(await tabs.getByRole("tab").evaluateAll(nodes=>
-      nodes.length===7 && nodes.every(node=>document.getElementById(node.getAttribute("aria-controls")))));
+      nodes.length===5 && nodes.every(node=>document.getElementById(node.getAttribute("aria-controls")))));
     assert.deepEqual(await tabs.getByRole("tab").evaluateAll(nodes => nodes.flatMap(node => {
       const range=document.createRange();
       range.selectNodeContents(node);
@@ -293,7 +293,7 @@ async function processingReview(team,width,log){
     assert.doesNotMatch(await main.innerText(),/canal_app_propia|canal_delivery|\b(?:chunks|embeddings)\b/iu);
   };
   await check("initial");
-  for(const name of ["Settings","Listen","Classify","Map","Prepare","Progress"]){
+  for(const name of ["Settings","Questions","Topics","Data","Progress"]){
     await choose(name);
     await check(name);
   }
@@ -329,9 +329,9 @@ async function processingReview(team,width,log){
     await check("scale");
     const review=main.getByRole("alert").getByRole("button");
     await press(review);
-    await page.locator("#processing-details").waitFor();
-    if(width===390)assert.match(await select.innerText(),/Details/);
-    else assert.equal(await tabs.getByRole("tab",{name:"Details",exact:true}).getAttribute("aria-selected"),"true");
+    await page.locator("#processing-configure").waitFor();
+    if(width===390)assert.match(await select.innerText(),/Settings/);
+    else assert.equal(await tabs.getByRole("tab",{name:"Settings",exact:true}).getAttribute("aria-selected"),"true");
     await check("details");
     await choose("Progress");
     blocked=true;
@@ -354,8 +354,8 @@ async function processingReview(team,width,log){
     assert.doesNotMatch(await main.innerText(),/89,081 \/ 89,081|2,382/);
     await main.getByRole("button",{name:"Review Topic map",exact:true}).waitFor();
     await check("stopped");
-    await choose("Classify");
     await main.getByText(/Initial test of up to 1,000 mentions passed/).waitFor();
+    await choose("Topics");
     await main.getByRole("button",{name:"Refresh classification"}).waitFor();
     await team.verify();
     assert.doesNotMatch(await main.innerText(),/Classification completed|Classification is not available/);

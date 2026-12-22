@@ -4,6 +4,7 @@ import {inspectGzipCsv} from "@noisia/query-engine/src/workspace-csv";
 import {ConnectorStatus,type Slot as Capture} from "./ConnectorStatus";
 import {UiTable} from "../ui/UiTable";
 import {UiLinkButton} from "../ui/UiButton";
+import {UiHelp} from "../ui/primitives/surfaces";
 import {ImportStep,ImportNumbers,ImportReceipt,importCount} from "./ImportReceipt";
 import {SignalSourceIcon} from "../ui/SignalSourceIcon";
 import {
@@ -447,8 +448,9 @@ export function AcquisitionPlanManager({
   }, [drawer?.mode, monitorImportId, monitorRevision, importEndpoint, loadState, router, scopedFetch, statusReadError]);
 
   const slotViews = useMemo(() => buildSlotViews(plan?.slots ?? [], plan?.current_slots)
-    .map(slot=>isPrimaryBrandSlot(slot.scope) && brandName ? {...slot,label:brandName} : slot),
-    [plan?.slots, plan?.current_slots,brandName]);
+    .map(slot=>isPrimaryBrandSlot(slot.scope) && brandName ? {...slot,label:brandName}
+      : slot.scope==="category" && /^category$/i.test(slot.label.trim()) ? {...slot,label:t("scopes.category")} : slot),
+    [plan?.slots, plan?.current_slots,brandName,t]);
   const activeConnectors = useMemo(
     () => connectors.filter((source) => source.status === "active" && (!preparedSourceKeys || preparedSourceKeys.includes(source.source_key))),
     [connectors, preparedSourceKeys]
@@ -1111,6 +1113,7 @@ export function AcquisitionPlanManager({
                     })}
                   </strong>
                   {surface!=="imports"?<p>{t("history.notClassification")}</p>:null}
+                  {importSummary.totals.duplicates > 0 && <small>{receiptsText("why")}</small>}
                 </UiStack>
               </div>
             ) : null}
@@ -1290,13 +1293,13 @@ export function AcquisitionPlanManager({
                               <UiChipRow>{scopeIcon(slot.scope)}<UiTag>{t(`scopes.${slot.scope}`)}</UiTag></UiChipRow><UiStack gap={2}>{desktop || showConfiguration?<strong>{slot.label}</strong>:null}
                                 {recent.filter(file=>file.acquisition?.slot_key===slot.slotKey && !isImportTerminal(file))
                                   .map(file=><UiStack gap={2} key={file.id}>
-                                    <UiChipRow><FileCsv size={16} aria-hidden/>{file.source_file_name}
+                                    <UiChipRow><FileCsv size={16} aria-hidden/><ImportFileName name={file.source_file_name}/>
                                       {file.phase==="uploading"?" · "+importCount(file,locale):null}</UiChipRow>
                                     <UiChipRow><ImportStep item={file}/></UiChipRow>
                                   </UiStack>)}
                                 {slotImports?.completed_count ? <UiStack gap={2}>
                                   <strong>{receiptsText("summary",{files:slotImports.completed_count,records:slotImports.records})}</strong>
-                                  {slotImports.duplicates || slotImports.excluded ? <ImportNumbers explain included={slotImports.included}
+                                  {slotImports.duplicates || slotImports.excluded ? <ImportNumbers included={slotImports.included}
                                     duplicates={slotImports.duplicates} excluded={slotImports.excluded}/> : null}
                                 </UiStack> : null}
                                 {slotImports?.already_imported_count ? <span>{receiptsText("duplicateFile",{count:slotImports.already_imported_count})}</span>:null}
@@ -1486,8 +1489,10 @@ export function AcquisitionPlanManager({
           {label:receiptsText("records"),numeric:true},{label:spaces("state"),summary:true}]}
           rows={recent.map(file=>{
             const slot=slotViews.find(row=>row.slotKey===file.acquisition?.slot_key);
-            return {key:file.id,cells:[<UiChipRow key="name"><FileCsv size={16} aria-hidden/><span>{file.source_file_name??t("history.unnamed")}</span></UiChipRow>,
+            return {key:file.id,cells:[<UiChipRow key="name"><FileCsv size={16} aria-hidden/><span title={file.source_file_name??undefined}>{shortFileName(file.source_file_name??t("history.unnamed"))}</span></UiChipRow>,
               slot?.label??"—",importCount(file,locale),<ImportStep key="step" item={file} compact/>],
+              tags:file.source_file_name && file.source_file_name!==shortFileName(file.source_file_name)
+                ? <UiHelp content={{title:receiptsText("file"),body:file.source_file_name}}/> : undefined,
               ...(slot?{onOpen:()=>openHistory(slot)}:{})};
           })}/>
       </UiSection></UiSheet>:null}
@@ -1837,7 +1842,7 @@ export function AcquisitionPlanManager({
               <UiStack>
                 {imports.map((item) => (
                   <UiStack key={item.id}>
-                    <UiStack gap={2}><strong>{item.source_file_name ?? t("history.unnamed")}</strong>
+                    <UiStack gap={2}><ImportFileName name={item.source_file_name}/>
                       <span>{item.source_name}</span>
                       <span>{formatAdminDate(item.created_at, locale)}</span>
                       <ImportReceipt item={item}/>
@@ -2737,4 +2742,19 @@ function CopySearch({text}:{text:string}){
   return <UiButton variant="quiet" onClick={async()=>{
     try{await navigator.clipboard.writeText(text);set("copied");}catch{set("error");}
   }}>{t(label)}</UiButton>;
+}
+
+function shortFileName(name:string) {
+  const characters=Array.from(name);
+  return characters.length>24 ? characters.slice(0,13).join("")+"…"+characters.slice(-9).join("") : name;
+}
+
+function ImportFileName({name}:{name:string|null}) {
+  const t=useTranslations("AdminWorkspace.data.acquisition");
+  const words=useTranslations("ImportReceipts");
+  if(!name) return <span>{t("history.unnamed")}</span>;
+  const label=shortFileName(name);
+  return <UiChipRow><span title={name}>{label}</span>
+    {name!==label && <UiHelp content={{title:words("file"),body:name}}/>}
+  </UiChipRow>;
 }

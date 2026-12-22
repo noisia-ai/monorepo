@@ -32,7 +32,9 @@ for (const locale of ["es-MX", "en-US"]) {
       {stage:"listening",status:"queued",items:0,total:1000,rate:null,remaining:null,cause:null}]} open={()=>{}}/>);
     assert.ok(!html.includes(new Intl.NumberFormat(locale).format(89081)));
     assert.ok(!html.includes(new Intl.NumberFormat(locale).format(2382)));
-    assert.equal((html.match(/<button/g)??[]).length,1);
+    assert.equal((html.match(/<button/g)??[]).length,2);
+    assert.equal((html.match(/data-help=/g)??[]).length,1);
+    assert.ok(html.includes(messages.AdminWorkspace.topics.clock.rate));
     assert.ok(html.includes(messages.AdminWorkspace.topics.clock.map));
     assert.ok(html.includes(messages.AdminWorkspace.topics.clock.stopped));
     assert.match(html,/role="alert"/u);

@@ -3622,15 +3622,48 @@
     "topics": {
       "clock": {
         "map_review": "Map review",
-        "pause": {"changed": "The inputs for {stage} changed. Open this step and check the new version before starting it.", "clock_missing": "Progress is missing for {stage}. Contact the technical team.", "attempts_exhausted": "{stage} did not respond after six attempts. Check the service before resuming.", "provider_balance": "{stage}. The provider declined the request due to insufficient funds. Ask an administrator to top up the account.", "provider_access": "{stage}. The provider denied access. Ask an administrator to check the key.", "policy": "{stage} paused. Check automatic processing permissions before continuing.", "quote": "{stage} paused. Check the latest inputs and try again.", "ceiling": "{stage} reached its limit. Review this step to continue.", "expired": "{stage} stopped reporting progress. Check the step before continuing.", "failed": "{stage} failed. Resume it from its own controls.", "resume": "Resume processing", "error": " Open the interrupted step to check its status."},
-        "open": "Open {stage}", "trial": {"passed": "Initial test of up to 1,000 mentions passed.", "failed": "The initial test of up to 1,000 mentions needs review.", "testing": "Testing up to 1,000 mentions."}, "delay": {"waiting": "Waiting for the next progress report", "database": "Saving results", "storage": "Storing files", "provider": "Waiting for a provider response"},
-        "tabs": {"overview": "Progress", "prepare": "Prepare", "map": "Map", "classify": "Classify", "listen": "Listen", "configure": "Settings", "details": "Details"}, "next": "Next · {stage}", "interrupted": "{stage} stopped. Check this step before continuing.", "review": "Review {stage}",
+        "pause": {
+          "changed": "The inputs for {stage} changed. Open this step and check the new version before starting it.",
+          "clock_missing": "Progress is missing for {stage}. Contact the technical team.",
+          "attempts_exhausted": "{stage} did not respond after six attempts. Check the service before resuming.",
+          "provider_balance": "{stage}. The provider declined the request due to insufficient funds. Ask an administrator to top up the account.",
+          "provider_access": "{stage}. The provider denied access. Ask an administrator to check the key.",
+          "policy": "{stage} paused. Check automatic processing permissions before continuing.",
+          "quote": "{stage} paused. Check the latest inputs and try again.",
+          "ceiling": "{stage} reached its limit. Review this step to continue.",
+          "expired": "{stage} stopped reporting progress. Check the step before continuing.",
+          "failed": "{stage} failed. Resume it from its own controls.",
+          "resume": "Resume processing",
+          "error": " Open the interrupted step to check its status."
+        },
+        "open": "Open {stage}",
+        "trial": {
+          "passed": "Initial test of up to 1,000 mentions passed.",
+          "failed": "The initial test of up to 1,000 mentions needs review.",
+          "testing": "Testing up to 1,000 mentions."
+        },
+        "delay": {
+          "waiting": "Waiting for the next progress report",
+          "database": "Saving results",
+          "storage": "Storing files",
+          "provider": "Waiting for a provider response"
+        },
+        "tabs": {
+          "overview": "Progress",
+          "prepare": "Data",
+          "map": "Topics",
+          "listen": "Questions",
+          "configure": "Settings"
+        },
+        "next": "Next · {stage}",
+        "interrupted": "{stage} stopped. Check this step before continuing.",
+        "review": "Review {stage}",
         "title": "Processing times",
         "ready": "Ready for review around {time}",
         "stage": "Stage",
         "state": "Status",
         "progress": "Items",
-        "rate": "Per minute (last 5 min)",
+        "rate": "Rate",
         "end": "Estimated finish",
         "late": "Behind schedule ({cause})",
         "import": "Import",
@@ -3648,7 +3681,9 @@
         "provider": "provider",
         "database": "database",
         "storage": "storage",
-        "waiting": "waiting"
+        "waiting": "waiting",
+        "sections": "Processing sections",
+        "rateHelp": "Per minute (last 5 min)"
       },
       "analysis": {
         "operatorCli": "Pilot editorial processing requires the operator to continue from CLI. Free numerical fitting and saved progress are retained.",
@@ -4571,7 +4606,7 @@
       "errors": { "create": "The source could not be created.", "fileRequired": "Choose a non-empty CSV file.", "import": "The import could not be processed.", "history": "Import history could not be loaded." },
       "acquisition": {
         "contentRevisions": {"label": "Update content for existing IDs", "help": "Confirm that this file contains revisions from the same source. Previous content is retained and only affected mentions are updated. Do not select this for a historical file.", "conflict": "The revisions were not applied. Check that the IDs belong to this source and contain no conflicting content. If the source changed during import, upload the file again as a new revision."},
-        "manualImport": {"title":"Files by search","body":"Choose the source and upload your CSV. Each search has its own file history.","configuration":"Advanced configuration","conversations":"Conversations","intro":"Select your SentiOne CSV and enter the period covered by its conversations.","source":"Source","optionalQuery":"Search used · Optional","confirmUnavailable":"I will import this file without attaching its search query.","fileHelp":"Use the original 47-column SentiOne export and keep its headers. Upload continues in the background.","prepareQueries":"Prepare queries with Claude"},
+        "manualImport": {"title":"Files by search","body":"Choose the source and upload your CSV. Each search has its own file history.","configuration":"Advanced configuration","conversations":"Conversations","intro":"Select your CSV and enter the period covered by its conversations.","source":"Source","optionalQuery":"Search used · Optional","confirmUnavailable":"I will import this file without attaching its search query.","fileHelp":"Use the original 47-column SentiOne export and keep its headers. Upload continues in the background.","prepareQueries":"Prepare queries with Claude"},
         "eyebrow": "Sources",
         "title": "Listening searches",
         "subtitle": "Organize brand, category, and competitors. Every file retains graduated query evidence, its period, and observed lineage.",
@@ -5666,9 +5701,14 @@
     "loading": "Loading settings…",
     "category": "Study category",
     "lexicon": "Category terms",
-    "lexiconHelp": "One term per line. Include category names, synonyms, slang and relevant brands. You can save the category first and receive a proposed lexicon when preparing topics. Consumer motivators and barriers count only when their text includes one of these terms.",
+    "lexiconHelp": "Add category names, synonyms and brands. Press Enter after each term.",
+    "strict": "Strict",
+    "normal": "Normal",
+    "broad": "Broad",
+    "thresholdLevels": "Strict 0.95 · Normal 0.85 · Broad 0.75",
+    "customThreshold": "Custom ({value})",
     "threshold": "Interest threshold",
-    "thresholdHelp": "Minimum probability required to include a conversation in interest counts. The default is 0.85.",
+    "thresholdHelp": "Adjust minimum probability",
     "interests": "Defined interests",
     "noInterests": "No defined interests yet.",
     "interestNumber": "Interest {number}",
