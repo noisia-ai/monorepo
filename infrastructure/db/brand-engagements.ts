@@ -297,7 +297,7 @@ export async function createBrandEngagementV1(args: Scope & {
     if(args.chat){
       // The existing share and Sources readers need a linked conversation even
       // when this brand never went through conversational onboarding.
-      await ensureBriefLink(client,created,args.actor_user_id,args.locale??"en-US");
+      await ensureBriefLink(client,created,args.actor_user_id,args.locale??access?.actor.locale??"en-US");
     }
     return created;
   });

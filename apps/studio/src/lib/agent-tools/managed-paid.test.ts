@@ -33,3 +33,61 @@ test("public brand research accepts ! and ® but keeps control characters and ma
   }
   assert.equal(count.mock.callCount(), 2);
 });
+
+test("managed onboarding sends the person's public brand name to the first turn", async (t) => {
+  const { readFileSync } = await import("node:fs");
+  const { ModuleKind, ScriptTarget, transpileModule } = await import("typescript");
+  const source = readFileSync(new URL("../onboarding/managed-onboarding.ts", import.meta.url), "utf8");
+  const js = transpileModule(source, {
+    compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022 },
+  }).outputText;
+  const old = process.env.NOISIA_AGENT_ENABLED;
+  process.env.NOISIA_AGENT_ENABLED = "true";
+  t.after(() => {
+    if (old === undefined) delete process.env.NOISIA_AGENT_ENABLED;
+    else process.env.NOISIA_AGENT_ENABLED = old;
+  });
+  let name = "Yahoo!";
+  let sent: string | undefined;
+  const stop = Error("captured");
+  const services: Record<string, unknown> = {
+    "@noisia/db": {
+      onboardingJournal: () => ({}),
+      onboardingAgentScope: async () => ({ actor: { primaryRole: "admin" } }),
+    },
+    "@/lib/business-features": { featureEnabled: async () => true },
+    "@/lib/agent-tools": { toolsEnabled: () => true },
+    "@/lib/agent-tools/contract": { digest: () => "digest" },
+    "@/lib/agent-tools/managed-catalog": { onboardingTools: () => ["web"] },
+    "@/lib/agent-tools/managed-transport": {
+      managedSettings: () => ({}),
+      managedClient: () => ({}),
+      managedTransport: () => ({}),
+      sessionSpec: () => ({}),
+    },
+    "@/lib/agent-tools/managed-turn": {
+      managedTurn: async ({ text }: { text: string }) => {
+        sent = JSON.parse(text).publicName;
+        throw stop;
+      },
+    },
+    "@/lib/engagements/brief": { currentBriefTemplate: () => undefined },
+    "./field-catalog": { ONBOARDING_BRAND_FIELDS: [] },
+    "./conversation-service": {
+      readWholeOnboardingConversation: async () => ({
+        conversation: { sheet: {}, locale: "es-MX" },
+        events: [{ kind: "message", author: "person", payload: { text: name } }],
+        view: { items: [] },
+      }),
+    },
+  };
+  const onboarding = {} as { respond(args: object, deps: object, text: string): Promise<void> };
+  new Function("exports", "require", js)(
+    onboarding,
+    (key: string) => services[key] ?? (key.startsWith("@noisia/db/") ? load(key) : {}),
+  );
+  for (name of ["Yahoo!", "Café®", "<script>!"]) {
+    await assert.rejects(onboarding.respond({}, {}, name), stop);
+    assert.equal(sent, name.startsWith("<") ? undefined : name);
+  }
+});

@@ -156,14 +156,17 @@ export function briefChat(database: Pick<Pool, "connect">, s: Required<BriefScop
       return transaction(async (db, access) => {
         const written=await db.query(
           `INSERT INTO brief_chat_sessions AS j(engagement_id,actor_id,brand_id,organization_id,messages)
-         SELECT id,$2,$3,$4,jsonb_build_array($5::jsonb) ${writable}
+         SELECT id,$2,$3,$4,jsonb_build_array($5::jsonb)
+         FROM (SELECT id ${writable}) AS allowed
+         WHERE octet_length(jsonb_build_array($5::jsonb)::text) <= 2097152
          ON CONFLICT(engagement_id,actor_id) DO UPDATE SET messages=j.messages||excluded.messages,updated_at=now()
          WHERE j.brand_id=$3 AND j.organization_id=$4
            AND CASE WHEN $7::text='person' THEN
                jsonb_array_length(j.messages) <= 198 AND
                octet_length((j.messages||excluded.messages)::text) <= 2097152-65536 AND
                j.messages->-1->>'author' IS DISTINCT FROM 'person'
-             ELSE j.messages->-1->>'author'='person' AND j.messages->-1->>'key'=$6::text END
+             ELSE jsonb_array_length(j.messages) < 200 AND octet_length((j.messages||excluded.messages)::text) <= 2097152
+               AND j.messages->-1->>'author'='person' AND j.messages->-1->>'key'=$6::text END
            AND NOT j.messages @> jsonb_build_array(jsonb_build_object('key',$6::text,'author',$7::text))`,
           [
             engagement,

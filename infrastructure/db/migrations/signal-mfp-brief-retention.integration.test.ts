@@ -128,3 +128,28 @@ scenario("opening a stale chat before the worker ticks starts a fresh journal", 
   assert.deepEqual((await store.read()).data, { remote: next });
   assert.equal((await db.query("SELECT FROM onboarding_agent_deletions WHERE remote_id=$1", [remote])).rowCount, 1);
 });
+
+scenario("oversized agent reply is a handled conflict, and a shorter retry succeeds", async ({ create }) => {
+  const { store } = await create();
+  const key = (await store.read()).messages[0]!.key;
+  await assert.rejects(store.append({ author: "agent", key, text: "é".repeat(1048576) }), {
+    code: "engagement_revision_conflict",
+  });
+  await store.append({ author: "agent", key, text: "ok" });
+});
+
+scenario("locale falls back to the brand's onboarding, then organization country", async ({ create, db }) => {
+  const { scope, store } = await create();
+  await db.query("UPDATE users SET preferences='{}' WHERE id=$1", [scope.actor_user_id]);
+  await db.query("UPDATE organizations SET hq_country='MX' WHERE id=(SELECT organization_id FROM brands WHERE id=$1)", [
+    scope.brand_id,
+  ]);
+  assert.equal((await store.read()).actor.locale, "es-MX");
+  await db.query(
+    "INSERT INTO brand_onboarding_conversations(brand_id,opened_by_user_id,locale,status,linked_at,closed_at) VALUES($1,$2,'en-US','completed',now(),now())",
+    [scope.brand_id, scope.actor_user_id],
+  );
+  assert.equal((await store.read()).actor.locale, "en-US");
+  await db.query("UPDATE users SET preferences=$1 WHERE id=$2", [{ locale: "es-MX" }, scope.actor_user_id]);
+  assert.equal((await store.read()).actor.locale, "es-MX");
+});

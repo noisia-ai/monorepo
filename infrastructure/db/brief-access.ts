@@ -26,7 +26,13 @@ export async function briefAccess(db: Pick<PoolClient, "query">, s: BriefScope) 
   const row = (
     await db.query<BriefIdentity>(
       `SELECT u.id,u.primary_role "primaryRole",u.user_type "userType",u.status,
-   CASE WHEN u.preferences->>'locale' ~* '^es(-|$)' THEN 'es-MX' ELSE 'en-US' END locale,
+   CASE WHEN coalesce(
+     CASE WHEN u.preferences->>'locale' ~* '^(es|en)(-|$)' THEN u.preferences->>'locale' END,
+     (SELECT c.locale FROM brand_onboarding_conversations c WHERE c.brand_id=b.id AND c.linked_at IS NOT NULL
+        ORDER BY c.linked_at,c.id LIMIT 1),
+     CASE WHEN upper(o.hq_country) IN ('AR','BO','CL','CO','CR','CU','DO','EC','ES','GQ','GT','HN','MX',
+       'NI','PA','PE','PR','PY','SV','UY','VE') THEN 'es-MX' END
+   ) ~* '^es(-|$)' THEN 'es-MX' ELSE 'en-US' END locale,
    u.organization_id "organizationId",b.organization_id organization,b.name,b.countries,coalesce(b.industry,'') industry
    FROM users u JOIN brands b ON b.id=$2 AND b.status='active'
    JOIN organizations o ON o.id=b.organization_id AND o.status='active'
