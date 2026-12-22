@@ -14,6 +14,8 @@ El brief sintético ya había reemplazado la pregunta propuesta por el agente al
 
 Tras responder en la página, WebKit recibió la ruta de historias y conservó la pantalla anterior en dos ejecuciones seguidas. El recorrido pasó en los cuatro pares tras abrir un documento nuevo en cada cambio de vista del destinatario y conservar posición, fragmento e historial.
 
+La galería falló en las seis variantes del brief porque el simulador no exportaba la nueva acción. Ambos simuladores comprueban ahora el diálogo. Se probaron los roles de equipo y cliente y los anchos 375, 390 y 1440. El recorrido adicional en Chromium y WebKit conserva la propuesta de cambio y la revocación.
+
 ## Registro de decisiones
 
 Se conservan el diario y la aprobación de preguntas por el equipo. El lector del brief expone los nombres de los campos al planificador y Studio resuelve el valor de la revisión bajo autorización renovada. La respuesta excluye la prosa libre del proveedor. En historias se comprueban marca, destinatario, identificador público y enlace. Al abrir el panel se detiene la reproducción. Un enlace rechazado o un error interno sólo producen un aviso local.

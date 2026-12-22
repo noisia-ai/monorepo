@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import {build} from "esbuild";
 import {chromium,webkit} from "playwright";
 const studio=process.cwd(),require=createRequire(join(studio,"package.json"));
-const {briefSession}=require("./src/lib/agent-tools/brief-session.ts");
+const {briefSession,clientBrief}=require("./src/lib/agent-tools/brief-session.ts");
 process.env.NOISIA_AGENT_ENABLED=process.env.NOISIA_AGENT_TOOLS_ENABLED=process.env.NOISIA_AGENT_BRIEF_ENABLED="true";
 const out=resolve(process.env.RUNNER_TEMP || "../../.data","brief");
 await mkdir(out,{recursive:true});
@@ -20,7 +20,7 @@ const bundle=await build({bundle:true,write:false,jsx:"automatic",tsconfig:join(
   define:{"process.env.NODE_ENV":'"production"',"process.env":"{}"},
   plugins:[{name:"actions",setup(builder){
     builder.onResolve({filter:/^@\/app\/actions\/brief-review$/},()=>({path:"review",namespace:"local"}));
-    builder.onLoad({filter:/.*/,namespace:"local"},()=>({contents:"export const reviewAction=(_,input)=>window.review(input)"}));
+    builder.onLoad({filter:/.*/,namespace:"local"},()=>({contents:"export const reviewAction=(_,input)=>window.review(input);export const askSharedBrief=(_,input)=>window.ask(input);"}));
   }}],
   stdin:{resolveDir:studio,loader:"tsx",contents:`
     import {createRoot} from "react-dom/client";
@@ -46,6 +46,12 @@ for(const engine of [chromium,webkit]){
         const page=await browser.newPage({viewport:{width,height:width<768?812:960},isMobile:width<768,hasTouch:width<768});
         page.on("pageerror",e=>errors.push(e.message));
         page.setDefaultTimeout(5500);
+        await page.exposeFunction("ask",async input=>{
+          if(!client || input.resume || input.text!=="¿Qué decisión?")return null;
+          const actor={id:"client",primaryRole:"client_admin",userType:"client",status:"active",organizationId:"org"};
+          const {answers}=await clientBrief({...row,actor},"#"+input.token,String);
+          return {text:answers.decision,steps:[]};
+        });
         await page.exposeFunction("review",async input=>{
           const actor=client?{id:"client",primaryRole:"client_admin",userType:"client",status:"active",organizationId:"org"}:row.actor;
           try{
@@ -80,16 +86,21 @@ for(const engine of [chromium,webkit]){
       await snap(team,"proposal");
       await press(button(team,"Aceptar"));
       await team.getByText("Revisión 2",{exact:true}).first().waitFor();
+      await press(team.getByRole("combobox",{name:"Destinatario"}));
+      await press(team.getByRole("option",{name:"user@example.test"}));
       await press(team.getByText("Permitir propuestas",{exact:true}));
-      await press(button(team,"Compartir revisión"));
+      await press(button(team,"Crear enlace"));
       await button(team,"Revocar").waitFor();
       await snap(team,"share");
       const client=await open(true);
       await client.getByText(/Elegir canal/).first().waitFor();
       assert.doesNotMatch(await client.content(),/PRIVATE_NOTE|TRANSCRIPT/);
+      await client.locator("#study-message").fill("¿Qué decisión?");
+      await press(button(client,"Enviar mensaje"));
+      await client.locator(".ui-message--prose").getByText("Elegir canal",{exact:true}).waitFor();
       await snap(client,"client");
-      await press(button(client,"Editar"));
-      await client.getByRole("textbox").first().fill("Nueva decisión");
+      await press(client.getByRole("button",{name:/^Editar · .*decisión/}));
+      await client.locator("textarea:not(#study-message),input[type=text]:not(#study-message)").first().fill("Nueva decisión");
       await press(button(client,"Proponer cambio"));
       await client.getByText("Propuesta enviada").waitFor();
       await snap(client,"suggestion");
@@ -98,6 +109,7 @@ for(const engine of [chromium,webkit]){
       await client.reload();
       await client.getByText(/Esta revisión no está disponible/).waitFor();
       assert.doesNotMatch(await client.content(),/PRIVATE_NOTE|TRANSCRIPT|Elegir canal|Nueva decisión/);
+      assert.equal(await client.locator("#study-message").count(),0);
       await snap(client,"revoked");
       assert.deepEqual(errors,[]);
       await team.close();await client.close();

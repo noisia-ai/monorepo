@@ -712,7 +712,11 @@ processChecks({browser,origin,studio,css,output},{
 processChecks({browser,origin,studio,css,output},{
   name:"brief",entry:"/brands/demo/briefs/sample",
   mocks:{
-    "@/app/actions/brief-review":`export async function reviewAction(id,input){
+    "@/app/actions/brief-review":`export async function askSharedBrief(id,input){
+      if(id!=="sample" || input.text!=="¿Qué empresa?" || input.resume)return null;
+      return {text:"Ejemplo",steps:[]};
+    }
+    export async function reviewAction(id,input){
       window.shareCommand=input;
       const links=input.action==="share"?[{email:input.email,key:"opaque",revision:1}]:[];
       const team={mayShare:!window.restricted,proposals:[],links,recipients:[{email:"demo@example.test",editable:true}],url:links.length?"#brief="+"a".repeat(43):undefined};
@@ -755,10 +759,15 @@ processChecks({browser,origin,studio,css,output},{
       await main.locator(".ui-review-side").waitFor();
     }
     if(role==="team")await manual();
-    assert.equal(await main.locator("input, textarea, select").count(),0);
+    assert.equal(await main.locator("input:not(#study-message), textarea:not(#study-message), select").count(),0);
+    assert.equal(await main.locator("#study-message").count(),role==="client"?1:0);
     assert.doesNotMatch(await main.innerText(),/PRIVATE|Engagements\.|Briefs\./);
     if(role==="client"){
       assert.match(await main.innerText(),/Ejemplo/);
+      await main.locator("#study-message").fill("¿Qué empresa?");
+      await press(main.getByRole("button",{name:"Enviar mensaje",exact:true}));
+      await main.locator(".ui-message--prose").getByText("Ejemplo",{exact:true}).waitFor();
+      await capture("question");
       assert.doesNotMatch(await main.innerHTML(),/USD|Archivar|approval|prompt|run_id|estimate|cost|sample_size|coverage/);
       return;
     }
