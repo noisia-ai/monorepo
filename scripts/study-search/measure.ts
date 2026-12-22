@@ -2,7 +2,7 @@ import { openDatabase } from "../dev-corpus/guard.mjs";
 import { readMentions } from "../../infrastructure/db/study-book/data-mentions";
 import { mkdirSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { checkRecentMillion } from "./recent";
+import { checkRecentMillion, withSearchBudget } from "./recent";
 
 async function main() {
   const [range, mode = "engagement"] = process.argv.slice(2);
@@ -71,7 +71,11 @@ async function main() {
       const result = await readMentions(db, s, input);
       const requestMs = performance.now() - start;
       if (range === "recent" && mode === "engagement" && count === 1_000_000) {
-        checkBudget = () => checkRecentMillion(result.items.map((x) => x.interactions), requestMs);
+        checkBudget = () =>
+          checkRecentMillion(
+            result.items.map((x) => x.interactions),
+            requestMs,
+          );
       }
       console.log(
         "request",
@@ -99,23 +103,24 @@ async function main() {
       if (e.code !== "57014" || !final) throw e;
       process.exitCode = 1;
     }
-    assert.ok(final);
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-      await client.query(
-        "SET LOCAL TIME ZONE 'UTC'; SET LOCAL search_path=public,extensions,pg_temp; SET LOCAL enable_nestloop=off; SET LOCAL jit=off; SET LOCAL statement_timeout='300s'",
-      );
-      if (memory) await client.query("SET LOCAL work_mem='" + memory + "MB'");
-      const sql = "EXPLAIN (ANALYZE,BUFFERS,SETTINGS,TIMING OFF,FORMAT JSON) " + final;
-      const report = (await client.query(sql, params)).rows[0]["QUERY PLAN"][0];
-      writeFileSync(file + ".json", JSON.stringify(report, null, 2));
-      console.log("EXPLAIN", report["Execution Time"], "temp blocks", report.Plan["Temp Written Blocks"]);
-      await client.query("ROLLBACK");
-      checkBudget?.();
-    } finally {
-      client.release();
-    }
+    await withSearchBudget(async () => {
+      assert.ok(final);
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+        await client.query(
+          "SET LOCAL TIME ZONE 'UTC'; SET LOCAL search_path=public,extensions,pg_temp; SET LOCAL enable_nestloop=off; SET LOCAL jit=off; SET LOCAL statement_timeout='300s'",
+        );
+        if (memory) await client.query("SET LOCAL work_mem='" + memory + "MB'");
+        const sql = "EXPLAIN (ANALYZE,BUFFERS,SETTINGS,TIMING OFF,FORMAT JSON) " + final;
+        const report = (await client.query(sql, params)).rows[0]["QUERY PLAN"][0];
+        writeFileSync(file + ".json", JSON.stringify(report, null, 2));
+        console.log("EXPLAIN", report["Execution Time"], "temp blocks", report.Plan["Temp Written Blocks"]);
+        await client.query("ROLLBACK");
+      } finally {
+        client.release();
+      }
+    }, checkBudget);
   } finally {
     await pool.end();
   }
