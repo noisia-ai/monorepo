@@ -89,3 +89,45 @@ test("chapter opener reuses two measured facts with their real labels and base",
   assert.match(result.blocks[0]!.text.label_2!,/Precio/);
   assert.match(result.footnote,/Menciones del motivo.*México.*enero/);
 });
+
+test("R14 · a missing month is marked only on the affected panel",()=>{
+  const chart=example("small_multiples");
+  chart.table.rows.splice(1,1);
+  const option=chartOptions(chart,layout) as {xAxis:{data:string[]}[]};
+  assert.match(option.xAxis[0]!.data[1]!,/feb.*–/i);
+  assert.doesNotMatch(option.xAxis[1]!.data[1]!,/–/);
+});
+
+test("the chapter opener prioritizes the two references in its subtitle",()=>{
+  const doc=structuredClone(syntheticDocument);
+  const subtitle="{{ref:q_000000000002.mentions[motivo=m02]}} por precio y {{ref:q_000000000002.mentions[motivo=m01]}} por facilidad.";
+  doc.page.slides.splice(2,0,{...doc.page.slides[2]!,id:"s13",title:"Elegir",blocks:[
+    {component:"chapter_divider",id:"b1",area:"main",text:{subtitle},data:{}}]});
+  const result=resolveDocument(doc,syntheticRefs,{role:"client",theme:page.theme,locale:"es-MX"}).page.slides[2]!;
+  const block=result.blocks[0]!;
+  assert.equal(block.values.figure_1?.value,240);
+  assert.equal(block.values.figure_2?.value,300);
+  assert.match(block.text.label_1!,/Precio/);
+  assert.match(block.text.subtitle!,/240 por precio y 300/);
+});
+
+test("campaign keeps the supporting illustration when provided",()=>{
+  const slide=libraryPage.slides.find(s=>s.blocks[0]?.component==="recommendations")!;
+  const mark=libraryPage.slides.find(s=>s.blocks[0]?.component==="brand_cards")!.blocks[0]!.assets.logo_1!;
+  const block={...slide.blocks[0]!,assets:{image_1:mark}};
+  const html=renderStudyDocument({...libraryPage,slides:[{...slide,blocks:[block]}]},{mode:"print"});
+  assert.ok(html.includes('src="'+mark+'"'));
+});
+
+test("R14 · a calendar on a matrix axis retains the gap and excludes the aggregate",()=>{
+  const chart=example("small_multiples");
+  const rows=chart.table.rows.slice(0,3).map((r,i)=>i===1?{...r,mes:{k:"otros",l:"Otros"}}:r);
+  for (const horizontal of [true,false]) {
+    const encoding=horizontal?{x:"mes",y:"red",value:"mentions"}:{x:"red",y:"mes",value:"mentions"};
+    const option=chartOptions({...chart,type:"heatmap",encoding,table:{...chart.table,rows}},layout) as
+      Record<"xAxis"|"yAxis",{data:string[]}>;
+    const ticks=option[horizontal?"xAxis":"yAxis"].data;
+    assert.doesNotMatch(ticks.join(),/Otros/);
+    assert.match(ticks.join(),/ene.*26.*feb.*–.*mar/i);
+  }
+});

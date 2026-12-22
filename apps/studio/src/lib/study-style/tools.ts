@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { z } from "zod";
 import { layerRows, styleTransaction, type Store } from "@noisia/db/study-book/style-layers";
 import {
@@ -22,6 +23,13 @@ import { proposalTools } from "./harvest";
 import { background } from "./backgrounds";
 import { metered } from "./config-agent";
 
+// The server bundle rewrites new URL(..., import.meta.url) into a browser
+// asset URL. Read the same static file from Studio or the monorepo root.
+function noisiaLogo() {
+  const root=process.cwd();
+  const studio=join(root,"apps","studio");
+  return readFileSync(join(existsSync(studio)?studio:root,"public","study-art","logo_norm.svg"));
+}
 const normalize=(name:string)=>name.trim().toLowerCase();
 export function exactBriefMark(names:string[],name:string,source:string) {
   return source==="Simple Icons" && names.some(n=>normalize(n)===normalize(name));
@@ -83,7 +91,7 @@ export function createStyleTools(
         const { theme, settings } = readStyle(rows);
         const logo=theme.logo==="noisia" ? await styleTransaction(pool,s,db=>saveAsset(db,s,{
           kind:"icon",mime:"image/svg+xml",
-          file:readFileSync(new URL("../../../public/study-art/logo_norm.svg",import.meta.url)),
+          file:noisiaLogo(),
           metadata:{source:"study-kit",name:"Noisia"},
         })) : theme.logo;
         return {

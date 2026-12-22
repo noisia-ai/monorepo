@@ -201,7 +201,8 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     const order=spec?.options?.sort;
     let rows=data.rows;
     const time=data.columns.find(c=>(c.type==="month" || c.type==="date") &&
-      (!spec || c.name===(spec.encoding.time ?? spec.encoding.label)));
+      (!spec || c.name===(spec.encoding.time ?? spec.encoding.label) ||
+        spec.type==="heatmap" && (c.name===spec.encoding.x || c.name===spec.encoding.y)));
     if (!time && spec && (order==="asc" || order==="desc")) {
       const {value,y,x,size}=spec.encoding;
       const key=[value,y,x,size].find(k=>data.columns.some(c=>c.name===k && c.role==="measure"));
@@ -292,7 +293,7 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
       if (["answers","three_readings","recommendations"].includes(b.component)) {
         for (const [key,copy] of Object.entries(b.text ?? {})) {
           const suffix=key.match(/^body_(\d+)$/)?.[1];
-          if (!suffix || Object.keys(b.data).some(k=>k.endsWith("_"+suffix) && typeof b.data[k]==="string")) continue;
+          if (!suffix || Object.keys(b.data).some(k=>k.endsWith("_"+suffix) && typeof b.data[k]==="string" && b.data[k].includes("."))) continue;
           const marker=markers(copy)[0];
           if (marker) {
             const figure=pointer(marker.pointer,marker.format);
@@ -373,22 +374,27 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
       // A divider may predate figure bindings. Only reuse two already cited
       // measurements from that chapter if both have unambiguous labels.
       if (!Object.keys(divider.values).length) {
-        const pointers=document.findings.claims.filter(c=>c.chapter===s.chapter && c.kind==="medido").flatMap(c=>c.refs);
+        const original=s.blocks.find(b=>b.id===divider.id);
+        const featured=original && "text" in original ? markers(original.text?.subtitle ?? "") : [];
+        const pointers=featured.length ? featured.map(m=>m.pointer) :
+          document.findings.claims.filter(c=>c.chapter===s.chapter && c.kind==="medido").flatMap(c=>c.refs);
         const figures=new Map<string,{value:ResolvedValue;base:string}>();
         for (const ref of new Set(pointers)) {
           const {ref:id,column,selector}=parsePointer(ref);
           const dataset=refs[id];
-          if (!dataset || typeof dataset==="string" || !("rows" in dataset) || !labels[column]) continue;
+          const label=column==="up" || column==="down" ? document.edition.verbs[column] :
+            labels[column]?.[locale==="es-MX"?0:1];
+          if (!dataset || typeof dataset==="string" || !("rows" in dataset) || !label) continue;
           const row=dataset.rows.find(row=>Object.entries(selector).every(([k,v])=>{
             const cell=row[k];return cell && typeof cell==="object" && cell.k===v;
           }));
           if (!row || hidden(row,dataset.columns) || typeof suppress(row,dataset.columns)[column]!=="number") continue;
           const names=Object.keys(selector).map(k=>row[k]).flatMap(v=>v && typeof v==="object"?[v.l]:[]);
-          const caption=[labels[column][locale==="es-MX"?0:1],...names].join(" · ");
+          const caption=[label,...names].join(" · ");
           if (caption.length>50 || figures.has(caption)) continue;
           const notes=new Set<string>();
           try {
-            const value=pointer(ref,undefined,notes);
+            const value=pointer(ref,featured.find(m=>m.pointer===ref)?.format,notes);
             if (value.value!==null) figures.set(caption,{value,base:[...notes][0]!});
           } catch { /* A non-unique or unresolvable selector cannot be featured. */ }
           if (figures.size===2) break;

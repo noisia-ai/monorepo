@@ -19,6 +19,8 @@ export type Point = { row: Row; index: number; name: string; amount: number | nu
 // A calendar dimension can also be bound to the label of a bar.
 export function timeField({encoding,table,type}:ResolvedChart) {
   if (encoding.time) return encoding.time;
+  if (type==="heatmap") return table.columns.find(c=>(c.name===encoding.x || c.name===encoding.y) &&
+    (c.type==="month" || c.type==="date"))?.name;
   if (!["bar","diverging","lollipop"].includes(type)) return;
   return table.columns.find(c=>c.name===encoding.label && (c.type==="month" || c.type==="date"))?.name;
 }

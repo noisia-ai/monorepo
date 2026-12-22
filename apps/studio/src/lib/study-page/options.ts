@@ -3,7 +3,7 @@ import type { Locale } from "../study-spec/format";
 import type { ResolvedTheme } from "../study-spec/theme";
 import type { ResolvedChart } from "../study-spec/resolved";
 import { capaNoisiaBase, resolveLayers } from "../study-spec/theme";
-import { calendar, dateTicks, ease, family, ink, key, label, ms, number, plot, points, publicLabel, type Point, type Surface } from "./chart-data";
+import { calendar, timeField, dateTicks, ease, family, ink, key, label, ms, number, plot, points, publicLabel, type Point, type Surface } from "./chart-data";
 import { validateResolvedChart } from "./gates-chart";
 import { mapName } from "./regions";
 
@@ -137,14 +137,18 @@ function trends(c: Context) {
   const multiple = chart.type === "small_multiples";
   const groups = seriesKeys(rows, multiple ? e.panel : e.series);
   const dates = calendar(seriesKeys(rows, e.time));
-  const ticks = dateTicks(dates, c.locale).map((tick,i)=>
-    rows.some(p=>key(p.row[e.time!])===dates[i] && p.amount!==null) ? tick : tick+"  –");
+  const ticks = dateTicks(dates, c.locale);
+  const axisTicks = (panel?:string) => {
+    const present = new Set(rows.filter(p=>p.amount!==null &&
+      (panel===undefined || key(p.row[e.panel!])===panel)).map(p=>key(p.row[e.time!])));
+    return ticks.map((tick,i)=>present.has(dates[i]!) ? tick : tick+"  –");
+  };
   const columns = Math.min(2, groups.length), count = Math.ceil(groups.length / columns);
   const w = c.width / columns, h = c.height / count;
   const values = rows.flatMap(p => p.amount === null ? [] : [p.amount]);
   const y = { ...numeric, show: !story || !multiple, splitNumber: story ? 2 : 4,
     min: chart.type === "line" && values.length ? Math.min(...values) : Math.min(0, ...values), max: Math.max(0, ...values) || undefined };
-  const x = { ...category(ticks), boundaryGap: false, axisLabel: { ...c.tick, margin:font, showMinLabel: true, showMaxLabel: true } };
+  const x = { ...category(axisTicks()), boundaryGap: false, axisLabel: { ...c.tick, margin:font, showMinLabel: true, showMaxLabel: true } };
   const names = groups.map(group => {
     const field = multiple ? e.panel : e.series;
     return field ? label(rows.find(p => key(p.row[field]) === group)?.row[field]) : c.name(e.value);
@@ -158,7 +162,7 @@ function trends(c: Context) {
       { ...grid, left: font * 2, right: font * 2.5, top: font * (legend ? 4.5 : 2.5) },
     graphic: multiple ? names.map((text, i) => ({ type: "text", left: i % columns * w + font, top: Math.floor(i / columns) * h + font * .25,
       style: { text, fontSize: font, fill: palette.ink, fontFamily: family, fontWeight: 700 } })) : undefined,
-    xAxis: multiple ? groups.map((_, gridIndex) => ({ ...x, gridIndex })) : x,
+    xAxis: multiple ? groups.map((group, gridIndex) => ({ ...x, data:axisTicks(group), gridIndex })) : x,
     yAxis: multiple ? groups.map((_, gridIndex) => ({ ...y, gridIndex })) : y,
     series: groups.map((group, i) => {
       const field = multiple ? e.panel : e.series;
@@ -185,8 +189,14 @@ function trends(c: Context) {
 
 function heatmap(c: Context) {
   const { rows, e, grid, item, motion, category, story, font, palette, focus } = c;
-  const xs = seriesKeys(rows, e.x), ys = seriesKeys(rows, e.y);
-  const names = (field: string, axis: string[]) => axis.map(k => label(rows.find(p => key(p.row[field]) === k)?.row[field]));
+  const time = timeField(c.chart);
+  const keys = (field:string) => field===time ? calendar(seriesKeys(rows,field)) : seriesKeys(rows,field);
+  const xs = keys(e.x!), ys = keys(e.y!);
+  const names = (field: string, axis: string[]) => {
+    if (field!==time) return axis.map(k => label(rows.find(p => key(p.row[field]) === k)?.row[field]));
+    const present = new Set(rows.filter(p=>p.amount!==null).map(p=>key(p.row[field])));
+    return dateTicks(axis,c.locale).map((tick,i)=>present.has(axis[i]!) ? tick : tick+"  –");
+  };
   const values = rows.map(p => p.amount ?? 0);
   const max = Math.max(1, ...values);
   const min = Math.min(0, ...values);

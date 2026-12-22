@@ -36,7 +36,7 @@ export const components = {
   scatter_matrix: preset("estudio.cruce", "scatter", 60, 6),
   layers_frame: piece("estudio.motivo_por_capa", ["table", "text","quotes","pointer"], 1, 4, 12, { label: 40, body: 100 }),
   glossary: list("plan", 1, 6),
-  chapter_divider: piece("plan", ["text","asset","pointer"], 1, 2, 12, { subtitle: 110, label: 50 }),
+  chapter_divider: piece("plan", ["text","asset","pointer"], 1, 2, 12, { subtitle: 180, label: 50 }),
   chapter_dashboard: piece("estudio.motivos", ["pointer", "table"], 1, 4, 12, { caption: 90 }),
   three_readings: piece("findings", ["text", "quotes", "pointer","asset"], 3, 4, 12, { label: 45, body: 100 }, undefined, ["default", "read4"]),
   quote_capture: evidence("citas.captura", 1),

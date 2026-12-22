@@ -1,4 +1,4 @@
-import { validateChart, type ChartSpec, type ChartValidation } from "../study-spec/chart";
+import { charts, validateChart, type ChartSpec, type ChartValidation } from "../study-spec/chart";
 import { assertClientSafe } from "../study-spec/privacy";
 import type { Dataset } from "../study-spec/dataset";
 import type { Finding } from "../study-spec/gates";
@@ -21,16 +21,20 @@ export function validateResolvedChart(chart: ResolvedChart, surface: Surface): C
   const table = { ...chart.table, rows:points(chart,"en-US").map(p=>p.row) };
   const field=timeField(chart);
   if (field) {
+    const group=type==="heatmap" ? (field===encoding.x ? encoding.y : encoding.x) :
+      type==="small_multiples" ? encoding.panel : encoding.series;
     const seen=new Set<string>();
     for (const row of table.rows) {
       const time=key(row[field]);
       if (!validDate(time)) return fail("time_required","bar");
-      const id=JSON.stringify([time,key(row[(type==="small_multiples" ? encoding.panel : encoding.series)!])]);
+      const id=JSON.stringify([time,group ? key(row[group]) : ""]);
       if (type!=="timeline" && seen.has(id)) return fail("duplicate_time");
       seen.add(id);
     }
     const dates=calendar(table.rows.map(r=>key(r[field])));
-    if (type!=="timeline" && dates.length>36) return fail("limites_tipo");
+    const limits=surface==="page" ? charts[type].page : charts[type].mobile;
+    const max=type==="heatmap" ? limits?.[field===encoding.x?"x":"y"] : limits?.points;
+    if (dates.length>(max ?? 200)) return fail("limites_tipo");
   }
   if (table.columns.some(c => /@|https?:|www\./i.test(publicLabel(c.label))) ||
     table.rows.some(row => Object.values(row).some(v => /@|https?:|www\./i.test(label(v))))) return fail("private_label");
@@ -97,7 +101,9 @@ export function chartGates(spec: ChartSpec, data: Dataset, context: {
     add("limites_tipo","La serie supera el límite de fechas.","Acorta el período.");
   if (option) {
     const axes=[option.xAxis,option.yAxis].flat();
-    if (timeField(projection) && axes.some(axis=>axis?.data?.some(tick=>typeof tick==="string" && /^(otros|other)(?:\s+–)?$/i.test(tick.trim()))))
+    const time=timeField(projection);
+    const dateAxes=spec.type==="heatmap" ? [time===spec.encoding.x?option.xAxis:option.yAxis].flat() : axes;
+    if (time && dateAxes.some(axis=>axis?.data?.some(tick=>typeof tick==="string" && /^(otros|other)(?:\s+–)?$/i.test(tick.trim()))))
       add("tipo_cuenta","Una fecha aparece agrupada en Otros.","Conserva el mes sin dato en el calendario.");
     if (["bar", "area", "diverging"].includes(spec.type) &&
       axes.some(axis => axis?.type === "value" && (axis.min ?? 0) > 0))

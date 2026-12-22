@@ -125,6 +125,7 @@ export function UiStudyBlocks(props: BlockProps) {
   }
   if (id==="layers_frame" || id==="method" || id==="recommendations" || id==="answers") {
     const answers=id==="answers", layers=id==="layers_frame", campaign=id==="recommendations";
+    const campaignArt=campaign && !theme.image.no_photos && safeAsset(block.assets.image_1,sealed);
     const wide=!narrow && !answers && !layers && !campaign;
     const many=items.length>4;
     const columns=campaign && !narrow ? items.length : !narrow && answers ? Math.min(4,many?Math.ceil(items.length/2):items.length) : wide?2:1;
@@ -139,7 +140,8 @@ export function UiStudyBlocks(props: BlockProps) {
       </div>}
       {layers && <img src={art("tb-map.png")} alt="" style={{width:"100%",height:read?220:540,objectFit:"contain",alignSelf:"center"}}/>}
       {campaign && <div style={{background:palette.up,borderRadius:deck.radius,display:"grid",placeItems:"center",padding:gap}}>
-        <img alt="" src={art("conversation.svg")} style={{width:"100%",maxHeight:read?120:narrow?100:300}}/>
+        <img alt="" src={campaignArt || art("conversation.svg")} referrerPolicy="no-referrer"
+          style={{width:"100%",maxHeight:read?120:narrow?100:300,objectFit:"contain"}}/>
       </div>}
       <div style={{...grid(columns),alignContent:"center"}}>
         {items.map(({suffix,title,body:copy,extra},i)=>{
