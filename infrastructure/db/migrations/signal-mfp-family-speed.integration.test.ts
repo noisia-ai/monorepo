@@ -29,7 +29,7 @@ test("P3 | copy versus private family pages, cold statistics and crash recovery"
     await q(`CREATE TABLE signal_mass_labeling_maps(workspace_id uuid,id uuid PRIMARY KEY,root_count int,extends_map_id uuid,preparation_run_id uuid);
       CREATE TABLE signal_corpus_preparation_items(workspace_id uuid,run_id uuid,root_id uuid PRIMARY KEY,disposition text,fingerprint text);
       INSERT INTO signal_mass_labeling_maps VALUES('${workspace}','${parent}',100000,null,null)`);
-    const ddl=await readFile(new URL("./0403_signal_family_pages.sql",import.meta.url),"utf8");
+    const ddl=await readFile(new URL("./0404_signal_family_pages.sql",import.meta.url),"utf8");
     await q(ddl.slice(ddl.indexOf("CREATE VIEW"),ddl.indexOf("REVOKE ALL ON FUNCTION"))
       .replaceAll("search_path=public,extensions,pg_temp","search_path="+schema+",public,extensions,pg_temp"));
     await q(`CREATE TABLE population AS SELECT n,md5(n::text)::uuid root_id,

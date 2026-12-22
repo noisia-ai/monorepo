@@ -301,7 +301,7 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
     // call and the same pass, and its answers about each interest of the study. Both tables check every row they take
     // (the call holds this result for this mention and this digest; the interest is one the study has), so a carried
     // row is as backed as the one it comes from. In pages of the map it extends, as the mentions were.
-    // A rolling deployment can precede 0403. Keep the original row guards
+    // A rolling deployment can precede 0404. Keep the original row guards
     // until both inherited columns and their statement guards are installed.
     const deployed=(await client.query(`SELECT count(*)=2 AS ready FROM pg_attribute a
       JOIN pg_trigger g ON g.tgrelid=a.attrelid AND g.tgenabled IN ('O','A')
