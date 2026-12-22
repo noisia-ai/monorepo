@@ -26,7 +26,7 @@ function AnswerEditor({field,value,change}:{field:BriefPanel["fields"][number];v
   return <TextControl area label={label} value={String(value)} change={change}/>;
 }
 
-export function SharedBrief({engagement}:{engagement:string}){
+export function SharedBrief({engagement,canAsk}:{engagement:string;canAsk:boolean}){
   const t=useTranslations("BriefReview"),b=useTranslations("Briefs");
   const [panel,set]=useState<BriefPanel>(),[busy,wait]=useState(true),[notice,say]=useState("");
   const [extra,choose]=useState("");
@@ -80,7 +80,7 @@ export function SharedBrief({engagement}:{engagement:string}){
     {busy && !panel && <UiSkeleton label={t("loading")} />}
     {notice && panel && <UiNotice tone={notice==="sent"?"info":"warning"}>{t(notice)}</UiNotice>}
     {!busy && !panel && <UiSheet><UiSection><UiEmpty action={<UiButton variant="primary" onClick={()=>void send({action:"open",link:location.hash||undefined})}>{t("reload")}</UiButton>}>{t(notice || "failure")}</UiEmpty></UiSection></UiSheet>}
-    {panel && !team && <StudyConversation key={panel.revision} team={false} brief
+    {canAsk && panel && !team && <StudyConversation key={panel.revision} team={false} brief
       ask={raw=>askSharedBrief(engagement,raw)} onResult={async()=>{}}/>}
     {team && team.proposals.length>0 && <UiSheet><UiSection title={t("pending")}><UiStack>
       {team.proposals.map(p=><UiStack key={p.key}>

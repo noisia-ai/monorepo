@@ -1,5 +1,5 @@
 import type { Reader } from "../study-preview/publication";
-import { visibleProse, sealedTerms } from "./conversation-prose";
+import { publishedCopy } from "./client-reading";
 import { check, digest } from "./contract";
 import type { StudyAnswer, StudyCall } from "./studies";
 import type { StudyMemory } from "./study-service";
@@ -26,7 +26,7 @@ export function readPage(
   check(page !== undefined && page >= 0 && reader.pages[page], "sin_datos");
   const p = reader.pages[page]!;
   const texto = [p.title, ...p.text].join(" · ");
-  check(texto.length <= 2000 && visibleProse(texto, sealedTerms(reader.pages,recipe)), "sin_acceso");
+  check(texto.length <= 2000 && publishedCopy(texto), "sin_acceso");
   return { estado: "lectura", texto, pagina: page + 1 };
 }
 

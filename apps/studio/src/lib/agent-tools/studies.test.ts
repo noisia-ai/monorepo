@@ -320,6 +320,8 @@ test("the reader returns the published excerpt without HTML, financial or diagno
   });
   pages[1]!.text=["Cost and budget · 2x1 · Costo, presupuesto y precio · estimado · procesado · tope"];
   assert.ok(read().texto.includes("2x1"));
+  pages[1]!.text=["El costo del combo de $149 cabe en el presupuesto."];
+  assert.match(read().texto,/\$149/);
   for (const secret of [
     "κ",
     "tamaño de muestra",

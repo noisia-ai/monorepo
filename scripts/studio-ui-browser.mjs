@@ -749,7 +749,7 @@ processChecks({browser,origin,studio,css,output},{
       return Response.json({data:{title:"Estudio de ejemplo",revision:2}});
     };
     if(audience==="team")Page({params:Promise.resolve({slug:"demo",engagementId:"sample"})}).then(render);
-    else render(<SharedBrief engagement="sample"/>);
+    else render(<SharedBrief canAsk engagement="sample"/>);
   `,
   async verify({main,press,page,capture,width,role}){
     async function manual(){

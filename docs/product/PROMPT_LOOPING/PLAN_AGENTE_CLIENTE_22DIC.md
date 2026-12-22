@@ -25,3 +25,10 @@ Con la llegada del evaluador de #666 se reprodujo el rechazo del caso 61 y la co
 ## Resultado y retrospectiva
 
 Para repetir en apps/studio, ejecutar `node --import tsx --test src/lib/agent-tools/{brief-session,client-reading,platform,study-chat,conversation-prose}.test.ts`. En la raíz ejecutar `node --test scripts/eval/{conversaciones,cliente}.test.mjs scripts/journey/privacy.test.mjs`, typecheck y lint. Studio journey usa las dos resoluciones y ambos motores. Cada entrada a la página se contrasta con la actividad anterior y sólo una pregunta explícita puede iniciar un turno. El resultado de CI y las capturas se entregan en PROGRESO.md. El auditor conserva la publicación de cliente.md y la evaluación real.
+
+## Revisión del 22 de diciembre
+
+- Progreso. En rojo quedaron la lectura de una conclusión con precio, el filtrado de consumo, el acceso sin perfil, la ausencia del campo y el chat con la bandera apagada. Pasaron las 36 pruebas específicas y los dos recorridos del brief a 375, 390 y 1440.
+- Descubrimiento. Las dos rutas de lectura del estudio y la respuesta guardada aplicaban reglas de prosa a contenido ya publicado.
+- Decisión. Comprobar los fragmentos autorizados con la misma regla de privacidad, conservar el control de prosa generada y exigir el perfil cliente y la capacidad de preguntas en página y acción. Sólo la falta de campo tras revalidar el enlace devuelve la frase localizada.
+- Resultado. El precio del combo y el enlace público permanecen visibles. Un consumo, tope, identificador o prompt sigue excluido. Repetir también studies.test.ts, study-access.test.ts y scripts/studio-brief-browser.mjs.

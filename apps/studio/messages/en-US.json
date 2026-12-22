@@ -7576,6 +7576,7 @@
       "ready": "Your study is ready.",
       "checkAnswer": "Check answer",
       "briefTitle": "Ask about this brief",
+      "briefMissing": "The shared revision does not include that information.",
       "briefIntro": "I can answer using the shared revision.",
       "waiting": "Your question is waiting for the team.",
       "clientPause": "A reader’s chat is paused.",

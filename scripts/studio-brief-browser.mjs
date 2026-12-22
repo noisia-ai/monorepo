@@ -28,7 +28,7 @@ const bundle=await build({bundle:true,write:false,jsx:"automatic",tsconfig:join(
     import messages from "./messages/es-MX.json";
     import {SharedBrief} from "./src/components/engagements/SharedBrief";
     createRoot(document.getElementById("root")).render(
-      <NextIntlClientProvider messages={messages} locale="es-MX" timeZone="UTC"><SharedBrief engagement="demo"/></NextIntlClientProvider>);
+      <NextIntlClientProvider messages={messages} locale="es-MX" timeZone="UTC"><SharedBrief engagement="demo" canAsk={window.agentEnabled}/></NextIntlClientProvider>);
   `}});
 for(const engine of [chromium,webkit]){
   const browser=await engine.launch();
@@ -42,8 +42,9 @@ for(const engine of [chromium,webkit]){
         sources:{needed_by:{by:"agent",quote:"TRANSCRIPT"}},pending:[{campo:"decision",valor:"Elegir canal",origen:"web",template:"brand_study",referencia:"ref"}]};
       const errors=[];
       let token;
-      async function open(client){
+      async function open(client, agentEnabled=true){
         const page=await browser.newPage({viewport:{width,height:width<768?812:960},isMobile:width<768,hasTouch:width<768});
+        await page.addInitScript(value=>{window.agentEnabled=value;},agentEnabled);
         page.on("pageerror",e=>errors.push(e.message));
         page.setDefaultTimeout(5500);
         await page.exposeFunction("ask",async input=>{
@@ -92,6 +93,10 @@ for(const engine of [chromium,webkit]){
       await press(button(team,"Crear enlace"));
       await button(team,"Revocar").waitFor();
       await snap(team,"share");
+      const disabled=await open(true,false);
+      await disabled.getByText(/Elegir canal/).first().waitFor();
+      assert.equal(await disabled.locator("#study-message").count(),0,"disabled chat");
+      await disabled.close();
       const client=await open(true);
       await client.getByText(/Elegir canal/).first().waitFor();
       assert.doesNotMatch(await client.content(),/PRIVATE_NOTE|TRANSCRIPT/);

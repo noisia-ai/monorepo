@@ -261,9 +261,9 @@ export async function chatSources(s:PublicationScope,engagement:string,revision:
 
 export async function sharedBriefQuestion(
   load:()=>Promise<Awaited<ReturnType<typeof import("./brief-session").clientBrief>>>,
-  input:{key:string;text:string;token:string},role:string,language:string
+  input:{key:string;text:string;token:string},role:string,language:string,missing:string
 ) {
-  const {clientReading}=await import("./client-reading");
+  const {briefReading}=await import("./client-reading");
   const first=await load();
   const identity=(value:typeof first)=>digest(["sharedBrief",value.scope,input.token,value.revision]);
   const binding=identity(first);
@@ -279,7 +279,5 @@ export async function sharedBriefQuestion(
   const grant=await current();
   if(result.paused)return {waiting:true} as const;
   const choice=result.saved.tools?.briefField;
-  if(!choice || choice.turn!==result.turn || !Object.hasOwn(grant.answers,choice.field))return null;
-  const value=grant.answers[choice.field]!;
-  return clientReading({text:value,steps:[]});
+  return briefReading(grant.answers,result.turn,choice,missing);
 }

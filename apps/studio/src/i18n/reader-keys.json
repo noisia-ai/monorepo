@@ -2543,6 +2543,7 @@
   "StudyExample.changed",
   "StudyExample.chapter",
   "StudyExample.chat.briefIntro",
+  "StudyExample.chat.briefMissing",
   "StudyExample.chat.briefTitle",
   "StudyExample.chat.busy",
   "StudyExample.chat.checkAnswer",
