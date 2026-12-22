@@ -47,6 +47,15 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.doesNotMatch(html, /signal-v2-mentions-export|No attribution|Sin atribución|1970/);
     assert.match(html, />—<\/div>/);
   });
+  test(`${locale}: distinguish the default category from a network and text search`, async () => {
+    const native = data.native!;
+    const filters = {...native.filters, category_focus:["primary"], focus_choice:"default"};
+    const category = await render(locale, {...data, native:{...native, filters}});
+    assert.match(category, locale==="es-MX" ? /sobre la categoría/ : /about the category/);
+    const search = await render(locale, {...data, native:{...native,
+      filters:{...filters, platforms:["instagram"], search_query:"delivery"}}});
+    assert.match(search, locale==="es-MX" ? /cumplen los filtros elegidos/ : /matching the selected filters/);
+  });
   test(`${locale}: native drawer labels a fragment and never claims full or enriched text`, async () => {
     // The sheet is portalled after hydration. Exercise its content independently of the portal.
     const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));

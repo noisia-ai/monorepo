@@ -641,6 +641,7 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
               language:"es",sentiment:"positive",topic:"t"+"1".repeat(32),country:"CO",focus:"all",
               start:"2026-12-03",end:"2026-12-09"}))assert.equal(params.get(k),v,k);
           await main.getByRole("button",{name:/Limpiar Colombia/}).waitFor();
+          await main.getByText("52 con filtros",{exact:true}).waitFor();
           await checkSearchCommand(press);
           await page.screenshot({path:join(output,name+"-applied.png")});
           await press(open);

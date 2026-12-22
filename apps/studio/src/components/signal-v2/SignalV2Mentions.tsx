@@ -519,18 +519,21 @@ export function SignalV2Mentions({
   const selected = activeRecord && textAvailable ? activeRecord : null;
   const preview = selected ?? (brandRoute?null:visibleRecords[0]);
   const { filters } = native;
-  const hasListFilters = Boolean(
+  const explicitFilters = Boolean(
     filters.sentiment || filters.author || filters.language || filters.topic || filters.platforms.length ||
-    filters.search_query || filters.country_choice || filters.category_focus?.length ||
+    filters.search_query || filters.country_choice ||
     (filters.focus_choice && !["default", "all"].includes(filters.focus_choice)) ||
     (filters.conversation_segment && filters.conversation_segment !== "all")
   );
+  const hasListFilters = explicitFilters || Boolean(filters.category_focus?.length);
   const collected = native.collected_total ?? (hasListFilters ? data.total_count : native.metric_denominator ?? data.total_count);
   const note = signalMentionsTotalNoteV1(native);
   const filtered = hasListFilters && data.total_count !== collected;
   const sourceNote=note?t(`mentions.native.${note}`):"";
-  const filterNote=filtered?t(native.filters.category_focus?.length && native.filters.focus_choice==="default"
+  const categoryOnly = !explicitFilters && filters.category_focus?.length && filters.focus_choice==="default";
+  const filterNote=filtered?t(categoryOnly
     ?"mentions.native.focusList":"mentions.native.filteredList",{count:data.total_count}):"";
+  const compactNote = filtered && !categoryOnly ? t("mentions.visibleCount",{n:data.total_count}) : filterNote;
   const card=(record:SignalMentionRecordV1)=><UiMention key={record.subject_id} author={record.author} platform={record.platform}
     date={formatDate(record.occurred_at,data.filter.timezone,locale)} href={record.url}
     text={signalDisplayTextV1(record.text_snippet||title(record))}
@@ -579,7 +582,7 @@ export function SignalV2Mentions({
   const counts=(phone||!brandRoute) && (
     <UiCardHeader title={phone?t("mentions.briefCount",{n:collected}):t("mentions.native.counts",{metrics:collected})}
         help={{title:t("mentions.title"),body:t("mentionFilters.help"),reading:[filterNote,sourceNote].filter(Boolean).join(" ")}}
-        subtitle={phone?(filterNote || undefined):[filterNote,sourceNote].filter(Boolean).join(" ")||undefined}/>
+        subtitle={phone?(compactNote || undefined):[filterNote,sourceNote].filter(Boolean).join(" ")||undefined}/>
   );
   const downloadFilters=nativeMentionQueryParams(data);
   downloadFilters.set("scope_digest",native.scope_digest);
