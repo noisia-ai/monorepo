@@ -106,9 +106,13 @@ export async function provisionMonid(db: PoolClient, workspace: string, revision
   ).rows[0];
   if (!ctx || !config.channels.length || !ctx.snapshot) return;
   const { brand, organization } = ctx;
+  // The runner already serializes setup in this workspace. connectorObject
+  // locks the account and reads this plan FOR SHARE. Taking an exclusive
+  // plan lock here before dispatch locks the account in the opposite order.
+  // Only retiring a changed plan below needs the stronger lock.
   const current = (
     await db.query(
-      "SELECT id,plan_version,created_by_user_id FROM signal_acquisition_plans WHERE workspace_id=$1 AND status='current' FOR UPDATE",
+      "SELECT id,plan_version,created_by_user_id FROM signal_acquisition_plans WHERE workspace_id=$1 AND status='current' FOR SHARE",
       [workspace],
     )
   ).rows[0];

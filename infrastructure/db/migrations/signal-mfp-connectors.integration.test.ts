@@ -255,6 +255,20 @@ test(scenario+": "+cases[scenario],{
                 assert.equal((await client.query("SELECT source_revision_id FROM signal_connector_connections WHERE query_id=$1",[targets[0].id])).rows[0].source_revision_id,revision);
                 return;
               }
+              // connectorObject holds the account while it takes a shared plan
+              // lock. A routine refresh must not take the opposite exclusive lock.
+              const { provisionMonid } = await import("../source-provision");
+              const {state}=(await client.query("SELECT state FROM signal_source_plans WHERE revision_id=$1",[revision])).rows[0];
+              const exclusive:string[]=[];
+              const watched=new Proxy(client,{get(target,key){
+                if(key!=="query")return Reflect.get(target,key);
+                return (sql:string,values:unknown[])=>{
+                  if(/FROM signal_acquisition_plans[^;]*FOR UPDATE/i.test(sql))exclusive.push(sql);
+                  return target.query(sql,values);
+                };
+              }});
+              await provisionMonid(watched,workspace,revision,state);
+              assert.equal(exclusive.length,0,"an unchanged plan is compatible with concurrent imports");
               assert.equal(new Set(targets.map(r=>r.id)).size,4);
               assert.ok(targets.every(r=>r.query_text_private.includes("Nube")));
               assert.deepEqual(targets.map(r=>r.project_ref).sort(),["facebook","instagram","tiktok","x"]);
