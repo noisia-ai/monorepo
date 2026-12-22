@@ -130,20 +130,24 @@ export async function act(pool: Store, scope: StyleScope, locale: string, raw: u
         throw Error("study_forbidden");
       const { createStyleTools } = await import("./tools");
       const { imagePlan } = await import("./images");
-      const { attempt, plan, png } = z
+      const { attempt, plan, png, candidate } = z
         .object({
           attempt: z.number().int().min(0).max(1),
           plan: imagePlan,
           png: z.string().max(20_000_000).optional(),
+          candidate: z
+            .string()
+            .regex(/^a_[0-9a-f]{12}$/)
+            .optional(),
         })
         .strict()
         .parse(resume.pending);
       if ((resume.kind === "review") !== !!png) throw Error("invalid");
-      const result = await createStyleTools(async () => pool, { id: input.id, attempt, png })["imagen.generar"]!(
-        { escena: resume.scene, plan },
-        { actorId: scope.actorId, studyId: resume.study_id, brandId, organizationId },
-      );
-      if (typeof result !== "string") throw Error("invalid");
+      const result = await createStyleTools(async () => pool, { id: input.id, attempt, png, candidate })[
+        "imagen.generar"
+      ]!({ escena: resume.scene, plan }, { actorId: scope.actorId, studyId: resume.study_id, brandId, organizationId });
+      if (typeof result !== "string" && !(result && typeof result === "object" && "asset" in result))
+        throw Error("invalid");
       return { screen: await loadScreen(pool, scope) };
     }
     const args = input.action === "continue" ? command.parse({ ...resume?.pending, action: "suggest" }) : input;

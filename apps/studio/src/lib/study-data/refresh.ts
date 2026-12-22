@@ -1,3 +1,4 @@
+import { decodeHTMLStrict } from "entities";
 import { canonical,getRefs,type Entry } from "@noisia/db/study-book/data-refs";
 import { datasetSchema } from "../study-spec/dataset";
 import { dataToolNameSchema,quoteSchema } from "../study-spec/tools";
@@ -20,6 +21,9 @@ export function references(rows:Entry[],role:Options["role"]):References {
     if (role==="client" && privateReading(e)) continue;
     if (e.kind==="cita") {
       const quote=quoteSchema.parse(e.snapshot);
+      // Decode the display copy only. Literal verification uses the original stored snapshot.
+      quote.text=decodeHTMLStrict(quote.text);
+      if(quote.translation)quote.translation=decodeHTMLStrict(quote.translation);
       const source=e.internal[e.ref_id];
       if (role==="team" && source && typeof source==="object" && "writer" in source && typeof source.writer==="string")
         quote.author=source.writer;

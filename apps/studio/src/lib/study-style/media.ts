@@ -46,6 +46,7 @@ export async function bakePhoto(png: string, shape: "cover" | "divider" | "portr
           }
           ctx.globalAlpha = 1;
         }
+        // Measure the final JPEG. Text boxes never change any pixels.
         const result = canvas.toDataURL("image/jpeg", 0.94);
         image.src = result;
         await image.decode();

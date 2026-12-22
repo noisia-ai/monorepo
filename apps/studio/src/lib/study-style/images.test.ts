@@ -41,7 +41,7 @@ const plan = imagePlan.parse({
     },
   ],
 });
-const history = { published: [], related: [] };
+const history = { published: [], related: [], archive: { save: async () => "a_000000000001", note: async () => {} } };
 test("ten ordered blocks, white-label colors and diversity across studies", () => {
   checkScenes(plan);
   const blocks = promptBlocks(plan, plan.scenes[1]!, { ...style, settings: { fringe: ["#123456", "#789abc"] } });
@@ -110,11 +110,12 @@ test("one shot, one retry after review, every call has a reservation and receipt
         model: request.model,
         usage: { input_tokens: 10, output_tokens: 10 },
         stop_reason: "end_turn",
-        content: [{ type: "text", text: JSON.stringify({ pass: images === 2 }) }],
+        content: [{ type: "text", text: JSON.stringify({ defects: images === 2 ? [] : ["readable_text"] }) }],
       });
     },
   };
   const photo = await generate(services, style, plan, "a", history, async () => Buffer.from("photo"));
+  assert.equal(photo.warning, undefined);
   assert.equal(photo.file?.toString(), "photo");
   assert.equal(photo.metadata?.styleHash.length, 64);
   assert.equal(Object.hasOwn(photo.metadata!, "cost"), false);
@@ -126,6 +127,7 @@ test("one shot, one retry after review, every call has a reservation and receipt
     attempt: 1,
     png: "cG5n",
   });
+  assert.equal(reviewed.warning, undefined);
   assert.equal(reviewed.file?.toString(), "saved");
   assert.deepEqual(events, ["review", "settled review"]);
   assert.equal(images, 2);
@@ -133,20 +135,123 @@ test("one shot, one retry after review, every call has a reservation and receipt
   assert.deepEqual(await generate(services, style, plan, "a", history), { warning: "disabled" });
   assert.equal(images, 2);
 });
-test("real baked JPEG passes on the white side only", { skip: process.env.NOISIA_STUDY_BROWSER !== "1" }, async () => {
-  const source = await offline((page) =>
-    page.evaluate(() => {
-      const c = document.createElement("canvas");
-      c.width = 1536;
-      c.height = 1024;
-      c.getContext("2d")!.fillRect(0, 0, 1536, 1024);
-      return c.toDataURL().split(",")[1]!;
-    }),
-  );
-  const jpeg = await bakePhoto(source, "cover", [[10, 10, 400, 400]]);
-  assert.ok((await contactSheet([jpeg, jpeg])).length > 100);
-  assert.equal(jpeg.subarray(0, 2).toString("hex"), "ffd8");
-  await assert.rejects(bakePhoto(source, "divider", [[1400, 10, 1800, 600]]), /low_luminance/);
+test(
+  "real JPEG is independent of the copy boxes and rejects dark areas",
+  { skip: process.env.NOISIA_STUDY_BROWSER !== "1" },
+  async () => {
+    const source = await offline((page) =>
+      page.evaluate(() => {
+        const c = document.createElement("canvas");
+        c.width = 1536;
+        c.height = 1024;
+        c.getContext("2d")!.fillRect(0, 0, 1536, 1024);
+        return c.toDataURL().split(",")[1]!;
+      }),
+    );
+    const jpeg = await bakePhoto(source, "cover", [[10, 10, 400, 400]]);
+    assert.ok((await contactSheet([jpeg, jpeg])).length > 100);
+    assert.equal(jpeg.subarray(0, 2).toString("hex"), "ffd8");
+    assert.deepEqual(await bakePhoto(source, "cover", [[20, 20, 500, 350]]), jpeg);
+    await assert.rejects(bakePhoto(source, "divider", [[1400, 10, 1800, 600]]), /low_luminance/);
+    await assert.rejects(bakePhoto(source, "divider", [[1940, 10, 2400, 100]]), /invalid_box/);
+  },
+);
+function rig(t: import("node:test").TestContext, behavior: string[] = []) {
+  const events: string[] = [],
+    notes: Record<string, unknown>[] = [],
+    originals: Buffer[] = [],
+    logs: string[] = [];
+  t.mock.method(console, "warn", (...args: unknown[]) => logs.push(JSON.stringify(args)));
+  const services: Services = {
+    env: { ANTHROPIC_API_KEY: "synthetic", OPENAI_API_KEY: "synthetic", NOISIA_STUDY_AGENT_CAP_MICRO_USD: "3000000" },
+    billing: {
+      reserve: async (c) => {
+        events.push(c.kind);
+        if (behavior[0] === "scene_limit") throw Error("scene_limit");
+        return c.kind;
+      },
+      settle: async (id) => {
+        events.push("settle-" + id);
+        if (behavior[0] === "receipt") throw Error("secret");
+      },
+    },
+    fetch: async (url, init) => {
+      if (behavior[0] === "timeout") throw new DOMException("secret", "TimeoutError");
+      if (behavior[0] === "status") return new Response("secret", { status: 429 });
+      if (String(url).endsWith("images/generations")) return Response.json({ data: [{ b64_json: "cG5n" }] });
+      const body = JSON.parse(String(init!.body));
+      return Response.json({
+        model: body.model,
+        usage: { input_tokens: 2, output_tokens: 3 },
+        stop_reason: "end_turn",
+        content: [{ type: "text", text: JSON.stringify({ defects: behavior }) }],
+      });
+    },
+  };
+  const archive = {
+    save: async (file: Buffer) => {
+      events.push("archive");
+      originals.push(file);
+      return "a_" + String(originals.length).padStart(12, "0");
+    },
+    note: async (key: string, value: Record<string, unknown>) => {
+      notes.push({ key, ...value });
+    },
+  };
+  const run = () =>
+    generate(services, resolveStyle([]), plan, "a", { ...history, archive }, async () => {
+      events.push("bake");
+      if (behavior[0] === "bake") throw Error("secret");
+      return Buffer.from("jpeg");
+    });
+  return { run, events, notes, originals, logs };
+}
+for (const [flag, reason] of [
+  ["bake", "bake_failed"],
+  ["status", "generation_failed"],
+  ["timeout", "timeout"],
+  ["receipt", "generation_failed"],
+  ["unknown", "review_failed"],
+] as const)
+  test("technical " + flag + " does not buy a second image and logs only safe fields", async (t) => {
+    const r = rig(t, [flag]);
+    const result = await r.run();
+    assert.equal(result.warning, "without_photo");
+    assert.equal(result.reason, reason);
+    if (flag === "status") assert.equal(result.status, 429);
+    assert.equal(r.events.filter((e) => e === "image").length, 1);
+    if (!["status", "timeout"].includes(flag)) {
+      assert.equal(r.originals[0]?.toString(), "png");
+      assert.equal(r.events[1], "archive");
+      assert.equal(r.notes[0]?.reason, reason);
+    }
+    assert.ok(r.logs.length);
+    assert.doesNotMatch(r.logs.join(""), /secret|cG5n|synthetic|glances/);
+  });
+for (const defect of ["readable_text", "logo", "watermark", "public_figure", "minor", "broken_anatomy"])
+  test("only visible defects retry, preserving both originals " + defect, async (t) => {
+    const r = rig(t, [defect, "stock_gesture"]);
+    const result = await r.run();
+    assert.equal(result.warning, "without_photo");
+    assert.equal(result.reason, "review_rejected");
+    assert.deepEqual(result.defects, [defect, "stock_gesture"]);
+    assert.equal(result.background, "tema");
+    assert.equal(r.originals.length, 2);
+    assert.equal(r.notes.length, 2);
+    assert.equal(r.logs.length, 2);
+    assert.deepEqual(
+      r.notes.map((n) => n.reason),
+      ["review_rejected", "review_rejected"],
+    );
+  });
+test("gaze, framing and posture warn without rejection", async (t) => {
+  const warnings = ["camera_gaze", "stock_gesture", "framing"];
+  const r = rig(t, warnings);
+  const result = await r.run();
+  assert.equal(result.warning, undefined);
+  assert.equal(result.file?.toString(), "jpeg");
+  assert.deepEqual(result.metadata?.warnings, warnings);
+  assert.equal(r.originals.length, 1);
 });
 
 test("photo prompts expand regional codes in English and preserve free-form markets", () => {
@@ -154,4 +259,10 @@ test("photo prompts expand regional codes in English and preserve free-form mark
   assert.equal(residents("MX, AR"), "The people look like everyday residents of Mexico, Argentina.");
   assert.equal(residents("GB"), "The people look like everyday residents of United Kingdom.");
   assert.equal(residents("Synthetic market"), "The people look like everyday residents of Synthetic market.");
+});
+
+test("the generator propagates scene_limit before dispatch", async (t) => {
+  const r = rig(t, ["scene_limit"]);
+  await assert.rejects(r.run(), /scene_limit/);
+  assert.deepEqual(r.events, ["image"]);
 });

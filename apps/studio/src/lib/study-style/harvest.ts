@@ -35,6 +35,9 @@ const normalize = (value: string) =>
 // Only explicit, unambiguous instructions become executable. Free-form corrections
 // are proposed as guidance and never reach another agent without an admin decision.
 function method(text: string): Rule["check"] {
+  const expression=/^(proporciones|proportions|metadiscurso|meta-framing)\s*:?\s+["“«]([^"”»]{1,100})["”»]$/u.exec(text);
+  if(expression) return {kind:"gate",gate:expression[1]!.startsWith("pro")?"proporciones":"metadiscurso",
+    params:{words:[expression[2]!.trim()]}};
   const count =
     /^(máximo de|máximo|como máximo|maximum of|at most|mínimo de|mínimo|como mínimo|minimum of|at least) (\d{1,3}) (láminas|diapositivas|slides|fuentes|sources)$/u.exec(
       text,
@@ -61,6 +64,10 @@ function method(text: string): Rule["check"] {
 function exampleFor(check: Rule["check"], row: Correction, language: string) {
   const en = language === "en-US";
   switch (check.gate) {
+    case "proporciones":
+      return en ? "Give the figure from a reference in the same sentence." : "Incluye la cifra por referencia en la misma frase.";
+    case "metadiscurso":
+      return en ? "Move limits to the method slide." : "Explica los límites una vez en el método.";
     case "max_laminas":
       return en
         ? "Finish by slide " + check.params!.max + "."

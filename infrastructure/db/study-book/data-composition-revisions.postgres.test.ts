@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { digest } from "./data-refs";
-import { plannedScenes } from "./style-assets";
+import { archivePhoto, approveLogo, getAsset, notePhoto, photoCandidate, photoInventory, plannedScenes } from "./style-assets";
+import { billing } from "./style-usage";
 import { chatChanges, revisionStore } from "./composition-revisions";
 import { ledger } from "./composition-units";
 
@@ -61,6 +62,30 @@ test(
       const photoScope = {
         actorId: s.actor, studyId: s.study, workspaceId: s.workspace, brandId: s.brand, organizationId: s.organization,
       };
+      // The provider is simulated. Use a real reservation, then make the
+      // candidate durable before settlement, exactly as the tool does.
+      const images = billing(pool, photoScope);
+      const receipt = await images.reserve({ kind: "image", scene: "cover", model: "synthetic", reserve: 1, cap: 100 });
+      const original = Buffer.from("original");
+      const metadata = { scene: "cover", sceneHash: "version", receipt };
+      const file = await archivePhoto(pool, photoScope, original, metadata, receipt);
+      await images.settle(receipt, 0);
+      await assert.rejects(archivePhoto(pool, { ...photoScope, studyId: randomUUID() }, original, metadata, receipt),
+        /study_forbidden/);
+      await notePhoto(client, photoScope, file, { reason: "review_rejected", defects: ["logo"] });
+      assert.deepEqual((await photoCandidate(client, photoScope, file)).file, original);
+      assert.equal((await photoInventory(client, photoScope))[0]?.reason, "review_rejected");
+      await assert.rejects(photoCandidate(client, { ...photoScope, studyId: randomUUID() }, file), /theme_changed/);
+      await assert.rejects(getAsset(client, photoScope, file), /asset_missing/);
+      await assert.rejects(approveLogo(client, photoScope, file), /invalid_candidate/);
+      await assert.rejects(store.save({ ...request, base: 1, key: "rollback" }, async db => {
+        await notePhoto(db, photoScope, file, { approved: "a_000000000001" });
+        throw Error("rollback");
+      }), /rollback/);
+      assert.equal((await photoInventory(client, photoScope))[0]?.reason, "review_rejected");
+      await notePhoto(client, photoScope, file, { approved: "a_000000000001" });
+      await assert.rejects(notePhoto(client, photoScope, file, { reason: "stale" }), /theme_changed/);
+      assert.deepEqual(await photoInventory(client, photoScope), []);
       const brand = await client.query("SELECT industry FROM brands WHERE id=$1", [s.brand]);
       assert.deepEqual(await plannedScenes(client, photoScope), {
         title: "Synthetic study",

@@ -65,9 +65,9 @@ export const studyDocumentSchema = z.object({
   story_list: storyListSchema.optional(), stories: storiesSchema.optional(),
   stale: z.array(z.object({ slide: z.lazy(() => slideIdSchema), scenes: z.array(phrase) }).strict()).optional(),
 }).strict().superRefine(({ plan, findings, page, stories }, ctx) => {
-  function check(text: string, title = false, method = false) {
+  function check(text: string, title = false, method = false, allowEyebrow = false) {
     const message = validateText(text, { literals: plan.literals, title, method });
-    if (message !== "ok") ctx.addIssue({ code: "custom", message });
+    if (message !== "ok" && !(allowEyebrow && message === "eyebrow")) ctx.addIssue({ code: "custom", message });
   }
   for (const chapter of plan.chapters) {
     check(chapter.claim);
@@ -85,7 +85,7 @@ export const studyDocumentSchema = z.object({
     for (const b of slide.blocks) {
       if (b.component === "chart") check(b.chart.title.text, true);
       else if (b.component === "free") check(b.html);
-      else Object.values(b.text ?? {}).forEach(t => check(t, false, b.component === "method"));
+      else Object.values(b.text ?? {}).forEach(t => check(t, false, b.component === "method", b.component === "cover" || b.component === "chapter_divider"));
     }
   }
   for (const story of stories?.stories ?? []) {

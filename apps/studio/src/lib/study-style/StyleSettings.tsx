@@ -22,6 +22,7 @@ import { UiList } from "../../components/ui/UiList";
 import { RuleReview, QuarterlyReview } from "./RuleReview";
 import type { Screen, StyleAction } from "./settings";
 import type { Changes } from "./layers";
+import { editorialDefaults } from "./rules";
 
 type View = Screen["active"][number];
 type Words = Record<string, string>;
@@ -99,12 +100,14 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
   const editable = screen.admin || layer === "marca";
   const [proposal, show] = useState<Awaited<ReturnType<StyleAction>>["proposal"]>();
   const [manual, edit] = useState<Changes>({});
+  const [lists, setLists] = useState<Partial<Record<keyof typeof editorialDefaults, string>>>({});
   const t = (key: string) => words[key] ?? key;
   const date = (iso: string) =>
     new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(iso));
   function clear() {
     show(undefined);
     edit({});
+    setLists({});
     setRequest("");
   }
   async function send(input: Parameters<StyleAction>[0]) {
@@ -321,6 +324,39 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
                       onChange={(no_photos) => onToken({ image: { no_photos } })}
                     />
                   </UiFormGrid>
+                  {screen.admin &&
+                    (["proporciones", "metadiscurso"] as const).map((id) => {
+                      const rule = effective.rules.find((r) => r.id === id);
+                      const words = rule?.check.params?.words;
+                      const value = lists[id] ?? (Array.isArray(words) ? words : editorialDefaults[id]).join("\n");
+                      return (
+                        <UiField key={id} htmlFor={"style-" + id} label={t(id)}>
+                          <UiTextArea
+                            id={"style-" + id}
+                            rows={4}
+                            value={value}
+                            disabled={pending}
+                            maxLength={10100}
+                            onChange={(text) => {
+                              setLists({ ...lists, [id]: text });
+                              const rules = (manual.rules ?? local.rules).filter((r) => r.id !== id);
+                              const words = text
+                                .split("\n")
+                                .map((word) => word.trim())
+                                .filter(Boolean);
+                              rules.push({
+                                id,
+                                layer,
+                                status: "aprobada",
+                                text: t(id),
+                                check: { kind: "gate", gate: id, params: { words } },
+                              });
+                              edit({ ...manual, rules });
+                            }}
+                          />
+                        </UiField>
+                      );
+                    })}
                   {screen.admin && (
                     <UiSection title={t("locks")} description={t("lockHint")}>
                       <UiFormGrid>

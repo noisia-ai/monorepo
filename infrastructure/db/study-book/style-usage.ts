@@ -1,6 +1,6 @@
 import { signalContinuedCeilingMicroUsdV1, SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1 } from "../signal-spend-ceiling";
 import type { PoolClient } from "pg";
-import { scenesAtCreation } from "./style-history";
+import { attemptPrefix, scenePurchaseLimit } from "./style-history";
 import { styleTransaction, type Store, type StyleScope } from "./style-layers";
 
 export type Call = {
@@ -70,17 +70,18 @@ export function billing(pool: Store, s: StyleScope, resumeId?: string): Billing 
           await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
             "style-cost:" + (s.studyId ?? s.actorId),
           ]);
-          // Pauses retain the plain key for resume. Only dispatched images consume a versioned attempt.
+          // Store the version for reuse and coverage, but bill the limit against
+          // the stable scene key, including pre-version and in-flight purchases.
           const version = kind === "image" ? call.version : undefined;
           const attemptKey = version ? JSON.stringify([scene, version.hash]) : scene;
           const [totals] = (
             await db.query(
               `SELECT sum(coalesce(spent,reserved)) total,max(continued_ceiling) ceiling,
           count(*) FILTER (WHERE kind=$3) attempts, count(*) FILTER (WHERE kind=$3 AND (
-            scene=$4 OR (scene=$5 AND $6::jsonb IN (${scenesAtCreation}))
-          )) takes FROM study_style_calls entry WHERE NOT paused AND
+            scene=$4 OR left(scene, length($5))=$5
+          )) takes FROM study_style_calls WHERE NOT paused AND
           (study_id=$1 OR ($1::uuid IS NULL AND study_id IS NULL AND actor_id=$2 AND created_at>=date_trunc('day',now())))`,
-              [s.studyId, s.actorId, kind, attemptKey, version ? scene : null, JSON.stringify(version?.spec)],
+              [s.studyId, s.actorId, kind, scene, scene ? attemptPrefix(scene) : null],
             )
           ).rows;
           const spent = Number(totals.total);
@@ -88,7 +89,7 @@ export function billing(pool: Store, s: StyleScope, resumeId?: string): Billing 
           let ceiling = Math.max(cap, Number(totals.ceiling));
           // Count image reservations across turns and plan edits under the study lock.
           // Reviews, pauses and other scene keys do not spend an image attempt.
-          const sceneLimit = kind === "image" && Number(totals.takes) >= 3;
+          const sceneLimit = kind === "image" && Number(totals.takes) >= scenePurchaseLimit;
           if (
             sceneLimit ||
             (kind === "image" && Number(totals.attempts) >= 15) ||

@@ -1,4 +1,7 @@
 import { storyQuoteLimit } from "../study-stories/schema";
+import { coverage, providerAvailable } from "../study-style/photo-coverage";
+import { briefCompetitors, planDesign, photoForSlide } from "./design";
+import { studyBrief } from "../study-data/brand";
 import { embedArtwork } from "../study-page/embed";
 import { library as explorations } from "@noisia/db/study-book/composition-explorations";
 import { ledger } from "@noisia/db/study-book/composition-units";
@@ -48,10 +51,12 @@ export async function sources(
   const s = scope(ctx),
     json = JSON.stringify(draft);
   const ids = [...new Set(json.match(/[qc]_[0-9a-f]{12}/g) ?? [])];
-  const [theme, rules, rows] = await Promise.all([
+  const [theme, rules, rows, brief,photos] = await Promise.all([
     loadStudyTheme(ctx.scope),
     studyRules(ctx.scope),
     getRefs(ctx.database, s, ids),
+    studyBrief({db:ctx.database,s}),
+    coverage(ctx.database,ctx.scope,draft.plan.image_style.scenes),
   ]);
   const refs = references(rows, role);
   const idsToLoad = new Set(json.match(/a_[0-9a-f]{12}/g) ?? []);
@@ -77,6 +82,11 @@ export async function sources(
     theme,
     rules,
     refs,
+    photos,
+    photosUnavailable: !providerAvailable(),
+    sample:brief.sample,
+    questions:brief.questions??[],
+    competitors: briefCompetitors(brief.answers.competitors, brief.answers.report_competitors),
     approvals: { plan: done.has("plan"), tres_frases: done.has("hallazgos"), historias: done.has("lista") },
   };
 }
@@ -190,7 +200,7 @@ function planIssues(chapters: Draft["plan"]["chapters"]) {
 const pointerHint =
   "Usa q_<12 hex>.<columna>[<dimensión>=<clave>] con la ref, las columnas y las claves k del resultado de la herramienta de datos. Ejemplo: q_0123456789ab.mentions[motivo=m01].";
 const hints: Record<string, string> = {
-  invalid_box: "Usa [izquierda, arriba, derecha, abajo] dentro de 1920 × 1080 o 1024 × 1536 para retrato.",
+  invalid_box: "Usa [izquierda, arriba, derecha, abajo] con área positiva sobre 1920 × 1080 o 1024 × 1536 para retrato. Mantén las cuatro coordenadas dentro del lienzo.",
   scene_count: "Iguala count al número de fichas de image_style.scenes.",
   duplicate_scene: "Usa una key distinta por escena.",
   "Invalid pointer": pointerHint,
@@ -512,6 +522,15 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
       }
     }
     const s = await env.sources(d);
+    if (name === "pagina.guardar") {
+      for (const slide of d.page.slides) {
+        if (!slide.image && photoForSlide(d.plan, slide, s)?.fallback) slide.background = "tema";
+      }
+    }
+    if(name==="plan.proponer"){
+      const issues=planDesign(d.plan,s);
+      if(issues.length)return reject(issues);
+    }
     const auto = (step: ApprovalStep) => approvalMode(s.rules, step) === "automatico";
     if (auto("plan")) d.plan.status = "aprobado";
     if (d.story_list && auto("historias")) d.story_list.status = "aprobada";
@@ -544,7 +563,7 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
         return problem(
           g?.id ?? "limite_campo",
           i.path.join(".") || "documento",
-          hints[i.message] ??
+          (i.path.includes("boxes") ? hints.invalid_box : hints[i.message]) ??
             (i.code === "too_big" && i.type === "string"
               ? "Excede el máximo de " + i.maximum + " caracteres. Si es una cita, no la recortes: cambia la escena con historias.lista o usa otra lámina."
               : undefined) ??

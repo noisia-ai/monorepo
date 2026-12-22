@@ -25,9 +25,7 @@ export const sceneSchema = z
   .refine(
     ({ shape, boxes }) => {
       const [width, height] = shape === "portrait" ? ([1024, 1536] as const) : ([1920, 1080] as const);
-      return boxes.every(
-        ([x, y, right, bottom]) => x < right && y < bottom && right <= width && bottom <= height,
-      );
+      return boxes.every(([x, y, right, bottom]) => x < right && y < bottom && right <= width && bottom <= height);
     },
     { message: "invalid_box", path: ["boxes"] },
   );

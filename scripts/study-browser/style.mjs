@@ -93,7 +93,7 @@ const bundle = await build({
        initial.review=initial.review.filter(item=>item.id!==input.id);
        return {screen:{...initial},alreadyApproved:input.id==="first"};
      }
-     if(input.action==="apply")return {screen:initial};
+     if(input.action==="apply"){window.applied=input.change;return {screen:initial};}
      throw Error("unexpected action");
    };
    createRoot(document.getElementById("root")).render(<NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
@@ -199,6 +199,16 @@ for (const engine of [chromium, webkit]) {
         await page.getByText(words.saved).waitFor();
         await click(page.locator("summary").first());
         await check();
+        assert.equal(await page.locator("#style-proporciones").count(),brand?0:1);
+        if(!brand){
+          const list=page.locator("#style-proporciones");
+          assert.match(await list.inputValue(),/la mayoría/);
+          await list.fill("one phrase\nsecond phrase");
+          await page.locator("#style-metadiscurso").fill("meta phrase");
+          await click(page.getByRole("button",{name:words.save,exact:true}));
+          await page.waitForFunction(()=>window.applied?.rules?.length===2,null,{timeout:3000});
+          assert.deepEqual(await page.evaluate(()=>window.applied.rules.map(r=>r.check.params.words)),[["one phrase","second phrase"],["meta phrase"]]);
+        }
         await click(page.getByRole("button", { name: words.revert }));
         if (!brand) {
           await page.getByText(words.conflicts, { exact: true }).waitFor();

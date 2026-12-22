@@ -29,6 +29,13 @@ const bundle = await build({
     const router={replace:href=>window.calls.push(href),push:href=>window.calls.push(href)};
     const open=async()=>{window.calls.push("open");throw Error("projection")};
     const act=async cmd=>{
+      if(window.photos){
+        if(cmd.op==="photo"){
+          window.calls.push([cmd.action,cmd.key,cmd.expected,cmd.study]);
+          if(cmd.action==="approve")window.photos=[];
+        }
+        return {kind:"agent",study:"synthetic",expected:"stamp",state:"done",photos:window.photos,preview:cmd.action==="view"?{key:cmd.key,src:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a9sAAAAASUVORK5CYII="}:undefined};
+      }
       if(cmd.op==="unit"){
         window.calls.push(cmd.request);
         if(window.afterContinue)window.reason=window.afterContinue;
@@ -43,7 +50,7 @@ const bundle = await build({
         <NextIntlClientProvider messages={messages} locale="es-MX" timeZone="UTC">
           {view==="draft"?<StoryEntry draft={{study:"synthetic",revision}} shared={false}/>:
           view==="reading"?<StoryReading team target={{study:"synthetic",revision}} initial={1} open={open}/>:
-          view==="pause"||view==="client"?<OnlineStudy team={view==="pause"} act={act} older={async(study,before)=>{
+          view==="pause"||view==="client"?<OnlineStudy key={view} team={view==="pause"} act={act} older={async(study,before)=>{
             window.calls.push([study,before]);
             return {changes:[{revision:1,person:"Otra persona",tool:"exploracion.agregar"}],moreChanges:false};
           }} initialStudy="synthetic"/>:
@@ -82,6 +89,28 @@ for (const engine of [chromium, webkit]) {
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
     return page;
   }
+  for (const width of [390, 1440])
+    test("photo candidate, team only " + engine.name() + " " + width, async (t) => {
+      const p = await load(t, base, width);
+      await p.evaluate(() => {
+        window.photos = [{ scene: "portada", key: "candidate", reason: "review_rejected", defects: ["logo"] }];
+        window.show("client");
+      });
+      await p.waitForTimeout(100);
+      const view = p.getByRole("button", { name: /Ver candidata/ });
+      const approve = p.getByRole("button", { name: "Aprobar esta foto" });
+      assert.equal(await view.count(), 0);
+      await p.evaluate(() => window.show("pause"));
+      const click = width === 390 ? "tap" : "click";
+      await view[click]({ timeout: 3000 });
+      await p.getByRole("img", { name: "Foto candidata para portada" }).waitFor({ timeout: 3000 });
+      await approve[click]({ timeout: 3000 });
+      await view.waitFor({ state: "detached", timeout: 3000 });
+      assert.deepEqual(await p.evaluate(() => window.calls), [
+        ["view", "candidate", "stamp", "synthetic"],
+        ["approve", "candidate", "stamp", "synthetic"],
+      ]);
+    });
   test("P5.1 " + engine.name() + " projection failure keeps a way back to the shared page", async (t) => {
     const p = await load(t, base + "/historias/1");
     await p.evaluate(() => window.show("error"));
@@ -133,7 +162,7 @@ for (const engine of [chromium, webkit]) {
     assert.deepEqual(await p.evaluate(() => window.calls), ["continue"]);
   });
   for (const width of [390, 1440]) {
-    test(engine.name() + " " + width + " refreshes the available action after a stale Continue", async t => {
+    test(engine.name() + " " + width + " refreshes the available action after a stale Continue", async (t) => {
       const p = await load(t, base, width);
       await p.evaluate(() => {
         window.reason = "turno_recuperado";
@@ -141,32 +170,32 @@ for (const engine of [chromium, webkit]) {
         window.afterContinue = "turno_agotado";
         window.show("pause");
       });
-      await p.getByText(/sin reenviar la instrucción/).waitFor({timeout:3000});
-      const button = p.getByRole("button", {name:"Continuar", exact:true});
+      await p.getByText(/sin reenviar la instrucción/).waitFor({ timeout: 3000 });
+      const button = p.getByRole("button", { name: "Continuar", exact: true });
       if (width === 390) await button.tap();
       else await button.click();
-      await p.getByText(/La versión cambió/).waitFor({timeout:3000});
-      assert.equal(await p.getByRole("button", {name:"Reiniciar esta etapa"}).count(), 1);
+      await p.getByText(/La versión cambió/).waitFor({ timeout: 3000 });
+      assert.equal(await p.getByRole("button", { name: "Reiniciar esta etapa" }).count(), 1);
       assert.equal(await button.count(), 0);
       assert.deepEqual(await p.evaluate(() => window.calls), ["continue"]);
     });
   }
-  for (const reason of ["turno_agotado","turno_sin_reserva"]) {
-    test(engine.name()+" shows only explicit restart · "+reason, async t=>{
-      const p=await load(t);
-      await p.evaluate(reason=>{
-        window.polls=0;
-        window.expire=reason==="turno_agotado";
-        window.reason=window.expire?"turno_pendiente":reason;
+  for (const reason of ["turno_agotado", "turno_sin_reserva"]) {
+    test(engine.name() + " shows only explicit restart · " + reason, async (t) => {
+      const p = await load(t);
+      await p.evaluate((reason) => {
+        window.polls = 0;
+        window.expire = reason === "turno_agotado";
+        window.reason = window.expire ? "turno_pendiente" : reason;
         window.show("pause");
-      },reason);
-      const restart=p.getByRole("button",{name:"Reiniciar esta etapa"});
-      await restart.waitFor({timeout:2500});
-      assert.equal(await p.getByText(reason==="turno_agotado"?/15 minutos/:/sin reserva/i).count(),1);
-      assert.equal(await p.getByRole("button",{name:"Continuar"}).count(),0);
-      assert.deepEqual(await p.evaluate(()=>window.calls),[]);
+      }, reason);
+      const restart = p.getByRole("button", { name: "Reiniciar esta etapa" });
+      await restart.waitFor({ timeout: 2500 });
+      assert.equal(await p.getByText(reason === "turno_agotado" ? /15 minutos/ : /sin reserva/i).count(), 1);
+      assert.equal(await p.getByRole("button", { name: "Continuar" }).count(), 0);
+      assert.deepEqual(await p.evaluate(() => window.calls), []);
       await restart.tap();
-      assert.deepEqual(await p.evaluate(()=>window.calls),["restart"]);
+      assert.deepEqual(await p.evaluate(() => window.calls), ["restart"]);
     });
   }
   test("813.5 " + engine.name() + " reads only once per target revision", async (t) => {
@@ -178,16 +207,14 @@ for (const engine of [chromium, webkit]) {
       return window.calls;
     });
     assert.deepEqual(calls, ["open", "open"]);
-    const href = await p
-      .getByRole("link", { name: "Ver el estudio completo" })
-      .getAttribute("href", { timeout: 3000 });
+    const href = await p.getByRole("link", { name: "Ver el estudio completo" }).getAttribute("href", { timeout: 3000 });
     assert.equal(new URL(href, p.url()).searchParams.get("revision"), "2");
   });
   test("P5.3 " + engine.name() + " one automatic navigation per draft revision", async (t) => {
     const p = await load(t);
     const calls = await p.evaluate(() => {
-      window.show("draft",0);
-      window.show("draft",0);
+      window.show("draft", 0);
+      window.show("draft", 0);
       window.show("draft");
       window.show("draft", 2);
       return window.calls;
