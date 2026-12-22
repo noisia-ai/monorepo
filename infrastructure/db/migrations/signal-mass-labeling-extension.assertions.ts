@@ -351,7 +351,7 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
 
 /** The outer fixture already owns an uncommitted synthetic family and policy.
  * Only the historical seed is bulk loaded. Every measured write has the real
- * PG17 foreign keys, projections and the same data. Only the two 0383 validators vary between arms. */
+ * PG17 foreign keys, projections and the same data. Only the two 0403 validators vary between arms. */
 async function measurePhysicalFamilyCopy({query,workspace_id,map_id}:Fixture, template:string) {
   assert.equal(process.env.NOISIA_MFP_PG_CI,"true");
   assert.equal(process.env.GITHUB_ACTIONS,"true");
