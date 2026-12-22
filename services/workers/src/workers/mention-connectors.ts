@@ -3,6 +3,7 @@ import { connectorDigest, connectorTestLimit, dueConnectors, reserveConnector, s
   type ConnectorJob, type ConnectorRegistry, type ConnectorResult } from "@noisia/db";
 import { pool } from "../db/client";
 import { redisConnection } from "../queues/query-engine";
+import { monidConnector } from "../providers/monid";
 import { listenConnector, ProviderFailure } from "../providers/mention-connectors";
 
 async function capture(job:ConnectorJob,registry:ConnectorRegistry) {
@@ -12,7 +13,7 @@ async function capture(job:ConnectorJob,registry:ConnectorRegistry) {
   try {
     result={page:await held.adapter.fetch(held.input)};
   } catch(e) {
-    result=e instanceof ProviderFailure?{error:e.kind,resumeAt:e.resumeAt}:{error:"uncertain"};
+    result=e instanceof ProviderFailure?{error:e.kind,resumeAt:e.resumeAt,microUsd:e.microUsd}:{error:"uncertain"};
   }
   // Persistence failures leave the reservation held. A retry must never buy the page again.
   await settleConnector(pool,held,result);
@@ -22,10 +23,11 @@ export function startMentionConnectors() {
   if(process.env.NOISIA_CONNECTORS_ENABLED!=="true" || process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED!=="true") return;
   connectorTestLimit(process.env);
   const namespace=process.env.NOISIA_CONNECTOR_QUEUE_NAMESPACE;
-  const key=process.env.SENTIONE_FREE_API_KEY;
-  if(!namespace || !key) throw new Error("connector_configuration_missing");
-  const listen=listenConnector(key);
-  const registry:ConnectorRegistry=new Map([[listen.format,listen]]);
+  const adapters=[];
+  if(process.env.SENTIONE_FREE_API_KEY) adapters.push(listenConnector(process.env.SENTIONE_FREE_API_KEY));
+  if(process.env.MONID_API_KEY) adapters.push(monidConnector(process.env.MONID_API_KEY));
+  if(!namespace || !adapters.length) throw new Error("connector_configuration_missing");
+  const registry:ConnectorRegistry=new Map(adapters.map(adapter=>[adapter.format,adapter]));
   const lanes=new Map<string,{queue:Queue;worker:Worker}>();
   let busy=false, closed=false, nextSchedule=0;
   async function tick() {

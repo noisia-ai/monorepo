@@ -1,0 +1,298 @@
+import { createHash } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { ConnectorAdapter, ConnectorInput, ConnectorPage } from "@noisia/db";
+import { ProviderFailure } from "./mention-connectors";
+import { field, normalizeMonid, object, type RecordData } from "./monid-normalize";
+import { initial, options, prepareRequest, recipes } from "./monid-recipes";
+
+type Transport = {
+  send: (request: { url: URL; init: RequestInit }) => Promise<Response>;
+  sleep: (ms: number) => Promise<unknown>;
+};
+const network: Transport = { send: ({ url, init }) => fetch(url, init), sleep };
+const maxBytes = 32 * 1024 * 1024;
+const maxRows = 500;
+
+function cost(data: RecordData) {
+  const value = object(data.cost).value;
+  if (typeof value !== "number" && typeof value !== "string") return;
+  if (!/^\d+(?:\.\d+)?(?:e-\d+)?$/i.test(String(value))) return;
+  const units = Number(value) * 1e6;
+  if (!Number.isSafeInteger(Math.round(units)) || Math.abs(units - Math.round(units)) > 1e-7) return;
+  return String(Math.round(units));
+}
+
+function unpack(output: unknown) {
+  const root = object(output);
+  const inner = object(root.data);
+  const fields = { ...root, ...inner };
+  const list = Array.isArray(output)
+    ? output
+    : [
+        "results",
+        "items",
+        "videos",
+        "search_item_list",
+        "item_list",
+        "posts",
+        "comments",
+        "places",
+        "reviews",
+        "articles",
+        "data",
+      ]
+        .map((k) => fields[k])
+        .find(Array.isArray);
+  if (!list && !fields.noResults) throw new Error("invalid_monid_output");
+  const items = (list ?? []).map(object).filter((r) => !r.noResults);
+  if (items.length > maxRows) throw new Error("oversize_monid_page");
+  const nested = items
+    .slice()
+    .reverse()
+    .find((r) => r.next_page_token)?.next_page_token;
+  const token = fields.nextCursor ?? fields.next_cursor ?? fields.next_page_token ?? nested ?? fields.cursor;
+  const more = fields.has_more ?? fields.hasMore;
+  const next = more === false || more === 0 || !token ? undefined : token;
+  if (
+    next !== undefined &&
+    !((typeof next === "string" && next.length <= 4096) || (typeof next === "number" && Number.isSafeInteger(next)))
+  )
+    throw new Error("invalid_monid_cursor");
+  return { items, next };
+}
+
+type Prepared = ReturnType<typeof prepareRequest>;
+function advance(i: ConnectorInput, p: Prepared, output: unknown) {
+  const { state, filters, plan, target, end } = p;
+  const { items, next } = unpack(output);
+  const delivered = items.length;
+  const finish = (cursor: string | null) => ({ rows, delivered, cursor });
+  const rows: ConnectorPage["rows"] = [];
+  if (i.project === "maps" && state.phase === "posts") {
+    const places = new Set(items.map((r) => field(r, "place_id", "placeId", "id")));
+    if (places.has(undefined)) throw new Error("invalid_monid_place");
+    const parents = Array.from(places, (id) => ({ id, activity: 0 }));
+    return finish(parents.length ? JSON.stringify({ ...initial(state.start), phase: "reviews", parents }) : null);
+  }
+  const parent = state.phase === "comments" ? state.parents[0] : undefined;
+  const seen = new Set(state.seen);
+  let newIds = 0;
+  const from = Date.parse(i.from),
+    until = Date.parse(i.until);
+  const anchor = Date.parse(i.windowAnchor!);
+  let pastStart = items.length > 0;
+  for (const item of items) {
+    const row = normalizeMonid(item, i.project, anchor, parent);
+    const time = Date.parse(row.published);
+    if (time >= from) pastStart = false;
+    if (seen.has(row.id)) continue;
+    seen.add(row.id);
+    newIds++;
+    if (time < from || time >= until) continue;
+    rows.push(row);
+    if (parent && ++state.taken >= filters.comments!.perPost) break;
+    if (state.phase === "posts" && filters.comments && (row.url || i.project === "youtube")) {
+      state.parents.push({
+        id: row.id,
+        url: row.url,
+        activity: (row.comments ?? 0) + (row.likes ?? 0) + (row.shares ?? 0),
+      });
+    }
+  }
+  if (state.phase === "posts" && filters.comments) {
+    state.parents.sort((a, b) => b.activity - a.activity || a.id.localeCompare(b.id));
+    state.parents = state.parents.slice(0, filters.comments.topPosts);
+  }
+  state.seen = [...seen];
+  state.dry = newIds ? 0 : state.dry + 1;
+  state.retry = 0;
+  if (
+    target.pagination !== "single" &&
+    next !== undefined &&
+    state.dry < plan.dryPages &&
+    !(pastStart && i.project === "instagram" && state.phase === "posts") &&
+    !(parent && state.taken >= filters.comments!.perPost)
+  ) {
+    state.token = next;
+    return finish(JSON.stringify(state));
+  }
+  if (state.phase === "posts" && end < until) {
+    return finish(JSON.stringify({ ...initial(end), parents: state.parents, seen: state.seen }));
+  }
+  if (state.phase !== "posts") state.parents.shift();
+  return finish(
+    state.parents.length
+      ? JSON.stringify({
+          ...initial(state.start),
+          parents: state.parents,
+          phase: state.phase === "reviews" ? "reviews" : "comments",
+        })
+      : null,
+  );
+}
+
+// One charged POST per committed reservation. GETs only resolve that purchase.
+// Backoff is persisted by the dispatcher so a restart cannot bypass a fresh reservation.
+export function monidConnector(key: string, io: Transport = network) {
+  const fingerprint = createHash("sha256").update(key).digest("hex");
+  function supports(i: ConnectorInput) {
+    const parsed = options.safeParse(i.filters);
+    return (
+      !!key &&
+      i.fingerprint === fingerprint &&
+      i.provider === "monid" &&
+      i.syntax === "keyword-v1" &&
+      i.format === "monid-v1" &&
+      i.axis === "publishedAt" &&
+      Object.hasOwn(recipes, i.project) &&
+      parsed.success &&
+      (!parsed.data.comments || !!recipes[i.project]?.comments) &&
+      (i.project === "maps" ? !!parsed.data.location : !parsed.data.location) &&
+      (i.project !== "instagram" || /^#?[\p{L}\p{N}_]+$/u.test(i.query.trim())) &&
+      !!i.query.trim() &&
+      i.query.length <= 500 &&
+      !i.query.includes("\0") &&
+      Date.parse(i.publishedFrom) <= Date.parse(i.from) &&
+      Date.parse(i.from) < Date.parse(i.until) &&
+      Date.parse(i.until) <= Date.parse(i.publishedUntil) &&
+      Date.parse(i.until) <= Date.parse(i.windowAnchor!)
+    );
+  }
+  function prepare(i: ConnectorInput) {
+    if (!supports(i)) throw new ProviderFailure("rejected");
+    return prepareRequest(i);
+  }
+  const capabilities = {
+    provider: "monid",
+    format: "monid-v1",
+    syntax: "keyword-v1",
+    adapter: "monid-run-v1",
+    days: null,
+    parallel: 2,
+    maxRows,
+    maxBytes,
+    count: false,
+    leaseSeconds: 420,
+  } as const;
+  async function fetchPage(i: ConnectorInput): Promise<ConnectorPage> {
+    const p = prepare(i);
+    const signal = AbortSignal.timeout(360000);
+    let bytes = 0,
+      microUsd: string | undefined;
+    async function read(url: URL, body?: unknown, download = false) {
+      const headers = new Headers();
+      if (!download) headers.set("Authorization", "Bearer " + key);
+      if (body) headers.set("Content-Type", "application/json");
+      const response = await io.send({
+        url,
+        init: {
+          headers,
+          method: body ? "POST" : "GET",
+          body: body ? JSON.stringify(body) : undefined,
+          signal,
+          redirect: "error",
+        },
+      });
+      if (response.redirected) throw new Error("unexpected_redirect");
+      const reader = response.body?.getReader();
+      let text = "";
+      const decoder = new TextDecoder("utf8", { fatal: true });
+      if (reader)
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            bytes += value.byteLength;
+            if (bytes > maxBytes) throw new Error("oversize_monid_output");
+            text += decoder.decode(value, { stream: true });
+          }
+        } finally {
+          await reader.cancel().catch(() => undefined);
+        }
+      let data: unknown;
+      try {
+        data = JSON.parse(text + decoder.decode());
+      } catch {
+        if (response.ok) throw new Error("invalid_monid_response");
+      }
+      return { status: response.status, data };
+    }
+    try {
+      const api = "https://api.monid.ai/v1/";
+      const first = await read(new URL(api + "run"), p.body);
+      let data = object(first.data);
+      if (![200, 202, 429, 503].includes(first.status)) {
+        if ([400, 401, 403, 404, 422].includes(first.status) || cost(data) !== undefined)
+          throw new ProviderFailure("rejected", undefined, cost(data) ?? "0");
+        throw new Error("unknown_response");
+      }
+      if (first.status === 202 || ["QUEUED", "RUNNING", "PENDING"].includes(String(data.status))) {
+        const runId = field(data, "runId");
+        if (!runId || !/^[a-zA-Z0-9_-]{1,200}$/.test(runId)) throw new Error("invalid_run");
+        let elapsed = 0;
+        let delay = 1000;
+        for (;;) {
+          if ((elapsed += delay) > 330000 || signal.aborted) throw new Error("timeout");
+          await io.sleep(delay);
+          const poll = await read(new URL(api + "runs/" + runId));
+          if ([429, 503].includes(poll.status)) {
+            delay = 20000;
+            continue;
+          }
+          delay = Math.min(delay * 2, 15000);
+          if (poll.status !== 200 && poll.status !== 202) throw new Error("invalid_poll");
+          data = object(poll.data);
+          if (data.runId !== undefined && data.runId !== runId) throw new Error("wrong_run");
+          if (data.status === "COMPLETED" || data.status === "FAILED") break;
+          if (poll.status !== 202 && !["QUEUED", "RUNNING", "PENDING"].includes(String(data.status)))
+            throw new Error("unexpected_poll_status");
+        }
+      }
+      const providerError = object(data.error);
+      const status =
+        data.status === "FAILED" && first.status < 400
+          ? Number(providerError.statusCode ?? providerError.status)
+          : first.status;
+      microUsd = cost(data);
+      if (status === 429 || status === 503) {
+        const { state, plan } = p;
+        const delay = plan.backoff[state.retry++];
+        microUsd ??= "0";
+        if (!delay || (state.retry === plan.backoff.length && (state.backup || !plan.backup)))
+          throw new ProviderFailure("rejected", undefined, microUsd);
+        if (state.retry === plan.backoff.length) {
+          state.retry = 0;
+          state.backup = true;
+          delete state.token;
+        }
+        return {
+          rows: [],
+          delivered: 0,
+          bytes,
+          microUsd,
+          cursor: JSON.stringify(state),
+          outcome: status === 429 ? "rate" : "server",
+          retryAfterSeconds: delay,
+        };
+      }
+      if (data.status === "FAILED") throw new ProviderFailure("rejected", undefined, microUsd ?? "0");
+      if (data.status && data.status !== "COMPLETED") throw new Error("unexpected_status");
+      if (microUsd === undefined) throw new Error("missing_cost");
+      let output = data.output;
+      const link = field(object(object(output).data), "download_link");
+      if (link) {
+        const url = new URL(link);
+        if (url.origin !== "https://sfs.monid.ai" || url.username || url.password) throw new Error("invalid_download");
+        const download = await read(url, undefined, true);
+        if (download.status !== 200) throw new Error("failed_download");
+        output = download.data;
+      }
+      return { ...advance(i, p, output), bytes, microUsd };
+    } catch (err) {
+      if (err instanceof ProviderFailure) throw err;
+      throw new ProviderFailure(microUsd === undefined ? "uncertain" : "rejected", undefined, microUsd);
+    }
+  }
+  const adapter: ConnectorAdapter = { ...capabilities, supports, fetch: fetchPage };
+  return { ...adapter, capabilities, prepare };
+}

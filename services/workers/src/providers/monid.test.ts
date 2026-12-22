@@ -1,0 +1,345 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import test from "node:test";
+import type { ConnectorInput, ConnectorPage } from "@noisia/db";
+import { monidConnector } from "./monid";
+
+const key = "synthetic";
+const from = "2026-12-01T00:00:00Z",
+  until = "2026-12-02T00:00:00Z";
+const date = "2026-12-01T12:00:00Z";
+const input: ConnectorInput = {
+  provider: "monid",
+  format: "monid-v1",
+  syntax: "keyword-v1",
+  query: "synthetic",
+  project: "x",
+  filters: {},
+  fingerprint: createHash("sha256").update(key).digest("hex"),
+  enterprise: false,
+  from,
+  until,
+  publishedFrom: from,
+  publishedUntil: until,
+  windowAnchor: "2026-12-02T01:00:00Z",
+  axis: "publishedAt",
+  cursor: null,
+};
+const tweet = (id: string, next_page_token?: string) => ({
+  tweet_id: id,
+  full_text: "Synthetic text " + id,
+  created_at: date,
+  author_username: "invented",
+  favorite_count: 5,
+  lang: "es",
+  next_page_token,
+});
+const done = (output: unknown, value: string | number = "0.000792") =>
+  [200, { status: "COMPLETED", output, cost: { value } }] as const;
+const outage = [503, { error: "down", cost: { value: 0 } }] as const;
+const x = (...results: ReturnType<typeof tweet>[]) => done({ results });
+function mock(...responses: (readonly [number, unknown])[]) {
+  const requests: { url: URL; init: RequestInit }[] = [],
+    waits: number[] = [];
+  const adapter = monidConnector(key, {
+    send: async (request) => {
+      requests.push(request);
+      const r = responses.shift();
+      assert.ok(r, "unexpected transport");
+      return Response.json(r[1], { status: r[0] });
+    },
+    sleep: async (ms) => {
+      waits.push(ms);
+    },
+  });
+  const bodies = () => requests.map((r) => JSON.parse(String(r.init.body)));
+  async function run(patch: Partial<ConnectorInput> = {}) {
+    const pages: ConnectorPage[] = [];
+    let cursor: string | null = null;
+    do {
+      const p: ConnectorPage = await adapter.fetch({ ...input, ...patch, cursor });
+      pages.push(p);
+      cursor = p.cursor;
+    } while (cursor);
+    return { pages, rows: pages.flatMap((p) => p.rows) };
+  }
+  return { run, requests, waits, bodies, adapter };
+}
+
+test("202 polls the same run with increasing waits, one POST and one receipt", async () => {
+  const m = mock([202, { runId: "mock-1" }], [200, { status: "RUNNING" }], x(tweet("1")));
+  const { rows, pages } = await m.run();
+  assert.equal(rows[0]?.author, "invented");
+  assert.deepEqual(
+    m.requests.map((r) => r.url.pathname),
+    ["/v1/run", "/v1/runs/mock-1", "/v1/runs/mock-1"],
+  );
+  assert.ok(m.waits[1]! > m.waits[0]!);
+  assert.equal(pages.length, 1);
+  for (const { init, url } of m.requests) {
+    assert.equal(url.origin, "https://api.monid.ai");
+    assert.equal(new Headers(init.headers).get("authorization"), "Bearer " + key);
+    assert.equal(init.redirect, "error");
+  }
+});
+test("large download uses only the signed host and never forwards the credential", async () => {
+  const m = mock(done({ data: { download_link: "https://sfs.monid.ai/synthetic" } }), [
+    200,
+    { results: [tweet("1")], padding: "x".repeat(270000) },
+  ]);
+  const { rows, pages } = await m.run();
+  assert.equal(rows.length, 1);
+  assert.ok(pages[0]!.bytes > 262144);
+  assert.equal(new Headers(m.requests[1]!.init.headers).has("authorization"), false);
+  assert.equal(m.requests[1]!.init.redirect, "error");
+  const bad = mock(done({ data: { download_link: "https://sfs.monid.ai.example.test/f" } }));
+  await assert.rejects(bad.run(), { microUsd: "792" });
+  assert.equal(bad.requests.length, 1);
+});
+test("503 and 429 are separate reservations with 20–25 s backoff before fallback", async () => {
+  const m = mock(outage, [429, {}], done([{ id: "2", createdAt: date, text: "Synthetic fallback" }]));
+  const { pages, rows } = await m.run();
+  assert.deepEqual(
+    m.bodies().map((b) => b.provider),
+    ["everyinfra", "everyinfra", "apify"],
+  );
+  assert.deepEqual(
+    pages.map((p) => p.retryAfterSeconds),
+    [20, 25, undefined],
+  );
+  assert.equal(rows.length, 1);
+});
+test("repeated IDs are removed across pages while deliveries and nested tokens survive", async () => {
+  const m = mock(x(tweet("1", "next"), tweet("1")), x(tweet("1"), tweet("2")));
+  const { pages, rows } = await m.run();
+  assert.equal(m.bodies()[1].input.body.page_token, "next");
+  assert.deepEqual(
+    rows.map((r) => r.id),
+    ["1", "2"],
+  );
+  assert.deepEqual(
+    pages.map((p) => p.delivered),
+    [2, 2],
+  );
+});
+test("two consecutive dry pages stop even with new tokens", async () => {
+  const m = mock(x(tweet("1", "a")), x(tweet("1", "b")), x(tweet("1", "c")));
+  assert.equal((await m.run()).rows.length, 1);
+  assert.equal(m.requests.length, 3);
+});
+const video = (id: string, comments: number) => ({
+  aweme_info: {
+    aweme_id: id,
+    desc: "Synthetic video",
+    create_time: Date.parse(date) / 1000,
+    author: { unique_id: "synthetic" },
+    statistics: { comment_count: comments, digg_count: 3, play_count: 5, share_count: 2 },
+    share_url: "https://www.tiktok.com/@synthetic/video/" + id,
+  },
+});
+const videos = done({ search_item_list: [video("1", 1), video("2", 5)], has_more: true, cursor: 20 });
+const tail = done({ search_item_list: [video("3", 28)] });
+test("comments default off, top N across the run, at most M per parent, region preserved", async () => {
+  const no = mock(videos, tail);
+  assert.equal((await no.run({ project: "tiktok" })).rows.length, 3);
+  const replies = (id: string) =>
+    done({
+      data: {
+        comments: [1, 2].map((n) => ({
+          commentId: id + n,
+          text: "ok",
+          region: "PE",
+          createdAt: Date.parse(date),
+          language: "es",
+          likeCount: 0,
+        })),
+        nextCursor: "more",
+      },
+    });
+  const m = mock(videos, tail, replies("a"), replies("b"));
+  const { rows } = await m.run({ project: "tiktok", filters: { comments: { topPosts: 2, perPost: 1 } } });
+  assert.equal(m.bodies()[1].input.queryParams.cursor, 20);
+  assert.deepEqual(
+    m
+      .bodies()
+      .slice(2)
+      .map((b) => b.input.body.url.split("/").pop()),
+    ["3", "2"],
+  );
+  assert.deepEqual(
+    rows.slice(3).map((r) => [r.type, r.thread, r.country, r.likes]),
+    [
+      ["comment", "3", "PE", 0],
+      ["comment", "2", "PE", 0],
+    ],
+  );
+  assert.equal(rows[0]?.shares, 2);
+});
+test("the receipt uses reported cost.value in microUSD", async () => {
+  assert.equal((await mock(x(tweet("1"))).run()).pages[0]?.microUsd, "792");
+  await assert.rejects(mock([200, { output: { results: [] } }]).run(), { kind: "uncertain" });
+});
+test("Apify noResults still carries a nonzero receipt", async () => {
+  const { pages, rows } = await mock(outage, outage, done([{ noResults: true }], 0.00038)).run();
+  assert.equal(rows.length, 0);
+  assert.equal(pages[2]?.delivered, 0);
+  assert.equal(pages[2]?.microUsd, "380");
+});
+
+test("Instagram uses a hashtag, stops at old posts and scopes first-level comments to the parent URL", async () => {
+  const url = "https://example.test/post/ig";
+  const m = mock(
+    done({
+      data: {
+        items: [
+          {
+            post_id: "ig",
+            caption: "Synthetic",
+            taken_at: Date.parse(date) / 1000,
+            url,
+            owner: { username: "ig_owner" },
+          },
+        ],
+        nextCursor: "ig-2",
+      },
+    }),
+    done({ data: { items: [{ post_id: "old", timestamp: "2024-01-01" }], nextCursor: "ig-3" } }),
+    done({ data: { comments: [{ comment_id: "reply", text: "ok", posted_at: date }] } }),
+  );
+  const { rows } = await m.run({
+    project: "instagram",
+    query: "#synthetic",
+    filters: { comments: { topPosts: 1, perPost: 5 } },
+  });
+  assert.equal(rows[0]?.author, "ig_owner");
+  assert.equal(rows[1]?.thread, "ig");
+  assert.deepEqual(
+    m.bodies().map((r) => r.input.body),
+    [{ hashtag: "synthetic" }, { hashtag: "synthetic", cursor: "ig-2" }, { url }],
+  );
+});
+test("Facebook pages by week and chooses posts across windows before comment calls", async () => {
+  const until = "2026-12-11T00:00:00Z";
+  const post = (id: string, commentCount: number, posted_at: string) =>
+    done({ data: { posts: [{ id, posted_at, text: id, commentCount, url: "https://example.test/" + id }] } });
+  const m = mock(post("a", 4, date), post("b", 15, "2026-12-10T00:00:00Z"), done({ data: { comments: [] } }));
+  await m.run({
+    project: "facebook",
+    until,
+    publishedUntil: until,
+    windowAnchor: until,
+    filters: { comments: { topPosts: 1, perPost: 1 } },
+  });
+  const b = m.bodies();
+  assert.deepEqual(
+    b.slice(0, 2).map((r) => [r.input.body.startDate, r.input.body.endDate]),
+    [
+      ["2026-12-01", "2026-12-07"],
+      ["2026-12-08", "2026-12-10"],
+    ],
+  );
+  assert.deepEqual(b[2].input.body, { url: "https://example.test/b", route: "scrapecreators" });
+});
+test("YouTube dates use the frozen clock and comments use video IDs", async () => {
+  const m = mock(
+    done({ videos: [{ video_id: "vid", title: "Synthetic", channel: "Sample", published: "hace 1 mes" }] }),
+    done({ comments: [{ comment_id: "reply", text: "ok", published: "2 days ago" }], next_cursor: "r2" }),
+    done({ comments: [] }),
+  );
+  const from = "2026-11-01T00:00:00Z";
+  const { rows } = await m.run({
+    project: "youtube",
+    from,
+    publishedFrom: from,
+    filters: { comments: { topPosts: 1, perPost: 10 } },
+  });
+  assert.equal(rows[0]?.published, "2026-11-02T01:00:00.000Z");
+  assert.equal(rows[1]?.published, "2026-11-30T01:00:00.000Z");
+  assert.deepEqual(m.bodies()[2].input.body, { video: "vid", limit: 100, cursor: "r2" });
+});
+test("Maps discovers places then requests at most 100 newest reviews once per unique place", async () => {
+  const m = mock(
+    done({ places: [{ place_id: "pl" }, { place_id: "pl" }] }),
+    done({ reviews: [{ review_id: "rv", date, rating: 4, text: "Synthetic review" }], next_cursor: "ignored" }),
+  );
+  const { rows } = await m.run({ project: "maps", filters: { location: "Synthetic City" } });
+  assert.equal(rows[0]?.rating, 4);
+  assert.deepEqual(m.bodies()[1].input.body, { place: "pl", limit: 100, sort: "newest" });
+});
+test("news fallback uses date operators without a country filter and takes URL identity", async () => {
+  const m = mock(
+    outage,
+    outage,
+    done({ articles: [{ title: "News", source: "Synthetic", url: "https://example.test/n", published_date: date }] }),
+  );
+  const { rows } = await m.run({ project: "news" });
+  assert.equal(rows[0]?.id, "https://example.test/n");
+  assert.deepEqual(m.bodies()[2].input.queryParams, { q: "synthetic after:2026-12-01 before:2026-12-02", limit: 100 });
+});
+test("a lost async response expires without buying the page again", async () => {
+  const m = mock([202, { runId: "mock" }], ...Array.from({ length: 40 }, () => [200, { status: "PENDING" }] as const));
+  await assert.rejects(m.run(), { kind: "uncertain" });
+  assert.equal(m.requests.filter((r) => r.init.method === "POST").length, 1);
+  assert.ok(m.waits.reduce((a, b) => a + b, 0) <= 330000);
+});
+test("fingerprint, recipe, range and comment approvals fail closed before dispatch", async () => {
+  const m = mock();
+  for (const patch of [
+    { fingerprint: "other" },
+    { project: "constructor" },
+    { project: "unknown" },
+    { until: from },
+    { project: "instagram", query: "two words" },
+    { filters: { country: "MX" } },
+    { filters: { comments: { topPosts: 1, perPost: 1 } } },
+    { project: "tiktok", filters: { comments: { topPosts: 0, perPost: 2 } } },
+  ]) {
+    await assert.rejects(m.run(patch), { kind: "rejected" });
+  }
+  assert.equal(m.requests.length, 0);
+});
+
+test("transient poll failures wait at least 20 seconds and cannot resubmit a paid run", async () => {
+  const m = mock([202, { runId: "pending" }], outage, x(tweet("ok")));
+  const { pages } = await m.run();
+  assert.equal(pages.length, 1);
+  assert.deepEqual(m.waits, [1000, 20000]);
+});
+test("provider failure in a completed HTTP exchange retries only an explicit 503", async () => {
+  const m = mock([200, { status: "FAILED", error: { statusCode: 503 }, cost: { value: 0 } }], x(tweet("ok")));
+  const { pages } = await m.run();
+  assert.equal(pages[0]?.retryAfterSeconds, 20);
+  assert.equal(pages[1]?.microUsd, "792");
+});
+test("a charged invalid result is accounted for even if the page cannot be imported", async () => {
+  const m = mock(done({ results: [{ id: "bad", text: "undated" }] }));
+  await assert.rejects(m.run(), { kind: "rejected", microUsd: "792" });
+  assert.equal(m.requests.length, 1);
+});
+test("TikTok switches both providers without recycling their pagination tokens", async () => {
+  const m = mock(
+    videos,
+    outage,
+    outage,
+    done({
+      data: [
+        {
+          id: "4",
+          text: "Invented",
+          createTime: Date.parse(date),
+          stats: { comments: 20 },
+          url: "https://example.test/t/4",
+        },
+      ],
+      has_more: false,
+    }),
+    outage,
+    outage,
+    done({ items: [{ id: "c", text: "hello", timestamp: date }] }),
+  );
+  const { rows } = await m.run({ project: "tiktok", filters: { comments: { topPosts: 1, perPost: 1 } } });
+  assert.equal(rows[3]?.thread, "4");
+  assert.equal(m.bodies()[3].provider, "unlimitedscrapers");
+  assert.equal(m.bodies()[3].input.queryParams.cursor, undefined);
+  assert.equal(m.bodies()[6].provider, "everyinfra");
+});

@@ -1285,7 +1285,8 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
           fans_count,repost_count,favorites_count,hearts_count,likes_count,dislikes_count,
           followers_count,author_ref_hash,provenance_binding_id,rights_definition_hash,retention_until
         ) SELECT input.id,authority.workspace_id,authority.data_source_id,authority.id,input.mention_id,
-          CASE WHEN authority.provider_schema_version='instagram-user-media-v2' THEN 'rapidapi' ELSE 'sentione' END,
+          CASE WHEN authority.provider_schema_version='monid-v1' THEN 'monid'
+               WHEN authority.provider_schema_version='instagram-user-media-v2' THEN 'rapidapi' ELSE 'sentione' END,
           input.provider_record_key_hash,authority.acquisition_plan_id,
           authority.acquisition_slot_id,authority.acquisition_query_version_id,
           authority.acquisition_plan_digest,authority.acquisition_slot_digest,
@@ -1364,12 +1365,14 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
     };
     const publicDomain=normalizePublicDomain(pick(row,["Domain"]));
     const collected=timestamps.optional(pick(row,["Added to system"]),"Added to system");
+    const role:TypedProviderObservation["threadRole"]=input.format==="monid-v1"
+      ? (pick(row,["Specific type"])==="comment"?"reply":"root") : "unknown";
     const safePayload={provider_schema_version:input.format??"sentione-csv-47-v1",provider_header_hash:input.headerHash,
       provider_record_key_hash:hashPrivate(input.externalId),provider_project_ref_hash:hashPrivate(pick(row,["Project name"])),
       platform:input.platform,public_domain:publicDomain,provider_domain_category:cleanOptional(pick(row,["Domain category"]),200),
       provider_source_type:cleanOptional(pick(row,["Domain group"]),120),
       provider_content_type:cleanOptional(pick(row,["Specific type"]),120),
-      provider_thread_key_hash:hashPrivate(pick(row,["Thread ID"])),thread_role:"unknown" as const,
+      provider_thread_key_hash:hashPrivate(pick(row,["Thread ID"])),thread_role:role,
       language_code:normalizeLanguage(pick(row,["Language"])),country_code:normalizeCountry(pick(row,["Country"])),
       published_at:input.publishedAt.toISOString(),provider_collected_at:collected?.toISOString()??null,
       provider_sentiment_label:input.sentimentSource,provider_sentiment_score:number("Sentiment points"),
@@ -1383,7 +1386,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
       providerProjectRefHash:safePayload.provider_project_ref_hash,platform:input.platform,
       publicDomain,providerDomainCategory:safePayload.provider_domain_category,
       providerSourceType:safePayload.provider_source_type,providerContentType:safePayload.provider_content_type,
-      providerThreadKeyHash:safePayload.provider_thread_key_hash,threadRole:"unknown",
+      providerThreadKeyHash:safePayload.provider_thread_key_hash,threadRole:role,
       languageCode:safePayload.language_code,countryCode:safePayload.country_code,
       publishedAt:safePayload.published_at,providerCollectedAt:safePayload.provider_collected_at,
       providerSentimentLabel:input.sentimentSource,providerSentimentScore:safePayload.provider_sentiment_score,

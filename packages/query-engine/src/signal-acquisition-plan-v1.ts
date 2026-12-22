@@ -14,7 +14,9 @@ export const SIGNAL_ACQUISITION_CADENCES = [
   "manual", "ad-hoc", "daily", "weekly", "monthly"
 ] as const;
 export const SIGNAL_ACQUISITION_PROVIDER_SCHEMAS = {
-  sentione: [SIGNAL_SENTIONE_PROVIDER_SCHEMA_VERSION]
+  sentione: [SIGNAL_SENTIONE_PROVIDER_SCHEMA_VERSION,"sentione-listen-v2"],
+  rapidapi: ["instagram-user-media-v2"],
+  monid: ["monid-v1"]
 } as const;
 export const SIGNAL_ACQUISITION_QUERY_EVIDENCE_CLASSES = [
   "provider_verified", "operator_attested", "unavailable"
@@ -47,7 +49,7 @@ export type SignalAcquisitionQueryDefinitionV1 = {
   query_key: string;
   query_version: number;
   source_key: string;
-  provider_key: "sentione" | "rapidapi";
+  provider_key: "sentione" | "rapidapi" | "monid";
   provider_syntax_version: string;
   provider_schema_version: SignalAcquisitionFormat;
   query_hash: string;
@@ -146,7 +148,7 @@ export function validateSignalConnectorSourceInputV1(value: unknown) {
     throw new Error("source contract_version is unsupported");
   }
   const provider = requiredString(input.provider, "provider", 1, 80).toLowerCase();
-  if (provider !== "sentione" && provider !== "rapidapi") throw new Error("provider is unsupported");
+  if (provider !== "sentione" && provider !== "rapidapi" && provider !== "monid") throw new Error("provider is unsupported");
   return {
     contract_version: SIGNAL_DATA_SOURCE_CONNECTOR_CONTRACT_VERSION,
     name: requiredString(input.name, "name", 1, 160),
@@ -172,9 +174,10 @@ export function validateSignalAcquisitionPeriodV1(value: unknown) {
   return { start, end, timezone };
 }
 
-export type SignalAcquisitionFormat = typeof SIGNAL_SENTIONE_PROVIDER_SCHEMA_VERSION | "sentione-listen-v2" | "instagram-user-media-v2";
+export type SignalAcquisitionFormat = typeof SIGNAL_SENTIONE_PROVIDER_SCHEMA_VERSION | "sentione-listen-v2" | "instagram-user-media-v2" | "monid-v1";
 function validFormat(provider:unknown, schema:unknown): schema is SignalAcquisitionFormat {
   return (provider==="sentione" && (schema===SIGNAL_SENTIONE_PROVIDER_SCHEMA_VERSION || schema==="sentione-listen-v2"))
+    || (provider==="monid" && schema==="monid-v1")
     || (provider==="rapidapi" && schema==="instagram-user-media-v2");
 }
 export function validateSignalAcquisitionQueryVersionInputV1(value: unknown) {
@@ -183,7 +186,7 @@ export function validateSignalAcquisitionQueryVersionInputV1(value: unknown) {
     "query_text", "structured_terms", "cadence", "default_period"
   ], "query version");
   const sourceKey = validateSignalAcquisitionSourceKeyV1(input.source_key);
-  if (input.provider !== "sentione" && input.provider !== "rapidapi") throw new Error("provider is unsupported");
+  if (input.provider !== "sentione" && input.provider !== "rapidapi" && input.provider !== "monid") throw new Error("provider is unsupported");
   if (!validFormat(input.provider,input.provider_schema_version)) {
     throw new Error("provider_schema_version is unsupported");
   }
@@ -194,6 +197,7 @@ export function validateSignalAcquisitionQueryVersionInputV1(value: unknown) {
   const queryText = requiredString(input.query_text, "query_text", 1, 50_000);
   const syntax = requiredString(input.provider_syntax_version, "provider_syntax_version", 1, 100);
   if (input.provider_schema_version==="instagram-user-media-v2" && (syntax!=="profile-v1" || !/^[1-9]\d{0,30}$/.test(queryText))) throw new Error("profile required");
+  if (input.provider_schema_version==="monid-v1" && (syntax!=="keyword-v1" || queryText.length>500)) throw new Error("unsupported Monid query");
   if (input.provider_schema_version==="sentione-listen-v2" && (syntax!=="lql-v2" || queryText.length>500)) throw new Error("unsupported Listen query");
   const terms = strictObject(input.structured_terms, ["include", "exclude", "aliases"], "structured_terms");
   const structuredTerms = {
@@ -204,7 +208,7 @@ export function validateSignalAcquisitionQueryVersionInputV1(value: unknown) {
   const period = input.default_period === null ? null : validateNullablePeriod(input.default_period);
   return {
     source_key: sourceKey,
-    provider: input.provider as "sentione" | "rapidapi",
+    provider: input.provider as "sentione" | "rapidapi" | "monid",
     provider_syntax_version: syntax,
     provider_schema_version: input.provider_schema_version,
     query_text: queryText,

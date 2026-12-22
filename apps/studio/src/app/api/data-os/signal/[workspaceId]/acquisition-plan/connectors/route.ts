@@ -36,9 +36,15 @@ export async function GET(_request:Request,ctx:Context) {
     const extra=files.filter(f=>plan.current_slots.some(s=>s.slot_key===f.slot && s.desired_state==="active")
       && !result.slots.some(s=>s.slot_key===f.slot)).map(({slot,label,query})=>({
         id:slot,label,query,status:"upload",version:plan.current_plan?.version,run:null,
-        coverage:null,records:null,duplicates:null,delivered:null,spent:null,partial:false,quote:null
+        coverage:null,records:null,duplicates:null,delivered:null,partial:false,quote:null
       }));
-    return Response.json({...result,prepared:files.length>0,slots:[...result.slots,...extra]},{headers});
+    const slots=result.slots.map(({id,slot_key,label,query,format,version,coverage,status,run,mode,page,
+      delivered,partial,records,duplicates,quote})=>({
+      id,slot_key,label,query,format,version,coverage,status,run,mode,page,delivered,partial,records,duplicates,
+      quote:quote && {from:quote.from,until:quote.until,resume:quote.resume,mode:quote.mode,
+        overlap:quote.overlap,partial:quote.partial,quote:quote.quote}
+    }));
+    return Response.json({...result,prepared:files.length>0,slots:[...slots,...extra]},{headers});
   } catch {return reject(409);}
 }
 

@@ -11,7 +11,8 @@ import {createSignalSentioneCsvIngester} from "../sentione-csv-ingest";
 import type { ConnectorAdapter } from "../signal-connector-contract";
 const sha=(value:string)=>"sha256:"+createHash("sha256").update(value).digest("hex");
 
-test("a capture reserves against one account, pauses, resumes and seals one server import",{
+for(const provider of ["sentione","monid"] as const)
+test(provider==="monid"?"Monid persists exact cost, retries, guards the next call and imports typed replies":"a capture reserves against one account, pauses, resumes and seals one server import",{
   skip:process.env.NOISIA_MFP_PG_CI!=="true"
 },async()=>{
   const {openDatabase}=await import(new URL("../../../scripts/dev-corpus/guard.mjs",import.meta.url).href);
@@ -27,14 +28,15 @@ test("a capture reserves against one account, pauses, resumes and seals one serv
         assert.equal(rows.rowCount,0);
       },
       run:async({database:pool,scoped:client})=>{
+        const monid=provider==="monid";
         await client.query("BEGIN");
         const fixture=await seed(client);
         const {workspace,organization,actor,brand}=fixture;
         const source=randomUUID(),quality=randomUUID(),retention=randomUUID(),license=randomUUID();
         await client.query(`INSERT INTO data_sources(id,workspace_id,organization_id,brand_id,source_type,provider,
           connection_method,name,source_contract_version,status,visibility)
-          VALUES($1,$2,$3,$4,'social-listening','sentione','csv','Synthetic connector',
-            'signal-data-source-connector-v1','active','internal')`,[source,workspace,organization,brand]);
+          VALUES($1,$2,$3,$4,'social-listening',$5,$6,'Synthetic connector',
+            'signal-data-source-connector-v1','active','internal')`,[source,workspace,organization,brand,provider,monid?"api":"csv"]);
 
         const qualityHash = signalQualityPolicyDefinitionHashV1({ workspace_id: workspace,
           policy_key: "h1-quality", policy_version: 1, min_quality_score: null,
@@ -87,19 +89,21 @@ test("a capture reserves against one account, pauses, resumes and seals one serv
         await client.query(`INSERT INTO signal_acquisition_query_versions(id,workspace_id,plan_id,slot_id,query_key,query_version,
           data_source_id,provider_key,provider_syntax_version,provider_schema_version,query_text_private,structured_terms,query_hash,
           definition_hash,cadence,default_period_start,default_period_end,timezone,status,effective_from,origin_kind,created_by_user_id,
-          creation_idempotency_key,request_digest) VALUES($1,$2,$3,$4,$5,1,$6,'sentione','lql-v2','sentione-listen-v2','synthetic',
+          creation_idempotency_key,request_digest) VALUES($1,$2,$3,$4,$5,1,$6,$9,$10,$11,'synthetic',
           '{}',$7,$7,'daily',current_date-30,current_date,'UTC','current',now(),'operator',$8,$7,$7)`,
-          [query,workspace,plan,slot,"query-sha256-"+sha("q").slice(7),source,sha("query"),actor]);
+          [query,workspace,plan,slot,"query-sha256-"+sha("q").slice(7),source,sha("query"),actor,provider,
+            monid?"keyword-v1":"lql-v2",monid?"monid-v1":"sentione-listen-v2"]);
         await client.query(`UPDATE signal_acquisition_plans SET status='current',definition_hash=draft_digest,
           effective_from=now(),promoted_at=now(),promoted_by_user_id=$2 WHERE id=$1`,[plan,actor]);
         await client.query(`INSERT INTO signal_connector_accounts(id,provider,account_key,credential_fingerprint,active,
           cycle_start,cycle_end,request_limit,delivery_limit,byte_limit,window_limit,parallelism,page_micro_usd,
-          tranche_micro_usd,tariff_revision) VALUES($1,'sentione',$2,$3,true,now()-interval '1 day',now()+interval '1 day',
-          100,100,10000000,100,2,1,1,1)`,[account,randomUUID(),sha(account).slice(7)]);
+          tranche_micro_usd,tariff_revision) VALUES($1,$4,$2,$3,true,now()-interval '1 day',now()+interval '1 day',
+          100,10000,1000000000,100,2,$5,$5,1)`,[account,randomUUID(),sha(account).slice(7),provider,monid?1000:1]);
         await client.query(`INSERT INTO signal_connector_connections(workspace_id,organization_id,brand_id,account_id,data_source_id,
           query_id,binding_id,rights_hash,project_ref,coverage_verified,active,expires_at,revision)
-          SELECT $1,$2,$3,$4,$5,$6,id,definition_hash,'123',true,true,now()+interval '1 day',1 FROM signal_provenance_policy_bindings
-          WHERE workspace_id=$1 AND data_source_id=$5`,[workspace,organization,brand,account,source,query]);
+          SELECT $1,$2,$3,$4,$5,$6,id,definition_hash,$7,true,true,now()+interval '1 day',1 FROM signal_provenance_policy_bindings
+          WHERE workspace_id=$1 AND data_source_id=$5`,[workspace,organization,brand,account,source,query,monid?"tiktok":"123"]);
+        if(monid) await client.query(`UPDATE signal_connector_connections SET filters='{"comments":{"topPosts":1,"perPost":1}}' WHERE query_id=$1`,[query]);
         await client.query("COMMIT");
         const scope={workspace,actor};
         const status=async()=> (await connectorStatus(pool,scope)).slots[0]!;
@@ -130,6 +134,68 @@ test("a capture reserves against one account, pauses, resumes and seals one serv
           const started=await connectorCommand(pool,scope,cmd); assert.ok(started); id=started;
         } finally {Date.now=realTime;}
         assert.equal(await connectorCommand(pool,scope,cmd),id);
+        if(monid){
+          const {monidConnector}=await import("../../../services/workers/src/providers/monid");
+          const replies=[
+            Response.json({cost:{value:0}},{status:503}),
+            Response.json({cost:{value:0.00038},output:{data:[{id:"v",create_time:Math.floor(quotedAt/1000)-3600,
+              text:"Synthetic connector import with sufficient text",url:"https://example.test/v",author:"Ada",comment_count:5}]}}),
+            Response.json({cost:{value:"0.000012"},output:{data:{comments:[{commentId:"c",text:"ok",
+              createdAt:quotedAt-1800000,region:"PE",like_count:3}]}}})
+          ];
+          const synthetic=monidConnector(account,{send:async()=>replies.shift()!,sleep:async()=>{}});
+          const registry=new Map([[synthetic.format,synthetic]]);
+          const take=async()=>reserveConnector(pool,(await dueConnectors(pool)).find(x=>x.id===id)!,registry);
+          const send=async()=>{
+            const held=await take();
+            assert.ok(held);
+            assert.equal(held.input.axis,"publishedAt");
+            assert.ok(Date.parse(held.input.from)<quotedAt-28*86400000);
+            const result={page:await held.adapter.fetch(held.input)};
+            await settleConnector(pool,held,result);
+            await settleConnector(pool,held,result);
+          };
+          await send();
+          assert.equal((await status()).status,"waiting");
+          assert.equal((await dueConnectors(pool)).some(x=>x.id===id),false);
+          await client.query("UPDATE signal_connector_runs SET due_at=now() WHERE id=$1",[id]);
+          await send();
+          assert.equal(await take(),null);
+          const pause=await status();
+          assert.equal(pause.status,"paused_budget");
+          assert.equal(pause.spent,"380");
+          await connectorCommand(pool,scope,{...cmd,key:randomUUID(),quote:pause.quote!.quote,resume:id});
+          await send();
+          assert.equal((await status()).spent,"392");
+          assert.equal(replies.length,0);
+          const usage=await client.query(`SELECT count(*)::int n,(sum(actual_cents)*10000)::int cost FROM noisia_usage_events
+            WHERE workspace_id=$1 AND feature='fuentes' AND sent_at IS NULL`,[workspace]);
+          assert.deepEqual(usage.rows,[{n:3,cost:392}]);
+          const {id:batch,worker_job_id:job}= (await client.query("SELECT id,worker_job_id FROM import_batches WHERE connector_run_id=$1 AND source_system='monid'",[id])).rows[0];
+          await dispatchAndBegin(client,batch,job);
+          const reader=createSignalSentioneCsvIngester(pool);
+          const stored=await connectorObject(pool,batch,workspace,source);
+          const inspection=await reader.inspectSentioneCsvStream({connectorFormat:stored.format,stream:stored.stream});
+          assert.equal(inspection.validationError,null);
+          const imported=await reader.ingestSentioneCsvStream({workspaceId:workspace,dataSourceId:source,
+            importBatchId:batch,sourceFileName:"monid-v1",sourceTimezone:"UTC",connectorFormat:stored.format,
+            stream:(await connectorObject(pool,batch,workspace,source)).stream});
+          const stats=imported.stats;
+          assert.equal(stats.record_count,2);
+          await client.query("SELECT * FROM complete_signal_workspace_import_v1($1,$2,$3,$4,$5,$6,$7,$8)",
+            [batch,job,imported.fileHash,stats.record_count,stats.included_count,stats.excluded_count,stats.duplicate_count,inspection.sizeBytes]);
+          await dueConnectors(pool);
+          assert.equal((await status()).status,"accepted");
+          const obs=await client.query(`SELECT thread_role,provider_thread_key_hash,likes_count,country_code,author_ref_hash
+            FROM signal_provider_mention_observations WHERE import_batch_id=$1 AND provider_key='monid'
+              AND provider_schema_version='monid-v1' ORDER BY thread_role`,[batch]);
+          assert.deepEqual(obs.rows.map(r=>r.thread_role),["reply","root"]);
+          assert.ok(obs.rows[1].author_ref_hash && obs.rows[1].provider_thread_key_hash);
+          assert.equal(obs.rows[0].provider_thread_key_hash,obs.rows[1].provider_thread_key_hash);
+          assert.equal(Number(obs.rows[0].likes_count),3);
+          assert.equal(obs.rows[0].country_code,"PE");
+          return;
+        }
         const adapter:ConnectorAdapter={provider:"sentione",format:"sentione-listen-v2",adapter:"listen-search-v2",syntax:"lql-v2",
           parallel:2,maxRows:50,maxBytes:10000,count:false,days:7,supports:()=>true,fetch:async()=>{throw Error("network");}};
         const adapters=new Map([[adapter.format,adapter]]);
