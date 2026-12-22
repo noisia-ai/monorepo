@@ -150,7 +150,7 @@ test("a card keeps what was typed before the page was closed, sends a person's v
     // A value read from the call shows its quote with a tap on its source: a finger has no hover.
     assert.equal(sheet.querySelector(".ui-evidence"), null);
     await click(sheet.querySelector("button.ui-tag--opens"));
-    assert.equal(sheet.querySelector(".ui-evidence")?.textContent, "we sell in Mexico");
+    assert.equal(sheet.querySelector(".ui-evidence q")?.textContent, "we sell in Mexico");
     assert.equal(sheet.querySelector("button.ui-tag--opens")?.getAttribute("aria-expanded"), "true");
     assert.equal(sheet.querySelector(".ui-tag:not(.ui-tag--opens)")?.tagName, "SPAN", "what a person wrote has no quote to open");
     assert.match(page.element.querySelector("form button[type=submit]")?.textContent ?? "", /Create brand/u);
@@ -166,7 +166,8 @@ test("a web finding shows its title, host, sheet date and a safe link on tap", a
   try {
     await click(page.element.querySelector("#onboarding-panel-sheet button.ui-tag--opens"));
     const card = page.element.querySelector(".ui-evidence")!;
-    assert.match(card.textContent!, /Delivery areas.*news.example.test.*Recorded Dec 12, 2026/u);
+    assert.equal(card.querySelector("q"), null);
+    assert.match(card.textContent!, /Delivery areas.*news.example.test.*Added to the brand profile on Dec 12, 2026/u);
     assert.equal(card.querySelector("a")?.getAttribute("href"), "https://news.example.test/service");
     assert.doesNotMatch(page.element.innerHTML, /private=value|fragment/u);
   } finally { await page.close(); }
@@ -373,13 +374,19 @@ test("discard retains a failed conversation and closes just the selected one on 
   const page = await mount(createElement(OnboardingEntry, { path: "/new/brand", open: [
     { id, name: "Blue Hills", updated_at: at }, { id: actor, name: "Copper Fields", updated_at: at }
   ] }), "es-MX");
-  const button = () => [...page.element.querySelectorAll("button")].find(b => b.textContent === "Descartar");
+  const button = (title = "Descartar") => [...page.element.querySelectorAll("button")].find(b => b.textContent === title);
   try {
     await click(button());
+    assert.match(page.text(), /sin enviar/u);
+    await click(button("Conservar"));
+    assert.equal(calls.length, 0);
+    await click(button());
+    await click(button("Descartar conversación"));
     assert.match(page.text(), /Blue Hills/u);
     assert.equal(calls[0]?.url, `/api/onboarding/conversations/${id}/close`);
     assert.deepEqual(calls[0]?.body, { outcome: "discarded" });
     await click(button());
+    await click(button("Descartar conversación"));
     assert.doesNotMatch(page.text(), /Blue Hills/u);
     assert.match(page.text(), /Copper Fields/u);
   } finally { await page.close(); }

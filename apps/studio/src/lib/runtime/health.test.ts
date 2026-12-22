@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { GET } from "../../app/api/health/route";
-import { checkDependencies, healthProbes } from "./health";
+import { checkDependencies, heartbeatKeys, healthProbes } from "./health";
 
 const now = 1800000000000;
 const database = async () => {};
@@ -11,10 +11,10 @@ const failure = async () => {
 
 test("a successful Redis read alone is not evidence of a recent worker", async () => {
   for (const value of [null, "", "invalid", String(now - 45000), String(now + 1)]) {
-    const result = await checkDependencies({ database, heartbeat: async () => value }, () => now);
+    const result = await checkDependencies({ database, heartbeat: async () => Array(6).fill(value) }, () => now);
     assert.deepEqual(result, { database: "ok", redis: "ok", worker: "error" });
   }
-  const heartbeat = async () => String(now - 44999);
+  const heartbeat = async () => Array(6).fill(String(now - 44999));
   assert.deepEqual(await checkDependencies({ database, heartbeat }, () => now), {
     database: "ok",
     redis: "ok",
@@ -52,7 +52,7 @@ test("the public probe and deep monitor distinguish Redis outage from stopped wo
   t.mock.method(healthProbes, "heartbeat", async () => {
     calls++;
     if (calls === 1) return failure();
-    return calls === 2 ? null : String(time);
+    return [String(time), calls === 2 ? null : String(time), ...Array(4).fill(String(time))];
   });
   for (const [redis, worker, status] of [
     ["error", "unknown", 503],
@@ -72,4 +72,19 @@ test("the public probe and deep monitor distinguish Redis outage from stopped wo
     time += 3000;
   }
   assert.equal(calls, 3);
+});
+
+test("each Signal and study consumer must be alive even if query-engine is healthy", async t => {
+  const env = { ...process.env };
+  t.after(() => { process.env = env; });
+  process.env.NOISIA_DATA_OS_QUEUE_NAME = "synthetic-data";
+  process.env.NOISIA_SIGNAL_SEMANTIC_RESOLUTION_QUEUE_NAME = "synthetic-semantic";
+  const keys = await heartbeatKeys();
+  assert.equal(new Set(keys).size, 6);
+  assert.deepEqual(keys.slice(1,3), ["noisia:worker-alive:synthetic-data","noisia:worker-alive:synthetic-semantic"]);
+  for (const i of keys.keys()) {
+    const values = keys.map((_, index) => i === index ? null : String(now));
+    const status = await checkDependencies({ database, heartbeat: async () => values }, () => now);
+    assert.equal(status.worker, "error");
+  }
 });

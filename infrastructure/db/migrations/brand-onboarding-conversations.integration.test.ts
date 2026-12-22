@@ -186,6 +186,83 @@ test("a conversation is its opener's until it has a brand; its log only grows, a
   }
 });
 
+test("open titles prefer brand, sheet, identity draft and finally the first personal message", PG, async () => {
+  const { openDatabase } = await import(new URL("../../../scripts/dev-corpus/guard.mjs", import.meta.url).href);
+  const pool: Pool = await openDatabase(), scoped = await pool.connect();
+  try {
+    await scoped.query("BEGIN");
+    const ids = await createProcessingPolicyIdentitiesV1({ database: pool, scoped });
+    const author = { database: nested(scoped), actor_user_id: ids.actors.internal };
+    const { id } = await openBrandOnboardingConversationV1({ ...author, locale: "en-US" });
+    const scope = { ...author, conversation_id: id };
+    const title = async () => (await listOpenBrandOnboardingConversationsV1(author)).find(row => row.id === id)?.name;
+    await appendBrandOnboardingEventsV1({ ...scope, events: [
+      { author: "person", kind: "message", payload: { text: "First example" } },
+      { author: "person", kind: "message", payload: { text: "Later example" } }
+    ] });
+    assert.equal(await title(), "First example");
+    await saveBrandOnboardingFormDraftV1({ ...scope, form_id: "identity", values: { name: "Example draft" } });
+    assert.equal(await title(), "Example draft");
+    await appendBrandOnboardingEventsV1({ ...scope,
+      events: [{ author: "person", kind: "message", payload: { text: "Update" } }],
+      sheet: { source: "person", changes: [{ key: "name", value: "Example sheet" }] }
+    });
+    assert.equal(await title(), "Example sheet");
+    const brand_id = ids.first.brand_id;
+    await linkBrandOnboardingConversationWithClientV1(scoped, { ...scope, brand_id });
+    const brand = (await scoped.query("SELECT name FROM brands WHERE id=$1", [brand_id])).rows[0].name;
+    assert.equal(await title(), brand);
+    const closed = await closeBrandOnboardingConversationV1({ ...scope, outcome: "discarded" });
+    assert.deepEqual(closed.form_drafts, {});
+    assert.equal(await title(), undefined);
+    await rejects(closeBrandOnboardingConversationV1({ ...scope, outcome: "discarded" }), "onboarding_closed", 409);
+  } finally {
+    await scoped.query("ROLLBACK").catch(() => undefined);
+    scoped.release();
+    await pool.end();
+  }
+});
+
+for (const timing of ["already delivered", "settled after linking"] as const) {
+  test(`research usage ${timing} preserves its amount and delivery identity`, PG, async () => {
+    const { openDatabase } = await import(new URL("../../../scripts/dev-corpus/guard.mjs", import.meta.url).href);
+    const pool: Pool = await openDatabase(), scoped = await pool.connect();
+    try {
+      await scoped.query("BEGIN");
+      const ids = await createProcessingPolicyIdentitiesV1({ database: pool, scoped });
+      const actor_user_id = ids.actors.internal;
+      const { id } = await openBrandOnboardingConversationV1({ database: nested(scoped), actor_user_id, locale: "en-US" });
+      const journal = onboardingJournal(scoped, { conversation: id, owner: actor_user_id });
+      const key = "research-" + id;
+      await journal.save((await journal.read()).revision, {tools:{calls:{[key]:{}}}}, "test-" + id);
+      const run = (await scoped.query(`INSERT INTO brand_intake_agent_runs
+        (actor_user_id,kind,idempotency_key,request_digest,model,estimated_input_tokens,max_output_tokens,cap_micro_usd)
+        VALUES ($1,'brand_research',$2,'sha256:'||repeat('a',64),'claude-sonnet-test',1,1,10000) RETURNING id`,
+        [actor_user_id,key])).rows[0].id;
+      const settle = () => scoped.query(`UPDATE brand_intake_agent_runs SET status='completed',
+        input_tokens=1,output_tokens=1,cost_micro_usd=5000,result='{}',completed_at=now() WHERE id=$1`,[run]);
+      const predicate = "session_digest=sha256(convert_to('brand_intake_agent_runs:'||$1::text,'UTF8'))";
+      const delivered = timing === "already delivered";
+      if (delivered) {
+        await settle();
+        await scoped.query(`UPDATE noisia_usage_events SET sent_at='2026-01-01T00:00:00Z' WHERE ${predicate}`,[run]);
+      }
+      await linkBrandOnboardingConversationWithClientV1(scoped, { conversation_id:id, actor_user_id, brand_id:ids.first.brand_id });
+      if (!delivered) await settle();
+      // An unscoped research receipt written later is not proof of a brand.
+      // It remains unassigned. An already delivered event is never requeued.
+      const events = await scoped.query(`SELECT brand_id, actual_cents::float8 AS amount, sent_at
+        FROM noisia_usage_events WHERE ${predicate}`,[run]);
+      assert.deepEqual(events.rows, [{ brand_id: delivered ? ids.first.brand_id : null, amount: 0.5,
+        sent_at: delivered ? new Date("2026-01-01T00:00:00Z") : null }]);
+    } finally {
+      await scoped.query("ROLLBACK").catch(() => undefined);
+      scoped.release();
+      await pool.end();
+    }
+  });
+}
+
 test("a conversation is tied to its brand and engagement through a real Drizzle transaction, as the creation of a brand does", PG, async () => {
   assert.ok(["127.0.0.1", "localhost"].includes(new URL(process.env.DATABASE_URL ?? "postgresql://unset").hostname),
     "this test only runs against a local disposable PostgreSQL");

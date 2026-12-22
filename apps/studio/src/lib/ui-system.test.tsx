@@ -21,6 +21,19 @@ test("Studio text sizes coexist with foreground colors and replace only other si
   }
 });
 
+test("search editing preserves literal operators without changing ordinary text fields", async () => {
+  const { UiLabeledInput } = await import("../components/ui/UiField");
+  const doc = new Window().document;
+  const query = '("a" OR "b") AND NOT c';
+  doc.body.innerHTML = previewMarkup(<><UiLabeledInput label="Query" rows={7} literal defaultValue={query}/>
+    <UiLabeledInput label="Notes" rows={3}/></>);
+  const [editor, notes] = doc.querySelectorAll("textarea");
+  assert.equal(editor?.value,query);
+  assert.equal(editor?.hasAttribute("data-literal"),true);
+  assert.equal(editor?.getAttribute("spellcheck"),"false");
+  assert.equal(notes?.hasAttribute("data-literal"),false);
+});
+
 test("a plain preview preserves a multiline query literally, including its last unbroken term", () => {
   const query = "one OR <tag>\n" + "item".repeat(120) + "_END";
   const doc = new Window().document;
@@ -76,17 +89,29 @@ test("Studio uses a single local type family for the shell, controls and charts"
   const generated = readFileSync(path.join(UI, "tokens.css"), "utf8");
   assert.match(generated,/--ui-font-family:\s*"Product Sans", sans-serif;/u);
   const css = files(SRC, f=>f.endsWith(".css")).map(f=>withoutComments(readFileSync(f,"utf8"))).join("\n");
+  const literals = [...css.matchAll(/([^{}]+)\{[^{}]*font-family:\s*var\(--ui-font-literal\)[^{}]*\}/gu)];
+  assert.equal(literals.length, 1);
+  assert.deepEqual(literals[0]![1]!.split(",").map(s => s.trim()),
+    [".ui-input__control[data-literal]", ".ui-message[data-literal]"]);
+  assert.doesNotMatch(literals[0]![0], /\bfont(?:-size)?\s*:/u, "literal editors inherit responsive field sizes");
   const faces = [...css.matchAll(/@font-face\s*\{([^}]+)\}/gu)].map(match=>match[1]!);
   assert.equal(faces.length,2);
   for(const [weight,file] of [[400,"Regular"],[700,"Bold"]] as const){
     const face=faces.find(text=>text.includes("ProductSans-"+file+".ttf"));
     assert.ok(face?.includes('font-family: "Product Sans"') && face.includes("font-display: swap") && face.includes("font-weight: "+weight+";"));
   }
+  for (const [,value] of css.matchAll(/(?:^|[;{])\s*font\s*:\s*([^;}]+)/gu)) {
+    assert.match(value!.trim(), /^(?:inherit|.*var\(--(?:ui-font-family|ui-font-literal|font-sans)\))$/u);
+  }
   for (const [,family] of css.matchAll(/(?:font-family|--font-sans)\s*:\s*([^;}]+)/gu)) {
-    assert.match(family!.trim(), /^(?:"Product Sans"(?:, sans-serif)?|var\(--(?:ui-font-family|font-sans)\)|inherit|(?:var\(--font-mono|ui-monospace|"SFMono-Regular").*)(?: !important)?$/u);
+    assert.match(family!.trim(), /^(?:"Product Sans"(?:, sans-serif)?|var\(--(?:ui-font-family|ui-font-literal|font-sans)\)|inherit|(?:var\(--font-mono|ui-monospace|"SFMono-Regular").*)(?: !important)?$/u);
   }
   for (const f of files(path.join(SRC,"components"), f=>/\.tsx?$/u.test(f))) {
-    assert.doesNotMatch(readFileSync(f,"utf8"), /fontFamily\s*:\s*["']/u,relative(f));
+    const source = readFileSync(f,"utf8");
+    assert.doesNotMatch(source, /\bfontFamily\s*:\s*["'`]/u, relative(f));
+    for (const [, value] of source.matchAll(/\bfont\s*:\s*(["'`][^\n]+)/gu)) {
+      assert.ok(value!.includes("tokens.font.family") && !value!.includes("Google Sans"), relative(f));
+    }
   }
 });
 
@@ -285,6 +310,7 @@ test("the pieces work: an optional field opens, evidence opens with a tap, a swi
     const tag = piece("Tag").querySelector("button.ui-tag--opens")!;
     assert.equal(piece("Tag").querySelector(".ui-evidence"), null);
     await click(tag);
+    assert.equal(piece("Tag").querySelector(".ui-evidence q"), null);
     assert.deepEqual([tag.getAttribute("aria-expanded"), piece("Tag").querySelector(".ui-evidence")?.textContent], ["true", "“We sell in Mexico and Colombia.”"]);
     await click(tag);
     assert.equal(piece("Tag").querySelector(".ui-evidence"), null);

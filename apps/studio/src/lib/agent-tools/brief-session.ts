@@ -22,6 +22,7 @@ type Answer=string|string[];
 export type BriefPanel={
   revision:number; answers:Record<string,Answer>; fields:{key:string;kind:string;options?:readonly string[]}[];
   canEdit:boolean; team?:{
+    mayShare:boolean;
     proposals:{key:string;field:string;value:Answer;origin:string;stale:boolean}[];
     recipients:{email:string;editable:boolean}[]; links:{key:string;email:string;revision:number}[]; url?:string;
   }
@@ -118,6 +119,7 @@ export async function briefSession(row:ManagedBriefScope,raw:unknown):Promise<Ma
   const result:BriefPanel={revision:Number(visible.revision),answers:Object.fromEntries(Object.entries(visible.respuestas as Record<string,Answer>)
     .filter(([key])=>!team || draft.sheet["brief."+key]?.source==="person")),fields,canEdit:grant.edit};
   if(team)result.team={
+    mayShare,
     proposals:Object.entries(draft.reviews?.proposals??{}).map(([key,p])=>({
       key,field:p.campo,value:p.valor as Answer,origin:p.origen,stale:p.base!==draft.revision})),
     recipients:mayShare?people.map(({email,editable})=>({email,editable})):[],
