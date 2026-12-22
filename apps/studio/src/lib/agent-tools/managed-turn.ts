@@ -68,6 +68,7 @@ type Turn = {
     compactions: number; cold: number; coldAfterGap: number;
   };
   rejections?: number;
+  storyRejections?: number;
   failures?: number;
   stopped?: "infraestructura" | "tool_limit";
   failure?: string;
@@ -183,6 +184,7 @@ type Authority = {
   checkpoint(): Promise<void>;
   continuation: boolean;
   rejections?: number;
+  storyRejections?: number;
 };
 type Args = {
   unit?: { cents: number; saveTool?: string; reconcileOnly?: boolean };
@@ -696,6 +698,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
   let evaluation: ReturnType<typeof decide> | undefined;
   const authority: Authority = {
     continuation: !!current.continuation,
+    get storyRejections() { return current.storyRejections ?? 0; },
     get rejections() {
       return current.rejections ?? 0;
     },
@@ -709,6 +712,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
   const pending = new Map<string, Promise<void>>();
   let failure: unknown;
   let lost = false;
+  let transportFailure: unknown;
   let connectionAbort: AbortController;
   let slow: Promise<void> = Promise.resolve();
   async function settle() {
@@ -725,6 +729,11 @@ export async function managedTurn(args: Args): Promise<Finish> {
       const output = entry.result.data as { estado?: string; codigo?: string } | null;
       // Each event reserves a call until its first durable result. A replay
       // only resends the answer and cannot refund the same call twice.
+      if (event.name === "historias__guardar") {
+        if (output?.estado === "rechazada" && "editorial" in output && output.editorial===true)
+          current.storyRejections=(current.storyRejections ?? 0)+1;
+        else if (!entry.result.error) current.storyRejections=0;
+      } else if (event.name==="historias__lista" && !entry.result.error) current.storyRejections=0;
       if (current.finalSave === digest(event.id)) {
         if (!entry.result.error) {
           if (current.stopped === "tool_limit") delete current.stopped;
@@ -766,8 +775,9 @@ export async function managedTurn(args: Args): Promise<Finish> {
         try {
           await api.answer(id, event.id, entry.result, event.name);
           break;
-        } catch {
+        } catch (error) {
           if (attempt === 2) {
+            transportFailure = error;
             lost = true;
             connectionAbort.abort();
             return;
@@ -896,7 +906,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
       const events = api.events(id, connectionAbort.signal)[Symbol.asyncIterator]();
       try {
         while (seen.size < 2500) {
-          const next = await events.next().catch(() => null);
+          const next = await events.next().catch((error) => { transportFailure ??= error; return null; });
           if (lost || failure || !next || next.done) break;
           const event = next.value;
           if (event.kind === "tokens" || event.kind === "compaction") {
@@ -994,7 +1004,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
     delete journal.activeSince;
     settleUsage(key, await cost(id));
     await save();
-    throw Error("agent_disconnected");
+    throw Error("agent_disconnected", { cause: transportFailure });
   } catch (error) {
     if (args.unit && journal.active === key) {
       await args.authorize();

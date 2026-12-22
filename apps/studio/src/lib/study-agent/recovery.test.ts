@@ -1100,7 +1100,7 @@ test("each stage reserves exactly its permitted write, never a read or publicati
 test("the story stage can redo its own list and adjust slides, and a closed tool says what is open", () => {
   assert.ok(stages.permits("historias.lista", "historias"));
   assert.ok(stages.permits("pagina.guardar", "historias"));
-  assert.ok(!stages.permits("pagina.guardar", "lista"));
+  assert.ok(stages.permits("pagina.guardar", "lista"));
   assert.ok(!stages.permits("historias.lista", "revision"));
   assert.ok(!stages.permits("historias.guardar", "lista"));
   assert.match(stages.closedToolMessage("historias"), /historias\.guardar o historias\.lista o pagina\.guardar/);
@@ -1117,4 +1117,25 @@ test("a final save cannot bypass an infrastructure stop", async () => {
   };
   await assert.rejects(managedTurn(t.args), /infraestructura/);
   assert.equal(t.answers.at(-1)?.error, true);
+});
+
+test("A2 · stream failure preserves the request id, cost and the acknowledged write",async t=>{
+  const state=transport([first,tool("pagina__guardar"),idle]);
+  const events=state.args.api.events;
+  let connections=0;
+  state.args.api.events=async function*(...args) {
+    if (++connections>1) { yield* events(...args); return; }
+    yield first;
+    yield tool("pagina__guardar");
+    throw Object.assign(Error("private"),{request_id:"req_stream",status:503});
+  };
+  const logs:unknown[]=[];
+  t.mock.method(console,"warn",(...args:unknown[])=>logs.push(args));
+  const result=await stages.runStage(unit("apertura"),[],stageIO(async()=>({paused:(await managedTurn(state.args)).estado==="pausa"})));
+  assert.equal(result?.status,"done");
+  assert.equal(state.calls(),1);
+  assert.equal(state.sends(),1);
+  assert.equal(stages.readUsage(state.journal(),"one").actual,30000);
+  assert.match(JSON.stringify(logs),/503.*req_stream/);
+  assert.doesNotMatch(JSON.stringify(logs),/private/);
 });

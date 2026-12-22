@@ -23,7 +23,9 @@ export const privacyGates:Gate=input=>{
       try { assertClientSafe(value); } catch { report("exclusion_cliente",at,"El contenido no se puede publicar."); }
     }
   };
-  texts(input,(text,at,method)=>{
+  texts(input,(text,at,method,_block,story)=>{
+    if (story && /@[\p{L}\p{N}_]/u.test(text))
+      report("exclusion_cliente",at,"Retira la cuenta del texto de la historia.");
     if (!method && mentionsToolOrProvider(text)) report("herramienta_o_proveedor",at,"Hay una referencia a la tecnología interna.");
   });
   if (input.resolved) check(input.resolved,"pagina");

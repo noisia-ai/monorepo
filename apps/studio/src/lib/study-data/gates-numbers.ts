@@ -27,7 +27,7 @@ export function tablesOf(slide:NonNullable<Input["resolved"]>["slides"][number])
 export function freeText(html:string) {
   return decodeHTMLStrict(html.replace(/<[^>]*>/g," ")).replace(/[\u200b-\u200d\ufeff]/gu,"");
 }
-export function texts(input:Input,visit:(text:string,id:string,method?:boolean,freeBlock?:string)=>void) {
+export function texts(input:Input,visit:(text:string,id:string,method?:boolean,freeBlock?:string,story?:boolean)=>void) {
   for (const slide of input.document.page.slides) {
     const check=(v:string)=>visit(v,slide.id);
     check(slide.title);
@@ -45,15 +45,15 @@ export function texts(input:Input,visit:(text:string,id:string,method?:boolean,f
   }
   for (const claim of input.document.findings.claims) visit(claim.text,claim.id);
   for (const story of input.document.stories?.stories ?? []) {
-    visit(story.title,story.id);
+    visit(story.title,story.id,false,undefined,true);
     for (const scene of story.scenes) {
       if (scene.type==="post" || scene.type==="quote") continue;
       function walk(value:unknown,key:string) {
-        if (typeof value==="string" && !["type","from_slide","ref","field","note","variant","block"].includes(key)) visit(value,scene.from_slide);
+        if (typeof value==="string" && !["type","from_slide","ref","field","note","variant","block"].includes(key)) visit(value,scene.from_slide,false,undefined,true);
         if (value && typeof value==="object") for (const [k,v] of Object.entries(value)) if (k!=="spec") walk(v,k);
       }
       walk(scene,"");
-      if (scene.type==="chart" && "title" in scene.spec) visit(scene.spec.title.text,scene.from_slide);
+      if (scene.type==="chart" && "title" in scene.spec) visit(scene.spec.title.text,scene.from_slide,false,undefined,true);
     }
   }
 }

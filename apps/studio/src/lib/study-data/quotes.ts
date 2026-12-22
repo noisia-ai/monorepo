@@ -1,4 +1,4 @@
-import { readQuotes } from "@noisia/db/study-book/data-quotes";
+import { readQuotes, readShortQuotes } from "@noisia/db/study-book/data-quotes";
 import { digest } from "@noisia/db/study-book/data-refs";
 import { unsupported } from "@noisia/db/study-book/data-scope";
 import { fixed } from "./study-output";
@@ -9,7 +9,13 @@ export async function quotes(c:Session,f:Input<"citas.candidatas">) {
   const {motives,b,country}=await fixed(c,f,false,true);
   const current=motives.find(x=>x.motivo.k===f.motivo);
   if (!current) unsupported("motivo");
-  const {rows,filteredEmpty}=await readQuotes(c.db,c.s,current.m,country,f.direccion);
+  const {rows,filteredEmpty}=f.cortas
+    ? await readShortQuotes(c.db,c.s,current.m,b.period,f.pais,f.direccion)
+    : await readQuotes(c.db,c.s,current.m,country,f.direccion);
+  if (f.cortas && f.pais) {
+    b.markets=[f.pais];
+    b.filters={country:f.pais};
+  }
   const items=rows.slice(0,f.n).map(row=>{
     const id="c_"+digest([c.ref,b,row,current.motivo]).slice(0,12);
     c.internal[id]={root:row.root,writer:row.writer,position:row.pos};

@@ -39,3 +39,37 @@ export function readQuotes(database:Database,s:StudyScope,m:Motive,country?:stri
     return {rows,filteredEmpty:!rows.length && !!verified.length};
   });
 }
+
+// Story voices are whole original mentions, not excerpts of the model's top
+// verbatims. Apply the study's target, market, lexicon and membership first.
+export function readShortQuotes(database: Database, s: StudyScope, m: Motive,
+  period: {from:string;to:string}, country?:string, direction?:Direction) {
+  return scoped(database,s,async (db,ctx)=>{
+    const map=await requireMap(db,s,ctx);
+    const params:unknown[]=[s.workspace,map,m.key,ctx.timezone,period.from,period.to,country ?? null,direction ?? null];
+    const cut=await answerCut(db,s,v=>"$"+params.push(v),true);
+    const result=await db.query<Original>(`
+      SELECT original.id root,original.text_clean AS text,original.platform network,original.url,
+        (original.published_at AT TIME ZONE $4)::date::text AS date,attr.country,
+        original.source_author_label writer,${cut.direction} AS direction
+      FROM signal_mass_labeling_items item
+      JOIN mentions original ON original.workspace_id=item.workspace_id AND original.id=item.root_id
+        AND original.id=original.canonical_mention_id AND item.text=original.text_clean
+      JOIN signal_studio_roots r ON r.workspace_id=item.workspace_id AND r.root_id=item.root_id
+      LEFT JOIN signal_mass_labeling_root_attributes attr ON attr.workspace_id=item.workspace_id
+        AND attr.map_id=item.map_id AND attr.root_id=item.root_id
+      ${cut.joins}
+      WHERE item.workspace_id=$1 AND item.map_id=$2 AND motive.motive_key=$3 AND ${cut.where}
+        AND r.metrics AND r.llm AND r.evidence AND r.text_valid
+        AND (original.published_at AT TIME ZONE $4)::date BETWEEN $5::date AND $6::date
+        AND ($7::text IS NULL OR attr.country=$7) AND ($8::text IS NULL OR (${cut.direction})=$8)
+        AND original.url ~* '^https?://[^[:space:]]+$' AND length(original.platform) BETWEEN 1 AND 30
+        AND length(btrim(original.text_clean)) BETWEEN 1 AND 260
+        AND length(regexp_replace(btrim(original.text_clean),'[\u{10000}-\u{10FFFF}]','xx','g'))<=260
+        AND original.text_clean !~* '(@[[:alnum:]_.]+|https?://|www[.])'
+      ORDER BY membership.probability DESC,original.published_at DESC,original.id LIMIT 12`,params);
+    const rows=result.rows.filter(row=>quoteText(row.text).length>0 && quoteText(row.text).length<=260)
+      .map((row,pos)=>({...row,pos}));
+    return {rows,filteredEmpty:false};
+  });
+}

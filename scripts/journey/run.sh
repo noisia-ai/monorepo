@@ -24,6 +24,7 @@ exec env -i PATH="$PATH" HOME="$HOME" CI="${CI:-}" RUNNER_TEMP="${RUNNER_TEMP:-}
   (( ${#browser_tests[@]} > 0 )) || { echo "No Studio browser tests found" >&2; exit 1; }
   NOISIA_STUDY_BROWSER=1 node --import tsx --test "${browser_tests[@]}"
 )
+node --test scripts/journey/kfc-v10.test.mjs
 node --import tsx --test scripts/journey/pptx-capture.test.mjs
 node --test scripts/journey/continuous.test.mjs scripts/journey/privacy.test.mjs scripts/journey/acceptance/*.test.mjs
 mkdir -p .data

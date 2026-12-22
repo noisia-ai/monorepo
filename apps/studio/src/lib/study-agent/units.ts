@@ -28,6 +28,7 @@ import { visualChecks } from "./render";
 import { studyDocumentSchema, type StudyDocument } from "../study-spec/layers";
 import type { Pool } from "pg";
 
+const voice = "Busca por motivo con citas.candidatas, cortas=true y pais sólo cuando el brief lo exige (MX para México). Añade el id verificado a la lámina de evidencia con pagina.guardar y copia el texto literal y su red en quote. Si no hay ninguna, omite la voz en lista e historias y conserva la evidencia y la conclusión. No recortes ni inventes citas.";
 const openingBase = 'Usa corpus.total con agrupar_por "nada" y sin filtros. Muestra el total de menciones de la conversación recolectada en la lámina de lectura (glossary, body_1 con {{ref:q_000000000001.mentions}}, sustituyendo la referencia por la real) o de base (conversation_total con ese puntero).';
 
 type Stage = { name: string; eta: number; prompt: string; approval?: ApprovalStep };
@@ -61,14 +62,14 @@ export function sequence(d?: Draft): Stage[] {
     {
       name: "lista",
       eta: 180,
-      prompt: "Propón una idea por historia desde la página revisada. Cada historia necesita una foto de su lámina o una gráfica animada. El clímax nace de un hallazgo y su cifra, nunca del método ni de lo que no se puede afirmar. Reserva una escena bet por recomendación antes del cierre.",
+      prompt: voice + " Propón una idea por historia desde la página revisada. Cada historia necesita una foto de su lámina o una gráfica animada. El clímax nace de un hallazgo y su cifra, nunca del método ni de lo que no se puede afirmar. Reserva una escena bet por recomendación antes del cierre.",
       approval: "historias",
     },
     {
       name: "historias",
       eta: 480,
       prompt:
-        "Guarda las historias aprobadas y mira todas las escenas. Abre con una pregunta en cover. En base copia los nombres de las redes del desglose red y mentions que figura en la página y tiene la misma base que el total. Si no hay desglose o hay redes con menos de cinco menciones, usa networks=[] y muestra solo el total. Para post elige la lámina con la captura. Vincula empty a la cifra del hallazgo aprobado. En cada bet usa su recomendación en orden, cifra y precedent, o bien open_field=true si hay terreno libre. Corrige bloqueos. Cada cifra de una escena debe verse en su lámina: en un dato, una gráfica o escrita en el texto con su marcador {{ref:…}}. Si la escena de base no encuentra el total en ninguna lámina, escríbelo con su marcador en el texto de la lámina de lectura. Puedes ajustar la lista y las láminas sin pedir permiso.",
+        voice + " Guarda las historias aprobadas y mira todas las escenas. Abre con una pregunta en cover. En base copia los nombres de las redes del desglose red y mentions que figura en la página y tiene la misma base que el total. Si no hay desglose o hay redes con menos de cinco menciones, usa networks=[] y muestra solo el total. Para post elige la lámina con la captura. Vincula empty a la cifra del hallazgo aprobado. En cada bet usa su recomendación en orden, cifra y precedent, o bien open_field=true si hay terreno libre. Corrige bloqueos. Cada cifra de una escena debe verse en su lámina: en un dato, una gráfica o escrita en el texto con su marcador {{ref:…}}. Si la escena de base no encuentra el total en ninguna lámina, escríbelo con su marcador en el texto de la lámina de lectura. Puedes ajustar la lista y las láminas sin pedir permiso.",
     },
     {
       name: "listo",
@@ -113,7 +114,7 @@ export function unitWrite(unit: string) {
 // the list asked for can turn out impossible (a verbatim quote longer than a story admits,
 // a figure the slide only implies), and nobody approves lists or slides by hand. The final
 // stage still runs every page gate afterwards.
-const stageExtras: Record<string, string[]> = { historias: ["historias.lista", "pagina.guardar"] };
+const stageExtras: Record<string, string[]> = { lista: ["pagina.guardar"], historias: ["historias.lista", "pagina.guardar"] };
 export function permits(name: string, unit: string) {
   if (name.startsWith("exploracion.") || name === "reglas.proponer" || name === "correccion.anotar") return false;
   return (
@@ -330,7 +331,7 @@ export async function unitTurn(
       try {
         const key = digest([u.key, call.id]);
         return await runTool({ ...ctx, turn: key }, name, call.input, "unit:" + key, {
-          rejections: authority.rejections,
+          rejections: authority.rejections, storyRejections: authority.storyRejections,
         });
       } catch (error) {
         return toolFailure(error);

@@ -69,6 +69,8 @@ export function gateNotes(findings: Finding[], slides: { id: string }[], locale:
         .filter((f) => f.severidad === "bloquea")
         .map((f) => {
           const position = slides.findIndex((s) => s.id === f.lamina) + 1;
+          if (f.grupo==="historias" && ["orden","capitulo_completo","una_cifra_por_pantalla","limites_moviles"].includes(f.id))
+            return f.arreglo.slice(0,200);
           const label = Object.hasOwn(labels, f.id) ? labels[f.id as keyof typeof labels] : labels.regla;
           return (position ? (es ? "Lámina " : "Slide ") + position + " · " : "") + (designLabel(f.id,es) ?? label[es ? 0 : 1]);
         }),

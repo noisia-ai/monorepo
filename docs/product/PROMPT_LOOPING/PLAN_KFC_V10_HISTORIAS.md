@@ -8,8 +8,9 @@ Completar la secuencia de composición con un estudio sintético, sin intervenci
 
 - [x] Revisé la secuencia, el diario de turnos, los límites y la escritura de revisiones.
 - [x] Probar y corregir reanudación, total y revisión.
-- [ ] Probar y corregir historias, adaptación y voces.
-- [ ] Simular la secuencia, comprobar las vistas y verificar CI.
+- [x] Probar y corregir historias, adaptación y voces.
+- [x] Simular la secuencia y comprobar las vistas.
+- [ ] Verificar CI con journey y galería.
 
 ## Sorpresas y descubrimientos
 
@@ -19,6 +20,10 @@ Continuar puede conceder presupuesto adicional. Un turno cerrado conserva el res
 
 Reanudar una desconexión con la misma clave. Para trabajo adicional, reservar un nuevo intento mediante el avance ordinario bajo bloqueo. Conservar los cargos sin recibo como reservas. Una edición personal siempre conserva su autoría.
 
+El límite de barras es de siete filas en total. La versión móvil usa las seis primeras categorías y agrupa las demás cuando puede sumar la medida visible. No suma porcentajes ni reconstruye datos ocultos. La compuerta recalcula el resultado a partir de la lámina. La referencia original queda en el documento. El segundo intento sólo relaja orden, capítulo completo, cifra por pantalla y límites móviles. La publicación sigue ejecutando todas las compuertas.
+
+La opción cortas de citas.candidatas busca originales completos. Conserva el corte de la marca y la pertenencia al motivo. El perfil queda en el repositorio para publicación por el operador.
+
 ## Resultado y retrospectiva
 
-Seis fallos de control quedaron en verde. PostgreSQL confirmó la reserva independiente de ambos intentos del revisor y la exclusión de solicitudes concurrentes. Ejecutar en Studio con node --import tsx --test src/lib/study-agent/kfc.test.ts. Usar PostgreSQL de prueba local para el registro de costes.
+Seis fallos de control quedaron en verde. PostgreSQL confirmó la reserva independiente de ambos intentos del revisor y la exclusión de solicitudes concurrentes. El recorrido sintético pasó de una pausa en apertura a seis historias guardadas con un pendiente de dos cifras. Las capturas de las dos escenas se generan en journey-screens/kfc-v10 con node --test scripts/journey/kfc-v10.test.mjs desde la raíz. Se cubren Chromium y WebKit a 390 y 1440 px. Ejecutar en Studio con node --import tsx --test src/lib/study-agent/kfc.test.ts. Usar PostgreSQL de prueba local para el registro de costes.

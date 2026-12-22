@@ -27,7 +27,7 @@ test("migrated study references and readers on a classified synthetic brand",{
   const {populate}=await import(new URL("studio-classified-fixture.ts",dev).href);
   const pool:Pool=await openDatabase(),client=await pool.connect();
   try {
-    const f=await populate(client,0.002);
+    const f=await populate(client,0.002,false,true);
     const s={brand:f.brand,organization:f.organization,actor:f.actor,workspace:f.workspace,study:randomUUID(),team:true};
     const words={name:"Esperar",definition:"Tiempo de espera"};
     const subject={kind:"own_brand" as const,name:"Own",own_brand:"Own",category:"Synthetic",competitors:["East","West"],alternatives:[]};
@@ -365,6 +365,25 @@ test("migrated study references and readers on a classified synthetic brand",{
       const periodo={from:"2026-09-01",to:"2026-11-30"};
       assert.deepEqual((await evaluate("menciones.buscar",{...input,periodo},ctx)).packet.base.period,periodo);
       assert.deepEqual((await evaluate("menciones.muestra",{estrato:"pais",n:3},ctx)).packet.base.period,periodo);
+    });
+    await t.test("C7 short literal voices come from scoped originals beyond the preselected verbatims",async()=>{
+      const input={estudio,motivo:"m01",n:12,cortas:true};
+      const {packet,entries}=await evaluate("citas.candidatas",input,ctx);
+      assert.ok(packet.items.length>0);
+      assert.equal(entries.length,packet.items.length+1);
+      for(const row of packet.items){
+        assert.ok(row.verified && row.text.length<=260);
+        assert.ok(row.date>="2026-09-01" && row.date<="2026-11-30");
+        const internal=entries.find((e:Entry)=>e.ref_id===row.id)!.internal as Record<string,{root:string}>;
+        const original=(await client.query("SELECT m.text_clean,l.n FROM mentions m JOIN labeled l ON l.root=m.id WHERE m.workspace_id=$1 AND m.id=$2",[s.workspace,internal[row.id]!.root])).rows[0];
+        assert.equal(original.text_clean,row.text);
+        assert.ok(original.n<=12 && original.n!==7);
+      }
+      const mexican=await evaluate("citas.candidatas",{...input,pais:"MX"},ctx);
+      assert.ok(mexican.packet.items.length && mexican.packet.items.every((q:{country:string})=>q.country==="MX"));
+      assert.deepEqual((await evaluate("citas.candidatas",{...input,pais:"AR"},ctx)).packet.items,[]);
+      await assert.rejects(evaluate("citas.candidatas",{...input,periodo:{from:"2026-08-01",to:"2026-11-30"}},ctx));
+      await assert.rejects(evaluate("citas.candidatas",input,{...ctx,scope:{...ctx.scope,brandId:randomUUID()}}));
     });
     await t.test("citas.candidatas flags a filtered-out verified original, never an unverified quote",async()=>{
       const input={estudio,motivo:"m01",n:5};

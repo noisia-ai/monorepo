@@ -31,7 +31,7 @@ import type { Result } from "../agent-tools/managed-turn";
 
 export type Draft = Omit<StudyDocument, "findings"> & Partial<Pick<StudyDocument, "findings">>;
 export type Store = ReturnType<typeof revisionStore>;
-type Edit = { chatBase?: number; acceptedSuggestion?: number; origin?: "persona" | "turno"; rejections?: number };
+type Edit = { chatBase?: number; acceptedSuggestion?: number; origin?: "persona" | "turno"; rejections?: number; storyRejections?: number };
 export type Runtime = Edit & {
   chatTool?: "exploracion.agregar";
   store: Store;
@@ -164,7 +164,10 @@ export function patch(d: Draft, changes: Patch[]) {
   }
   d.page = pageSchema.parse(d.page);
 }
-const reject = (findings: Finding[]): Result => ({ error: true, data: { estado: "rechazada", findings } });
+const reject = (findings: Finding[], editorial = false): Result => ({
+  error: true, data: { estado: "rechazada", findings, ...(editorial ? { editorial: true } : {}) },
+});
+const softStories = new Set(["orden","capitulo_completo","una_cifra_por_pantalla","limites_moviles"]);
 // Name each proof the plan cannot use, so the agent can drop it and record the gap.
 function planIssues(chapters: Draft["plan"]["chapters"]) {
   const ids = new Set<string>();
@@ -497,7 +500,9 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
             if (!fits) return {
               error: true,
               data: { estado: "validacion", codigo: "cita_no_cabe", historia: item.id, escena: index + 1, lamina: slide.id,
-                arreglo: `No hay una cita literal de hasta ${storyQuoteLimit} caracteres. Elige otra lámina u otro tipo de escena sin recortar la cita.` },
+                arreglo: d.edition.language==="es-MX"
+                  ? `Escena ${index+1}. No hay una cita literal de hasta ${storyQuoteLimit} caracteres. Busca con citas.candidatas y cortas=true, añade la cita con pagina.guardar o elige otra lámina u otro tipo de escena. Si no hay voz, omítela sin recortar la cita.`
+                  : `Scene ${index+1}. No literal quote fits the ${storyQuoteLimit} character limit. Use citas.candidatas with cortas=true and add it with pagina.guardar. If none exists, omit the voice without shortening a quote.` },
             };
           }
           d.story_list = { items, status: "propuesta" };
@@ -536,7 +541,13 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
     if (d.story_list && auto("historias")) d.story_list.status = "aprobada";
     const remaining = checkDraft(d, s);
     const added = introduced(old, remaining);
-    if (!manual && added.length && (env.rejections ?? 0) < 2) return reject(added);
+    if (name === "historias.guardar") {
+      // A different rejected write must never unlock a story, and an earlier
+      // story must not hide the same bad binding on a new save.
+      const storyIssues = introduced(checkDraft({ ...d, stories:undefined }, s), remaining);
+      const hard = storyIssues.some(f=>f.grupo!=="historias" || !softStories.has(f.id));
+      if (hard || (storyIssues.length && !env.storyRejections)) return reject(storyIssues,!hard);
+    } else if (!manual && added.length && (env.rejections ?? 0) < 2) return reject(added);
     if (origin === "persona") for (const k of targets) authorship[k] = "persona";
     return saved(
       await env.store.save({
