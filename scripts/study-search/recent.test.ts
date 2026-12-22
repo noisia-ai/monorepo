@@ -33,3 +33,44 @@ test("budget is checked even when the EXPLAIN or writing its report fails", asyn
     /8000/,
   );
 });
+
+test("preserves EXPLAIN and budget failures together", async () => {
+  const { withSearchBudget } = await import("./recent");
+  const report = Error("EXPLAIN"),
+    check = Error("budget");
+  await assert.rejects(
+    withSearchBudget(
+      async () => {
+        throw report;
+      },
+      () => {
+        throw check;
+      },
+    ),
+    (error) => {
+      assert.ok(error instanceof AggregateError);
+      assert.deepEqual(error.errors, [report, check]);
+      return true;
+    },
+  );
+});
+
+test("failed EXPLAIN rolls back before releasing the client", async () => {
+  const { explainTransaction } = await import("./recent");
+  const events: string[] = [];
+  const client = {
+    query: async (sql: string) => {
+      events.push(sql.split(" ")[0]!);
+    },
+    release: () => {
+      events.push("release");
+    },
+  };
+  await assert.rejects(
+    explainTransaction(client, async () => {
+      throw Error("EXPLAIN");
+    }),
+    /EXPLAIN/,
+  );
+  assert.deepEqual(events, ["BEGIN", "ROLLBACK", "release"]);
+});

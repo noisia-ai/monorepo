@@ -67,6 +67,19 @@ test("team layouts fail back to reader leaves and a client cannot request the te
   }
 });
 
+test("the Sources dictionary includes discovery for the team and excludes it for clients",async()=>{
+  for(const locale of ["en-US","es-MX"] as const){
+    const messages=locale==="en-US"?(await import("../../messages/en-US.json")).default:(await import("../../messages/es-MX.json")).default;
+    const dictionary=async()=>messages;
+    const load=async(userType:string,primaryRole:string)=>{
+      const body=await layoutMessages("sources",{userType,primaryRole},dictionary,dictionary,locale);
+      return JSON.parse(gunzipSync(Buffer.from(body,"base64")).toString());
+    };
+    assert.equal((await load("client","client_admin")).SourceDiscovery,undefined);
+    assert.deepEqual((await load("noisia_internal","noisia_admin")).SourceDiscovery,messages.SourceDiscovery);
+  }
+});
+
 test("the agent notice is available in each brand section",async()=>{
   const dictionary=async()=>({BrandQuestions:{title:"Questions"}});
   for(const scope of ["brand","workspace","sources","settings","studies"] as const){

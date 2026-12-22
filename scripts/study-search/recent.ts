@@ -14,7 +14,31 @@ export function checkRecentMillion(interactions: unknown[], requestMs: number) {
 export async function withSearchBudget(report: () => Promise<void>, check?: () => void) {
   try {
     await report();
+  } catch (reportError) {
+    try {
+      check?.();
+    } catch (checkError) {
+      throw new AggregateError([reportError, checkError], "EXPLAIN report and search budget both failed");
+    }
+    throw reportError;
+  }
+  check?.();
+}
+
+export async function explainTransaction(
+  client: { query(sql: string): Promise<unknown>; release(error?: boolean): void },
+  explain: () => Promise<void>,
+) {
+  let clean = false;
+  try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    try {
+      await explain();
+    } finally {
+      await client.query("ROLLBACK");
+      clean = true;
+    }
   } finally {
-    check?.();
+    client.release(!clean);
   }
 }

@@ -49,6 +49,7 @@ export async function drainOnboardingDeletions(db: Pick<Pool, "query">, remove: 
       await db.query("UPDATE onboarding_agent_deletions SET deleted_at=now() WHERE remote_id=$1", [row.remote_id]);
     } catch { /* lease expiry schedules the next attempt, never log provider errors */ }
   }
+  return batch.rows.length;
 }
 
 export async function onboardingAgentScope(db: Pick<Pool, "query">, { conversation, owner }: Scope) {

@@ -31,6 +31,22 @@ const writable = `FROM brand_engagements e WHERE e.id=$1 AND e.brand_id=$3 AND e
   )) FOR SHARE OF e`;
 
 export type BriefMessage = { key: string; text: string; author: "agent" | "person"; paused?: boolean };
+// The transcript limit counts JSONB text, including JSON escapes. Work in
+// Unicode code points so the prefix cannot end in half a surrogate pair.
+function fitReply(text: string, bytes: number, locale: string) {
+  const size = (value: string) => Buffer.byteLength(JSON.stringify(value)) - 2;
+  if (size(text) <= bytes) return text;
+  const notice = locale === "es-MX" ? "\n\n[Respuesta recortada]" : "\n\n[Response truncated]";
+  let remaining = bytes - size(notice);
+  let end = 0;
+  for (const point of text) {
+    remaining -= point === '"' || point === "\\" || point < " " ? size(point) : Buffer.byteLength(point);
+    if (remaining < 0) break;
+    end += point.length;
+  }
+  return text.slice(0, end) + notice;
+}
+
 export function briefChat(database: Pick<Pool, "connect">, s: Required<BriefScope>) {
   const { engagement_id: engagement, actor_user_id: actor, brand_id: brand } = s;
   async function transaction<T>(
@@ -154,29 +170,43 @@ export function briefChat(database: Pick<Pool, "connect">, s: Required<BriefScop
     },
     async append(message: BriefMessage) {
       return transaction(async (db, access) => {
+        const scope = [engagement, actor, brand, access.actor.organization];
+        if (message.author === "agent") {
+          // Use the same lock order as approval and reserve the exact envelope
+          // before writing the reply and its journal marker atomically.
+          const row = (await db.query(
+            `WITH allowed AS MATERIALIZED (SELECT id ${writable})
+             SELECT 2097152-octet_length((j.messages||jsonb_build_array($5::jsonb))::text) AS available
+             FROM allowed JOIN brief_chat_sessions j ON j.engagement_id=allowed.id
+             WHERE j.actor_id=$2 AND j.brand_id=$3 AND j.organization_id=$4
+               AND jsonb_array_length(j.messages)<200 AND j.messages->-1->>'author'='person'
+               AND j.messages->-1->>'key'=$6::text
+               AND NOT j.messages @> jsonb_build_array(jsonb_build_object('key',$6::text,'author','agent'))
+             FOR UPDATE OF j`,
+            [...scope, JSON.stringify({...message,text:""}), message.key],
+          )).rows[0];
+          if (!row) throw new BrandEngagementError("engagement_revision_conflict");
+          const text = fitReply(message.text, row.available, access.actor.locale);
+          await db.query(
+            `UPDATE brief_chat_sessions SET messages=messages||jsonb_build_array($5::jsonb),updated_at=now(),
+               journal=CASE WHEN $6::text IS NULL THEN journal
+                 ELSE jsonb_set(journal,'{truncatedReply}',to_jsonb($6::text)) END
+             WHERE engagement_id=$1 AND actor_id=$2 AND brand_id=$3 AND organization_id=$4`,
+            [...scope, JSON.stringify({...message,text}), text===message.text?null:message.key],
+          );
+          return;
+        }
         const written=await db.query(
           `INSERT INTO brief_chat_sessions AS j(engagement_id,actor_id,brand_id,organization_id,messages)
          SELECT id,$2,$3,$4,jsonb_build_array($5::jsonb)
          FROM (SELECT id ${writable}) AS allowed
-         WHERE octet_length(jsonb_build_array($5::jsonb)::text) <= 2097152
+         WHERE octet_length(jsonb_build_array($5::jsonb)::text) <= 2097152-65536
          ON CONFLICT(engagement_id,actor_id) DO UPDATE SET messages=j.messages||excluded.messages,updated_at=now()
-         WHERE j.brand_id=$3 AND j.organization_id=$4
-           AND CASE WHEN $7::text='person' THEN
-               jsonb_array_length(j.messages) <= 198 AND
-               octet_length((j.messages||excluded.messages)::text) <= 2097152-65536 AND
-               j.messages->-1->>'author' IS DISTINCT FROM 'person'
-             ELSE jsonb_array_length(j.messages) < 200 AND octet_length((j.messages||excluded.messages)::text) <= 2097152
-               AND j.messages->-1->>'author'='person' AND j.messages->-1->>'key'=$6::text END
-           AND NOT j.messages @> jsonb_build_array(jsonb_build_object('key',$6::text,'author',$7::text))`,
-          [
-            engagement,
-            actor,
-            brand,
-            access.actor.organization,
-            JSON.stringify(message),
-            message.key,
-            message.author,
-          ],
+         WHERE j.brand_id=$3 AND j.organization_id=$4 AND jsonb_array_length(j.messages) <= 198
+           AND octet_length((j.messages||excluded.messages)::text) <= 2097152-65536
+           AND j.messages->-1->>'author' IS DISTINCT FROM 'person'
+           AND NOT j.messages @> jsonb_build_array(jsonb_build_object('key',$6::text,'author','person'))`,
+          [...scope, JSON.stringify(message), message.key],
         );
         if(!written.rowCount)throw new BrandEngagementError("engagement_revision_conflict");
       });

@@ -26,6 +26,7 @@ for (const scenario of ["missing grant", "other brand", "own brief"]) {
     const chain = { from: () => chain, where: () => chain, limit: async () => [admin] };
     t.mock.method(db, "select", () => chain);
     let denied = false;
+    const messages: { key: string; author: string; text: string }[] = [];
     t.mock.method(pool, "connect", async () => ({
       release() {},
       async query(sql: string, binds: unknown[]) {
@@ -47,7 +48,7 @@ for (const scenario of ["missing grant", "other brand", "own brief"]) {
         if (sql.includes("SELECT id FROM brand_engagements")) return { rows: [{ id: other }] };
         if (sql.includes("LEFT JOIN brief_chat_sessions"))
           return {
-            rows: [{ kind: "brand_study", title: "Draft", messages: [], journal: { private: "secret" } }],
+            rows: [{ kind: "brand_study", title: "Draft", messages, journal: { private: "secret" } }],
           };
         throw Error("unexpected access");
       },
@@ -62,6 +63,18 @@ for (const scenario of ["missing grant", "other brand", "own brief"]) {
     if (scenario === "own brief") {
       assert.equal(response.status, 200);
       assert.deepEqual(await response.json(), { data: { messages: [] } });
+      // A repeated key must return the saved reply before authorizing any paid turn.
+      messages.push(
+        { key: id, author: "person", text: "Hola" },
+        { key: id, author: "agent", text: "Hola… [Respuesta recortada]" },
+      );
+      const { runBriefChat } = load("./brief-chat");
+      const retry = await runBriefChat(
+        pool,
+        { actor_user_id: id, brand_id: id, engagement_id: other },
+        { key: id, message: "Hola", locale: "es-MX" },
+      );
+      assert.deepEqual(retry, { messages });
       return;
     }
     assert.equal(response.status, 404);

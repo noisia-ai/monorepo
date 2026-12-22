@@ -11,16 +11,27 @@ export function startBriefRetention(
     : undefined,
 ) {
   let active: Promise<void> | undefined;
+  async function drain() {
+    try {
+      await expireBriefSessions(db);
+    } catch {
+      console.warn("[brief] session expiry failed, retrying next minute");
+    }
+    if (!client) return;
+    try {
+      for (let batch = 0; batch < 20; batch++) {
+        const count = await drainOnboardingDeletions(db, (id) => deleteRemote(client, id));
+        if (count < 5) break;
+      }
+    } catch {
+      console.warn("[brief] remote cleanup failed, retrying next minute");
+    }
+  }
   function tick() {
     if (active) return;
-    active = expireBriefSessions(db)
-      .then(async () => {
-        if (client) await drainOnboardingDeletions(db, (id) => deleteRemote(client, id));
-      })
-      .catch(() => console.warn("[brief] session expiry failed, retrying next minute"))
-      .finally(() => {
-        active = undefined;
-      });
+    active = drain().finally(() => {
+      active = undefined;
+    });
   }
   const timer = setInterval(tick, 60_000);
   timer.unref();
