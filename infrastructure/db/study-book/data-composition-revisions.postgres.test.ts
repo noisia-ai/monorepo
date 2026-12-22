@@ -473,14 +473,11 @@ test(
         assert.equal((await lost.claim({ ...check, expected: restarted.key }))?.continuar_sin_efecto, "requiere_reinicio");
         assert.deepEqual(await charges(), charged);
 
-        await assert.rejects(
-          studyPublication(pool, s, {
-            op: "publish",
-            edition,
-            spec: { ...spec, id: head.id, study: another.study },
-          }),
-          /publication_exists/,
-        );
+        assert.equal((await studyPublication(pool, s, {
+          op: "publish", edition, spec: { ...spec, id: head.id, study: another.study },
+        }))?.kind, "done");
+        assert.equal((await studyPublication(pool, s, { op: "withdraw", study: another.study }))?.kind, "done");
+        assert.equal((await studyPublication(pool, s, { op: "read", study: s.study }))?.kind, "reader");
       });
       assert.equal((await studyPublication(pool, s, { op: "withdraw", expectedRevision: id }))?.kind, "done");
       assert.equal((await studyPublication(pool, s, { op: "read" }))?.kind, "empty");
@@ -488,7 +485,9 @@ test(
       await regression("7 legacy publication without study", async () => {
         const legacy = { ...edition, manifest: { ...edition.manifest, version: 1 } };
         assert.equal((await studyPublication(pool, s, { op: "publish", edition: legacy }))?.kind, "done");
-        await assert.rejects(studyPublication(pool, s, { op: "publish", edition, spec }), /publication_exists/);
+        assert.equal((await studyPublication(pool, s, { op: "publish", edition, spec }))?.kind, "done");
+        assert.equal((await studyPublication(pool, s, { op: "withdraw", study: s.study }))?.kind, "done");
+        assert.equal((await studyPublication(pool, s, { op: "read" }))?.kind, "reader");
         assert.equal((await studyPublication(pool, s, { op: "withdraw" }))?.kind, "done");
       });
       await regression("16 approve human edit", async () => {

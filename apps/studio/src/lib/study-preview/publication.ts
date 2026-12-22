@@ -13,17 +13,19 @@ const language=z.enum(["en-US","es-MX"]).optional();
 const parent={study,revision:z.string().uuid()};
 export const command=z.discriminatedUnion("op",[
   z.object({op:z.literal("catalog")}).strict(),
+  z.object({op:z.literal("publication"),publicationStudy:study.optional(),storyId:z.string().regex(/^[a-f0-9]{32}$/).optional(),
+    format:z.enum(["pdf","pptx","clip"]).optional()}).strict(),
   z.object({op:z.literal("read"),token:z.string().regex(/^[\w-]{43}$/u).optional()}).strict(),
   z.object({op:z.literal("select"),study,language}).strict(),
   z.object({op:z.literal("write"),study,language,resume:z.boolean(),offer:z.string().regex(/^[a-f0-9]{64}$/u)}).strict(),
   z.object({op:z.literal("edit"),...parent,changes:editSchema}).strict(),
   z.object({op:z.literal("publish"),...parent}).strict(),
   z.object({op:z.literal("download"),token:token.optional(),format:z.enum(["pdf","pptx","clip"]).optional()}).strict(),
-  z.object({op:z.literal("clip"),source:z.string().regex(/^[0-9a-f]{64}$/u),voice:z.boolean()}).strict(),
-  z.object({op:z.literal("clipStatus"),source:z.string().regex(/^[0-9a-f]{64}$/u)}).strict(),
-  z.object({op:z.literal("share"),clip:z.string().regex(/^[0-9a-f]{64}$/u).optional(),email:z.string().trim().max(254).email()}).strict(),
-  z.object({op:z.literal("revoke"),email:z.string().trim().max(254).email()}).strict(),
-  z.object({op:z.literal("withdraw")}).strict()
+  z.object({op:z.literal("clip"),publicationStudy:study.optional(),source:z.string().regex(/^[0-9a-f]{64}$/u),voice:z.boolean()}).strict(),
+  z.object({op:z.literal("clipStatus"),publicationStudy:study.optional(),source:z.string().regex(/^[0-9a-f]{64}$/u)}).strict(),
+  z.object({op:z.literal("share"),publicationStudy:study.optional(),clip:z.string().regex(/^[0-9a-f]{64}$/u).optional(),email:z.string().trim().max(254).email()}).strict(),
+  z.object({op:z.literal("revoke"),publicationStudy:study.optional(),email:z.string().trim().max(254).email()}).strict(),
+  z.object({op:z.literal("withdraw"),publicationStudy:study.optional()}).strict()
 ]);
 export type StudyCommand=z.infer<typeof command>;
 const hash=(value:Buffer|string)=>createHash("sha256").update(value).digest("hex");
@@ -54,10 +56,11 @@ export function present(result:PublicationResult|null){
   if(!Array.isArray(manifest.recipe) || manifest.recipe.length!==pages.length || hash(html)!==manifest.html || !html.includes("<head>"))return null;
   // srcdoc has an opaque origin. Retain the fixed script hash in a meta CSP.
   const csp=policy.replace(" frame-ancestors 'self'; sandbox allow-scripts;","").replaceAll('"',"&quot;");
-  return {kind:"reader" as const,pages,...(period?{period}:{}),...(result.clip?{clip:{...result.clip,canVoice:false}}:{}),...(result.hasPresentation?{hasPresentation:true as const}:{}),html:html.replace("<head>",()=>`<head><meta http-equiv="Content-Security-Policy" content="${csp}">`)};
+  return {kind:"reader" as const,pages,...(result.legacyStudy?{publicationStudy:result.legacyStudy}:{}),...(period?{period}:{}),...(result.clip?{clip:{...result.clip,canVoice:false}}:{}),...(result.hasPresentation?{hasPresentation:true as const}:{}),html:html.replace("<head>",()=>`<head><meta http-equiv="Content-Security-Policy" content="${csp}">`)};
 }
 export type Reader=Extract<NonNullable<ReturnType<typeof present>>,{kind:"reader"}>;
 export type StudyView=ReturnType<typeof present>
+ | {kind:"spec";page:import("../study-spec/resolved").ResolvedPage;studyId:string;publicationStudy?:string;stories?:boolean}
  | {kind:"catalog";studies:{id:string;name:string;published:boolean}[]}
  | {kind:"offer";language:Language;problem?:import("./author").Rule;study:string;offer:string;estimate?:number;paused:boolean}
  | {kind:"preview";study:string;revision:string;number:number;questions:string[];changes:import("./author").Edit;reader:Reader}

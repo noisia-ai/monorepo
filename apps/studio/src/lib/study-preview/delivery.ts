@@ -13,6 +13,7 @@ import {measure} from "./evidence";
 import {renderStudy} from "./render";
 import {freezeStudy,present,type StudyCommand,type StudyView} from "./publication";
 import {readingCopy} from "./continuous";
+import {linkedPage,publicStudyId} from "../study-agent/drill";
 import {printStudy} from "./pdf";
 
 type Reason=Extract<StudyView,{kind:"unavailable"}>["reason"];
@@ -107,7 +108,7 @@ export async function deliverStudy(s:PublicationScope,cmd:StudyCommand):Promise<
   if("study" in cmd)return draft(s,cmd);
   if(cmd.op==="clip"||cmd.op==="clipStatus"){
     const {source}=cmd;
-    const current=await studyPublication(pool,s,{op:"read"});
+    const current=await studyPublication(pool,s,{op:"read",study:cmd.publicationStudy,clipSource:source});
     if(current?.kind!=="reader" || current.clip?.source!==source)return null;
     const {state}=current.clip;
     if(cmd.op==="clipStatus" || state==="ready" || state==="rendering")return {kind:"clipStatus",state};
@@ -132,12 +133,26 @@ export async function deliverStudy(s:PublicationScope,cmd:StudyCommand):Promise<
     });
     return {kind:"clipStatus",state:"rendering"};
   }
-  if(cmd.op==="download"){
-    const result=await studyPublication(pool,s,{op:"read",token:cmd.token,download:cmd.format??"pdf"});
-    if(result?.kind!=="reader" || !result.file || !present(result))return null;
+  // Only team members can open a publication by study. Client commands
+  // always require the recipient's original grant, including for downloads.
+  const result=cmd.op==="publication"
+    ? await studyPublication(pool,s,{op:"read",study:cmd.publicationStudy,storyId:cmd.storyId,download:cmd.format})
+    : cmd.op==="download"
+    ? await studyPublication(pool,s,{op:"read",token:cmd.token,download:cmd.format??"pdf"})
+    : cmd.op==="read"
+    ? await studyPublication(pool,s,cmd)
+    : await studyPublication(pool,s,{...cmd,study:cmd.publicationStudy});
+  if(cmd.op==="download" || (cmd.op==="publication" && cmd.format)){
+    if(result?.kind!=="reader" || !result.file)return null;
+    if(result.edition.manifest.version!==3 && !present(result))return null;
     return {kind:"download",format:cmd.format??"pdf",file:result.file.toString("base64")};
   }
-  const view=present(await studyPublication(pool,s,cmd));
+  if(result?.kind==="reader" && result.spec && cmd.op==="publication" && s.team){
+    const {study,revision,page:raw,has_stories}=result.spec;
+    const {page}=await linkedPage(pool,{...s,study,revision},raw);
+    return page?{kind:"spec",page,studyId:publicStudyId(study),publicationStudy:study,stories:has_stories}:null;
+  }
+  const view=present(result);
   if(view?.kind==="empty" && s.team)return {kind:"catalog",studies:await availableStudies(pool,s)};
   if(view?.kind==="reader" && view.clip && s.team)view.clip.canVoice=!!voiceConfig() && !view.clip.voiceUsed;
   return view?.kind==="reader"?{...view,html:readingCopy(view.html)}:view;

@@ -16,15 +16,19 @@ import {UiButton,UiLinkButton} from "./ui/UiButton";
 import {UiSkeleton} from "./ui/UiEmpty";
 import {UiStudyPage} from "./ui/UiStudyPage";
 import type {ResolvedPage} from "@/lib/study-spec/resolved";
+import {useSearchParams} from "next/navigation";
 import {UiPresentation,UiStudyVideo} from "./ui/UiPresentation";
 
 type UnitAction={op:"photo";study:string;expected:string;action:"view"|"approve";key:string}|{op:"editorial";study:string;expected:string;action:"accept"|"discard"|"keepStories";index?:number}|{op:"unit";study:string;request:"start"|"approve"|"continue"|"restart"|"dismiss";expected:string;reason?:string};
 type Hit={text:string;date:string;network:string;author?:string};
 type ChatHistory=Awaited<ReturnType<typeof import("@noisia/db/study-book/composition-revisions").chatChanges>>;
 type OlderChanges=(study:string,before:number)=>Promise<ChatHistory|null>;
-export type OnlineView=StudyView | {kind:"photo_repair";arreglo:"photo_low_luminance"} | {kind:"gates";issues:string[]} | {kind:"publication_exists"} | {kind:"done";reviewUnavailable:boolean} | {kind:"spec";page:ResolvedPage;studyId:string;stories?:boolean} | {kind:"changed";slides:string[]}
+export type OnlineView=StudyView | {kind:"photo_repair";arreglo:"photo_low_luminance"} | {kind:"gates";issues:string[]} | {kind:"publication_exists"} | {kind:"done";reviewUnavailable:boolean} | {kind:"changed";slides:string[]}
   | {kind:"agent";photos?:{key:string;scene:string;reason:string;defects:string[]}[];preview?:{key:string;src:string};study:string;state:string;changes?:ChatHistory["changes"];moreChanges?:boolean;suggestions?:{label:string;text:string}[];keepStories?:boolean;progress?:{label:string;number?:number;status:string}[];storyRevision?:number;restartInMs?:number;expected:string;late:boolean;eta:number;pending?:string[];summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
 export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,detail,older}:{older?:OlderChanges;detail?:(token:string,link?:string)=>Promise<Hit[]|undefined>;catalog?:boolean;initialStudy?:string;ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:(input:unknown,study?:string)=>ReturnType<AskStudy>;act:(cmd:StudyCommand|UnitAction)=>Promise<OnlineView>}){
+  const params=useSearchParams();
+  const published=team?params.get("published")??undefined:undefined;
+  const storyId=team?params.get("story")??undefined:undefined;
   const t=useTranslations("StudyExample");
   const [finished,notify]=useState(false);
   useEffect(()=>{
@@ -67,10 +71,12 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
   const [photoRepair,setPhotoRepair]=useState<"photo_low_luminance">();
   const [notice,say]=useState<StudyFailure|"error"|"revoked"|"copied"|"withdrawn"|null>(null);
 
+  const publicationStudy=team && (view?.kind==="spec" || view?.kind==="reader")?view.publicationStudy:undefined;
+  const selected=team && (view?.kind==="agent" || view?.kind==="preview" || view?.kind==="offer")?view.study:publicationStudy;
   const clip=view?.kind==="reader"?view.clip:null;
   useEffect(()=>{
     setMovie(undefined);setVoice(false);setIncludeClip(false);setLink("");
-  },[clip?.source]);
+  },[clip?.source,publicationStudy]);
   useEffect(()=>()=>{if(movie)setTimeout(()=>URL.revokeObjectURL(movie),1000);},[movie]);
   useEffect(()=>{
     if(!team || clip?.state!=="rendering")return;
@@ -78,17 +84,17 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
     let timer:ReturnType<typeof setTimeout>;
     const source=clip.source;
     async function pollClip(){
-      const result=await act({op:"clipStatus",source}).catch(()=>null);
+      const result=await act({op:"clipStatus",source,publicationStudy}).catch(()=>null);
       if(!active)return;
       if(result?.kind==="clipStatus" && result.state==="rendering"){
         timer=setTimeout(pollClip,4000);return;
       }
-      const updated=await act({op:"read"}).catch(()=>null);
+      const updated=await act({op:"publication",publicationStudy}).catch(()=>null);
       if(active)setView(updated);
     }
     timer=setTimeout(pollClip,3000);
     return ()=>{active=false;clearTimeout(timer);};
-  },[act,team,clip?.state,clip?.source]);
+  },[act,team,clip?.state,clip?.source,publicationStudy]);
   useEffect(()=>{
     let current=0;
     function read(){
@@ -98,7 +104,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       const token=window.location.hash.slice(1);
       pointTo(new URLSearchParams(location.search).get("slide")??undefined);
       if(!team && !token){setView(null);return;}
-      void act(!team?{op:"read",token}:initialStudy?{op:"select",study:initialStudy}:catalog?{op:"catalog"}:{op:"read"}).catch(()=>null).then(result=>{
+      void act(!team?{op:"read",token}:initialStudy?{op:"select",study:initialStudy}:catalog?{op:"catalog"}:{op:"publication",publicationStudy:published,storyId}).catch(()=>null).then(result=>{
         if(seq===current)setView(result);
       });
     }
@@ -114,7 +120,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       window.removeEventListener("pagehide",hide);
       window.removeEventListener("pageshow",restore);
     };
-  },[team,act,initialStudy,catalog]);
+  },[team,act,initialStudy,catalog,published,storyId]);
 
   const preview=view?.kind==="preview"?view:null;
   const restart=view?.kind==="agent" && view.state==="paused" && canRestartStage(view.pending);
@@ -162,7 +168,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       }
       if(cmd.op==="withdraw"){say("withdrawn");setEmail("");}
       if(result.kind==="done" && (cmd.op==="publish"||cmd.op==="withdraw")){
-        go(0);setView(await act({op:"read"}));
+        go(0);setView(await act(cmd.op==="publish"?{op:"publication",publicationStudy:cmd.study}:{op:"catalog"}));
       }else if(["reader","catalog","offer","preview","unavailable","spec","agent","changed"].includes(result.kind)){
         go(0);setView(result);
       }
@@ -170,7 +176,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
     finally{setBusy(false);}
   }
   function download(format:"pdf"|"pptx"|"clip"){
-    return submit({op:"download",format,...(team?{}:{token:window.location.hash.slice(1)})});
+    return submit(team?{op:"publication",publicationStudy,format}:{op:"download",format,token:window.location.hash.slice(1)});
   }
   async function copy(){
     try{await navigator.clipboard.writeText(link);say("copied");}
@@ -184,16 +190,16 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       {team && advice && <UiNotice tone="warning">{a(advice)}</UiNotice>}
       {team && finished && <UiNotice>{t("chat.ready")}</UiNotice>}
       {team && release && <UiNotice tone="warning">{t("chat.clientPause")} <UiButton onClick={()=>void release()}>{t("chat.resume")}</UiButton></UiNotice>}
-      {ask && view && (team||view.kind==="reader"||view.kind==="spec") && <StudyConversation ask={raw=>ask(raw,team && (view.kind==="agent" || view.kind==="preview" || view.kind==="offer")?view.study:undefined)} team={team}
+      {ask && view && (team||view.kind==="reader"||view.kind==="spec") && <StudyConversation ask={raw=>ask(raw,selected)} team={team}
         onResult={async result=>{
-          if(result.published){setView(await act({op:"read"}));go(0);}
+          if(result.published){setView(await act({op:"publication",publicationStudy:selected}));go(0);}
           if(!result.published && view.kind==="agent")setView(await act({op:"select",study:view.study}));
           if(result.preview){setView(result.preview);go(0);}
           if(result.page){go(result.page-1);resetFrame(n=>n+1);}
         }}/>}
       {team && view?.kind==="catalog" && <UiSheet><UiSection title={t("choose")}>
         <UiStack>{view.studies.length?view.studies.map(study=><UiButton key={study.id} disabled={busy}
-          onClick={()=>void submit(study.published?{op:"read"}:{op:"select",study:study.id})}>{study.name}</UiButton>):<UiNotice>{t("none")}</UiNotice>}</UiStack>
+          onClick={()=>void submit(study.published?{op:"publication",publicationStudy:study.id}:{op:"select",study:study.id})}>{study.name}</UiButton>):<UiNotice>{t("none")}</UiNotice>}</UiStack>
       </UiSection></UiSheet>}
       {team && view?.kind==="unavailable" && <UiNotice tone="warning">
         {view.problem?t("rejection."+view.problem):t(view.reason)}
@@ -287,7 +293,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
           <UiButton disabled={busy} onClick={()=>void download("pdf")}>{t("pdf")}</UiButton>
           {reader.hasPresentation && <UiButton disabled={busy} onClick={()=>void download("pptx")}>{t("pptx")}</UiButton>}
           {clip && <UiButton disabled={busy||clip.state==="rendering"} onClick={()=>clip.state==="ready"?
-            movie?setMovie(undefined):void download("clip"):void submit({op:"clip",source:clip.source,voice})}>
+            movie?setMovie(undefined):void download("clip"):void submit({op:"clip",publicationStudy,source:clip.source,voice})}>
             {t(movie?"closeClip":clip.state==="rendering"?"renderingClip":"clip")}</UiButton>}
         </UiChipRow></UiSection>}
         {!preview && clip && <UiSection>
@@ -312,11 +318,11 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
           {clip?.state==="ready" && <UiSwitch checked={includeClip} disabled={busy}
             onChange={v=>{setIncludeClip(v);setLink("");}} label={t("includeClip")}/>}
           <UiChipRow>
-            <UiButton variant="primary" disabled={busy||!email} onClick={()=>void submit({op:"share",email,...(clip?.state==="ready"&&includeClip?{clip:clip.source}:{})})}>{t("share")}</UiButton>
-            <UiButton disabled={busy||!email} onClick={()=>void submit({op:"revoke",email})}>{t("revoke")}</UiButton>
+            <UiButton variant="primary" disabled={busy||!email} onClick={()=>void submit({op:"share",publicationStudy,email,...(clip?.state==="ready"&&includeClip?{clip:clip.source}:{})})}>{t("share")}</UiButton>
+            <UiButton disabled={busy||!email} onClick={()=>void submit({op:"revoke",publicationStudy,email})}>{t("revoke")}</UiButton>
           </UiChipRow>
           {link && <UiButton onClick={()=>void copy()}>{t("copy")}</UiButton>}
-          <UiChipRow><UiButton variant="danger" disabled={busy} onClick={()=>void submit({op:"withdraw"})}>{t("withdraw")}</UiButton></UiChipRow>
+          <UiChipRow><UiButton variant="danger" disabled={busy} onClick={()=>void submit({op:"withdraw",publicationStudy})}>{t("withdraw")}</UiButton></UiChipRow>
         </UiStack>
       </UiSection></UiSheet>}
       {notice && <UiNotice tone={["copied","withdrawn","revoked"].includes(notice)?"success":"error"}>{t(notice)}</UiNotice>}

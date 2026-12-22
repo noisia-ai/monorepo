@@ -6,6 +6,10 @@ import {authorized,versionForPublication} from "./study-revisions";
 export type Edition={manifest:Record<string,unknown>;snapshot:Buffer;fingerprint:string};
 export type PublicationScope={actor:string;workspace:string;brand:string;organization:string;team:boolean};
 type Spec={id:string;study:string;resolved:{page:unknown;stories?:unknown};pdf:Buffer;pptx:Buffer};
+type Selection={
+  study?:string;expectedRevision?:string;published?:{study:string;number:number};
+  storyId?:string;clipSource?:string;
+};
 type Command={op:"publish";edition:Edition;spec?:Spec;version?:{id:string;pdf:Buffer;pptx:Buffer|null;source:string}}|{op:"share"|"revoke";email:string;clip?:string}|{op:"withdraw"}|{op:"read";token?:string;includeStories?:boolean;download?:"pdf"|"pptx"|"clip"};
 export type ClipState="idle"|"rendering"|"failed"|"ready";
 export type PublicationResult={kind:"empty"|"done"}|{kind:"reader";edition:Edition;legacyStudy?:string;spec?:{page:unknown;stories?:unknown;has_stories:boolean;study:string;revision:string};hasPresentation?:true;file?:Buffer;clip?:{source:string;state:ClipState;voiceUsed:boolean}}|{kind:"link";token:string};
@@ -21,7 +25,24 @@ async function access(db:PoolClient,s:PublicationScope,email:string){
   return rows.length===1 && match && await authorized(db,{...s,actor:match.id,team:false}) ? match : null;
 }
 
-async function run(db:PoolClient,s:PublicationScope,cmd:Command & {expectedRevision?:string;published?:{study:string;number:number}}):Promise<PublicationResult|null>{
+async function withdraw(db:PoolClient,id:string){
+  await db.query("UPDATE study_example_publications SET withdrawn_at=now() WHERE id=$1 AND withdrawn_at IS NULL",[id]);
+  await db.query("UPDATE study_example_links SET revoked_at=now() WHERE publication_id=$1 AND revoked_at IS NULL",[id]);
+}
+
+// Called under the workspace advisory lock after validating the new revision.
+// Retrying the same publication must not invalidate links already sent.
+async function alreadyPublished(db:PoolClient,s:PublicationScope,study:string,revision:string){
+  const old=(await db.query(`SELECT id,COALESCE(spec_revision_id,revision_id) revision
+    FROM study_example_publications WHERE workspace_id=$1 AND brand_id=$2 AND organization_id=$3
+      AND study_id=$4 AND withdrawn_at IS NULL`,[s.workspace,s.brand,s.organization,study])).rows[0];
+  if(!old)return false;
+  if(old.revision===revision)return true;
+  await withdraw(db,old.id);
+  return false;
+}
+
+async function run(db:PoolClient,s:PublicationScope,cmd:Command & Selection):Promise<PublicationResult|null>{
   if(!s.team && (cmd.op!=="read" || !cmd.token))return null;
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["study-example:"+s.workspace]);
   if(!await authorized(db,s))return null;
@@ -42,14 +63,7 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command & {expectedRevis
         AND st.status='completed' AND st.step='published' AND NOT st.receipt ? 'discarded'
         ORDER BY r.revision DESC LIMIT 1`,[s.workspace,study])).rows[0];
       if(latest?.id!==id)return null;
-      const old=(await db.query(`SELECT p.id,r.id revision,r.study_id FROM study_example_publications p
-        LEFT JOIN study_spec_revisions r ON r.id=p.spec_revision_id WHERE p.workspace_id=$1 AND p.withdrawn_at IS NULL`,[s.workspace])).rows[0];
-      if(old){
-        if(old.study_id!==study)throw Error("publication_exists");
-        if(old.revision===id)return {kind:"done"};
-        await db.query("UPDATE study_example_publications SET withdrawn_at=now() WHERE id=$1",[old.id]);
-        await db.query("UPDATE study_example_links SET revoked_at=now() WHERE publication_id=$1 AND revoked_at IS NULL",[old.id]);
-      }
+      if(await alreadyPublished(db,s,study,id))return {kind:"done"};
       await db.query(`INSERT INTO study_example_publications
         (workspace_id,brand_id,organization_id,published_by,manifest,snapshot,fingerprint,spec_revision_id,
          resolved,spec_pdf,spec_pptx,spec_pdf_sha,spec_pptx_sha)
@@ -58,22 +72,38 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command & {expectedRevis
       return {kind:"done"};
     }
     if(version){
-      if(!isDeepStrictEqual(await versionForPublication(db,s,version.id),manifest) ||
+      const verified=await versionForPublication(db,s,version.id);
+      if(!verified || !isDeepStrictEqual(verified.manifest,manifest) ||
          version.source!==fingerprint || (version.pptx!==null && (version.pptx.length<4 || version.pptx.readUInt32LE(0)!==0x04034b50)) ||
          !version.pdf.subarray(0,5).equals(Buffer.from("%PDF-")) ||
          createHash("sha256").update(snapshot).digest("hex")!==fingerprint)return null;
-    }else if(manifest.version===2)return null;
+      if(await alreadyPublished(db,s,verified.study,version.id))return {kind:"done"};
+    }else if(manifest.version===2 || manifest.version===3)return null;
     await db.query(`INSERT INTO study_example_publications
       (workspace_id,brand_id,organization_id,published_by,manifest,snapshot,fingerprint,revision_id,pdf,pdf_sha256,pptx,pptx_sha256,pptx_source)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,encode(sha256($9::bytea),'hex'),$10,encode(sha256($10::bytea),'hex'),$11)`,
       [...scope,s.actor,manifest,snapshot,fingerprint,version?.id??null,version?.pdf??null,version?.pptx??null,version?.pptx?version.source:null]);
     return {kind:"done"};
   }
-  const publication=(await db.query<{id:string;revision_id:string|null;spec:string|null;has_pptx:boolean}>(`SELECT id,revision_id,
-    ${enabled?"spec_revision_id":"NULL::uuid"} spec,pptx_sha256 IS NOT NULL has_pptx FROM study_example_publications
-    WHERE workspace_id=$1 AND brand_id=$2 AND organization_id=$3 AND withdrawn_at IS NULL`,scope)).rows[0];
-  if(!publication)return s.team && cmd.op==="read"?{kind:"empty"}:null;
-  if(cmd.expectedRevision && cmd.expectedRevision!==(publication.spec??publication.revision_id))return null;
+  // Old links carry only a token. Resolve that exact grant before loading
+  // the snapshot. An unqualified, ambiguous read opens the team catalog.
+  const study=cmd.study??cmd.published?.study;
+  const inputToken=cmd.op==="read"?cmd.token:undefined;
+  const matches=(await db.query<{id:string;study_id:string|null;revision_id:string|null;spec:string|null;has_pptx:boolean}>(`
+    SELECT p.id,p.study_id,p.revision_id,p.spec_revision_id spec,p.pptx_sha256 IS NOT NULL has_pptx
+    FROM study_example_publications p
+    WHERE p.workspace_id=$1 AND p.brand_id=$2 AND p.organization_id=$3 AND p.withdrawn_at IS NULL
+      AND ($4::uuid IS NULL OR p.study_id=$4)
+      AND ($5::uuid IS NULL OR COALESCE(p.spec_revision_id,p.revision_id)=$5)
+      AND ($6::text IS NULL OR EXISTS (SELECT FROM study_example_links l WHERE l.publication_id=p.id
+        AND l.digest=$6 AND l.recipient_id=$7 AND l.revoked_at IS NULL AND l.expires_at>clock_timestamp()))
+      AND ($8::text IS NULL OR left(encode(sha256(convert_to('["story","'||p.study_id::text||'"]','UTF8')),'hex'),32)=$8)
+      AND ($9::text IS NULL OR encode(sha256(convert_to(p.id::text,'UTF8')),'hex')=$9)
+    LIMIT 2`,[...scope,study,cmd.expectedRevision,inputToken===undefined?null:digest(inputToken),s.actor,cmd.storyId,cmd.clipSource])).rows;
+  const publication=matches.length===1?matches[0]:undefined;
+  if(!publication)return s.team && cmd.op==="read" && !cmd.expectedRevision && !cmd.published && !inputToken &&
+    !cmd.storyId && !cmd.clipSource && !study?{kind:"empty"}:null;
+  if(publication.spec && !enabled)return null;
   if(cmd.published && !(await db.query(`SELECT FROM ${publication.spec?"study_spec_revisions":"study_revisions"} WHERE id=$1 AND study_id=$2
     AND workspace_id=$3 AND revision=$4`,[publication.spec??publication.revision_id,cmd.published.study,s.workspace,cmd.published.number])).rowCount)return null;
   const id=publication.id;
@@ -129,14 +159,12 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command & {expectedRevis
       const file=(await db.query<{file:Buffer}>(sql,[id])).rows[0]?.file;
       return file?{kind:"reader",edition,file}:null;
     }
-    const legacyStudy=enabled && s.team && publication.revision_id?
-      (await db.query("SELECT study_id FROM study_revisions WHERE workspace_id=$1 AND id=$2",[s.workspace,publication.revision_id])).rows[0]?.study_id:undefined;
+    const legacyStudy=s.team?publication.study_id:undefined;
     return {kind:"reader",edition,...(legacyStudy?{legacyStudy}:{}),...(publication.revision_id && allowed && (s.team || clip?.state==="ready")?
        {clip:{source:s.team?digest(id):"",state:clip?.state??"idle",voiceUsed:s.team && !!clip?.voice}}:{}),...(publication.has_pptx?{hasPresentation:true as const}:{})};
   }
   if(cmd.op==="withdraw"){
-    await db.query("UPDATE study_example_publications SET withdrawn_at=now(),pdf=NULL,pptx=NULL WHERE id=$1",[id]);
-    await db.query("UPDATE study_example_links SET revoked_at=now() WHERE publication_id=$1 AND revoked_at IS NULL",[id]);
+    await withdraw(db,id);
     return {kind:"done"};
   }
   if(cmd.op==="share" && cmd.clip!==undefined && (clip?.state!=="ready" || cmd.clip!==digest(id)))return null;
@@ -150,7 +178,7 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command & {expectedRevis
   return {kind:"link",token};
 }
 
-export async function studyPublication(pool:Pick<Pool,"connect">,scope:PublicationScope,cmd:Command & {expectedRevision?:string;published?:{study:string;number:number}}){
+export async function studyPublication(pool:Pick<Pool,"connect">,scope:PublicationScope,cmd:Command & Selection){
   const db=await pool.connect();
   try{
     await db.query("BEGIN");
@@ -173,7 +201,7 @@ export async function clipStep(pool:Pick<Pool,"connect">,s:PublicationScope,sour
  const db=await pool.connect();
  try{
   await db.query("BEGIN");
-  const current=await run(db,s,{op:"read"});
+  const current=await run(db,s,{op:"read",clipSource:source});
   if(current?.kind!=="reader" || current.clip?.source!==source ||
      ((step.op==="voice" || (step.op==="claim" && step.voice)) && !await authorized(db,s,true))){
     await db.query("ROLLBACK");return null;
@@ -184,10 +212,11 @@ export async function clipStep(pool:Pick<Pool,"connect">,s:PublicationScope,sour
    const row=(await db.query<{lease:string}>(`INSERT INTO study_publication_clips (publication_id,actor_id,source,state)
     SELECT id,$2,$3,'rendering' FROM study_example_publications
     WHERE workspace_id=$1 AND withdrawn_at IS NULL AND revision_id IS NOT NULL AND fingerprint=$3
+      AND encode(sha256(convert_to(id::text,'UTF8')),'hex')=$4
     ON CONFLICT(publication_id) DO UPDATE SET actor_id=excluded.actor_id,lease=gen_random_uuid(),
       started_at=clock_timestamp(),state='rendering'
     WHERE study_publication_clips.state='failed' OR (study_publication_clips.state='rendering'
-      AND study_publication_clips.started_at<clock_timestamp()-interval '8 minutes') RETURNING lease`,args)).rows[0];
+      AND study_publication_clips.started_at<clock_timestamp()-interval '8 minutes') RETURNING lease`,[...args,source])).rows[0];
    await db.query("COMMIT");
    return row?.lease??null;
   }
@@ -195,7 +224,8 @@ export async function clipStep(pool:Pick<Pool,"connect">,s:PublicationScope,sour
      "state=CASE WHEN $5::bytea IS NULL THEN 'failed' ELSE 'ready' END,mp4=$5::bytea,checksum=encode(sha256($5::bytea),'hex')";
   const changed=await db.query(`UPDATE study_publication_clips c SET ${update} FROM study_example_publications p
     WHERE c.publication_id=p.id AND p.workspace_id=$1 AND p.withdrawn_at IS NULL AND c.actor_id=$2
-    AND c.source=$3 AND c.lease=$4 AND c.state='rendering'`,[...args,step.lease,step.op==="voice"?step.receipt:step.file]);
+    AND c.source=$3 AND c.lease=$4 AND c.state='rendering'
+    AND encode(sha256(convert_to(p.id::text,'UTF8')),'hex')=$6`,[...args,step.lease,step.op==="voice"?step.receipt:step.file,source]);
   await db.query("COMMIT");
   return changed.rowCount?step.lease:null;
  }catch(error){await db.query("ROLLBACK");throw error;}finally{db.release();}

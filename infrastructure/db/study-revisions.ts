@@ -99,9 +99,8 @@ export function availableStudies(pool:Database,s:PublicationScope){
   return transaction(pool,s,async db=>{
     if(!s.team || !await authorized(db,s))return [];
     return (await db.query<{id:string;name:string;published:boolean}>(`SELECT s.id,s.name,
-      EXISTS(SELECT FROM study_revisions r JOIN study_example_publications pub
-        ON pub.revision_id=r.id AND pub.workspace_id=r.workspace_id
-        WHERE r.workspace_id=s.workspace_id AND r.study_id=s.id AND pub.brand_id=e.brand_id
+      EXISTS(SELECT FROM study_example_publications pub
+        WHERE pub.workspace_id=s.workspace_id AND pub.study_id=s.id AND pub.brand_id=e.brand_id
           AND pub.organization_id=$3 AND pub.withdrawn_at IS NULL) published
       ${candidates}
       ORDER BY s.completed_at DESC,s.id LIMIT 50`,[s.workspace,s.brand,s.organization])).rows;
@@ -277,7 +276,7 @@ export async function versionForPublication(db:PoolClient,s:PublicationScope,id:
     if(!active)return null;
     if(active.source!==revision.survey.source || hash(active.percent)!==hash(revision.survey.percent))return null;
   }
-  return revision.manifest;
+  return {study:revision.study_id, manifest:revision.manifest};
 }
 
 // Called only after the workspace guard and the actor-scoped study read.
