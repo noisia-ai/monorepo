@@ -806,7 +806,11 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         if (width < 768) await search.tap(); else await search.click();
         const dialog = page.getByRole("dialog");
         const option = dialog.getByRole("group").last().getByRole("option").nth(2);
-        const label = await option.innerText();
+        const label = await option.locator("span[title]").innerText();
+        if (multi) {
+          assert.equal(label, "Cambios de domicilio");
+          await option.getByText("1,363 menciones", {exact:true}).waitFor();
+        }
         if (width < 768) await option.tap(); else await option.click();
         await dialog.waitFor({state:"hidden"});
         await page.waitForFunction(isTopic => {

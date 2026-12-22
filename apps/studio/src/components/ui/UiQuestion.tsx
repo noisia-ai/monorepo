@@ -28,8 +28,8 @@ export function UiQuestionPicker({label, questions, selected, onSelect}: {
   </>;
 }
 
-export function UiShareBar({name,count,total,definition}:{
-  name:string;count:number;total:number;definition?:string;
+export function UiShareBar({name,count,total,definition,series=0}:{
+  name:string;count:number;total:number;definition?:string;series?:number;
 }) {
   const locale=useLocale();
   const ratio=total?count/total:0;
@@ -41,15 +41,15 @@ export function UiShareBar({name,count,total,definition}:{
       <strong>{percent}</strong>
     </div>
     <div className="tw:bg-secondary tw:rounded-full tw:overflow-hidden">
-      <div className="tw:h-2 tw:rounded-full" style={{backgroundColor:seriesColor(0),width:Math.min(100,100*ratio)+"%"}}/>
+      <div className="tw:h-2 tw:rounded-full" style={{backgroundColor:seriesColor(series),width:Math.min(100,100*ratio)+"%"}}/>
     </div>
   </div>;
 }
 
-export function UiSeriesKey({names}:{names:string[]}) {
+export function UiSeriesKey({names,series}:{names:string[];series?:number[]}) {
   return <div className="tw:flex tw:flex-wrap tw:gap-3 tw:text-ui-xs">
     {names.map((name,i)=><span key={i} className="tw:flex tw:gap-1 tw:items-center">
-      <span className="tw:size-2 tw:rounded-full" style={{backgroundColor:seriesColor(i)}}/>{name}
+      <span className="tw:size-2 tw:rounded-full" style={{backgroundColor:seriesColor(series?.[i] ?? i)}}/>{name}
     </span>)}
   </div>;
 }

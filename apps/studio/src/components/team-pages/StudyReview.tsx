@@ -22,8 +22,8 @@ import { buildSignalPayload } from "@/lib/signal/build";
 
 type JsonRecord = Record<string, unknown>;
 
-export default async function TbAnalysisReviewPage({id,analysisId,brandId,back,strategic}: {
-  id:string;analysisId:string;brandId:string;back:string;strategic:boolean;
+export default async function TbAnalysisReviewPage({id,analysisId,brandId,back,studiesHref,strategic}: {
+  id:string;analysisId:string;brandId:string;back:string;studiesHref:string;strategic:boolean;
 }) {
   const session = await requireStudioUser(back);
   const corpus = await getCorpusForUser(session.appUser, id);
@@ -252,7 +252,7 @@ export default async function TbAnalysisReviewPage({id,analysisId,brandId,back,s
         </UiStack>)}</UiStack> : <UiEmpty>{group.items===triggerRecs && stringValue(activation.nota_sobre_ausencia_de_triggers) || t("empty")}</UiEmpty>}
       </UiSection>)}
     </UiSheet>
-    {isApproved && <SignalComposer analysisId={analysis.id} analysisPlan={corpus.analysisPlan}
+    {isApproved && <SignalComposer studiesHref={studiesHref} analysisId={analysis.id} analysisPlan={corpus.analysisPlan}
       brandName={corpus.brandName ?? corpus.themeName ?? t("brand")} corpusId={corpus.id} draft={signalDraft}/>}
   </UiPage>;
 }

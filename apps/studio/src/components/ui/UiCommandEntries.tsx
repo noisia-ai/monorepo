@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from "react";
 
-export type CommandEntry = { label: string; suffix: string; section: "knowledge-topics"|"deliverables" };
+export type CommandEntry = { mentions?: number; label: string; suffix: string; section: "knowledge-topics"|"deliverables" };
 const Entries = createContext<CommandEntry[]>([]);
 const Publish = createContext<((items:CommandEntry[])=>void)|null>(null);
 

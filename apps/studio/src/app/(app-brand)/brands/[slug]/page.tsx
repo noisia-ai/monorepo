@@ -1,5 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
+import { cookies } from "next/headers";
+import { previewCookie } from "@/lib/navigation/listening-preview";
 import { BrandOverview } from "@/components/brands/BrandOverview";
 import { requireAppUser, requireBrandSection } from "@/lib/auth/app-guards";
 import { appBrandPath, appSessionAudience, isAppBrandSlug } from "@/lib/navigation/app-navigation";
@@ -13,5 +15,7 @@ export default async function BrandOverviewPage({ params }: { params: Promise<{ 
   const session = await requireAppUser(appBrandPath(slug));
   if (appSessionAudience(session.appUser) !== "team") redirect(appBrandPath(slug, "knowledge"));
   const { brand } = await requireBrandSection(slug, "overview");
+  if (brand.workspace && (await cookies()).get(previewCookie(brand.workspace.id))?.value === "1")
+    redirect(appBrandPath(slug, "knowledge"));
   return BrandOverview(brand);
 }

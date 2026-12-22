@@ -287,3 +287,22 @@ test("a card alone on the dashboard takes the whole row", async () => {
   // It comes after the span rules of every width, so it wins at equal weight.
   assert.ok(css.lastIndexOf(".ui-dashboard > :only-child") > css.lastIndexOf(".ui-dashboard > [data-span=wide]"));
 });
+
+test("a distribution and a filtered topic legend use the question's original option color", async () => {
+  const { UiShareBar, UiSeriesKey } = await import("../../components/ui/UiQuestion");
+  const { seriesColor } = await import("../../components/ui/UiChart");
+  const props = { locale: "en-US", timeZone: "UTC", messages: {}, children: createElement(UiShareBar,
+    { name: "Service", count: 5, total: 10, series: 2 }) };
+  const distribution = renderToStaticMarkup(createElement(NextIntlClientProvider, props));
+  const key = renderToStaticMarkup(createElement(UiSeriesKey, { names: ["Service"], series: [2] }));
+  for (const html of [distribution, key]) {
+    assert.ok(html.includes(seriesColor(2)));
+    assert.ok(!html.includes(seriesColor(0)));
+  }
+});
+
+test("the primary question action is available before the composer receives focus", async () => {
+  const source = await readFile(new URL("../../components/signal-v2/BrandQuestions.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /hidden=\{!expanded/);
+  assert.ok(source.includes('variant="primary"'));
+});

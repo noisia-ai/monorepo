@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { requirePortalUser } from "@/lib/auth/guards";
 import { loadAppBrandSlugById } from "@/lib/data/app-brand";
-import { resolveSignalWorkspaceForUser } from "@/lib/data-os/signal-workspace";
+import { resolveLegacyOutputSignalWorkspaceForUser, resolveSignalWorkspaceForUser } from "@/lib/data-os/signal-workspace";
 import {
   appSessionAudience,
   canOpenAppBrandSection,
@@ -23,10 +23,11 @@ export async function redirectLegacySignalWorkspace(
   rest: string,
   searchParams: SearchParams | Promise<SearchParams> = {}
 ) {
-  const section = appSectionForLegacySignalWorkspace(rest);
+  const section = rest === "/settings" ? "brand-settings" : appSectionForLegacySignalWorkspace(rest);
   if (!section) return;
   const session = await requirePortalUser(`/signal/${encodeURIComponent(workspaceSlug)}${rest}`);
-  const workspace = await resolveSignalWorkspaceForUser(session.appUser, { workspaceSlug });
+  const output = await resolveLegacyOutputSignalWorkspaceForUser(session.appUser, workspaceSlug);
+  const workspace = output ?? await resolveSignalWorkspaceForUser(session.appUser, { workspaceSlug });
   if (!workspace || workspace.subject.type !== "brand") return;
   await redirectLegacyBrand(session.appUser, workspace.subject.id, section, searchParams);
 }
