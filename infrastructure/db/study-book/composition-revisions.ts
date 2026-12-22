@@ -24,8 +24,7 @@ export function transaction<T>(database: Database, s: Scope, work: (client: Pool
     database,
     s,
     async (client) => {
-      if (!(await authorized(client, s, true)) || !(await businessFeature(client, "studies", s.organization)))
-        deny();
+      if (!(await authorized(client, s, true)) || !(await businessFeature(client, "studies", s.organization))) deny();
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["composition:" + s.study]);
       return work(client);
     },
@@ -69,13 +68,14 @@ export function revisionStore(database: Database, s: Scope) {
   return {
     read: (revision?: number) => transaction(database, s, (db) => latest(db, s, revision)),
     replay: (key: string, input: unknown) => transaction(database, s, (db) => existing(db, key, input)),
-    save: (v: Save) =>
+    save: (v: Save, beforeInsert?: (db: PoolClient) => Promise<void>) =>
       transaction(database, s, async (db) => {
         const prior = await existing(db, v.key, v.input);
         if (prior) return prior;
         if (v.origin === "persona") await requireIdle(db, s);
         const head = await latest(db, s);
         if ((head?.revision ?? 0) !== v.base) throw Error("revision_cambio");
+        await beforeInsert?.(db);
         return (
           await db.query<Revision>(
             `INSERT INTO study_spec_revisions

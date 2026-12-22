@@ -3,7 +3,18 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
-import { recentScenes, proposeRule, approveLogo, brandCard, candidates, getAsset, saveAsset } from "./style-assets";
+import {
+  notePhoto,
+  photoInventory,
+  photoCandidate,
+  recentScenes,
+  proposeRule,
+  approveLogo,
+  brandCard,
+  candidates,
+  getAsset,
+  saveAsset,
+} from "./style-assets";
 import { billing, pausedWork, readPause } from "./style-usage";
 import {
   descendantLayers,
@@ -163,7 +174,23 @@ test(
         mime: "image/svg+xml",
         metadata: { name, source: "https://marca.invalid/logo.svg", step: 1 },
       });
+      const png = Buffer.from("original");
+      const candidate = await saveAsset(db, study, {
+        kind: "candidate",
+        file: png,
+        mime: "image/png",
+        metadata: { scene: "cover", sceneHash: "version" },
+      });
+      await notePhoto(db, study, candidate, { reason: "review_rejected", defects: ["logo"] });
+      assert.deepEqual((await photoCandidate(db, study, candidate)).file, png);
+      assert.equal((await photoInventory(db, study))[0]?.reason, "review_rejected");
+      await assert.rejects(photoCandidate(db, { ...study, studyId: randomUUID() }, candidate), /theme_changed/);
+      await assert.rejects(getAsset(db, study, candidate), /asset_missing/);
+      await assert.rejects(approveLogo(db, study, candidate), /invalid_candidate/);
       assert.equal((await candidates(db, scope)).length, 1);
+      await notePhoto(db, study, candidate, { approved: "a_000000000001" });
+      await assert.rejects(notePhoto(db, study, candidate, { reason: "stale" }), /theme_changed/);
+      assert.deepEqual(await photoInventory(db, study), []);
       await assert.rejects(getAsset(db, study, key), /asset_missing/);
       const other = { ...scope, brandId: randomUUID() };
       await db.query("INSERT INTO brands(id,organization_id) VALUES($1,$2)", [other.brandId, organizationId]);

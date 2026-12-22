@@ -14,7 +14,13 @@ type Template = {key:string; version:number; fields:string[]};
 export function readPlan(db: Database,s: StudyScope,templates: Template[]) {
   return scoped(db,s,async client=>{
     if (!s.study) deny();
-    const row = (await client.query<{questions:string[]|null; answers:Record<string,string|string[]>}>(`SELECT
+    const row = (await client.query<{sample:boolean;questions:string[]|null; answers:Record<string,string|string[]>}>(`SELECT
+      NOT EXISTS (
+        SELECT FROM brand_engagement_studies l
+        JOIN brand_engagements e ON e.id=l.engagement_id AND e.brand_id=$2 AND e.status<>'archived'
+        JOIN brand_engagement_brief_revisions b ON b.engagement_id=e.id AND b.revision=l.brief_revision
+        WHERE l.study_id=st.id AND b.answers->>'commercial_terms'='paid'
+      ) AS sample,
       st.methodology#>'{author,brief,questions}' questions, coalesce((
         SELECT jsonb_object_agg(k,v ORDER BY l.brief_revision,l.engagement_id) FROM brand_engagement_studies l
         JOIN brand_engagements e ON e.id=l.engagement_id AND e.brand_id=$2 AND e.status<>'archived'

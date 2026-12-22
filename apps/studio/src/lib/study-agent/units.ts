@@ -34,7 +34,7 @@ export function sequence(d?: Draft): Stage[] {
     {
       name: "plan",
       eta: 300,
-      prompt: "Consulta estudio.plan, identifica preguntas y pruebas. Guarda el plan.",
+      prompt: "Consulta estudio.plan y marca.ficha. Propón unas veinte láminas. Usa de tres a cinco capítulos en total, uno por pregunta literal del brief y hasta cuatro en una muestra. Registra los números de capítulo y las páginas citadas en literals. Nunca organices por fuente. Pide estudio.motivo_por_marca con marcas por nombre para cada competidor. Anota en empty el nombre y la causa si falta un sujeto. Prepara una ficha cover y una divider por capítulo en orden. Guarda el plan.",
       approval: "plan",
     },
     {
@@ -43,13 +43,13 @@ export function sequence(d?: Draft): Stage[] {
       prompt: "Lee menciones y contrasta ambas direcciones. En cuanto tengas motivos, direcciones y citas, usa hallazgos.guardar para guardar los hallazgos y las tres frases. Después afina el resultado con otra llamada a hallazgos.guardar.",
       approval: "tres_frases",
     },
-    { name: "apertura", eta: 420, prompt: "Compón portada, índice, respuestas, vista de conjunto y marco. " + openingBase },
+    { name: "apertura", eta: 420, prompt: "Genera portada y subportadas antes del índice. Compón portada con foto, índice con miniaturas de las subportadas y las respuestas con cifras. Sigue con panorama de lo recolectado, redes con logos, mes a mes, marcas nombradas y fuentes. Incluye qué motiva y qué desmotiva, todos los motivos mes a mes y marco por capas. Si imagen.generar responde con asset y warnings, usa asset. Ante without_photo usa background tema, omite su miniatura e informa la razón sin repetir la compra. " + openingBase },
     ...(d?.plan.chapters ?? []).map((c) => ({
       name: "capitulo-" + c.id,
       eta: 480,
-      prompt: "Compón sólo el capítulo " + c.id + ". Usa su atributo chapter y sus pruebas.",
+      prompt: "Compón sólo el capítulo " + c.id + ". Vincula chapter. Abre con subportada numerada, su pregunta, foto y dos cifras por referencia. Añade tablero y evidencia de su fuente y mercado. Usa gráfica o cifra grande por referencia en cada lámina de datos.",
     })),
-    { name: "cierre", eta: 300, prompt: "Cierra el argumento con decisiones y método." },
+    { name: "cierre", eta: 300, prompt: "Separa recomendaciones ilustradas con acción, cómo, cifra, páginas y precedente o búsqueda documentada. Omite GEO, búsquedas, ofertas y región sin fuente y explica las ausencias una vez en método. Termina con cierre firmado según el tema y contacto." },
     {
       name: "revision",
       eta: 600,

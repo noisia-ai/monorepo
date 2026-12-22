@@ -1,6 +1,7 @@
 import type { Finding } from "../study-spec/gates";
 
 // Neither a rule id nor the reviewer's raw diagnostic is public-facing copy.
+import { designLabel } from "./design";
 const labels: Record<Exclude<Finding["id"], `regla:${string}`> | "regla", [string, string]> = {
   ref_resuelve: ["Vuelve a vincular la evidencia.", "Relink the evidence."],
   cifra_tecleada: ["Vincula la cifra a los datos.", "Link the figure to the data."],
@@ -65,7 +66,7 @@ export function gateNotes(findings: Finding[], slides: { id: string }[], locale:
         .map((f) => {
           const position = slides.findIndex((s) => s.id === f.lamina) + 1;
           const label = Object.hasOwn(labels, f.id) ? labels[f.id as keyof typeof labels] : labels.regla;
-          return (position ? (es ? "Lámina " : "Slide ") + position + " · " : "") + label[es ? 0 : 1];
+          return (position ? (es ? "Lámina " : "Slide ") + position + " · " : "") + (designLabel(f.id,es) ?? label[es ? 0 : 1]);
         }),
     ),
   ].slice(0, 50);

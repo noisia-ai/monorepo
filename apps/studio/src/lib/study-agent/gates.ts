@@ -1,3 +1,4 @@
+import { pageDesign } from "./design";
 import { datasetFor, numberGates, texts, type References } from "../study-data/gates-numbers";
 import { privacyGates } from "../study-data/gates-privacy";
 import { ResolutionIssues, resolveDocument } from "../study-data/resolve";
@@ -12,6 +13,10 @@ import type { Dataset } from "../study-spec/dataset";
 
 export type Sources = {
   refs: References;
+  competitors?: string[];
+  questions?:string[];
+  sample?: boolean;
+  photos?: Record<string, {asset?:string; failed?:boolean}>;
   theme: ResolvedTheme;
   rules: Rule[];
   approvals?: Partial<Record<ApprovalStep, boolean>>;
@@ -140,6 +145,7 @@ export function inspect(document: StudyDocument, s: Sources, full = false) {
   const gateInput = { ...input, resolved: page, stories, datasets, rules: s.rules, approvals: s.approvals };
   if (page && (full || stories)) findings.push(...storyGates(gateInput));
   if (full) {
+    findings.push(...pageDesign(document,s,page));
     for (const gate of ruleGates as Gate[]) findings.push(...gate(gateInput));
     for (const stale of document.stale ?? [])
       findings.push(

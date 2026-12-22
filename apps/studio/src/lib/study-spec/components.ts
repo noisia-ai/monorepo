@@ -22,7 +22,7 @@ const evidence = (source: Source, max: number) =>
 
 export const components = {
   cover: piece("plan", ["text", "asset"], 1, 1, 12, { brand: 60, subtitle: 110 }),
-  contents: piece("plan", ["text", "asset"], 4, 8, 12, { label: 50, body: 70 }, undefined, ["default", "text"]),
+  contents: piece("plan", ["text", "asset"], 3, 8, 12, { label: 50, body: 70 }, undefined, ["default", "text"]),
   answers: list("findings", 1, 8),
   conversation_total: piece("corpus.total", ["pointer"], 1, 1, 3, { label: 60 }),
   brand_share: preset("corpus.total", "bar", 8),
@@ -54,7 +54,7 @@ export const components = {
   stars_by_month: preset("resenas.buscar", "line", 36, 2),
   journey: piece("findings", ["table", "text"], 3, 6, 12, { label: 40, body: 80 }, undefined, ["default", "mini"]),
   before_after: list("findings", 2, 2),
-  recommendations: list("findings", 1, 3),
+  recommendations: piece("findings", ["text", "pointer", "asset"], 1, 3, 12, { label: 100, body: 240 }),
   where_to_act: list("findings", 1, 4, 90),
   next_phase: list("plan", 5, 6, 90),
   method: piece("plan", ["text","pointer","table"], 1, 4, 12, { label:50, body:120 }),

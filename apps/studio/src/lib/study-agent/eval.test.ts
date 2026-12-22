@@ -11,7 +11,7 @@ import { assertClientSafe } from "../study-spec/privacy";
 test("nine units include chapter turns, validation failures and projected client stories", async () => {
   const result = await simulated();
   assert.equal(result.stages, 9);
-  assert.equal(result.turns, 11);
+  assert.equal(result.turns, 12);
   assert.equal(result.paidCalls, 0);
   assert.equal(result.blockers, 0);
   assert.equal(result.stories, 6);
@@ -141,7 +141,7 @@ test("study controls resolve in the shipped catalogs for each audience in both l
       else assert.ok(controls.includes("compose") && controls.includes("publish"));
       for (const key of controls) {
         const path = "StudyAgent." + key;
-        const text = t(path, { minutes: 3, slides: "1", n: 2, person: "Alex", revision: 7 });
+        const text = t(path, { minutes: 3, slides: "1", n: 2, scene: "portada", number: 1, person: "Alex", revision: 7 });
         assert.notEqual(text, path);
         if (key === "chatChanges")
           assert.equal(text, locale === "es-MX" ? "Cambios pedidos por Alex · Revisión 7" : "Changes requested by Alex · Revision 7");

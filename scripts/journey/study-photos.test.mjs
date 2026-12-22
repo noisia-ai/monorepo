@@ -44,10 +44,11 @@ const scenes = [
   boxes: [[40, 10, 300, 90]],
 }));
 
-function setup(layers = [], approved = true) {
+function setup(layers = [], approved = true, designed = false) {
   const d = fixture();
+  const { src } = designed ? local("./src/lib/study-agent/design-fixture.ts").designFixture(d) : { src: example };
   const { status, ...plan } = d.plan;
-  plan.image_style = { count: 3, scenes: structuredClone(scenes) };
+  if (!designed) plan.image_style = { count: 3, scenes: structuredClone(scenes) };
   const docs = [],
     assets = new Map(),
     calls = [],
@@ -55,11 +56,18 @@ function setup(layers = [], approved = true) {
   const env = {
     edition: d.edition,
     sources: async () => ({
-      ...example,
+      ...src,
+      photos: Object.fromEntries(
+        [...assets]
+          .filter(([, a]) => a.kind === "photo" && a.metadata.baked)
+          .map(([asset, a]) => [a.metadata.scene, { asset }]),
+      ),
       refs: {
-        ...example.refs,
+        ...src.refs,
         ...Object.fromEntries(
-          [...assets].map(([k, a]) => [k, `data:${a.mime};base64,${a.file.toString("base64")}`]),
+          [...assets]
+            .filter(([, a]) => a.kind === "photo")
+            .map(([k, a]) => [k, `data:${a.mime};base64,${a.file.toString("base64")}`]),
         ),
       },
       approvals: { plan: approved, tres_frases: true, historias: true },
@@ -92,8 +100,21 @@ function setup(layers = [], approved = true) {
           user_type: "noisia_internal",
           primary_role: "noisia_admin",
         });
+      if (sql.includes("FROM noisia_features")) return result({ enabled: true });
+      if (sql.includes("SELECT FROM study_agent_units")) return result();
+      if (sql.includes("SELECT file,metadata,kind,mime FROM study_style_assets")) {
+        const a = assets.get(args[1]);
+        return args[0] === scope.studyId && a?.kind === "candidate" && !a.metadata.approved ? result(a) : result();
+      }
+      if (sql.includes("FROM study_spec_revisions WHERE") && sql.includes("request_digest")) return result();
+      if (sql.includes("SELECT id,revision,document,reason")) return result(docs.at(-1));
+      if (sql.includes("INSERT INTO study_spec_revisions")) {
+        const revision = { id: "manual", revision: args[2], document: args[9], origin: args[5] };
+        docs.push(revision);
+        return result(revision);
+      }
       if (sql.includes("FROM study_style_layers")) return result(...layers);
-      if (sql.includes("UPDATE study_style_assets")) return result();
+      if (sql.includes("UPDATE study_style_assets") && sql.includes("jsonb_build_object")) return result();
       if (sql.includes("FROM study_spec_revisions") && !sql.includes("study_style_calls")) {
         const doc = docs.at(-1)?.document;
         return doc
@@ -111,10 +132,16 @@ function setup(layers = [], approved = true) {
         assets.set(key, { kind, mime, file, metadata: JSON.parse(metadata) });
         return result({});
       }
+      if (sql.includes("UPDATE study_style_assets SET metadata=")) {
+        const item = assets.get(args[1]);
+        if (!item) return result();
+        Object.assign(item.metadata, JSON.parse(args[2]));
+        return result({});
+      }
       if (sql.includes("SELECT key FROM study_style_assets")) {
         const key = [...assets.keys()].find((k) => {
-          const { metadata } = assets.get(k);
-          return metadata.scene === args[1] && (args.length === 2 || metadata.sceneHash === args[2]);
+          const { kind, metadata } = assets.get(k);
+          return kind === "photo" && metadata.scene === args[1] && (args.length === 2 || metadata.sceneHash === args[2]);
         });
         return key ? result({ key }) : result();
       }
@@ -133,7 +160,7 @@ function setup(layers = [], approved = true) {
   const tools = createStyleTools(store);
   const style = (name, input) => tools[name](input, scope);
   const run = (name, input) => compose(env, name, input, name + docs.length);
-  return { d, docs, assets, calls, plan, run, style, env, store };
+  return { d, docs, assets, calls, plan, run, style, env, store, db };
 }
 
 test("the versioned agent and the runtime describe the same photo tools", () => {
@@ -166,7 +193,7 @@ test("the plan accepts complete scenes and rejects phrases, missing fields, dupl
     [scenes[0], scenes[0]],
     [scenes[0], { ...scenes[0], key: "otra" }],
     [{ ...scenes[0], brief: "Children at a table" }],
-    [{ ...scenes[0], boxes: [[10, 20, 100, 1500]] }],
+    [{ ...scenes[0], boxes: [[10, 1100, 100, 1500]] }],
   ]) {
     const t = setup();
     t.plan.image_style = { count: invalid.length, scenes: invalid };
@@ -197,9 +224,7 @@ test("backgrounds return an actionable cover error or a stored asset", async () 
   assert.equal(cover?.codigo, "portada_sin_fondo");
   assert.match(cover.arreglo, /imagen.generar/);
   assert.equal(assets.get(await style("fondo.generar", { lamina: "s02" })).kind, "background");
-  const disabled = setup([
-    { scope: "study", revision: 1, tokens: { backgrounds: false }, rules: [], locks: [] },
-  ]);
+  const disabled = setup([{ scope: "study", revision: 1, tokens: { backgrounds: false }, rules: [], locks: [] }]);
   const error = await disabled.style("fondo.generar", { lamina: "s02" });
   assert.equal(error.codigo, "fondos_desactivados");
   assert.ok(error.arreglo);
@@ -240,14 +265,13 @@ async function offlinePhotos(t) {
     .png()
     .toBuffer();
   t.mock.method(globalThis, "fetch", async (url, init) => {
-    if (url.endsWith("/images/generations"))
-      return Response.json({ data: [{ b64_json: png.toString("base64") }] });
+    if (url.endsWith("/images/generations")) return Response.json({ data: [{ b64_json: png.toString("base64") }] });
     assert.ok(url.endsWith("/messages"));
     return Response.json({
       model: JSON.parse(init.body).model,
       usage: { input_tokens: 10, output_tokens: 10 },
       stop_reason: "end_turn",
-      content: [{ type: "text", text: '{"pass":true}' }],
+      content: [{ type: "text", text: '{"defects":[]}' }],
     });
   });
 }
@@ -321,8 +345,8 @@ test("the agent describes text boxes by their two corners and canvas", () => {
   assert.match(description, /1920×1080.*1024×1536.*vertical/i);
 });
 
-test("structured plan → three photos → cover and dividers → three answers → all gates", async (t) => {
-  const { d, docs, assets, calls, plan, run, style, env } = setup();
+test("structured plan → five photos → cover and dividers → three answers → all gates", async (t) => {
+  const { d, docs, assets, calls, plan, run, style, env } = setup([], true, true);
   await offlinePhotos(t);
   async function save(name, args) {
     const r = await run(name, docs.length ? { base_revision: docs.length, ...args } : args);
@@ -332,7 +356,7 @@ test("structured plan → three photos → cover and dividers → three answers 
   await save("plan.proponer", plan);
   assert.equal((await style("imagen.generar", { escena: "0" })).codigo, "escena_desconocida");
   const keys = [];
-  for (const scene of scenes) {
+  for (const scene of plan.image_style.scenes) {
     const key = await style("imagen.generar", { escena: scene.key });
     assert.match(key, /^a_[0-9a-f]{12}$/);
     const photo = assets.get(key);
@@ -344,33 +368,16 @@ test("structured plan → three photos → cover and dividers → three answers 
     keys.push(key);
   }
   assert.equal(await style("imagen.generar", { escena: "portada" }), keys[0]);
-  assert.deepEqual(calls, ["image", "review", "image", "review", "image", "review"]);
+  assert.deepEqual(calls, Array(5).fill(["image", "review"]).flat());
   await save("hallazgos.guardar", d.findings);
   const slides = d.page.slides;
-  slides[0].image = keys[0];
-  for (const [i, before] of ["s03", "s06"].entries()) {
-    slides.splice(
-      slides.findIndex((s) => s.id === before),
-      0,
-      {
-        id: "s" + (13 + i),
-        chapter: "c" + (1 + i),
-        layout: "full",
-        title: i ? "La mesa compartida" : "La espera importa",
-        title_kind: "hallazgo",
-        image: keys[i + 1],
-        blocks: [
-          {
-            id: "b1",
-            area: "main",
-            component: "chapter_divider",
-            text: { subtitle: "La experiencia cotidiana" },
-            data: {},
-          },
-        ],
-      },
-    );
+  const contents = slides[1].blocks[0];
+  const illustratedSlides = slides.filter((s) => s.image);
+  for (const [i, slide] of illustratedSlides.entries()) {
+    slide.image = keys[i];
+    if (i) contents.data["image_" + i] = keys[i];
   }
+  assert.equal([...assets.values()].filter((a) => a.kind === "candidate" && a.metadata.approved).length, 5);
   await save("pagina.guardar", {
     cambios: slides.map((valor) => ({ op: "agregar", lamina: valor.id, valor })),
   });
@@ -391,9 +398,99 @@ test("structured plan → three photos → cover and dividers → three answers 
   const illustrated = resolved.page.slides.filter((slide) => slide.image);
   assert.deepEqual(
     illustrated.map((slide) => slide.id),
-    ["s01", "s13", "s14"],
+    ["s01", "s18", "s19", "s20", "s21"],
   );
   for (const slide of illustrated) assert.match(slide.image, /^data:image\/jpeg;base64,/);
   const gates = await run("compuertas.correr", { revision: docs.length, grupo: "todas" });
   assert.deepEqual(gates.data, { revision: docs.length, findings: [] });
+});
+
+test("clip intersecting boxes in final canvas, reject empty boxes before buying", async () => {
+  const t = setup();
+  t.plan.image_style.scenes[0].boxes = [[-2, 120, 2040, 560]];
+  const result = await t.run("plan.proponer", t.plan);
+  assert.equal(result.error, undefined);
+  assert.deepEqual(t.docs[0].document.plan.image_style.scenes[0].boxes, [[0, 120, 1920, 560]]);
+  for (const box of [
+    [2130, 21, 2160, 400],
+    [10, 100, 50, 50],
+    [1, 2, 1, 10],
+  ]) {
+    const bad = setup();
+    bad.plan.image_style.scenes[0].boxes = [box];
+    assert.match(JSON.stringify((await bad.run("plan.proponer", bad.plan)).data), /1920.*1080/);
+    assert.equal(bad.calls.length, 0);
+  }
+});
+test("dark photo with copy on the right → two rejected originals → manual approval", async (t) => {
+  const { plan, run, style, assets, calls, docs, d, db } = setup();
+  plan.image_style.scenes[0].boxes = [
+    [1000, 120, 1840, 560],
+    [1870, 1020, 2100, 1100],
+  ];
+  Object.assign(process.env, {
+    OPENAI_API_KEY: "offline",
+    ANTHROPIC_API_KEY: "offline",
+    NOISIA_STUDY_AGENT_CAP_MICRO_USD: "5000000",
+  });
+  const raw = await sharp({ create: { width: 1536, height: 1024, channels: 3, background: "#202020" } })
+    .png()
+    .toBuffer();
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (url.endsWith("/images/generations")) return Response.json({ data: [{ b64_json: raw.toString("base64") }] });
+    const body = JSON.parse(init.body);
+    assert.ok(body.output_config.format.schema.properties.defects);
+    return Response.json({
+      model: body.model,
+      stop_reason: "end_turn",
+      usage: { input_tokens: 100, output_tokens: 30 },
+      content: [{ type: "text", text: JSON.stringify({ defects: ["logo", "camera_gaze"] }) }],
+    });
+  });
+  assert.equal((await run("plan.proponer", plan)).error, undefined);
+  const failure = await style("imagen.generar", { escena: "portada" });
+  assert.equal(failure.reason, "review_rejected");
+  assert.deepEqual(failure.defects, ["logo", "camera_gaze"]);
+  assert.equal(failure.background, "tema");
+  assert.deepEqual(calls, ["image", "review", "image", "review"]);
+  const candidates = [...assets].filter(([, a]) => a.kind === "candidate");
+  assert.equal(candidates.length, 2);
+  for (const [, a] of candidates) {
+    assert.deepEqual(a.file, raw);
+    assert.equal(a.metadata.reason, "review_rejected");
+  }
+  const { preparePhoto, choosePhoto } = local("./src/lib/study-agent/photo-choice.ts");
+  const [key, candidate] = candidates[0];
+  d.plan.image_style = docs[0].document.plan.image_style;
+  d.page.slides[0].background = "tema";
+  const ctx = {
+    database: { connect: async () => db },
+    scope,
+    actor: { id: scope.actorId, userType: "noisia_internal", primaryRole: "noisia_admin", status: "active" },
+  };
+  const head = { document: d, id: "review", revision: 2 };
+  docs.push(head);
+  await assert.rejects(
+    choosePhoto({ ...ctx, actor: { ...ctx.actor, userType: "client" } }, head, key, "view"),
+    /acceso_denegado/,
+  );
+  assert.equal((await choosePhoto(ctx, head, key, "view")).src, "data:image/png;base64," + raw.toString("base64"));
+  await choosePhoto(ctx, head, key, "approve");
+  assert.equal(docs.length, 3);
+  assert.equal(docs.at(-1).origin, "persona");
+  const next = docs.at(-1).document;
+  const approved = assets.get(next.page.slides[0].image);
+  assert.equal(approved.kind, "photo");
+  assert.equal(approved.metadata.manual, true);
+  assert.deepEqual(assets.get(key).file, raw);
+  await assert.rejects(choosePhoto(ctx, docs.at(-1), key, "approve"), /theme_changed/);
+  const pixels = await sharp(approved.file).extract({ left: 1000, top: 120, width: 840, height: 440 }).raw().toBuffer();
+  assert.ok(pixels.every((c) => c >= 250));
+  assert.equal(approved.metadata.candidate, key);
+  assert.equal(next.page.slides[0].image, candidate.metadata.approved);
+  assert.equal(next.page.slides[0].background, undefined);
+  assert.equal(d.page.slides[0].image, undefined);
+  d.plan.image_style.scenes[0].brief = "Otra escena";
+  await assert.rejects(preparePhoto(d, candidates[1][0], candidates[1][1]), /theme_changed/);
+  assert.equal(calls.length, 4);
 });

@@ -6,6 +6,7 @@ import {chatChanges,revisionStore} from "@noisia/db/study-book/composition-revis
 import {studyPublication} from "@noisia/db/study-publication";
 import {composerEnabled} from "@/lib/study-agent/catalog";
 import {context,schedule,shouldCompose,dispatchUnit,previewRecovery,unitState,studyProgress} from "@/lib/study-agent/units";
+import {photoOptions,choosePhoto} from "@/lib/study-agent/photo-choice";
 import {sources,editorialChoice,runtime,suggestionCards,type Draft} from "@/lib/study-agent/compose";
 import {boundedNotes,currentPending} from "@/lib/study-agent/notices";
 import {publish,safePage,PublicationGates} from "@/lib/study-agent/publish";
@@ -99,7 +100,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
   async function act(raw:unknown):Promise<OnlineView>{
     "use server";
     const {s:actor,user}=scope(await requireBrandSection(slug, "deliverables"));
-    const input=z.union([command,z.object({op:z.literal("editorial"),study:z.string().uuid(),expected:z.string().length(64),
+    const input=z.union([command,z.object({op:z.literal("photo"),study:z.string().uuid(),expected:z.string().length(64),key:z.string().regex(/^a_[0-9a-f]{12}$/),action:z.enum(["view","approve"])}).strict(),z.object({op:z.literal("editorial"),study:z.string().uuid(),expected:z.string().length(64),
       action:z.enum(["accept","discard","keepStories"]),index:z.number().int().min(0).max(9).optional()}).strict(),z.object({op:z.literal("unit"),study:z.string().uuid(),
       request:z.enum(["start","approve","continue","restart","dismiss"]),expected:z.string().length(64),reason:z.string().trim().min(1).max(300).optional()}).strict()]).safeParse(raw);
     if(!input.success)return null;
@@ -117,7 +118,12 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           let head=await store.read();
           let notice: string | undefined;
           const stamp=digest([bound,prior?.key,prior?.status,head?.id]);
-          if(cmd.op==="publish"){
+          let preview;
+          if(cmd.op==="photo"){
+            if(!head || cmd.expected!==stamp || !prior || prior.status==="running")return null;
+            preview=await choosePhoto(ctx,head,cmd.key,cmd.action);
+            head=await store.read();
+          }else if(cmd.op==="publish"){
             try{
               const result=await publish(ctx,cmd.revision);
               if(result.kind==="changed")return result;
@@ -155,10 +161,13 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           const state=unitState(last);
           const pending=done || state==="approval"?currentPending(last,head):state==="paused"?
             last?.status==="paused" ? (last.pending?.length?boundedNotes(last.pending):["limitReached"]):["pausa"]:[];
+          if(doc.success && doc.data.page.slides.some(slide=>slide.background==="tema"&&!slide.image&&
+            slide.blocks.some(b=>b.component==="cover"||b.component==="chapter_divider")))pending.push("themeFallback");
           if(notice)pending.unshift(notice);
           const draft=head?.document as Draft|undefined;
           const editable=done || state==="approval";
-          const agent={pending,restartInMs:last?.restartInMs,...(head?await chatChanges(pool,bound):{}),suggestions:editable?suggestionCards(head):[],
+          const photos=doc.success && last && last.status!=="running"?await photoOptions(ctx,doc.data):[];
+          const agent={photos,preview,pending,restartInMs:last?.restartInMs,...(head?await chatChanges(pool,bound):{}),suggestions:editable?suggestionCards(head):[],
             keepStories:editable && head?.authorship?.stories==="persona" && !!draft?.stories && !!draft.stale?.length,kind:"agent" as const,study:cmd.study,state,late:!!last?.late,eta:last?.eta_seconds??0,
             progress:studyProgress(history,draft),expected:digest([bound,last?.key,last?.status,head?.id])};
           if(last?.status==="approval" && head){
@@ -181,7 +190,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           }catch{return {...ready,pending:boundedNotes(["revision_incompleta",...pending])};}
         }
       }
-      if(cmd.op==="unit" || cmd.op==="editorial")return null;
+      if(cmd.op==="unit" || cmd.op==="editorial" || cmd.op==="photo")return null;
       if(composerEnabled() && (cmd.op==="read" || cmd.op==="download")){
         const result=await studyPublication(pool,actor,{op:"read",token:cmd.token});
         if(result?.kind==="reader" && result.spec){
@@ -199,7 +208,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
       const view = await deliverStudy(actor,cmd);
       if(view?.kind==="offer") return {kind:view.kind,study:view.study,offer:view.offer,language:view.language,paused:view.paused,problem:view.problem};
       return view;
-    }catch(error){return cmd.op==="unit" || cmd.op==="editorial"?null:reportStudyFailure(error,cmd.op,actor.team);}
+    }catch(error){return cmd.op==="unit" || cmd.op==="editorial" || cmd.op==="photo"?null:reportStudyFailure(error,cmd.op,actor.team);}
   }
   return <OnlineStudy older={team?older:undefined} detail={composerEnabled()?detail:undefined} catalog={catalog} initialStudy={initialStudy} ready={team && access?.ask?ready:undefined} release={pause?release:undefined} key={slug+":"+(catalog?"catalog":initialStudy)} team={team} act={act} ask={access?.ask?ask:undefined}/>;
 }

@@ -1,3 +1,4 @@
+import { copyBoxes } from "../study-spec/image-plan";
 import { embedArtwork } from "../study-page/embed";
 import type { Page } from "playwright";
 
@@ -46,6 +47,17 @@ export async function bakePhoto(png: string, shape: "cover" | "divider" | "portr
           }
           ctx.globalAlpha = 1;
         }
+        // Copy can also sit on the photographic side. Feather only the local
+        // area, leaving the subject outside the copy untouched. Check the JPEG below.
+        for (const [x, y, right, bottom] of boxes) {
+          if (x >= right || y >= bottom) throw Error("invalid_box");
+          const margin = 16;
+          ctx.save();
+          ctx.shadowBlur = 72;
+          ctx.shadowColor = "white";
+          ctx.fillRect(x - margin, y - margin, right - x + 2 * margin, bottom - y + 2 * margin);
+          ctx.restore();
+        }
         const result = canvas.toDataURL("image/jpeg", 0.94);
         image.src = result;
         await image.decode();
@@ -62,7 +74,7 @@ export async function bakePhoto(png: string, shape: "cover" | "divider" | "portr
         }
         return result.split(",")[1]!;
       },
-      { png, shape, boxes },
+      { png, shape, boxes: copyBoxes(shape, boxes) },
     ),
   );
   return Buffer.from(encoded, "base64");

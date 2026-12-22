@@ -4,6 +4,8 @@ import { z } from "zod";
 import { layerRows, styleTransaction, type Store } from "@noisia/db/study-book/style-layers";
 import {
   approveLogo,
+  archivePhoto,
+  notePhoto,
   brandCard,
   briefBrands,
   approvedMarks,
@@ -74,7 +76,7 @@ function validation(codigo: string, arreglo: string) {
 }
 export function createStyleTools(
   store: () => Promise<Store>,
-  resume?: { id: string; attempt: number; png?: string },
+  resume?: { id: string; attempt: number; png?: string; candidate?: string },
 ): Record<string, Handler> {
   const handler =
     (run: (data: unknown, s: Scope, pool: Store, rows: ReturnType<typeof snapshot>[]) => Promise<unknown>): Handler =>
@@ -131,10 +133,7 @@ export function createStyleTools(
       const svg = background(readStyle(rows), slide);
       if (!svg)
         return slide < 2
-          ? validation(
-              "portada_sin_fondo",
-              "Usa imagen.generar con la key de portada o deja la portada sin foto.",
-            )
+          ? validation("portada_sin_fondo", "Usa imagen.generar con la key de portada o deja la portada sin foto.")
           : validation("fondos_desactivados", "Omite el fondo de esta lámina. El tema no usa fondos.");
       return styleTransaction(pool, s, (db) =>
         saveAsset(db, s, { kind: "background", mime: "image/svg+xml", file: Buffer.from(svg), metadata: { lamina } }),
@@ -199,8 +198,7 @@ export function createStyleTools(
       if (!scene)
         return validation(
           "escena_desconocida",
-          "Usa una key del plan en escena. Opciones disponibles " +
-            plan.scenes.map((scene) => scene.key).join(", "),
+          "Usa una key del plan en escena. Opciones disponibles " + plan.scenes.map((scene) => scene.key).join(", "),
         );
       const hash = sceneHash(scene);
       const existing = await styleTransaction(pool, s, async (db) => {
@@ -219,6 +217,10 @@ export function createStyleTools(
         plan,
         escena,
         {
+          archive: {
+            save: (file, metadata, receipt) => archivePhoto(pool, s, file, metadata, receipt),
+            note: (candidate, fields) => styleTransaction(pool, s, (db) => notePhoto(db, s, candidate, fields)),
+          },
           photos: await styleTransaction(pool, s, (db) => comparisonPhotos(db, s, escena)),
           published: past.map((p) => p.traits),
           related: past.filter((p) => p.related).map((p) => p.traits),
@@ -231,10 +233,21 @@ export function createStyleTools(
           "limite_intentos_escena",
           "Esta escena ya agotó sus tres intentos. Continúa sin foto y no vuelvas a pedirla.",
         );
-      if (!result.file) return { warning: result.warning };
-      return styleTransaction(pool, s, (db) =>
-        saveAsset(db, s, { kind: "photo", mime: "image/jpeg", file: result.file, metadata: result.metadata }),
-      );
+      if (result.warning) return result;
+      return styleTransaction(pool, s, async (db) => {
+        const key = await saveAsset(db, s, {
+          kind: "photo",
+          mime: "image/jpeg",
+          file: result.file,
+          metadata: result.metadata,
+        });
+        await notePhoto(db, s, result.metadata.candidate, {
+          approved: key,
+          reason: "approved",
+          warnings: result.metadata.warnings,
+        });
+        return result.metadata.warnings.length ? { asset: key, warnings: result.metadata.warnings } : key;
+      });
     }),
   };
 }

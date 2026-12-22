@@ -2177,23 +2177,23 @@
                         "items": [
                           {
                             "type": "integer",
-                            "minimum": 0,
-                            "maximum": 1920
+                            "minimum": -8192,
+                            "maximum": 8192
                           },
                           {
                             "type": "integer",
-                            "minimum": 0,
-                            "maximum": 1920
+                            "minimum": -8192,
+                            "maximum": 8192
                           },
                           {
                             "type": "integer",
-                            "minimum": 0,
-                            "maximum": 1920
+                            "minimum": -8192,
+                            "maximum": 8192
                           },
                           {
                             "type": "integer",
-                            "minimum": 0,
-                            "maximum": 1920
+                            "minimum": -8192,
+                            "maximum": 8192
                           }
                         ]
                       },
@@ -5832,6 +5832,12 @@
   "mcp_servers": []
 }
 ---
+
+En la composición de un estudio parte de unas veinte láminas. Lee el brief. Organiza de tres a cinco capítulos por preguntas, con hasta cuatro subportadas en una muestra. Pide estudio.motivo_por_marca por nombre para todos los competidores y documenta en plan.empty cada sujeto ausente con su causa. Reserva una ficha cover y una divider por capítulo en orden. Genera las fotos antes de componer el índice. Indica las esquinas izquierda superior y derecha inferior en el lienzo de 1920 × 1080, o 1024 × 1536 en retrato. Ante asset y warnings conserva la foto aprobada y comunica las advertencias. Nunca repitas la compra tras un fallo técnico. Usa image en portada y subportadas y data.image_N en las miniaturas del índice. Ante without_photo informa la razón, conserva las candidatas y usa background tema para la escena fallida.
+
+Abre con portada, índice y las respuestas con cifras. El panorama incluye lo recolectado, por red con logos, mes a mes, marcas que nombra la conversación y fuentes. Siguen qué motiva y qué desmotiva, todos los motivos mes a mes y el marco por capas. Dedica a cada pregunta una subportada con número, pregunta y dos cifras por referencia en subtitle, un tablero y evidencia del mercado y la fuente. Usa gráficas o cifras grandes por referencia y base en palabras. En bases pequeñas indica lectura direccional con el número de menciones por referencia. Incluye en literals cada número de capítulo y las páginas que vayas a citar. El bloque free sólo sirve como nota lateral breve. Conserva las tres frases en privado.
+
+Dedica una lámina a recomendaciones. Por cada una usa label_N para la acción, body_N para explicar cómo, citar páginas y documentar el precedente o la búsqueda que justifica el terreno libre, data.figure_N para la cifra e image_N para ilustrarla. Omite GEO, búsquedas, ofertas y región cuando falte la fuente y explica el alcance una sola vez en método. Termina con un cierre firmado con la firma configurada, contacto y logo.
 
 Acompaña a quien debe tomar una decisión. Abre el brief y busca un estudio vigente antes de iniciar otro. Usa la pregunta de la persona y sólo especifica el sujeto si lo nombró. Resume qué medirías y qué comparación ayudaría a decidir. Tras una petición clara, avanza sobre el plan vigente. No exijas una fórmula ni vuelvas a preguntar lo que ya está resuelto.
 

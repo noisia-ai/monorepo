@@ -18,12 +18,12 @@ import {UiStudyPage} from "./ui/UiStudyPage";
 import type {ResolvedPage} from "@/lib/study-spec/resolved";
 import {UiPresentation,UiStudyVideo} from "./ui/UiPresentation";
 
-type UnitAction={op:"editorial";study:string;expected:string;action:"accept"|"discard"|"keepStories";index?:number}|{op:"unit";study:string;request:"start"|"approve"|"continue"|"restart"|"dismiss";expected:string;reason?:string};
+type UnitAction={op:"photo";study:string;expected:string;action:"view"|"approve";key:string}|{op:"editorial";study:string;expected:string;action:"accept"|"discard"|"keepStories";index?:number}|{op:"unit";study:string;request:"start"|"approve"|"continue"|"restart"|"dismiss";expected:string;reason?:string};
 type Hit={text:string;date:string;network:string;author?:string};
 type ChatHistory=Awaited<ReturnType<typeof import("@noisia/db/study-book/composition-revisions").chatChanges>>;
 type OlderChanges=(study:string,before:number)=>Promise<ChatHistory|null>;
 export type OnlineView=StudyView | {kind:"gates";issues:string[]} | {kind:"publication_exists"} | {kind:"done";reviewUnavailable:boolean} | {kind:"spec";page:ResolvedPage;stories?:boolean} | {kind:"changed";slides:string[]}
-  | {kind:"agent";study:string;state:string;changes?:ChatHistory["changes"];moreChanges?:boolean;suggestions?:{label:string;text:string}[];keepStories?:boolean;progress?:{label:string;number?:number;status:string}[];storyRevision?:number;restartInMs?:number;expected:string;late:boolean;eta:number;pending?:string[];summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
+  | {kind:"agent";photos?:{key:string;scene:string;reason:string;defects:string[]}[];preview?:{key:string;src:string};study:string;state:string;changes?:ChatHistory["changes"];moreChanges?:boolean;suggestions?:{label:string;text:string}[];keepStories?:boolean;progress?:{label:string;number?:number;status:string}[];storyRevision?:number;restartInMs?:number;expected:string;late:boolean;eta:number;pending?:string[];summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
 export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,detail,older}:{older?:OlderChanges;detail?:(token:string,link?:string)=>Promise<Hit[]|undefined>;catalog?:boolean;initialStudy?:string;ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:(input:unknown,study?:string)=>ReturnType<AskStudy>;act:(cmd:StudyCommand|UnitAction)=>Promise<OnlineView>}){
   const t=useTranslations("StudyExample");
   const [finished,notify]=useState(false);
@@ -220,6 +220,14 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
           {view.state==="failed" && <UiNotice tone="warning">{a("failed")}</UiNotice>}
           {view.state==="done" && !!view.pending?.length && <UiNotice tone="warning">{a("pending")}</UiNotice>}
           {view.pending?.map((note,i)=><UiNotice key={"pending-"+i}>{a.has(note)?a(note):note}</UiNotice>)}
+          {view.photos?.map(({key,scene,reason,defects},i)=><UiStack key={key}>
+            <UiButton disabled={busy} onClick={()=>void submit({op:"photo",action:"view",key,study:view.study,expected:view.expected})}>{a("viewPhoto",{number:i+1,scene})}</UiButton>
+            {view.preview?.key===key && <>
+              <UiNotice tone="warning">{[reason,...defects].map(code=>a.has("photo_"+code)?a("photo_"+code):a("photo_pending")).join(" · ")}</UiNotice>
+              <img alt={a("photoAlt",{scene})} src={view.preview.src} width="100%" referrerPolicy="no-referrer"/>
+              <UiButton disabled={busy} onClick={()=>void submit({op:"photo",action:"approve",key,study:view.study,expected:view.expected})}>{a("approvePhoto")}</UiButton>
+            </>}
+          </UiStack>)}
           {view.suggestions?.map(({label,text},index)=><UiStack key={"suggestion-"+index}>
             <UiNotice>{a(label)}{text?" · "+text:""}</UiNotice>
             <UiChipRow>

@@ -3,7 +3,10 @@ import { ruleSchema, layerOrder, type Rule, type ThemeLayer } from "../study-spe
 
 export const approvalSteps = ["plan", "tres_frases", "historias"] as const;
 const mode = z.enum(["automatico", "una_vez"]);
+const expressions = z.object({ words: z.array(z.string().trim().min(1).max(100)).max(100) }).strict();
 const methods = {
+  proporciones: expressions,
+  metadiscurso: expressions,
   logo_noisia_ausente: z.object({}).strict(),
   max_laminas: z.object({ max: z.number().int().min(1).max(120) }).strict(),
   min_laminas: z.object({ min: z.number().int().min(1).max(120) }).strict(),
@@ -62,4 +65,50 @@ export function effectiveRules(layers: readonly ThemeLayer[], strict = false) {
       l.locks?.forEach((key) => locked.add(key));
     }
   return [...active.values()];
+}
+
+// A layer can replace the whole list (including with []) using the stable id.
+// Individual approved corrections extend that list without erasing inherited terms.
+export const editorialDefaults = {
+  proporciones: [
+    "la mayoría",
+    "menos de la mitad",
+    "más de la mitad",
+    "casi todas",
+    "casi todos",
+    "unas cuatro veces",
+    "aparece poco",
+    "casos aislados",
+    "una minoría",
+    "the majority",
+    "most of",
+    "less than half",
+    "almost all",
+    "about four times",
+    "rarely appears",
+    "isolated cases",
+  ],
+  metadiscurso: [
+    "hipótesis para probar",
+    "pista, no medida",
+    "no alcanzan para leer un patrón",
+    "celdas agrupadas",
+    "cómo leer este estudio",
+    "lo que ya parecía obvio",
+    "lo que aún no se puede decir",
+    "una voz de la excepción",
+    "hypothesis to test",
+    "a clue, not a measure",
+    "grouped cells",
+    "how to read this study",
+    "what already seemed obvious",
+  ],
+};
+export function editorialWords(rules: readonly Rule[], gate: keyof typeof editorialDefaults) {
+  const list = rules.filter(
+    (r) => r.status === "aprobada" && r.check.kind === "gate" && (r.check.gate ?? r.id) === gate,
+  );
+  const words = (r: Rule) => expressions.parse(r.check.params).words;
+  const base = list.find((r) => r.id === gate);
+  return [...(base ? words(base) : editorialDefaults[gate]), ...list.filter((r) => r !== base).flatMap(words)];
 }

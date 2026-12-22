@@ -125,14 +125,23 @@ export function promptBlocks(plan: Plan, s: Scene, style: ReturnType<typeof reso
     `${s.setting}, ${s.light}. ${s.place.replace(STYLE.end, "")} ${STYLE.end}`,
   ];
 }
+const hard = ["readable_text", "logo", "watermark", "public_figure", "minor", "broken_anatomy"];
+const defects = [...hard, "camera_gaze", "stock_gesture", "framing", "light", "repetition", "other"];
+const reviewSchema = z
+  .object({ defects: z.array(z.string().refine((code) => defects.includes(code))).max(20) })
+  .strict();
+type Archive = {
+  save: (file: Buffer, metadata: Record<string, unknown>, receipt?: string) => Promise<string>;
+  note: (candidate: string, fields: Record<string, unknown>) => Promise<void>;
+};
 export async function generate(
   services: Services,
   style: ReturnType<typeof resolveStyle>,
   plan: Plan,
   key: string,
-  history: { published: Traits[]; related: Traits[]; photos?: Buffer[] },
+  history: { published: Traits[]; related: Traits[]; photos?: Buffer[]; archive: Archive },
   bake = bakePhoto,
-  resume?: { attempt: number; png?: string },
+  resume?: { attempt: number; png?: string; candidate?: string },
 ) {
   if (style.theme.image.no_photos || !style.theme.image.count) return { warning: "disabled" } as const;
   const suggestVariety = checkScenes(plan, history.published, history.related);
@@ -152,6 +161,44 @@ export async function generate(
     if (suggestVariety)
       blocks[8] += " Vary the candid gesture and arrangement of people. Avoid phones and paper props.";
     const prompt = blocks.join("\n\n");
+    const metadata = {
+      prompt,
+      model,
+      size,
+      scene: key,
+      sceneHash: sceneHash(scene),
+      market: plan.market,
+      industry: plan.industry,
+      traits: traits(scene),
+      styleHash: createHash("sha256")
+        .update(JSON.stringify({ ...STYLE, fringe: style.settings.fringe }))
+        .digest("hex"),
+      date: new Date().toISOString(),
+      attempt: attempt + 1,
+    };
+    let stage: "generation_failed" | "bake_failed" | "review_failed" = "generation_failed";
+    let status: number | undefined,
+      candidate = attempt === resume?.attempt ? resume.candidate : undefined;
+    const preserve = async (png: string, receipt?: string) => {
+      const file = Buffer.from(png, "base64");
+      // Retries here persist the same bytes under the same key. Never buy a replacement for a storage failure.
+      for (let write = 0; write < 3; write++) {
+        try {
+          candidate = await history.archive.save(file, { ...metadata, reason: "pending", receipt }, receipt);
+          return;
+        } catch {
+          console.warn("study_photo_archive_failed", { attempt: attempt + 1, write: write + 1 });
+          if (write === 2) throw Error("archive_failed");
+          await new Promise((resolve) => setTimeout(resolve, 150 * (write + 1)));
+        }
+      }
+    };
+    const failure = async (reason: string, issues?: string[]) => {
+      const fields = { reason, ...(issues ? { defects: issues } : {}), ...(status !== undefined ? { status } : {}) };
+      console.warn("study_photo_failed", { ...fields, attempt: attempt + 1 });
+      if (candidate) await history.archive.note(candidate, fields);
+      return { warning: "without_photo" as const, background: "tema" as const, ...fields };
+    };
     try {
       const png =
         (attempt === resume?.attempt ? resume.png : undefined) ??
@@ -159,7 +206,7 @@ export async function generate(
           services,
           { kind: "image", scene: key, version: { hash: sceneHash(scene), spec: scene },
             model, reserve, cap, pending: { plan, attempt } },
-          async (charge) => {
+          async (charge, receipt) => {
             const response = await services.fetch("https://api.openai.com/v1/images/generations", {
               method: "POST",
               redirect: "error",
@@ -175,62 +222,59 @@ export async function generate(
                 n: 1,
               }),
             });
+            status = response.status;
             if (!response.ok) {
               if (response.status >= 400 && response.status < 500) charge(0);
               throw Error("generation_failed");
             }
             charge(reserve);
-            return z
+            const raw = z
               .object({ data: z.array(z.object({ b64_json: z.string().min(4).max(20000000) })).length(1) })
               .parse(await response.json()).data[0]!.b64_json;
+            await preserve(raw, receipt);
+            return raw;
           },
         ));
+      if (!candidate) await preserve(png); // Pauses made before candidate storage.
+      if (!candidate) throw Error("archive_failed");
+      status = undefined;
+      stage = "bake_failed";
       const file = await bake(png, scene.shape, scene.boxes);
       const sheet = history.photos ? await contactSheet([file, ...history.photos]) : undefined;
+      stage = "review_failed";
       const reviewed = await message(
         services,
         "review",
-        `Check this documentary study photograph for readable text, letters,
-logos, watermarks, public figures, children, costumes, camera gaze, stock faces or gestures, hands, anatomy,
-perspective and natural light. Reject any defect. Require ${STYLE[scene.shape]}`,
+        "Inspect the first photo. Report only observed defects. Hard defects are readable text, logos, watermarks, public figures, minors and broken anatomy. Report gaze, stock gestures, lighting, framing and repeated poses as separate warnings. Never infer a defect from a reference tile. Return an empty list when clear.",
         [
           { type: "image", source: { type: "base64", media_type: "image/png", data: png } },
           ...(sheet ? [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: sheet } }] : []),
           {
             type: "text",
-            text: "Does the photo pass every check? In the contact sheet, reject a duplicate pose, framing or scene in the first tile.",
+            text: "List defects in the first photo. Use any contact sheet only to assess repetition.",
           },
         ],
-        object({ pass: { type: "boolean" } }),
+        object({ defects: { type: "array", items: { type: "string", enum: defects } } }),
         key,
-        { plan, attempt, png },
+        { plan, attempt, png, candidate },
       );
-      if (!z.object({ pass: z.literal(true) }).safeParse(reviewed).success) throw Error("unsafe_photo");
-      return {
-        file,
-        metadata: {
-          prompt,
-          model,
-          size,
-          scene: key,
-          sceneHash: sceneHash(scene),
-          market: plan.market,
-          industry: plan.industry,
-          traits: traits(scene),
-          styleHash: createHash("sha256")
-            .update(JSON.stringify({ ...STYLE, fringe: style.settings.fringe }))
-            .digest("hex"),
-
-          date: new Date().toISOString(),
-          attempt: attempt + 1,
-        },
-      };
+      const issues = [...new Set(reviewSchema.parse(reviewed).defects)];
+      if (issues.some((code) => hard.includes(code))) {
+        const rejected = await failure("review_rejected", issues);
+        if (!attempt) continue;
+        return rejected;
+      }
+      return { file, metadata: { ...metadata, candidate, warnings: issues, baked: true } };
     } catch (error) {
-      if (error instanceof Error && error.message === "scene_limit") return { warning: "scene_limit" } as const;
-      if (["cap", "theme_changed", "limit", "study_forbidden", "invalid_price"].includes((error as Error).message))
+      const code = error instanceof Error ? error.message : "";
+      if (code === "scene_limit") return { warning: "scene_limit" } as const;
+      if (["cap", "theme_changed", "limit", "study_forbidden", "invalid_price", "archive_failed"].includes(code)) {
+        console.warn("study_photo_interrupted", { code, attempt: attempt + 1 });
         throw error;
-      if (!attempt) await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      const timeout = error instanceof Error && (/^(Abort|Timeout)Error$/.test(error.name) || /timeout/i.test(code));
+      return failure(timeout ? "timeout" : stage);
     }
   }
-  return { warning: "without_photo" } as const;
+  throw Error("invalid_attempt");
 }

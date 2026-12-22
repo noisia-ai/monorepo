@@ -30,7 +30,7 @@ export const capaNoisiaBase: ThemeLayer = {
   layer: "noisia", rules: [], tokens: {
     palette: { background: colors.canvas, ink: colors.ink, muted: colors.muted, up: colors.teal, down: colors.coral,
       series: Object.values(tokens.chart).map(value => value === "var(--ui-color-teal)" ? colors.teal : value) },
-    logo: "noisia", co_brand: null, firma: "Noisia", image: { style: "study", count: 1, no_photos: false }, backgrounds: true,
+    logo: "noisia", co_brand: null, firma: "Ferdinand Meister y David Alfaro · Fundadores · hola@noisia.ai", image: { style: "study", count: 1, no_photos: false }, backgrounds: true,
   },
 };
 

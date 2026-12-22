@@ -2,7 +2,12 @@ import { z } from "zod";
 
 const word = z.string().trim().min(1).max(100);
 const text = z.string().trim().min(3).max(800);
-const coord = z.number().int().min(0).max(1920);
+const coord = z.number().int().min(-8192).max(8192);
+type Box=[number,number,number,number];
+export function copyBoxes(shape:"portrait"|"cover"|"divider", boxes: Box[]): Box[]{
+ const [width,height]=shape==="portrait"?[1024,1536] as const:[1920,1080] as const;
+ return boxes.map(([x,y,r,b])=>[Math.max(0,x),Math.max(0,y),Math.min(width,r),Math.min(height,b)]);
+}
 export const sceneSchema = z
   .object({
     key: word,
@@ -24,10 +29,7 @@ export const sceneSchema = z
   .strict()
   .refine(
     ({ shape, boxes }) => {
-      const [width, height] = shape === "portrait" ? ([1024, 1536] as const) : ([1920, 1080] as const);
-      return boxes.every(
-        ([x, y, right, bottom]) => x < right && y < bottom && right <= width && bottom <= height,
-      );
+      return copyBoxes(shape, boxes).every(([x,y,r,b])=>x<r && y<b);
     },
     { message: "invalid_box", path: ["boxes"] },
   );

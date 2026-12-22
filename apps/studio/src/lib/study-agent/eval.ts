@@ -30,7 +30,7 @@ export function acceptance(d: StudyDocument) {
     claims: d.findings.claims.every((c) => c.refs.length > 0),
     three: Object.values(d.findings.three).every(Boolean),
     cover: has("cover"),
-    index: has("index"),
+    index: has("contents"),
     method: has("method"),
     closing: has("closing"),
     slides: d.page.slides.length,
@@ -38,11 +38,13 @@ export function acceptance(d: StudyDocument) {
     stale: d.stale?.length ?? 0,
   };
 }
+import {designFixture} from "./design-fixture";
+import {designMetrics} from "./design";
 export async function simulated() {
   const previous = process.env.NOISIA_STUDY_AGENT_ENABLED;
   process.env.NOISIA_STUDY_AGENT_ENABLED = "true";
   try {
-    const d = fixture(),
+    const {doc:d,src:example} = designFixture(fixture()),
       rows: Revision[] = [],
       keys = new Map<string, Revision>();
     const runtime: Runtime = {
@@ -133,9 +135,9 @@ export async function simulated() {
         default: {
           const subset = d.page.slides.filter((s) =>
             step.name === "apertura"
-              ? ["s01", "s02"].includes(s.id)
+              ? !s.chapter && !["s11","s12","s22"].includes(s.id)
               : step.name === "cierre"
-                ? ["s11", "s12"].includes(s.id)
+                ? ["s11", "s12","s22"].includes(s.id)
                 : s.chapter === step.name.slice(9),
           );
           const cambios = subset.map((valor) => ({ op: "agregar", lamina: valor.id, valor }));
@@ -166,6 +168,7 @@ export async function simulated() {
     assert.equal(client.page.slides.length, d.page.slides.length);
     return {
       mode: "simulated",
+      ...designMetrics(final.page.slides),questions:final.plan.questions.length,chapters:final.plan.chapters.length,competitors:example.competitors!.length,
       stages: new Set(done.map((r) => r.name.split("-")[0])).size,
       turns: done.length,
       revisions: rows.length,

@@ -6,10 +6,9 @@ import { styleTransaction, type Store, type StyleScope } from "./style-layers";
 
 type Kind = "upload" | "photo" | "background" | "icon" | "candidate" | "proposal";
 type Asset = { file: Buffer; kind: Kind; mime: string; metadata: Record<string, unknown> };
-export async function saveAsset(db: PoolClient, s: StyleScope, asset: Asset) {
+export function assetKey(s: StyleScope, { kind, file, metadata }: Asset) {
   if (!s.studyId) throw Error("study_required");
-  const { kind, mime, file, metadata } = asset;
-  const key =
+  return (
     "a_" +
     createHash("sha256")
       .update(s.studyId)
@@ -17,7 +16,12 @@ export async function saveAsset(db: PoolClient, s: StyleScope, asset: Asset) {
       .update(file)
       .update(JSON.stringify(metadata))
       .digest("hex")
-      .slice(0, 12);
+      .slice(0, 12)
+  );
+}
+export async function saveAsset(db: PoolClient, s: StyleScope, asset: Asset) {
+  const key = assetKey(s, asset);
+  const { kind, mime, file, metadata } = asset;
   const inserted = await db.query(
     `INSERT INTO study_style_assets(study_id,key,kind,mime,file,metadata) VALUES($1,$2,$3,$4,$5,$6)
     ON CONFLICT(study_id,key) DO NOTHING`,
@@ -133,7 +137,7 @@ export async function candidates(db: PoolClient, s: StyleScope) {
       `SELECT DISTINCT ON (a.metadata->>'name')
     a.study_id,a.key,a.file,a.metadata->>'name' name,a.metadata->>'source' source,a.metadata->>'step' step
     FROM study_style_assets a JOIN signal_studies st ON st.id=a.study_id JOIN signal_workspaces w ON w.id=st.workspace_id
-    WHERE w.brand_id=$1 AND w.organization_id=$2 AND a.kind='candidate' AND NOT EXISTS
+    WHERE w.brand_id=$1 AND w.organization_id=$2 AND a.kind='candidate' AND a.mime='image/svg+xml' AND NOT EXISTS
       (SELECT FROM brand_logo_assets WHERE brand_id=w.brand_id AND sha256=sha256(a.file) AND name=a.metadata->>'name')
     ORDER BY a.metadata->>'name',a.created_at DESC LIMIT 12`,
       [s.brandId, s.organizationId],
@@ -282,4 +286,77 @@ export async function previewAvailable(db: PoolClient, scope: StyleScope) {
     ["style-preview:" + (scope.brandId ?? "noisia")],
   );
   return result.rows[0]!.locked;
+}
+
+// Write-only receipt path. As with settlement, revoking a role while an image
+// is in flight must not lose the paid result. Reads still require styleTransaction.
+export async function archivePhoto(
+  pool: Store,
+  s: StyleScope,
+  file: Buffer,
+  metadata: Record<string, unknown>,
+  receipt?: string,
+) {
+  const asset = { kind: "candidate" as const, mime: "image/png", file, metadata };
+  if (!receipt) return styleTransaction(pool, s, (db) => saveAsset(db, s, asset));
+  const db = await pool.connect();
+  try {
+    const reserved = await db.query(
+      `SELECT 1 FROM study_style_calls WHERE id=$1 AND actor_id=$2 AND study_id=$3
+    AND organization_id=$4 AND brand_id=$5 AND kind='image' AND NOT paused`,
+      [receipt, s.actorId, s.studyId, s.organizationId, s.brandId],
+    );
+    if (!reserved.rowCount) throw Error("study_forbidden");
+    return await saveAsset(db, s, asset);
+  } finally {
+    db.release();
+  }
+}
+export async function notePhoto(db: PoolClient, s: StyleScope, key: string, fields: Record<string, unknown>) {
+  const result = await db.query(
+    `UPDATE study_style_assets SET metadata=metadata || $3::jsonb
+   WHERE study_id=$1 AND key=$2 AND kind='candidate' AND mime='image/png' AND NOT metadata ? 'approved'`,
+    [s.studyId, key, JSON.stringify(fields)],
+  );
+  if (!result.rowCount) throw Error("theme_changed");
+}
+export async function photoCandidate(db: PoolClient, s: StyleScope, key: string) {
+  const row = (
+    await db.query<Asset>(
+      `SELECT file,metadata,kind,mime FROM study_style_assets
+   WHERE study_id=$1 AND key=$2 AND kind='candidate' AND mime='image/png' AND NOT metadata ? 'approved'`,
+      [s.studyId, key],
+    )
+  ).rows[0];
+  if (!row) throw Error("theme_changed");
+  return row;
+}
+export async function photoInventory(db: PoolClient, s: StyleScope) {
+  return (
+    await db.query<{
+      key: string;
+      scene: string;
+      hash: string;
+      kind: string;
+      reason: string;
+      defects: string[] | null;
+    }>(
+      `
+   SELECT key,metadata->>'scene' scene,metadata->>'sceneHash' hash,kind,metadata->>'reason' reason,metadata->'defects' defects
+   FROM study_style_assets WHERE study_id=$1 AND (
+     (kind='photo' AND mime='image/jpeg' AND metadata->>'baked'='true') OR
+     (kind='candidate' AND mime='image/png' AND NOT metadata ? 'approved'))
+   ORDER BY created_at DESC,key`,
+      [s.studyId],
+    )
+  ).rows;
+}
+export async function dispatchedPhotos(db: PoolClient, s: StyleScope) {
+  return (
+    await db.query<{ scene: string }>(
+      `SELECT DISTINCT scene FROM study_style_calls
+   WHERE study_id=$1 AND kind='image' AND NOT paused AND settled_at IS NOT NULL`,
+      [s.studyId],
+    )
+  ).rows.map((r) => r.scene);
 }
