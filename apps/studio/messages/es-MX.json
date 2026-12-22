@@ -7684,6 +7684,27 @@
     "error": "No se pudo abrir el estudio."
   },
   "BrandQuestions": {
+    "chartTypes": {
+      "bar": "barras",
+      "diverging": "barras divergentes",
+      "lollipop": "un gráfico de puntos con líneas",
+      "line": "líneas",
+      "area": "áreas",
+      "small_multiples": "gráficas en paneles",
+      "scatter": "dispersión",
+      "bubble": "burbujas",
+      "pie": "una gráfica circular",
+      "waffle": "una cuadrícula de proporciones",
+      "heatmap": "un mapa de calor",
+      "sankey": "un diagrama de Sankey",
+      "funnel": "un embudo",
+      "treemap": "un mapa de árbol",
+      "table": "una tabla",
+      "map": "un mapa",
+      "kpi": "un indicador",
+      "slope": "una gráfica de pendientes",
+      "timeline": "una línea de tiempo"
+    },
     "metric": "Estas son las cifras con los filtros actuales.",
     "topic": "{subject} registró {count} menciones.",
     "suggestion": "Estos datos no admiten la gráfica solicitada. Prueba con {type} o acota los filtros.",

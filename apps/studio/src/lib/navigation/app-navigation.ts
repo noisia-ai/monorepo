@@ -1,4 +1,4 @@
-import { canAccessStudio, canManageTeam, defaultAuthenticatedPath, normalizeRole } from "@/lib/auth/roles";
+import { canAccessStudio, canManageTeam, defaultAuthenticatedPath, normalizeRole } from "../auth/roles";
 
 /**
  * The single app: Clients -> Brand -> sections. This file is the one place

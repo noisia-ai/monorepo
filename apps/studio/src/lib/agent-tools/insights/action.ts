@@ -1,7 +1,7 @@
 "use server";
 
 import { featureEnabled } from "@/lib/business-features";
-import { loadSignalWorkspaceCapabilitiesStoreV1 } from "@noisia/db";
+import { listeningBounds, loadSignalWorkspaceCapabilitiesStoreV1 } from "@noisia/db";
 import { readTopicsDashboard } from "@noisia/db/signal-topics-dashboard";
 import { queryMonitoring } from "@noisia/db/agent-monitoring-query";
 import { getAuthenticatedAppUser } from "@/lib/auth/session";
@@ -39,6 +39,7 @@ async function resolve(slug:string):Promise<Scope|null>{
   };
   return {actor,organization:w.organizationId,workspace:w.id,brand:brand.id,slug:brand.slug,
     visible:caps.can_view,
+    bounds:team || !caps.can_view ? null : await listeningBounds({...native,database:pool}),
     today:new Intl.DateTimeFormat("sv-SE",{timeZone:w.timezone}).format(new Date()),source:{
       timezone:w.timezone,
       async overview(params){
@@ -63,11 +64,9 @@ async function resolve(slug:string):Promise<Scope|null>{
       ...(team?{
         study:async(tool:import("../../study-spec/tools").DataToolName,input:unknown,language:"es"|"en")=>{
           await requireView("knowledge");
-          const {evaluate}=await import("../../study-data/run");
-          const {datasetSchema}=await import("../../study-spec/dataset");
-          const {packet}=await evaluate(tool,input,{database:pool,actor,locale:language==="es"?"es-MX":"en-US",
+          const {analystMetric}=await import("./metric");
+          return analystMetric(tool,input,{database:pool,actor,locale:language==="es"?"es-MX":"en-US",
             scope:{actorId:actor.id,workspaceId:w.id,organizationId:w.organizationId,brandId:brand.id}});
-          return datasetSchema.parse(packet);
         },
         weekdays:async(input:Parameters<typeof queryMonitoring>[2])=>{
         await requireView("knowledge");

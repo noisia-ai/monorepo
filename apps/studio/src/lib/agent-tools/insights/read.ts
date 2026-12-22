@@ -7,7 +7,7 @@ import type { TopicDashboard, DashboardQuery } from "@noisia/db/signal-topics-da
 import type { MonitoringQuery, MonitoringRow } from "@noisia/db/agent-monitoring-query";
 import type { SignalWorkspaceOverviewV1 } from "@noisia/query-engine";
 import type { NativeSignalMentionsViewData } from "@/lib/data-os/signal-workspace-mentions-native";
-import { appBrandPath } from "@/lib/navigation/app-navigation";
+import { appBrandPath } from "../../navigation/app-navigation";
 import { interval, fold, type Plan, type RequestData } from "./plan";
 import type { Answer } from "./tools";
 
@@ -59,13 +59,13 @@ export function chapters(rows:Awaited<ReturnType<Sources["published"]>>){
   });
 }
 
-export async function readCut(source:Sources,r:RequestData,p:Plan,today:string):Promise<Answer>{
-  const result=await readScreen(source,r,p,today);
+export async function readCut(source:Sources,r:RequestData,p:Plan,today:string,earliest?:string):Promise<Answer>{
+  const result=await readScreen(source,r,p,today,earliest);
   if(result.chart || result.suggestion || result.kind==="unavailable" || !result.rows.length)return result;
   return {...result,...answerPlot(result,r,interval(p,r,today).range,p.chart)};
 }
 
-async function readScreen(source:Sources,r:RequestData,p:Plan,today:string):Promise<Answer>{
+async function readScreen(source:Sources,r:RequestData,p:Plan,today:string,earliest?:string):Promise<Answer>{
   const {range,compare,params,country}=screenFilters(r,p,today);
   const base:Answer={kind:"unavailable",total:null,previous:null,period:range.from+" – "+range.to,
     timezone:source.timezone,subject:"",exampleTopic:"",rows:[],examples:[],href:appBrandPath(r.slug,"knowledge")+"?"+params};
@@ -152,10 +152,11 @@ async function readScreen(source:Sources,r:RequestData,p:Plan,today:string):Prom
   const position=p.intent==="position"?mapping.safeParse(source.position).data:undefined;
   if(p.intent==="position" && !position)return base;
   const labels=position?.flatMap(item=>[item.support,item.opposition]);
-  const query:TopicFilters={range,compare,countries,passing:r.passing,networks:params.getAll("network"),
+  const query:TopicFilters={range,compare:earliest && compare.from<earliest?null:compare,countries,passing:r.passing,networks:params.getAll("network"),
     language:r.audience?.language,author:r.audience?.author,
     preview:r.topic??labels??"first",previewGrowth:!position && !r.topic,sort:"engagement"};
-  const link=new URLSearchParams({desde:range.from,hasta:range.to,comparar:"custom",inicioRef:compare.from,finRef:compare.to});
+  const link=new URLSearchParams({desde:range.from,hasta:range.to});
+  if(query.compare){link.set("comparar","custom");link.set("inicioRef",compare.from);link.set("finRef",compare.to);}
   for(const c of countries)link.append("pais",c);
   if(r.passing)link.set("paso","1");
   for(const n of query.networks??[])link.append("red",n);

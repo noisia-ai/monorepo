@@ -697,6 +697,37 @@ test("migrated study references and readers on a classified synthetic brand",{
     await assert.rejects(getRefs(pool,{...s,study:undefined},[entry.ref_id]));
     await assert.rejects(putRef(pool,s,{...entry,ref_id:"q_000000000002",snapshot:{body:"x".repeat(262144)}}));
     assert.equal(Number((await before()).refs),Number(baseline.refs)+1);
+    await t.test("ten equivalent Analyst questions leave one immutable brand reference",async()=>{
+      const {analystMetric}=await import(new URL("agent-tools/insights/metric.ts",studio).href);
+      const scope={...ctx.scope,studyId:undefined};
+      const refs=new Set<string>();
+      for(let n=0;n<10;n++){
+        const data=await analystMetric("engagement.resumen",{periodo,agrupar_por:"red"},{...ctx,scope});
+        refs.add(data.ref);
+      }
+      assert.equal(refs.size,1);
+      const stored=await client.query("SELECT ref_id FROM study_refs WHERE workspace_id=$1 AND brand_id=$2 AND scope='brand' AND tool='engagement.resumen'",[s.workspace,s.brand]);
+      assert.deepEqual(stored.rows,[{ref_id:[...refs][0]}]);
+    });
+    await t.test("Analyst uses the Overview and Topics screen populations, not membership sums",async()=>{
+      const {readCut}=await import(new URL("agent-tools/insights/read.ts",studio).href);
+      const {readTopicsDashboard}=await import("../signal-topics-dashboard");
+      const {loadSignalWorkspaceTopicsOverviewV1}=await import("../signal-workspace-topics-serving");
+      const access={database:pool,workspace_id:s.workspace,actor_user_id:s.actor,timezone:"UTC",imported_fallback:true as const};
+      const overview=async(params:URLSearchParams)=>loadSignalWorkspaceTopicsOverviewV1({...access,
+        date_from:params.get("start"),date_to:params.get("end"),conversation_segment:"conversation"},{surface:"monitoring"});
+      const topics=(q:Pick<import("../signal-topics-dashboard").DashboardQuery,"range"|"compare">)=>readTopicsDashboard({...access,...q,readOnly:true});
+      const source={timezone:"UTC",overview,topics,mentions:async()=>null};
+      const r={slug:"demo",start:periodo.from,end:periodo.to,language:"en",segment:"conversation",focus:"default",country:"",question:"Total?"};
+      const p={intent:"summary",period:"screen",country:"",network:"",term:""};
+      const panel=await overview(new URLSearchParams({start:r.start,end:r.end}));
+      const map=await topics({range:periodo,compare:null});
+      assert.ok(panel && panel.denominator>0 && map.current.mentions>0);
+      assert.equal((await readCut(source,{...r,screen:"overview"},p,r.end)).total,panel.denominator);
+      assert.equal((await readCut(source,{...r,screen:"topics"},p,r.end)).total,map.current.mentions);
+      const row=map.groups.flatMap(g=>g.topics).find(t=>t.current.mentions>0)!;
+      assert.equal((await readCut(source,{...r,screen:"topics",topic:row.key},p,r.end)).total,row.current.mentions);
+    });
     await t.test("saved directions resolve for each audience, samples and small cells stay private",async()=>{
       const {resolveDocument}=await import(new URL("study-data/resolve.ts",studio).href);
       const {syntheticDocument,syntheticResolvedPage}=await import(new URL("study-spec/fixtures.ts",studio).href);

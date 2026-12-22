@@ -7684,6 +7684,27 @@
     "error": "The study could not be opened."
   },
   "BrandQuestions": {
+    "chartTypes": {
+      "bar": "a bar chart",
+      "diverging": "a diverging bar chart",
+      "lollipop": "a lollipop chart",
+      "line": "a line chart",
+      "area": "an area chart",
+      "small_multiples": "small multiples",
+      "scatter": "a scatter plot",
+      "bubble": "a bubble chart",
+      "pie": "a pie chart",
+      "waffle": "a waffle chart",
+      "heatmap": "a heatmap",
+      "sankey": "a Sankey diagram",
+      "funnel": "a funnel chart",
+      "treemap": "a treemap",
+      "table": "a table",
+      "map": "a map",
+      "kpi": "a KPI",
+      "slope": "a slope chart",
+      "timeline": "a timeline"
+    },
     "metric": "Here are the figures for these filters.",
     "topic": "{subject} recorded {count} mentions.",
     "suggestion": "This view cannot show the requested chart. Try {type} or narrow the filters.",

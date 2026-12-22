@@ -1,7 +1,7 @@
 import {chartTypeSchema} from "../../study-spec/chart";
 import {uploadLimit} from "../file-limits";
 import { z } from "zod";
-import { COUNTRY_CATALOG } from "@/lib/country-catalog";
+import { COUNTRY_CATALOG } from "../../country-catalog";
 
 export const question = z.string().trim().min(2).max(500);
 const period = z.enum(["screen","month","yesterday","week","twoWeeks","weekComparison"]);

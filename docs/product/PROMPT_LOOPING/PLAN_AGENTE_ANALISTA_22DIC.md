@@ -24,3 +24,10 @@ Con la llegada del evaluador de #666 se reprodujo el rechazo del caso 61 y la co
 ## Resultado y retrospectiva
 
 Para repetir en local sin proveedor, ejecutar desde apps/studio `node --import tsx --test src/lib/agent-tools/{insights,platform}.test.ts`. Desde la raíz ejecutar `node --test scripts/eval/{conversaciones,analista}.test.mjs scripts/journey/privacy.test.mjs`, typecheck y lint. La comprobación con las dos resoluciones y los dos motores se encuentra en Studio journey, con las capturas de escucha. Los resultados de CI y las rutas de evidencia se registran en PROGRESO.md. Se reserva al auditor la evaluación real.
+
+## Seguimiento de la revisión de #869
+
+- Progreso. Comparación de las dos pantallas y del tópico seleccionado con PostgreSQL migrado, diez preguntas idénticas y pruebas del periodo del cliente y la tarjeta. Repetir data-readers.postgres.test.ts en PostgreSQL efímero, insights.test.ts y platform.test.ts en Studio.
+- Descubrimientos. Las cifras coinciden en el corte corto. La validación de respuestas rechazaba series de más de 366 días aunque el periodo era válido. La ruta de métricas sólo evaluaba la consulta y dejaba cero referencias.
+- Decisiones. Mantener los lectores de pantalla. Aceptar una cifra por día hasta los dos extremos del intervalo permitido. Usar el registro de referencias de study-data, que verifica el contenido ante conflictos. Acotar al calendario real del cliente tanto antes de planificar como al leer, incluyendo comparaciones.
+- Resultado. 50 pruebas de PostgreSQL y 28 de Analista y plataforma en verde. La serie de 730 días llega completa. Las 19 sugerencias usan mensajes y las filas permanecen fuera de la gráfica.
