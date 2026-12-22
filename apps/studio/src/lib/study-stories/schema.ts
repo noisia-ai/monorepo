@@ -8,11 +8,14 @@ export type SceneType = z.infer<typeof sceneTypeSchema>;
 const text = (max: number) => z.string().trim().min(1).max(max);
 const from_slide = z.string().regex(/^s\d{2,3}$/);
 const source = { from_slide }, note = text(140);
-const quote = { text: text(260), translation: text(260).optional(), platform: text(30), meta: text(60).optional() };
+export const storyQuoteLimit = 260;
 const suffix = z.string().max(6).default("");
 
 // Both compositions share the scene vocabulary. Only Studio supplies the value and chart contracts.
-export function buildStoriesSchema<V extends z.ZodTypeAny, C extends z.ZodTypeAny>(value: V, spec: C, resolved = false) {
+export function buildStoriesSchema<V extends z.ZodTypeAny, C extends z.ZodTypeAny>(
+  value: V, spec: C, resolved = false, literal: z.ZodType<string, z.ZodTypeDef, unknown> = text(storyQuoteLimit),
+) {
+  const quote = { text: literal, translation: literal.optional(), platform: text(30), meta: text(60).optional() };
   const side = z.object({ label: text(80), value, suffix }).strict();
   const scene = z.discriminatedUnion("type", [
     z.object({ type: z.literal("hook"), ...source, text: text(90) }).strict(),
@@ -40,8 +43,8 @@ export function buildStoriesSchema<V extends z.ZodTypeAny, C extends z.ZodTypeAn
     title: text(110), scenes: z.array(scene).min(2).max(7) }).strict();
   return z.object({ stories: z.array(story).min(1) }).strict();
 }
-export function storiesSchema<V extends z.ZodTypeAny, C extends z.ZodTypeAny>(value: V, chart: C) {
-  return buildStoriesSchema(value, z.union([chart, z.object({ block: z.string().regex(/^s\d{2,3}\/b\d$/) }).strict()]));
+export function storiesSchema<V extends z.ZodTypeAny, C extends z.ZodTypeAny>(value: V, chart: C, literal?: z.ZodType<string, z.ZodTypeDef, unknown>) {
+  return buildStoriesSchema(value, z.union([chart, z.object({ block: z.string().regex(/^s\d{2,3}\/b\d$/) }).strict()]), false, literal);
 }
 export function resolvedStoriesSchema<V extends z.ZodTypeAny, C extends z.ZodTypeAny>(value: V, chart: C) {
   return buildStoriesSchema(value, chart, true);

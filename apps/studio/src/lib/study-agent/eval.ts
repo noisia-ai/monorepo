@@ -153,7 +153,7 @@ export async function simulated() {
           await change("pagina.guardar", { cambios });
         }
       }
-      assert.ok(complete({ name: step.name, revision }, rows.length, rows.at(-1)?.document as Draft), step.name);
+      assert.ok(complete({ name: step.name, revision }, rows.length, rows.at(-1)?.document as Draft, example.refs), step.name);
       done.push({ name: step.name, status: "done" });
     }
     const final = studyDocumentSchema.parse(rows.at(-1)!.document);

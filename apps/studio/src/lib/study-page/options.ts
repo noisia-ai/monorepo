@@ -330,7 +330,7 @@ function tabular(c: Context) {
   const kpi = c.chart.type === "kpi";
   const cols = c.chart.table.columns.map(col=>({...col,label:publicLabel(col.label)}));
   const height = c.height / (c.rows.length + (kpi ? 0 : 1));
-  const width = c.width / cols.length;
+  const width = kpi ? c.width : c.width / cols.length;
   const cell = (text: string, i: number, j: number, size: number) => ({ type: "text", left: j * width, top: i * height + (height - size) / 2,
     style: { text, fontFamily: family, fontSize: size, fill: c.palette.ink, width, overflow: "break" } });
   return { graphic: kpi ? c.rows.map((p, i) => cell([p.name || c.name(c.e.value), p.text].join("  "), i, 0, c.figure * 1.5)) :

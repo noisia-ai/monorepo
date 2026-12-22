@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { freeze } from "./publish";
+import { example, fixture } from "./eval";
+import { studyDocumentSchema } from "../study-spec/layers";
+import { quoteForRole } from "../study-data/project";
 import { syntheticDocument as d, syntheticRefs as refs, syntheticResolvedPage } from "../study-spec/fixtures";
 import { compose, patch, type Runtime } from "./compose";
-import { textGates } from "./gates";
+import { inspect, textGates } from "./gates";
 import { answerContent } from "../agent-tools/managed-transport";
-import { sequence, nextStage, tableFiles, permits } from "./units";
+import { complete, sequence, nextStage, tableFiles, permits } from "./units";
 import { composerEnabled } from "./catalog";
 import { allocation, type Unit } from "@noisia/db/study-book/composition-units";
 import type { Revision } from "@noisia/db/study-book/composition-revisions";
@@ -276,4 +280,113 @@ test("previews and checks resolve the client edition, so a quote's writer never 
   const checked = await compose(env, "compuertas.correr", { revision: 3, grupo: "cifras" }, "d");
   assert.ok(!checked.error, JSON.stringify(checked.data));
   assert.deepEqual(roles, ["client"]);
+});
+
+function readingPage() {
+  const doc = fixture();
+  const first = "c_000000000001", long = "c_000000000003";
+  const plain = "En Brasaluz's pedí café & té.";
+  const sources = structuredClone(example);
+  const voice = sources.refs[first];
+  voice.text = "En Brasaluz&apos;s pedí caf&#233; &amp; té.";
+  const refs = { ...sources.refs, [long]: { ...voice, id: long, text: "La espera fue larga. ".repeat(14).trim() } };
+  const reading = doc.page.slides[1]!;
+  reading.title = "Cómo leer la conversación";
+  reading.blocks = [{ id: "b1", area: "main", component: "glossary", data: {}, text: {
+    label_1: "Base", body_1: "Recolectamos {{ref:q_000000000001.mentions}} menciones.",
+    label_2: "Motivo", body_2: "La razón para elegir.",
+  } }];
+  doc.page.slides.splice(-1, 0, { ...doc.page.slides[4]!, id: "s13", title: "La espera se alarga",
+    blocks: [{ id: "b1", area: "main", component: "quote_bubble", data: { voice: [long] } }] });
+  for (const story of doc.stories!.stories) for (const scene of story.scenes)
+    if (scene.type === "quote") scene.text = story.id === "b" ? plain : voice.text;
+  return { doc, refs, plain, first } as const;
+}
+
+test("apertura needs a visible, unfiltered total on the reading slide", () => {
+  const { doc, refs } = readingPage();
+  const step = sequence(doc).find(s => s.name === "apertura")!;
+  const done = () => complete({ name: step.name, revision: 2 }, 3, doc, refs);
+  assert.ok(done());
+  const block = doc.page.slides[1]!.blocks[0]!;
+  assert.ok("text" in block && block.text);
+  for (const text of ["Recolectamos menciones.", "1200", "{{ref:q_000000000002.mentions[motivo=m01]}}",
+    "{{ref:q_000000000099.mentions}}"]) {
+    block.text.body_1 = text;
+    assert.equal(done(), false, text);
+  }
+  block.text.body_1 = "{{ref:q_000000000001.mentions}}";
+  const base = refs.q_000000000001.base;
+  base.filters = { network: "Foro" };
+  assert.equal(done(), false);
+  delete base.filters;
+  base.period.from = "2026-02-01";
+  assert.equal(done(), false);
+  base.period.from = doc.edition.period.from;
+  refs.q_000000000001.rows[0]!.mentions = 3;
+  assert.equal(done(), false);
+  assert.match(step.prompt, /corpus\.total.*mentions/);
+});
+
+test("quote projection decodes named and numeric entities without changing evidence", () => {
+  const { refs, first, plain } = readingPage();
+  for (const role of ["client", "team"] as const) assert.equal(quoteForRole(refs[first], role).text, plain);
+  assert.match(refs[first].text, /&apos;/);
+});
+
+test("page to six stories through the actual tools and all story gates", async () => {
+  process.env.NOISIA_STUDY_AGENT_ENABLED = "true";
+  const { env, docs } = setup();
+  const { doc, refs, plain } = readingPage();
+  const sources = { ...example, refs };
+  env.sources = async () => sources;
+  const { questions, chapters, empty, image_style, literals, logos } = doc.plan;
+  const save = async (name: string, input: object) => {
+    const result = await compose(env, name, { ...input, ...(docs.length && { base_revision: docs.length }) }, name);
+    assert.ok(!result.error, name + " " + JSON.stringify(result.data));
+  };
+  await save("plan.proponer", { questions, chapters, empty, image_style, literals, logos });
+  await save("hallazgos.guardar", doc.findings);
+  await save("pagina.guardar", { cambios: doc.page.slides.map(valor => ({ op: "agregar", lamina: valor.id, valor })) });
+  await save("historias.lista", { items: doc.story_list!.items });
+  await save("historias.guardar", { cambios: doc.stories });
+  const saved = studyDocumentSchema.parse(docs.at(-1)!.document);
+  const result = inspect(saved, sources, true);
+  assert.deepEqual(result.findings.filter(f => f.grupo === "historias" || f.severidad === "bloquea"), []);
+  assert.deepEqual(result.stories!.stories.map(s => s.kind), ["apertura", "capitulo", "capitulo", "capitulo", "climax", "cierre"]);
+  assert.match(result.page!.slides[1]!.blocks[0]!.text.body_1!, /1,200/);
+  const client = freeze(saved, sources);
+  assert.equal(client.page.slides[4]!.blocks[0]!.quotes.voice![0]!.text, plain);
+  assert.doesNotMatch(JSON.stringify(client), /&apos;|&#233;/);
+  const scenes = client.stories.stories.flatMap(s => s.scenes);
+  assert.ok(scenes.some(s => s.type === "base" && s.from_slide === "s02"));
+  assert.deepEqual(scenes.flatMap(s => s.type === "quote" ? [s.text] : []), [plain, plain]);
+  const altered = saved.stories!.stories[1]!.scenes.find(s => s.type === "quote")!;
+  altered.text += "!";
+  assert.ok(inspect(saved, sources, true).findings.some(f => f.severidad === "bloquea"));
+});
+
+test("historias.lista rejects an impossible quote or post before saving, but allows a short alternative", async () => {
+  process.env.NOISIA_STUDY_AGENT_ENABLED = "true";
+  for (const type of ["quote", "post"] as const) {
+    const { env, docs } = setup();
+    const { doc, refs, first } = readingPage();
+    env.sources = async () => ({ ...example, refs });
+    env.rejections = 2;
+    const items = structuredClone(doc.story_list!.items);
+    const scene = items.flatMap(i => i.scenes).find(sc => sc.type === type)!;
+    scene.from_slide = "s13";
+    delete doc.stories;
+    delete doc.story_list;
+    docs.push({ id: "page", revision: 1, document: doc });
+    const list = (key: string) => compose(env, "historias.lista", { items, base_revision: 1 }, key);
+    const bad = await list("bad");
+    assert.ok(bad.error, type);
+    assert.match(JSON.stringify(bad.data), /s13.*260.*otra lámina.*otro tipo de escena/i);
+    assert.equal(docs.length, 1);
+    const block = doc.page.slides.at(-2)!.blocks[0]!;
+    assert.ok("data" in block && Array.isArray(block.data.voice));
+    block.data.voice.push(first);
+    assert.ok(!(await list("mixed")).error);
+  }
 });

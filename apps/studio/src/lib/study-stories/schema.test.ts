@@ -50,3 +50,12 @@ test("only the resolved chart can have a poster, which can be deferred", () => {
   assert.ok(!storiesSchema.safeParse(saved).success);
   assert.ok(!resolvedStoriesSchema.safeParse(syntheticDocument.stories).success);
 });
+
+test("quote and post use the displayed length even when the source encodes punctuation", () => {
+  for (const type of ["quote", "post"]) {
+    const scene = all.find(s => s.type === type)!;
+    const text = "a".repeat(259) + "&apos;";
+    assert.ok(valid({ ...scene, text }));
+    assert.ok(!valid({ ...scene, text: text + "b" }));
+  }
+});

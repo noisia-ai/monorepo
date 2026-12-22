@@ -2,15 +2,16 @@ import type { PoolClient } from "pg";
 import { redactSignalStudyTextV1 } from "@noisia/query-engine";
 import { deny, requireMap, scoped, type Context, type Database, type StudyScope } from "./data-scope";
 import { digest } from "./data-refs";
+import { containsQuote, quoteText } from "./quote-text";
 import { saveAsset } from "./style-assets";
 
 // Assets may outlive the team session. Never bake attribution into the shared
 // pixels, including when a display name also occurs in the excerpt.
 export function anonymousExcerpt(text: string, writer: string | null) {
-  const clean = text.normalize("NFKC").replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu, "")
+  const clean = quoteText(text).normalize("NFKC").replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/gu, "")
     .replace(/(?:https?:\/\/|www\.)\S+|[^\s@]*@[\p{L}\p{M}\p{N}_.-]+/giu, "…");
   let result = redactSignalStudyTextV1(clean);
-  for (const part of writer?.normalize("NFKC").trim().split(/\s+/u) ?? []) {
+  for (const part of quoteText(writer ?? "").normalize("NFKC").split(/\s+/u)) {
     if (!part) continue;
     const literal = part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     result = result.replace(new RegExp("(?<![\\p{L}\\p{N}])"+literal+"(?![\\p{L}\\p{N}])", "giu"), "…");
@@ -25,8 +26,8 @@ export async function captureQuote(database: Database, s: StudyScope, id: string
   if (!s.study || !/^c_[a-f0-9]{12}$/.test(id)) deny();
   async function current(db: PoolClient, ctx: Context): Promise<QuoteCard> {
     const map = await requireMap(db, s, ctx);
-    const { rows } = await db.query<QuoteCard & { writer: string | null }>(`
-      SELECT q.snapshot->>'text' AS text,concat_ws(' ',m.source_author_label,q.internal->$4::text->>'writer') writer,m.platform network,
+    const { rows } = await db.query<QuoteCard & { writer: string | null; source: string }>(`
+      SELECT m.text_clean AS source,q.snapshot->>'text' AS text,concat_ws(' ',m.source_author_label,q.internal->$4::text->>'writer') writer,m.platform network,
         (m.published_at AT TIME ZONE $6)::date::text date
       FROM study_refs q
       JOIN mentions m ON m.workspace_id=q.workspace_id AND m.id=(q.internal->$4::text->>'root')::uuid
@@ -38,10 +39,10 @@ export async function captureQuote(database: Database, s: StudyScope, id: string
         AND q.snapshot->'verified'='true'::jsonb AND m.url=q.snapshot->>'url'
         AND m.platform=q.snapshot->>'network' AND (m.published_at AT TIME ZONE $6)::date::text=q.snapshot->>'date'
         AND r.metrics AND r.evidence AND r.llm AND r.text_valid AND item.text=m.text_clean
-        AND length(trim(q.snapshot->>'text'))>0 AND strpos(m.text_clean,q.snapshot->>'text')>0`,
+        AND length(trim(q.snapshot->>'text'))>0`,
       [s.workspace,s.brand,s.study,id,map,ctx.timezone]);
     const row = rows[0];
-    if (!row) deny();
+    if (!row || !containsQuote(row.source, row.text)) deny();
     const text = anonymousExcerpt(row.text,row.writer);
     if (!/[\p{L}\p{N}]/u.test(text)) throw Error("cita_no_capturable");
     return { text, network: row.network, date: row.date };
