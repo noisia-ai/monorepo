@@ -174,6 +174,20 @@ test(
         await review.dismiss(2, "synthetic");
         assert.deepEqual(await review.open(2), []);
       });
+      await regression("a recorded review failure neither clears nor prevents dismissal of earlier blockers", async () => {
+        await client.query(
+          `INSERT INTO study_agent_reviews
+          (workspace_id,study_id,revision,actor_id,batch,signature,reserved,actual,findings)
+          VALUES ($1,$2,1,$3,13,'older',1,0,'[{"severidad":"alto","detalle":"unresolved"}]')`,
+          [s.workspace, s.study, s.actor],
+        );
+        const failed = await review.reserve({ ...claim, batch: 13 });
+        assert.ok("ticket" in failed);
+        await review.settle(failed.ticket, 0, { failure: "review_schema" });
+        assert.deepEqual(await review.open(2), ["unresolved"]);
+        await review.dismiss(2, "synthetic");
+        assert.deepEqual(await review.open(2), []);
+      });
       const first = await review.reserve(claim);
       assert.ok("ticket" in first);
       await assert.rejects(review.reserve(claim), /review_unknown/);
@@ -192,7 +206,12 @@ test(
       assert.equal(await book.claim({ ...resume, expected: v.key }), undefined);
       const invalid = await review.reserve(second);
       assert.ok("ticket" in invalid);
-      await review.settle(invalid.ticket, 180, undefined);
+      await review.settle(invalid.ticket, 180, { failure: "review_parse" });
+      const recorded = await client.query(
+        "SELECT findings,actual FROM study_agent_reviews WHERE workspace_id=$1 AND study_id=$2 AND signature=$3",
+        [s.workspace, s.study, invalid.ticket.signature],
+      );
+      assert.deepEqual(recorded.rows, [{ findings: { failure: "review_parse" }, actual: "180" }]);
       const next = await review.reserve(second);
       assert.ok("ticket" in next && next.ticket.signature !== invalid.ticket.signature);
       await assert.rejects(review.reserve(second), /review_unknown/);
@@ -201,7 +220,7 @@ test(
       assert.ok("findings" in (await review.reserve(second)));
       const uncertain = await review.reserve({ ...claim, batch: 2 });
       assert.ok("ticket" in uncertain);
-      await review.settle(uncertain.ticket, null, undefined);
+      await review.settle(uncertain.ticket, null, { failure: "review_transport" });
       await assert.rejects(review.reserve({ ...claim, batch: 2 }), /review_unknown/);
       await book.finish(resumed, "done", 1000, undefined, ["visual"], 200);
       const degraded = (await book.state()).at(-1)!;
