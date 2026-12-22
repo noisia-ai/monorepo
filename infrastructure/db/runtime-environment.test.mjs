@@ -1,5 +1,5 @@
 import test from "node:test";
-import {readFileSync} from "node:fs";
+import {readFileSync,readdirSync} from "node:fs";
 import assert from "node:assert/strict";
 import {runtimeRequirements,validateRuntime,checkStartup} from "./runtime-environment.mjs";
 const baseline=service=>Object.fromEntries(runtimeRequirements(service,{}).flatMap(({names})=>names.map(key=>[key,"synthetic"])));
@@ -52,7 +52,7 @@ test("mass interpretation accepts the dedicated credential without enabling othe
 test("connector traffic requires the dedicated key and namespace only in workers",()=>{
   const capture={NOISIA_CONNECTORS_ENABLED:"true",NOISIA_CONNECTOR_TRAFFIC_ENABLED:"true",SENTIONE_API_KEY:"unused"};
   validateRuntime("studio",{...studio,...capture});
-  assert.throws(()=>validateRuntime("worker",{...worker,...capture}),/NOISIA_CONNECTOR_QUEUE_NAMESPACE.*SENTIONE_FREE_API_KEY/);
+  assert.throws(()=>validateRuntime("worker",{...worker,...capture},["sentione"]),/NOISIA_CONNECTOR_QUEUE_NAMESPACE.*SENTIONE_FREE_API_KEY/);
   validateRuntime("worker",{...worker,...capture,SENTIONE_FREE_API_KEY:"test",NOISIA_CONNECTOR_QUEUE_NAMESPACE:"test"});
 });
 
@@ -112,4 +112,40 @@ test("the isolated Studio build includes the server configuration dependency",()
   const source="infrastructure/db/runtime-environment.mjs";
   assert.ok(context.indexOf("!"+source)>context.lastIndexOf("**"));
   assert.ok(build>0 && docker.slice(0,build).includes("COPY "+source+" infrastructure/db/"));
+});
+
+test("release inventory matches the complete ordered SQL directory",()=>{
+  const inventory=readFileSync(new URL("../../docs/product/80_MIGRATIONS_2026-12.txt",import.meta.url),"utf8");
+  const files=readdirSync(new URL("./migrations/",import.meta.url)).filter(file=>/^\d{4}_.+\.sql$/.test(file)).sort();
+  assert.deepEqual(inventory.trimEnd().split("\n"),files);
+});
+
+const synthetic=names=>Object.fromEntries(names.map(name=>[name,"fixture-"+name]));
+const traffic={...synthetic(["DATABASE_URL","REDIS_URL","NOISIA_CONNECTOR_QUEUE_NAMESPACE"]),
+  NOISIA_CONNECTORS_ENABLED:"true",NOISIA_CONNECTOR_TRAFFIC_ENABLED:"true"};
+
+test("Studio starts with the deployed identity names and no optional redirect pattern",()=>{
+  checkStartup("studio",synthetic(["DATABASE_URL","REDIS_URL","KINDE_CLIENT_ID","KINDE_CLIENT_SECRET",
+    "KINDE_ISSUER_URL","KINDE_SITE_URL","KINDE_POST_LOGIN_REDIRECT_URL","KINDE_POST_LOGOUT_REDIRECT_URL"]));
+});
+
+test("the active Monid connector starts with its own key alone",()=>{
+  const env={...traffic,...synthetic(["MONID_API_KEY"])};
+  checkStartup("worker",env);
+  validateRuntime("worker",env,["monid"]);
+  assert.throws(()=>validateRuntime("worker",traffic,["monid"]),/MONID_API_KEY/);
+});
+
+test("worker preflight checks only active providers before starting consumers",async()=>{
+  const {checkConnectorStartup}=await import("./runtime-environment.mjs");
+  const accounts=(...providers)=>({query:async()=>({rows:providers.map(provider=>({provider}))})});
+  assert.equal(await checkConnectorStartup(worker,{query:assert.fail}),false);
+  assert.equal(await checkConnectorStartup(traffic,accounts()),false);
+  const env={...traffic,...synthetic(["MONID_API_KEY"])};
+  assert.equal(await checkConnectorStartup(env,accounts("monid")),true);
+  await assert.rejects(checkConnectorStartup(env,accounts("monid","sentione")),/SENTIONE_FREE_API_KEY/);
+  await assert.rejects(checkConnectorStartup({...traffic,...synthetic(["SENTIONE_FREE_API_KEY"])},accounts("monid")),/MONID_API_KEY/);
+  assert.equal(await checkConnectorStartup({...env,...synthetic(["SENTIONE_FREE_API_KEY"])},accounts("monid","sentione")),true);
+  await assert.rejects(checkConnectorStartup(env,{query:async()=>{throw Error("fixture-private")}}),
+    {message:"Cannot check active connector providers"});
 });

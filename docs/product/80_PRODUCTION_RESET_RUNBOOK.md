@@ -13,7 +13,7 @@ La columna de ausencia describe el arranque con la función indicada activa. Las
 | Ambos | `DATABASE_URL` | Siempre | No arranca la conexión a datos |
 | Ambos | `REDIS_URL` | Siempre | No arrancan colas ni coordinación |
 | Ambos | `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` | En pareja al configurar almacenamiento | Una pareja parcial impide arrancar. Sin ambas no hay archivos |
-| Studio | `KINDE_POST_LOGIN_ALLOWED_URL_REGEX` | Siempre, patrón válido | Se detiene el arranque. Comprobar origen y ruta de continuación en el paso 2 |
+| Studio | `KINDE_POST_LOGIN_ALLOWED_URL_REGEX` | Opcional, patrón válido si se define | Una expresión inválida detiene el arranque. Comprobar origen y ruta de continuación en el paso 2 |
 | Studio | `RESEND_API_KEY` | Invitaciones, parte del servicio de producción | Sin llave se puede crear el acceso sin enviar correo |
 | Studio | `RESEND_FROM_EMAIL` | Invitaciones, dominio verificado | Si se omite, se usa el remitente de respaldo |
 | Studio | `NOISIA_CONVERSATIONAL_ONBOARDING` | Opcional | Se ocultan las entradas de alta |
@@ -32,7 +32,8 @@ La columna de ausencia describe el arranque con la función indicada activa. Las
 | Ambos | `NOISIA_CONNECTORS_ENABLED` | Opcional | Sin conectores ni tráfico |
 | Ambos | `NOISIA_CONNECTOR_TRAFFIC_ENABLED` | Opcional con conectores | Se conserva la configuración sin capturar |
 | Workers | `NOISIA_CONNECTOR_QUEUE_NAMESPACE` | Tráfico activo, exclusivo del ambiente | No arranca la captura |
-| Workers | `SENTIONE_FREE_API_KEY` | Tráfico activo | Se detiene el arranque. No se sustituye por la credencial de pago |
+| Workers | `MONID_API_KEY` | Tráfico activo y cuenta Monid activa | Se comprueba antes de iniciar los consumidores |
+| Workers | `SENTIONE_FREE_API_KEY` | Tráfico activo y cuenta SentiOne activa | Se detiene el arranque. No se sustituye por la credencial de pago |
 | Workers | `CONNECTOR_TEST_MAX_MENTIONS_PER_SLOT` | Excluir de producción | Sin reducción propia del ensayo |
 | Ambos | `NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK` | Opcional, positiva cuando `NOISIA_SIGNAL_LISTENING_ENABLED` está activo | Tarifa de entrada predeterminada de la sección siguiente |
 | Ambos | `NOISIA_STUDY_AUTHOR_OUTPUT_USD_PER_MTOK` | Opcional, positiva cuando `NOISIA_SIGNAL_LISTENING_ENABLED` está activo | Tarifa de salida predeterminada de la sección siguiente |
@@ -45,7 +46,7 @@ La columna de ausencia describe el arranque con la función indicada activa. Las
 
 ### Orden y paridad de esquema
 
-El [inventario de este corte](80_MIGRATIONS_2026-12.txt) enumera los 358 archivos de `f0827058a` en el mismo orden que `db:smoke:migrations`, desde 0000 hasta 0397. Los saltos son intencionales. No incluir reservas de otros PR antes de integrarlos. Al cerrar el corte regenerar desde el commit exacto y cotejar con el registro de aplicación del auditor. En la promoción del mismo clúster sólo corresponden los pendientes. No volver a aplicar los ya ejecutados. Los archivos que terminan en `_concurrent.sql` se ejecutan por separado en autocommit y se comprueba la validez del índice antes de continuar.
+El [inventario de este corte](80_MIGRATIONS_2026-12.txt) enumera los 364 archivos de `217b44727` en el mismo orden que `db:smoke:migrations`, desde 0000 hasta 0402. Los saltos son intencionales. No incluir reservas de otros PR antes de integrarlos. Al cerrar el corte regenerar desde el commit exacto y cotejar con el registro de aplicación del auditor. En la promoción del mismo clúster sólo corresponden los pendientes. No volver a aplicar los ya ejecutados. Los archivos que terminan en `_concurrent.sql` se ejecutan por separado en autocommit y se comprueba la validez del índice antes de continuar.
 
 ```sh
 git ls-tree -r --name-only "$COMMIT" infrastructure/db/migrations/ | LC_ALL=C sed -nE 's|^infrastructure/db/migrations/([0-9]{4}_[^/]+\.sql)$|\1|p' | LC_ALL=C sort
@@ -251,7 +252,7 @@ Inventario estático de referencias a variables en código de runtime y constant
 | studio | `KINDE_CLIENT_ID` | Sí | No | Aplicación de identidad de producción y dominio canónico |
 | studio | `KINDE_CLIENT_SECRET` | Sí | Sí | Aplicación de identidad de producción y dominio canónico |
 | studio | `KINDE_ISSUER_URL` | Sí | No | Aplicación de identidad de producción y dominio canónico |
-| studio | `KINDE_POST_LOGIN_ALLOWED_URL_REGEX` | Sí | No | Patrón de retorno del dominio de Studio indicado arriba |
+| studio | `KINDE_POST_LOGIN_ALLOWED_URL_REGEX` | Opcional | No | Patrón de retorno del dominio de Studio indicado arriba |
 | studio | `KINDE_POST_LOGIN_REDIRECT_URL` | Sí | No | Aplicación de identidad de producción y dominio canónico |
 | studio | `KINDE_POST_LOGOUT_REDIRECT_URL` | Sí | No | Aplicación de identidad de producción y dominio canónico |
 | studio | `KINDE_SITE_URL` | Sí | No | Aplicación de identidad de producción y dominio canónico |
