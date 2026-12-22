@@ -366,6 +366,16 @@ async function main() {
       }
       await applyMigration(client, join(migrationsDir, file));
       console.log(`applied ${file}`);
+      // Check the live catalog before later migrations run. In the combined
+      // checkout, 0404 replaces two triggers already present at 0402.
+      if (process.env.NOISIA_MFP_PG_CI === "true" && process.env.GITHUB_ACTIONS === "true" &&
+          new URL(databaseUrl).hostname === "127.0.0.1" && databaseName === "noisia_mfp_ci" &&
+          (file === "0402_source_service.sql" || file === "0403_source_settlement.sql" ||
+            file === "0404_signal_family_pages.sql")) {
+        const {verifyMigrationCut} = await import(new URL("../../../scripts/release/backup.mjs", import.meta.url).href);
+        await verifyMigrationCut(client, file.slice(0, 4));
+        console.log(`verified backup cut ${file.slice(0, 4)} with checkout through ${migrationFiles.at(-1)}`);
+      }
     }
 
     const schema = await verifySchema(client);
