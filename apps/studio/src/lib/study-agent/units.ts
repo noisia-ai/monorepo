@@ -486,7 +486,11 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
           const results = await advisory(io.review);
           // High findings are loaded separately with their current dismissal state.
           for (const f of results)
-            if (f.severidad !== "alto") pending.push(f.regla === "revision_no_disponible" ? f.regla : f.detalle);
+            if (f.severidad !== "alto") {
+              const note = f.regla === "revision_no_disponible" ? f.regla : f.detalle;
+              // One notice per unavailable review, however many batches failed.
+              if (!pending.includes(note)) pending.push(note);
+            }
         }
       }
       const approval = sequence(d).find((step) => step.name === u.name)?.approval;

@@ -188,7 +188,10 @@ export async function reviewBatches(
         throw Error("review_usage");
       actual = cost;
       result = actual > reserved ? { failure: "review_transport" } : decode(reply, ids);
-    } catch {
+    } catch (e) {
+      // A request the API refused outright was never processed: it costs nothing and the batch may retry.
+      const status = (e as { status?: unknown } | null)?.status;
+      if (actual === null && typeof status === "number" && [400, 401, 403, 404, 413, 422, 429].includes(status)) actual = 0;
       result = { failure: "review_transport" };
     }
     try {

@@ -101,6 +101,7 @@ for (const [reason, code, invalid, actual] of [
   ["wrong slide", "review_ids", () => reply(JSON.stringify([issue("s01")])), 180],
   ["refusal", "review_stop", () => ({ ...reply("private"), stopReason: "refusal" }), 180],
   ["connection failure", "review_transport", () => { throw Error("private"); }, null],
+  ["request refused before processing", "review_transport", () => { throw Object.assign(Error("private"), { status: 400 }); }, 0],
 ] as const) {
   test(code + " isolates the middle batch and preserves both neighbors · " + reason, async () => {
     const { store, receipts } = ledger();
