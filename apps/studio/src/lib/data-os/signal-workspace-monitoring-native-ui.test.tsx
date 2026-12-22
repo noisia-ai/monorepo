@@ -300,3 +300,9 @@ test("a distribution and a filtered topic legend use the question's original opt
     assert.ok(!html.includes(seriesColor(0)));
   }
 });
+
+test("the primary question action is available before the composer receives focus", async () => {
+  const source = await readFile(new URL("../../components/signal-v2/BrandQuestions.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /hidden=\{!expanded/);
+  assert.ok(source.includes('variant="primary"'));
+});

@@ -20,5 +20,5 @@ export default async function Review({params}:{params:Promise<{slug:string;analy
     await strategicReviewCorpus(pool,workspace.summary.workspaceId,analysisId) : report.executionCorpusId;
   if(!corpusId) notFound();
   return <TbAnalysisReviewPage id={corpusId} analysisId={analysisId} brandId={brand.id}
-    back={appBrandPath(slug,"deliverables-manage")} strategic={strategic} />;
+    studiesHref={appBrandPath(slug,"deliverables")} back={appBrandPath(slug,"deliverables-manage")} strategic={strategic} />;
 }

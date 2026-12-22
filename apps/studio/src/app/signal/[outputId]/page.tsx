@@ -43,6 +43,11 @@ export default async function SignalOutputPage({
     notFound();
   }
   if (output.brandId) {
+    // Older strategic report bookmarks used a fragment invisible to the server.
+    if (output.tbAnalysisId) {
+      await redirectLegacyBrand(session.appUser, output.brandId, "deliverables");
+      notFound();
+    }
     await redirectLegacyBrand(session.appUser, output.brandId, "knowledge");
     notFound();
   }

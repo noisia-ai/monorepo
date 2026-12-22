@@ -174,3 +174,22 @@ test("brand progress uses the workspace clock for the most recent study and pres
 test("the retired workspace inventory component has no active route or definition", async () => {
   await assert.rejects(readFile(new URL("../../components/brands/ClientBrandWorkspaceList.tsx", import.meta.url), "utf8"), {code:"ENOENT"});
 });
+
+test("approved reviews open the current brand studies, including a draft without a public output", async () => {
+  const read = (file: string) => readFile(new URL("../../" + file, import.meta.url), "utf8");
+  const composer = await read("components/analysis/SignalComposer.tsx");
+  const review = await read("components/team-pages/StudyReview.tsx");
+  const route = await read("app/(app-brand)/brands/[slug]/studies/manage/review/[analysisId]/page.tsx");
+  assert.ok(!composer.includes('href={`/signal/'));
+  assert.ok(composer.includes("<UiLinkButton href={studiesHref}>"));
+  assert.ok(review.includes("studiesHref={studiesHref}"));
+  assert.ok(route.includes('studiesHref={appBrandPath(slug,"deliverables")}'));
+});
+
+test("a published analysis referenced by an older strategic report reaches Studies after brand authorization", async () => {
+  const source = await readFile(new URL("../../app/signal/[outputId]/page.tsx", import.meta.url), "utf8");
+  const auth = source.indexOf("await getSignalOutputForUser(session.appUser, outputId)");
+  const branch = source.indexOf("if (output.tbAnalysisId)");
+  assert.ok(auth > 0 && branch > auth && branch > source.indexOf("if (output.brandId)"));
+  assert.ok(source.slice(branch).includes('redirectLegacyBrand(session.appUser, output.brandId, "deliverables")'));
+});

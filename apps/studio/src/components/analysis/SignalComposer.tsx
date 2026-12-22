@@ -36,12 +36,14 @@ type PublishFailure = {
 };
 
 export function SignalComposer({
+  studiesHref,
   corpusId,
   analysisId,
   brandName,
   analysisPlan,
   draft
 }: {
+  studiesHref: string;
   corpusId: string;
   analysisId: string;
   brandName: string;
@@ -70,7 +72,7 @@ export function SignalComposer({
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [publishFailures, setPublishFailures] = useState<PublishFailure[]>([]);
-  const [outputId, setOutputId] = useState(draft?.id ?? null);
+  const studies = useTranslations("Studies");
   const [status, setStatus] = useState(draft?.status ?? t("unprepared"));
 
   const selectedCount = signalModuleMeta.filter((module) => manifest[module.key]).length;
@@ -137,7 +139,6 @@ export function SignalComposer({
         return;
       }
 
-      setOutputId(payload.output.id);
       setStatus(payload.output.status);
       setFeedback(action === "publish" ? t("published") : t("saved"));
       router.refresh();
@@ -174,7 +175,7 @@ export function SignalComposer({
           {labelForLens(failure.methodology_slug)} · {failure.message} {failure.failed_checks.map(check=>check.detail).join(" · ")}
         </UiNotice>)}
         <UiChipRow>
-          {outputId && <UiLinkButton href={`/signal/${outputId}`}>{t("open")}</UiLinkButton>}
+          <UiLinkButton href={studiesHref}>{studies("title")}</UiLinkButton>
           <UiButton disabled={isPending} onClick={()=>submit("save_draft")}>{t("save")}</UiButton>
           <UiButton variant="primary" disabled={isPending} onClick={()=>submit("publish")}>{t("publish")}</UiButton>
         </UiChipRow>
