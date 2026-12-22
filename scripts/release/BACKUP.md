@@ -20,6 +20,8 @@ La lectura de Storage ocurre fuera de la transacción larga. Dos consultas de ca
 
 ### Al añadir una migración
 
+La 0396 se reconoce por dos columnas de recuperación y tres restricciones validadas, una por tabla. Un resultado intermedio entre cero y cinco falla tanto antes como después del corte. Para 0397 y 0400 bastan la tabla de sesiones y el índice concurrente válido, respectivamente.
+
 En el mismo PR revisa qué detecta `scripts/release/backup.mjs` para el archivo numerado. Se reconocen las tablas, los disparadores nuevos y los índices concurrentes listos y válidos. Para un cambio de columnas, restricciones o funciones, añade una señal de catálogo específica en `verifyMigrationCut`, su cantidad esperada en `lateMarkers` y casos de ausencia, presencia y aplicación parcial en `backup.test.mjs`. Una función reemplazada necesita una señal que distinga ambas definiciones. Si cambia una señal anterior, ajusta los dos cortes. Si el catálogo no permite distinguirlos, conserva el rechazo y documenta la evidencia que falta.
 
 Ejecuta `node --test scripts/release/backup.test.mjs`. El recorrido verifica el último corte antes de cargar datos sintéticos y la integración de PostgreSQL 17 comprueba el inventario completo con almacenamiento simulado. El valor declarado en `RELEASE_APPLIED_THROUGH` corresponde al último archivo aplicado en el destino, que puede ir detrás de la rama.

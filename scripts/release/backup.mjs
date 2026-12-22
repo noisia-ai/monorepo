@@ -98,6 +98,7 @@ const lateMarkers = {
   "0393": ["subject_roster", 1],
   "0394": ["recovery_columns", 9],
   "0395": ["review_basis", 2],
+  "0396": ["connector_recovery", 5],
 };
 
 export function checkLateMarkers(marker, through) {
@@ -135,6 +136,16 @@ export async function verifyMigrationCut(client, through) {
       + (SELECT count(*) FROM pg_catalog.pg_constraint
       WHERE conrelid='public.signal_acquisition_query_review_events'::regclass
         AND conname='acquisition_review_basis_check' AND convalidated))::int AS review_basis,
+    ((SELECT count(*) FROM pg_catalog.pg_attribute WHERE NOT attisdropped AND (
+        (attrelid='public.signal_connector_runs'::regclass AND attname='recovery_cursor' AND atttypid='text'::regtype)
+        OR (attrelid='public.signal_connector_receipts'::regclass AND attname='skipped_rows'
+            AND atttypid='integer'::regtype AND attnotnull)))
+      + (SELECT count(DISTINCT conrelid) FROM pg_catalog.pg_constraint
+        WHERE contype='c' AND convalidated AND position('monid-v1' IN pg_catalog.pg_get_constraintdef(oid)) > 0
+          AND (conrelid IN ('public.signal_acquisition_query_versions'::regclass,
+                             'public.signal_provider_mention_observations'::regclass)
+            OR (conrelid='public.import_batches'::regclass AND conname='import_batches_acquisition_shape'
+                AND position('monid-run-v1' IN pg_catalog.pg_get_constraintdef(oid)) > 0))))::int AS connector_recovery,
     position('step_estimate' IN pg_catalog.pg_get_functiondef('public.record_noisia_usage()'::regprocedure)) > 0 AS first_debit,
     EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgname='usage_metric_interpretation'
       AND tgrelid='public.metric_interpretation_runs'::regclass AND tgenabled IN ('O','A')
