@@ -4,7 +4,7 @@ import { AnthropicCallError, anthropicErrorStatus } from "@/lib/anthropic/messag
 import { forbidden, unauthorized } from "@/lib/api/responses";
 import { getAuthenticatedAppUser } from "@/lib/auth/session";
 import { BrandOsProposalError } from "@/lib/engagements/brand-os-proposal-service";
-import { briefAnswerIssues, currentBriefTemplate } from "@/lib/engagements/brief";
+import { briefAnswerIssues, currentBriefTemplate,briefTemplateFor } from "@/lib/engagements/brief";
 import { TranscriptIntakeError } from "@/lib/engagements/transcript-intake-service";
 import { TranscriptStorageError } from "@/lib/engagements/transcript-storage";
 import { TranscriptUploadError } from "@/lib/engagements/transcript-upload-service";
@@ -44,8 +44,8 @@ export function notFound() {
 }
 
 /** The current template of a kind and the answers checked against it, or the response that refuses them. */
-export function checkedBrief(kind: unknown, answers: unknown) {
-  const template = typeof kind === "string" ? currentBriefTemplate(kind) : null;
+export function checkedBrief(kind: unknown, answers: unknown, version?:number) {
+  const template = typeof kind === "string" ? (version?briefTemplateFor(kind,version):currentBriefTemplate(kind)) : null;
   if (!template) return { response: Response.json({ error: "engagement_kind_invalid" }, { status: 422 }) } as const;
   const issues = briefAnswerIssues(template, answers ?? {});
   if (issues.length > 0) {

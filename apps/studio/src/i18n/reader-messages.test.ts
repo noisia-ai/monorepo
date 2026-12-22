@@ -82,3 +82,21 @@ test("study editing and recovery messages are only sent to team members",async()
    assert.ok(team.StudyAgent.proveedor_no_disponible && team.StudyAgent.approve);
  }
 });
+
+test("a client can open and edit a private brief without the team dictionary",async()=>{
+  for(const locale of ["en-US","es-MX"] as const){
+    const messages=locale==="en-US"?(await import("../../messages/en-US.json")).default:(await import("../../messages/es-MX.json")).default;
+    const dictionary=async()=>messages;
+    const payload=await layoutMessages("brand",{userType:"client",primaryRole:"client_admin"},dictionary,dictionary,locale);
+    const visible=JSON.parse(gunzipSync(Buffer.from(payload,"base64")).toString());
+    assert.equal(visible.Engagements?.create?.title,messages.Engagements.create.title);
+    assert.deepEqual(visible.Engagements.chat,messages.Engagements.chat);
+    assert.equal(visible.Engagements.editor.name,messages.Engagements.editor.name);
+    assert.equal(visible.Briefs.fields.keywords.label,messages.Briefs.fields.keywords.label);
+    assert.deepEqual(visible.Briefs.options.networks,messages.Briefs.options.networks);
+    assert.equal(visible.Engagements.editor.archive,undefined);
+    assert.equal(visible.Engagements.history,undefined);
+    assert.equal(visible.Engagements.proposal,undefined);
+    assert.equal(visible.Briefs.sections.internal,undefined);
+  }
+});

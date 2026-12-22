@@ -1,4 +1,3 @@
-import { UiPage } from "@/components/ui/primitives/surfaces";
 import { studyBookEstimate, SIGNAL_STUDY_AGENT_TEMPLATE_V1 as recipe } from "@noisia/query-engine";
 import { loadSignalWorkspaceCapabilitiesStoreV1 } from "@noisia/db";
 import { UiLinkButton } from "@/components/ui/UiButton";
@@ -10,7 +9,11 @@ import { notFound } from "next/navigation";
 
 import { BrandOsProposal } from "@/components/engagements/BrandOsProposal";
 import { briefEnabled } from "@/lib/agent-tools/brief-session";
-import { BriefEditor } from "@/components/engagements/BriefEditor";
+import { BriefConversation } from "@/components/engagements/BriefConversation";
+import {clientDocument} from "@/lib/engagements/brief-access";
+import {chatTemplate,publicBrief} from "@/lib/engagements/collection";
+import {briefChat} from "@noisia/db/brief-chat";
+import {collectionDefaults} from "@noisia/db/brief-collection";
 import { requireBrandSection } from "@/lib/auth/app-guards";
 import { pool } from "@/lib/db";
 import {
@@ -23,7 +26,7 @@ import { appBrandPath } from "@/lib/navigation/app-navigation";
 
 export const dynamic = "force-dynamic";
 
-/** One engagement: its brief as a form, and every revision of it. */
+/** One engagement: its brief as a conversation, and every revision of it. */
 export default async function BrandBriefPage({
   params,
 }: {
@@ -32,7 +35,7 @@ export default async function BrandBriefPage({
   const { slug, engagementId } = await params;
   const { brand, session } = await requireBrandSection(slug, "briefs");
   const loaded = await loadBrandEngagementV1({
-    database: pool,
+    database: pool, chat:true,
     brand_id: brand.id,
     actor_user_id: session.appUser.id,
     engagement_id: engagementId,
@@ -41,15 +44,20 @@ export default async function BrandBriefPage({
     if (error instanceof BrandEngagementError && error.status === 404) return null;
     throw error;
   });
-  const template = loaded ? currentBriefTemplate(loaded.engagement.kind) : null;
-  if (!loaded || !template) notFound();
+  const base = loaded ? currentBriefTemplate(loaded.engagement.kind) : null;
+  if (!loaded || !base) notFound();
+  const client=session.appUser.userType==="client";
+  const template=client?publicBrief(chatTemplate(base)):chatTemplate(base);
+  const messages=loaded.engagement.status==="archived"?[]:(await briefChat(pool,{
+    brand_id:brand.id,actor_user_id:session.appUser.id,engagement_id:engagementId
+  }).read()).messages;
 
   const [t, briefs, format] = await Promise.all([
     getTranslations("Engagements"),
     getTranslations("Briefs"),
     getFormatter(),
   ]);
-  const { engagement, revisions, studies } = loaded;
+  const { engagement, revisions, studies } = client?clientDocument(loaded):loaded;
   const latest = revisions[0];
   const fields = new Map(briefFields(template).map((field) => [field.key, field]));
   const show = (field: string, value: string | string[] | null) => {
@@ -62,13 +70,13 @@ export default async function BrandBriefPage({
       .join(", ");
   };
 
-  const canStart=engagement.status!=="archived" && engagement.revision>=1 && brand.workspace?.status==="active"
+  const canStart=!client && engagement.status!=="archived" && engagement.revision>=1 && brand.workspace?.status==="active"
     && (await loadSignalWorkspaceCapabilitiesStoreV1({queryable:pool,workspace_id:brand.workspace.id,actor_user_id:session.appUser.id})).can_request_processing;
   let estimate:number|null=null;
   if(canStart){
     try { estimate=studyBookEstimate(recipe,process.env).total; } catch { /* An unpriced project cannot start here. */ }
   }
-  const related=<UiStack>
+  const related=client?null:<UiStack>
     {engagement.approved_revision!=null?<UiSheet><UiSection title={t("editor.prepared")}>
       <UiLinkButton href={appBrandPath(slug,"sources")}>{t("editor.searches")}</UiLinkButton>
     </UiSection></UiSheet>:null}
@@ -181,12 +189,12 @@ export default async function BrandBriefPage({
       </UiSheet>
 
     </UiStack>;
-  return <UiPage measure="review" title={engagement.title} subtitle={briefs(`templates.${template.key}.title`)}
-      actions={<UiLinkButton href={appBrandPath(slug,"briefs")}>{t("editor.back")}</UiLinkButton>}>
-      <BriefEditor
+  return <BriefConversation key={engagement.id} subtitle={engagement.title===briefs(`templates.${template.key}.title`)?brand.name:briefs(`templates.${template.key}.title`)}
+      actions={<UiLinkButton href={appBrandPath(slug,"briefs")}>{t("editor.back")}</UiLinkButton>}
+        client={client} initial={messages}
         related={related}
-        shareHref={briefEnabled() && engagement.status!=="archived"?`/brief-review/${engagement.id}`:undefined}
-        answers={latest?.answers ?? {}}
+        shareHref={!client && briefEnabled() && engagement.status!=="archived"?`/brief-review/${engagement.id}`:undefined}
+        answers={{...collectionDefaults(),...latest?.answers}}
         approvedRevision={engagement.approved_revision}
         brandId={brand.id}
         engagementId={engagement.id}
@@ -195,6 +203,5 @@ export default async function BrandBriefPage({
         status={engagement.status}
         template={template}
         title={engagement.title}
-      />
-  </UiPage>;
+      />;
 }

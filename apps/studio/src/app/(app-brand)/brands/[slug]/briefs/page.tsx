@@ -2,7 +2,8 @@ import { UiPageHeader } from "@/components/ui/UiProcess";
 import { UiList } from "@/components/ui/UiList";
 import { UiSheet, UiSection } from "@/components/ui/UiSheet";
 import { UiTag } from "@/components/ui/UiTag";
-import { listBrandEngagementsV1 } from "@noisia/db";
+import {notFound} from "next/navigation";
+import { BrandEngagementError, listBrandEngagementsV1 } from "@noisia/db";
 import { getFormatter, getTranslations } from "next-intl/server";
 
 import { NewEngagementForm } from "@/components/engagements/NewEngagementForm";
@@ -21,7 +22,10 @@ export default async function BrandBriefsPage({ params }: { params: Promise<{ sl
     getTranslations("Engagements"),
     getTranslations("Briefs.templates"),
     getFormatter(),
-    listBrandEngagementsV1({ database: pool, brand_id: brand.id, actor_user_id: session.appUser.id }),
+    listBrandEngagementsV1({ database: pool, brand_id: brand.id, actor_user_id: session.appUser.id, chat:true }).catch(error=>{
+      if(error instanceof BrandEngagementError && error.status===404)notFound();
+      throw error;
+    }),
   ]);
   const briefsHref = appBrandPath(brand.slug, "briefs");
 

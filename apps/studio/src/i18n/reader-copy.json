@@ -7,6 +7,10 @@
     "en-US": "Polling firm, dates and topics. They help validate what the conversation shows.",
     "es-MX": "Casa encuestadora, fechas y temas. Sirven para validar lo que se ve en la conversación."
   },
+  "Engagements.editor.agentUnverified": {
+    "en-US": "Check this suggestion",
+    "es-MX": "Revisa esta sugerencia"
+  },
   "Listening.metrics.sharesHelp": {
     "en-US": "Each row shows mentions by option. In the breakdown and trend, the percentage uses that row’s sum.",
     "es-MX": "Cada fila presenta las menciones por opción. En el cruce y la tendencia, el porcentaje se calcula sobre la suma de esa fila."

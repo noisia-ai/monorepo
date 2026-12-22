@@ -12,19 +12,20 @@ function routeFiles(directory: string): string[] {
   });
 }
 
-test("every engagement route identifies a team member before it touches the database", () => {
+test("every engagement route identifies an authorized actor before it touches the database", () => {
   const files = routeFiles(ROUTES);
-  assert.equal(files.length, 7);
+  assert.equal(files.length, 8);
   for (const file of files) {
     const source = readFileSync(file, "utf8");
     assert.match(source, /export const dynamic = "force-dynamic";/u, file);
     const handlers = source.split(/export async function (?:GET|POST|PUT|PATCH|DELETE)\b/u).slice(1);
     assert.ok(handlers.length > 0, file);
     for (const handler of handlers) {
-      const guard = handler.indexOf("await engagementActor(context.params)");
+      const scoped=!file.includes("brand-os-proposal")&&!file.includes("/archive/");
+      const guard = handler.indexOf(scoped?"await briefActor(context.params)":"await engagementActor(context.params)");
       const refusal = handler.indexOf('if ("response" in access) return access.response;');
       // Either the database directly, or the agent, which brings the database and the provider with it.
-      const reach = [handler.indexOf("database: pool"), handler.indexOf("brandOsProposalDeps(")].filter((index) => index >= 0);
+      const reach = [handler.indexOf("database: pool"), handler.indexOf("briefChat(pool"), handler.indexOf("runBriefChat(pool"), handler.indexOf("brandOsProposalDeps(")].filter((index) => index >= 0);
       assert.ok(guard >= 0 && refusal > guard, `${file}: no guard`);
       assert.ok(reach.length > 0 && Math.min(...reach) > refusal, `${file}: the database or the agent is reached before the guard`);
       // The brand and the actor come from the guard, never from the body.

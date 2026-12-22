@@ -63,6 +63,7 @@ test("the deployed catalogs match the active contracts and isolate the recipient
     if (id === "analista" || id === "cliente") {
       assert.deepEqual(custom.find(t => t.name === "datos__consultar"), JSON.parse(JSON.stringify(consultationTool())));
     }
+    if (id === "brief") assert.deepEqual(custom,JSON.parse(JSON.stringify((await import("../engagements/brief-tools")).briefTools())));
     if (id === "alta") assert.deepEqual(custom, JSON.parse(JSON.stringify(onboardingTools(actor))));
     if (id === "estudio") {
       assert.deepEqual(
@@ -147,11 +148,14 @@ test("apply names only reviewed resources and defaults to a plan with a fake ant
     assert.equal(plan[1], "--dry-run");
     const resources = JSON.parse(readFileSync(join(root, "claude-lock.json"), "utf8")).resources;
     const paths = plan.slice(2);
-    assert.equal(new Set(paths).size, 12);
-    assert.deepEqual(paths.map(path => resources["./" + path]?.kind), [
+    assert.equal(new Set(paths).size, 13);
+    // A newly authored agent is locked by the publisher, after apply.
+    assert.ok(paths.includes("agents/brief.md"));
+    if(resources["./agents/brief.md"])assert.equal(resources["./agents/brief.md"].kind,"agent");
+    assert.deepEqual(paths.filter(path=>path!=="agents/brief.md").map(path => resources["./" + path]?.kind), [
       "environment", ...Array(5).fill("skill"), ...Array(6).fill("agent"),
     ]);
-    assert.deepEqual(paths.slice(-6).sort(), profiles.map(id => `agents/${id}.md`).sort());
+    assert.deepEqual(paths.slice(-7).sort(), profiles.map(id => `agents/${id}.md`).sort());
     assert.equal(paths[0], "environments/sandbox.yaml");
     assert.deepEqual(run("--yes"), ["apply", "--yes", ...plan.slice(2)]);
     assert.throws(() => run("--yes", "--prune"));

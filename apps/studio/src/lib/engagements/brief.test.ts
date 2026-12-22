@@ -21,7 +21,7 @@ test("there is one template for each kind of engagement", () => {
   for (const template of BRIEF_TEMPLATES) {
     assert.equal(currentBriefTemplate(template.key), template);
     assert.equal(briefTemplateFor(template.key, template.version), template);
-    assert.equal(briefTemplateFor(template.key, template.version + 1), null);
+    assert.equal(briefTemplateFor(template.key, template.version + 2), null);
   }
   assert.equal(currentBriefTemplate("survey"), null);
 });
@@ -56,8 +56,9 @@ test("a field key appears once per template and means the same thing in every te
 
 test("both languages have the wording of every template, section, field and option, and nothing else", () => {
   for (const { locale, briefs } of MESSAGES) {
-    const fields = new Map(BRIEF_TEMPLATES.flatMap((template) => briefFields(template)).map((field) => [field.key, field]));
-    const sections = new Map(BRIEF_TEMPLATES.flatMap((template) => template.sections).map((section) => [section.key, section]));
+    const templates=BRIEF_TEMPLATES.map(t=>briefTemplateFor(t.key,2)!);
+    const fields = new Map(templates.flatMap((template) => briefFields(template)).map((field) => [field.key, field]));
+    const sections = new Map(templates.flatMap((template) => template.sections).map((section) => [section.key, section]));
     assert.deepEqual(Object.keys(briefs.templates).sort(), BRIEF_TEMPLATES.map((template) => template.key).sort(), locale);
     assert.deepEqual(Object.keys(briefs.fields).sort(), [...fields.keys()].sort(), locale);
     assert.deepEqual(Object.keys(briefs.sections).sort(), [...sections.keys()].sort(), locale);

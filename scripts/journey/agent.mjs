@@ -98,8 +98,8 @@ export default class Agent {
         assert.deepEqual(spec.async_tools, { type: "enabled" });
         const profile = spec.agent.id.slice("fixture-".length);
         assert.deepEqual(spec.agent, { type: "agent", id: "fixture-" + profile, version: 7 });
-        assert.ok(["alta", "estudio", "cliente", "analista", "fuentes"].includes(profile));
-        if (profile === "cliente" || profile === "alta") assert.deepEqual(spec.resources, []);
+        assert.ok(["alta", "brief", "estudio", "cliente", "analista", "fuentes"].includes(profile));
+        if (profile === "cliente" || profile === "alta" || profile === "brief") assert.deepEqual(spec.resources, []);
         if (profile === "estudio" || profile === "analista" || profile === "fuentes") {
           assert.equal(store.access, "read_only");
           assert.match(store.memory_store_id, /^brand-/);
@@ -149,6 +149,45 @@ export default class Agent {
           }
           const message = { ...event, id: id() };
           log.push(message);
+          if(log.profile==="brief"){
+            if(event.type==="user.message"){
+              const {skill,base,data}=JSON.parse(event.content[0].text);
+              assert.equal(skill,"brief");
+              log.turn=(log.turn??0)+1;
+              assert.equal(base,log.turn,"each reply follows the last persisted revision");
+              const write=respuestas=>["brief__escribir_seccion",{brief:"Brief",base,origen:"agente",respuestas}];
+              log.actions=[
+                [["brief__contexto",{}],["brief__leer",{encargo:"Brief",modo:"detallado"}],
+                 ["web__investigar",{marca:data.brand}],["web__guardar_fuente",{resultado:"fuente-1",campo:"keywords",base}],
+                 write({decision:"Improve delivery",keywords:data.brand+"\nGrocery"})],
+                [write({markets:"Mexico",history_months:["m3"],networks:["facebook","instagram"],comments:["no"]})],
+                [write({business_question:"How does delivery affect loyalty?"})]
+              ][log.turn-1];
+            }else{
+              const result=JSON.parse(event.content[0].text);
+              assert.ok(!event.is_error,log.last+" "+result.codigo);
+              if(log.last==="brief__contexto"){
+                assert.ok(result.marca && result.categoria && result.competidores.length);
+                assert.equal(result.corpus.total,0);
+              }
+              if(log.last==="brief__leer"){
+                assert.deepEqual(result.respuestas.history_months,["m3"]);
+                assert.equal(result.respuestas.networks.length,7);
+                assert.deepEqual(result.respuestas.comments,["no"]);
+              }
+              if(log.last==="brief__escribir_seccion")assert.equal(result.revision,log.turn+1);
+            }
+            const next=log.actions.shift();
+            if(next){
+              const [name,input]=next;
+              log.last=name;
+              log.push({type:"agent.custom_tool_use",evaluated_permission:"allow",id:id(),name,input});
+            }else{
+              const text=["Which markets should I include?","What question should the study answer?","Your draft is ready to review."][log.turn-1];
+              log.push({type:"agent.message",id:id(),content:[{type:"text",text}]},{type:"session.status_idle",id:id(),stop_reason:{type:"end_turn"}});
+            }
+            return {data:[message]};
+          }
           if(log.profile==="alta"){
             const finish=text=>log.push({type:"agent.message",id:id(),content:[{type:"text",text}]},
               {type:"session.status_idle",id:id(),stop_reason:{type:"end_turn"}});

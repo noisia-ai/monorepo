@@ -6,7 +6,7 @@ import {executeSignalGovernanceControlCommandV1} from "@/lib/data-os/signal-gove
 import {featureEnabled} from "@/lib/business-features";
 import {managedSettings} from "./managed-transport";
 import {briefEnabled} from "./brief-session";
-import {planCapture,sourceQueries} from "./source-plan";
+import {briefQueries,planBriefCapture} from "../engagements/brief-capture";
 
 export function sourcesEnabled(){
   return briefEnabled() && process.env.NOISIA_AGENT_SOURCES_ENABLED==="true" && process.env.NOISIA_CONNECTORS_ENABLED==="true";
@@ -23,7 +23,10 @@ export async function proposeApprovedSources(input:{locale:"es-MX"|"en-US";works
   const cents=await sourceEstimate(input.organization);
   if(!cents)return false;
   const {proposeSources}=await import("./brand-skills");
-  const {engagement,revision,locale,...scope}=input;
+  const {engagement,revision,locale,workspace,organization,actor,brand}=input;
+  // Fuentes proposes the action only. Re-read its exact arguments under
+  // the approval lock before preparing queries, including on resume.
+  const scope={workspace,organization,actor,brand};
   return proposeSources({...scope,team:true},engagement,revision,locale,pause);
 }
 
@@ -48,7 +51,7 @@ export async function prepareApprovedSources(...[db,scope]:Parameters<typeof app
   }
   const categories=live.entities.filter(e=>e.entity_type==="category");
   if(categories.length!==1)return;
-  const source=await approvedQueryTarget(db,row.workspace,row.zone);
+  const source=await approvedQueryTarget(db,row.workspace,row.zone,row.collection?.history_months,row.approved_day);
   const identity={name:row.name,aliases:row.aliases,competitors:live.competitors,categories};
   const hasQueries=plan.current_slots.some(slot=>slot.query_versions.some(q=>q.status==="current"));
   if(!plan.current_plan || (source && !hasQueries)){
@@ -56,7 +59,7 @@ export async function prepareApprovedSources(...[db,scope]:Parameters<typeof app
     const reconciled=await reconcileSignalAcquisitionPlanDraftV1({...args,idempotencyKey:versionKey+":plan",
       expectedCurrentVersion:plan.current_plan?.version??null,expectedBrandOsRevision:live.profile.version});
     if(source){
-      for(const file of sourceQueries(identity,reconciled.slots)){
+      for(const file of briefQueries(identity,reconciled.slots,row.collection)){
         const step=versionKey+":"+file.slot;
         const terms=file.query.slice(1,-1).split('" OR "');
         const created=await createApprovedBriefQueryV1({...args,idempotencyKey:step+":query",slotKey:file.slot,
@@ -79,8 +82,7 @@ export async function prepareApprovedSources(...[db,scope]:Parameters<typeof app
     plan=await loadSignalAcquisitionPlanV1(args);
   }
   if(!plan.current_plan || plan.state!=="current")throw Error("source_plan_unavailable");
-  const files=sourceQueries(identity,plan.current_slots);
-  const waiting=await planCapture(files,row.process && plan.readiness.ready_for_import,
+  const waiting=await planBriefCapture(identity,plan.current_slots,row.collection,row.process && plan.readiness.ready_for_import,
     slot=>startApprovedConnector(db,{workspace:workspace.id,actor:scope.actor},slot));
   await recordSourcePreparation(db,row.conversation,scope.revision,plan.current_plan.version,waiting,!source && !hasQueries);
 }

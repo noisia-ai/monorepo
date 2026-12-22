@@ -2,10 +2,10 @@
 const workspace = {id:"workspace",slug:"demo",name:"Demo",status:"active",timezone:"UTC",
   subject:{type:"brand",id:"brand"},corpora:[]};
 const brand = {id:"brand",slug:"demo",name:"Demo",workspace};
-const session = {appUser:{id:"actor",primaryRole:"analyst",userType:"noisia_internal",email:"test@example.invalid"}};
+const session = {appUser:{id:"actor",primaryRole:"insights_manager",userType:"noisia_internal",email:"test@example.invalid"}};
 export const requireBrandAccess = async () => {
   const {buildAppNavigation}=await import("../apps/studio/src/lib/navigation/app-navigation");
-  return {brand,session,navigation:buildAppNavigation({brand,role:"analyst"})};
+  return {brand,session,navigation:buildAppNavigation({brand,role:session.appUser.primaryRole})};
 };
 export const requireBrandSection = requireBrandAccess;
 export const requirePortalUser = async () => session;

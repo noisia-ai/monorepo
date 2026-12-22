@@ -6127,6 +6127,10 @@
       }
     },
     "sections": {
+      "collection": {
+        "title": "Plan de escucha",
+        "intro": "Elige qué traer al aprobar. Por omisión, buscamos publicaciones de los últimos tres meses en todas las redes disponibles, sin comentarios."
+      },
       "general": {
         "title": "Datos generales"
       },
@@ -6172,6 +6176,28 @@
       }
     },
     "fields": {
+      "history_months": {
+        "label": "Historial"
+      },
+      "networks": {
+        "label": "Redes"
+      },
+      "comments": {
+        "label": "Comentarios",
+        "help": "Los comentarios pueden multiplicar el volumen cientos o miles de veces. Requieren aprobación del equipo."
+      },
+      "top_posts": {
+        "label": "Publicaciones con más actividad",
+        "help": "Escribe un número entero del 1 al 50."
+      },
+      "comments_per_post": {
+        "label": "Comentarios por publicación",
+        "help": "Escribe un número entero del 1 al 500."
+      },
+      "keywords": {
+        "label": "Palabras clave iniciales",
+        "help": "Separa términos con comas o saltos de línea."
+      },
       "company": {
         "label": "Empresa"
       },
@@ -6538,6 +6564,25 @@
       }
     },
     "options": {
+      "history_months": {
+        "m1": "1 mes",
+        "m3": "3 meses",
+        "m12": "12 meses",
+        "m24": "24 meses"
+      },
+      "networks": {
+        "tiktok": "TikTok",
+        "x": "X",
+        "instagram": "Instagram",
+        "facebook": "Facebook",
+        "youtube": "YouTube",
+        "news": "Noticias",
+        "google_maps": "Google Maps"
+      },
+      "comments": {
+        "no": "Sólo publicaciones",
+        "yes": "Publicaciones y comentarios"
+      },
       "deliverable_language": {
         "spanish": "Español",
         "english": "Inglés",
@@ -6759,6 +6804,25 @@
     }
   },
   "Engagements": {
+    "chat": {
+      "agent": "Brief",
+      "chat": "Chat",
+      "panels": "Espacio del brief",
+      "document": "Documento",
+      "manual": "Editar a mano",
+      "back": "Volver al chat",
+      "intro": "¿Qué decisión quieres tomar? Cuéntame lo que ya sabes y armaré el brief mientras conversamos.",
+      "approve": "Aprobar brief",
+      "warning": "Los comentarios pueden multiplicar el volumen cientos o miles de veces. Sólo un insights manager o un administrador del equipo puede aprobar esta opción.",
+      "busy": "Actualizando el brief…",
+      "reply": "Mensaje para Brief",
+      "send": "Enviar",
+      "retry": "Reintentar mensaje",
+      "error": "Brief no pudo responder. Reintenta o edita el documento a mano.",
+      "pause": "Brief está en pausa. Puedes continuar para retomar la conversación.",
+      "updated": "Revisa los cambios en el documento.",
+      "resume": "Continuar"
+    },
     "eyebrow": "{brand} · Briefs",
     "title": "Briefs",
     "subtitle": "Cada brief de esta marca y lo que se pidió.",

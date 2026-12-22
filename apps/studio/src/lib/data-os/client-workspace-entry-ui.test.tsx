@@ -129,7 +129,7 @@ test("neither client role receives internal navigation or publishing actions",()
   for (const role of ["client_viewer","client_admin"] as const) {
     const nav=buildAppNavigation({role,brand:{slug:"sample",name:"Sample"}});
     assert.ok(nav);
-    assert.deepEqual(nav.brand?.items.map(entry=>entry.key),["knowledge","knowledge-topics","knowledge-mentions","deliverables"]);
+    assert.deepEqual(nav.brand?.items.map(entry=>entry.key),[...(role==="client_admin"?["briefs"]:[]),"knowledge","knowledge-topics","knowledge-mentions","deliverables"]);
     assert.doesNotMatch(JSON.stringify(nav),/processing|manage|settings|sources/u);
   }
 });
