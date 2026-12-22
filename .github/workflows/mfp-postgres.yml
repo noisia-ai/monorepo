@@ -18,7 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [labeling, engine, remaining]
+        # The PostgreSQL checks run on their own so the remaining suite stays under the job limit.
+        suite: [labeling, engine, remaining, checks]
     timeout-minutes: 30
     runs-on: ubuntu-latest
     services:
@@ -64,6 +65,7 @@ jobs:
       - name: Apply every numbered migration to disposable PostgreSQL 17
         run: pnpm --filter @noisia/db db:smoke:migrations
       - name: Run MFP integration tests on migrated schema
+        if: matrix.suite != 'checks'
         env:
           SUITE: ${{ matrix.suite }}
         run: |
@@ -93,7 +95,7 @@ jobs:
             exit 1
           fi
       - name: Run MFP PostgreSQL checks on migrated schema
-        if: matrix.suite == 'remaining'
+        if: matrix.suite == 'checks'
         run: |
           shopt -s nullglob
           checks=(scripts/dev-corpus/*-postgres-check.ts)
