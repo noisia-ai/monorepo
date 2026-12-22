@@ -38,3 +38,12 @@ test("empty listening sections share one action and no onboarding steps", async 
   assert.match(studies,/!studies.length \? <UiEmpty>/);
   assert.match(await read("signal-v2/TopicDashboardPage"), /<UiEmpty icon=/);
 });
+
+test("an empty listening page uses the Topics period and keeps its workspace calendar", async () => {
+  const monitor = await read("signal-v2/SignalV2BrandMonitoring");
+  assert.match(monitor,/readSelection\(params, today\).period/);
+  assert.doesNotMatch(monitor,/const emptyPeriod = \{from:data.filter/);
+  const source = await read("signal-v2/SignalV2WorkspacePage");
+  assert.equal(source.match(/emptyWorkspace\s+calendar=\{calendar\}/g)?.length,2);
+  assert.match(await read("ui/UiNavigation"),/tw:whitespace-nowrap">\{preview\}/);
+});

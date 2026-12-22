@@ -1,4 +1,6 @@
 "use client";
+import { useSearchParams } from "next/navigation";
+import { readSelection } from "./topic-filters";
 import { RouteRequest, useRouteRequest } from "../ui/useRouteRequest";
 import { BrandQuestions, type AskBrand } from "./BrandQuestions";
 import { SignalListeningMetrics } from "./SignalListeningMetrics";
@@ -257,7 +259,6 @@ export function SignalV2BrandMonitoring({
   const locale = useLocale();
   const coverageText = useMemo(() => coverageHelp && createTranslator({ locale, messages: coverageHelp }), [locale, coverageHelp]);
   const [data, setData] = useState(initialData);
-  const emptyPeriod = {from:data.filter.date_range.start, to:data.filter.date_range.end};
   const navLabels = useTranslations("App.nav.brand");
   const studyPages = useTranslations("StudyPages");
   const appShell = useContext(SignalAppShellContext);
@@ -1616,20 +1617,7 @@ export function SignalV2BrandMonitoring({
         ) : emptyWorkspace ? (
           <SignalV2EmptyWorkspace
             title={t(currentModule === "mentions" ? "mentions.title" : "title")}
-            filters={<UiFilterBar compact>
-              <AdaptiveFilter wide label={periodLabel} value={listeningLabel(emptyPeriod,locale,controls("monthShort"))}>
-                {(close,phone)=><UiPeriodEditor phone={phone} value={emptyPeriod} timezone={data.workspace.timezone}
-                  earliest={calendar?.date_from ?? emptyPeriod.from} today={calendar?.date_to ?? emptyPeriod.to}
-                  onCancel={close} onApply={range=>{
-                    close();
-                    const url=new URL(window.location.href);
-                    for(const key of ["desde","hasta","date_from","date_to"]) url.searchParams.delete(key);
-                    url.searchParams.set("start",range.from);
-                    url.searchParams.set("end",range.to);
-                    window.location.assign(url);
-                  }}/>}
-              </AdaptiveFilter>
-            </UiFilterBar>}
+            filters={<EmptyListeningFilters calendar={calendar} timezone={data.workspace.timezone}/> }
             canManage={teamView && (Boolean(manageTopicsHref) || canRefreshInsights)}
             manageTopicsHref={manageTopicsHref}
             reason={emptyWorkspaceReason}
@@ -2181,6 +2169,28 @@ function appBrandSectionForModule(module: string): AppBrandSectionKey | null {
   if (module === "mentions") return "knowledge-mentions";
   if (module === "study") return "deliverables";
   return null;
+}
+
+function EmptyListeningFilters({calendar, timezone}: {calendar?: ListeningBounds | null; timezone: string}) {
+  const controls = useTranslations("Controls");
+  const locale = useLocale();
+  const params = new URLSearchParams(useSearchParams()?.toString());
+  const today = calendar?.date_to ?? new Intl.DateTimeFormat("sv-SE", {timeZone: timezone}).format(new Date());
+  const period = readSelection(params, today).period;
+  return <UiFilterBar compact>
+    <AdaptiveFilter wide label={controls("period")} value={listeningLabel(period, locale, controls("monthShort"))}>
+      {(close, phone) => <UiPeriodEditor phone={phone} value={period} timezone={timezone}
+        earliest={calendar?.date_from ?? period.from} today={today}
+        onCancel={close} onApply={range => {
+          close();
+          const url = new URL(window.location.href);
+          for (const key of ["desde","hasta","date_from","date_to"]) url.searchParams.delete(key);
+          url.searchParams.set("start", range.from);
+          url.searchParams.set("end", range.to);
+          window.location.assign(url);
+        }}/>}
+    </AdaptiveFilter>
+  </UiFilterBar>;
 }
 
 function SignalV2EmptyWorkspace({

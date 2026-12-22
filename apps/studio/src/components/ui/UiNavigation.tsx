@@ -102,7 +102,7 @@ export function UiTopbar({ home, person, navigation,email,language,preview }: {
   return <header className="ui-frame-top">
     <WorkspaceProductBrand href={home} />
     {brand && <strong title={brand.name} className="tw:min-w-0 tw:truncate tw:grow">{brand.name}</strong>}
-    {brand && preview}
+    {brand && preview && <div className="tw:shrink-0 tw:whitespace-nowrap">{preview}</div>}
     <Button aria-label={t("search")} onClick={() => change(true)}>
       <MagnifyingGlass aria-hidden size={18} /><span className="tw:hidden tw:md:inline">{t("search")}</span><kbd className="tw:hidden tw:md:inline tw:text-ui-xs">{keys}</kbd>
     </Button>
