@@ -114,7 +114,11 @@ export async function requireIdle(db: PoolClient, s: Scope) {
 }
 
 export function chatChanges(database: Database, s: Scope, before?: number) {
-  return transaction(database, s, async (db) => {
+  if (!s.team || !s.study) deny();
+  // A read on every poll: the same checks as transaction(), without the study lock
+  // that unit claims and writes wait on.
+  return scoped(database, s, async (db) => {
+    if (!(await authorized(db, s, true, false)) || !(await businessFeature(db, "studies", s.organization))) deny();
     // One extra row tells the editor whether there is another page without counting the entire history.
     const { rows } = await db.query<{ revision: number; person: string; tool: string }>(
       `SELECT r.revision, u.full_name AS person, substr(r.reason, 6) AS tool
