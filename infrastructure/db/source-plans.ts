@@ -402,7 +402,12 @@ export async function advanceSourcePlans(
   for (const s of due.rows) {
     try {
       if (process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED === "true") {
-        const revision = await tx(pool, async (db) => (await checked(db, s)).revision_id);
+        const revision = await tx(pool, async (db) => {
+          const row = await checked(db, s);
+          const { ensureSourceCategory } = await import("./source-provision");
+          await ensureSourceCategory(db, row.workspace, s.brand, row.organization);
+          return row.revision_id;
+        });
         const { advanceSourceProcessing } = await import("./source-processing");
         await advanceSourceProcessing(pool, s.workspace, s.actor, revision, admit);
       }

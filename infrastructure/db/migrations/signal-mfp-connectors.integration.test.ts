@@ -375,6 +375,20 @@ test(scenario+": "+cases[scenario],{
                 WHERE c.workspace_id=$1 AND c.brand_id=$2 AND c.source_revision_id=$3 AND b.status='active'`,[workspace,brand,revision])).rows;
               if(scenario==="cadence"){
                 assert.deepEqual(targets.map(r=>[r.cadence,r.auto_actor]),[["manual",null]]);
+                const categories=async()=>(await client.query(`SELECT canonical_name FROM intelligence_entities
+                  WHERE brand_id=$1 AND entity_type='category' AND status='active'`,[brand])).rows;
+                assert.deepEqual(await categories(),[],"no industry must not create an invented category");
+                const {provisionMonid}=await import("../source-provision");
+                const {state}=(await client.query("SELECT state FROM signal_source_plans WHERE revision_id=$1",[revision])).rows[0];
+                await client.query("UPDATE brands SET industry='Retail' WHERE id=$1",[brand]);
+                await client.query("BEGIN");
+                await provisionMonid(client,workspace,revision,state);
+                assert.deepEqual(await categories(),[{canonical_name:"Retail"}],"an unchanged plan picks up a late category");
+                await client.query("ROLLBACK");
+                await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
+                await advanceSourcePlans(pool);
+                assert.deepEqual(await categories(),[{canonical_name:"Retail"}],"the worker retries without replacing the plan");
+                assert.equal((await client.query("SELECT FROM signal_acquisition_plans WHERE workspace_id=$1",[workspace])).rowCount,1);
                 await scheduleConnectors(pool);
                 assert.equal((await client.query("SELECT FROM signal_connector_runs WHERE workspace_id=$1 AND automatic",[workspace])).rowCount,0);
                 const {setIngestion}=await import("../continuous-ingestion");

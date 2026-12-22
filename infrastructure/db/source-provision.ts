@@ -161,6 +161,7 @@ export async function provisionMonid(
       source,
       digest(["approved-monid-v1", workspace, source, accounts[0].id, revision, ctx.content_digest]),
     );
+  await ensureSourceCategory(db,workspace,brand,organization);
   let entries = config.channels.map((c) => ({ network: c.network, include: c.versions[0]!.terms }));
   if (current) {
     const queries = (
@@ -191,14 +192,6 @@ export async function provisionMonid(
     )
       return null;
   }
-  // Category identities are shared by the brand. Adding one after a native
-  // analysis changes the parent's context digest and blocks incremental work.
-  const native = await db.query(
-    `SELECT 1 FROM signal_workspaces w JOIN signal_topic_catalog_executions e ON e.workspace_id=w.id
-     WHERE w.brand_id=$1 AND w.organization_id=$2 AND e.input_contract='workspace-topic-engine-v1' LIMIT 1`,
-    [brand, organization],
-  );
-  if (!native.rowCount) await ensureSignalSemanticResolutionCategoryIdentityV1(db, workspace);
   const plan = randomUUID(),
     version = (current?.plan_version ?? 0) + 1;
   const identity = digest([brand, ctx.snapshot]),
@@ -319,4 +312,15 @@ export async function lockSourceAccounts(db: PoolClient, workspace: string, reco
   ).rows;
   if (accounts.some((a) => !a.locked)) throw Error("source_account_busy");
   return accounts.filter((a) => a.eligible);
+}
+
+export async function ensureSourceCategory(db:PoolClient,workspace:string,brand:string,organization:string){
+  // Category identities are shared by the brand. Adding one after a native
+  // analysis changes the parent's context digest and blocks incremental work.
+  const native = await db.query(
+    `SELECT 1 FROM signal_workspaces w JOIN signal_topic_catalog_executions e ON e.workspace_id=w.id
+     WHERE w.brand_id=$1 AND w.organization_id=$2 AND e.input_contract='workspace-topic-engine-v1' LIMIT 1`,
+    [brand, organization],
+  );
+  if (!native.rowCount) await ensureSignalSemanticResolutionCategoryIdentityV1(db, workspace);
 }
