@@ -10,6 +10,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { UiStack } from "../ui/UiSheet";
 import { UiLinkButton } from "../ui/UiButton";
 import { UiTabs } from "../ui/UiTabs";
+import { localizedSignalTopic, matchesSignalTopic } from "../signal-v2/signal-topic-localization";
+import { formatStudioDate } from "../../lib/studio-date";
+import { DataTable } from "../ui/UiControls";
+import { useDesktopWidth } from "../ui/useUiIndexSelection";
+import { UiPageRange } from "../ui/UiTrail";
 import { UiList } from "../ui/UiList";
 import type { SignalTopicsManagementProductV1 } from "@/lib/data-os/signal-topics-management";
 import { ArrowClockwise, MagnifyingGlass, Archive, Check, FloppyDisk, Plus, X } from "@phosphor-icons/react";
@@ -124,15 +129,14 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
 
   const visibleTopics = useMemo(() => data.topics.filter((item) => {
     if (tab === "archived" ? item.lifecycle !== "archived" : item.lifecycle === "archived") return false;
-    const needle = query.trim().toLocaleLowerCase();
-    return !needle || `${item.label} ${item.definition}`.toLocaleLowerCase().includes(needle);
-  }).sort((left, right) => Number(right.origin === "manual") - Number(left.origin === "manual")), [data.topics, query, tab]);
+    return matchesSignalTopic(item,locale,query);
+  }).sort((left, right) => Number(right.origin === "manual") - Number(left.origin === "manual")), [data.topics, query, tab, locale]);
   const definedTopics = visibleTopics.filter((item) => item.origin === "manual");
   const previousTopics = visibleTopics.filter((item) => item.origin !== "manual");
   const foldPreviousCatalog = consolidatedServing === true && tab === "topics"
     && definedTopics.length > 0 && !query.trim();
   const workspaceDiscoveries = useMemo(() => data.topics.filter((item) => item.origin === "workspace_discovery"
-    && (!query.trim() || `${item.label} ${item.definition}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))), [data.topics, query]);
+    && matchesSignalTopic(item,locale,query)), [data.topics, query, locale]);
   const visibleCandidates = useMemo(() => data.discovered.items.filter((item) => !query.trim()
     || `${item.title} ${item.description}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())), [data.discovered.items, query]);
   const canEdit = data.capabilities.can_edit;
@@ -345,45 +349,14 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
   }
 
   function topicList(items: Topic[]) {
-    return (
-      <UiList
-        label={t("list.title")}
-        items={items.map((topic) => ({
-          id: topic.term_key,
-          title: topic.label,
-          description: topic.definition,
-          disabled: busy !== null,
-          expanded: selectedKey === topic.term_key,
-          onToggle: () => {
-            if (topic.term_key !== selectedKey && canLeaveEditor()) editTopic(topic);
-          },
-          tag: (
-            <>
-              <UiTag tone={topicStatusTone(topic)}>{topicStatusLabel(topic)}</UiTag>
-              <time dateTime={topic.updated_at}>
-                {t("list.updated", {
-                  date: new Date(topic.updated_at).toLocaleDateString(locale, {
-                    timeZone: data.workspace.timezone ?? "UTC",
-                  }),
-                })}
-              </time>
-              {!processingVisible ||
-              workspaceSearch ||
-              topic.origin === "workspace_discovery" ? null : topic.status === "searching" ||
-                topic.status === "updating" ? (
-                <span>…</span>
-              ) : (
-                <span>
-                  {topic.status === "draft"
-                    ? t("list.notSearched")
-                    : t("list.mentions", { count: topic.counts.relevant })}
-                </span>
-              )}
-            </>
-          ),
-        }))}
-      />
-    );
+    return <TopicCatalog key={tab+":"+query} items={items} selectedKey={selectedKey} busy={busy!==null}
+      timeZone={data.workspace.timezone ?? "UTC"}
+      onOpen={topic=>{if (!canLeaveEditor()) return false; editTopic(topic); return true;}}
+      status={topic=><UiTag tone={topicStatusTone(topic)}>{topicStatusLabel(topic)}</UiTag>}
+      counts={processingVisible && !workspaceSearch ? topic=>topic.origin==="workspace_discovery" ? "—"
+        : ["searching","updating"].includes(topic.status) ? "…"
+        : topic.status==="draft" ? t("list.notSearched") : t("list.mentions",{count:topic.counts.relevant}) : undefined}
+    />;
   }
 
   if (!data.capabilities.can_view) return <UiNotice tone="error">{t("requestErrors.forbidden")}</UiNotice>;
@@ -444,7 +417,23 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
       ) : null}
       {consolidatedServing ? <p role="status">{t("consolidation.previousCatalogNotice")}</p> : null}
       <UiSheet>
-        <UiSection>
+        <UiSection actions={
+            <UiButton
+              variant="primary"
+              disabled={!canEdit || busy !== null}
+              onClick={() => {
+                if (!canLeaveEditor()) return;
+                setCreating(true);
+                setSelectedKey(null);
+                setEditor(emptyEditor());
+                setTab("topics");
+              }}
+              type="button"
+            >
+              <Plus aria-hidden size={15} />
+              {t("actions.create")}
+            </UiButton>
+        }>
           <UiStack>
             <UiTabs
               label={t("tabs.label")}
@@ -465,21 +454,7 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
               placeholder={t("search")}
               value={query}
             />
-            <UiButton
-              variant="primary"
-              disabled={!canEdit || busy !== null}
-              onClick={() => {
-                if (!canLeaveEditor()) return;
-                setCreating(true);
-                setSelectedKey(null);
-                setEditor(emptyEditor());
-                setTab("topics");
-              }}
-              type="button"
-            >
-              <Plus aria-hidden size={15} />
-              {t("actions.create")}
-            </UiButton>
+
           </UiStack>
         </UiSection>
       </UiSheet>
@@ -537,8 +512,9 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
                             <span>
                               {t("origin.workspace_discovery")}· {t(`scopes.${topic.scope}`)}
                             </span>
-                            <UiSection title={topic.label} />
-                            <p>{topic.definition}</p>
+                            <UiSection title={localizedSignalTopic(topic,locale).label} />
+                            <p>{localizedSignalTopic(topic,locale).definition}</p>
+                            {!topic.localization && <UiTag>{t("list.original")}</UiTag>}
                             <UiTag tone={topicStatusTone(topic)}> {topicStatusLabel(topic)}</UiTag>
                           </div>
                           <UiButton
@@ -710,7 +686,8 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
                           <span>
                             {creating ? t("editor.newEyebrow") : t(`origin.${selected?.origin ?? "manual"}`)}
                           </span>
-                          <UiSection title={creating ? t("editor.newTitle") : selected?.label} />
+                          <UiSection title={creating ? t("editor.newTitle") : selected ? localizedSignalTopic(selected,locale).label : undefined}
+                            description={!creating && selected?.localization ? localizedSignalTopic(selected,locale).definition : undefined} />
                           {!creating && selected?.source ? (
                             <p>
                               {selected.origin === "workspace_discovery"
@@ -1493,4 +1470,52 @@ function executionErrorMessage(t: ReturnType<typeof useTranslations>, code: stri
     return t(`executionErrors.${code}`);
   }
   return t("executionErrors.unknown");
+}
+
+function TopicCatalog({items,selectedKey,busy,timeZone,onOpen,status,counts}:{
+  items:Topic[];selectedKey:string|null;busy:boolean;timeZone:string;
+  onOpen:(topic:Topic)=>boolean;status:(topic:Topic)=>React.ReactNode;counts?: (topic:Topic)=>string;
+}) {
+  const t=useTranslations("AdminWorkspace.topics.list");
+  const locale=useLocale();
+  const desktop=useDesktopWidth();
+  const labels=useTranslations();
+  const [page,setPage]=useState(0);
+  const [open,setOpen]=useState<string>();
+  const size=25;
+  const offset=Math.max(0,Math.min(page,Math.ceil(items.length/size)-1))*size;
+  const rows=items.slice(offset,offset+size);
+  const shown=(topic:Topic)=>localizedSignalTopic(topic,locale);
+  const expanded=(topic:Topic)=>open===topic.term_key && selectedKey===open;
+  function toggle(topic:Topic){
+    if(expanded(topic)) setOpen(undefined);
+    else if(topic.term_key===selectedKey || onOpen(topic)) setOpen(topic.term_key);
+  }
+  const updated=(topic:Topic)=>formatStudioDate(topic.updated_at,{locale,timeZone});
+  const original=(topic:Topic)=>!topic.localization && <UiTag>{t("original")}</UiTag>;
+  function description(topic:Topic){
+    const source=topic.localization?.original;
+    const label=shown(topic);
+    return [label.definition,source && (source.definition!==label.definition || source.name!==label.label)
+      ? source.name+" · "+source.definition : null].filter(Boolean).join(" · ");
+  }
+  return <UiStack>
+    {desktop ? <DataTable data={rows} label={t("title")} columns={[
+      {id:"topic",header:labels("TopicsV4.topic"),cell:({row:{original:topic}})=><UiStack>
+        <UiButton type="button" disabled={busy} variant="quiet" aria-expanded={expanded(topic)} onClick={()=>toggle(topic)}>{shown(topic).label}</UiButton>
+        {original(topic)}
+        {expanded(topic) && <p>{description(topic)}</p>}
+      </UiStack>},
+      {id:"status",header:labels("Controls.status"),cell:({row})=>status(row.original)},
+      ...(counts?[{id:"count",header:labels("Controls.count"),cell:({row}:{row:{original:Topic}})=>counts(row.original)}]:[]),
+      {id:"updated",header:t("date"),cell:({row})=>updated(row.original)}
+    ]}/> : <UiList label={t("title")} items={rows.map(topic=>({
+      id:topic.term_key, title:shown(topic).label,disabled:busy,expanded:expanded(topic),onToggle:()=>toggle(topic),
+      tag:<>{status(topic)}{original(topic)}</>,
+      description:[t("updated",{date:updated(topic)}),counts?.(topic),expanded(topic)?description(topic):null].filter(Boolean).join(" · ")
+    }))}/>}
+    {items.length>size && <UiPageRange offset={offset} count={rows.length} total={items.length} busy={busy}
+      previous={offset ? ()=>setPage(offset/size-1):undefined}
+      next={offset+size<items.length ? ()=>setPage(offset/size+1):undefined}/>}
+  </UiStack>;
 }

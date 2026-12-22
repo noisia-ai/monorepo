@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { refreshAfterPublication } from "./sources.mjs";
 import { publish,readEdition } from "./edition.mjs";
-import { checkScreen, inspectPayload } from "./privacy.mjs";
+import { checkScreen, inspectPayload, inspectBilling } from "./privacy.mjs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -106,7 +106,7 @@ export async function session(browser, origin, width, role, run, output) {
     if (role!=="team" || new URL(page.url()).pathname!=="/settings/noisia/usage") {
       assert.doesNotMatch(await page.locator("body").innerText(), /USD\s*[\d{]|\$\d+\.\d{2}|cost of this question/i);
       const hydration=await page.locator("script:not([src])").allTextContents();
-      assert.ok(!hydration.some(script => /USD\s*\d|(?:budgetCents|sessionCents|sourceCents|questionCents|cost_micro_usd|estimated_micro_usd)\W{1,5}\d/u.test(script)), "billing in hydration");
+      inspectBilling(hydration);
     }
     assert.equal(unexpected.size, 0, "external request");
     assert.deepEqual(errors, []);

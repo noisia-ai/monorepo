@@ -491,12 +491,17 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         const columns=main.getByRole("button",{name:/^Columnas/});
         if(width<768){
           const first=main.locator("[data-mention-row]").first();
+          await page.screenshot({path:join(output,name+"-cards.png")});
           const box=await first.boundingBox();
-          assert.ok(box && box.y<300,"first mention above 300 px");
+          assert.ok(box && box.y<300,"first mention above 300 px: "+JSON.stringify(box));
           assert.equal(await columns.count(),0);
           await main.getByRole("button",{name:"Ver completa",exact:true}).first().tap();
-          await main.getByRole("button",{name:"Ver menos",exact:true}).first().tap();
-          await main.getByRole("button",{name:"Seleccionar",exact:true}).tap();
+          const collapse=main.getByRole("button",{name:"Ver menos",exact:true}).first();
+          const bounds=await collapse.boundingBox();
+          assert.ok(bounds && bounds.x>=0 && bounds.x+bounds.width<=width,JSON.stringify(bounds));
+          await page.screenshot({path:join(output,name+"-expanded.png")});
+          await collapse.tap();
+          await main.getByRole("button",{name:"Seleccionar enlaces",exact:true}).tap();
           await main.getByRole("button",{name:"Listo",exact:true}).tap();
           await main.getByRole("button",{name:"Siguiente",exact:true}).tap();
           await main.getByText(/51–52 de 52/).waitFor();
@@ -636,6 +641,7 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
               language:"es",sentiment:"positive",topic:"t"+"1".repeat(32),country:"CO",focus:"all",
               start:"2026-12-03",end:"2026-12-09"}))assert.equal(params.get(k),v,k);
           await main.getByRole("button",{name:/Limpiar Colombia/}).waitFor();
+          await main.getByText("52 con filtros",{exact:true}).waitFor();
           await checkSearchCommand(press);
           await page.screenshot({path:join(output,name+"-applied.png")});
           await press(open);
