@@ -110,7 +110,7 @@ export function SignalFinishedStudies({ workspaceId, base, startLabel, team=fals
     </UiStack>;
 
   if(readerId)return <UiStack reading>
-    {shown?.study?<UiPageHeader level={1} title={studyCard(shown.study).name}/>:null}{content}
+    {shown?.study?<UiPageHeader level={1} title={studyCard(shown.study).name}/>:null}<UiSheet><UiSection>{content}</UiSection></UiSheet>
     {shown?.study?.output && team ? <CurrentClassification workspaceId={workspaceId}/> : null}
   </UiStack>;
   const date=new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeZone:timezone});
@@ -120,9 +120,27 @@ export function SignalFinishedStudies({ workspaceId, base, startLabel, team=fals
       date.formatRange(new Date(period.start_at),new Date(Date.parse(period.end_at)-1)):words("allDates");
     return [words("method"),when,study.completed_at?date.format(new Date(study.completed_at)):null].filter(Boolean).join(" · ");
   };
+  const latest = new Map<string, Study>();
+  const previous: Study[] = [];
+  for (const study of studies ?? []) {
+    const name = studyCard(study).name.toLocaleLowerCase(locale);
+    const current = latest.get(name);
+    if (!current) latest.set(name, study);
+    else if (study.edition === "published" && current.edition !== "published") {
+      previous.push(current);
+      latest.set(name, study);
+    } else previous.push(study);
+  }
   const selected = studies?.find(study => study.id === open);
+  const renderRows = (rows: Study[]) => <UiList preview label={t("title")} items={rows.map(study => ({
+            id: study.id, title: studyCard(study).name,
+            ...(base?{href:base+"/"+encodeURIComponent(study.id),trailing:team && study.edition?
+              <UiTag tone={study.edition==="published"?"positive":undefined}>{words(study.edition)}</UiTag>:undefined}:{}),
+            description: describe(study),
+            expanded: open === study.id, onToggle: () => setOpen(study.id)
+          }))} />;
   return <UiIndex header={null}
-    panel={selected ? <UiPanel parentTitle={t("title")} key={selected.id} title={selected.name} onBack={() => setOpen(null)}>{content}</UiPanel> : null}>
+    panel={selected ? <UiPanel parentTitle={t("title")} key={selected.id} title={studyCard(selected).name} onBack={() => setOpen(null)}>{content}</UiPanel> : null}>
     <UiSheet label={t("title")}>
       {team && base && drafts.some(row=>row.status==="running" && row.step==="plan_ready") &&
         <UiNotice>{words("reviewPlan")} <UiLinkButton href={base+"/runs"}>{words("review")}</UiLinkButton></UiNotice>}
@@ -131,13 +149,10 @@ export function SignalFinishedStudies({ workspaceId, base, startLabel, team=fals
         {studies === null ? <UiList loading items={[]} label={t("loading")} />
           : failed ? <UiNotice tone="error">{t("unavailable")}</UiNotice>
           : !studies.length ? <UiEmpty>{team && startLabel ? t("emptyTeam", { action: startLabel }) : t("empty")}</UiEmpty>
-          : <><span className="ui-secondary">{t("help")}</span><UiList preview label={t("title")} items={studies.map(study => ({
-            id: study.id, title: studyCard(study).name,
-            ...(base?{href:base+"/"+encodeURIComponent(study.id),trailing:team && study.edition?
-              <UiTag tone={study.edition==="published"?"positive":undefined}>{words(study.edition)}</UiTag>:undefined}:{}),
-            description: describe(study),
-            expanded: open === study.id, onToggle: () => setOpen(study.id)
-          }))} /></>}
+          : <><span className="ui-secondary">{t("help")}</span>{renderRows([...latest.values()])}
+            {previous.length > 0 && <UiDisclosure title={words("previousVersions", { count: previous.length })}>
+              {renderRows(previous)}
+            </UiDisclosure>}</>}
       </UiSection>
       {team&&base?<UiSection title={words("drafts")} actions={<UiLinkButton href={base+"/runs"}>{words("runs")}</UiLinkButton>}>
         {drafts.length===0?words("noDrafts"):

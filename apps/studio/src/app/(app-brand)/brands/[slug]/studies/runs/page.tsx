@@ -31,6 +31,6 @@ export default async function StudyRuns({params}:{params:Promise<{slug:string}>}
     studies:studies.map(({id,name,status,step,created_at,error_code,can_continue,can_cancel,can_discard,book})=>
       ({id,name,status,step,created_at,error_code,can_continue,can_cancel,can_discard,book}))};
   return <UiPage title={t("runs")} actions={<UiLinkButton href={appBrandPath(slug,"deliverables")}>{t("back")}</UiLinkButton>}>
-    <Studies workspaceId={brand.workspace.id} mode="runs" initial={initial}/>
+    <Studies workspaceId={brand.workspace.id} mode="runs" timezone={access.workspace.timezone} initial={initial}/>
   </UiPage>;
 }

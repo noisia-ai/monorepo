@@ -174,10 +174,19 @@ export function studyPeriodFromDaysV1(from: string, to: string, timeZone: string
   return from > to ? { period: null, error: "order" } : { period: { start_at, end_at }, error: null };
 }
 /** When a study was asked for, for its row. Two studies of the same name are told apart by the hour as well. */
-export function studyCreatedLabelV1(study: { name: string; created_at: string }, studies: ReadonlyArray<{ name: string }>, day: string | null): string {
-  const shown = day ?? study.created_at.slice(0, 10), moment = new Date(study.created_at);
-  const twice = studies.filter(item => item.name === study.name).length > 1;
-  return twice && !Number.isNaN(moment.getTime()) ? `${shown}, ${moment.toISOString().slice(11, 16)} UTC` : shown;
+export function studyTitle(name: string) {
+  const title = name.trim().replace(/\s*[·|–—-]\s*agent(?:e)?\s+v\d+$/iu, "").trim();
+  return title.replace(/^\p{Ll}/u, letter => letter.toUpperCase());
+}
+
+export function studyCreatedLabelV1(study: { name: string; created_at: string }, studies: ReadonlyArray<{ name: string }>, locale: string, timeZone: string): string {
+  const moment = new Date(study.created_at);
+  if (Number.isNaN(moment.getTime())) return study.created_at.slice(0, 10);
+  const twice = studies.filter(item => studyTitle(item.name) === studyTitle(study.name)).length > 1;
+  const day = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone }).format(moment);
+  if (!twice) return day;
+  const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(moment);
+  return day + ", " + time;
 }
 
 
@@ -198,7 +207,7 @@ export function studyCard(row:StudySummary){
   const subject=z.object({name:text(240)}).safeParse(row.subject);
   const period=z.object({start_at:z.string().datetime({offset:true}),end_at:z.string().datetime({offset:true})}).safeParse(row.cut);
   return {
-    name:subject.success?subject.data.name:row.name,
+    name:studyTitle(subject.success?subject.data.name:row.name),
     ...(period.success?{period:period.data}:{}),
     ...(row.methodology_key?{method:"triggers_barriers" as const}:{})
   };

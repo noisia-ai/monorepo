@@ -1,3 +1,4 @@
+import { teamStudyRead, publishedStudyRows } from "@/lib/data-os/study-visibility";
 import { featureEnabled } from "@/lib/business-features";
 import { updateStudyBook, cancelSignalStudyV1, continueSignalStudyV1, discardSignalStudyV1, readSignalStudiesV1 } from "@noisia/db";
 import { isSignalListeningEnabled, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
@@ -9,7 +10,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** One study with its directional result. */
-export async function GET(_request: Request, context: { params: Promise<{ workspaceId: string; studyId: string }> }) {
+export async function GET(request: Request, context: { params: Promise<{ workspaceId: string; studyId: string }> }) {
   const { workspaceId, studyId } = await context.params;
   if (!isSignalListeningEnabled()) return topicResponse({ error: "listening_not_enabled" }, 404);
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
@@ -17,7 +18,12 @@ export async function GET(_request: Request, context: { params: Promise<{ worksp
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(studyId)) return topicResponse({ error: "study_request_invalid" }, 422);
   try {
     const result = await readSignalStudiesV1({ database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, study_id: studyId });
-    const visible = readsWholeListeningSetup(loaded.session.appUser) ? teamStudies(result) : finishedStudiesForClient(result.studies);
+    const team = teamStudyRead(request, workspaceId, readsWholeListeningSetup(loaded.session.appUser));
+    const { organizationId, subject } = loaded.workspace;
+    if (!team) result.studies = await publishedStudyRows(pool, {
+      workspace: workspaceId, organization: organizationId, brand: subject.type === "brand" ? subject.id : null,
+    }, result.studies);
+    const visible = team ? teamStudies(result) : finishedStudiesForClient(result.studies);
     return visible.studies.length ? topicResponse(visible) : topicResponse({ error: "study_unavailable" }, 404);
   } catch (error) { return topicError(error, "study_unavailable"); }
 }

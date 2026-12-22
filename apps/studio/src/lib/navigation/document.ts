@@ -17,9 +17,9 @@ export async function documentResponse(request: Request, run: () => Promise<Resp
     const response = await run();
     if (response.status >= 300 && response.status < 400 && response.headers.has("location")) return response;
     const type = response.headers.get("content-type") ?? "";
-    if (response.ok && response.body && /^attachment/i.test(response.headers.get("content-disposition") ?? ""))
+    if (response.ok && response.body && /^attachment(?:\s*;|$)/i.test(response.headers.get("content-disposition") ?? ""))
       return response;
-    if (allowHtml && response.body && /^text\/html/i.test(type)) return response;
+    if (allowHtml && response.ok && response.body && /^text\/html(?:\s*;|$)/i.test(type)) return response;
     void response.body?.cancel().catch(() => {});
   } catch (error) {
     if (isRedirectError(error)) throw error;

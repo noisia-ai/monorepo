@@ -7,6 +7,7 @@ import { StudyBoundary, UiStudySlide } from "./UiStudySlide";
 import { UiPanel } from "./UiIndex";
 import { deck, type StudyMode } from "../../lib/study-page/blocks";
 import { UiButton } from "./UiButton";
+import { UiDisclosure } from "./UiSheet";
 import { UiChipRow } from "./UiTag";
 import { UiPeriodChange } from "./UiMotion";
 import { UiEmpty } from "./UiEmpty";
@@ -211,10 +212,10 @@ export function StudyPageGallery({allowPrint}: {allowPrint:boolean}) {
   const [library,toggle] = useState(false);
   const modes: StudyMode[] = allowPrint ? ["present","read","print"] : ["present","read"];
   return <div className="ui-scope tw:min-w-0">
-    <details><summary>{t("canvas")}</summary>
+    <UiDisclosure title={t("canvas")}>
       <p>{t("tokens")}</p>
       <dl>{Object.entries(deck).map(([token,value])=><div key={token}><dt>--ui-study-{token}</dt><dd>{value}</dd></div>)}</dl>
-    </details>
+    </UiDisclosure>
     <UiChipRow>
       {modes.map(m =>
         <UiButton key={m} variant={m === mode ? "primary" : "secondary"} onClick={() => select(m)}>{t(m)}</UiButton>)}

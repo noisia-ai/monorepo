@@ -18,8 +18,10 @@ export function StudyExample(){
   return <UiPage title={t("title")} subtitle={t("fiction")}
     actions={<UiLinkButton href="/ui">{t("gallery")}</UiLinkButton>}>
     <UiStack>
-      <UiTabs label={t("theme")} items={([ "kit","faro" ] as const).map(id=>({id,label:t(id),panelId:"study"}))}
-        value={theme} onChange={select}/>
+      <UiSection title={t("theme")}>
+        <UiTabs label={t("theme")} items={([ "kit","faro" ] as const).map(id=>({id,label:t(id),panelId:"study"}))}
+          value={theme} onChange={select}/>
+      </UiSection>
       <div role="tabpanel" id="study" aria-label={t(theme)}>
         <UiSheet>
           <UiSection>

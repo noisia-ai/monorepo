@@ -1,3 +1,4 @@
+import { UiIcon } from "./UiIcon";
 import { UiScrollArea } from "./UiScrollArea";
 import {UiCardHeader} from "./primitives/surfaces";
 import type { ReactNode } from "react";
@@ -71,7 +72,15 @@ export function UiSplit({ shown, main, aside, tabs, mainId, asideId }: { shown: 
 
 /** Additional evidence stays accessible without taking over the reading order. */
 export function UiDisclosure({title,children,onToggle,open,id}:{open?:boolean;id?:string;title:ReactNode;children:ReactNode;onToggle?:React.ReactEventHandler<HTMLDetailsElement>}){
-  return <details id={id} open={open} className="ui-disclosure" onToggle={onToggle}><summary>{title}</summary><UiStack>{children}</UiStack></details>
+  return <details id={id} open={open} className="ui-disclosure tw:group/disclosure" onToggle={onToggle}>
+    <summary className="tw:flex tw:min-h-11 tw:list-none tw:items-center tw:justify-between tw:gap-3 tw:[&::-webkit-details-marker]:hidden">
+      <span className="tw:min-w-0 tw:flex-1">{title}</span>
+      <span className="tw:shrink-0 tw:group-open/disclosure:rotate-180 tw:motion-safe:transition-transform">
+        <UiIcon name="chevron-down" />
+      </span>
+    </summary>
+    <UiStack>{children}</UiStack>
+  </details>;
 }
 
 export function UiFieldset({title,disabled,children}:{title:string;disabled?:boolean;children:ReactNode}){

@@ -11,14 +11,14 @@ import { UiIcon } from "./UiIcon";
  * A form whose main input is a file uses a labelled file field instead.
  */
 export const UiAttach = forwardRef<HTMLInputElement, {
-  label: string; remove: string; hint?: string; accept: string; disabled?: boolean; children?: ReactNode;
-}>(function UiAttach({ label, remove, hint, accept, disabled = false, children }, ref) {
+  label: string; inputLabel?: string; remove: string; hint?: string; accept: string; disabled?: boolean; children?: ReactNode;
+}>(function UiAttach({ label, inputLabel, remove, hint, accept, disabled = false, children }, ref) {
   const input = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
   useImperativeHandle(ref, () => input.current as HTMLInputElement, []);
   return <div className="ui-attach">
     <div className="ui-attach__row">
-      <input ref={input} hidden type="file" accept={accept} disabled={disabled}
+      <input ref={input} hidden type="file" accept={accept} aria-label={inputLabel} disabled={disabled}
         onChange={event => setName(event.target.files?.[0]?.name ?? "")} />
       {name ? <span className="ui-attach__file">
         <UiIcon name="attach" /><span className="ui-attach__name">{name}</span>
