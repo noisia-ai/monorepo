@@ -129,13 +129,23 @@ scenario("opening a stale chat before the worker ticks starts a fresh journal", 
   assert.equal((await db.query("SELECT FROM onboarding_agent_deletions WHERE remote_id=$1", [remote])).rowCount, 1);
 });
 
-scenario("oversized agent reply is a handled conflict, and a shorter retry succeeds", async ({ create }) => {
-  const { store } = await create();
-  const key = (await store.read()).messages[0]!.key;
-  await assert.rejects(store.append({ author: "agent", key, text: "é".repeat(1048576) }), {
-    code: "engagement_revision_conflict",
-  });
-  await store.append({ author: "agent", key, text: "ok" });
+scenario("a paid response is trimmed once, preserving its key, Unicode and journal", async ({ create, db }) => {
+  for (const locale of ["es-MX", "en-US"]) {
+    const { store, scope, remote } = await create();
+    await db.query("UPDATE users SET preferences=$1 WHERE id=$2", [{ locale }, scope.actor_user_id]);
+    const key = (await store.read()).messages[0]!.key;
+    const text = '🌎"é'.repeat(400000);
+    await store.append({ author: "agent", key, text });
+    const { messages, data } = await store.read();
+    assert.equal(messages.length, 2);
+    const reply = messages[1]!;
+    assert.equal(reply.key, key);
+    assert.ok(reply.text.startsWith('🌎"é'));
+    assert.ok(!reply.text.includes("�"));
+    assert.match(reply.text, locale === "es-MX" ? /respuesta recortada/i : /response truncated/i);
+    assert.deepEqual(data, { remote, truncatedReply: key });
+    await assert.rejects(store.append({ author: "agent", key, text: "duplicate" }));
+  }
 });
 
 scenario("locale falls back to the brand's onboarding, then organization country", async ({ create, db }) => {

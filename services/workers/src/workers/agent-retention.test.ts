@@ -10,3 +10,12 @@ test("one retention tick drains full batches, stops on a short batch and closes"
   await startAgentEventRetention(db).close();
   assert.deepEqual(pending, [0]);
 });
+
+test("an event backlog cannot keep close waiting beyond twenty batches", async () => {
+  let calls = 0;
+  const db = { query: async () => ({ rowCount: ++calls <= 25 ? 500 : 0 }) } as unknown as Parameters<
+    typeof startAgentEventRetention
+  >[0];
+  await startAgentEventRetention(db).close();
+  assert.equal(calls, 20);
+});

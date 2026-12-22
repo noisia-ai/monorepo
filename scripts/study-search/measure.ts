@@ -2,7 +2,7 @@ import { openDatabase } from "../dev-corpus/guard.mjs";
 import { readMentions } from "../../infrastructure/db/study-book/data-mentions";
 import { mkdirSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { checkRecentMillion, withSearchBudget } from "./recent";
+import { checkRecentMillion, explainTransaction, withSearchBudget } from "./recent";
 
 async function main() {
   const [range, mode = "engagement"] = process.argv.slice(2);
@@ -106,8 +106,7 @@ async function main() {
     await withSearchBudget(async () => {
       assert.ok(final);
       const client = await pool.connect();
-      try {
-        await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+      await explainTransaction(client, async () => {
         await client.query(
           "SET LOCAL TIME ZONE 'UTC'; SET LOCAL search_path=public,extensions,pg_temp; SET LOCAL enable_nestloop=off; SET LOCAL jit=off; SET LOCAL statement_timeout='300s'",
         );
@@ -116,10 +115,7 @@ async function main() {
         const report = (await client.query(sql, params)).rows[0]["QUERY PLAN"][0];
         writeFileSync(file + ".json", JSON.stringify(report, null, 2));
         console.log("EXPLAIN", report["Execution Time"], "temp blocks", report.Plan["Temp Written Blocks"]);
-        await client.query("ROLLBACK");
-      } finally {
-        client.release();
-      }
+      });
     }, checkBudget);
   } finally {
     await pool.end();
