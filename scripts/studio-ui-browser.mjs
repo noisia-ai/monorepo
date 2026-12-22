@@ -211,6 +211,12 @@ for (const width of [1440, 390])
       await head.waitFor({ timeout: 8000 }).catch((error) => {
         throw new Error(errors.join(", ") || error.message);
       });
+      if (phone) {
+        const help = page.locator("button[data-help]:visible").first();
+        await help.waitFor();
+        const target = await help.boundingBox();
+        assert.ok(target.width >= 44 && target.height >= 44, JSON.stringify(target));
+      }
       // A scroll container used to hide an 870 px segment on a 390 px phone.
       const longSegments = await page.locator('[role="tablist"] [role="tab"]').evaluateAll(tabs =>
         tabs.filter(tab => tab.textContent.length > 80 && tab.clientWidth > 0)

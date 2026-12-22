@@ -63,7 +63,7 @@ export function UiHelp({ content }: { content: MetricHelpContent }) {
           type="button"
           data-help=""
           aria-label={label}
-          className="ui-help"
+          className="ui-help tw:min-h-touch tw:min-w-touch"
           onClick={() => toggle(true)}
         >
           {icon}
@@ -75,7 +75,7 @@ export function UiHelp({ content }: { content: MetricHelpContent }) {
     );
   return (
     <Popover.Root open={open} onOpenChange={toggle}>
-      <Popover.Trigger data-help="" className="ui-help" aria-label={label} openOnHover delay={120}>
+      <Popover.Trigger data-help="" className="ui-help tw:min-h-touch tw:min-w-touch" aria-label={label} openOnHover delay={120}>
         {icon}
       </Popover.Trigger>
       <Popover.Portal>
