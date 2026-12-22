@@ -100,9 +100,27 @@ Hipótesis en dólares por millón de tokens, sin caché. Sustituir por las tari
 
 | Concepto | Unidades | Entrada y salida por unidad | Tarifas de entrada y salida | Subtotal |
 |---|---:|---|---|---:|
-| Cinco perfiles Sonnet 5.5 | 50 | 30.000 y 3.000 | 2 y 10 | 4,50 |
-| Redactor aislado Opus 5.5 | 10 | 30.000 y 3.000 | 5 y 25 | 2,25 |
+| Cuatro perfiles Sonnet 5.5 | 40 | 30.000 y 3.000 | 2 y 10 | 3,60 |
+| Estudio y Redactor Opus 5.5 | 20 | 30.000 y 3.000 | 5 y 25 | 4,50 |
 | Revisiones de autoridad Sonnet 5.5 | 40 | 12.288 y 512 | 2 y 10 | 1,18784 |
 | Dos jueces Sonnet 4.6 | 120 | 5.000 y 500 | 3 y 15 | 2,70 |
 
-Estimación nominal de 10,63784 USD. Con margen del 30 por ciento, 13,83 USD. Proponer un tope agregado de 15 USD que incluya cómputo y cargos asociados. Reservar por anticipado el máximo del siguiente paso y detenerse si no cabe. No ampliar automáticamente ni repetir llamadas con resultado incierto. Registrar uso observado y desviación por perfil y por juez en el informe privado. Si cambian tarifas, longitud de contexto o servicios simulados hay que recalcular antes de empezar.
+Estimación nominal de 11,98784 USD. Con margen del 30 por ciento, 15,59 USD. El tope agregado sigue en 15 USD, incluidos cómputo y cargos asociados. El ensayo puede quedar parcial si lo alcanza. El tope individual de Estudio sigue en 16 centavos y también puede interrumpir un caso. Reservar por anticipado el máximo del siguiente paso y detenerse si no cabe. No ampliar automáticamente ni repetir llamadas con resultado incierto. Registrar uso observado y desviación por perfil y por juez en el informe privado. Si cambian tarifas, longitud de contexto o servicios simulados hay que recalcular antes de empezar.
+
+## Ejecutar la matriz completa
+
+Desde la raíz, con Node 20 y las dependencias del monorepo instaladas, el comando de CI y de desarrollo es `node scripts/eval/ejecutar-conversaciones.mjs`. El proceso que ejecuta Studio recibe únicamente las banderas locales del arnés. La simulación usa un par determinista y notas ficticias para probar el circuito. Sus resultados no califican la prosa de ningún modelo.
+
+En Estudio, el ensayo conserva en memoria una lámina editable del capítulo dos y comprueba la revisión con los esquemas de página y el permiso de edición del chat. La vista previa y la comprobación de evidencia se simulan. El caso 09 prueba la edición explícita como corrección con dos bases separadas. En la ejecución real, si el clasificador decide `encuesta`, el permiso actual de edición del chat la rechaza y el caso falla. La simulación no acredita la interpretación del lenguaje ni la calidad del informe.
+
+El auditor dispone de `node scripts/eval/ejecutar-conversaciones.mjs --real --tope 15`. Requiere `ANTHROPIC_API_KEY` del espacio de evaluación en el proceso. Antes de ejecutarlo, contrastar las tarifas de la tabla con la cuenta. No se usa el entorno de una marca ni se cargan archivos de configuración locales. Se fijan los identificadores y versiones desde el lock y se verifican los perfiles y habilidades contra el proveedor. La sesión usa el sandbox aislado, sin bóvedas, delegación, conexiones externas ni memoria persistente. Sólo se autoriza el cálculo en la sesión con el archivo sintético. El ensayo de conexión de CI sustituye todos los métodos del proveedor, incluida la entrega del recibo y la limpieza.
+
+La bitácora reserva en microdólares antes de crear cada sesión, aumentar un límite autorizado o solicitar cada dictamen. El máximo individual de una sesión es de 16 centavos, o 40 para redacción. Una pausa inducida por el guion no cambia ese máximo. Sólo se admite un aumento reservado en un caso con Continuar y pausa real. Se concilia el costo de lista acumulado al archivar. Para los mensajes aislados se verifica el tamaño y se reserva el máximo de salida con las tarifas de planificación. Los recibos inciertos inmovilizan su reserva. Un exceso individual se registra completo y deja ese caso incompleto. El tope global se evalúa con el gasto más las reservas pendientes. Cada sesión completa pasa de inmediato a ambos jueces en orden aleatorio. Usan cinco notas estructuradas. Ante 429 o 529 se esperan hasta dos reintentos dentro de la misma reserva. No se reintentan envíos inciertos. El corte agregado se aplica al precio de lista y a las tarifas configuradas, no sustituye un límite de facturación de la cuenta ante cambios del proveedor.
+
+Cada ejecución imprime la ruta privada bajo `.data/codex/evaluacion-*`. Abrir `resultados.html` para la lectura por caso y `resultados.json` para la comparación por perfil. `privado.json` conserva el vínculo con cada sesión, acciones, efectos, archivos y reservas, incluso en un corte. Mantenerlo fuera del repo y de los paquetes de los jueces. Si falta una confirmación de archivo o retiro, revisar la sesión indicada antes de iniciar otra corrida. Un resultado incompleto sale con código 1 y los argumentos inválidos con 2. Los casos completos con nota insuficiente permanecen en el informe. Nunca mezclar intentos de corridas diferentes.
+
+### Piloto y recuperación
+
+Probar primero `node scripts/eval/ejecutar-conversaciones.mjs --casos 3 --tope 1`. Para ejecutar el piloto pagado el auditor añade `--real`. Intercala alta, fuentes y redactor. Cada dictamen admite 1200 tokens y un motivo de hasta 400 caracteres. Si se corta, se reserva un segundo intento del voto con cargo al mismo presupuesto. El [contador de tokens](https://platform.claude.com/docs/en/api/messages/count_tokens) admite `output_config` y cuenta el esquema. La evaluación completa es una corrida independiente que incluye esos casos.
+
+Para recuperar sólo los dictámenes pendientes usar `node scripts/eval/ejecutar-conversaciones.mjs --reanudar <carpeta> --tope 1` con el mismo modo y lock. El tope puede mantenerse o subir. Incluye todos los cargos y reservas anteriores. Para el modo pagado añadir `--real`. Conserva la reserva cuando se desconoce si se entregó un mensaje y evita repetir ese envío. No abre sesiones, tampoco para los casos que nunca empezaron. Una carpeta tiene un solo escritor. El proceso recupera `.running` sólo si el PID ya no existe.
