@@ -43,6 +43,7 @@ COPY services/workers/tsconfig.json /app/services/workers/tsconfig.json
 COPY infrastructure/db/*.ts /app/infrastructure/db/
 COPY infrastructure/db/runtime-environment.mjs /app/infrastructure/db/
 COPY infrastructure/db/runtime-environment.d.mts /app/infrastructure/db/
+COPY infrastructure/db/study-book/*.ts /app/infrastructure/db/study-book/
 COPY infrastructure/db/schema /app/infrastructure/db/schema
 COPY infrastructure/db/seeds/connection.ts /app/infrastructure/db/seeds/connection.ts
 COPY packages/query-engine/src /app/packages/query-engine/src

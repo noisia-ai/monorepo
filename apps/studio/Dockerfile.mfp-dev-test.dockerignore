@@ -12,6 +12,8 @@
 !apps/studio/tsconfig.json
 !apps/studio/eslint.config.mjs
 !apps/studio/start-mfp-dev-test.sh
+!apps/studio/study-kit/
+!apps/studio/study-kit/**
 !apps/studio/src/
 !apps/studio/src/**
 !apps/studio/messages/
@@ -29,6 +31,9 @@
 !infrastructure/db/package.json
 !infrastructure/db/*.ts
 !infrastructure/db/runtime-environment.mjs
+!infrastructure/db/study-book/
+!infrastructure/db/study-book/*.ts
+infrastructure/db/study-book/*.test.ts
 !infrastructure/db/schema/
 !infrastructure/db/schema/**
 !infrastructure/db/seeds/
