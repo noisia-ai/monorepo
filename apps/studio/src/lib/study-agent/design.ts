@@ -1,3 +1,5 @@
+import { sceneForSlide } from "../study-spec/image-plan";
+export { dividerCards } from "../study-spec/image-plan";
 import type { StudyDocument } from "../study-spec/layers";
 import type { Slide, Block } from "../study-spec/page";
 import type { ResolvedPage } from "../study-spec/resolved";
@@ -252,20 +254,10 @@ function recommendations(s: Slide, slides: Slide[], page?: ResolvedPage) {
     })
   );
 }
-// Preserve explicit chapter keys even if another card is missing. Older
-// plans assigned free-form keys to the remaining chapters in document order.
-export function dividerCards(plan: Plan) {
-  const cards = plan.image_style.scenes.filter((s) => typeof s !== "string").filter((s) => s.shape === "divider");
-  const other = cards.filter((card) => !plan.chapters.some((c) => c.id === card.key));
-  return plan.chapters.map((chapter) => cards.find((c) => c.key === chapter.id) ?? other.shift());
-}
-
 export function photoForSlide(plan: Plan, slide: Slide, src: Sources) {
   const divider = has(slide, "chapter_divider");
   if (!divider && !has(slide, "cover")) return;
-  const scene = divider
-    ? dividerCards(plan)[plan.chapters.findIndex((c) => c.id === slide.chapter)]
-    : plan.image_style.scenes.filter((s) => typeof s !== "string").find((s) => s.shape === "cover");
+  const scene = sceneForSlide(plan, slide);
   const fact = scene && src.photos?.[scene.key];
   const fallback =
     !fact?.asset &&

@@ -1,3 +1,5 @@
+import type { StudyDocument } from "./layers";
+import type { Slide } from "./page";
 import { z } from "zod";
 
 const word = z.string().trim().min(1).max(100);
@@ -48,3 +50,19 @@ export const imagePlan = z
     scenes: z.array(sceneSchema).min(1).max(15),
   })
   .strict();
+
+type Plan = StudyDocument["plan"];
+// Preserve explicit chapter keys even if another card is missing. Older
+// plans assigned free-form keys to the remaining chapters in document order.
+export function dividerCards(plan: Plan) {
+  const cards = plan.image_style.scenes.filter((s) => typeof s !== "string").filter((s) => s.shape === "divider");
+  const other = cards.filter((card) => !plan.chapters.some((c) => c.id === card.key));
+  return plan.chapters.map((chapter) => cards.find((c) => c.key === chapter.id) ?? other.shift());
+}
+
+export function sceneForSlide(plan: Plan, slide: Slide) {
+  if (slide.blocks.some((b) => b.component === "chapter_divider"))
+    return dividerCards(plan)[plan.chapters.findIndex((c) => c.id === slide.chapter)];
+  if (slide.blocks.some((b) => b.component === "cover"))
+    return plan.image_style.scenes.filter((s) => typeof s !== "string").find((s) => s.shape === "cover");
+}

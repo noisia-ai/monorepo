@@ -44,6 +44,7 @@ export async function backupPhoto(
         });
         await response.body?.cancel();
         if (response.ok) return;
+        if (response.status >= 400 && response.status < 500 && ![408,409,425,429].includes(response.status)) break;
       } catch {
         /* A lost acknowledgement is safe to retry. */
       }

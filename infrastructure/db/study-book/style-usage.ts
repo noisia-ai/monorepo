@@ -96,7 +96,13 @@ export function billing(pool: Store, s: StyleScope, resumeId?: string): Billing 
                 `SELECT FROM study_style_calls c WHERE c.study_id=$1 AND c.kind='image' AND NOT c.paused
                   AND c.spent>0 AND left(c.scene,length($2))=$2 AND NOT EXISTS (
                     SELECT FROM study_style_assets a WHERE a.study_id=c.study_id AND a.kind='candidate'
-                      AND a.metadata->>'receipt'=c.id::text
+                      AND (a.metadata->>'receipt'=c.id::text OR (
+                        a.metadata->>'receipt' IS NULL AND a.mime='image/png'
+                        AND c.scene='[' || to_json(a.metadata->>'scene')::text || ',' || to_json(a.metadata->>'sceneHash')::text || ']'
+                        AND a.created_at>=c.created_at AND NOT EXISTS (
+                          SELECT FROM study_style_calls newer WHERE newer.study_id=c.study_id AND newer.kind='image'
+                          AND NOT newer.paused AND newer.scene=c.scene AND newer.created_at>c.created_at
+                          AND newer.created_at<=a.created_at)))
                   ) LIMIT 1`,
                 [s.studyId, attemptPrefix(scene)],
               );

@@ -54,7 +54,7 @@ export async function preparePhoto(doc: StudyDocument, key: string, candidate: C
     kind: "photo" as const,
     mime: "image/jpeg",
     file: jpeg,
-    metadata: { ...metadata, sceneHash: sceneHash(scene), baked: true, candidate: key, manual: true },
+    metadata: { ...metadata, sceneHash: sceneHash(scene), bakedBoxes: scene.boxes, baked: true, candidate: key, manual: true },
   };
 }
 export function applyPhoto(doc: StudyDocument, key: unknown, asset: string) {

@@ -248,6 +248,7 @@ for (const [flag, reason] of [
     const result = await r.run();
     assert.equal(result.warning, "without_photo");
     assert.equal(result.reason, reason);
+    if (flag === "bake") assert.equal(r.events.filter((e) => e === "bake").length, 1);
     if (flag === "status") assert.equal(result.status, 429);
     assert.equal(r.events.filter((e) => e === "image").length, 1);
     if (!["status", "timeout"].includes(flag)) {
@@ -336,4 +337,28 @@ test("the private backup pairs raw PNG and a scoped reconciliation record withou
   assert.equal(JSON.parse(record).receipt, "receipt");
   assert.equal(JSON.parse(record).scene, "cover");
   assert.doesNotMatch(record, /never logged|synthetic/);
+});
+
+test("a private backup retries transient writes, stops on refusal and reports a failed record", async () => {
+  const { backupPhoto } = await import("./photo-backup");
+  const env = { SUPABASE_URL: "https://storage.invalid", SUPABASE_SERVICE_ROLE_KEY: "synthetic" };
+  const scope = { actorId: "actor", organizationId: "org", brandId: "brand", studyId: "study" };
+  const put = async (status: number[]) => {
+    const urls: string[] = [];
+    const upload = backupPhoto(scope, Buffer.from("raw"), { receipt: "receipt" }, env, async (url) => {
+      urls.push(String(url));
+      return new Response(null, { status: status.shift() ?? 500 });
+    });
+    return { urls, upload };
+  };
+  const retry = await put([503, 200, 200]);
+  await retry.upload;
+  assert.equal(retry.urls.length, 3);
+  assert.equal(retry.urls[0], retry.urls[1]);
+  const lost = await put([200, 500, 500, 500]);
+  await assert.rejects(lost.upload, /backup_unavailable/);
+  assert.equal(lost.urls.filter((u) => u.endsWith(".json")).length, 3);
+  const denied = await put([403]);
+  await assert.rejects(denied.upload, /backup_unavailable/);
+  assert.equal(denied.urls.length, 1);
 });

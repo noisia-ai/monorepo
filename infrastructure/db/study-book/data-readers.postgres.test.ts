@@ -304,6 +304,33 @@ test("migrated study references and readers on a classified synthetic brand",{
       await ledger.settle(await ledger.reserve(call),1);
       await assert.rejects(ledger.reserve(call),/archive_failed/);
     });
+    await t.test("a receiptless recovery matches only its paid scene version",async()=>{
+      const {billing}=await import("./style-usage");
+      const {archivePhoto}=await import("./style-assets");
+      const ledger=billing(pool,ctx.scope);
+      const call={kind:"image" as const,model:"synthetic",scene:"restored",reserve:1,cap:100,version:{hash:"abc",spec:oldScene}};
+      await ledger.settle(await ledger.reserve(call),1);
+      const recovered=(sceneHash:string)=>archivePhoto(pool,ctx.scope,Buffer.from("png"),
+        {scene:call.scene,sceneHash,reason:"review_rejected"});
+      await recovered("other");
+      await assert.rejects(ledger.reserve(call),/archive_failed/);
+      const key=await recovered("abc");
+      await assert.rejects(ledger.reserve(call),/scene_busy/);
+      await ledger.settle(await ledger.reserve({...call,rejectedCandidate:key}),0);
+    });
+    await t.test("only the review owner can release a paid candidate",async()=>{
+      const {archivePhoto,claimPhotoReview,releasePhotoReview,photoCandidate}=await import("./style-assets");
+      const {styleTransaction}=await import("./style-layers");
+      const key=await archivePhoto(pool,ctx.scope,Buffer.from("review"),{scene:"resume",reason:"bake_failed"});
+      const claim=(token:string)=>styleTransaction(pool,ctx.scope,db=>claimPhotoReview(db,ctx.scope,key,"resume",token));
+      const results=await Promise.all([claim("one"),claim("two")]);
+      assert.equal(results.filter(Boolean).length,1);
+      await styleTransaction(pool,ctx.scope,db=>releasePhotoReview(db,ctx.scope,key,"wrong"));
+      assert.equal(await claim("three"),false);
+      await assert.rejects(styleTransaction(pool,ctx.scope,db=>photoCandidate(db,ctx.scope,key)),/theme_changed/);
+      await styleTransaction(pool,ctx.scope,db=>releasePhotoReview(db,ctx.scope,key,results[0]?"one":"two"));
+      assert.equal(await claim("three"),true);
+    });
     await t.test("a late reservation sees the paid candidate even after settlement",async()=>{
       const {billing}=await import("./style-usage");
       const {archivePhoto}=await import("./style-assets");

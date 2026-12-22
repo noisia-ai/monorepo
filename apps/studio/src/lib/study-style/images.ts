@@ -219,7 +219,7 @@ export async function generate(
       if (candidate)
         await history.archive.note(candidate, {
           ...fields,
-          ...(bakedBoxes !== scene.boxes ? { rebaked: metadata.sceneHash } : {}),
+          ...(reason === "low_luminance" || bakedBoxes !== scene.boxes ? { rebaked: metadata.sceneHash } : {}),
         });
       return {
         warning: "without_photo" as const,
@@ -281,16 +281,9 @@ export async function generate(
       if (!candidate) throw Error("archive_failed");
       status = undefined;
       stage = "bake_failed";
-      let file: Buffer;
-      try {
-        file = await bake(png, scene.shape, scene.boxes);
-      } catch {
-        // Translate the group intact. Never shrink a box, overlap neighbours
-        // or change the photo to make the luminance test pass.
-        const left = Math.min(...scene.boxes.map(([x]) => x));
-        bakedBoxes = scene.boxes.map(([x, y, right, bottom]) => [x - left, y, right - left, bottom]);
-        file = await bake(png, scene.shape, bakedBoxes);
-      }
+      const file = await bake(png, scene.shape, scene.boxes, (boxes) => {
+        bakedBoxes = boxes;
+      });
       const sheet = history.photos ? await contactSheet([file, ...history.photos]) : undefined;
       stage = "review_failed";
       const reviewed = await message(
@@ -318,7 +311,17 @@ export async function generate(
         }
         return rejected;
       }
-      return { file, metadata: { ...metadata, candidate, warnings: issues, baked: true, bakedBoxes } };
+      return {
+        file,
+        metadata: {
+          ...metadata,
+          sceneHash: sceneHash({ ...scene, boxes: bakedBoxes }),
+          candidate,
+          warnings: issues,
+          baked: true,
+          bakedBoxes,
+        },
+      };
     } catch (error) {
       const code = error instanceof Error ? error.message : "";
       if (
