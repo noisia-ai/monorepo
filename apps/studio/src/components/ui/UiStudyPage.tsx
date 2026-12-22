@@ -64,7 +64,8 @@ export function UiStudyPage({page,mode:requested,onDrill,initialSlide,preserveFr
   const [drawer,setDrawer]=useState(false);
   useEffect(()=>{
     if (requested) return;
-    const screen=window.matchMedia("(min-width: 768px)");
+    // Tablets and landscape phones read better stacked than as a scaled-down 16:9 canvas.
+    const screen=window.matchMedia("(min-width: 1024px)");
     const update=()=>setDesktop(screen.matches);
     update();
     screen.addEventListener("change",update);
@@ -155,7 +156,7 @@ export function UiStudyPage({page,mode:requested,onDrill,initialSlide,preserveFr
       const target = { ArrowRight:index+1, PageDown:index+1, ArrowLeft:index-1, PageUp:index-1, Home:0, End:slides.length-1 };
       if (Object.hasOwn(target,event.key)) { event.preventDefault(); go(target[event.key as keyof typeof target]); }
     }}>
-    <div ref={canvas} style={{height:full ? "calc(100dvh - 56px)" : "auto",aspectRatio:full?undefined:"16/9", overflow:"hidden",position:"relative",touchAction:"pan-y"}}
+    <div ref={canvas} style={{height:full ? "calc(100dvh - 56px)" : "auto",aspectRatio:full?undefined:"16/9",maxHeight:full?undefined:"calc(100dvh - 160px)", overflow:"hidden",position:"relative",touchAction:"pan-y"}}
       onClick={event => {
         if ((event.target as Element).closest("a,button,[data-plot]")) return;
         const rect = event.currentTarget.getBoundingClientRect();
@@ -191,7 +192,7 @@ export function UiStudyPage({page,mode:requested,onDrill,initialSlide,preserveFr
         {t(full ? "exit" : "full")}
       </UiButton>
     </UiChipRow>
-    {drawer && <UiPanel title={t("index")} onClose={()=>setDrawer(false)}>
+    {drawer && <UiPanel title={t("index")} onClose={()=>{setDrawer(false);host.current?.focus({preventScroll:true});}}>
       <div style={{display:"grid",justifyItems:"center",gap:"var(--ui-space-3)"}}>
         {slides.map((s,i)=><Thumbnail key={s.id} page={page} index={i} current={i===index}
           select={()=>{go(i);setDrawer(false);host.current?.focus({preventScroll:true});}}/>)}

@@ -27,7 +27,10 @@ const nextConfig = {
     "/ui/study/render": [
       ...Object.keys(studyKit.files).map(file => "./study-kit/" + file),
       ...Object.keys(studyKit.fonts).map(file => "./public/fonts/" + file)
-    ]
+    ],
+    // Study art (the Noisia logo and backgrounds) is read from disk wherever a
+    // slide renders on the server: pages, exports and agent tools.
+    "/**": ["./public/study-art/*"]
   },
   async headers() {
     return ["/brands/:slug/studies/online", "/brands/:slug/studies/online/historias/:n", "/ui/study-page", "/ui"].map(source => ({
