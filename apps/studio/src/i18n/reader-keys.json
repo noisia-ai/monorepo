@@ -334,6 +334,7 @@
   "BrandAccess.invite.adminOnly",
   "BrandAccess.invite.already",
   "BrandAccess.invite.email",
+  "BrandAccess.invite.emailHint",
   "BrandAccess.invite.emailPlaceholder",
   "BrandAccess.invite.granted",
   "BrandAccess.invite.mailUnavailable",

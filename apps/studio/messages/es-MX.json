@@ -6791,7 +6791,7 @@
       "title": "Invitar a alguien",
       "subtitle": "La persona queda en {organization} y ve esta marca. Para cambiar un correo, invita el nuevo y quita el viejo.",
       "email": "Correo",
-      "emailHint": "Escribe un correo para habilitar la invitación.",
+      "emailHint": "Escribe el correo de la persona que quieres invitar.",
       "emailPlaceholder": "nombre@empresa.com",
       "role": "Papel",
       "submit": "Invitar",
