@@ -4,9 +4,11 @@
 - [x] Rebasar la rama de #847 sobre develop con #839 y probar Monid con transporte sintético.
 - [x] Reproducir los siete problemas del auditor con PostgreSQL desechable y el aviso de Fuentes en Chromium y WebKit.
 - [x] Ensayar en PostgreSQL 17 con #844 corregido (`b59d63e5b`) y rebasar sobre ese commit. Mantener el orden de integración #839, #844 y #847.
-- [ ] Revisar typecheck, lint, las suites de db y Studio y los checks del PR con journey.
+- [x] Ejecutar typecheck, lint y las suites de db y Studio. Seguir los checks de journey en el SHA de entrega de #847.
 
 ## Sorpresas y descubrimientos
+Journey detectó `USD9` dentro del gzip en base64 del diccionario inglés de Ajustes. Se comprobó el falso positivo con el catálogo real. Se reutiliza la comprobación de #855 (`7c9d539b4`), que inspecciona el texto descomprimido y los datos contiguos. Los enlaces compartidos se reabren en un documento nuevo de la misma pestaña y se valida la posición y el fragmento de cada uno.
+
 Una conexión creada por Fuentes ya tiene un brief aprobado y puede carecer de un segundo evento de revisión. Se reprodujo una corrida omitida al exigir ese evento. Una decisión explícita de rechazo conserva su prioridad.
 
 La pausa perdía los filtros al emitir la oferta y también perdía el carácter automático al continuar. Una segunda ejecución podía arrancar con una lista de trabajo anterior al apagado. El límite de importación de 48 horas impedía importar una tanda de relleno de siete días.

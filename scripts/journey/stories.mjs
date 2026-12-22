@@ -178,14 +178,19 @@ async function read(db, s, who, base, email, denied) {
   await page.goBack();
   await button("View as stories").waitFor();
   assert.equal(url().pathname, path);
-  // Even desktop now opens the shared URL as stories in this tab.
-  await open(path + hash);
-  await active(1);
-  await verify();
-  await open(path+"/historias/2"+hash);
-  await active(2);
-  assert.equal(url().pathname,path+"/historias/"+publicStudyId(s.study)+"/2");
-  assert.equal(url().hash,hash);
+  // Reopen both links as new documents in the same tab. After Back, changing
+  // only the fragment can leave the previous document and its router alive.
+  async function reopen(href, number) {
+    await page.goto("about:blank");
+    const response = await open(href + hash);
+    assert.equal(response?.status(), 200);
+    await active(number);
+    assert.equal(url().pathname, path + "/historias/" + publicStudyId(s.study) + "/" + number);
+    assert.equal(url().hash, hash);
+    await verify();
+  }
+  await reopen(path, 1);
+  await reopen(path + "/historias/2", 2);
   await open(path+"/historias/"+publicStudyId(randomUUID())+"/1"+hash);
   await page.getByText("The study could not be opened.", { exact: true }).first().waitFor();
   assert.equal(await page.locator(".ui-story-player").count(),0);

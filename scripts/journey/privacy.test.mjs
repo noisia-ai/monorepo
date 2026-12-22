@@ -71,3 +71,20 @@ test("inspect presentation metadata, notes, encoded names and text split over ru
     ["ppt/slides/_rels/slide1.xml.rels", '<link Target="https://example.invalid/run_id"/>'],
   ]) assert.throws(() => inspectPresentationPart(path, text && xml(text), ["private-token"]), /private/);
 });
+
+test("billing checks inspect compressed Flight dictionaries and adjacent text", async () => {
+  const { inspectBilling } = await import("./privacy.mjs");
+  const { gzipSync } = await import("node:zlib");
+  const flight = text => "self.__next_f.push(" + JSON.stringify([1,text]) + ")";
+  const frame = data => "e:T" + data.length.toString(16) + "," + data;
+  // Gzip of {"title":"Summary 45657"} happens to contain USD7 in base64.
+  const safe = frame("H4sIAAAAAAAAE6tWKsksyUlVslIKLs3NTSyqVDAxNTM1V6oFAOUSD78ZAAAA");
+  inspectBilling([flight(safe.slice(0,19)),flight(safe.slice(19))]);
+  for (const text of ['{"budgetCents":123}', "USD 10", '{"estimated_micro_usd":99}']) {
+    const packed = frame(gzipSync(text).toString("base64"));
+    assert.throws(() => inspectBilling([flight(packed.slice(0,20)),flight(packed.slice(20))]), /billing in hydration/);
+    assert.throws(() => inspectBilling([flight(safe + text)]), /billing in hydration/);
+    assert.throws(() => inspectBilling([text]), /billing in hydration/);
+  }
+  assert.throws(() => inspectBilling([flight("e:T6,H4sI==USD7")]));
+});

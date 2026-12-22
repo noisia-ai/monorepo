@@ -1,3 +1,4 @@
+import { gunzipSync } from "node:zlib";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -115,4 +116,25 @@ export function inspectPresentationPart(path, document, denied = []) {
   }
   check(content.join(" "));
   check(content.join(""));
+}
+
+// Next sends long dictionary props as length-prefixed Flight text. Reassemble
+// frames before inspecting their contents, including frames split across scripts.
+export function inspectBilling(scripts) {
+  const chunks = [];
+  const plain = [];
+  for (const script of scripts) {
+    const record = script.match(/^self\.__next_f\.push\((\[1,.*\])\);?$/s);
+    if (record) chunks.push(JSON.parse(record[1])[1]);
+    else plain.push(script);
+  }
+  const data = chunks.join("").replace(/:T([0-9a-f]+),(H4sI[A-Za-z0-9+/=]*)/gu, (match, hex, encoded) => {
+    const length = parseInt(hex, 16);
+    assert.ok(length <= encoded.length, "incomplete compressed hydration");
+    const bytes = Buffer.from(encoded.slice(0, length), "base64");
+    return gunzipSync(bytes, {maxOutputLength: 8 * 1024 * 1024}).toString("utf8") + encoded.slice(length);
+  });
+  for (const script of [...plain, data]) {
+    assert.ok(!/USD\s*\d|(?:budgetCents|sessionCents|sourceCents|questionCents|cost_micro_usd|estimated_micro_usd)\W{1,5}\d/u.test(script), "billing in hydration");
+  }
 }
