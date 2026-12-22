@@ -43,7 +43,7 @@ export function TextControl({
       <div className="tw:flex tw:items-center tw:gap-1 tw:min-w-0">
       <Field.Control
         className={control}
-        render={area ? <textarea rows={3} /> : <input type="text" />}
+        render={area ? <textarea data-ui-control="UiInputs" rows={3} /> : <input data-ui-control="UiInputs" type="text" />}
         placeholder={placeholder}
         value={value}
         onValueChange={change}
@@ -72,7 +72,7 @@ export function Toggle({
   return (
     <label className={pair}>
       {slider ? (
-        <Switch.Root required={required} defaultChecked={defaultChecked} name={name} value={value}
+        <Switch.Root data-ui-control="UiInputs" required={required} defaultChecked={defaultChecked} name={name} value={value}
           checked={checked}
           disabled={disabled}
           onCheckedChange={onChange}
@@ -81,7 +81,7 @@ export function Toggle({
           <Switch.Thumb className="tw:block tw:size-4 tw:rounded-full tw:bg-background tw:data-checked:translate-x-4" />
         </Switch.Root>
       ) : (
-        <Checkbox.Root required={required} defaultChecked={defaultChecked} name={name} value={value} disabled={disabled} checked={checked} onCheckedChange={onChange} className={check}>
+        <Checkbox.Root data-ui-control="UiInputs" required={required} defaultChecked={defaultChecked} name={name} value={value} disabled={disabled} checked={checked} onCheckedChange={onChange} className={check}>
           <Checkbox.Indicator>
             <Check size={12} weight="bold" />
           </Checkbox.Indicator>
@@ -102,7 +102,7 @@ export function Radios({ label, items, value, change,disabled,values,name,disabl
     >
       {items.map((text,index) => (
         <label className={pair} key={values?.[index]??text}>
-          <Radio.Root disabled={disabledItems?.includes(values?.[index]??text)} className={cn(check, "tw:rounded-full")} value={values?.[index]??text}>
+          <Radio.Root data-ui-control="UiInputs" disabled={disabledItems?.includes(values?.[index]??text)} className={cn(check, "tw:rounded-full")} value={values?.[index]??text}>
             <Radio.Indicator className="tw:size-1.5 tw:rounded-full tw:bg-background" />
           </Radio.Root>
           {text}
@@ -116,7 +116,7 @@ export function Segments({ label, items, value, change,disabledItems }: Options 
     <Tabs.Root value={value} onValueChange={(v) => change(String(v))}>
       <Tabs.List aria-label={label} className="tw:flex tw:flex-wrap tw:rounded-control tw:bg-secondary tw:p-0.5">
         {items.map((text) => (
-          <Tabs.Tab
+          <Tabs.Tab data-ui-control="UiInputs"
             key={text}
             value={text} disabled={disabledItems?.includes(text)}
             className={cn(
@@ -136,7 +136,7 @@ export function Picker({ label, items, value, change, search }: Options & { sear
   if (search)
     return (
       <Combobox.Root items={items} value={value} onValueChange={(v) => change(v ?? "")}>
-        <Combobox.Input className={control} aria-label={label} placeholder={t("search")} />
+        <Combobox.Input data-ui-control="UiInputs" className={control} aria-label={label} placeholder={t("search")} />
         <Combobox.Portal>
           <Combobox.Positioner className={layer} sideOffset={5}>
             <Combobox.Popup className={cn(popup, "tw:p-1 tw:min-w-(--anchor-width)")}>
@@ -167,7 +167,7 @@ export function UiSelectField({label,options,value,onChange,disabled,hideLabel,n
     <div className="ui-field">
       {!hideLabel && <label className="ui-field__label" htmlFor={id}>{label}</label>}
       <Select.Root required={required} defaultValue={value===undefined?(defaultValue??options[0]?.value):undefined} name={name} items={options} disabled={disabled} value={value} onValueChange={(v) => v!==null && onChange?.(v)}>
-      <Select.Trigger id={id} autoFocus={autoFocus}
+      <Select.Trigger data-ui-control="UiInputs" id={id} autoFocus={autoFocus}
         aria-label={label}
         className={cn(control, "tw:flex tw:items-center tw:justify-between")}
       >

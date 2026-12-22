@@ -19,7 +19,7 @@ export function UiTag({ children, tone = "neutral", evidence }: { children: Reac
   // links and metadata, and some supplied excerpts already include quotes.
   const quote = typeof evidence === "string" && !/^(?:“[\s\S]*”|«[\s\S]*»|"[\s\S]*")$/u.test(evidence.trim());
   return <>
-    <button className={`${look} ui-tag--opens`} type="button" aria-expanded={open} onClick={() => setOpen(current => !current)}>{children}</button>
+    <button data-ui-control="UiTag" className={`${look} ui-tag--opens`} type="button" aria-expanded={open} onClick={() => setOpen(current => !current)}>{children}</button>
     {open && <div className="ui-evidence">{quote ? <q>{evidence}</q> : evidence}</div>}
   </>;
 }
@@ -29,7 +29,7 @@ export function UiTag({ children, tone = "neutral", evidence }: { children: Reac
  * screen never has to choose between hiding an option and showing all of them.
  */
 export function UiAddChip({ label, onOpen, disabled = false }: { label: string; onOpen: () => void; disabled?: boolean }) {
-  return <button className="ui-add-chip" type="button" disabled={disabled} onClick={onOpen}><UiIcon name="add" size={14} />{label}</button>;
+  return <button data-ui-control="UiTag" className="ui-add-chip" type="button" disabled={disabled} onClick={onOpen}><UiIcon name="add" size={14} />{label}</button>;
 }
 
 /** A row of chips that wraps. */

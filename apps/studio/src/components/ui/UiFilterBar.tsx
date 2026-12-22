@@ -186,7 +186,7 @@ export function AdaptiveFilter({
   if (phone)
     return (
       <>
-        <button
+        <button data-ui-control="UiFilterBar"
           className={wide ? pill+" tw:col-span-2" : pill}
           type="button"
           aria-label={value ? label + " · " + value : label}
@@ -239,7 +239,7 @@ export function ChoiceFilter({
               {o.group && options[i - 1]?.group !== o.group && (
                 <div className="ui-secondary tw:px-3 tw:py-1">{o.group}</div>
               )}
-              <button
+              <button data-ui-control="UiFilterBar"
                 type="button"
                 className={item + " tw:w-full tw:aria-pressed:bg-secondary tw:aria-pressed:font-bold"}
                 aria-pressed={o.value === value}

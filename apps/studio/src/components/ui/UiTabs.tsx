@@ -9,7 +9,7 @@ export function UiTabs<Id extends string>({ label, items, value, onChange, compa
   label: string; items: ReadonlyArray<{ id: Id; label: string; panelId: string; count?: number }>; value: Id; onChange: (id: Id) => void; dock?: boolean; compact?: boolean;
 }) {
   const tabs = <UiScrollArea axis="x" className={`ui-tabs${dock ? " ui-tabs--dock" : ""}`} role="tablist" aria-label={label}>
-    {items.map((item,index) => <button key={item.id} className="ui-tabs__tab" type="button" role="tab" aria-selected={item.id === value} aria-controls={item.panelId} tabIndex={item.id === value ? 0 : -1}
+    {items.map((item,index) => <button data-ui-control="UiTabs" key={item.id} className="ui-tabs__tab" type="button" role="tab" aria-selected={item.id === value} aria-controls={item.panelId} tabIndex={item.id === value ? 0 : -1}
       onKeyDown={event => {
         const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
           : event.key === "ArrowRight" ? (index + 1) % items.length

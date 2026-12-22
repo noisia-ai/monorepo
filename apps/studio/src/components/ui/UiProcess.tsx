@@ -82,7 +82,7 @@ export function UiStepCard({title,status,metric,description,action}:{
   title:string;status:ReactNode;metric:ReactNode;description:string;action:ReactNode;
 }) {
   return <article className="ui-sheet ui-process-step">
-    <header className="ui-chip-row"><h2>{title}</h2>{status}</header>
+    <header className="ui-chip-row"><h2 className="ui-section-title">{title}</h2>{status}</header>
     <strong>{metric}</strong>
     <p className="ui-secondary">{description}</p>
     {action && <footer>{action}</footer>}

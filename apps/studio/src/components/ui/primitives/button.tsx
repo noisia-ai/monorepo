@@ -13,5 +13,5 @@ export const buttonVariants = cva("ui-button", {
 
 export function Button({ className, variant, block, ...props }: Omit<BaseButton.Props, "className"> &
   VariantProps<typeof buttonVariants> & { className?: string }) {
-  return <BaseButton data-slot="button" className={cn(buttonVariants({ variant, block }), className)} {...props} />;
+  return <BaseButton data-ui-control="UiButton" data-slot="button" className={cn(buttonVariants({ variant, block }), className)} {...props} />;
 }

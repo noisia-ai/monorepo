@@ -54,7 +54,7 @@ export function DataTable<T>({
               const sort = h.column.getIsSorted();
               return (
                 <th key={h.id} aria-sort={sort === "desc" ? "descending" : sort ? "ascending" : "none"}>
-                  {h.column.getCanSort() ? <button
+                  {h.column.getCanSort() ? <button data-ui-control="UiControls"
                     type="button"
                     className={cn(item, "tw:text-muted-foreground tw:text-ui-xs")}
                     onClick={h.column.getToggleSortingHandler()}
@@ -140,7 +140,7 @@ export function Command({
       <Divider />
       {results.length
         ? results.map((a) => (
-            <button
+            <button data-ui-control="UiControls"
               key={a.label}
               type="button"
               className={item}

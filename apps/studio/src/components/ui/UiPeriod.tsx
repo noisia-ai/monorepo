@@ -115,7 +115,7 @@ export function UiPeriodEditor({
         )}
       >
         {options.map((key) => (
-          <button
+          <button data-ui-control="UiPeriod"
             type="button"
             key={key}
             aria-pressed={choice === key}
@@ -149,7 +149,7 @@ export function UiPeriodEditor({
             ))}
           </div>
           <UiPeriodChange period={civil(month)}>
-            <DayPicker
+            <DayPicker data-ui-control="UiPeriod"
               mode="range"
               resetOnSelect
               selected={range}

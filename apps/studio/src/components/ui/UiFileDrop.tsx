@@ -30,7 +30,7 @@ export function UiFileDrop({label, hint, idle, active, onFile, ...props}:{
         node.files = event.dataTransfer.files;
         node.dispatchEvent(new Event("change",{bubbles:true}));
       }}>
-      <input ref={input} id={id} className="tw:sr-only" type="file" {...props} onChange={event=>{
+      <input data-ui-control="UiFileDrop" ref={input} id={id} className="tw:sr-only" type="file" {...props} onChange={event=>{
         const file = event.target.files?.[0] ?? null;
         setName(file?.name ?? "");
         onFile(file);

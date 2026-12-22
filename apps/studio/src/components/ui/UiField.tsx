@@ -14,6 +14,11 @@ export function UiField({ label, htmlFor, hint, error, required = false, childre
   </div>;
 }
 
+type Interaction<T extends HTMLElement> = React.AriaAttributes &
+  Pick<React.HTMLAttributes<T>, "onFocus" | "onBlur" | "onKeyDown" | "onPaste" | "role" | "spellCheck" | "title" | "onInput"> & {
+    ref?: React.Ref<T>;
+  };
+
 type Text = {
   id?: string; autoFocus?:boolean; name?: string; minLength?: number; placeholder?: string; maxLength?: number;
   disabled?: boolean; invalid?: boolean; required?: boolean;
@@ -22,18 +27,18 @@ const frame = (invalid?: boolean, disabled?: boolean, area = false) =>
   `ui-input${area ? " ui-input--area" : ""}${invalid ? " ui-input--invalid" : ""}${disabled ? " ui-input--disabled" : ""}`;
 
 /** A line of text. `prefix` and `suffix` say its unit or its start ("$", "@", "kg"). */
-export function UiTextInput({ prefix, suffix, type = "text", invalid, disabled, onChange, ...input }: Text & { ref?:React.Ref<HTMLInputElement>;pattern?:string;prefix?: string; suffix?: string; type?: "text" | "email" | "url" | "search" | "date" | "number" | "datetime-local" | "file";accept?:string; step?:number;min?:number|string;max?:number|string;inputMode?:React.HTMLAttributes<HTMLInputElement>["inputMode"] }) {
+export function UiTextInput({ prefix, suffix, type = "text", invalid, disabled, onChange, ...input }: Text & Interaction<HTMLInputElement> & { autoComplete?:string;pattern?:string;prefix?: string; suffix?: string; type?: "text" | "email" | "url" | "search" | "date" | "number" | "datetime-local" | "month" | "file";accept?:string; step?:number;min?:number|string;max?:number|string;inputMode?:React.HTMLAttributes<HTMLInputElement>["inputMode"] }) {
   return <span className={frame(invalid, disabled)}>
     {prefix ? <span className="ui-input__affix">{prefix}</span> : null}
-    <input className="ui-input__control" type={type} disabled={disabled} autoComplete="off" aria-invalid={invalid || undefined} onChange={event => onChange?.(event.target.value)} {...input} />
+    <input data-ui-control="UiTextInput" className="ui-input__control" type={type} disabled={disabled} autoComplete="off" aria-invalid={invalid || undefined} onChange={event => onChange?.(event.target.value)} {...input} />
     {suffix ? <span className="ui-input__affix">{suffix}</span> : null}
   </span>;
 }
 
 /** Several lines of text. */
-export function UiTextArea({ rows = 4, literal, invalid, disabled, onChange, ...input }: Text & { rows?: number; literal?: boolean; onInput?:React.FormEventHandler<HTMLTextAreaElement> }) {
+export function UiTextArea({ rows = 4, literal, invalid, disabled, onChange, ...input }: Text & Interaction<HTMLTextAreaElement> & { rows?: number; literal?: boolean }) {
   return <span className={frame(invalid, disabled, true)}>
-    <textarea className="ui-input__control" data-literal={literal || undefined} spellCheck={literal ? false : undefined} rows={rows} disabled={disabled} aria-invalid={invalid || undefined} onChange={event => onChange?.(event.target.value)} {...input} />
+    <textarea data-ui-control="UiTextArea" className="ui-input__control" data-literal={literal || undefined} spellCheck={literal ? false : undefined} rows={rows} disabled={disabled} aria-invalid={invalid || undefined} onChange={event => onChange?.(event.target.value)} {...input} />
   </span>;
 }
 
@@ -42,7 +47,7 @@ export function UiSwitch({ label, hideLabel, checked, onChange, disabled = false
   const id = useId();
   return <label className="ui-switch" htmlFor={id}>
     {!hideLabel && <span>{label}</span>}
-    <input aria-label={hideLabel?label:undefined} className="ui-switch__input" id={id} type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} />
+    <input data-ui-control="UiSwitch" aria-label={hideLabel?label:undefined} className="ui-switch__input" id={id} type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} />
     <span className="ui-switch__track" aria-hidden />
   </label>;
 }
@@ -59,5 +64,5 @@ export function UiLabeledInput({label,hint,error,...props}:{label:string;hint?:s
 }
 
 export function UiHiddenField({name,value}:{name:string;value:string}) {
-  return <input type="hidden" name={name} value={value}/>;
+  return <input data-ui-control="UiField" type="hidden" name={name} value={value}/>;
 }

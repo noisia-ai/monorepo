@@ -20,7 +20,7 @@ let closeTheOpenOne: (() => void) | null = null;
 export function UiChip({ children, onRemove, removeLabel, removeId, disabled = false }: { children: ReactNode; onRemove?: () => void; removeLabel?: string; removeId?: string; disabled?: boolean }) {
   return <span className="ui-chip">
     <span className="ui-chip__label">{children}</span>
-    {onRemove ? <button className="ui-chip__remove" type="button" id={removeId} aria-label={removeLabel} disabled={disabled} onClick={onRemove}><UiIcon name="close" size={12} /></button> : null}
+    {onRemove ? <button data-ui-control="UiChoice" className="ui-chip__remove" type="button" id={removeId} aria-label={removeLabel} disabled={disabled} onClick={onRemove}><UiIcon name="close" size={12} /></button> : null}
   </span>;
 }
 
@@ -102,12 +102,12 @@ function Choice({ id, name, options, chosen, many, onChange, words, compact = fa
       {collapsed && <span className="tw:shrink-0" title={chosen.slice(1).map(labelOf).join(", ")}>
         <UiChip>+{chosen.length - 1}</UiChip>
       </span>}
-      {full ? null : <input ref={input} id={id} className="ui-input__control ui-choice__search" role="combobox" aria-expanded={listed} aria-controls={listId} aria-autocomplete="list"
+      {full ? null : <input data-ui-control="UiChoice" ref={input} id={id} className="ui-input__control ui-choice__search" role="combobox" aria-expanded={listed} aria-controls={listId} aria-autocomplete="list"
         aria-activedescendant={listed && matches[active] ? `${listId}-${active}` : undefined} aria-invalid={invalid || undefined} value={query} placeholder={chosen.length ? undefined : placeholder}
         disabled={disabled} autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="done"
         onChange={event => { setQuery(event.target.value); setOpen(true); setActive(0); }} onFocus={show} onClick={() => { if (collapsed) setOpen(true); }} onKeyDown={key} />}
       {marked ? <span className="ui-choice__mark" aria-hidden><UiIcon name="chevron-down" size={14} /></span> : null}
-      {name ? <input type="hidden" name={name} value={chosen.join(",")} /> : null}
+      {name ? <input data-ui-control="UiChoice" type="hidden" name={name} value={chosen.join(",")} /> : null}
     </div>
     {listed ? <UiScrollArea className="ui-choice__list" data-replace={replaceOnly || undefined} id={listId} role="listbox">
       {matches.length ? matches.map((option, index) => <div key={`${index}:${option.value}`} id={`${listId}-${index}`} role="option" aria-selected={index === active}

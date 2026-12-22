@@ -37,7 +37,7 @@ const DEMO_OPTIONS = ["Retail", "Fashion", "Technology", "Toys & Games"].map(ite
 
 function Piece({ name, use, children }: { name: string; use: string; children: ReactNode }) {
   return <section className="ui-doc__piece" aria-label={name}>
-    <header><h2 className="ui-doc__name">{name}</h2><p className="ui-doc__use">{use}</p></header>
+    <header><h2 className="ui-doc__name ui-section-title">{name}</h2><p className="ui-doc__use">{use}</p></header>
     <div className="ui-doc__stage">{children}</div>
   </section>;
 }
@@ -69,11 +69,11 @@ export function UiGallery() {
   const piece = (key: string, children: ReactNode) => <Piece name={t(`pieces.${key}.name`)} use={t(`pieces.${key}.use`)}>{children}</Piece>;
 
   return <div className="ui-scope ui-doc">
-    <header className="ui-doc__intro"><h1 className="ui-doc__title">{t("title")}</h1><p>{t("intro")}</p></header>
+    <header className="ui-doc__intro"><h1 className="ui-doc__title ui-title">{t("title")}</h1><p>{t("intro")}</p></header>
 
     {/* study pieces (P2a) */}
     <section aria-label={t("pieces.studyPage.name")}><UiStack>
-      <h2 className="ui-doc__name">{t("pieces.studyPage.name")}</h2>
+      <h2 className="ui-doc__name ui-section-title">{t("pieces.studyPage.name")}</h2>
       <p className="ui-doc__use">{t("pieces.studyPage.use")}</p>
       <UiLinkButton href="/ui/study-page">{t("pieces.studyPage.name")}</UiLinkButton>
       <UiButton expanded={showStudy} onClick={() => setShowStudy(!showStudy)}>{t("pieces.studyPage.name")}</UiButton>
@@ -87,7 +87,7 @@ export function UiGallery() {
       </>}
     </UiStack></section>
     <section aria-label={t("pieces.studyChart.name")}><UiStack>
-      <h2 className="ui-doc__name">{t("pieces.studyChart.name")}</h2>
+      <h2 className="ui-doc__name ui-section-title">{t("pieces.studyChart.name")}</h2>
       <p className="ui-doc__use">{t("pieces.studyChart.use")}</p>
       <div className="tw:h-80"><UiStudyChart chart={exampleChart}/></div>
       <div className="tw:h-96"><UiStudyChart surface="story" chart={{ ...exampleChart, table: {

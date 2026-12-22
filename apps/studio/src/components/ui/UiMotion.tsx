@@ -64,7 +64,7 @@ export function MotionGallery() {
     <Card>
       <div data-motion="">
         <UiStackScreen screen={String(next)} backward={!next} back={next ? () => setNext(false) : undefined}>
-          <button type="button" className={item} onClick={() => setNext(!next)}>
+          <button data-ui-control="UiMotion" type="button" className={item} onClick={() => setNext(!next)}>
             {next ? (
               <>
                 <CaretLeft />

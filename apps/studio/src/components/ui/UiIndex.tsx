@@ -66,7 +66,7 @@ function Detail({ title, children, actions, onBack, parentTitle }: Panel & { onB
   return <section className="ui-panel ui-panel--detail" aria-labelledby={id}>
     <header>{parentTitle?<UiTrail parents={[{title:parentTitle,open:onBack}]} current={title}/>:
       <UiButton variant="quiet" icon="arrow-right" onClick={onBack}>{t("back")}</UiButton>}
-      <h3 tabIndex={-1} ref={heading} id={id}>{title}</h3></header>
+      <h3 className="ui-card-title" tabIndex={-1} ref={heading} id={id}>{title}</h3></header>
     <UiScrollArea className="ui-panel__body">{children}</UiScrollArea>
     {actions ? <footer>{actions}</footer> : null}
   </section>;
@@ -107,7 +107,7 @@ function Overlay({ title, children, actions, onClose, dirty = false }: {
       if (choosing) return;
       if (discard) setDiscard(false); else close();
     }}>
-    <header><h3 id={id}>{title}</h3><UiIconButton icon="close" label={t("close")} onClick={close} /></header>
+    <header><h3 className="ui-card-title" id={id}>{title}</h3><UiIconButton icon="close" label={t("close")} onClick={close} /></header>
     <UiScrollArea className="ui-panel__body">{children}</UiScrollArea>
     {discard ? <footer role="alert">
       {t("unsaved")}
