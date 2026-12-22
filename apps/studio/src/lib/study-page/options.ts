@@ -3,7 +3,7 @@ import type { Locale } from "../study-spec/format";
 import type { ResolvedTheme } from "../study-spec/theme";
 import type { ResolvedChart } from "../study-spec/resolved";
 import { capaNoisiaBase, resolveLayers } from "../study-spec/theme";
-import { dateTicks, ease, family, ink, key, label, ms, number, plot, points, publicLabel, type Point, type Surface } from "./chart-data";
+import { calendar, dateTicks, ease, family, ink, key, label, ms, number, plot, points, publicLabel, type Point, type Surface } from "./chart-data";
 import { validateResolvedChart } from "./gates-chart";
 import { mapName } from "./regions";
 
@@ -136,8 +136,9 @@ function trends(c: Context) {
   const { rows, e, chart, grid, motion, item, numeric, category, color, story, font, figure, palette, draw } = c;
   const multiple = chart.type === "small_multiples";
   const groups = seriesKeys(rows, multiple ? e.panel : e.series);
-  const dates = seriesKeys(rows, e.time).sort();
-  const ticks = dateTicks(dates, c.locale);
+  const dates = calendar(seriesKeys(rows, e.time));
+  const ticks = dateTicks(dates, c.locale).map((tick,i)=>
+    rows.some(p=>key(p.row[e.time!])===dates[i] && p.amount!==null) ? tick : tick+"  –");
   const columns = Math.min(2, groups.length), count = Math.ceil(groups.length / columns);
   const w = c.width / columns, h = c.height / count;
   const values = rows.flatMap(p => p.amount === null ? [] : [p.amount]);

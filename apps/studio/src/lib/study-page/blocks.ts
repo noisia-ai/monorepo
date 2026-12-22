@@ -1,9 +1,14 @@
+import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import { layouts, type Slide } from "../study-spec/page";
 import { components } from "../study-spec/components";
-import type { ResolvedBlock, ResolvedChart, ResolvedTable } from "../study-spec/resolved";
+import type { ResolvedBlock, ResolvedChart, ResolvedTable, ResolvedSlide } from "../study-spec/resolved";
 import type { ResolvedTheme } from "../study-spec/theme";
 import type { ChartLayout } from "./options";
 import { label } from "./chart-data";
+
+export const deck=tokens.study;
+type Artwork="cover-illustration.png"|"logo_norm.svg"|"noisia-white.svg"|"v-soft.jpg"|"tb-map.png"|"calendar.svg"|"conversation.svg"|"gift.svg";
+export const artwork=(name:Artwork)=>"/study-art/"+name;
 
 export type StudyMode = "read" | "present" | "print";
 export type StudyRender = {
@@ -15,6 +20,11 @@ export type StudyRender = {
   width?: number;
   height?: number;
   logos?: boolean;
+  art?: typeof artwork;
+  slides?: ResolvedSlide[];
+  jump?: (index:number)=>void;
+  thumbnail?: boolean;
+  scope?: string;
 };
 export type BlockProps = StudyRender & { block: ResolvedBlock };
 
@@ -64,7 +74,19 @@ export function evidenceBySuffix(block: ResolvedBlock) {
   return groups;
 }
 
+export function matrixBrands(block:ResolvedBlock) {
+  const chart=blockChart(block);
+  if (chart?.type!=="heatmap") return [];
+  const field=chart.table.columns.find(c=>["marca","brand"].includes(c.name))?.name;
+  if (!field) return [];
+  return [...new Set(chart.table.rows.map(row=>label(row[field])))];
+}
+
 export function brandMarks(block:ResolvedBlock,sealed:boolean) {
+  const matrix=matrixBrands(block);
+  if (matrix.length) return matrix.map((brand,i)=>({fields:{brand} as Record<string,string>,
+    mark:safeAsset(block.assets["logo_"+(i+1)],sealed),quotes:undefined}));
+  if (block.component!=="brand_cards") return [];
   const brands = records(block);
   const evidence = evidenceBySuffix(block);
   const count = Math.max(brands.length,Object.values(block.tables)[0]?.rows.length ?? 0);
@@ -86,7 +108,8 @@ export function blockChart(block: ResolvedBlock): ResolvedChart | undefined {
   const metrics = table.columns.filter(col => col.role === "measure");
   const time = dims.find(col => col.type === "month" || col.type === "date")?.name;
   const category = dims.find(col => col.name !== time)?.name;
-  const value = (type === "diverging" || block.component === "motive_brand_matrix") ?
+  const value = block.component==="stars_by_month" ? metrics.find(c=>c.unit==="stars")?.name ?? metrics[0]?.name :
+    (type === "diverging" || block.component === "motive_brand_matrix") ?
     metrics.find(c => c.name === "saldo" || c.name === "balance")?.name ?? metrics[0]?.name : metrics[0]?.name;
   const encoding = type === "line" ? { time, value, series: category } :
     type === "small_multiples" ? { panel: category, time, value } :

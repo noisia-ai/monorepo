@@ -7,7 +7,7 @@ import { safePage } from "./snapshot";
 import type { ResolvedPage } from "../study-spec/resolved";
 import { assertClientSafe } from "../study-spec/privacy";
 import { chartPoster } from "./poster";
-import { safeAsset } from "./blocks";
+import { safeAsset, type artwork } from "./blocks";
 import es from "../../../messages/es-MX.json";
 import en from "../../../messages/en-US.json";
 import { assertSealedDocument, studyHead } from "./policy";
@@ -15,6 +15,12 @@ import { assertSealedDocument, studyHead } from "./policy";
 // Studio preserves JSX for Next. Node's TS loader uses the classic JSX runtime.
 if (!("React" in globalThis)) Object.assign(globalThis, { React });
 const resource = (file: string) => readFileSync(new URL(file, import.meta.url));
+// Only these renderer-owned illustrations use SVG directly. Study inputs
+// still pass the raster-only safeAsset boundary below.
+const inlineArt: typeof artwork = name => {
+  const mime = name.endsWith(".svg") ? "svg+xml" : name.endsWith(".jpg") ? "jpeg" : "png";
+  return "data:image/"+mime+";base64,"+resource("../../../public/study-art/"+name).toString("base64");
+};
 const tokens = resource("../../components/ui/tokens.css").toString();
 const styles = [
   ...["Regular", "Bold"].map((weight, i) =>
@@ -46,7 +52,7 @@ export function renderStudyDocument(input: ResolvedPage, { mode, slides, width =
     ...chosen.flatMap(s => [s.background, s.image, ...s.blocks.flatMap(b => Object.values(b.assets))])];
   if (assets.some(src => src != null && !safeAsset(src,true))) throw Error("unsealed_study_asset");
   const elements = chosen.map(slide => createElement(UiStudySlide,{
-    key:slide.id, slide, theme, index:page.slides.indexOf(slide), total:page.slides.length, mode, width, poster:chartPoster,
+    key:slide.id, slide, slides:page.slides, art:inlineArt, theme, index:page.slides.indexOf(slide), total:page.slides.length, mode, width, poster:chartPoster,
   }));
   const provider = {
     messages:language === "es-MX" ? es : en, locale:language, timeZone:"UTC",

@@ -16,10 +16,31 @@ export const family = tokens.font.family.replaceAll('"', "");
 export const ease = tokens.motion["chart-ease"] as "cubicOut";
 export type Surface = "page" | "story";
 export type Point = { row: Row; index: number; name: string; amount: number | null; text: string; focus: boolean };
+// A calendar dimension can also be bound to the label of a bar.
+export function timeField({encoding,table,type}:ResolvedChart) {
+  if (encoding.time) return encoding.time;
+  if (!["bar","diverging","lollipop"].includes(type)) return;
+  return table.columns.find(c=>c.name===encoding.label && (c.type==="month" || c.type==="date"))?.name;
+}
+
+export function calendar(keys:string[]) {
+  const sorted=[...new Set(keys)].sort();
+  if (!sorted.length || !sorted.every(k=>k.length===7 && validDate(k))) return sorted;
+  const first=new Date(sorted[0]+"-01"), last=new Date(sorted.at(-1)+"-01");
+  const dates:string[]=[];
+  // Stop at the table contract even on malformed, centuries-long intervals.
+  while (first<=last && dates.length<=200) {
+    dates.push(first.toISOString().slice(0,7));
+    first.setUTCMonth(first.getUTCMonth()+1);
+  }
+  return dates;
+}
+
 export function points(chart: ResolvedChart, locale: Locale, other = otherLabel(locale)) {
   const { table, encoding: e, options, type } = chart;
   const field = e.value ?? e.y ?? "";
   const bars = ["bar", "diverging", "lollipop"].includes(type);
+  const time = timeField(chart);
   const counts = table.columns.filter(c=>c.unit==="mentions" || c.name==="mentions");
   // A small previous period must not turn an independent current total into "Otros".
   const headline = type === "kpi" && field === "mentions";
@@ -35,9 +56,9 @@ export function points(chart: ResolvedChart, locale: Locale, other = otherLabel(
     const aggregate = table.flags?.includes("agrupado_otros") && Object.values(original).some(v=>key(v)==="otros");
     // A server aggregate has no place on a date axis. Keep actual dates with
     // suppressed observations as gaps, without labels, values or drill tokens.
-    if (aggregate && e.time) continue;
+    if (time && key(original[time])==="otros") continue;
     if (type === "kpi" && (small || number(original[field]) === null)) continue;
-    if (small && !e.time) { hidden=true; continue; }
+    if (small && !time) { hidden=true; continue; }
     const row: Row = {};
     for (const [k,v] of Object.entries(original)) {
       if (headline && k === "anterior" && (number(v) ?? 0) < 5) {
@@ -53,8 +74,21 @@ export function points(chart: ResolvedChart, locale: Locale, other = otherLabel(
       text:small ? "" : label(row[field]) || "–",
       focus:!!focus && Object.values(row).some(v=>key(v)===focus),
     };
-    if (aggregate) grouped=point;
+    if (aggregate && !time) grouped=point;
     else rows.push(point);
+  }
+  if (bars && time) {
+    const dates=calendar(rows.map(p=>key(p.row[time])));
+    if (dates.every(validDate) && new Set(rows.map(p=>key(p.row[time]))).size===rows.length) {
+      const ticks=dateTicks(dates,locale);
+      return dates.map((k,i)=>{
+        const name=ticks[i]!;
+        const original=rows.find(p=>key(p.row[time])===k);
+        return original ? {...original,name} :
+          {row:{[time]:{k,l:name}},index:-1,name,amount:null,text:"–",focus:false};
+      });
+    }
+    return rows;
   }
   if (bars) {
     const {sort,limit}=options ?? {};

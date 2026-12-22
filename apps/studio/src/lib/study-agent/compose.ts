@@ -20,7 +20,7 @@ import { gates, type Finding } from "../study-spec/gates";
 import { session, teamScope, type StudyDataContext } from "../study-data/scope";
 import { references } from "../study-data/refresh";
 import { rowLimitMessage, runStudyDataTool, snapshotAction, StudyFilterError } from "../study-data/run";
-import { assetForStudy, loadStudyTheme, studyRules, styleTools } from "../study-style";
+import { assetForStudy, studyMarks, loadStudyTheme, studyRules, styleTools } from "../study-style";
 import { library, composerEnabled } from "./catalog";
 import { inspect, blocked, type Sources, problem } from "./gates";
 import { renderPage, renderStories, visualChecks } from "./render";
@@ -63,6 +63,10 @@ export async function sources(
       // Resolution distinguishes an optional logo from required evidence.
       if (!(error instanceof Error) || error.message !== "asset_missing") throw error;
     }
+  }
+  if (draft.page.slides.some(slide=>slide.blocks.some(b=>
+    ["cover","brand_cards","heatmap","motive_brand_matrix"].includes(b.component) || ("chart" in b && b.chart.type==="heatmap")))) {
+    Object.assign(assets,await studyMarks(ctx.database,ctx.scope));
   }
   Object.assign(refs, await embedArtwork(assets));
   const done = new Set(

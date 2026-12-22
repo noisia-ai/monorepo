@@ -64,7 +64,7 @@ test(
       CREATE TABLE brands(id uuid PRIMARY KEY,organization_id uuid,name text,status text DEFAULT 'active');
       CREATE TABLE user_brand_access(id uuid,brand_id uuid,user_id uuid,revoked_at timestamptz,access_level text);
       CREATE TABLE signal_workspaces(id uuid PRIMARY KEY,organization_id uuid,brand_id uuid,status text DEFAULT 'active');
-      CREATE TABLE signal_studies(id uuid PRIMARY KEY,workspace_id uuid,name text);
+      CREATE TABLE signal_studies(id uuid PRIMARY KEY,workspace_id uuid,name text,subject jsonb);
       CREATE TABLE study_theme_layers(organization_id uuid,brand_id uuid,revision int,settings jsonb);
       CREATE TABLE study_spec_revisions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),workspace_id uuid,study_id uuid,
         revision int,document jsonb,UNIQUE(workspace_id,study_id,revision));
@@ -102,6 +102,17 @@ test(
         async () => pool,
         (work) => later.push(work),
       );
+      await t.test("theme returns the real local asset and marks only frozen brief names",async()=>{
+        const {assetForStudy,studyMarks}=await import("./tools");
+        const result=await api.styleTools["estilo.tema"]!({},scope) as {logo:string};
+        assert.match(result.logo,/^a_[a-f0-9]{12}$/);
+        const src=await assetForStudy(pool,scope,result.logo);
+        assert.equal(src,"data:image/svg+xml;base64,"+
+          readFileSync(new URL("../../../study-kit/assets/logo_norm.svg",import.meta.url)).toString("base64"));
+        await conn.query("UPDATE signal_studies SET subject=$2 WHERE id=$1",[studyId,{own_brand:"GitHub",competitors:["Git Hub"]}]);
+        assert.deepEqual(Object.keys(await studyMarks(pool,scope)),["brand:github"]);
+        await assert.rejects(studyMarks(pool,{...scope,workspaceId:randomUUID()}),/study_forbidden/);
+      });
       const gate = async () => {
         const rules = await api.studyRules(scope);
         const input = {

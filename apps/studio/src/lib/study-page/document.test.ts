@@ -13,7 +13,7 @@ for (const mode of ["print","read"] as const) test("sealed HTML · "+mode, () =>
   assert.match(html,/data-poster=""[^>]*><svg /);
   assert.match(html,/script-src 'none'/);
   assert.match(html,/font\/ttf;base64,/);
-  assert.doesNotMatch(html.replaceAll(/xmlns(?::xlink)?="http:\/\/www.w3.org\/[^"]+"/g,""),/<script|<canvas|<iframe|https?:\/\/|@import|\s(?:src|href)=/i);
+  assert.doesNotMatch(html.replaceAll(/xmlns(?::xlink)?="http:\/\/www.w3.org\/[^"]+"/g,""),/<script|<canvas|<iframe|https?:\/\/|@import|\s(?:src|href)="(?!data:image\/)/i);
   const selection = renderStudyDocument(libraryPage,{mode,slides:["s03","s01"]});
   assert.match(selection,/id="s01".*id="s03"/s);
   assert.doesNotMatch(selection,/id="s02"/);

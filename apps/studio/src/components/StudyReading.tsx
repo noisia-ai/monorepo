@@ -163,7 +163,7 @@ export function DraftReading({ page, study, revision }: { page: ResolvedPage } &
   return (
     <UiStack>
       <StoryEntry draft={{ study, revision }} shared={false} automatic={false} />
-      <UiStudyPage page={page} mode="read" initialSlide={slide} preserveFragment />
+      <UiStudyPage page={page} initialSlide={slide} preserveFragment />
       <UiButton onClick={() => router.replace(location.pathname + "?view=page&study=" + study)}>
         {t("edit")}
       </UiButton>

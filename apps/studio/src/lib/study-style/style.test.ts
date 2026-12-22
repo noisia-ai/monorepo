@@ -340,3 +340,20 @@ test("local terms work in both languages and deterministic backgrounds vary by s
   assert.notEqual(background(style, 2), background(style, 3));
   assert.notEqual(background(style, 2), background({ ...style, settings: { seed: 50 } }, 2));
 });
+
+test("Simple Icons precedes network lookups and needs an exact brief match", async () => {
+  const {exactBriefMark}=await import("./tools");
+  const {simpleMark}=await import("./logo");
+  let remote=0;
+  const result=await logoCandidates({name:"GitHub",domain:"example.invalid"},async()=>{
+    remote++;
+    return new Response("",{status:404});
+  });
+  assert.equal(remote,0);
+  assert.equal(result.source,"Simple Icons");
+  assert.match(result.svg!,/<path/);
+  assert.equal(await simpleMark("Git Hub"),undefined);
+  assert.equal(exactBriefMark(["GitHub"],result.name,result.source),true);
+  assert.equal(exactBriefMark(["GitHub Labs"],result.name,result.source),false);
+  assert.equal(exactBriefMark(["GitHub"],result.name,"https://example.invalid"),false);
+});

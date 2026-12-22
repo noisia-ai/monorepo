@@ -1,8 +1,11 @@
+import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { layerRows, styleTransaction, type Store } from "@noisia/db/study-book/style-layers";
 import {
   approveLogo,
   brandCard,
+  briefBrands,
+  approvedMarks,
   comparisonPhotos,
   getAsset,
   plannedScenes,
@@ -19,6 +22,27 @@ import { proposalTools } from "./harvest";
 import { background } from "./backgrounds";
 import { metered } from "./config-agent";
 
+const normalize=(name:string)=>name.trim().toLowerCase();
+export function exactBriefMark(names:string[],name:string,source:string) {
+  return source==="Simple Icons" && names.some(n=>normalize(n)===normalize(name));
+}
+
+// Offline composition uses only previously approved marks and exact local
+// matches. Network candidates still go through logo.buscar and human review.
+export async function studyMarks(pool:Store,scope:Scope) {
+  const {simpleMark}=await import("./logo");
+  const {names,approved}=await styleTransaction(pool,scope,async db=>({
+    names:await briefBrands(db,scope),approved:await approvedMarks(db,scope),
+  }));
+  const result:Record<string,string>={};
+  for (const name of names) {
+    const normalized=normalize(name);
+    const mark=approved.find(item=>normalize(item.name)===normalized);
+    const svg=mark?.file ?? await simpleMark(name);
+    if (svg) result["brand:"+normalized]="data:image/svg+xml;base64,"+Buffer.from(svg).toString("base64");
+  }
+  return result;
+}
 export async function assetForStudy(pool: Store, scope: Scope, id: string) {
   return styleTransaction(pool, scope, (db) => getAsset(db, scope, assetIdSchema.parse(id)));
 }
@@ -57,8 +81,13 @@ export function createStyleTools(
       const { cambios } = z.object({ cambios: changes.optional() }).strict().parse(data);
       if (!cambios) {
         const { theme, settings } = readStyle(rows);
+        const logo=theme.logo==="noisia" ? await styleTransaction(pool,s,db=>saveAsset(db,s,{
+          kind:"icon",mime:"image/svg+xml",
+          file:readFileSync(new URL("../../../public/study-art/logo_norm.svg",import.meta.url)),
+          metadata:{source:"study-kit",name:"Noisia"},
+        })) : theme.logo;
         return {
-          ...theme,
+          ...theme,logo,
           contact: settings.contact,
           seed: settings.seed,
           blur: settings.blur,
@@ -114,6 +143,13 @@ export function createStyleTools(
         () => logoCandidates(card),
       );
       if (!svg) return info;
+      if (info.source==="Simple Icons") {
+        const asset=await styleTransaction(pool,s,async db=>{
+          if (!exactBriefMark(await briefBrands(db,s),info.name,info.source)) return;
+          return saveAsset(db,s,{kind:"icon",mime:"image/svg+xml",file:Buffer.from(svg),metadata:info});
+        });
+        if (asset) return {...info,asset,approved:true};
+      }
       await styleTransaction(pool, s, (db) =>
         saveAsset(db, s, { kind: "candidate", mime: "image/svg+xml", file: Buffer.from(svg), metadata: info }),
       );

@@ -15,6 +15,13 @@
     "why": "A mention counts once, even if it appears twice in this file or in an earlier upload for the brand."
   },
   "StudyPage": {
+    "index": "Slide index",
+    "list": "Read as a list",
+    "report": "Study",
+    "founders": "Ferdinand Meister and David Alfaro · Founders",
+    "closeIndex": "Close slide index",
+    "canvas": "Study canvas",
+    "tokens": "Canvas dimensions, typography and spacing in pixels before scaling.",
     "other": "Other",
     "drill": "View mentions",
     "small": "Small base",

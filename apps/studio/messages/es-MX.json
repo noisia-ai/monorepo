@@ -15,6 +15,13 @@
     "why": "Una mención cuenta una sola vez, aunque se repita en este archivo o ya esté en otra carga de la marca."
   },
   "StudyPage": {
+    "index": "Índice",
+    "list": "Leer en lista",
+    "report": "Estudio",
+    "founders": "Ferdinand Meister y David Alfaro · Fundadores",
+    "closeIndex": "Cerrar índice",
+    "canvas": "Lienzo del estudio",
+    "tokens": "Medidas del lienzo, tipografía y espaciado en píxeles antes de escalar.",
     "other": "Otros",
     "drill": "Ver menciones",
     "small": "Base chica",
