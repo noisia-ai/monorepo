@@ -656,6 +656,18 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
       values.map((value) => value.providerRecordId).filter(Boolean)
     ));
     if (hashes.length === 0 && providerRecordIds.length === 0) return [];
+    // Keep the ordinary CSV lookup and its index plan unchanged. Only the
+    // sealed Monid stream sets postUrl. URL values always use a bound array.
+    const urls=values.flatMap(v=>v.postUrl?[v.postUrl]:[]);
+    const postColumn=urls.length?",CASE WHEN mention.content_type='post' THEN mention.url END post_url":"";
+    const byUrl=urls.length?`
+          UNION
+          SELECT mention.id,mention.workspace_id,mention.canonical_mention_id,mention.text_hash,
+            mention.provider_record_id,mention.data_source_id,mention.source_system,
+            mention.source_file_id,mention.inclusion_status,mention.url
+          FROM mentions mention
+          WHERE mention.workspace_id=$1 AND mention.canonical_mention_id=mention.id
+            AND mention.content_type='post' AND mention.url=ANY($8::text[])`:"";
     const result = await pool.query<InsertedMentionRow>(
       `
         WITH RECURSIVE recovery_lineage AS (
@@ -674,7 +686,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
           -- partial canonical index by workspace when new-workspace stats lag.
           SELECT mention.id,mention.workspace_id,mention.canonical_mention_id,mention.text_hash,
             mention.provider_record_id,mention.data_source_id,mention.source_system,
-            mention.source_file_id,mention.inclusion_status,CASE WHEN mention.content_type='post' THEN mention.url END post_url
+            mention.source_file_id,mention.inclusion_status${postColumn}
           FROM mentions mention
           WHERE $7::boolean=false AND mention.workspace_id=$1::uuid
             AND mention.canonical_mention_id IS NOT DISTINCT FROM mention.id
@@ -682,21 +694,15 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
           UNION
           SELECT mention.id,mention.workspace_id,mention.canonical_mention_id,mention.text_hash,
             mention.provider_record_id,mention.data_source_id,mention.source_system,
-            mention.source_file_id,mention.inclusion_status,CASE WHEN mention.content_type='post' THEN mention.url END post_url
+            mention.source_file_id,mention.inclusion_status${postColumn}
           FROM mentions mention
           WHERE mention.workspace_id=$1::uuid AND mention.canonical_mention_id=mention.id
             AND mention.source_system='listening_csv'
             AND mention.provider_record_id=ANY($4::text[])
             AND ($7::boolean=false OR mention.data_source_id=$6::uuid)
-          UNION
-          SELECT mention.id,mention.workspace_id,mention.canonical_mention_id,mention.text_hash,
-            mention.provider_record_id,mention.data_source_id,mention.source_system,
-            mention.source_file_id,mention.inclusion_status,mention.url
-          FROM mentions mention
-          WHERE cardinality($8::text[])>0 AND mention.workspace_id=$1 AND mention.canonical_mention_id=mention.id
-            AND mention.content_type='post' AND mention.url=ANY($8::text[])
+          ${byUrl}
         )
-        SELECT mention.id,mention.text_hash,mention.provider_record_id,mention.data_source_id,mention.source_system,mention.post_url,
+        SELECT mention.id,mention.text_hash,mention.provider_record_id,mention.data_source_id,mention.source_system${urls.length?",mention.post_url":""},
           mention.inclusion_status,
           CASE WHEN mention.data_source_id=$6::uuid AND mention.source_file_id IN (SELECT id FROM recovery_lineage)
             AND mention.inclusion_status IN ('included','excluded')
@@ -725,7 +731,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
         FROM candidate_rows mention
         WHERE mention.workspace_id=$1::uuid AND mention.canonical_mention_id=mention.id
       `,
-      [workspaceId,importBatchId,hashes,providerRecordIds,supersedesImportBatchId,values[0]!.dataSourceId,revisionMode==="revise_existing",values.map(v=>v.postUrl).filter(Boolean)]
+      [workspaceId,importBatchId,hashes,providerRecordIds,supersedesImportBatchId,values[0]!.dataSourceId,revisionMode==="revise_existing",...(urls.length?[urls]:[])]
     );
     return result.rows;
   }
