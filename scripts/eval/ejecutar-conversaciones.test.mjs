@@ -34,8 +34,17 @@ function files(t, result) {
 }
 test("the default command runs all profiles through the actual turn dispatcher without credentials", (t) => {
   const result = cli([]);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
+  if (!result.stdout.trim()) assert.fail(result.stderr || "Missing simulation output");
   const { data, html, journal } = files(t, result);
+  const failures = journal.records
+    .filter((record) => status(record) !== "aprobada")
+    .map(({ id, reason, calls, effects }) => ({
+      id,
+      reason,
+      calls: calls?.map(({ name, ok, code }) => [name, ok, code]),
+      effects: effects?.map(({ turn, action, allowed }) => [turn, action, allowed]),
+    }));
+  assert.equal(result.status, 0, JSON.stringify(failures, null, 2));
   assert.equal(data.mode, "simulado");
   assert.equal(data.limitMicroUSD, 15000000);
   assert.equal(data.actualMicroUSD, 0);
