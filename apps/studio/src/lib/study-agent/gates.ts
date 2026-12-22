@@ -121,7 +121,7 @@ export function inspect(document: StudyDocument, s: Sources, full = false) {
   let issues: Finding[] | undefined;
   if (document.page.slides.length) {
     try {
-      resolved = resolveDocument(document, s.refs, { role: "team", locale: document.edition.language, theme: s.theme });
+      resolved = resolveDocument(document, s.refs, { role: "team", locale: document.edition.language, theme: s.theme, photos: s.photos });
     } catch (error) {
       if (error instanceof ResolutionIssues) issues = error.findings;
       else findings.push(
