@@ -6,11 +6,12 @@ import {UiButton,UiLinkButton} from "../ui/UiButton";
 import {UiChipRow} from "../ui/UiTag";
 import type {StepSetting,StepCap} from "@noisia/db/signal-first-build-policy";
 import type {Change,Feature,Receipt,Spending,SpendingRequest,readBusinessSettings} from "@noisia/db/noisia-features";
-import {UiPage} from "../ui/primitives/surfaces";
-import {UiSheet,UiSection,UiProperties,UiProperty,UiDisclosure} from "../ui/UiSheet";
+import {UiPage,Overlay} from "../ui/primitives/surfaces";
+import {UiSheet,UiSection,UiProperties,UiProperty,UiStack} from "../ui/UiSheet";
 import {UiSwitch,UiLabeledInput} from "../ui/UiField";
 import {UiSelectField} from "../ui/primitives/inputs";
 import {UiTable} from "../ui/UiTable";
+import {usageCurrency} from "../../lib/usage-currency";
 import {UiTag} from "../ui/UiTag";
 
 import {featureKeys,defaultEnabled} from "@noisia/db/feature-keys";
@@ -31,7 +32,7 @@ export function byMonth(receipts:Receipt[]) {
   return Array.from(groups.values());
 }
 
-export function AccountFeatures({initial,save,saveBrand,toggle}:{initial:Settings;toggle?:(input:unknown)=>Promise<string|null>;save:(change:Change)=>Promise<boolean>;
+export function AccountFeatures({initial,save,saveBrand,toggle,styleLink}:{initial:Settings;styleLink?:React.ReactNode;toggle?:(input:unknown)=>Promise<string|null>;save:(change:Change)=>Promise<boolean>;
   saveBrand?:(change:{workspace:string;enabled:boolean})=>Promise<boolean>}) {
   const t=useTranslations("AccountFeatures");
   const [query,search]=useState("");
@@ -75,22 +76,8 @@ export function AccountFeatures({initial,save,saveBrand,toggle}:{initial:Setting
     }catch{setNotice(t("failed"));}
     finally{setPending(false);}
   }
-  // One switch per brand: whether the engine processes its new mentions by itself. On unless someone turned it off.
-  const processing=(organization:string)=>{
-    const rows=brands.filter(row=>row.organization_id===organization);
-    const actions=steps.filter(row=>row.organization===organization);
-    return <UiSection title={t("automatic.title")}>
-      {actions.length?<UiProperties>{actions.map(row=>
-        <UiProperty key={row.step} label={t("automatic."+row.step)} action={
-          <UiSwitch label={t("automatic."+row.step)} hideLabel disabled={!row.configured||pending||!toggle}
-            checked={row.enabled} onChange={value=>void changeStep(row,value)}/>
-        }>{t(row.configured?"automatic.configured":"automatic.missing")}</UiProperty>)}</UiProperties>:t("automatic.unavailable")}
-      {rows.length?<UiProperties>{rows.map(row=><UiProperty key={row.workspace_id} label={row.name} action={
-      <UiSwitch label={t("automatic.switch",{brand:row.name})} hideLabel disabled={pending||!saveBrand} checked={row.enabled}
-        onChange={enabled=>void changeBrand(row.workspace_id,enabled)}/>
-    }>{t("automatic.description")}</UiProperty>)}</UiProperties>:null}
-    </UiSection>;
-  };
+  const [editing,edit]=useState<string>();
+  const current=initial.organizations.find(org=>org.id===editing);
   const options=["inherit","on","off"].map(value=>({value,label:t(value)}));
   const switches=(organization:string|null)=><UiProperties>{featureKeys.map(feature=>{
     const label=t(feature+".name");
@@ -103,13 +90,23 @@ export function AccountFeatures({initial,save,saveBrand,toggle}:{initial:Setting
         value={value==null?"inherit":value?"on":"off"} onChange={v=>update(v==="inherit"?null:v==="on")}/>
     }>{t(feature+".description")}</UiProperty>;
   })}</UiProperties>;
-  return <UiPage title={t("title")} actions={<span role="status">{notice}</span>}>
+  return <UiPage title={t("title")} actions={<UiChipRow>{!current && notice && <span role="status">{notice}</span>}{styleLink}</UiChipRow>}>
     <UiSheet>
       <UiSection title={t("functions")}>{switches(null)}</UiSection>
       <UiSection title={t("organizations")} description={t("help")}>
         <UiLabeledInput label={t("findOrganization")} value={query} onChange={search}/>
-        {initial.organizations.filter(row=>row.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).map(row=>
-          <UiDisclosure key={row.id} title={row.name}>{switches(row.id)}{processing(row.id)}</UiDisclosure>)}
+        <UiTable label={t("organizations")} columns={[{label:t("organization")},{label:t("functions")}]}
+          rows={initial.organizations.filter(row=>row.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).map(row=>({
+            key:row.id, cells:[row.name,<UiButton key="edit" disabled={pending} onClick={()=>{setNotice("");edit(row.id);}}>{t("edit")}</UiButton>]
+          }))}/>
+        {current && <Overlay kind="sheet" open title={current.name} onOpenChange={open=>{if(!open && !pending)edit(undefined);}}>
+          <UiStack>
+            {notice && <span role="status">{notice}</span>}
+            {switches(current.id)}
+            <OrganizationProcessing organization={current.id} brands={brands} steps={steps} pending={pending}
+              changeStep={toggle?changeStep:undefined} changeBrand={saveBrand?changeBrand:undefined}/>
+          </UiStack>
+        </Overlay>}
       </UiSection>
       <UiSection title={t("usage")}>
         <UiLinkButton href="/settings/noisia/usage">{t("usage")}</UiLinkButton>
@@ -118,11 +115,31 @@ export function AccountFeatures({initial,save,saveBrand,toggle}:{initial:Setting
   </UiPage>;
 }
 
+export function OrganizationProcessing({organization,brands,steps,pending,changeStep,changeBrand}:{
+  organization:string;brands:BrandProcessing[];steps:StepSetting[];pending:boolean;
+  changeStep?:(row:StepSetting,enabled:boolean)=>Promise<void>;changeBrand?:(id:string,enabled:boolean)=>Promise<void>;
+}){
+  const t=useTranslations("AccountFeatures");
+    const rows=brands.filter(row=>row.organization_id===organization);
+    const actions=steps.filter(row=>row.organization===organization);
+    return <UiSection title={t("automatic.title")}>
+      {actions.length?<UiProperties>{actions.map(row=>
+        <UiProperty key={row.step} label={t("automatic."+row.step)} action={
+          <UiSwitch label={t("automatic."+row.step)} hideLabel disabled={!row.configured||pending||!changeStep}
+            checked={row.enabled} onChange={value=>void changeStep?.(row,value)}/>
+        }>{t(row.configured?"automatic.configured":"automatic.missing")}</UiProperty>)}</UiProperties>:t("automatic.unavailable")}
+      {rows.length?<UiProperties>{rows.map(row=><UiProperty key={row.workspace_id} label={row.name} action={
+      <UiSwitch label={t("automatic.switch",{brand:row.name})} hideLabel disabled={pending||!changeBrand} checked={row.enabled}
+        onChange={enabled=>void changeBrand?.(row.workspace_id,enabled)}/>
+    }>{t("automatic.description")}</UiProperty>)}</UiProperties>:null}
+    </UiSection>;
+}
+
 export function ReceiptHistory({initial,load}:{initial:Awaited<ReturnType<typeof readBusinessSettings>>;load:(req:SpendingRequest)=>Promise<Spending>}) {
   const t=useTranslations("AccountFeatures");
   const [notice,setNotice]=useState("");
   const locale=useLocale();
-  const money=new Intl.NumberFormat(locale,{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:6});
+  const money=usageCurrency(locale);
   const usd=(amount:bigint)=>money.format(Number(amount)/1e6);
   const [summary,setSummary]=useState<Spending & {page:number}>({receipts:initial.receipts,more:initial.more,page:0});
   const [detail,setDetail]=useState<Spending & {page:number;key:string}>();
@@ -176,8 +193,22 @@ export function StepLimits({caps,organizations,save}:{caps:StepCap[];organizatio
   save:(input:unknown)=>Promise<string|null>}){
   const t=useTranslations("AccountFeatures");
   const [rows,setRows]=useState(caps);
-  const [values,setValues]=useState<Record<string,string>>({});
+  const money=usageCurrency(useLocale());
+  const [editing,edit]=useState<string>();
+  const current=organizations.find(org=>org.id===editing);
   const [busy,setBusy]=useState(false);
+  const limits=organizations.flatMap(org=>{
+    const items=rows.filter(row=>row.organization===org.id);
+    if(!items.length)return [];
+    return [{key:org.id,cells:[org.name,
+      <UiStack key="limits">{items.map(row=><span key={row.step}>
+        {t("automatic."+row.step)} · {row.cap===null?"—":money.format(Number(row.cap)/1e6)}
+      </span>)}</UiStack>,
+      <UiButton key="edit" disabled={busy} onClick={()=>{setNotice("");edit(org.id);}}>{t("edit")}</UiButton>
+    ]}];
+  });
+  const [values,setValues]=useState<Record<string,string>>({});
+
   const [notice,setNotice]=useState("");
   async function update(row:StepCap,amount:string){
     if(busy)return;
@@ -186,19 +217,24 @@ export function StepLimits({caps,organizations,save}:{caps:StepCap[];organizatio
       const {organization,step,policy}=row;
       const next=await save({organization,step,policy,amount});
       if(!next)throw Error();
-      setRows(old=>old.map(item=>item.organization===organization?{...item,policy:next}:item));
+      const cap=String(Math.round(Number(amount.replace(",","."))*1e6));
+      setRows(old=>old.map(item=>item.organization===organization?
+        {...item,policy:next,cap:item.step===step?cap:item.cap}:item));
       setNotice(t("saved"));
     }catch{setNotice(t("automatic.refused"));}
     finally{setBusy(false);}
   }
   return <UiSection title={t("automatic.limits")} description={t("automatic.help")}>
-    {notice?<span role="status">{notice}</span>:null}
-    {organizations.map(org=>{
-      const selected=rows.filter(row=>row.organization===org.id);
-      if(!selected.length)return null;
-      return <UiDisclosure key={org.id} title={org.name}>
-        <UiProperties>{selected.map(row=>{
-          const key=org.id+row.step;
+    <UiTable label={t("automatic.limits")} state={limits.length?undefined:t("empty")} rows={limits}
+      columns={[{label:t("organization")},{label:t("cap"),flexible:true},{label:t("edit"),summary:true}]}/>
+    {current && <Overlay kind="sheet" open title={current.name} onOpenChange={open=>{
+      if(!open && !busy){edit(undefined);setValues({});}
+    }}>
+      <UiStack>
+        {notice && <span role="status">{notice}</span>}
+        <UiProperties>{rows.filter(row=>row.organization===current.id).map(row=>{
+          const key=current.id+row.step;
+          // Keep the exact value in the editor so saving never rounds a sub-cent policy.
           const value=values[key]??(row.cap===null?"":String(Number(row.cap)/1e6));
           return <UiProperty key={key} label={t("automatic."+row.step)} action={
             <UiButton disabled={busy||!value} onClick={()=>void update(row,value)}>{t("automatic.save")}</UiButton>}>
@@ -206,7 +242,7 @@ export function StepLimits({caps,organizations,save}:{caps:StepCap[];organizatio
               onChange={amount=>setValues(old=>({...old,[key]:amount}))}/>
           </UiProperty>;
         })}</UiProperties>
-      </UiDisclosure>;
-    })}
+      </UiStack>
+    </Overlay>}
   </UiSection>;
 }

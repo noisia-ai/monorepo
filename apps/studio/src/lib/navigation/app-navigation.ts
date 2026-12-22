@@ -157,7 +157,9 @@ export function activeAppNavigationKey<Key extends string>(
 ): Key | null {
   let best: AppNavigationItem<Key> | null = null;
   for (const item of items) {
-    const matches = pathname === item.href || pathname.startsWith(`${item.href}/`);
+    const studySettings = item.key === "brand-settings" && pathname.replace(/\/+$/u, "") ===
+      item.href.replace(/\/operations$/u, "/studies");
+    const matches = studySettings || pathname === item.href || pathname.startsWith(`${item.href}/`);
     if (matches && (!best || item.href.length > best.href.length)) best = item;
   }
   return best?.key ?? null;

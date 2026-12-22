@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import {
   UiSheet,
   UiFormGrid,
+  UiFormGridWide,
   UiSection,
   UiStack,
   UiSelectField,
@@ -307,23 +308,26 @@ export function BrandEditForm({
                   placeholder={brandT("industryPlaceholder")}
                 />
               </UiField>
-              <UiField
-                label={brandT("subindustry")}
-                htmlFor={id + "sub"}
-                hint={!industryValue.trim() ? brandT("subindustryDisabled") : undefined}
-              >
-                <UiSelectMany
-                  id={id + "sub"}
-                  name="industry_sub"
-                  values={subindustryValues}
-                  words={words}
-                  disabled={!industryValue.trim()}
-                  allowCustom
-                  options={subindustryOptions}
-                  placeholder={brandT("subindustryPlaceholder")}
-                  onChange={setSubindustryValues}
-                />
-              </UiField>
+              <UiFormGridWide>
+                <UiField
+                  label={brandT("subindustry")}
+                  htmlFor={id + "sub"}
+                  hint={!industryValue.trim() ? brandT("subindustryDisabled") : undefined}
+                >
+                  <UiSelectMany
+                    id={id + "sub"}
+                    compact
+                    name="industry_sub"
+                    values={subindustryValues}
+                    words={words}
+                    disabled={!industryValue.trim()}
+                    allowCustom
+                    options={subindustryOptions}
+                    placeholder={brandT("subindustryPlaceholder")}
+                    onChange={setSubindustryValues}
+                  />
+                </UiField>
+              </UiFormGridWide>
             </UiFormGrid>
           </UiSection>
           <UiSection title={t("relationsTitle")}>

@@ -201,15 +201,16 @@ export async function journey(db, browser, origin, width, dir, output) {
     await team.visit("/settings/noisia/usage","Usage","08-consumption");
     assert.match(await team.main.innerText(),/\$[0-9]/u);
     assert.equal(await team.main.getByText("Estimate",{exact:true}).count(),0);
-    const group=team.main.locator("details").filter({has:team.page.getByText(name,{exact:true})});
-    await team.press(group.locator("summary"));
+    const edit=team.main.getByRole("row").filter({has:team.page.getByText(name,{exact:true})}).getByRole("button",{name:"Edit",exact:true});
+    await team.press(edit);
+    const group=team.page.getByRole("dialog",{name,exact:true});
     const amount=group.getByLabel("Listen limit in USD",{exact:true});
     await amount.fill("0.08");
     await team.press(group.getByRole("button",{name:"Save limit",exact:true}).first());
-    await team.main.getByText("Saved",{exact:true}).first().waitFor();
+    await group.getByText("Saved",{exact:true}).first().waitFor();
     await team.snap("08-limit");
     await team.visit("/settings/noisia","Noisia settings","08-settings");
-    await team.press(group.locator("summary"));
+    await team.press(edit);
     assert.equal(await group.getByText("Limit configured",{exact:true}).count(),2);
     for(const step of ["Classify","Listen"]){
       const control=group.getByRole("switch",{name:step,exact:true});

@@ -14,21 +14,18 @@ import { signalOperationalReadMode } from "@/lib/data-os/signal-operational-read
 import { isAppLocale } from "@/i18n/locales";
 
 export default async function AdminSettingsPage() {
-  const [t, team, sessionT, localeValue, session] = await Promise.all([
+  const [t, team, localeValue, session] = await Promise.all([
     getTranslations("AdminWorkspace"),
     getTranslations("Team"),
-    getTranslations("Session"),
     getLocale(),
     requireStudioUser("/settings")
   ]);
-  const locale = isAppLocale(localeValue) ? localeValue : "es-MX";
+  const locale = isAppLocale(localeValue) ? localeValue : "en-US";
   const role = session.appUser.primaryRole;
   return (
     <UiPage
       title={t("globalSettings.title")}
-      actions={canConfigure(session.appUser) ? <UiLinkButton href="/settings/noisia">{t("globalSettings.account")}</UiLinkButton> : null}
-      subtitle={t("globalSettings.subtitle")}
-      crumbs={t("globalSettings.eyebrow")}
+        subtitle={t("globalSettings.subtitle")}
     >
       <UiSheet>
         <UiSection
@@ -40,7 +37,7 @@ export default async function AdminSettingsPage() {
               <LocaleSwitcher
                 action={setUserLocaleAction}
                 ariaLabel={t("globalSettings.general.language")}
-                labels={{ "es-MX": sessionT("languages.es-MX"), "en-US": sessionT("languages.en-US") }}
+                labels={{ "es-MX": t("globalSettings.spanish"), "en-US": t("globalSettings.english") }}
                 locale={locale}
               />
               {t("globalSettings.general.languageHint")}
@@ -59,6 +56,9 @@ export default async function AdminSettingsPage() {
               <UiTag>{team.has(`roles.${role}`) ? team(`roles.${role}`) : role}</UiTag>
               {team.has(`roleCatalog.descriptions.${role}`) ? team(`roleCatalog.descriptions.${role}`) : t("globalSettings.permissions.subtitle")}
             </UiProperty>
+            {canConfigure(session.appUser) && <UiProperty label={t("globalSettings.account")}>
+              <UiLinkButton href="/settings/noisia" iconAfter="arrow-right">{t("globalSettings.open")}</UiLinkButton>
+            </UiProperty>}
           </UiProperties>
         </UiSection>
       </UiSheet>
