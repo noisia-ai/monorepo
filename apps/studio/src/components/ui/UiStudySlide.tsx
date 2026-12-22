@@ -38,6 +38,12 @@ export function UiStudySlide({slide,index,total,...render}: Props) {
   const cover=hero?.component==="cover", divider=hero?.component==="chapter_divider";
   const closing=hero?.component==="closing";
   const photo=!theme.image.no_photos && safeAsset(slide.image ?? (hero && Object.entries(hero.assets).find(([k])=>!k.startsWith("logo"))?.[1]),sealed);
+  const box=photo && slide.photoBox || undefined;
+  const fit=box && !read ? Math.min((box[2]-box[0])/deck.width,(box[3]-box[1])/deck.height) : 0;
+  const placement=box && fit ? {
+    position:"absolute" as const, left:box[0], top:box[1]+(box[3]-box[1]-deck.height*fit)/2,
+    width:deck.width,height:deck.height,transformOrigin:"top left",transform:"scale("+fit+")"
+  } : {};
   const backdrop=safeAsset(slide.background,sealed);
   const background=photo || backdrop || (cover || divider ? source("v-soft.jpg") : undefined);
   const dark=parseInt(palette.background.slice(3,5),16)<128;
@@ -78,13 +84,13 @@ export function UiStudySlide({slide,index,total,...render}: Props) {
       backgroundColor:palette.background, color:palette.ink, overflowWrap:"anywhere", fontVariantNumeric:"tabular-nums",
       breakAfter:index + 1 < total ? "page" : "auto", lineHeight:1.35 }}>
     {background && <img alt="" data-study-background={photo?"photo":"theme"} src={background} referrerPolicy="no-referrer"
-      style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover",objectPosition:"right center"}}/>}
+      style={box && read ? {display:"block",width:"100%",height:"auto"} : {position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover",objectPosition:"right center"}}/>}
     {cover && !photo && !backdrop && !read && !theme.image.no_photos && theme.logo==="noisia" &&
       <img src={source("cover-illustration.png")} alt="" style={{position:"absolute",right:0,top:0,width:"62%",height:"100%",objectFit:"contain"}}/>}
-    {background && <div style={{position:"absolute",inset:0,backgroundColor:palette.background,
+    {background && !box && <div style={{position:"absolute",inset:0,backgroundColor:palette.background,
       maskImage:hero && !read ? deck.fade : undefined, opacity:hero && !read ? 1 : .92}}/>}
     <div className="frame tw:[&_.ui-quote__source_.ui-source-icon_svg]:size-[0.75em]" style={{ display:"flex", flexDirection:"column", boxSizing:"border-box", position:"relative",
-      height:read ? "auto" : "100%", padding:read ? "32px 20px" : deck.frame, gap:read ? 20 : deck.gutter }}>
+      height:read ? "auto" : "100%", padding:read ? "32px 20px" : deck.frame, gap:read ? 20 : deck.gutter, ...placement }}>
       {(cover || closing) && <header style={{display:"flex",alignItems:"center",gap:deck.gutter}}>
         {logo && <img data-study-logo="" alt={theme.firma} src={logo} height={read?36:deck.logo}
           style={{maxWidth:"42%",objectFit:"contain"}} referrerPolicy="no-referrer"/>}
@@ -93,7 +99,7 @@ export function UiStudySlide({slide,index,total,...render}: Props) {
           style={{maxWidth:"42%",objectFit:"contain"}} referrerPolicy="no-referrer"/>}
       </header>}
       <div style={{display:"flex",flexDirection:"column", minHeight:0, flex:read ? "auto" : 1, justifyContent:solo ? "center" : "flex-start",
-        gap:read ? 20 : deck.section, position:"relative", width:solo && !read ? closing?"72%":"51%" : "100%"}}>
+        gap:read ? 20 : deck.section, position:"relative", width:solo && !read && !box ? closing?"72%":"51%" : "100%"}}>
         {cover && <strong style={{color:"var(--ui-color-teal-text)",background:"var(--ui-color-teal-soft)",
           padding:"var(--ui-space-2) var(--ui-space-4)",borderRadius:"var(--ui-radius-control)",alignSelf:"start"}}>{t("report")}</strong>}
         {divider && <span style={{fontSize:read?deck.title:deck.display,lineHeight:1,fontWeight:700,
@@ -122,7 +128,7 @@ export function UiStudySlide({slide,index,total,...render}: Props) {
         </div>
       </div>
       <footer style={{display:"flex",gap:16,justifyContent:"space-between",alignItems:"baseline",fontSize:read ? 13 : deck.note,
-        color:palette.muted,position:"relative",backgroundColor:photo?palette.background:undefined,borderRadius:deck.radius,padding:photo?"var(--ui-space-2)":"0"}}>
+        color:palette.muted,position:"relative",backgroundColor:photo && !box?palette.background:undefined,borderRadius:deck.radius,padding:photo?"var(--ui-space-2)":"0"}}>
         <span>{note}</span><span style={{whiteSpace:"nowrap"}}>{page}</span>
       </footer>
     </div>

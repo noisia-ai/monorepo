@@ -51,7 +51,7 @@
     "read": "Leyendo menciones ({count, number})",
     "done": "Listo",
     "included": "{count, plural, one {# mención incluida} other {# menciones incluidas}}",
-    "repeated": "{count, number} menciones repetidas que se omitieron",
+    "repeated": "{count, plural, one {# mención repetida que se omitió} other {# menciones repetidas que se omitieron}}",
     "excluded": "{count, plural, one {# excluida} other {# excluidas}}",
     "why": "Una mención cuenta una sola vez, aunque se repita en este archivo o ya esté en otra carga de la marca."
   },
@@ -124,6 +124,11 @@
     "version": "Versión {version}",
     "pages": "{count} páginas",
     "files": "Archivos recientes",
+    "releaseFile": "Suelta el archivo aquí",
+    "manualDates": "Elige las fechas del archivo. Este navegador no puede leer archivos comprimidos antes de subirlos.",
+    "readingDates": "Buscando las fechas en el archivo…",
+    "invalidDates": "No se pudo leer la cobertura. Revisa el CSV y su columna de fechas.",
+    "fileCoverage": "Cobertura · {count, number} registros",
     "drop": "Suelta un .csv o .csv.gz aquí o elige un archivo",
     "invalidGzip": "Revisa que sea un CSV comprimido con gzip y que no supere 2 GB al descomprimirlo.",
     "states": {
@@ -2297,7 +2302,7 @@
         "unavailable": "Menciones no disponibles",
         "unavailableBody": "No se pudo abrir esta vista de menciones. Actualiza la lista para consultar el resultado disponible y tu acceso actual.",
         "subtitle": "Conversaciones del análisis de tu marca",
-        "focusList": "La lista muestra {count, number} con texto visible y los filtros elegidos. Omite las que sólo mencionan la categoría de paso o en otro sentido.",
+        "focusList": "La lista muestra {count, number} con texto visible sobre la categoría.",
         "filteredList": "La lista muestra {count, number} con texto visible que cumplen los filtros elegidos.",
         "counts": "{metrics, number} menciones recolectadas en este periodo.", "allContent": "Incluye todo lo recolectado, también la publicidad y las publicaciones de sólo hashtags. Resumen y Tópicos muestran por omisión sólo la conversación, por eso su total es menor.", "pendingTopics": "Algunas de estas menciones todavía no tienen tópico, así que aún no cuentan en Resumen ni en Tópicos. Puedes explorarlas desde ahora.",
         "unassigned": "Incluye conversaciones sin tópico asignado o con resultados parciales. Seleccionar Tópicos no reduce esta lista.",
@@ -2354,7 +2359,7 @@
         "engagementAsc": "Menos interacciones"
       },
       "selection": "{count, plural, one {# mención seleccionada} other {# menciones seleccionadas}}",
-      "selectRows": "Seleccionar",
+      "selectRows": "Seleccionar enlaces",
       "doneSelecting": "Listo",
       "expandText": "Ver completa",
       "collapseText": "Ver menos",
@@ -3653,15 +3658,48 @@
     "topics": {
       "clock": {
         "map_review": "Revisión del mapa",
-        "pause": {"changed": "Cambiaron los datos de {stage}. Abre el paso y revisa la nueva versión antes de iniciarlo.", "clock_missing": "Falta el registro de avance de {stage}. Avisa al equipo técnico.", "attempts_exhausted": "Tras seis intentos, {stage} sigue sin responder. Revisa el servicio antes de reanudar.", "provider_balance": "{stage}. El proveedor rechazó la solicitud por falta de saldo. Avisa al administrador para recargar.", "provider_access": "{stage}. El proveedor rechazó el acceso. Pide al administrador que revise la llave.", "policy": "{stage} en pausa. Revisa los permisos del procesamiento automático antes de continuar.", "quote": "{stage} en pausa. Revisa los datos actuales y vuelve a intentarlo.", "ceiling": "{stage} llegó a su límite. Revisa este paso para continuar.", "expired": "{stage} dejó de informar avances. Revisa este paso antes de continuar.", "failed": "{stage} falló. Reanuda desde los controles de ese paso.", "resume": "Reanudar procesamiento", "error": " Abre el paso interrumpido para comprobar su estado."},
-        "open": "Abrir {stage}", "trial": {"passed": "Pasó la prueba inicial de hasta 1,000 menciones.", "failed": "La prueba inicial de hasta 1,000 menciones requiere revisión.", "testing": "Probando con hasta 1,000 menciones."}, "delay": {"waiting": "Esperando el siguiente reporte de avance", "database": "Guardando resultados", "storage": "Guardando archivos", "provider": "Esperando respuesta del proveedor"},
-        "tabs": {"overview": "Avance", "prepare": "Preparar", "map": "Mapa", "classify": "Clasificar", "listen": "Escucha", "configure": "Configuración", "details": "Detalles"}, "next": "Sigue · {stage}", "interrupted": "Se detuvo {stage}. Revisa esta etapa antes de continuar.", "review": "Revisar {stage}",
+        "pause": {
+          "changed": "Cambiaron los datos de {stage}. Abre el paso y revisa la nueva versión antes de iniciarlo.",
+          "clock_missing": "Falta el registro de avance de {stage}. Avisa al equipo técnico.",
+          "attempts_exhausted": "Tras seis intentos, {stage} sigue sin responder. Revisa el servicio antes de reanudar.",
+          "provider_balance": "{stage}. El proveedor rechazó la solicitud por falta de saldo. Avisa al administrador para recargar.",
+          "provider_access": "{stage}. El proveedor rechazó el acceso. Pide al administrador que revise la llave.",
+          "policy": "{stage} en pausa. Revisa los permisos del procesamiento automático antes de continuar.",
+          "quote": "{stage} en pausa. Revisa los datos actuales y vuelve a intentarlo.",
+          "ceiling": "{stage} llegó a su límite. Revisa este paso para continuar.",
+          "expired": "{stage} dejó de informar avances. Revisa este paso antes de continuar.",
+          "failed": "{stage} falló. Reanuda desde los controles de ese paso.",
+          "resume": "Reanudar procesamiento",
+          "error": " Abre el paso interrumpido para comprobar su estado."
+        },
+        "open": "Abrir {stage}",
+        "trial": {
+          "passed": "Pasó la prueba inicial de hasta 1,000 menciones.",
+          "failed": "La prueba inicial de hasta 1,000 menciones requiere revisión.",
+          "testing": "Probando con hasta 1,000 menciones."
+        },
+        "delay": {
+          "waiting": "Esperando el siguiente reporte de avance",
+          "database": "Guardando resultados",
+          "storage": "Guardando archivos",
+          "provider": "Esperando respuesta del proveedor"
+        },
+        "tabs": {
+          "overview": "Avance",
+          "prepare": "Datos",
+          "map": "Tópicos",
+          "listen": "Preguntas",
+          "configure": "Configuración"
+        },
+        "next": "Sigue · {stage}",
+        "interrupted": "Se detuvo {stage}. Revisa esta etapa antes de continuar.",
+        "review": "Revisar {stage}",
         "title": "Tiempos de procesamiento",
         "ready": "Listo para revisar cerca de las {time}",
         "stage": "Etapa",
         "state": "Estado",
         "progress": "Elementos",
-        "rate": "Por minuto (últimos 5 min)",
+        "rate": "Ritmo",
         "end": "Fin estimado",
         "late": "Con retraso ({cause})",
         "import": "Importación",
@@ -3679,7 +3717,9 @@
         "provider": "proveedor",
         "database": "base de datos",
         "storage": "almacenamiento",
-        "waiting": "espera"
+        "waiting": "espera",
+        "sections": "Secciones de procesamiento",
+        "rateHelp": "Por minuto (últimos 5 min)"
       },
       "analysis": {
         "operatorCli": "El editorial del piloto requiere que el operador continúe desde CLI. El ajuste numérico gratuito y el progreso guardado se conservan.",
@@ -4247,7 +4287,7 @@
         }
       },
       "title": "Tópicos e intereses",
-      "subtitle": "Define las conversaciones que te importan, incorpora temas descubiertos y decide qué seguir en Signal.",
+      "subtitle": "Define los temas que quieres seguir en Escucha.",
       "back": "Importar menciones",
       "search": "Buscar tópicos",
       "tabs": {
@@ -4263,7 +4303,7 @@
         "save": "Guardar cambios",
         "search": "Buscar menciones",
         "retry": "Reintentar",
-        "follow": "Seguir en Signal",
+        "follow": "Seguir en Escucha",
         "updateSignal": "Actualizar Signal",
         "archive": "Archivar",
         "restore": "Restaurar",
@@ -4295,7 +4335,9 @@
       },
       "list": {
         "title": "Catálogo",
-        "body": "Una definición estable por tópico.",
+        "original": "Idioma original",
+        "date": "Actualización",
+        "body": "Abre un tópico para ver su definición.",
         "mentions": "{count} relevantes",
         "notSearched": "Sin búsqueda todavía",
         "updated": "Actualizado {date}",
@@ -4393,7 +4435,7 @@
         "excluded": "La mención queda excluida de este tópico."
       },
       "errors": {
-        "load": "No se pudo actualizar Topics.",
+        "load": "No se pudieron actualizar los tópicos.",
         "command": "No se pudo completar la acción.",
         "execution": "La ejecución se detuvo"
       },
@@ -4602,7 +4644,7 @@
       "errors": { "create": "No se pudo crear la fuente.", "fileRequired": "Elige un archivo CSV no vacío.", "import": "No se pudo procesar el import.", "history": "No se pudo cargar el historial de imports." },
       "acquisition": {
         "contentRevisions": {"label": "Actualizar contenido de IDs existentes", "help": "Confirma que este archivo contiene revisiones de la misma fuente. Conservaremos el contenido anterior y actualizaremos sólo las menciones afectadas. No actives esta opción para un archivo histórico.", "conflict": "No se aplicaron las revisiones. Verifica que los IDs pertenezcan a esta fuente y no tengan contenido contradictorio. Si la fuente cambió mientras se importaba, vuelve a subir el archivo como una nueva revisión."},
-        "manualImport": {"title":"Archivos por búsqueda","body":"Elige la fuente y carga el CSV. Cada búsqueda tiene su propio historial de archivos.","configuration":"Configuración avanzada","conversations":"Conversaciones","intro":"Selecciona el CSV de SentiOne e indica el periodo que cubren sus conversaciones.","source":"Fuente","optionalQuery":"Búsqueda utilizada · Opcional","confirmUnavailable":"Voy a importar este archivo sin adjuntar su consulta de búsqueda.","fileHelp":"Usa la exportación original de SentiOne con sus 47 columnas y conserva sus encabezados. La carga continúa en segundo plano.","prepareQueries":"Preparar consultas con Claude"},
+        "manualImport": {"title":"Archivos por búsqueda","body":"Elige la fuente y carga el CSV. Cada búsqueda tiene su propio historial de archivos.","configuration":"Configuración avanzada","conversations":"Conversaciones","intro":"Selecciona el CSV e indica el periodo que cubren sus conversaciones.","source":"Fuente","optionalQuery":"Búsqueda utilizada · Opcional","confirmUnavailable":"Voy a importar este archivo sin adjuntar su consulta de búsqueda.","fileHelp":"Usa la exportación original de SentiOne con sus 47 columnas y conserva sus encabezados. La carga continúa en segundo plano.","prepareQueries":"Preparar consultas con Claude"},
         "eyebrow": "Fuentes",
         "title": "Búsquedas de escucha",
         "subtitle": "Organiza marca primaria, categoría y competidores. Cada archivo conserva evidencia graduada de query, periodo y lineage observado.",
@@ -4614,7 +4656,7 @@
         "brief": { "title": "Configuración de búsquedas", "states": { "missing": "Define el objetivo y el contexto antes de generar propuestas.", "sealed": "La configuración de las búsquedas coincide con el perfil de marca.", "stale": "Cambió la información de la marca. Revisa las búsquedas." }, "badges": { "missing": "Sin preparar", "sealed": "Sellado", "stale": "Desactualizado" }, "staleTitle": "Revisa la configuración de búsquedas", "newData": "Datos nuevos sin procesar", "newDataBody": "Hay datos nuevos sin procesar. Lo que ves es el último mapa válido y sigue siendo cierto para sus menciones; se actualiza cuando los datos nuevos se sumen al mapa.", "staleBody": "Revisa las búsquedas con la ficha actual de la marca.", "fields": { "objective": "Objetivo", "objectiveHelp": "¿Qué conversaciones quieres encontrar?", "purpose": "Propósito", "market": "Mercado principal", "marketHelp": "Elige un país del perfil de la marca.", "countries": "Países", "languages": "Idiomas", "languagesHelp": "Selecciona las variantes que debe conservar Editor de búsquedas.", "periodStart": "Periodo por defecto desde", "periodEnd": "Periodo por defecto hasta", "window": "Ventana objetivo (meses)", "windowHelp": "Elige desde cuándo buscar. Cada archivo conserva sus fechas.", "mode": "Modo de construcción", "knowledge": "Usar Knowledge autorizado ({count} fuentes)" }, "modes": { "exploratory": "Exploratorio", "detection": "Detección" } },
         "query": { "summary": "Búsqueda v{version} · {cadence}", "missing": "Búsqueda pendiente", "missingHelp": "Genera las búsquedas desde la ficha de la marca o crea una versión avanzada.", "generated": "Generada por Editor de búsquedas", "generatedFallback": "Generada con fallback determinístico" },
         "queryPlaybook": { "incompleteTitle": "Guía de queries incompleto", "incompleteBody": "Puedes activar el plan e importar archivos manuales. Registra queries versionadas para que las adquisiciones futuras sean reproducibles." },
-        "queryEvidence": { "title": "¿De qué búsqueda salió el archivo?", "attested": "Usé una búsqueda guardada", "attestedHelp": "Tu confirmación queda registrada; no se presenta como verificación de SentiOne.", "registeredQuery": "Búsqueda guardada", "queryVersion": "Query v{version}", "registerExecuted": "Guardar la búsqueda que usé", "unavailable": "No tengo la búsqueda", "unavailableHelp": "Puedes cargar el archivo sin la búsqueda original. Quedará registrado que no estaba disponible.", "reason": "Motivo", "confirmAttested": "Confirmo que esta query corresponde a la búsqueda ejecutada.", "confirmUnavailable": "Confirmo que la query ejecutada no está disponible.", "reasons": { "historical_export": "Export histórico", "provider_did_not_embed_query": "El proveedor no incluyó la query", "source_context_unavailable": "El contexto de origen no está disponible", "other": "Otro motivo" }, "badges": { "provider_verified": "Verificada por proveedor", "operator_attested": "Identificada por el equipo", "unavailable": "Query no disponible" } },
+        "queryEvidence": { "title": "¿De qué búsqueda salió el archivo?", "attested": "Usé una búsqueda guardada", "attestedHelp": "Tu confirmación se registra por separado de la verificación de la fuente.", "registeredQuery": "Búsqueda guardada", "queryVersion": "Query v{version}", "registerExecuted": "Guardar la búsqueda que usé", "unavailable": "No tengo la búsqueda", "unavailableHelp": "Puedes cargar el archivo sin la búsqueda original. Quedará registrado que no estaba disponible.", "reason": "Motivo", "confirmAttested": "Confirmo que esta query corresponde a la búsqueda ejecutada.", "confirmUnavailable": "Confirmo que la query ejecutada no está disponible.", "reasons": { "historical_export": "Export histórico", "provider_did_not_embed_query": "El proveedor no incluyó la query", "source_context_unavailable": "El contexto de origen no está disponible", "other": "Otro motivo" }, "badges": { "provider_verified": "Verificada por proveedor", "operator_attested": "Identificada por el equipo", "unavailable": "Query no disponible" } },
         "importReadiness": { "blockedTitle": "Permisos pendientes", "blockedBody": "Completa quality, retention, licensing y provenance antes de subir el archivo. Puedes preparar la evidencia de query mientras tanto." },
         "cadence": { "manual": "Manual", "ad-hoc": "Una vez", "daily": "Diaria", "weekly": "Semanal", "monthly": "Mensual" },
         "blockers": {
@@ -5697,9 +5739,14 @@
     "loading": "Cargando configuración…",
     "category": "Categoría del estudio",
     "lexicon": "Términos de categoría",
-    "lexiconHelp": "Un término por línea. Incluye nombres de categoría, sinónimos, jerga y marcas relevantes. Puedes guardar primero la categoría y recibir una propuesta de léxico al preparar los tópicos. Los motivadores y barreras de consumidores cuentan sólo cuando su texto incluye alguno de estos términos.",
+    "lexiconHelp": "Agrega nombres de categoría, sinónimos y marcas. Pulsa Intro después de cada término.",
+    "strict": "Estricto",
+    "normal": "Normal",
+    "broad": "Amplio",
+    "thresholdLevels": "Estricto 0.95 · Normal 0.85 · Amplio 0.75",
+    "customThreshold": "Personalizado ({value})",
     "threshold": "Umbral de intereses",
-    "thresholdHelp": "Probabilidad mínima para incluir una conversación en los conteos de intereses. El valor por omisión es 0.85.",
+    "thresholdHelp": "Ajustar probabilidad mínima",
     "interests": "Intereses definidos",
     "noInterests": "Aún no hay intereses definidos.",
     "interestNumber": "Interés {number}",
@@ -6223,7 +6270,200 @@
       "open": "Abrir"
     }
   },
-  "BriefReview": {"instructions": "Comparte la revisión {n}. Copia el enlace y envíalo a la persona elegida. Solo ella podrá abrirlo durante 30 días.", "createLink": "Crear enlace", "shareRestricted": "Tu rol no permite compartir este brief ni gestionar el acceso.", "noRecipient": "No hay destinatarios con acceso a esta marca.", "manualCopy": "Selecciona el enlace para copiarlo manualmente.","add":"Agregar respuesta","title": "Revisar brief", "loading": "Cargando el brief…", "failure": "Esta revisión no está disponible. Comprueba tu acceso.", "conflict": "Hay una revisión nueva. Vuelve a abrirla para comparar los cambios.", "share": "Compartir revisión", "copy": "Copiar enlace", "revoke": "Revocar", "edit": "Editar", "accept": "Aceptar", "reject": "Rechazar", "cancel": "Cancelar", "propose": "Proponer cambio", "shareEdit": "Permitir propuestas", "sent": "Propuesta enviada", "revision": "Revisión {n}", "web": "Web", "llamada": "Llamada", "persona": "Persona", "pending": "Propuestas", "saved": "Enlace copiado", "reload": "Actualizar", "choose": "Destinatario"},
+  "AnalysisReview": {
+    "title": "Revisión del estudio",
+    "approved": "Aprobado",
+    "review": "Requiere revisión",
+    "back": "Volver a estudios",
+    "results": "Resultados",
+    "findings": "Hallazgos",
+    "barriers": "Barreras",
+    "triggers": "Señales positivas",
+    "movable": "Hallazgos accionables",
+    "brief": "Brief del estudio",
+    "question": "Pregunta de negocio",
+    "decision": "Decisión",
+    "answer": "Respuesta preliminar",
+    "missing": "No disponible",
+    "sources": "Fuentes de consulta ({count})",
+    "source": "Documento",
+    "noSources": "Este análisis aún no tiene documentos de consulta.",
+    "checks": "Comprobaciones de publicación",
+    "passed": "Correcto",
+    "checkHint": "Revisa la evidencia y corrige el problema antes de aprobar.",
+    "noChecks": "Todavía no hay comprobaciones automáticas.",
+    "evidence": "Evidencia y fuentes de datos",
+    "contract": "Versión de los datos",
+    "mentions": "Menciones",
+    "backed": "Hallazgos con evidencia",
+    "opportunities": "Oportunidades",
+    "actions": "Acciones",
+    "quotes": "Citas y menciones únicas",
+    "tags": "Etiquetas y términos",
+    "features": "Atributos y claves",
+    "refs": "Referencias necesarias",
+    "available": "Disponible",
+    "pending": "Pendiente",
+    "presentation": "Contenido de la presentación",
+    "version": "Versión",
+    "competitors": "Competidores",
+    "patterns": "Patrones emergentes",
+    "limits": "Limitaciones",
+    "reduce": "Barreras que la marca puede reducir",
+    "activate": "Oportunidades de acción",
+    "structural": "Barreras estructurales",
+    "empty": "Esta sección aún no tiene resultados.",
+    "type": "Tipo",
+    "success": "Indicador de éxito",
+    "owner": "Responsable",
+    "brand": "la marca",
+    "unavailable": "No se pudo cargar la evidencia del estudio. Vuelve a intentarlo.",
+    "snapshotMissing": "Falta fijar el conjunto de menciones del estudio para poder aprobarlo.",
+    "approve": "Aprobar estudio",
+    "approveWarnings": "Aprobar con advertencias ({count})",
+    "blocked": "La aprobación está bloqueada. Resuelve los problemas siguientes y vuelve a comprobar la evidencia.",
+    "warning": "Revisa las advertencias antes de aprobar. Puedes registrar las limitaciones aceptadas en el estudio.",
+    "confirm": "¿Aprobar el estudio y registrar estas limitaciones?",
+    "cancel": "Cancelar",
+    "continue": "Aprobar y continuar",
+    "failure": "No se pudieron guardar los cambios. Inténtalo de nuevo.",
+    "moduleState": {
+      "ready": "Listo",
+      "partial": "En prueba",
+      "hold": "En pausa"
+    },
+    "sections": {
+      "overview": {
+        "label": "Resumen",
+        "description": "Contexto, volumen, periodo y confianza en los resultados."
+      },
+      "live_composer": {
+        "label": "Hallazgos en conjunto",
+        "description": "Compara hallazgos, oportunidades y riesgos entre métodos sin duplicados."
+      },
+      "engine_methodology": {
+        "label": "Metodología",
+        "description": "Gráficas, hallazgos y límites del método elegido."
+      },
+      "competitive_wave": {
+        "label": "Posición competitiva",
+        "description": "Compara la posición de cada competidor y su lugar en la clasificación."
+      },
+      "narrative_ownership": {
+        "label": "Narrativas",
+        "description": "Identifica quién domina cada narrativa y dónde hay disputa."
+      },
+      "value_perception": {
+        "label": "Valor percibido",
+        "description": "Compara los beneficios que perciben las personas con el precio e identifica qué distingue a la marca."
+      },
+      "brand_positioning": {
+        "label": "Posicionamiento de marca",
+        "description": "Cómo describe la gente a la marca y qué la distingue."
+      },
+      "category_opportunity": {
+        "label": "Oportunidades de categoría",
+        "description": "Compara demanda, urgencia y cobertura por categoría o necesidad."
+      },
+      "white_space": {
+        "label": "Necesidades sin atender",
+        "description": "Identifica vacíos en el mercado y la evidencia de cada uno."
+      },
+      "journey_friction": {
+        "label": "Recorrido del cliente",
+        "description": "Identifica obstáculos y mejoras posibles en cada etapa."
+      },
+      "decision_velocity": {
+        "label": "Velocidad de decisión",
+        "description": "Qué acelera o retrasa una decisión."
+      },
+      "cultural_codes": {
+        "label": "Códigos culturales",
+        "description": "Símbolos y tensiones por categoría, marca o comunidad."
+      },
+      "advocacy_proxy": {
+        "label": "Indicadores de recomendación",
+        "description": "Señales de apoyo y crítica en conversaciones, sin puntuación de encuesta."
+      },
+      "audience_segment": {
+        "label": "Segmentos de audiencia",
+        "description": "Compara grupos cuando los datos permiten distinguirlos."
+      },
+      "influence_architecture": {
+        "label": "Red de influencia",
+        "description": "Identifica comunidades y conexiones cuando hay información de autoría."
+      },
+      "trust_risk": {
+        "label": "Confianza y riesgo",
+        "description": "Fuentes de confianza, riesgos de reputación y vulnerabilidades."
+      },
+      "evidence_confidence": {
+        "label": "Calidad de la evidencia",
+        "description": "Rastrea las fuentes de los hallazgos y revisa su cobertura y sus límites."
+      },
+      "tb_decision_field": {
+        "label": "Factores de decisión",
+        "description": "Qué motiva una decisión, qué la frena y qué puede cambiar."
+      },
+      "opportunities": {
+        "label": "Oportunidades",
+        "description": "Prioriza oportunidades y evita repetir hallazgos."
+      },
+      "competitive_intelligence": {
+        "label": "Inteligencia competitiva",
+        "description": "Distingue lo propio de la marca, la competencia y la categoría."
+      },
+      "tb_comparative_dashboard": {
+        "label": "Análisis comparativo",
+        "description": "Compara el peso de las motivaciones y barreras entre marcas."
+      },
+      "competitive_tb_matrix": {
+        "label": "Motivaciones y barreras",
+        "description": "Revisa la matriz de factores de cada marca."
+      },
+      "action_studio": {
+        "label": "Plan de acción",
+        "description": "Acciones para los equipos de estrategia, contenido, producto, medios y medición."
+      },
+      "evidence": {
+        "label": "Evidencia",
+        "description": "Citas y hallazgos que respaldan cada recomendación."
+      },
+      "quality_boundaries": {
+        "label": "Alcance y límites",
+        "description": "Qué se puede afirmar según la evidencia, con advertencias para quien lee."
+      },
+      "emerging_patterns": {
+        "label": "Patrones emergentes",
+        "description": "Hallazgos que van más allá de las motivaciones y barreras."
+      },
+      "corpus_view": {
+        "label": "Conversaciones publicadas",
+        "description": "Busca conversaciones publicadas por fuente, fecha y hallazgo."
+      },
+      "corpus_chat": {
+        "label": "Preguntas sobre el reporte",
+        "description": "Respuestas limitadas al reporte publicado, la base de conocimiento y la evidencia de respaldo."
+      }
+    },
+    "compose": "Preparar el reporte",
+    "internalTitle": "Título interno",
+    "headline": "Titular",
+    "summary": "Resumen para el cliente",
+    "demo": "Vista de prueba con secciones difuminadas",
+    "blurCount": "Secciones difuminadas en la vista de prueba ({count})",
+    "modules": "Secciones elegidas ({count})",
+    "blur": "Difuminar {module} en la vista de prueba",
+    "open": "Abrir Escucha",
+    "save": "Guardar borrador",
+    "publish": "Publicar",
+    "published": "Reporte publicado.",
+    "saved": "Borrador guardado.",
+    "unprepared": "Sin preparar",
+    "defaultHeadline": "Qué impulsa y frena la decisión sobre {brand}",
+    "defaultSummary": "Hallazgos, evidencia y acciones recomendadas del estudio."
+  },
+  "BriefReview": {"empty": "Aún no hay respuestas.", "instructions": "Comparte la revisión {n}. Copia el enlace y envíalo a la persona elegida. Solo ella podrá abrirlo durante 30 días.", "createLink": "Crear enlace", "shareRestricted": "Tu rol no permite compartir este brief ni gestionar el acceso.", "noRecipient": "No hay destinatarios con acceso a esta marca.", "manualCopy": "Selecciona el enlace para copiarlo manualmente.","add":"Agregar respuesta","title": "Revisar brief", "loading": "Cargando el brief…", "failure": "Esta revisión no está disponible. Comprueba tu acceso.", "conflict": "Hay una revisión nueva. Vuelve a abrirla para comparar los cambios.", "share": "Compartir revisión", "copy": "Copiar enlace", "revoke": "Revocar", "edit": "Editar", "accept": "Aceptar", "reject": "Rechazar", "cancel": "Cancelar", "propose": "Proponer cambio", "shareEdit": "Permitir propuestas", "sent": "Propuesta enviada", "revision": "Revisión {n}", "web": "Web", "llamada": "Llamada", "persona": "Persona", "pending": "Propuestas", "saved": "Enlace copiado", "reload": "Actualizar", "choose": "Destinatario"},
   "Briefs": {
     "templates": {
       "brand_study": {

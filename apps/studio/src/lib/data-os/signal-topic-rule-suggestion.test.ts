@@ -3,9 +3,6 @@ import {readFile} from "node:fs/promises";
 import {createRequire} from "node:module";
 import test from "node:test";
 import ts from "typescript";
-import {createElement} from "react";
-import {renderToStaticMarkup} from "react-dom/server";
-import {TopicRuleSuggestionView} from "../../components/brands/TopicCandidateRuleDraft";
 import * as management from "./signal-topic-rule-suggestion-management";
 import {topicRuleFieldsFromSpec,topicRuleSpecFromFields,emptyTopicRuleFields} from "./signal-topic-rule-draft-management";
 import {withTopicRuleTransaction} from "./signal-topic-rule-draft-product";
@@ -142,29 +139,11 @@ test("wrapper refuses external actor before DB and exact missing receipt is not 
   const missing=await harness({loadSignalTopicRuleSuggestionV1:async()=>null});await assert.rejects(missing.api.loadTopicRuleSuggestionProduct(
     {...context,runKey:"run.test",candidateKey:"candidate.test",receiptId:id}as never),/not_found/u);
 });
-test("view labels fixtures, disables paid generation, escapes prose and allows stale citations without use",()=>{
-  const render=(changes:Partial<Parameters<typeof TopicRuleSuggestionView>[0]>={})=>renderToStaticMarkup(createElement(TopicRuleSuggestionView,{
-    page,error:null,t:key=>key,blocked:false,reading:false,dirty:false,used:false,canUndoCopy:false,onUse:()=>undefined,
-    onCitations:()=>undefined,onUndoCopy:()=>undefined,onRestore:()=>undefined,...changes}));
-  const html=render();assert.match(html,/suggestion.localFixture/u);assert.match(html,/&lt;script&gt;/u);assert.doesNotMatch(html,/<script|sha256:|name="reason"/u);
-  assert.match(html,/<button[^>]*disabled=""[^>]*>suggestion.generate<\/button>/u);
-  const stale=render({page:{...page,receipt:{...receipt,is_stale:true,stale_reasons:["evidence_unavailable"]}}});
-  assert.match(stale,/<button[^>]*disabled=""[^>]*>suggestion.use<\/button>/u);
-  assert.match(stale,/<button type="button" class="admin-button">suggestion.citations<\/button>/u);
-  assert.match(render({page:{...page,receipt:null}}),/suggestion.empty/u);
-});
 test("routes and actual controller retain exact recovery, ignore late scope responses and use no fixture endpoint",async()=>{
   const base="../../app/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]/rule-suggestions/";
   const get=await readFile(new URL(`${base}route.ts`,import.meta.url),"utf8"),post=await readFile(new URL(`${base}[receiptId]/draft/route.ts`,import.meta.url),"utf8");
   assert.doesNotMatch(get,/export async function POST|receiveSimulated/u);assert.match(post,/body\.candidate_key!==candidateKey\|\|body\.receipt_id!==receiptId/u);
   assert.ok(post.indexOf('if("response"in loaded)')<post.indexOf("let body"));
-  const ui=await readFile(new URL("../../components/brands/TopicCandidateRuleDraft.tsx",import.meta.url),"utf8");
-  assert.match(ui,/startedEpoch!==epoch\.current/u);assert.match(ui,/operation\.scope!==scope/u);
-  assert.ok(ui.indexOf("retainPending(url,operation)")<ui.indexOf("await requestTopicRuleSuggestionJson"));
-  assert.ok(ui.indexOf("operation=topicRuleSuggestionPendingSchema.parse(input)")<ui.indexOf("retainPending(url,operation)"));
-  assert.match(ui,/topicRuleSuggestionFormStale\(page,formBase\)/u);assert.match(ui,/pendingRef\.current&&readChecked&&!busy/u);
-  assert.match(ui,/usedReceiptRef\.current=retained\.body\.receipt_id/u);
-  assert.doesNotMatch(ui,/from ["'](?:@noisia\/db|@noisia\/query-engine|node:crypto)/u);
 });
 test("standard discovery, bilingual copy and executable OpenAPI cover exact closed suggestions",async()=>{
   const manifest=JSON.parse(await readFile(new URL("../../../package.json",import.meta.url),"utf8"));

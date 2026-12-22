@@ -41,7 +41,11 @@ const plan = imagePlan.parse({
     },
   ],
 });
-const history = { published: [], related: [], archive: { save: async () => "a_000000000001", note: async () => {} } };
+const history = {
+  published: [],
+  related: [],
+  archive: { backup: async () => {}, save: async () => "a_000000000001", note: async () => {} },
+};
 test("ten ordered blocks, white-label colors and diversity across studies", () => {
   checkScenes(plan);
   const blocks = promptBlocks(plan, plan.scenes[1]!, { ...style, settings: { fringe: ["#123456", "#789abc"] } });
@@ -184,14 +188,23 @@ function rig(t: import("node:test").TestContext, behavior: string[] = []) {
         model: body.model,
         usage: { input_tokens: 2, output_tokens: 3 },
         stop_reason: "end_turn",
-        content: [{ type: "text", text: JSON.stringify({ defects: behavior }) }],
+        content: [{ type: "text", text: JSON.stringify({ defects: behavior[0] === "flaky" ? [] : behavior }) }],
       });
     },
   };
+  const waits: number[] = [];
+  const backups: unknown[] = [];
   const archive = {
+    wait: async (ms: number) => {
+      waits.push(ms);
+    },
+    backup: async (file: Buffer, metadata: Record<string, unknown>) => {
+      backups.push([file.toString(), metadata.receipt]);
+    },
     save: async (file: Buffer) => {
       events.push("archive");
       originals.push(file);
+      if (behavior[0] === "outage" || (behavior[0] === "flaky" && originals.length <= 3)) throw Error("unavailable");
       return "a_" + String(originals.length).padStart(12, "0");
     },
     note: async (key: string, value: Record<string, unknown>) => {
@@ -204,8 +217,25 @@ function rig(t: import("node:test").TestContext, behavior: string[] = []) {
       if (behavior[0] === "bake") throw Error("secret");
       return Buffer.from("jpeg");
     });
-  return { run, events, notes, originals, logs };
+  return { run, events, notes, originals, logs, backups, waits };
 }
+test("a fourth write saves the paid original after transient failures", async (t) => {
+  const r = rig(t, ["flaky"]);
+  const result = await r.run();
+  assert.equal(result.warning, undefined);
+  assert.equal(result.file?.toString(), "jpeg");
+  assert.equal(r.originals.length, 4);
+  assert.deepEqual(r.backups, []);
+});
+test("persistent storage failure backs up the original and receipt before throwing", async (t) => {
+  const r = rig(t, ["outage"]);
+  await assert.rejects(r.run(), /archive_failed/);
+  assert.deepEqual(r.backups, [["png", "image"]]);
+  assert.ok(r.waits.length >= 4 && r.waits.every((ms, i) => ms > (r.waits[i - 1] ?? 0)));
+  assert.ok(r.waits.reduce((a, b) => a + b, 0) >= 9000);
+  assert.equal(r.events.filter((e) => e === "image").length, 1);
+  assert.equal(r.events.at(-1), "settle-image");
+});
 for (const [flag, reason] of [
   ["bake", "bake_failed"],
   ["status", "generation_failed"],
@@ -218,6 +248,7 @@ for (const [flag, reason] of [
     const result = await r.run();
     assert.equal(result.warning, "without_photo");
     assert.equal(result.reason, reason);
+    if (flag === "bake") assert.equal(r.events.filter((e) => e === "bake").length, 1);
     if (flag === "status") assert.equal(result.status, 429);
     assert.equal(r.events.filter((e) => e === "image").length, 1);
     if (!["status", "timeout"].includes(flag)) {
@@ -265,4 +296,69 @@ test("the generator propagates scene_limit before dispatch", async (t) => {
   const r = rig(t, ["scene_limit"]);
   await assert.rejects(r.run(), /scene_limit/);
   assert.deepEqual(r.events, ["image"]);
+});
+
+test("the private backup pairs raw PNG and a scoped reconciliation record without prompts", async () => {
+  const { backupPhoto } = await import("./photo-backup");
+  const puts = new Map<string, Buffer>();
+  const env = {
+    SUPABASE_URL: "https://storage.invalid",
+    SUPABASE_SERVICE_ROLE_KEY: "synthetic",
+    SUPABASE_STORAGE_BUCKET_IMPORTS: "private-imports",
+  };
+  const transport: typeof fetch = async (url, init) => {
+    assert.equal(init?.redirect, "error");
+    assert.equal(init?.method, "POST");
+    puts.set(String(url), Buffer.from(init?.body as Uint8Array));
+    return new Response(null, { status: 200 });
+  };
+  const scope = {
+    actorId: "actor",
+    studyId: "study",
+    workspaceId: "workspace",
+    organizationId: "org",
+    brandId: "brand",
+  };
+  await backupPhoto(
+    scope,
+    Buffer.from("raw"),
+    { receipt: "receipt", scene: "cover", sceneHash: "version", prompt: "never logged" },
+    env,
+    transport,
+  );
+  assert.equal(puts.size, 2);
+  const path = [...puts.keys()].find((k) => k.endsWith(".png"))!;
+  assert.match(
+    path,
+    /private-imports\/study-photo-recovery\/org\/brand\/workspace\/study\/receipt\/[a-f0-9]{64}\.png$/,
+  );
+  assert.equal(puts.get(path)?.toString(), "raw");
+  const record = puts.get(path.replace(/\.png$/, ".json"))!.toString();
+  assert.equal(JSON.parse(record).receipt, "receipt");
+  assert.equal(JSON.parse(record).scene, "cover");
+  assert.doesNotMatch(record, /never logged|synthetic/);
+});
+
+test("a private backup retries transient writes, stops on refusal and reports a failed record", async () => {
+  const { backupPhoto } = await import("./photo-backup");
+  const env = { SUPABASE_URL: "https://storage.invalid", SUPABASE_SERVICE_ROLE_KEY: "synthetic" };
+  const scope = { actorId: "actor", organizationId: "org", brandId: "brand", studyId: "study" };
+  const put = async (status: number[]) => {
+    const urls: string[] = [];
+    const upload = backupPhoto(scope, Buffer.from("raw"), { receipt: "receipt" }, env, async (url) => {
+      urls.push(String(url));
+      return new Response(null, { status: status.shift() ?? 500 });
+    });
+    return { urls, upload };
+  };
+  const retry = await put([503, 200, 200]);
+  await retry.upload;
+  assert.equal(retry.urls.length, 3);
+  assert.equal(retry.urls[0], retry.urls[1]);
+  const lost = await put([200, 500, 500, 500]);
+  await assert.rejects(lost.upload, /backup_unavailable/);
+  assert.equal(lost.urls.filter((u) => u.endsWith(".json")).length, 3);
+  const denied = await put([403]);
+  await assert.rejects(denied.upload, /backup_unavailable/);
+  assert.equal(denied.urls.length, 1);
 });

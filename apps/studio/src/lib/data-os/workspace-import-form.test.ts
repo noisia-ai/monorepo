@@ -93,6 +93,16 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.match(completed,locale==="es-MX" ? /7,530 menciones incluidas.*2,816/ : /7,530 mentions included.*2,816/);
     assert.doesNotMatch(completed,/PRIVATE_COUNTRY/);
   });
+  test(`${locale}: one skipped mention stays distinct from a repeated upload`,()=>{
+    const result={status:"completed",phase:"completed",failure:null,observed:null,
+      progress:{percent:100,records_processed:2},
+      final_counts:{record_count:2,included_count:1,duplicate_count:1,excluded_count:0}};
+    const receipt=renderToStaticMarkup(createElement(NextIntlClientProvider,
+      {locale,messages,timeZone:"UTC"} as ComponentProps<typeof NextIntlClientProvider>,
+      createElement(ImportReceipt,{item:result})));
+    assert.ok(receipt.includes(locale==="es-MX" ? "1 mención repetida que se omitió" : "1 repeated mention skipped"));
+    assert.ok(receipt.includes(messages.ImportReceipts.why));
+  });
   test(`${locale}: date failures explain the correction in the upload result and shared history notice`, () => {
     for (const code of ["source_timezone_required", "source_timezone_invalid", "source_timestamp_required",
       "source_timestamp_invalid", "source_timestamp_ambiguous", "source_timestamp_nonexistent"]) {
@@ -164,5 +174,40 @@ test("optional gzip preview tolerates older browsers but still enforces both 2 G
     await inspectGzipCsv(new Blob(["compressed"]),()=>false);
     overflow=true;
     await assert.rejects(inspectGzipCsv(new Blob(["compressed"]),()=>false), /expansion limit/);
+  } finally { Object.defineProperty(globalThis,"DecompressionStream",saved); }
+});
+test("coverage uses unsorted rows, civil dates and the declared zone, including gzip",async()=>{
+  const {previewImport}=await import("./workspace-import-preview");
+  const {gzipSync}=await import("node:zlib");
+  const text='\ufeff"Created";"Text"\r\n2026-11-30;"a""b\nc"\r\n2025-12-02T00:10:00Z;d\r\n';
+  for(const file of [new File([text],"a.csv"),new File([gzipSync(text)],"a.csv.gz")]){
+    assert.deepEqual(await previewImport(file,"America/Mexico_City",new AbortController().signal),
+      {from:"2025-12-01",to:"2026-11-30",records:2});
+    assert.equal((await previewImport(file,"UTC",new AbortController().signal)).from,"2025-12-02");
+  }
+});
+test("coverage selects the first non-empty normalized date alias on each populated row",async()=>{
+  const {previewImport}=await import("./workspace-import-preview");
+  const csv = 'id,Date,Públished   at,created-at\n1,,,2026-02-02\n,,,\n""," ","",""\n2,,2026-03-02,2025-01-01\n3,2026-04-02,,2027-01-01\n';
+  assert.deepEqual(await previewImport(new File([csv],"dates.csv"),"UTC",new AbortController().signal),
+    {from:"2026-02-02",to:"2026-04-02",records:3});
+  await assert.rejects(previewImport(new File(['id,created_at\n"present",\n'],"missing.csv"),"UTC",new AbortController().signal));
+});
+
+test("never substitutes today's date when a file changes or cannot be read",async()=>{
+  const {previewImport}=await import("./workspace-import-preview");
+  for(const text of ["date\n2026-02-30","body\nx","created\n2026-01-01\ninvalid"]){
+    await assert.rejects(previewImport(new File([text],"a.csv"),"UTC",new AbortController().signal));
+  }
+  await assert.rejects(previewImport(new File(["date\n2026-01-01"],"a.csv"),"UTC",AbortSignal.abort()));
+});
+
+test("unsupported gzip previews require an explicit period and never guess today's date",async()=>{
+  const {previewImport}=await import("./workspace-import-preview");
+  const saved=Object.getOwnPropertyDescriptor(globalThis,"DecompressionStream")!;
+  try {
+    Reflect.deleteProperty(globalThis,"DecompressionStream");
+    assert.deepEqual(await previewImport(new File(["compressed"],"a.csv.gz"),"UTC",new AbortController().signal),
+      {from:"",to:"",records:0});
   } finally { Object.defineProperty(globalThis,"DecompressionStream",saved); }
 });

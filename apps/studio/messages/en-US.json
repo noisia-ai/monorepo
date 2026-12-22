@@ -51,7 +51,7 @@
     "read": "Reading mentions ({count, number})",
     "done": "Done",
     "included": "{count, plural, one {# mention included} other {# mentions included}}",
-    "repeated": "{count, number} repeated mentions skipped",
+    "repeated": "{count, plural, one {# repeated mention skipped} other {# repeated mentions skipped}}",
     "excluded": "{count, number} excluded",
     "why": "A mention counts once, even if it appears twice in this file or in an earlier upload for the brand."
   },
@@ -124,6 +124,11 @@
     "version": "Version {version}",
     "pages": "{count} pages",
     "files": "Recent files",
+    "releaseFile": "Drop file here",
+    "manualDates": "Choose the dates of the file. This browser cannot preview compressed files.",
+    "readingDates": "Reading dates from the file…",
+    "invalidDates": "Could not read coverage. Check the CSV and its date column.",
+    "fileCoverage": "Coverage · {count, number} records",
     "drop": "Drop a .csv or .csv.gz here or select a file",
     "invalidGzip": "Check that this is a gzip-compressed CSV no larger than 2 GB after decompression.",
     "states": {
@@ -2297,7 +2302,7 @@
         "unavailable": "Mentions unavailable",
         "unavailableBody": "We could not open this mention view. Refresh the list to check the available result and your current access.",
         "subtitle": "Conversations from your brand’s analysis",
-        "focusList": "The list shows {count, number} with visible text and the selected filters. It skips passing references and other meanings of the category.",
+        "focusList": "The list shows {count, number} with visible text about the category.",
         "filteredList": "The list shows {count, number} with visible text matching the selected filters.",
         "counts": "{metrics, number} mentions collected in this period.", "allContent": "Includes everything collected, advertising and hashtag-only posts too. Overview and Topics show only the conversation by default, so their total is smaller.", "pendingTopics": "Some of these mentions have no topic yet, so they do not count in Overview or Topics. You can explore them now.",
         "unassigned": "Includes conversations without an assigned Topic or with partial results. Selecting Topics does not narrow this list.",
@@ -2354,7 +2359,7 @@
         "engagementAsc": "Fewest interactions"
       },
       "selection": "{count, plural, one {# mention selected} other {# mentions selected}}",
-      "selectRows": "Select",
+      "selectRows": "Select links",
       "doneSelecting": "Done",
       "expandText": "Show full",
       "collapseText": "Show less",
@@ -3653,15 +3658,48 @@
     "topics": {
       "clock": {
         "map_review": "Map review",
-        "pause": {"changed": "The inputs for {stage} changed. Open this step and check the new version before starting it.", "clock_missing": "Progress is missing for {stage}. Contact the technical team.", "attempts_exhausted": "{stage} did not respond after six attempts. Check the service before resuming.", "provider_balance": "{stage}. The provider declined the request due to insufficient funds. Ask an administrator to top up the account.", "provider_access": "{stage}. The provider denied access. Ask an administrator to check the key.", "policy": "{stage} paused. Check automatic processing permissions before continuing.", "quote": "{stage} paused. Check the latest inputs and try again.", "ceiling": "{stage} reached its limit. Review this step to continue.", "expired": "{stage} stopped reporting progress. Check the step before continuing.", "failed": "{stage} failed. Resume it from its own controls.", "resume": "Resume processing", "error": " Open the interrupted step to check its status."},
-        "open": "Open {stage}", "trial": {"passed": "Initial test of up to 1,000 mentions passed.", "failed": "The initial test of up to 1,000 mentions needs review.", "testing": "Testing up to 1,000 mentions."}, "delay": {"waiting": "Waiting for the next progress report", "database": "Saving results", "storage": "Storing files", "provider": "Waiting for a provider response"},
-        "tabs": {"overview": "Progress", "prepare": "Prepare", "map": "Map", "classify": "Classify", "listen": "Listen", "configure": "Settings", "details": "Details"}, "next": "Next · {stage}", "interrupted": "{stage} stopped. Check this step before continuing.", "review": "Review {stage}",
+        "pause": {
+          "changed": "The inputs for {stage} changed. Open this step and check the new version before starting it.",
+          "clock_missing": "Progress is missing for {stage}. Contact the technical team.",
+          "attempts_exhausted": "{stage} did not respond after six attempts. Check the service before resuming.",
+          "provider_balance": "{stage}. The provider declined the request due to insufficient funds. Ask an administrator to top up the account.",
+          "provider_access": "{stage}. The provider denied access. Ask an administrator to check the key.",
+          "policy": "{stage} paused. Check automatic processing permissions before continuing.",
+          "quote": "{stage} paused. Check the latest inputs and try again.",
+          "ceiling": "{stage} reached its limit. Review this step to continue.",
+          "expired": "{stage} stopped reporting progress. Check the step before continuing.",
+          "failed": "{stage} failed. Resume it from its own controls.",
+          "resume": "Resume processing",
+          "error": " Open the interrupted step to check its status."
+        },
+        "open": "Open {stage}",
+        "trial": {
+          "passed": "Initial test of up to 1,000 mentions passed.",
+          "failed": "The initial test of up to 1,000 mentions needs review.",
+          "testing": "Testing up to 1,000 mentions."
+        },
+        "delay": {
+          "waiting": "Waiting for the next progress report",
+          "database": "Saving results",
+          "storage": "Storing files",
+          "provider": "Waiting for a provider response"
+        },
+        "tabs": {
+          "overview": "Progress",
+          "prepare": "Data",
+          "map": "Topics",
+          "listen": "Questions",
+          "configure": "Settings"
+        },
+        "next": "Next · {stage}",
+        "interrupted": "{stage} stopped. Check this step before continuing.",
+        "review": "Review {stage}",
         "title": "Processing times",
         "ready": "Ready for review around {time}",
         "stage": "Stage",
         "state": "Status",
         "progress": "Items",
-        "rate": "Per minute (last 5 min)",
+        "rate": "Rate",
         "end": "Estimated finish",
         "late": "Behind schedule ({cause})",
         "import": "Import",
@@ -3679,7 +3717,9 @@
         "provider": "provider",
         "database": "database",
         "storage": "storage",
-        "waiting": "waiting"
+        "waiting": "waiting",
+        "sections": "Processing sections",
+        "rateHelp": "Per minute (last 5 min)"
       },
       "analysis": {
         "operatorCli": "Pilot editorial processing requires the operator to continue from CLI. Free numerical fitting and saved progress are retained.",
@@ -4247,7 +4287,7 @@
         }
       },
       "title": "Topics and interests",
-      "subtitle": "Define the conversations that matter, add discovered topics and choose what to follow in Signal.",
+      "subtitle": "Choose the topics to follow in Listening.",
       "back": "Import mentions",
       "search": "Search topics",
       "tabs": {
@@ -4263,7 +4303,7 @@
         "save": "Save changes",
         "search": "Find mentions",
         "retry": "Retry",
-        "follow": "Follow in Signal",
+        "follow": "Follow in Listening",
         "updateSignal": "Update Signal",
         "archive": "Archive",
         "restore": "Restore",
@@ -4295,7 +4335,9 @@
       },
       "list": {
         "title": "Catalog",
-        "body": "One stable definition per topic.",
+        "original": "Original language",
+        "date": "Updated",
+        "body": "Open a topic to see its definition.",
         "mentions": "{count} relevant",
         "notSearched": "Not searched yet",
         "updated": "Updated {date}",
@@ -4602,7 +4644,7 @@
       "errors": { "create": "The source could not be created.", "fileRequired": "Choose a non-empty CSV file.", "import": "The import could not be processed.", "history": "Import history could not be loaded." },
       "acquisition": {
         "contentRevisions": {"label": "Update content for existing IDs", "help": "Confirm that this file contains revisions from the same source. Previous content is retained and only affected mentions are updated. Do not select this for a historical file.", "conflict": "The revisions were not applied. Check that the IDs belong to this source and contain no conflicting content. If the source changed during import, upload the file again as a new revision."},
-        "manualImport": {"title":"Files by search","body":"Choose the source and upload your CSV. Each search has its own file history.","configuration":"Advanced configuration","conversations":"Conversations","intro":"Select your SentiOne CSV and enter the period covered by its conversations.","source":"Source","optionalQuery":"Search used · Optional","confirmUnavailable":"I will import this file without attaching its search query.","fileHelp":"Use the original 47-column SentiOne export and keep its headers. Upload continues in the background.","prepareQueries":"Prepare queries with Claude"},
+        "manualImport": {"title":"Files by search","body":"Choose the source and upload your CSV. Each search has its own file history.","configuration":"Advanced configuration","conversations":"Conversations","intro":"Select your CSV and enter the period covered by its conversations.","source":"Source","optionalQuery":"Search used · Optional","confirmUnavailable":"I will import this file without attaching its search query.","fileHelp":"Use the original 47-column SentiOne export and keep its headers. Upload continues in the background.","prepareQueries":"Prepare queries with Claude"},
         "eyebrow": "Sources",
         "title": "Listening searches",
         "subtitle": "Organize brand, category, and competitors. Every file retains graduated query evidence, its period, and observed lineage.",
@@ -5697,9 +5739,14 @@
     "loading": "Loading settings…",
     "category": "Study category",
     "lexicon": "Category terms",
-    "lexiconHelp": "One term per line. Include category names, synonyms, slang and relevant brands. You can save the category first and receive a proposed lexicon when preparing topics. Consumer motivators and barriers count only when their text includes one of these terms.",
+    "lexiconHelp": "Add category names, synonyms and brands. Press Enter after each term.",
+    "strict": "Strict",
+    "normal": "Normal",
+    "broad": "Broad",
+    "thresholdLevels": "Strict 0.95 · Normal 0.85 · Broad 0.75",
+    "customThreshold": "Custom ({value})",
     "threshold": "Interest threshold",
-    "thresholdHelp": "Minimum probability required to include a conversation in interest counts. The default is 0.85.",
+    "thresholdHelp": "Adjust minimum probability",
     "interests": "Defined interests",
     "noInterests": "No defined interests yet.",
     "interestNumber": "Interest {number}",
@@ -6223,7 +6270,200 @@
       "open": "Open"
     }
   },
-  "BriefReview": {"instructions": "Share revision {n}. Copy the link and send it to the selected recipient. Only they can open it for 30 days.", "createLink": "Create link", "shareRestricted": "Your role does not allow you to share this brief or manage access.", "noRecipient": "No recipients have access to this brand.", "manualCopy": "Select the link to copy it manually.","add":"Add answer","title": "Review brief", "loading": "Loading brief…", "failure": "This revision is unavailable. Check your access.", "conflict": "There is a newer revision. Reopen it to compare changes.", "share": "Share revision", "copy": "Copy link", "revoke": "Revoke", "edit": "Edit", "accept": "Accept", "reject": "Reject", "cancel": "Cancel", "propose": "Suggest change", "shareEdit": "Allow suggestions", "sent": "Suggestion sent", "revision": "Revision {n}", "web": "Web", "llamada": "Call", "persona": "Person", "pending": "Suggestions", "saved": "Link copied", "reload": "Refresh", "choose": "Recipient"},
+  "AnalysisReview": {
+    "title": "Study review",
+    "approved": "Approved",
+    "review": "Needs review",
+    "back": "Back to studies",
+    "results": "Results",
+    "findings": "Findings",
+    "barriers": "Barriers",
+    "triggers": "Positive signals",
+    "movable": "Actionable findings",
+    "brief": "Study brief",
+    "question": "Business question",
+    "decision": "Decision",
+    "answer": "Preliminary answer",
+    "missing": "Not available",
+    "sources": "Reference documents ({count})",
+    "source": "Document",
+    "noSources": "No documents are attached to this analysis.",
+    "checks": "Publication checks",
+    "passed": "Passed",
+    "checkHint": "Review the evidence and correct the issue before approving.",
+    "noChecks": "No automated checks are available yet.",
+    "evidence": "Evidence and data sources",
+    "contract": "Data version",
+    "mentions": "Mentions",
+    "backed": "Findings with evidence",
+    "opportunities": "Opportunities",
+    "actions": "Actions",
+    "quotes": "Citations and unique mentions",
+    "tags": "Tags and terms",
+    "features": "Attributes and keys",
+    "refs": "Required references",
+    "available": "Available",
+    "pending": "Pending",
+    "presentation": "Presentation content",
+    "version": "Version",
+    "competitors": "Competitors",
+    "patterns": "Emerging patterns",
+    "limits": "Limitations",
+    "reduce": "Barriers the brand can address",
+    "activate": "Opportunities to act",
+    "structural": "Structural barriers",
+    "empty": "No results in this section yet.",
+    "type": "Type",
+    "success": "Success indicator",
+    "owner": "Owner",
+    "brand": "the brand",
+    "unavailable": "The study evidence could not be loaded. Try again.",
+    "snapshotMissing": "The study needs a fixed set of mentions before approval.",
+    "approve": "Approve study",
+    "approveWarnings": "Approve with warnings ({count})",
+    "blocked": "Approval is blocked. Resolve the issues below and check the evidence again.",
+    "warning": "Check each warning before approving. You can record accepted limitations in the study.",
+    "confirm": "Approve and record these limitations in the study?",
+    "cancel": "Cancel",
+    "continue": "Approve and continue",
+    "failure": "Could not save changes. Try again.",
+    "moduleState": {
+      "ready": "Ready",
+      "partial": "In testing",
+      "hold": "On hold"
+    },
+    "sections": {
+      "overview": {
+        "label": "Overview",
+        "description": "Context, volume, period and confidence in the results."
+      },
+      "live_composer": {
+        "label": "Combined findings",
+        "description": "Compare insights, opportunities and risks across methods without duplicates."
+      },
+      "engine_methodology": {
+        "label": "Methodology",
+        "description": "Charts, findings and limitations of the selected method."
+      },
+      "competitive_wave": {
+        "label": "Competitive landscape",
+        "description": "Rank and compare the position of each competitor."
+      },
+      "narrative_ownership": {
+        "label": "Narratives",
+        "description": "See who leads each narrative and where leadership is contested."
+      },
+      "value_perception": {
+        "label": "Perceived value",
+        "description": "Compare the benefits people see with the price and identify what sets the brand apart."
+      },
+      "brand_positioning": {
+        "label": "Brand positioning",
+        "description": "See how people describe the brand and what sets it apart."
+      },
+      "category_opportunity": {
+        "label": "Category opportunities",
+        "description": "Compare demand, urgency and coverage by category or need."
+      },
+      "white_space": {
+        "label": "Unmet needs",
+        "description": "Identify gaps in the market and the evidence for each one."
+      },
+      "journey_friction": {
+        "label": "Customer journey",
+        "description": "Identify obstacles and improvements at each stage."
+      },
+      "decision_velocity": {
+        "label": "Decision speed",
+        "description": "What speeds up or delays a decision."
+      },
+      "cultural_codes": {
+        "label": "Cultural codes",
+        "description": "Symbols and tensions by category, brand or community."
+      },
+      "advocacy_proxy": {
+        "label": "Advocacy indicators",
+        "description": "Signals of support and criticism in conversations, without a survey score."
+      },
+      "audience_segment": {
+        "label": "Audience segments",
+        "description": "Compare groups where the data supports an audience breakdown."
+      },
+      "influence_architecture": {
+        "label": "Influence network",
+        "description": "Identify communities and connections when author information is available."
+      },
+      "trust_risk": {
+        "label": "Trust and risk",
+        "description": "Sources of trust, reputational risks and vulnerabilities."
+      },
+      "evidence_confidence": {
+        "label": "Evidence quality",
+        "description": "Trace findings to their sources and review coverage and limitations."
+      },
+      "tb_decision_field": {
+        "label": "Decision factors",
+        "description": "What motivates a decision, what holds it back and what can change."
+      },
+      "opportunities": {
+        "label": "Opportunities",
+        "description": "Prioritize opportunities and avoid repeating findings."
+      },
+      "competitive_intelligence": {
+        "label": "Competitive intelligence",
+        "description": "Separate brand, competitor and category effects."
+      },
+      "tb_comparative_dashboard": {
+        "label": "Comparative analysis",
+        "description": "Compare the weight of motivations and barriers across brands."
+      },
+      "competitive_tb_matrix": {
+        "label": "Motivations and barriers",
+        "description": "Review a matrix of factors for each brand."
+      },
+      "action_studio": {
+        "label": "Action plan",
+        "description": "Actions for strategy, content, product, media and measurement teams."
+      },
+      "evidence": {
+        "label": "Evidence",
+        "description": "Quotes and findings supporting each recommendation."
+      },
+      "quality_boundaries": {
+        "label": "Scope and limitations",
+        "description": "What the evidence supports, with checks and caveats for the reader."
+      },
+      "emerging_patterns": {
+        "label": "Emerging patterns",
+        "description": "Findings beyond the motivations and barriers framework."
+      },
+      "corpus_view": {
+        "label": "Published conversations",
+        "description": "Search published conversations by source, date and finding."
+      },
+      "corpus_chat": {
+        "label": "Report questions",
+        "description": "Answers limited to the published report, knowledge base and supporting evidence."
+      }
+    },
+    "compose": "Prepare the report",
+    "internalTitle": "Internal title",
+    "headline": "Headline",
+    "summary": "Summary for the client",
+    "demo": "Preview with blurred sections",
+    "blurCount": "Sections blurred in the preview ({count})",
+    "modules": "Selected sections ({count})",
+    "blur": "Blur {module} in the preview",
+    "open": "Open listening",
+    "save": "Save draft",
+    "publish": "Publish",
+    "published": "Report published.",
+    "saved": "Draft saved.",
+    "unprepared": "Not started",
+    "defaultHeadline": "What drives and holds back decisions about {brand}",
+    "defaultSummary": "Findings, evidence and recommended actions from the study."
+  },
+  "BriefReview": {"empty": "There are no answers yet.", "instructions": "Share revision {n}. Copy the link and send it to the selected recipient. Only they can open it for 30 days.", "createLink": "Create link", "shareRestricted": "Your role does not allow you to share this brief or manage access.", "noRecipient": "No recipients have access to this brand.", "manualCopy": "Select the link to copy it manually.","add":"Add answer","title": "Review brief", "loading": "Loading brief…", "failure": "This revision is unavailable. Check your access.", "conflict": "There is a newer revision. Reopen it to compare changes.", "share": "Share revision", "copy": "Copy link", "revoke": "Revoke", "edit": "Edit", "accept": "Accept", "reject": "Reject", "cancel": "Cancel", "propose": "Suggest change", "shareEdit": "Allow suggestions", "sent": "Suggestion sent", "revision": "Revision {n}", "web": "Web", "llamada": "Call", "persona": "Person", "pending": "Suggestions", "saved": "Link copied", "reload": "Refresh", "choose": "Recipient"},
   "Briefs": {
     "templates": {
       "brand_study": {

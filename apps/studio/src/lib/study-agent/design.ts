@@ -1,3 +1,5 @@
+import { sceneForSlide } from "../study-spec/image-plan";
+export { dividerCards } from "../study-spec/image-plan";
 import type { StudyDocument } from "../study-spec/layers";
 import type { Slide, Block } from "../study-spec/page";
 import type { ResolvedPage } from "../study-spec/resolved";
@@ -71,8 +73,8 @@ const fixes = {
     "Remove the next-phase slide. Put limits in the method and future scope in the closing.",
   ],
   R21: [
-    "En una muestra usa de quince a veintidós láminas y hasta cinco subportadas. Combina los bloques de texto con evidencia.",
-    "Use fifteen to twenty-two slides and up to five dividers for a sample. Pair plain text with evidence.",
+    "En una muestra usa al menos cinco láminas por capítulo exigido por R6 (mínimo de 5, 10 o 15). Máximo de 22 láminas y cinco subportadas. Combina los bloques de texto con evidencia.",
+    "For a sample, use at least five slides per chapter required by R6 (minimum 5, 10 or 15). Use at most 22 slides and five dividers. Pair plain text with evidence.",
   ],
   R23: [
     "Cambia las etiquetas de dirección por el par de verbos de la edición.",
@@ -150,12 +152,16 @@ export function briefCompetitors(...fields: (string | string[] | undefined)[]) {
   ];
 }
 
+function minimumChapters(plan: Plan, brief: Set<string>) {
+  return Math.min(3, brief.size || plan.questions.length || 3);
+}
+
 export function planDesign(plan: Plan, src: Sources, slides?: Slide[]) {
   const out: Finding[] = [];
   const linked = new Set<string>();
   const { chapters, questions } = plan;
   const brief = new Set(src.questions?.map(norm).filter(Boolean));
-  const minimum = Math.min(3, brief.size || questions.length || 3);
+  const minimum = minimumChapters(plan, brief);
   if (chapters.length < minimum || chapters.length > 5 || new Set(questions.map((q) => q.id)).size !== questions.length)
     out.push(issue("R6", "chapters"));
   for (const c of chapters) {
@@ -248,20 +254,10 @@ function recommendations(s: Slide, slides: Slide[], page?: ResolvedPage) {
     })
   );
 }
-// Preserve explicit chapter keys even if another card is missing. Older
-// plans assigned free-form keys to the remaining chapters in document order.
-export function dividerCards(plan: Plan) {
-  const cards = plan.image_style.scenes.filter((s) => typeof s !== "string").filter((s) => s.shape === "divider");
-  const other = cards.filter((card) => !plan.chapters.some((c) => c.id === card.key));
-  return plan.chapters.map((chapter) => cards.find((c) => c.key === chapter.id) ?? other.shift());
-}
-
 export function photoForSlide(plan: Plan, slide: Slide, src: Sources) {
   const divider = has(slide, "chapter_divider");
   if (!divider && !has(slide, "cover")) return;
-  const scene = divider
-    ? dividerCards(plan)[plan.chapters.findIndex((c) => c.id === slide.chapter)]
-    : plan.image_style.scenes.filter((s) => typeof s !== "string").find((s) => s.shape === "cover");
+  const scene = sceneForSlide(plan, slide);
   const fact = scene && src.photos?.[scene.key];
   const fallback =
     !fact?.asset &&
@@ -320,7 +316,8 @@ export function pageDesign(doc: StudyDocument, src: Sources, page?: ResolvedPage
     )
       out.push(issue("R7", slide?.id ?? chapter.id));
   });
-  if (src.sample !== false && (slides.length < 15 || slides.length > 22 || covers.length > 5))
+  const minimumSlides = 5 * minimumChapters(doc.plan, new Set(src.questions?.map(norm).filter(Boolean)));
+  if (src.sample !== false && (slides.length < minimumSlides || slides.length > 22 || covers.length > 5))
     out.push(issue("R21", "pagina"));
   const last = slides.at(-1),
     closing = last?.blocks.find((b) => b.component === "closing");

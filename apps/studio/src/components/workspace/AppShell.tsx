@@ -24,10 +24,12 @@ export type AppShellUser = {
 export function AppShell({
   children,
   navigation,
+  preview,
   user
 }: {
   children: ReactNode;
   navigation: AppNavigation;
+  preview?: ReactNode;
   user: AppShellUser;
 }) {
   const pathname = usePathname();
@@ -39,7 +41,7 @@ export function AppShell({
   return (
     <WorkspaceShell className="admin-shell app-shell ui-frame" data-shell="app">
       <WorkspaceSkipLink href="#app-content">{t("a11y.skip")}</WorkspaceSkipLink>
-      <UiTopbar language={<AccountLanguage/>} email={user.email} home={home} person={name} navigation={navigation} />
+      <UiTopbar preview={preview} language={<AccountLanguage/>} email={user.email} home={home} person={name} navigation={navigation} />
       <AppSidebar account={{name, email:user.email}} navigation={navigation} />
       <WorkspaceMain className="admin-shell__main ui-frame-main" id="app-content">
         <div className="admin-shell__content" data-width={pathname.includes("/settings/") || pathname === "/settings" ? "settings"

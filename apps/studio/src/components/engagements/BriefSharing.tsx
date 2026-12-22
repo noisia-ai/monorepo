@@ -30,7 +30,7 @@ export function BriefSharing({team,base,busy,send,href}:{team:Team;base:number;b
       <UiNotice>{t("instructions",{n:base})}</UiNotice>
       <UiSelectField label={t("choose")} disabled={busy} value={recipient}
         onChange={value=>{clear();pick(value);allow(false);}}
-        options={[{value:"",label:t("choose")},...team.recipients.map(r=>({value:r.email,label:r.email}))]}/>
+        options={[{value:"",label:"—"},...team.recipients.map(r=>({value:r.email,label:r.email}))]}/>
       {who?.editable && <UiSwitch label={t("shareEdit")} disabled={busy} checked={edit} onChange={value=>{clear();allow(value);}}/>}
       {!url && <UiButton variant="primary" disabled={busy||!who} onClick={()=>{
         if(!who)return;

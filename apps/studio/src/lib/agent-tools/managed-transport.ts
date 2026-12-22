@@ -7,7 +7,8 @@ import type { BetaManagedAgentsStreamSessionEvents } from "@anthropic-ai/sdk/res
 import { z } from "zod";
 import type { ManagedTransport, RemoteEvent } from "./managed-turn";
 
-export const managedBeta = "managed-agents-2026-04-01";
+import { managedBeta } from "@noisia/db/agent-session-cleanup";
+export { managedBeta, clearOutputs, deleteRemote } from "@noisia/db/agent-session-cleanup";
 export type CustomTool = BetaManagedAgentsCustomToolParams;
 export const profiles = ["alta", "brief", "fuentes", "analista", "estudio", "redactor", "cliente"] as const;
 export type Profile = (typeof profiles)[number];
@@ -132,36 +133,6 @@ function project(event: BetaManagedAgentsStreamSessionEvents): RemoteEvent | und
 export function managedClient() {
   if (!process.env.ANTHROPIC_API_KEY) throw Error("agent_unavailable");
   return new Anthropic({ maxRetries: 0, timeout: 45000, logLevel: "off" });
-}
-
-// The session, never a model-supplied filename, selects the outputs.
-// Snapshot all pages before deleting so pagination cannot skip an extra copy.
-export async function clearOutputs(client: Anthropic, id: string) {
-  if (!id) throw Error("file_scope");
-  const outputs = new Set<string>();
-  try {
-    for await (const file of client.beta.files.list({ scope_id: id, betas: [managedBeta] })) {
-      if (file.downloadable) outputs.add(file.id);
-    }
-  } catch (error) {
-    if (!(error instanceof Anthropic.NotFoundError)) throw error;
-  }
-  let failed = false;
-  for (const file of outputs) {
-    try { await client.beta.files.delete(file); }
-    catch (error) { if ((error as {status?: number}).status !== 404) failed = true; }
-  }
-  // Keep the durable session deletion pending until all files are gone.
-  if (failed) throw Error("output_cleanup");
-}
-
-export async function deleteRemote(client: Anthropic, id: string) {
-  await clearOutputs(client, id);
-  try {
-    await client.beta.sessions.delete(id);
-  } catch (error) {
-    if (!(error instanceof Anthropic.NotFoundError)) throw error;
-  }
 }
 
 export function answerContent(result:import("./managed-turn").Result,tool?:string) {

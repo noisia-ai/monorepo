@@ -25,12 +25,17 @@ export function cases(text = readFileSync(source, "utf8")) {
   return rows;
 }
 
+export function evaluationModel(profile) {
+  if (!profiles.includes(profile)) throw Error("Unknown evaluation profile");
+  return profile === "redactor" || profile === "estudio" ? "claude-opus-5-5" : "claude-sonnet-5-5";
+}
+
 export function budget(rows) {
-  const redactor = rows.filter(row => row.profile === "redactor").length;
+  const opus = rows.filter(row => evaluationModel(row.profile) === "claude-opus-5-5").length;
   const reviews = rows.filter(row => ["estudio", "analista"].includes(row.profile)).length * 2;
   // Arithmetic in microdollars. Editable scenario assumptions, not live pricing.
-  const micro = (rows.length - redactor) * (30000 * 2 + 3000 * 10)
-    + redactor * (30000 * 5 + 3000 * 25)
+  const micro = (rows.length - opus) * (30000 * 2 + 3000 * 10)
+    + opus * (30000 * 5 + 3000 * 25)
     + reviews * (12288 * 2 + 512 * 10)
     + rows.length * 2 * (5000 * 3 + 500 * 15);
   return { conversations: rows.length, judgments: rows.length * 2, reviews,

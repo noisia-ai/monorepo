@@ -1,5 +1,7 @@
 "use client";
 
+import { Database } from "@phosphor-icons/react";
+import { UiEmpty } from "../ui/UiEmpty";
 import { ConversationExport } from "./ConversationExport";
 import { useSearchParams } from "next/navigation";
 
@@ -121,6 +123,7 @@ export function TopicDashboardPage({
   workspaceId,
   timezone,
   mentionsPath,
+  emptyAction,
   calendar,
 }: {
   brandName: string;
@@ -128,6 +131,7 @@ export function TopicDashboardPage({
   workspaceId: string;
   timezone: string;
   mentionsPath: string;
+  emptyAction?: React.ReactNode;
 }) {
   const { locale, lang, t, groupName } = useLabels();
   const { query, phone, compact, backward, write, back } = useLocation();
@@ -262,7 +266,7 @@ export function TopicDashboardPage({
         ) : data === null ? (
           <UiReadState error retry={overview.retry} />
         ) : !data.current.mentions ? (
-          <UiReadState />
+          <UiEmpty icon={<Database aria-hidden size={22}/>} action={emptyAction}>{t("empty")}</UiEmpty>
         ) : phone && owner && !chosen ? (
           <UiReportDetail group={owner} period={period} phone selection={s} index={groups.indexOf(owner)}>
             <UiDirectory phone groupOnly groups={[owner]} pick={pick} />

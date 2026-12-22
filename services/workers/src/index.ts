@@ -31,6 +31,7 @@ import {
 } from "./queues/tb-analysis";
 import { startSignalStrategicRunOutboxDrainer } from "./workers/signal-strategic-run-outbox";
 import { startSignalStrategicStepOutboxDrainer } from "./workers/signal-strategic-step-outbox";
+import { startBriefRetention } from "./workers/brief-retention";
 import { startMentionConnectors } from "./workers/mention-connectors";
 import { startSignalWorkspaceImportOutboxDrainer } from "./workers/signal-workspace-import-outbox";
 import { startSignalSemanticReviewProjectionOutboxDrainer } from "./workers/signal-semantic-review-projection-outbox";
@@ -59,6 +60,7 @@ const strategicRunOutboxDrainer = startSignalStrategicRunOutboxDrainer();
 const strategicStepOutboxDrainer = startSignalStrategicStepOutboxDrainer();
 const semanticContextProposalOutboxDrainer = startSignalSemanticContextProposalOutboxDrainerV1();
 const topicEvaluationOutboxDrainer = startSignalTopicEvaluationOutboxDrainerV1();
+const briefRetention = startBriefRetention(pool);
 const connectors = startMentionConnectors();
 const workspaceImportOutboxDrainer = startSignalWorkspaceImportOutboxDrainer();
 const tbHeartbeat = startTbAnalysisHeartbeat();
@@ -175,6 +177,7 @@ async function shutdown() {
   await topicEditorialDrainer?.close();
   await topicEditorialBatchDrainer?.close();
   await topicEditorialGlobalStageDrainer?.close();
+  await briefRetention.close();
   await connectors?.close();
   await workspaceImportOutboxDrainer.close();
   await semanticReviewProjectionOutboxDrainer?.close();

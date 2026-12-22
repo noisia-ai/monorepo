@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { UiStack } from "./UiSheet";
 
-export function UiEmpty({ children, action }: { children: ReactNode; action?: ReactNode }) {
-  return <UiStack gap={2}><p className="ui-section__description" role="status">{children}</p>{action}</UiStack>;
+export function UiEmpty({ children, action, icon }: { children: ReactNode; action?: ReactNode; icon?: ReactNode }) {
+  return <UiStack gap={2}>{icon}<p className="ui-section__description" role="status">{children}</p>{action}</UiStack>;
 }
 
 export function UiSkeleton({ label, lines = 3 }: { label?: string; lines?: number }) {

@@ -1,4 +1,6 @@
 "use client";
+import { useRouter, useSearchParams } from "next/navigation";
+import { readSelection } from "./topic-filters";
 import { RouteRequest, useRouteRequest } from "../ui/useRouteRequest";
 import { BrandQuestions, type AskBrand } from "./BrandQuestions";
 import { SignalListeningMetrics } from "./SignalListeningMetrics";
@@ -65,7 +67,7 @@ import { UiSection, UiSheet } from "../ui/UiSheet";
 import { RouteLoadingStatus } from "../workspace/RouteLoadingStatus";
 import { UiTable } from "../ui/UiTable";
 import { UiHelp } from "../ui/primitives/surfaces";
-import { UiSkeleton } from "../ui/UiEmpty";
+import { UiEmpty, UiSkeleton } from "../ui/UiEmpty";
 import { UiListeningSkeleton } from "../ui/UiListeningSkeleton";
 import { UiNotice } from "../ui/UiFeedback";
 import type { MonitoringAvailability } from "../../lib/data-os/signal-consumer-signal-reader";
@@ -817,6 +819,8 @@ export function SignalV2BrandMonitoring({
   const initialNavigationRef = useRef(navigateToModule);
   useEffect(() => { initialNavigationRef.current = navigateToModule; }, [navigateToModule]);
   useEffect(() => {
+    // Empty brand pages use Next links and search params, with no module to fetch.
+    if (emptyWorkspace && routes.kind === "app") return;
     // Next can restore the previous page tree for a listening entry created
     // with pushState. Only trust a matching route of this same brand.
     const restored = routes.kind === "app" && !activeStudy && activeModule !== "study"
@@ -828,7 +832,7 @@ export function SignalV2BrandMonitoring({
       void initialNavigationRef.current(target, "none", new URLSearchParams(window.location.search));
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [activeModule, activeStudy, deferredInitialModule, data.workspace.id, routes]);
+  }, [activeModule, activeStudy, deferredInitialModule, data.workspace.id, emptyWorkspace, routes]);
 
   const navigateToStudy = useCallback(async (
     study: SignalStrategicStudyNavigationItem,
@@ -926,6 +930,7 @@ export function SignalV2BrandMonitoring({
   useEffect(() => {
     const onPopState = () => {
       if (routes.kind === "app") {
+        if (emptyWorkspace) return;
         // The same component can mount for Studies, but Next owns that segment.
         if (activeModule === "study" || activeStudy) return;
         const target = (["monitoring", "mentions", "topics"] as const)
@@ -957,7 +962,7 @@ export function SignalV2BrandMonitoring({
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [activeModule, activeStudy, navigateToModule, navigateToStudy, readNativeTopics, routes, strategicStudies, topicsNarrativesData]);
+  }, [activeModule, activeStudy, emptyWorkspace, navigateToModule, navigateToStudy, readNativeTopics, routes, strategicStudies, topicsNarrativesData]);
 
   const goToCorpus = useCallback(() => {
     void navigateToModule("mentions");
@@ -1419,7 +1424,9 @@ export function SignalV2BrandMonitoring({
     ].filter(Boolean).join(" ")}>
       <WorkspaceSkipLink className="signal-v2-skip" href="#signal-v2-content">{t("a11y.skip")}</WorkspaceSkipLink>
 
-      {appShell ? <UiTopbar language={<AccountLanguage/>} email={userEmail} home={appShell.navigation.global[0]?.href ?? canonicalHome} person={userName} navigation={appShell.navigation} /> : (
+      {appShell ? <UiTopbar preview={appShell && (appShell.clientPreview !== undefined ||
+            (currentModule === "study" && appShell.navigation.audience === "team")) ?
+            <ListeningPreviewSwitch workspaceId={data.workspace.id} active={!!appShell.clientPreview} /> : null} language={<AccountLanguage/>} email={userEmail} home={appShell.navigation.global[0]?.href ?? canonicalHome} person={userName} navigation={appShell.navigation} /> : (
       <WorkspaceTopbar className="signal-v2-topbar">
         <button
           aria-controls="signal-v2-sidebar"
@@ -1552,13 +1559,13 @@ export function SignalV2BrandMonitoring({
         id="signal-v2-content"
       >
         {appShell && <UiBrandTabs navigation={appShell.navigation} onNavigateBrand={navigateAppBrandSection} active={appBrandSectionForModule(pendingModule ?? currentModule)} />}
-        <UiSectionTitleProvider section={appBrandSlug ? appBrandSectionForModule(pendingModule ?? currentModule) : null}
-          accessory={appShell?.clientPreview !== undefined && currentModule !== "study" ?
-            <ListeningPreviewSwitch workspaceId={data.workspace.id} active={appShell.clientPreview} /> : null}>
+        <UiSectionTitleProvider section={appBrandSlug ? appBrandSectionForModule(pendingModule ?? currentModule) : null}>
         {/* An empty workspace draws Studies as a page of its own, with these actions beside its title. */}
         {currentModule === "study" && !emptyWorkspace && (!nativeConsumers || topicsNarrativesData?.source === "workspace_imported" || initialModuleState === "failed") ? prepareStudy : null}
         {currentModule==="topics" && appBrandSlug && (!pendingModule || pendingModule === "topics") ? (
-          <TopicDashboardPage brandName={brandName} calendar={calendar} key={data.workspace.id} workspaceId={data.workspace.id} timezone={data.workspace.timezone} mentionsPath={routes.mentions} />
+          <TopicDashboardPage brandName={brandName} calendar={calendar}
+            emptyAction={teamView && (manageTopicsHref || canRefreshInsights) ?
+              <UiLinkButton variant="primary" href={appBrandPath(appBrandSlug, "sources")}>{t("emptyWorkspace.source.action")}</UiLinkButton> : undefined} key={data.workspace.id} workspaceId={data.workspace.id} timezone={data.workspace.timezone} mentionsPath={routes.mentions} />
         ) : initialModuleState === "failed" ? (
           <UiPage title={t(currentModule === "mentions" ? "mentions.title" : currentModule === "topics"
             ? "topicsNarratives.title" : currentModule === "study" ? "nav.tb" : "title")}>
@@ -1612,8 +1619,9 @@ export function SignalV2BrandMonitoring({
           </UiPage>
         ) : emptyWorkspace ? (
           <SignalV2EmptyWorkspace
-            brandName={brandName}
-            canManage={Boolean(manageTopicsHref) || canRefreshInsights}
+            title={t(currentModule === "mentions" ? "mentions.title" : "title")}
+            filters={<EmptyListeningFilters calendar={calendar} timezone={data.workspace.timezone}/> }
+            canManage={teamView && (Boolean(manageTopicsHref) || canRefreshInsights)}
             manageTopicsHref={manageTopicsHref}
             reason={emptyWorkspaceReason}
             sourcesHref={appBrandSlug ? appBrandPath(appBrandSlug, "sources") : null}
@@ -2166,15 +2174,40 @@ function appBrandSectionForModule(module: string): AppBrandSectionKey | null {
   return null;
 }
 
+function EmptyListeningFilters({calendar, timezone}: {calendar?: ListeningBounds | null; timezone: string}) {
+  const controls = useTranslations("Controls");
+  const locale = useLocale();
+  const router = useRouter();
+  const params = new URLSearchParams(useSearchParams()?.toString());
+  const today = calendar?.date_to ?? new Intl.DateTimeFormat("sv-SE", {timeZone: timezone}).format(new Date());
+  const period = readSelection(params, today).period;
+  return <UiFilterBar compact>
+    <AdaptiveFilter wide label={controls("period")} value={listeningLabel(period, locale, controls("monthShort"))}>
+      {(close, phone) => <UiPeriodEditor phone={phone} value={period} timezone={timezone}
+        earliest={calendar?.date_from ?? period.from} today={today}
+        onCancel={close} onApply={range => {
+          close();
+          const url = new URL(window.location.href);
+          for (const key of ["desde","hasta","date_from","date_to"]) url.searchParams.delete(key);
+          url.searchParams.set("start", range.from);
+          url.searchParams.set("end", range.to);
+          router.push(url.pathname + url.search + url.hash, { scroll: false });
+        }}/>}
+    </AdaptiveFilter>
+  </UiFilterBar>;
+}
+
 function SignalV2EmptyWorkspace({
-  brandName,
+  title,
+  filters,
   canManage,
   manageTopicsHref,
   reason,
   sourcesHref,
   workspaceSubjectId
 }: {
-  brandName: string;
+  title: string;
+  filters: React.ReactNode;
   canManage: boolean;
   manageTopicsHref: string | null;
   reason: "source_missing" | "population_unavailable" | "empty_result";
@@ -2187,52 +2220,15 @@ function SignalV2EmptyWorkspace({
   const toTopics = reason === "population_unavailable" && manageTopicsHref;
   const actionHref = toTopics ? manageTopicsHref : sourcesHref ?? `/go/brand/${workspaceSubjectId}`;
   const actionKey = toTopics || reason !== "population_unavailable" ? contentKey : "empty";
-  return (
-    <div className="signal-v2-empty-workspace">
-      <SignalV2ModuleHeader
-        icon={<Gauge size={20} weight="fill" />}
-        status={t(`emptyWorkspace.${contentKey}.status`)}
-        subtitle={t("emptyWorkspace.subtitle", { brand: brandName })}
-        title={t("title")}
-      />
-      <section className="signal-v2-empty-workspace__body">
-        <div className="signal-v2-empty-workspace__lead">
-          <Database aria-hidden="true" size={22} weight="duotone" />
-          <small>{t(`emptyWorkspace.${contentKey}.eyebrow`)}</small>
-          <h2>{t(`emptyWorkspace.${contentKey}.title`)}</h2>
-          {/* Who cannot act is told what is missing, and is not asked to do anything about it. */}
-          <p>{t(`emptyWorkspace.${contentKey}.${canManage ? "body" : "readerBody"}`)}</p>
-          {canManage ? (
-            <Link
-              className="signal-v2-primary-link"
-              href={actionHref}
-              prefetch={false}
-            >
-              {t(`emptyWorkspace.${actionKey}.action`)}
-              <ArrowRight aria-hidden="true" size={15} weight="bold" />
-            </Link>
-          ) : null}
-        </div>
-        {/* The steps are things to do: a reader who cannot do them only gets what is missing. */}
-        {canManage ? <ol className="signal-v2-empty-workspace__steps">
-          <li>
-            <span>1</span>
-            <div>
-              <strong>{t(`emptyWorkspace.${contentKey}.firstTitle`)}</strong>
-              <p>{t(`emptyWorkspace.${contentKey}.firstBody`)}</p>
-            </div>
-          </li>
-          <li>
-            <span>2</span>
-            <div>
-              <strong>{t(`emptyWorkspace.${contentKey}.secondTitle`)}</strong>
-              <p>{t(`emptyWorkspace.${contentKey}.secondBody`)}</p>
-            </div>
-          </li>
-        </ol> : null}
-      </section>
-    </div>
-  );
+  return <UiPage title={title} filters={filters}>
+    <UiSheet><UiSection>
+      <UiEmpty icon={<Database aria-hidden size={22}/>} action={canManage ?
+        <UiLinkButton variant="primary" href={actionHref}>{t(`emptyWorkspace.${actionKey}.action`)}</UiLinkButton> : undefined}>
+        {canManage ? t(`emptyWorkspace.${contentKey}.title`) : t(`emptyWorkspace.${contentKey}.readerBody`)}
+        {canManage && reason === "empty_result" ? " " + t("emptyWorkspace.empty.body") : null}
+      </UiEmpty>
+    </UiSection></UiSheet>
+  </UiPage>;
 }
 
 function StrategicStudyContent({

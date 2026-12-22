@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { cases, budget } from "./conversaciones.mjs";
+import { cases, budget, profiles, evaluationModel } from "./conversaciones.mjs";
 
 test("six profiles, ten distinct conversations each and two independent judgments", () => {
   const rows = cases();
   assert.equal(new Set(rows.map(row => row.turns.map(t => t.send).join("|"))).size, 60);
   assert.deepEqual(budget(rows), {
-    conversations: 60, judgments: 120, reviews: 40, nominalUSD: 10.63784, withMarginUSD: 13.83
+    conversations: 60, judgments: 120, reviews: 40, nominalUSD: 11.98784, withMarginUSD: 15.59
   });
 });
 
@@ -23,4 +23,9 @@ test("reject missing or duplicate conversations and incomplete turns", () => {
   assert.throws(() => cases(text.replace("alta-01", "alta-02")));
   assert.throws(() => cases(text.replace("cliente-10", "missing")));
   assert.throws(() => cases(text.replace(" → La cafetería de Monterrey", "")));
+});
+
+test("planning and the session contract keep the six pinned profile models", () => {
+  assert.deepEqual(profiles.filter(p => evaluationModel(p) === "claude-opus-5-5"), ["estudio", "redactor"]);
+  assert.throws(() => evaluationModel("unknown"));
 });

@@ -4,6 +4,7 @@ import React, { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import test from "node:test";
+import { matchesSignalTopic } from "../../components/signal-v2/signal-topic-localization";
 import { TopicsManager } from "../../components/brands/TopicsManager";
 import type { SignalTopicsManagementProductV1 } from "./signal-topics-management";
 import { emptyTopicEditorV1, topicEditorFromDefinitionV1, topicEditorPayloadV1,
@@ -64,6 +65,30 @@ for (const locale of ["es-MX", "en-US"]) {
   const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
   const render = (data = base, mfpEnabled = false, massLabelingEnabled = false) => renderToStaticMarkup(createElement(NextIntlClientProvider,
     { locale, messages, timeZone: "UTC" } as ComponentProps<typeof NextIntlClientProvider>, createElement(TopicsManager, { brandId: "new-brand-id", workspaceId: "workspace-test", actorId: "00000000-0000-4000-8000-000000000001", initial: data, mfpEnabled, massLabelingEnabled })));
+  if (locale === "es-MX") {
+    test("the catalog shows the Mexican Spanish translation while the editor retains the source", () => {
+      const original = {name:savedTopic.label, definition:savedTopic.definition};
+      const es = {name:"Fricción de compra", definition:"Dificultad para terminar una compra"};
+      const topic = {...savedTopic, localization:{original_language:"en", original, en:original, es}};
+      const html = render({...base, topics:[topic]});
+      for (const search of ["friccion", "una compra", "purchase", "completing"]) {
+        assert.ok(matchesSignalTopic(topic,locale,search));
+      }
+      assert.equal(matchesSignalTopic(topic,locale,"absent"),false);
+      assert.ok(html.includes(es.name));
+      assert.ok(html.includes(es.definition));
+      assert.ok(html.includes(original.definition));
+      assert.equal(topicEditorFromDefinitionV1(topic).label,original.name);
+      assert.equal(topicEditorFromDefinitionV1(topic).definition,original.definition);
+    });
+    test("the first page only renders 25 catalog topics and marks untranslated text", () => {
+      const topics = Array.from({length:26},(_,i)=>({...savedTopic,term_key:"t"+i,label:"Name "+i}));
+      const html = render({...base,topics});
+      assert.match(html,/Name 24/);
+      assert.doesNotMatch(html,/Name 25/);
+      assert.match(html,/Idioma original/);
+    });
+  }
   test(`${locale}: a mass-labeling study uses its settings and unified classification controls`, () => {
     const html = render({ ...base, topics: [savedTopic] }, true, true);
     assert.ok(html.includes(messages.LabelingStudySettings.title));
@@ -143,3 +168,47 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.match(search, /^<button[^>]*disabled/u);
   });
 }
+
+test("desktop TopicCatalog renders localized rows, date, original badge and an expandable definition with the reader dictionary", async () => {
+  const { readerMessages } = await import("../../i18n/reader-messages");
+  const { Window } = await import("happy-dom");
+  const browser = new Window({width:1440, url:"https://example.invalid/brands/demo/settings/topics"});
+  Object.assign(globalThis, { window:browser, self:browser, document:browser.document, navigator:browser.navigator,
+    Element:browser.Element, HTMLElement:browser.HTMLElement, Node:browser.Node, ResizeObserver:browser.ResizeObserver,
+    getComputedStyle:browser.getComputedStyle.bind(browser), IS_REACT_ACT_ENVIRONMENT:true });
+  const {createRoot} = await import("react-dom/client");
+  const messages = JSON.parse(await readFile(new URL("../../../messages/es-MX.json", import.meta.url), "utf8"));
+  const original = {name:savedTopic.label, definition:savedTopic.definition};
+  const es = {name:"Fricción de compra", definition:"Dificultad para terminar una compra"};
+  const topics = [
+    {...savedTopic, localization:{original_language:"en", original, en:original, es}},
+    {...savedTopic, label:"Untitled", term_key:"untitled", updated_at:"2026-12-22T02:30:00Z"},
+  ];
+  // The surrounding team editor needs its own dictionary. Project only the list as a reader.
+  const catalog = JSON.parse(JSON.stringify(messages));
+  catalog.AdminWorkspace.topics.list = (readerMessages(messages,"es-MX") as typeof messages).AdminWorkspace.topics.list;
+  const element = document.createElement("div");
+  document.body.appendChild(element);
+  const root = createRoot(element);
+  try {
+    await React.act(async () => root.render(createElement(NextIntlClientProvider,
+      {locale:"es-MX", messages:catalog, timeZone:"UTC"} as ComponentProps<typeof NextIntlClientProvider>,
+      createElement(TopicsManager,{brandId:"new-brand-id", workspaceId:"workspace-test",
+        actorId:"00000000-0000-4000-8000-000000000001",initial:{...base,workspace:{...base.workspace,timezone:"America/Mexico_City"},topics}}))));
+    const table = element.querySelector("table");
+    assert.ok(table);
+    const list = messages.AdminWorkspace.topics.list;
+    assert.ok(table.querySelector("thead")?.textContent?.includes(list.date));
+    assert.ok(table.textContent?.includes(list.original));
+    assert.match(table.textContent!, /21 dic 2026/);
+    const trigger = Array.from(table.querySelectorAll("button")).find(button => button.textContent?.includes(es.name));
+    assert.ok(trigger);
+    await React.act(async () => trigger.click());
+    assert.match(table.textContent!, /Dificultad para terminar una compra/);
+    assert.ok(table.textContent?.includes(original.definition));
+  } finally {
+    await React.act(async () => root.unmount());
+    element.remove();
+    await browser.happyDOM.close();
+  }
+});

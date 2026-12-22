@@ -60,9 +60,9 @@ export default async function BrandSettingsPage({ params }: { params: Promise<{ 
                 {summary.workspaceStatus ? t(`states.${summary.workspaceStatus}`) : t("states.not_available")}
               </UiTag>
             </UiProperty>
-            <UiProperty label={t("settings.workspace.timezone")}>{summary.timezone ?? "—"}</UiProperty>
-            <UiProperty label={t("settings.workspace.population")}>
-              {summary.populationVersion ? t("settings.workspace.populationVersion", { version: summary.populationVersion }) : "—"}
+            <UiProperty label={t("settings.workspace.timezone")} empty={!summary.timezone}>{summary.timezone?.split("/").slice(-1)[0]?.replaceAll("_", " ")}</UiProperty>
+            <UiProperty label={t("settings.workspace.population")} empty={!summary.populationVersion}>
+              {summary.populationVersion ? t("settings.workspace.populationVersion", { version: summary.populationVersion }) : null}
             </UiProperty>
             <UiProperty label={t("settings.workspace.access")}>
               {t("settings.workspace.people", { count: workspace.activeAccessCount })}

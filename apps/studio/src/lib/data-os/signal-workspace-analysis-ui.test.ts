@@ -461,6 +461,25 @@ for (const locale of ["es-MX", "en-US"]) {
       derivation: { status: "dead_letter", error_code: "storage_failed" } } });
     assert.ok(failed.includes(t.update.failureDerivation)); assert.ok(failed.includes(t.update.previousServing));
   });
+  test(`${locale}: the counter follows the active execution while the saved catalog and request stand still`, () => {
+    for (const saved of [true, false]) {
+      for (const done of [7, 23]) {
+        const active: WorkspaceAnalysisRun = {
+          ...progressiveRun, status: "running", phase: "interpreting", error_code: null, progress: 55 + done,
+          interpreted_units: done, expected_interpretation_units: 178,
+          materialization_progress: saved ? { ...progressiveRun.materialization_progress!,
+            interpreted_unit_count: 7, expected_interpretation_unit_count: 178 } : null,
+        };
+        const html = render({ ...status, active_run: active, latest_run: active,
+          request_run: { ...progressiveRun, execution_id: randomUUID() } });
+        const count = (n: number) => locale === "en-US" ? `Interpretation: ${n} of 178 groups.` : `Interpretación: ${n} de 178 grupos.`;
+        assert.ok(html.includes(count(done)));
+        assert.ok(html.includes(`value="${active.progress}"`));
+        if (done > 7) assert.ok(!html.includes(count(7)));
+        if (saved) assert.ok(html.includes(t.partialCoverage));
+      }
+    }
+  });
   test(`${locale}: saved partial topics remain readable through failure and never imply complete classification or automatic Signal selection`, () => {
     const html = render({ ...status, latest_run: progressiveRun });
     assert.match(html, /32[^]*357/u);

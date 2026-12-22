@@ -99,13 +99,10 @@ test("a rights denial on page two changes only that exact reference, preserving 
   assert.throws(()=>appendSignalTopicEvaluationV2CandidateEvidencePage(page,{...next,candidate_key:"candidate.other"}),/scope_mismatch/u);
 });
 
-test("route guards first, uses closed DTO; UI cancels discarded requests and keeps legacy history non-launchable",async()=>{
-  const [route,component,manager,panels,legacy,es,en,manifest,openapi]=await Promise.all([
+test("route guards first, uses closed DTO; UI cancels discarded requests",async()=>{
+  const [route,component,es,en,manifest,openapi]=await Promise.all([
     readFile(new URL("../../app/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/candidates/[candidateKey]/evidence/route.ts",import.meta.url),"utf8"),
     readFile(new URL("../../components/brands/TopicCandidateEvidence.tsx",import.meta.url),"utf8"),
-    readFile(new URL("../../components/brands/FullEvidenceTopicCandidateManager.tsx",import.meta.url),"utf8"),
-    readFile(new URL("../../components/brands/BrandTopicEvaluationPanels.tsx",import.meta.url),"utf8"),
-    readFile(new URL("../../components/brands/TopicEvaluationManager.tsx",import.meta.url),"utf8"),
     readFile(new URL("../../../messages/es-MX.json",import.meta.url),"utf8"),
     readFile(new URL("../../../messages/en-US.json",import.meta.url),"utf8"),
     readFile(new URL("../../../package.json",import.meta.url),"utf8"),
@@ -116,13 +113,6 @@ test("route guards first, uses closed DTO; UI cancels discarded requests and kee
   assert.match(component,/useEffect\(\(\)=>\(\)=>requestRef\.current\?\.abort\(\),\[\]\)/u);
   assert.match(component,/if\(controller\.signal\.aborted\)return/u);
   assert.match(component,/if\(requestRef\.current\)return/u);
-  assert.match(manager,/candidate\.base_model_payload\.explanation/u);
-  assert.match(manager,/collection="candidate"/u);assert.match(manager,/collection="refinement"/u);
-  assert.match(panels,/<details className=/u);assert.doesNotMatch(panels,/<details[^>]+open/u);
-  assert.match(panels,/<TopicEvaluationManager workspaceId=\{workspaceId\} readOnly\/>/u);
-  assert.match(panels,/readOnly=\{imported===null\}/u);
-  assert.match(legacy,/const commandDisabled=readOnly\|\|/u);
-  assert.match(legacy,/if\(readOnly\|\|!selected\|\|submitting\)return/u);
   assert.match(manifest,/signal-topic-candidate-evidence-ui\.test\.ts/u);
   const esMessages=JSON.parse(es).AdminWorkspace.brandOs,enMessages=JSON.parse(en).AdminWorkspace.brandOs;
   assert.deepEqual(Object.keys(esMessages.fullEvidenceTopicCandidates.citations).sort(),

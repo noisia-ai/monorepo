@@ -17,9 +17,16 @@ export async function coverage(pool: Store, s: StyleScope, scenes: Scenes, avail
       versions.map(({ spec: scene, hash }) => {
         const rows = inventory.filter((r) => r.scene === scene.key && r.hash === hash);
         const asset = rows.find((r) => r.kind === "photo")?.key;
+        const candidate = inventory.find((r) => r.scene === scene.key && r.kind === "candidate");
+        const recoverable =
+          candidate && ["low_luminance", "bake_failed"].includes(candidate.reason) && candidate.rebaked !== hash;
         const failed =
           !asset &&
-          (!available || rows.some((r) => r.kind === "candidate" && r.reason !== "pending") || sent.has(scene.key));
+          (!available ||
+            (!recoverable &&
+              (candidate?.rebaked === hash ||
+                rows.some((r) => r.kind === "candidate" && r.reason !== "pending") ||
+                sent.has(scene.key))));
         return [scene.key, { asset, failed }];
       }),
     );

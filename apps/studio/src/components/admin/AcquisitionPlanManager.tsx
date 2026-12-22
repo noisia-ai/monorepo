@@ -1,9 +1,13 @@
 "use client";
 import { isPrimaryBrandSlot } from "@/lib/data-os/workspace-acquisition-slot-view";
-import {inspectGzipCsv} from "@noisia/query-engine/src/workspace-csv";
+import {previewImport} from "../../lib/data-os/workspace-import-preview";
+import {UiFileDrop} from "../ui/UiFileDrop";
+import {UiHiddenField} from "../ui/UiField";
+import {UiPeriod} from "../ui/UiPeriod";
 import {ConnectorStatus,type Slot as Capture} from "./ConnectorStatus";
 import {UiTable} from "../ui/UiTable";
 import {UiLinkButton} from "../ui/UiButton";
+import {UiHelp} from "../ui/primitives/surfaces";
 import {ImportStep,ImportNumbers,ImportReceipt,importCount} from "./ImportReceipt";
 import {SignalSourceIcon} from "../ui/SignalSourceIcon";
 import {
@@ -447,8 +451,9 @@ export function AcquisitionPlanManager({
   }, [drawer?.mode, monitorImportId, monitorRevision, importEndpoint, loadState, router, scopedFetch, statusReadError]);
 
   const slotViews = useMemo(() => buildSlotViews(plan?.slots ?? [], plan?.current_slots)
-    .map(slot=>isPrimaryBrandSlot(slot.scope) && brandName ? {...slot,label:brandName} : slot),
-    [plan?.slots, plan?.current_slots,brandName]);
+    .map(slot=>isPrimaryBrandSlot(slot.scope) && brandName ? {...slot,label:brandName}
+      : slot.scope==="category" && /^category$/i.test(slot.label.trim()) ? {...slot,label:t("scopes.category")} : slot),
+    [plan?.slots, plan?.current_slots,brandName,t]);
   const activeConnectors = useMemo(
     () => connectors.filter((source) => source.status === "active" && (!preparedSourceKeys || preparedSourceKeys.includes(source.source_key))),
     [connectors, preparedSourceKeys]
@@ -786,13 +791,6 @@ export function AcquisitionPlanManager({
     const key=crypto.randomUUID();
     try {
       const compressed=/\.csv\.gz$/iu.test(file.name);
-      if(compressed){
-        try{await inspectGzipCsv(file,()=>uploadCancelled.current || revoked.current);}
-        catch{
-          if(!uploadCancelled.current && !revoked.current){setError(spaces("invalidGzip"));return;}
-        }
-        if(uploadCancelled.current || revoked.current)throw new DOMException("Upload aborted","AbortError");
-      }
       const created=await postJson<ImportCreatePayload>(
         `/api/data-os/signal/${workspaceId}/acquisition-plan/imports`,{
           source_key:sourceKey,slot_key:slot.slotKey,query_evidence:queryEvidence,
@@ -1111,6 +1109,7 @@ export function AcquisitionPlanManager({
                     })}
                   </strong>
                   {surface!=="imports"?<p>{t("history.notClassification")}</p>:null}
+                  {importSummary.totals.duplicates > 0 && <small>{receiptsText("why")}</small>}
                 </UiStack>
               </div>
             ) : null}
@@ -1290,13 +1289,13 @@ export function AcquisitionPlanManager({
                               <UiChipRow>{scopeIcon(slot.scope)}<UiTag>{t(`scopes.${slot.scope}`)}</UiTag></UiChipRow><UiStack gap={2}>{desktop || showConfiguration?<strong>{slot.label}</strong>:null}
                                 {recent.filter(file=>file.acquisition?.slot_key===slot.slotKey && !isImportTerminal(file))
                                   .map(file=><UiStack gap={2} key={file.id}>
-                                    <UiChipRow><FileCsv size={16} aria-hidden/>{file.source_file_name}
+                                    <UiChipRow><FileCsv size={16} aria-hidden/><ImportFileName name={file.source_file_name}/>
                                       {file.phase==="uploading"?" · "+importCount(file,locale):null}</UiChipRow>
                                     <UiChipRow><ImportStep item={file}/></UiChipRow>
                                   </UiStack>)}
                                 {slotImports?.completed_count ? <UiStack gap={2}>
                                   <strong>{receiptsText("summary",{files:slotImports.completed_count,records:slotImports.records})}</strong>
-                                  {slotImports.duplicates || slotImports.excluded ? <ImportNumbers explain included={slotImports.included}
+                                  {slotImports.duplicates || slotImports.excluded ? <ImportNumbers included={slotImports.included}
                                     duplicates={slotImports.duplicates} excluded={slotImports.excluded}/> : null}
                                 </UiStack> : null}
                                 {slotImports?.already_imported_count ? <span>{receiptsText("duplicateFile",{count:slotImports.already_imported_count})}</span>:null}
@@ -1486,8 +1485,10 @@ export function AcquisitionPlanManager({
           {label:receiptsText("records"),numeric:true},{label:spaces("state"),summary:true}]}
           rows={recent.map(file=>{
             const slot=slotViews.find(row=>row.slotKey===file.acquisition?.slot_key);
-            return {key:file.id,cells:[<UiChipRow key="name"><FileCsv size={16} aria-hidden/><span>{file.source_file_name??t("history.unnamed")}</span></UiChipRow>,
+            return {key:file.id,cells:[<UiChipRow key="name"><FileCsv size={16} aria-hidden/><span title={file.source_file_name??undefined}>{shortFileName(file.source_file_name??t("history.unnamed"))}</span></UiChipRow>,
               slot?.label??"—",importCount(file,locale),<ImportStep key="step" item={file} compact/>],
+              tags:file.source_file_name && file.source_file_name!==shortFileName(file.source_file_name)
+                ? <UiHelp content={{title:receiptsText("file"),body:file.source_file_name}}/> : undefined,
               ...(slot?{onOpen:()=>openHistory(slot)}:{})};
           })}/>
       </UiSection></UiSheet>:null}
@@ -1837,7 +1838,7 @@ export function AcquisitionPlanManager({
               <UiStack>
                 {imports.map((item) => (
                   <UiStack key={item.id}>
-                    <UiStack gap={2}><strong>{item.source_file_name ?? t("history.unnamed")}</strong>
+                    <UiStack gap={2}><ImportFileName name={item.source_file_name}/>
                       <span>{item.source_name}</span>
                       <span>{formatAdminDate(item.created_at, locale)}</span>
                       <ImportReceipt item={item}/>
@@ -2432,23 +2433,29 @@ export function ImportForm({
     isIanaTimezone(timezone) ? timezone : DEFAULT_WORKSPACE_TIMEZONE,
   );
   const selected = queries[0] ?? null;
-  const defaults = selected?.default_period;
+  const [file,setFile] = useState<File|null>(null);
+  const [coverage,setCoverage] = useState<Awaited<ReturnType<typeof previewImport>>|null>(null);
+  const [unreadable,setUnreadable] = useState(false);
+  useEffect(()=>{
+    if(!file)return;
+    const controller=new AbortController();
+    void previewImport(file,fileTimezone,controller.signal).then(value=>{
+      if(!controller.signal.aborted)setCoverage(value);
+    },()=>{
+      if(!controller.signal.aborted)setUnreadable(true);
+    });
+    return ()=>controller.abort();
+  },[file,fileTimezone]);
   const progressPercent =
     result?.failure?.code === "content_already_accepted" ? null : result?.progress.percent;
   return (
     <form
-      onDragOver={event=>event.preventDefault()}
-      onDrop={event=>{
-        event.preventDefault();
-        const input=event.currentTarget.querySelector<HTMLInputElement>('input[type="file"]');
-        const files=event.dataTransfer.files;
-        if(!input||input.disabled||busy||files.length!==1||!/\.csv(?:\.gz)?$/iu.test(files[0]?.name??""))return;
-        input.files=files;
-        input.dispatchEvent(new Event("change",{bubbles:true}));
-      }}
       onSubmit={(event) => {
         event.preventDefault();
-        onSubmit(new FormData(event.currentTarget));
+        if(!coverage?.from || !coverage.to || busy || !readyForImport)return;
+        const data=new FormData(event.currentTarget);
+        if(coverage.records)data.set("preview_records",String(coverage.records));
+        onSubmit(data);
       }}
     >
       <UiStack>
@@ -2543,37 +2550,30 @@ export function ImportForm({
             </UiStack>
           </div>
         ) : null}
-        <UiLabeledInput
+        <UiFileDrop
           label={t("fields.file")}
-          hint={spaces("drop")+" · "+t(simple ? "manualImport.fileHelp" : "fields.fileHelp")}
+          hint={t(simple ? "manualImport.fileHelp" : "fields.fileHelp")}
+          idle={spaces("drop")} active={spaces("releaseFile")}
           accept=".csv,.csv.gz,text/csv,application/gzip,application/x-gzip"
-          disabled={!readyForImport}
-          name="file"
-          required
-          type="file"
+          disabled={busy||!readyForImport}
+          name="file" required
+          onFile={value=>{if(value!==file){setCoverage(null);setUnreadable(false);setFile(value);}}}
         />
-        <UiFormGrid>
-          <UiLabeledInput
-            label={t("fields.captureStart")}
-            defaultValue={defaults?.start ?? ""}
-            name="period_start"
-            required
-            type="date"
-          />
-          <UiLabeledInput
-            label={t("fields.captureEnd")}
-            defaultValue={defaults?.end ?? ""}
-            name="period_end"
-            required
-            type="date"
-          />
-        </UiFormGrid>
+        <UiHiddenField name="period_start" value={coverage?.from ?? ""}/>
+        <UiHiddenField name="period_end" value={coverage?.to ?? ""}/>
+        {unreadable ? <UiNotice tone="error">{spaces(file?.name.endsWith(".gz")?"invalidGzip":"invalidDates")}</UiNotice>
+          : coverage ? <UiStack>
+            <span>{coverage.records ? spaces("fileCoverage",{count:coverage.records}) : spaces("manualDates")}</span>
+            <UiPeriod value={coverage} earliest={coverage.from} today={new Date().toISOString().slice(0,10)}
+              timezone={fileTimezone} exactDates phone={window.matchMedia("(max-width: 800px)").matches}
+              onApply={period=>setCoverage({...coverage,...period})}/>
+          </UiStack> : file ? <span role="status">{spaces("readingDates")}</span> : null}
         <WorkspaceTimezoneField
           ariaLabel={t("fields.fileTimezone")}
           disabled={busy}
           hint={t("fields.fileTimezoneHelp")}
           label={t("fields.fileTimezone")}
-          onChange={setFileTimezone}
+          onChange={zone=>{if(zone!==fileTimezone){setCoverage(null);setUnreadable(false);setFileTimezone(zone);}}}
           value={fileTimezone}
         />
         {result ? (
@@ -2595,7 +2595,7 @@ export function ImportForm({
           </UiButton>
         ) : null}
         {error ? <UiNotice tone="error">{error}</UiNotice> : null}
-        <UiButton variant="primary" disabled={busy||!readyForImport} type="submit">
+        <UiButton variant="primary" disabled={busy||!readyForImport||!coverage?.from||!coverage.to} type="submit">
           <UploadSimple aria-hidden size={15} />
           {busy ? t("actions.uploading") : t("actions.importCsv")}
         </UiButton>
@@ -2737,4 +2737,19 @@ function CopySearch({text}:{text:string}){
   return <UiButton variant="quiet" onClick={async()=>{
     try{await navigator.clipboard.writeText(text);set("copied");}catch{set("error");}
   }}>{t(label)}</UiButton>;
+}
+
+function shortFileName(name:string) {
+  const characters=Array.from(name);
+  return characters.length>24 ? characters.slice(0,13).join("")+"…"+characters.slice(-9).join("") : name;
+}
+
+function ImportFileName({name}:{name:string|null}) {
+  const t=useTranslations("AdminWorkspace.data.acquisition");
+  const words=useTranslations("ImportReceipts");
+  if(!name) return <span>{t("history.unnamed")}</span>;
+  const label=shortFileName(name);
+  return <UiChipRow><span title={name}>{label}</span>
+    {name!==label && <UiHelp content={{title:words("file"),body:name}}/>}
+  </UiChipRow>;
 }

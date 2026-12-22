@@ -6,6 +6,7 @@ import { NextIntlClientProvider } from "next-intl";
 import test from "node:test";
 import { AdminMentionOperatorPrimaryPanel, type SignalAdminMentionOperatorV1 } from "../../components/admin/AdminMentionOperatorPanel";
 import { signalMentionCountryChoicesV1 } from "../../components/signal-v2/signal-mention-attribute-choice";
+import { mentionGroups } from "../../components/ui/UiMention";
 import { MentionExcerpt, SignalV2Mentions, nativeMentionQueryParams, signalMentionsTotalNoteV1, type SignalMentionsViewData } from "../../components/signal-v2/SignalV2Mentions";
 
 Object.assign(globalThis, { React });
@@ -45,6 +46,15 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.doesNotMatch(html, /signal-v2-mentions-table__(scope|sentiment|engagement|context|role)/);
     assert.doesNotMatch(html, /signal-v2-mentions-export|No attribution|Sin atribución|1970/);
     assert.match(html, />—<\/div>/);
+  });
+  test(`${locale}: distinguish the default category from a network and text search`, async () => {
+    const native = data.native!;
+    const filters = {...native.filters, category_focus:["primary"], focus_choice:"default"};
+    const category = await render(locale, {...data, native:{...native, filters}});
+    assert.match(category, locale==="es-MX" ? /sobre la categoría/ : /about the category/);
+    const search = await render(locale, {...data, native:{...native,
+      filters:{...filters, platforms:["instagram"], search_query:"delivery"}}});
+    assert.match(search, locale==="es-MX" ? /cumplen los filtros elegidos/ : /matching the selected filters/);
   });
   test(`${locale}: native drawer labels a fragment and never claims full or enriched text`, async () => {
     // The sheet is portalled after hydration. Exercise its content independently of the portal.
@@ -191,4 +201,12 @@ test("Listening navigation and native mention notes use the current product name
       ...Object.values(messages.SignalV2.mentions.native)];
     assert.doesNotMatch(texts.join(" "), /what we know|lo que sabemos|monitoreo|monitoring|\bSignal\b/i);
   }
+});
+
+test("repeated excerpts keep all source rows and separate short answers and platforms",()=>{
+  const row={text_snippet:"This repeated promotion for a long article has the same visible content",platform:"web"};
+  const records=[row,{...row,text_snippet:"yes"},{...row,text_snippet:"yes"},{...row,platform:"forum"},{...row}];
+  const groups=mentionGroups(records);
+  assert.deepEqual(groups.map(group=>group.length),[2,1,1,1]);
+  assert.equal(new Set(groups.flat()).size,records.length);
 });

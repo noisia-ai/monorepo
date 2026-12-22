@@ -124,6 +124,14 @@ export async function sources(team, db, scope, base, run) {
   for (const label of ["Demo "+run, "Rival " + run, "Retail"])
     await main.getByText(label).first().waitFor();
   assert.doesNotMatch(await main.innerText(),/\bVersion 1\b|0 collecting|0 waiting for files|\bspaces?\b/iu);
+  // A shared source removes the channel column. Never restore a version
+  // heading when the search rows no longer have a version cell.
+  const tables = main.locator("table").filter({ hasText: "Rival " + run });
+  await tables.first().waitFor();
+  const headings = await tables.first().locator("thead th").allTextContents();
+  assert.deepEqual(headings, headings.includes("Source")
+    ? ["About", "Source", "Period", "Status"]
+    : ["About", "Period", "Status"]);
   await team.snap("03-searches-ready");
   const path = base + "/sources/imports";
   await visit(path, "Imports", "03-plan");
@@ -181,9 +189,8 @@ async function upload({page,press,ready,button},path,day,run,prefix){
   await dialog
     .locator("input[type=file]")
     .setInputFiles({ name: "synthetic.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
-  const dates = dialog.locator("input[type=date]");
-  await dates.first().fill(day);
-  await dates.last().fill(day);
+  await page.waitForFunction(expected => ["period_start","period_end"].every(
+    key => document.querySelector(`input[name="${key}"]`)?.value === expected),day);
   const deadline = Date.now() + 10000;
   const [confirmation] = await Promise.all([
     page.waitForResponse(
@@ -201,6 +208,10 @@ async function upload({page,press,ready,button},path,day,run,prefix){
     .getByText("Done",{exact:true})
     .first()
     .waitFor({ timeout: Math.max(1, deadline - Date.now()) });
+  // Team receipts count the rows included from this file, independently of earlier uploads.
+  await dialog.getByText(`${size} mentions included`, { exact: true }).waitFor({
+    timeout: Math.max(1, deadline - Date.now()),
+  });
   await ready(path, "Imports", "04-csv");
 }
 

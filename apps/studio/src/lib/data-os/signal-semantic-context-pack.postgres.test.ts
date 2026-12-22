@@ -5,6 +5,8 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 
 import pg from "pg";
+import {readSignalBrandOsCanonicalSnapshotV1, signalBrandOsCanonicalSnapshotHashV1}
+  from "../../../../../infrastructure/db/signal-brand-os-snapshot";
 
 import { SIGNAL_SEMANTIC_CONTEXT_PROPOSAL_CONFIRMATION,
   SIGNAL_SEMANTIC_CONTEXT_PROPOSAL_OUTPUT_CONTRACT_VERSION_V3,
@@ -128,9 +130,27 @@ test("0091 semantic context authority is append-only, drift-aware, idempotent, a
       else if(file.startsWith("0110_"))migration0110=sql;
       else if(file.startsWith("0111_"))migration0111=sql;
       else if(file.startsWith("0112_"))migration0112=sql;
-      else await admin.query(sql);}
+      // Exercise the transition from 0096 through 0112 in order. Later
+      // migrations already depend on the objects installed by 0097.
+      else if (file.slice(0,4) < "0097") await admin.query(sql);}
   }finally{await admin.end();}
 
+  // Before 0097 there are no publication counts. Before 0153 there is
+  // no automatic admission. Keep this reader compatibility layer on the
+  // isolated fixture connections only. The separate migration connection
+  // always sees the original public tables, including every write guard.
+  const helpersStart=migration0097.indexOf("CREATE OR REPLACE FUNCTION signal_semantic_context_escape_string_v2(");
+  const helpersEnd=migration0097.indexOf("CREATE OR REPLACE FUNCTION signal_semantic_context_publication_snapshot_v2(");
+  assert.ok(helpersStart>0 && helpersEnd>helpersStart);
+  await pool.query(migration0097.slice(helpersStart,helpersEnd));
+  await pool.query(`CREATE SCHEMA IF NOT EXISTS fixture_0096;
+    CREATE VIEW fixture_0096.signal_semantic_context_generations AS
+      SELECT g.*, NULL::jsonb AS publication_counts FROM public.signal_semantic_context_generations g;
+    CREATE OR REPLACE FUNCTION fixture_0096.signal_brand_context_automatic_generation_v1(uuid)
+      RETURNS boolean LANGUAGE sql STABLE STRICT AS 'SELECT false'`);
+  let historicalPath="SET search_path=fixture_0096,public,extensions,pg_temp";
+  pool.on("connect",client=>{ void client.query(historicalPath); });
+  await pool.query(historicalPath);
   const historicalV1=await seedHistoricalV1Publication();
   const historicalDecision=await seedHistoricalRationaleLessDraft();
   const historicalDecisionBefore=await pool.query(`SELECT row_to_json(element)::text value FROM (
@@ -160,6 +180,15 @@ test("0091 semantic context authority is append-only, drift-aware, idempotent, a
   assert.ok(migration0110,"0110 migration is present and must be applied after 0109");
   assert.ok(migration0111,"0111 migration is present and must be applied after 0110");
   assert.ok(migration0112,"0112 migration is present and must be applied after 0111");
+  // Stop shadowing the table before applying 0097. Subsequent assertions
+  // read the new publication fields produced by PostgreSQL itself.
+  await pool.query("ALTER VIEW fixture_0096.signal_semantic_context_generations RENAME TO pre_publication_generations");
+  // Policy discovery checks information_schema against current_schema().
+  // Return public to first place as soon as the 0096 view is retired.
+  historicalPath="SET search_path=public,fixture_0096,extensions,pg_temp";
+  const seededClients=await Promise.all(Array.from({length:pool.totalCount},()=>pool.connect()));
+  try { await Promise.all(seededClients.map(client=>client.query(historicalPath))); }
+  finally { for (const client of seededClients) client.release(); }
   const migrationClient=new pg.Client({connectionString:DB_URL,ssl:false});await migrationClient.connect();
   try{await migrationClient.query(migration0097);await migrationClient.query(migration0098);}
   finally{await migrationClient.end();}
@@ -401,10 +430,15 @@ test("0091 semantic context authority is append-only, drift-aware, idempotent, a
   const historyBefore=await pool.query(`SELECT brand_os_digest,knowledge_digest,pack_digest
     FROM signal_semantic_context_generations WHERE workspace_id=$1::uuid`,[fixture.workspace.id]);
 
+  await pool.query(`UPDATE brands SET description='Changed synthetic context' WHERE id=$1::uuid`,[fixture.workspace.subject.id]);
+  const updatedSnapshot=await readSignalBrandOsCanonicalSnapshotV1({queryable:pool,
+    brand_id:fixture.workspace.subject.id,organization_id:fixture.workspace.organizationId});
+  assert.ok(updatedSnapshot);
   await pool.query(`UPDATE brand_os_profiles SET status='retired' WHERE id=$1::uuid`,[fixture.profileId]);
   await pool.query(`INSERT INTO brand_os_profiles(id,organization_id,brand_id,name,status,version,metadata)
-    VALUES($1::uuid,$2::uuid,$3::uuid,'Profile v2','active',2,jsonb_build_object('snapshot_hash',$4::text))`,
-  [randomUUID(),fixture.workspace.organizationId,fixture.workspace.subject.id,digest("brand-os-v2")]);
+    VALUES($1::uuid,$2::uuid,$3::uuid,'Profile v2','active',2,$4::jsonb)`,
+  [randomUUID(),fixture.workspace.organizationId,fixture.workspace.subject.id,
+    JSON.stringify({snapshot_hash:signalBrandOsCanonicalSnapshotHashV1(updatedSnapshot),countries:updatedSnapshot.countries})]);
   readiness=await loadSignalSemanticContextReadinessV1({queryable:pool,workspace:fixture.workspace,
     actor:fixture.actor});
   assert.equal(readiness.ready_for_context_aware_discovery,false);
@@ -669,6 +703,19 @@ test("0091 semantic context authority is append-only, drift-aware, idempotent, a
   try{await migration0103Client.query(migration0103);}finally{await migration0103Client.end();}
   const migration0104Client=new pg.Client({connectionString:DB_URL,ssl:false});await migration0104Client.connect();
   try{await migration0104Client.query(migration0104);}finally{await migration0104Client.end();}
+  // Editing a draft now passes through the 0153 helper. Its draft path
+  // returns the same key. Keep the historical publication triggers intact.
+  const preparation=await readFile(resolve(process.cwd(),
+    "../../infrastructure/db/migrations/0153_signal_brand_context_preparation.sql"),"utf8");
+  const fork=preparation.indexOf("CREATE FUNCTION fork_signal_brand_context_for_edit_v1(");
+  const next=preparation.indexOf("CREATE FUNCTION validate_signal_brand_context_carried_row_v1(");
+  assert.ok(fork>0 && next>fork);
+  await pool.query("ALTER TABLE signal_governance_control_operations ADD COLUMN brand_context_preparation jsonb");
+  await pool.query(preparation.slice(fork,next));
+  // The current proposal writer always binds this nullable origin. These
+  // historical operator requests predate composed operations, so it stays null.
+  await pool.query(`ALTER TABLE signal_semantic_context_proposal_runs
+    ADD COLUMN brand_context_preparation_operation_id uuid REFERENCES signal_governance_control_operations(id) ON DELETE RESTRICT`);
   await exerciseSimpleCreationV1();
   await exerciseArchivedAccountingAdversarialV1();
   const migration0105Client=new pg.Client({connectionString:DB_URL,ssl:false});await migration0105Client.connect();
@@ -1713,7 +1760,7 @@ async function exerciseLocaleAuthorityV1(){
     generationKey:staleDraft.generation_key,elementKeys:["locale-stale"],disposition:"global",locale:null,
     reason:"semantic_boundary",rationale:"A stale generation cannot receive locale authority.",
     confirmation:SIGNAL_SEMANTIC_CONTEXT_LOCALE_DECISION_CONFIRMATION_V1})),
-  /semantic_context_authority_drift/u);
+  /brand_os_snapshot_stale/u);
 }
 
 async function exerciseDirectLocaleAuthorityMatrixV1(){
@@ -1933,7 +1980,11 @@ async function exerciseOrdinaryEditingV1(){
     workspace:fixture.otherWorkspace,actor:fixture.actor,idempotencyKey:"ordinary-cross-workspace",
     generationKey:draft.generation_key,elementKey:"ordinary-target",expectedVersion:inheritedAgain.element.element_version,
     stateToken:inheritedAgain.element.state_token,action:"save",values:values(inheritedAgain.element)})),
-  /semantic_context_draft_not_found|cross-workspace|not_found/u);
+  (error:unknown)=>error instanceof Error && (error as pg.DatabaseError).code==="23514"
+    && error.message==="Brand context edit source is not current automatic publication.");
+  assert.equal(await scalar(`SELECT count(*)::int count FROM signal_semantic_context_element_versions
+    WHERE workspace_id=$1::uuid AND element_key='ordinary-target'`,[fixture.otherWorkspace.id]),0,
+    "the rejected edit created no element in the other workspace");
   const explicitLocale=await transaction((queryable)=>editSignalSemanticContextElementV1({queryable,
     workspace:fixture.workspace,actor:fixture.actor,idempotencyKey:"ordinary-explicit-locale",
     generationKey:draft.generation_key,elementKey:"ordinary-target",expectedVersion:inheritedAgain.element.element_version,
@@ -3171,11 +3222,36 @@ async function exerciseAutomaticDispositionV1(){
     runtime:{queue_configured:true,worker_alive:true,recovery_alive:true}});
   assert.equal(runtimePreflight.readiness,"ready");
   assert.ok(terminalPreflightConfiguration.platform_hard_cap_micro_usd !== null, "fixture requires an explicit cap");
+  // At 0105 a provider receipt wasn't composed with a processing admission.
+  // Supply the later receipt shape for this synthetic run only. Use the actual
+  // source and actor predicates, leaving every 0105 deferred trigger in place.
+  const directory=resolve(process.cwd(),"../../infrastructure/db/migrations");
+  const actorSql=await readFile(resolve(directory,"0157_signal_brand_context_prototype_admission.sql"),"utf8");
+  const actorStart=actorSql.indexOf("CREATE FUNCTION signal_brand_context_composed_append_actor_v1(");
+  const actorEnd=actorSql.indexOf("CREATE OR REPLACE FUNCTION validate_signal_semantic_context_element_operation_v2(",actorStart);
+  assert.ok(actorStart>0 && actorEnd>actorStart);
+  await pool.query(await readFile(resolve(directory,"0166_signal_brand_context_source_authority_digest.sql"),"utf8"));
+  await pool.query(`ALTER TABLE signal_semantic_context_proposal_runs ADD COLUMN processing_admission_id uuid;
+    ALTER TABLE signal_semantic_context_proposal_runs ALTER COLUMN processing_admission_id SET DEFAULT gen_random_uuid()`);
   const started=await startSignalSemanticContextProposalRunV1({pool,workspace:dbWorkspace,actor:dbActor,
     idempotency_key:"automatic-policy-run",generation_key:draft.generation_key,
     preflight_digest:runtimePreflight.preflight_digest,confirmation:SIGNAL_SEMANTIC_CONTEXT_PROPOSAL_CONFIRMATION,
     hard_cap_micro_usd:terminalPreflightConfiguration.platform_hard_cap_micro_usd,
     configuration:terminalPreflightConfiguration,runtime:{queue_configured:true,worker_alive:true,recovery_alive:true}});
+  await pool.query(`ALTER TABLE signal_semantic_context_proposal_runs ALTER COLUMN processing_admission_id DROP DEFAULT`);
+  await pool.query(`CREATE TABLE signal_brand_context_processing_receipts AS
+    SELECT gen_random_uuid() id,run.workspace_id,w.organization_id,w.brand_id,run.created_by_user_id actor_user_id,
+      run.generation_id,run.id semantic_run_id,run.processing_admission_id semantic_admission_id
+    FROM signal_semantic_context_proposal_runs run JOIN signal_workspaces w ON w.id=run.workspace_id
+    WHERE run.workspace_id=$1::uuid AND run.run_key=$2`,[fixture.workspace.id,started.run_key]);
+  await pool.query(`CREATE TABLE signal_processing_admissions AS
+    SELECT semantic_admission_id id,id brand_context_processing_receipt_id,'brand_context_proposal'::text AS action,
+      semantic_run_id target_id,actor_user_id,workspace_id,organization_id,brand_id
+    FROM signal_brand_context_processing_receipts`);
+  await pool.query(actorSql.slice(actorStart,actorEnd));
+  const sources=await pool.query(`SELECT signal_brand_context_processing_source_current_v1(generation_id) valid
+    FROM signal_brand_context_processing_receipts`);
+  assert.deepEqual(sources.rows,[{valid:true}]);
   let calls=0;
   const completed=await processSignalSemanticContextProposalRunV1({pool,
     run_id:(await pool.query<{id:string}>(`SELECT id::text FROM signal_semantic_context_proposal_runs
@@ -3876,25 +3952,25 @@ async function exerciseMutationAuthorityDriftV2(){
     generationKey:draft.generation_key,elementKey:"drift-target",reason:"operator_correction",
     rationale:"A stale authority must block correction.",correction:{canonical_key:"drift-target",
       display_text:"Drift target",scope:"primary_brand",relation_kind:null,
-      relation_target_key:null}})),/semantic_context_authority_drift/u);
+      relation_target_key:null}})),/brand_os_snapshot_stale/u);
   await assert.rejects(transaction((queryable)=>annotateSignalSemanticContextElementV2({queryable,
     workspace:fixture.workspace,actor:fixture.actor,idempotencyKey:"v2-drift-annotation-blocked",
     generationKey:draft.generation_key,elementKey:"drift-target",annotationKey:"drift-annotation",
     annotationType:"uncertain",reason:"insufficient_context",rationale:"Stale authority blocks review.",
-    relatedElementKeys:[]})),/semantic_context_authority_drift/u);
+    relatedElementKeys:[]})),/brand_os_snapshot_stale/u);
   await assert.rejects(transaction((queryable)=>resolveSignalSemanticContextAnnotationV1({queryable,
     workspace:fixture.workspace,actor:fixture.actor,idempotencyKey:"v2-drift-resolution-blocked",
     generationKey:draft.generation_key,elementKey:"drift-target",annotationKey:"drift-open-annotation",
     resolution:"not_supported",reason:"insufficient_context",
     rationale:"A stale authority cannot seal a new resolution basis.",
     confirmation:SIGNAL_SEMANTIC_CONTEXT_ANNOTATION_RESOLUTION_CONFIRMATION_V1})),
-  /semantic_context_authority_drift/u);
+  /brand_os_snapshot_stale/u);
   await assert.rejects(transaction((queryable)=>mergeSignalSemanticContextElementsV2({queryable,
     workspace:fixture.workspace,actor:fixture.actor,idempotencyKey:"v2-drift-merge-blocked",
     generationKey:draft.generation_key,targetElementKey:"drift-target",sourceElementKeys:["drift-source"],
     reason:"duplicate_same_concept",rationale:"Stale authority blocks merge.",targetCorrection:{
       canonical_key:"drift-target",display_text:"Drift target",scope:"primary_brand",
-      relation_kind:null,relation_target_key:null}})),/semantic_context_authority_drift/u);
+      relation_kind:null,relation_target_key:null}})),/brand_os_snapshot_stale/u);
   assert.equal(await scalar(`SELECT count(*)::int count FROM signal_semantic_context_element_versions
     WHERE workspace_id=$1::uuid`,[fixture.workspace.id]),versionsBefore);
   assert.equal(await scalar(`SELECT count(*)::int count FROM signal_governance_control_operations
@@ -4841,11 +4917,11 @@ async function seedFixture(){const suffix=randomUUID().slice(0,8);const orgId=ra
   [[brandId,otherBrandId]]);const workspaceRow=workspaces.rows.find((row)=>row.brand_id===brandId)!;
   const otherRow=workspaces.rows.find((row)=>row.brand_id===otherBrandId)!;
   await pool.query(`UPDATE signal_workspaces SET timezone='America/Mexico_City' WHERE id=$1::uuid`,[workspaceRow.id]);
-  const profileId=randomUUID(),otherProfileId=randomUUID(),productId=randomUUID();const brandOsDigest=digest("brand-os-v1");
+  const profileId=randomUUID(),otherProfileId=randomUUID(),productId=randomUUID();
   await pool.query(`INSERT INTO brand_os_profiles(id,organization_id,brand_id,name,status,version,metadata)
     VALUES($1::uuid,$2::uuid,$3::uuid,'Profile v1','active',1,jsonb_build_object('snapshot_hash',$4::text)),
       ($5::uuid,$6::uuid,$7::uuid,'Other profile','active',1,jsonb_build_object('snapshot_hash',$8::text))`,
-  [profileId,orgId,brandId,brandOsDigest,otherProfileId,otherOrgId,otherBrandId,digest("other-brand-os")]);
+  [profileId,orgId,brandId,digest("initial"),otherProfileId,otherOrgId,otherBrandId,digest("other-brand-os")]);
   await pool.query(`INSERT INTO brand_os_products(id,brand_os_profile_id,name,status)
     VALUES($1::uuid,$2::uuid,'Smart speaker','active')`,[productId,profileId]);
   const sourceId=randomUUID(),chunkId=randomUUID();
@@ -4854,6 +4930,11 @@ async function seedFixture(){const suffix=randomUUID().slice(0,8);const orgId=ra
       'Private fixture narrative','{}'::jsonb,'active')`,[sourceId,orgId,brandId]);
   await pool.query(`INSERT INTO knowledge_chunks(id,knowledge_source_id,chunk_index,chunk_text)
     VALUES($1::uuid,$2::uuid,0,'Private fixture block')`,[chunkId,sourceId]);
+  const snapshot = await readSignalBrandOsCanonicalSnapshotV1({queryable:pool,brand_id:brandId,organization_id:orgId});
+  assert.ok(snapshot);
+  const brandOsDigest = signalBrandOsCanonicalSnapshotHashV1(snapshot);
+  await pool.query(`UPDATE brand_os_profiles SET metadata=$2::jsonb WHERE id=$1::uuid`,
+    [profileId,JSON.stringify({snapshot_hash:brandOsDigest,countries:snapshot.countries})]);
   const planId=randomUUID(),planDigest=digest("plan"),identityDigest=digest("identity");
   const planOperationKey=digest("plan-operation-key");
   const brief={contract_version:"signal-acquisition-brief-v1",objective:"Understand governed context",

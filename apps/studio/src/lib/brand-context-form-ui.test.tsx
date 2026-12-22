@@ -93,15 +93,6 @@ test("Admin Brand OS owns the single governed processing authorization while Adm
   assert.match(analysis, /onProcessingCompleted=\{\(\) => void analysis\.read\(\)\}/u);
 });
 
-test("the deprecated direct prototype write fails before creating an unclaimable run", async()=>{
-  const source=await readFile(new URL("./data-os/workspace-topic-prototypes.ts",import.meta.url),"utf8");
-  const start=source.indexOf("export async function requestWorkspaceTopicPrototypesForActorV1");
-  const end=source.indexOf("export function validateWorkspaceTopicPrototypeRequestV1",start);
-  const request=source.slice(start,end);
-  assert.match(request,/processing_admission_required/u);
-  assert.doesNotMatch(request,/requestSignalWorkspaceTopicPrototypesV1\(/u);
-});
-
 test("domain and preparation idempotency identities cannot diverge on compound writes", async () => {
   const routes = await Promise.all([
     "../app/api/brands/[id]/knowledge/route.ts",

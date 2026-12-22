@@ -6,6 +6,8 @@ on:
   pull_request:
     branches: [develop]
     paths:
+      - "apps/studio/**"
+      - "infrastructure/db/**"
       - "scripts/journey/**"
       - ".github/workflows/studio-journey.yml"
 

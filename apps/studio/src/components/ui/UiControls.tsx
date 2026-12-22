@@ -54,14 +54,16 @@ export function DataTable<T>({
               const sort = h.column.getIsSorted();
               return (
                 <th key={h.id} aria-sort={sort === "desc" ? "descending" : sort ? "ascending" : "none"}>
-                  <button
+                  {h.column.getCanSort() ? <button
                     type="button"
                     className={cn(item, "tw:text-muted-foreground tw:text-ui-xs")}
                     onClick={h.column.getToggleSortingHandler()}
                   >
                     {flexRender(h.column.columnDef.header, h.getContext())}
                     {sort && (sort === "desc" ? <ArrowDown /> : <ArrowUp />)}
-                  </button>
+                  </button> : <span className="tw:px-3 tw:text-muted-foreground tw:text-ui-xs">
+                    {flexRender(h.column.columnDef.header, h.getContext())}
+                  </span>}
                 </th>
               );
             })}

@@ -76,6 +76,8 @@ export function WorkspaceAnalysisControls({
   const onCatalog = useRef(onCatalogAvailable);
   onCatalog.current = onCatalogAvailable;
   const currentRun = status?.active_run ?? status?.latest_run;
+  // The requested execution and the last saved catalog can both lag the live bar.
+  const progressRun = status?.active_run ?? run;
   const materialization = currentRun?.status === "ready" ? null : currentRun?.materialization_progress;
   const recoverablePartialCatalog = status?.decisions.partial;
   const currentComplete = currentRun?.status === "ready" && currentRun.execution_id === complete?.execution_id;
@@ -216,23 +218,25 @@ export function WorkspaceAnalysisControls({
               <strong>{status.active_run.progress}%</strong>
             </div>
           ) : null}
-          {run?.fit_completed && run.status !== "ready" ? (
+          {progressRun?.fit_completed && progressRun.status !== "ready" ? (
             <p role="status">
               {t(materialization ? "fitCompleteProgressSaved" : "fitCompletePending")}
-              {!materialization && run.expected_interpretation_units > 0 ? (
+              {!materialization && progressRun.expected_interpretation_units > 0 ? (
                 <>
                   {" "}
                   {t("interpretationProgress", {
-          done: run.interpreted_units, total: run.expected_interpretation_units
-        })}
+                    done: progressRun.interpreted_units, total: progressRun.expected_interpretation_units
+                  })}
                 </>
               ) : null}
             </p>
           ) : null}
-          {materialization ? (
+          {currentRun && materialization ? (
             <div role="status">
               <strong>{t("partialCatalog", { count: materialization.topic_count })}</strong>
-              <p>{t("materializedProgress", { done: materialization.interpreted_unit_count, total: materialization.expected_interpretation_unit_count })}</p>
+              <p>{t("materializedProgress", {
+                done: currentRun.interpreted_units, total: currentRun.expected_interpretation_units
+              })}</p>
               <p>
                 {recoverablePartialCatalog ? t("failedPartialCatalog")
           : !materialization.interpretation_complete ? t("partialCoverage") : t("classificationCoverage")}
