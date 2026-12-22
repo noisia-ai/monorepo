@@ -6,6 +6,7 @@ import {
   signalRetentionPolicyDefinitionHashV1,
   signalProvenancePolicyBindingDefinitionHashV1,
 } from "@noisia/query-engine";
+import { ensureSignalSemanticResolutionCategoryIdentityV1 } from "./signal-semantic-resolution";
 import type { Plan } from "./source-discovery";
 import { sourceActor as actor } from "./source-authority";
 
@@ -190,6 +191,9 @@ export async function provisionMonid(
     )
       return null;
   }
+  // A new Monid brand reaches editorial consolidation before any manual
+  // semantic setup. Reuse the governed Brand OS category, including aliases.
+  await ensureSignalSemanticResolutionCategoryIdentityV1(db, workspace);
   const plan = randomUUID(),
     version = (current?.plan_version ?? 0) + 1;
   const identity = digest([brand, ctx.snapshot]),

@@ -69,6 +69,7 @@ test(scenario+": "+cases[scenario],{
         const {workspace,organization,actor,brand}=fixture;
         const source=randomUUID(),quality=randomUUID(),retention=randomUUID(),license=randomUUID();
         const fresh=["disabledQueue","noContext","badTerm","badTag"].includes(scenario) || scenario==="invalidManual" || scenario==="legacyInvalid" || scenario==="newPlan" || scenario==="noAccount" || scenario==="manyAccounts" || scenario==="missingProfile" || scenario==="missingSnapshot" || scenario==="multiple" || scenario==="cadence";
+        if(scenario==="multiple")await client.query("UPDATE brands SET industry='Retail',industry_sub='Grocery' WHERE id=$1",[brand]);
         if(!fresh){
         await client.query(`INSERT INTO data_sources(id,workspace_id,organization_id,brand_id,source_type,provider,
           connection_method,name,source_contract_version,status,visibility)
@@ -447,6 +448,9 @@ test(scenario+": "+cases[scenario],{
                 assert.equal((await client.query("SELECT source_revision_id FROM signal_connector_connections WHERE query_id=$1",[targets[0].id])).rows[0].source_revision_id,revision);
                 return;
               }
+              const {loadMassLabelingProductCategoryContextV2}=await import("../signal-mass-labeling-product");
+              const context=await loadMassLabelingProductCategoryContextV2({database:pool,workspace_id:workspace,actor_user_id:actor});
+              assert.equal(context.category,"Grocery","the first editorial consolidation needs the brand category");
               assert.equal(new Set(targets.map(r=>r.id)).size,4);
               assert.ok(targets.every(r=>r.query_text_private.includes("Nube")));
               assert.deepEqual(targets.map(r=>r.project_ref).sort(),["facebook","instagram","tiktok","x"]);
