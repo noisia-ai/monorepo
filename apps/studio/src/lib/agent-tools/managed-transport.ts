@@ -70,6 +70,15 @@ export function sessionSpec(
 
 function project(event: BetaManagedAgentsStreamSessionEvents): RemoteEvent | undefined {
   switch (event.type) {
+    case "agent.thread_context_compacted":
+      return { kind: "compaction", id: event.id };
+    case "span.model_request_end": {
+      const usage = event.model_usage;
+      const read = usage?.cache_read_input_tokens, write = usage?.cache_creation_input_tokens;
+      const input = usage?.input_tokens;
+      if (![input, read, write].every(n => Number.isSafeInteger(n) && n >= 0)) return;
+      return { kind: "tokens", id: event.id, read, write, input, at: Date.parse(event.processed_at) };
+    }
     case "agent.custom_tool_use":
       if (event.evaluated_permission === "ask")
         return { kind: "tool", id: event.id, name: "custom", input: {}, native: true };
