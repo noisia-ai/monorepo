@@ -362,3 +362,4 @@
 0400_agent_event_retention_concurrent.sql
 0401_brief_chat_retention.sql
 0402_source_service.sql
+0404_signal_family_pages.sql

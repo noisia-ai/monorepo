@@ -113,9 +113,12 @@ const lateMarkers = {
   "0403": ["source_settlement", 2],
 };
 
-export function checkLateMarkers(marker, through) {
+export function checkLateMarkers(marker, through, checkout) {
   for (const [version, [key, count]] of Object.entries(lateMarkers)) {
-    if (marker[key] !== (version <= through ? count : 0))
+    // During integration 0404 can be present before the reserved 0403.
+    // A missing file requires absence of both source-settlement markers.
+    const present = version !== "0403" || !checkout || checkout.includes("0403_source_settlement.sql");
+    if (marker[key] !== (present && version <= through ? count : 0))
       throw new Error("Release marker mismatch at " + version);
   }
 }
@@ -182,7 +185,7 @@ export async function verifyMigrationCut(client, through) {
       'public.guard_signal_mass_labeling_jev_recovery_v1()'::regprocedure)) > 0 AS page_recovery,
     (SELECT count(*)::int FROM pg_catalog.pg_proc WHERE pronamespace='public'::regnamespace AND pronargs=0
       AND proname IN ('refresh_signal_mass_labeling_serving_text_v1','refresh_signal_mass_labeling_category_text_v1')) AS old_projection_functions`);
-  checkLateMarkers(marker, through);
+  checkLateMarkers(marker, through, files);
   check(marker.first_debit && marker.interpretations === (through >= "0344"));
   // The release branch can be ahead of the database. Compare both sides of
   // the declared cut and reject a partial application or an unknown marker.

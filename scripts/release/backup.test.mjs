@@ -63,6 +63,15 @@ test("each late marker detects partial, earlier and later schemas before storage
   }
 });
 
+test("a checkout with the reserved 0403 slot still empty cannot claim source settlement", () => {
+  const checkout = ["0402_source_service.sql", "0404_signal_family_pages.sql"];
+  checkLateMarkers(lateAt("0402"), "0404", checkout);
+  assert.throws(() => checkLateMarkers(lateAt("0403"), "0404", checkout), /0403/);
+  const full = [...checkout, "0403_source_settlement.sql"];
+  checkLateMarkers(lateAt("0403"), "0404", full);
+  assert.throws(() => checkLateMarkers(lateAt("0402"), "0404", full), /0403/);
+});
+
 function fake(first = contents, second = first, interpretations = true, extra = []) {
   let reads = 0;
   const commands = [];
