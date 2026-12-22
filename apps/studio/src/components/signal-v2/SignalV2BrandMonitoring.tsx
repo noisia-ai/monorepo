@@ -819,6 +819,8 @@ export function SignalV2BrandMonitoring({
   const initialNavigationRef = useRef(navigateToModule);
   useEffect(() => { initialNavigationRef.current = navigateToModule; }, [navigateToModule]);
   useEffect(() => {
+    // Empty brand pages use Next links and search params, with no module to fetch.
+    if (emptyWorkspace && routes.kind === "app") return;
     // Next can restore the previous page tree for a listening entry created
     // with pushState. Only trust a matching route of this same brand.
     const restored = routes.kind === "app" && !activeStudy && activeModule !== "study"
@@ -830,7 +832,7 @@ export function SignalV2BrandMonitoring({
       void initialNavigationRef.current(target, "none", new URLSearchParams(window.location.search));
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [activeModule, activeStudy, deferredInitialModule, data.workspace.id, routes]);
+  }, [activeModule, activeStudy, deferredInitialModule, data.workspace.id, emptyWorkspace, routes]);
 
   const navigateToStudy = useCallback(async (
     study: SignalStrategicStudyNavigationItem,
@@ -928,6 +930,7 @@ export function SignalV2BrandMonitoring({
   useEffect(() => {
     const onPopState = () => {
       if (routes.kind === "app") {
+        if (emptyWorkspace) return;
         // The same component can mount for Studies, but Next owns that segment.
         if (activeModule === "study" || activeStudy) return;
         const target = (["monitoring", "mentions", "topics"] as const)
@@ -959,7 +962,7 @@ export function SignalV2BrandMonitoring({
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [activeModule, activeStudy, navigateToModule, navigateToStudy, readNativeTopics, routes, strategicStudies, topicsNarrativesData]);
+  }, [activeModule, activeStudy, emptyWorkspace, navigateToModule, navigateToStudy, readNativeTopics, routes, strategicStudies, topicsNarrativesData]);
 
   const goToCorpus = useCallback(() => {
     void navigateToModule("mentions");

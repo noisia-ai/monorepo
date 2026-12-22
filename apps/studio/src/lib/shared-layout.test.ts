@@ -47,3 +47,11 @@ test("an empty listening page uses the Topics period and keeps its workspace cal
   assert.equal(source.match(/emptyWorkspace\s+calendar=\{calendar\}/g)?.length,2);
   assert.match(await read("ui/UiNavigation"),/tw:whitespace-nowrap">\{preview\}/);
 });
+
+test("empty brand history restores the period without requesting a populated module", async () => {
+  const monitor = await read("signal-v2/SignalV2BrandMonitoring");
+  const restore = monitor.slice(monitor.indexOf("const initialNavigationRef"), monitor.indexOf("const navigateToStudy"));
+  const history = monitor.slice(monitor.indexOf("const onPopState"), monitor.indexOf("const goToCorpus"));
+  assert.match(restore, /if \(emptyWorkspace && routes.kind === "app"\) return;[\s\S]*initialNavigationRef.current\(target/);
+  assert.match(history, /if \(routes.kind === "app"\) \{\s*if \(emptyWorkspace\) return;[\s\S]*navigateToModule\(target/);
+});
