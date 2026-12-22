@@ -11,8 +11,9 @@ import {createSignalSentioneCsvIngester} from "../sentione-csv-ingest";
 import type { ConnectorAdapter } from "../signal-connector-contract";
 const sha=(value:string)=>"sha256:"+createHash("sha256").update(value).digest("hex");
 
-for(const provider of ["sentione","monid"] as const)
-test(provider==="monid"?"Monid persists exact cost, retries, guards the next call and imports typed replies":"a capture reserves against one account, pauses, resumes and seals one server import",{
+for(const scenario of ["sentione","monid","running","rejected","oversized"] as const) {
+const provider=scenario==="sentione"?"sentione":"monid";
+test(scenario+": "+(provider==="monid"?"Monid persists exact cost, retries, guards the next call and imports typed replies":"a capture reserves against one account, pauses, resumes and seals one server import"),{
   skip:process.env.NOISIA_MFP_PG_CI!=="true"
 },async()=>{
   const {openDatabase}=await import(new URL("../../../scripts/dev-corpus/guard.mjs",import.meta.url).href);
@@ -136,6 +137,45 @@ test(provider==="monid"?"Monid persists exact cost, retries, guards the next cal
         assert.equal(await connectorCommand(pool,scope,cmd),id);
         if(monid){
           const {monidConnector}=await import("../../../services/workers/src/providers/monid");
+          if(scenario!=="monid") {
+            let posts=0;
+            const adapter=monidConnector(account,{send:async({init})=>{
+              if(init.method==="POST") posts++;
+              return Response.json({status:"RUNNING",runId:"forever"},{status:202});
+            },sleep:async()=>{}});
+            const take=async()=>{
+              await client.query("UPDATE signal_connector_runs SET due_at=now() WHERE id=$1",[id]);
+              const job=(await dueConnectors(pool)).find(x=>x.id===id);
+              assert.ok(job);
+              const held=await reserveConnector(pool,job,new Map([[adapter.format,adapter]]));
+              assert.ok(held);
+              return held;
+            };
+            const held=await take();
+            if(scenario==="rejected") {
+              await assert.rejects(adapter.fetch({...held.input,query:""}),{kind:"rejected"});
+              await settleConnector(pool,held,{error:"rejected"});
+              assert.equal((await status()).status,"failed");
+              const receipt=await client.query("SELECT micro_usd,requests FROM signal_connector_receipts WHERE attempt_id=$1",[held.token]);
+              assert.deepEqual(receipt.rows,[{micro_usd:"0",requests:0}]);
+              assert.equal(posts,0);
+            } else if(scenario==="oversized") {
+              await settleConnector(pool,held,{page:{rows:[],cursor:null,delivered:adapter.maxRows+1,bytes:10,microUsd:"1"}});
+              assert.equal((await status()).status,"reconciliation_required");
+              assert.equal((await client.query("SELECT FROM signal_connector_pages WHERE run_id=$1",[id])).rowCount,0);
+            } else {
+              for(let n=0;n<=5;n++){
+                const attempt=n?await take():held;
+                assert.equal(attempt.token,held.token);
+                await assert.rejects(adapter.fetch(attempt.input),{kind:"uncertain"});
+                await settleConnector(pool,attempt,{error:"uncertain"});
+                assert.equal((await status()).status,n===5?"reconciliation_required":"waiting");
+              }
+              assert.equal(posts,1);
+              assert.equal((await client.query("SELECT FROM signal_connector_attempts WHERE run_id=$1",[id])).rowCount,1);
+            }
+            return;
+          }
           // A lost worker, a failed download and a second worker all share a single paid attempt.
           await client.query("BEGIN");
           const calls:string[]=[];
@@ -187,9 +227,9 @@ test(provider==="monid"?"Monid persists exact cost, retries, guards the next cal
           await client.query("ROLLBACK");
           const replies=[
             Response.json({cost:{value:0}},{status:503}),
-            Response.json({cost:{value:0.00038},output:{data:[{id:"v",create_time:Math.floor(quotedAt/1000)-3600,
+            Response.json({runId:"synthetic-posts",cost:{value:0.00038},output:{data:[{id:"v",create_time:Math.floor(quotedAt/1000)-3600,
               text:"Synthetic connector import with sufficient text",url:"https://example.test/v",author:"Ada",comment_count:5}]}}),
-            Response.json({cost:{value:"0.000012"},output:{data:{comments:[{commentId:"c",text:"ok",
+            Response.json({runId:"synthetic-comments",cost:{value:"0.000012"},output:{data:{comments:[{commentId:"c",text:"ok",
               createdAt:quotedAt-1800000,region:"PE",like_count:3}]}}})
           ];
           const synthetic=monidConnector(account,{send:async()=>replies.shift()!,sleep:async()=>{}});
@@ -386,3 +426,4 @@ test(provider==="monid"?"Monid persists exact cost, retries, guards the next cal
     connection.release();await physical.end();
   }
 });
+}

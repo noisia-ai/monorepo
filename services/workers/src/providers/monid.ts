@@ -5,7 +5,11 @@ import { ProviderFailure } from "./mention-connectors";
 import { field, normalizeMonid, object, type RecordData } from "./monid-normalize";
 import { initial, options, prepareRequest, recipes, reserveMicroUsd } from "./monid-recipes";
 
+import type { WorkspaceEngineStorageV1 } from "../workers/signal-workspace-engine-storage";
+import { persistOutput, recoverOutput } from "./monid-storage";
+
 type Transport = {
+  storage?: WorkspaceEngineStorageV1;
   send: (request: { url: URL; init: RequestInit }) => Promise<Response>;
   sleep: (ms: number) => Promise<unknown>;
 };
@@ -47,8 +51,26 @@ function unpack(output: unknown) {
       ]
         .map((k) => fields[k])
         .find(Array.isArray);
-  if (!list && !fields.noResults) throw new Error("invalid_monid_output");
-  const items = (list ?? []).map(object).filter((r) => !r.noResults);
+  // A provider can rename its envelope. Walk containers only, leaving the
+  // contents of a row (authors, media, etc.) to the network normalizer.
+  const candidates: unknown[] = [];
+  if (!list && !fields.noResults) {
+    const pending = [root];
+    while (pending.length) {
+      const row = pending.pop()!;
+      if (!Object.values(row).some(Array.isArray) && Object.keys(row).some((k) => /(^|_)id$|Id$|^url$/u.test(k))) {
+        candidates.push(row);
+        continue;
+      }
+      for (const child of Object.values(row)) {
+        if (Array.isArray(child)) {
+          for (const item of child) candidates.push(item);
+        } else if (child && typeof child === "object") pending.push(object(child));
+      }
+    }
+    if (!candidates.length) throw new Error("invalid_monid_output");
+  }
+  const items = (list ?? candidates).map(object).filter((r) => !r.noResults);
 
   const nested = items
     .slice()
@@ -71,7 +93,10 @@ function advance(i: ConnectorInput, p: Prepared, output: unknown) {
   const { items, next } = unpack(output);
   const delivered = items.length;
   let skipped = 0;
-  const finish = (cursor: string | null) => ({ rows, delivered, cursor, skipped });
+  const finish = (cursor: string | null) => {
+    if (delivered && skipped === delivered) throw Error("invalid_monid_output");
+    return { rows, delivered, cursor, skipped };
+  };
   const rows: ConnectorPage["rows"] = [];
   if (i.project === "maps" && state.phase === "posts") {
     const places = new Set<string>();
@@ -248,15 +273,19 @@ export function monidConnector(key: string, io: Transport = network) {
     try {
       const api = "https://api.monid.ai/v1/";
       const saved = i.recovery;
+      if (saved?.stored) bytes = saved.stored.size_bytes;
       // Never fall through to POST when an attempt is already checkpointed.
-      if (saved && !(saved.runId || saved.download || saved.output !== undefined))
-        throw new ProviderFailure("uncertain");
+      if (saved && !(saved.runId || saved.download || saved.stored)) throw new ProviderFailure("uncertain");
       const first = saved
         ? {
             status: 200,
             data: saved.runId
               ? { runId: saved.runId, status: "PENDING" }
-              : { output: saved.download ? { data: { download_link: saved.download } } : saved.output },
+              : {
+                  output: saved.download
+                    ? { data: { download_link: saved.download } }
+                    : await recoverOutput(i, io.storage),
+                },
           }
         : await read(new URL(api + "run"), p.body);
       let data = object(first.data);
@@ -327,7 +356,12 @@ export function monidConnector(key: string, io: Transport = network) {
       if (microUsd === undefined) throw new Error("missing_cost");
       let output = data.output;
       const link = field(object(object(output).data), "download_link");
-      if (!runId && !saved) await i.checkpoint?.(link ? { download: link, microUsd } : { output, microUsd });
+      if (!runId && !saved && i.checkpoint) {
+        if (link && link.length > 8192) throw Error("invalid_download");
+        await i.checkpoint(
+          link ? { download: link, microUsd } : { stored: await persistOutput(i, output, io.storage), microUsd },
+        );
+      }
       if (link) {
         const url = new URL(link);
         if (url.origin !== "https://sfs.monid.ai" || url.username || url.password) throw new Error("invalid_download");

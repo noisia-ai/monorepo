@@ -3,8 +3,9 @@ import { createHash } from "node:crypto";
 export const connectorDigest = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
-export type ConnectorRecovery = {runId?:string; download?:string; microUsd?:string; output?:unknown};
+export type ConnectorRecovery = {runId?:string; download?:string; microUsd?:string; stored?:{storage_key:string;sha256:string;size_bytes:number;media_type:string}};
 export type ConnectorInput = {
+  attempt?:{workspace_id:string;execution_id:string};
   recovery?:ConnectorRecovery;
   checkpoint?:(cursor:ConnectorRecovery)=>Promise<void>;
   provider: string; format: string; syntax: string; query: string; project: string;

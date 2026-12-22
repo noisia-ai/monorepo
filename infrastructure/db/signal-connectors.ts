@@ -276,7 +276,9 @@ export async function dueConnectors(pool:Pick<Pool,"connect"|"query">) {
   ) UPDATE signal_connector_accounts a SET cycle_start=(boundary+k*interval '1 month') AT TIME ZONE 'UTC',
     cycle_end=(boundary+(k+1)*interval '1 month') AT TIME ZONE 'UTC' FROM current_cycle c WHERE a.id=c.id`);
   // A crash after the provider acknowledgement must only resume the free read.
-  await pool.query(`UPDATE signal_connector_runs SET status='waiting',reason='recover',due_at=now(),
+  await pool.query(`UPDATE signal_connector_runs SET
+      status=CASE WHEN reason='recover' AND failures>=4 THEN 'reconciliation_required' ELSE 'waiting' END,
+      failures=CASE WHEN reason='recover' THEN failures+1 ELSE 0 END,reason='recover',due_at=now(),
       generation=generation+1,lease_until=NULL
     WHERE status='sending' AND lease_until<now() AND recovery_cursor IS NOT NULL`);
   // Without a provider acknowledgement never transfer the purchase to another sender.
@@ -386,7 +388,9 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
     const dispatch=async(token:string,price:string)=>{
       await db.query(`UPDATE signal_connector_runs SET status='sending',lease=$2,lease_until=now()+$3*interval '1 second'
         WHERE id=$1`,[r.id,token,adapter.leaseSeconds??90]);
+      input.attempt={workspace_id:s.workspace,execution_id:token};
       input.checkpoint=async cursor=>{
+        requireFact(Buffer.byteLength(JSON.stringify(cursor))<=16384);
         const saved=await pool.query(`UPDATE signal_connector_runs SET recovery_cursor=$4
           WHERE id=$1 AND lease=$2 AND generation=$3 AND status='sending' AND lease_until>now()`,
           [r.id,token,r.generation,JSON.stringify(cursor)]);
@@ -430,28 +434,33 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
     const r=(await db.query<Run>(`SELECT * FROM signal_connector_runs WHERE id=$1 AND lease=$2
       AND status='sending' AND lease_until>now() AND generation=$3 FOR UPDATE`,[held.run.id,token,held.run.generation])).rows[0];
     if(!r) return;
-    const stop=async(status:string,reason:string,seconds=0)=>{
-      await db.query(`UPDATE signal_connector_runs SET status=$2,reason=$3,failures=failures+1,
-        due_at=now()+$4*interval '1 second',generation=generation+1 WHERE id=$1`,[r.id,status,reason,seconds]);
+    const stop=async(status:string,reason:string,seconds=0,failures=r.failures+1)=>{
+      await db.query(`UPDATE signal_connector_runs SET status=$2,reason=$3,failures=$5,
+        due_at=now()+$4*interval '1 second',generation=generation+1 WHERE id=$1`,[r.id,status,reason,seconds,failures]);
     };
-    if("error" in result && result.error==="uncertain" && r.recovery_cursor)
-      return stop("waiting","recover",Math.min(300,20*2**Math.min(4,r.failures)));
+    if("error" in result && result.error==="uncertain" && r.recovery_cursor) {
+      // The original send buys the page. Only subsequent attempts count as recoveries.
+      const failures=held.input.recovery?r.failures+1:0;
+      if(failures>=5) return stop("reconciliation_required","recover",0,failures);
+      return stop("waiting","recover",Math.min(300,20*2**failures),failures);
+    }
     if("error" in result && result.error==="missing_run" && result.microUsd===undefined)
       return stop("reconciliation_required","missing_run");
     if ("error" in result && result.error==="uncertain")
       return stop("reconciliation_required","uncertain");
     const page="page" in result?result.page:null;
-    if (page && ((adapter.provider!=="monid" && page.delivered>adapter.maxRows) || page.bytes>adapter.maxBytes || page.delivered<page.rows.length))
+    if (page && ((!Number.isSafeInteger(page.delivered) || page.delivered>adapter.maxRows) || page.bytes>adapter.maxBytes || page.delivered<page.rows.length))
       return stop("reconciliation_required","invalid_page");
     const rate="error" in result && result.error==="rate";
-    const actual="error" in result?result.microUsd:result.page.microUsd;
+    const localRejection="error" in result && result.error==="rejected" && result.microUsd===undefined;
+    const actual=localRejection?"0":"error" in result?result.microUsd:result.page.microUsd;
     if(adapter.provider==="monid" && (actual===undefined || !/^\d+$/.test(actual)))
       return stop("reconciliation_required","missing_cost");
     const charged=actual??(page?held.price:"0");
     const outcome=connectorReceiptOutcome("error" in result?result.error:page?.outcome??"received",charged,held.price);
     const over=outcome==="over_reservation";
     await db.query(`INSERT INTO signal_connector_receipts(attempt_id,outcome,requests,deliveries,bytes,micro_usd,skipped_rows)
-      VALUES($1,$2,$3,$4,$5,$6,$7)`,[token,outcome,rate?0:1,page?.delivered??0,page?.bytes??0,charged,page?.skipped??0]);
+      VALUES($1,$2,$3,$4,$5,$6,$7)`,[token,outcome,rate||localRejection?0:1,page?.delivered??0,page?.bytes??0,charged,page?.skipped??0]);
     if("error" in result && result.error==="missing_run") return stop("reconciliation_required","missing_run");
     if(r.recovery_cursor) await db.query("UPDATE signal_connector_runs SET recovery_cursor=NULL WHERE id=$1",[r.id]);
     if(!page && over) return stop("reconciliation_required","over_reservation");

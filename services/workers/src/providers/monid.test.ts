@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
 import test from "node:test";
 import type { ConnectorInput, ConnectorPage } from "@noisia/db";
 import { monidConnector } from "./monid";
@@ -313,10 +314,7 @@ test("provider failure in a completed HTTP exchange retries only an explicit 503
 });
 test("a charged invalid result is accounted for even if the page cannot be imported", async () => {
   const m = mock(done({ results: [{ id: "bad", text: "undated" }] }));
-  const { pages } = await m.run();
-  assert.equal(pages[0]!.microUsd, "792");
-  assert.equal(pages[0]!.skipped, 1);
-  assert.equal(pages[0]!.rows.length, 0);
+  await assert.rejects(m.run(), { kind: "uncertain", microUsd: "792" });
   assert.equal(m.requests.length, 1);
 });
 test("TikTok switches both providers without recycling their pagination tokens", async () => {
@@ -470,14 +468,54 @@ test("839.8 YouTube stops paging when the whole page predates the window", async
 });
 test("839.3 inline paid responses survive a restart without a second HTTP exchange", async () => {
   let recovery: ConnectorInput["recovery"];
-  const m = mock(x(tweet("one")));
-  const first = await m.adapter.fetch({
+  const attempt = { workspace_id: randomUUID(), execution_id: randomUUID() };
+  let bytes: Buffer;
+  let sends = 0;
+  const adapter = () =>
+    monidConnector(key, {
+      async send() {
+        sends++;
+        return Response.json(x(tweet("one"))[1]);
+      },
+      sleep: async () => {},
+      storage: {
+        async put({ workspace_id, execution_id, file, sha256, size_bytes, media_type }) {
+          assert.deepEqual({ workspace_id, execution_id }, attempt);
+          bytes = await readFile(file);
+          return { storage_key: "synthetic", sha256, size_bytes, media_type };
+        },
+        async get({ workspace_id, execution_id, destination }) {
+          assert.deepEqual({ workspace_id, execution_id }, attempt);
+          await writeFile(destination, bytes);
+        },
+      },
+    });
+  const first = await adapter().fetch({
     ...input,
+    attempt,
     checkpoint: async (c) => {
       recovery = c;
     },
   });
-  const replay = await mock().adapter.fetch({ ...input, recovery });
+  assert.ok(JSON.stringify(recovery).length < 1024);
+  assert.doesNotMatch(JSON.stringify(recovery), /Synthetic text|output/);
+  const replay = await adapter().fetch({ ...input, attempt, recovery });
+  bytes = Buffer.from("{}");
+  await assert.rejects(adapter().fetch({ ...input, attempt, recovery }), { kind: "uncertain" });
+  assert.equal(sends, 1);
   assert.deepEqual(first.rows, replay.rows);
   assert.equal(replay.microUsd, "792");
+});
+
+test("an unfamiliar wrapper keeps recognizable paid rows and counts rejects", async () => {
+  const page = await mock(
+    done({ data: { unexpected: { entries: [tweet("saved"), null, { bad: true }] } } }),
+  ).adapter.fetch(input);
+  assert.deepEqual(
+    page.rows.map((r) => r.id),
+    ["saved"],
+  );
+  assert.equal(page.skipped, 2);
+  assert.equal(page.delivered, 3);
+  await assert.rejects(mock(done({ unknown: [{ bad: true }] })).adapter.fetch(input), { kind: "uncertain" });
 });
