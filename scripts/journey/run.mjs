@@ -10,6 +10,7 @@ import { storage } from "./storage.mjs";
 import { imports } from "./imports.mjs";
 import { checkAcceptance } from "./acceptance.mjs";
 import { connect } from "./actors.mjs";
+import { latestMigration, verifyMigrationCut } from "../release/backup.mjs";
 
 // Match stories-perf on runners without a GPU. Every WebKit launch in
 // this process (including the shared reader) inherits the same backend.
@@ -26,6 +27,8 @@ const db = connect();
 const {readFileSync} = await import("node:fs");
 assert.deepEqual((await db.query(readFileSync("scripts/release/verify-public-schema.sql","utf8"))).rows, [],
   "public privileges after all migrations");
+// Use the real disposable schema before any fixture is added. No storage or hosted target.
+await verifyMigrationCut(db, latestMigration);
 const { server, origin } = await storage();
 process.env.SUPABASE_URL = origin;
 process.env.SUPABASE_SERVICE_ROLE_KEY = randomUUID();
