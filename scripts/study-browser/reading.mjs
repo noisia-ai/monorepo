@@ -122,7 +122,7 @@ for (const engine of [chromium, webkit]) {
     assert.deepEqual(calls, ["x".repeat(43)]);
     const destination = base + "/historias/synthetic/2";
     await p.evaluate((path) => window.resolveLink(path), destination);
-    await p.waitForURL("https://studio.example.test" + destination + "#" + "x".repeat(43), {timeout: 3000});
+    assert.deepEqual(await p.evaluate(() => window.calls), ["x".repeat(43), destination + "#" + "x".repeat(43)]);
   });
   test("P5.1 " + engine.name() + " projection failure keeps a way back to the shared page", async (t) => {
     const p = await load(t, base + "/historias/synthetic/1");

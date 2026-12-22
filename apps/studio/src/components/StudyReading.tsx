@@ -123,6 +123,7 @@ export function StoryReading({ studyId, team, target, initial, open, detail }: R
 export function StoryRedirect({ latest }: { latest: (token: string) => Promise<string | undefined> }) {
   const t = useTranslations("StudyExample");
   const resolve = useRef(latest);
+  const router = useRouter();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let request = 0;
@@ -136,7 +137,7 @@ export function StoryRedirect({ latest }: { latest: (token: string) => Promise<s
       setFailed(false);
       void resolve.current(hash.slice(1)).catch(() => undefined).then((href) => {
         if (id !== request || location.hash !== hash) return;
-        if (href) location.replace(href + hash);
+        if (href) router.replace(href + hash);
         else setFailed(true);
       });
     }
@@ -146,7 +147,7 @@ export function StoryRedirect({ latest }: { latest: (token: string) => Promise<s
       request++;
       window.removeEventListener("hashchange", read);
     };
-  }, []);
+  }, [router]);
   return failed ? <UiNotice tone="warning">{t("error")}</UiNotice> : <UiSkeleton label={t("loading")} />;
 }
 
