@@ -24,10 +24,10 @@ test("managed sessions require their identity, release, transport and valid auto
   validateRuntime("studio",ready);
   const all={...ready,NOISIA_AGENT_INSIGHTS_ENABLED:"true",NOISIA_AGENT_STUDIES_ENABLED:"true",
     NOISIA_AGENT_BRIEF_ENABLED:"true",NOISIA_AGENT_SOURCES_ENABLED:"true",NOISIA_CONNECTORS_ENABLED:"true",
-    ...Object.fromEntries(["ALTA","FUENTES","ANALISTA","ESTUDIO","CLIENTE","REDACTOR"].flatMap(name=>[
+    ...Object.fromEntries(["ALTA","BRIEF","FUENTES","ANALISTA","ESTUDIO","CLIENTE","REDACTOR"].flatMap(name=>[
       ["NOISIA_AGENT_"+name+"_ID","fixture-"+name],["NOISIA_AGENT_"+name+"_VERSION","7"]]))};
   validateRuntime("studio",all);
-  for (const profile of ["ALTA","FUENTES","ANALISTA","ESTUDIO","CLIENTE"]) {
+  for (const profile of ["ALTA","BRIEF","FUENTES","ANALISTA","ESTUDIO","CLIENTE"]) {
     for (const suffix of ["ID","VERSION"]) {
       const name="NOISIA_AGENT_"+profile+"_"+suffix;
       assert.throws(()=>validateRuntime("studio",{...all,[name]:""}),new RegExp(name));
