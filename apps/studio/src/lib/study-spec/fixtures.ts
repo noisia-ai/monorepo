@@ -109,7 +109,7 @@ slide("s12", "Hacer la espera previsible", { ...origin, component: "closing", da
 
 const poster = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 16"><rect width="9" height="16"/></svg>';
 const totalValue = { ref: total, field: "mentions" }, top = { ref: motives + "[motivo=m01]", field: "mentions" };
-const questions = { ref: gap, field: "preguntas" };
+const friction = { ref: motives + "[motivo=m06]", field: "down" };
 const studyStories = {
   stories: [
     { id: "a", kind: "apertura", title: "Elegir sin vueltas", scenes: [
@@ -138,14 +138,14 @@ const studyStories = {
       { type: "quote", text: one.text, platform: one.network, from_slide: "s05" },
       { type: "takeaway", text: "Proteger la ventaja al elegir.", from_slide: "s07" },
     ] as const },
-    { id: "e", kind: "climax", title: "Lo que falta", scenes: [
-      { type: "hook", text: "¿Qué no sabemos aún?", from_slide: "s10" },
-      { type: "empty", value: questions, bubbles: ["¿Cuándo llega?", "¿Quién avisa?"], note: context, from_slide: "s10" },
-      { type: "takeaway", text: "Preguntar después de la entrega.", from_slide: "s11" },
+    { id: "e", kind: "climax", title: "La entrega frena la compra", scenes: [
+      { type: "chart", variant: "story", spec: { block: "s04/b1" }, focus: "La entrega pierde lo ganado al elegir", note: motiveNote, from_slide: "s04" },
+      { type: "empty", value: friction, bubbles: ["La entrega desmotiva.", "Falta una fecha de llegada."], note: motiveNote, from_slide: "s04" },
+      { type: "takeaway", text: "El silencio después del pedido pesa.", from_slide: "s08" },
     ] as const },
     { id: "f", kind: "cierre", title: "La apuesta", scenes: [
-      { type: "hook", text: "¿Qué conviene proteger?", from_slide: "s11" },
-      { type: "bet", text: "Preservar la facilidad.", value: top, note: motiveNote, from_slide: "s03" },
+      { type: "chart", variant: "story", spec: { block: "s03/b1" }, focus: "La facilidad merece protección", note: motiveNote, from_slide: "s03" },
+      { type: "bet", text: "Preservar la facilidad.", open_field: true, value: top, note: motiveNote, from_slide: "s03" },
       { type: "closing", answer, signature: "Noisia", from_slide: "s12" },
     ] as const },
   ] as const,
@@ -163,7 +163,7 @@ export const syntheticDocument: StudyDocument = {
       sources: ["estudio"], proof: [{ tool: "estudio.motivos", params: { estudio: "demo" }, why: "Comparar motivos" }] })),
     empty: [{ question: "¿Cuándo llega?", reason: "Falta seguimiento." }, { question: "¿Quién avisa?", reason: "Falta el contacto." }] },
   findings: {
-    claims: claims.map((text, i) => ({ id: "h" + (i + 1), chapter: "c" + (i + 1), text, kind: "medido", refs: [pointers[i]!],
+    claims: claims.map((text, i) => ({ id: "h" + (i + 1), chapter: "c" + (i + 1), text, kind: "medido", refs: i === 1 ? [pointers[i]!, motives + ".down[motivo=m06]"] : [pointers[i]!],
       quotes: i === 1 ? [second] : [first], asserts: i === 0 ? [{ expr: "a / b >= 0.25", vars: { a: leading, b: totalPointer } }] : [] })),
     three: { repeat: answer, obvious: "La facilidad importa.", cannot: "La espera exacta se desconoce." },
   },
@@ -185,6 +185,6 @@ export const syntheticResolvedStories: ResolvedStories = { stories: [
   { ...draft, scenes: [
     { ...draft.scenes[0], left: { label: "Enero", value: v(350), suffix: "" }, right: { label: "Marzo", value: v(450), suffix: "" } },
     { ...draft.scenes[1], spec: plotted("line"), poster }, { ...draft.scenes[2], spec: plotted("heatmap"), poster }, draft.scenes[3], draft.scenes[4]] },
-  { ...e, scenes: [e.scenes[0], { ...e.scenes[1], value: v(2) }, e.scenes[2]] },
-  { ...f, scenes: [f.scenes[0], { ...f.scenes[1], value: v(300) }, f.scenes[2]] },
+  { ...e, scenes: [{ ...e.scenes[0], spec: plotted("diverging"), poster }, { ...e.scenes[1], value: v(70) }, e.scenes[2]] },
+  { ...f, scenes: [{ ...f.scenes[0], spec: plotted("bar"), poster }, { ...f.scenes[1], value: v(300) }, f.scenes[2]] },
 ] };

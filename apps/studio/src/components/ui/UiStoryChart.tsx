@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import type { ResolvedScene } from "../../lib/study-spec/resolved";
 import type { ResolvedTheme } from "../../lib/study-spec/theme";
 import { UiStudyChart } from "./UiStudyChart";
-import { StoryCanvas } from "./UiStoryScenes";
+import { StoryCanvas, type StoryArt } from "./UiStoryScenes";
 import { UiSkeleton } from "./UiEmpty";
 
 type ChartScene = Extract<ResolvedScene, { type: "chart" }>;
@@ -17,7 +17,8 @@ export function posterSource(svg?: string) {
   return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
 }
 
-export function UiStoryChart({ scene, active, onDrill, theme }: {
+export function UiStoryChart({ scene, active, onDrill, theme, art }: {
+  art?:StoryArt;
   scene: ChartScene; active: boolean; onDrill?: (token: string) => void; theme?: ResolvedTheme;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -65,7 +66,7 @@ export function UiStoryChart({ scene, active, onDrill, theme }: {
     return () => observer.disconnect();
   }, [scene, live]);
 
-  return <StoryCanvas type="chart" active={false} label={[scene.focus, scene.spec.title, scene.note].join(" ")}>
+  return <StoryCanvas art={art} type="chart" active={false} label={[scene.focus, scene.spec.title, scene.note].join(" ")}>
     <strong style={{ fontSize: scene.focus.length > 60 ? "5cqw" : "6.1cqw", lineHeight: 1.12 }}>{scene.focus}</strong>
     <div ref={host} data-interactive="" data-story-plot="" style={{ position: "relative", height: "79cqw", flex: "none" }}>
       {!ready && (src ? <img style={layer} src={src} alt="" /> :

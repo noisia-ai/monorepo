@@ -171,6 +171,9 @@
     }
   },
   "StudyStories": {
+    "founders": "Ferdinand Meister and David Alfaro · Founders",
+    "precedent": "Precedent",
+    "openField": "Open field",
     "open": "View as stories",
     "edit": "Return to editor",
     "base": "Collected conversation",

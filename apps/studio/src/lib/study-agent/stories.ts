@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import { studyPublication, type PublicationScope } from "@noisia/db/study-publication";
 import { revisionStore } from "@noisia/db/study-book/composition-revisions";
 import type { Actor } from "../agent-tools/contract";
-import { safeAsset } from "../study-page/blocks";
+import { sceneMedia, type StoryMedia } from "../study-stories/media";
 import { studyDocumentSchema } from "../study-spec/layers";
 import { assertClientSafe } from "../study-spec/privacy";
 import { resolvedStoriesSchema, type ResolvedPage } from "../study-spec/resolved";
@@ -27,13 +27,12 @@ export async function readDraft(pool: Pool, s: PublicationScope, actor: Actor, t
 // Only locators freshly issued for the exact same visible chart can cross into a story.
 export function storyProjection(page: ResolvedPage, raw: unknown, shared: boolean) {
   const resolved = resolvedStoriesSchema.parse(raw);
-  const media: Record<string, { cover?: string; logo?: string }> = {};
+  const media: Record<string, StoryMedia> = {};
   for (const story of resolved.stories)
-    for (const scene of story.scenes) {
+    for (const [index,scene] of story.scenes.entries()) {
       const slide = page.slides.find((s) => s.id === scene.from_slide);
       if (!slide) throw Error("story_unavailable");
-      if (scene.type === "cover" || scene.type === "closing")
-        media[slide.id] = { cover: safeAsset(slide.image), logo: safeAsset(page.theme.logo) };
+      media[story.id+"/"+index] = sceneMedia(page,scene);
       if (shared && scene.type === "post") delete scene.url;
       if (scene.type !== "chart") continue;
       delete scene.spec.table.drill;

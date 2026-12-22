@@ -79,3 +79,68 @@ test("P5: one current stage and ordered chapters without identifiers, prompts or
   assert.equal(progress.at(-1)?.status, "pending");
   assert.doesNotMatch(JSON.stringify(progress), /capitulo-c|prompt|cost|micro_usd/);
 });
+
+test("the live projection binds photos, source bars and the anonymous card to their own scenes",()=>{
+  const {page,stories}=freeze(fixture(),example,(_,s)=>s);
+  const cover="data:image/jpeg;base64,AAAA";
+  const shot="data:image/png;base64,AABB";
+  page.slides[0]!.image=cover;
+  const quote=page.slides.find(s=>s.id==="s08")!.blocks[0]!;
+  quote.component="quote_capture";
+  quote.assets.capture=shot;
+  const media=()=>storyProjection(page,stories,true).media;
+  const projection=media();
+  assert.equal(projection["a/0"]?.cover,cover);
+  assert.deepEqual(projection["a/2"]?.networks?.map(n=>n.value),[600,400,200]);
+  assert.equal(projection["c/2"]?.capture,shot);
+  assert.equal(projection["c/0"]?.capture,undefined);
+  assert.equal(projection["f/2"]?.logo,"noisia");
+  quote.quotes.voice![0]!.text="Otra voz";
+  page.slides[0]!.image="https://example.invalid/external.jpg";
+  assert.equal(media()["a/0"]?.cover,undefined);
+  assert.equal(media()["c/2"]?.capture,undefined);
+  page.slides[0]!.image=cover;
+  page.theme.image.no_photos=true;
+  assert.equal(media()["a/0"]?.cover,undefined);
+});
+
+test("seven stories can be published with a measured climax and three ordered recommendations",async()=>{
+  const {inspect}=await import("./gates");
+  const {studyDocumentSchema}=await import("../study-spec/layers");
+  const doc=fixture();
+  const list=doc.story_list!.items;
+  const stories=doc.stories!.stories;
+  const comparison=structuredClone(stories[1]!);
+  comparison.id="comparison";
+  comparison.title="La ventaja frente a otras opciones";
+  comparison.scenes=[
+    {type:"hook",text:"¿Qué nos distingue?",from_slide:"s07"},
+    {type:"chart",spec:{block:"s07/b1"},focus:comparison.title,variant:"story",from_slide:"s07",note:"Menciones del motivo"},
+    comparison.scenes.find(s=>s.type==="quote")!,
+    {type:"takeaway",text:"La facilidad es la ventaja.",from_slide:"s07"},
+  ];
+  stories.splice(4,0,comparison);
+  list.splice(4,0,{...list[1]!,id:comparison.id,question:comparison.title,
+    scenes:comparison.scenes.map(({type,from_slide})=>({type,from_slide}))});
+  const closing=stories.at(-1)!;
+  const actions=["Facilitar la elección.","Anticipar el precio.","Confirmar la entrega."];
+  const refs=actions.map((_,i)=>"q_000000000002.mentions[motivo=m0"+(i+1)+"]");
+  doc.page.slides.splice(-1,0,{id:"s13",title:"Las prioridades",title_kind:"hallazgo",layout:"full",blocks:[
+    {id:"b1",area:"main",component:"recommendations",
+      data:Object.fromEntries(refs.map((ref,i)=>["figure_"+(i+1),ref])),
+      text:Object.fromEntries(actions.map((text,i)=>["label_"+(i+1),text]))},
+  ]});
+  closing.scenes.splice(1,1,...actions.map((text,i)=>({
+    type:"bet" as const,text,from_slide:"s13",note:"Menciones del motivo",value:{ref:refs[i]!,field:"mentions"},
+    ...(i?{open_field:true as const}:{precedent:"El acceso directo ya funciona."}),
+  })));
+  list.at(-1)!.scenes=closing.scenes.map(({type,from_slide})=>({type,from_slide}));
+  const result=inspect(studyDocumentSchema.parse(doc),example,true);
+  assert.deepEqual(result.findings.filter(f=>f.grupo==="historias" || f.severidad==="bloquea"),[]);
+  const frozen=freeze(doc,example);
+  const {resolved}=storyProjection(frozen.page,frozen.stories,true);
+  assert.equal(resolved.stories.length,7);
+  assert.deepEqual(resolved.stories.at(-1)!.scenes.flatMap(s=>s.type==="bet"?[s.value.value]:[]),[300,240,180]);
+  closing.scenes.splice(2,1);
+  assert.ok(inspect(doc,example,true).findings.some(f=>f.id==="apuesta_completa"));
+});

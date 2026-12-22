@@ -86,7 +86,7 @@ export async function gallery(t, browser, width = 390, reduced = false, start = 
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
-    if (/^\/fonts\/ProductSans-(Bold|Regular)\.ttf$/.test(url.pathname) || url.pathname === "/assets/logos/logo_black.svg")
+    if (/^\/fonts\/ProductSans-(Bold|Regular)\.ttf$/.test(url.pathname) || /^\/study-art\/[\w-]+\.(?:jpg|svg|png)$/.test(url.pathname))
       return route.fulfill({ path: join(studio, "public", url.pathname) });
     if (url.pathname === "/story.js") return route.fulfill({ contentType: "text/javascript", body: js });
     if (url.pathname === "/ui/study") return route.fulfill({ contentType: "text/html", body: '<div id="s02">Study</div>' });
@@ -248,24 +248,25 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
       await page.keyboard.press("k");
       await settled(page, 1);
       assert.ok(page.url().endsWith("/2"));
-      await page.getByRole("button", { name: "Historia 2 de 8" }).click();
-      await page.locator("dialog[open]").getByRole("button", { name: /^8\./ }).click();
-      await settled(page, 7);
+      await page.getByRole("button", { name: "Historia 2 de 7" }).click();
+      await page.locator("dialog[open]").getByRole("button", { name: /^7\./ }).click();
+      await settled(page, 6);
       assert.equal(await historySize(), initialHistory + 1);
       await page.goBack();
       await settled(page, 1);
       assert.ok(page.url().endsWith("/2"));
       await page.goForward();
-      await settled(page, 7);
-      assert.ok(page.url().endsWith("/8"));
+      await settled(page, 6);
+      assert.ok(page.url().endsWith("/7"));
+      await tap(width / 2 + 100);
       await tap(width / 2 + 100);
       await tap(width / 2 + 100);
       await page.getByText("Volver al inicio").waitFor();
       await page.waitForTimeout(1000);
       await shot("closing");
-      await page.locator('[role="progressbar"][aria-valuenow="3"][aria-valuemax="3"]').waitFor();
+      await page.locator('[role="progressbar"][aria-valuenow="4"][aria-valuemax="4"]').waitFor();
       await page.keyboard.press("PageDown");
-      await settled(page, 7);
+      await settled(page, 6);
       await page.getByText("Volver al inicio").click();
       await settled(page, 0);
       assert.equal(await historySize(), initialHistory + 1);
@@ -314,10 +315,11 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
       await still.locator("dialog[open]").waitFor({state:"hidden"});
       if (width === 390) {
         const seen = new Set();
-        for (const story of [0, 1, 2, 3, 4, 5, 6, 7]) {
+        for (const story of [0, 1, 2, 3, 4, 5, 6]) {
           await still.goto(origin + path + "/" + (story + 1));
           await settled(still, story);
           const count = await still.locator(".ui-story-meter").count();
+          let visual=false;
           for (let i = 0; i < count; i++) {
             if (i) await still.touchscreen.tap(300, 150);
             await still.waitForSelector('[data-scene="' + i + '"]');
@@ -330,9 +332,31 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
             const issues = await still.evaluate(measureScene);
             assert.deepEqual(issues, [], kind + " " + issues);
             await still.evaluate(() => Promise.all(Array.from(document.images, image => image.decode())));
+            const canvas=still.locator("article[aria-hidden=false] [data-story-canvas]");
+            const background=canvas.locator("[data-story-background]");
+            assert.ok(await background.evaluate(node=>getComputedStyle(node).backgroundImage.includes("study-art/")));
+            const photo=await background.getAttribute("data-story-background")==="photo";
+            if(kind==="cover") assert.ok(photo);
+            if(kind==="post") assert.equal(await canvas.locator("[data-story-post] img").count(),1);
+            if(kind==="base") {
+              await canvas.locator("[data-network-bars] [data-plot-ready=true]").waitFor();
+              assert.equal(await canvas.locator("[data-story-networks] .ui-source-icon").count(),3);
+            }
+            if(kind==="bet") assert.equal(await canvas.locator("[data-story-basis]").count(),1);
+            if(kind==="closing") {
+              assert.ok((await canvas.textContent()).includes("Fundadores"));
+              assert.equal(await canvas.locator("[data-story-logo]").getAttribute("src"),"/study-art/logo_norm.svg");
+            }
+            visual ||= photo || kind==="chart" || kind==="base";
+            if(process.env.STORY_CAPTURE_DIR) {
+              const dir=join(process.env.STORY_CAPTURE_DIR,engine);
+              await mkdir(dir,{recursive:true});
+              await still.screenshot({path:join(dir,(story+1)+"-"+(i+1)+"-"+kind+".png")});
+            }
             if (!seen.has(kind)) await still.screenshot({ path: join(output, `stories-${engine}-390-${kind}.png`) });
             seen.add(kind);
           }
+          assert.ok(visual,"Missing photo or chart in story "+(story+1));
         }
         assert.equal(seen.size, 14);
       }
@@ -356,16 +380,61 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
       if (width === 390) await still.touchscreen.tap(300, 370);
       else await still.mouse.click(width / 2 + 100, 370);
       await settled(still, 1);
-      for (let i = 2; i <= 6; i++) {
+      for (let i = 2; i <= 5; i++) {
         await still.keyboard.press("PageDown");
         await settled(still, i);
       }
-      assert.ok(still.url().endsWith("/7?demo=1"));
-      assert.equal(await still.locator("article[aria-hidden=true] img[data-story-still]").count(), 2);
+      assert.ok(still.url().endsWith("/6?demo=1"));
+      assert.equal(await still.locator("article[aria-hidden=true] img[data-story-still]").count(), 1);
       await still.goBack();
       assert.equal(still.url(), origin + "/ui/study");
       const guest = await gallery(t, browser, width, true, "1?client");
       await guest.getByText("404").waitFor();
     } finally { await browser.close(); }
+  });
+}
+
+if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  test(engine+" animates the total, source bars, bar chart and line on arrival",async t=>{
+    const browser=await (engine==="webkit"?webkit:chromium).launch();
+    try {
+      const page=await gallery(t,browser);
+      await settled(page,0);
+      await page.evaluate(()=>{
+        const root=document.querySelector(".ui-story-player");
+        const samples=window.motionSamples={total:new Set(),bars:new Set(),bar:new Set(),line:new Set()};
+        const sample=()=>{
+          const current=root.querySelector('article[aria-hidden="false"] .ui-story-stage > [data-story-canvas]');
+          if(current?.dataset.storyCanvas==="base") {
+            samples.total.add(current.querySelector("[data-figure] span").textContent);
+            const plot=current.querySelector("[data-network-bars] svg");
+            if(plot?.querySelector("path[d]")) samples.bars.add(plot.innerHTML);
+          }
+          for (const kind of ["line","bar"]) {
+            const svg=current?.querySelector('[data-study-chart="'+kind+'"] [data-plot] svg');
+            if(svg?.querySelector("path[d]")) samples[kind].add(svg.innerHTML);
+          }
+          if(!window.motionDone) requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      });
+      await page.touchscreen.tap(300,150);
+      await page.touchscreen.tap(300,150);
+      await page.waitForFunction(()=>window.motionSamples.total.has("1,200") && window.motionSamples.bars.size>2);
+      await page.keyboard.press("PageDown");
+      await settled(page,1);
+      await page.waitForFunction(()=>window.motionSamples.bar.size>2);
+      await page.keyboard.press("PageDown");
+      await settled(page,2);
+      await page.keyboard.press("PageDown");
+      await settled(page,3);
+      await page.waitForFunction(()=>window.motionSamples.line.size>2);
+      const motion=await page.evaluate(()=>{
+        window.motionDone=true;
+        return Object.fromEntries(Object.entries(window.motionSamples).map(([k,v])=>[k,v.size]));
+      });
+      console.log(engine,"distinct frames",motion);
+      for (const n of Object.values(motion)) assert.ok(n>2);
+    } finally {await browser.close();}
   });
 }

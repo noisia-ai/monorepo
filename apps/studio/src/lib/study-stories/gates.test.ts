@@ -77,7 +77,7 @@ test("mobile checks require real formats even when the public column is an integ
   assert.ok(ids(input).includes("limites_moviles"));
   delete input.datasets[source.ref];
   assert.ok(ids(input).includes("limites_moviles"));
-  assert.equal(storyGates({ ...input, datasets: undefined }).filter(f => f.id === "limites_moviles").length, 3);
+  assert.equal(storyGates({ ...input, datasets: undefined }).filter(f => f.id === "limites_moviles").length, 5);
 });
 
 test("a plausible but unrelated base does not certify a value", () => {
@@ -145,4 +145,49 @@ test("a figure written into the slide text with a marker counts as shown on the 
   assert.ok(!ids(input).includes("cifra_en_pagina"), "the same pointer written in the slide text is on the page");
   block.text = { caption: "{{ref:" + pointer.replace("m01", "m02") + "}} menciones" };
   assert.ok(ids(input).includes("cifra_en_pagina"), "another selector in the text is not the same figure");
+});
+
+test("R22 rejects a text-only chapter even with a stat and a theme background",()=>{
+  const input=example();
+  for (const group of [input.document.stories!,input.stories]) group.stories[1]!.scenes.splice(2,1);
+  const errors=storyGates(input);
+  assert.ok(errors.some(f=>String(f.id)==="historia_visual" && f.bloque==="b"));
+  input.resolved.slides[2]!.image="data:image/png;base64,AAAA";
+  assert.ok(!storyGates(input).some(f=>String(f.id)==="historia_visual" && f.bloque==="b"));
+});
+
+test("R22 rejects a climax sourced from method, limitations or an unrelated claim",()=>{
+  for (const change of ["method","cannot","unrelated"]) {
+    const input=example();
+    const item=input.stories.stories.find(s=>s.kind==="climax")!;
+    const source=item.scenes.find(s=>s.type==="empty")!.from_slide;
+    const slide=input.resolved.slides.find(s=>s.id===source)!;
+    if(change==="method") slide.blocks[0]!.component="method";
+    if(change==="cannot") slide.title=String(input.document.findings.three.cannot);
+    if(change==="unrelated") input.document.story_list!.items.find(s=>s.kind==="climax")!.claim="h1";
+    assert.ok(storyGates(input).some(f=>String(f.id)==="climax_hallazgo"),change);
+  }
+});
+
+test("R22 requires a precedent or an explicit open field for each bet",()=>{
+  const input=example();
+  for (const group of [input.document.stories!,input.stories]) {
+    const bet=group.stories.at(-1)!.scenes.find(s=>s.type==="bet")!;
+    Reflect.deleteProperty(bet,"precedent");
+    Reflect.deleteProperty(bet,"open_field");
+  }
+  assert.ok(storyGates(input).some(f=>String(f.id)==="apuesta_completa"));
+});
+
+test("a photo cannot justify invented network bars or hide a missing bet",()=>{
+  const input=example();
+  input.resolved.slides[0]!.image="data:image/png;base64,AAAA";
+  const base=input.stories.stories[0]!.scenes[2]!;
+  assert.ok(base.type==="base");
+  base.networks[0]="Otra red";
+  assert.ok(ids(input).includes("historia_visual"));
+  input.document.page.slides[10]!.blocks=[{
+    id:"b1",area:"main",component:"recommendations",text:{label_1:"Elegir",label_2:"Recibir"},data:{},
+  }];
+  assert.ok(ids(input).includes("apuesta_completa"));
 });

@@ -72,7 +72,7 @@ export async function renderPage(
 export async function renderStories(page: ResolvedPage, stories: ResolvedStories, ids: string[]): Promise<Paint> {
   if (!ids.length || ids.length > 2) throw Error("historias_invalidas");
   const { renderStoryScenes } = load<typeof import("../study-stories/render")>("study-stories/render.ts");
-  const frames = await renderStoryScenes(posters(page, stories), { stories: ids, language: page.language });
+  const frames = await renderStoryScenes(posters(page, stories), { page, stories: ids, language: page.language });
   const data = { ids: frames.map((f) => f.scene), findings: frames.flatMap((f) => f.findings) };
   if (frames.length <= 4) return { data, images: await imagesFor(frames.map((f) => f.image)) };
   // Preserve every scene in reading order in at most four contact sheets.
@@ -120,7 +120,7 @@ const measure = {
   async scenes(page: ResolvedPage, stories: ResolvedStories, ids: string[]) {
     const { renderStoryScenes } = load<typeof import("../study-stories/render")>("study-stories/render.ts");
     const frames = await renderStoryScenes(posters(page, stories), {
-      stories: ids,
+      page, stories: ids,
       language: page.language,
       capture: false,
     });

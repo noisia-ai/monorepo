@@ -1,3 +1,4 @@
+import { sceneMedia } from "./media";
 import { isDeepStrictEqual } from "node:util";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import { validateChart, type ChartSpec } from "../study-spec/chart";
@@ -102,7 +103,8 @@ function copyFields(s: Scene | ResolvedScene) {
   switch (s.type) {
     case "split": return [s.left.label, s.right.label, s.caption, s.left.suffix, s.right.suffix];
     case "answers": return s.items.flatMap(i => [i.label, i.suffix]);
-    case "hook": case "bet": case "takeaway": return [s.text];
+    case "hook": case "takeaway": return [s.text];
+    case "bet": return [s.text, s.precedent];
     case "stat": return [s.label, s.context, s.suffix];
     case "cover": return [s.title, s.subtitle];
     case "closing": return [s.answer, s.signature, s.contact];
@@ -123,6 +125,17 @@ function extraNumber(text: string, literals: string[]) {
 }
 
 const callToAction = /\b(?:swipe|tap here|click here|learn more|view (?:the )?(?:full )?study|desliza|toca aqu[ií]|haz clic|ver (?:el |en el )?estudio|ver m[aá]s|volver al inicio)\b|https?:\/\//iu;
+
+function limitation(document: StudyDocument, texts: string[]) {
+  const normalize = (s: string) => s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu," ").trim();
+  const limits = [document.findings.three.cannot, ...document.plan.empty.flatMap(e=>[e.question,e.reason])].map(normalize);
+  return texts.some(text=>{
+    const value=normalize(text);
+    return limits.some(limit=>limit && (value===limit || limit.length>=12 && value.includes(limit))) ||
+      /\b(?:metodologia|methodology|limitaciones|limitations|(?:no (?:podemos|se puede|permite)|cannot|can t) (?:decir|saber|concluir|afirmar|determinar|say|tell|conclude|determine)|lo que (?:el estudio )?no (?:dice|sabemos|mide)|what we do not know)\b/.test(value);
+  });
+}
 
 type Input = Parameters<Gate>[0] & { datasets?: Record<string, Dataset> };
 export const storyGates = ({ document, resolved, stories, datasets }: Input): Finding[] => {
@@ -167,9 +180,46 @@ export const storyGates = ({ document, resolved, stories, datasets }: Input): Fi
       fail("orden", "Follow opening, chapters, gap and closing.", slide);
     if (expected === "capitulo" && (!types.some(t => t === "hook" || t === "tension")
       || !types.some(t => t === "stat" || t === "split" || t === "chart")
-      || !types.some(t => t === "post" || t === "quote") || !types.includes("takeaway")))
+      || !types.some(t => t === "post" || t === "quote") || types.filter(t=>t==="takeaway").length!==1))
       fail("capitulo_completo", "Include insight, proof, voice and takeaway.", slide);
     const source = raw.data.stories[i];
+    const visual = item.scenes.some(scene=>{
+      if (scene.type==="chart") return !["table","kpi"].includes(scene.spec.type);
+      const media=sceneMedia(resolved,scene);
+      return media.cover || media.capture || media.networks?.length;
+    });
+    if (item.scenes.some(s=>s.type==="base" && !sceneMedia(resolved,s).networks))
+      fail("historia_visual","En base usa los nombres del desglose por red publicado, con el mismo periodo y mercado del total.",slide,item.id);
+    else if (!visual) fail("historia_visual","Usa una foto de la lámina o una gráfica de la página. Un fondo de tema o una cifra sola no bastan.",slide,item.id);
+    if (expected==="climax") {
+      const plan=document.story_list?.items.find(s=>s.id===item.id);
+      const claim=document.findings.claims.find(c=>c.id===plan?.claim);
+      const invalid=source?.scenes.some(scene=>{
+        const page=resolved.slides.find(p=>p.id===scene.from_slide);
+        const rawSlide=document.page.slides.find(p=>p.id===scene.from_slide);
+        if (!page || !rawSlide || [...page.blocks,...rawSlide.blocks].some(b=>b.component==="method") ||
+          limitation(document,[page.title,rawSlide.title,...copyFields(scene).filter((s):s is string=>!!s),
+            ...page.blocks.flatMap(b=>Object.values(b.text))])) return true;
+        return scene.type==="empty" && !claim?.refs.some(ref=>samePointer(ref)===samePointer(toPointer(scene.value)));
+      });
+      if (!claim || claim.kind==="contexto" || invalid || types.filter(t=>t==="empty").length!==1 || limitation(document,[item.title,claim?.text ?? "",plan?.question ?? ""]))
+        fail("climax_hallazgo","Elige un hallazgo de la lista y en empty usa una de sus cifras publicada en la página. Excluye el método y las limitaciones.",slide,item.id);
+    }
+    if (expected==="cierre") {
+      const bets=source?.scenes.filter(s=>s.type==="bet") ?? [];
+      const recommendations=document.page.slides.flatMap(slide=>slide.blocks.flatMap(b=>{
+        if (b.component!=="recommendations" || !("data" in b)) return [];
+        const keys=new Set(Object.keys({...b.text,...b.data}).flatMap(k=>k.match(/_(\d+)$/)?.[1] ?? []));
+        if (!keys.size) keys.add("1");
+        return [...keys].sort((a,b)=>Number(a)-Number(b)).map(k=>({slide:slide.id,ref:b.data["figure_"+k]}));
+      }));
+      if (bets.some(b=>!!b.precedent===!!b.open_field) || new Set(bets.map(b=>b.text)).size!==bets.length || (recommendations.length &&
+          (bets.length!==recommendations.length || recommendations.some(({slide,ref},n)=>{
+            const bet=bets[n];
+            return !bet || bet.from_slide!==slide || typeof ref==="string" && ref!==toPointer(bet.value);
+          }))))
+        fail("apuesta_completa","Usa una bet por recomendación, en orden, con su cifra y precedent u open_field=true.",slide,item.id);
+    }
     if (source?.id !== item.id || source.kind !== item.kind || source.scenes.length !== item.scenes.length)
       fail("limites_escena", "Match the composed story.", slide);
     for (const [j, s] of item.scenes.entries()) {

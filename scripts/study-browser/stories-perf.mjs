@@ -70,7 +70,7 @@ for (const engine of engines) test(engine + " 30 story snaps at 390", async t =>
     let count = 0, down = 0, baseline, final;
     // Enter each walk from the index. The first starts at the heatmap and goes up
     // twice, so both heap readings follow the same snap from line to diverging.
-    for (const walk of [[-2, 5, -1], [7, -1], [4, -2, 4, -4]]) {
+    for (const walk of [[-2, 4, -1, 1], [6, -2, 2], [5, -3, 2, -2]]) {
       let active = count === 0 ? 4 : 0;
       await page.locator(".ui-story-bar button").click();
       await page.locator("dialog[open]").getByRole("button", { name: active ? /^5\./ : /^1\./ }).click();
@@ -102,7 +102,7 @@ for (const engine of engines) test(engine + " 30 story snaps at 390", async t =>
     assert.deepEqual(violations, []);
     assert.equal(maxLive, 1);
     assert.deepEqual([...drawn].sort(), ["bar", "diverging", "heatmap", "line"]);
-    assert.ok(frames.length >= 90 && maximum <= 100 && slow <= frames.length * 0.1);
+    assert.ok(frames.length >= 90 && (engine==="webkit" ? maximum < 80 : maximum <= 100) && slow <= frames.length * 0.1);
     assert.ok(Math.abs(final.nodes / baseline.nodes - 1) <= 0.1);
     if (cdp) assert.ok(final.heap <= baseline.heap * 1.15);
   } finally { await browser.close(); }

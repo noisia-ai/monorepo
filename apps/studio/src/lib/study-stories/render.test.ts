@@ -89,3 +89,21 @@ test("the total deadline includes waiting and launch, and a late browser is clos
   assert.equal(close.mock.callCount(), 1);
   assert.equal(launch.mock.callCount(), 1);
 });
+
+test("R22 every scene has a background offline, including charts and missing photos",()=>{
+  for(const scene of syntheticResolvedStories.stories.flatMap(s=>s.scenes)){
+    const html=storyDocument(scene,"es-MX");
+    assert.ok(html.includes("data-story-background=") && html.includes("data:image/jpeg;base64,"),scene.type);
+    if(scene.type==="closing") assert.ok(html.includes("data-story-logo="));
+  }
+});
+
+test("the brand controls the founders' credit, including the accessible scene label", () => {
+  const scene = { type: "closing", from_slide: "s13", answer: "Entrega a tiempo.", signature: "Firma de ejemplo" } as const;
+  const branded = storyDocument(scene, "es-MX", undefined, { logo: "noisia" });
+  assert.match(branded, /Ferdinand Meister y David Alfaro/);
+  assert.doesNotMatch(branded, /Firma de ejemplo/);
+  const neutral = storyDocument(scene, "es-MX", undefined, { logo: "ninguno" });
+  assert.match(neutral, /Firma de ejemplo/);
+  assert.doesNotMatch(neutral, /data-story-logo|Ferdinand Meister/);
+});
