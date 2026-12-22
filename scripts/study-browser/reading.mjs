@@ -21,7 +21,7 @@ const bundle = await build({
     import {flushSync} from "react-dom";
     import {NextIntlClientProvider} from "next-intl";
     import {AppRouterContext} from "next/dist/shared/lib/app-router-context.shared-runtime";
-    import {StoryEntry,StoryReading} from "./src/components/StudyReading";
+    import {StoryEntry,StoryReading,StoryRedirect} from "./src/components/StudyReading";
     import {OnlineStudy} from "./src/components/OnlineStudy";
     import messages from "./messages/es-MX.json";
     const root=createRoot(document.querySelector("main"));
@@ -48,13 +48,14 @@ const bundle = await build({
     window.show=(view,revision=1)=>flushSync(()=>root.render(
       <AppRouterContext.Provider value={router}>
         <NextIntlClientProvider messages={messages} locale="es-MX" timeZone="UTC">
-          {view==="draft"?<StoryEntry draft={{study:"synthetic",revision}} shared={false}/>:
-          view==="reading"?<StoryReading team target={{study:"synthetic",revision}} initial={1} open={open}/>:
+          {view==="legacy"?<StoryRedirect latest={async token=>{window.calls.push(token);return new Promise(done=>window.resolveLink=done)}}/>:
+          view==="draft"?<StoryEntry study="synthetic" revision={revision} shared={false}/>:
+          view==="reading"?<StoryReading studyId="synthetic" team target={{study:"synthetic",revision}} initial={1} open={open}/>:
           view==="pause"||view==="client"?<OnlineStudy key={view} team={view==="pause"} act={act} older={async(study,before)=>{
             window.calls.push([study,before]);
             return {changes:[{revision:1,person:"Otra persona",tool:"exploracion.agregar"}],moreChanges:false};
           }} initialStudy="synthetic"/>:
-          <StoryReading team={false} initial={1} open={async()=>{throw Error("projection")}}/>}
+          <StoryReading studyId="synthetic" team={false} initial={1} open={async()=>{throw Error("projection")}}/>}
         </NextIntlClientProvider>
       </AppRouterContext.Provider>));
   `,
@@ -111,8 +112,20 @@ for (const engine of [chromium, webkit]) {
         ["approve", "candidate", "stamp", "synthetic"],
       ]);
     });
+  test("legacy links resolve once and keep the fragment when the shell rerenders · " + engine.name(), async (t) => {
+    const p = await load(t, base + "/historias/2");
+    const calls = await p.evaluate(() => {
+      window.show("legacy");
+      window.show("legacy");
+      return window.calls;
+    });
+    assert.deepEqual(calls, ["x".repeat(43)]);
+    const destination = base + "/historias/synthetic/2";
+    await p.evaluate((path) => window.resolveLink(path), destination);
+    await p.waitForURL("https://studio.example.test" + destination + "#" + "x".repeat(43), {timeout: 3000});
+  });
   test("P5.1 " + engine.name() + " projection failure keeps a way back to the shared page", async (t) => {
-    const p = await load(t, base + "/historias/1");
+    const p = await load(t, base + "/historias/synthetic/1");
     await p.evaluate(() => window.show("error"));
     await p.getByText("No se pudo abrir el estudio.", { exact: true }).waitFor({ timeout: 3000 });
     const link = p.getByRole("link", { name: "Ver el estudio completo" });
@@ -199,7 +212,7 @@ for (const engine of [chromium, webkit]) {
     });
   }
   test("813.5 " + engine.name() + " reads only once per target revision", async (t) => {
-    const p = await load(t, base + "/historias/1");
+    const p = await load(t, base + "/historias/synthetic/1");
     const calls = await p.evaluate(() => {
       window.show("reading");
       window.show("reading");
@@ -221,7 +234,7 @@ for (const engine of [chromium, webkit]) {
     });
     assert.deepEqual(
       calls,
-      [0, 1, 2].map((n) => base + "/historias/1?study=synthetic&revision=" + n),
+      [0, 1, 2].map((n) => base + "/historias/synthetic/1?revision=" + n),
     );
   });
 }

@@ -35,5 +35,5 @@ export default async function Page({params,searchParams}:{
       return storyPath(path,Number(n),{study:publicStudyId(release.spec.study)});
   }
   if(s.team)redirect(await latest() ?? path+"?view=page");
-  return <StoryRedirect latest={latest}/>;
+  return <StoryRedirect key={path + "/" + n} latest={latest} />;
 }

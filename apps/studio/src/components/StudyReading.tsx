@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import type { DraftTarget, readStories } from "../lib/study-agent/stories";
@@ -118,21 +118,36 @@ export function StoryReading({ studyId, team, target, initial, open, detail }: R
   );
 }
 
-export function StoryRedirect({latest}:{latest:(token:string)=>Promise<string|undefined>}){
-  const t=useTranslations("StudyExample");
-  const router=useRouter();
-  const [failed,setFailed]=useState(false);
-  useEffect(()=>{
-    let current=true;
-    const hash=location.hash;
-    void latest(hash.slice(1)).catch(()=>undefined).then(href=>{
-      if(!current)return;
-      if(href)router.replace(href+hash);
-      else setFailed(true);
-    });
-    return ()=>{current=false};
-  },[latest,router]);
-  return failed?<UiNotice tone="warning">{t("error")}</UiNotice>:<UiSkeleton label={t("loading")}/>;
+// The page keys this component by brand and position. Refreshing the shell may
+// replace the server action reference while its first lookup is still pending.
+export function StoryRedirect({ latest }: { latest: (token: string) => Promise<string | undefined> }) {
+  const t = useTranslations("StudyExample");
+  const resolve = useRef(latest);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let request = 0;
+    function read() {
+      const id = ++request;
+      const hash = location.hash;
+      if (!/^#[\w-]{43}$/.test(hash)) {
+        setFailed(true);
+        return;
+      }
+      setFailed(false);
+      void resolve.current(hash.slice(1)).catch(() => undefined).then((href) => {
+        if (id !== request || location.hash !== hash) return;
+        if (href) location.replace(href + hash);
+        else setFailed(true);
+      });
+    }
+    read();
+    window.addEventListener("hashchange", read);
+    return () => {
+      request++;
+      window.removeEventListener("hashchange", read);
+    };
+  }, []);
+  return failed ? <UiNotice tone="warning">{t("error")}</UiNotice> : <UiSkeleton label={t("loading")} />;
 }
 
 export function StoryEntry({
