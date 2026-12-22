@@ -220,15 +220,19 @@ test("migrated study references and readers on a classified synthetic brand",{
       assert.equal(await lookup("a".repeat(64)),saved);
       assert.equal(await lookup("b".repeat(64)),undefined);
     });
-    await t.test("concurrent reservations allow three images per study and scene, excluding reviews and pauses",async()=>{
+    await t.test("concurrent reservations share one purchase per scene, excluding reviews and pauses",async()=>{
       const {billing}=await import("./style-usage");
       const ledger=billing(pool,ctx.scope);
       const call={kind:"image" as const,model:"synthetic",scene:"portada",reserve:1,cap:100};
       await assert.rejects(ledger.reserve({...call,cap:0}),/cap/);
       await ledger.reserve({...call,kind:"review"});
       const attempts=await Promise.allSettled(Array.from({length:4},()=>ledger.reserve(call)));
-      assert.equal(attempts.filter(a=>a.status==="fulfilled").length,3);
-      for (const a of attempts) if (a.status==="rejected") assert.match(a.reason.message,/scene_limit/);
+      assert.equal(attempts.filter(a=>a.status==="fulfilled").length,1);
+      for (const a of attempts) {
+        if (a.status==="rejected") assert.match(a.reason.message,/scene_busy/);
+        else await ledger.settle(a.value,0);
+      }
+      for(let i=0;i<2;i++) await ledger.settle(await ledger.reserve(call),0);
       await assert.rejects(ledger.reserve(call),/scene_limit/);
       await ledger.reserve({...call,scene:"mesa"});
       await billing(pool,{...ctx.scope,studyId:withQuote}).reserve(call);
@@ -286,10 +290,29 @@ test("migrated study references and readers on a classified synthetic brand",{
       };
       for(let i=0;i<5;i++){
         const attempts=await Promise.allSettled(Array.from({length:4},(_,edit)=>reserve(i,edit)));
-        assert.equal(attempts.filter(a=>a.status==="fulfilled").length,3);
+        assert.equal(attempts.filter(a=>a.status==="fulfilled").length,1);
+        for(const a of attempts) if(a.status==="fulfilled") await ledger.settle(a.value,0);
+        for(let edit=1;edit<=2;edit++) await ledger.settle(await reserve(i,edit),0);
         await assert.rejects(reserve(i),/scene_limit/);
       }
       await assert.rejects(reserve(5),/^Error: limit$/);
+    });
+    await t.test("a paid version awaiting archive reconciliation cannot be bought again",async()=>{
+      const {billing}=await import("./style-usage");
+      const ledger=billing(pool,ctx.scope);
+      const call={kind:"image" as const,model:"synthetic",scene:"unarchived",reserve:1,cap:100,version:{hash:"abc",spec:oldScene}};
+      await ledger.settle(await ledger.reserve(call),1);
+      await assert.rejects(ledger.reserve(call),/archive_failed/);
+    });
+    await t.test("a late reservation sees the paid candidate even after settlement",async()=>{
+      const {billing}=await import("./style-usage");
+      const {archivePhoto}=await import("./style-assets");
+      const ledger=billing(pool,ctx.scope);
+      const call={kind:"image" as const,model:"synthetic",scene:"late",reserve:1,cap:100,version:{hash:"abc",spec:oldScene}};
+      const receipt=await ledger.reserve(call);
+      await archivePhoto(pool,ctx.scope,Buffer.from("png"),{scene:"late",receipt,reason:"pending"},receipt);
+      await ledger.settle(receipt,1);
+      await assert.rejects(ledger.reserve(call),/scene_busy/);
     });
     await t.test("text search defaults to the last 30 study days and preserves explicit dates and samples",async()=>{
       const input={texto:"synthetic",orden:"fecha",limite:3};

@@ -322,8 +322,8 @@ export async function notePhoto(db: PoolClient, s: StyleScope, key: string, fiel
 }
 // Reuse the paid original even if the editor changed its crop or copy boxes.
 export async function latestCandidate(db: PoolClient, s: StyleScope, scene: string) {
-  const result = await db.query<{ key: string; file: Buffer }>(
-    `SELECT key,file FROM study_style_assets
+  const result = await db.query<{ key: string; file: Buffer; reason: string }>(
+    `SELECT key,file,metadata->>'reason' AS reason FROM study_style_assets
      WHERE study_id=$1 AND kind='candidate' AND mime='image/png' AND metadata->>'scene'=$2
        AND NOT metadata ? 'approved'
      ORDER BY created_at DESC,key LIMIT 1`,
@@ -331,6 +331,21 @@ export async function latestCandidate(db: PoolClient, s: StyleScope, scene: stri
   );
   return result.rows[0];
 }
+// Poll only status, never the PNG. A paused or abandoned review can be
+// resumed by its owner without keeping a connection or a transaction open.
+export async function photoProgress(db: PoolClient, s: StyleScope, scene: string) {
+  const result=await db.query<{progress:string | null}>(`
+    SELECT CASE WHEN EXISTS (
+      SELECT FROM study_style_calls WHERE study_id=$1 AND kind='image' AND NOT paused
+        AND (scene=$2 OR left(scene,length($3))=$3) AND settled_at IS NULL
+    ) THEN 'pending' ELSE (
+      SELECT metadata->>'reason' FROM study_style_assets WHERE study_id=$1 AND kind='candidate'
+        AND mime='image/png' AND metadata->>'scene'=$2 AND NOT metadata ? 'approved'
+        AND created_at > now()-interval '8 minutes' ORDER BY created_at DESC,key LIMIT 1
+    ) END AS progress`,[s.studyId,scene,attemptPrefix(scene)]);
+  return result.rows[0]?.progress;
+}
+
 export async function photoCandidate(db: PoolClient, s: StyleScope, key: string) {
   const row = (
     await db.query<Asset>(
@@ -353,13 +368,14 @@ export async function photoInventory(db: PoolClient, s: StyleScope, versions: Pl
       hash: string;
       kind: string;
       reason: string;
+      rebaked: string | null;
       defects: string[] | null;
     }>(
       `
    SELECT key,metadata->>'scene' scene,coalesce(metadata->>'sceneHash',(
      SELECT v->>'hash' FROM jsonb_array_elements($2::jsonb) v
      WHERE v->'spec'->>'key'=entry.metadata->>'scene' AND v->'spec' IN (${scenesAtCreation}) LIMIT 1
-   )) hash,kind,metadata->>'reason' reason,metadata->'defects' defects
+   )) hash,kind,metadata->>'reason' reason,metadata->>'rebaked' rebaked,metadata->'defects' defects
    FROM study_style_assets entry WHERE study_id=$1 AND (
      (kind='photo' AND mime='image/jpeg' AND metadata->>'baked' IS DISTINCT FROM 'false') OR
      (kind='candidate' AND mime='image/png' AND NOT metadata ? 'approved'))

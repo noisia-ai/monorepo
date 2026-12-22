@@ -71,8 +71,8 @@ const fixes = {
     "Remove the next-phase slide. Put limits in the method and future scope in the closing.",
   ],
   R21: [
-    "En una muestra usa de quince a veintidós láminas y hasta cinco subportadas. Combina los bloques de texto con evidencia.",
-    "Use fifteen to twenty-two slides and up to five dividers for a sample. Pair plain text with evidence.",
+    "En una muestra usa al menos cinco láminas por capítulo exigido por R6 (mínimo de 5, 10 o 15). Máximo de 22 láminas y cinco subportadas. Combina los bloques de texto con evidencia.",
+    "For a sample, use at least five slides per chapter required by R6 (minimum 5, 10 or 15). Use at most 22 slides and five dividers. Pair plain text with evidence.",
   ],
   R23: [
     "Cambia las etiquetas de dirección por el par de verbos de la edición.",
@@ -150,12 +150,16 @@ export function briefCompetitors(...fields: (string | string[] | undefined)[]) {
   ];
 }
 
+function minimumChapters(plan: Plan, brief: Set<string>) {
+  return Math.min(3, brief.size || plan.questions.length || 3);
+}
+
 export function planDesign(plan: Plan, src: Sources, slides?: Slide[]) {
   const out: Finding[] = [];
   const linked = new Set<string>();
   const { chapters, questions } = plan;
   const brief = new Set(src.questions?.map(norm).filter(Boolean));
-  const minimum = Math.min(3, brief.size || questions.length || 3);
+  const minimum = minimumChapters(plan, brief);
   if (chapters.length < minimum || chapters.length > 5 || new Set(questions.map((q) => q.id)).size !== questions.length)
     out.push(issue("R6", "chapters"));
   for (const c of chapters) {
@@ -320,7 +324,8 @@ export function pageDesign(doc: StudyDocument, src: Sources, page?: ResolvedPage
     )
       out.push(issue("R7", slide?.id ?? chapter.id));
   });
-  if (src.sample !== false && (slides.length < 15 || slides.length > 22 || covers.length > 5))
+  const minimumSlides = 5 * minimumChapters(doc.plan, new Set(src.questions?.map(norm).filter(Boolean)));
+  if (src.sample !== false && (slides.length < minimumSlides || slides.length > 22 || covers.length > 5))
     out.push(issue("R21", "pagina"));
   const last = slides.at(-1),
     closing = last?.blocks.find((b) => b.component === "closing");

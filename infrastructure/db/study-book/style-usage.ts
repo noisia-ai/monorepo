@@ -1,5 +1,6 @@
 import { signalContinuedCeilingMicroUsdV1, SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1 } from "../signal-spend-ceiling";
 import type { PoolClient } from "pg";
+import { latestCandidate, savedPhoto } from "./style-assets";
 import { attemptPrefix, scenePurchaseLimit } from "./style-history";
 import { styleTransaction, type Store, type StyleScope } from "./style-layers";
 
@@ -8,6 +9,7 @@ export type Call = {
   model: string;
   scene?: string;
   version?: { hash: string; spec: unknown };
+  rejectedCandidate?: string;
   reserve: number;
   cap: number;
   pending?: Record<string, unknown>;
@@ -77,6 +79,7 @@ export function billing(pool: Store, s: StyleScope, resumeId?: string): Billing 
           const [totals] = (
             await db.query(
               `SELECT sum(coalesce(spent,reserved)) total,max(continued_ceiling) ceiling,
+          bool_or(kind='image' AND settled_at IS NULL AND (scene=$4 OR left(scene,length($5))=$5)) inflight,
           count(*) FILTER (WHERE kind=$3) attempts, count(*) FILTER (WHERE kind=$3 AND (
             scene=$4 OR left(scene, length($5))=$5
           )) takes FROM study_style_calls WHERE NOT paused AND
@@ -84,6 +87,29 @@ export function billing(pool: Store, s: StyleScope, resumeId?: string): Billing 
               [s.studyId, s.actorId, kind, scene, scene ? attemptPrefix(scene) : null],
             )
           ).rows;
+          if (kind === "image" && scene) {
+            if (totals.inflight) throw Error("scene_busy");
+            // A charged version with no archived receipt may exist only in
+            // object storage. Do not buy again while it awaits reconciliation.
+            if (version && Number(totals.takes) > 0) {
+              const missing = await db.query(
+                `SELECT FROM study_style_calls c WHERE c.study_id=$1 AND c.kind='image' AND NOT c.paused
+                  AND c.spent>0 AND left(c.scene,length($2))=$2 AND NOT EXISTS (
+                    SELECT FROM study_style_assets a WHERE a.study_id=c.study_id AND a.kind='candidate'
+                      AND a.metadata->>'receipt'=c.id::text
+                  ) LIMIT 1`,
+                [s.studyId, attemptPrefix(scene)],
+              );
+              if (missing.rowCount) throw Error("archive_failed");
+            }
+            // The previous request may already have settled between the caller's
+            // lookup and this lock. Only its own explicit visual retry may proceed.
+            const paid = await latestCandidate(db, s, scene);
+            if (paid && (paid.key !== call.rejectedCandidate || paid.reason !== "review_rejected"))
+              throw Error("scene_busy");
+            if (version && Number(totals.takes) < scenePurchaseLimit && (await savedPhoto(db, s, scene, version.hash)))
+              throw Error("scene_busy");
+          }
           const spent = Number(totals.total);
           const needed = spent + reserve;
           let ceiling = Math.max(cap, Number(totals.ceiling));

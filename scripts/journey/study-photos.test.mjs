@@ -102,13 +102,14 @@ function setup(layers = [], approved = true, designed = false) {
         });
       if (sql.includes("FROM noisia_features")) return result({ enabled: true });
       if (sql.includes("SELECT FROM study_agent_units")) return result();
-      if (sql.includes("SELECT key,file FROM study_style_assets")) {
+      if (sql.includes("END AS progress")) return result({progress:"pending"});
+      if (sql.includes("SELECT key,file,metadata->>'reason' AS reason FROM study_style_assets")) {
         const found = [...assets].reverse().find(([,a]) => a.kind === "candidate" && !a.metadata.approved && a.metadata.scene === args[1]);
-        return found ? result({ key: found[0], file: found[1].file }) : result();
+        return found ? result({ key: found[0], file: found[1].file, reason: found[1].metadata.reason }) : result();
       }
       if (sql.includes("metadata->>'reason' reason")) {
         return result(...[...assets].reverse().filter(([,a])=>!a.metadata.approved).map(([key,a])=>({
-          key, kind:a.kind, scene:a.metadata.scene, hash:a.metadata.sceneHash, reason:a.metadata.reason, defects:a.metadata.defects
+          key, kind:a.kind, scene:a.metadata.scene, hash:a.metadata.sceneHash, reason:a.metadata.reason, defects:a.metadata.defects, rebaked:a.metadata.rebaked
         })));
       }
       if (sql.includes("SELECT file,metadata,kind,mime FROM study_style_assets")) {
@@ -168,7 +169,27 @@ function setup(layers = [], approved = true, designed = false) {
       return result({ id: scope.workspaceId, primary_role: "noisia_admin" });
     },
   };
-  const store = async () => ({ connect: async () => db });
+  // Model the transaction lock and the outstanding image reservation.
+  let tail = Promise.resolve();
+  const pending = new Map();
+  const store = async () => ({ connect: async () => {
+    let unlock;
+    return {
+      release(){ unlock?.(); },
+      async query(sql,args) {
+        if(sql.includes("pg_advisory_xact_lock")){
+          const before=tail;
+          tail=new Promise(resolve=>{ unlock=resolve; });
+          await before;
+        }
+        const result=await db.query(sql,args);
+        if(sql.includes("sum(coalesce(spent")) result.rows[0].inflight=[...pending.values()].includes(args[3]);
+        if(sql.includes("INSERT INTO study_style_calls") && args[2]==="image")pending.set(result.rows[0].id,JSON.parse(args[4])[0]);
+        if(sql.includes("UPDATE study_style_calls SET spent"))pending.delete(args[0]);
+        return result;
+      }
+    };
+  }});
   const tools = createStyleTools(store);
   const style = (name, input) => tools[name](input, scope);
   const run = (name, input) => compose(env, name, input, name + docs.length);
@@ -287,6 +308,17 @@ async function offlinePhotos(t) {
     });
   });
 }
+
+test("two simultaneous image requests share the purchase, review and asset", async t=>{
+  await offlinePhotos(t);
+  const { run, style, calls, plan, assets } = setup();
+  assert.equal((await run("plan.proponer",plan)).error, undefined);
+  const photo=()=>style("imagen.generar",{escena:"portada"});
+  const [a,b]=await Promise.all([photo(),photo()]);
+  assert.deepEqual(calls,["image","review"]);
+  assert.equal(a,b);
+  assert.equal(assets.get(a).kind,"photo");
+});
 
 test("a replacement plan with the same key cannot reuse a different scene", async (t) => {
   await offlinePhotos(t);
@@ -446,10 +478,40 @@ test("reject boxes outside the canvas instead of clipping them before buying", a
     assert.equal(bad.calls.length, 0);
   }
 });
-test("dark photo on the right gives a repair, new boxes reuse its PNG without a second purchase", async (t) => {
+for (const reason of ["low_luminance","bake_failed"])
+  test("recoverable "+reason+" blocks theme fallback until a moved bake was attempted",async t=>{
+    await offlinePhotos(t);
+    const { coverage }=local("./src/lib/study-style/photo-coverage.ts");
+    const { sceneHash }=local("./src/lib/study-style/images.ts");
+    const {plan,run,style,assets,calls,store}=setup();
+    const scene=plan.image_style.scenes[0];
+    scene.boxes=[[20,10,1910,520]];
+    assert.equal((await run("plan.proponer",plan)).error, undefined);
+    const file=await sharp({create:{width:1536,height:1024,channels:3,background:"#222"}}).png().toBuffer();
+    assets.set("a_000000000001",{kind:"candidate",file,mime:"image/png",metadata:{scene:scene.key,sceneHash:reason==="bake_failed" ? "previous" : sceneHash(scene),reason}});
+    const current=async()=> (await coverage(await store(),scope,[scene],true))[scene.key];
+    assert.equal((await current()).failed,false);
+    const result=await style("imagen.generar",{escena:scene.key});
+    assert.equal(result.reason,"low_luminance");
+    assert.equal((await current()).failed,true);
+    assert.deepEqual(calls,[]);
+  });
+test("automatic rebake moves the box to the bright side before theme fallback",async t=>{
+  await offlinePhotos(t);
+  const { plan,run,style,assets,calls }=setup();
+  plan.image_style.scenes[0].boxes=[[1400,120,1800,560]];
+  assert.equal((await run("plan.proponer",plan)).error, undefined);
+  const get=()=>style("imagen.generar",{escena:"portada"});
+  const asset=await get();
+  assert.deepEqual(calls,["image","review"]);
+  assert.deepEqual(assets.get(asset).metadata.bakedBoxes,[[0,120,400,560]]);
+  assert.equal(await get(),asset);
+});
+
+test("a box spanning the entire photo gives a repair, new boxes reuse its PNG without a second purchase", async (t) => {
   await offlinePhotos(t);
   const { plan, run, style, assets, calls } = setup([],false);
-  plan.image_style.scenes[0].boxes = [[1000, 120, 1840, 560]];
+  plan.image_style.scenes[0].boxes = [[20, 120, 1900, 560]];
   assert.equal((await run("plan.proponer", plan)).error, undefined);
   const get = () => style("imagen.generar", { escena: "portada" });
   const failure = await get();
@@ -536,6 +598,10 @@ test("team can rebake a rejected candidate with the current card but never appro
     /acceso_denegado/,
   );
   assert.equal((await choosePhoto(ctx, head, key, "view")).src, "data:image/png;base64," + raw.toString("base64"));
+  const dark=structuredClone(head);
+  dark.document.plan.image_style.scenes[0].boxes=[[1400,120,1800,560]];
+  assert.deepEqual(await choosePhoto(ctx,dark,key,"approve"),{kind:"photo_repair",arreglo:"photo_low_luminance"});
+  assert.equal(docs.length,2);
   await choosePhoto(ctx, head, key, "approve");
   assert.equal(docs.length, 3);
   assert.equal(docs.at(-1).origin, "persona");

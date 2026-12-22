@@ -32,6 +32,7 @@ const bundle = await build({
       if(window.photos){
         if(cmd.op==="photo"){
           window.calls.push([cmd.action,cmd.key,cmd.expected,cmd.study]);
+          if(cmd.action==="approve" && window.dark)return {kind:"photo_repair",arreglo:"photo_low_luminance"};
           if(cmd.action==="approve")window.photos=[];
         }
         return {kind:"agent",study:"synthetic",expected:"stamp",state:"done",photos:window.photos,preview:cmd.action==="view"?{key:cmd.key,src:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a9sAAAAASUVORK5CYII="}:undefined};
@@ -105,10 +106,15 @@ for (const engine of [chromium, webkit]) {
       const click = width === 390 ? "tap" : "click";
       await view[click]({ timeout: 3000 });
       await p.getByRole("img", { name: "Foto candidata para portada" }).waitFor({ timeout: 3000 });
+      await p.evaluate(() => { window.dark = true; });
+      await approve[click]({ timeout: 3000 });
+      await p.getByText(/Muévela al lado blanco.*sujeto del otro lado/).waitFor({ timeout: 3000 });
+      await p.evaluate(() => { window.dark = false; });
       await approve[click]({ timeout: 3000 });
       await view.waitFor({ state: "detached", timeout: 3000 });
       assert.deepEqual(await p.evaluate(() => window.calls), [
         ["view", "candidate", "stamp", "synthetic"],
+        ["approve", "candidate", "stamp", "synthetic"],
         ["approve", "candidate", "stamp", "synthetic"],
       ]);
     });

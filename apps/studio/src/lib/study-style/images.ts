@@ -136,6 +136,8 @@ const reviewSchema = z
   .object({ defects: z.array(z.string().refine((code) => defects.includes(code))).max(20) })
   .strict();
 type Archive = {
+  wait?: (ms: number) => Promise<void>;
+  backup: (file: Buffer, metadata: Record<string, unknown>) => Promise<void>;
   save: (file: Buffer, metadata: Record<string, unknown>, receipt?: string) => Promise<string>;
   note: (candidate: string, fields: Record<string, unknown>) => Promise<void>;
 };
@@ -164,6 +166,7 @@ export async function generate(
     Number(env.NOISIA_STUDY_AGENT_CAP_MICRO_USD),
     Number(env.NOISIA_STUDY_IMAGE_CAP_MICRO_USD ?? reserve * 15),
   );
+  let rejectedCandidate: string | undefined;
   for (let attempt = resume?.attempt ?? 0; attempt < 2; attempt++) {
     const blocks = promptBlocks(plan, scene, style, !!attempt);
     if (suggestVariety)
@@ -190,21 +193,34 @@ export async function generate(
     const preserve = async (png: string, receipt?: string) => {
       const file = Buffer.from(png, "base64");
       // Retries here persist the same bytes under the same key. Never buy a replacement for a storage failure.
-      for (let write = 0; write < 3; write++) {
+      const delays = [150, 300, 600, 1200, 2400, 4800];
+      const wait = history.archive.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+      for (let write = 0; write <= delays.length; write++) {
         try {
           candidate = await history.archive.save(file, { ...metadata, reason: "pending", receipt }, receipt);
           return;
         } catch {
           console.warn("study_photo_archive_failed", { attempt: attempt + 1, write: write + 1 });
-          if (write === 2) throw Error("archive_failed");
-          await new Promise((resolve) => setTimeout(resolve, 150 * (write + 1)));
+          if (write < delays.length) await wait(delays[write]!);
         }
       }
+      try {
+        await history.archive.backup(file, { ...metadata, receipt });
+      } catch {
+        console.error("study_photo_backup_failed");
+        throw Error("backup_unavailable");
+      }
+      throw Error("archive_failed");
     };
+    let bakedBoxes = scene.boxes;
     const failure = async (reason: string, issues?: string[]) => {
       const fields = { reason, ...(issues ? { defects: issues } : {}), ...(status !== undefined ? { status } : {}) };
       console.warn("study_photo_failed", { ...fields, attempt: attempt + 1 });
-      if (candidate) await history.archive.note(candidate, fields);
+      if (candidate)
+        await history.archive.note(candidate, {
+          ...fields,
+          ...(bakedBoxes !== scene.boxes ? { rebaked: metadata.sceneHash } : {}),
+        });
       return {
         warning: "without_photo" as const,
         background: "tema" as const,
@@ -224,6 +240,7 @@ export async function generate(
           services,
           {
             kind: "image",
+            rejectedCandidate,
             scene: key,
             version: { hash: sceneHash(scene), spec: scene },
             model,
@@ -264,7 +281,16 @@ export async function generate(
       if (!candidate) throw Error("archive_failed");
       status = undefined;
       stage = "bake_failed";
-      const file = await bake(png, scene.shape, scene.boxes);
+      let file: Buffer;
+      try {
+        file = await bake(png, scene.shape, scene.boxes);
+      } catch {
+        // Translate the group intact. Never shrink a box, overlap neighbours
+        // or change the photo to make the luminance test pass.
+        const left = Math.min(...scene.boxes.map(([x]) => x));
+        bakedBoxes = scene.boxes.map(([x, y, right, bottom]) => [x - left, y, right - left, bottom]);
+        file = await bake(png, scene.shape, bakedBoxes);
+      }
       const sheet = history.photos ? await contactSheet([file, ...history.photos]) : undefined;
       stage = "review_failed";
       const reviewed = await message(
@@ -286,16 +312,27 @@ export async function generate(
       const issues = [...new Set(reviewSchema.parse(reviewed).defects)];
       if (issues.some((code) => hard.includes(code))) {
         const rejected = await failure("review_rejected", issues);
-        if (!attempt) continue;
+        if (!attempt) {
+          rejectedCandidate = candidate;
+          continue;
+        }
         return rejected;
       }
-      return { file, metadata: { ...metadata, candidate, warnings: issues, baked: true } };
+      return { file, metadata: { ...metadata, candidate, warnings: issues, baked: true, bakedBoxes } };
     } catch (error) {
       const code = error instanceof Error ? error.message : "";
       if (
-        ["scene_limit", "cap", "theme_changed", "limit", "study_forbidden", "invalid_price", "archive_failed"].includes(
-          code,
-        )
+        [
+          "scene_busy",
+          "backup_unavailable",
+          "scene_limit",
+          "cap",
+          "theme_changed",
+          "limit",
+          "study_forbidden",
+          "invalid_price",
+          "archive_failed",
+        ].includes(code)
       ) {
         console.warn("study_photo_interrupted", { code, attempt: attempt + 1 });
         throw error;

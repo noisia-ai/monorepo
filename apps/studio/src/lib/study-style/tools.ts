@@ -13,6 +13,7 @@ import {
   getAsset,
   latestCandidate,
   plannedScenes,
+  photoProgress,
   recentScenes,
   saveAsset,
   savedPhoto,
@@ -25,6 +26,7 @@ import { changes, prepareRevision, readStyle, snapshot } from "./layers";
 import { proposalTools } from "./harvest";
 import { background } from "./backgrounds";
 import { metered } from "./config-agent";
+import { backupPhoto } from "./photo-backup";
 
 // The server bundle rewrites new URL(..., import.meta.url) into a browser
 // asset URL. Read the same static file from Studio or the monorepo root.
@@ -214,6 +216,27 @@ export function createStyleTools(
       // A paid original can be baked again with the current card. A rejected
       // re-review ends here instead of implicitly buying another image.
       const paid = resume?.png ? undefined : await styleTransaction(pool, s, (db) => latestCandidate(db, s, escena));
+      // Wait outside the transaction. The owner archives before settlement,
+      // then publishes its derivative after review. Never race it with a new purchase.
+      const followPurchase = async () => {
+        const deadline = Date.now()+420000;
+        for(let delay=100; Date.now()<deadline; delay=Math.min(delay*2,2000)){
+          const state=await styleTransaction(pool,s, async db=>{
+            const reason=await photoProgress(db,s,escena);
+            return {reason,asset:await savedPhoto(db,s,escena,hash)};
+          });
+          if(state.asset) return state.asset;
+          if(state.reason!=="pending") break;
+          await new Promise(resolve=>setTimeout(resolve,delay));
+        }
+        return validation("escena_en_proceso","Vuelve a consultar la escena con la misma clave para reutilizar la foto. No pidas una toma nueva.");
+      };
+      if (paid?.reason === "pending" && !resume) {
+        const progress = await styleTransaction(pool, s, db => photoProgress(db, s, escena));
+        if (progress === "pending") return followPurchase();
+        const approved = await styleTransaction(pool, s, db => savedPhoto(db, s, escena, hash));
+        if (approved) return approved;
+      }
       const past = await styleTransaction(pool, s, (db) => recentScenes(db, s, plan.industry, plan.market));
       const result = await generate(
         { env: process.env, fetch, billing: billing(pool, s, resume?.id) },
@@ -222,6 +245,7 @@ export function createStyleTools(
         escena,
         {
           archive: {
+            backup: (file, metadata) => backupPhoto(s,file,metadata),
             save: (file, metadata, receipt) => archivePhoto(pool, s, file, metadata, receipt),
             note: (candidate, fields) => styleTransaction(pool, s, (db) => notePhoto(db, s, candidate, fields)),
           },
@@ -232,6 +256,7 @@ export function createStyleTools(
         undefined,
         paid ? { attempt: 1, png: paid.file.toString("base64"), candidate: paid.key } : resume,
       ).catch((error: unknown) => {
+        if (error instanceof Error && error.message === "scene_busy") return followPurchase();
         if (error instanceof Error && error.message === "scene_limit")
           return validation(
             "limite_intentos_escena",
@@ -239,7 +264,7 @@ export function createStyleTools(
           );
         throw error;
       });
-      if ("codigo" in result || result.warning) return result;
+      if (typeof result==="string" || "codigo" in result || result.warning) return result;
       return styleTransaction(pool, s, async (db) => {
         const key = await saveAsset(db, s, {
           kind: "photo",
