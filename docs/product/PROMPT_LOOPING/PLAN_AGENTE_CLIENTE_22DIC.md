@@ -12,6 +12,8 @@ La persona invitada debe poder preguntar sobre la edición publicada o la revisi
 
 El brief sintético ya había reemplazado la pregunta propuesta por el agente al compartir la revisión 7. La respuesta correcta es la misma que figura en esa revisión. Algunas opciones se guardan como códigos. La ficha y la conversación comparten su traducción. El diccionario de hidratación usa gzip y su orden de claves es el del catálogo de lectura.
 
+Tras responder en la página, WebKit recibió la ruta de historias y conservó la pantalla anterior en dos ejecuciones seguidas. El recorrido pasó en los cuatro pares tras abrir un documento nuevo en cada cambio de vista del destinatario y conservar posición, fragmento e historial.
+
 ## Registro de decisiones
 
 Se conservan el diario y la aprobación de preguntas por el equipo. El lector del brief expone los nombres de los campos al planificador y Studio resuelve el valor de la revisión bajo autorización renovada. La respuesta excluye la prosa libre del proveedor. En historias se comprueban marca, destinatario, identificador público y enlace. Al abrir el panel se detiene la reproducción. Un enlace rechazado o un error interno sólo producen un aviso local.
