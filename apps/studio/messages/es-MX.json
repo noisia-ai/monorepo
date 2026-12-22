@@ -3580,15 +3580,48 @@
     "topics": {
       "clock": {
         "map_review": "Revisión del mapa",
-        "pause": {"changed": "Cambiaron los datos de {stage}. Abre el paso y revisa la nueva versión antes de iniciarlo.", "clock_missing": "Falta el registro de avance de {stage}. Avisa al equipo técnico.", "attempts_exhausted": "Tras seis intentos, {stage} sigue sin responder. Revisa el servicio antes de reanudar.", "provider_balance": "{stage}. El proveedor rechazó la solicitud por falta de saldo. Avisa al administrador para recargar.", "provider_access": "{stage}. El proveedor rechazó el acceso. Pide al administrador que revise la llave.", "policy": "{stage} en pausa. Revisa los permisos del procesamiento automático antes de continuar.", "quote": "{stage} en pausa. Revisa los datos actuales y vuelve a intentarlo.", "ceiling": "{stage} llegó a su límite. Revisa este paso para continuar.", "expired": "{stage} dejó de informar avances. Revisa este paso antes de continuar.", "failed": "{stage} falló. Reanuda desde los controles de ese paso.", "resume": "Reanudar procesamiento", "error": " Abre el paso interrumpido para comprobar su estado."},
-        "open": "Abrir {stage}", "trial": {"passed": "Pasó la prueba inicial de hasta 1,000 menciones.", "failed": "La prueba inicial de hasta 1,000 menciones requiere revisión.", "testing": "Probando con hasta 1,000 menciones."}, "delay": {"waiting": "Esperando el siguiente reporte de avance", "database": "Guardando resultados", "storage": "Guardando archivos", "provider": "Esperando respuesta del proveedor"},
-        "tabs": {"overview": "Avance", "prepare": "Preparar", "map": "Mapa", "classify": "Clasificar", "listen": "Escucha", "configure": "Configuración", "details": "Detalles"}, "next": "Sigue · {stage}", "interrupted": "Se detuvo {stage}. Revisa esta etapa antes de continuar.", "review": "Revisar {stage}",
+        "pause": {
+          "changed": "Cambiaron los datos de {stage}. Abre el paso y revisa la nueva versión antes de iniciarlo.",
+          "clock_missing": "Falta el registro de avance de {stage}. Avisa al equipo técnico.",
+          "attempts_exhausted": "Tras seis intentos, {stage} sigue sin responder. Revisa el servicio antes de reanudar.",
+          "provider_balance": "{stage}. El proveedor rechazó la solicitud por falta de saldo. Avisa al administrador para recargar.",
+          "provider_access": "{stage}. El proveedor rechazó el acceso. Pide al administrador que revise la llave.",
+          "policy": "{stage} en pausa. Revisa los permisos del procesamiento automático antes de continuar.",
+          "quote": "{stage} en pausa. Revisa los datos actuales y vuelve a intentarlo.",
+          "ceiling": "{stage} llegó a su límite. Revisa este paso para continuar.",
+          "expired": "{stage} dejó de informar avances. Revisa este paso antes de continuar.",
+          "failed": "{stage} falló. Reanuda desde los controles de ese paso.",
+          "resume": "Reanudar procesamiento",
+          "error": " Abre el paso interrumpido para comprobar su estado."
+        },
+        "open": "Abrir {stage}",
+        "trial": {
+          "passed": "Pasó la prueba inicial de hasta 1,000 menciones.",
+          "failed": "La prueba inicial de hasta 1,000 menciones requiere revisión.",
+          "testing": "Probando con hasta 1,000 menciones."
+        },
+        "delay": {
+          "waiting": "Esperando el siguiente reporte de avance",
+          "database": "Guardando resultados",
+          "storage": "Guardando archivos",
+          "provider": "Esperando respuesta del proveedor"
+        },
+        "tabs": {
+          "overview": "Avance",
+          "prepare": "Datos",
+          "map": "Tópicos",
+          "listen": "Preguntas",
+          "configure": "Configuración"
+        },
+        "next": "Sigue · {stage}",
+        "interrupted": "Se detuvo {stage}. Revisa esta etapa antes de continuar.",
+        "review": "Revisar {stage}",
         "title": "Tiempos de procesamiento",
         "ready": "Listo para revisar cerca de las {time}",
         "stage": "Etapa",
         "state": "Estado",
         "progress": "Elementos",
-        "rate": "Por minuto (últimos 5 min)",
+        "rate": "Ritmo",
         "end": "Fin estimado",
         "late": "Con retraso ({cause})",
         "import": "Importación",
@@ -3606,7 +3639,9 @@
         "provider": "proveedor",
         "database": "base de datos",
         "storage": "almacenamiento",
-        "waiting": "espera"
+        "waiting": "espera",
+        "sections": "Secciones de procesamiento",
+        "rateHelp": "Por minuto (últimos 5 min)"
       },
       "analysis": {
         "operatorCli": "El editorial del piloto requiere que el operador continúe desde CLI. El ajuste numérico gratuito y el progreso guardado se conservan.",
@@ -4529,7 +4564,7 @@
       "errors": { "create": "No se pudo crear la fuente.", "fileRequired": "Elige un archivo CSV no vacío.", "import": "No se pudo procesar el import.", "history": "No se pudo cargar el historial de imports." },
       "acquisition": {
         "contentRevisions": {"label": "Actualizar contenido de IDs existentes", "help": "Confirma que este archivo contiene revisiones de la misma fuente. Conservaremos el contenido anterior y actualizaremos sólo las menciones afectadas. No actives esta opción para un archivo histórico.", "conflict": "No se aplicaron las revisiones. Verifica que los IDs pertenezcan a esta fuente y no tengan contenido contradictorio. Si la fuente cambió mientras se importaba, vuelve a subir el archivo como una nueva revisión."},
-        "manualImport": {"title":"Archivos por búsqueda","body":"Elige la fuente y carga el CSV. Cada búsqueda tiene su propio historial de archivos.","configuration":"Configuración avanzada","conversations":"Conversaciones","intro":"Selecciona el CSV de SentiOne e indica el periodo que cubren sus conversaciones.","source":"Fuente","optionalQuery":"Búsqueda utilizada · Opcional","confirmUnavailable":"Voy a importar este archivo sin adjuntar su consulta de búsqueda.","fileHelp":"Usa la exportación original de SentiOne con sus 47 columnas y conserva sus encabezados. La carga continúa en segundo plano.","prepareQueries":"Preparar consultas con Claude"},
+        "manualImport": {"title":"Archivos por búsqueda","body":"Elige la fuente y carga el CSV. Cada búsqueda tiene su propio historial de archivos.","configuration":"Configuración avanzada","conversations":"Conversaciones","intro":"Selecciona el CSV e indica el periodo que cubren sus conversaciones.","source":"Fuente","optionalQuery":"Búsqueda utilizada · Opcional","confirmUnavailable":"Voy a importar este archivo sin adjuntar su consulta de búsqueda.","fileHelp":"Usa la exportación original de SentiOne con sus 47 columnas y conserva sus encabezados. La carga continúa en segundo plano.","prepareQueries":"Preparar consultas con Claude"},
         "eyebrow": "Fuentes",
         "title": "Búsquedas de escucha",
         "subtitle": "Organiza marca primaria, categoría y competidores. Cada archivo conserva evidencia graduada de query, periodo y lineage observado.",
@@ -4541,7 +4576,7 @@
         "brief": { "title": "Configuración de búsquedas", "states": { "missing": "Define el objetivo y el contexto antes de generar propuestas.", "sealed": "La configuración de las búsquedas coincide con el perfil de marca.", "stale": "Cambió la información de la marca. Revisa las búsquedas." }, "badges": { "missing": "Sin preparar", "sealed": "Sellado", "stale": "Desactualizado" }, "staleTitle": "Revisa la configuración de búsquedas", "newData": "Datos nuevos sin procesar", "newDataBody": "Hay datos nuevos sin procesar. Lo que ves es el último mapa válido y sigue siendo cierto para sus menciones; se actualiza cuando los datos nuevos se sumen al mapa.", "staleBody": "Revisa las búsquedas con la ficha actual de la marca.", "fields": { "objective": "Objetivo", "objectiveHelp": "¿Qué conversaciones quieres encontrar?", "purpose": "Propósito", "market": "Mercado principal", "marketHelp": "Elige un país del perfil de la marca.", "countries": "Países", "languages": "Idiomas", "languagesHelp": "Selecciona las variantes que debe conservar Editor de búsquedas.", "periodStart": "Periodo por defecto desde", "periodEnd": "Periodo por defecto hasta", "window": "Ventana objetivo (meses)", "windowHelp": "Elige desde cuándo buscar. Cada archivo conserva sus fechas.", "mode": "Modo de construcción", "knowledge": "Usar Knowledge autorizado ({count} fuentes)" }, "modes": { "exploratory": "Exploratorio", "detection": "Detección" } },
         "query": { "summary": "Búsqueda v{version} · {cadence}", "missing": "Búsqueda pendiente", "missingHelp": "Genera las búsquedas desde la ficha de la marca o crea una versión avanzada.", "generated": "Generada por Editor de búsquedas", "generatedFallback": "Generada con fallback determinístico" },
         "queryPlaybook": { "incompleteTitle": "Guía de queries incompleto", "incompleteBody": "Puedes activar el plan e importar archivos manuales. Registra queries versionadas para que las adquisiciones futuras sean reproducibles." },
-        "queryEvidence": { "title": "¿De qué búsqueda salió el archivo?", "attested": "Usé una búsqueda guardada", "attestedHelp": "Tu confirmación queda registrada; no se presenta como verificación de SentiOne.", "registeredQuery": "Búsqueda guardada", "queryVersion": "Query v{version}", "registerExecuted": "Guardar la búsqueda que usé", "unavailable": "No tengo la búsqueda", "unavailableHelp": "Puedes cargar el archivo sin la búsqueda original. Quedará registrado que no estaba disponible.", "reason": "Motivo", "confirmAttested": "Confirmo que esta query corresponde a la búsqueda ejecutada.", "confirmUnavailable": "Confirmo que la query ejecutada no está disponible.", "reasons": { "historical_export": "Export histórico", "provider_did_not_embed_query": "El proveedor no incluyó la query", "source_context_unavailable": "El contexto de origen no está disponible", "other": "Otro motivo" }, "badges": { "provider_verified": "Verificada por proveedor", "operator_attested": "Identificada por el equipo", "unavailable": "Query no disponible" } },
+        "queryEvidence": { "title": "¿De qué búsqueda salió el archivo?", "attested": "Usé una búsqueda guardada", "attestedHelp": "Tu confirmación se registra por separado de la verificación de la fuente.", "registeredQuery": "Búsqueda guardada", "queryVersion": "Query v{version}", "registerExecuted": "Guardar la búsqueda que usé", "unavailable": "No tengo la búsqueda", "unavailableHelp": "Puedes cargar el archivo sin la búsqueda original. Quedará registrado que no estaba disponible.", "reason": "Motivo", "confirmAttested": "Confirmo que esta query corresponde a la búsqueda ejecutada.", "confirmUnavailable": "Confirmo que la query ejecutada no está disponible.", "reasons": { "historical_export": "Export histórico", "provider_did_not_embed_query": "El proveedor no incluyó la query", "source_context_unavailable": "El contexto de origen no está disponible", "other": "Otro motivo" }, "badges": { "provider_verified": "Verificada por proveedor", "operator_attested": "Identificada por el equipo", "unavailable": "Query no disponible" } },
         "importReadiness": { "blockedTitle": "Permisos pendientes", "blockedBody": "Completa quality, retention, licensing y provenance antes de subir el archivo. Puedes preparar la evidencia de query mientras tanto." },
         "cadence": { "manual": "Manual", "ad-hoc": "Una vez", "daily": "Diaria", "weekly": "Semanal", "monthly": "Mensual" },
         "blockers": {
@@ -5624,9 +5659,14 @@
     "loading": "Cargando configuración…",
     "category": "Categoría del estudio",
     "lexicon": "Términos de categoría",
-    "lexiconHelp": "Un término por línea. Incluye nombres de categoría, sinónimos, jerga y marcas relevantes. Puedes guardar primero la categoría y recibir una propuesta de léxico al preparar los tópicos. Los motivadores y barreras de consumidores cuentan sólo cuando su texto incluye alguno de estos términos.",
+    "lexiconHelp": "Agrega nombres de categoría, sinónimos y marcas. Pulsa Intro después de cada término.",
+    "strict": "Estricto",
+    "normal": "Normal",
+    "broad": "Amplio",
+    "thresholdLevels": "Estricto 0.95 · Normal 0.85 · Amplio 0.75",
+    "customThreshold": "Personalizado ({value})",
     "threshold": "Umbral de intereses",
-    "thresholdHelp": "Probabilidad mínima para incluir una conversación en los conteos de intereses. El valor por omisión es 0.85.",
+    "thresholdHelp": "Ajustar probabilidad mínima",
     "interests": "Intereses definidos",
     "noInterests": "Aún no hay intereses definidos.",
     "interestNumber": "Interés {number}",

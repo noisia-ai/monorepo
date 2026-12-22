@@ -2,8 +2,8 @@ import {UiCardHeader, type MetricHelpContent} from "./primitives/surfaces";
 import type { ReactNode } from "react";
 import { UiSkeleton } from "./UiEmpty";
 
-export function UiMetrics({ children }: { children: ReactNode }) {
-  return <div className="ui-metrics">{children}</div>;
+export function UiMetrics({ children, columns }: { children: ReactNode; columns?: 4 }) {
+  return <div className={columns === 4 ? "tw:grid tw:grid-cols-2 tw:lg:grid-cols-4 tw:gap-4" : "ui-metrics"}>{children}</div>;
 }
 
 export function UiMetric(

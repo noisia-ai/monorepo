@@ -2,12 +2,13 @@
 import { UiSkeleton } from "../ui/UiEmpty";
 import { UiChipRow } from "../ui/UiTag";
 import { UiSheet, UiSection, UiStack, UiFieldset, UiDisclosure } from "../ui/UiSheet";
-import { UiLabeledInput } from "../ui/UiField";
+import { UiSelectMany } from "../ui/UiChoice";
+import { UiField, UiLabeledInput } from "../ui/UiField";
 import { UiSelectField, Toggle } from "../ui/primitives/inputs";
 import { UiCardHeader } from "../ui/primitives/surfaces";
 import { UiButton } from "../ui/UiButton";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { labelingStudySettingsInputV1, setLabelingTopicDisplayNameV1, type LabelingStudySettingsV1 } from "@/lib/data-os/signal-labeling-settings";
 import { LabelingLexiconSuggestions } from "./LabelingLexiconSuggestions";
@@ -28,6 +29,8 @@ export function LabelingStudySettings({
   onReadyChange?: (ready: boolean) => void;
 }) {
   const t = useTranslations("LabelingStudySettings");
+  const termsId = useId();
+  const words = useTranslations("UiSystem.choice");
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/labeling/settings`;
   const resource = useMfpResource<LabelingStudySettingsV1>(endpoint, "mass-labeling-study-policy-v1", onAccessDenied);
   const mutation = useMfpMutation(endpoint, onAccessDenied);
@@ -91,28 +94,27 @@ export function LabelingStudySettings({
                   onChange={(next) => edit({ category: next })}
                 />
                 <StudyStance workspaceId={workspaceId} disabled={!state.can_edit} onAccessDenied={onAccessDenied} />
-                <UiLabeledInput
-                  label={t("lexicon")}
-                  rows={7}
-                  value={draft.terms}
-                  disabled={disabled}
-                  onChange={(next) => edit({ terms: next })}
-                />
-                <p>{t("lexiconHelp")}</p>
+                <UiField label={t("lexicon")} htmlFor={termsId} hint={t("lexiconHelp")}>
+                  <UiSelectMany id={termsId} allowCustom options={[]} disabled={disabled}
+                    values={draft.terms.split(/\r?\n/u).filter(Boolean)}
+                    onChange={terms => edit({terms: terms.join("\n")})}
+                    words={{remove:name=>words("remove",{name}),custom:text=>words("custom",{text}),empty:words("empty")}}/>
+                </UiField>
                 <LabelingLexiconSuggestions workspaceId={workspaceId} revision={state.revision} disabled={disabled || draft.category.trim() !== state.category}
           terms={draft.terms.split(/\r?\n/u).map(term => term.trim()).filter(Boolean)} onAccessDenied={onAccessDenied}
           onAccept={term => edit({ terms: [draft.terms.trim(), term].filter(Boolean).join("\n") })} />
-                <UiLabeledInput
-                  label={t("threshold")}
-                  type="number"
-                  min={0}
-                  max={1}
-                  step={0.01}
-                  value={draft.threshold}
-                  disabled={disabled}
-                  onChange={(next) => edit({ threshold: next })}
-                />
-                <p>{t("thresholdHelp")}</p>
+                <UiSelectField label={t("threshold")} value={draft.threshold} disabled={disabled}
+                  options={[
+                    {value:"0.95",label:t("strict")},
+                    {value:"0.85",label:t("normal")},
+                    {value:"0.75",label:t("broad")},
+                    ...(["0.95","0.85","0.75"].includes(draft.threshold) ? [] :
+                      [{value:draft.threshold,label:t("customThreshold",{value:draft.threshold})}])
+                  ]} onChange={threshold => edit({threshold})}/>
+                <UiDisclosure title={t("thresholdHelp")}>
+                  <UiLabeledInput label={t("threshold")} hint={t("thresholdLevels")} type="number" min={0} max={1} step={0.01}
+                    value={draft.threshold} disabled={disabled} onChange={threshold=>edit({threshold})}/>
+                </UiDisclosure>
                 <UiCardHeader title={t("interests")} />
                 {draft.interests.length === 0 ? <p>{t("noInterests")}</p> : null}
                 {draft.interests.map((interest, index) => (

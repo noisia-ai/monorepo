@@ -106,7 +106,7 @@ export function WorkspaceCorpusReadinessPanel({
           description={data?.stale?t("stale"):t("body")}
           actions={
             <UiChipRow>
-              {data ? (
+              {data && t(`states.${data.state}`) !== t("title") ? (
                 <UiTag tone={data.state === "needs_attention" ? "warning" : "neutral"}>
                   {t(`states.${data.state}`)}
                 </UiTag>
@@ -120,7 +120,7 @@ export function WorkspaceCorpusReadinessPanel({
           }
         >
           {data || loading ? (
-            <UiMetrics>
+            <UiMetrics columns={4}>
               {(["files", "rows", "unique", "text"] as const).map((key) => {
                 const counts = data && {
                   files: data.accepted_files,
