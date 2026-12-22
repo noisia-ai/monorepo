@@ -19,13 +19,13 @@ test("deployment, account and organization never grant a disabled capability",as
   assert.equal(features.deployed({...env,NOISIA_AGENT_TOOLS_ENABLED:"false"}).questions,false);
 });
 
-test("both account actions answer not found before reading or writing for every non-admin",async()=>{
+test("account actions answer not found before reading or writing for every non-admin",async()=>{
   const workspace="11111111-1111-4111-8111-111111111111",refused="22222222-2222-4222-8222-222222222222";
   const source=readFileSync(new URL("../app/(app)/settings/noisia/actions.ts",import.meta.url),"utf8");
   const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   const accesses:string[]=[];
   for(const primaryRole of ["client_admin","client_viewer","analyst","noisia_admin"]) {
-    const exports={} as {loadUsage:(page:number)=>Promise<unknown>;spending:(q:unknown)=>Promise<unknown>;loadSettings:()=>Promise<unknown>;saveSetting:(x:unknown)=>Promise<boolean>;saveBrandProcessing:(x:unknown)=>Promise<boolean>};
+    const exports={} as {switchStep:(x:unknown)=>Promise<unknown>;setStepCap:(x:unknown)=>Promise<unknown>;loadUsage:(page:number)=>Promise<unknown>;spending:(q:unknown)=>Promise<unknown>;loadSettings:()=>Promise<unknown>;saveSetting:(x:unknown)=>Promise<boolean>;saveBrandProcessing:(x:unknown)=>Promise<boolean>};
     const deps:Record<string,unknown>={
       zod,"next/navigation":{notFound:()=>{throw Error("404");}},
       "@/lib/db":{pool:{}},
@@ -35,7 +35,11 @@ test("both account actions answer not found before reading or writing for every 
       "@noisia/db/noisia-features":{featureKeys:featureKeys,
         readUsage:async()=>({rows:[]}),readBusinessSettings:async()=>{accesses.push("read");return {organizations:[],settings:[],receipts:[{amount:"234"}]};},
         changeBusinessFeature:async(_:unknown,actor:string)=>accesses.push(actor)},
-      "@noisia/db/signal-first-build-policy":{readStepSettings:async()=>[],readStepCaps:async()=>[]},
+      "@noisia/db/signal-first-build-policy":{
+        readStepSettings:async()=>{accesses.push("steps");return [];},
+        readStepCaps:async()=>{accesses.push("caps");return [];},
+        changeStep:async(_:unknown,actor:string,change:{cap?:number;enabled?:boolean})=>{
+          accesses.push("step:"+actor+":"+(change.cap??change.enabled));return true;}},
       "@noisia/db/signal-automatic-processing":{
         readSignalAutomaticProcessingSwitchesV1:async()=>{accesses.push("brands");return [{workspace_id:workspace,organization_id:"o",name:"Brand",enabled:true}];},
         changeSignalAutomaticProcessingV1:async(_:unknown,change:{actor_user_id:string;workspace_id:string;enabled:boolean})=>{
@@ -44,12 +48,15 @@ test("both account actions answer not found before reading or writing for every 
     };
     new Function("require","exports",js)((key:string)=>deps[key],exports);
     const change={organization:null,feature:"questions",enabled:false};
+    const step={organization:workspace,policy:refused,step:"listening_jev"};
     if(primaryRole!=="noisia_admin"){
       await assert.rejects(exports.spending({page:0}),/^Error: 404$/);
       await assert.rejects(exports.loadUsage(0),/^Error: 404$/);
       await assert.rejects(exports.loadSettings(),/^Error: 404$/);
       await assert.rejects(exports.saveSetting(change),/^Error: 404$/);
       await assert.rejects(exports.saveBrandProcessing({workspace,enabled:false}),/^Error: 404$/);
+      await assert.rejects(exports.switchStep({...step,enabled:false}),/^Error: 404$/);
+      await assert.rejects(exports.setStepCap({...step,amount:"1.25"}),/^Error: 404$/);
       assert.deepEqual(accesses,[]);
     }else{
       for(const q of [{page:-1},{page:1.5},{page:0,detail:{organization:null,month:"2026-13"}},{page:0,actor:"x"}])
@@ -58,7 +65,10 @@ test("both account actions answer not found before reading or writing for every 
       assert.match(JSON.stringify(await exports.loadUsage(0)),/234/);
       assert.equal(await exports.saveSetting({...change,actor:"other"}),false);
       assert.equal(await exports.saveSetting(change),true);
-      assert.deepEqual(accesses,["read","brands","read","actor"]);
+      assert.deepEqual(accesses,["read","steps","brands","caps","read","actor"]);
+      assert.equal(await exports.switchStep({...step,enabled:false}),true);
+      assert.equal(await exports.setStepCap({...step,amount:"1.25"}),true);
+      assert.deepEqual(accesses.slice(-2),["step:actor:false","step:actor:1250000"]);
       // The switch of a brand: the brands come with the settings, and only a whole, well formed change is written.
       assert.match(JSON.stringify(await exports.loadSettings()),/"brands":\[\{"workspace_id"/);
       for(const bad of [{workspace:"x",enabled:false},{workspace,enabled:"no"},{workspace},{workspace,enabled:false,actor:"other"}])

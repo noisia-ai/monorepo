@@ -14,6 +14,16 @@ exec env -i PATH="$PATH" HOME="$HOME" CI="${CI:-}" RUNNER_TEMP="${RUNNER_TEMP:-}
 [[ $DOCKER_HOST == unix://* ]] || { echo "Local Docker socket required" >&2; exit 1; }
 (cd apps/studio && node --import tsx ../../scripts/journey/expired-session.mjs)
 (cd apps/studio && node --import tsx --test ../../scripts/journey/study-photos.test.mjs src/lib/study-agent/turn-exits.test.ts ../../scripts/journey/study-context.test.mjs)
+# verify discovers the files, but these cases need the installed browser.
+(
+  cd apps/studio
+  browser_tests=()
+  while IFS= read -r -d '' file; do browser_tests+=("$file"); done < <(
+    git grep -lz NOISIA_STUDY_BROWSER -- 'src/*.test.ts' 'src/*.test.tsx'
+  )
+  (( ${#browser_tests[@]} > 0 )) || { echo "No Studio browser tests found" >&2; exit 1; }
+  NOISIA_STUDY_BROWSER=1 node --import tsx --test "${browser_tests[@]}"
+)
 node --import tsx --test scripts/journey/pptx-capture.test.mjs
 node --test scripts/journey/privacy.test.mjs scripts/journey/acceptance/*.test.mjs
 mkdir -p .data
@@ -50,6 +60,19 @@ for i in {1..60}; do
   sleep 1
 done
 docker exec "$pg" psql -U postgres -d journey_ci -Atc 'show server_version_num' | grep -q '^17'
+# Chromium and the disposable PostgreSQL service are both available here.
+# Keep the style suite's scratch schema out of the migrated journey database.
+docker exec "$pg" createdb -U postgres style_throwaway
+(
+  cd apps/studio
+  suite=$(node --input-type=module -e 'import {studioTests} from "./scripts/test-studio.mjs"; console.log(studioTests().browserPostgres.join("\n"))')
+  while IFS= read -r file; do
+    NOISIA_STYLE_THROWAWAY_PORT="${dbhost##*:}" node --import tsx --test --test-reporter=tap "$file" |
+      tee "$scratch/style.tap"
+    grep -Eq '^# tests [1-9][0-9]*$' "$scratch/style.tap"
+    grep -qx '# skipped 0' "$scratch/style.tap"
+  done <<<"$suite"
+)
 export DATABASE_URL="postgresql://postgres@$dbhost/journey_ci" DATABASE_SSL=false REDIS_URL="redis://$queuehost"
 # The smoke command loads dotenv relative to cwd. Run outside the developer's Studio tree.
 (

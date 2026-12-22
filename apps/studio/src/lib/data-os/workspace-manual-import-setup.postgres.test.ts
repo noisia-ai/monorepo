@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import test from "node:test";
+import test, { after } from "node:test";
 
 const enabled = process.env.NOISIA_MANUAL_IMPORT_SETUP_TEST_APPROVED === "true";
+
+after(async () => {
+  if (enabled) await (await import("@/lib/db")).pool.end();
+});
 
 test("new brand manual setup is atomic, scoped, repeatable and accepts a real upload contract without a query", {
   skip: !enabled, timeout: 120_000
@@ -23,8 +27,10 @@ test("new brand manual setup is atomic, scoped, repeatable and accepts a real up
   process.env.NOISIA_ENABLE_LOCAL_AUTH_OVERRIDE = "true";
   process.env.NOISIA_LOCAL_AUTH_EMAIL = `manual-${suffix}@example.test`;
   const { POST: createBrand } = await import("@/app/api/brands/route");
+  const creationKey = randomUUID();
   const brandResponse = await createBrand(new Request("http://localhost/api/brands", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+    method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": creationKey}, body: JSON.stringify({
+      preparation: { idempotency_key: creationKey },
       organization_name: `Import test ${suffix}`, slug: `import-test-${suffix}`,
       name: `Import test ${suffix}`, display_name: `Import test ${suffix}`,
       industry: "Retail", countries: ["MX"], description: "Isolated test of new brand manual imports.",
@@ -116,17 +122,19 @@ test("new brand manual setup is atomic, scoped, repeatable and accepts a real up
   const { withSignalAcquisitionTransactionV1, reconcileSignalAcquisitionPlanDraftV1 } = await import("./signal-acquisition-plan");
   await withSignalAcquisitionTransactionV1(queryable => reconcileSignalAcquisitionPlanDraftV1({ ...context,
     queryable, expectedCurrentVersion: null, expectedBrandOsRevision: null, idempotencyKey: randomUUID() }));
+  // A draft no longer blocks setup. An incompatible category still must
+  // leave the dataset and the current plan untouched.
   const beforeRejectedSetup = (await pool.query<{ count: number }>(
     "SELECT count(*)::int count FROM data_sources WHERE workspace_id=$1::uuid", [workspace.id])).rows[0]!.count;
-  await assert.rejects(prepareWorkspaceManualImportInTransactionV1({ ...context, input: { ...input, source_name: "Not persisted" },
-    idempotencyKey: randomUUID() }), /existing_acquisition_draft_requires_resolution/u);
+  await assert.rejects(prepareWorkspaceManualImportInTransactionV1({ ...context, input: { ...input, source_name: "Not persisted", category_name: "Incompatible category" },
+    idempotencyKey: randomUUID() }), /category_identity_conflict/u);
   assert.equal((await pool.query<{ count: number }>(
     "SELECT count(*)::int count FROM data_sources WHERE workspace_id=$1::uuid", [workspace.id])).rows[0]!.count, beforeRejectedSetup);
   const withDraft = await loadWorkspaceManualImportSetupV1({ ...context, queryable: pool });
   assert.equal(withDraft.ready_for_import, true);
   assert.equal(withDraft.needs_plan_update, false);
   assert.deepEqual(withDraft.slots, prepared.slots);
-  await pool.end();
+
 });
 
 test("a setup begun on Searches is finished by the import setup: its draft becomes the plan and its connector is the source", {
@@ -147,8 +155,10 @@ test("a setup begun on Searches is finished by the import setup: its draft becom
   process.env.NOISIA_ENABLE_LOCAL_AUTH_OVERRIDE = "true";
   process.env.NOISIA_LOCAL_AUTH_EMAIL = `draft-${suffix}@example.test`;
   const { POST: createBrand } = await import("@/app/api/brands/route");
+  const creationKey = randomUUID();
   const brandResponse = await createBrand(new Request("http://localhost/api/brands", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+    method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": creationKey}, body: JSON.stringify({
+      preparation: { idempotency_key: creationKey },
       organization_name: `Draft test ${suffix}`, slug: `draft-test-${suffix}`, name: `Draft test ${suffix}`, display_name: `Draft test ${suffix}`,
       industry: "Retail", countries: ["MX"], description: "Isolated test of an import after searches were set up.",
       brand_seed_handles: [], competitors: ["Other test retailer"], timezone: "America/Mexico_City", status: "active"

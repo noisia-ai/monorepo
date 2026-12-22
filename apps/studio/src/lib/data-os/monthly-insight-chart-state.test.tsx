@@ -39,7 +39,7 @@ function SvgChart({ option }: { option: echarts.EChartsCoreOption }) {
 const source = await readFile(new URL("../../components/signal-v2/MonthlyInsightCarousel.tsx", import.meta.url), "utf8");
 const exports: Record<string, unknown> = {};
 new Function("require", "exports", ts.transpileModule(source, { compilerOptions: {
-  module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX
+  module: ts.ModuleKind.CommonJS, esModuleInterop: true, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX
 } }).outputText)((name: string) => {
   if (name === "@/components/signal-v2/SignalEChart") return { SignalEChart: SvgChart };
   if (name === "next-intl") return { useLocale, useTranslations };

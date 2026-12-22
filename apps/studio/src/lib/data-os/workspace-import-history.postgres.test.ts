@@ -23,8 +23,10 @@ test("exact-file replay closes without losing accepted rows; workspace history p
     process.env.NOISIA_ENABLE_LOCAL_AUTH_OVERRIDE = "true";
     process.env.NOISIA_LOCAL_AUTH_EMAIL = `replay-${suffix}@example.test`;
     const { POST: createBrand } = await import("@/app/api/brands/route");
+    const creationKey = randomUUID();
     const response = await createBrand(new Request("http://localhost/api/brands", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": creationKey}, body: JSON.stringify({
+        preparation: { idempotency_key: creationKey },
         organization_name: `Replay fixture ${suffix}`, slug: `replay-fixture-${suffix}`,
         name: `Replay fixture ${suffix}`, display_name: `Replay fixture ${suffix}`, industry: "Retail",
         countries: ["MX"], description: "Isolated regression fixture.", brand_seed_handles: [],
