@@ -177,7 +177,7 @@ export function UiSelectField({label,options,value,onChange,disabled,hideLabel,n
       <Select.Portal>
         <Select.Positioner className={layer} sideOffset={5} alignItemWithTrigger={false}>
           <Select.Popup className={cn(popup, "tw:p-1 tw:min-w-(--anchor-width)")}>
-            <Select.List>
+            <Select.List className="tw:max-h-[min(50dvh,calc(var(--available-height)-1rem))] tw:overflow-y-auto tw:overscroll-contain">
               {options.map(({value:text,label:caption,disabled:inactive}) => (
                 <Select.Item key={text} value={text} disabled={inactive} className={item}>
                   <Select.ItemText>{caption}</Select.ItemText>

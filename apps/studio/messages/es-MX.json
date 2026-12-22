@@ -6207,6 +6207,125 @@
     "cancel": "Cancelar",
     "continue": "Aprobar y continuar",
     "failure": "No se pudieron guardar los cambios. Inténtalo de nuevo.",
+    "moduleState": {
+      "ready": "Listo",
+      "partial": "En prueba",
+      "hold": "En pausa"
+    },
+    "sections": {
+      "overview": {
+        "label": "Resumen",
+        "description": "Contexto, volumen, periodo y confianza en los resultados."
+      },
+      "live_composer": {
+        "label": "Hallazgos en conjunto",
+        "description": "Compara hallazgos, oportunidades y riesgos entre métodos sin duplicados."
+      },
+      "engine_methodology": {
+        "label": "Metodología",
+        "description": "Gráficas, hallazgos y límites del método elegido."
+      },
+      "competitive_wave": {
+        "label": "Posición competitiva",
+        "description": "Compara la posición de cada competidor y su lugar en la clasificación."
+      },
+      "narrative_ownership": {
+        "label": "Narrativas",
+        "description": "Identifica quién domina cada narrativa y dónde hay disputa."
+      },
+      "value_perception": {
+        "label": "Valor percibido",
+        "description": "Compara beneficios, costo percibido y oportunidades para diferenciarse."
+      },
+      "brand_positioning": {
+        "label": "Posicionamiento de marca",
+        "description": "Cómo describe la gente a la marca y qué la distingue."
+      },
+      "category_opportunity": {
+        "label": "Oportunidades de categoría",
+        "description": "Compara demanda, urgencia y cobertura por categoría o necesidad."
+      },
+      "white_space": {
+        "label": "Necesidades sin atender",
+        "description": "Identifica vacíos en el mercado y la evidencia de cada uno."
+      },
+      "journey_friction": {
+        "label": "Recorrido del cliente",
+        "description": "Identifica obstáculos y mejoras posibles en cada etapa."
+      },
+      "decision_velocity": {
+        "label": "Velocidad de decisión",
+        "description": "Qué acelera o retrasa una decisión."
+      },
+      "cultural_codes": {
+        "label": "Códigos culturales",
+        "description": "Símbolos y tensiones por categoría, marca o comunidad."
+      },
+      "advocacy_proxy": {
+        "label": "Indicadores de recomendación",
+        "description": "Señales de apoyo y crítica en conversaciones, sin puntuación de encuesta."
+      },
+      "audience_segment": {
+        "label": "Segmentos de audiencia",
+        "description": "Compara grupos cuando los datos permiten distinguirlos."
+      },
+      "influence_architecture": {
+        "label": "Red de influencia",
+        "description": "Identifica comunidades y conexiones cuando hay información de autoría."
+      },
+      "trust_risk": {
+        "label": "Confianza y riesgo",
+        "description": "Fuentes de confianza, riesgos de reputación y vulnerabilidades."
+      },
+      "evidence_confidence": {
+        "label": "Calidad de la evidencia",
+        "description": "Rastrea las fuentes de los hallazgos y revisa su cobertura y sus límites."
+      },
+      "tb_decision_field": {
+        "label": "Factores de decisión",
+        "description": "Qué motiva una decisión, qué la frena y qué puede cambiar."
+      },
+      "opportunities": {
+        "label": "Oportunidades",
+        "description": "Prioriza oportunidades y evita repetir hallazgos."
+      },
+      "competitive_intelligence": {
+        "label": "Inteligencia competitiva",
+        "description": "Distingue lo propio de la marca, la competencia y la categoría."
+      },
+      "tb_comparative_dashboard": {
+        "label": "Análisis comparativo",
+        "description": "Compara el peso de las motivaciones y barreras entre marcas."
+      },
+      "competitive_tb_matrix": {
+        "label": "Motivaciones y barreras",
+        "description": "Revisa la matriz de factores de cada marca."
+      },
+      "action_studio": {
+        "label": "Plan de acción",
+        "description": "Acciones para los equipos de estrategia, contenido, producto, medios y medición."
+      },
+      "evidence": {
+        "label": "Evidencia",
+        "description": "Citas y hallazgos que respaldan cada recomendación."
+      },
+      "quality_boundaries": {
+        "label": "Alcance y límites",
+        "description": "Qué se puede afirmar según la evidencia, con advertencias para quien lee."
+      },
+      "emerging_patterns": {
+        "label": "Patrones emergentes",
+        "description": "Hallazgos que van más allá de las motivaciones y barreras."
+      },
+      "corpus_view": {
+        "label": "Conversaciones publicadas",
+        "description": "Busca conversaciones publicadas por fuente, fecha y hallazgo."
+      },
+      "corpus_chat": {
+        "label": "Preguntas sobre el reporte",
+        "description": "Respuestas limitadas al reporte publicado, la base de conocimiento y la evidencia de respaldo."
+      }
+    },
     "compose": "Preparar el reporte",
     "internalTitle": "Título interno",
     "headline": "Titular",

@@ -6207,6 +6207,125 @@
     "cancel": "Cancel",
     "continue": "Approve and continue",
     "failure": "Could not save changes. Try again.",
+    "moduleState": {
+      "ready": "Ready",
+      "partial": "In testing",
+      "hold": "On hold"
+    },
+    "sections": {
+      "overview": {
+        "label": "Overview",
+        "description": "Context, volume, period and confidence in the results."
+      },
+      "live_composer": {
+        "label": "Combined findings",
+        "description": "Compare insights, opportunities and risks across methods without duplicates."
+      },
+      "engine_methodology": {
+        "label": "Methodology",
+        "description": "Charts, findings and limitations of the selected method."
+      },
+      "competitive_wave": {
+        "label": "Competitive landscape",
+        "description": "Rank and compare the position of each competitor."
+      },
+      "narrative_ownership": {
+        "label": "Narratives",
+        "description": "See who leads each narrative and where leadership is contested."
+      },
+      "value_perception": {
+        "label": "Perceived value",
+        "description": "Compare benefits, perceived cost and opportunities to stand out."
+      },
+      "brand_positioning": {
+        "label": "Brand positioning",
+        "description": "See how people describe the brand and what sets it apart."
+      },
+      "category_opportunity": {
+        "label": "Category opportunities",
+        "description": "Compare demand, urgency and coverage by category or need."
+      },
+      "white_space": {
+        "label": "Unmet needs",
+        "description": "Identify gaps in the market and the evidence for each one."
+      },
+      "journey_friction": {
+        "label": "Customer journey",
+        "description": "Identify obstacles and improvements at each stage."
+      },
+      "decision_velocity": {
+        "label": "Decision speed",
+        "description": "What speeds up or delays a decision."
+      },
+      "cultural_codes": {
+        "label": "Cultural codes",
+        "description": "Symbols and tensions by category, brand or community."
+      },
+      "advocacy_proxy": {
+        "label": "Advocacy indicators",
+        "description": "Signals of support and criticism in conversations, without a survey score."
+      },
+      "audience_segment": {
+        "label": "Audience segments",
+        "description": "Compare groups where the data supports an audience breakdown."
+      },
+      "influence_architecture": {
+        "label": "Influence network",
+        "description": "Identify communities and connections when author information is available."
+      },
+      "trust_risk": {
+        "label": "Trust and risk",
+        "description": "Sources of trust, reputational risks and vulnerabilities."
+      },
+      "evidence_confidence": {
+        "label": "Evidence quality",
+        "description": "Trace findings to their sources and review coverage and limitations."
+      },
+      "tb_decision_field": {
+        "label": "Decision factors",
+        "description": "What motivates a decision, what holds it back and what can change."
+      },
+      "opportunities": {
+        "label": "Opportunities",
+        "description": "Prioritize opportunities and avoid repeating findings."
+      },
+      "competitive_intelligence": {
+        "label": "Competitive intelligence",
+        "description": "Separate brand, competitor and category effects."
+      },
+      "tb_comparative_dashboard": {
+        "label": "Comparative analysis",
+        "description": "Compare the weight of motivations and barriers across brands."
+      },
+      "competitive_tb_matrix": {
+        "label": "Motivations and barriers",
+        "description": "Review a matrix of factors for each brand."
+      },
+      "action_studio": {
+        "label": "Action plan",
+        "description": "Actions for strategy, content, product, media and measurement teams."
+      },
+      "evidence": {
+        "label": "Evidence",
+        "description": "Quotes and findings supporting each recommendation."
+      },
+      "quality_boundaries": {
+        "label": "Scope and limitations",
+        "description": "What the evidence supports, with checks and caveats for the reader."
+      },
+      "emerging_patterns": {
+        "label": "Emerging patterns",
+        "description": "Findings beyond the motivations and barriers framework."
+      },
+      "corpus_view": {
+        "label": "Published conversations",
+        "description": "Search published conversations by source, date and finding."
+      },
+      "corpus_chat": {
+        "label": "Report questions",
+        "description": "Answers limited to the published report, knowledge base and supporting evidence."
+      }
+    },
     "compose": "Prepare the report",
     "internalTitle": "Internal title",
     "headline": "Headline",

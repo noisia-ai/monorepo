@@ -156,13 +156,13 @@ export function SignalComposer({
       </UiStack>
     </UiSection>
     <UiSection title={t("modules",{count:selectedCount})}>
-      <UiProperties>{signalModuleMeta.map(module=><UiProperty key={module.key} label={module.label}
-        action={<UiSwitch label={module.label} hideLabel checked={!!manifest[module.key]} onChange={()=>toggleModule(module.key)}/>}>
+      <UiProperties>{signalModuleMeta.map(module=><UiProperty key={module.key} label={t(`sections.${module.key}.label`)}
+        action={<UiSwitch label={t(`sections.${module.key}.label`)} hideLabel checked={!!manifest[module.key]} onChange={()=>toggleModule(module.key)}/>}>
         <UiStack gap={2}>
-          <UiChipRow><UiTag>{module.status}</UiTag></UiChipRow>
-          {module.description}
+          <UiChipRow><UiTag>{t(`moduleState.${module.status}`)}</UiTag></UiChipRow>
+          {t(`sections.${module.key}.description`)}
           {demoMode.enabled && <UiSwitch checked={demoMode.blurredSections.includes(module.key)}
-            disabled={!manifest[module.key]} onChange={()=>toggleDemoBlur(module.key)} label={t("blur",{module:module.label})}/>}
+            disabled={!manifest[module.key]} onChange={()=>toggleDemoBlur(module.key)} label={t("blur",{module:t(`sections.${module.key}.label`)})}/>}
         </UiStack>
       </UiProperty>)}</UiProperties>
     </UiSection>

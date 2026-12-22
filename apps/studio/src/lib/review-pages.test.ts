@@ -38,3 +38,25 @@ test("the server review imports its UI directly without the client-only slide re
 test("review notices can render their icons in a React server component", async () => {
   assert.match(await read("ui/UiIcon"), /from "@phosphor-icons\/react\/ssr"/);
 });
+
+test("long select lists stay scrollable within the space provided by the popover", async () => {
+  const fields = await read("ui/primitives/inputs");
+  assert.match(fields, /<Select.List className="[^"]*available-height[^"]*overflow-y-auto/);
+});
+
+test("report sections use localized names, descriptions and states", async () => {
+  const composer = await read("analysis/SignalComposer");
+  assert.doesNotMatch(composer, /module\.(?:label|description)|<UiTag>\{module\.status\}/);
+  assert.match(composer, /t\(`moduleState\./);
+  const manifest = await readFile(new URL("./signal/manifest.ts", import.meta.url), "utf8");
+  for(const locale of ["en-US","es-MX"]){
+    const dict = JSON.parse(await readFile(new URL("../../messages/"+locale+".json", import.meta.url), "utf8")).AnalysisReview;
+    const keys = [...manifest.matchAll(/key: "(\w+)",\s+label:/g)];
+    assert.ok(keys.length >= 28);
+    for (const [,key] of keys) {
+      assert.ok(dict.sections[key!].label);
+      assert.ok(dict.sections[key!].description);
+    }
+    for(const status of ["ready","partial","hold"])assert.ok(dict.moduleState[status]);
+  }
+});
