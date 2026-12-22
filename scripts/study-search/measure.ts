@@ -2,6 +2,7 @@ import { openDatabase } from "../dev-corpus/guard.mjs";
 import { readMentions } from "../../infrastructure/db/study-book/data-mentions";
 import { mkdirSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
+import { checkRecentMillion } from "./recent";
 
 async function main() {
   const [range, mode = "engagement"] = process.argv.slice(2);
@@ -64,12 +65,17 @@ async function main() {
         });
       },
     };
+    let checkBudget: (() => void) | undefined;
     const start = performance.now();
     try {
       const result = await readMentions(db, s, input);
+      const requestMs = performance.now() - start;
+      if (range === "recent" && mode === "engagement" && count === 1_000_000) {
+        checkBudget = () => checkRecentMillion(result.items.map((x) => x.interactions), requestMs);
+      }
       console.log(
         "request",
-        Math.round(performance.now() - start),
+        Math.round(requestMs),
         "final",
         Math.round(ms),
         "count",
@@ -106,6 +112,7 @@ async function main() {
       writeFileSync(file + ".json", JSON.stringify(report, null, 2));
       console.log("EXPLAIN", report["Execution Time"], "temp blocks", report.Plan["Temp Written Blocks"]);
       await client.query("ROLLBACK");
+      checkBudget?.();
     } finally {
       client.release();
     }

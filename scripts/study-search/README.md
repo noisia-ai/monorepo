@@ -26,3 +26,9 @@ python3 scripts/study-search/summary.py .data/study-search/engagement-200000-yea
 El guion llama al lector real con diez resultados. year cubre el año completo, month cubre enero y recent reproduce los últimos 30 días del corte. sparse busca «10000» y exige una sola fila con 10 000 interacciones. Para comparar con la base del PR, copia esta carpeta a un checkout de esa base y usa el mismo contenedor ya cargado.
 
 La consola distingue la solicitud completa de la última consulta. El lector mantiene su límite de 15 s por sentencia. Si vence, el proceso termina con error. El diagnóstico EXPLAIN ANALYZE vuelve a ejecutar únicamente la última consulta capturada en una transacción independiente de solo lectura con un límite de 300 s. Los planes, SQL y parámetros quedan en .data/study-search. Los tiempos dependen del equipo, la caché y la distribución de los textos.
+
+### Comprobación de 30 días a un millón
+
+Al ejecutar `recent engagement` con 1 000 000 de menciones, el guion comprueba también las diez interacciones en orden descendente a partir de las reglas de `load.sql`. Del 2 al 31 de diciembre de 2026 hay 20 543 coincidencias sintéticas de «rostizado». El presupuesto de 8 000 ms se aplica a la solicitud completa del lector. El diagnóstico posterior con EXPLAIN queda fuera del presupuesto y se guarda aun si la medición lo rebasa.
+
+Para verificar el orden y el límite sin iniciar PostgreSQL, ejecuta `node --import tsx --test scripts/study-search/recent.test.ts`. Esta prueba usa tiempos simulados y deja la medición real para el contenedor local.
