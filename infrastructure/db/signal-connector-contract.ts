@@ -3,7 +3,10 @@ import { createHash } from "node:crypto";
 export const connectorDigest = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
+export type ConnectorRecovery = {runId?:string; download?:string; microUsd?:string; output?:unknown};
 export type ConnectorInput = {
+  recovery?:ConnectorRecovery;
+  checkpoint?:(cursor:ConnectorRecovery)=>Promise<void>;
   provider: string; format: string; syntax: string; query: string; project: string;
   filters: Record<string,unknown>; enterprise: boolean; fingerprint: string;
   windowAnchor?: string;
@@ -17,10 +20,11 @@ export type ConnectorMention = {
   sentiment?:string; likes?:number; comments?:number; thread?:string;
 };
 export type ConnectorPage = { rows:ConnectorMention[]; delivered:number; bytes:number; cursor:string|null;
-  microUsd?:string; retryAfterSeconds?:number; outcome?:'server'|'rate' };;
+  microUsd?:string; retryAfterSeconds?:number; outcome?:'server'|'rate'; skipped?:number };
 export type ConnectorAdapter = {
   provider:string; format:string; adapter:string; syntax:string; days:number|null;
   leaseSeconds?:number; parallel:number; maxRows:number; maxBytes:number; count:false;
+  reserveMicroUsd?(input:ConnectorInput):string;
   supports(input:ConnectorInput):boolean;
   fetch(input:ConnectorInput):Promise<ConnectorPage>;
 };
@@ -78,4 +82,8 @@ export function connectorPart(rows:ConnectorMention[], scopeHash:string|null, pr
     row.platform,row.alias?connectorDigest(row.id):undefined,
     ...(monid?[row.author,row.shares,row.views,row.followers,row.rating,row.id]:[]),""
   ])).join(""),"utf8");
+}
+
+export function connectorReceiptOutcome(outcome:string,actual:string,held:string){
+  return BigInt(actual)>BigInt(held)?"over_reservation":outcome;
 }

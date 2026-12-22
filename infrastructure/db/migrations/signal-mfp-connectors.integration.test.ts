@@ -98,7 +98,7 @@ test(provider==="monid"?"Monid persists exact cost, retries, guards the next cal
         await client.query(`INSERT INTO signal_connector_accounts(id,provider,account_key,credential_fingerprint,active,
           cycle_start,cycle_end,request_limit,delivery_limit,byte_limit,window_limit,parallelism,page_micro_usd,
           tranche_micro_usd,tariff_revision) VALUES($1,$4,$2,$3,true,now()-interval '1 day',now()+interval '1 day',
-          100,10000,1000000000,100,2,$5,$5,1)`,[account,randomUUID(),sha(account).slice(7),provider,monid?1000:1]);
+          100,10000,1000000000,100,2,$5,$6,1)`,[account,randomUUID(),sha(account).slice(7),provider,monid?1000:1,monid?7200:1]);
         await client.query(`INSERT INTO signal_connector_connections(workspace_id,organization_id,brand_id,account_id,data_source_id,
           query_id,binding_id,rights_hash,project_ref,coverage_verified,active,expires_at,revision)
           SELECT $1,$2,$3,$4,$5,$6,id,definition_hash,$7,true,true,now()+interval '1 day',1 FROM signal_provenance_policy_bindings
@@ -136,6 +136,55 @@ test(provider==="monid"?"Monid persists exact cost, retries, guards the next cal
         assert.equal(await connectorCommand(pool,scope,cmd),id);
         if(monid){
           const {monidConnector}=await import("../../../services/workers/src/providers/monid");
+          // A lost worker, a failed download and a second worker all share a single paid attempt.
+          await client.query("BEGIN");
+          const calls:string[]=[];
+          const responses=[
+            Response.json({runId:"recover"},{status:202}),
+            Response.json({status:"COMPLETED",cost:{value:"0.00720001"},output:{data:{download_link:"https://sfs.monid.ai/paid"}}}),
+            Response.json({},{status:502}),
+            Response.json({status:"COMPLETED",output:{data:[{id:"kept",text:"synthetic",createdAt:quotedAt-3600000,url:"https://example.test/v"},{}]}})
+          ];
+          const recovery=monidConnector(account,{send:async({init})=>{
+            calls.push(init.method!);
+            return responses.shift()!;
+          },sleep:async()=>{
+            const current=(await client.query("SELECT recovery_cursor FROM signal_connector_runs WHERE id=$1",[id])).rows[0];
+            assert.equal(JSON.parse(current.recovery_cursor).runId,"recover");
+            throw Error("worker lost");
+          }});
+          const recover=async()=>{
+            const job=(await dueConnectors(pool)).find(x=>x.id===id)!;
+            const held=await reserveConnector(pool,job,new Map([[recovery.format,recovery]]));
+            assert.ok(held);
+            assert.equal(held.price,"7200");
+            return held;
+          };
+          const bought=await recover();
+          await assert.rejects(recovery.fetch(bought.input),{kind:"uncertain"});
+          await client.query("UPDATE signal_connector_runs SET lease_until=now()-interval '1 minute' WHERE id=$1",[id]);
+          const again=await recover();
+          assert.equal(again.token,bought.token);
+          await assert.rejects(recovery.fetch(again.input),{kind:"uncertain",microUsd:"7201"});
+          await settleConnector(pool,again,{error:"uncertain",microUsd:"7201"});
+          assert.equal((await status()).status,"waiting");
+          await client.query("UPDATE signal_connector_runs SET due_at=now() WHERE id=$1",[id]);
+          const last=await recover();
+          assert.equal(last.token,bought.token);
+          await client.query("BEGIN");
+          await settleConnector(pool,last,{error:"missing_run",microUsd:"7201"});
+          await dueConnectors(pool);
+          assert.equal((await status()).status,"reconciliation_required");
+          await client.query("ROLLBACK");
+          await settleConnector(pool,last,{page:await recovery.fetch(last.input)});
+          assert.deepEqual(calls,["POST","GET","GET","GET"]);
+          assert.equal((await status()).status,"paused_budget");
+          assert.equal((await dueConnectors(pool)).some(x=>x.id===id),false);
+          const charged=await client.query(`SELECT receipt.outcome,receipt.micro_usd,receipt.skipped_rows,p.row_count
+            FROM signal_connector_attempts att LEFT JOIN signal_connector_receipts receipt ON receipt.attempt_id=att.id
+            LEFT JOIN signal_connector_pages p ON p.attempt_id=att.id WHERE att.run_id=$1`,[id]);
+          assert.deepEqual(charged.rows,[{outcome:"over_reservation",micro_usd:"7201",skipped_rows:1,row_count:1}]);
+          await client.query("ROLLBACK");
           const replies=[
             Response.json({cost:{value:0}},{status:503}),
             Response.json({cost:{value:0.00038},output:{data:[{id:"v",create_time:Math.floor(quotedAt/1000)-3600,
@@ -200,6 +249,12 @@ test(provider==="monid"?"Monid persists exact cost, retries, guards the next cal
           parallel:2,maxRows:50,maxBytes:10000,count:false,days:7,supports:()=>true,fetch:async()=>{throw Error("network");}};
         const adapters=new Map([[adapter.format,adapter]]);
         const next=async()=>reserveConnector(pool,(await dueConnectors(pool)).find(x=>x.id===id)!,adapters);
+        await client.query("BEGIN");
+        const unavailable=(await dueConnectors(pool)).find(x=>x.id===id)!;
+        assert.equal(await reserveConnector(pool,unavailable,new Map()),null);
+        assert.equal((await status()).status,"waiting");
+        assert.equal((await client.query("SELECT 1 FROM signal_connector_attempts WHERE run_id=$1",[id])).rowCount,0);
+        await client.query("ROLLBACK");
         // Simulate revocation while the provider is responding. Charge the
         // receipt, but never retain the payload or schedule an import.
         await client.query("BEGIN");

@@ -5,7 +5,10 @@ import type { Parent, RecordData } from "./monid-normalize";
 const count = z.number().int().positive().safe();
 export const options = z
   .object({
-    comments: z.object({ topPosts: count, perPost: count }).strict().optional(),
+    comments: z
+      .object({ topPosts: count.max(50), perPost: count.max(500) })
+      .strict()
+      .optional(),
     location: z.string().trim().min(1).max(200).optional(),
   })
   .strict();
@@ -20,6 +23,7 @@ type Context = {
   period: string;
 };
 type Route = {
+  reserve: number;
   provider: string;
   endpoint: string;
   params: "body" | "queryParams";
@@ -27,13 +31,14 @@ type Route = {
   build: (context: Context) => RecordData;
 };
 function route(
+  reserve: number,
   provider: string,
   endpoint: string,
   pagination: Route["pagination"],
   build: Route["build"],
   params: Route["params"] = "body",
 ): Route {
-  return { provider, endpoint, params, pagination, build };
+  return { reserve, provider, endpoint, params, pagination, build };
 }
 type Recipe = { primary: Route; backup?: Route; days?: number; dryPages: number; backoff: readonly number[] };
 function recipe(primary: Route, backup?: Route, days?: number): Recipe {
@@ -46,6 +51,7 @@ export const recipes: Record<string, { posts: Recipe; comments?: Recipe; reviews
   tiktok: {
     posts: recipe(
       route(
+        7200,
         "scrapecreators",
         "/tiktok/search-keyword",
         "cursor",
@@ -53,6 +59,7 @@ export const recipes: Record<string, { posts: Recipe; comments?: Recipe; reviews
         "queryParams",
       ),
       route(
+        5100,
         "unlimitedscrapers",
         "/tiktok/search-keyword",
         "cursor",
@@ -61,18 +68,18 @@ export const recipes: Record<string, { posts: Recipe; comments?: Recipe; reviews
       ),
     ),
     comments: recipe(
-      route("anyapi", "/tiktok.video_comments", "cursor", (c) => ({ ...byUrl(c), route: "baboon" })),
-      route("everyinfra", "/tiktok/comments", "page_token", (c) => ({ ...byUrl(c), limit: 20 })),
+      route(400, "anyapi", "/tiktok.video_comments", "cursor", (c) => ({ ...byUrl(c), route: "baboon" })),
+      route(560, "everyinfra", "/tiktok/comments", "page_token", (c) => ({ ...byUrl(c), limit: 20 })),
     ),
   },
   x: {
     posts: recipe(
-      route("everyinfra", "/twitter/search", "page_token", ({ q, start, end }) => ({
+      route(3960, "everyinfra", "/twitter/search", "page_token", ({ q, start, end }) => ({
         keyword: q + " since:" + start + " until:" + end,
         sort: "latest",
         limit: 100,
       })),
-      route("apify", "/apidojo/tweet-scraper", "single", ({ q, start, end }) => ({
+      route(76000, "apify", "/apidojo/tweet-scraper", "single", ({ q, start, end }) => ({
         searchTerms: [q],
         sort: "Latest",
         start,
@@ -84,14 +91,14 @@ export const recipes: Record<string, { posts: Recipe; comments?: Recipe; reviews
   },
   instagram: {
     posts: recipe(
-      route("anyapi", "/instagram.hashtag_recent_posts", "cursor", hashtag),
-      route("everyinfra", "/instagram/hashtag", "single", (c) => ({ ...hashtag(c), limit: 30 })),
+      route(2520, "anyapi", "/instagram.hashtag_recent_posts", "cursor", hashtag),
+      route(560, "everyinfra", "/instagram/hashtag", "single", (c) => ({ ...hashtag(c), limit: 30 })),
     ),
-    comments: recipe(route("anyapi", "/instagram.post_comments", "cursor", byUrl)),
+    comments: recipe(route(500, "anyapi", "/instagram.post_comments", "cursor", byUrl)),
   },
   facebook: {
     posts: recipe(
-      route("anyapi", "/facebook.search_posts", "single", ({ q, start, last }) => ({
+      route(10600, "anyapi", "/facebook.search_posts", "single", ({ q, start, last }) => ({
         query: q,
         startDate: start,
         endDate: last,
@@ -101,28 +108,28 @@ export const recipes: Record<string, { posts: Recipe; comments?: Recipe; reviews
       7,
     ),
     comments: recipe(
-      route("anyapi", "/facebook.post_comments", "cursor", (c) => ({ ...byUrl(c), route: "scrapecreators" })),
+      route(1280, "anyapi", "/facebook.post_comments", "cursor", (c) => ({ ...byUrl(c), route: "scrapecreators" })),
     ),
   },
   youtube: {
-    posts: recipe(route("crawl4ai", "/youtube/search", "cursor", ({ q }) => ({ query: q, limit: 20 }))),
+    posts: recipe(route(280, "crawl4ai", "/youtube/search", "cursor", ({ q }) => ({ query: q, limit: 20 }))),
     comments: recipe(
-      route("crawl4ai", "/youtube/comments", "cursor", ({ parent }) => ({ video: parent!.id, limit: 100 })),
+      route(1400, "crawl4ai", "/youtube/comments", "cursor", ({ parent }) => ({ video: parent!.id, limit: 100 })),
     ),
   },
   news: {
     posts: recipe(
-      route("everyinfra", "/google_news/search", "single", (c) => ({ keyword: news(c), limit: 20 })),
-      route("litescrape", "/google/news", "single", (c) => ({ q: news(c), limit: 100 }), "queryParams"),
+      route(800, "everyinfra", "/google_news/search", "single", (c) => ({ keyword: news(c), limit: 20 })),
+      route(200, "litescrape", "/google/news", "single", (c) => ({ q: news(c), limit: 100 }), "queryParams"),
       7,
     ),
   },
   maps: {
     posts: recipe(
-      route("crawl4ai", "/google/maps-places", "single", ({ q, location }) => ({ query: q, location, limit: 20 })),
+      route(200, "crawl4ai", "/google/maps-places", "single", ({ q, location }) => ({ query: q, location, limit: 20 })),
     ),
     reviews: recipe(
-      route("crawl4ai", "/google/maps-reviews", "single", ({ parent }) => ({
+      route(200, "crawl4ai", "/google/maps-reviews", "single", ({ parent }) => ({
         place: parent!.id,
         limit: 100,
         sort: "newest",
@@ -173,4 +180,12 @@ export function prepareRequest(i: ConnectorInput) {
     filters,
     body: { provider: target.provider, endpoint: target.endpoint, input: { [target.params]: args } },
   };
+}
+
+// Server-side estimates in integer microUSD per POST, based on documented batch sizes.
+// Include the most expensive fallback and all enabled phases before admitting a call.
+export function reserveMicroUsd(input: ConnectorInput) {
+  const network = recipes[input.project]!;
+  const phases = [network.posts, network.reviews, input.filters.comments ? network.comments : undefined];
+  return String(Math.max(...phases.map((phase) => Math.max(phase?.primary.reserve ?? 0, phase?.backup?.reserve ?? 0))));
 }

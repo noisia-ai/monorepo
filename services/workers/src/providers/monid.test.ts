@@ -313,7 +313,10 @@ test("provider failure in a completed HTTP exchange retries only an explicit 503
 });
 test("a charged invalid result is accounted for even if the page cannot be imported", async () => {
   const m = mock(done({ results: [{ id: "bad", text: "undated" }] }));
-  await assert.rejects(m.run(), { kind: "rejected", microUsd: "792" });
+  const { pages } = await m.run();
+  assert.equal(pages[0]!.microUsd, "792");
+  assert.equal(pages[0]!.skipped, 1);
+  assert.equal(pages[0]!.rows.length, 0);
   assert.equal(m.requests.length, 1);
 });
 test("TikTok switches both providers without recycling their pagination tokens", async () => {
@@ -342,4 +345,139 @@ test("TikTok switches both providers without recycling their pagination tokens",
   assert.equal(m.bodies()[3].provider, "unlimitedscrapers");
   assert.equal(m.bodies()[3].input.queryParams.cursor, undefined);
   assert.equal(m.bodies()[6].provider, "everyinfra");
+});
+
+test("839.1 paid mixed page keeps valid rows, decimal epochs and UTC dates, including over 500 results", async () => {
+  const items = Array.from({ length: 501 }, (_, n) => tweet(String(n)));
+  const m = mock(
+    done({
+      results: [
+        ...items,
+        { created_at: date },
+        { id: "bad", date: "unknown" },
+        { id: "utc", date: "2026-12-01T12:00:00" },
+        { id: "decimal", timestamp: Date.parse(date) / 1000 + 0.125 },
+        { id: "relative", published: "yesterday" },
+      ],
+    }),
+  );
+  const p = await m.adapter.fetch(input);
+  assert.equal(p.skipped, 2);
+  assert.equal(p.rows.length, 504);
+  assert.deepEqual(
+    p.rows.slice(-3).map((r) => r.published),
+    ["2026-12-01T12:00:00.000Z", "2026-12-01T12:00:00.125Z", "2026-12-01T01:00:00.000Z"],
+  );
+  assert.equal(p.microUsd, "792");
+  const places = mock(done({ places: [{ place_id: "ok" }, {}] }), done({ reviews: [] }));
+  assert.equal((await places.run({ project: "maps", filters: { location: "Example" } })).pages[0]?.skipped, 1);
+});
+
+test("839.2 commit runId before polling, recover timeout and 5xx by GET only", async () => {
+  for (const status of [202, 502, 503]) {
+    const m = mock(
+      [status, { runId: "paid" }],
+      ...(status === 202 ? Array.from({ length: 40 }, () => [200, { status: "RUNNING" }] as const) : []),
+    );
+    let recovery: ConnectorInput["recovery"];
+    await assert.rejects(
+      m.adapter.fetch({
+        ...input,
+        checkpoint: async (c) => {
+          assert.equal(m.waits.length, 0);
+          recovery = c;
+        },
+      }),
+      { kind: "uncertain" },
+    );
+    assert.equal(recovery?.runId, "paid");
+    const restarted = mock(x(tweet("ok")));
+    const page = await restarted.adapter.fetch({ ...input, recovery });
+    assert.equal(page.rows.length, 1);
+    assert.deepEqual(
+      restarted.requests.map((r) => [r.init.method, r.url.pathname]),
+      [["GET", "/v1/runs/paid"]],
+    );
+    const gone = mock([404, {}]);
+    await assert.rejects(gone.adapter.fetch({ ...input, recovery }), { kind: "missing_run" });
+  }
+});
+test("839.3 paid download interrupted then recovered for free with the same cost", async () => {
+  const m = mock(
+    [
+      200,
+      { runId: "large", output: { data: { download_link: "https://sfs.monid.ai/one" } }, cost: { value: "0.004" } },
+    ],
+    [502, {}],
+  );
+  let recovery: ConnectorInput["recovery"];
+  await assert.rejects(
+    m.adapter.fetch({
+      ...input,
+      checkpoint: async (c) => {
+        recovery = c;
+      },
+    }),
+    { kind: "uncertain" },
+  );
+  assert.equal(recovery?.runId, "large");
+  const next = mock(
+    [200, { status: "COMPLETED", output: { data: { download_link: "https://sfs.monid.ai/two" } } }],
+    [200, { results: [tweet("ok")] }],
+  );
+  const page = await next.adapter.fetch({ ...input, recovery });
+  assert.equal(page.microUsd, "4000");
+  assert.equal(page.rows.length, 1);
+  assert.deepEqual(
+    next.requests.map((r) => r.init.method),
+    ["GET", "GET"],
+  );
+});
+test("839.4 fractional microdollars round up without penalizing exact prices", async () => {
+  for (const [value, expected] of [
+    ["0.00000001", "1"],
+    [1.1e-6, "2"],
+    ["0.0002490000", "249"],
+    ["0.000249000000001", "250"],
+  ] as const) {
+    assert.equal((await mock(done([], value)).adapter.fetch(input)).microUsd, expected);
+  }
+});
+test("839.5 reserve the most expensive applicable recipe and flag an overrun", async () => {
+  const a = mock().adapter;
+  assert.equal(a.reserveMicroUsd!(input), "76000");
+  assert.equal(a.reserveMicroUsd!({ ...input, project: "tiktok" }), "7200");
+  const { connectorReceiptOutcome } = await import("../../../../infrastructure/db/signal-connector-contract");
+  assert.equal(connectorReceiptOutcome("received", "7201", "7200"), "over_reservation");
+  assert.equal(connectorReceiptOutcome("received", "7200", "7200"), "received");
+});
+test("839.6 cursor retains only the latest page of IDs", async () => {
+  const m = mock(x(tweet("a", "1")), x(tweet("a"), tweet("b", "2")), x(tweet("c", "3")), x());
+  const { pages } = await m.run();
+  assert.deepEqual(JSON.parse(pages[2]!.cursor!).seen, ["c"]);
+});
+test("839.7 bound both comment parameters before a paid request", () => {
+  const valid = (topPosts: number, perPost: number) =>
+    mock().adapter.supports({ ...input, project: "tiktok", filters: { comments: { topPosts, perPost } } });
+  assert.ok(valid(50, 500));
+  assert.equal(valid(51, 500), false);
+  assert.equal(valid(50, 501), false);
+});
+test("839.8 YouTube stops paging when the whole page predates the window", async () => {
+  const m = mock(done({ videos: [{ video_id: "old", published: "Streamed 2 weeks ago" }], next_cursor: "old" }));
+  assert.equal((await m.run({ project: "youtube" })).rows.length, 0);
+  assert.equal(m.requests.length, 1);
+});
+test("839.3 inline paid responses survive a restart without a second HTTP exchange", async () => {
+  let recovery: ConnectorInput["recovery"];
+  const m = mock(x(tweet("one")));
+  const first = await m.adapter.fetch({
+    ...input,
+    checkpoint: async (c) => {
+      recovery = c;
+    },
+  });
+  const replay = await mock().adapter.fetch({ ...input, recovery });
+  assert.deepEqual(first.rows, replay.rows);
+  assert.equal(replay.microUsd, "792");
 });

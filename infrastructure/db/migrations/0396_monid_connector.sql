@@ -1,6 +1,10 @@
 -- Extend only the three version checks from 0322. No change to RLS, grants,
 -- the immutable receipt triggers or the upload / recovery branches.
 SET lock_timeout = '5s';
+-- Private in-flight cursor, separate from pagination. Never sent through Redis.
+-- Keep the same lease and attempt across free recovery requests.
+ALTER TABLE public.signal_connector_runs ADD COLUMN recovery_cursor text;
+ALTER TABLE public.signal_connector_receipts ADD COLUMN skipped_rows integer NOT NULL DEFAULT 0 CHECK(skipped_rows>=0);
 DO $$
 DECLARE rel regclass; prior name;
 BEGIN

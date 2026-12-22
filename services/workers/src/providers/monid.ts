@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { ConnectorAdapter, ConnectorInput, ConnectorPage } from "@noisia/db";
 import { ProviderFailure } from "./mention-connectors";
 import { field, normalizeMonid, object, type RecordData } from "./monid-normalize";
-import { initial, options, prepareRequest, recipes } from "./monid-recipes";
+import { initial, options, prepareRequest, recipes, reserveMicroUsd } from "./monid-recipes";
 
 type Transport = {
   send: (request: { url: URL; init: RequestInit }) => Promise<Response>;
@@ -16,10 +16,14 @@ const maxRows = 500;
 function cost(data: RecordData) {
   const value = object(data.cost).value;
   if (typeof value !== "number" && typeof value !== "string") return;
-  if (!/^\d+(?:\.\d+)?(?:e-\d+)?$/i.test(String(value))) return;
-  const units = Number(value) * 1e6;
-  if (!Number.isSafeInteger(Math.round(units)) || Math.abs(units - Math.round(units)) > 1e-7) return;
-  return String(Math.round(units));
+  const parts = /^(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(String(value));
+  if (!parts) return;
+  const digits = parts[1]! + (parts[2] ?? "");
+  const point = parts[1]!.length + 6 + Number(parts[3] ?? 0);
+  if (point > 19) return;
+  const whole = BigInt(digits.slice(0, Math.max(0, point)).padEnd(point, "0") || "0");
+  const units = whole + (/[1-9]/.test(digits.slice(Math.max(0, point))) ? 1n : 0n);
+  return units <= 9223372036854775807n ? String(units) : undefined;
 }
 
 function unpack(output: unknown) {
@@ -45,7 +49,7 @@ function unpack(output: unknown) {
         .find(Array.isArray);
   if (!list && !fields.noResults) throw new Error("invalid_monid_output");
   const items = (list ?? []).map(object).filter((r) => !r.noResults);
-  if (items.length > maxRows) throw new Error("oversize_monid_page");
+
   const nested = items
     .slice()
     .reverse()
@@ -57,7 +61,7 @@ function unpack(output: unknown) {
     next !== undefined &&
     !((typeof next === "string" && next.length <= 4096) || (typeof next === "number" && Number.isSafeInteger(next)))
   )
-    throw new Error("invalid_monid_cursor");
+    return { items, next: undefined };
   return { items, next };
 }
 
@@ -66,25 +70,42 @@ function advance(i: ConnectorInput, p: Prepared, output: unknown) {
   const { state, filters, plan, target, end } = p;
   const { items, next } = unpack(output);
   const delivered = items.length;
-  const finish = (cursor: string | null) => ({ rows, delivered, cursor });
+  let skipped = 0;
+  const finish = (cursor: string | null) => ({ rows, delivered, cursor, skipped });
   const rows: ConnectorPage["rows"] = [];
   if (i.project === "maps" && state.phase === "posts") {
-    const places = new Set(items.map((r) => field(r, "place_id", "placeId", "id")));
-    if (places.has(undefined)) throw new Error("invalid_monid_place");
+    const places = new Set<string>();
+    for (const item of items) {
+      const id = field(item, "place_id", "placeId", "id");
+      if (id) places.add(id);
+      else skipped++;
+    }
     const parents = Array.from(places, (id) => ({ id, activity: 0 }));
     return finish(parents.length ? JSON.stringify({ ...initial(state.start), phase: "reviews", parents }) : null);
   }
   const parent = state.phase === "comments" ? state.parents[0] : undefined;
   const seen = new Set(state.seen);
+  const current = new Set<string>();
   let newIds = 0;
   const from = Date.parse(i.from),
     until = Date.parse(i.until);
   const anchor = Date.parse(i.windowAnchor!);
-  let pastStart = items.length > 0;
+  let latest = -Infinity;
   for (const item of items) {
-    const row = normalizeMonid(item, i.project, anchor, parent);
+    let row;
+    try {
+      row = normalizeMonid(item, i.project, anchor, parent);
+    } catch {
+      skipped++;
+      continue;
+    }
+    if (!row) {
+      skipped++;
+      continue;
+    }
     const time = Date.parse(row.published);
-    if (time >= from) pastStart = false;
+    latest = Math.max(latest, time);
+    current.add(row.id);
     if (seen.has(row.id)) continue;
     seen.add(row.id);
     newIds++;
@@ -92,6 +113,7 @@ function advance(i: ConnectorInput, p: Prepared, output: unknown) {
     rows.push(row);
     if (parent && ++state.taken >= filters.comments!.perPost) break;
     if (state.phase === "posts" && filters.comments && (row.url || i.project === "youtube")) {
+      if (state.parents.some((p) => p.id === row.id)) continue;
       state.parents.push({
         id: row.id,
         url: row.url,
@@ -103,14 +125,19 @@ function advance(i: ConnectorInput, p: Prepared, output: unknown) {
     state.parents.sort((a, b) => b.activity - a.activity || a.id.localeCompare(b.id));
     state.parents = state.parents.slice(0, filters.comments.topPosts);
   }
-  state.seen = [...seen];
+  state.seen = [...current];
   state.dry = newIds ? 0 : state.dry + 1;
   state.retry = 0;
   if (
     target.pagination !== "single" &&
     next !== undefined &&
     state.dry < plan.dryPages &&
-    !(pastStart && i.project === "instagram" && state.phase === "posts") &&
+    !(
+      latest !== -Infinity &&
+      latest < from &&
+      ["instagram", "youtube"].includes(i.project) &&
+      state.phase === "posts"
+    ) &&
     !(parent && state.taken >= filters.comments!.perPost)
   ) {
     state.token = next;
@@ -173,6 +200,7 @@ export function monidConnector(key: string, io: Transport = network) {
     maxBytes,
     count: false,
     leaseSeconds: 420,
+    reserveMicroUsd,
   } as const;
   async function fetchPage(i: ConnectorInput): Promise<ConnectorPage> {
     const p = prepare(i);
@@ -219,27 +247,44 @@ export function monidConnector(key: string, io: Transport = network) {
     }
     try {
       const api = "https://api.monid.ai/v1/";
-      const first = await read(new URL(api + "run"), p.body);
+      const saved = i.recovery;
+      // Never fall through to POST when an attempt is already checkpointed.
+      if (saved && !(saved.runId || saved.download || saved.output !== undefined))
+        throw new ProviderFailure("uncertain");
+      const first = saved
+        ? {
+            status: 200,
+            data: saved.runId
+              ? { runId: saved.runId, status: "PENDING" }
+              : { output: saved.download ? { data: { download_link: saved.download } } : saved.output },
+          }
+        : await read(new URL(api + "run"), p.body);
       let data = object(first.data);
+      const runId = field(data, "runId");
+      if (runId && !/^[a-zA-Z0-9_-]{1,200}$/.test(runId)) throw new Error("invalid_run");
+      microUsd = saved?.microUsd ?? cost(data);
+      if (runId && !saved) await i.checkpoint?.({ runId, microUsd });
+      if (first.status >= 500 && (runId || first.status !== 503 || microUsd !== "0"))
+        throw new ProviderFailure("uncertain", undefined, microUsd);
       if (![200, 202, 429, 503].includes(first.status)) {
-        if ([400, 401, 403, 404, 422].includes(first.status) || cost(data) !== undefined)
-          throw new ProviderFailure("rejected", undefined, cost(data) ?? "0");
+        if ([400, 401, 403, 404, 422].includes(first.status))
+          throw new ProviderFailure("rejected", undefined, microUsd ?? "0");
         throw new Error("unknown_response");
       }
       if (first.status === 202 || ["QUEUED", "RUNNING", "PENDING"].includes(String(data.status))) {
-        const runId = field(data, "runId");
-        if (!runId || !/^[a-zA-Z0-9_-]{1,200}$/.test(runId)) throw new Error("invalid_run");
+        if (!runId) throw new Error("missing_run_id");
         let elapsed = 0;
-        let delay = 1000;
+        let delay = saved ? 0 : 1000;
         for (;;) {
           if ((elapsed += delay) > 330000 || signal.aborted) throw new Error("timeout");
-          await io.sleep(delay);
+          if (delay) await io.sleep(delay);
           const poll = await read(new URL(api + "runs/" + runId));
+          if ([404, 410].includes(poll.status)) throw new ProviderFailure("missing_run", undefined, microUsd);
           if ([429, 503].includes(poll.status)) {
             delay = 20000;
             continue;
           }
-          delay = Math.min(delay * 2, 15000);
+          delay = Math.min(delay * 2 || 1000, 15000);
           if (poll.status !== 200 && poll.status !== 202) throw new Error("invalid_poll");
           data = object(poll.data);
           if (data.runId !== undefined && data.runId !== runId) throw new Error("wrong_run");
@@ -253,8 +298,10 @@ export function monidConnector(key: string, io: Transport = network) {
         data.status === "FAILED" && first.status < 400
           ? Number(providerError.statusCode ?? providerError.status)
           : first.status;
-      microUsd = cost(data);
-      if (status === 429 || status === 503) {
+      microUsd = cost(data) ?? microUsd;
+      if (runId && microUsd !== undefined) await i.checkpoint?.({ runId, microUsd });
+      if (runId && status >= 500 && microUsd === undefined) throw new ProviderFailure("uncertain");
+      if ((status === 429 || status === 503) && (microUsd ?? "0") === "0") {
         const { state, plan } = p;
         const delay = plan.backoff[state.retry++];
         microUsd ??= "0";
@@ -275,11 +322,12 @@ export function monidConnector(key: string, io: Transport = network) {
           retryAfterSeconds: delay,
         };
       }
-      if (data.status === "FAILED") throw new ProviderFailure("rejected", undefined, microUsd ?? "0");
+      if (data.status === "FAILED" && (microUsd ?? "0") === "0") throw new ProviderFailure("rejected", undefined, "0");
       if (data.status && data.status !== "COMPLETED") throw new Error("unexpected_status");
       if (microUsd === undefined) throw new Error("missing_cost");
       let output = data.output;
       const link = field(object(object(output).data), "download_link");
+      if (!runId && !saved) await i.checkpoint?.(link ? { download: link, microUsd } : { output, microUsd });
       if (link) {
         const url = new URL(link);
         if (url.origin !== "https://sfs.monid.ai" || url.username || url.password) throw new Error("invalid_download");
@@ -290,7 +338,7 @@ export function monidConnector(key: string, io: Transport = network) {
       return { ...advance(i, p, output), bytes, microUsd };
     } catch (err) {
       if (err instanceof ProviderFailure) throw err;
-      throw new ProviderFailure(microUsd === undefined ? "uncertain" : "rejected", undefined, microUsd);
+      throw new ProviderFailure("uncertain", undefined, microUsd);
     }
   }
   const adapter: ConnectorAdapter = { ...capabilities, supports, fetch: fetchPage };

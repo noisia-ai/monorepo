@@ -22,6 +22,8 @@ function metric(row: RecordData, ...names: string[]) {
 // Relative labels are approximate. Clamp month ends instead of rolling March 31 into March.
 function absolute(value: string | undefined, anchor: number) {
   if (!value) return;
+  value = value.replace(/^streamed\s+/iu, "");
+  if (/^(yesterday|ayer)$/iu.test(value)) return new Date(anchor - 86400000).toISOString();
   const relative =
     /^(?:hace )?(\d+|a|an|un|una) (second|segundo|minute|minuto|hour|hora|day|día|week|semana|month|mes|year|año)(?:s|es)?(?: ago)?$/iu.exec(
       value,
@@ -52,14 +54,21 @@ function absolute(value: string | undefined, anchor: number) {
       )[unit]!;
       date.setTime(anchor - n * seconds * 1000);
     }
-    return date.toISOString();
+    return Number.isFinite(+date) ? date.toISOString() : undefined;
   }
-  const time = /^\d{10,13}$/.test(value) ? Number(value) * (value.length === 10 ? 1000 : 1) : Date.parse(value);
+  const epoch = /^(\d{10}|\d{13})(?:\.\d+)?$/.exec(value);
+  const zoned = /([zZ]|[+-]\d{2}:?\d{2}|GMT|UTC)$/.test(value);
+  const time = epoch ? Number(value) * (epoch[1]!.length === 10 ? 1000 : 1) : Date.parse(zoned ? value : value + "Z");
   return Number.isFinite(time) ? new Date(time).toISOString() : undefined;
 }
 
 export type Parent = { id: string; url?: string; activity: number };
-export function normalizeMonid(raw: RecordData, platform: string, anchor: number, parent?: Parent): ConnectorMention {
+export function normalizeMonid(
+  raw: RecordData,
+  platform: string,
+  anchor: number,
+  parent?: Parent,
+): ConnectorMention | undefined {
   const row = object(raw.aweme_info ?? raw);
   const author = object(row.author ?? row.owner ?? row.user ?? row.channel ?? row.source);
   const stats = { ...row, ...object(row.statistics ?? row.stats) };
@@ -82,7 +91,7 @@ export function normalizeMonid(raw: RecordData, platform: string, anchor: number
     ) ?? link;
   const published = absolute(
     field(
-      row,
+      Object.fromEntries(Object.entries(row).map(([key, v]) => [key, typeof v === "number" ? String(v) : v])),
       "createdUtc",
       "posted_at",
       "postedAt",
@@ -104,7 +113,7 @@ export function normalizeMonid(raw: RecordData, platform: string, anchor: number
     ),
     anchor,
   );
-  if (!id || !published) throw new Error("invalid_monid_record");
+  if (!id || !published) return;
   const name =
     field(
       row,
