@@ -9,3 +9,27 @@ test("recent at 1M validates the complete ranking and the full request budget", 
   assert.throws(() => checkRecentMillion([1_000_000, ...ranking.slice(1)], 1), /ranking/);
   assert.throws(() => checkRecentMillion(ranking, 8001), /8000/);
 });
+
+test("budget is checked even when the EXPLAIN or writing its report fails", async () => {
+  const { withSearchBudget } = await import("./recent");
+  let checks = 0;
+  await assert.rejects(
+    withSearchBudget(
+      async () => {
+        throw Error("explain");
+      },
+      () => {
+        checks++;
+      },
+    ),
+    /explain/,
+  );
+  assert.equal(checks, 1);
+  await assert.rejects(
+    withSearchBudget(
+      async () => {},
+      () => checkRecentMillion(ranking, 8001),
+    ),
+    /8000/,
+  );
+});

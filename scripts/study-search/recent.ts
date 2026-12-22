@@ -10,3 +10,11 @@ export function checkRecentMillion(interactions: unknown[], requestMs: number) {
   assert.deepEqual(interactions, expected, "unexpected recent engagement ranking");
   assert.ok(requestMs <= 8000, "recent engagement request exceeded 8000 ms");
 }
+
+export async function withSearchBudget(report: () => Promise<void>, check?: () => void) {
+  try {
+    await report();
+  } finally {
+    check?.();
+  }
+}
