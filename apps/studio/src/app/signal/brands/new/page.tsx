@@ -12,6 +12,7 @@ export const dynamic = "force-dynamic";
 
 export default async function NewClientBrandPage() {
   const session = await requirePortalUser("/signal/brands/new");
+  if (session.appUser.userType === "noisia_internal") redirect("/new/brand");
   const context = await loadClientBrandCreationContextV1(session.appUser);
   if (!context) redirect("/unauthorized?next=%2Fsignal%2Fbrands%2Fnew");
   const [t, tBrandOs] = await Promise.all([

@@ -104,12 +104,13 @@ for (const locale of ["es-MX", "en-US"]) {
   });
 }
 
-// The server page must skip the inventory query, not merely hide its links.
-test("internal Signal home retains the report entrance without querying client workspace inventory", async () => {
+test("the old Signal entrance uses accessible brands and skips client queries for the team", async () => {
   const page = await readFile(new URL("../../app/signal/page.tsx", import.meta.url), "utf8");
-  assert.match(page, /const isInternalUser = session\.appUser\.userType === "noisia_internal"/u);
-  assert.match(page, /isInternalUser \? Promise\.resolve\(\[\]\) : listClientBrandWorkspaceEntriesV1\(session\.appUser\)/u);
-  assert.match(page, /!isInternalUser \? <ClientBrandWorkspaceList entries=\{entries\}[\s\S]{0,160}clientBrandCreationDecisionV1\(session\.appUser\)\.allowed/u);
+  const team = page.indexOf('if (appUser.userType === "noisia_internal") redirect("/brands")');
+  assert.ok(team > page.indexOf('await requirePortalUser("/signal")') && team >= 0);
+  assert.ok(page.indexOf("await clientBrandLinks(appUser)") > team);
+  assert.ok(page.includes('redirect(clientBrandDestination(brands) ?? "/brands")'));
+  assert.doesNotMatch(page, /listSignalOutputsForUser|ClientBrandWorkspaceList/);
 });
 
 test("client Data keeps legacy processing and acquisition controls outside the policy view", async () => {

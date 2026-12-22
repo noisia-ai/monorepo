@@ -39,25 +39,26 @@ export async function BrandOverview({id,slug,name,organizationName,workspace}:Ap
   const links={write:briefLink,review:briefLink,upload:href("imports"),search:href("sources"),read:href("deliverables"),listen:href("knowledge")};
   const day=new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeZone:"UTC"});
   const period=data?.period?day.formatRange(new Date(data.period.start),new Date(data.period.end)):t("all");
-  // Each destination appears once. The next action already owns its link in the header.
-  const action=(url:string,label:string)=>url===links[next] ? null : <UiLinkButton href={url}>{label}</UiLinkButton>;
+  const action = (url: string, label: string, primary: boolean) =>
+    <UiLinkButton href={primary ? links[next] : url} variant={primary ? "primary" : "secondary"}>
+      {primary ? t(next) : label}
+    </UiLinkButton>;
   return <UiStack>
     <UiPageHeader level={1} title={name} context={organizationName}
-      status={<UiTag tone={data?"positive":"neutral"}>{data?t("active"):t("starting")}</UiTag>}
-      action={<UiLinkButton variant="primary" href={links[next]}>{t(next)}</UiLinkButton>}/>
+      status={<UiTag tone={data?"positive":"neutral"}>{data?t("active"):t("starting")}</UiTag>}/>
     <UiMetrics>
       <UiStepCard title={t("brief")} status={<UiTag>{brief?t(brief.status==="approved"?"approved":"draft"):t("new")}</UiTag>}
         metric={brief?t("revision",{n:brief.revision}):t("write")} description={t("briefBody")}
-        action={action(briefLink,t(brief?"viewBrief":"briefs"))}/>
+        action={action(briefLink,t(brief?"viewBrief":"briefs"),next==="write" || next==="review")}/>
       <UiStepCard title={t("sources")} status={<UiTag>{t("files",{n:data?.files??0})}</UiTag>}
-        metric={t("slots",{n:data?.slots??0,ready:data?.received??0,waiting:data?.waiting??0})}
-        description={t("sourcesBody")} action={action(href("sources"),t("viewSearches"))}/>
+        metric={t("slots",{n:data?.slots??0})}
+        description={t("sourcesBody")} action={action(href("sources"),t("viewSearches"),next==="search" || next==="upload")}/>
       <UiStepCard title={t("listening")} status={<UiTag>{period}</UiTag>}
         metric={t("received",{n:data?.collected??0})} description={t("listeningBody")}
-        action={action(href("knowledge"),t("listen"))}/>
+        action={action(href("knowledge"),t("listen"),next==="listen")}/>
       <UiStepCard title={t("studies")} status={<UiTag>{data?.latest?t("latest",{date:day.format(new Date(data.latest))}):t("new")}</UiTag>}
         metric={t("published",{n:data?.published??0})} description={t("studyBody")}
-        action={action(href("deliverables"),t("viewStudies"))}/>
+        action={action(href("deliverables"),t("viewStudies"),next==="read")}/>
     </UiMetrics>
   </UiStack>;
 }

@@ -25,7 +25,7 @@ import { SignalTriggerExplorer } from "@/components/signal/SignalTriggerExplorer
 import { Icon } from "@/components/ui/Icon";
 import { SignalSourceIcon } from "@/components/ui/SignalSourceIcon";
 import { requirePortalUser } from "@/lib/auth/guards";
-import { redirectLegacySignalWorkspace } from "@/lib/navigation/legacy-redirects";
+import { redirectLegacyBrand, redirectLegacySignalWorkspace } from "@/lib/navigation/legacy-redirects";
 import { canManageCorpus } from "@/lib/auth/roles";
 import { validateEnginePublishReadiness } from "@/lib/engine/publish-guards";
 import { pool } from "@/lib/db";
@@ -92,6 +92,10 @@ export default async function SignalOutputPage({
   const session = await requirePortalUser(`/signal/${outputId}`);
   const output = await getSignalOutputForUser(session.appUser, outputId);
   if (!output) notFound();
+  if (output.brandId) {
+    await redirectLegacyBrand(session.appUser, output.brandId, "deliverables");
+    notFound();
+  }
 
   const payload = asRecord(output.payload);
   const manifest = asRecord(output.manifest);
