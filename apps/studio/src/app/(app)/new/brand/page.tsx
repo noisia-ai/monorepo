@@ -44,7 +44,7 @@ export default async function NewBrandPage({
             initial={{ conversation: opened.conversation, events: opened.events.map(event => { const payload={...event.payload}; delete payload.estimated_micro_usd; delete payload.cost_micro_usd; return {...event,payload}; }) }}
             organizationNames={(await listOrganizationsForPicker()).map(organization => organization.name ?? organization.legalName)} />
       ) : (
-        <OnboardingEntry path={APP_NEW_BRAND_PATH} notice={query.c ? "not_found" : null}
+        <OnboardingEntry now={Date.now()} path={APP_NEW_BRAND_PATH} notice={query.c ? "not_found" : null}
             open={await listOpenBrandOnboardingConversationsV1({ database: pool, ...actor })} />
       )}
     </UiPage>

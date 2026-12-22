@@ -7103,6 +7103,7 @@
     "entry": {
       "discardWarning": "This closes the conversation and removes unsent form entries.",
       "keep": "Keep",
+      "older": "More than 30 days ago ({count})",
       "discardNow": "Discard conversation",
       "discard": "Discard",
       "startTitle": "Start with the brand’s name",

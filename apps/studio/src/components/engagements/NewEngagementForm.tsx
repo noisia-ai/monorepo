@@ -1,6 +1,7 @@
 "use client";
-import { UiChipRow, UiButton, UiNotice, UiSelectField } from "@/components/ui";
+import { UiChipRow, UiButton, UiNotice } from "@/components/ui";
 
+import { ChoiceFilter } from "@/components/ui/UiFilterBar";
 import { useRouter } from "next/navigation";
 import { useTranslations, useLocale } from "next-intl";
 import { useEffect, useState } from "react";
@@ -80,12 +81,12 @@ export function NewEngagementForm({
   return (
     <form onSubmit={submit}>
       <UiChipRow>
-        <UiSelectField
+        <ChoiceFilter
           label={t("kind")}
           value={kind}
-          onChange={setKind}
+          change={setKind}
           disabled={state === "submitting"}
-          options={kinds.map((key) => ({ value: key, label: briefs(`${key}.title`) }))}
+          options={kinds.map((key) => ({ value: key, name: briefs(`${key}.title`) }))}
         />
         <UiButton variant="primary" busy={state === "submitting"} type="submit">
           {t(state === "submitting" ? "submitting" : "title")}

@@ -1,11 +1,12 @@
 "use client";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { useLayoutEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import type { BriefMessage } from "@noisia/db/brief-chat";
 import {
   UiStack,
   UiSplit,
+  UiDisclosure,
   UiTabs,
   UiMessage,
   UiField,
@@ -51,9 +52,24 @@ export function BriefConversation({ initial, subtitle, actions, ...props }: Brie
   // Wait for the reply and composer to be in the DOM. A frame scheduled
   // before the React commit can still see the smaller progress indicator.
   useLayoutEffect(() => {
-    if (!manual && panel === "chat" && messages.length)
+    if (!manual && !approved && panel === "chat" && messages.length)
       end.current?.scrollIntoView({ block: "center", behavior: "instant" });
-  }, [messages, manual, panel, busy]);
+  }, [messages, manual, approved, panel, busy]);
+  // WebKit sometimes leaves a completed refresh pending after restoring a page.
+  // Recover the saved draft with a GET. Never replay a chat or approval.
+  useEffect(() => {
+    if (!refreshing || sending) return;
+    const here = window.location.href;
+    const timer = window.setTimeout(() => {
+      if (window.location.href === here) window.location.reload();
+    }, 6000);
+    const cancel = () => window.clearTimeout(timer);
+    window.addEventListener("pagehide", cancel);
+    return () => {
+      cancel();
+      window.removeEventListener("pagehide", cancel);
+    };
+  }, [refreshing, sending]);
   async function post(action: "send" | "approve") {
     if (busy || approved) return;
     setFailure(null);
@@ -96,7 +112,7 @@ export function BriefConversation({ initial, subtitle, actions, ...props }: Brie
   }
   const editing = manual || props.status === "archived";
   const frame = (content: React.ReactNode) => (
-    <UiPage title={props.title} subtitle={subtitle} actions={actions} measure={editing ? "review" : "conversation"}>
+    <UiPage title={props.title} subtitle={subtitle} actions={actions} measure={editing || approved ? "review" : "conversation"}>
       {content}
     </UiPage>
   );
@@ -219,6 +235,12 @@ export function BriefConversation({ initial, subtitle, actions, ...props }: Brie
         </UiSection>
       ) : null}
     </UiSheet>
+  );
+  if (approved) return frame(
+    <UiStack>
+      {document}
+      <UiDisclosure title={t("chat")}>{chat}</UiDisclosure>
+    </UiStack>
   );
   return frame(
     <UiSplit
