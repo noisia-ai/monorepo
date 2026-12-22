@@ -1,3 +1,4 @@
+import { formatStudioDate } from "../studio-date";
 import { z } from "zod";
 
 export function studyBriefLanguage(answers?:Record<string,unknown>) {
@@ -183,10 +184,7 @@ export function studyCreatedLabelV1(study: { name: string; created_at: string },
   const moment = new Date(study.created_at);
   if (Number.isNaN(moment.getTime())) return study.created_at.slice(0, 10);
   const twice = studies.filter(item => studyTitle(item.name) === studyTitle(study.name)).length > 1;
-  const day = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone }).format(moment);
-  if (!twice) return day;
-  const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(moment);
-  return day + ", " + time;
+  return formatStudioDate(moment, { locale, timeZone, style: twice ? "datetime" : "date" });
 }
 
 

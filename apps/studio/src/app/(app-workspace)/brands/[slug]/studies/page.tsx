@@ -36,7 +36,7 @@ export default async function BrandDeliverablesPage({
     const { fullName, email } = session.appUser;
     return <AppShell navigation={reader} user={{fullName,email}}>
       <UiPage title={t("title")} actions={<ListeningPreviewSwitch workspaceId={workspaceId} active />}>
-        <SignalFinishedStudies workspaceId={workspaceId} base={appBrandPath(slug,"deliverables")} />
+        <SignalFinishedStudies timezone={brand.workspace.timezone} workspaceId={workspaceId} base={appBrandPath(slug,"deliverables")} />
       </UiPage>
     </AppShell>;
   }

@@ -1,4 +1,5 @@
-import { teamStudyRead, publishedStudyRows } from "@/lib/data-os/study-visibility";
+import { publishedStudyRows } from "@noisia/db/study-revisions";
+import { teamStudyRead } from "@/lib/data-os/study-visibility";
 import { featureEnabled } from "@/lib/business-features";
 import { updateStudyBook, cancelSignalStudyV1, continueSignalStudyV1, discardSignalStudyV1, readSignalStudiesV1 } from "@noisia/db";
 import { isSignalListeningEnabled, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";

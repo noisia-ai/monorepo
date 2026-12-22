@@ -1,4 +1,5 @@
-import { teamStudyRead, publishedStudyRows } from "@/lib/data-os/study-visibility";
+import { publishedStudyRows } from "@noisia/db/study-revisions";
+import { teamStudyRead } from "@/lib/data-os/study-visibility";
 import { availableStudies } from "@noisia/db/study-revisions";
 import { canApproveAnalysis } from "@/lib/auth/roles";
 import { featureEnabled } from "@/lib/business-features";

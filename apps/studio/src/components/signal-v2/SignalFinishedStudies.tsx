@@ -1,5 +1,6 @@
 "use client";
 
+import { formatStudioDate, formatStudioRange } from "../../lib/studio-date";
 import { useOfferCommands } from "../ui/UiCommandEntries";
 import {UiDisclosure,UiTeamOnly,UiHelp} from "@/components/ui";
 import {lazy,Suspense} from "react";
@@ -18,6 +19,24 @@ type Motive = { motive_key: string; wording: { original?: Wording; en: Wording; 
   verbatims: Array<{ quote: string; url: string; platform: string | null; published_at: string | null }> };
 type ReaderMotive = Omit<Motive, "mentions" | "mentions_with_trigger_signal" | "mentions_with_barrier_signal"> & { lean: "trigger" | "barrier" | null };
 type Study = { step?:string; edition?:"published"|"ready";period?: {start_at:string;end_at:string}; id: string; name: string; status: string; completed_at: string | null; output?: { motives: (Motive | ReaderMotive)[] } | null };
+
+export function groupStudyVersions(studies: readonly Study[], locale: string) {
+  const latest = new Map<string, Study>();
+  const previous: Study[] = [];
+  for (const study of studies) {
+    const card = studyCard(study);
+    const period = study.period ?? card.period;
+    const key = JSON.stringify([card.name.toLocaleLowerCase(locale),
+      period && Date.parse(period.start_at), period && Date.parse(period.end_at)]);
+    const current = latest.get(key);
+    if (!current) latest.set(key, study);
+    else if (study.edition === "published" && current.edition !== "published") {
+      previous.push(current);
+      latest.set(key, study);
+    } else previous.push(study);
+  }
+  return { current: [...latest.values()], previous };
+}
 
 /** The studies a reader of the deliverables can open: the finished ones, in the order they came (newest first). */
 export function signalFinishedStudiesV1<T extends { status: string }>(studies: readonly T[]): T[] {
@@ -113,24 +132,14 @@ export function SignalFinishedStudies({ workspaceId, base, startLabel, team=fals
     {shown?.study?<UiPageHeader level={1} title={studyCard(shown.study).name}/>:null}<UiSheet><UiSection>{content}</UiSection></UiSheet>
     {shown?.study?.output && team ? <CurrentClassification workspaceId={workspaceId}/> : null}
   </UiStack>;
-  const date=new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeZone:timezone});
+  const date = (value: string | number) => formatStudioDate(value, {locale, timeZone: timezone});
   const describe=(study:Study)=>{
     const period=study.period??studyCard(study).period;
     const when=period&&Date.parse(period.start_at)<Date.parse(period.end_at)?
-      date.formatRange(new Date(period.start_at),new Date(Date.parse(period.end_at)-1)):words("allDates");
-    return [words("method"),when,study.completed_at?date.format(new Date(study.completed_at)):null].filter(Boolean).join(" · ");
+      formatStudioRange(period.start_at, Date.parse(period.end_at)-1, {locale, timeZone: timezone}):words("allDates");
+    return [words("method"),when,study.completed_at?date(study.completed_at):null].filter(Boolean).join(" · ");
   };
-  const latest = new Map<string, Study>();
-  const previous: Study[] = [];
-  for (const study of studies ?? []) {
-    const name = studyCard(study).name.toLocaleLowerCase(locale);
-    const current = latest.get(name);
-    if (!current) latest.set(name, study);
-    else if (study.edition === "published" && current.edition !== "published") {
-      previous.push(current);
-      latest.set(name, study);
-    } else previous.push(study);
-  }
+  const { current, previous } = groupStudyVersions(studies ?? [], locale);
   const selected = studies?.find(study => study.id === open);
   const renderRows = (rows: Study[]) => <UiList preview label={t("title")} items={rows.map(study => ({
             id: study.id, title: studyCard(study).name,
@@ -149,7 +158,7 @@ export function SignalFinishedStudies({ workspaceId, base, startLabel, team=fals
         {studies === null ? <UiList loading items={[]} label={t("loading")} />
           : failed ? <UiNotice tone="error">{t("unavailable")}</UiNotice>
           : !studies.length ? <UiEmpty>{team && startLabel ? t("emptyTeam", { action: startLabel }) : t("empty")}</UiEmpty>
-          : <><span className="ui-secondary">{t("help")}</span>{renderRows([...latest.values()])}
+          : <><span className="ui-secondary">{t("help")}</span>{renderRows(current)}
             {previous.length > 0 && <UiDisclosure title={words("previousVersions", { count: previous.length })}>
               {renderRows(previous)}
             </UiDisclosure>}</>}

@@ -1,3 +1,4 @@
+import { profileTimeZone } from "@/lib/studio-time-zone";
 import {requireTeamUser} from "@/lib/auth/app-guards";
 import {getLocale,getTranslations} from "next-intl/server";
 import {UiLinkButton} from "@/components/ui/UiButton";
@@ -12,7 +13,7 @@ import {loadUsage,setStepCap,spending} from "../actions";
 export const dynamic = "force-dynamic";
 
 export default async function UsagePage({searchParams}:{searchParams:Promise<{page?:string}>}){
-  await requireTeamUser("/settings/noisia/usage");
+  const {appUser} = await requireTeamUser("/settings/noisia/usage");
   const raw=(await searchParams).page;
   const page=typeof raw==="string" && /^\d{1,6}$/u.test(raw)?Number(raw):0;
   const {data,initial,caps}=await loadUsage(page);
@@ -35,7 +36,7 @@ export default async function UsagePage({searchParams}:{searchParams:Promise<{pa
           {data.more && <UiLinkButton href={`/settings/noisia/usage?page=${page+1}`}>{t("next")}</UiLinkButton>}
         </UiChipRow>
       </UiSection>
-      <ReceiptHistory initial={initial} load={spending}/>
+      <ReceiptHistory timeZone={await profileTimeZone(appUser)} initial={initial} load={spending}/>
     </UiSheet>
   </UiPage>;
 }

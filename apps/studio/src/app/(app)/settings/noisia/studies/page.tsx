@@ -1,3 +1,4 @@
+import { profileTimeZone } from "@/lib/studio-time-zone";
 import { requireTeamUser } from "@/lib/auth/app-guards";
 import { canConfigure } from "@/lib/business-features";
 import { notFound } from "next/navigation";
@@ -13,7 +14,7 @@ export default async function StudySettingsPage() {
   if (!canConfigure(appUser)) notFound();
   const initial = await loadScreen(pool, {actorId: appUser.id});
   return (
-    <StyleSettings
+    <StyleSettings timeZone={await profileTimeZone(appUser)}
       initial={initial}
       action={editStyle}
       locale={await getLocale()}

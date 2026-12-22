@@ -105,3 +105,16 @@ for (const locale of ["en-US", "es-MX"] as const) {
     } finally { await page.unmount(); }
   });
 }
+
+test("a delayed refresh cannot discard unsent composer text", async () => {
+  const { recoverBriefRefresh } = await import("../../components/engagements/BriefConversation");
+  const here = "https://studio.example.test/brands/demo/briefs/one";
+  let count = 0;
+  const location = { href: here, reload: () => { count++; } };
+  recoverBriefRefresh(here, location, "draft");
+  recoverBriefRefresh(here, location, " ");
+  recoverBriefRefresh(here + "?other", location, "");
+  assert.equal(count, 0);
+  recoverBriefRefresh(here, location, "");
+  assert.equal(count, 1);
+});

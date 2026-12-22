@@ -24,6 +24,10 @@ import {
 import { UiPage } from "@/components/ui/primitives/surfaces";
 import { BriefEditor, type BriefEditorProps } from "./BriefEditor";
 
+export function recoverBriefRefresh(here: string, location: Pick<Location, "href" | "reload">, text: string) {
+  if (!text && location.href === here) location.reload();
+}
+
 export function BriefConversation({ initial, subtitle, actions, ...props }: BriefEditorProps & {
   initial: BriefMessage[];
   subtitle: string;
@@ -58,10 +62,10 @@ export function BriefConversation({ initial, subtitle, actions, ...props }: Brie
   // WebKit sometimes leaves a completed refresh pending after restoring a page.
   // Recover the saved draft with a GET. Never replay a chat or approval.
   useEffect(() => {
-    if (!refreshing || sending) return;
+    if (!refreshing || sending || text) return;
     const here = window.location.href;
     const timer = window.setTimeout(() => {
-      if (window.location.href === here) window.location.reload();
+      recoverBriefRefresh(here, window.location, text);
     }, 6000);
     const cancel = () => window.clearTimeout(timer);
     window.addEventListener("pagehide", cancel);
@@ -69,7 +73,7 @@ export function BriefConversation({ initial, subtitle, actions, ...props }: Brie
       cancel();
       window.removeEventListener("pagehide", cancel);
     };
-  }, [refreshing, sending]);
+  }, [refreshing, sending, text]);
   async function post(action: "send" | "approve") {
     if (busy || approved) return;
     setFailure(null);

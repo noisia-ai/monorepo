@@ -1,8 +1,8 @@
 "use client";
 
-import { type FormEvent, useRef, useState, useSyncExternalStore } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { formatSignalEvidenceDateV1 } from "../signal-v2/signal-evidence-date";
+import { formatStudioDate } from "../../lib/studio-date";
 import { useLocale, useTranslations } from "next-intl";
 
 import {
@@ -79,15 +79,17 @@ type Organization = {
 };
 
 type Props = {
+  timeZone?: string;
   currentUserId: string;
   members: Member[];
   invitations: Invitation[];
   organizations: Organization[];
 };
 
-export function TeamManager({ currentUserId, members, invitations, organizations }: Props) {
+export function TeamManager({ timeZone = "America/Mexico_City", currentUserId, members, invitations, organizations }: Props) {
   const t = useTranslations("Team");
-  const fmtDate = useDirectoryDate();
+  const locale = useLocale();
+  const fmtDate = (iso: string) => formatStudioDate(iso, { locale, timeZone });
   const inviteEmail = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const [view, setView] = useState<"members" | "pending" | "roles" | "organizations">("members");
@@ -174,6 +176,7 @@ export function TeamManager({ currentUserId, members, invitations, organizations
                 <UiProperties>
                   {invitations.map((invitation) => (
                     <InvitationRow
+                      fmtDate={fmtDate}
                       key={invitation.id}
                       invitation={invitation}
                       t={t}
@@ -250,6 +253,7 @@ export function TeamManager({ currentUserId, members, invitations, organizations
           }}
         >
           <MemberDetail
+            fmtDate={fmtDate}
             isSelf={selectedMember.id === currentUserId}
             member={selectedMember}
             organizations={organizations}
@@ -720,19 +724,20 @@ function InviteForm({
 }
 
 function MemberDetail({
+  fmtDate,
   isSelf,
   member,
   onDone,
   organizations,
   t,
 }: {
+  fmtDate: (iso: string) => string;
   isSelf: boolean;
   member: Member;
   onDone: () => void;
   organizations: Organization[];
   t: T;
 }) {
-  const fmtDate = useDirectoryDate();
   const [role, setRole] = useState<Role>((member.primaryRole as Role) ?? "client_viewer");
   const [orgId, setOrgId] = useState(member.organizationId ?? "");
   const [status, setStatus] = useState(member.status);
@@ -826,8 +831,7 @@ function MemberDetail({
   );
 }
 
-function InvitationRow({ t, invitation, onDone }: { t: T; invitation: Invitation; onDone: () => void }) {
-  const fmtDate = useDirectoryDate();
+function InvitationRow({ fmtDate, t, invitation, onDone }: { fmtDate: (iso: string) => string; t: T; invitation: Invitation; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
 
   async function revoke() {
@@ -877,14 +881,6 @@ function formatDeleteBlockers(json: { message?: string; blockers?: Record<string
   return blockers
     ? `${json.message ?? t("organizations.deleteError")} ${blockers}`
     : (json.message ?? t("organizations.deleteError"));
-}
-
-// During hydration there is no reliable browser zone yet. Keep the first render identical.
-const subscribe = () => () => {};
-function useDirectoryDate() {
-  const locale = useLocale();
-  const zone = useSyncExternalStore(subscribe, () => Intl.DateTimeFormat().resolvedOptions().timeZone, () => null);
-  return (iso:string) => zone ? formatSignalEvidenceDateV1(iso, locale, zone) : "…";
 }
 
 function organizationStatusOptions(t: T) {

@@ -29,6 +29,6 @@ export default async function StudyPage({params}:{params:Promise<{slug:string;id
     {edition && <UiLinkButton href={appBrandPath(slug,"deliverables")+"/online"+(edition.published?"":"?study="+id)}>
       {edition.published?(await getTranslations("StudyExample"))("online"):(await getTranslations("App.nav.brand"))("deliverables-manage")}
     </UiLinkButton>}</UiChipRow>
-    <SignalFinishedStudies key={brand.workspace.id+id} workspaceId={brand.workspace.id} readerId={id} team={!preview && readsConsumerSignalV1(session.appUser)}/>
+    <SignalFinishedStudies timezone={brand.workspace.timezone} key={brand.workspace.id+id} workspaceId={brand.workspace.id} readerId={id} team={!preview && readsConsumerSignalV1(session.appUser)}/>
   </UiStack>;
 }
