@@ -6192,7 +6192,200 @@
       "open": "Open"
     }
   },
-  "BriefReview": {"instructions": "Share revision {n}. Copy the link and send it to the selected recipient. Only they can open it for 30 days.", "createLink": "Create link", "shareRestricted": "Your role does not allow you to share this brief or manage access.", "noRecipient": "No recipients have access to this brand.", "manualCopy": "Select the link to copy it manually.","add":"Add answer","title": "Review brief", "loading": "Loading brief…", "failure": "This revision is unavailable. Check your access.", "conflict": "There is a newer revision. Reopen it to compare changes.", "share": "Share revision", "copy": "Copy link", "revoke": "Revoke", "edit": "Edit", "accept": "Accept", "reject": "Reject", "cancel": "Cancel", "propose": "Suggest change", "shareEdit": "Allow suggestions", "sent": "Suggestion sent", "revision": "Revision {n}", "web": "Web", "llamada": "Call", "persona": "Person", "pending": "Suggestions", "saved": "Link copied", "reload": "Refresh", "choose": "Recipient"},
+  "AnalysisReview": {
+    "title": "Study review",
+    "approved": "Approved",
+    "review": "Needs review",
+    "back": "Back to studies",
+    "results": "Results",
+    "findings": "Findings",
+    "barriers": "Barriers",
+    "triggers": "Positive signals",
+    "movable": "Actionable findings",
+    "brief": "Study brief",
+    "question": "Business question",
+    "decision": "Decision",
+    "answer": "Preliminary answer",
+    "missing": "Not available",
+    "sources": "Reference documents ({count})",
+    "source": "Document",
+    "noSources": "No documents are attached to this analysis.",
+    "checks": "Publication checks",
+    "passed": "Passed",
+    "checkHint": "Review the evidence and correct the issue before approving.",
+    "noChecks": "No automated checks are available yet.",
+    "evidence": "Evidence and data sources",
+    "contract": "Data version",
+    "mentions": "Mentions",
+    "backed": "Findings with evidence",
+    "opportunities": "Opportunities",
+    "actions": "Actions",
+    "quotes": "Citations and unique mentions",
+    "tags": "Tags and terms",
+    "features": "Attributes and keys",
+    "refs": "Required references",
+    "available": "Available",
+    "pending": "Pending",
+    "presentation": "Presentation content",
+    "version": "Version",
+    "competitors": "Competitors",
+    "patterns": "Emerging patterns",
+    "limits": "Limitations",
+    "reduce": "Barriers the brand can address",
+    "activate": "Opportunities to act",
+    "structural": "Structural barriers",
+    "empty": "No results in this section yet.",
+    "type": "Type",
+    "success": "Success indicator",
+    "owner": "Owner",
+    "brand": "the brand",
+    "unavailable": "The study evidence could not be loaded. Try again.",
+    "snapshotMissing": "The study needs a fixed set of mentions before approval.",
+    "approve": "Approve study",
+    "approveWarnings": "Approve with warnings ({count})",
+    "blocked": "Approval is blocked. Resolve the issues below and check the evidence again.",
+    "warning": "Check each warning before approving. You can record accepted limitations in the study.",
+    "confirm": "Approve and record these limitations in the study?",
+    "cancel": "Cancel",
+    "continue": "Approve and continue",
+    "failure": "Could not save changes. Try again.",
+    "moduleState": {
+      "ready": "Ready",
+      "partial": "In testing",
+      "hold": "On hold"
+    },
+    "sections": {
+      "overview": {
+        "label": "Overview",
+        "description": "Context, volume, period and confidence in the results."
+      },
+      "live_composer": {
+        "label": "Combined findings",
+        "description": "Compare insights, opportunities and risks across methods without duplicates."
+      },
+      "engine_methodology": {
+        "label": "Methodology",
+        "description": "Charts, findings and limitations of the selected method."
+      },
+      "competitive_wave": {
+        "label": "Competitive landscape",
+        "description": "Rank and compare the position of each competitor."
+      },
+      "narrative_ownership": {
+        "label": "Narratives",
+        "description": "See who leads each narrative and where leadership is contested."
+      },
+      "value_perception": {
+        "label": "Perceived value",
+        "description": "Compare the benefits people see with the price and identify what sets the brand apart."
+      },
+      "brand_positioning": {
+        "label": "Brand positioning",
+        "description": "See how people describe the brand and what sets it apart."
+      },
+      "category_opportunity": {
+        "label": "Category opportunities",
+        "description": "Compare demand, urgency and coverage by category or need."
+      },
+      "white_space": {
+        "label": "Unmet needs",
+        "description": "Identify gaps in the market and the evidence for each one."
+      },
+      "journey_friction": {
+        "label": "Customer journey",
+        "description": "Identify obstacles and improvements at each stage."
+      },
+      "decision_velocity": {
+        "label": "Decision speed",
+        "description": "What speeds up or delays a decision."
+      },
+      "cultural_codes": {
+        "label": "Cultural codes",
+        "description": "Symbols and tensions by category, brand or community."
+      },
+      "advocacy_proxy": {
+        "label": "Advocacy indicators",
+        "description": "Signals of support and criticism in conversations, without a survey score."
+      },
+      "audience_segment": {
+        "label": "Audience segments",
+        "description": "Compare groups where the data supports an audience breakdown."
+      },
+      "influence_architecture": {
+        "label": "Influence network",
+        "description": "Identify communities and connections when author information is available."
+      },
+      "trust_risk": {
+        "label": "Trust and risk",
+        "description": "Sources of trust, reputational risks and vulnerabilities."
+      },
+      "evidence_confidence": {
+        "label": "Evidence quality",
+        "description": "Trace findings to their sources and review coverage and limitations."
+      },
+      "tb_decision_field": {
+        "label": "Decision factors",
+        "description": "What motivates a decision, what holds it back and what can change."
+      },
+      "opportunities": {
+        "label": "Opportunities",
+        "description": "Prioritize opportunities and avoid repeating findings."
+      },
+      "competitive_intelligence": {
+        "label": "Competitive intelligence",
+        "description": "Separate brand, competitor and category effects."
+      },
+      "tb_comparative_dashboard": {
+        "label": "Comparative analysis",
+        "description": "Compare the weight of motivations and barriers across brands."
+      },
+      "competitive_tb_matrix": {
+        "label": "Motivations and barriers",
+        "description": "Review a matrix of factors for each brand."
+      },
+      "action_studio": {
+        "label": "Action plan",
+        "description": "Actions for strategy, content, product, media and measurement teams."
+      },
+      "evidence": {
+        "label": "Evidence",
+        "description": "Quotes and findings supporting each recommendation."
+      },
+      "quality_boundaries": {
+        "label": "Scope and limitations",
+        "description": "What the evidence supports, with checks and caveats for the reader."
+      },
+      "emerging_patterns": {
+        "label": "Emerging patterns",
+        "description": "Findings beyond the motivations and barriers framework."
+      },
+      "corpus_view": {
+        "label": "Published conversations",
+        "description": "Search published conversations by source, date and finding."
+      },
+      "corpus_chat": {
+        "label": "Report questions",
+        "description": "Answers limited to the published report, knowledge base and supporting evidence."
+      }
+    },
+    "compose": "Prepare the report",
+    "internalTitle": "Internal title",
+    "headline": "Headline",
+    "summary": "Summary for the client",
+    "demo": "Preview with blurred sections",
+    "blurCount": "Sections blurred in the preview ({count})",
+    "modules": "Selected sections ({count})",
+    "blur": "Blur {module} in the preview",
+    "open": "Open listening",
+    "save": "Save draft",
+    "publish": "Publish",
+    "published": "Report published.",
+    "saved": "Draft saved.",
+    "unprepared": "Not started",
+    "defaultHeadline": "What drives and holds back decisions about {brand}",
+    "defaultSummary": "Findings, evidence and recommended actions from the study."
+  },
+  "BriefReview": {"empty": "There are no answers yet.", "instructions": "Share revision {n}. Copy the link and send it to the selected recipient. Only they can open it for 30 days.", "createLink": "Create link", "shareRestricted": "Your role does not allow you to share this brief or manage access.", "noRecipient": "No recipients have access to this brand.", "manualCopy": "Select the link to copy it manually.","add":"Add answer","title": "Review brief", "loading": "Loading brief…", "failure": "This revision is unavailable. Check your access.", "conflict": "There is a newer revision. Reopen it to compare changes.", "share": "Share revision", "copy": "Copy link", "revoke": "Revoke", "edit": "Edit", "accept": "Accept", "reject": "Reject", "cancel": "Cancel", "propose": "Suggest change", "shareEdit": "Allow suggestions", "sent": "Suggestion sent", "revision": "Revision {n}", "web": "Web", "llamada": "Call", "persona": "Person", "pending": "Suggestions", "saved": "Link copied", "reload": "Refresh", "choose": "Recipient"},
   "Briefs": {
     "templates": {
       "brand_study": {

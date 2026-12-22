@@ -6192,7 +6192,200 @@
       "open": "Abrir"
     }
   },
-  "BriefReview": {"instructions": "Comparte la revisión {n}. Copia el enlace y envíalo a la persona elegida. Solo ella podrá abrirlo durante 30 días.", "createLink": "Crear enlace", "shareRestricted": "Tu rol no permite compartir este brief ni gestionar el acceso.", "noRecipient": "No hay destinatarios con acceso a esta marca.", "manualCopy": "Selecciona el enlace para copiarlo manualmente.","add":"Agregar respuesta","title": "Revisar brief", "loading": "Cargando el brief…", "failure": "Esta revisión no está disponible. Comprueba tu acceso.", "conflict": "Hay una revisión nueva. Vuelve a abrirla para comparar los cambios.", "share": "Compartir revisión", "copy": "Copiar enlace", "revoke": "Revocar", "edit": "Editar", "accept": "Aceptar", "reject": "Rechazar", "cancel": "Cancelar", "propose": "Proponer cambio", "shareEdit": "Permitir propuestas", "sent": "Propuesta enviada", "revision": "Revisión {n}", "web": "Web", "llamada": "Llamada", "persona": "Persona", "pending": "Propuestas", "saved": "Enlace copiado", "reload": "Actualizar", "choose": "Destinatario"},
+  "AnalysisReview": {
+    "title": "Revisión del estudio",
+    "approved": "Aprobado",
+    "review": "Requiere revisión",
+    "back": "Volver a estudios",
+    "results": "Resultados",
+    "findings": "Hallazgos",
+    "barriers": "Barreras",
+    "triggers": "Señales positivas",
+    "movable": "Hallazgos accionables",
+    "brief": "Brief del estudio",
+    "question": "Pregunta de negocio",
+    "decision": "Decisión",
+    "answer": "Respuesta preliminar",
+    "missing": "No disponible",
+    "sources": "Fuentes de consulta ({count})",
+    "source": "Documento",
+    "noSources": "Este análisis aún no tiene documentos de consulta.",
+    "checks": "Comprobaciones de publicación",
+    "passed": "Correcto",
+    "checkHint": "Revisa la evidencia y corrige el problema antes de aprobar.",
+    "noChecks": "Todavía no hay comprobaciones automáticas.",
+    "evidence": "Evidencia y fuentes de datos",
+    "contract": "Versión de los datos",
+    "mentions": "Menciones",
+    "backed": "Hallazgos con evidencia",
+    "opportunities": "Oportunidades",
+    "actions": "Acciones",
+    "quotes": "Citas y menciones únicas",
+    "tags": "Etiquetas y términos",
+    "features": "Atributos y claves",
+    "refs": "Referencias necesarias",
+    "available": "Disponible",
+    "pending": "Pendiente",
+    "presentation": "Contenido de la presentación",
+    "version": "Versión",
+    "competitors": "Competidores",
+    "patterns": "Patrones emergentes",
+    "limits": "Limitaciones",
+    "reduce": "Barreras que la marca puede reducir",
+    "activate": "Oportunidades de acción",
+    "structural": "Barreras estructurales",
+    "empty": "Esta sección aún no tiene resultados.",
+    "type": "Tipo",
+    "success": "Indicador de éxito",
+    "owner": "Responsable",
+    "brand": "la marca",
+    "unavailable": "No se pudo cargar la evidencia del estudio. Vuelve a intentarlo.",
+    "snapshotMissing": "Falta fijar el conjunto de menciones del estudio para poder aprobarlo.",
+    "approve": "Aprobar estudio",
+    "approveWarnings": "Aprobar con advertencias ({count})",
+    "blocked": "La aprobación está bloqueada. Resuelve los problemas siguientes y vuelve a comprobar la evidencia.",
+    "warning": "Revisa las advertencias antes de aprobar. Puedes registrar las limitaciones aceptadas en el estudio.",
+    "confirm": "¿Aprobar el estudio y registrar estas limitaciones?",
+    "cancel": "Cancelar",
+    "continue": "Aprobar y continuar",
+    "failure": "No se pudieron guardar los cambios. Inténtalo de nuevo.",
+    "moduleState": {
+      "ready": "Listo",
+      "partial": "En prueba",
+      "hold": "En pausa"
+    },
+    "sections": {
+      "overview": {
+        "label": "Resumen",
+        "description": "Contexto, volumen, periodo y confianza en los resultados."
+      },
+      "live_composer": {
+        "label": "Hallazgos en conjunto",
+        "description": "Compara hallazgos, oportunidades y riesgos entre métodos sin duplicados."
+      },
+      "engine_methodology": {
+        "label": "Metodología",
+        "description": "Gráficas, hallazgos y límites del método elegido."
+      },
+      "competitive_wave": {
+        "label": "Posición competitiva",
+        "description": "Compara la posición de cada competidor y su lugar en la clasificación."
+      },
+      "narrative_ownership": {
+        "label": "Narrativas",
+        "description": "Identifica quién domina cada narrativa y dónde hay disputa."
+      },
+      "value_perception": {
+        "label": "Valor percibido",
+        "description": "Compara los beneficios que perciben las personas con el precio e identifica qué distingue a la marca."
+      },
+      "brand_positioning": {
+        "label": "Posicionamiento de marca",
+        "description": "Cómo describe la gente a la marca y qué la distingue."
+      },
+      "category_opportunity": {
+        "label": "Oportunidades de categoría",
+        "description": "Compara demanda, urgencia y cobertura por categoría o necesidad."
+      },
+      "white_space": {
+        "label": "Necesidades sin atender",
+        "description": "Identifica vacíos en el mercado y la evidencia de cada uno."
+      },
+      "journey_friction": {
+        "label": "Recorrido del cliente",
+        "description": "Identifica obstáculos y mejoras posibles en cada etapa."
+      },
+      "decision_velocity": {
+        "label": "Velocidad de decisión",
+        "description": "Qué acelera o retrasa una decisión."
+      },
+      "cultural_codes": {
+        "label": "Códigos culturales",
+        "description": "Símbolos y tensiones por categoría, marca o comunidad."
+      },
+      "advocacy_proxy": {
+        "label": "Indicadores de recomendación",
+        "description": "Señales de apoyo y crítica en conversaciones, sin puntuación de encuesta."
+      },
+      "audience_segment": {
+        "label": "Segmentos de audiencia",
+        "description": "Compara grupos cuando los datos permiten distinguirlos."
+      },
+      "influence_architecture": {
+        "label": "Red de influencia",
+        "description": "Identifica comunidades y conexiones cuando hay información de autoría."
+      },
+      "trust_risk": {
+        "label": "Confianza y riesgo",
+        "description": "Fuentes de confianza, riesgos de reputación y vulnerabilidades."
+      },
+      "evidence_confidence": {
+        "label": "Calidad de la evidencia",
+        "description": "Rastrea las fuentes de los hallazgos y revisa su cobertura y sus límites."
+      },
+      "tb_decision_field": {
+        "label": "Factores de decisión",
+        "description": "Qué motiva una decisión, qué la frena y qué puede cambiar."
+      },
+      "opportunities": {
+        "label": "Oportunidades",
+        "description": "Prioriza oportunidades y evita repetir hallazgos."
+      },
+      "competitive_intelligence": {
+        "label": "Inteligencia competitiva",
+        "description": "Distingue lo propio de la marca, la competencia y la categoría."
+      },
+      "tb_comparative_dashboard": {
+        "label": "Análisis comparativo",
+        "description": "Compara el peso de las motivaciones y barreras entre marcas."
+      },
+      "competitive_tb_matrix": {
+        "label": "Motivaciones y barreras",
+        "description": "Revisa la matriz de factores de cada marca."
+      },
+      "action_studio": {
+        "label": "Plan de acción",
+        "description": "Acciones para los equipos de estrategia, contenido, producto, medios y medición."
+      },
+      "evidence": {
+        "label": "Evidencia",
+        "description": "Citas y hallazgos que respaldan cada recomendación."
+      },
+      "quality_boundaries": {
+        "label": "Alcance y límites",
+        "description": "Qué se puede afirmar según la evidencia, con advertencias para quien lee."
+      },
+      "emerging_patterns": {
+        "label": "Patrones emergentes",
+        "description": "Hallazgos que van más allá de las motivaciones y barreras."
+      },
+      "corpus_view": {
+        "label": "Conversaciones publicadas",
+        "description": "Busca conversaciones publicadas por fuente, fecha y hallazgo."
+      },
+      "corpus_chat": {
+        "label": "Preguntas sobre el reporte",
+        "description": "Respuestas limitadas al reporte publicado, la base de conocimiento y la evidencia de respaldo."
+      }
+    },
+    "compose": "Preparar el reporte",
+    "internalTitle": "Título interno",
+    "headline": "Titular",
+    "summary": "Resumen para el cliente",
+    "demo": "Vista de prueba con secciones difuminadas",
+    "blurCount": "Secciones difuminadas en la vista de prueba ({count})",
+    "modules": "Secciones elegidas ({count})",
+    "blur": "Difuminar {module} en la vista de prueba",
+    "open": "Abrir Escucha",
+    "save": "Guardar borrador",
+    "publish": "Publicar",
+    "published": "Reporte publicado.",
+    "saved": "Borrador guardado.",
+    "unprepared": "Sin preparar",
+    "defaultHeadline": "Qué impulsa y frena la decisión sobre {brand}",
+    "defaultSummary": "Hallazgos, evidencia y acciones recomendadas del estudio."
+  },
+  "BriefReview": {"empty": "Aún no hay respuestas.", "instructions": "Comparte la revisión {n}. Copia el enlace y envíalo a la persona elegida. Solo ella podrá abrirlo durante 30 días.", "createLink": "Crear enlace", "shareRestricted": "Tu rol no permite compartir este brief ni gestionar el acceso.", "noRecipient": "No hay destinatarios con acceso a esta marca.", "manualCopy": "Selecciona el enlace para copiarlo manualmente.","add":"Agregar respuesta","title": "Revisar brief", "loading": "Cargando el brief…", "failure": "Esta revisión no está disponible. Comprueba tu acceso.", "conflict": "Hay una revisión nueva. Vuelve a abrirla para comparar los cambios.", "share": "Compartir revisión", "copy": "Copiar enlace", "revoke": "Revocar", "edit": "Editar", "accept": "Aceptar", "reject": "Rechazar", "cancel": "Cancelar", "propose": "Proponer cambio", "shareEdit": "Permitir propuestas", "sent": "Propuesta enviada", "revision": "Revisión {n}", "web": "Web", "llamada": "Llamada", "persona": "Persona", "pending": "Propuestas", "saved": "Enlace copiado", "reload": "Actualizar", "choose": "Destinatario"},
   "Briefs": {
     "templates": {
       "brand_study": {

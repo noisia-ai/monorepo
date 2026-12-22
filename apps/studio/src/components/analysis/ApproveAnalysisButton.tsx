@@ -3,7 +3,8 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { Icon } from "@/components/ui/Icon";
+import { useTranslations } from "next-intl";
+import { UiStack, UiButton, UiChipRow, UiNotice } from "@/components/ui";
 
 type SelectedLensLaunchPayload = {
   created?: Array<unknown>;
@@ -28,6 +29,7 @@ export function ApproveAnalysisButton({
     notes: string | null;
   }>;
 }) {
+  const t = useTranslations("AnalysisReview");
   const router = useRouter();
   const [isApproving, setIsApproving] = useState(false);
   const [isLaunchingLenses, setIsLaunchingLenses] = useState(false);
@@ -66,7 +68,7 @@ export function ApproveAnalysisButton({
       const payload = await response.json().catch(() => ({})) as { message?: string };
 
       if (!response.ok) {
-        setError(payload.message ?? "No se pudo aprobar el análisis.");
+        setError(payload.message ?? t("failure"));
         return;
       }
 
@@ -80,54 +82,33 @@ export function ApproveAnalysisButton({
       router.refresh();
     } catch (err) {
       console.error("Failed to approve T&B analysis", err);
-      setError("No pudimos aprobar el análisis. Revisa la conexión e intenta otra vez.");
+      setError(t("failure"));
     } finally {
       setIsApproving(false);
       setIsLaunchingLenses(false);
     }
   }
 
-  return (
-    <div className="analysis-approve-action">
-      <button className="admin-button admin-button--primary" disabled={disabled || isApproving || isLaunchingLenses} onClick={() => approve(false)} type="button">
-        {isApproving || isLaunchingLenses ? <Icon name="spinner" size={16} /> : <Icon name="check" size={16} />}
-        {isLaunchingLenses
-          ? "Lanzando lentes"
-          : hasWarnings
-            ? `Aprobar con ${failedGates.length} advertencia${failedGates.length === 1 ? "" : "s"}`
-            : "Aprobar síntesis"}
-      </button>
-      {hasWarnings && !isConfirmingOverride ? (
-        <p className="analysis-action-note">
-          Hay chequeos con observación. Puedes aprobar si representan una limitación conocida del corpus.
-        </p>
-      ) : null}
-      {isConfirmingOverride ? (
-        <div className="analysis-override-card" role="alert">
-          <strong>¿Aprobar de todas formas?</strong>
-          <p>
-            Esto avanzará al composer y guardará las advertencias como limitación auditada del análisis.
-          </p>
-          <ul>
-            {failedGates.slice(0, 3).map((gate) => (
-              <li key={gate.gateName}>{gate.notes ?? gate.gateName}</li>
-            ))}
-          </ul>
-          <div className="analysis-override-actions">
-            <button className="admin-button" disabled={isApproving} onClick={() => setIsConfirmingOverride(false)} type="button">
-              Cancelar
-            </button>
-            <button className="admin-button admin-button--primary" disabled={isApproving || isLaunchingLenses} onClick={() => approve(true)} type="button">
-              {isApproving || isLaunchingLenses ? <Icon name="spinner" size={16} /> : <Icon name="check" size={16} />}
-              {isLaunchingLenses ? "Lanzando lentes" : "Aprobar y continuar"}
-            </button>
-          </div>
-        </div>
-      ) : null}
-      {lensLaunchNote ? <p className="analysis-action-note">{lensLaunchNote}</p> : null}
-      {error ? <p className="analysis-action-error">{error}</p> : null}
-    </div>
-  );
+  const busy = isApproving || isLaunchingLenses;
+  return <UiStack gap={2}>
+    <UiChipRow>
+      <UiButton variant="primary" disabled={disabled || busy || isConfirmingOverride} busy={busy} onClick={() => approve(false)}>
+        {disabled ? t("approve") : hasWarnings ? t("approveWarnings",{count:failedGates.length}) : t("approve")}
+      </UiButton>
+    </UiChipRow>
+    {(disabled || hasWarnings) && !isConfirmingOverride &&
+      <UiNotice tone="warning">{disabled ? t("blocked") : t("warning")}</UiNotice>}
+    {isConfirmingOverride && !disabled && <UiStack>
+      <UiNotice tone="warning">{t("confirm")}</UiNotice>
+      <ul>{failedGates.map(gate=><li key={gate.gateName}>{gate.notes ?? gate.gateName}</li>)}</ul>
+      <UiChipRow>
+        <UiButton disabled={busy} onClick={() => setIsConfirmingOverride(false)}>{t("cancel")}</UiButton>
+        <UiButton variant="primary" disabled={busy} onClick={() => approve(true)}>{t("continue")}</UiButton>
+      </UiChipRow>
+    </UiStack>}
+    {lensLaunchNote && <UiNotice>{lensLaunchNote}</UiNotice>}
+    {error && <UiNotice tone="error">{error}</UiNotice>}
+  </UiStack>;
 }
 
 async function launchSelectedLenses(corpusId: string): Promise<string | null> {
