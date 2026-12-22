@@ -699,8 +699,8 @@ test(scenario+": "+cases[scenario],{
         await scheduleConnectors(pool);
         await scheduleConnectors(pool);
         assert.deepEqual((await client.query("SELECT actor_id,automatic,tranche,status FROM signal_connector_runs WHERE id=$1",[id])).rows,
-          [{actor_id:other.actor,automatic:true,tranche:2,status:"queued"}]);
-        assert.equal((await next())?.input.cursor,"next");
+          [{actor_id:actor,automatic:false,tranche:1,status:"paused_budget"}]);
+        assert.equal((await status()).quote?.resume,id);
         await client.query("ROLLBACK");
         await connectorCommand(pool,other,resume);
         assert.equal(await connectorCommand(pool,other,resume),id);

@@ -174,5 +174,6 @@ export * from "./onboarding-agent";
 
 export * from "./signal-connector-contract";
 export * from "./signal-connectors";
+export * from "./continuous-ingestion";
 export * from "./agent-sources";
 export * from "./brand-question-ledger";

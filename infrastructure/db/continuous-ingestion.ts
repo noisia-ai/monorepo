@@ -1,0 +1,231 @@
+import type { Pool, PoolClient } from "pg";
+import { briefTeamRole } from "./brief-access";
+import { businessFeature } from "./noisia-features";
+
+type Database = Pick<Pool, "query" | "connect">;
+type Scope = { actor: string; organization: string; brand: string };
+export function ingestionTeam(
+  user: { userType: string; primaryRole: string; organizationId?: string | null },
+  organization: string,
+) {
+  return (
+    user.userType === "noisia_internal" &&
+    (!user.organizationId || user.organizationId === organization) &&
+    briefTeamRole(user.primaryRole)
+  );
+}
+async function scoped<T>(
+  pool: Database,
+  s: Scope,
+  write: boolean,
+  fn: (db: PoolClient, workspace: string) => Promise<T>,
+) {
+  const db = await pool.connect();
+  try {
+    await db.query("BEGIN");
+    const row = (
+      await db.query<{ workspace: string; primaryRole: string; userType: string }>(
+        `
+     SELECT w.id workspace,u.primary_role "primaryRole",u.user_type "userType"
+     FROM signal_workspaces w JOIN brands b ON b.id=w.brand_id AND b.organization_id=w.organization_id
+     JOIN organizations o ON o.id=w.organization_id JOIN users u ON u.id=$1
+     WHERE w.brand_id=$2 AND w.organization_id=$3 AND w.status='active' AND b.status='active'
+       AND o.status='active' AND u.status='active' AND (u.organization_id IS NULL OR u.organization_id=o.id)
+     FOR SHARE OF u,b,o ` + (write ? "FOR UPDATE OF w" : "FOR SHARE OF w"),
+        [s.actor, s.brand, s.organization],
+      )
+    ).rows[0];
+    if (!row || !ingestionTeam(row, s.organization)) throw Error("ingestion_forbidden");
+    const result = await fn(db, row.workspace);
+    await db.query("COMMIT");
+    return result;
+  } catch (e) {
+    await db.query("ROLLBACK");
+    throw e;
+  } finally {
+    db.release();
+  }
+}
+
+async function latest(db: PoolClient, workspace: string) {
+  return (
+    await db.query<{ id: string; enabled: boolean; actor_id: string }>(
+      `SELECT id,enabled,actor_id FROM signal_ingestion_changes
+    WHERE workspace_id=$1 ORDER BY id DESC LIMIT 1`,
+      [workspace],
+    )
+  ).rows[0];
+}
+
+// New approvals are picked up at the next tick. Only a *live* standing
+// authorization renews. A lapse requires a new explicit team action.
+async function refresh(db: PoolClient, workspace: string) {
+  await db.query(
+    `WITH current_grant AS (
+    SELECT * FROM signal_ingestion_changes WHERE workspace_id=$1 ORDER BY id DESC LIMIT 1
+  ) UPDATE signal_connector_connections c SET daily_grant=g.id,auto_actor=g.actor_id,auto_until=now()+interval '30 days'
+    FROM current_grant g
+    JOIN users u ON u.id=g.actor_id AND u.user_type='noisia_internal' AND u.status='active'
+      AND u.primary_role IN ('noisia_admin','admin','founder','insights_manager') AND (u.organization_id IS NULL OR u.organization_id=g.organization_id)
+    JOIN signal_workspaces w ON w.id=g.workspace_id AND w.organization_id=g.organization_id AND w.brand_id=g.brand_id AND w.status='active'
+    JOIN brands b ON b.id=g.brand_id AND b.organization_id=g.organization_id AND b.status='active'
+    JOIN organizations o ON o.id=g.organization_id AND o.status='active'
+    JOIN signal_acquisition_plans p ON p.workspace_id=w.id AND p.status='current'
+    JOIN signal_acquisition_query_versions q ON q.workspace_id=w.id AND q.plan_id=p.id AND q.status='current'
+    JOIN signal_acquisition_slots s ON s.id=q.slot_id AND s.plan_id=p.id AND s.desired_state='active'
+    WHERE g.enabled AND c.workspace_id=w.id AND c.brand_id=w.brand_id AND c.organization_id=w.organization_id
+      AND c.active AND c.coverage_verified AND c.expires_at>now() AND c.query_id=q.id AND c.data_source_id=q.data_source_id
+      AND (c.daily_grant IS DISTINCT FROM g.id OR (c.auto_until>now() AND c.auto_until<now()+interval '7 days'))
+      AND (SELECT decision FROM signal_acquisition_query_review_events e WHERE e.workspace_id=w.id
+       AND e.query_version_id=q.id ORDER BY event_sequence DESC LIMIT 1)='approved'`,
+    [workspace],
+  );
+}
+export async function refreshIngestion(pool: Database) {
+  const rows = await pool.query<{ actor: string; brand: string; organization: string }>(`
+    SELECT actor_id actor,brand_id brand,organization_id organization FROM (
+      SELECT DISTINCT ON(workspace_id) * FROM signal_ingestion_changes ORDER BY workspace_id,id DESC
+    ) g WHERE enabled`);
+  for (const s of rows.rows) {
+    try {
+      await scoped(pool, s, false, refresh);
+    } catch (e) {
+      if (!(e instanceof Error && e.message === "ingestion_forbidden")) throw e;
+    }
+  }
+}
+export async function setIngestion(pool: Database, s: Scope, enabled: boolean) {
+  if (typeof enabled !== "boolean") throw Error("ingestion_forbidden");
+  await scoped(pool, s, true, async (db, workspace) => {
+    if (enabled && !(await businessFeature(db, "connectors", s.organization))) throw Error("ingestion_disabled");
+    const last = await latest(db, workspace);
+    if ((last?.enabled ?? false) === enabled) return;
+    await db.query(
+      `INSERT INTO signal_ingestion_changes(workspace_id,organization_id,brand_id,actor_id,enabled)
+     VALUES($1,$2,$3,$4,$5)`,
+      [workspace, s.organization, s.brand, s.actor, enabled],
+    );
+    if (enabled) await refresh(db, workspace);
+    else
+      await db.query(
+        `UPDATE signal_connector_connections SET daily_grant=NULL,auto_actor=NULL,auto_until=NULL
+     WHERE workspace_id=$1 AND brand_id=$2 AND organization_id=$3 AND daily_grant IS NOT NULL`,
+        [workspace, s.brand, s.organization],
+      );
+  });
+}
+
+// Count distinct local days per query, not retries, pages or unrelated networks.
+// Keep the alert through the next pending run and clear it after recovery.
+async function failing(db: PoolClient, workspace: string) {
+  return (
+    (
+      await db.query(
+        `WITH recent AS (
+   SELECT c.id,d.day,d.failed FROM signal_connector_connections c
+   JOIN signal_acquisition_query_versions q ON q.id=c.query_id AND q.workspace_id=c.workspace_id AND q.status='current'
+   CROSS JOIN LATERAL (
+     SELECT (r.commanded_at AT TIME ZONE q.timezone)::date AS day,bool_and(r.status='failed') failed
+     FROM signal_connector_runs r WHERE r.workspace_id=c.workspace_id AND r.query_id=c.query_id
+       AND r.daily_grant=c.daily_grant AND r.connection_id=c.id AND r.status IN ('failed','empty','accepted','partial')
+     GROUP BY 1 ORDER BY 1 DESC LIMIT 3
+   ) d WHERE c.workspace_id=$1 AND c.active AND c.daily_grant IS NOT NULL
+ ) SELECT 1 FROM recent GROUP BY id HAVING count(*)=3 AND max(day)-min(day)=2 AND bool_and(failed) LIMIT 1`,
+        [workspace],
+      )
+    ).rows.length > 0
+  );
+}
+export async function ingestionAlert(pool: Database, s: Scope) {
+  try {
+    return await scoped(pool, s, false, failing);
+  } catch (e) {
+    if (e instanceof Error && e.message === "ingestion_forbidden") return false;
+    throw e;
+  }
+}
+export function readIngestion(pool: Database, s: Scope) {
+  return scoped(pool, s, false, async (db, workspace) => {
+    const grant = await latest(db, workspace);
+    const enabled = !!grant?.enabled;
+    const available = await businessFeature(db, "connectors", s.organization);
+    const live = (
+      await db.query<{ ready: boolean; expired: boolean }>(
+        `SELECT bool_or(c.auto_until>now()) ready,
+    bool_or(c.auto_until IS NULL OR c.auto_until<=now()) expired FROM signal_connector_connections c
+    JOIN signal_acquisition_query_versions q ON q.id=c.query_id AND q.workspace_id=c.workspace_id AND q.status='current'
+    WHERE c.workspace_id=$1 AND c.daily_grant=$2 AND c.active AND c.coverage_verified AND c.expires_at>now()`,
+        [workspace, grant?.id],
+      )
+    ).rows[0]!;
+    const last = (
+      await db.query<{ at: Date; status: string }>(
+        `SELECT commanded_at AS at,status FROM signal_connector_runs
+    WHERE workspace_id=$1 AND daily_grant IS NOT NULL ORDER BY commanded_at DESC,id LIMIT 1`,
+        [workspace],
+      )
+    ).rows[0];
+    const networks = (
+      await db.query<{ network: string; count: number }>(
+        `
+    SELECT coalesce(m.resolved_platform,m.platform,'other') network,count(DISTINCT m.id)::integer count
+    FROM import_batches b JOIN signal_connector_runs r ON r.workspace_id=b.workspace_id AND r.id=b.connector_run_id
+    JOIN signal_mention_import_memberships i ON i.workspace_id=b.workspace_id AND i.import_batch_id=b.id
+    JOIN mentions m ON m.id=i.mention_id AND m.workspace_id=b.workspace_id
+    WHERE b.workspace_id=$1 AND b.status='completed' AND b.completed_at>=now()-interval '7 days'
+      AND r.daily_grant IS NOT NULL AND i.ingestion_disposition='included'
+      AND NOT EXISTS (SELECT 1 FROM signal_mention_import_memberships prev
+        JOIN import_batches prior ON prior.id=prev.import_batch_id AND prior.workspace_id=prev.workspace_id
+        WHERE prev.workspace_id=b.workspace_id AND prev.mention_id=i.mention_id AND prior.status='completed'
+          AND (prior.completed_at,prior.id)<(b.completed_at,b.id))
+    GROUP BY 1 ORDER BY 2 DESC,1`,
+        [workspace],
+      )
+    ).rows;
+    const status = !enabled
+      ? "off"
+      : (await failing(db, workspace))
+        ? "failing"
+        : live.expired
+          ? "expired"
+          : available && live.ready
+            ? "daily"
+            : "waiting";
+    return {
+      enabled,
+      available,
+      status,
+      last: last ? { at: last.at.toISOString(), status: last.status } : null,
+      networks,
+    };
+  });
+}
+export type IngestionState = Awaited<ReturnType<typeof readIngestion>>;
+
+// Fuentes can consume its next accepted batch in the same transaction. A
+// rollback leaves it available. Never send mention bodies or buy a new page.
+export async function reviewVocabulary(
+  pool: Database,
+  review: (db: PoolClient, event: { workspace: string; batch: string; tool: "fuentes__vocabulario" }) => Promise<void>,
+) {
+  const db = await pool.connect();
+  try {
+    await db.query("BEGIN");
+    const row = (
+      await db.query<{ id: string; workspace: string; batch: string }>(`SELECT r.id,r.workspace_id workspace,b.id batch
+   FROM signal_connector_runs r JOIN import_batches b ON b.workspace_id=r.workspace_id AND b.connector_run_id=r.id AND b.status='completed'
+   WHERE r.daily_grant IS NOT NULL AND r.status='accepted' AND r.vocabulary_at IS NULL
+   ORDER BY r.created_at,r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`)
+    ).rows[0];
+    if (row) {
+      await review(db, { workspace: row.workspace, batch: row.batch, tool: "fuentes__vocabulario" });
+      await db.query("UPDATE signal_connector_runs SET vocabulary_at=now() WHERE id=$1", [row.id]);
+    }
+    await db.query("COMMIT");
+  } catch (e) {
+    await db.query("ROLLBACK");
+    throw e;
+  } finally {
+    db.release();
+  }
+}
