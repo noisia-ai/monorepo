@@ -274,6 +274,9 @@ importers:
       drizzle-orm:
         specifier: ^0.44.0
         version: 0.44.7(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(pg@8.21.0)
+      entities:
+        specifier: 7.0.1
+        version: 7.0.1
       luxon:
         specifier: 3.7.2
         version: 3.7.2

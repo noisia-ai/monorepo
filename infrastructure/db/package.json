@@ -107,6 +107,7 @@
     "@opentelemetry/api": "^1.9.1",
     "dotenv": "^16.4.7",
     "drizzle-orm": "^0.44.0",
+    "entities": "7.0.1",
     "luxon": "3.7.2",
     "pg": "^8.13.0",
     "yaml": "^2.6.0"

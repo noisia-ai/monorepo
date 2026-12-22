@@ -1,3 +1,4 @@
+import { quoteText } from "@noisia/db/study-book/quote-text";
 import type { z } from "zod";
 import { forbiddenKeys } from "@noisia/db/study-book/forbidden";
 import { unsupported } from "@noisia/db/study-book/data-scope";
@@ -47,7 +48,7 @@ export function dataset(c:Session,b:Base,columns:Column[],rows:Row[]):Dataset {
 }
 export function quoteForRole(q:Quote,role:"team"|"client") {
   const {text,translation,network,date,url,country}=q;
-  return {text,network,date,url,...(translation?{translation}:{}),...(country?{country}:{}),
+  return {text:quoteText(text),network,date,url,...(translation?{translation:quoteText(translation)}:{}),...(country?{country}:{}),
     ...(role==="team" && q.author ? {author:q.author} : {})};
 }
 const forbidden = new Set<string>(forbiddenKeys);

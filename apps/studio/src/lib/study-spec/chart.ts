@@ -38,7 +38,7 @@ export const charts = {
   treemap: chart(category, { rows: 24, levels: 2 }, null),
   table: chart({}, { rows: 15, columns: 8 }, { rows: 5, columns: 3 }),
   map: chart(category, { rows: 32 }, { rows: 32, labels: 3 }),
-  kpi: chart({ value: "measure" }, { rows: 6 }, { rows: 3 }),
+  kpi: chart({ value: "measure" }, { rows: 1 }, { rows: 1 }),
   slope: chart({ label: "dimension", ...points }, { rows: 10 }, { rows: 5 }),
   timeline: chart({ time: "time", label: "dimension" }, { rows: 8 }, { rows: 4 }),
 };
@@ -71,6 +71,7 @@ export function validateChart(spec: ChartSpec, dataset: Dataset, options: {
   const limits = options.surface === "page" ? page : mobile;
   if (!limits) return fail("unsupported_surface", "bar");
   if ("ref" in spec.data && spec.data.ref !== dataset.ref) return fail("wrong_dataset");
+  if (type === "kpi" && dataset.total_rows > 1) return fail("limites_tipo", "bar");
   if (type === "funnel" && dataset.base.label === "conversacion_recolectada") return fail("embudo_conteos", "kpi");
   if (type === "map" && (dataset.base.markets.length !== 1 || dataset.base.markets[0] !== "MX")) return fail("market", "bar");
   if (Object.values(spec.options?.reference_line ?? {}).some(v => typeof v === "number")) return fail("cifra_tecleada");
@@ -111,6 +112,7 @@ export function validateChart(spec: ChartSpec, dataset: Dataset, options: {
     for (const c of counts) {
       const n = row[c.name];
       if (typeof n !== "number") continue;
+      if (type === "kpi" && enc.value === "mentions" && (c.name === "anterior" || n === 0)) continue;
       if (n < 5) return fail("celda_menor_5");
       if (ratio && n < (options.minBase ?? 30) && !dataset.flags?.includes("base_chica")) return fail("base_chica");
     }

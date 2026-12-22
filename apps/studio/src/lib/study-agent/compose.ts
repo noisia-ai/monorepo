@@ -1,3 +1,4 @@
+import { storyQuoteLimit } from "../study-stories/schema";
 import { embedArtwork } from "../study-page/embed";
 import { library as explorations } from "@noisia/db/study-book/composition-explorations";
 import { ledger } from "@noisia/db/study-book/composition-units";
@@ -12,7 +13,7 @@ import {
   styleToolInputs,
   type Patch,
 } from "../study-spec/tools";
-import { studyDocumentSchema, type StudyDocument } from "../study-spec/layers";
+import { storyLiteral, studyDocumentSchema, type StudyDocument } from "../study-spec/layers";
 import { pageSchema, type Slide, type Block } from "../study-spec/page";
 import { approvalMode, type ApprovalStep } from "../study-spec/theme";
 import { gates, type Finding } from "../study-spec/gates";
@@ -470,6 +471,21 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
               ),
             "escena_sin_origen",
           );
+          for (const item of items) for (const [index, scene] of item.scenes.entries()) {
+            if (scene.type !== "quote" && scene.type !== "post") continue;
+            const slide = d.page.slides.find(s => s.id === scene.from_slide)!;
+            const fits = slide.blocks.some(block => "data" in block && Object.values(block.data).some(value =>
+              Array.isArray(value) && value.some(id => {
+                const q = previous.refs[id];
+                if (!q || typeof q === "string" || !("text" in q) || !q.verified || q.id !== id) return false;
+                return storyLiteral.safeParse(q.text).success;
+              })));
+            if (!fits) return {
+              error: true,
+              data: { estado: "validacion", codigo: "cita_no_cabe", historia: item.id, escena: index + 1, lamina: slide.id,
+                arreglo: `No hay una cita literal de hasta ${storyQuoteLimit} caracteres. Elige otra lámina u otro tipo de escena sin recortar la cita.` },
+            };
+          }
           d.story_list = { items, status: "propuesta" };
           delete d.stories;
         } else {

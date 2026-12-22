@@ -16,6 +16,7 @@ import {resolvedPageSchema,resolvedStoriesSchema,type ResolvedBlock,type Resolve
 import {quoteSchema} from "../study-spec/tools";
 import {datasetFor,freeText,numberGates,small,type References} from "./gates-numbers";
 import {privacyGates} from "./gates-privacy";
+import {quoteText} from "@noisia/db/study-book/quote-text";
 import {quoteForRole} from "./project";
 
 export type Options={role:"team"|"client";locale:Locale;theme:ResolvedPage["theme"];drill?:boolean};
@@ -381,12 +382,13 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
         return {...scene,spec,focus,note:spec?.table.base ?? scene.note};
       }
       if (scene.type==="post" || scene.type==="quote") {
+        const safe={...scene,text:quoteText(scene.text)};
+        if (scene.translation) safe.translation=quoteText(scene.translation);
         const original=slides.find(s=>s.id===scene.from_slide)?.blocks.flatMap(b=>Object.values(b.quotes).flat())
-          .find(q=>q.text===scene.text && q.network===scene.platform);
-        if (!original || scene.translation && scene.translation!==original.translation ||
+          .find(q=>q.text===safe.text && q.network===scene.platform);
+        if (!original || safe.translation && safe.translation!==original.translation ||
             scene.type==="post" && scene.url && scene.url!==original.url)
           report(Error("ref_resuelve"),scene.from_slide,story.id+"/"+(j+1),false,path);
-        const safe={...scene};
         delete safe.meta;
         return safe;
       }

@@ -48,7 +48,7 @@ const text={name:"Tiempo",definition:"Tiempo de espera",notes:"privado"};
 function fixture() {
   const writes:unknown[][]=[];
   const queries:string[]=[];
-  const source={excerpt:"",pairs:[] as unknown[],countries:["MX"],market:undefined as string[]|undefined,country:"MX" as string|null,hasQuotes:true,months:[{key:"2026-01",mentions:48}],mentions:48,trigger:28,industry:"Servicios",root:"original"};
+  const source={excerpt:"",pairs:[] as unknown[],countries:["MX"],market:undefined as string[]|undefined,country:"MX" as string|null,hasQuotes:true,duplicate:false,months:[{key:"2026-01",mentions:48}],mentions:48,trigger:28,industry:"Servicios",root:"original"};
   const client={release(){},async query(sql:string,p:unknown[]=[]) {
     queries.push(sql);
     const rows=(...values:unknown[])=>({rowCount:values.length,rows:values});
@@ -59,7 +59,7 @@ function fixture() {
       start:"2026-01-01",end:"2026-03-31",timezone:"UTC"}):rows();
     if (sql.includes("s.projection,s.interests")) return rows({interests:[]});
     if (sql.includes("q.snapshot->>'text' AS text") && source.excerpt)
-      return rows({text:source.excerpt,writer:null,network:"Web",date:"2026-01-10"});
+      return rows({text:source.excerpt,source:source.excerpt,writer:null,network:"Web",date:"2026-01-10"});
     if (sql.includes("bool_and")) return rows({ok:true});
     if (sql.includes("output FROM signal_studies")) return rows({output:{
       contract_version:"signal-study-output-v1",cut:{corpus_mentions:150,answered:120},spent_micro_usd:55,
@@ -74,10 +74,11 @@ function fixture() {
     if (sql.includes("question_digest=ANY")) return rows(...(p[1] as string[]).map((question_digest,i)=>({question_digest,id:i+1})));
     if (sql.includes("WITH pairs AS")) return rows(...source.pairs);
     if (sql.includes("WITH members AS")) return rows({key:"private_key",month:"2026-01",up:28,down:20,tension:0});
-    if (sql.includes("WITH originals AS")) {
-      if (!source.hasQuotes || p[3] && p[3]!==source.country || p[4] && p[4]!=="up") return rows();
-      return rows({text:"Texto sintético",direction:"up",pos:0,network:"Foro",
-      url:"https://example.invalid/demo",writer:"Persona privada",country:source.country,date:"2026-01-12",root:source.root});
+    if (sql.includes("i.quote AS text,original.platform")) {
+      if (!source.hasQuotes) return rows();
+      const match={text:"Texto sintético",source:"Texto sint&#233;tico",direction:"up",pos:0,network:"Foro",
+        url:"https://example.invalid/demo",writer:"Persona privada",country:source.country,date:"2026-01-12",root:source.root};
+      return source.duplicate ? rows(match,{...match,root:"second",country:"US",source:null}) : rows(match);
     }
     if (sql.includes("FROM signal_listening_cycles cycle")) return rows({id:"loop",base_map_id:"map"});
     if (sql.includes("closing_merges")) return rows({id:"round",catalog:[{topic_key:"internal_topic",localization:{en:text,es:text,original:text}}]});
@@ -373,6 +374,14 @@ test("quotes without a country survive the study market and flag only filter-ind
   }
   source.hasQuotes=false;
   assert.ok(!("vacio_por_filtro" in await run("citas.candidatas",input,ctx)));
+});
+test("a country filter cannot disambiguate two entity-equivalent originals",async()=>{
+  const {ctx,source}=fixture();
+  source.duplicate=true;
+  source.countries.push("US");
+  const result=await run("citas.candidatas",{...cases["citas.candidatas"],pais:"MX"},ctx);
+  assert.deepEqual(result.items,[]);
+  assert.ok(!("vacio_por_filtro" in result));
 });
 test("an invalid input names the field the agent must correct",async()=>{
   const {toolFailure}=await import("../study-agent/compose");

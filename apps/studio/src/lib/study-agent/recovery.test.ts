@@ -524,6 +524,7 @@ function stageIO(turn: () => Promise<{ paused: boolean }>, document: unknown = f
   return {
     waits,
     turn,
+    openingRefs: async () => example.refs,
     async sleep(ms: number) {
       waits.push(ms);
     },

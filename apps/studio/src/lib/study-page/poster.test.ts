@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { points } from "./chart-data";
+import { chartGates, validateResolvedChart } from "./gates-chart";
 import { charts, type ChartType } from "../study-spec/chart";
+import { syntheticRefs } from "../study-spec/fixtures";
 import { assertClientSafe } from "../study-spec/privacy";
 import { chartPoster } from "./poster";
 import { example } from "./samples";
@@ -30,4 +33,39 @@ test("the small runtime lists match the canonical locale and Mexico resources",a
     const catalog=locale==="en-US" ? await import("../../../messages/en-US.json") : await import("../../../messages/es-MX.json");
     assert.equal(otherLabel(locale),catalog.default.StudyPage.other);
   }
+});
+
+test("a headline total stays visible with zero or suppressed previous mentions", () => {
+  const chart = structuredClone(example("kpi"));
+  chart.encoding.value = "mentions";
+  chart.table.columns = ["mentions", "anterior"].map(name => ({ name, label: name, role: "measure", type: "integer", unit: "mentions" }));
+  for (const n of [0, 3]) {
+    chart.table.rows = [{ mentions: { value: 1200, text: "1,200" }, anterior: { value: n, text: String(n) } }];
+    const rows = points(chart, "es-MX");
+    assert.deepEqual(rows.map(p => p.amount), [1200]);
+    if (n === 3) assert.equal(rows[0]!.row.anterior, null);
+    assert.equal(validateResolvedChart(chart, "page"), "ok");
+    const svg = chartPoster(chart, { surface: "page", width: 1700, height: 700 });
+    assert.match(svg, /1,200<\/text>/);
+    assert.doesNotMatch(svg, /Otros|Other/);
+  }
+  chart.table.rows = [{ mentions: { value: 0, text: "0" } }];
+  assert.equal(validateResolvedChart(chart, "page"), "ok");
+  chart.table.rows = [{ mentions: { value: 3, text: "3" } }];
+  assert.notEqual(validateResolvedChart(chart, "page"), "ok");
+});
+
+test("a headline figure redirects a motive series to bars before rendering", () => {
+  const data = syntheticRefs.q_000000000002;
+  const findings = chartGates({
+    type: "kpi", data: { ref: data.ref }, encoding: { value: "mentions" },
+    title: { text: "Menciones por motivo", kind: "datos" }, options: { limit: 1 },
+  }, data, { surface: "page", lamina: "s03" });
+  assert.ok(findings.some(f => f.id === "limites_tipo" && /bar.*motivo/.test(f.arreglo)));
+  const chart = structuredClone(example("bar"));
+  chart.type = "kpi";
+  chart.encoding = { value: "mentions" };
+  chart.table.rows = chart.table.rows.slice(0, 3);
+  for (const surface of ["page", "story"] as const)
+    assert.deepEqual(validateResolvedChart(chart, surface), { error: "limites_tipo", suggestion: "bar" });
 });

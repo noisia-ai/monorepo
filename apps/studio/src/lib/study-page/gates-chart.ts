@@ -17,6 +17,7 @@ export function validateResolvedChart(chart: ResolvedChart, surface: Surface): C
     chart.table.columns.some(c => hasEmail(c.label)) ||
     chart.table.rows.some(row => Object.values(row).some(v => v && hasEmail("l" in v ? v.l : v.text))))
     return fail("private_label");
+  if (type === "kpi" && chart.table.rows.length > 1) return fail("limites_tipo", "bar");
   const table = { ...chart.table, rows:points(chart,"en-US").map(p=>p.row) };
   if (encoding.time) {
     const seen=new Set<string>();
@@ -85,7 +86,9 @@ export function chartGates(spec: ChartSpec, data: Dataset, context: {
     add("tipo_cuenta","Hay dos observaciones para la misma serie y fecha.","Resuelve una sola fila por serie y fecha.");
   if (shape!=="ok" && shape.error==="time_required")
     add("tipo_cuenta","La fecha no identifica un mes o día.","Usa una fecha de calendario con año y mes.");
-  if (check !== "ok") add(check.error === "limites_tipo" ? "limites_tipo" : "tipo_cuenta", check.error, "Try " + check.suggestion);
+  if (spec.type === "kpi" && data.total_rows > 1)
+    add("limites_tipo", "La cifra destacada admite una sola fila.", "Usa bar para comparar las menciones por motivo.");
+  else if (check !== "ok") add(check.error === "limites_tipo" ? "limites_tipo" : "tipo_cuenta", check.error, "Try " + check.suggestion);
   if (option) {
     if (["bar", "area", "diverging"].includes(spec.type) &&
       [option.xAxis, option.yAxis].some(axis => axis?.type === "value" && (axis.min ?? 0) > 0))

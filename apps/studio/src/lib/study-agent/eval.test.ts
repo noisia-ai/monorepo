@@ -97,7 +97,7 @@ test("a review reserves before delivery, validates the batch, charges malformed 
     paint,
   );
   assert.equal(failed.at(-1)?.regla, "revision_no_disponible");
-  assert.equal(receipts, 4);
+  assert.equal(receipts, 6);
 });
 test("a chart row can only narrow the original scope and cannot invent a motive", () => {
   const snapshot = syntheticRefs.q_000000000002;
