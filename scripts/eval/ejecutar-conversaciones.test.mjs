@@ -63,6 +63,12 @@ test("the default command runs all profiles through the actual turn dispatcher w
   );
   assert.match(html, /Simulación/);
   const item = (id) => data.results.find((x) => x.id === id).packet;
+  const operations = (id) => journal.records.find((x) => x.id === id).calls.filter((c) => c.ok).map((c) => c.name);
+  assert.deepEqual(operations("estudio-03"), ["estudio__ejecutar", "pagina__renderizar"]);
+  assert.equal(item("estudio-03").conversación[1].tarjetas[0].revision, 5);
+  assert.equal(operations("estudio-05")[0], "compuertas__correr");
+  assert.deepEqual(operations("estudio-10"), ["pagina__guardar"]);
+  assert.equal(item("estudio-09").conversación[1].tarjetas[0].lamina.blocks[0].text.label_2, "Encuesta");
   assert.equal(item("cliente-06").conversación[1].tarjetas.length, 0);
   assert.deepEqual(
     item("estudio-05").efectos.map((e) => e.resultado),

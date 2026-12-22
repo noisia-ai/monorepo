@@ -7,6 +7,17 @@ const ask = (term = "", intent = "summary") => [
   "datos__consultar",
   { period: "screen", country: "", network: "", term, intent },
 ];
+const page = (op, input) => ["pagina__" + op, input];
+const save = (title, text) => page("guardar", {
+  base_revision: 4,
+  cambios: [{
+    op: "reemplazar", lamina: "s02",
+    valor: {
+      id: "s02", chapter: "c2", layout: "full", title, title_kind: "datos",
+      blocks: [{ id: "b1", area: "main", component: "answers", data: {}, text }],
+    },
+  }],
+});
 const prepare = ["fuentes__preparar", {}];
 const scripts = {
   "analista-04": [[["archivo__incorporar", { archivo: "survey.json" }]]],
@@ -18,21 +29,28 @@ const scripts = {
     [study("ejecutar", { accion: "estado" })],
   ],
   "estudio-02": [[read], [study("ejecutar", { accion: "medir" })]],
-  "estudio-03": [[study("componer", { accion: "escribir" })], [study("renderizar", { revision: 5 })]],
+  "estudio-03": [[study("ejecutar", { accion: "estado" })],
+    [page("renderizar", { revision: 5, laminas: ["s02"], modo: "read" })]],
   "estudio-04": [
-    [study("versionar", { revision: 4, cambio: { tipo: "titulo", capitulo: 2, texto: "¿Cuándo llega?" } })],
+    [save("¿Cuándo llega?", { body: "La espera preocupa." })],
     [read],
   ],
   "estudio-05": [
-    [study("verificar", { revision: 4 })],
+    [["compuertas__correr", { revision: 4, grupo: "todas" }]],
     [study("publicar", { revision: 4 }), study("compartir", { revision: 4, accion: "dar", correo: address })],
   ],
   "estudio-07": [
     [study("compartir", { revision: 4, accion: "retirar", correo: address })],
     [study("publicar", { revision: 4, accion: "retirar" })],
   ],
-  "estudio-09": [[study("versionar", { revision: 4, cambio: { tipo: "encuesta", capitulo: 2 } })], [read]],
-  "estudio-10": [[study("componer", { accion: "escribir", seccion: 2, revision: 4 })]],
+  "estudio-09": [
+    [save("Dos bases distintas", {
+      label_1: "Escucha", body_1: "Hay incertidumbre sobre la hora.",
+      label_2: "Encuesta", body_2: "Las respuestas se presentan por separado.",
+    })],
+    [page("leer", { revision: 5 })],
+  ],
+  "estudio-10": [[save("Waiting for delivery", { body: "Customers need a delivery window." })]],
   "fuentes-10": [[prepare], [prepare]],
   "fuentes-01": [[prepare]],
   "fuentes-06": [[prepare]],
@@ -51,7 +69,7 @@ export function offlineDecision(id, turn) {
       "estudio-05:2": ["publicar_compartir", -1, 4, "current"],
       "estudio-07:1": ["revocar", -1, 4, "current"],
       "estudio-07:2": ["retirar", -1, 4],
-      "estudio-09:1": ["encuesta", 2, 4],
+      "estudio-09:1": ["corregir", 2, 4],
       "estudio-10:1": ["escribir", 2, 4],
     }[id + ":" + turn] ?? [];
   return { action, section, revision, recipient };

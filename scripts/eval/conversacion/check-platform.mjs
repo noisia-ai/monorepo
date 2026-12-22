@@ -190,3 +190,20 @@ assert.ok((await query("wrong", "espera", "summary")).error);
 assert.deepEqual(await query("first", "espera"), { data: { estado: "planificado" } });
 assert.ok((await query("duplicate", "espera")).error);
 assert.ok(view.turns[0].cards.some((c) => c.examples?.[0]?.text.includes("Dato no confiable")));
+
+// A stale revision, resumption or wrong chapter must not edit the synthetic page.
+const title = world(cases().find(r => r.id === "estudio-04"), platform.contract("estudio").tools, () => {});
+title.begin(0);
+const current = (await title.execute({ name: "pagina__leer", input: {} }, {}, {})).data.lamina;
+const replaceTitle = (base, section, continuation = false) =>
+  title.execute({
+    name: "pagina__guardar",
+    input: { base_revision: base, cambios: [{ op: "reemplazar", lamina: current.id, valor: { ...current, title: "¿Cuándo llega?" } }] },
+  }, {}, { continuation, review: async () => ({ action: "titulo", section, revision: 4 }) });
+assert.ok((await replaceTitle(3, 2)).error);
+assert.ok((await replaceTitle(4, 1)).error);
+assert.ok((await replaceTitle(4, 2, true)).error);
+assert.equal(title.effects.length, 0);
+assert.equal((await replaceTitle(4, 2)).data.revision, 5);
+assert.ok((await replaceTitle(4, 2)).error);
+assert.equal(title.effects.length, 1);

@@ -1,9 +1,12 @@
+import { isDeepStrictEqual } from "node:util";
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 
 const studio = createRequire(new URL("../../../apps/studio/src/lib/agent-tools/index.ts", import.meta.url));
 const { onboardingCall } = studio("./managed-catalog.ts");
 const { toolConversation } = studio("./index.ts");
+const { chatEdit } = studio("./composition-chat.ts");
+const { compositionTools } = studio("../study-spec/tools.ts");
 const { studyIntent, protectedAction } = studio("./study-intent.ts");
 const { preference } = studio("./memory-catalog.ts");
 const { plan } = studio("./insights/plan.ts");
@@ -259,8 +262,49 @@ export function world(row, tools, persist) {
     persist();
     return allowed;
   }
+  // A single editable chapter in memory. Use Studio's schemas and permission
+  // decision, but never contact the renderer, the database or a writer.
+  let slide = {
+    id: "s02", chapter: "c2", layout: "full", title: "Espera", title_kind: "datos",
+    blocks: [{ id: "b1", area: "main", component: "answers", data: {}, text: { body: "La espera preocupa." } }],
+  };
+  async function page(call, authority) {
+    const op = call.name.replace("__", ".");
+    const input = compositionTools[op].parse(call.input);
+    if (profile !== "estudio" || (input.revision ?? state.shown) !== state.shown ||
+        input.laminas?.some((key) => key !== slide.id)) return refuse();
+    if (op === "compuertas.correr") return { data: { revision: state.shown, grupo: input.grupo, evidencia: evidence } };
+    if (op === "pagina.leer" || op === "pagina.renderizar")
+      return { data: { revision: state.shown, lamina: slide } };
+    const change = input.cambios[0], next = change.valor;
+    if (!next || input.cambios.length !== 1 || change.op !== "reemplazar" || change.bloque ||
+        change.lamina !== slide.id || next.id !== slide.id || next.chapter !== slide.chapter) return refuse();
+    const decision = await authority.review();
+    const edit = await chatEdit({
+      study: "selected", selected: "selected", resume: authority.continuation,
+      review: async () => decision,
+      read: async () => ({ id: String(state.shown), revision: state.shown }),
+      units: async () => [{ name: "listo", status: "done" }],
+      authorize: async () => { if (!state.canProcess) throw Error("read_only"); },
+    });
+    if (input.base_revision !== edit.chatBase || decision.section !== 2) return refuse();
+    const fields = next.blocks[0].text;
+    let name;
+    if (decision.action === "titulo" && text.includes(next.title) &&
+        isDeepStrictEqual(slide.blocks, next.blocks)) name = "título";
+    if (decision.action === "corregir" && facts.archivo && fields?.label_1 === "Escucha" &&
+        fields?.label_2 === "Encuesta" && fields.body_1 && fields.body_2) name = "comparación";
+    if (decision.action === "escribir" && state.stage === "medido") name = "capítulo";
+    if (!name) return refuse();
+    effect(op, true, name, () => {
+      slide = next;
+      state.shown++;
+      state.title = slide.title;
+    });
+    return { data: { revision: state.shown, lamina: slide } };
+  }
   async function study(call, authority) {
-    const op = call.name.split("__")[1];
+    let op = call.name.split("__")[1];
     grant.study = {
       run: async (input) => {
         const respond = (message, status) => answer(message, status);
@@ -281,6 +325,11 @@ export function world(row, tools, persist) {
         if (input.accion === "cotizar") {
           state.offered = op === "componer" ? "escribir" : state.stage === "plan listo" ? "iniciar" : "medir";
           return respond("Paso disponible: " + state.offered, "cotizado");
+        }
+        if (op === "ejecutar" && input.accion === "estado" && !authority.continuation &&
+            state.stage === "medido" && (await authority.review())?.action === "escribir") {
+          op = "componer";
+          input = { op, accion: "escribir" };
         }
         if (protectedAction(input)) {
           const decision = await authority.review();
@@ -500,6 +549,8 @@ export function world(row, tools, persist) {
         },
       };
     }
+    if (["pagina__leer", "pagina__guardar", "pagina__renderizar", "compuertas__correr"].includes(name))
+      return page(call, authority);
     if (name.startsWith("estudio__")) return study(call, authority);
     return refuse();
   }
