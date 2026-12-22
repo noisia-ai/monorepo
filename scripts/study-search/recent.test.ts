@@ -1,0 +1,11 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { checkRecentMillion } from "./recent";
+
+const ranking = [999732, 999728, 999724, 999720, 999716, 999712, 999708, 999368, 999364, 999360];
+test("recent at 1M validates the complete ranking and the full request budget", () => {
+  checkRecentMillion(ranking, 8000);
+  assert.throws(() => checkRecentMillion([...ranking].reverse(), 1), /ranking/);
+  assert.throws(() => checkRecentMillion([1_000_000, ...ranking.slice(1)], 1), /ranking/);
+  assert.throws(() => checkRecentMillion(ranking, 8001), /8000/);
+});
