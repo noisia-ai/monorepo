@@ -1,8 +1,9 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { formatSignalEvidenceDateV1 } from "../signal-v2/signal-evidence-date";
+import { useLocale, useTranslations } from "next-intl";
 
 import {
   UiTabs,
@@ -86,6 +87,8 @@ type Props = {
 
 export function TeamManager({ currentUserId, members, invitations, organizations }: Props) {
   const t = useTranslations("Team");
+  const fmtDate = useDirectoryDate();
+  const inviteEmail = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const [view, setView] = useState<"members" | "pending" | "roles" | "organizations">("members");
   const [drawer, setDrawer] = useState<"invite" | "organization" | null>(null);
@@ -113,7 +116,7 @@ export function TeamManager({ currentUserId, members, invitations, organizations
     <>
       <UiSheet>
         <UiSection title={t("directory.title")} description={t("directory.subtitle")} actions={actions}>
-          <UiTabs
+          <UiTabs compact
             label={t("directory.tabsLabel")}
             items={tabs.map((tab) => ({ ...tab, panelId: "team-" + tab.id }))}
             value={view}
@@ -132,8 +135,8 @@ export function TeamManager({ currentUserId, members, invitations, organizations
                   items={members.map((member) => ({
                     id: member.id,
                     title: member.fullName || member.email,
-                    description: [
-                      member.email,
+                    description: member.fullName ? member.email : undefined,
+                    meta: [
                       member.id === currentUserId ? t("members.you") : null,
                       t(`roles.${member.primaryRole}`),
                       member.organizationName,
@@ -142,7 +145,6 @@ export function TeamManager({ currentUserId, members, invitations, organizations
                       .filter(Boolean)
                       .join(" · "),
                     tag: <StatusBadge t={t} status={member.status} />,
-                    trailing: t("members.open"),
                     onToggle: () => setSelectedMember(member),
                   }))}
                 />
@@ -205,12 +207,13 @@ export function TeamManager({ currentUserId, members, invitations, organizations
         <Overlay
           kind="sheet"
           open
+          initialFocus={inviteEmail}
           title={t("invite.title")}
           onOpenChange={(open) => {
             if (!open) setDrawer(null);
           }}
         >
-          <InviteForm onClose={() => setDrawer(null)} onDone={() => router.refresh()} organizations={organizations} t={t} />
+          <InviteForm emailRef={inviteEmail} onClose={() => setDrawer(null)} onDone={() => router.refresh()} organizations={organizations} t={t} />
         </Overlay>
       )}
       {drawer === "organization" && (
@@ -634,11 +637,13 @@ function OrganizationRow({
 }
 
 function InviteForm({
+  emailRef,
   t,
   organizations,
   onDone,
   onClose,
 }: {
+  emailRef: React.RefObject<HTMLInputElement|null>;
   t: T;
   organizations: Organization[];
   onDone: () => void;
@@ -685,7 +690,7 @@ function InviteForm({
   return (
     <form onSubmit={onSubmit}>
       <UiStack>
-        <UiLabeledInput label={t("invite.email")} name="email" type="email" required maxLength={200} />
+        <UiLabeledInput ref={emailRef} label={t("invite.email")} name="email" type="email" required maxLength={200} />
         <UiSelectField
           label={t("invite.role")}
           name="primary_role"
@@ -727,6 +732,7 @@ function MemberDetail({
   organizations: Organization[];
   t: T;
 }) {
+  const fmtDate = useDirectoryDate();
   const [role, setRole] = useState<Role>((member.primaryRole as Role) ?? "client_viewer");
   const [orgId, setOrgId] = useState(member.organizationId ?? "");
   const [status, setStatus] = useState(member.status);
@@ -821,6 +827,7 @@ function MemberDetail({
 }
 
 function InvitationRow({ t, invitation, onDone }: { t: T; invitation: Invitation; onDone: () => void }) {
+  const fmtDate = useDirectoryDate();
   const [busy, setBusy] = useState(false);
 
   async function revoke() {
@@ -872,12 +879,12 @@ function formatDeleteBlockers(json: { message?: string; blockers?: Record<string
     : (json.message ?? t("organizations.deleteError"));
 }
 
-function fmtDate(iso: string) {
-  try {
-    return new Date(iso).toLocaleDateString();
-  } catch {
-    return iso;
-  }
+// During hydration there is no reliable browser zone yet. Keep the first render identical.
+const subscribe = () => () => {};
+function useDirectoryDate() {
+  const locale = useLocale();
+  const zone = useSyncExternalStore(subscribe, () => Intl.DateTimeFormat().resolvedOptions().timeZone, () => null);
+  return (iso:string) => zone ? formatSignalEvidenceDateV1(iso, locale, zone) : "…";
 }
 
 function organizationStatusOptions(t: T) {

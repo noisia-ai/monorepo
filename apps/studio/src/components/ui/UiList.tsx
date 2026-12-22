@@ -8,7 +8,7 @@ import { UiSkeleton } from "./UiEmpty";
 import { UiButton, UiLinkButton } from "./UiButton";
 
 type Item = {
-  id: string; title: string; description?: string; trailing?: ReactNode; disabled?: boolean;
+  id: string; title: string; description?: string; meta?: string; trailing?: ReactNode; disabled?: boolean;
   detail?: ReactNode; tag?: ReactNode; href?:string; expanded?: boolean; onToggle?: () => void;
 };
 
@@ -16,6 +16,7 @@ function Row({ item, preview }: { item: Item; preview?: () => void }) {
   const expanded = item.expanded;
   const label = <><span className="ui-list__copy">{item.title}{item.tag}
     {item.description ? <span className="ui-section__description">{item.description}</span> : null}
+    {item.meta ? <span className="ui-section__description">{item.meta}</span> : null}
   </span>{item.trailing ? <span className="ui-list__value">{item.trailing}</span> : null}</>;
   return <li className="ui-list__row" onFocus={preview} onMouseEnter={preview}>
     {item.href && !item.disabled ? <UiLinkButton variant="quiet" href={item.href} iconAfter="arrow-right">{label}</UiLinkButton> : item.onToggle ? <UiButton variant="quiet" disabled={item.disabled} expanded={expanded}

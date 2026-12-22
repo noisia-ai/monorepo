@@ -20,10 +20,9 @@ export default async function ClientsPage() {
     <UiPage
       title={t("title")}
       subtitle={t("subtitle")}
-      crumbs={t("eyebrow")}
       actions={isConversationalOnboardingEnabled() ?
         <UiLinkButton variant="primary" icon="add" href={APP_NEW_BRAND_PATH}>
-          {t("newBrand")}
+          {t("newClient")}
         </UiLinkButton> : undefined
       }
     >
@@ -41,7 +40,6 @@ export default async function ClientsPage() {
                 title: organization.displayName ?? organization.legalName,
                 description: t("brandCount", { count: organization.activeBrandsCount }),
                 href: `/clients/${encodeURIComponent(organization.slug)}`,
-                trailing: t("open"),
               }))}
             />
           )}
