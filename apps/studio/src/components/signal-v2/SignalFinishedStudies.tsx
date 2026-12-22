@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { UiLinkButton, UiPageHeader, UiChipRow, UiTag, UiEmpty, UiGroup, useUiIndexSelection, UiIndex, UiPanel, UiList, UiNotice, UiQuote, UiSection, UiSheet, UiSkeleton, UiStack } from "@/components/ui";
+import { Books } from "@phosphor-icons/react";
 import { signalDisplayTextV1, signalPlatformNameV1, signalPublishedDayV1 } from "./signal-display-text";
 
 type Wording = { name: string; definition: string };
@@ -126,6 +127,7 @@ export function SignalFinishedStudies({ workspaceId, base, startLabel, team=fals
       {team && base && drafts.some(row=>row.status==="running" && row.step==="plan_ready") &&
         <UiNotice>{words("reviewPlan")} <UiLinkButton href={base+"/runs"}>{words("review")}</UiLinkButton></UiNotice>}
       <UiSection>
+        {!failed && studies?.length === 0 && <Books aria-hidden size={22}/>}
         {studies === null ? <UiList loading items={[]} label={t("loading")} />
           : failed ? <UiNotice tone="error">{t("unavailable")}</UiNotice>
           : !studies.length ? <UiEmpty>{team && startLabel ? t("emptyTeam", { action: startLabel }) : t("empty")}</UiEmpty>

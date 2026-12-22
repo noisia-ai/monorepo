@@ -30,7 +30,8 @@ export function mentionSearchHref(path:string,text:string,source:string) {
   return path+"?"+params;
 }
 
-export function UiTopbar({ home, person, navigation,email,language }: {
+export function UiTopbar({ home, person, navigation,email,language,preview }: {
+  preview?:ReactNode;
   language?:ReactNode;
   email?:string|null;
   home: string;
@@ -101,6 +102,7 @@ export function UiTopbar({ home, person, navigation,email,language }: {
   return <header className="ui-frame-top">
     <WorkspaceProductBrand href={home} />
     {brand && <strong title={brand.name} className="tw:min-w-0 tw:truncate tw:grow">{brand.name}</strong>}
+    {brand && preview && <div className="tw:shrink-0 tw:whitespace-nowrap">{preview}</div>}
     <Button aria-label={t("search")} onClick={() => change(true)}>
       <MagnifyingGlass aria-hidden size={18} /><span className="tw:hidden tw:md:inline">{t("search")}</span><kbd className="tw:hidden tw:md:inline tw:text-ui-xs">{keys}</kbd>
     </Button>

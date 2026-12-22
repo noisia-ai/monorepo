@@ -315,6 +315,7 @@ async function SignalV2WorkspaceContent({
         coverageHelp={coverageHelp}
         canRefreshInsights={!preview && canManageCorpus(session.appUser.primaryRole)}
         emptyWorkspace
+        calendar={calendar}
         emptyWorkspaceReason={workspace.corpora.some((corpus) => corpus.role === "operational")
           ? "population_unavailable"
           : "source_missing"}
@@ -359,6 +360,7 @@ async function SignalV2WorkspaceContent({
         coverageHelp={coverageHelp}
         canRefreshInsights={false}
         emptyWorkspace
+        calendar={calendar}
         emptyWorkspaceReason={workspace.corpora.some((corpus) => corpus.role === "operational")
           ? "empty_result"
           : "source_missing"}

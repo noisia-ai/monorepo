@@ -1,3 +1,6 @@
+import { getTranslations } from "next-intl/server";
+import { appBrandPath } from "@/lib/navigation/app-navigation";
+import { ListeningPreviewSwitch } from "@/components/signal-v2/ListeningPreviewSwitch";
 import { StudioMessages } from "@/i18n/StudioMessages";
 import type { ReactNode } from "react";
 
@@ -19,9 +22,14 @@ export default async function AppBrandLayout({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const { navigation, session } = await brandFrame(slug);
+  const { navigation, session, brand } = await brandFrame(slug);
+  // Team-only destinations have no client projection. Enter preview through Listening.
+  const preview = navigation.audience === "team" && brand.workspace ?
+    <ListeningPreviewSwitch workspaceId={brand.workspace.id} active={false}
+      label={(await getTranslations("SignalV2"))("viewAsClient")} destination={appBrandPath(slug,"knowledge")} /> : undefined;
   return (
     <StudioMessages scope="brand" user={session.appUser}><AppShell
+      preview={preview}
       navigation={navigation}
       user={{ email: session.appUser.email, fullName: session.appUser.fullName }}
     >

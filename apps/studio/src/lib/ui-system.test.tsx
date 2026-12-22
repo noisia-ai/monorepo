@@ -190,7 +190,7 @@ test("every piece of the system is on its page", () => {
 });
 
 for (const locale of ["en-US", "es-MX"]) {
-  test(`${locale}: the system's page draws every piece in its states, worded, with what is to be chosen side by side`, async () => {
+  test(`${locale}: the system's page draws every piece in its states, with production defaults`, async () => {
     const page = await mount(locale);
     try {
       const nav = page.element.querySelector(".ui-nav-demo .ui-nav")!;
@@ -272,16 +272,8 @@ for (const locale of ["en-US", "es-MX"]) {
       assert.ok(single.querySelector(".ui-group__menu .ui-button--danger"));
       await click(single.querySelector(".ui-group__head > button"));
       assert.ok(single.querySelector("[hidden]"));
-      // What is to be chosen: three questions, two options each, the first marked as recommended.
-      const choices = [...page.element.querySelectorAll(".ui-doc__choice")];
-      assert.equal(choices.length, 3);
-      for (const choice of choices) {
-        const options = [...choice.querySelectorAll(".ui-doc__option")];
-        assert.equal(options.length, 2);
-        assert.deepEqual(options.map(option => option.querySelectorAll(".ui-doc__option-name .ui-tag").length), [1, 0]);
-        // The recommended one is the system as it is; the other only overrides values.
-        assert.deepEqual([options[0]!.getAttribute("style") ?? "", (options[1]!.getAttribute("style") ?? "").includes("--ui-")], ["", true]);
-      }
+      assert.equal(page.element.querySelectorAll(".ui-doc__choice, .ui-doc__option").length, 0);
+      assert.ok(page.element.querySelector(".ui-chart figcaption"));
       // The states a piece has are all there.
       assert.equal(page.element.querySelectorAll(".ui-step").length, 4);
       assert.deepEqual([...page.element.querySelectorAll(".ui-step")].map(step => step.className.replace("ui-step ui-step--", "")), ["working", "done", "failed", "paused"]);
