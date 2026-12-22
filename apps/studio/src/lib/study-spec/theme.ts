@@ -23,7 +23,7 @@ export const themeLayerSchema = z.object({
   layer: layerSchema, tokens: themeTokensSchema.optional(), rules: z.array(ruleSchema), locks: z.array(z.string()).optional(),
 }).strict();
 export type ThemeLayer = z.infer<typeof themeLayerSchema>;
-export const resolvedThemeSchema = theme.extend({ logo: z.string(), co_brand: z.string().nullable() });
+export const resolvedThemeSchema = theme.extend({ contact:z.string().max(90).optional(), logo: z.string(), co_brand: z.string().nullable() });
 export type ResolvedTheme = z.infer<typeof resolvedThemeSchema>;
 const { color: colors } = tokens;
 export const capaNoisiaBase: ThemeLayer = {

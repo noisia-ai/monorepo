@@ -35,7 +35,7 @@ export type ResolvedBlock = z.infer<typeof resolvedBlockSchema>;
 export const resolvedSlideSchema = z.object({
   id: slideIdSchema, chapter: z.string().optional(), layout: layoutSchema, title: z.string().min(1).max(110),
   title_kind: z.enum(["datos", "hallazgo"]), blocks: z.array(resolvedBlockSchema).min(1).max(6),
-  footnote: z.string(), image: z.string().optional(), background: z.string().optional(),
+  editionLabel:z.string().optional(), footnote: z.string(), image: z.string().optional(), background: z.string().optional(),
 }).strict();
 export type ResolvedSlide = z.infer<typeof resolvedSlideSchema>;
 export const resolvedPageSchema = z.object({

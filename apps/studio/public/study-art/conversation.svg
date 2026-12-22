@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 240" width="300" height="240" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+  <!-- large bubble, left -->
+  <path d="M40 58h104a14 14 0 0 1 14 14v52a14 14 0 0 1-14 14H82l-22 20v-20H40a14 14 0 0 1-14-14V72a14 14 0 0 1 14-14z"/>
+  <path d="M50 84h84M50 100h70M50 116h44"/>
+  <!-- medium bubble, right -->
+  <path d="M176 92h80a12 12 0 0 1 12 12v40a12 12 0 0 1-12 12h-16v18l-20-18h-44a12 12 0 0 1-12-12v-40a12 12 0 0 1 12-12z"/>
+  <circle cx="196" cy="124" r="3"/><circle cx="216" cy="124" r="3"/><circle cx="236" cy="124" r="3"/>
+  <!-- small bubble, top right -->
+  <path d="M196 34h46a10 10 0 0 1 10 10v18a10 10 0 0 1-10 10h-30l-14 12v-12h-2a10 10 0 0 1-10-10V44a10 10 0 0 1 10-10z"/>
+  <path d="M204 53h30"/>
+  <!-- small bubble, bottom left -->
+  <path d="M100 172h52a10 10 0 0 1 10 10v16a10 10 0 0 1-10 10h-34l-12 12v-12h-6a10 10 0 0 1-10-10v-16a10 10 0 0 1 10-10z"/>
+  <path d="M110 190h34"/>
+  <!-- tiny bubble -->
+  <path d="M30 182h34a8 8 0 0 1 8 8v10a8 8 0 0 1-8 8H46l-10 9v-9h-6a8 8 0 0 1-8-8v-10a8 8 0 0 1 8-8z"/>
+</svg>

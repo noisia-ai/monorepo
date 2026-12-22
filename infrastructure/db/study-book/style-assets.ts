@@ -99,6 +99,17 @@ export async function logoPng(pool: Store, s: StyleScope, key: string, paint: (s
   });
 }
 
+// Use the study's frozen brief, never the organization's current roster.
+export async function briefBrands(db:PoolClient,s:StyleScope) {
+  const result=await db.query<{subject:{own_brand?:unknown;competitors?:unknown}|null}>(
+    `SELECT st.subject FROM signal_studies st JOIN signal_workspaces w ON w.id=st.workspace_id
+      WHERE st.id=$1 AND w.brand_id=$2 AND w.organization_id=$3 AND ($4::uuid IS NULL OR w.id=$4)`,
+    [s.studyId,s.brandId,s.organizationId,s.workspaceId],
+  );
+  const subject=result.rows[0]?.subject;
+  const others=subject?.competitors;
+  return [subject?.own_brand,...(Array.isArray(others)?others:[])].filter((name):name is string=>typeof name==="string" && !!name.trim());
+}
 export async function brandCard(db: PoolClient, s: StyleScope, name: string) {
   const [b] = (
     await db.query<{ name: string; handles: string[]; key: string | null }>(

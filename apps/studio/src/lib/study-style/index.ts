@@ -8,7 +8,7 @@ import { sealedTheme } from "./preview";
 import { createStyleTools } from "./tools";
 
 export { gatesFor } from "./gates";
-export { assetForStudy, uploadStudyPhoto } from "./tools";
+export { assetForStudy, studyMarks, uploadStudyPhoto } from "./tools";
 
 // Standalone document previews have no database or actor authority. Expose no tools there.
 // A study always needs a live store, even for reads. Never silently skip its white-label locks.
@@ -29,7 +29,7 @@ export function styleRuntime(open: typeof store | undefined, schedule = schedule
     if (open) {
       const pool = await open();
       const rows = await styleTransaction(pool, scope, (db) => layerRows(db, scope));
-      const { theme, rules } = readStyle(rows.map(snapshot));
+      const { theme, rules, settings } = readStyle(rows.map(snapshot));
       const recorded = new Set<string>();
       const hit = (ids: string[]) => {
         const items = rules
@@ -40,7 +40,7 @@ export function styleRuntime(open: typeof store | undefined, schedule = schedule
         schedule(() => recordRuleHits(pool, scope, items).catch(() => console.warn("study_rule_hits_unavailable")));
       };
       bindRules(rules, rules, hit, () => missingLogo.has(scope));
-      return { theme, rules, hit, pool };
+      return { theme: settings?.contact ? {...theme,contact:settings.contact} : theme, rules, hit, pool };
     }
     if (scope.studyId || scope.workspaceId) throw Error("study_unavailable");
     return { theme: resolveLayers([capaNoisiaBase]), rules: [], hit: undefined };

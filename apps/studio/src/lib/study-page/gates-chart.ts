@@ -1,10 +1,10 @@
-import { validateChart, type ChartSpec, type ChartValidation } from "../study-spec/chart";
+import { charts, validateChart, type ChartSpec, type ChartValidation } from "../study-spec/chart";
 import { assertClientSafe } from "../study-spec/privacy";
 import type { Dataset } from "../study-spec/dataset";
 import type { Finding } from "../study-spec/gates";
 import type { ResolvedTheme } from "../study-spec/theme";
 import type { ResolvedChart } from "../study-spec/resolved";
-import { hasEmail, key, label, number, points, publicLabel, validDate, type Surface } from "./chart-data";
+import { calendar, timeField, hasEmail, key, label, number, points, publicLabel, validDate, type Surface } from "./chart-data";
 import { regions } from "./regions";
 
 export function validateResolvedChart(chart: ResolvedChart, surface: Surface): ChartValidation {
@@ -19,15 +19,22 @@ export function validateResolvedChart(chart: ResolvedChart, surface: Surface): C
     return fail("private_label");
   if (type === "kpi" && chart.table.rows.length > 1) return fail("limites_tipo", "bar");
   const table = { ...chart.table, rows:points(chart,"en-US").map(p=>p.row) };
-  if (encoding.time) {
+  const field=timeField(chart);
+  if (field) {
+    const group=type==="heatmap" ? (field===encoding.x ? encoding.y : encoding.x) :
+      type==="small_multiples" ? encoding.panel : encoding.series;
     const seen=new Set<string>();
     for (const row of table.rows) {
-      const time=key(row[encoding.time]);
+      const time=key(row[field]);
       if (!validDate(time)) return fail("time_required","bar");
-      const id=JSON.stringify([time,key(row[(type==="small_multiples" ? encoding.panel : encoding.series)!])]);
+      const id=JSON.stringify([time,group ? key(row[group]) : ""]);
       if (type!=="timeline" && seen.has(id)) return fail("duplicate_time");
       seen.add(id);
     }
+    const dates=calendar(table.rows.map(r=>key(r[field])));
+    const limits=surface==="page" ? charts[type].page : charts[type].mobile;
+    const max=type==="heatmap" ? limits?.[field===encoding.x?"x":"y"] : limits?.points;
+    if (dates.length>(max ?? 200)) return fail("limites_tipo");
   }
   if (table.columns.some(c => /@|https?:|www\./i.test(publicLabel(c.label))) ||
     table.rows.some(row => Object.values(row).some(v => /@|https?:|www\./i.test(label(v))))) return fail("private_label");
@@ -56,8 +63,9 @@ export function validateResolvedChart(chart: ResolvedChart, surface: Surface): C
   return validateChart({ type, encoding, data: { ref: dataset.ref }, title: { text: "", kind: "datos" } }, dataset, { surface });
 }
 
+type Axis = { min?:number;type?:string;data?:unknown[] };
 type Inspection = {
-  xAxis?: { min?: number; type?: string }; yAxis?: { min?: number; type?: string };
+  xAxis?: Axis | Axis[]; yAxis?: Axis | Axis[];
   legend?: { show?: boolean; data?: string[] }; series?: { name?: string; color?: string }[];
 };
 export function chartGates(spec: ChartSpec, data: Dataset, context: {
@@ -89,9 +97,16 @@ export function chartGates(spec: ChartSpec, data: Dataset, context: {
   if (spec.type === "kpi" && data.total_rows > 1)
     add("limites_tipo", "La cifra destacada admite una sola fila.", "Usa bar para comparar las menciones por motivo.");
   else if (check !== "ok") add(check.error === "limites_tipo" ? "limites_tipo" : "tipo_cuenta", check.error, "Try " + check.suggestion);
+  else if (shape!=="ok" && shape.error==="limites_tipo" && timeField(projection))
+    add("limites_tipo","La serie supera el límite de fechas.","Acorta el período.");
   if (option) {
+    const axes=[option.xAxis,option.yAxis].flat();
+    const time=timeField(projection);
+    const dateAxes=spec.type==="heatmap" ? [time===spec.encoding.x?option.xAxis:option.yAxis].flat() : axes;
+    if (time && dateAxes.some(axis=>axis?.data?.some(tick=>typeof tick==="string" && /^(otros|other)(?:\s+–)?$/i.test(tick.trim()))))
+      add("tipo_cuenta","Una fecha aparece agrupada en Otros.","Conserva el mes sin dato en el calendario.");
     if (["bar", "area", "diverging"].includes(spec.type) &&
-      [option.xAxis, option.yAxis].some(axis => axis?.type === "value" && (axis.min ?? 0) > 0))
+      axes.some(axis => axis?.type === "value" && (axis.min ?? 0) > 0))
       add("eje_cero", "Truncated axis", "Include zero on the value axis.");
     if (option.legend?.show && (option.legend.data?.length ?? option.series?.length ?? 0) < 2)
       add("leyenda", "Single series", "Remove the redundant legend.");

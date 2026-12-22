@@ -135,13 +135,20 @@ export async function simpleMark(name: string) {
   const component = Reflect.get(icons, key) as ComponentType<{ color: string }>;
   const color = Reflect.get(icons, key + "Hex");
   if (!/^#[0-9a-f]{6}$/i.test(color)) return;
-  return renderIcon(createElement(component, { color: "#ffffff" })).replace(
+  const raw=renderIcon(createElement(component, { color: "#ffffff" }));
+  // The export slug drops punctuation. It is not a proof of identity.
+  const title=raw.match(/<title>(.*?)<\/title>/)?.[1]?.replaceAll("&amp;","&");
+  if (title?.trim().toLowerCase()!==name.trim().toLowerCase()) return;
+  return raw.replace(
     /<title>.*?<\/title>/,
     `<rect width="24" height="24" fill="${color}"/>`,
   );
 }
 export type BrandCard = { name: string; domain?: string; official?: string; parent?: string };
 export async function logoCandidates(card: BrandCard, request: Download = download, mark = simpleMark) {
+  // Preserve stored step IDs for previously approved artwork.
+  const svg = await mark(card.name);
+  if (svg) return { step: 2, source: "Simple Icons", svg, name: card.name };
   const direct = card.official ?? (card.domain ? "https://" + card.domain + "/logo.svg" : null);
   if (direct) {
     try {
@@ -183,8 +190,6 @@ export async function logoCandidates(card: BrandCard, request: Download = downlo
   } catch {
     /* No licensed source inside the allowlist. */
   }
-  const svg = await mark(card.name);
-  if (svg) return { step: 2, source: "Simple Icons", svg, name: card.name };
   const parent = card.parent && (await mark(card.parent));
   if (parent) return { step: 3, source: card.parent!, svg: parent, name: card.name, label: card.name };
   return { step: 4, source: "text", name: card.name, allText: true };

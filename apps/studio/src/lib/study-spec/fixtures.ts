@@ -84,7 +84,7 @@ const slides: Slide[] = [], expected: ResolvedSlide[] = [];
 function slide(id: string, title: string, block: Block, result: Partial<ResolvedBlock>, footnote = "", chapter?: string) {
   const common = { id, title, layout: "full", title_kind: "hallazgo", ...(chapter && { chapter }) } as const;
   slides.push({ ...common, blocks: [block] });
-  expected.push({ ...common, footnote, blocks: [{ ...origin, component: block.component, values: {}, tables: {}, quotes: {}, assets: {}, text: {}, ...result }] });
+  expected.push({ ...common, ...(id==="s01"?{editionLabel:"México · enero–marzo de 2026"}:{}), footnote, blocks: [{ ...origin, component: block.component, values: {}, tables: {}, quotes: {}, assets: {}, text: {}, ...result }] });
 }
 function plot(id: string, type: Kind, ref: string, chapter: string) {
   const { title, encoding, table } = charts[type];
@@ -96,10 +96,10 @@ slide("s01", "Lo fácil abre la puerta", { ...origin, component: "cover", data: 
 slide("s02", "Conversación recolectada", { ...origin, component: "conversation_total", data: { total: totalPointer } }, { values: { total: v(1200, "1,200") } }, note);
 plot("s03", "bar", motives, "c1");
 plot("s04", "diverging", motives, "c1");
-slide("s05", "Encontrarlo sin buscar de más", { ...origin, component: "quote_bubble", data: { voice: [first] } }, { quotes: { voice: [one] } }, "", "c1");
+slide("s05", "Encontrarlo sin buscar de más", { ...origin, component: "quote_bubble", data: { voice: [first] } }, { quotes: { voice: [one] } }, note, "c1");
 plot("s06", "line", months, "c2");
 plot("s07", "heatmap", cells, "c2");
-slide("s08", "La espera sin noticias pesa", { ...origin, component: "quote_bubble", data: { voice: [second] } }, { quotes: { voice: [two] } }, "", "c2");
+slide("s08", "La espera sin noticias pesa", { ...origin, component: "quote_bubble", data: { voice: [second] } }, { quotes: { voice: [two] } }, note, "c2");
 plot("s09", "pie", networks, "c3");
 plot("s10", "kpi", gap, "c3");
 const html = "<p>Elegir con facilidad → recibir con certeza</p>";

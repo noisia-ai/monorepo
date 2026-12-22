@@ -1,6 +1,6 @@
 import {sanitizeFree} from "../study-page/free";
 import type {Finding} from "../study-spec/gates";
-import {checkBlock,overBudget,safeAsset} from "../study-page/blocks";
+import {checkBlock,matrixBrands,records,overBudget,safeAsset,tableRows} from "../study-page/blocks";
 import {digest} from "@noisia/db/study-book/data-refs";
 import {createHmac,timingSafeEqual} from "node:crypto";
 import {baseText} from "../study-spec/base";
@@ -157,16 +157,16 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
   const derivedRefs:Record<string,Dataset>={};
   const charts=new Map<string,ResolvedChart>();
   let bases=new Set<string>();
-  function source(ref:string) {
+  function source(ref:string,notes=bases) {
     const data=datasetSchema.parse(datasetFor(ref,refs));
     const base=baseText(data.base,locale)+(data.flags?.includes("base_chica") ?
       locale==="es-MX"?" · Base chica":" · Small base":"");
-    bases.add(base);
+    notes.add(base);
     return {data,base};
   }
-  function pointer(p:string,format?:Format):ResolvedValue {
+  function pointer(p:string,format?:Format,notes=bases):ResolvedValue {
     const {ref,column,selector}=parsePointer(p);
-    const {data}=source(ref);
+    const {data}=source(ref,notes);
     const raw=resolvePointer(p,data);
     const row=data.rows.find(r=>Object.entries(selector).every(([key,k])=>{
       const cell=r[key];return cell && typeof cell==="object" && cell.k===k;
@@ -209,7 +209,10 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     const {data,base}=source(ref);
     const order=spec?.options?.sort;
     let rows=data.rows;
-    if (spec && (order==="asc" || order==="desc")) {
+    const time=data.columns.find(c=>(c.type==="month" || c.type==="date") &&
+      (!spec || c.name===(spec.encoding.time ?? spec.encoding.label) ||
+        spec.type==="heatmap" && (c.name===spec.encoding.x || c.name===spec.encoding.y)));
+    if (!time && spec && (order==="asc" || order==="desc")) {
       const {value,y,x,size}=spec.encoding;
       const key=[value,y,x,size].find(k=>data.columns.some(c=>c.name===k && c.role==="measure"));
       if (!key) throw Error("ref_resuelve");
@@ -221,7 +224,15 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
         return order==="desc"?right-left:left-right;
       });
     }
-    const {kept,other}=prepare({...data,rows},locale,spec?.options?.limit,spec?.options?.highlight?.key,spec?.encoding.value);
+    // Preserve calendar positions. Never expose a suppressed group name or
+    // sign a drill token for a masked row. Grouped series align by date later.
+    const {kept,other}=time ? {other:[],kept:rows.flatMap(row=>{
+      const date=row[time.name];
+      if (!date || typeof date==="number" || date.k==="otros") return [];
+      if (!hidden(row,data.columns)) return [row];
+      if (data.columns.some(c=>c.role==="dimension" && c!==time)) return [];
+      return [Object.fromEntries(data.columns.map(c=>[c.name,c===time?date:null])) as Row];
+    })} : prepare({...data,rows},locale,spec?.options?.limit,spec?.options?.highlight?.key,spec?.encoding.value);
     const columns=data.columns.map(({name,role,type,unit})=>{
       const col={name,role,type,...(unit?{unit}:{})};
       const key=col.name;
@@ -286,6 +297,19 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     else {
       if (b.variant) out.variant=b.variant;
       out.text=Object.fromEntries(Object.entries(b.text ?? {}).map(([k,v])=>[k,text(v)]));
+      // The same verified number can be part of an authored sentence.
+      // Bind the lead figure from the marker, never from arbitrary digits.
+      if (["answers","three_readings","recommendations"].includes(b.component)) {
+        for (const [key,copy] of Object.entries(b.text ?? {})) {
+          const suffix=key.match(/^body_(\d+)$/)?.[1];
+          if (!suffix || Object.keys(b.data).some(k=>k.endsWith("_"+suffix) && typeof b.data[k]==="string" && b.data[k].includes("."))) continue;
+          const marker=markers(copy)[0];
+          if (marker) {
+            const figure=pointer(marker.pointer,marker.format);
+            if (figure.value!==null) out.values["figure_"+suffix]=figure;
+          }
+        }
+      }
       for (const [k,v] of Object.entries(b.data)) {
         if (Array.isArray(v)) out.quotes[k]=v.map(key=>{
           const q=quoteSchema.parse(refs[key]);
@@ -300,6 +324,21 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
         else out.tables[k]=table(v);
       }
     }
+    if (out.component==="cover" && out.text.brand) {
+      const mark=refs["brand:"+out.text.brand.trim().toLowerCase()];
+      if (typeof mark==="string" && safeAsset(mark,true)) out.assets.logo ??= mark;
+    }
+    const names=matrixBrands(out);
+    const brandRecords=out.component==="brand_cards"?records(out):[];
+    if (out.component==="brand_cards") {
+      const table=Object.values(out.tables)[0];
+      names.push(...(table?tableRows(table).map(row=>row[0] ?? ""):brandRecords.map(r=>r.fields.brand ?? "")));
+    }
+    names.forEach((name,i)=>{
+      const src=refs["brand:"+name.trim().toLowerCase()];
+      const key="logo_"+(brandRecords[i]?.suffix ?? i+1);
+      if (typeof src==="string" && safeAsset(src,true)) out.assets[key] ??= src;
+    });
     checkBlock(out);
     return out;
   }
@@ -312,6 +351,11 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
   }
   const resolvedTheme={...theme,logo:["noisia","ninguno"].includes(theme.logo)?theme.logo:mark(theme.logo) ?? "ninguno",
     co_brand:theme.co_brand && mark(theme.co_brand)};
+  const {markets,period}=document.edition;
+  const countries=new Intl.DisplayNames(locale,{type:"region"});
+  const range=new Intl.DateTimeFormat(locale,{month:"long",year:"numeric",timeZone:"UTC"})
+    .formatRange(new Date(period.from),new Date(period.to)).replace(/\s+/gu," ");
+  const editionLabel=[markets.map(code=>countries.of(code)).join(", ") || "Global",range].join(" · ");
   const slides=document.page.slides.map(s=>{
     bases=new Set();
     for (const b of overBudget(s.layout,s.blocks)) report(Error("study_area_overflow"),s.id,b.id);
@@ -324,10 +368,58 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
       try { blocks.push(block(b,s.id)); }
       catch (error) { report(error,s.id,b.id,"html" in b); }
     }
+    if (!bases.size && (s.claims?.length || blocks.some(b=>Object.keys(b.quotes).length ||
+        ["answers","chapter_dashboard","three_readings","before_after","brand_cards","layers_frame"].includes(b.component) ||
+        s.chapter && b.component==="free" || s.title_kind==="datos" && !["cover","contents","closing","chapter_divider","glossary","next_phase"].includes(b.component)))) {
+      const reviews=blocks.some(b=>b.component==="review_card");
+      bases.add(baseText({label:reviews?"resenas":"conversacion_recolectada",period,markets,
+        subject:document.plan.logos[0]?.brand || (locale==="es-MX"?"Estudio":"Study")},locale));
+    }
+    const divider=blocks.find(b=>b.component==="chapter_divider");
+    if (divider && s.chapter) {
+      const chapter=document.plan.chapters.find(c=>c.id===s.chapter);
+      const question=document.plan.questions.find(q=>q.id===chapter?.question);
+      if (question && title!==question.text && !divider.text.subtitle) divider.text.subtitle=field(question.text,text);
+      // A divider may predate figure bindings. Only reuse two already cited
+      // measurements from that chapter if both have unambiguous labels.
+      if (!Object.keys(divider.values).length) {
+        const original=s.blocks.find(b=>b.id===divider.id);
+        const featured=original && "text" in original ? markers(original.text?.subtitle ?? "") : [];
+        const pointers=featured.length ? featured.map(m=>m.pointer) :
+          document.findings.claims.filter(c=>c.chapter===s.chapter && c.kind==="medido").flatMap(c=>c.refs);
+        const figures=new Map<string,{value:ResolvedValue;base:string}>();
+        for (const ref of new Set(pointers)) {
+          const {ref:id,column,selector}=parsePointer(ref);
+          const dataset=refs[id];
+          const label=column==="up" || column==="down" ? document.edition.verbs[column] :
+            labels[column]?.[locale==="es-MX"?0:1];
+          if (!dataset || typeof dataset==="string" || !("rows" in dataset) || !label) continue;
+          const row=dataset.rows.find(row=>Object.entries(selector).every(([k,v])=>{
+            const cell=row[k];return cell && typeof cell==="object" && cell.k===v;
+          }));
+          if (!row || hidden(row,dataset.columns) || typeof suppress(row,dataset.columns)[column]!=="number") continue;
+          const names=Object.keys(selector).map(k=>row[k]).flatMap(v=>v && typeof v==="object"?[v.l]:[]);
+          const caption=[label,...names].join(" · ");
+          if (caption.length>50 || figures.has(caption)) continue;
+          const notes=new Set<string>();
+          try {
+            const value=pointer(ref,featured.find(m=>m.pointer===ref)?.format,notes);
+            if (value.value!==null) figures.set(caption,{value,base:[...notes][0]!});
+          } catch { /* A non-unique or unresolvable selector cannot be featured. */ }
+          if (figures.size===2) break;
+        }
+        if (figures.size===2) [...figures].forEach(([caption,{value,base}],i)=>{
+          divider.text["label_"+(i+1)]=caption;
+          divider.values["figure_"+(i+1)]=value;
+          bases.add(base);
+        });
+      }
+    }
     const extra=s.footnote?.extra && field(s.footnote.extra,text);
     const image=s.image && asset(s.image,s.id);
     const background=s.background?.startsWith("a_") && asset(s.background,s.id);
     return {id:s.id,...(s.chapter?{chapter:s.chapter}:{}),title,title_kind:s.title_kind,layout:s.layout,blocks,
+      ...(blocks.some(b=>b.component==="cover" || b.component==="method")?{editionLabel}:{}),
       footnote:[...bases,extra].filter(Boolean).join(" · "),...(image?{image}:{}),...(background?{background}:{})};
   });
   const parsedPage=resolvedPageSchema.safeParse({language:locale,theme:resolvedTheme,slides});

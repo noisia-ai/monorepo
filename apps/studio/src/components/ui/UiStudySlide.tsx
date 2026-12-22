@@ -4,7 +4,7 @@ import { UiEmpty } from "./UiEmpty";
 import { layouts } from "../../lib/study-spec/page";
 import { components, type Area } from "../../lib/study-spec/components";
 import type { ResolvedSlide } from "../../lib/study-spec/resolved";
-import { brandMarks, overBudget, safeAsset, type StudyRender } from "../../lib/study-page/blocks";
+import { artwork, deck, brandMarks, overBudget, safeAsset, type StudyRender } from "../../lib/study-page/blocks";
 import { UiStudyBlocks } from "./UiStudyBlocks";
 
 function EmptyStudyContent() {
@@ -27,21 +27,34 @@ export class StudyBoundary extends Component<{content:object;children:ReactNode}
 
 type Props = StudyRender & { slide: ResolvedSlide; index: number; total: number };
 export function UiStudySlide({slide,index,total,...render}: Props) {
-  const { mode, theme, poster } = render;
+  const { mode, theme, poster, art:source=artwork, slides=[] } = render;
+  const t=useTranslations("StudyPage");
   const { palette } = theme;
   const read = mode === "read";
   const sealed = mode === "print" || !!poster;
   const { layout, blocks } = slide;
   const areas: Area[] = layouts[layout];
   const hero = blocks.find(b => ["cover","chapter_divider","closing"].includes(b.component));
-  const background = safeAsset(slide.background, sealed);
-  const art = safeAsset(slide.image ?? (hero && Object.values(hero.assets)[0]), sealed);
-  const cards = blocks.filter(b => b.component === "brand_cards");
-  const logos = cards.every(b => brandMarks(b, sealed).every(item => item.mark));
+  const cover=hero?.component==="cover", divider=hero?.component==="chapter_divider";
+  const closing=hero?.component==="closing";
+  const photo=!theme.image.no_photos && safeAsset(slide.image ?? (hero && Object.entries(hero.assets).find(([k])=>!k.startsWith("logo"))?.[1]),sealed);
+  const backdrop=safeAsset(slide.background,sealed);
+  const background=photo || backdrop || (cover || divider ? source("v-soft.jpg") : undefined);
+  const dark=parseInt(palette.background.slice(3,5),16)<128;
+  const logo=theme.logo==="noisia" ? source(dark?"noisia-white.svg":"logo_norm.svg") : safeAsset(theme.logo,sealed);
+  const coverLogo=cover && safeAsset(hero?.assets.logo,sealed);
+  const chapter=slides.slice(0,index+1).filter(s=>s.blocks.some(b=>b.component==="chapter_divider")).length || 1;
+  const base=(slide.footnote.trim().toLowerCase()!=="noisia" && slide.footnote) || blocks.map(b=>b.chart?.table.base || Object.values(b.tables)[0]?.base).find(Boolean);
+  const evidence=blocks.some(b=>Object.keys(b.quotes).length || Object.keys(b.values).length || ["answers","before_after","three_readings","layers_frame","brand_cards"].includes(b.component));
+  const note=base || (evidence ? slides.find(s=>s.blocks.some(b=>b.component==="conversation_total"))?.footnote || t("total") :
+    theme.firma==="Noisia" && theme.logo==="noisia" ? "Social intelligence architects" : theme.firma);
+  const solo=hero && blocks.length===1;
+  const heroSize=slide.title.length>75 ? deck.title : slide.title.length>49 ? deck.logo : deck.display;
+  const logos = blocks.every(b => brandMarks(b, sealed).every(item => item.mark));
   const rows = layout === "rows";
   const ratios = layout === "main_side" ? [2,1] : areas.map(() => 1);
-  const width = read ? (render.width ?? 390) - 40 : 1700;
-  const height = 690;
+  const width = read ? (render.width ?? 390) - 40 : deck.stage;
+  const height = hero && blocks.length>1 ? deck.body-deck.logo : deck.body;
   const dense = blocks.some(b=>Object.values(b.tables).some(table=>table.rows.length>8));
   // Keep the Studio table, quote and metric primitives at presentation size
   // even when the 1920 px stage is fitted into a narrow window.
@@ -58,42 +71,49 @@ export function UiStudySlide({slide,index,total,...render}: Props) {
   }
   const sum = (values: number[]) => values.reduce((a,b) => a+b,0);
   const count = weights.filter(Boolean).length;
-  const gap = 24;
+  const gap = deck.gutter;
   const page = String(index + 1).padStart(2,"0") + " / " + String(total).padStart(2,"0");
-  return <section className="slide" data-slide={slide.id} id={slide.id} aria-label={slide.title}
-    style={{ ...typography, position:"relative", boxSizing:"border-box", width:read ? "100%" : 1920, height:read ? "auto" : 1080,
+  return <section className="slide" data-slide={render.thumbnail?undefined:slide.id} id={render.thumbnail?undefined:slide.id} aria-label={slide.title}
+    style={{ ...typography, position:"relative", boxSizing:"border-box", width:read ? "100%" : deck.width, height:read ? "auto" : deck.height,
       backgroundColor:palette.background, color:palette.ink, overflowWrap:"anywhere", fontVariantNumeric:"tabular-nums",
       breakAfter:index + 1 < total ? "page" : "auto", lineHeight:1.35 }}>
-    {background && <img alt="" src={background} referrerPolicy="no-referrer"
-      style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover"}}/>}
+    {background && <img alt="" data-study-background={photo?"photo":"theme"} src={background} referrerPolicy="no-referrer"
+      style={{position:"absolute",inset:0,width:"100%",height:"100%",objectFit:"cover",objectPosition:"right center"}}/>}
+    {cover && !photo && !backdrop && !read && !theme.image.no_photos && theme.logo==="noisia" &&
+      <img src={source("cover-illustration.png")} alt="" style={{position:"absolute",right:0,top:0,width:"62%",height:"100%",objectFit:"contain"}}/>}
+    {background && <div style={{position:"absolute",inset:0,backgroundColor:palette.background,
+      maskImage:hero && !read ? deck.fade : undefined, opacity:hero && !read ? 1 : .92}}/>}
     <div className="frame tw:[&_.ui-quote__source_.ui-source-icon_svg]:size-[0.75em]" style={{ display:"flex", flexDirection:"column", boxSizing:"border-box", position:"relative",
-      height:read ? "auto" : "100%", padding:read ? "32px 20px" : "68px 110px 60px", gap:read ? 20 : 24 }}>
-      <header style={{display:"flex",alignItems:"center",justifyContent:"space-between",minHeight:read ? 0 : 34,fontSize:read ? 16 : 24}}>
-        {theme.logo === "noisia" ? <strong>noisia</strong> : safeAsset(theme.logo, sealed) ?
-          <img alt={theme.firma} src={theme.logo} height={32} referrerPolicy="no-referrer"/> : null}
-        {safeAsset(theme.co_brand ?? undefined, sealed) && <img alt="" src={theme.co_brand!} height={32} referrerPolicy="no-referrer"/>}
-      </header>
-      {art && <img className="cover-art" alt="" src={art} referrerPolicy="no-referrer" style={read ?
-        { width:"100%",maxHeight:320,objectFit:"cover" } :
-        {position:"absolute",right:0,top:0,width:"43%",height:"100%",objectFit:"cover"}}/>}
-      <div style={{display:"flex",flexDirection:"column", minHeight:0, flex:read ? "auto" : 1, justifyContent:hero ? "center" : "flex-start",
-        gap:read ? 20 : 34, position:"relative", width:art && !read ? "53%" : "100%"}}>
-        <h2 data-study-title="" style={{fontSize:read ? hero ? 38 : 28 : hero ? 90 : 46, letterSpacing:"-.025em",
+      height:read ? "auto" : "100%", padding:read ? "32px 20px" : deck.frame, gap:read ? 20 : deck.gutter }}>
+      {(cover || closing) && <header style={{display:"flex",alignItems:"center",gap:deck.gutter}}>
+        {logo && <img data-study-logo="" alt={theme.firma} src={logo} height={read?36:deck.logo}
+          style={{maxWidth:"42%",objectFit:"contain"}} referrerPolicy="no-referrer"/>}
+        {coverLogo && !theme.co_brand && <img alt={hero?.text.brand ?? ""} height={read?32:deck.icon} src={coverLogo}/>}
+        {safeAsset(theme.co_brand ?? undefined, sealed) && <img alt="" src={theme.co_brand!} height={read?32:deck.icon}
+          style={{maxWidth:"42%",objectFit:"contain"}} referrerPolicy="no-referrer"/>}
+      </header>}
+      <div style={{display:"flex",flexDirection:"column", minHeight:0, flex:read ? "auto" : 1, justifyContent:solo ? "center" : "flex-start",
+        gap:read ? 20 : deck.section, position:"relative", width:solo && !read ? closing?"72%":"51%" : "100%"}}>
+        {cover && <strong style={{color:"var(--ui-color-teal-text)",background:"var(--ui-color-teal-soft)",
+          padding:"var(--ui-space-2) var(--ui-space-4)",borderRadius:"var(--ui-radius-control)",alignSelf:"start"}}>{t("report")}</strong>}
+        {divider && <span style={{fontSize:read?deck.title:deck.display,lineHeight:1,fontWeight:700,
+          color:palette.up}}>{String(chapter).padStart(2,"0")}</span>}
+        <h2 data-study-title="" style={{fontSize:read ? hero ? 38 : 28 : solo ? heroSize : deck.title, letterSpacing:"-.025em",
           lineHeight:1.08, margin:0, fontWeight:700}}>{slide.title}</h2>
         <div data-study-grid="" style={{display:"grid", gap, minWidth:0, minHeight:0,
           gridTemplateColumns:read || rows ? "minmax(0,1fr)" : ratios.map(v => `minmax(0,${v}fr)`).join(" "),
           gridTemplateRows:!read && rows ? weights.filter(Boolean).map(v => `minmax(0,${v}fr)`).join(" ") : undefined,
-          height:read || hero ? "auto" : height}}>
+          height:read || solo ? "auto" : height}}>
           {groups.map((group,i) => {
             if (!group.length) return null;
             const w = read || rows ? width : (width - gap * (areas.length - 1)) * ratios[i]! / sum(ratios);
             const h = rows ? (height - gap * (count - 1)) * weights[i]! / sum(weights) : height;
             return <div key={areas[i]} data-area={areas[i]} style={{ display:"grid", gap, minWidth:0, minHeight:0,
               gridColumn:!read && !rows ? i + 1 : undefined,
-              gridTemplateRows:read || hero ? undefined : group.map(b => `minmax(0,${components[b.component].height[b.area]}fr)`).join(" ") }}>
+              gridTemplateRows:read || solo ? undefined : group.map(b => `minmax(0,${components[b.component].height[b.area]}fr)`).join(" ") }}>
               {group.map(b => <div key={b.id} data-block={b.id} data-component={b.component} style={{minWidth:0, minHeight:0}}>
                 <StudyBoundary content={b}>
-                  <UiStudyBlocks {...render} block={b} width={w} logos={logos}
+                  <UiStudyBlocks {...render} scope={slide.editionLabel} block={b} width={w} logos={logos}
                     height={(h - gap * (group.length-1)) * components[b.component].height[b.area] / weights[i]!}/>
                 </StudyBoundary>
               </div>)}
@@ -101,9 +121,9 @@ export function UiStudySlide({slide,index,total,...render}: Props) {
           })}
         </div>
       </div>
-      <footer style={{display:"flex",gap:16,justifyContent:"space-between",alignItems:"baseline",fontSize:read ? 13 : 18,
-        color:palette.muted,position:"relative"}}>
-        <span>{slide.footnote || (hero?.component === "closing" ? "" : theme.firma)}</span><span style={{whiteSpace:"nowrap"}}>{page}</span>
+      <footer style={{display:"flex",gap:16,justifyContent:"space-between",alignItems:"baseline",fontSize:read ? 13 : deck.note,
+        color:palette.muted,position:"relative",backgroundColor:photo?palette.background:undefined,borderRadius:deck.radius,padding:photo?"var(--ui-space-2)":"0"}}>
+        <span>{note}</span><span style={{whiteSpace:"nowrap"}}>{page}</span>
       </footer>
     </div>
   </section>;

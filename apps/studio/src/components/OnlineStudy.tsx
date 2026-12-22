@@ -237,14 +237,14 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
             op:"unit",study:view.study,expected:view.expected,request:view.state==="new"?"start":view.state==="approval"?"approve":restart?"restart":"continue"
           })}>{view.state==="new"?a("compose"):view.state==="approval"?a("approve"):restart?a("restart"):a("resume")}</UiButton>}
           {view.storyRevision && <StoryEntry draft={{study:view.study,revision:view.storyRevision}} shared={false} automatic={!!initialStudy && !busy}/>}
-          {view.page && view.revision && <><UiStudyPage page={view.page} mode="read"/>
+          {view.page && view.revision && <><UiStudyPage page={view.page} preserveFragment/>
             <UiButton disabled={busy} onClick={()=>void submit({op:"publish",study:view.study,revision:view.revision!})}>{a("publish")}</UiButton></>}
         </UiStack>
       </UiSection></UiSheet>}
       {view?.kind==="spec" && <UiSheet>
         <UiSection>
           {view.stories && <StoryEntry shared={!team} automatic={!advice}/>}
-          <UiStudyPage key={jump} page={view.page} initialSlide={jump?index:target??index} preserveFragment mode="read" onDrill={detail?token=>{
+          <UiStudyPage key={jump} page={view.page} initialSlide={jump?index:target??index} preserveFragment onDrill={detail?token=>{
             const link=team?undefined:window.location.hash.slice(1);
             showDetail(undefined);
             void detail(token,link).then(items=>{

@@ -52,6 +52,10 @@ const bundle = await build({
     import en from "./messages/en-US.json";
     const root = createRoot(document.querySelector("main"));
     const locale = document.documentElement.lang;
+    window.defaultReader = () => root.render(
+      <NextIntlClientProvider locale={locale} timeZone="UTC" messages={locale==="es-MX"?es:en}>
+        <UiStudyPage page={syntheticResolvedPage} preserveFragment/>
+      </NextIntlClientProvider>);
     window.readFault = fault => {
       const page = structuredClone(syntheticResolvedPage);
       const slide = page.slides[fault==="present"?0:2];
@@ -113,6 +117,8 @@ async function open(t, width, reducedMotion = "no-preference", gallery = false) 
       return route.fulfill({contentType:"text/html",body:renderStudyDocument({
         ...syntheticResolvedPage,language:url.searchParams.get("lang")},{mode:"print"})});
     }
+    if (/^\/study-art\/[a-z_-]+\.(svg|jpg|png)$/.test(url.pathname))
+      return route.fulfill({path:join(studio,"public",url.pathname)});
     if (url.pathname !== "/ui/study-page") return route.abort();
     return route.fulfill({contentType: "text/html", body: '<!doctype html><html lang="' + (phone ? "es-MX" : "en-US") +
       '"><head><meta name="viewport" content="width=device-width"><style>' + css + '</style></head><body><main class="ui-scope"></main></body></html>'});
@@ -279,6 +285,27 @@ test("16 · reaching either end keeps keyboard focus in the presentation", async
   }
 });
 
+test("the online reader opens the deck, jumps by thumbnail and retains the private fragment",async t=>{
+  const page=await open(t,1440,"reduce",true);
+  await page.evaluate(()=>{location.hash="private-fragment";window.defaultReader()});
+  await page.getByRole("button",{name:"Read as a list"}).waitFor();
+  await page.keyboard.press("ArrowRight");
+  await page.locator("#s02").waitFor();
+  await page.getByRole("button",{name:"Slide index"}).click();
+  const drawer=page.getByRole("dialog");
+  assert.equal(await drawer.locator("button[aria-current=page]").count(),1);
+  await drawer.locator("section.slide").first().waitFor();
+  await drawer.getByRole("button",{name:/^6 ·/}).click();
+  await page.locator("#s06 [data-plot-ready=true]").waitFor();
+  await page.getByRole("button",{name:"Read as a list"}).click();
+  await page.locator("[data-study-mode=read] #s06").waitFor();
+  await page.getByRole("button",{name:"Present",exact:true}).click();
+  await page.locator("[data-study-mode=present] #s06").waitFor();
+  assert.equal(new URL(page.url()).hash,"#private-fragment");
+  await page.setViewportSize({width:390,height:844});
+  await page.locator("[data-study-mode=read]").waitFor();
+});
+
 for (const width of [1440,390]) test("live page · " + width, async t => {
   const page = await open(t,width,"reduce",true);
   const host = page.locator('[data-study-mode="present"]');
@@ -392,8 +419,19 @@ for (const mode of ["read","print"]) test("offline geometry · "+mode, async t=>
     const html = renderStudyDocument(input,{mode,slides:input===topics?["s03"]:undefined});
     await page.setContent(html);
     await page.evaluate(()=>document.fonts.ready);
+    await page.evaluate(()=>Promise.all([...document.images].map(img=>img.decode())));
     const findings=await page.evaluate(formGates);
     assert.deepEqual(findings,[]);
+    if (mode==="print" && input===libraryPage) {
+      for (const slide of input.slides) {
+        const node=page.locator("#"+slide.id);
+        const box=await node.boundingBox();
+        assert.deepEqual([box.width,box.height],[1920,1080]);
+        if (process.env.STUDY_CAPTURE_DIR) await node.screenshot({
+          path:join(process.env.STUDY_CAPTURE_DIR,slide.blocks[0].component+".png"),
+        });
+      }
+    }
     if (input===syntheticResolvedPage) await page.locator("#s07").screenshot({
       path:join(destination,engine.name()+"-sealed-"+mode+".png"),
     });

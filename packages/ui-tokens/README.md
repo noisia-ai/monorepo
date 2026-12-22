@@ -15,3 +15,7 @@ The system, its components and its rules are described in `docs/product/81_NOISI
 - `scene` gives the automatic duration of each scene in milliseconds, independent of entry and exit.
 
 Keep these groups flat. The `chart` group is reserved for colour aliases.
+
+## Study canvas
+
+The `study` group defines the 1920 × 1080 presentation canvas. Numeric values are pixels before scaling. The frame, content area, title, figures, card radius, spacing and artwork fade follow the dense study layout in Pitch Kit. The reader scales the entire canvas and leaves the list view fluid. Inspect the generated `--ui-study-*` values in the canvas disclosure at `/ui/study-page`.
