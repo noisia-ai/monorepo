@@ -4,7 +4,9 @@ import { UiTag } from "@/components/ui/UiTag";
 import { UiEmpty } from "@/components/ui/UiEmpty";
 import { UiLinkButton } from "@/components/ui/UiButton";
 import {ClassicProcessingPolicyCompletion} from "@/components/brands/ClassicProcessingPolicyCompletion";
-import {signalWorkspaceFeatureEnabledV1} from "@noisia/db";
+import {ContinuousIngestion} from "@/components/brands/ContinuousIngestion";
+import {changeIngestion} from "@/app/(app-brand)/brands/[slug]/settings/operations/actions";
+import {ingestionTeam,readIngestion,signalWorkspaceFeatureEnabledV1} from "@noisia/db";
 import {pool} from "@/lib/db";
 import {MfpMembershipConfiguration} from "@/components/brands/MfpMembershipConfiguration";
 
@@ -26,6 +28,8 @@ export default async function BrandSettingsPage({ params }: { params: Promise<{ 
   if (!workspace) notFound();
   const { summary } = workspace;
   const membershipEnabled=summary.workspaceId ? await signalWorkspaceFeatureEnabledV1({queryable:pool,workspace_id:summary.workspaceId,feature:"concept_membership"}) : false;
+  const ingestion = summary.workspaceStatus==="active" && summary.brandStatus==="active" && ingestionTeam(session.appUser,summary.organizationId)
+    ? await readIngestion(pool,{actor:session.appUser.id,brand:summary.brandId,organization:summary.organizationId}) : null;
   const report = workspace.reports.find((item) => item.reportKey === "triggers-barriers") ?? null;
 
   return (
@@ -39,6 +43,7 @@ export default async function BrandSettingsPage({ params }: { params: Promise<{ 
         </UiLinkButton>
       }
     >
+      {ingestion && <ContinuousIngestion key={summary.brandId} initial={ingestion} save={changeIngestion.bind(null,summary.brandSlug)}/>}
       {!membershipEnabled && summary.workspaceId &&
       session.appUser.userType === "noisia_internal" &&
       ["noisia_admin", "founder", "admin"].includes(session.appUser.primaryRole) ? (

@@ -15,7 +15,7 @@ exec env -i PATH="$PATH" HOME="$HOME" CI="${CI:-}" RUNNER_TEMP="${RUNNER_TEMP:-}
 (cd apps/studio && node --import tsx ../../scripts/journey/expired-session.mjs)
 (cd apps/studio && node --import tsx --test ../../scripts/journey/study-photos.test.mjs src/lib/study-agent/turn-exits.test.ts ../../scripts/journey/study-context.test.mjs)
 node --import tsx --test scripts/journey/pptx-capture.test.mjs
-node --test scripts/journey/privacy.test.mjs scripts/journey/acceptance/*.test.mjs
+node --test scripts/journey/continuous.test.mjs scripts/journey/privacy.test.mjs scripts/journey/acceptance/*.test.mjs
 mkdir -p .data
 scratch=$(mktemp -d "$PWD/.data/test-studio-XXXXXXXX")
 pg="" redis=""

@@ -238,6 +238,37 @@
     "error": "Could not open mentions.",
     "empty": "No mentions available."
   },
+  "ContinuousIngestion": {
+    "title": "Mention updates",
+    "detail": "Each day we check the last 48 hours of approved searches. Turning updates off keeps the mentions already collected.",
+    "toggle": "Fetch new mentions",
+    "daily": "Daily",
+    "off": "Off",
+    "waiting": "Waiting for an approved connection",
+    "expired": "Authorization expired",
+    "renew": "Turn updates off and back on to renew authorization.",
+    "failing": "Needs attention",
+    "alert": "A search failed three days in a row. Check this brand’s connections in Sources.",
+    "last": "Last run",
+    "never": "No runs yet",
+    "saving": "Saving…",
+    "week": "New mentions by network in the last 7 days",
+    "empty": "No new mentions during this period.",
+    "unavailable": "Connections are disabled for this organization.",
+    "error": "We couldn’t confirm the change. Refresh the page and try again.",
+    "run": {
+      "accepted": "Completed",
+      "empty": "No results",
+      "failed": "Failed",
+      "partial": "Partial",
+      "waiting": "Waiting",
+      "queued": "Queued",
+      "sending": "In progress",
+      "importing": "Importing",
+      "paused_budget": "Paused",
+      "reconciliation_required": "Under review"
+    }
+  },
   "ConnectorStatus": {
     "planReady": "Source plan prepared.",
     "retry": "Retry",

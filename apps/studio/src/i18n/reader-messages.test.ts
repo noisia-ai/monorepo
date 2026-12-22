@@ -23,6 +23,7 @@ for(const locale of ["en-US","es-MX"])test("shared catalog excludes team copy in
   assert.equal(body.Listening.run,undefined);
   assert.equal(body.AdminWorkspace.topics.analysis,undefined);
   assert.equal(body.StudyLabeling,undefined);
+  assert.equal(body.ContinuousIngestion,undefined);
   assert.equal(body.AdminWorkspace.brandOs.semanticContext,undefined);
   assert.ok(body.BrandAccess.invite.emailHint);
   assert.equal(body.AdminWorkspace.data?.acquisition,undefined);
