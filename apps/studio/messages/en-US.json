@@ -6216,6 +6216,7 @@
     "nav": {
       "label": "Main navigation",
       "collapse": "Collapse menu", "expand": "Expand menu", "more": "More", "agent": "Agent",
+      "resultMentions": "{count, plural, one {# mention} other {# mentions}}",
       "searchMentions": "Search Mentions for “{query}”",
       "askNoisia": "Ask Noisia",
       "switchBrand": "Switch brand", "search": "Search", "pages":"Pages", "searchSection":"Search pages, topics and studies", "noResults":"No matches. Search pages, topics or studies from the open view.",

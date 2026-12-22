@@ -69,18 +69,22 @@ export function UiTopbar({ home, person, navigation,email,language,preview }: {
       .map(item => ({href: item.href, label: t(`global.${item.key}`)}))
   ];
   const normalize = (text: string) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
-  const groups=[
-    {name:t("pages"),items:entries},
+  const groups: {
+    name:string;
+    icon:typeof FileText;
+    items:{href:string;label:string;mentions?:number}[];
+  }[]=[
+    {name:t("pages"),icon:FileText,items:entries},
     ...(["knowledge-topics","deliverables"] as const).map(section=>{
       const page=brand?.items.find(i=>i.key===section);
-      return {name:t("brand."+section),items:page?commands.filter(i=>i.section===section).map(i=>({label:i.label,href:page.href+i.suffix})):[]};
+      return {name:t("brand."+section),icon:section==="knowledge-topics"?Tag:ClipboardText,items:page?commands.filter(i=>i.section===section).map(i=>({label:i.label,mentions:i.mentions,href:page.href+i.suffix})):[]};
     })
   ].map(group=>({...group,items:group.items.filter(entry=>normalize(entry.label).includes(normalize(query))).slice(0,30)}))
     .filter(group=>group.items.length);
   const destination=brand?.items.find(item=>item.key==="knowledge-mentions");
   if(open && destination && query.trim() && query.trim().length<=300){
     // Keep matching destinations first for ArrowDown + Enter navigation.
-    groups.push({name:t("brand.knowledge-mentions"),items:[{
+    groups.push({name:t("brand.knowledge-mentions"),icon:Chats,items:[{
       href:mentionSearchHref(destination.href,query,window.location.search),label:t("searchMentions",{query:query.trim()})
     }]});
   }
@@ -132,7 +136,11 @@ export function UiTopbar({ home, person, navigation,email,language,preview }: {
           <Combobox.List>
             {groups.map(g=><Combobox.Group key={g.name}>
               <Combobox.GroupLabel className="ui-secondary">{g.name}</Combobox.GroupLabel>
-              {g.items.map(e=><Combobox.Item key={e.href} value={e.href} className={item}>{e.label}</Combobox.Item>)}
+              {g.items.map(e=><Combobox.Item key={e.href} value={e.href} className={item}>
+                <g.icon size={16} aria-hidden className="tw:shrink-0"/>
+                <span className="tw:line-clamp-2 tw:min-w-0 tw:wrap-anywhere" title={e.label}>{e.label}</span>
+                {e.mentions !== undefined && <span className="ui-secondary tw:ml-auto tw:shrink-0">{t("resultMentions",{count:e.mentions})}</span>}
+              </Combobox.Item>)}
             </Combobox.Group>)}
             {questions && <Combobox.Item value="ask" className={item}>{t("askNoisia")}</Combobox.Item>}
           </Combobox.List>

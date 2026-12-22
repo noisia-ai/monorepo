@@ -113,6 +113,15 @@ test("the old Signal entrance uses accessible brands and skips client queries fo
   assert.doesNotMatch(page, /listSignalOutputsForUser|ClientBrandWorkspaceList/);
 });
 
+test("both brand output IDs and authorized workspace IDs lead to Listening", async () => {
+  const source = await readFile(new URL("../../app/signal/[outputId]/page.tsx", import.meta.url), "utf8");
+  const guard = source.indexOf('await requirePortalUser(');
+  assert.ok(guard >= 0 && source.indexOf('await getSignalOutputForUser(session.appUser, outputId)') > guard);
+  assert.ok(source.indexOf('await resolveSignalWorkspaceForUser(session.appUser, { workspaceId: outputId })') > guard);
+  assert.ok(source.includes('redirectLegacyBrand(session.appUser, output.brandId, "knowledge")'));
+  assert.ok(source.includes('redirectLegacyBrand(session.appUser, workspace.subject.id, "knowledge")'));
+});
+
 test("client Data keeps legacy processing and acquisition controls outside the policy view", async () => {
   const source = await readFile(new URL("../../components/brands/ClientBrandWorkspaceData.tsx", import.meta.url), "utf8");
   assert.match(source, /WorkspaceCorpusReadinessPanel[\s\S]{0,180}showProcessingControls=\{false\}/u);

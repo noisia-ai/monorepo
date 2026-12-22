@@ -29,6 +29,7 @@ import { redirectLegacyBrand, redirectLegacySignalWorkspace } from "@/lib/naviga
 import { canManageCorpus } from "@/lib/auth/roles";
 import { validateEnginePublishReadiness } from "@/lib/engine/publish-guards";
 import { pool } from "@/lib/db";
+import { resolveSignalWorkspaceForUser } from "@/lib/data-os/signal-workspace";
 import { getSignalOutputForUser } from "@/lib/data/signal";
 import {
   loadPublishedSignalOverview,
@@ -91,9 +92,15 @@ export default async function SignalOutputPage({
   }
   const session = await requirePortalUser(`/signal/${outputId}`);
   const output = await getSignalOutputForUser(session.appUser, outputId);
-  if (!output) notFound();
+  if (!output) {
+    const workspace = await resolveSignalWorkspaceForUser(session.appUser, { workspaceId: outputId });
+    if (workspace?.subject.type === "brand") {
+      await redirectLegacyBrand(session.appUser, workspace.subject.id, "knowledge");
+    }
+    notFound();
+  }
   if (output.brandId) {
-    await redirectLegacyBrand(session.appUser, output.brandId, "deliverables");
+    await redirectLegacyBrand(session.appUser, output.brandId, "knowledge");
     notFound();
   }
 
