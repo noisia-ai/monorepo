@@ -839,9 +839,10 @@ processChecks({browser,origin,studio,css,output},{
   async verify({main,press,page,capture,width}){
     assert.equal(await main.getByRole("textbox").count(),0);
     const create=main.getByRole("button",{name:"Nuevo brief"});
-    await press(main.getByRole("combobox"));
+    await press(main.getByRole("button",{name:"Tipo · Estudio de marca",exact:true}));
     await capture("kind");
-    await press(page.getByRole("option",{name:"Estudio de marca"}));
+    await press(page.getByRole("button",{name:"Estudio de marca",exact:true,pressed:true}));
+    await page.getByRole("dialog").waitFor({state:"detached"});
     assert.equal(await page.getByRole("dialog").count(),0);
     // The router records the push but deliberately never commits the transition.
     const target="/brands/demo/briefs/sample";

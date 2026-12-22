@@ -75,11 +75,14 @@ export function densityChecks({browser,appBundle,studio,output,origin,css,measur
           const form=main.locator("form").filter({has:page.getByRole("button",{name:"Nuevo brief"})});
           const box=await form.boundingBox();
           assert.ok(box.width>0 && box.width<=720);
-          await form.getByRole("combobox").click();
-          await page.getByRole("option",{name:"Estudio de marca"}).waitFor();
+          const type=form.getByRole("button",{name:"Tipo · Estudio de marca",exact:true});
+          await type.click();
+          const selected=page.getByRole("button",{name:"Estudio de marca",exact:true,pressed:true});
+          await selected.waitFor();
           await page.screenshot({path:join(output,file+"-form.png")});
           await page.keyboard.press("Escape");
-          await page.getByRole("listbox").waitFor({state:"hidden"});
+          await selected.waitFor({state:"hidden"});
+          assert.equal(await type.getAttribute("aria-expanded"),"false");
           if(width>=2560){
             const item=main.locator(".ui-list a").nth(1);
             await item.hover();
