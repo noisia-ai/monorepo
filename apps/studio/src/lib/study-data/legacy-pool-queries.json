@@ -1,0 +1,298 @@
+{
+  "app/api/corpora/[id]/tb-analysis/[analysisId]/signal-output/route.ts": [
+    "b807ede4f3f17db71aea"
+  ],
+  "app/api/signal/[outputId]/composer/route.ts": [
+    "788cbb3507689fe53204",
+    "3f3389639554b54a18c1",
+    "ea8ed744b343f6b489ce",
+    "80824fd1a989fc0aca5a",
+    "d48ae22240ca99613da1",
+    "a5cdd9a877640b16e714",
+    "c297bfa2be5c46af6495",
+    "9da8af1fc690490b6d10"
+  ],
+  "app/api/signal/[outputId]/history/route.ts": [
+    "f79355d460c031b86786"
+  ],
+  "app/signal/[outputId]/page.tsx": [
+    "6e145b96b4533645458f",
+    "867b195103c2594a5dfb",
+    "10266e51d51d79a6738c",
+    "95cd04cca184176f1f4b"
+  ],
+  "lib/corpus/snapshots.ts": [
+    "fd859a379c24a36c82f6",
+    "7e632b8e096b4219ae73",
+    "db3b68b960a2bee20ef8"
+  ],
+  "lib/data-os/analysis-artifact-graph.ts": [
+    "dcd26ca65012c1facd71",
+    "f1aa690b3d37643b7c41",
+    "5d06edefbdccfbc71af3",
+    "1feba02212b4953c1ff6",
+    "5ff9b0f94e84df5441b0"
+  ],
+  "lib/data-os/published-corpus-explorer.ts": [
+    "cba3cdb358377ff2fec7",
+    "e885487415ee18b7e695",
+    "d9213f7673c517afa44e",
+    "ee4086acb5f88eb0f01d",
+    "7ba10913d7e93ed05c8f",
+    "fd11e0e24002a7441807",
+    "735a865dbbca793d5f45",
+    "e0701fe27eb1a97a2ead",
+    "ad03bc211c66f1d20c6b"
+  ],
+  "lib/data-os/published-signal-overview.ts": [
+    "d60b5f2c784f45b2d5a8",
+    "e3856818eacdb99bc9a0",
+    "3168d6cf3d654da6fbf1",
+    "c6f8538003887c1ea259",
+    "565a6002e03ab8569bab",
+    "3ab7040a24d0af3a7ce5",
+    "3c533ba300e9adf02f8e",
+    "e3f42b2235284eb5f47a",
+    "3b7a0fc614b126500e37",
+    "edc1ac9205edbec17913",
+    "2df55a0389c7fa064ed9",
+    "764e68b62f5bc14107e8",
+    "aeb24a9cacbcb4bea36c",
+    "ca8015f44e4558d89bc5",
+    "fcd49ead3147b2676596",
+    "e241f0876933f64023d0",
+    "470f94f18951d3ac1004",
+    "4528043c269dc67c410c"
+  ],
+  "lib/data-os/readiness.ts": [
+    "b8a99536192bdfd0ffd3",
+    "7b669d056e9798ff4d24",
+    "722f0cec3b3954cdcc04",
+    "0b38cb483eae2d1cb963"
+  ],
+  "lib/data-os/serving.ts": [
+    "e093cfd331bbdc7c1c03",
+    "66ff2962709332d69f22",
+    "be135b4f8426babcd5d9",
+    "3c52a80bcd1d3dcc6a40",
+    "e9412dc40faaa3d27381",
+    "39e9524d15b6168a453c",
+    "c0821ad7ae1d72ceca0c",
+    "fe24881b498e5ba45660",
+    "d99d59335c82fb0e6d6a",
+    "47b7702ee02dd55f21fb",
+    "859f89cf133d89b7f301",
+    "d7d224690623ec93d154",
+    "aa66f3b7ec1b9659e255",
+    "1a1b1e72eafdfc40b6a9",
+    "e8a3e81328836b9c9a12",
+    "ef850f2cd8c02cc86c98",
+    "5c32019dff320ec10632",
+    "2a17fe712abc7e60f22c",
+    "37502e0f28d1fdda51d7",
+    "2e9869bfc3afc2e29ebe",
+    "5e54fbace017bea46f77",
+    "2dc392540ac3abaa679b",
+    "f4dad27bca4e5ea89544",
+    "48bbb3b0a926ec6d9a43",
+    "f964824c3ff78cefc82c",
+    "ea7eecab5d50d1e48f5e",
+    "664148d1b74c956fe8c6",
+    "54d1d46d2541fcc9288b",
+    "74a9aa3e06aad4d0ba7d",
+    "69b93866b62d5de16d34"
+  ],
+  "lib/data-os/signal-admin-mention-operator.ts": [
+    "79fbf037815523f91ade",
+    "554e90686f87b1c8ca38",
+    "a4975f2d3dbda1c797a9"
+  ],
+  "lib/data-os/signal-brand-context-preparation.ts": [
+    "cff417cd1713a2a7dfa5",
+    "cff417cd1713a2a7dfa5",
+    "9557396d7694505cf83d"
+  ],
+  "lib/data-os/signal-client-settings.ts": [
+    "c338948c850bcfc672be",
+    "942ee4bcdf0f222eb3cb",
+    "530268afe220f0f0fdd1"
+  ],
+  "lib/data-os/signal-defined-interest-decision-v2.ts": [
+    "447b7857132f95a0d039"
+  ],
+  "lib/data-os/signal-defined-interest-decision.ts": [
+    "fb8188cac04f95b5ab95"
+  ],
+  "lib/data-os/signal-defined-interest-selection.ts": [
+    "043051b8cd746346a9e5",
+    "53a47ca73d3519fba63b"
+  ],
+  "lib/data-os/signal-governance-control-plane.ts": [
+    "77be197d006332259877"
+  ],
+  "lib/data-os/signal-governed-view-resolver.ts": [
+    "a6526e810ba3f5de6a80"
+  ],
+  "lib/data-os/signal-operational-module-shadow.ts": [
+    "21b610d47362ab7aa7a9",
+    "d912eca409beb86793ec",
+    "910378221e37b9212999",
+    "25bb12e73a3ed79cef75",
+    "b367604e16b0a032bf12",
+    "555ec0d43613e71ef8c1",
+    "b75c40346762320f55c0"
+  ],
+  "lib/data-os/signal-semantic-resolution.ts": [
+    "aab845807a2ecba006ab",
+    "1c612295ca92882a329b",
+    "3d56b43ef2ecd300f9a6"
+  ],
+  "lib/data-os/signal-serving.ts": [
+    "a85fdce881cf933575e1",
+    "b3910251ad34cc78cdd0"
+  ],
+  "lib/data-os/signal-strategic-consumption.ts": [
+    "63711412a09bcfa531b2",
+    "1bc74aa695f670329c5a",
+    "a06a746b6e445bd8583e"
+  ],
+  "lib/data-os/signal-strategic-releases.ts": [
+    "971a6774cd10a8a0d71a",
+    "cd82cd1aa14f8ab36365"
+  ],
+  "lib/data-os/signal-topic-discovery-review.ts": [
+    "960f4024aa915408409d",
+    "eada0263b46815d5aba3",
+    "7dedd4e41cd7e6aad037",
+    "ad756795c2c76bfd7a4c",
+    "323d16b2144c86b8f688",
+    "c0444a6233ed29332cea",
+    "ad22edd24c967634fc01"
+  ],
+  "lib/data-os/signal-topics-narratives-serving.ts": [
+    "2066a92453cb745eba36",
+    "94d35fcd68e37f9301df",
+    "01ded9befd0ffc70a1d8",
+    "a4c366fa5aa847329020",
+    "a21ed39a459c70a8063d",
+    "8532ef153e8c2bb6dfbe",
+    "c64761c2c8ae1eb17dd4"
+  ],
+  "lib/data-os/signal-triggers-barriers-serving.ts": [
+    "f8dc934dc0560aa826c2",
+    "c83265f79c3408579665",
+    "43a32ef1061e1de74ead",
+    "0bcb4df4752224e1f180",
+    "a65761472da693d17865",
+    "3bfbfc01fab83445013d",
+    "878d4a4cf7f99349c5bf"
+  ],
+  "lib/data-os/signal-workspace-population.ts": [
+    "c8752dc660ae6001f5d1",
+    "245364d4c8760478605c",
+    "1a9240f8cd830e40843d",
+    "f5dcb8fd2f4e07f7c311"
+  ],
+  "lib/data-os/signal-workspace-serving.ts": [
+    "97e72ce6d4910301fbc5",
+    "063a18d756ae432281a8",
+    "d87aea237f6c9ba11867",
+    "4a0f00bcb966bf564b64",
+    "6aa1c22586676dea944d",
+    "4d6a83f709d07dc0d277",
+    "26765a26bc0f05eea73e",
+    "18ee4083451178de10d6",
+    "6c1645b091c6d5410e52",
+    "bc0009ac421fc66abdbd",
+    "30cbe0428e29e02b9314",
+    "7549151132ce2107fd70",
+    "bdd0f6b84e25aff46694",
+    "4d3f7967922633fcc57e"
+  ],
+  "lib/data-os/signal-workspace.ts": [
+    "354053cb95d1006738c0",
+    "8da0b08321b6e49eb0b8",
+    "336330839ad935d84c57",
+    "2eede175789a193d13d1",
+    "9dcaa431b635461afc4c"
+  ],
+  "lib/data-os/workspace-async-import.ts": [
+    "f78a5b01984cf120d8c0",
+    "58b36ff79dde3da491f9",
+    "e981a60968c7c7f8d373"
+  ],
+  "lib/data-os/workspace-ingestion.ts": [
+    "ecd34a34b0a32d45b4d1",
+    "7801884142e9a48dad87",
+    "17d8b63bdc0aec7d5710"
+  ],
+  "lib/data/admin-workspace.ts": [
+    "36c610007168a6d20997",
+    "13503692b0fd381990ae",
+    "eb42d38d5e8a4d0115da",
+    "6a347282aec6d2fc6044"
+  ],
+  "lib/data/app-brand.ts": [
+    "08803508e788c0461b15",
+    "ca228326ea04129d8ec1",
+    "0637cc8b19a2ee9adb1c"
+  ],
+  "lib/data/corpora.ts": [
+    "2033fac888e52798625e",
+    "88ab0a93ef6f181f5343",
+    "3ddfaf974c0841d8e139",
+    "5d75a9730f5e4315f38b"
+  ],
+  "lib/engagements/brand-os-proposal-deps.ts": [
+    "442ca6a34413b26996fc",
+    "bb5a224a0db51f5c6666",
+    "9c525a2d6b9138e87297",
+    "3021e74ab66a2382f77a",
+    "ee75ddc5a4c27f79442b"
+  ],
+  "lib/live-intelligence/corpus-explorer-route.ts": [
+    "c03d996b6a5870596bc5",
+    "a9a2bc81c3099744c51e",
+    "7d161f65ba161ce4d6c2",
+    "a85229a6e300e353dd2b",
+    "8dfde38664a7f5480133",
+    "4bd6a251b2bc1daa289a",
+    "76e9d153076bc68e7f60"
+  ],
+  "lib/live-intelligence/monthly-cut.ts": [
+    "b126a31679fc6f2237c5",
+    "f1e66fc3ccd9c24d2f69",
+    "c7f5f91172603cdda3c0",
+    "b13782f54205b821bb2c",
+    "988d139fea7a113c8e2a",
+    "7e3d7cbce430b1115ab5",
+    "cbd4e6614a964d2a4531",
+    "b722f4b01ef143549a95"
+  ],
+  "lib/live-intelligence/tb-observations.ts": [
+    "33aa6907845acaf75d51",
+    "e4cef3e8d87eb8e8b537",
+    "cda4cda585d4ba2ab77f",
+    "b14032cd1461095a1211",
+    "d0e66647785001256a63",
+    "988d139fea7a113c8e2a",
+    "67f580b16fded8df2ec6",
+    "afd5f8e8f1d4352ecac1"
+  ],
+  "lib/rag/semantic.ts": [
+    "66cc41b9cf0f4900ab6c",
+    "8170c3237e796cb9375b"
+  ],
+  "lib/runtime/health.ts": [
+    "23bf15a045a94de4bf84"
+  ],
+  "lib/signal-v2/brand-monitoring.ts": [
+    "09e70de2610d6a3aa9bd",
+    "7707033710f44a548e1c",
+    "656768c2a1309cea33ad",
+    "ab9d44c009a186910bd2",
+    "a22749a39691a2eb9085",
+    "2f4aae70786b4539d2b7",
+    "39b61ef59cde329486b4"
+  ]
+}
