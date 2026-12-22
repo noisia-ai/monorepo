@@ -5,7 +5,6 @@
   "app/workspace-shell.css": 991
  },
  "raw_controls": {
-  "app/signal/[outputId]/page.tsx": 3,
   "components/admin/GovernedViewsManager.tsx": 3,
   "components/admin/WorkspaceSelect.tsx": 4,
   "components/brands/BrandOsForm.tsx": 29,
@@ -41,17 +40,6 @@
   "components/signal-v2/SignalV2TriggersBarriers.tsx": 5,
   "components/signal-v2/SignalV2WorkspaceTopics.tsx": 10,
   "components/signal-v2/SignalWorkspaceTopicDetail.tsx": 2,
-  "components/signal/FindingDetailWorkspace.tsx": 4,
-  "components/signal/SignalCorpusChat.tsx": 2,
-  "components/signal/SignalCorpusExplorer.tsx": 8,
-  "components/signal/SignalDashboardCharts.tsx": 1,
-  "components/signal/SignalDataOsTimeline.tsx": 1,
-  "components/signal/SignalHistoricalOverview.tsx": 6,
-  "components/signal/SignalLiveComposer.tsx": 12,
-  "components/signal/SignalMonthlyDataPanel.tsx": 6,
-  "components/signal/SignalOpportunitiesExplorer.tsx": 1,
-  "components/signal/SignalReportShell.tsx": 9,
-  "components/signal/SignalTriggerExplorer.tsx": 4,
   "components/workspace/WorkspaceShell.tsx": 10
  }
 }

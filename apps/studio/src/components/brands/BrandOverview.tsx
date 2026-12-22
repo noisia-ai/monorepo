@@ -1,3 +1,4 @@
+import { formatStudioDate, formatStudioRange } from "@/lib/studio-date";
 import { getLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { brandProgress, listeningBounds, listBrandEngagementsV1 } from "@noisia/db";
@@ -27,7 +28,7 @@ export async function BrandOverview({id,slug,name,organizationName,workspace}:Ap
     const bounds=await listeningBounds({...access,timezone:identity.timezone??"UTC",imported_fallback:true});
     const period=bounds?.date_to?lastMonthThrough(bounds.date_to):null;
     const totals=await brandProgress({...access,from:period?.start??null,through:period?.end??null});
-    return {...totals,period};
+    return {...totals,period, timeZone: identity.timezone ?? "UTC"};
   };
   const [t,locale,briefs,data]=await Promise.all([
     getTranslations("BrandProgress"),getLocale(),listBrandEngagementsV1(scope),progress()
@@ -37,8 +38,8 @@ export async function BrandOverview({id,slug,name,organizationName,workspace}:Ap
   const briefLink=href("briefs")+(brief?"/"+brief.id:"");
   const next=nextBrandAction(brief?brief.status==="approved":null,data?.waiting??0,data?.collected??0,data?.published??0);
   const links={write:briefLink,review:briefLink,upload:href("imports"),search:href("sources"),read:href("deliverables"),listen:href("knowledge")};
-  const day=new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeZone:"UTC"});
-  const period=data?.period?day.formatRange(new Date(data.period.start),new Date(data.period.end)):t("all");
+  const dateOptions = { locale, timeZone: data?.timeZone ?? "UTC" };
+  const period=data?.period?formatStudioRange(data.period.start, data.period.end, dateOptions):t("all");
   const action = (url: string, label: string, primary: boolean) =>
     <UiLinkButton href={primary ? links[next] : url} variant={primary ? "primary" : "secondary"}>
       {primary ? t(next) : label}
@@ -56,7 +57,7 @@ export async function BrandOverview({id,slug,name,organizationName,workspace}:Ap
       <UiStepCard title={t("listening")} status={<UiTag>{period}</UiTag>}
         metric={t("received",{n:data?.collected??0})} description={t("listeningBody")}
         action={action(href("knowledge"),t("listen"),next==="listen")}/>
-      <UiStepCard title={t("studies")} status={<UiTag>{data?.latest?t("latest",{date:day.format(new Date(data.latest))}):t("new")}</UiTag>}
+      <UiStepCard title={t("studies")} status={<UiTag>{data?.latest?t("latest",{date:formatStudioDate(data.latest, dateOptions)}):t("new")}</UiTag>}
         metric={t("published",{n:data?.published??0})} description={t("studyBody")}
         action={action(href("deliverables"),t("viewStudies"),next==="read")}/>
     </UiMetrics>

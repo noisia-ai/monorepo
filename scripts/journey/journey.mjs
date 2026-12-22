@@ -47,7 +47,14 @@ export async function journey(db, browser, origin, width, dir, output) {
     const scope = await grantClients(db, run, slug);
     const memory=await db.query("SELECT FROM agent_brand_memory WHERE brand_id=$1 AND organization_id=$2 AND remote_id='brand-'||slot::text AND retired_at IS NULL",[scope.brand,scope.organization]);
     assert.equal(memory.rowCount,1,"one isolated memory created at onboarding");
-    for (const client of clients) await client.visit("/new/brand", "404", "01-denied");
+    const [adminClient, viewer] = clients;
+    await viewer.visit("/new/brand", "404", "01-denied");
+    await adminClient.visit("/brands", "Brands", "01-brands");
+    assert.equal(await adminClient.page.getByRole("link",{name:"New brand",exact:true}).getAttribute("href"), "/new/brand");
+    await adminClient.visit("/new/brand", "New brand", "01-client-new");
+    assert.equal(await adminClient.page.locator('input[name="brand_name"]').count(), 1);
+    assert.equal(await adminClient.page.locator('input[name="organization_name"]').count(), 0);
+    await adminClient.visit("/new/brand?c=00000000-0000-4000-8000-000000000001", "404", "01-private-chat");
     // Model a lost response after a successful create. The next team session
     // must recover that same store, even before the retry lease expires.
     await db.query("UPDATE agent_brand_memory SET remote_id=NULL WHERE brand_id=$1",[scope.brand]);

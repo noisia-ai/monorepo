@@ -6,7 +6,6 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider, useTranslations } from "next-intl";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import { ClientBrandWorkspaceList } from "../../components/brands/ClientBrandWorkspaceList";
 import { ClientBrandWorkspaceData } from "../../components/brands/ClientBrandWorkspaceData";
 import { TopicsManager } from "../../components/brands/TopicsManager";
 import { searchDate, searchState, AcquisitionPlanManager, AcquisitionBriefForm } from "../../components/admin/AcquisitionPlanManager";
@@ -52,18 +51,6 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.match(html, locale === "es-MX" ? /sin restricción de país/u : /without a country restriction/u);
     assert.doesNotMatch(html, /raw_failure|<form|<select|<button/u);
   });
-  test(`${locale}: brand inventory does not require published outputs or expose global administration`, () => {
-    const other = { ...entry, workspaceId: "abcdef03-0000-4000-8000-000000000003", name: "Second assigned brand", navigation: {
-      brandOsHref: "/signal/second-brand/manage/brand-os", topicsHref: "/signal/second-brand/manage/topics", dataHref: "/signal/second-brand/manage/data", signalHref: "/signal/second-brand" } };
-    const html = render(<ClientBrandWorkspaceList entries={[entry, other]} canCreateBrand />);
-    for (const target of [entry, other]) for (const href of [target.navigation.topicsHref, target.navigation.brandOsHref, target.navigation.signalHref]) assert.ok(html.includes(`href="${href}"`));
-    assert.ok(!html.includes("/manage/data"));
-    assert.doesNotMatch(html, /\/studio|client_admin|published_outputs|ANALYZE/u);
-    assert.ok(html.includes('href="/signal/brands/new"'));
-    const empty = render(<ClientBrandWorkspaceList entries={[]} />);
-    assert.ok(empty.includes(messages.ClientWorkspaceEntry.emptyTitle));
-    assert.doesNotMatch(empty, /href=|First assigned brand/u);
-  });
   test(`${locale}: Topics keeps draft authoring but hides processing for server-incapable client`, () => {
     const html = render(<TopicsManager brandId={entry.brandId} workspaceId={entry.workspaceId} actorId="00000000-0000-4000-8000-000000000001" initial={catalog}
       requestScope={entry.requestScope} navigation={entry.navigation} />);
@@ -85,8 +72,6 @@ for (const locale of ["es-MX", "en-US"]) {
   test(`${locale}: viewer data exposes unknown receipt honestly without import or model controls`, () => {
     const viewer = { ...entry, canManageBrandContext: false,
       capabilities: { ...entry.capabilities, can_import_mentions: false, can_edit_topics: false, can_select_signal: false } };
-    const inventory = render(<ClientBrandWorkspaceList entries={[viewer]} />);
-    assert.doesNotMatch(inventory, /\/signal\/brands\/new|\/manage\/brand-os/u);
     const html = render(<ClientBrandWorkspaceData entry={viewer} corpus={null} initialReadiness={null} />);
     assert.ok(html.includes(messages.ClientWorkspaceEntry.dataReadOnly));
     assert.doesNotMatch(html, /<form|type="file"|query-generation|data-incremental-editorial/u);
@@ -159,4 +144,33 @@ test("search calendar dates survive both offsets while timestamps still use loca
     assert.equal(searchDate("2026-11-30","en-US",zone),"Nov 30, 2026");
   }
   assert.equal(searchDate("2025-12-01T00:00:00Z","en-US","America/Mexico_City"),"Nov 30, 2025");
+});
+
+test("client creation uses the current entry with a scoped admin context, even with a single brand", async () => {
+  const list = await readFile(new URL("../../app/(app)/brands/page.tsx", import.meta.url), "utf8");
+  const page = await readFile(new URL("../../app/(app)/new/brand/page.tsx", import.meta.url), "utf8");
+  assert.match(list, /loadClientBrandCreationContextV1\(session.appUser\)/);
+  assert.match(list, /if \(destination && !canCreateBrand\)/);
+  assert.match(list, /canCreateBrand && <UiLinkButton[^>]+href=\{APP_NEW_BRAND_PATH\}/);
+  assert.match(page, /loadClientBrandCreationContextV1\(session.appUser\)/);
+  assert.match(page, /if \(!context \|\| query.c !== undefined\) notFound\(\)/);
+  assert.ok(page.indexOf("<ClientBrandConversation") < page.indexOf("await readWholeOnboardingConversation"));
+  assert.doesNotMatch(list, /\/signal\/brands\/new/);
+});
+
+test("theme outputs and workspaces leave the retired viewer without opening a report", async () => {
+  const source = await readFile(new URL("../../app/signal/[outputId]/page.tsx", import.meta.url), "utf8");
+  assert.match(source, /redirect\("\/brands"\)/);
+  assert.doesNotMatch(source, /SignalV2WorkspacePage|SignalReportShell|output\.payload/);
+});
+
+test("brand progress uses the workspace clock for the most recent study and preserves calendar bounds", async () => {
+  const source = await readFile(new URL("../../components/brands/BrandOverview.tsx", import.meta.url), "utf8");
+  assert.match(source, /formatStudioDate\(data.latest/);
+  assert.match(source, /formatStudioRange\(data.period.start/);
+  assert.match(source, /timeZone: identity.timezone/);
+});
+
+test("the retired workspace inventory component has no active route or definition", async () => {
+  await assert.rejects(readFile(new URL("../../components/brands/ClientBrandWorkspaceList.tsx", import.meta.url), "utf8"), {code:"ENOENT"});
 });

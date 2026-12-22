@@ -1,3 +1,4 @@
+import { loadClientBrandCreationContextV1 } from "@/lib/auth/client-brand-self-service-server";
 import {isConversationalOnboardingEnabled} from "@/lib/onboarding/onboarding-api";
 import { redirect } from "next/navigation";
 import { clientBrandLinks } from "@/lib/data/app-brand";
@@ -24,11 +25,17 @@ export default async function BrandsPage({ searchParams }: { searchParams?: Stud
   const isTeam = appSessionAudience(session.appUser) === "team";
   const page = appListPage((await searchParams)?.page);
   if (!isTeam) {
-    const brands = await clientBrandLinks(session.appUser);
+    const [brands, canCreateBrand] = await Promise.all([
+      clientBrandLinks(session.appUser),
+      isConversationalOnboardingEnabled() ? loadClientBrandCreationContextV1(session.appUser) : null
+    ]);
     const destination = clientBrandDestination(brands);
-    if (destination) redirect(destination);
+    if (destination && !canCreateBrand) redirect(destination);
     const t = await getTranslations("App.brands");
-    return <UiPage title={t("title")} subtitle={t("subtitle")} crumbs={t("eyebrow")}>
+    return <UiPage title={t("title")} subtitle={t("subtitle")} crumbs={t("eyebrow")}
+      actions={canCreateBrand && <UiLinkButton variant="primary" icon="add" href={APP_NEW_BRAND_PATH}>
+        {t("newBrand")}
+      </UiLinkButton>}>
       <AppBrandList
         brands={brands.slice((page-1)*APP_LIST_PAGE_SIZE, page*APP_LIST_PAGE_SIZE).map(brand => ({
           ...brand, href: appBrandPath(brand.slug, "knowledge")
