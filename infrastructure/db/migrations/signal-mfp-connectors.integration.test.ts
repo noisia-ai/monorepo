@@ -11,9 +11,19 @@ import {createSignalSentioneCsvIngester} from "../sentione-csv-ingest";
 import type { ConnectorAdapter } from "../signal-connector-contract";
 const sha=(value:string)=>"sha256:"+createHash("sha256").update(value).digest("hex");
 
-for(const scenario of ["sentione","monid","client","multiple","cadence","over","review","supersede","unverified","fallback","running","rejected","oversized"] as const) {
-const provider=scenario==="sentione"?"sentione":"monid";
+for(const scenario of ["human","draft","recovery","noAccount","manyAccounts","missingProfile","missingSnapshot","newPlan","sentione","monid","client","multiple","cadence","over","review","supersede","unverified","fallback","running","rejected","oversized"] as const) {
+const human=scenario==="human" || scenario==="draft" || scenario==="recovery";
+const provider=human || scenario==="sentione"?"sentione":"monid";
 const cases={
+  human:"carry human SentiOne queries through two Monid approvals",
+  draft:"wait for publication of the human draft",
+  recovery:"retry an older approval once without asking the person again",
+  noAccount:"explain missing account",
+  manyAccounts:"explain ambiguous accounts",
+  missingProfile:"explain missing profile",
+  missingSnapshot:"explain missing snapshot",
+  newPlan:"replace generated queries on a second approval",
+
   sentione:"a capture pauses, resumes and seals one server import",
   monid:"team approval starts Monid, incremental processing, vocabulary and history",
   client:"client approval creates the connection, runs incremental processing and covers 90 days",
@@ -49,7 +59,7 @@ test(scenario+": "+cases[scenario],{
         const fixture=await seed(client);
         const {workspace,organization,actor,brand}=fixture;
         const source=randomUUID(),quality=randomUUID(),retention=randomUUID(),license=randomUUID();
-        const fresh=scenario==="multiple" || scenario==="cadence";
+        const fresh=scenario==="newPlan" || scenario==="noAccount" || scenario==="manyAccounts" || scenario==="missingProfile" || scenario==="missingSnapshot" || scenario==="multiple" || scenario==="cadence";
         if(!fresh){
         await client.query(`INSERT INTO data_sources(id,workspace_id,organization_id,brand_id,source_type,provider,
           connection_method,name,source_contract_version,status,visibility)
@@ -93,8 +103,8 @@ test(scenario+": "+cases[scenario],{
           [workspace, source, quality, retention, license, bindingHash, actor]);
         }
         const query=randomUUID(),plan=randomUUID(),profile=randomUUID(),slot=randomUUID();
-        await client.query(`INSERT INTO brand_os_profiles(id,organization_id,brand_id,name,status,version,metadata)
-          VALUES($1,$2,$3,'Synthetic','active',1,jsonb_build_object('snapshot_hash',$4::text))`,[profile,organization,brand,sha("profile")]);
+        if(scenario!=="missingProfile")await client.query(`INSERT INTO brand_os_profiles(id,organization_id,brand_id,name,status,version,metadata)
+          VALUES($1,$2,$3,'Synthetic','active',1,jsonb_build_object('snapshot_hash',$4::text))`,[profile,organization,brand,scenario==="missingSnapshot"?null:sha("profile")]);
         if(!fresh){
         await client.query(`INSERT INTO signal_governance_control_operations(workspace_id,actor_user_id,action,request_digest,idempotency_key,status)
           VALUES($1,$2,'reconcile-acquisition-plan',$3,$3,'in_progress')`,[workspace,actor,sha("plan")]);
@@ -113,7 +123,7 @@ test(scenario+": "+cases[scenario],{
           CASE WHEN $9='monid' THEN '{"network":"tiktok"}'::jsonb ELSE '{}'::jsonb END,$7,$7,'daily',current_date-(CASE WHEN $9='monid' THEN 120 ELSE 30 END),current_date,'UTC','current',now(),'operator',$8,$7,$7)`,
           [query,workspace,plan,slot,"query-sha256-"+sha("q").slice(7),source,sha("query"),actor,provider,
             monid?"keyword-v1":"lql-v2",monid?"monid-v1":"sentione-listen-v2"]);
-        await client.query(`UPDATE signal_acquisition_plans SET status='current',definition_hash=draft_digest,
+        if(scenario!=="draft")await client.query(`UPDATE signal_acquisition_plans SET status='current',definition_hash=draft_digest,
           effective_from=now(),promoted_at=now(),promoted_by_user_id=$2 WHERE id=$1`,[plan,actor]);
         }
         await client.query(`INSERT INTO signal_connector_accounts(id,provider,account_key,credential_fingerprint,active,
@@ -127,7 +137,7 @@ test(scenario+": "+cases[scenario],{
         if(monid) await client.query(`UPDATE signal_connector_connections SET filters='{"comments":{"topPosts":1,"perPost":1}}' WHERE query_id=$1`,[query]);
         await client.query("COMMIT");
         const scope={workspace,actor};
-        if(fresh || scenario==="over" || scenario==="review" || scenario==="supersede" || scenario==="monid" || scenario==="client" || scenario==="unverified" || scenario==="fallback"){
+        if(human || fresh || scenario==="over" || scenario==="review" || scenario==="supersede" || scenario==="monid" || scenario==="client" || scenario==="unverified" || scenario==="fallback"){
           await client.query("BEGIN");
           const previous=[process.env.NOISIA_CONNECTORS_ENABLED,process.env.NOISIA_AGENT_SOURCES_ENABLED,process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED];
           process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED="true";
@@ -154,9 +164,76 @@ test(scenario+": "+cases[scenario],{
               VALUES($1,$2,$3,$4,'es-MX',now())`,[conversation,owner,brand,engagement]);
             await client.query("INSERT INTO onboarding_agent_sessions(conversation_id) VALUES($1)",[conversation]);
             if(scenario==="fallback")await client.query("UPDATE signal_connector_accounts SET active=false WHERE id=$1",[account]);
+            if(scenario==="noAccount")await client.query("UPDATE signal_connector_accounts SET active=false WHERE id=$1",[account]);
+            if(human || scenario==="manyAccounts")await client.query(`INSERT INTO signal_connector_accounts(id,provider,account_key,credential_fingerprint,active,
+              cycle_start,cycle_end,request_limit,delivery_limit,byte_limit,window_limit,parallelism,page_micro_usd,tranche_micro_usd,tariff_revision)
+              VALUES(gen_random_uuid(),'monid',$1,$2,true,now()-interval '1 day',now()+interval '1 day',100,10000,1000000000,100,2,1000,7200,1)`,[randomUUID(),sha("monid").slice(7)]);
+            if(scenario==="recovery")process.env.NOISIA_AGENT_SOURCES_ENABLED="false";
             const approval={database:pool,actor_user_id:owner,brand_id:brand,engagement_id:engagement,revision:1,chat:true};
             assert.equal((await approveBrandEngagementBriefV1(approval)).newlyApproved,true);
             assert.equal((await approveBrandEngagementBriefV1(approval)).newlyApproved,false);
+            if(scenario==="noAccount" || scenario==="manyAccounts" || scenario==="missingProfile" || scenario==="missingSnapshot" || scenario==="draft"){
+              assert.equal((await sourcePanel(pool,workspace,actor))?.view.issue,scenario);
+              assert.equal((await client.query("SELECT FROM signal_source_plans WHERE workspace_id=$1",[workspace])).rowCount,0);
+              if(scenario!=="draft")return;
+              assert.deepEqual((await client.query("SELECT id,status FROM signal_acquisition_plans WHERE workspace_id=$1",[workspace])).rows,[{id:plan,status:"draft"}]);
+              await client.query(`UPDATE signal_acquisition_plans SET status='current',definition_hash=draft_digest,
+                effective_from=now(),promoted_at=now(),promoted_by_user_id=$2 WHERE id=$1`,[plan,actor]);
+            }
+            if(human || scenario==="newPlan"){
+              if(scenario==="recovery" || scenario==="draft"){
+                process.env.NOISIA_AGENT_SOURCES_ENABLED="true";
+                assert.equal((await client.query("SELECT FROM signal_source_plans WHERE workspace_id=$1",[workspace])).rowCount,0);
+                await advanceSourcePlans(pool);
+                await advanceSourcePlans(pool);
+              }
+              const {sourceActor}=await import("../source-authority");
+              for(const n of [1,2]){
+                if(n===2){
+                  await client.query(`INSERT INTO brand_engagement_brief_revisions(engagement_id,revision,template_key,template_version,
+                    answers,content_digest,provenance,created_by_user_id) VALUES($1,2,'synthetic',1,$2,$3,'human',$4)`,
+                    [engagement,{networks:["instagram","x"],keywords:"Sol",history_months:["m1"]},sha("Sol"),owner]);
+                  await approveBrandEngagementBriefV1({...approval,revision:n});
+                  assert.equal((await approveBrandEngagementBriefV1({...approval,revision:n})).newlyApproved,false);
+                }
+                const plans=(await client.query("SELECT id,status,created_by_user_id FROM signal_acquisition_plans WHERE workspace_id=$1 ORDER BY plan_version",[workspace])).rows;
+                assert.equal(plans.length,n+Number(human),"one successor for each approval");
+                assert.equal(plans.at(-1).created_by_user_id,sourceActor);
+                assert.ok(plans.slice(0,-1).every(p=>p.status==="retired"));
+                const next=plans.at(-1).id;
+                const monid=await client.query(`SELECT q.structured_terms->>'network' network FROM signal_acquisition_query_versions q
+                  JOIN brand_engagement_brief_revisions b ON b.id=q.origin_reference_id AND b.revision=$2
+                  WHERE plan_id=$1 AND provider_key='monid' ORDER BY 1`,[next,n]);
+                assert.deepEqual(monid.rows.map(x=>x.network),n===1?["tiktok"]:["instagram","x"]);
+                if(human){
+                  const carried=await client.query(`SELECT q.definition_hash,q.data_source_id,q.query_text_private,q.cadence,s.label,c.project_ref,c.active
+                    FROM signal_acquisition_query_versions q JOIN signal_acquisition_slots s ON s.id=q.slot_id
+                    LEFT JOIN signal_connector_connections c ON c.query_id=q.id WHERE q.plan_id=$1 AND q.provider_key='sentione'`,[next]);
+                  assert.deepEqual(carried.rows,[{definition_hash:sha("query"),data_source_id:source,query_text_private:"synthetic",cadence:"daily",label:"Synthetic",project_ref:"123",active:true}]);
+                }
+                assert.equal((await client.query("SELECT FROM signal_connector_runs WHERE workspace_id=$1 AND status='queued'",[workspace])).rowCount,n);
+                assert.equal((await sourcePanel(pool,workspace,actor))?.view.issue,null);
+                if(scenario==="human" && n===1){
+                  // A person can remove Monid. The clock must not put it back.
+                  await client.query("BEGIN");
+                  await client.query(`INSERT INTO signal_governance_control_operations(workspace_id,actor_user_id,action,request_digest,idempotency_key,status)
+                    VALUES($1,$2,'reconcile-acquisition-plan',$3,$3,'in_progress')`,[workspace,actor,sha("edit")]);
+                  const edit=randomUUID();
+                  await client.query(`INSERT INTO signal_acquisition_plans(id,workspace_id,plan_version,status,brand_os_profile_id,
+                    brand_os_profile_version,brand_os_digest,identity_catalog_digest,draft_digest,created_by_user_id,creation_idempotency_key,request_digest,supersedes_plan_id)
+                    VALUES($1,$2,3,'draft',$3,1,$4,$5,$5,$6,$5,$5,$7)`,[edit,workspace,profile,sha("profile"),sha("edit"),actor,next]);
+                  await client.query(`UPDATE signal_acquisition_plans SET status='retired',retired_at=now(),effective_to=now(),retired_by_user_id=$2 WHERE id=$1`,[next,actor]);
+                  await client.query(`UPDATE signal_acquisition_plans SET status='current',definition_hash=draft_digest,
+                    effective_from=now(),promoted_at=now(),promoted_by_user_id=$2 WHERE id=$1`,[edit,actor]);
+                  await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
+                  await advanceSourcePlans(pool);
+                  assert.equal((await sourcePanel(pool,workspace,actor))?.view.issue,"edited");
+                  assert.equal((await client.query("SELECT id FROM signal_acquisition_plans WHERE workspace_id=$1 AND status='current'",[workspace])).rows[0].id,edit);
+                  await client.query("ROLLBACK");
+                }
+              }
+              return;
+            }
             if(scenario==="fallback"){
               const {retryApprovedSourcesV1}=await import("../brand-engagements");
               const {sourceActor}=await import("../source-authority");

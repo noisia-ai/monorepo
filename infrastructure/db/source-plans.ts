@@ -24,7 +24,13 @@ type Context = NonNullable<Awaited<ReturnType<typeof approvedSourceContext>>>;
 type Scope = Approval & { workspace: string; organization: string };
 type Database = Pick<Pool, "connect" | "query">;
 type Target = { query: string; version: number; verified: boolean };
+type Issue =
+  | NonNullable<Awaited<ReturnType<typeof import("./source-provision").provisionMonid>>>
+  | "pending"
+  | "edited";
 type State = Plan & {
+  issue?: Issue | null;
+  planVersion?: number;
   replaced?: boolean;
   targets: Partial<Record<Network, Target>>;
   suggestions: Partial<Record<Network, ReturnType<typeof vocabulary>>>;
@@ -56,21 +62,34 @@ async function propose(db: PoolClient, row: Context, bind = true) {
   ).rows[0];
   const config = collection(brief.answers, row.name, row.locale);
   const windows = sourceWindows(brief.approved_at, config.months);
-  const targets = await currentTargets(db, row, { ...config, windows }, bind);
-  return { ...config, windows, targets, suggestions: {} } as State;
-}
-async function currentTargets(db: PoolClient, row: Context, config: Plan, bind = true) {
-  const { windows } = config;
+  const state: State = { ...config, windows, targets: {}, suggestions: {} };
   if (bind) {
     const { provisionMonid } = await import("./source-provision");
-    await provisionMonid(db, row.workspace, row.revision_id, config);
-    await bindSources(
-      db,
-      row.workspace,
-      row.revision_id,
-      config.channels.map((c) => c.network),
-    );
+    state.issue = await provisionMonid(db, row.workspace, row.revision_id, state);
+    if (!state.issue)
+      await bindSources(
+        db,
+        row.workspace,
+        row.revision_id,
+        config.channels.map((c) => c.network),
+      );
+    state.targets = await currentTargets(db, row, state);
+    state.planVersion = Object.values(state.targets)[0]?.version;
+    if (!Object.values(state.targets).some((t) => t.verified)) state.issue ??= "unavailable";
+    if (state.issue) {
+      await db.query(
+        `UPDATE onboarding_agent_sessions SET journal=jsonb_set(journal,'{sourceWait}',
+        jsonb_build_object('revision',$2::text,'reason',$3::text,'attempted',clock_timestamp()))
+        WHERE conversation_id=$1`,
+        [row.conversation, row.revision_id, state.issue],
+      );
+      state.targets = {};
+    }
   }
+  return state;
+}
+async function currentTargets(db: PoolClient, row: Context, config: Plan) {
+  const { windows } = config;
   const targets: State["targets"] = {};
   const rows = (
     await db.query<Target & { network: Network }>(
@@ -157,7 +176,7 @@ export async function resolveSourceRun(pool: Database, s: Scope, revision: strin
 }
 async function launch(db: PoolClient, row: Context, state: State) {
   const actor = sourceActor;
-  if (!traffic() || !Object.keys(state.targets).length) return false;
+  if (!traffic()) return false;
   const old = await db.query(
     `UPDATE signal_source_plans SET next_check='infinity',
       state=state||jsonb_build_object('cancelled','superseded')
@@ -166,6 +185,7 @@ async function launch(db: PoolClient, row: Context, state: State) {
   );
   for (const r of old.rows) await closeRuns(db, row.workspace, r.revision_id, "superseded");
   state.replaced = !!old.rowCount;
+  if (!Object.keys(state.targets).length) return false;
   // Leave missing connections visible without spending on them or blocking other networks.
   const inserted = await db.query(
     `INSERT INTO signal_source_plans(workspace_id,revision_id,actor_id,state)
@@ -179,7 +199,7 @@ async function launch(db: PoolClient, row: Context, state: State) {
 export async function startBriefSources(db: PoolClient, scope: Omit<Approval, "actor">) {
   if (!traffic() || process.env.NOISIA_AGENT_SOURCES_ENABLED !== "true") return false;
   const service = { ...scope, actor: sourceActor };
-  const row = await approvedSourceContext(db, service);
+  const row = await approvedSourceContext(db, service, "recover");
   if (!row || !(await businessFeature(db, "connectors", row.organization))) return false;
   return prepareMonidSources(db, row, service);
 }
@@ -269,8 +289,8 @@ async function learn(db: PoolClient, row: Context, state: State) {
   }
 }
 
-async function checked(db: PoolClient, s: Scope) {
-  const row = await approvedSourceContext(db, s, "read");
+async function checked(db: PoolClient, s: Scope, mode: "read" | "panel" = "read") {
+  const row = await approvedSourceContext(db, s, mode);
   if (
     !row ||
     row.workspace !== s.workspace ||
@@ -281,11 +301,45 @@ async function checked(db: PoolClient, s: Scope) {
   return row;
 }
 
+// Revisit even approvals made before a wait reason was recorded or where
+// SentiOne was prepared in the meantime. Never revive a cancelled plan.
+async function recoverApprovals(pool: Database) {
+  const pending = await pool.query<Omit<Approval, "actor">>(`
+    SELECT e.id engagement,e.brand_id brand,e.approved_revision revision
+    FROM brand_engagements e JOIN brand_engagement_brief_revisions r ON r.engagement_id=e.id AND r.revision=e.approved_revision
+    JOIN brand_onboarding_conversations c ON c.engagement_id=e.id AND c.brand_id=e.brand_id AND c.status<>'discarded'
+    JOIN onboarding_agent_sessions j ON j.conversation_id=c.id
+    JOIN brands b ON b.id=e.brand_id AND b.status='active'
+    WHERE e.status='approved' AND NOT EXISTS(SELECT FROM brand_engagement_brief_revisions later
+      WHERE later.engagement_id=e.id AND later.revision>r.revision)
+      AND NOT EXISTS(SELECT FROM signal_source_plans p WHERE p.revision_id=r.id)
+      AND NOT EXISTS(SELECT FROM brand_engagements newer WHERE newer.brand_id=e.brand_id AND newer.status='approved'
+        AND (newer.approved_at,newer.id)>(e.approved_at,e.id))
+      AND EXISTS(SELECT FROM signal_workspaces w WHERE w.brand_id=b.id AND w.organization_id=b.organization_id AND w.status='active')
+    ORDER BY j.journal#>>'{sourceWait,attempted}' NULLS FIRST,e.approved_at LIMIT 8`);
+  for (const scope of pending.rows) {
+    try {
+      await tx(pool, async (db) => {
+        // Match approval's engagement -> session -> workspace -> account -> plan order.
+        const locked = await db.query(
+          `SELECT FROM brand_engagements e WHERE id=$1 AND brand_id=$2
+          AND status='approved' AND approved_revision=$3 FOR UPDATE SKIP LOCKED`,
+          [scope.engagement, scope.brand, scope.revision],
+        );
+        if (locked.rowCount) await startBriefSources(db, scope);
+      });
+    } catch {
+      console.warn("approved_source_preparation_pending");
+    }
+  }
+}
+
 export async function advanceSourcePlans(
   pool: Database,
   admit?: typeof import("./signal-workspace-numeric-producer").admitSignalWorkspaceNumericUpdateV1,
 ) {
   if (!traffic() || process.env.NOISIA_AGENT_SOURCES_ENABLED !== "true") return;
+  await recoverApprovals(pool);
   const due = await pool.query<Scope>(`WITH due AS (SELECT workspace_id,revision_id FROM signal_source_plans
    WHERE NOT state?'cancelled' AND next_check<=now() AND EXISTS (
      SELECT 1 FROM brand_engagement_brief_revisions current_brief JOIN brand_engagements active ON active.id=current_brief.engagement_id
@@ -308,6 +362,29 @@ export async function advanceSourcePlans(
         const saved = await load(db, row);
         if (!saved || saved.actor_id !== s.actor) return;
         const { state } = saved;
+        // A later manual publication wins until another brief is approved.
+        const previous = state.planVersion ?? Object.values(state.targets)[0]?.version;
+        state.planVersion = previous;
+        const current = (
+          await db.query(
+            "SELECT plan_version,created_by_user_id FROM signal_acquisition_plans WHERE workspace_id=$1 AND status='current'",
+            [s.workspace],
+          )
+        ).rows[0];
+        if (current && previous && current.plan_version !== previous && current.created_by_user_id !== sourceActor) {
+          state.issue = "edited";
+          state.targets = {};
+          await save(db, row, state);
+          return;
+        }
+        if (state.issue === "edited") return;
+        if (current && current.plan_version === previous)
+          await bindSources(
+            db,
+            row.workspace,
+            row.revision_id,
+            state.channels.map((c) => c.network),
+          );
         state.targets = await currentTargets(db, row, state);
         const runs = await history(db, row);
         const sampling = runs.some(
@@ -404,18 +481,27 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
   return tx(pool, async (db) => {
     const s = (
       await db.query<Scope>(
-        `SELECT p.workspace_id workspace,w.organization_id organization,e.brand_id brand,
-   rev.engagement_id engagement,rev.revision,$2::uuid actor FROM signal_source_plans p
-   JOIN brand_engagement_brief_revisions rev ON rev.id=p.revision_id
-   JOIN brand_engagements e ON e.id=rev.engagement_id AND e.status='approved' AND e.approved_revision=rev.revision
-   JOIN signal_workspaces w ON w.id=p.workspace_id AND w.brand_id=e.brand_id
-   WHERE p.workspace_id=$1 AND NOT p.state?'cancelled' ORDER BY e.approved_at DESC LIMIT 1`,
+        `SELECT w.id workspace,w.organization_id organization,e.brand_id brand,
+   rev.engagement_id engagement,rev.revision,$2::uuid actor FROM signal_workspaces w
+   JOIN brand_engagements e ON w.brand_id=e.brand_id AND e.status='approved'
+   JOIN brand_engagement_brief_revisions rev ON rev.engagement_id=e.id AND e.approved_revision=rev.revision
+   WHERE w.id=$1 ORDER BY e.approved_at DESC,e.id DESC LIMIT 1`,
         [workspace, actor],
       )
     ).rows[0];
     if (!s) return null;
-    const row = await checked(db, s);
-    const { state, resume_version } = (await load(db, row))!;
+    const row = await checked(db, s, "panel");
+    const saved = await load(db, row);
+    const state = saved?.state ?? (await propose(db, row, false));
+    const resume_version = saved?.resume_version ?? 0;
+    if (!saved) {
+      const wait = await db.query(
+        `SELECT journal#>>'{sourceWait,reason}' reason FROM onboarding_agent_sessions
+         WHERE conversation_id=$1 AND journal#>>'{sourceWait,revision}'=$2`,
+        [row.conversation, row.revision_id],
+      );
+      state.issue = wait.rows[0]?.reason ?? "pending";
+    }
     const daily = (
       await db.query<{ network: Network; day: string; count: number }>(
         `SELECT r.source_step->>'network' network,
@@ -449,6 +535,7 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
     return {
       scope: s,
       view: {
+        issue: state.issue ?? null,
         replaced: !!state.replaced,
         review: all
           .filter((r) => r.status === "reconciliation_required")

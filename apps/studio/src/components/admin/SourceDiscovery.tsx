@@ -48,6 +48,14 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
     };
   }, [url, refresh, t]);
   if (!view) return null;
+  if (view.issue)
+    return (
+      <UiSheet>
+        <UiSection title={t("title")}>
+          <UiMessage>{t(view.issue)}</UiMessage>
+        </UiSection>
+      </UiSheet>
+    );
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: timezone });
   const reason = (value: string) => {
     const [key, n] = value.split(" ");
