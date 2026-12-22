@@ -26,7 +26,6 @@ DO $$ DECLARE r text; BEGIN
     END IF;
   END LOOP;
 END $$;
-RESET lock_timeout;
 
 -- Register before the upload so partial writes are collected as well.
 CREATE TABLE public.signal_monid_outputs (
@@ -45,3 +44,4 @@ DO $$ DECLARE r text; BEGIN
     END IF;
   END LOOP;
 END $$;
+RESET lock_timeout;
