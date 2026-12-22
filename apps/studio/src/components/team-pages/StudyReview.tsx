@@ -1,6 +1,11 @@
 import { getTranslations, getLocale } from "next-intl/server";
-import { UiPage, UiLinkButton, UiSheet, UiSection, UiProperty, UiProperties, UiStack, UiEmpty,
-  UiTag, UiChipRow, UiDisclosure, UiMetric, UiMetrics, UiNotice } from "@/components/ui";
+import { UiPage } from "@/components/ui/primitives/surfaces";
+import { UiLinkButton } from "@/components/ui/UiButton";
+import { UiSheet, UiSection, UiProperty, UiProperties, UiStack, UiDisclosure } from "@/components/ui/UiSheet";
+import { UiEmpty } from "@/components/ui/UiEmpty";
+import { UiTag, UiChipRow } from "@/components/ui/UiTag";
+import { UiMetric, UiMetrics } from "@/components/ui/UiMetric";
+import { UiNotice } from "@/components/ui/UiFeedback";
 import { notFound } from "next/navigation";
 import { ApproveAnalysisButton } from "@/components/analysis/ApproveAnalysisButton";
 import { SignalComposer } from "@/components/analysis/SignalComposer";

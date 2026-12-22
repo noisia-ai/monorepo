@@ -30,3 +30,7 @@ test("review and composer use shared controls and explain a blocked approval", a
   assert.match(composer, /<UiSwitch/);
   assert.match(composer, /<UiLabeledInput/);
 });
+
+test("the server review imports its UI directly without the client-only slide renderer", async () => {
+  assert.doesNotMatch(await read("team-pages/StudyReview"), /from "@\/components\/ui"/);
+});
