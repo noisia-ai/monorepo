@@ -4,6 +4,7 @@ import React, { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import test from "node:test";
+import { matchesSignalTopic } from "../../components/signal-v2/signal-topic-localization";
 import { TopicsManager } from "../../components/brands/TopicsManager";
 import type { SignalTopicsManagementProductV1 } from "./signal-topics-management";
 import { emptyTopicEditorV1, topicEditorFromDefinitionV1, topicEditorPayloadV1,
@@ -64,6 +65,30 @@ for (const locale of ["es-MX", "en-US"]) {
   const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
   const render = (data = base, mfpEnabled = false, massLabelingEnabled = false) => renderToStaticMarkup(createElement(NextIntlClientProvider,
     { locale, messages, timeZone: "UTC" } as ComponentProps<typeof NextIntlClientProvider>, createElement(TopicsManager, { brandId: "new-brand-id", workspaceId: "workspace-test", actorId: "00000000-0000-4000-8000-000000000001", initial: data, mfpEnabled, massLabelingEnabled })));
+  if (locale === "es-MX") {
+    test("the catalog shows the Mexican Spanish translation while the editor retains the source", () => {
+      const original = {name:savedTopic.label, definition:savedTopic.definition};
+      const es = {name:"Fricción de compra", definition:"Dificultad para terminar una compra"};
+      const topic = {...savedTopic, localization:{original_language:"en", original, en:original, es}};
+      const html = render({...base, topics:[topic]});
+      for (const search of ["friccion", "una compra", "purchase", "completing"]) {
+        assert.ok(matchesSignalTopic(topic,locale,search));
+      }
+      assert.equal(matchesSignalTopic(topic,locale,"absent"),false);
+      assert.ok(html.includes(es.name));
+      assert.ok(html.includes(es.definition));
+      assert.ok(html.includes(original.definition));
+      assert.equal(topicEditorFromDefinitionV1(topic).label,original.name);
+      assert.equal(topicEditorFromDefinitionV1(topic).definition,original.definition);
+    });
+    test("the first page only renders 25 catalog topics and marks untranslated text", () => {
+      const topics = Array.from({length:26},(_,i)=>({...savedTopic,term_key:"t"+i,label:"Name "+i}));
+      const html = render({...base,topics});
+      assert.match(html,/Name 24/);
+      assert.doesNotMatch(html,/Name 25/);
+      assert.match(html,/Idioma original/);
+    });
+  }
   test(`${locale}: a mass-labeling study uses its settings and unified classification controls`, () => {
     const html = render({ ...base, topics: [savedTopic] }, true, true);
     assert.ok(html.includes(messages.LabelingStudySettings.title));

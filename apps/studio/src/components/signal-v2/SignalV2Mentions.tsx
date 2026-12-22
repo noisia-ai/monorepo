@@ -1,7 +1,7 @@
 "use client";
 import { RouteRequest, useRouteRequest, useOwnsPage } from "../ui/useRouteRequest";
 import { UiListeningSkeleton, UiMentionGallery } from "../ui/UiListeningSkeleton";
-import { UiMention } from "../ui/UiMention";
+import { UiMention, mentionGroups } from "../ui/UiMention";
 import { Button as Control } from "../ui/primitives/button";
 import { Actions,UiHelp } from "../ui/primitives/surfaces";
 import { ArrowClockwise,Columns, DotsSixVertical } from "@phosphor-icons/react";
@@ -531,6 +531,24 @@ export function SignalV2Mentions({
   const sourceNote=note?t(`mentions.native.${note}`):"";
   const filterNote=filtered?t(native.filters.category_focus?.length && native.filters.focus_choice==="default"
     ?"mentions.native.focusList":"mentions.native.filteredList",{count:data.total_count}):"";
+  const card=(record:SignalMentionRecordV1)=><UiMention key={record.subject_id} author={record.author} platform={record.platform}
+    date={formatDate(record.occurred_at,data.filter.timezone,locale)} href={record.url}
+    text={signalDisplayTextV1(record.text_snippet||title(record))}
+    selection={selecting?choose(record):undefined} interactions={record.interaction_count}
+    actions={phone?undefined:<Actions items={[
+      {label:t("mentions.native.excerpt"),run:()=>activateRecord(record)},
+      {label:t(selectedIds.includes(record.subject_id)?"mentions.selectionRemove":"mentions.selectionAdd"),
+        run:()=>{setSelecting(true);toggle(record.subject_id);}}
+    ]}/>}/>;
+  const cards=(selecting?visibleRecords.map(record=>[record]):mentionGroups(visibleRecords)).map(group=>{
+    const first=group[0]!;
+    return group.length===1 ? card(first) : <UiStack key={first.subject_id}>
+      {card(first)}
+      <UiDisclosure title={"+ "+t("mentions.countTag",{n:group.length-1})}>
+        {group.slice(1).map(card)}
+      </UiDisclosure>
+    </UiStack>;
+  });
   const selectionActions=selectedIds.length>0?<UiChipRow>
     <UiTag>{t("mentions.selection",{count:selectedIds.length})}</UiTag>
     <UiButton onClick={()=>void copySelectedLinks()}>{t("mentions.actions.copyLinks")}</UiButton>
@@ -586,7 +604,7 @@ export function SignalV2Mentions({
     >
       {(phone||!brandRoute)&&<UiCardHeader title={phone?t("mentions.briefCount",{n:collected}):t("mentions.native.counts",{metrics:collected})}
         help={{title:t("mentions.title"),body:t("mentionFilters.help"),reading:[filterNote,sourceNote].filter(Boolean).join(" ")}}
-        subtitle={phone?(filtered?t("mentions.visibleCount",{n:data.total_count}):undefined):[filterNote,sourceNote].filter(Boolean).join(" ")||undefined}/>}
+        subtitle={phone?(filterNote || undefined):[filterNote,sourceNote].filter(Boolean).join(" ")||undefined}/>}
           {native.withheld_evidence_count ? (
             <UiNotice>{t("mentions.native.withheld", { count: native.withheld_evidence_count })}</UiNotice>
           ) : null}
@@ -602,10 +620,7 @@ export function SignalV2Mentions({
           {pageError && <UiNotice tone="error">{pageError}</UiNotice>}
           {busy?<UiListeningSkeleton section="mentions" label={t("actions.loading")}/>:visibleRecords.length===0?
             <UiEmpty>{t("mentions.empty.title")}</UiEmpty>:
-            visibleRecords.map(record=><UiMention key={record.subject_id} platform={record.platform} author={record.author}
-              date={formatDate(record.occurred_at,data.filter.timezone,locale)} href={record.url}
-              text={signalDisplayTextV1(record.text_snippet||record.title||t("mentions.detail.noText"))}
-              selection={selecting?choose(record):undefined} interactions={record.interaction_count}/>)}
+            cards}
           {data.total_count>0 && <UiPageRange total={data.total_count} count={visibleRecords.length}
             offset={data.page.offset} busy={busy}
             previous={data.page.offset>0 && cursorHistory.current.has(Math.max(0,data.page.offset-data.page.limit))?goBack:undefined}
@@ -694,15 +709,7 @@ export function SignalV2Mentions({
                 />
               ) : (
                 <UiMentionGallery>
-                  {visibleRecords.map(record=><UiMention key={record.subject_id} author={record.author} platform={record.platform}
-                    date={formatDate(record.occurred_at,data.filter.timezone,locale)} href={record.url}
-                    text={signalDisplayTextV1(record.text_snippet||title(record))}
-                    selection={selecting?choose(record):undefined} interactions={record.interaction_count}
-                    actions={<Actions items={[
-                      {label:t("mentions.native.excerpt"),run:()=>activateRecord(record)},
-                      {label:t(selectedIds.includes(record.subject_id)?"mentions.selectionRemove":"mentions.selectionAdd"),
-                        run:()=>{setSelecting(true);toggle(record.subject_id);}}
-                    ]}/>}/>)}
+                  {cards}
                 </UiMentionGallery>
               )}
             </UiRefresh>
