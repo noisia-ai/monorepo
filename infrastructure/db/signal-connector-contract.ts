@@ -6,6 +6,7 @@ export const connectorDigest = (value: unknown) =>
 export type ConnectorRecovery = {runId?:string; download?:string; microUsd?:string; stored?:{storage_key:string;sha256:string;size_bytes:number;media_type:string}};
 export type ConnectorInput = {
   attempt?:{workspace_id:string;execution_id:string};
+  backup?:boolean;
   recovery?:ConnectorRecovery;
   checkpoint?:(cursor:ConnectorRecovery)=>Promise<void>;
   provider: string; format: string; syntax: string; query: string; project: string;
@@ -71,17 +72,17 @@ export function reservationDecision(remaining:bigint[], maximum:bigint[], spend:
 
 // Canonical delimited stream for the existing parser. Its header seals the scope,
 // but never pretends to be the 47-column export. Each page can be replayed alone.
-export function connectorPart(rows:ConnectorMention[], scopeHash:string|null, provider:string) {
+export function connectorPart(rows:ConnectorMention[], scopeHash:string|null, provider:string, language?:string) {
   const encode=(cells:(string|number|undefined)[])=>cells.map(value=>'"'+String(value??"").replace(/"/g,'""')+'"').join(",")+"\n";
   const monid=provider==="monid";
   const header=["id","Specific type","Title","Content of posts","Created","Added to system","Link to the source",
     "Language","Country","Sentiment","likes","comments","Thread ID","Platform","Record alias"];
-  if(monid) header.push("Author","shares","views","followers","Rating","Provider ID");
+  if(monid) header.push("Author","shares","views","followers","Rating","Provider ID","Brief language");
   return Buffer.from((scopeHash?encode([...header,"scope_"+scopeHash]):"")+rows.map(row=>encode([
     provider==="sentione" ? row.alias??row.id : provider+"-"+connectorDigest(monid?[row.platform,row.type,row.id]:row.id), row.type,row.title,row.text,
     row.published,row.collected,row.url,row.language,row.country,row.sentiment,row.likes,row.comments,row.thread,
     row.platform,row.alias?connectorDigest(row.id):undefined,
-    ...(monid?[row.author,row.shares,row.views,row.followers,row.rating,row.id]:[]),""
+    ...(monid?[row.author,row.shares,row.views,row.followers,row.rating,row.id,language]:[]),""
   ])).join(""),"utf8");
 }
 

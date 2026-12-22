@@ -1,3 +1,4 @@
+import { advanceSourcePlans } from "@noisia/db/source-plans";
 import { Queue, Worker } from "bullmq";
 import { connectorDigest, connectorTestLimit, dueConnectors, reserveConnector, scheduleConnectors, settleConnector,
   type ConnectorJob, type ConnectorRegistry, type ConnectorResult } from "@noisia/db";
@@ -35,6 +36,7 @@ export function startMentionConnectors() {
     busy=true;
     try {
       const jobs=await dueConnectors(pool);
+      if (registry.has("monid-v1")) await advanceSourcePlans(pool).catch(()=>console.warn("[sources] tick unavailable"));
       for(const data of jobs) {
         if(!lanes.has(data.account)) {
           const name="connector-"+connectorDigest([namespace,data.account]);

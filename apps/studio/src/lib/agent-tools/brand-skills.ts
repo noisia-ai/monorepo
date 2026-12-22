@@ -1,3 +1,4 @@
+import {sourceTool} from "@noisia/db/source-plans";
 import { questionContinuation } from "./file-continuation";
 import {sessionTransport} from "./workspace-file";
 import {surveyFile,aggregateText,sandboxPermission,importSummary} from "./sandbox";
@@ -36,6 +37,7 @@ async function runSkill(
     csv?:string;
     resume?: boolean;
     sourcePause?: string;
+    sourceChat?: boolean;
     language?: string;
     role: string;
     revision?: number;
@@ -53,15 +55,15 @@ async function runSkill(
   const {conversation,tranche}=splitBudget(config.cents,s.team && !sources);
   const store = s.team ? await teamStore(s) : null;
   const profile = sources
-    ? digest([config, feature, store, input.key])
+    ? digest([config, feature, store, input.sourceChat ? [s.actor,input.engagement,input.revision] : input.key])
     : digest([config,conversation,feature,s,input.role,store,input.language,"read-only-v2",input.csv?digest(input.csv):null]);
   const storage = studyJournal(pool, {
     ...s, skill: feature,
-    source: sources ? { engagement: input.engagement!, revision: input.revision! } : undefined,
-  }, sources ? input.key : profile);
+    source: sources ? { engagement: input.engagement!, revision: input.revision!,chat:input.sourceChat } : undefined,
+  }, sources && !input.sourceChat ? input.key : profile);
   const client = managedClient();
   const before = (await storage.read()).data as Snapshot | undefined;
-  const source = sources ? sourceTurn(input.key, before, input.sourcePause) : undefined;
+  const source = sources && !input.sourceChat ? sourceTurn(input.key, before, input.sourcePause) : undefined;
   const resume = source ? source.resume :
     before?.pausedAt && before.paused && (s.team ? input.resume : before.approvedPause === before.pausedAt);
   let key = source?.key ?? input.key;
@@ -120,10 +122,22 @@ async function runSkill(
         }catch{return refusal;}
       }
       if (sources) {
-        if (event.name !== "fuentes__preparar" || !z.object({}).strict().safeParse(event.input).success)
-          return refusal;
-        memory.prepare = turn;
-        return { data: { estado: "propuesto" } };
+        try {
+          const red=z.enum(["x","tiktok","instagram","youtube","facebook","news","maps"]);
+          const consulta=z.string().trim().min(1).max(120);
+          const adjustment=z.object({red,version:z.number().int().positive(),motivo:z.string().trim().min(1).max(180),
+            consulta:consulta.optional(),respaldo:z.boolean().optional(),restaurar:z.number().int().positive().optional()}).strict()
+            .refine(v=>[v.consulta,v.respaldo,v.restaurar].filter(x=>x!==undefined).length===1);
+          const change=event.name==="fuentes__ajustar"?adjustment.parse(event.input):
+            event.name==="fuentes__probar" && z.object({red,consulta}).strict().safeParse(event.input).success?
+              z.object({red,consulta}).strict().parse(event.input):undefined;
+          if(!change)z.object({}).strict().parse(event.input);
+          if(change && (!input.sourceChat || (change.consulta && !input.message.toLowerCase().includes(change.consulta.toLowerCase()))))return refusal;
+          await storage.authorizeMutation();
+          const data=await sourceTool(pool,{...s,engagement:input.engagement!,revision:input.revision!},event.name,change);
+          if(["fuentes__lanzar","fuentes__proponer_plan"].includes(event.name))memory.prepare=turn;
+          return {data};
+        }catch{return refusal;}
       }
       if (store && event.name === "memoria__anotar") {
         try {
@@ -215,4 +229,9 @@ export async function proposeSources(
     role: "team",
   });
   return !result.paused && result.saved.tools?.prepare === result.turn;
+}
+
+export async function chatSources(s:PublicationScope,engagement:string,revision:number,key:string,message:string,language:string){
+ const result=await runSkill(s,"connectors",{key,engagement,revision,message,language,role:"team",sourceChat:true});
+ return {paused:result.paused,prose:teamProse(result.prose)};
 }

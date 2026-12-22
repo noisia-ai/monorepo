@@ -78,6 +78,7 @@ type InsertedMentionRow = {
   id: string;
   text_hash: string;
   provider_record_id: string | null;
+  post_url?: string | null;
   data_source_id?: string;
   source_system?: string;
   inclusion_status: string | null;
@@ -248,6 +249,8 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
     // (source_system, external_id). ON CONFLICT can only target one, so we also
     // dedup external_id in-file — otherwise a CSV with repeated mention IDs makes
     // the whole batch INSERT fail on uq_mentions_source_external.
+    // Replies may have the very same URL as their parent.
+    const seenPosts = ingestion && params.connectorFormat==="monid-v1" ? new Set<string>() : null;
     const seenExternalIds = ingestion ? new Set<string>() : null;
     const revisionContents = new Map<string,string>();
     const stats: CsvImportStats = {
@@ -348,11 +351,13 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
       }
       // Dedup on either unique key before it can blow up a batch insert.
       if ((ingestion.contentRevisionMode !== "revise_existing" && seenHashes!.has(mention.textHash))
-        || seenExternalIds!.has(mention.externalId)) {
+        || seenExternalIds!.has(mention.externalId)
+        || (mention.contentType==="post" && mention.url && seenPosts?.has(mention.url))) {
         stats.duplicate_count += 1;
         metrics.classification.duplicate_inside_file+=1;
         return;
       }
+      if(mention.contentType==="post" && mention.url)seenPosts?.add(mention.url);
       seenHashes!.add(mention.textHash);
       seenExternalIds!.add(mention.externalId);
       batch.push(mention);
@@ -557,7 +562,8 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
     if (chunk.length === 0) return;
     const startedAt=performance.now();
     metrics.chunk_count+=1;
-    const values = chunk.map((m) => toInsertValue(m, params));
+    const values = chunk.map((m) => ({...toInsertValue(m, params),
+      postUrl:m.providerObservation?.providerSchemaVersion==="monid-v1" && m.contentType==="post"?m.url:null}));
 
     // Resolve the pre-attempt state before inserting. This is the boundary that
     // prevents rows inserted below from being mistaken for resumed rows.
@@ -642,7 +648,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
     workspaceId: string,
     importBatchId: string,
     supersedesImportBatchId: string | null,
-    values: Array<{ textHash: string; providerRecordId: string;dataSourceId:string }>,
+    values: Array<{ textHash: string; providerRecordId: string;dataSourceId:string;postUrl?:string|null }>,
     revisionMode?: "append_only" | "revise_existing"
   ): Promise<InsertedMentionRow[]> {
     const hashes = Array.from(new Set(values.map((value) => value.textHash).filter(Boolean)));
@@ -668,7 +674,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
           -- partial canonical index by workspace when new-workspace stats lag.
           SELECT mention.id,mention.workspace_id,mention.canonical_mention_id,mention.text_hash,
             mention.provider_record_id,mention.data_source_id,mention.source_system,
-            mention.source_file_id,mention.inclusion_status
+            mention.source_file_id,mention.inclusion_status,CASE WHEN mention.content_type='post' THEN mention.url END post_url
           FROM mentions mention
           WHERE $7::boolean=false AND mention.workspace_id=$1::uuid
             AND mention.canonical_mention_id IS NOT DISTINCT FROM mention.id
@@ -676,14 +682,21 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
           UNION
           SELECT mention.id,mention.workspace_id,mention.canonical_mention_id,mention.text_hash,
             mention.provider_record_id,mention.data_source_id,mention.source_system,
-            mention.source_file_id,mention.inclusion_status
+            mention.source_file_id,mention.inclusion_status,CASE WHEN mention.content_type='post' THEN mention.url END post_url
           FROM mentions mention
           WHERE mention.workspace_id=$1::uuid AND mention.canonical_mention_id=mention.id
             AND mention.source_system='listening_csv'
             AND mention.provider_record_id=ANY($4::text[])
             AND ($7::boolean=false OR mention.data_source_id=$6::uuid)
+          UNION
+          SELECT mention.id,mention.workspace_id,mention.canonical_mention_id,mention.text_hash,
+            mention.provider_record_id,mention.data_source_id,mention.source_system,
+            mention.source_file_id,mention.inclusion_status,mention.url
+          FROM mentions mention
+          WHERE cardinality($8::text[])>0 AND mention.workspace_id=$1 AND mention.canonical_mention_id=mention.id
+            AND mention.content_type='post' AND mention.url=ANY($8::text[])
         )
-        SELECT mention.id,mention.text_hash,mention.provider_record_id,mention.data_source_id,mention.source_system,
+        SELECT mention.id,mention.text_hash,mention.provider_record_id,mention.data_source_id,mention.source_system,mention.post_url,
           mention.inclusion_status,
           CASE WHEN mention.data_source_id=$6::uuid AND mention.source_file_id IN (SELECT id FROM recovery_lineage)
             AND mention.inclusion_status IN ('included','excluded')
@@ -712,13 +725,13 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
         FROM candidate_rows mention
         WHERE mention.workspace_id=$1::uuid AND mention.canonical_mention_id=mention.id
       `,
-      [workspaceId,importBatchId,hashes,providerRecordIds,supersedesImportBatchId,values[0]!.dataSourceId,revisionMode==="revise_existing"]
+      [workspaceId,importBatchId,hashes,providerRecordIds,supersedesImportBatchId,values[0]!.dataSourceId,revisionMode==="revise_existing",values.map(v=>v.postUrl).filter(Boolean)]
     );
     return result.rows;
   }
 
   function mapCanonicalRows(
-    values: Array<{ id: string;textHash: string;providerRecordId: string;dataSourceId:string }>,
+    values: Array<{ id: string;textHash: string;providerRecordId: string;dataSourceId:string;postUrl?:string|null }>,
     rows: InsertedMentionRow[],
     revisionMode?: "append_only" | "revise_existing"
   ) {
@@ -726,7 +739,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
     for (const value of values) {
       const matches=rows.filter((row)=>revisionMode==="revise_existing"
         ? row.data_source_id===value.dataSourceId && row.source_system==="listening_csv" && row.provider_record_id===value.providerRecordId
-        : row.text_hash===value.textHash || row.source_system==="listening_csv" && row.provider_record_id===value.providerRecordId);
+        : (value.postUrl && row.post_url===value.postUrl) || row.text_hash===value.textHash || row.source_system==="listening_csv" && row.provider_record_id===value.providerRecordId);
       const identities=new Map(matches.map((row)=>[row.id,row]));
       if (identities.size>1) {
         throw new Error(revisionMode === "revise_existing" ? "content_revision_conflict" : "Workspace import canonical keys resolve to different roots.");
@@ -1219,6 +1232,8 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
       inclusionStatus: missingText ? "excluded" : "included",
       exclusionReason: missingText ? "missing_text" : null,
       qualityFlags: {
+        ...(headerContract?.version==="monid-v1" && language && pick(row,["Brief language"])
+          ? {language_mismatch:language!==normalizeLanguage(pick(row,["Brief language"]))}:{}),
         short_text: !missingText && textClean.length < 60 && Array.from(textClean).length < 30,
         missing_date: publishedAt.getTime() === 0,
         missing_platform: platform === "unknown"

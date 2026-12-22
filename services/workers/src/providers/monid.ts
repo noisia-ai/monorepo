@@ -169,7 +169,7 @@ function advance(i: ConnectorInput, p: Prepared, output: unknown) {
     return finish(JSON.stringify(state));
   }
   if (state.phase === "posts" && end < until) {
-    return finish(JSON.stringify({ ...initial(end), parents: state.parents, seen: state.seen }));
+    return finish(JSON.stringify({ ...initial(end), backup: !!i.backup, parents: state.parents, seen: state.seen }));
   }
   if (state.phase !== "posts") state.parents.shift();
   return finish(
@@ -198,6 +198,7 @@ export function monidConnector(key: string, io: Transport = network) {
       i.axis === "publishedAt" &&
       Object.hasOwn(recipes, i.project) &&
       parsed.success &&
+      (!i.backup || !!recipes[i.project]?.posts.backup) &&
       (!parsed.data.comments || !!recipes[i.project]?.comments) &&
       (i.project === "maps" ? !!parsed.data.location : !parsed.data.location) &&
       (i.project !== "instagram" || /^#?[\p{L}\p{N}_]+$/u.test(i.query.trim())) &&

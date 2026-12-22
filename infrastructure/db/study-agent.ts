@@ -16,7 +16,7 @@ import { approvedSourceContext } from "./agent-sources";
 import { surveyComparison } from "./agent-survey-batches";
 
 type Database = Pick<Pool, "connect" | "query">;
-type Scope = PublicationScope & { linkDigest?: string;skill?:"questions"|"connectors"; source?: {engagement:string;revision:number} };
+type Scope = PublicationScope & { linkDigest?: string;skill?:"questions"|"connectors"; source?: {engagement:string;revision:number;chat?:boolean} };
 
 async function scoped<T>(pool: Database, s: Scope, run: (db: PoolClient) => Promise<T>, lock=true) {
   const db = await pool.connect();
@@ -69,7 +69,7 @@ export function studyJournal(pool: Database, s: Scope, thread: string) {
     authorize: () => scoped(pool, s, async () => {}),
     read: () =>
       scoped(pool, s, async (db) => {
-        if(shared && s.source){
+        if((shared || s.source?.chat) && s.source){
           const approval=await approvedSourceContext(db,{...s.source,brand:s.brand,actor:s.actor},"read");
           if(!approval || approval.workspace!==s.workspace || approval.organization!==s.organization)
             throw Error("source_approval_changed");
@@ -88,7 +88,7 @@ export function studyJournal(pool: Database, s: Scope, thread: string) {
         if (s.skill === "connectors" && s.source) {
           // The approval row serializes contenders, including two different
           // operators. Keep this claim beyond the seven-day session lifetime.
-          const approval = await approvedSourceContext(db, { ...s.source, brand:s.brand, actor:s.actor });
+          const approval = await approvedSourceContext(db, { ...s.source, brand:s.brand, actor:s.actor },s.source.chat?"read":"prepare");
           if (!approval || approval.workspace !== s.workspace || approval.organization !== s.organization)
             throw Error("source_approval_changed");
           if(shared && revision!=="0"){
@@ -102,7 +102,7 @@ export function studyJournal(pool: Database, s: Scope, thread: string) {
             if(updated.rowCount!==1)throw Error("study_session_changed");
             return String(updated.rows[0].revision);
           }
-          if (revision === "0") {
+          if (!s.source.chat && revision === "0") {
             const claim = await db.query(`UPDATE onboarding_agent_sessions
               SET journal=jsonb_set(journal,'{sourceClaim}',to_jsonb($2::int)), revision=revision+1
               WHERE conversation_id=$1 AND (journal->>'sourceClaim')::int IS DISTINCT FROM $2::int`,

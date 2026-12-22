@@ -862,7 +862,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
     // mutations of the shared working draft, including calls by the writer.
     const background =
       (event.name.startsWith("estudio__") && event.name !== "estudio__leer") ||
-      /^(?:datos__(?:subir|confirmar_mapeo)|fuentes__preparar)$/u.test(event.name);
+      /^(?:datos__(?:subir|confirmar_mapeo)|fuentes__(?:probar|proponer_plan|lanzar|ajustar))$/u.test(event.name);
     if (!background) {
       await dispatch(event, entry);
       return;

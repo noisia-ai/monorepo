@@ -91,7 +91,7 @@ test(scenario+": "+(provider==="monid"?"Monid persists exact cost, retries, guar
           data_source_id,provider_key,provider_syntax_version,provider_schema_version,query_text_private,structured_terms,query_hash,
           definition_hash,cadence,default_period_start,default_period_end,timezone,status,effective_from,origin_kind,created_by_user_id,
           creation_idempotency_key,request_digest) VALUES($1,$2,$3,$4,$5,1,$6,$9,$10,$11,'synthetic',
-          '{}',$7,$7,'daily',current_date-30,current_date,'UTC','current',now(),'operator',$8,$7,$7)`,
+          '{}',$7,$7,'daily',current_date-(CASE WHEN $9='monid' THEN 120 ELSE 30 END),current_date,'UTC','current',now(),'operator',$8,$7,$7)`,
           [query,workspace,plan,slot,"query-sha256-"+sha("q").slice(7),source,sha("query"),actor,provider,
             monid?"keyword-v1":"lql-v2",monid?"monid-v1":"sentione-listen-v2"]);
         await client.query(`UPDATE signal_acquisition_plans SET status='current',definition_hash=draft_digest,
@@ -107,6 +107,87 @@ test(scenario+": "+(provider==="monid"?"Monid persists exact cost, retries, guar
         if(monid) await client.query(`UPDATE signal_connector_connections SET filters='{"comments":{"topPosts":1,"perPost":1}}' WHERE query_id=$1`,[query]);
         await client.query("COMMIT");
         const scope={workspace,actor};
+        if(monid){
+          await client.query("BEGIN");
+          const previous=[process.env.NOISIA_CONNECTORS_ENABLED,process.env.NOISIA_AGENT_SOURCES_ENABLED];
+          process.env.NOISIA_CONNECTORS_ENABLED=process.env.NOISIA_AGENT_SOURCES_ENABLED="true";
+          try{
+            const {advanceSourcePlans,prepareMonidSources,sourcePanel,sourceTool}=await import("../source-plans");
+            const {approvedSourceContext}=await import("../agent-sources");
+            const {monidConnector}=await import("../../../services/workers/src/providers/monid");
+            const engagement=randomUUID(),revision=randomUUID(),conversation=randomUUID();
+            const s={...scope,brand,organization,engagement,revision:1};
+            await client.query(`INSERT INTO brand_engagements(id,brand_id,kind,title,created_by_user_id)
+              VALUES($1,$2,'brand_study','Synthetic engagement',$3)`,[engagement,brand,actor]);
+            await client.query(`INSERT INTO brand_engagement_brief_revisions(id,engagement_id,revision,template_key,template_version,
+              answers,content_digest,provenance,created_by_user_id) VALUES($1,$2,1,'synthetic',1,$3,$4,'human',$5)`,
+              [revision,engagement,{networks:["tiktok"],keywords:"Nube"},sha("Nube"),actor]);
+            await client.query(`UPDATE brand_engagements SET status='approved',approved_revision=1,
+              approved_by_user_id=$2,approved_at=now() WHERE id=$1`,[engagement,actor]);
+            await client.query(`INSERT INTO brand_onboarding_conversations(id,opened_by_user_id,brand_id,engagement_id,locale,linked_at)
+              VALUES($1,$2,$3,$4,'es-MX',now())`,[conversation,actor,brand,engagement]);
+            await client.query("INSERT INTO onboarding_agent_sessions(conversation_id) VALUES($1)",[conversation]);
+            const context=await approvedSourceContext(client,s);assert.ok(context);
+            assert.equal(await prepareMonidSources(client,context,s),false);
+            await client.query("UPDATE signal_connector_connections SET source_revision_id=$1 WHERE query_id=$2",[revision,query]);
+            await sourceTool(pool,s,"fuentes__probar");
+            await sourceTool(pool,s,"fuentes__lanzar");
+            assert.equal(await prepareMonidSources(client,context,s),true);
+            assert.equal((await sourcePanel(pool,workspace,actor))?.view.windows.length,3);
+            await assert.rejects(sourceTool(pool,{...s,workspace:randomUUID()},"fuentes__estado"));
+            const tick=async()=>{
+              await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
+              await advanceSourcePlans(pool);
+            };
+            const capture=async(term:string,words:string[])=>{
+              const jobs=await dueConnectors(pool);assert.equal(jobs.length,1);
+              let when=0;
+              const adapter=monidConnector(account,{send:async()=>Response.json({cost:{value:"0.00038"},output:{data:
+                words.map((text,i)=>({id:term+i,text,language:"en",region:"PE",createdAt:when,
+                  url:"https://example.test/"+term+Math.min(i,1)}))}}),sleep:async()=>{}});
+              const held=await reserveConnector(pool,jobs[0]!,new Map([[adapter.format,adapter]]));
+              assert.ok(held);assert.equal(held.input.query,term);assert.deepEqual(held.input.filters,{});
+              when=Date.parse(held.input.from)+1;
+              await settleConnector(pool,held,{page:await adapter.fetch(held.input)});
+              assert.equal((await dueConnectors(pool)).length,0);
+              await tick();
+              return held.run.id;
+            };
+            const run=await capture("Nube",["Nube #Alba 1","Nube #Alba 2","Nube #Alba duplicate URL"]);
+            const sealed=(await client.query("SELECT id,worker_job_id FROM import_batches WHERE connector_run_id=$1",[run])).rows[0];
+            assert.ok(sealed,"the last probe page is sealed without a second reservation");
+            await dispatchAndBegin(client,sealed.id,sealed.worker_job_id);
+            const reader=createSignalSentioneCsvIngester(pool);
+            const stored=await connectorObject(pool,sealed.id,workspace,source);
+            const inspection=await reader.inspectSentioneCsvStream({connectorFormat:stored.format,stream:stored.stream});
+            const imported=await reader.ingestSentioneCsvStream({workspaceId:workspace,dataSourceId:source,
+              importBatchId:sealed.id,sourceFileName:"monid-v1",sourceTimezone:"UTC",connectorFormat:stored.format,
+              stream:(await connectorObject(pool,sealed.id,workspace,source)).stream});
+            const stats=imported.stats;
+            assert.equal(stats.duplicate_count,1);
+            assert.equal(stats.included_count,2);
+            const inputRevision=async()=>Number((await client.query("SELECT input_revision FROM signal_corpus_preparation_input_state WHERE workspace_id=$1",[workspace])).rows[0]?.input_revision??0);
+            const before=await inputRevision();
+            await client.query("SELECT * FROM complete_signal_workspace_import_v1($1,$2,$3,$4,$5,$6,$7,$8)",
+              [sealed.id,sealed.worker_job_id,imported.fileHash,stats.record_count,stats.included_count,stats.excluded_count,stats.duplicate_count,inspection.sizeBytes]);
+            assert.ok(await inputRevision()>before);
+            assert.equal((await client.query(`SELECT id FROM mentions WHERE workspace_id=$1 AND source_file_id=$2
+              AND country='PE' AND quality_flags->>'language_mismatch'='true'`,[workspace,sealed.id])).rowCount,2);
+            await dueConnectors(pool);await tick();
+            await capture("#alba",["Nube #Alba prueba"]);
+            const panel=await sourcePanel(pool,workspace,actor);
+            assert.deepEqual(panel?.view.channels[0]?.versions.at(-1)?.terms,["Nube","#alba"]);
+            assert.equal(panel?.view.daily[0]?.count,2);
+            await sourceTool(pool,s,"fuentes__ajustar",{red:"tiktok",version:2,restaurar:1,motivo:"fixture"});
+            assert.deepEqual((await sourcePanel(pool,workspace,actor))?.view.channels[0]?.versions.at(-1)?.terms,["Nube"]);
+            assert.equal((await client.query("SELECT 1 FROM signal_connector_attempts WHERE workspace_id=$1",[workspace])).rowCount,2);
+          }finally{
+            for(const [i,key] of ["NOISIA_CONNECTORS_ENABLED","NOISIA_AGENT_SOURCES_ENABLED"].entries()){
+              if(previous[i]===undefined)delete process.env[key];else process.env[key]=previous[i];
+            }
+            await client.query("ROLLBACK");
+          }
+        }
         const status=async()=> (await connectorStatus(pool,scope)).slots[0]!;
         const realTime=Date.now;
         const quotedAt=Math.floor(realTime()/60_000)*60_000-60_000;

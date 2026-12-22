@@ -158,6 +158,7 @@ export function prepareRequest(i: ConnectorInput) {
   const filters = options.parse(i.filters);
   const network = recipes[i.project]!;
   const state: Progress = i.cursor ? JSON.parse(i.cursor) : initial(Math.floor(Date.parse(i.from) / day) * day);
+  if (!i.cursor && i.backup) state.backup = true;
   const plan = network[state.phase]!;
   const target = state.backup ? plan.backup! : plan.primary;
   const end = Math.min(Math.ceil(Date.parse(i.until) / day) * day, state.start + (plan.days ?? Infinity) * day);
