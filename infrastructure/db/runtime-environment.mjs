@@ -1,6 +1,6 @@
 // Shared by Next's production-server phase and the worker entry point. Never
 // include inputs, failed values or provider exceptions in this report.
-export function runtimeRequirements(service, env) {
+export function runtimeRequirements(service, env, activeProviders=[]) {
   if (!["studio","worker"].includes(service)) throw Error("unknown_runtime_service");
   const groups=[];
   const on=(...keys)=>keys.every(key=>env[key]==="true");
@@ -9,7 +9,7 @@ export function runtimeRequirements(service, env) {
   requireGroup("queues","REDIS_URL");
   if (service==="studio") {
     requireGroup("identity","KINDE_CLIENT_ID","KINDE_CLIENT_SECRET","KINDE_ISSUER_URL","KINDE_SITE_URL",
-      "KINDE_POST_LOGIN_ALLOWED_URL_REGEX","KINDE_POST_LOGIN_REDIRECT_URL","KINDE_POST_LOGOUT_REDIRECT_URL");
+      "KINDE_POST_LOGIN_REDIRECT_URL","KINDE_POST_LOGOUT_REDIRECT_URL");
     // Studio also supports creating the invitation without email.
     if (env.RESEND_API_KEY?.trim()) requireGroup("invitations","RESEND_API_KEY");
     if (on("NOISIA_AGENT_TOOLS_ENABLED","NOISIA_AGENT_ENABLED")) {
@@ -25,8 +25,11 @@ export function runtimeRequirements(service, env) {
     if (on("NOISIA_AGENT_TOOLS_ENABLED","NOISIA_AGENT_INSIGHTS_ENABLED"))
       requireGroup("brand-questions","ANTHROPIC_API_KEY");
   } else {
-    if (on("NOISIA_CONNECTORS_ENABLED","NOISIA_CONNECTOR_TRAFFIC_ENABLED"))
-      requireGroup("connector-traffic","NOISIA_CONNECTOR_QUEUE_NAMESPACE","SENTIONE_FREE_API_KEY");
+    if (on("NOISIA_CONNECTORS_ENABLED","NOISIA_CONNECTOR_TRAFFIC_ENABLED")) {
+      requireGroup("connector-traffic","NOISIA_CONNECTOR_QUEUE_NAMESPACE",
+        ...(activeProviders.includes("monid") ? ["MONID_API_KEY"] : []),
+        ...(activeProviders.includes("sentione") ? ["SENTIONE_FREE_API_KEY"] : []));
+    }
     if (on("NOISIA_ENGINE_RUNTIME_ENABLED","NOISIA_ENGINE_LLM_ENABLED") && !on("ENGINE_DISABLE_LLM_CODING"))
       requireGroup("engine","ANTHROPIC_API_KEY");
     if (on("NOISIA_WORKSPACE_INTERPRETATION_ENABLED"))
@@ -44,8 +47,8 @@ export function runtimeRequirements(service, env) {
   return groups;
 }
 
-export function validateRuntime(service, env) {
-  const groups=runtimeRequirements(service,env);
+export function validateRuntime(service, env, activeProviders=[]) {
+  const groups=runtimeRequirements(service,env,activeProviders);
   const errors=[];
   const required=new Set(groups.flatMap(group=>group.names));
   for (const {feature,names} of groups) {
@@ -85,4 +88,22 @@ export function validateRuntime(service, env) {
 export function checkStartup(service,env) {
   const groups=validateRuntime(service,env);
   console.info("Required settings for "+service,groups.map(({feature,names})=>feature+" ["+names.join(", ")+"]").join(" | "));
+}
+
+// After the static check and before any consumer starts. Only read provider
+// names, never account identifiers, fingerprints, balances or credentials.
+export async function checkConnectorStartup(env,database) {
+  if (env.NOISIA_CONNECTORS_ENABLED!=="true" || env.NOISIA_CONNECTOR_TRAFFIC_ENABLED!=="true") return false;
+  let providers;
+  try {
+    const result=await database.query(
+      "SELECT DISTINCT provider FROM public.signal_connector_accounts WHERE active AND provider IN ('monid','sentione')");
+    providers=result.rows.map(row=>row.provider);
+  } catch {
+    throw Error("Cannot check active connector providers");
+  }
+  const groups=validateRuntime("worker",env,providers);
+  const names=groups.find(group=>group.feature==="connector-traffic").names;
+  console.info("Required connector settings ["+names.join(", ")+"]");
+  return providers.length>0 || Boolean(env.MONID_API_KEY?.trim() || env.SENTIONE_FREE_API_KEY?.trim());
 }

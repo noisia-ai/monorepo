@@ -1,6 +1,7 @@
 import "./env/startup";
 // Before any queue connects: an uncaught error is logged without its own properties (a Redis error carries its command).
 import "./process-errors-install";
+import { checkConnectorStartup } from "@noisia/db/runtime-environment.mjs";
 
 import { isDataOsWorkerEnabled, isEngineRuntimeEnabled } from "@noisia/query-engine";
 import { startAgentEventRetention } from "./workers/agent-retention";
@@ -48,6 +49,7 @@ import { startSignalTopicEditorialBatchDrainerV2 } from "./workers/signal-topic-
 import { startSignalTopicEditorialGlobalStageDrainerV2 } from "./workers/signal-topic-editorial-global-stage-queue-v2";
 import { startSignalWorkspaceMonitoringInsightsDrainerV1 } from "./workers/signal-workspace-monitoring-insights-outbox";
 
+const connectorsReady = await checkConnectorStartup(process.env, pool);
 const startupEvidence = await assertUatWorkerStartup({
   database: pool,
   redis: redisConnection
@@ -61,7 +63,7 @@ const strategicStepOutboxDrainer = startSignalStrategicStepOutboxDrainer();
 const semanticContextProposalOutboxDrainer = startSignalSemanticContextProposalOutboxDrainerV1();
 const topicEvaluationOutboxDrainer = startSignalTopicEvaluationOutboxDrainerV1();
 const briefRetention = startBriefRetention(pool);
-const connectors = startMentionConnectors();
+const connectors = connectorsReady ? startMentionConnectors() : undefined;
 const workspaceImportOutboxDrainer = startSignalWorkspaceImportOutboxDrainer();
 const tbHeartbeat = startTbAnalysisHeartbeat();
 const engineAnalysisWorker = isEngineRuntimeEnabled() ? startEngineAnalysisWorker() : null;
