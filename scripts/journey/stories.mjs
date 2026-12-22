@@ -9,6 +9,7 @@ import { session, until } from "./browser.mjs";
 import { start } from "./studio.mjs";
 
 const local = createRequire(resolve("apps/studio/package.json"));
+const publicStudyId = study => digest(["story",study]).slice(0,32);
 const { studyPublication } = local("@noisia/db/study-publication");
 const { revisionStore } = local("@noisia/db/study-book/composition-revisions");
 const { putRef, digest } = local("@noisia/db/study-book/data-refs");
@@ -122,6 +123,7 @@ async function read(db, s, who, base, email, denied) {
     const response = await open(path + "/historias/1?study=" + s.study + "&revision=2");
     assert.match(response.headers()["content-security-policy"], /img-src 'self' data:/);
     await active(1);
+    assert.equal(new URL(page.url()).pathname, path+"/historias/"+s.study+"/1");
     await page.getByText(marker, { exact: true }).first().waitFor();
     await snap("p5-draft");
     await verify();
@@ -140,7 +142,7 @@ async function read(db, s, who, base, email, denied) {
   await press(page.getByRole("button", { name: /^2\. / }));
   await active(2);
   const url = () => new URL(page.url());
-  await until(() => url().pathname === path + "/historias/2" && url().hash === hash, "story permalink");
+  await until(() => url().pathname === path + "/historias/"+publicStudyId(s.study)+"/2" && url().hash === hash, "story permalink");
   await verify();
   await press(button("Evidence"));
   await snap("p5-evidence");
@@ -180,6 +182,13 @@ async function read(db, s, who, base, email, denied) {
   await open(path + hash);
   await active(1);
   await verify();
+  await open(path+"/historias/2"+hash);
+  await active(2);
+  assert.equal(url().pathname,path+"/historias/"+publicStudyId(s.study)+"/2");
+  assert.equal(url().hash,hash);
+  await open(path+"/historias/"+publicStudyId(randomUUID())+"/1"+hash);
+  await page.getByText("The study could not be opened.", { exact: true }).first().waitFor();
+  assert.equal(await page.locator(".ui-story-player").count(),0);
   assert.equal((await studyPublication(db, s, { op: "revoke", email }))?.kind, "done");
   for (const href of [path + "/historias/2", path]) {
     await open(href + hash);
@@ -202,7 +211,7 @@ async function fallback(db, s, who, path, email, empty) {
     assert.equal(await who.button("View as stories").count(), 0);
   } else {
     await page.getByText("The study could not be opened.", { exact: true }).first().waitFor();
-    assert.equal(new URL(page.url()).pathname, path + "/historias/1");
+    assert.equal(new URL(page.url()).pathname, path + "/historias/"+publicStudyId(s.study)+"/1");
     await snap("p5-projection-error");
     await press(page.getByRole("link", { name: "View full study", exact: true }));
     await page.locator('section[data-slide="s01"]').first().waitFor();

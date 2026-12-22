@@ -2,8 +2,8 @@ import { isDeepStrictEqual } from "node:util";
 import type { Pool } from "pg";
 import { studyPublication, type PublicationScope } from "@noisia/db/study-publication";
 import { revisionStore } from "@noisia/db/study-book/composition-revisions";
-import type { Actor } from "../agent-tools/contract";
-import { safeAsset } from "../study-page/blocks";
+import { digest, type Actor } from "../agent-tools/contract";
+import { sceneMedia, type StoryMedia } from "../study-stories/media";
 import { studyDocumentSchema } from "../study-spec/layers";
 import { assertClientSafe } from "../study-spec/privacy";
 import { resolvedStoriesSchema, type ResolvedPage } from "../study-spec/resolved";
@@ -12,6 +12,9 @@ import { sources } from "./compose";
 import { linkedPage } from "./drill";
 import { freeze } from "./publish";
 import { context } from "./units";
+
+// Public story URLs never expose the internal execution UUID or grant access.
+export const publicStudyId = (study:string) => digest(["story",study]).slice(0,32);
 
 export type DraftTarget = { study: string; revision: number };
 export async function readDraft(pool: Pool, s: PublicationScope, actor: Actor, target: DraftTarget) {
@@ -27,13 +30,12 @@ export async function readDraft(pool: Pool, s: PublicationScope, actor: Actor, t
 // Only locators freshly issued for the exact same visible chart can cross into a story.
 export function storyProjection(page: ResolvedPage, raw: unknown, shared: boolean) {
   const resolved = resolvedStoriesSchema.parse(raw);
-  const media: Record<string, { cover?: string; logo?: string }> = {};
+  const media: Record<string, StoryMedia> = {};
   for (const story of resolved.stories)
-    for (const scene of story.scenes) {
+    for (const [index,scene] of story.scenes.entries()) {
       const slide = page.slides.find((s) => s.id === scene.from_slide);
       if (!slide) throw Error("story_unavailable");
-      if (scene.type === "cover" || scene.type === "closing")
-        media[slide.id] = { cover: safeAsset(slide.image), logo: safeAsset(page.theme.logo) };
+      media[story.id+"/"+index] = sceneMedia(page,scene);
       if (shared && scene.type === "post") delete scene.url;
       if (scene.type !== "chart") continue;
       delete scene.spec.table.drill;
@@ -59,16 +61,17 @@ export async function readStories(
   actor: Actor,
   target?: DraftTarget,
   token?: string,
+  studyId?: string,
 ) {
   if (!composerEnabled() || actor.id !== s.actor) return;
   if (target) {
-    if (!s.team || token) return;
+    if (!s.team || token || target.study !== studyId) return;
     const draft = await readDraft(pool, s, actor, target);
     return draft && storyProjection(draft.page, draft.stories, false);
   }
   if (!s.team && !/^[\w-]{43}$/.test(token ?? "")) return;
   const release = await studyPublication(pool, s, { op: "read", token, includeStories: true });
-  if (release?.kind !== "reader" || !release.spec?.stories) return;
+  if (release?.kind !== "reader" || !release.spec?.stories || publicStudyId(release.spec.study)!==studyId) return;
   const { study, revision, page: raw, stories } = release.spec;
   const { page } = await linkedPage(pool, { ...s, study, revision, token }, raw);
   return page && storyProjection(page, stories, !s.team);

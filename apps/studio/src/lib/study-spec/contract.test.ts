@@ -83,7 +83,7 @@ test("page, stories, claim markers, assertions and evidence agree", () => {
       mobile.push(resolved.spec.type);
     }
   }
-  assert.deepEqual(mobile, ["bar", "diverging", "line", "heatmap"]);
+  assert.deepEqual(mobile, ["bar", "diverging", "line", "heatmap", "diverging", "bar"]);
 });
 test("page text and areas reject hand-entered figures, overflow and invalid layouts", () => {
   const bad = structuredClone(doc);

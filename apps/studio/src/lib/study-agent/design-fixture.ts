@@ -196,6 +196,11 @@ export function designFixture(d: StudyDocument) {
     data: {},
     text: { answer: d.findings.three.repeat, signature: src.theme.firma },
   });
+  // The redesigned recommendation belongs to s11, including in the approved outline.
+  for (const items of [d.stories?.stories, d.story_list?.items]) {
+    const bet = items?.at(-1)?.scenes.find(scene => scene.type === "bet");
+    if (bet) bet.from_slide = "s11";
+  }
   d.page.slides = slides;
   return { doc: d, src };
 }

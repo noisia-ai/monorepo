@@ -96,7 +96,8 @@ export const studyDocumentSchema = z.object({
           check(scene.focus);
           if ("title" in scene.spec) check(scene.spec.title.text, true);
           break;
-        case "hook": case "takeaway": case "bet": check(scene.text); break;
+        case "hook": case "takeaway": check(scene.text); break;
+        case "bet": check(scene.text); if (scene.precedent) check(scene.precedent); break;
         case "cover": check(scene.title, true); if (scene.subtitle) check(scene.subtitle); break;
         case "closing": check(scene.answer); break;
         case "stat": check(scene.label); if (scene.context) check(scene.context); break;

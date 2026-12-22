@@ -59,14 +59,14 @@ export function sequence(d?: Draft): Stage[] {
     {
       name: "lista",
       eta: 180,
-      prompt: "Propón la lista de historias desde la página revisada.",
+      prompt: "Propón una idea por historia desde la página revisada. Cada historia necesita una foto de su lámina o una gráfica animada. El clímax nace de un hallazgo y su cifra, nunca del método ni de lo que no se puede afirmar. Reserva una escena bet por recomendación antes del cierre.",
       approval: "historias",
     },
     {
       name: "historias",
       eta: 480,
       prompt:
-        "Guarda las historias aprobadas y mira todas las escenas. Corrige bloqueos. Cada cifra de una escena debe verse en su lámina: en un dato, una gráfica o escrita en el texto con su marcador {{ref:…}}. Si la escena de base no encuentra el total en ninguna lámina, escríbelo con su marcador en el texto de la lámina de lectura. Puedes ajustar la lista y las láminas sin pedir permiso.",
+        "Guarda las historias aprobadas y mira todas las escenas. Abre con una pregunta en cover. En base copia los nombres de las redes del desglose red y mentions que figura en la página y tiene la misma base que el total. Si no hay desglose o hay redes con menos de cinco menciones, usa networks=[] y muestra solo el total. Para post elige la lámina con la captura. Vincula empty a la cifra del hallazgo aprobado. En cada bet usa su recomendación en orden, cifra y precedent, o bien open_field=true si hay terreno libre. Corrige bloqueos. Cada cifra de una escena debe verse en su lámina: en un dato, una gráfica o escrita en el texto con su marcador {{ref:…}}. Si la escena de base no encuentra el total en ninguna lámina, escríbelo con su marcador en el texto de la lámina de lectura. Puedes ajustar la lista y las láminas sin pedir permiso.",
     },
     {
       name: "listo",

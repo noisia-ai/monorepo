@@ -3948,7 +3948,6 @@
                                   "minLength": 1,
                                   "maxLength": 30
                                 },
-                                "minItems": 1,
                                 "maxItems": 6
                               },
                               "note": {
@@ -4170,6 +4169,15 @@
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 140
+                              },
+                              "precedent": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 110
+                              },
+                              "open_field": {
+                                "type": "boolean",
+                                "const": true
                               }
                             },
                             "required": [

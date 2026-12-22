@@ -1,10 +1,10 @@
 import type { DraftTarget } from "../study-agent/stories";
 
-export function storyPath(path: string, n: number, draft?: DraftTarget, hash = "") {
-  const params = draft
-    ? "?" + new URLSearchParams({ study: draft.study, revision: String(draft.revision) })
+export function storyPath(path: string, n: number, target: {study:string;revision?:number}, hash = "") {
+  const params = target.revision !== undefined
+    ? "?" + new URLSearchParams({ revision: String(target.revision) })
     : "";
-  return path + "/historias/" + n + params + hash;
+  return path + "/historias/" + encodeURIComponent(target.study) + "/" + n + params + hash;
 }
 export function pagePath(path: string, n: number, draft?: DraftTarget, hash = "", slide?: string) {
   const params = new URLSearchParams({ view: "page", fromStory: String(n) });

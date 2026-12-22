@@ -48,34 +48,41 @@ function textPoster(text: string) {
 
 const exitMs = parseInt(tokens.motion["story-exit"]);
 
-const Stage = memo(function Stage({ scene, active, reduced, media, theme, drill }: {
+const Stage = memo(function Stage({ scene, active, reduced, media, theme, drill, shared }: {
+  shared: boolean;
   theme?: ResolvedTheme; drill?: (token: string) => void;
   scene: ResolvedScene; active: boolean; reduced: boolean; media?: StoryMedia;
 }) {
   const t = useTranslations("StudyStories");
-  const [last, remember] = useState(scene);
-  const [leaving, exit] = useState<ResolvedScene>();
+  // Only the sliding window is mounted. Warm its adjacent covers without
+  // starting another player or exposing the photograph in the still.
   useEffect(() => {
-    if (last !== scene) {
-      if (active && !reduced) exit(last);
-      remember(scene);
-    }
-  }, [last, scene, active, reduced]);
+    if (active || !media?.cover) return;
+    const photo = new Image();
+    photo.referrerPolicy = "no-referrer";
+    photo.src = media.cover;
+  }, [active, media?.cover]);
+  const last = useRef({scene,media});
+  const [leaving, exit] = useState<typeof last.current>();
+  useEffect(() => {
+    if (last.current.scene!==scene && active && !reduced) exit(last.current);
+    last.current={scene,media};
+  }, [scene, media, active, reduced]);
   useEffect(() => {
     if (!leaving) return;
     const timer = window.setTimeout(() => exit(undefined), exitMs);
     return () => window.clearTimeout(timer);
   }, [leaving]);
-  function draw(item: ResolvedScene, play: boolean, live = false) {
+  function draw(item: ResolvedScene, play: boolean, live = false, images?:StoryMedia) {
     if (item.type === "chart") return <UiStoryChart key={item.from_slide} scene={item} active={live} onDrill={drill} theme={theme} />;
-    return <UiStoryScenes scene={item} active={play} media={media} />;
+    return <UiStoryScenes scene={item} active={play} media={images} shared={shared} />;
   }
   if (!active && scene.type !== "chart") return <div className="ui-story-stage">
-    <img alt="" data-story-still="" style={{ width: "100%", aspectRatio: "9/16" }} src={textPoster(readableScene(scene, t("base")))} />
+    <img alt="" data-story-still="" style={{ width: "100%", aspectRatio: "9/16" }} src={textPoster(readableScene(scene, t("base"), media))} />
   </div>;
   return <div className="ui-story-stage">
-    {draw(scene, active && !reduced, active)}
-    {leaving && active && !reduced && <div className="ui-story-leaving" aria-hidden>{draw(leaving, false)}</div>}
+    {draw(scene, active && !reduced, active, media)}
+    {leaving && active && !reduced && <div className="ui-story-leaving" aria-hidden>{draw(leaving.scene, false, false, leaving.media)}</div>}
   </div>;
 });
 
@@ -97,7 +104,7 @@ function Evidence({ story, scene, base, studyHref, shared, mentions, onSlide }: 
       !(Array.isArray(mentions) && mentions.some(m => m.text === s.text && m.network === s.platform)) &&
       <UiQuote key={i} source={sourceText(s.platform)} platform={sourceText(s.platform)} date={s.meta && sourceText(s.meta)}
         href={!shared && s.type === "post" ? s.url : undefined}>{sourceText(s.text)}</UiQuote>)}
-    {base && <UiMetric label={t("base")} headline={base.value.text} footer={[base.note, base.networks.join(", ")].join(" · ")} />}
+    {base && <UiMetric label={t("base")} headline={base.value.text} footer={base.note} />}
     {Array.from(notes, note => <span key={note}>{note}</span>)}
     {onSlide ? <UiButton onClick={onSlide} iconAfter="arrow-right">{t("slide")}</UiButton> :
       <UiLinkButton href={studyHref + "#" + scene.from_slide} iconAfter="arrow-right">{t("slide")}</UiLinkButton>}
@@ -109,14 +116,18 @@ const styles = `
 .ui-story-player[data-preview=true]{position:relative;z-index:auto;width:min(100%,var(--ui-layout-sample));height:auto;aspect-ratio:9/16}
 .ui-story-scroll{height:100%;overflow-y:auto;overscroll-behavior-y:contain;scroll-snap-type:y mandatory;scrollbar-width:none;overflow-anchor:none}
 .ui-story-scroll::-webkit-scrollbar{display:none}
-.ui-story-slot{height:100%;display:grid;place-items:center;scroll-snap-align:start;scroll-snap-stop:always;background:var(--ui-color-canvas);width:min(100%,56.25dvh);margin:auto;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-.ui-story-stage{position:relative;width:min(100%,56.25dvh);max-height:100%}
+.ui-story-slot{height:100%;display:grid;place-items:center;scroll-snap-align:start;scroll-snap-stop:always;background:var(--ui-color-work);width:min(100%,56.25dvh);margin:auto;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+/* Only the current and adjacent slots are mounted. Keep their backgrounds
+   composited during a swipe, separate from the live chart and fixed controls. */
+.ui-story-stage{position:relative;min-width:0;min-height:0;width:100%;height:100%;contain:layout paint;will-change:transform}
+.ui-story-stage [data-story-canvas]{height:100%;aspect-ratio:auto!important}
+.ui-story-stage [data-story-still]{height:100%;object-fit:contain;background:var(--ui-color-work) url("/study-art/v-soft.jpg") center/cover}
 .ui-story-leaving{position:absolute;inset:0;pointer-events:none;animation:ui-story-out var(--ui-motion-story-exit) var(--ui-motion-ease) forwards}
 @keyframes ui-story-out{to{opacity:0}}
 .ui-story-bar,.ui-story-controls{position:absolute;left:50%;transform:translateX(-50%);width:min(100%,56.25dvh);box-sizing:border-box;display:grid;gap:var(--ui-space-2);padding:var(--ui-space-3);pointer-events:none}
-.ui-story-bar{top:env(safe-area-inset-top,0px)}
+.ui-story-bar{top:env(safe-area-inset-top,0px);background:linear-gradient(var(--ui-color-canvas),transparent)}
 .ui-story-controls>strong{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.ui-story-controls{bottom:env(safe-area-inset-bottom,0px);padding-bottom:var(--ui-space-4)}
+.ui-story-controls{background:linear-gradient(transparent,var(--ui-color-canvas));bottom:env(safe-area-inset-bottom,0px);padding-bottom:var(--ui-space-4)}
 .ui-story-player :is(button,a){pointer-events:auto}
 .ui-story-row{display:flex;align-items:center;justify-content:space-between;gap:var(--ui-space-1)}
 .ui-story-meter{height:var(--ui-layout-indicator);flex:1;background:var(--ui-color-fill);border-radius:var(--ui-radius-pill);overflow:hidden}
@@ -128,11 +139,9 @@ const styles = `
 `;
 
 /** The server passes the published projection only. No study, actor or mention lookup happens here. */
-export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHref, role, shared = false, preview, media, theme, onDrill, onStudy }: Props) {
+export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHref, shared = false, preview, media:assets = {}, theme, onDrill, onStudy }: Props) {
   const { stories } = resolved;
   const t = useTranslations("StudyStories");
-  const assets = useMemo(() => Object.fromEntries(Object.entries(media ?? {}).map(([key, value]) =>
-    [key, { ...value, public: shared || role === "client" }])), [media, shared, role]);
   const [sheet, open] = useState<Sheet>();
   const [mentions, setMentions] = useState<ResolvedQuote[] | "loading" | "error">();
   const request = useRef(0);
@@ -218,8 +227,8 @@ export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHr
         if (preview && index !== active) return null;
         return <article key={item.id} className="ui-story-slot" data-slot={index}
           aria-hidden={index !== active} aria-label={item.title} aria-posinset={index + 1} aria-setsize={stories.length}>
-          {feed.window.includes(index) && <Stage scene={which} active={index === active} reduced={reduced}
-            media={assets[which.from_slide]} theme={theme} drill={onDrill ? drill : undefined} />}
+          {feed.window.includes(index) && <Stage shared={shared} scene={which} active={index === active} reduced={reduced}
+            media={assets[item.id+"/"+(index===active?scene:0)] ?? assets[which.from_slide]} theme={theme} drill={onDrill ? drill : undefined} />}
         </article>;
       })}
     </div>

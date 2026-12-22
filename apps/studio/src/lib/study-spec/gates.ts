@@ -8,7 +8,7 @@ export const gatesByGroup = {
   texto: ["tipo_titulo", "eyebrow", "em_dash", "dos_puntos_titulo", "frase_repetida", "vocabulario_proceso", "palabra_vetada", "sujeto_pegado", "limite_campo"],
   forma: ["desborde", "recorte", "hueco_80", "desalineado", "icono_altura", "borde_izquierdo_color", "gradiente_valor", "grafica_llena", "encimado", "logos_todos_o_ninguno", "contraste"],
   grafica: ["tipo_cuenta", "limites_tipo", "eje_cero", "leyenda", "color_un_uso", "rojo_desmotiva"],
-  historias: ["conteo", "orden", "capitulo_completo", "una_cifra_por_pantalla", "nota_con_base", "cifra_en_pagina", "cita_en_pagina", "base_una_vez", "limites_escena", "limites_moviles", "sin_cta_en_lienzo", "encimado_escena", "from_slide_existe"],
+  historias: ["historia_visual", "falta_lista_historias", "climax_hallazgo", "apuesta_completa", "conteo", "orden", "capitulo_completo", "una_cifra_por_pantalla", "nota_con_base", "cifra_en_pagina", "cita_en_pagina", "base_una_vez", "limites_escena", "limites_moviles", "sin_cta_en_lienzo", "encimado_escena", "from_slide_existe"],
   reglas: ["regla:<id>"],
 } as const;
 export type GateGroup = keyof typeof gatesByGroup;

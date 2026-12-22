@@ -6,7 +6,7 @@ import { pool } from "@/lib/db";
 import { drill } from "@/lib/study-agent/drill";
 import { readStories } from "@/lib/study-agent/stories";
 import { composerEnabled } from "@/lib/study-agent/catalog";
-import { scope } from "../../scope";
+import { scope } from "../../../scope";
 
 export const dynamic = "force-dynamic";
 const draft = z.object({
@@ -21,16 +21,17 @@ export default async function Page({
   params,
   searchParams,
 }: {
-  params: Promise<{ slug: string; n: string }>;
+  params: Promise<{ slug: string; studyId: string; n: string }>;
   searchParams: Promise<{ study?: string | string[]; revision?: string | string[] }>;
 }) {
-  const { slug, n } = await params;
+  const { slug, studyId, n } = await params;
   const { s } = scope(await requireBrandSection(slug, "deliverables"));
   if (!composerEnabled() || !/^[1-9]\d?$/.test(n)) notFound();
   const query = await searchParams;
-  const selected = query.study !== undefined || query.revision !== undefined;
-  const target = selected ? draft.safeParse(query).data : undefined;
-  if (selected && (!s.team || !target)) notFound();
+  if (query.study !== undefined) notFound();
+  const selected = query.revision !== undefined;
+  const target = selected ? draft.safeParse({study:studyId, revision:query.revision}).data : undefined;
+  if (selected ? !s.team || !target : !/^[a-f0-9]{32}$/.test(studyId)) notFound();
 
   async function open(token?: string) {
     "use server";
@@ -41,7 +42,7 @@ export default async function Page({
       (token !== undefined && (typeof token !== "string" || !/^[\w-]{43}$/.test(token)))
     )
       return;
-    return readStories(pool, actor, user, target, token).catch(() => undefined);
+    return readStories(pool, actor, user, target, token, studyId).catch(() => undefined);
   }
   async function detail(locator: string, link?: string) {
     "use server";
@@ -51,7 +52,7 @@ export default async function Page({
   }
   return (
     <StoryReading
-      team={s.team}
+      studyId={studyId} team={s.team}
       target={target}
       initial={Number(n)}
       open={open}

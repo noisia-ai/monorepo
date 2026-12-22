@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import type { DraftTarget, readStories } from "../lib/study-agent/stories";
@@ -11,10 +11,12 @@ import { UiStudyPage } from "./ui/UiStudyPage";
 import { UiNotice } from "./ui/UiFeedback";
 import { UiSkeleton } from "./ui/UiEmpty";
 import { UiButton, UiLinkButton } from "./ui/UiButton";
+import { UiChipRow } from "./ui/UiTag";
 import { UiStack } from "./ui/UiSheet";
 
 type Edition = Awaited<ReturnType<typeof readStories>>;
 type ReaderProps = {
+  studyId:string;
   team: boolean;
   target?: DraftTarget;
   initial: number;
@@ -22,7 +24,7 @@ type ReaderProps = {
   detail?: (locator: string, token?: string) => Promise<ResolvedQuote[] | undefined>;
 };
 
-export function StoryReading({ team, target, initial, open, detail }: ReaderProps) {
+export function StoryReading({ studyId, team, target, initial, open, detail }: ReaderProps) {
   const t = useTranslations("StudyExample");
   const stories = useTranslations("StudyStories");
   const router = useRouter();
@@ -47,8 +49,8 @@ export function StoryReading({ team, target, initial, open, detail }: ReaderProp
       hide();
       const request = sequence;
       const hash = team ? "" : location.hash;
-      const path = location.pathname.replace(/\/historias\/\d+\/?$/, "");
-      const n = Number(location.pathname.match(/\/historias\/(\d+)\/?$/)?.[1] ?? initial);
+      const path = location.pathname.replace(/\/historias\/[^/]+\/\d+\/?$/, "");
+      const n = Number(location.pathname.match(/\/historias\/[^/]+\/(\d+)\/?$/)?.[1] ?? initial);
       const draft = study !== undefined && revision !== undefined ? { study, revision } : undefined;
       const fallback = pagePath(path, n, draft, hash);
       if (!team && !/^#[\w-]{43}$/.test(hash)) {
@@ -85,7 +87,7 @@ export function StoryReading({ team, target, initial, open, detail }: ReaderProp
     return (
       <UiStack>
         <UiNotice tone="warning">{t("error")}</UiNotice>
-        <UiLinkButton href={view.fallback}>{stories("full")}</UiLinkButton>
+        <UiChipRow><UiLinkButton href={view.fallback}>{stories("full")}</UiLinkButton></UiChipRow>
       </UiStack>
     );
   const { edition, path, n, hash } = view;
@@ -95,7 +97,7 @@ export function StoryReading({ team, target, initial, open, detail }: ReaderProp
       initialStory={n - 1}
       role={team ? "team" : "client"}
       shared={!team}
-      storiesHref={path + "/historias"}
+      storiesHref={path + "/historias/" + studyId}
       studyHref={path}
       onStudy={(index, slide) => {
         rememberMode("page");
@@ -116,22 +118,54 @@ export function StoryReading({ team, target, initial, open, detail }: ReaderProp
   );
 }
 
+// The page keys this component by brand and position. Refreshing the shell may
+// replace the server action reference while its first lookup is still pending.
+export function StoryRedirect({ latest }: { latest: (token: string) => Promise<string | undefined> }) {
+  const t = useTranslations("StudyExample");
+  const resolve = useRef(latest);
+  const router = useRouter();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let request = 0;
+    function read() {
+      const id = ++request;
+      const hash = location.hash;
+      if (!/^#[\w-]{43}$/.test(hash)) {
+        setFailed(true);
+        return;
+      }
+      setFailed(false);
+      void resolve.current(hash.slice(1)).catch(() => undefined).then((href) => {
+        if (id !== request || location.hash !== hash) return;
+        if (href) router.replace(href + hash);
+        else setFailed(true);
+      });
+    }
+    read();
+    window.addEventListener("hashchange", read);
+    return () => {
+      request++;
+      window.removeEventListener("hashchange", read);
+    };
+  }, [router]);
+  return failed ? <UiNotice tone="warning">{t("error")}</UiNotice> : <UiSkeleton label={t("loading")} />;
+}
+
 export function StoryEntry({
-  draft,
+  study, revision,
   shared,
   automatic = true,
 }: {
-  draft?: DraftTarget;
+  study:string;revision?:number;
   shared: boolean;
   automatic?: boolean;
 }) {
   const t = useTranslations("StudyStories");
   const router = useRouter();
-  const study = draft?.study,
-    revision = draft?.revision;
+
   useEffect(() => {
     if (!automatic || !opensStories()) return;
-    const target = study && revision !== undefined ? { study, revision } : undefined;
+    const target = {study,revision};
     router.replace(storyPath(location.pathname, 1, target, shared ? location.hash : ""));
   }, [automatic, router, study, revision, shared]);
   return (
@@ -143,7 +177,7 @@ export function StoryEntry({
           storyPath(
             location.pathname,
             /^[1-9]\d?$/.test(from) ? Number(from) : 1,
-            draft,
+            {study,revision},
             shared ? location.hash : "",
           ),
         );
@@ -162,7 +196,7 @@ export function DraftReading({ page, study, revision }: { page: ResolvedPage } &
   useEffect(() => setSlide(new URLSearchParams(location.search).get("slide") ?? undefined), []);
   return (
     <UiStack>
-      <StoryEntry draft={{ study, revision }} shared={false} automatic={false} />
+      <StoryEntry study={study} revision={revision} shared={false} automatic={false} />
       <UiStudyPage page={page} initialSlide={slide} preserveFragment />
       <UiButton onClick={() => router.replace(location.pathname + "?view=page&study=" + study)}>
         {t("edit")}

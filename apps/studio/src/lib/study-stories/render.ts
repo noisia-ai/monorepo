@@ -11,9 +11,11 @@ import { chartPoster } from "../study-page/poster";
 import type { Locale } from "../study-spec/format";
 import type { Finding } from "../study-spec/gates";
 import type { ResolvedScene, ResolvedStories } from "../study-spec/resolved";
+import { sceneMedia, sealedStoryMedia, type StoryMedia } from "./media";
+import type { ResolvedPage } from "../study-spec/resolved";
 import { measureScene } from "./measure";
 
-type Options = { capture?: boolean; stories?: string[]; language?: Locale; width?: 540 | 1080 };
+type Options = { page?: ResolvedPage; capture?: boolean; stories?: string[]; language?: Locale; width?: 540 | 1080 };
 type Rendered = { scene: string; image: Buffer; findings: Finding[] };
 
 function sheet() {
@@ -26,7 +28,16 @@ function sheet() {
     "*{box-sizing:border-box}body{margin:0;font-family:var(--ui-font-family)}";
 }
 
-export function storyDocument(scene: ResolvedScene, language: Locale, css = sheet()) {
+const resources = new Map<string,string>();
+const art = (name:"v-soft.jpg"|"v-bottom.jpg"|"logo_norm.svg") => {
+  const cached=resources.get(name);
+  if (cached) return cached;
+  const bytes=readFileSync(new URL("../../../public/study-art/"+name,import.meta.url));
+  const src="data:image/"+(name.endsWith(".svg")?"svg+xml":"jpeg")+";base64,"+bytes.toString("base64");
+  resources.set(name,src);
+  return src;
+};
+export function storyDocument(scene: ResolvedScene, language: Locale, css = sheet(), media?:StoryMedia) {
   if (language !== "en-US" && language !== "es-MX") throw Error("invalid_story_language");
   if (scene.type === "chart") {
     const poster = scene.poster ?? chartPoster(scene.spec, { surface: "story", width: 912, height: 853, locale: language });
@@ -35,7 +46,7 @@ export function storyDocument(scene: ResolvedScene, language: Locale, css = shee
   }
   const { StudyStories, UiSystem } = language === "es-MX" ? es : en;
   const provider = { locale: language, timeZone: "UTC", messages: { StudyStories, UiSystem: { panel: UiSystem.panel } },
-    children: scene.type === "chart" ? createElement(UiStoryChart, { scene, active: false }) : createElement(UiStoryScenes, { scene, active: false }) };
+    children: scene.type === "chart" ? createElement(UiStoryChart, { scene, active: false, art }) : createElement(UiStoryScenes, { scene, active: false, art, media: media && sealedStoryMedia(media) }) };
   const markup = renderToStaticMarkup(createElement(NextIntlClientProvider, provider));
   return `<!doctype html><html lang="${language}"><head><meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
@@ -44,7 +55,7 @@ export function storyDocument(scene: ResolvedScene, language: Locale, css = shee
 
 // Bound Chromium memory across concurrent tool calls. Release only after close.
 let available: Promise<void> = Promise.resolve();
-export async function renderStoryScenes(resolved: ResolvedStories, { stories, language = "en-US", width = 1080, capture = true }: Options = {}) {
+export async function renderStoryScenes(resolved: ResolvedStories, { page:study, stories, language = "en-US", width = 1080, capture = true }: Options = {}) {
   if (language !== "en-US" && language !== "es-MX") throw Error("invalid_story_language");
   if (width !== 540 && width !== 1080) throw Error("invalid_story_size");
   const selected = resolved.stories.filter(s => !stories || stories.includes(s.id));
@@ -76,7 +87,7 @@ export async function renderStoryScenes(resolved: ResolvedStories, { stories, la
       for (const item of selected) {
         for (const [i, scene] of item.scenes.entries()) {
           const key = item.id + "/" + (i + 1);
-          await page.setContent(storyDocument(scene, language, css), { waitUntil: "load", timeout: 15000 });
+          await page.setContent(storyDocument(scene, language, css, study && sceneMedia(study,scene)), { waitUntil: "load", timeout: 15000 });
           await page.evaluate(async () => {
             await document.fonts.ready;
             await Promise.all(Array.from(document.images, image => image.decode()));

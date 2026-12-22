@@ -4,12 +4,13 @@ import React, { createElement } from "react";
 import { chromium } from "playwright";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
-import { syntheticResolvedStories } from "../study-spec/fixtures";
+import { syntheticResolvedPage, syntheticResolvedStories } from "../study-spec/fixtures";
 import { resolvedStoriesSchema } from "../study-spec/resolved";
 import { assertClientSafe } from "../study-spec/privacy";
 import { UiStoryChart } from "../../components/ui/UiStoryChart";
 import { sourceText } from "../../components/ui/UiStoryScenes";
 import { UiStoryPlayer } from "../../components/ui/UiStoryPlayer";
+import { sceneMedia } from "./media";
 import { storyDocument, renderStoryScenes } from "./render";
 import en from "../../../messages/en-US.json";
 import es from "../../../messages/es-MX.json";
@@ -88,4 +89,65 @@ test("the total deadline includes waiting and launch, and a late browser is clos
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(close.mock.callCount(), 1);
   assert.equal(launch.mock.callCount(), 1);
+});
+
+test("R22 every scene has a background offline, including charts and missing photos",()=>{
+  for(const scene of syntheticResolvedStories.stories.flatMap(s=>s.scenes)){
+    const html=storyDocument(scene,"es-MX");
+    assert.ok(html.includes("data-story-background=") && html.includes("data:image/jpeg;base64,"),scene.type);
+    if(scene.type==="closing") assert.ok(html.includes("data-story-logo="));
+  }
+});
+
+test("the brand controls the founders' credit, including the accessible scene label", () => {
+  const scene = { type: "closing", from_slide: "s13", answer: "Entrega a tiempo.", signature: "Firma de ejemplo" } as const;
+  const branded = storyDocument(scene, "es-MX", undefined, { logo: "noisia" });
+  assert.match(branded, /Ferdinand Meister y David Alfaro/);
+  assert.doesNotMatch(branded, /Firma de ejemplo/);
+  const neutral = storyDocument(scene, "es-MX", undefined, { logo: "ninguno" });
+  assert.match(neutral, /Firma de ejemplo/);
+  assert.doesNotMatch(neutral, /data-story-logo|Ferdinand Meister/);
+});
+
+function postPlayer(role: "team" | "client", shared: boolean) {
+  const resolved = structuredClone(syntheticResolvedStories);
+  resolved.stories[0]!.scenes[0] = resolved.stories.flatMap(s => s.scenes).find(s => s.type === "post")!;
+  const children = createElement(UiStoryPlayer, { resolved, role, shared, studyHref: "/ui/study",
+    storiesHref: "/ui/study-stories", media: { "a/0": { capture: "/post.png" } } });
+  const provider = { locale: "en-US", timeZone: "UTC", messages: en, children };
+  return renderToStaticMarkup(createElement(NextIntlClientProvider, provider));
+}
+
+test("only a shared link blurs post captures, signed-in team and client see the original", () => {
+  for (const [role, shared] of [["team", false], ["client", false], ["client", true]] as const) {
+    const img = postPlayer(role, shared).match(/<img [^>]*src="\/post.png"[^>]*>/)?.[0];
+    assert.ok(img);
+    assert.equal(img.includes("filter:blur("), shared, role + " shared=" + shared);
+  }
+});
+
+test("sealed story previews fall back to the theme for root-relative media", () => {
+  const page = structuredClone(syntheticResolvedPage);
+  page.slides[0]!.image = "/cover.png";
+  const cover = syntheticResolvedStories.stories[0]!.scenes[0]!;
+  const media = sceneMedia(page, cover);
+  assert.equal(media.cover, "/cover.png");
+  assert.doesNotMatch(storyDocument(cover, "en-US", undefined, media), /src="\/cover.png"/);
+  for (const scene of syntheticResolvedStories.stories.flatMap(s => s.scenes)) {
+    const body = storyDocument(scene, "en-US", undefined, { cover: "/cover.png", capture: "/post.png", logo: "/logo.png" }).split("<body>")[1]!;
+    assert.ok(!body.includes('src="/'));
+    assert.ok(body.includes('data-story-background="theme"'));
+  }
+});
+
+test("post cards use the shared surface radius", () => {
+  const post = postPlayer("client", false).match(/<div data-story-post[^>]*>/)?.[0];
+  assert.ok(post?.includes("var(--ui-radius-surface)"));
+});
+
+test("a total without a safe breakdown exposes no network labels, including to screen readers", () => {
+  const base = syntheticResolvedStories.stories[0]!.scenes.find(s => s.type === "base")!;
+  const body = storyDocument(base, "en-US").split("<body>")[1]!;
+  assert.ok(body.includes(base.value.text));
+  assert.ok(!body.includes("data-story-networks") && !base.networks.some(name => body.includes(name)));
 });
