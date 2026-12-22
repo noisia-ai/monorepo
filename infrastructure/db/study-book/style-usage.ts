@@ -1,11 +1,13 @@
 import { signalContinuedCeilingMicroUsdV1, SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1 } from "../signal-spend-ceiling";
 import type { PoolClient } from "pg";
+import { scenesAtCreation } from "./style-history";
 import { styleTransaction, type Store, type StyleScope } from "./style-layers";
 
 export type Call = {
   kind: "configuration" | "image" | "review" | "logo";
   model: string;
   scene?: string;
+  version?: { hash: string; spec: unknown };
   reserve: number;
   cap: number;
   pending?: Record<string, unknown>;
@@ -68,24 +70,33 @@ export function billing(pool: Store, s: StyleScope, resumeId?: string): Billing 
           await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
             "style-cost:" + (s.studyId ?? s.actorId),
           ]);
+          // Pauses retain the plain key for resume. Only dispatched images consume a versioned attempt.
+          const version = kind === "image" ? call.version : undefined;
+          const attemptKey = version ? JSON.stringify([scene, version.hash]) : scene;
           const [totals] = (
             await db.query(
               `SELECT sum(coalesce(spent,reserved)) total,max(continued_ceiling) ceiling,
-          count(*) FILTER (WHERE kind=$3) attempts, count(*) FILTER (WHERE kind=$3 AND scene=$4) takes FROM study_style_calls WHERE NOT paused AND
+          count(*) FILTER (WHERE kind=$3) attempts, count(*) FILTER (WHERE kind=$3 AND (
+            scene=$4 OR (scene=$5 AND $6::jsonb IN (${scenesAtCreation}))
+          )) takes FROM study_style_calls entry WHERE NOT paused AND
           (study_id=$1 OR ($1::uuid IS NULL AND study_id IS NULL AND actor_id=$2 AND created_at>=date_trunc('day',now())))`,
-              [s.studyId, s.actorId, kind, scene],
+              [s.studyId, s.actorId, kind, attemptKey, version ? scene : null, JSON.stringify(version?.spec)],
             )
           ).rows;
           const spent = Number(totals.total);
           const needed = spent + reserve;
           let ceiling = Math.max(cap, Number(totals.ceiling));
+          // Count image reservations across turns and plan edits under the study lock.
+          // Reviews, pauses and other scene keys do not spend an image attempt.
+          const sceneLimit = kind === "image" && Number(totals.takes) >= 3;
           if (
-            (kind === "image" && (Number(totals.attempts) >= 15 || Number(totals.takes) >= 2)) ||
+            sceneLimit ||
+            (kind === "image" && Number(totals.attempts) >= 15) ||
             (kind === "logo" && Number(totals.attempts) >= 40) ||
             needed > SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1
           ) {
             await receipt(db, s, crypto.randomUUID(), model, reserve, 0, true);
-            return "limit";
+            return sceneLimit ? "scene_limit" : "limit";
           }
           if (resumeId) {
             const claim = await db.query(
@@ -138,7 +149,7 @@ export function billing(pool: Store, s: StyleScope, resumeId?: string): Billing 
               s.studyId,
               kind,
               model,
-              scene,
+              attemptKey,
               reserve,
               s.organizationId,
               s.brandId,
@@ -150,7 +161,7 @@ export function billing(pool: Store, s: StyleScope, resumeId?: string): Billing 
         true,
       );
       if (!id) throw Error("cap");
-      if (id === "limit") throw Error("limit");
+      if (id === "limit" || id === "scene_limit") throw Error(id);
       resumeId = undefined;
       return id;
     },

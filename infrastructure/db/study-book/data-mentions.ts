@@ -74,24 +74,32 @@ async function queryMentions(database:Database,s:StudyScope,f:Search,stratum?:St
     const voice = await voiceCut(db,s,map,f.voz,bind);
     const study = studyFilter ? await answerCut(db,s,bind,!!f.motive) : null;
     const rank = f.orden==="fecha" ? "m.published_at" : f.orden==="engagement" ? "r.interactions" : study!.probability;
-    // Resolve lexical candidates once, before sorting. Never truncate them
-    // until all evidence, voice and study checks have been applied.
+    // Isolate the period's GIN search from the canonical-id equality. Pushing
+    // that equality into the scan makes Postgres underestimate matches and
+    // tokenize every row instead. Keep the visible cut and rights authoritative.
     const text=f.texto?.trim();
-    const matches=text ? `, matching AS MATERIALIZED (
-      SELECT m.id FROM mentions m WHERE m.workspace_id=$1 AND
-        (${lexicalSql(queryMode(text),params.push(text)).match})
-    )` : "";
+    const predicate=text ? lexicalSql(queryMode(text),params.push(text)).match : "";
+    const frontSize=128;
+    const frontIds="ANY(ARRAY(SELECT root_id FROM front))";
+    const mentions=(front:boolean)=>text ? `(SELECT m.id,m.workspace_id,m.canonical_mention_id,m.published_at,m.text_clean,m.url,m.source_author_label
+      FROM mentions m WHERE m.workspace_id=$1 ${front ? `AND m.id=${frontIds}` : ""}
+        AND m.published_at>=($3::date::timestamp AT TIME ZONE $5::text)
+        AND m.published_at<(($4::date+1)::timestamp AT TIME ZONE $5::text)
+        AND (${predicate}) OFFSET 0)` : "mentions";
     const date=`(m.published_at AT TIME ZONE ${bind(timezone)})`;
     // The cut carries root keys only: country comes from the map's own attribute.
     const select=`hit.platform AS network,attr.country,attr.country_source AS source,
       attr.category_focus AS focus,r.interactions::float8,r.views::float8,${study?.direction ?? "NULL::text"} AS direction`;
-    const population=`FROM visible hit JOIN mentions m ON m.workspace_id=$1 AND m.id=hit.root_id AND m.id=m.canonical_mention_id
-      ${text ? "JOIN matching ON matching.id=hit.root_id" : ""}
-      JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=${bind(map)} AND item.root_id=hit.root_id
+    const mapParam=bind(map);
+    const population=(front=false)=>`FROM ${front ? "front" : "visible"} hit JOIN ${mentions(front)} m ON m.workspace_id=$1 AND m.id=hit.root_id AND m.id=m.canonical_mention_id
+      JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=${mapParam} AND item.root_id=hit.root_id
       JOIN signal_mass_labeling_root_attributes attr ON attr.map_id=item.map_id AND attr.root_id=item.root_id AND attr.workspace_id=$1
       JOIN signal_studio_roots r ON r.workspace_id=$1 AND r.root_id=item.root_id
       ${voice.join} ${study?.joins ?? ""}
       WHERE r.metrics AND r.llm AND r.evidence AND r.text_valid AND item.text=m.text_clean AND m.published_at IS NOT NULL
+        ${front && f.orden==="engagement" ? `AND ((SELECT count(*)<${frontSize} FROM front)
+          OR hit.interactions>(SELECT min(interactions) FROM front))` : ""}
+        ${front ? `AND item.root_id=${frontIds} AND attr.root_id=${frontIds} AND r.root_id=${frontIds} AND v.root_id=${frontIds}` : ""}
         AND ${voice.where} AND ${study?.where ?? "true"}
         ${f.marca ? "AND target.choice='own_brand'" : ""}
         ${f.motive ? "AND motive.motive_key="+bind(f.motive) : ""}
@@ -102,16 +110,41 @@ async function queryMentions(database:Database,s:StudyScope,f:Search,stratum?:St
       const group={red:"hit.platform",mes:`to_char(${date},'YYYY-MM')`,pais:"attr.country",
         idioma:"r.lang",foco:"attr.category_focus",direccion:study?.direction}[stratum];
       if (!group) unsupported("corte");
-      query=`WITH visible AS (${sql})${matches}, eligible AS MATERIALIZED (
-        SELECT hit.root_id,${select},${group} AS stratum ${population}
+      query=`WITH visible AS (${sql}), eligible AS MATERIALIZED (
+        SELECT hit.root_id,${select},${group} AS stratum ${population()}
       ), chosen AS (${sampleSelection(bind(s.study),bind(f.limite))})
       SELECT e.root_id AS root,e.network,e.country,e.source,e.focus,e.interactions,e.views,e.direction,${detail}
       FROM chosen c JOIN eligible e USING(root_id) JOIN mentions m ON m.workspace_id=$1 AND m.id=c.root_id
       ORDER BY c.turn,c.tie,c.root_id`;
     } else {
-      query=`WITH visible AS (${sql})${matches} SELECT hit.root_id AS root,${select},${detail} ${population}
+      const limit=bind(f.limite+1),skip=bind(offset);
+      const ranked=f.orden==="fecha" ? `
+        SELECT h.root_id,h.platform FROM visible h
+        JOIN mentions s ON s.workspace_id=$1 AND s.id=h.root_id
+        WHERE s.published_at IS NOT NULL
+        ORDER BY s.published_at DESC,h.root_id` : `
+        SELECT h.root_id,h.platform,s.interactions FROM visible h
+        JOIN signal_studio_roots s ON s.workspace_id=$1 AND s.root_id=h.root_id
+        WHERE s.metrics AND s.llm AND s.evidence AND s.text_valid
+        ORDER BY s.interactions DESC NULLS LAST`;
+      const search=(front=false)=>`WITH visible AS (${sql})${front ? `, front AS MATERIALIZED (${ranked} LIMIT ${frontSize})` : ""}
+        SELECT hit.root_id AS root,${select},${detail} ${population(front)}
         ORDER BY ${rank} DESC NULLS LAST,m.published_at DESC,hit.root_id
-        LIMIT ${bind(f.limite+1)} OFFSET ${bind(offset)}`;
+        LIMIT ${limit} OFFSET ${skip}`;
+      // Only a full page plus its cursor witness strictly above the boundary
+      // is conclusive. A tie, a sparse term or a deep cursor can require the
+      // complete indexed search in the same authorized snapshot.
+      if (text && !study && offset+f.limite<frontSize) {
+        const first=await db.query<Hit>(search(true),params);
+        if (first.rows.length>f.limite) {
+          hits=first.rows;
+          return;
+        }
+      }
+      // Keep the GIN bitmap exact on a large cut without changing the
+      // connection defaults or the study's statement timeout.
+      if (text) await db.query("SET LOCAL work_mem='16MB'");
+      query=search();
     }
     const result=await db.query<Hit>(query,params);
     hits = result.rows;

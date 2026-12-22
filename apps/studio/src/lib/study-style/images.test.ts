@@ -148,3 +148,10 @@ test("real baked JPEG passes on the white side only", { skip: process.env.NOISIA
   assert.equal(jpeg.subarray(0, 2).toString("hex"), "ffd8");
   await assert.rejects(bakePhoto(source, "divider", [[1400, 10, 1800, 600]]), /low_luminance/);
 });
+
+test("photo prompts expand regional codes in English and preserve free-form markets", () => {
+  const residents = (market: string) => promptBlocks({ ...plan, market }, plan.scenes[0]!, style)[7];
+  assert.equal(residents("MX, AR"), "The people look like everyday residents of Mexico, Argentina.");
+  assert.equal(residents("GB"), "The people look like everyday residents of United Kingdom.");
+  assert.equal(residents("Synthetic market"), "The people look like everyday residents of Synthetic market.");
+});

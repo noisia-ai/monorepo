@@ -16,7 +16,7 @@ const descriptions: Partial<Record<DataToolName,string>> = {
   "estudio.motivo_por_red":"Desglosa los motivos por red.",
   "estudio.motivo_por_capa":"Compara motivos y peso por capa.",
   "estudio.motivo_por_topico":"Encuentra los tópicos de un motivo.",
-  "menciones.buscar":"Busca evidencia. Reutiliza el cursor con los mismos filtros. Para filtrar por la marca propia usa marca «cliente».",
+  "menciones.buscar":"Busca evidencia. Con texto y sin periodo se buscan los últimos 30 días del corte. Consulta base.period y especifica periodo con from y to para buscar otros tramos. Reutiliza el cursor con los mismos filtros. Para filtrar por la marca propia usa marca «cliente».",
   "citas.candidatas":"Busca citas literales verificadas de un motivo.",
   "resenas.buscar":"Reseñas y marketplaces. app_o_lugar busca literalmente en el título disponible, tienda por dominio o plataforma, texto literal y estrellas de 1 a 5. Vista resenas devuelve resena (r01…), fecha, tienda, texto y estrellas, hasta 20 con cursor. Vista mes devuelve mes (AAAA-MM), mentions y promedio estrellas con al menos cinco reseñas calificadas, sin cursor ni limite.",
   "engagement.resumen":"Suma interacciones y vistas reportadas por mes (AAAA-MM), red (clave normalizada) o consulta (c01…, sólo equipo). Cada suma requiere cinco publicaciones que reporten esa medida. Si queda una sola celda pequeña, se oculta otra suma de la misma medida para impedir calcularla por diferencia. null indica un dato ausente u oculto. engagement_networks enumera las redes con interacciones.",

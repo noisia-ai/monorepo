@@ -163,6 +163,10 @@ test("migrated study references and readers on a classified synthetic brand",{
         SELECT $2,motive_key,wording,layer,permission,question_id FROM signal_study_motives WHERE study_id=$1`,[s.study,id]);
       return id;
     }
+    const quoted=structuredClone(output);
+    quoted.motives[0]!.verbatims=[{quote:"synthetic content",platform:"News",
+      published_at:"2026-09-02T00:00:00Z",url:"https://example.invalid/post"}];
+    const withQuote=await variant(quoted);
     const changed=structuredClone(output);
     changed.subjects[1]!.name="Different";
     const otherRoster=await variant(changed);
@@ -179,6 +183,7 @@ test("migrated study references and readers on a classified synthetic brand",{
     // Exercise country readers against a stale cache without changing the map.
     await client.query(`UPDATE signal_studio_roots SET attribute_country='CA'
         WHERE workspace_id=$1 AND root_id IN (SELECT root FROM labeled WHERE w=$1 AND n=1)`,[s.workspace]);
+    const versionedStudy=await variant(output);
     const baseline=await before();
     // Exercise the same schema, scope, projections and versioned packet as a tool call.
     const studio=new URL("../../../apps/studio/src/lib/",import.meta.url);
@@ -204,6 +209,111 @@ test("migrated study references and readers on a classified synthetic brand",{
       return result;
     };
     const estudio="actual";
+    await t.test("only a photo with the same scene key and digest can be reused",async()=>{
+      const {savedPhoto,saveAsset}=await import("./style-assets");
+      const photo={kind:"photo" as const,mime:"image/jpeg",file:Buffer.from("synthetic")};
+      const scene="portada";
+      const lookup=(hash:string)=>savedPhoto(client,ctx.scope,scene,hash);
+      await saveAsset(client,ctx.scope,{...photo,metadata:{scene}});
+      assert.equal(await lookup("a".repeat(64)),undefined);
+      const saved=await saveAsset(client,ctx.scope,{...photo,metadata:{scene,sceneHash:"a".repeat(64)}});
+      assert.equal(await lookup("a".repeat(64)),saved);
+      assert.equal(await lookup("b".repeat(64)),undefined);
+    });
+    await t.test("concurrent reservations allow three images per study and scene, excluding reviews and pauses",async()=>{
+      const {billing}=await import("./style-usage");
+      const ledger=billing(pool,ctx.scope);
+      const call={kind:"image" as const,model:"synthetic",scene:"portada",reserve:1,cap:100};
+      await assert.rejects(ledger.reserve({...call,cap:0}),/cap/);
+      await ledger.reserve({...call,kind:"review"});
+      const attempts=await Promise.allSettled(Array.from({length:4},()=>ledger.reserve(call)));
+      assert.equal(attempts.filter(a=>a.status==="fulfilled").length,3);
+      for (const a of attempts) if (a.status==="rejected") assert.match(a.reason.message,/scene_limit/);
+      await assert.rejects(ledger.reserve(call),/scene_limit/);
+      await ledger.reserve({...call,scene:"mesa"});
+      await billing(pool,{...ctx.scope,studyId:withQuote}).reserve(call);
+    });
+    const oldScene={key:"old",shape:"cover",finding:"Servicio ágil",people:1,face:"visible",
+      emotion:"calma",camera:"perfil",light:"natural",setting:"inside",brief:"Una mujer elige su comida",
+      place:"Restaurante",boxes:[[40,10,300,90]]};
+    await t.test("a pre-hash photo is reused with zero calls even after exhausting its attempts",async t=>{
+      const {saveAsset}=await import("./style-assets");
+      const {revisionStore}=await import("./composition-revisions");
+      const {billing}=await import("./style-usage");
+      const {createStyleTools}=await import(new URL("study-style/tools.ts",studio).href);
+      const {sceneHash}=await import(new URL("study-style/images.ts",studio).href);
+      const {savedPhoto}=await import("./style-assets");
+      const savePlan=(base:number,scene:typeof oldScene)=>revisionStore(pool,s).save({base,key:"legacy-"+base,
+        reason:"plan.proponer",origin:"turno",input:scene,document:{version:"study-agent-v1",edition:{markets:["MX"]},
+          plan:{image_style:{count:1,scenes:[scene]}}}});
+      await savePlan(0,oldScene);
+      const ledger=billing(pool,ctx.scope);
+      const oldCall={kind:"image" as const,model:"synthetic",scene:oldScene.key,reserve:1,cap:100};
+      for(let i=0;i<3;i++) await ledger.reserve(oldCall);
+      const photo=await saveAsset(client,ctx.scope,{kind:"photo",mime:"image/jpeg",file:Buffer.from("existing"),metadata:{scene:oldScene.key}});
+      await savePlan(1,oldScene);
+      const fetch=t.mock.method(globalThis,"fetch",async()=>{throw Error("offline");});
+      const generate=createStyleTools(async()=>pool)["imagen.generar"];
+      assert.equal(await generate({escena:oldScene.key},ctx.scope),photo);
+      assert.equal(await generate({escena:oldScene.key},ctx.scope),photo);
+      assert.equal(fetch.mock.callCount(),0);
+      const stored=await client.query("SELECT metadata FROM study_style_assets WHERE study_id=$1 AND key=$2",[s.study,photo]);
+      assert.equal(stored.rows[0].metadata.sceneHash,sceneHash(oldScene));
+      const changed={...oldScene,boxes:[[41,10,300,90]]};
+      const versioned=(spec:typeof oldScene)=>ledger.reserve({...oldCall,version:{hash:sceneHash(spec),spec}});
+      await assert.rejects(versioned(oldScene),/scene_limit/);
+      await saveAsset(client,ctx.scope,{kind:"photo",mime:"image/jpeg",file:Buffer.from("second"),metadata:{scene:oldScene.key}});
+      await savePlan(2,changed);
+      await versioned(changed);
+      assert.equal(await savedPhoto(client,ctx.scope,oldScene.key,sceneHash(changed),changed),undefined);
+      assert.equal((await client.query("SELECT count(*)::int n FROM study_style_calls WHERE study_id=$1 AND scene='old'",[s.study])).rows[0].n,3);
+    });
+    await t.test("scene attempts follow the scene digest and never reset the study ceiling",async()=>{
+      const {billing}=await import("./style-usage");
+      const {sceneHash}=await import(new URL("study-style/images.ts",studio).href);
+      const ledger=billing(pool,{...ctx.scope,studyId:versionedStudy});
+      const reserve=(i:number)=>{
+        const spec={...oldScene,brief:"Ficha de fotografía "+i};
+        const call={kind:"image" as const,model:"synthetic",scene:spec.key,reserve:1,cap:100,
+          version:{hash:sceneHash(spec),spec}};
+        return ledger.reserve(call);
+      };
+      for(let i=0;i<5;i++){
+        const attempts=await Promise.allSettled(Array.from({length:4},()=>reserve(i)));
+        assert.equal(attempts.filter(a=>a.status==="fulfilled").length,3);
+        await assert.rejects(reserve(i),/scene_limit/);
+      }
+      await assert.rejects(reserve(5),/^Error: limit$/);
+    });
+    await t.test("text search defaults to the last 30 study days and preserves explicit dates and samples",async()=>{
+      const input={texto:"synthetic",orden:"fecha",limite:3};
+      const recent=await evaluate("menciones.buscar",input,ctx);
+      assert.deepEqual(recent.packet.base.period,{from:"2026-11-01",to:"2026-11-30"});
+      assert.deepEqual(recent.entries[0].params.input.periodo,recent.packet.base.period);
+      const periodo={from:"2026-09-01",to:"2026-11-30"};
+      assert.deepEqual((await evaluate("menciones.buscar",{...input,periodo},ctx)).packet.base.period,periodo);
+      assert.deepEqual((await evaluate("menciones.muestra",{estrato:"pais",n:3},ctx)).packet.base.period,periodo);
+    });
+    await t.test("citas.candidatas flags a filtered-out verified original, never an unverified quote",async()=>{
+      const input={estudio,motivo:"m01",n:5};
+      const context={...ctx,scope:{...ctx.scope,studyId:withQuote}};
+      const plain=await evaluate("citas.candidatas",input,context);
+      assert.equal(plain.packet.items.length,1);
+      assert.equal(plain.packet.items[0].verified,true);
+      assert.equal(plain.packet.items[0].country,"MX");
+      assert.equal(plain.packet.items[0].direction,"up");
+      assert.equal(plain.packet.vacio_por_filtro,undefined);
+      for(const filter of [{pais:"AR"},{direccion:"down"},{pais:"US",direccion:"tension"}]) {
+        const {packet,entries}=await evaluate("citas.candidatas",{...input,...filter},context);
+        assert.deepEqual(packet.items,[]);
+        assert.equal(packet.vacio_por_filtro,true);
+        assert.equal(entries.length,1);
+        assert.doesNotMatch(JSON.stringify(packet),/synthetic content|example.invalid/);
+      }
+      const missing=await evaluate("citas.candidatas",{...input,pais:"AR"},ctx);
+      assert.deepEqual(missing.packet.items,[]);
+      assert.equal(missing.packet.vacio_por_filtro,undefined);
+    });
     await t.test("a different competitor list keeps totals, reconstructed months and non-brand readers usable",async()=>{
       const context={...ctx,scope:{...ctx.scope,studyId:otherRoster}};
       const call=async(name:string,params:object={estudio})=>(await evaluate(name,params,context)).packet;
@@ -422,13 +532,20 @@ test("migrated study references and readers on a classified synthetic brand",{
     assert.ok(page.items.length>0);
     // An engagement search must not also rank the text by relevance for
     // each of the two scope checks. Count actual statements on PostgreSQL.
-    let searches=0;
+    let searches=0,bodyScans=0,bounded=false;
     const counted={async connect(){
       const db=await pool.connect();
       return new Proxy(db,{get(target,key){
         if (key!=="query") return Reflect.get(target,key);
-        return (sql:string,params?:unknown[])=>{
-          if (params?.includes("synthetic")) searches++;
+        return async (sql:string,params?:unknown[])=>{
+          if (params?.includes("synthetic")) {
+            searches++;
+            bounded ||= sql.includes("FROM front");
+            // Exclude the native population checks. Only the lexical reader
+            // aliases the body as m (PostgreSQL may suffix it when inlining).
+            const plan=await target.query("EXPLAIN "+sql,params);
+            bodyScans=plan.rows.filter(row=>/ on mentions m(?:_\d+)?\s/.test(row["QUERY PLAN"])).length;
+          }
           return target.query(sql,params);
         };
       }});
@@ -438,9 +555,54 @@ test("migrated study references and readers on a classified synthetic brand",{
     assert.equal(matches.items.length,10);
     assert.ok(matches.items.every((m,i)=>m.text.includes(query.texto) &&
       (!i || (matches.items[i-1]!.interactions ?? -1)>=(m.interactions ?? -1))));
-    assert.equal(searches,1,"apply text once before the engagement sort");
+    await t.test("text is applied once without materializing all workspace hits",()=>{
+      assert.equal(searches,1,"apply text once before the engagement sort");
+      assert.equal(bodyScans,1,"read the matching body once");
+      assert.ok(bounded,"look up a bounded set of visible roots first");
+    });
+    await t.test("ranked searches keep ties, page beyond the first candidates and respect date order",async()=>{
+      const collect=async(texto?:string)=>{
+        const rows=[];
+        let cursor:string|undefined;
+        do {
+          const result=await readMentions(pool,s,{...query,limite:50,texto,cursor});
+          rows.push(...result.items);
+          cursor=result.cursor;
+        } while (cursor && rows.length<250);
+        assert.equal(cursor,undefined);
+        return rows;
+      };
+      const expected=(await collect()).filter(row=>row.text.includes(query.texto));
+      assert.ok(expected.length>128);
+      const second=await readMentions(pool,s,{...query,cursor:matches.cursor});
+      assert.deepEqual([...matches.items,...second.items],expected.slice(0,20));
+      assert.deepEqual(await collect(query.texto),expected);
+      bounded=false;
+      const byDate={...query,orden:"fecha" as const};
+      const recent=await readMentions(counted,s,byDate);
+      assert.ok(bounded,"bound the visible date order before loading bodies");
+      assert.deepEqual(recent.items,(await readMentions(pool,s,{...byDate,texto:undefined})).items);
+    });
     await assert.rejects(readMentions(pool,s,{...query,cursor:matches.cursor,texto:"rostizado"}),/filtro_no_disponible/);
     assert.deepEqual((await readMentions(pool,s,{...query,texto:"rostizado"})).items,[]);
+    await t.test("boolean and quoted searches stay within the visible period and keep stratified samples stable",async()=>{
+      const sample={estrato:"pais",n:8,periodo:filters.periodo};
+      const previous=(await evaluate("menciones.muestra",sample,ctx)).packet;
+      const january={from:"2026-01-01",to:"2026-01-31"};
+      const search=async(texto:string,periodo=query.periodo)=>
+        (await evaluate("menciones.buscar",{...query,texto,periodo},ctx)).packet.items;
+      assert.equal((await search("synthetic OR rostizado")).length,10);
+      assert.deepEqual(await search("synthetic -content"),[]);
+      assert.equal((await search('"synthetic content"')).length,10);
+      assert.deepEqual(await search('"synthetic synthetic"'),[]);
+      assert.deepEqual(await search('"synthetic content"',january),[]);
+      const day={from:"2026-09-01",to:"2026-09-01"};
+      const subset=await search('"synthetic content"',day);
+      assert.ok(subset.length>0 && subset.length<10);
+      for(const item of subset) assert.equal(item.date,day.from);
+      assert.deepEqual((await evaluate("menciones.muestra",sample,ctx)).packet,previous);
+      assert.deepEqual([...new Set(previous.items.map((m:{country:string})=>m.country))].sort(),["MX","US"]);
+    });
     const dates=await client.query(`SELECT id,(published_at AT TIME ZONE 'America/Mexico_City')::date::text AS local_day,
       (published_at AT TIME ZONE 'UTC')::date::text AS utc_day FROM mentions
       WHERE workspace_id=$1 AND id=ANY($2::uuid[])`,[s.workspace,page.items.map(hit=>hit.root)]);

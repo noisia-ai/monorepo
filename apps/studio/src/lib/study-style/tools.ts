@@ -120,7 +120,7 @@ export function createStyleTools(
       return { ...info, confirmationRequired: true };
     }),
     "imagen.generar": handler(async (data, s, pool, rows) => {
-      const { generate, imagePlan } = await import("./images");
+      const { generate, imagePlan, sceneHash } = await import("./images");
       const input = styleToolInputs["imagen.generar"];
       // Only the server can resume a previously reserved request with its frozen plan.
       const { escena, plan: frozen } = resume
@@ -151,13 +151,22 @@ export function createStyleTools(
           );
         plan = parsed.data;
       }
-      if (!plan.scenes.some((scene) => scene.key === escena))
+      const scene = plan.scenes.find((entry) => entry.key === escena);
+      if (!scene)
         return validation(
           "escena_desconocida",
           "Usa una key del plan en escena. Opciones disponibles " +
             plan.scenes.map((scene) => scene.key).join(", "),
         );
-      const existing = await styleTransaction(pool, s, (db) => savedPhoto(db, s, escena));
+      const hash = sceneHash(scene);
+      const existing = await styleTransaction(pool, s, async (db) => {
+        if (frozen) {
+          const latest = imagePlan.shape.scenes.safeParse((await plannedScenes(db, s))?.scenes);
+          const current = latest.data?.find((entry) => entry.key === escena);
+          if (!current || sceneHash(current) !== hash) throw Error("theme_changed");
+        }
+        return savedPhoto(db, s, escena, hash, scene);
+      });
       if (existing) return existing;
       const past = await styleTransaction(pool, s, (db) => recentScenes(db, s, plan.industry, plan.market));
       const result = await generate(
@@ -173,6 +182,11 @@ export function createStyleTools(
         undefined,
         resume,
       );
+      if (result.warning === "scene_limit")
+        return validation(
+          "limite_intentos_escena",
+          "Esta escena ya agotó sus tres intentos. Continúa sin foto y no vuelvas a pedirla.",
+        );
       if (!result.file) return { warning: result.warning };
       return styleTransaction(pool, s, (db) =>
         saveAsset(db, s, { kind: "photo", mime: "image/jpeg", file: result.file, metadata: result.metadata }),
