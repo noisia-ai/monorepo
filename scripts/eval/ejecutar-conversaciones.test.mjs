@@ -72,6 +72,14 @@ test("the default command runs all profiles through the actual turn dispatcher w
   assert.equal(operations("estudio-05")[0], "compuertas__correr");
   assert.deepEqual(operations("estudio-10"), ["pagina__guardar"]);
   assert.equal(item("estudio-09").conversación[1].tarjetas[0].lamina.blocks[0].text.label_2, "Encuesta");
+  const client = id => item(id).conversación;
+  assert.match(client("cliente-11")[0].tarjetas[0].texto,/apertura/);
+  assert.match(client("cliente-11")[1].tarjetas[0].texto,/conclusión/);
+  assert.equal(client("cliente-12")[0].tarjetas[0].texto,client("cliente-11")[0].tarjetas[0].texto);
+  assert.doesNotMatch(JSON.stringify(client("cliente-12")),/USD|Continuar|[$€]/);
+  assert.deepEqual(operations("cliente-13"),["brief__leer"]);
+  assert.match(client("cliente-13")[0].tarjetas[0].texto,/entrega/);
+  assert.deepEqual(client("cliente-13")[1].tarjetas,[]);
   assert.equal(item("cliente-06").conversación[1].tarjetas.length, 0);
   assert.deepEqual(
     item("estudio-05").efectos.map((e) => e.resultado),

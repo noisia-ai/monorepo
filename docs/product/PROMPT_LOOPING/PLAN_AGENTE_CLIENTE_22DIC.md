@@ -20,6 +20,8 @@ La galería falló en las seis variantes del brief porque el simulador no export
 
 Se conservan el diario y la aprobación de preguntas por el equipo. El lector del brief expone los nombres de los campos al planificador y Studio resuelve el valor de la revisión bajo autorización renovada. La respuesta excluye la prosa libre del proveedor. En historias se comprueban marca, destinatario, identificador público y enlace. Al abrir el panel se detiene la reproducción. Un enlace rechazado o un error interno sólo producen un aviso local.
 
+Con la llegada del evaluador de #666 se reprodujo el rechazo del caso 61 y la consulta de una herramienta retirada de Fuentes. La simulación usa ahora el catálogo completo y comprueba las tarjetas del nuevo perfil. Las pruebas del evaluador pasan sin credenciales. Se conserva la reserva y el límite explícito de la ejecución real.
+
 ## Resultado y retrospectiva
 
 Para repetir en apps/studio, ejecutar `node --import tsx --test src/lib/agent-tools/{brief-session,client-reading,platform,study-chat,conversation-prose}.test.ts`. En la raíz ejecutar `node --test scripts/eval/{conversaciones,cliente}.test.mjs scripts/journey/privacy.test.mjs`, typecheck y lint. Studio journey usa las dos resoluciones y ambos motores. Cada entrada a la página se contrasta con la actividad anterior y sólo una pregunta explícita puede iniciar un turno. El resultado de CI y las capturas se entregan en PROGRESO.md. El auditor conserva la publicación de cliente.md y la evaluación real.
