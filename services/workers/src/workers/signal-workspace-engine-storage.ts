@@ -16,6 +16,7 @@ type Envelope = { contract_version: "workspace-engine-parts-v1"; sha256: string;
   parts: Array<{ key: string; sha256: string; size_bytes: number }> };
 export type WorkspaceEngineStorageV1 = {
   /** Verify configured private storage before a new paid send. No artifact is written. */
+  deleteMonidOutput?(args:{workspace_id:string; execution_id:string;sha256:string;size_bytes:number}):Promise<void>;
   assertReady?(): Promise<void>;
   /** Recover deterministic immutable receipt bytes only after checking their full hash. */
   recoverIncomplete?(args: { workspace_id: string; execution_id: string; name: string; max_bytes: number }):
@@ -99,6 +100,17 @@ export function createWorkspaceEngineStorageV1(options: {
     if (actual.length !== content.length || hash(actual) !== hash(content)) return fail("verification_failed");
   }
   const storage: WorkspaceEngineStorageV1 = {
+    async deleteMonidOutput(args) {
+      if(!digest.test(args.sha256) || !Number.isSafeInteger(args.size_bytes) || args.size_bytes<=0 || args.size_bytes>PART_BYTES*999)
+        return fail("invalid_output");
+      const stem=prefixFor(args.workspace_id,args.execution_id)+"output.json."+args.sha256.slice(7);
+      const prefixes=Array.from({length:Math.ceil(args.size_bytes/PART_BYTES)},(_,i)=>stem+".part-"+String(i).padStart(6,"0"));
+      prefixes.push(stem+".parts.json");
+      const response=await request(url+"/storage/v1/object/"+encodeURIComponent(bucket),{
+        method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({prefixes})});
+      await response.body?.cancel();
+      if(!response.ok) return fail("delete_failed");
+    },
     async recoverIncomplete(args) {
       await privateBucket();
       const prefix = prefixFor(args.workspace_id, args.execution_id);

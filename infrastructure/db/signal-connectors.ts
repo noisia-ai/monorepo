@@ -10,7 +10,7 @@ import { connectorReceiptOutcome, connectorCycleLimits, connectorDigest, connect
 type Scope={workspace:string;actor:string};
 type Mode="incremental"|"backfill";
 type Authority={
-  source_revision_id:string|null;
+  brand:string;source_revision_id:string|null;
   organization:string; workspace:string; connection:string; account:string; query_id:string; plan:string; slot:string;
   provider:string; format:string; syntax:string; query:string; project:string; filters:Record<string,unknown>;
   fingerprint:string; enterprise:boolean; start:Date; end:Date; previous:Date|null; revision:number;
@@ -65,7 +65,7 @@ async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:bool
     SELECT (SELECT rev.id FROM brand_engagement_brief_revisions rev JOIN brand_engagements e ON e.id=rev.engagement_id
       WHERE rev.id=c.source_revision_id AND e.brand_id=w.brand_id AND e.status='approved' AND e.approved_revision=rev.revision
         AND NOT EXISTS (SELECT 1 FROM brand_engagement_brief_revisions later WHERE later.engagement_id=e.id AND later.revision>rev.revision)
-      ) source_revision_id,w.organization_id organization,w.id workspace,c.id connection,a.id account,q.id query_id,p.id plan,s.id slot,
+      ) source_revision_id,w.brand_id brand,w.organization_id organization,w.id workspace,c.id connection,a.id account,q.id query_id,p.id plan,s.id slot,
       a.provider,q.provider_schema_version format,q.provider_syntax_version syntax,q.query_text_private query,
       c.project_ref project,c.filters,a.credential_fingerprint fingerprint,a.enterprise,
       (q.default_period_start::timestamp AT TIME ZONE q.timezone) AS start,
@@ -112,6 +112,11 @@ function stillAuthorized(r:Run,a:Authority) {
     (a.auto_actor === r.actor_id && a.auto_until !== null && +a.auto_until > Date.now()));
 }
 
+// requestKey hashes the normalized provider body, including its actual
+// date filter. Local date windows are always reapplied on replay.
+function pageKey(a:Authority,input:ConnectorInput,request:string){
+  return connectorDigest([a.workspace,a.brand,a.account,a.rights,a.project,a.format,a.syntax,input.query,input.backup,request]);
+}
 function seal(a:Authority) {
   return connectorDigest([a.workspace,a.connection,a.account,a.query_id,a.definition,a.format,a.syntax,
     a.project,a.filters,a.rights,a.revision,a.enterprise,a.tariff,a.price,a.tranche,a.expiry]);
@@ -409,6 +414,13 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
       await db.query(`UPDATE signal_connector_runs SET status='sending',lease=$2,lease_until=now()+$3*interval '1 second'
         WHERE id=$1`,[r.id,token,adapter.leaseSeconds??90]);
       input.attempt={workspace_id:s.workspace,execution_id:token};
+      if(a.provider==="monid")input.trackOutput=async(sha256,size)=>{
+        const tracked=await pool.query(`INSERT INTO signal_monid_outputs(attempt_id,sha256,size_bytes,expires_at)
+          SELECT $2,$3,$4,$5 FROM signal_connector_runs WHERE id=$1 AND lease=$2 AND status='sending' AND lease_until>now()
+          ON CONFLICT(attempt_id) DO UPDATE SET expires_at=least(signal_monid_outputs.expires_at,excluded.expires_at)
+          WHERE signal_monid_outputs.sha256=excluded.sha256 AND signal_monid_outputs.size_bytes=excluded.size_bytes`,[r.id,token,sha256,size,a.expiry]);
+        requireFact(tracked.rowCount===1);
+      };
       input.checkpoint=async cursor=>{
         requireFact(Buffer.byteLength(JSON.stringify(cursor))<=16384);
         const saved=await pool.query(`UPDATE signal_connector_runs SET recovery_cursor=$4
@@ -419,9 +431,9 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
       return {token,run:r,input,adapter,scope:s,price,reset:a.reset};
     };
     // A provider without a precise date filter may receive an identical
-    // body across months. Only reuse pages from this revision and authority.
+    // body across months. Recheck the current rights and original expiry on every reuse.
     if(r.source_revision_id && adapter.requestKey && (!r.recovery_cursor || r.recovery_cursor==='{"replay":true}')){
-      const request=connectorDigest([seal(a),r.source_revision_id,adapter.requestKey(input)]);
+      const request=pageKey(a,input,adapter.requestKey(input));
       const cached=await db.query(`SELECT source_archive FROM signal_connector_pages
         WHERE workspace_id=$1 AND source_request=$2 AND source_archive IS NOT NULL AND expires_at>now() LIMIT 1`,
         [s.workspace,request]);
@@ -534,7 +546,7 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
     await db.query(`INSERT INTO signal_connector_pages(workspace_id,run_id,page,attempt_id,cursor_hash,digest,body,expires_at,row_count)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[scope.workspace,r.id,r.page,token,connectorDigest(r.cursor_private),digest,body,a.expiry,page.rows.length]);
     if(page.archive && r.source_revision_id && adapter.requestKey){
-      const request=connectorDigest([seal(a),r.source_revision_id,adapter.requestKey(held.input)]);
+      const request=pageKey(a,held.input,adapter.requestKey(held.input));
       await db.query(`UPDATE signal_connector_pages SET source_request=$2,source_archive=$3
         WHERE attempt_id=$1 AND workspace_id=$4`,[token,request,page.archive,scope.workspace]);
     }
@@ -635,9 +647,7 @@ export async function connectorObject(pool:Pick<Pool,"connect"|"query">,batch:st
 export async function queueSourceStep(db:PoolClient,s:Scope,revision:string,query:string,step:SourceStep) {
  const a=await authority(db,s,query,"backfill",true);
  requireFact(a.provider==="monid" && a.format==="monid-v1" && a.source_revision_id===revision
-   && (a.project===step.network || (a.project==="monid-brief" && step.network!=="maps" &&
-      (await db.query(`SELECT 1 FROM signal_source_plans WHERE workspace_id=$1 AND revision_id=$2 AND actor_id=$3
-        AND state->'channels' @> jsonb_build_array(jsonb_build_object('network',$4::text))`,[s.workspace,revision,s.actor,step.network])).rowCount))
+   && a.project===step.network
    && Date.parse(step.from)>=+a.start && Date.parse(step.until)<=Math.min(+a.end,Date.now())
    && await businessFeature(db,"connectors",a.organization));
  const business=connectorDigest([s.workspace,revision,a.connection,step.network,step.term,step.backup,step.from,step.until,step.retry??0]);

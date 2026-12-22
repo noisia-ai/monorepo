@@ -90,6 +90,15 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
           until: date.format(new Date(view.windows[0]!.until)),
         })}
       >
+        {view.replaced ? <UiMessage>{t("replaced")}</UiMessage> : null}
+        {view.review.map(({ id, network }) => (
+          <UiStack key={id}>
+            <UiMessage>{t("review", { network: names[network] })}</UiMessage>
+            <Button disabled={busy} onClick={() => void send({ action: "close", id })}>
+              {t("close")}
+            </Button>
+          </UiStack>
+        ))}
         {view.continueGrant !== null ? (
           <Button
             variant="primary"

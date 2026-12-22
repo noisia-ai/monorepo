@@ -1,6 +1,6 @@
 import { canManageSources } from "@noisia/db/source-authority";
 import { z } from "zod";
-import { continueSourcePlan, sourcePanel, sourceTool } from "@noisia/db/source-plans";
+import { resolveSourceRun, continueSourcePlan, sourcePanel, sourceTool } from "@noisia/db/source-plans";
 import { sourcesEnabled } from "@/lib/agent-tools/approved-sources";
 import { chatSources } from "@/lib/agent-tools/brand-skills";
 import { loadSignalWorkspaceContextForManagement } from "@/app/api/data-os/_lib/load";
@@ -25,6 +25,7 @@ export async function GET(_request: Request, ctx: Context) {
   }
 }
 const input = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("close"), revision: z.string().uuid(), id: z.string().uuid() }).strict(),
   z.object({ action: z.literal("continue"), revision: z.string().uuid(), grant: z.number().int().positive() }).strict(),
   z
     .object({
@@ -55,6 +56,10 @@ export async function POST(request: Request, ctx: Context) {
     const data = parsed.data;
     if (!panel || panel.view.revision !== data.revision) return reply(null, 409);
     const s = panel.scope;
+    if (data.action === "close") {
+      await resolveSourceRun(pool, s, data.revision, data.id);
+      return reply({ ok: true });
+    }
     if (data.action === "continue") {
       await continueSourcePlan(pool, s, data.revision, data.grant);
       return reply({ ok: true });

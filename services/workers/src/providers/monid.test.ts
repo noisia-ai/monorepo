@@ -602,3 +602,17 @@ test("historical windows replay an identical page locally, retaining older rows 
  assert.equal(second.microUsd,"0");
  assert.equal(m.requests.length,1);
 });
+
+test("Monid retention deletes only output parts and manifest of the settled attempt",async()=>{
+ const {createWorkspaceEngineStorageV1}=await import("../workers/signal-workspace-engine-storage");
+ const sent:string[][]=[];
+ const storage=createWorkspaceEngineStorageV1({url:"https://storage.invalid",service_role_key:"fake",fetch:async(_,init)=>{
+   assert.equal(init?.method,"DELETE");
+   sent.push(JSON.parse(String(init?.body)).prefixes);
+   return Response.json([]);
+ }});
+ const workspace_id=randomUUID(),execution_id=randomUUID(),sha256="sha256:"+"a".repeat(64);
+ const prefix="workspace-engine/"+workspace_id+"/"+execution_id+"/output.json."+sha256.slice(7);
+ await storage.deleteMonidOutput!({workspace_id,execution_id,sha256,size_bytes:12});
+ assert.deepEqual(sent,[[prefix+".part-000000",prefix+".parts.json"]]);
+});

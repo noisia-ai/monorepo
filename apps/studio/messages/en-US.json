@@ -1,5 +1,8 @@
 {
   "SourceDiscovery": {
+    "replaced": "The newly approved brief canceled the previous plan.",
+    "review": "The {network} capture is under review. Closing keeps the reservation and prevents a repeat request.",
+    "close": "Close",
     "unavailable": "An authorized connection is needed for this period.",
     "title": "Listening plan",
     "period": "From {from} to {until}, starting with the most recent month.",

@@ -11,13 +11,17 @@ import {createSignalSentioneCsvIngester} from "../sentione-csv-ingest";
 import type { ConnectorAdapter } from "../signal-connector-contract";
 const sha=(value:string)=>"sha256:"+createHash("sha256").update(value).digest("hex");
 
-for(const scenario of ["sentione","monid","client","multiple","unverified","fallback","running","rejected","oversized"] as const) {
+for(const scenario of ["sentione","monid","client","multiple","cadence","over","review","supersede","unverified","fallback","running","rejected","oversized"] as const) {
 const provider=scenario==="sentione"?"sentione":"monid";
 const cases={
   sentione:"a capture pauses, resumes and seals one server import",
   monid:"team approval starts Monid, incremental processing, vocabulary and history",
   client:"client approval creates the connection, runs incremental processing and covers 90 days",
-  multiple:"one approved query schedules the four requested networks and their fallbacks",
+  multiple:"approval creates one query per network without any preconfigured source",
+  cadence:"history never grants daily collection",
+  over:"the team can resume an over-reservation pause",
+  review:"the team can resolve uncertain captures without resending",
+  supersede:"approval cancels a previous plan and its queued work",
   unverified:"verification after approval starts the first capture without another approval",
   fallback:"a client approval with no Monid account uses the server-side fallback",
   running:"a stuck Monid run stops after five recovery failures",
@@ -45,6 +49,8 @@ test(scenario+": "+cases[scenario],{
         const fixture=await seed(client);
         const {workspace,organization,actor,brand}=fixture;
         const source=randomUUID(),quality=randomUUID(),retention=randomUUID(),license=randomUUID();
+        const fresh=scenario==="multiple" || scenario==="cadence";
+        if(!fresh){
         await client.query(`INSERT INTO data_sources(id,workspace_id,organization_id,brand_id,source_type,provider,
           connection_method,name,source_contract_version,status,visibility)
           VALUES($1,$2,$3,$4,'social-listening',$5,$6,'Synthetic connector',
@@ -85,9 +91,11 @@ test(scenario+": "+cases[scenario],{
           activated_by_user_id,activated_at,creation_idempotency_key)
           VALUES($1,$2,1,'active',$3,$4,$5,$6,$7,$7,now(),$6)`,
           [workspace, source, quality, retention, license, bindingHash, actor]);
+        }
         const query=randomUUID(),plan=randomUUID(),profile=randomUUID(),slot=randomUUID();
         await client.query(`INSERT INTO brand_os_profiles(id,organization_id,brand_id,name,status,version,metadata)
           VALUES($1,$2,$3,'Synthetic','active',1,jsonb_build_object('snapshot_hash',$4::text))`,[profile,organization,brand,sha("profile")]);
+        if(!fresh){
         await client.query(`INSERT INTO signal_governance_control_operations(workspace_id,actor_user_id,action,request_digest,idempotency_key,status)
           VALUES($1,$2,'reconcile-acquisition-plan',$3,$3,'in_progress')`,[workspace,actor,sha("plan")]);
         await client.query(`INSERT INTO signal_acquisition_plans(id,workspace_id,plan_version,status,brand_os_profile_id,
@@ -102,23 +110,24 @@ test(scenario+": "+cases[scenario],{
           data_source_id,provider_key,provider_syntax_version,provider_schema_version,query_text_private,structured_terms,query_hash,
           definition_hash,cadence,default_period_start,default_period_end,timezone,status,effective_from,origin_kind,created_by_user_id,
           creation_idempotency_key,request_digest) VALUES($1,$2,$3,$4,$5,1,$6,$9,$10,$11,'synthetic',
-          '{}',$7,$7,'daily',current_date-(CASE WHEN $9='monid' THEN 120 ELSE 30 END),current_date,'UTC','current',now(),'operator',$8,$7,$7)`,
+          CASE WHEN $9='monid' THEN '{"network":"tiktok"}'::jsonb ELSE '{}'::jsonb END,$7,$7,'daily',current_date-(CASE WHEN $9='monid' THEN 120 ELSE 30 END),current_date,'UTC','current',now(),'operator',$8,$7,$7)`,
           [query,workspace,plan,slot,"query-sha256-"+sha("q").slice(7),source,sha("query"),actor,provider,
             monid?"keyword-v1":"lql-v2",monid?"monid-v1":"sentione-listen-v2"]);
         await client.query(`UPDATE signal_acquisition_plans SET status='current',definition_hash=draft_digest,
           effective_from=now(),promoted_at=now(),promoted_by_user_id=$2 WHERE id=$1`,[plan,actor]);
+        }
         await client.query(`INSERT INTO signal_connector_accounts(id,provider,account_key,credential_fingerprint,active,
           cycle_start,cycle_end,request_limit,delivery_limit,byte_limit,window_limit,parallelism,page_micro_usd,
           tranche_micro_usd,tariff_revision) VALUES($1,$4,$2,$3,true,now()-interval '1 day',now()+interval '1 day',
           100,10000,1000000000,100,2,$5,$6,1)`,[account,randomUUID(),sha(account).slice(7),provider,monid?1000:1,scenario==="multiple"?100000:monid?7200:1]);
-        await client.query(`INSERT INTO signal_connector_connections(workspace_id,organization_id,brand_id,account_id,data_source_id,
+        if(!fresh)await client.query(`INSERT INTO signal_connector_connections(workspace_id,organization_id,brand_id,account_id,data_source_id,
           query_id,binding_id,rights_hash,project_ref,coverage_verified,active,expires_at,revision)
           SELECT $1,$2,$3,$4,$5,$6,id,definition_hash,$7,true,true,now()+interval '1 day',1 FROM signal_provenance_policy_bindings
           WHERE workspace_id=$1 AND data_source_id=$5`,[workspace,organization,brand,account,source,query,monid?"tiktok":"123"]);
         if(monid) await client.query(`UPDATE signal_connector_connections SET filters='{"comments":{"topPosts":1,"perPost":1}}' WHERE query_id=$1`,[query]);
         await client.query("COMMIT");
         const scope={workspace,actor};
-        if(scenario==="monid" || scenario==="client" || scenario==="multiple" || scenario==="unverified" || scenario==="fallback"){
+        if(fresh || scenario==="over" || scenario==="review" || scenario==="supersede" || scenario==="monid" || scenario==="client" || scenario==="unverified" || scenario==="fallback"){
           await client.query("BEGIN");
           const previous=[process.env.NOISIA_CONNECTORS_ENABLED,process.env.NOISIA_AGENT_SOURCES_ENABLED,process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED];
           process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED="true";
@@ -166,19 +175,52 @@ test(scenario+": "+cases[scenario],{
               assert.equal((await dueConnectors(pool)).length,1,"late verification starts the first capture");
               return;
             }
-            if(scenario==="multiple"){
-              const view=(await sourcePanel(pool,workspace,actor))?.view;
-              assert.deepEqual(view?.channels.filter(c=>c.connected).map(c=>c.network),["tiktok","x","instagram","facebook"]);
-              // The query has one active backfill lane. The worker visits each network in turn.
-              for(const network of ["tiktok","tiktok","x","x","instagram","instagram","facebook"]){
-                const job=(await dueConnectors(pool))[0];assert.ok(job);
-                const adapter=monidConnector(account,{send:async()=>{throw Error("unexpected transport")},sleep:async()=>{}});
-                const held=await reserveConnector(pool,job,new Map([[adapter.format,adapter]]));
-                assert.ok(held);assert.equal(held.input.project,network);
-                await settleConnector(pool,held,{page:{rows:[],cursor:null,delivered:0,bytes:5,microUsd:"1"}});
-                await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
-                await advanceSourcePlans(pool);
+            if(fresh){
+              const targets=(await client.query(`SELECT q.id,c.project_ref,q.query_text_private,q.cadence,c.auto_actor
+                FROM signal_connector_connections c JOIN signal_acquisition_query_versions q ON q.id=c.query_id
+                JOIN signal_provenance_policy_bindings b ON b.id=c.binding_id AND b.data_source_id=q.data_source_id
+                WHERE c.workspace_id=$1 AND c.brand_id=$2 AND c.source_revision_id=$3 AND b.status='active'`,[workspace,brand,revision])).rows;
+              if(scenario==="cadence"){
+                assert.deepEqual(targets.map(r=>[r.cadence,r.auto_actor]),[["manual",null]]);
+                await scheduleConnectors(pool);
+                assert.equal((await client.query("SELECT FROM signal_connector_runs WHERE workspace_id=$1 AND automatic",[workspace])).rowCount,0);
+                return;
               }
+              assert.equal(new Set(targets.map(r=>r.id)).size,4);
+              assert.ok(targets.every(r=>r.query_text_private.includes("Nube")));
+              assert.deepEqual(targets.map(r=>r.project_ref).sort(),["facebook","instagram","tiktok","x"]);
+              assert.equal((await dueConnectors(pool)).length,4);
+              return;
+            }
+            if(scenario==="over"){
+              await client.query("UPDATE signal_connector_runs SET status='paused_budget',reason='over_reservation' WHERE source_revision_id=$1",[revision]);
+              assert.equal((await sourcePanel(pool,workspace,actor))?.view.continueGrant,1);
+              await continueSourcePlan(pool,s,revision,1);
+              assert.equal((await dueConnectors(pool)).length,1);
+              return;
+            }
+            if(scenario==="review"){
+              const {resolveSourceRun}=await import("../source-plans");
+              const id=(await client.query("UPDATE signal_connector_runs SET status='reconciliation_required',reason='uncertain' WHERE source_revision_id=$1 RETURNING id",[revision])).rows[0].id;
+              const view=(await sourcePanel(pool,workspace,actor))!.view;
+              assert.deepEqual(view.review,[{id,network:"tiktok"}]);
+              await assert.rejects(resolveSourceRun(pool,{...s,actor:randomUUID()},revision,id));
+              await resolveSourceRun(pool,s,revision,id);
+              await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
+              await advanceSourcePlans(pool);
+              assert.equal((await dueConnectors(pool)).length,0);
+              assert.deepEqual((await sourcePanel(pool,workspace,actor))?.view.review,[]);
+              return;
+            }
+            if(scenario==="supersede"){
+              await client.query(`INSERT INTO brand_engagement_brief_revisions(engagement_id,revision,template_key,template_version,
+                answers,content_digest,provenance,created_by_user_id) VALUES($1,2,'synthetic',1,$2,$3,'human',$4)`,
+                [engagement,{networks:["tiktok"],keywords:"Nube",history_months:["m3"]},sha("again"),owner]);
+              await approveBrandEngagementBriefV1({...approval,revision:2});
+              const old=await client.query("SELECT status,reason FROM signal_connector_runs WHERE source_revision_id=$1",[revision]);
+              assert.deepEqual(old.rows,[{status:"failed",reason:"superseded"}]);
+              assert.equal((await sourcePanel(pool,workspace,actor))?.view.replaced,true);
+              assert.equal((await dueConnectors(pool)).length,1);
               return;
             }
             const planned=await client.query(`SELECT p.actor_id,u.primary_role,r.actor_id run_actor FROM signal_source_plans p
@@ -279,8 +321,19 @@ test(scenario+": "+cases[scenario],{
                   url:"https://example.test/"+term+(term==="Nube"?Math.min(i,1):i)}))}}),sleep:async()=>{}});
               const held=await reserveConnector(pool,jobs[0]!,new Map([[adapter.format,adapter]]));
               assert.ok(held);assert.equal(held.input.query,term);assert.deepEqual(held.input.filters,{});
+              const {deleteSettledOutputs}=await import("../../../services/workers/src/providers/monid-storage");
+              const deleted:string[]=[];
+              const sweep=()=>deleteSettledOutputs(pool,{
+                put:async()=>{throw Error("unexpected upload")},get:async()=>{throw Error("unexpected download")},
+                deleteMonidOutput:async({execution_id})=>{deleted.push(execution_id)}
+              });
+              await held.input.trackOutput!(sha("reference"),30);
+              await sweep();
+              assert.deepEqual(deleted,[],"retain storage for an unsettled attempt");
               when=Date.parse(held.input.from)+1;
               await settleConnector(pool,held,{page:await adapter.fetch(held.input)});
+              await sweep();await sweep();
+              assert.deepEqual(deleted,[held.token]);
               assert.equal((await dueConnectors(pool)).length,0);
               await tick();
               return held.run.id;
@@ -309,6 +362,15 @@ test(scenario+": "+cases[scenario],{
               await dueConnectors(pool);
             };
             await complete(run,2,1);
+            await client.query("BEGIN");
+            await client.query(`INSERT INTO brand_engagement_brief_revisions(engagement_id,revision,template_key,template_version,
+              answers,content_digest,provenance,created_by_user_id) VALUES($1,2,'synthetic',1,$2,$3,'human',$4)`,
+              [engagement,{networks:["tiktok"],keywords:"Nube",history_months:["m3"]},sha("again"),owner]);
+            await approveBrandEngagementBriefV1({...approval,revision:2});
+            const cached=monidConnector(account,{send:async()=>{throw Error("repeat purchase")},sleep:async()=>{}});
+            const repeat=await reserveConnector(pool,(await dueConnectors(pool))[0]!,new Map([[cached.format,cached]]));
+            assert.equal(repeat?.price,"0","an identical provider window survives reapproval");
+            await client.query("ROLLBACK");
             await client.query("BEGIN");
             await client.query("UPDATE signal_source_plans SET state=jsonb_set(state,'{channels}','[]') WHERE revision_id=$1",[revision]);
             await tick(false);

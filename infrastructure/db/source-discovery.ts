@@ -240,12 +240,16 @@ export function vocabulary(batch: Evidence[], background: Evidence[], terms: str
 export type Capture = { id: string; status: string; reason: string | null; step: SourceStep; summary?: Probe | null };
 const finished = (r: Capture) => ["accepted", "empty", "partial", "failed"].includes(r.status);
 export function nextSteps(plan: Plan, runs: Capture[]) {
+  const closed = new Set(runs.filter((r) => r.reason === "closed").map((r) => r.step.network));
+  if (closed.size) plan = { ...plan, channels: plan.channels.filter((c) => !closed.has(c.network)) };
   const retries = plan.channels.flatMap((c) => {
     const prior = runs.filter((r) => r.step.network === c.network).at(-1);
     if (
       prior?.status !== "failed" ||
       (prior.step.retry ?? 0) >= 3 ||
       prior.reason === "authority" ||
+      prior.reason === "closed" ||
+      prior.reason === "superseded" ||
       prior.reason === "scope"
     )
       return [];

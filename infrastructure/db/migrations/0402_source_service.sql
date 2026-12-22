@@ -27,3 +27,21 @@ DO $$ DECLARE r text; BEGIN
   END LOOP;
 END $$;
 RESET lock_timeout;
+
+-- Register before the upload so partial writes are collected as well.
+CREATE TABLE public.signal_monid_outputs (
+  attempt_id uuid PRIMARY KEY REFERENCES public.signal_connector_attempts(id),
+  sha256 text NOT NULL CHECK (sha256 ~ '^sha256:[a-f0-9]{64}$'),
+  size_bytes bigint NOT NULL CHECK (size_bytes > 0),
+  expires_at timestamptz NOT NULL,
+  next_check timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE public.signal_monid_outputs ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.signal_monid_outputs FROM PUBLIC;
+DO $$ DECLARE r text; BEGIN
+  FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
+    IF EXISTS (SELECT FROM pg_roles WHERE rolname=r) THEN
+      EXECUTE format('REVOKE ALL ON TABLE public.signal_monid_outputs FROM %I',r);
+    END IF;
+  END LOOP;
+END $$;

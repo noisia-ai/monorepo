@@ -17,7 +17,7 @@ export async function bindSources(db: PoolClient, workspace: string, revision: s
       WHERE provider='monid' AND active AND cycle_start<=now() AND cycle_end>now()
     ), eligible AS (
       SELECT w.id workspace,w.organization_id,w.brand_id,d.id source,q.id query_id,b.id binding,b.definition_hash,
-        coalesce(q.structured_terms->>'network','monid-brief') network,
+        q.structured_terms->>'network' network,
         a.id account,least(a.cycle_end,b.effective_to) expiry
       FROM signal_workspaces w JOIN signal_acquisition_plans p ON p.workspace_id=w.id AND p.status='current'
       JOIN signal_acquisition_slots s ON s.workspace_id=w.id AND s.plan_id=p.id AND s.desired_state='active'
@@ -36,8 +36,8 @@ export async function bindSources(db: PoolClient, workspace: string, revision: s
     INSERT INTO signal_connector_connections(workspace_id,organization_id,brand_id,account_id,data_source_id,
       query_id,binding_id,rights_hash,project_ref,coverage_verified,active,expires_at,revision,source_revision_id)
     SELECT workspace,organization_id,brand_id,account,source,query_id,binding,definition_hash,network,true,true,expiry,1,$2
-    FROM eligible WHERE (network=ANY($3::text[]) OR network='monid-brief') AND expiry>now()
-      AND cardinality($3::text[])>0 AND (SELECT count(*) FROM eligible)=1 ON CONFLICT DO NOTHING`,
+    FROM eligible WHERE (network=ANY($3::text[])) AND expiry>now()
+      AND cardinality($3::text[])>0 ON CONFLICT DO NOTHING`,
     [workspace, revision, networks],
   );
   await db.query(
@@ -45,7 +45,7 @@ export async function bindSources(db: PoolClient, workspace: string, revision: s
     FROM signal_workspaces w, signal_connector_accounts a
     WHERE c.workspace_id=$1 AND w.id=c.workspace_id AND c.brand_id=w.brand_id AND c.organization_id=w.organization_id
       AND c.account_id=a.id AND a.active AND a.provider='monid' AND c.active AND c.expires_at>now()
-      AND (c.project_ref=ANY($3::text[]) OR c.project_ref='monid-brief') AND c.source_revision_id IS DISTINCT FROM $2
+      AND (c.project_ref=ANY($3::text[])) AND c.source_revision_id IS DISTINCT FROM $2
       AND NOT EXISTS (SELECT FROM brand_engagement_brief_revisions old
         JOIN brand_engagements e ON e.id=old.engagement_id
         JOIN brand_engagement_brief_revisions current ON current.id=$2

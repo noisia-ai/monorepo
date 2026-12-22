@@ -118,6 +118,37 @@ async function main(){
             rights:{storage_and_analysis:true,external_ai_processing:false,retention_until:null}}});
         await db.query("COMMIT");
         assert.ok(await approvedQueryTarget(db,workspace,authority.timezone));
+        // Exercise a client approval while there are still no governed queries.
+        await db.query("BEGIN");
+        const customer=randomUUID();
+        await db.query("INSERT INTO users(id,email,user_type,primary_role,organization_id,status) VALUES($1,$2,'client','client_admin',$3,'active')",[customer,customer+"@example.invalid",organization]);
+        await db.query("INSERT INTO user_brand_access(user_id,brand_id,access_level) VALUES($1,$2,'admin')",[customer,brand]);
+        const owner={database,brand_id:brand,actor_user_id:customer,chat:true};
+        const brief=await createBrandEngagementV1({...owner,kind:"brand_study",template_key:"brand_study",template_version:1,title:"Customer"});
+        const approval={...owner,engagement_id:brief.id,revision:1};
+        process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED="true";
+        await approveBrandEngagementBriefV1(approval);
+        const notices:string[]=[];
+        const warn=console.warn;
+        try{
+          console.warn=(value)=>notices.push(String(value));
+          await retryApprovedSourcesV1({...approval,prepareSources:async()=>{}});
+        }finally{console.warn=warn;}
+        assert.deepEqual(notices,["approved_source_preparation_pending"],"incomplete preparation must be visible to operators");
+        const served:string[]=[];
+        await retryApprovedSourcesV1({...approval,prepareSources:async(client,scope)=>{
+          served.push(scope.actor);
+          await prepareApprovedSources(client,scope);
+        }});
+        const {sourceActor}=await import("../../infrastructure/db/source-authority");
+        assert.deepEqual(served,[sourceActor]);
+        const state=(await db.query(`SELECT j.journal->'preparedSources' prepared FROM brand_onboarding_conversations c
+         JOIN onboarding_agent_sessions j ON j.conversation_id=c.id WHERE c.engagement_id=$1`,[brief.id])).rows[0]?.prepared;
+        assert.equal(state?.pending,false);
+        assert.ok(state.files.length>0);
+        assert.ok((await db.query("SELECT FROM signal_acquisition_query_versions WHERE workspace_id=$1 AND created_by_user_id=$2 AND status='current' AND provider_key='sentione'",[workspace,sourceActor])).rowCount);
+        await db.query("ROLLBACK");
+        process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED="false";
         await retryApprovedSourcesV1({...request,database,engagement_id:engagement.id,revision:1,
           prepareSources:async(client,scope)=>{
             if(++tries===3)throw Error("retry");

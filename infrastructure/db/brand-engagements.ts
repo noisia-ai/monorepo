@@ -462,7 +462,12 @@ export async function retryApprovedSourcesV1(args: Scope & {
             [args.engagement_id,args.brand_id,args.actor_user_id,args.revision]);
           if(!current.rowCount)return true;
           const scope={brand:args.brand_id,engagement:args.engagement_id,revision:args.revision,actor:sourceActor};
-          if(await approvedSourceContext(db,scope))await args.prepareSources(db,scope);
+          const context=await approvedSourceContext(db,scope,"read");
+          if(context?.prepared!==scope.revision){
+            if(context)await args.prepareSources(db,scope);
+            const after=await approvedSourceContext(db,scope,"read");
+            if(after?.prepared!==scope.revision)console.warn("approved_source_preparation_pending");
+          }
           return true;
         });
         if(handled)return;

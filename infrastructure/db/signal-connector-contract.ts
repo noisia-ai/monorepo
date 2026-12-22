@@ -5,6 +5,7 @@ export const connectorDigest = (value: unknown) =>
 
 export type ConnectorRecovery = {runId?:string; download?:string; microUsd?:string; stored?:{storage_key:string;sha256:string;size_bytes:number;media_type:string}};
 export type ConnectorInput = {
+  trackOutput?:(sha256:string,size:number)=>Promise<void>;
   attempt?:{workspace_id:string;execution_id:string};
   backup?:boolean;
   cacheable?:boolean;

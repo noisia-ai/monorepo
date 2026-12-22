@@ -25,7 +25,7 @@ export function sourceGrant(limits: (string | number | null)[]) {
 export async function advanceSourceProcessing(
   database: DB,
   workspace_id: string,
-  actor_user_id: string,
+  source_actor: string,
   revision: string,
   admit = admitSignalWorkspaceNumericUpdateV1,
 ) {
@@ -39,8 +39,10 @@ export async function advanceSourceProcessing(
  JOIN signal_connector_runs r ON r.workspace_id=i.workspace_id AND r.source_input_revision=i.input_revision
  JOIN signal_connector_connections c ON c.workspace_id=r.workspace_id AND c.id=r.connection_id AND c.active
    AND c.source_revision_id=r.source_revision_id AND c.expires_at>now()
- WHERE i.workspace_id=$1 AND r.source_revision_id=$2 AND r.status='accepted' AND r.source_expiry>now() LIMIT 1`,
-    [workspace_id, revision],
+ WHERE i.workspace_id=$1 AND r.source_revision_id=$2 AND r.status='accepted' AND r.source_expiry>now()
+ AND r.actor_id=$3 AND EXISTS (SELECT FROM signal_source_plans p WHERE p.workspace_id=i.workspace_id
+   AND p.revision_id=$2 AND p.actor_id=$3 AND NOT p.state?'cancelled') LIMIT 1`,
+    [workspace_id, revision, source_actor],
   );
   if (!current.rowCount) return;
   const numeric = await admit({ database, workspace_id });
@@ -51,13 +53,17 @@ export async function advanceSourceProcessing(
     !process.env.ANTHROPIC_API_KEY
   )
     return;
-  const scope = { database, workspace_id, actor_user_id, numeric_execution_id: numeric.execution_id };
-  const completed = await database.query(
-    `SELECT 1 FROM signal_topic_catalog_executions WHERE workspace_id=$1 AND id=$2 AND actor_user_id=$3
- AND input_snapshot ? 'numeric_descriptor' AND result_summary ? 'numeric_checkpoint' AND input_revision=$4`,
-    [workspace_id, numeric.execution_id, actor_user_id, numeric.desired_revision],
+  const completed = await database.query<{ actor_user_id: string }>(
+    `SELECT actor_user_id FROM signal_topic_catalog_executions WHERE workspace_id=$1 AND id=$2
+ AND input_snapshot ? 'numeric_descriptor' AND result_summary ? 'numeric_checkpoint' AND input_revision=$3`,
+    [workspace_id, numeric.execution_id, numeric.desired_revision],
   );
-  if (!completed.rowCount) return;
+  // The source service can advance the plan, never own its engine budget.
+  // The numeric producer revalidates the native opt-in and the editorial
+  // procedures revalidate this same principal and its current policy.
+  const actor_user_id = completed.rows[0]?.actor_user_id;
+  if (!actor_user_id) return;
+  const scope = { database, workspace_id, actor_user_id, numeric_execution_id: numeric.execution_id };
   const preparation = await loadSignalWorkspaceIncrementalEditorialPreparationV1(scope);
   if (!preparation?.is_current) return;
   const key = "source-incremental-" + numeric.execution_id;
