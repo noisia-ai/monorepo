@@ -131,3 +131,14 @@ export async function removeUploads(db: DB, remove: (id: string) => Promise<void
     await db.query("DELETE FROM agent_upload_retention WHERE file_id=$1", [row.file_id]);
   }
 }
+
+// A delayed webhook gets the full retention window. Spend has its own permanent receipts.
+export async function pruneAgentSessionEvents(db: Pick<Pool, "query">) {
+  const result = await db.query(`WITH expired AS (
+    SELECT event_id FROM agent_session_events
+    WHERE received_at < now() - interval '90 days'
+    ORDER BY received_at, event_id LIMIT 500 FOR UPDATE SKIP LOCKED
+  )
+  DELETE FROM agent_session_events e USING expired WHERE e.event_id=expired.event_id`);
+  return result.rowCount ?? 0;
+}

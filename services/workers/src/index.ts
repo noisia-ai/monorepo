@@ -3,6 +3,7 @@ import "./env/load";
 import "./process-errors-install";
 
 import { isDataOsWorkerEnabled, isEngineRuntimeEnabled } from "@noisia/query-engine";
+import { startAgentEventRetention } from "./workers/agent-retention";
 import { startUsageDelivery } from "./workers/usage";
 import { startFirstBuilds } from "./workers/signal-first-build-job";
 import { closeWorkerDatabasePoolsV1, pool } from "./db/client";
@@ -143,6 +144,7 @@ if (dataOsWorker) {
 
 let shuttingDown = false;
 
+const agentEventRetention = startAgentEventRetention(pool);
 const usageDelivery = startUsageDelivery(pool);
 
 async function shutdown() {
@@ -190,6 +192,7 @@ async function shutdown() {
   await closeSignalRefreshScheduler();
   await closeQueryEngineProducer();
   await redisConnection.quit();
+  await agentEventRetention.close();
   await usageDelivery?.close();
   await closeWorkerDatabasePoolsV1();
   process.exit(process.exitCode ?? 0);
