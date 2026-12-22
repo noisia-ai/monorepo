@@ -243,20 +243,23 @@ test("migrated study references and readers on a classified synthetic brand",{
       const {createStyleTools}=await import(new URL("study-style/tools.ts",studio).href);
       const {sceneHash}=await import(new URL("study-style/images.ts",studio).href);
       const {savedPhoto}=await import("./style-assets");
+      const {coverage}=await import(new URL("study-style/photo-coverage.ts",studio).href);
       const savePlan=(base:number,scene:typeof oldScene)=>revisionStore(pool,s).save({base,key:"legacy-"+base,
         reason:"plan.proponer",origin:"turno",input:scene,document:{version:"study-agent-v1",edition:{markets:["MX"]},
           plan:{image_style:{count:1,scenes:[scene]}}}});
       await savePlan(0,oldScene);
       const ledger=billing(pool,ctx.scope);
       const oldCall={kind:"image" as const,model:"synthetic",scene:oldScene.key,reserve:1,cap:100};
-      for(let i=0;i<3;i++) await ledger.reserve(oldCall);
+      for(let i=0;i<3;i++) await ledger.settle(await ledger.reserve(oldCall),1);
       const photo=await saveAsset(client,ctx.scope,{kind:"photo",mime:"image/jpeg",file:Buffer.from("existing"),metadata:{scene:oldScene.key}});
       await savePlan(1,oldScene);
       const fetch=t.mock.method(globalThis,"fetch",async()=>{throw Error("offline");});
       const generate=createStyleTools(async()=>pool)["imagen.generar"];
+      assert.equal((await coverage(pool,ctx.scope,[oldScene]))[oldScene.key].asset,photo);
       assert.equal(await generate({escena:oldScene.key},ctx.scope),photo);
       assert.equal(await generate({escena:oldScene.key},ctx.scope),photo);
       assert.equal(fetch.mock.callCount(),0);
+      assert.equal((await coverage(pool,ctx.scope,[oldScene]))[oldScene.key].asset,photo);
       const stored=await client.query("SELECT metadata FROM study_style_assets WHERE study_id=$1 AND key=$2",[s.study,photo]);
       assert.equal(stored.rows[0].metadata.sceneHash,sceneHash(oldScene));
       const changed={...oldScene,boxes:[[41,10,300,90]]};
@@ -264,7 +267,11 @@ test("migrated study references and readers on a classified synthetic brand",{
       await assert.rejects(versioned(oldScene),/scene_limit/);
       await saveAsset(client,ctx.scope,{kind:"photo",mime:"image/jpeg",file:Buffer.from("second"),metadata:{scene:oldScene.key}});
       await savePlan(2,changed);
-      await versioned(changed);
+      const current=async()=> (await coverage(pool,ctx.scope,[changed]))[changed.key];
+      assert.equal((await current()).asset,undefined);
+      assert.equal((await current()).failed,false);
+      await ledger.settle(await versioned(changed),1);
+      assert.equal((await current()).failed,true);
       assert.equal(await savedPhoto(client,ctx.scope,oldScene.key,sceneHash(changed),changed),undefined);
       assert.equal((await client.query("SELECT count(*)::int n FROM study_style_calls WHERE study_id=$1 AND scene='old'",[s.study])).rows[0].n,3);
     });

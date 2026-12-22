@@ -319,7 +319,14 @@ test("a loop gets an actionable scene limit before a fourth generation", async (
   });
   const fetch = t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 400 }));
   const photo = () => style("imagen.generar", { escena: "portada" });
-  assert.equal((await photo()).warning, "without_photo");
+  // One technical failure consumes exactly one attempt, even across repeated tool calls.
+  for (let n = 1; n <= 3; n++) {
+    const result = await photo();
+    assert.equal(result.warning, "without_photo");
+    assert.equal(result.reason, "generation_failed");
+    assert.equal(result.status, 400);
+    assert.equal(fetch.mock.callCount(), n);
+  }
   for (let i = 0; i < 2; i++) {
     const result = await photo();
     assert.equal(result.estado, "validacion");
@@ -332,10 +339,10 @@ test("a loop gets an actionable scene limit before a fourth generation", async (
   revised.image_style.scenes[0].boxes = [[41,10,300,90]];
   assert.ok(!(await run("plan.proponer", revised)).error);
   assert.equal((await photo()).warning, "without_photo");
-  assert.equal(fetch.mock.callCount(), 5);
+  assert.equal(fetch.mock.callCount(), 4);
   assert.ok(!(await run("plan.proponer", plan)).error);
   assert.equal((await photo()).codigo, "limite_intentos_escena");
-  assert.equal(fetch.mock.callCount(), 5);
+  assert.equal(fetch.mock.callCount(), 4);
 });
 
 test("the agent describes text boxes by their two corners and canvas", () => {

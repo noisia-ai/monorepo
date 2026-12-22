@@ -331,7 +331,10 @@ export async function photoCandidate(db: PoolClient, s: StyleScope, key: string)
   if (!row) throw Error("theme_changed");
   return row;
 }
-export async function photoInventory(db: PoolClient, s: StyleScope) {
+// Photos created before sceneHash were already baked. Match those and old calls
+// against the complete scene in effect when the row was created, as in savedPhoto.
+type PlannedPhoto = { hash: string; spec: { key: string } };
+export async function photoInventory(db: PoolClient, s: StyleScope, versions: PlannedPhoto[] = []) {
   return (
     await db.query<{
       key: string;
@@ -342,21 +345,26 @@ export async function photoInventory(db: PoolClient, s: StyleScope) {
       defects: string[] | null;
     }>(
       `
-   SELECT key,metadata->>'scene' scene,metadata->>'sceneHash' hash,kind,metadata->>'reason' reason,metadata->'defects' defects
-   FROM study_style_assets WHERE study_id=$1 AND (
-     (kind='photo' AND mime='image/jpeg' AND metadata->>'baked'='true') OR
+   SELECT key,metadata->>'scene' scene,coalesce(metadata->>'sceneHash',(
+     SELECT v->>'hash' FROM jsonb_array_elements($2::jsonb) v
+     WHERE v->'spec'->>'key'=entry.metadata->>'scene' AND v->'spec' IN (${scenesAtCreation}) LIMIT 1
+   )) hash,kind,metadata->>'reason' reason,metadata->'defects' defects
+   FROM study_style_assets entry WHERE study_id=$1 AND (
+     (kind='photo' AND mime='image/jpeg' AND metadata->>'baked' IS DISTINCT FROM 'false') OR
      (kind='candidate' AND mime='image/png' AND NOT metadata ? 'approved'))
    ORDER BY created_at DESC,key`,
-      [s.studyId],
+      [s.studyId, JSON.stringify(versions)],
     )
   ).rows;
 }
-export async function dispatchedPhotos(db: PoolClient, s: StyleScope) {
+export async function dispatchedPhotos(db: PoolClient, s: StyleScope, versions: PlannedPhoto[]) {
   return (
     await db.query<{ scene: string }>(
-      `SELECT DISTINCT scene FROM study_style_calls
+      `SELECT DISTINCT v->'spec'->>'key' scene FROM study_style_calls entry
+   JOIN jsonb_array_elements($2::jsonb) v ON entry.scene=v->>'attemptKey'
+     OR (entry.scene=v->'spec'->>'key' AND v->'spec' IN (${scenesAtCreation}))
    WHERE study_id=$1 AND kind='image' AND NOT paused AND settled_at IS NOT NULL`,
-      [s.studyId],
+      [s.studyId, JSON.stringify(versions.map(v => ({...v, attemptKey: JSON.stringify([v.spec.key, v.hash])})))],
     )
   ).rows.map((r) => r.scene);
 }
