@@ -112,7 +112,7 @@ export function LabelingStudySettings({
                       [{value:draft.threshold,label:t("customThreshold",{value:draft.threshold})}])
                   ]} onChange={threshold => edit({threshold})}/>
                 <UiDisclosure title={t("thresholdHelp")}>
-                  <UiLabeledInput label={t("threshold")} hint={t("thresholdLevels")} type="number" min={0} max={1} step={0.01}
+                  <UiLabeledInput label={t("thresholdHelp")} hint={t("thresholdLevels")} type="number" min={0} max={1} step={0.01}
                     value={draft.threshold} disabled={disabled} onChange={threshold=>edit({threshold})}/>
                 </UiDisclosure>
                 <UiCardHeader title={t("interests")} />

@@ -40,6 +40,8 @@ import {
 } from "@/components/signal-v2/SignalFilterControls";
 
 import type { SignalMentionRecordV1, SignalMentionsPayloadV1 } from "@/lib/data-os/signal-workspace-serving";
+import { formatStudioDate } from "../../lib/studio-date";
+import { browserWorkspaceTimezone } from "../../lib/timezone-catalog";
 import { fetchSharedSignalJson } from "@/lib/data-os/signal-client-fetch";
 
 type AdminMentionListRecord = SignalMentionRecordV1 & {
@@ -242,7 +244,7 @@ export function AdminBrandMentionsManager({
   const t = useTranslations("AdminWorkspace.data");
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const timezone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", []);
+  const timezone = useMemo(() => browserWorkspaceTimezone(), []);
   const defaults = useMemo<MentionFilters>(
     () => ({
       dimensions: {},
@@ -671,7 +673,7 @@ export function AdminBrandMentionsManager({
         return r.platform ? prettyPlatform(r.platform) : "—";
       case "published":
         return Number.isFinite(Date.parse(r.occurred_at))
-          ? new Date(r.occurred_at).toLocaleDateString(locale, { timeZone: timezone })
+          ? formatStudioDate(r.occurred_at, { locale, timeZone: timezone })
           : "—";
       case "sentiment":
         return r.sentiment
