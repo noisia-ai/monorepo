@@ -18,7 +18,7 @@ const cases={
   monid:"team approval starts Monid, incremental processing, vocabulary and history",
   client:"client approval creates the connection, runs incremental processing and covers 90 days",
   multiple:"approval creates one query per network without any preconfigured source",
-  cadence:"history never grants daily collection",
+  cadence:"only the switch schedules daily capture after history, with the adopted vocabulary",
   over:"the team can resume an over-reservation pause",
   review:"the team can resolve uncertain captures without resending",
   supersede:"approval cancels a previous plan and its queued work",
@@ -184,6 +184,47 @@ test(scenario+": "+cases[scenario],{
                 assert.deepEqual(targets.map(r=>[r.cadence,r.auto_actor]),[["manual",null]]);
                 await scheduleConnectors(pool);
                 assert.equal((await client.query("SELECT FROM signal_connector_runs WHERE workspace_id=$1 AND automatic",[workspace])).rowCount,0);
+                const {setIngestion}=await import("../continuous-ingestion");
+                const {decide}=await import("../source-discovery");
+                const sw={workspace,actor,brand,organization};
+                await setIngestion(pool,sw,true);
+                await scheduleConnectors(pool);
+                assert.equal((await client.query("SELECT FROM signal_connector_runs WHERE workspace_id=$1 AND automatic",[workspace])).rowCount,0);
+                const plan=(await client.query("SELECT state FROM signal_source_plans WHERE revision_id=$1",[revision])).rows[0].state;
+                const channel=plan.channels[0];
+                const end=new Date(Date.now()-12*3600000);
+                plan.windows=[{...plan.windows[0],until:end.toISOString()}];
+                // A successful trial adds a term without modifying the immutable query row.
+                decide(channel,{fresh:8,relevant:7,texts:[]},"Alba","synthetic");
+                assert.deepEqual(channel.versions.at(-1).terms,["Nube","Alba"]);
+                await client.query("UPDATE signal_source_plans SET state=$2 WHERE revision_id=$1",[revision,plan]);
+                await client.query("UPDATE signal_connector_runs SET status='empty',until_at=$2 WHERE source_revision_id=$1",[revision,end]);
+                await scheduleConnectors(pool);
+                const daily=(await client.query("SELECT * FROM signal_connector_runs WHERE workspace_id=$1 AND automatic",[workspace])).rows;
+                assert.equal(daily.length,1,"the approved source connection must be eligible without a second human review");
+                assert.equal(+daily[0].from_at,+end);
+                const sent:string[]=[];
+                const adapter=monidConnector(account,{send:async()=>Response.json({runId:"synthetic"+sent.length,cost:{value:0},
+                  output:{data:[{id:"new"+sent.length,text:"Nube #Nueva "+sent.length,language:"en",region:"PE",
+                    createdAt:+end+60000,url:"https://example.test/new"+sent.length}]}}),sleep:async()=>{}});
+                for(const term of ["Nube","Alba"]){
+                  const job=(await dueConnectors(pool)).find(j=>j.id===daily[0].id);
+                  assert.ok(job);
+                  const hold=await reserveConnector(pool,job,new Map([[adapter.format,adapter]]));
+                  assert.ok(hold);
+                  assert.equal(hold.input.query,term);
+                  sent.push(hold.input.query);
+                  await settleConnector(pool,hold,{page:await adapter.fetch(hold.input)});
+                }
+                assert.deepEqual(sent,["Nube","Alba"]);
+                await complete(daily[0].id,2,0);
+                await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
+                await advanceSourcePlans(pool);
+                const reviewed=(await client.query("SELECT status,source_reviewed_at FROM signal_connector_runs WHERE id=$1",[daily[0].id])).rows[0];
+                assert.equal(reviewed.status,"accepted");
+                assert.ok(reviewed.source_reviewed_at,"Fuentes learns from the daily batch");
+                await setIngestion(pool,sw,false);
+                assert.equal((await client.query("SELECT source_revision_id FROM signal_connector_connections WHERE query_id=$1",[targets[0].id])).rows[0].source_revision_id,revision);
                 return;
               }
               assert.equal(new Set(targets.map(r=>r.id)).size,4);
@@ -339,8 +380,9 @@ test(scenario+": "+cases[scenario],{
               return held.run.id;
             };
             const run=await capture("Nube",["Nube #Alba 1","Nube #Alba 2","Nube #Alba duplicate URL"]);
-            const complete=async(id:string,count:number,duplicates:number)=>{
-              const sealed=(await client.query("SELECT id,worker_job_id FROM import_batches WHERE connector_run_id=$1",[id])).rows[0];
+            async function complete(id:string,count:number,duplicates:number){
+              const sealed=(await client.query("SELECT id,worker_job_id,data_source_id FROM import_batches WHERE connector_run_id=$1",[id])).rows[0];
+              const source=sealed?.data_source_id;
               assert.ok(sealed,"the last probe page is sealed without a second reservation");
               await dispatchAndBegin(client,sealed.id,sealed.worker_job_id);
               const reader=createSignalSentioneCsvIngester(pool);
@@ -360,7 +402,7 @@ test(scenario+": "+cases[scenario],{
               assert.equal((await client.query(`SELECT id FROM mentions WHERE workspace_id=$1 AND source_file_id=$2
                 AND country='PE' AND quality_flags->>'language_mismatch'='true'`,[workspace,sealed.id])).rowCount,count);
               await dueConnectors(pool);
-            };
+            }
             await complete(run,2,1);
             await client.query("BEGIN");
             await client.query(`INSERT INTO brand_engagement_brief_revisions(engagement_id,revision,template_key,template_version,

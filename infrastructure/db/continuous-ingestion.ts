@@ -66,10 +66,10 @@ async function refresh(db: PoolClient, workspace: string) {
     `WITH current_grant AS (
     SELECT * FROM signal_ingestion_changes WHERE workspace_id=$1 ORDER BY id DESC LIMIT 1
   ) UPDATE signal_connector_connections c SET daily_grant=g.id,
-    auto_actor=coalesce(c.auto_actor,g.actor_id),
-    auto_until=CASE WHEN c.daily_until IS NOT NULL OR (c.daily_grant IS NULL AND c.auto_actor IS NOT NULL)
+    auto_actor=CASE WHEN c.source_revision_id IS NOT NULL THEN c.auto_actor ELSE coalesce(c.auto_actor,g.actor_id) END,
+    auto_until=CASE WHEN c.source_revision_id IS NOT NULL OR c.daily_until IS NOT NULL OR (c.daily_grant IS NULL AND c.auto_actor IS NOT NULL)
       THEN c.auto_until ELSE now()+interval '30 days' END,
-    daily_until=CASE WHEN c.daily_until IS NOT NULL OR (c.daily_grant IS NULL AND c.auto_actor IS NOT NULL)
+    daily_until=CASE WHEN c.source_revision_id IS NOT NULL OR c.daily_until IS NOT NULL OR (c.daily_grant IS NULL AND c.auto_actor IS NOT NULL)
       THEN now()+interval '30 days' END
     FROM current_grant g
     JOIN users u ON u.id=g.actor_id AND u.user_type='noisia_internal' AND u.status='active'
@@ -83,8 +83,16 @@ async function refresh(db: PoolClient, workspace: string) {
     WHERE g.enabled AND c.workspace_id=w.id AND c.brand_id=w.brand_id AND c.organization_id=w.organization_id
       AND c.active AND c.coverage_verified AND c.expires_at>now() AND c.query_id=q.id AND c.data_source_id=q.data_source_id
       AND (c.daily_grant IS DISTINCT FROM g.id OR (coalesce(c.daily_until,c.auto_until)>now() AND coalesce(c.daily_until,c.auto_until)<now()+interval '7 days'))
-      AND (SELECT decision FROM signal_acquisition_query_review_events e WHERE e.workspace_id=w.id
-       AND e.query_version_id=q.id ORDER BY event_sequence DESC LIMIT 1)='approved'`,
+      AND coalesce((SELECT decision FROM signal_acquisition_query_review_events e WHERE e.workspace_id=w.id
+       AND e.query_version_id=q.id ORDER BY event_sequence DESC LIMIT 1),
+       CASE WHEN q.provider_schema_version='monid-v1' AND EXISTS (
+         SELECT 1 FROM signal_source_plans plan
+         JOIN brand_engagement_brief_revisions rev ON rev.id=plan.revision_id
+         JOIN brand_engagements e ON e.id=rev.engagement_id
+         WHERE plan.workspace_id=c.workspace_id AND plan.revision_id=c.source_revision_id
+           AND e.brand_id=c.brand_id AND e.status='approved' AND e.approved_revision=rev.revision
+           AND plan.state->'targets'->c.project_ref->>'query'=q.id::text
+       ) THEN 'approved' END)='approved'`,
     [workspace],
   );
 }
@@ -116,8 +124,8 @@ export async function setIngestion(pool: Database, s: Scope, enabled: boolean) {
     else
       await db.query(
         `UPDATE signal_connector_connections c SET daily_grant=NULL,daily_until=NULL,
-       auto_actor=CASE WHEN c.daily_until IS NOT NULL OR c.auto_actor IS DISTINCT FROM g.actor_id THEN c.auto_actor END,
-       auto_until=CASE WHEN c.daily_until IS NOT NULL OR c.auto_actor IS DISTINCT FROM g.actor_id THEN c.auto_until END
+       auto_actor=CASE WHEN c.source_revision_id IS NOT NULL OR c.daily_until IS NOT NULL OR c.auto_actor IS DISTINCT FROM g.actor_id THEN c.auto_actor END,
+       auto_until=CASE WHEN c.source_revision_id IS NOT NULL OR c.daily_until IS NOT NULL OR c.auto_actor IS DISTINCT FROM g.actor_id THEN c.auto_until END
      FROM signal_ingestion_changes g
      WHERE c.workspace_id=$1 AND c.brand_id=$2 AND c.organization_id=$3 AND c.daily_grant=g.id AND g.workspace_id=c.workspace_id`,
         [workspace, s.brand, s.organization],
@@ -211,31 +219,3 @@ export function readIngestion(pool: Database, s: Scope) {
   });
 }
 export type IngestionState = Awaited<ReturnType<typeof readIngestion>>;
-
-// Fuentes can consume its next accepted batch in the same transaction. A
-// rollback leaves it available. Never send mention bodies or buy a new page.
-export async function reviewVocabulary(
-  pool: Database,
-  review: (db: PoolClient, event: { workspace: string; batch: string; tool: "fuentes__vocabulario" }) => Promise<void>,
-) {
-  const db = await pool.connect();
-  try {
-    await db.query("BEGIN");
-    const row = (
-      await db.query<{ id: string; workspace: string; batch: string }>(`SELECT r.id,r.workspace_id workspace,b.id batch
-   FROM signal_connector_runs r JOIN import_batches b ON b.workspace_id=r.workspace_id AND b.connector_run_id=r.id AND b.status='completed'
-   WHERE r.daily_grant IS NOT NULL AND r.status='accepted' AND r.vocabulary_at IS NULL
-   ORDER BY r.created_at,r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`)
-    ).rows[0];
-    if (row) {
-      await review(db, { workspace: row.workspace, batch: row.batch, tool: "fuentes__vocabulario" });
-      await db.query("UPDATE signal_connector_runs SET vocabulary_at=now() WHERE id=$1", [row.id]);
-    }
-    await db.query("COMMIT");
-  } catch (e) {
-    await db.query("ROLLBACK");
-    throw e;
-  } finally {
-    db.release();
-  }
-}

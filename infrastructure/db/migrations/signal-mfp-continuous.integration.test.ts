@@ -22,7 +22,6 @@ import {
   setIngestion,
   readIngestion,
   ingestionAlert,
-  reviewVocabulary,
 } from "../continuous-ingestion";
 
 test("daily connector grants", { skip: process.env.NOISIA_MFP_PG_CI !== "true" }, async (t) => {
@@ -414,7 +413,7 @@ test("daily connector grants", { skip: process.env.NOISIA_MFP_PG_CI !== "true" }
           assert.equal((await runs())[0].status, "failed");
         });
         await check(
-          "insights manager, approved manual query, rolling 48h, canonical batch, engine revision, vocabulary and stop",
+          "insights manager, approved manual query, rolling 48h, canonical batch, engine revision and stop",
           async () => {
             await db.query("UPDATE users SET primary_role='insights_manager' WHERE id=$1", [actor]);
             assert.equal((await state()).enabled, false);
@@ -498,18 +497,6 @@ test("daily connector grants", { skip: process.env.NOISIA_MFP_PG_CI !== "true" }
             assert.equal(live.last?.status, "accepted");
             assert.deepEqual(live.networks, [{ network: "forum", count: 1 }]);
             assert.doesNotMatch(JSON.stringify(live), /price|usd|money|spent|query_text/i);
-            await assert.rejects(
-              reviewVocabulary(pool, async () => {
-                throw Error("interrupted");
-              }),
-              /interrupted/,
-            );
-            const requests: unknown[] = [];
-            for (let i = 0; i < 2; i++)
-              await reviewVocabulary(pool, async (_db, event) => {
-                requests.push(event);
-              });
-            assert.deepEqual(requests, [{ workspace, batch: batch.id, tool: "fuentes__vocabulario" }]);
             await setIngestion(pool, s, false);
             assert.equal((await grant()).auto_actor, null);
             await db.query("UPDATE signal_connector_runs SET commanded_at=now()-interval '3 days' WHERE query_id=$1", [

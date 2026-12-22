@@ -27,12 +27,13 @@ CREATE TRIGGER signal_ingestion_history BEFORE UPDATE OR DELETE ON public.signal
 -- auto_until. Give the switch its own expiry on those connections.
 ALTER TABLE public.signal_connector_connections ADD COLUMN daily_grant bigint, ADD COLUMN daily_until timestamptz,
   ADD FOREIGN KEY(workspace_id,daily_grant) REFERENCES public.signal_ingestion_changes(workspace_id,id);
-ALTER TABLE public.signal_connector_runs ADD COLUMN daily_grant bigint, ADD COLUMN vocabulary_at timestamptz,
+ALTER TABLE public.signal_connector_runs ADD COLUMN daily_grant bigint, ADD COLUMN daily_plan jsonb,
+  ADD COLUMN daily_term integer NOT NULL DEFAULT 0 CHECK (daily_term>=0),
+  ADD CHECK (daily_plan IS NULL OR (daily_grant IS NOT NULL AND automatic AND mode='incremental'
+    AND jsonb_typeof(daily_plan->'terms')='array' AND daily_term<jsonb_array_length(daily_plan->'terms'))),
   ADD FOREIGN KEY(workspace_id,daily_grant) REFERENCES public.signal_ingestion_changes(workspace_id,id);
 CREATE INDEX signal_daily_runs ON public.signal_connector_runs(workspace_id,query_id,commanded_at DESC)
   WHERE daily_grant IS NOT NULL;
-CREATE INDEX signal_daily_vocabulary ON public.signal_connector_runs(created_at)
-  WHERE daily_grant IS NOT NULL AND status='accepted' AND vocabulary_at IS NULL;
 
 -- A historical end date cannot authorize a rolling capture on its own.
 -- Extend only the upper bound for the matching 0322 receipt, never for a
