@@ -222,6 +222,17 @@ export async function journey(db, browser, origin, width, dir, output) {
       JOIN signal_processing_policy_actions a ON a.policy_version_id=v.id WHERE v.organization_id=$1
       AND v.status='active' AND a.automatic_allowed AND a.max_execution_micro_usd=
       CASE a.action WHEN 'listening_jev' THEN 80000 WHEN 'mass_labeling_jev' THEN 90000 END`,[org])).rowCount,2);
+    // On touch Chromium the final tap can scroll past the section as
+    // the save notice appears. Capture both checked switches together.
+    await group.getByText("Automatic processing",{exact:true}).evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
+    for(const name of ["Classify","Listen"]){
+      const control=group.getByRole("switch",{name,exact:true});
+      assert.equal(await control.isChecked(),true);
+      assert.equal(await control.locator("..").evaluate(el=>{
+        const box=el.getBoundingClientRect();
+        return box.top>=0 && box.bottom<=innerHeight;
+      }),true);
+    }
     await team.snap("08-automatic");
     await team.verify();
     const measured=await db.query(`SELECT feature,profile,profile_version,actual_cents,estimated_cents,organization_id

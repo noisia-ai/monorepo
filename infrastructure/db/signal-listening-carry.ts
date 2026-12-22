@@ -48,8 +48,10 @@ export async function carrySignalListeningAnswersV1(args: { database: Database; 
       [args.workspace_id, args.from_map_id])).rows[0]?.last ?? null;
     if (last === null) fail("listening_map_required", 404);
     if ((await client.query(busy, [args.workspace_id])).rows.length) fail("listening_run_active");
-    const both = (await client.query<{ roots: number; same: number }>(`SELECT count(*)::int roots,
-        (count(*) FILTER (WHERE fresh.root_fingerprint=old.root_fingerprint AND fresh.chunk_sha256=old.chunk_sha256))::int same
+    const both = (await client.query<{ roots: number; same: number; changed: number }>(`SELECT count(*)::int roots,
+        (count(*) FILTER (WHERE fresh.root_fingerprint=old.root_fingerprint AND fresh.chunk_sha256=old.chunk_sha256))::int same,
+        count(*) FILTER (WHERE fresh.root_fingerprint=old.root_fingerprint AND fresh.chunk_sha256=old.chunk_sha256
+          AND fresh.input_digest<>old.input_digest)::int changed
       FROM signal_mass_labeling_items old JOIN signal_mass_labeling_items fresh ON fresh.workspace_id=old.workspace_id AND fresh.map_id=$3 AND fresh.root_id=old.root_id
       WHERE old.workspace_id=$1 AND old.map_id=$2`, [args.workspace_id, args.from_map_id, target.map_id])).rows[0]!;
     return { to_map_id: target.map_id, last, both };
@@ -59,7 +61,7 @@ export async function carrySignalListeningAnswersV1(args: { database: Database; 
   // real brand does not fit in the timeout, and one long transaction would hold everything it touched until the end.
   // Every page takes the lock the requests of a pass or a loop take, and looks again: if one was asked for in between,
   // or the brand now listens on another map, it stops there. What was handed over stays, and running it again goes on.
-  for (let at = 0; at < start.last; at += page) {
+  for (let at = 0; start.both.changed !== 0 && at < start.last; at += page) {
     answers_carried += await shared.transaction(args.database, async client => {
       await shared.lock(client, args.workspace_id);
       if ((await client.query(busy, [args.workspace_id])).rows.length) fail("listening_run_active");
@@ -68,7 +70,7 @@ export async function carrySignalListeningAnswersV1(args: { database: Database; 
         FROM signal_mass_labeling_items old JOIN signal_mass_labeling_items fresh ON fresh.workspace_id=old.workspace_id AND fresh.map_id=$3 AND fresh.root_id=old.root_id
           AND fresh.root_fingerprint=old.root_fingerprint AND fresh.chunk_sha256=old.chunk_sha256
         WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$4 AND old.ordinal<=$5
-          AND answer.workspace_id=$1 AND answer.root_id=old.root_id AND answer.input_sha=decode(substr(old.input_digest,8),'hex')`,
+          AND fresh.input_digest<>old.input_digest AND answer.workspace_id=$1 AND answer.root_id=old.root_id AND answer.input_sha=decode(substr(old.input_digest,8),'hex')`,
         [args.workspace_id, args.from_map_id, start.to_map_id, at, at + page])).rowCount ?? 0;
     });
   }
@@ -99,7 +101,10 @@ const ANCESTORS = `WITH RECURSIVE line AS (
     SELECT map.extends_map_id id,1 depth FROM signal_mass_labeling_maps map WHERE map.workspace_id=$1 AND map.id=$2 AND map.extends_map_id IS NOT NULL
     UNION ALL SELECT map.extends_map_id,line.depth+1 FROM line JOIN signal_mass_labeling_maps map ON map.workspace_id=$1 AND map.id=line.id
       WHERE map.extends_map_id IS NOT NULL AND line.depth<16)
-  SELECT line.id,(SELECT max(ordinal)::int FROM signal_mass_labeling_items item WHERE item.workspace_id=$1 AND item.map_id=line.id) last FROM line ORDER BY depth`;
+  SELECT line.id,(SELECT max(old.ordinal)::int FROM signal_mass_labeling_items old
+    JOIN signal_mass_labeling_items fresh ON fresh.workspace_id=old.workspace_id AND fresh.map_id=$2 AND fresh.root_id=old.root_id
+      AND fresh.root_fingerprint=old.root_fingerprint AND fresh.chunk_sha256=old.chunk_sha256 AND fresh.input_digest<>old.input_digest
+    WHERE old.workspace_id=$1 AND old.map_id=line.id) last FROM line ORDER BY depth`;
 const OTHERS_ASKING = `SELECT 1 FROM signal_listening_runs WHERE workspace_id=$1 AND status IN('queued','running') AND ($2::uuid IS NULL OR id<>$2::uuid)
   UNION ALL SELECT 1 FROM signal_listening_cycles WHERE workspace_id=$1 AND status IN('queued','running') AND $2::uuid IS NULL LIMIT 1`;
 export async function ensureSignalListeningAnswersCarriedV1(args: { database: Database; workspace_id: string; map_id: string;
@@ -126,7 +131,7 @@ export async function ensureSignalListeningAnswersCarriedV1(args: { database: Da
         if (during === null && (await shared.population(client, args.workspace_id))?.map_id !== args.map_id) return "moved" as const;
         return (await client.query(`UPDATE signal_listening_answers answer SET input_sha=decode(substr(fresh.input_digest,8),'hex')
           FROM signal_mass_labeling_items old JOIN signal_mass_labeling_items fresh ON fresh.workspace_id=old.workspace_id AND fresh.map_id=$3 AND fresh.root_id=old.root_id
-            AND fresh.root_fingerprint=old.root_fingerprint AND fresh.chunk_sha256=old.chunk_sha256
+            AND fresh.root_fingerprint=old.root_fingerprint AND fresh.chunk_sha256=old.chunk_sha256 AND fresh.input_digest<>old.input_digest
           WHERE old.workspace_id=$1 AND old.map_id=$2 AND old.ordinal>$4 AND old.ordinal<=$5
             AND answer.workspace_id=$1 AND answer.root_id=old.root_id AND answer.input_sha=decode(substr(old.input_digest,8),'hex')`,
           [args.workspace_id, ancestor.id, args.map_id, at, at + page])).rowCount ?? 0;
