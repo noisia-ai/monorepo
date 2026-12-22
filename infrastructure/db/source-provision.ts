@@ -90,6 +90,10 @@ async function bindPolicy(db: PoolClient, workspace: string, organization: strin
 // Called under the workspace setup lock with a server-resolved approval.
 // Do not replace a team's draft, disabled connector or policy history.
 export async function provisionMonid(db: PoolClient, workspace: string, revision: string, config: Plan) {
+  // Same setup lock as approvedSourceContext, including direct callers. Import
+  // authority locks the account before the plan. Keep that order even if
+  // retiring the current plan later upgrades our shared plan lock.
+  await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["workspace-manual-import-setup:" + workspace]);
   const ctx = (
     await db.query(
       `SELECT w.brand_id brand,w.organization_id organization,w.timezone,p.id profile,
@@ -106,10 +110,11 @@ export async function provisionMonid(db: PoolClient, workspace: string, revision
   ).rows[0];
   if (!ctx || !config.channels.length || !ctx.snapshot) return;
   const { brand, organization } = ctx;
-  // The runner already serializes setup in this workspace. connectorObject
-  // locks the account and reads this plan FOR SHARE. Taking an exclusive
-  // plan lock here before dispatch locks the account in the opposite order.
-  // Only retiring a changed plan below needs the stronger lock.
+  const account = await db.query(
+    "SELECT FROM signal_connector_accounts WHERE id=$1 AND provider='monid' AND active AND cycle_start<=now() AND cycle_end>now() FOR UPDATE",
+    [ctx.account],
+  );
+  if (!account.rowCount) return;
   const current = (
     await db.query(
       "SELECT id,plan_version,created_by_user_id FROM signal_acquisition_plans WHERE workspace_id=$1 AND status='current' FOR SHARE",

@@ -63,6 +63,8 @@ const targetSql=`
     ORDER BY event_sequence DESC LIMIT 1
   ) review ON true`;
 
+// Account before plan, as in provisionMonid. The importer can overlap
+// retirement of the old plan and creation of its successor's connections.
 async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:boolean,automatic=false) {
   const canRequest=await permitted(db,s,write);
   requireFact(!write || canRequest || automatic);
