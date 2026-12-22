@@ -16,9 +16,9 @@
     "./agents/analista.md": {
       "kind": "agent",
       "id": "agent_01WabJWBR6v9xxMJ4FMQvamd",
-      "version": "2",
-      "hash": "2dc2ea78ca0961b436cd4311517e5bc2",
-      "stamp": "2"
+      "version": "3",
+      "hash": "d31080395503cb454e84a0651838aa32",
+      "stamp": "3"
     },
     "./agents/brief.md": {
       "kind": "agent",
