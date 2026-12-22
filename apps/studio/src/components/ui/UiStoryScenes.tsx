@@ -77,7 +77,8 @@ export function StoryCanvas({ label, active, children, type, scene, art=artwork,
         : "linear-gradient(transparent 35%,var(--ui-color-canvas) 72%,transparent 98%)",opacity:type==="cover"?1:.84}}/>
     </>}
     <style>{`[data-story-canvas] .ui-source-icon{display:inline-flex;flex:none;width:4.3cqw!important;height:4.3cqw!important}
-      [data-story-canvas] .ui-source-icon svg{width:100%;height:100%}`}</style>
+      [data-story-canvas] .ui-source-icon svg{width:100%;height:100%}
+      [data-story-canvas] [data-network-bars] svg{display:block}`}</style>
     <div data-story-safe="" ref={body} style={{ position: "absolute", top: unit(safe.top), right: unit(safe.right),
       left: unit(safe.left), bottom: unit(safe.bottom), paddingBlock:unit(18), display: "flex", flexDirection: "column",
       justifyContent: type==="cover" ? "flex-end" : photo && type==="hook" ? "flex-start" : "center", gap: unit(44), overflowWrap: "anywhere", lineHeight: 1.12 }}>

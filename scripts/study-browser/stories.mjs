@@ -408,7 +408,11 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
           if(current?.dataset.storyCanvas==="base") {
             samples.total.add(current.querySelector("[data-figure] span").textContent);
             const plot=current.querySelector("[data-network-bars] svg");
-            if(plot?.querySelector("path[d]")) samples.bars.add(plot.innerHTML);
+            if (plot) {
+              const frame = plot.parentElement;
+              if (frame.scrollHeight > frame.clientHeight + 1) window.clippedBars = true;
+              if (plot.querySelector("path[d]")) samples.bars.add(plot.innerHTML);
+            }
           }
           for (const kind of ["line","bar"]) {
             const svg=current?.querySelector('[data-study-chart="'+kind+'"] [data-plot] svg');
@@ -433,6 +437,7 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
         window.motionDone=true;
         return Object.fromEntries(Object.entries(window.motionSamples).map(([k,v])=>[k,v.size]));
       });
+      assert.equal(await page.evaluate(() => !!window.clippedBars), false, "network bars clipped on arrival");
       console.log(engine,"distinct frames",motion);
       for (const n of Object.values(motion)) assert.ok(n>2);
     } finally {await browser.close();}
