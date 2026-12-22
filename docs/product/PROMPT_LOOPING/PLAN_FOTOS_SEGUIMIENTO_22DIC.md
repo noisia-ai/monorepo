@@ -3,9 +3,11 @@
 ## Progreso
 - [x] Reproducir en una rama de develop con PostgreSQL 17 desechable, imágenes sintéticas y proveedores simulados.
 - [x] Verificar exclusión por escena y reuso, persistencia, aviso manual, recuperación automática y R21.
-- [ ] Ejecutar las pruebas de Studio, base y journey. Revisar los checks del PR antes de entregar.
+- [x] Ejecutar las suites de Studio y base. Seguir la comprobación de journey en el SHA de entrega de #859.
 
 ## Sorpresas y descubrimientos
+En los intentos de CI el lector falló al reabrir el enlace compartido tras volver atrás y al resolver el enlace antiguo a la historia 2. El recorrido ahora abre cada enlace en un documento nuevo de la misma pestaña y exige respuesta 200, posición, enlace canónico y fragmento. También conserva las pruebas de revocación y aislamiento.
+
 Una llamada de imagen se liquida antes de revisar la candidata. La cobertura consulta la llamada liquidada aun si el horneado se puede repetir.
 
 ## Registro de decisiones
