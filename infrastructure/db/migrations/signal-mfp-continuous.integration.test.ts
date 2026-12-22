@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type { Pool } from "pg";
@@ -18,6 +19,7 @@ import {
 } from "../signal-connectors";
 import type { ConnectorAdapter } from "../signal-connector-contract";
 import {
+  ingestionErrorCode,
   refreshIngestion,
   setIngestion,
   readIngestion,
@@ -75,6 +77,41 @@ test("daily connector grants", { skip: process.env.NOISIA_MFP_PG_CI !== "true" }
           assert.equal((await runs())[0].status, "paused_budget");
           return take;
         };
+        await check("daily pause triggers have no public or client execute privileges",async()=>{
+          for(const name of ["signal_close_daily_pause","signal_close_superseded_daily_pause"]){
+            const rows=await db.query(`SELECT has_function_privilege('anon',oid,'EXECUTE') anon,
+              has_function_privilege('authenticated',oid,'EXECUTE') authenticated,
+              EXISTS(SELECT FROM aclexplode(coalesce(proacl,acldefault('f',proowner))) WHERE grantee=0 AND privilege_type='EXECUTE') public_access
+              FROM pg_proc WHERE oid=$1::regprocedure`,["public."+name+"()"]);
+            assert.deepEqual(rows.rows,[{anon:false,authenticated:false,public_access:false}]);
+          }
+        });
+        await check("hardening removes explicit grants even when earlier defaults were permissive",async()=>{
+          await db.query(`GRANT EXECUTE ON FUNCTION public.signal_close_daily_pause(),
+            public.signal_close_superseded_daily_pause() TO PUBLIC,anon,authenticated`);
+          await db.query(readFileSync(new URL("./0405_daily_pause_privileges.sql",import.meta.url),"utf8"));
+          for(const role of ["anon","authenticated"])for(const name of ["signal_close_daily_pause","signal_close_superseded_daily_pause"])
+            assert.equal((await db.query("SELECT has_function_privilege($1,$2,'EXECUTE') allowed",[role,"public."+name+"()"])).rows[0].allowed,false);
+        });
+        for(const [name,change] of [
+          ["tariff","tariff_revision=tariff_revision+1"],
+          ["tranche","tranche_micro_usd=tranche_micro_usd+1"],
+          ["revision","revision=revision+1"],
+          ["filters",`filters=filters || '{"language":"fr"}'::jsonb`],
+          ["expiry","expires_at=now()+interval '12 hours'"],
+          ["expired","expires_at=now()-interval '1 minute'"],
+        ] as const)await check("close a daily pause on drift of "+name,async()=>{
+          await pause();
+          const [old]=await runs();
+          if(name==="tariff" || name==="tranche")await db.query("UPDATE signal_connector_accounts SET "+change+" WHERE id=$1",[account]);
+          else await db.query("UPDATE signal_connector_connections SET "+change+" WHERE query_id=$1",[query]);
+          await scheduleConnectors(pool);
+          await scheduleConnectors(pool);
+          const after=await runs(),closed=after.find(r=>r.id===old.id);
+          assert.deepEqual([closed.status,closed.reason,closed.cursor],["failed","authority_changed",old.cursor]);
+          assert.equal(after.filter(r=>r.status==="queued").length,name==="expired"?0:1);
+          assert.equal(after.length,name==="expired"?1:2);
+        });
         await check("switching off closes a daily pause and the new grant restarts at the last complete end",async()=>{
           await pause();
           const [old]=await runs();
@@ -657,4 +694,11 @@ test("layout alert reads without shared locks and fails closed on a database out
     throw Error("offline");
   };
   assert.equal(await ingestionAlert({ query: fail, connect: fail } as unknown as Pool, scope), false);
+});
+
+test("only recognized network errors and SQLSTATE survive ingestion logging",()=>{
+  for(const code of ["ECONNRESET","ETIMEDOUT","23514","EAI_AGAIN"])
+    assert.equal(ingestionErrorCode({code,message:"private"}),code);
+  for(const code of ["API_SECRET","ECONNRESET private","ETIMEDOUT\n","1234567"])
+    assert.equal(ingestionErrorCode({code}),"unknown");
 });

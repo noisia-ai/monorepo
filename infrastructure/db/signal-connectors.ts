@@ -298,8 +298,15 @@ async function commandInTransaction(db:PoolClient,s:Scope,cmd:Command,automatic:
       .find(item=>item.offer?.quote===cmd.quote);
     requireFact(match?.offer);
     const {offer,at}=match;
+    // A replacement can have the exact same grant and minute as a retired pause.
+    // Fence it with that run, so even a return to a previous tariff cannot revive it.
+    const retired=automatic && a.daily_grant && a.interrupted ? (await db.query<{id:string}>(`
+      SELECT id FROM signal_connector_runs WHERE workspace_id=$1 AND connection_id=$2 AND query_id=$3
+        AND daily_grant=$4 AND status='failed' AND reason='authority_changed'
+        AND from_at=$5 AND until_at=$6 ORDER BY created_at DESC,id DESC LIMIT 1`,
+      [a.workspace,a.connection,a.query_id,a.daily_grant,offer.from,offer.until])).rows[0] : undefined;
     const business=connectorDigest([a.workspace,a.query_id,a.connection,cmd.mode,a.filters,a.zone,offer.from,offer.until,
-      ...(automatic && a.daily_grant?[a.daily_grant,a.source_revision_id]:[])]);
+      ...(automatic && a.daily_grant?[a.daily_grant,a.source_revision_id]:[]),...(retired?[retired.id]:[])]);
     let id=paused?.id;
     if(paused?.reason==="import_failed") {
       // Failed imports are immutable. Reuse sealed storage under the CSV
@@ -439,8 +446,36 @@ export async function dueConnectors(pool:Pick<Pool,"connect"|"query">) {
     ) UPDATE signal_connector_runs r SET due_at=now()+interval '90 seconds',generation=generation+1 FROM due
     WHERE r.id=due.id RETURNING r.id,r.generation,due.account_id account`)).rows;
 }
+// Old daily pauses can lose their seal without a change of grant or brief.
+async function retireDailyPauses(pool:Pick<Pool,"connect"|"query">) {
+  const paused=await pool.query<Scope & {id:string;query:string;brand:string}>(`
+    SELECT r.id,r.actor_id actor,r.workspace_id workspace,r.query_id query,c.brand_id brand
+      FROM signal_connector_runs r JOIN signal_connector_connections c
+        ON c.workspace_id=r.workspace_id AND c.id=r.connection_id
+      WHERE r.status='paused_budget' AND r.automatic AND r.daily_grant IS NOT NULL`);
+  for(const s of paused.rows){
+    try {
+      await transaction(pool,async db=>{
+        // Same lock order as Continue. A transient SQL error rolls back and leaves the pause intact.
+        let current:Authority|undefined;
+        try {current=await authority(db,s,s.query,"incremental",true,true);}
+        catch(error){if(!(error instanceof ConnectorUnavailable))throw error;}
+        const run=(await db.query<Run>(`SELECT * FROM signal_connector_runs
+          WHERE workspace_id=$1 AND id=$2 AND status='paused_budget' AND automatic AND daily_grant IS NOT NULL
+          FOR UPDATE SKIP LOCKED`,[s.workspace,s.id])).rows[0];
+        if(!run || (current && stillAuthorized(run,current)))return;
+        await db.query(`UPDATE signal_connector_runs SET status='failed',reason='authority_changed',
+          lease=NULL,lease_until=NULL WHERE id=$1 AND workspace_id=$2`,[run.id,s.workspace]);
+      });
+    } catch(error){
+      console.warn("connector_pause_check_failed",{brand:s.brand,code:ingestionErrorCode(error)});
+    }
+  }
+}
+
 export async function scheduleConnectors(pool:Pick<Pool,"connect"|"query">) {
   await refreshIngestion(pool);
+  await retireDailyPauses(pool);
   const standing=(await pool.query<Scope & {brand:string;query:string;daily_grant:string|null}>(`
     SELECT c.workspace_id workspace,c.brand_id brand,c.daily_grant,coalesce(g.actor_id,c.auto_actor) actor,q.id query FROM signal_connector_connections c
     LEFT JOIN signal_ingestion_changes g ON g.id=c.daily_grant AND g.workspace_id=c.workspace_id AND g.enabled

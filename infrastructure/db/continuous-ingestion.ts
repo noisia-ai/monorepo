@@ -96,9 +96,11 @@ async function refresh(db: PoolClient, workspace: string) {
     [workspace],
   );
 }
+const networkErrors = new Set(["ECONNRESET","ETIMEDOUT","ECONNREFUSED","ECONNABORTED","EHOSTUNREACH",
+  "ENETUNREACH","ENOTFOUND","EAI_AGAIN","EPIPE","ENETDOWN","EHOSTDOWN"]);
 export function ingestionErrorCode(error: unknown) {
   const code = error && typeof error === "object" && "code" in error ? error.code : null;
-  return typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) ? code : "unknown";
+  return typeof code === "string" && (/^[0-9A-Z]{5}$/.test(code) || networkErrors.has(code)) ? code : "unknown";
 }
 
 export async function refreshIngestion(pool: Database) {
