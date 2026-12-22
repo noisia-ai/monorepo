@@ -16,6 +16,7 @@ export function runtimeRequirements(service, env) {
       requireGroup("managed-agent","ANTHROPIC_API_KEY","NOISIA_AGENT_ENVIRONMENT_ID","NOISIA_AGENT_BUDGET_CENTS");
       const profile=name=>requireGroup("agent-"+name,"NOISIA_AGENT_"+name+"_ID","NOISIA_AGENT_"+name+"_VERSION");
       profile("ALTA");
+      if (on("NOISIA_AGENT_BRIEF_ENABLED")) profile("BRIEF");
       if (on("NOISIA_AGENT_INSIGHTS_ENABLED")) profile("ANALISTA");
       if (on("NOISIA_AGENT_STUDIES_ENABLED")) profile("ESTUDIO");
       if (on("NOISIA_AGENT_INSIGHTS_ENABLED") || on("NOISIA_AGENT_STUDIES_ENABLED")) profile("CLIENTE");
@@ -52,7 +53,7 @@ export function validateRuntime(service, env) {
     if (missing.length) errors.push(feature+" missing "+missing.join(", "));
   }
   if (required.has("NOISIA_AGENT_BUDGET_CENTS")) {
-    const ids=["ALTA","ANALISTA","ESTUDIO","CLIENTE","FUENTES","REDACTOR"].map(name=>"NOISIA_AGENT_"+name+"_ID");
+    const ids=["ALTA","BRIEF","ANALISTA","ESTUDIO","CLIENTE","FUENTES","REDACTOR"].map(name=>"NOISIA_AGENT_"+name+"_ID");
     for (const name of ids) {
       const id=env[name]?.trim();
       if (required.has(name) && id && ids.some(other=>other!==name && env[other]?.trim()===id))

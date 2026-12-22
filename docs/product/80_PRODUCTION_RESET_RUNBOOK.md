@@ -20,7 +20,7 @@ La columna de ausencia describe el arranque con la función indicada activa. Las
 | Studio | `NOISIA_AGENT_TOOLS_ENABLED` | Interruptor general | Sin herramientas, brief asistido ni preguntas |
 | Studio | `NOISIA_AGENT_ENABLED` | Opcional con herramientas | No inicia sesiones administradas |
 | Studio | `ANTHROPIC_API_KEY` | Herramientas con agente administrado o preguntas activas | No arranca esa configuración |
-| Studio | `NOISIA_AGENT_<PERFIL>_ID` | ALTA con agente administrado, ANALISTA con preguntas, ESTUDIO con estudios, CLIENTE con preguntas o estudios, FUENTES con brief, fuentes y conectores | Identidades distintas por perfil |
+| Studio | `NOISIA_AGENT_<PERFIL>_ID` | ALTA con agente administrado, BRIEF con el chat de brief, ANALISTA con preguntas, ESTUDIO con estudios, CLIENTE con preguntas o estudios, FUENTES con brief, fuentes y conectores | Identidades distintas por perfil |
 | Studio | `NOISIA_AGENT_ENVIRONMENT_ID` | Agente administrado | No arranca sin entorno |
 | Studio | `NOISIA_AGENT_<PERFIL>_VERSION` | Agente administrado, entero positivo | No arranca sin versión válida |
 | Studio | `NOISIA_AGENT_BUDGET_CENTS` | Agente administrado, entero de 1 a 10000, mínimo 4 con estudios o preguntas | No arranca sin tope válido |
@@ -45,7 +45,7 @@ La columna de ausencia describe el arranque con la función indicada activa. Las
 
 ### Orden y paridad de esquema
 
-El [inventario de este corte](80_MIGRATIONS_2026-12.txt) enumera los 334 archivos de `f50242563` en el mismo orden que `db:smoke:migrations`, desde 0000 hasta 0360. Los saltos son intencionales. No incluir reservas de otros PR antes de integrarlos. Al cerrar el corte regenerar desde el commit exacto y cotejar con el registro de aplicación del auditor. En la promoción del mismo clúster sólo corresponden los pendientes. No volver a aplicar los ya ejecutados. Los archivos que terminan en `_concurrent.sql` se ejecutan por separado en autocommit y se comprueba la validez del índice antes de continuar.
+El [inventario de este corte](80_MIGRATIONS_2026-12.txt) enumera los 358 archivos de `f0827058a` en el mismo orden que `db:smoke:migrations`, desde 0000 hasta 0397. Los saltos son intencionales. No incluir reservas de otros PR antes de integrarlos. Al cerrar el corte regenerar desde el commit exacto y cotejar con el registro de aplicación del auditor. En la promoción del mismo clúster sólo corresponden los pendientes. No volver a aplicar los ya ejecutados. Los archivos que terminan en `_concurrent.sql` se ejecutan por separado en autocommit y se comprueba la validez del índice antes de continuar.
 
 ```sh
 git ls-tree -r --name-only "$COMMIT" infrastructure/db/migrations/ | LC_ALL=C sed -nE 's|^infrastructure/db/migrations/([0-9]{4}_[^/]+\.sql)$|\1|p' | LC_ALL=C sort
