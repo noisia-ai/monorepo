@@ -17,13 +17,14 @@ test("Studio discovers every database suite and isolates its database", {
   skip: process.env.NOISIA_MFP_PG_CI !== "true",
 }, async () => {
   const { studioTests } = await import(new URL("../../../apps/studio/scripts/test-studio.mjs", import.meta.url).href);
-  const { postgres } = studioTests();
+  const { postgres, browserPostgres } = studioTests();
   assert.ok(postgres.includes(acquisitionFile));
   // The review migration also runs this suite on its own PR.
   assert.ok(existsSync(new URL("./signal-mfp-studio-acquisition.integration.test.ts", import.meta.url)));
   await withStudioDatabases(async ({create, run}) => {
     for (const file of postgres) {
-      if (file === acquisitionFile) continue;
+      // The journey exercises the browser-dependent suite in style_throwaway.
+      if (file === acquisitionFile || browserPostgres.includes(file)) continue;
       const key = file.split("/").pop()!.split(".")[0]!;
       const scenario = history[key];
       if (scenario) {

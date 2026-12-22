@@ -18,7 +18,11 @@ export function studioTests() {
       pattern.slice(0, -"*.test.ts".length) === file.slice(0, file.lastIndexOf("/") + 1))));
 
   if (!files.length || !postgres.length) throw new Error("Missing Studio suite");
-  return {unit, postgres};
+  // These tests need Chromium and PostgreSQL together. The journey runs
+  // them on its own loopback-only PostgreSQL service before migrating Studio.
+  const browserPostgres = postgres.filter(file => file === "src/lib/study-style/harvest.postgres.test.ts");
+  if (!browserPostgres.length) throw new Error("Missing browser PostgreSQL suite");
+  return {unit, postgres, browserPostgres};
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
