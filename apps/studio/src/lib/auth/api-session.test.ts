@@ -55,7 +55,7 @@ test("API handlers reject inactive and inconsistent identities before any busine
   });
   const { healthProbes } = load("../runtime/health");
   t.mock.method(healthProbes, "database", async () => {});
-  t.mock.method(healthProbes, "heartbeat", async () => null);
+  t.mock.method(healthProbes, "heartbeat", async () => Array(6).fill(null));
   const { db, pool } = load("../db");
   let effects = 0;
   const unexpected = () => { effects++; throw new Error("unexpected side effect"); };

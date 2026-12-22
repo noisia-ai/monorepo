@@ -4078,7 +4078,7 @@
 .admin-study-engine .analysis-now-card strong {
   margin-top: 1px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: var(--ui-font-bold);
 }
 
 .admin-study-engine .analysis-run-foot {

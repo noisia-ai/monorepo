@@ -86,7 +86,7 @@ export async function recordAgentEvent(
 ) {
   await pool.query(
     `INSERT INTO agent_session_events(event_id,remote_id,kind,occurred_at)
-    SELECT $1,remote_id,$3,$4::timestamptz FROM study_agent_sessions WHERE remote_id=$2
+    VALUES ($1,$2,$3,$4::timestamptz)
     ON CONFLICT DO NOTHING`,
     [event.id, event.remote, event.kind, event.time],
   );

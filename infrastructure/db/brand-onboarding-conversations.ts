@@ -363,9 +363,11 @@ export async function closeBrandOnboardingConversationV1(args: { database: Datab
     await authorizeTeam(client, args.actor_user_id);
     const row = await loadForWriter(client, args.actor_user_id, args.conversation_id);
     if (args.outcome === "completed" && !row.brand_id) fail("onboarding_brand_missing");
-    return conversation((await client.query<Row>(
+    const closed = (await client.query<Row>(
       `UPDATE brand_onboarding_conversations SET status=$2, form_drafts='{}'::jsonb, closed_at=clock_timestamp(), updated_at=clock_timestamp()
-       WHERE id=$1::uuid RETURNING ${COLUMNS}`, [row.id, args.outcome])).rows[0]!);
+       WHERE id=$1::uuid AND status='open' RETURNING ${COLUMNS}`, [row.id, args.outcome])).rows[0];
+    if (!closed) fail("onboarding_closed");
+    return conversation(closed);
   });
 }
 

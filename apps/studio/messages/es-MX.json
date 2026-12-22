@@ -6106,7 +6106,7 @@
       "open": "Abrir"
     }
   },
-  "BriefReview": {"instructions": "Comparte la revisión {n}. Copia el enlace y envíalo a la persona elegida. Solo ella podrá abrirlo durante 30 días.", "createLink": "Crear enlace", "noRecipient": "No hay destinatarios con acceso a esta marca.", "manualCopy": "Selecciona el enlace para copiarlo manualmente.","add":"Agregar respuesta","title": "Revisar brief", "loading": "Cargando el brief…", "failure": "Esta revisión no está disponible. Comprueba tu acceso.", "conflict": "Hay una revisión nueva. Vuelve a abrirla para comparar los cambios.", "share": "Compartir revisión", "copy": "Copiar enlace", "revoke": "Revocar", "edit": "Editar", "accept": "Aceptar", "reject": "Rechazar", "cancel": "Cancelar", "propose": "Proponer cambio", "shareEdit": "Permitir propuestas", "sent": "Propuesta enviada", "revision": "Revisión {n}", "web": "Web", "llamada": "Llamada", "persona": "Persona", "pending": "Propuestas", "saved": "Enlace copiado", "reload": "Actualizar", "choose": "Destinatario"},
+  "BriefReview": {"instructions": "Comparte la revisión {n}. Copia el enlace y envíalo a la persona elegida. Solo ella podrá abrirlo durante 30 días.", "createLink": "Crear enlace", "shareRestricted": "Tu rol no permite compartir este brief ni gestionar el acceso.", "noRecipient": "No hay destinatarios con acceso a esta marca.", "manualCopy": "Selecciona el enlace para copiarlo manualmente.","add":"Agregar respuesta","title": "Revisar brief", "loading": "Cargando el brief…", "failure": "Esta revisión no está disponible. Comprueba tu acceso.", "conflict": "Hay una revisión nueva. Vuelve a abrirla para comparar los cambios.", "share": "Compartir revisión", "copy": "Copiar enlace", "revoke": "Revocar", "edit": "Editar", "accept": "Aceptar", "reject": "Rechazar", "cancel": "Cancelar", "propose": "Proponer cambio", "shareEdit": "Permitir propuestas", "sent": "Propuesta enviada", "revision": "Revisión {n}", "web": "Web", "llamada": "Llamada", "persona": "Persona", "pending": "Propuestas", "saved": "Enlace copiado", "reload": "Actualizar", "choose": "Destinatario"},
   "Briefs": {
     "templates": {
       "brand_study": {
@@ -7001,6 +7001,9 @@
     "agentName": "Noisia",
     "sent": "{count, plural, =0 {enviada vacía} one {# dato en la ficha} other {# datos en la ficha}}",
     "entry": {
+      "discardWarning": "Se cerrará esta conversación y se perderán los datos sin enviar.",
+      "keep": "Conservar",
+      "discardNow": "Descartar conversación",
       "discard": "Descartar",
       "startTitle": "Empieza con el nombre de la marca",
       "start": "Nueva marca",
@@ -7077,7 +7080,7 @@
       "save": "Guardar",
       "cancel": "Cancelar"
     },
-    "evidence": { "date": "Registrada el {date}", "open": "Abrir fuente" },
+    "evidence": { "date": "Añadida a la ficha el {date}", "open": "Abrir fuente" },
     "sources": {
       "person": "Tú",
       "call": "Llamada",
