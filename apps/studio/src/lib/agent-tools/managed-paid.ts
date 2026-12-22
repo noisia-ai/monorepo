@@ -7,7 +7,7 @@ export function onboardingPaid(actor_user_id: string, locale: "es-MX" | "en-US",
   link?: { brand_id: string; engagement_id: string },brief?: {brand_id:string;engagement_id:string;industry:string;competitors:string[]}): Pick<ManagedContext, "quote" | "research" | "context"> {
   const limits = { maxOutputTokens: 4096, maxWebSearches: 2, model: "claude-sonnet-5-5" };
   async function web(hint?:string,country?:string) {
-    check(publicName && /^[\p{L}\p{N} &'’().-]{2,120}$/u.test(publicName));
+    check(publicName && /^[\p{L}\p{N} &'’().!®-]{2,120}$/u.test(publicName));
     const { brandResearchDeps } = await import("@/lib/data-os/brand-research-deps");
     const input = { brand: publicName, countries: country ? [country] : [], aliases: [], competitors: brief?.competitors.slice(0,8)??[], locale,
       industry: brief?.industry || "Unknown", subindustries: ["Unknown"],

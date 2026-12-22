@@ -1,0 +1,130 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import type { Pool, PoolClient } from "pg";
+import { approveBrandEngagementBriefV1, archiveBrandEngagementV1, createBrandEngagementV1 } from "../brand-engagements";
+import * as chat from "../brief-chat";
+import { createProcessingPolicyIdentitiesV1 } from "./signal-processing-policy.fixture";
+
+async function fixture(db: PoolClient, pool: Pool) {
+  const ids = await createProcessingPolicyIdentitiesV1({ database: pool, scoped: db });
+  const database = {
+    connect: (async () => ({
+      release() {},
+      query(sql: string, params?: unknown[]) {
+        if (sql === "BEGIN") return db.query("SAVEPOINT app");
+        if (sql === "COMMIT") return db.query("RELEASE SAVEPOINT app");
+        if (sql === "ROLLBACK") return db.query("ROLLBACK TO SAVEPOINT app");
+        return db.query(sql, params);
+      },
+    })) as unknown as Pool["connect"],
+  };
+  const team = { database, brand_id: ids.first.brand_id, actor_user_id: ids.actors.internal };
+  const create = async () => {
+    const draft = await createBrandEngagementV1({
+      ...team,
+      kind: "brand_study",
+      title: "Synthetic",
+      template_key: "brand_study",
+      template_version: 1,
+    });
+    const scope = { ...team, engagement_id: draft.id };
+    const store = chat.briefChat(database, scope);
+    const remote = randomUUID();
+    await store.append({ key: randomUUID(), author: "person", text: "Hola" });
+    const revision = await store.save("0", { remote }, remote);
+    return { scope, store, remote, revision };
+  };
+  return { create, db };
+}
+
+function scenario(name: string, work: (f: Awaited<ReturnType<typeof fixture>>) => Promise<void>) {
+  test(name, { skip: process.env.NOISIA_MFP_PG_CI !== "true" }, async () => {
+    const { openDatabase } = await import(new URL("../../../scripts/dev-corpus/guard.mjs", import.meta.url).href);
+    const pool: Pool = await openDatabase(),
+      db = await pool.connect();
+    try {
+      await db.query("BEGIN");
+      await work(await fixture(db, pool));
+    } finally {
+      await db.query("ROLLBACK");
+      db.release();
+      await pool.end();
+    }
+  });
+}
+
+scenario("approval and archive queue remote deletion and prevent stale saves", async ({ create, db }) => {
+  for (const close of ["approve", "archive"]) {
+    const { scope, store, remote, revision } = await create();
+    if (close === "approve") await approveBrandEngagementBriefV1({ ...scope, revision: 1 });
+    else await archiveBrandEngagementV1(scope);
+    assert.equal((await db.query("SELECT FROM onboarding_agent_deletions WHERE remote_id=$1", [remote])).rowCount, 1);
+    await assert.rejects(store.save(revision, { remote }, remote));
+    if (close === "approve") {
+      assert.equal((await store.read()).data, undefined);
+      assert.equal((await store.read()).messages.length, 1);
+      await assert.rejects(store.append({ key: randomUUID(), author: "person", text: "late" }));
+    }
+  }
+});
+
+scenario("30 days of inactivity expire only old sessions and reject stale journals", async ({ create, db }) => {
+  const old = await create(),
+    fresh = await create();
+  await db.query("UPDATE brief_chat_sessions SET updated_at=now()-interval '31 days' WHERE remote_id=$1", [old.remote]);
+  await chat.expireBriefSessions(db);
+  await chat.expireBriefSessions(db);
+  const expired = await old.store.read();
+  assert.equal(expired.data, undefined);
+  assert.deepEqual(expired.messages, []);
+  await assert.rejects(old.store.save(old.revision, { remote: old.remote }, old.remote));
+  assert.deepEqual((await fresh.store.read()).data, { remote: fresh.remote });
+  assert.deepEqual(
+    (
+      await db.query("SELECT remote_id FROM onboarding_agent_deletions WHERE remote_id=ANY($1)", [
+        [old.remote, fresh.remote],
+      ])
+    ).rows,
+    [{ remote_id: old.remote }],
+  );
+});
+
+scenario("brief message count and UTF-8 bytes are bounded independently", async ({ create, db }) => {
+  const { remote } = await create();
+  for (const value of [Array(201).fill({}), ["é".repeat(1048576)]]) {
+    await db.query("SAVEPOINT limit_check");
+    await assert.rejects(
+      db.query("UPDATE brief_chat_sessions SET messages=$1::jsonb WHERE remote_id=$2", [JSON.stringify(value), remote]),
+      { code: "23514" },
+    );
+    await db.query("ROLLBACK TO SAVEPOINT limit_check");
+  }
+  await db.query("UPDATE brief_chat_sessions SET messages=$1::jsonb WHERE remote_id=$2", [
+    JSON.stringify(Array(200).fill({})),
+    remote,
+  ]);
+});
+
+scenario("approval creates a missing source conversation in the person's language", async ({ create, db }) => {
+  const { scope } = await create();
+  await db.query("UPDATE users SET preferences=$1 WHERE id=$2", [{ locale: "es-MX" }, scope.actor_user_id]);
+  await approveBrandEngagementBriefV1({ ...scope, chat: true, revision: 1 });
+  const result = await db.query("SELECT locale FROM brand_onboarding_conversations WHERE engagement_id=$1", [
+    scope.engagement_id,
+  ]);
+  assert.equal(result.rows[0]?.locale, "es-MX");
+});
+
+scenario("opening a stale chat before the worker ticks starts a fresh journal", async ({ create, db }) => {
+  const { store, remote } = await create();
+  await db.query("UPDATE brief_chat_sessions SET updated_at=now()-interval '31 days' WHERE remote_id=$1", [remote]);
+  const start = await store.read();
+  assert.deepEqual(start.messages, []);
+  assert.equal(start.data, undefined);
+  await store.append({ key: randomUUID(), author: "person", text: "New" });
+  const next = randomUUID();
+  await store.save(start.revision, { remote: next }, next);
+  assert.deepEqual((await store.read()).data, { remote: next });
+  assert.equal((await db.query("SELECT FROM onboarding_agent_deletions WHERE remote_id=$1", [remote])).rowCount, 1);
+});

@@ -3,6 +3,33 @@ import type { Pool, PoolClient } from "pg";
 import { briefAccess, missingBrief, type BriefScope } from "./brief-access";
 import { BrandEngagementError } from "./brand-engagements";
 
+// Keep the row as a revision fence. A delayed provider response must never
+// recreate an expired journal, even after a new chat has begun.
+export async function expireBriefSessions(db: Pick<Pool, "query">, scope?: Required<BriefScope>) {
+  await db.query(
+    `WITH expired AS (
+       SELECT engagement_id,actor_id,remote_id FROM brief_chat_sessions
+       WHERE updated_at < now()-interval '30 days'
+         AND (remote_id IS NOT NULL OR journal <> '{}' OR messages <> '[]')
+         AND ($1::uuid IS NULL OR (engagement_id=$1 AND actor_id=$2 AND brand_id=$3))
+       ORDER BY updated_at LIMIT 64 FOR UPDATE SKIP LOCKED
+     ), cleared AS (
+       UPDATE brief_chat_sessions j SET revision=j.revision+1, journal='{}', messages='[]', remote_id=NULL, updated_at=now()
+       FROM expired e WHERE j.engagement_id=e.engagement_id AND j.actor_id=e.actor_id
+       RETURNING e.remote_id
+     )
+     INSERT INTO onboarding_agent_deletions(remote_id)
+     SELECT remote_id FROM cleared WHERE remote_id IS NOT NULL ON CONFLICT DO NOTHING`,
+    [scope?.engagement_id, scope?.actor_user_id, scope?.brand_id],
+  );
+}
+
+// Serialize writes with approval/archive. A newer human revision can reopen a brief.
+const writable = `FROM brand_engagements e WHERE e.id=$1 AND e.brand_id=$3 AND e.status<>'archived'
+  AND (e.approved_revision IS NULL OR EXISTS (
+    SELECT FROM brand_engagement_brief_revisions r WHERE r.engagement_id=e.id AND r.revision>e.approved_revision
+  )) FOR SHARE OF e`;
+
 export type BriefMessage = { key: string; text: string; author: "agent" | "person"; paused?: boolean };
 export function briefChat(database: Pick<Pool, "connect">, s: Required<BriefScope>) {
   const { engagement_id: engagement, actor_user_id: actor, brand_id: brand } = s;
@@ -27,7 +54,9 @@ export function briefChat(database: Pick<Pool, "connect">, s: Required<BriefScop
     return transaction(async (db, access) => {
       const row = (
         await db.query(
-          `SELECT e.kind,e.title,j.revision::text,j.journal,j.messages
+          `SELECT e.kind,e.title,j.revision::text,NULLIF(j.journal,'{}') journal,j.messages,
+              j.updated_at < now()-interval '30 days' AND
+              (j.remote_id IS NOT NULL OR j.journal <> '{}' OR j.messages <> '[]') expired
        FROM brand_engagements e LEFT JOIN brief_chat_sessions j
        ON j.engagement_id=e.id AND j.actor_id=$2 AND j.brand_id=e.brand_id AND j.organization_id=$4
        WHERE e.id=$1 AND e.brand_id=$3 AND e.status<>'archived'`,
@@ -35,12 +64,25 @@ export function briefChat(database: Pick<Pool, "connect">, s: Required<BriefScop
         )
       ).rows[0];
       if (!row) missingBrief();
+      if (row.expired) {
+        await expireBriefSessions(db, s);
+        // Recheck if a concurrent writer or the worker held the session lock.
+        const current = (await db.query(
+          `SELECT revision::text, journal='{}' AND messages='[]' AND remote_id IS NULL AS empty
+           FROM brief_chat_sessions WHERE engagement_id=$1 AND actor_id=$2 AND brand_id=$3`,
+          [engagement, actor, brand],
+        )).rows[0];
+        if (!current?.empty) throw new BrandEngagementError("engagement_revision_conflict");
+        row.revision = current.revision;
+        row.journal = null;
+        row.messages = [];
+      }
       return {
         ...access,
         kind: String(row.kind),
         title: String(row.title),
         revision: String(row.revision ?? 0),
-        data: row.revision === "0" ? undefined : (row.journal as unknown),
+        data: (row.journal ?? undefined) as unknown,
         messages: (row.messages ?? []) as BriefMessage[],
       };
     });
@@ -56,7 +98,7 @@ export function briefChat(database: Pick<Pool, "connect">, s: Required<BriefScop
         const row = (
           await db.query(
             `INSERT INTO brief_chat_sessions AS j(engagement_id,actor_id,brand_id,organization_id,revision,journal,remote_id)
-         SELECT id,$2,$3,$4,1,$5::jsonb,$6 FROM brand_engagements WHERE id=$1 AND brand_id=$3 AND status<>'archived'
+         SELECT id,$2,$3,$4,1,$5::jsonb,$6 ${writable}
          ON CONFLICT(engagement_id,actor_id) DO UPDATE SET revision=j.revision+1,journal=excluded.journal,
            remote_id=excluded.remote_id,updated_at=now()
          WHERE j.revision=$7 AND j.brand_id=$3 AND j.organization_id=$4 AND (j.remote_id IS NULL OR j.remote_id=$6)
@@ -114,10 +156,13 @@ export function briefChat(database: Pick<Pool, "connect">, s: Required<BriefScop
       return transaction(async (db, access) => {
         const written=await db.query(
           `INSERT INTO brief_chat_sessions AS j(engagement_id,actor_id,brand_id,organization_id,messages)
-         SELECT id,$2,$3,$4,jsonb_build_array($5::jsonb) FROM brand_engagements WHERE id=$1 AND brand_id=$3 AND status<>'archived'
+         SELECT id,$2,$3,$4,jsonb_build_array($5::jsonb) ${writable}
          ON CONFLICT(engagement_id,actor_id) DO UPDATE SET messages=j.messages||excluded.messages,updated_at=now()
          WHERE j.brand_id=$3 AND j.organization_id=$4
-           AND CASE WHEN $7::text='person' THEN j.messages->-1->>'author' IS DISTINCT FROM 'person'
+           AND CASE WHEN $7::text='person' THEN
+               jsonb_array_length(j.messages) <= 198 AND
+               octet_length((j.messages||excluded.messages)::text) <= 2097152-65536 AND
+               j.messages->-1->>'author' IS DISTINCT FROM 'person'
              ELSE j.messages->-1->>'author'='person' AND j.messages->-1->>'key'=$6::text END
            AND NOT j.messages @> jsonb_build_array(jsonb_build_object('key',$6::text,'author',$7::text))`,
           [

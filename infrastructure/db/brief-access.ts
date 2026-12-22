@@ -9,6 +9,7 @@ export type BriefIdentity = {
   organizationId: string | null;
   status: string;
   organization: string;
+  locale: "es-MX" | "en-US";
   name: string;
   industry: string;
   countries: string[];
@@ -25,6 +26,7 @@ export async function briefAccess(db: Pick<PoolClient, "query">, s: BriefScope) 
   const row = (
     await db.query<BriefIdentity>(
       `SELECT u.id,u.primary_role "primaryRole",u.user_type "userType",u.status,
+   CASE WHEN u.preferences->>'locale' ~* '^es(-|$)' THEN 'es-MX' ELSE 'en-US' END locale,
    u.organization_id "organizationId",b.organization_id organization,b.name,b.countries,coalesce(b.industry,'') industry
    FROM users u JOIN brands b ON b.id=$2 AND b.status='active'
    JOIN organizations o ON o.id=b.organization_id AND o.status='active'
