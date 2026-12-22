@@ -34,3 +34,7 @@ test("review and composer use shared controls and explain a blocked approval", a
 test("the server review imports its UI directly without the client-only slide renderer", async () => {
   assert.doesNotMatch(await read("team-pages/StudyReview"), /from "@\/components\/ui"/);
 });
+
+test("review notices can render their icons in a React server component", async () => {
+  assert.match(await read("ui/UiIcon"), /from "@phosphor-icons\/react\/ssr"/);
+});
