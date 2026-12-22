@@ -1,9 +1,11 @@
+import {chatEdit} from "./composition-chat";
 import {studyPublication} from "@noisia/db/study-publication";
 import {ledger} from "@noisia/db/study-book/composition-units";
 import {revisionStore} from "@noisia/db/study-book/composition-revisions";
 import {composerEnabled,ongoing} from "../study-agent/catalog";
 import {context} from "../study-agent/units";
-import {runTool} from "../study-agent/compose";
+import {dataToolNameSchema} from "../study-spec/tools";
+import {runTool,toolFailure} from "../study-agent/compose";
 import { currentStudyOffer } from "./study-guards";
 import { studyContinuation } from "./file-continuation";
 import {sessionTransport} from "./workspace-file";
@@ -109,7 +111,7 @@ export async function studyChat(
     language,
     tools,
     ...(selection?[selection]:[]),
-    config,conversation,"read-only-v2",
+    config,conversation,selection && !legacy?"composition-chat-v3":"read-only-v2",
     store,
     req.csv ? digest(req.csv) : null,
   ]);
@@ -183,6 +185,7 @@ export async function studyChat(
       "requiere_envio",
     );
   const shownBefore = before?.tools?.study?.head;
+  let chain:{base:number;head:string}|undefined;
   const api=sessionTransport(session,sessionConfig,store,storage.orphan,req.csv);
   const result = await managedTurn({
     storage,
@@ -202,6 +205,8 @@ export async function studyChat(
     allowNative: (name, input) => s.team && sandboxPermission(name, input, !!req.csv),
     text: JSON.stringify({
       skill: "study",
+      ...(selection && !legacy ? {edition:
+        "Si te piden corregir la edición o terminar historias, lee pagina.leer y guarda sobre su revisión. Usa la revisión de cada guardado como base del siguiente. Respeta las aprobaciones. Con composicion_en_curso espera a que termine la unidad."} : {}),
       survey: req.csv ? "/mnt/session/uploads/survey.csv" : undefined,
       role: actor.primaryRole,
       locale: language,
@@ -259,34 +264,33 @@ export async function studyChat(
       if(m.writingPause?.turn===turn)return refuse;
       if(legacy && !ongoing.has(event.name) && m.study!==selection)return refuse;
       if(s.team && !legacy && composerEnabled() && !ongoing.has(event.name)){
-        if(!m.study)return refuse;
+        if(!m.study || selection && selection!==m.study)return refuse;
         try{
           const bound={...s,study:m.study};
           const ctx=context(pool,bound,actor,language);
-          const editing=["exploracion.agregar","exploracion.guardar","correccion.anotar","hallazgos.guardar","pagina.guardar","historias.guardar","historias.lista"].includes(herramienta);
-          const readOnly=/^(?:estilo\.(catalogo|tema)|pagina\.(leer|renderizar)|historias\.renderizar|compuertas\.correr|corpus\.|marca\.|menciones\.|citas\.|topicos\.|estudio\.|exploracion\.(crear|ajustar))/u.test(herramienta);
+          const editing=["plan.proponer","reglas.proponer","exploracion.agregar","exploracion.guardar","correccion.anotar","hallazgos.guardar","pagina.guardar","historias.guardar","historias.lista"].includes(herramienta);
+          const readOnly=dataToolNameSchema.safeParse(herramienta).success ||
+            ["estilo.catalogo","estilo.tema","pagina.leer","pagina.renderizar","historias.renderizar",
+              "compuertas.correr","exploracion.crear","exploracion.ajustar"].includes(herramienta);
           if(!editing && !readOnly)return refuse;
           const revisions=revisionStore(pool,bound);
-          if(editing){
-            if(resume || before?.tools?.study?.study!==m.study)return refuse;
-            const decision=await authority.review();
-            if(!decision || !["escribir","titulo","lectura","tema"].includes(decision.action))return refuse;
-            const head=await revisions.read();
-            const last=(await ledger(pool,bound).state()).at(-1);
-            if(!head || m.head!==head.id || decision.revision && decision.revision!==head.revision ||
-              !(last?.status==="approval" || last?.status==="done" && last.name==="listo"))return refuse;
-            await storage.authorizeMutation();
-          }
-          const result=await runTool(ctx,herramienta,event.input,digest([turn,event.id]),{origin:"persona",rejections:authority.rejections});
+          const edit=editing?await chatEdit({
+            study:m.study,selected:selection,previous:before?.tools?.study?.study,seen:m.head,resume,chain,
+            review:authority.review,read:revisions.read,units:ledger(pool,bound).state,
+            authorize:()=>storage.authorizeMutation(),
+          }):undefined;
+          const result=await runTool(ctx,herramienta,event.input,digest([turn,event.id]),{...edit,rejections:authority.rejections});
           if(!result.error && (editing || herramienta==="pagina.leer")){
             const head=await revisions.read();
             if(head && result.data && typeof result.data==="object" && "revision" in result.data && result.data.revision===head.revision){
+              if(edit && head.revision===edit.chatBase+1)
+                chain={base:chain?.base??edit.chatBase,head:head.id};
               m.head=head.id;m.shown=head.revision;
               m.result={turn,steps:["leer"],answer:{estado:"revision",texto:language==="es-MX"?"Revisión "+head.revision:"Revision "+head.revision,revision:head.revision}};
             }
           }
           return result;
-        }catch{return refuse;}
+        }catch(error){return toolFailure(error);}
       }
       const runner = toolConversation(state, {
         actor: async () => actor,

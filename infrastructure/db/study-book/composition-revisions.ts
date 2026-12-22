@@ -73,6 +73,7 @@ export function revisionStore(database: Database, s: Scope) {
       transaction(database, s, async (db) => {
         const prior = await existing(db, v.key, v.input);
         if (prior) return prior;
+        if (v.origin === "persona") await requireIdle(db, s);
         const head = await latest(db, s);
         if ((head?.revision ?? 0) !== v.base) throw Error("revision_cambio");
         return (
@@ -100,4 +101,33 @@ export function revisionStore(database: Database, s: Scope) {
         ).rows[0]!;
       }),
   };
+}
+
+// Unit claims take this same study lock in transaction(). Check again after
+// validation, since the unit may have started while the chat was rendering.
+export async function requireIdle(db: PoolClient, s: Scope) {
+  const active = await db.query(
+    "SELECT FROM study_agent_units WHERE workspace_id=$1 AND study_id=$2 AND status='running' LIMIT 1",
+    [s.workspace, s.study],
+  );
+  if (active.rowCount) throw Error("composicion_en_curso");
+}
+
+export function chatChanges(database: Database, s: Scope, before?: number) {
+  if (!s.team || !s.study) deny();
+  // A read on every poll: the same checks as transaction(), without the study lock
+  // that unit claims and writes wait on.
+  return scoped(database, s, async (db) => {
+    if (!(await authorized(db, s, true, false)) || !(await businessFeature(db, "studies", s.organization))) deny();
+    // One extra row tells the editor whether there is another page without counting the entire history.
+    const { rows } = await db.query<{ revision: number; person: string; tool: string }>(
+      `SELECT r.revision, u.full_name AS person, substr(r.reason, 6) AS tool
+       FROM study_spec_revisions r JOIN users u ON u.id=r.editor
+       WHERE r.workspace_id=$1 AND r.study_id=$2 AND r.origin='persona' AND r.reason LIKE 'chat:%'
+         AND ($3::int IS NULL OR r.revision<$3)
+       ORDER BY r.revision DESC LIMIT 21`,
+      [s.workspace, s.study, before],
+    );
+    return { changes: rows.slice(0, 20), moreChanges: rows.length > 20 };
+  });
 }

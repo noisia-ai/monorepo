@@ -5,7 +5,7 @@ import { ledger } from "@noisia/db/study-book/composition-units";
 import { z } from "zod";
 import { gateNotes, boundedNotes } from "./notices";
 import { getRefs } from "@noisia/db/study-book/data-refs";
-import { revisionStore, type Scope, type Revision } from "@noisia/db/study-book/composition-revisions";
+import { revisionStore, transaction, requireIdle, latest, type Scope, type Revision } from "@noisia/db/study-book/composition-revisions";
 import {
   compositionTools as tools,
   dataTools,
@@ -28,8 +28,9 @@ import type { Result } from "../agent-tools/managed-turn";
 
 export type Draft = Omit<StudyDocument, "findings"> & Partial<Pick<StudyDocument, "findings">>;
 export type Store = ReturnType<typeof revisionStore>;
-type Edit = { acceptedSuggestion?: number; origin?: "persona" | "turno"; rejections?: number };
+type Edit = { chatBase?: number; acceptedSuggestion?: number; origin?: "persona" | "turno"; rejections?: number };
 export type Runtime = Edit & {
+  chatTool?: "exploracion.agregar";
   store: Store;
   edition: StudyDocument["edition"];
   sources: (draft: Draft, role?: "team" | "client") => Promise<Sources>;
@@ -253,6 +254,7 @@ const validationCodes = new Set([
   "historias_invalidas",
   "imagen_invalida",
   "no_disponible",
+  "composicion_en_curso",
   "herramienta",
   "acceso_denegado",
   "turno_distinto",
@@ -366,6 +368,9 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
       return { data: { revision, findings: findings.filter((f) => a.grupo === "todas" || a.grupo === f.grupo) } };
     }
     const origin = env.origin ?? "turno";
+    const chat = env.chatBase !== undefined;
+    if (chat) requireState(env.chatBase === revision, "revision_cambio");
+    const manual = origin === "persona" && !chat;
     const authorship = { ...current?.authorship };
     const targets = edited(name, input);
     const suggestions = (current?.suggestions ?? []).filter(
@@ -378,7 +383,7 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
       // The plan can be replaced while its stage is open and nothing depends on it yet.
       if (prior) {
         requireState(!prior.findings && !prior.page.slides.length, "plan_con_hallazgos");
-        requireState(origin === "persona" || !(await env.sources(prior)).approvals?.plan, "plan_cerrado");
+        requireState(manual || !(await env.sources(prior)).approvals?.plan, "plan_cerrado");
       }
       const plan = tools[name].parse(input);
       const issues = planIssues(plan.chapters);
@@ -438,7 +443,7 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
       const previous = await env.sources(d);
       old = checkDraft(d, previous);
       requireState(
-        d.plan.status === "aprobado" || previous.approvals?.plan || origin === "persona",
+        d.plan.status === "aprobado" || previous.approvals?.plan || manual,
         "plan_sin_aprobar",
       );
       if (name === "hallazgos.guardar") {
@@ -508,14 +513,14 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
     if (d.story_list && auto("historias")) d.story_list.status = "aprobada";
     const remaining = checkDraft(d, s);
     const added = introduced(old, remaining);
-    if (origin !== "persona" && added.length && (env.rejections ?? 0) < 2) return reject(added);
+    if (!manual && added.length && (env.rejections ?? 0) < 2) return reject(added);
     if (origin === "persona") for (const k of targets) authorship[k] = "persona";
     return saved(
       await env.store.save({
         base: revision,
         key,
         origin,
-        reason: name,
+        reason: chat ? "chat:" + (env.chatTool ?? name) : name,
         document: d,
         input: request,
         degraded: remaining.length > 0,
@@ -604,7 +609,16 @@ export async function runTool(
   if (dataToolNameSchema.safeParse(name).success) return { data: await runStudyDataTool(name, input, ctx) };
   if (name === "estilo.catalogo")
     return { data: { ...library(), saved: await explorations(ctx.database, s).list() } };
-  if (name.startsWith("exploracion.") || name === "correccion.anotar") return explore(ctx, name, input, key);
+  if (name.startsWith("exploracion.") || name === "correccion.anotar")
+    return explore(await runtime(ctx), explorations(ctx.database, s), name, input, key, edit);
+  if (name === "reglas.proponer" && edit.chatBase !== undefined) {
+    const { proposalTools } = await import("../study-style/harvest");
+    return transaction(ctx.database, s, async db => {
+      await requireIdle(db, s);
+      requireState((await latest(db, s))?.revision === edit.chatBase, "revision_cambio");
+      return { data: await proposalTools(db, ctx.scope)[name](input) };
+    });
+  }
   if (Object.hasOwn(styleTools, name)) {
     const parsed =
       name === "reglas.proponer"
@@ -618,12 +632,14 @@ export async function runTool(
   return compose({ ...(await runtime(ctx)), ...edit }, name, input, key);
 }
 
-async function explore(ctx: StudyDataContext, name: string, input: unknown, key: string): Promise<Result> {
-  const env = await runtime(ctx),
-    head = await env.store.read();
+export async function explore(
+  env: Runtime, lib: Pick<ReturnType<typeof explorations>, "save" | "note">,
+  name: string, input: unknown, key: string, edit: Edit,
+): Promise<Result> {
+  const head = await env.store.read();
   requireState(head, "revision_cambio");
+  if (edit.chatBase !== undefined) requireState(edit.chatBase === head.revision, "revision_cambio");
   const d = studyDocumentSchema.parse(head.document);
-  const lib = explorations(ctx.database, scope(ctx));
   if (name === "correccion.anotar") {
     const a = tools[name].parse(input);
     requireState(
@@ -653,7 +669,7 @@ async function explore(ctx: StudyDataContext, name: string, input: unknown, key:
   const { page, findings } = inspect(preview, await env.sources(preview, "client"));
   if (!page || blocked(findings)) return reject(findings);
   if (name === "exploracion.guardar") {
-    await lib.save(key, destino, spec);
+    await lib.save(key, destino, spec, head.revision);
     return { data: { estado: "guardada", nombre: destino } };
   }
   if (name === "exploracion.agregar") {
@@ -671,7 +687,7 @@ async function explore(ctx: StudyDataContext, name: string, input: unknown, key:
         }
       : { op: "agregar", lamina: destino, valor: { ...slide, id: destino } };
     return compose(
-      { ...env, origin: "persona" },
+      { ...env, ...edit, origin: "persona", chatTool: name },
       "pagina.guardar",
       { base_revision: head.revision, cambios: [change] },
       key,
