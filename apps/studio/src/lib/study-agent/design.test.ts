@@ -273,3 +273,17 @@ test("manual approval updates the chapter and the matching thumbnail alone", asy
   assert.equal(block.data.image_1, doc.page.slides[7]!.image);
   assert.notEqual(doc.page.slides[10]!.image, after.page.slides[10]!.image);
 });
+
+test("R2 reserves eyebrows for the cover and chapter dividers", async () => {
+  const { studyDocumentSchema } = await import("../study-spec/layers");
+  const { doc, src } = fresh();
+  const cover = doc.page.slides[0]!;
+  const divider = doc.page.slides[7]!;
+  cover.title = "APERTURA\n" + cover.title;
+  const block = divider.blocks[0]!;
+  assert.ok("data" in block && block.text);
+  block.text.subtitle = "DETALLE\n" + block.text.subtitle;
+  assert.ok(studyDocumentSchema.safeParse(doc).success);
+  const all = inspect(doc, src, true).findings;
+  assert.deepEqual(all.filter(f => ["eyebrow", "regla:R2"].includes(f.id)), []);
+});

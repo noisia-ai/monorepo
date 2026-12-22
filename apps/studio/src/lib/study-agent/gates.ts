@@ -38,7 +38,8 @@ export function textGates(document: StudyDocument, page?: ResolvedPage) {
   const check = (value: string, id: string, method = false, freeBlock?: string) => {
     if (value.includes("—"))
       findings.push({ ...problem("em_dash", id, "Divide la frase sin raya larga."), ...(freeBlock ? { bloque: freeBlock } : {}) });
-    if (/^\p{Lu}[\p{Lu} ]{2,}\n/u.test(value))
+    if (/^\p{Lu}[\p{Lu} ]{2,}\n/u.test(value) && !document.page.slides.some(s=>s.id===id &&
+      s.blocks.some(b=>b.component==="cover" || b.component==="chapter_divider")))
       findings.push(problem("eyebrow", id, "Retira el rótulo sobre el cuerpo."));
     if (
       !method &&
