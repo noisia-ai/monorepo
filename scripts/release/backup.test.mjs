@@ -30,7 +30,7 @@ const contents = [file, { ...file, id: "second", name: "private/duplicate.csv" }
 const late = {
   "0366": ["envelope_reason", 1], "0368": ["registry_columns", 4], "0370": ["results_by_key", 1],
   "0380": ["first_build_policy", 1], "0393": ["subject_roster", 1], "0394": ["recovery_columns", 9],
-  "0395": ["review_basis", 2],
+  "0395": ["review_basis", 2], "0396": ["connector_recovery", 5],
 };
 const lateAt = through => Object.fromEntries(Object.entries(late).map(([version,[key,count]]) =>
   [key, version <= through ? count : 0]));
@@ -42,7 +42,10 @@ test("each late marker detects partial, earlier and later schemas before storage
     checkLateMarkers(lateAt(version),version);
     assert.throws(()=>checkLateMarkers(lateAt(before),version));
     assert.throws(()=>checkLateMarkers(lateAt(version),before));
-    if(count>1)assert.throws(()=>checkLateMarkers({...lateAt(version),[key]:count-1},version));
+    for (let partial = 1; partial < count; partial++) {
+      for (const cut of [before, version])
+        assert.throws(() => checkLateMarkers({ ...lateAt(cut), [key]: partial }, cut), new RegExp(version));
+    }
   }
 });
 
