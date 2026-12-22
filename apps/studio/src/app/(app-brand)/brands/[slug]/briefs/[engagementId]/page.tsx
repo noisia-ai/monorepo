@@ -190,7 +190,7 @@ export default async function BrandBriefPage({
       </UiSheet>
 
     </UiStack>;
-  return <UiPage measure="conversation" title={engagement.title} subtitle={briefs(`templates.${template.key}.title`)}
+  return <UiPage measure="conversation" title={engagement.title} subtitle={engagement.title===briefs(`templates.${template.key}.title`)?brand.name:briefs(`templates.${template.key}.title`)}
       actions={<UiLinkButton href={appBrandPath(slug,"briefs")}>{t("editor.back")}</UiLinkButton>}>
       <BriefConversation key={engagement.id} client={client} initial={messages}
         related={related}

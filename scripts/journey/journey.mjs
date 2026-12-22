@@ -1,3 +1,4 @@
+import {briefChat} from "../../infrastructure/db/brief-chat.ts";
 import { cycleUsage } from "./cycle-usage.mjs";
 import {flushUsage} from "../../services/workers/src/workers/usage.ts";
 import { randomBytes } from "node:crypto";
@@ -80,6 +81,10 @@ export async function journey(db, browser, origin, width, dir, output) {
     assert.equal((await clients[1].context.request.get(ownUrl+"/chat")).status(),403);
     log("2 brief");
     await sources(team, db, scope, base, run);
+    const beforeClassification=await briefChat(db,{brand_id:scope.brand,engagement_id:engagement,actor_user_id:adminId}).context();
+    assert.equal(beforeClassification.corpus.total,2*size,"count authorized receipts before the map is built");
+    assert.equal(beforeClassification.corpus.redes.length,2);
+    assert.ok(beforeClassification.corpus.desde && beforeClassification.corpus.hasta);
     const importsUrl="/api/data-os/signal/"+scope.workspace+"/acquisition-plan/imports";
     const receipt=await clients[0].context.request.get(importsUrl);
     assert.equal(receipt.status(),200);

@@ -26,7 +26,6 @@ export function BriefConversation({ initial, ...props }: BriefEditorProps & { in
   const t = useTranslations("Engagements.chat");
   const words = useTranslations("Engagements");
   const brief = useTranslations("Briefs");
-  const sendLabel = useTranslations("Onboarding");
   const locale = useLocale();
   const router = useRouter();
   const [manual, setManual] = useState(false);
@@ -148,7 +147,7 @@ export function BriefConversation({ initial, ...props }: BriefEditorProps & { in
                 />
               </UiField>
               <UiButton type="submit" variant="primary" disabled={busy || !text.trim()}>
-                {sendLabel("sendMessage")}
+                {t("send")}
               </UiButton>
             </UiStack>
           </form>
@@ -158,7 +157,7 @@ export function BriefConversation({ initial, ...props }: BriefEditorProps & { in
   );
   const document = (
     <UiSheet label={t("document")}>
-      <UiSection title={props.title}>
+      <UiSection title={t("document")}>
         <UiStack>
           <UiChipRow>
             <UiTag tone={approved ? "positive" : "neutral"}>

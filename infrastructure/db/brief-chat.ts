@@ -1,3 +1,4 @@
+import {receivedImports} from "./signal-workspace-topics-serving";
 import type { Pool, PoolClient } from "pg";
 import { briefAccess, missingBrief, type BriefScope } from "./brief-access";
 import { BrandEngagementError } from "./brand-engagements";
@@ -132,7 +133,7 @@ export function briefChat(database: Pick<Pool, "connect">, s: Required<BriefScop
         if(!written.rowCount)throw new BrandEngagementError("engagement_revision_conflict");
       });
     },
-    context: () =>
+    context: (withCorpus=true) =>
       transaction(async (db, access) => {
         const workspace = (
           await db.query(
@@ -156,26 +157,31 @@ export function briefChat(database: Pick<Pool, "connect">, s: Required<BriefScop
        ORDER BY priority,competitor_name LIMIT 30`,
           [brand, access.actor.organization],
         );
-        const corpus = workspace
-          ? (
-              await db.query(
-                `SELECT count(*)::int total, min(published_at)::date AS desde,
-       max(published_at)::date AS hasta,array_agg(DISTINCT platform ORDER BY platform) FILTER(WHERE platform IS NOT NULL) redes
-       FROM signal_studio_roots WHERE workspace_id=$1 AND metrics AND llm AND conversation_segment='conversation'`,
-                [workspace.id],
-              )
-            ).rows[0]
+        // Count canonical receipts even before classification. Recheck current
+        // retention and licensing on both the count and any derived vocabulary.
+        const allowed=(key:"m.id"|"r.root_id")=>`EXISTS (SELECT 1 FROM authorized_imports a
+          JOIN signal_mention_import_memberships membership ON membership.import_batch_id=a.id
+            AND membership.data_source_id=a.data_source_id AND membership.workspace_id=$1
+          WHERE a.metrics AND a.llm AND membership.mention_id=${key})`;
+        const corpus = workspace && withCorpus
+          ? (await db.query(`WITH ${receivedImports(true)}
+            SELECT count(*)::int total,
+              to_char(min(m.published_at) AT TIME ZONE $2::text,'YYYY-MM-DD') desde,
+              to_char(max(m.published_at) AT TIME ZONE $2::text,'YYYY-MM-DD') hasta,
+              array_agg(DISTINCT coalesce(m.resolved_platform,m.platform) ORDER BY coalesce(m.resolved_platform,m.platform)) redes
+            FROM mentions m WHERE m.workspace_id=$1 AND m.id=m.canonical_mention_id AND ${allowed("m.id")}`,
+            [workspace.id,workspace.timezone])).rows[0]
           : null;
-        const terms = workspace
-          ? (
-              await db.query(
-                `SELECT term FROM
-       (SELECT terms FROM signal_studio_roots WHERE workspace_id=$1 AND metrics AND llm AND conversation_segment='conversation'
-       ORDER BY published_at DESC NULLS LAST,root_id LIMIT 2000) r CROSS JOIN LATERAL unnest(r.terms) term
-       WHERE length(term) BETWEEN 2 AND 60 AND term !~ '[@/]' GROUP BY term HAVING count(*)>=3 ORDER BY count(*) DESC,term LIMIT 30`,
-                [workspace.id],
-              )
-            ).rows.map((t) => t.term)
+        const terms = corpus?.total
+          ? (await db.query(`WITH ${receivedImports(true)}
+            SELECT term FROM
+              (SELECT r.terms FROM signal_studio_roots r WHERE r.workspace_id=$1 AND r.metrics AND r.llm
+               AND r.conversation_segment='conversation' AND ${allowed("r.root_id")}
+               ORDER BY r.published_at DESC NULLS LAST,r.root_id LIMIT 2000) roots
+            CROSS JOIN LATERAL unnest(roots.terms) term
+            WHERE length(term) BETWEEN 2 AND 60 AND term !~ '[@/]'
+            GROUP BY term HAVING count(*)>=3 ORDER BY count(*) DESC,term LIMIT 30`,
+            [workspace.id])).rows.map(t=>t.term)
           : [];
         return {
           workspace,

@@ -6812,6 +6812,7 @@
       "warning": "Los comentarios pueden multiplicar el volumen cientos o miles de veces. Sólo un insights manager o un administrador del equipo puede aprobar esta opción.",
       "busy": "Actualizando el brief…",
       "reply": "Mensaje para Brief",
+      "send": "Enviar",
       "retry": "Reintentar mensaje",
       "error": "Brief no pudo responder. Reintenta o edita el documento a mano.",
       "pause": "Brief está en pausa. Puedes continuar para retomar la conversación.",

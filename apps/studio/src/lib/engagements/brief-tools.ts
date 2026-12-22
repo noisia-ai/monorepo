@@ -95,7 +95,7 @@ export function briefWorker(database: Pool, scope: Required<BriefScope>, locale:
       if (call.name === "web__investigar") {
         check(research.parse(call.input).marca === actor.name);
         if (memory.sources) return { data: { referencias: memory.sources, estado: "investigada" } };
-        const info = await store.context();
+        const info = await store.context(false);
         const web = onboardingPaid(actor.id, locale, actor.name, undefined, {
           ...scope,
           industry: actor.industry,
@@ -190,7 +190,7 @@ export function briefWorker(database: Pool, scope: Required<BriefScope>, locale:
         ),
       };
       if (tool === "marca.buscar") {
-        const { workspace } = await store.context();
+        const { workspace } = await store.context(false);
         if (workspace) grant.directory = [workspace];
       }
       const out = await toolConversation(draft, { actor: async () => actor, access: async () => grant }).run(

@@ -6812,6 +6812,7 @@
       "warning": "Comments can multiply volume hundreds or thousands of times. Only an insights manager or a team admin can approve this choice.",
       "busy": "Updating the brief…",
       "reply": "Message Brief",
+      "send": "Send",
       "retry": "Retry message",
       "error": "Brief could not reply. Retry or edit the document by hand.",
       "pause": "Brief has paused. Continue to pick up where you left off.",
