@@ -75,7 +75,18 @@ export async function journey(db, browser, origin, width, dir, output) {
     const own=await admin.post(drafts,{data:{kind:"brand_study",title:"Private draft",
       answers:{comments:["yes"],top_posts:"10",comments_per_post:"20"}}});
     assert.equal(own.status(),201);
-    const ownUrl=drafts+"/"+(await own.json()).data.id;
+    const draft=(await own.json()).data;
+    const ownUrl=drafts+"/"+draft.id;
+    const owner=clients[0];
+    await owner.visit(base+"/briefs/"+draft.id,draft.title,"02-own-draft");
+    if(width===390)await owner.press(owner.main.getByRole("tab",{name:"Document"}));
+    assert.ok(await owner.button("Approve brief").isDisabled());
+    await owner.press(owner.button("Edit by hand"));
+    await owner.button("Back to chat").waitFor();
+    assert.ok(await owner.button("Approve brief").isDisabled());
+    assert.equal(await owner.button("More actions").count(),0);
+    await owner.snap("02-own-manual");
+    await owner.verify();
     assert.deepEqual(await (await admin.get(ownUrl+"/chat")).json(),{data:{messages:[]}});
     assert.equal((await admin.post(ownUrl+"/approve",{data:{revision:1}})).status(),403);
     assert.equal((await clients[1].context.request.get(ownUrl+"/chat")).status(),403);
