@@ -9,6 +9,9 @@ import type { BrandOnboardingConversationV1, BrandOnboardingEventV1 } from "@noi
 
 const browser = new Window({ url: "https://studio.example.test/new/brand?c=00000000-0000-4000-8000-0000000000c1" });
 Object.assign(globalThis, { window: browser, self: browser, document: browser.document, navigator: browser.navigator,
+  Element: browser.Element, Node: browser.Node, getComputedStyle: browser.getComputedStyle.bind(browser),
+  ResizeObserver: browser.ResizeObserver, MutationObserver: browser.MutationObserver,
+  requestAnimationFrame: browser.requestAnimationFrame.bind(browser), cancelAnimationFrame: browser.cancelAnimationFrame.bind(browser),
   HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true });
 // React decides how it listens to typing when its DOM code is first loaded: it is loaded after the page exists, or a
 // typed character would never reach a field.
@@ -375,19 +378,41 @@ test("discard retains a failed conversation and closes just the selected one on 
     { id, name: "Blue Hills", updated_at: at }, { id: actor, name: "Copper Fields", updated_at: at }
   ] }), "es-MX");
   const button = (title = "Descartar") => [...page.element.querySelectorAll("button")].find(b => b.textContent === title);
+  async function menu() {
+    await click(page.element.querySelector('[aria-haspopup="menu"]'));
+    await click([...document.querySelectorAll('[role="menuitem"]')].find(item=>item.textContent==="Descartar"));
+  }
   try {
-    await click(button());
+    await menu();
     assert.match(page.text(), /sin enviar/u);
     await click(button("Conservar"));
     assert.equal(calls.length, 0);
-    await click(button());
+    await menu();
     await click(button("Descartar conversación"));
     assert.match(page.text(), /Blue Hills/u);
     assert.equal(calls[0]?.url, `/api/onboarding/conversations/${id}/close`);
     assert.deepEqual(calls[0]?.body, { outcome: "discarded" });
-    await click(button());
+    await menu();
     await click(button("Descartar conversación"));
     assert.doesNotMatch(page.text(), /Blue Hills/u);
     assert.match(page.text(), /Copper Fields/u);
   } finally { await page.close(); }
+});
+
+test("start with a name only sends it on submit and retries the same conversation and action", async () => {
+  answers(() => Response.json({data:{conversation:{id}}},{status:201}),()=>Response.json({}, {status:503}),()=>Response.json({data:{}}));
+  const page = await mount(createElement(OnboardingEntry, {path:"/new/brand", open:[]}));
+  try {
+    await type(named(page.element,"brand_name"),"  Blue Hills  ");
+    assert.equal(calls.length,0);
+    await submit(page.element.querySelector("form"));
+    assert.equal(calls[1]?.url,"/api/onboarding/conversations/"+id+"/actions");
+    assert.deepEqual(calls[1]?.body,{type:"message",text:"Blue Hills"});
+    assert.ok(calls[1]?.key);
+    await submit(page.element.querySelector("form"));
+    assert.equal(calls.length,3);
+    assert.equal(calls[2]?.url,calls[1]?.url);
+    assert.equal(calls[2]?.key,calls[1]?.key);
+    assert.equal(pushed.at(-1),"/new/brand?c="+id);
+  } finally {await page.close();}
 });

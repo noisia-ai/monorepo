@@ -7098,6 +7098,7 @@
     "entry": {
       "discardWarning": "Se cerrará esta conversación y se perderán los datos sin enviar.",
       "keep": "Conservar",
+      "older": "Hace más de 30 días ({count})",
       "discardNow": "Descartar conversación",
       "discard": "Descartar",
       "startTitle": "Empieza con el nombre de la marca",
