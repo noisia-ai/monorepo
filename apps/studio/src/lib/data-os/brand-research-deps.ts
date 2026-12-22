@@ -12,13 +12,15 @@ import { pool } from "@/lib/db";
 const RESEARCH_TIMEOUT_MS = 150_000;
 
 /** The real database and the real provider behind the research of a brand. The brand does not exist yet, so the receipt names none. */
-export function brandResearchDeps(model: string): BrandResearchDeps {
+export function brandResearchDeps(model: string,brief?:{brand_id:string;engagement_id:string}): BrandResearchDeps {
   return {
     costLimit: BRAND_INTAKE_AGENT_MAX_CAP_MICRO_USD_V1,
     costCap: (estimate) => brandIntakeAgentCapMicroUsdV1(model, estimate),
     countTokens: (request) => countAnthropicInputTokens(request),
     callTool: (request) => callAnthropicTool(request, { timeoutMs: RESEARCH_TIMEOUT_MS }, BRAND_RESEARCH_TOOL),
-    reserveRun: (args) => reserveBrandIntakeAgentRunV1({ database: pool, kind: "brand_research", ...args }),
+    reserveRun: (args) => brief
+      ? reserveBrandIntakeAgentRunV1({ database:pool, kind:"brand_research", ...args, brand_id:brief.brand_id, engagement_id:brief.engagement_id, briefChat:true })
+      : reserveBrandIntakeAgentRunV1({ database: pool, kind: "brand_research", ...args }),
     completeRun: (args) => completeBrandIntakeAgentRunV1({ database: pool, ...args }),
     failRun: (args) => failBrandIntakeAgentRunV1({ database: pool, ...args })
   };

@@ -24,6 +24,8 @@ import type { BriefAnswers, BriefField, BriefTemplate } from "@/lib/engagements/
 type FieldSource = { by: "human" } | { by: "agent"; quote?: string; run_id?: string; transcript_id?: string; verified?: boolean };
 
 export type BriefEditorProps = {
+  client?:boolean;
+  backToChat?:()=>void;
   related?: React.ReactNode;
   shareHref?: string;
   answers: BriefAnswers;
@@ -176,19 +178,24 @@ export function BriefEditor(props: BriefEditorProps) {
 
   const [sharing,setSharing]=useState(false);
   const progress=briefProgress(props.template,answers);
+  const comments=answers.comments?.[0]==="yes";
   const current=approvedRevision===saved.revision && !dirty;
   const summary=<UiSheet><UiSection>
     <UiStack gap={2}>
       <UiChipRow>
         <UiTag tone={current?"positive":"neutral"}>{words(`status.${status==="approved"&&!current?"draft":status}`)} · {words("revision",{revision:saved.revision})}</UiTag>
         {!readOnly&&!editing?<UiChipRow>
-        {!busy&&!dirty?<Actions items={[
+        {!props.client&&!busy&&!dirty?<Actions items={[
           ...(props.shareHref?[{label:t("share"),run:()=>setSharing(true)}]:[]),
           {label:t("archive"),danger:true,run:()=>void act("archive")}
-        ].concat(!current&&saved.revision?[{label:t("approve"),run:()=>void act("approve")}]:[])}/>:null}
+         ]}/>:null}
         </UiChipRow>:null}
       </UiChipRow>
-      {(["client","internal"] as const).map(side=><UiProgress key={side} {...progress[side]} label={words(`progress.${side}`,progress[side])}/>)}
+      {props.backToChat?<UiButton variant="quiet" disabled={!!editing||!!busy} onClick={props.backToChat}>{words("chat.back")}</UiButton>:null}
+      {comments?<UiNotice>{words("chat.warning")}</UiNotice>:null}
+      {!readOnly&&!current&&saved.revision>0?<UiButton variant="primary" disabled={!!editing||!!busy||dirty||(comments&&props.client)}
+        onClick={()=>void act("approve")}>{words("chat.approve")}</UiButton>:null}
+      {!props.client && (["client","internal"] as const).map(side=><UiProgress key={side} {...progress[side]} label={words(`progress.${side}`,progress[side])}/>)}
       {!readOnly && verified.length>1 && <UiButton disabled={!!busy||!!editing}
         onClick={()=>resolve(verified)}>{t("acceptVerified",{n:verified.length})}</UiButton>}
                 {feedback || approvedRevision ? (
@@ -245,6 +252,7 @@ export function BriefEditor(props: BriefEditorProps) {
               <UiStack gap={4}>
                 {editing!==section.key&&!section.fields.some(f=>answers[f.key]?.length)?<UiProperties><UiProperty empty label={t("emptySection")}>{null}</UiProperty></UiProperties>:null}
                 {section.fields.map((field) => {
+                  if(!comments && ["top_posts","comments_per_post"].includes(field.key))return null;
                   const source = sources[field.key],
                     value = answers[field.key],
                     label = brief(`fields.${field.key}.label`),
@@ -296,7 +304,7 @@ export function BriefEditor(props: BriefEditorProps) {
                                 value={selected[0] ?? ""}
                                 change={(key) => change(field, [key])}
                               />
-                              {selected.length ? (
+                              {selected.length && section.key!=="collection" ? (
                                 <div>
                                   <UiButton
                                     disabled={readOnly||!!busy}
@@ -341,7 +349,7 @@ export function BriefEditor(props: BriefEditorProps) {
         ))}
         </UiSheet>
 
-        {dirty&&<UiSheet><UiSection>
+        {dirty&&!props.client&&<UiSheet><UiSection>
                 <UiLabeledInput
                   disabled={!!busy} label={t("note")}
                   maxLength={500}

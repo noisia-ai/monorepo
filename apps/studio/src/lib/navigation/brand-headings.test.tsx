@@ -67,11 +67,11 @@ for (const [locale, messages] of [["en-US", en], ["es-MX", es]] as const) {
       );
       const items = navigation.brand!.items;
       if (role.startsWith("client")) {
-        assert.deepEqual(items.map(item => item.key), ["knowledge", "knowledge-topics", "knowledge-mentions", "deliverables"]);
+        assert.deepEqual(items.map(item => item.key), [...(role==="client_admin"?["briefs"]:[]), "knowledge", "knowledge-topics", "knowledge-mentions", "deliverables"]);
         assert.ok(items.every(item => !item.group));
         assert.doesNotMatch(html + JSON.stringify(navigation), /processing|excluded|\/settings|\/manage|sources|Procesamiento|excluidas/iu);
       } else {
-        assert.equal(new Set(items.map(item => item.group ?? item.key)).size, 6);
+        assert.equal(new Set(items.map(item => item.group ?? item.key)).size, role==="analyst"?5:6);
         assert.match(html, /sources\/searches/u);
         assert.match(html, /listening\/mentions/u);
         assert.doesNotMatch(html, /sources\/processing|settings\/people/u);

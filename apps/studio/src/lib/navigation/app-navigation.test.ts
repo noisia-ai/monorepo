@@ -18,28 +18,26 @@ import {
 const brand = { slug: "air-fryer", name: "Air Fryer" };
 const CLIENT_SECTIONS = ["knowledge", "knowledge-topics", "knowledge-mentions", "deliverables"];
 
-test("the team sees every section of a brand and a client sees only what Noisia knows and delivers", () => {
+test("brief navigation is limited to managers and client administrators", () => {
   for (const role of ["noisia_admin", "analyst"]) {
     const navigation = buildAppNavigation({ role, brand });
     assert.equal(navigation?.audience, "team");
     assert.deepEqual(
       navigation?.brand?.items.map((item) => item.key),
-      APP_BRAND_SECTIONS.filter(s => s.key !== "deliverables-manage").map((section) => section.key)
+      APP_BRAND_SECTIONS.filter(s => s.key !== "deliverables-manage" && (role!=="analyst"||s.key!=="briefs")).map((section) => section.key)
     );
   }
   for (const role of ["client_admin", "client_viewer"]) {
     const navigation = buildAppNavigation({ role, brand });
     assert.equal(navigation?.audience, "client");
-    assert.deepEqual(navigation?.brand?.items.map((item) => item.key), CLIENT_SECTIONS);
+    assert.deepEqual(navigation?.brand?.items.map((item) => item.key), role==="client_admin"?["briefs",...CLIENT_SECTIONS]:CLIENT_SECTIONS);
     assert.deepEqual(navigation?.global.map((item) => item.key), ["brands"]);
   }
 });
 
-test("a client admin gets no more sections than a client viewer", () => {
-  assert.deepEqual(
-    buildAppNavigation({ role: "client_admin", brand })?.brand?.items,
-    buildAppNavigation({ role: "client_viewer", brand })?.brand?.items
-  );
+test("only managers can open brief editing",()=>{
+  for(const role of ["client_viewer","analyst","ux_data_specialist"])assert.equal(canOpenAppBrandSection(role,"briefs"),false);
+  for(const role of ["client_admin","noisia_admin","insights_manager"])assert.equal(canOpenAppBrandSection(role,"briefs"),true);
 });
 
 test("only a Noisia admin gets the team page", () => {

@@ -9,7 +9,7 @@ import type { ManagedTransport, RemoteEvent } from "./managed-turn";
 
 export const managedBeta = "managed-agents-2026-04-01";
 export type CustomTool = BetaManagedAgentsCustomToolParams;
-export const profiles = ["alta", "fuentes", "analista", "estudio", "redactor", "cliente"] as const;
+export const profiles = ["alta", "brief", "fuentes", "analista", "estudio", "redactor", "cliente"] as const;
 export type Profile = (typeof profiles)[number];
 export function managedSettings(profile: Profile, env: Record<string, string | undefined> = process.env) {
   const minimum = profile === "estudio" || profile === "analista" ? minimumReviewedBudget : 1;
@@ -55,7 +55,7 @@ export function sessionSpec(
   config: ReturnType<typeof managedSettings>,
   resources: NonNullable<SessionCreateParams["resources"]> = [],
 ): SessionCreateParams {
-  if (resources.length && (config.profile === "cliente" || config.profile === "alta"))
+  if (resources.length && (config.profile === "cliente" || config.profile === "alta" || config.profile === "brief"))
     throw Error("isolated_session");
   return {
     agent: { type: "agent", id: config.agent, version: config.version },

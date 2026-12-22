@@ -1,3 +1,4 @@
+import { listeningSection } from "../engagements/collection";
 import { BRIEF_TEMPLATES } from "@/lib/engagements/brief-templates";
 import type { BriefField, BriefGap, BriefTemplate } from "@/lib/engagements/brief-template-types";
 import { FIRST_ENGAGEMENT_KINDS } from "@/lib/engagements/first-engagement";
@@ -111,6 +112,9 @@ export function onboardingBriefFields(kind: string): OnboardingBriefField[] {
  * key under another template is another question, and may not exist there at all.
  */
 export function onboardingField(key: string, engagementKind?: string | null): OnboardingField | OnboardingBriefField | null {
+  const extra = listeningSection.fields.find(f=>key==="brief."+f.key);
+  const template=extra && BRIEF_TEMPLATES.find(t=>t.key===engagementKind);
+  if(extra && template)return briefField(template,listeningSection,extra);
   if (key.startsWith("brief.")) return engagementKind ? onboardingBriefFields(engagementKind).find(field => field.key === key) ?? null : null;
   return ONBOARDING_BRAND_FIELDS.find(field => field.key === key) ?? ONBOARDING_ENGAGEMENT_FIELDS.find(field => field.key === key) ?? null;
 }

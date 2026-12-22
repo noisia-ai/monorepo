@@ -112,6 +112,7 @@ export function appSessionAudience(user: { primaryRole: string; userType: string
 export function canOpenAppBrandSection(role: string, key: AppBrandSectionKey) {
   const audience = appAudienceForRole(role);
   if (!audience) return false;
+  if(key==="briefs")return ["noisia_admin","admin","founder","insights_manager","client_admin"].includes(role);
   return appBrandSection(key).audience === "everyone" || audience === "team";
 }
 

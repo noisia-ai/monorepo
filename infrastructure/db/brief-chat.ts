@@ -1,0 +1,189 @@
+import type { Pool, PoolClient } from "pg";
+import { briefAccess, missingBrief, type BriefScope } from "./brief-access";
+import { BrandEngagementError } from "./brand-engagements";
+
+export type BriefMessage = { key: string; text: string; author: "agent" | "person"; paused?: boolean };
+export function briefChat(database: Pick<Pool, "connect">, s: Required<BriefScope>) {
+  const { engagement_id: engagement, actor_user_id: actor, brand_id: brand } = s;
+  async function transaction<T>(
+    work: (db: PoolClient, access: Awaited<ReturnType<typeof briefAccess>>) => Promise<T>,
+  ) {
+    const db = await database.connect();
+    try {
+      await db.query("BEGIN");
+      const access = await briefAccess(db, s);
+      const result = await work(db, access);
+      await db.query("COMMIT");
+      return result;
+    } catch (error) {
+      await db.query("ROLLBACK").catch(() => {});
+      throw error;
+    } finally {
+      db.release();
+    }
+  }
+  async function read() {
+    return transaction(async (db, access) => {
+      const row = (
+        await db.query(
+          `SELECT e.kind,e.title,j.revision::text,j.journal,j.messages
+       FROM brand_engagements e LEFT JOIN brief_chat_sessions j
+       ON j.engagement_id=e.id AND j.actor_id=$2 AND j.brand_id=e.brand_id AND j.organization_id=$4
+       WHERE e.id=$1 AND e.brand_id=$3 AND e.status<>'archived'`,
+          [engagement, actor, brand, access.actor.organization],
+        )
+      ).rows[0];
+      if (!row) missingBrief();
+      return {
+        ...access,
+        kind: String(row.kind),
+        title: String(row.title),
+        revision: String(row.revision ?? 0),
+        data: row.revision === "0" ? undefined : (row.journal as unknown),
+        messages: (row.messages ?? []) as BriefMessage[],
+      };
+    });
+  }
+  return {
+    read,
+    clock: () =>
+      transaction(async (db) =>
+        Number((await db.query("SELECT extract(epoch FROM clock_timestamp())*1000 AS ms")).rows[0].ms),
+      ),
+    async save(revision: string, data: unknown, remote: string | null) {
+      return transaction(async (db, access) => {
+        const row = (
+          await db.query(
+            `INSERT INTO brief_chat_sessions AS j(engagement_id,actor_id,brand_id,organization_id,revision,journal,remote_id)
+         SELECT id,$2,$3,$4,1,$5::jsonb,$6 FROM brand_engagements WHERE id=$1 AND brand_id=$3 AND status<>'archived'
+         ON CONFLICT(engagement_id,actor_id) DO UPDATE SET revision=j.revision+1,journal=excluded.journal,
+           remote_id=excluded.remote_id,updated_at=now()
+         WHERE j.revision=$7 AND j.brand_id=$3 AND j.organization_id=$4 AND (j.remote_id IS NULL OR j.remote_id=$6)
+         RETURNING revision::text`,
+            [engagement, actor, brand, access.actor.organization, JSON.stringify(data), remote, revision],
+          )
+        ).rows[0];
+        if (!row) throw new BrandEngagementError("engagement_revision_conflict");
+        const charge = (
+          data as {
+            usageReceipt?: {
+              profile: string;
+              version: number;
+              turn: string;
+              estimate: number;
+              actual: number | null;
+              paused: boolean;
+            };
+          }
+        )?.usageReceipt;
+        if (remote && charge?.profile === "brief") {
+          await db.query(
+            `INSERT INTO noisia_usage_events(source_digest,session_digest,feature,profile,profile_version,model,
+           actor_id,organization_id,brand_id,estimated_cents,actual_cents,paused)
+           VALUES(sha256(convert_to($1||':'||$2,'UTF8')),sha256(convert_to($1,'UTF8')),'brief','brief',$3,'claude-sonnet-5-5',
+             $4,$5,$6,$7,$8,$9) ON CONFLICT(source_digest) DO NOTHING`,
+            [
+              "brief_chat_sessions:" + remote,
+              charge.turn,
+              charge.version,
+              actor,
+              access.actor.organization,
+              brand,
+              charge.estimate,
+              charge.actual,
+              charge.paused,
+            ],
+          );
+        }
+        return String(row.revision);
+      });
+    },
+    async orphan(remote: string) {
+      const db = await database.connect();
+      try {
+        await db.query(
+          "INSERT INTO onboarding_agent_deletions(remote_id) VALUES($1) ON CONFLICT DO NOTHING",
+          [remote],
+        );
+      } finally {
+        db.release();
+      }
+    },
+    async append(message: BriefMessage) {
+      return transaction(async (db, access) => {
+        const written=await db.query(
+          `INSERT INTO brief_chat_sessions AS j(engagement_id,actor_id,brand_id,organization_id,messages)
+         SELECT id,$2,$3,$4,jsonb_build_array($5::jsonb) FROM brand_engagements WHERE id=$1 AND brand_id=$3 AND status<>'archived'
+         ON CONFLICT(engagement_id,actor_id) DO UPDATE SET messages=j.messages||excluded.messages,updated_at=now()
+         WHERE j.brand_id=$3 AND j.organization_id=$4
+           AND CASE WHEN $7::text='person' THEN j.messages->-1->>'author' IS DISTINCT FROM 'person'
+             ELSE j.messages->-1->>'author'='person' AND j.messages->-1->>'key'=$6::text END
+           AND NOT j.messages @> jsonb_build_array(jsonb_build_object('key',$6::text,'author',$7::text))`,
+          [
+            engagement,
+            actor,
+            brand,
+            access.actor.organization,
+            JSON.stringify(message),
+            message.key,
+            message.author,
+          ],
+        );
+        if(!written.rowCount)throw new BrandEngagementError("engagement_revision_conflict");
+      });
+    },
+    context: () =>
+      transaction(async (db, access) => {
+        const workspace = (
+          await db.query(
+            `SELECT w.id,w.slug,w.timezone,w.status,w.organization_id "organizationId",true "hasBrandAccess",
+       json_build_object('id',w.brand_id,'type','brand') subject,'[]'::json corpora,b.name,b.countries,coalesce(b.industry,'') industry
+       FROM signal_workspaces w JOIN brands b ON b.id=w.brand_id AND b.organization_id=w.organization_id
+       WHERE w.brand_id=$1 AND w.organization_id=$2 AND w.status='active' ORDER BY w.created_at DESC,w.id LIMIT 1`,
+            [brand, access.actor.organization],
+          )
+        ).rows[0];
+        const previous = await db.query(
+          `SELECT e.title,r.answers FROM brand_engagements e JOIN brand_engagement_brief_revisions r
+       ON r.engagement_id=e.id AND r.revision=e.approved_revision
+       WHERE e.brand_id=$1 AND e.id<>$2 AND e.status='approved' AND ($3::boolean OR e.created_by_user_id=$4)
+       ORDER BY e.approved_at DESC LIMIT 5`,
+          [brand, engagement, access.team, actor],
+        );
+        const competitors = await db.query(
+          `SELECT competitor_name FROM brand_os_competitors WHERE brand_os_profile_id=(
+       SELECT id FROM brand_os_profiles WHERE brand_id=$1 AND organization_id=$2 AND status='active' ORDER BY version DESC LIMIT 1)
+       ORDER BY priority,competitor_name LIMIT 30`,
+          [brand, access.actor.organization],
+        );
+        const corpus = workspace
+          ? (
+              await db.query(
+                `SELECT count(*)::int total, min(published_at)::date AS desde,
+       max(published_at)::date AS hasta,array_agg(DISTINCT platform ORDER BY platform) FILTER(WHERE platform IS NOT NULL) redes
+       FROM signal_studio_roots WHERE workspace_id=$1 AND metrics AND llm AND conversation_segment='conversation'`,
+                [workspace.id],
+              )
+            ).rows[0]
+          : null;
+        const terms = workspace
+          ? (
+              await db.query(
+                `SELECT term FROM
+       (SELECT terms FROM signal_studio_roots WHERE workspace_id=$1 AND metrics AND llm AND conversation_segment='conversation'
+       ORDER BY published_at DESC NULLS LAST,root_id LIMIT 2000) r CROSS JOIN LATERAL unnest(r.terms) term
+       WHERE length(term) BETWEEN 2 AND 60 AND term !~ '[@/]' GROUP BY term HAVING count(*)>=3 ORDER BY count(*) DESC,term LIMIT 30`,
+                [workspace.id],
+              )
+            ).rows.map((t) => t.term)
+          : [];
+        return {
+          workspace,
+          terms,
+          previous: previous.rows,
+          competitors: competitors.rows.map((c) => String(c.competitor_name)),
+          corpus: { ...corpus, total: corpus?.total ?? 0, redes: corpus?.redes ?? [] },
+        };
+      }),
+  };
+}

@@ -9,4 +9,4 @@ case "$#:${1:-}" in
 esac
 exec ant apply "$mode" environments/sandbox.yaml \
   skills/noisia-{brief,consultas,estudio-xl,metodo-tb,redaccion} \
-  agents/{alta,fuentes,analista,redactor,estudio,cliente}.md
+  agents/{alta,brief,fuentes,analista,redactor,estudio,cliente}.md

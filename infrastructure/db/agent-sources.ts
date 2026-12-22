@@ -9,9 +9,12 @@ export type PreparedFile={slot:string;label:string;query:string};
 export async function approvedSourceContext(db:PoolClient,scope:Approval,mode: 'prepare'|'read'='prepare') {
   const row=(await db.query<{
     conversation:string;locale:"es-MX"|"en-US";workspace:string;organization:string;slug:string;zone:string;name:string;industry:string|null;
+    collection:ReturnType<typeof import("./brief-collection").briefCollection>|null;
     revision_id:string;aliases:unknown;prepared:number|null;actor_org:string|null;
   }>(`SELECT rev.id revision_id,c.id conversation,c.locale,w.id workspace,w.organization_id organization,w.slug,w.timezone zone,
       b.name,b.industry,u.organization_id actor_org,p.metadata->'aliases' aliases,
+      CASE WHEN j.journal#>>'{approvedBrief,revision}'=e.approved_revision::text
+        THEN j.journal#>'{approvedBrief,collection}' END collection,
       CASE WHEN j.journal#>>'{preparedSources,pending}' IS DISTINCT FROM 'true'
         THEN (j.journal#>>'{preparedSources,revision}')::int END prepared
     FROM brand_engagements e

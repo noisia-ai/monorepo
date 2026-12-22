@@ -1,3 +1,5 @@
+import {briefAccess} from "./brief-access";
+import {briefCollection,collectionDefaults} from "./brief-collection";
 import { createHash } from "node:crypto";
 import {BRAND_CLIENT_ROLES_V1} from "./brand-client-access";
 import type { Pool, PoolClient } from "pg";
@@ -13,7 +15,7 @@ import type { BrandOnboardingSheetV1 } from "./brand-onboarding-conversations";
  * which fields a brief has is decided by the caller's template, and the caller
  * checks the answers against it before saving.
  *
- * Only the Noisia team writes here in this cut. The functions check the actor
+ * Team operations and the scoped brief editor have distinct grants. The functions check the actor
  * against the database themselves, so a route that forgets its guard still
  * cannot write.
  */
@@ -74,7 +76,7 @@ const FIELD_KEY = /^[a-z][a-z0-9_]{0,63}$/u;
 const TEMPLATE_KEY = /^[a-z][a-z0-9_]{0,63}$/u;
 export const BRAND_BRIEF_LIMITS_V1 = { fields: 120, text: 4000, options: 24, option: 80, quote: 240, note: 500, title: 200 } as const;
 
-type Scope = { database: Database; brand_id: string; actor_user_id: string };
+type Scope = { chat?: boolean; database: Database; brand_id: string; actor_user_id: string };
 
 async function transaction<T>(database: Database, work: (client: PoolClient) => Promise<T>) {
   const client = await database.connect();
@@ -245,6 +247,7 @@ async function insertRevision(client: Queryable, args: {
 
 /** Creates the engagement and the first revision of its brief, which may be empty. */
 export async function createBrandEngagementV1(args: Scope & {
+  locale?: "es-MX"|"en-US";
   linkManagedOnboarding?: boolean;
   /**
    * Turns what the onboarding agent drafted on its conversation's sheet into the content of the first revision. It
@@ -261,7 +264,8 @@ export async function createBrandEngagementV1(args: Scope & {
     // gives it what the agent drafted. It is chosen once, under a lock, and used for both. With none, or with more
     // than one to choose from, nothing is handed off and the brief is the person's from its first line.
     let handoff: { id: string; sheet: BrandOnboardingSheetV1 } | null = null;
-    if (args.linkManagedOnboarding) {
+    const access=args.chat?await briefAccess(client,args):null;
+    if (args.linkManagedOnboarding && (!access||access.team)) {
       await authorizeTeam(client, args);
       const candidates = (await client.query<{ id: string; sheet: BrandOnboardingSheetV1 }>(`SELECT c.id::text, c.sheet
         FROM brand_onboarding_conversations c
@@ -274,8 +278,15 @@ export async function createBrandEngagementV1(args: Scope & {
     }
     const empty = !args.answers || (typeof args.answers === "object" && !Array.isArray(args.answers) && !Object.keys(args.answers).length);
     const drafted = handoff && args.draftFromOnboarding && empty ? args.draftFromOnboarding(handoff.sheet) : null;
-    const created = await createBrandEngagementWithClientV1(client, drafted
-      ? { ...args, answers: drafted.answers, field_sources: drafted.field_sources, provenance: "agent" } : args);
+    const initial = drafted
+      ? { ...args, answers: drafted.answers, field_sources: drafted.field_sources, provenance: "agent" as const } : args;
+    const answers={...collectionDefaults(),...initial.answers as BrandBriefAnswersV1};
+    if(args.chat){
+      try{briefCollection(answers)}catch{fail("engagement_brief_invalid",422)}
+    }
+    const sources=initial.provenance==="agent"?initial.field_sources:
+      Object.fromEntries(Object.keys(initial.answers??{}).map(k=>[k,{by:"human"}]));
+    const created=await createBrandEngagementWithClientV1(client,args.chat?{...initial,answers,field_sources:sources}:initial);
     if (handoff) {
       // Only the row chosen above, and only once: a second brief being created at the same moment waited on the lock
       // and no longer finds this conversation, so it starts empty.
@@ -283,8 +294,23 @@ export async function createBrandEngagementV1(args: Scope & {
         WHERE id=$1::uuid AND engagement_id IS NULL AND status='open'`, [handoff.id, created.id]);
       if (tied.rowCount !== 1) fail("engagement_handoff_conflict", 409);
     }
+    if(args.chat){
+      // The existing share and Sources readers need a linked conversation even
+      // when this brand never went through conversational onboarding.
+      await ensureBriefLink(client,created,args.actor_user_id,args.locale??"en-US");
+    }
     return created;
   });
+}
+
+async function ensureBriefLink(db:Queryable,e:BrandEngagementV1,actor:string,locale:string){
+  const existing=(await db.query(`SELECT id FROM brand_onboarding_conversations
+    WHERE engagement_id=$1 AND brand_id=$2 AND status<>'discarded' ORDER BY created_at LIMIT 1`,[e.id,e.brand_id])).rows[0];
+  const conversation=existing??(await db.query(`INSERT INTO brand_onboarding_conversations
+    (brand_id,engagement_id,opened_by_user_id,locale,status,linked_at,closed_at)
+    VALUES($1,$2,$3,$4,'completed',now(),now()) RETURNING id`,[e.brand_id,e.id,actor,locale])).rows[0];
+  await db.query("INSERT INTO onboarding_agent_sessions(conversation_id) VALUES($1) ON CONFLICT DO NOTHING",[conversation.id]);
+  return conversation.id as string;
 }
 
 /** The same, inside a transaction the caller already opened (the one-step brand creation). */
@@ -292,7 +318,7 @@ export async function createBrandEngagementWithClientV1(client: Queryable, args:
   kind: unknown; title: unknown; template_key: unknown; template_version: unknown;
   answers?: unknown; field_sources?: unknown; provenance?: "human" | "agent"; note?: unknown;
 }) {
-  await authorizeTeam(client, args);
+  if(args.chat)await briefAccess(client,args);else await authorizeTeam(client, args);
   if (typeof args.kind !== "string" || !(BRAND_ENGAGEMENT_KINDS_V1 as readonly string[]).includes(args.kind)) fail("engagement_kind_invalid", 422);
   const title = typeof args.title === "string" ? args.title.trim() : "";
   if (!title || title.length > BRAND_BRIEF_LIMITS_V1.title) fail("engagement_title_invalid", 422);
@@ -316,10 +342,11 @@ export async function createBrandEngagementWithClientV1(client: Queryable, args:
  */
 export async function saveBrandEngagementBriefV1(args: Scope & {
   engagement_id: string; expected_revision: number; expected_title: unknown; template_key: unknown; template_version: unknown;
-  answers: unknown; field_sources?: unknown; provenance?: "human" | "agent"; note?: unknown; title?: unknown;
+  answers: unknown; field_sources?: unknown; provenance?: "human" | "agent"; note?: unknown; title?: unknown; publicFields?:string[];
 }) {
   return transaction(args.database, async client => {
-    await authorizeTeam(client, args);
+    const access=args.chat?await briefAccess(client,args):null;
+    if(!access)await authorizeTeam(client,args);
     const row = await lockEngagementRow(client, args.brand_id, args.engagement_id);
     if (row.status === "archived") fail("engagement_archived");
     const before = await latestRevision(client, row.id);
@@ -329,6 +356,34 @@ export async function saveBrandEngagementBriefV1(args: Scope & {
     if (args.expected_title.trim() !== row.title) fail("engagement_revision_conflict");
     const chosen = template(args);
     const content = normalizeBrandBriefContentV1(args);
+    if(access){
+      const prior=(await client.query<{answers:BrandBriefAnswersV1;field_sources:BrandBriefFieldSourcesV1}>(`SELECT answers,field_sources FROM brand_engagement_brief_revisions
+        WHERE engagement_id=$1 AND revision=$2`,[row.id,args.expected_revision])).rows[0]!;
+      const agent=args.provenance==="agent";
+      if(agent && row.approved_revision===args.expected_revision)fail("engagement_revision_conflict");
+      const visible=new Set(args.publicFields);
+      for(const key of new Set([...Object.keys(prior.answers),...Object.keys(prior.field_sources),...Object.keys(content.answers)])){
+        const changed=canonical(content.answers[key])!==canonical(prior.answers[key]);
+        const protectedField=(!access.team || agent) && !visible.has(key);
+        if(protectedField || (agent && prior.field_sources[key]?.by==="human")){
+          if(prior.answers[key]!==undefined)content.answers[key]=prior.answers[key]!;
+          else delete content.answers[key];
+          if(prior.field_sources[key])content.field_sources[key]=prior.field_sources[key]!;
+          else delete content.field_sources[key];
+        }else if(content.answers[key]!==undefined){
+          if(changed)content.field_sources[key]=agent?{by:"agent",verified:false}:{by:"human"};
+          else if(prior.field_sources[key] && (agent||content.field_sources[key]?.by!=="human"))
+            content.field_sources[key]=prior.field_sources[key]!;
+          else if(content.field_sources[key]?.by!=="human")delete content.field_sources[key];
+        }else if(!agent && (changed||prior.field_sources[key]?.by==="human")){
+          // A deliberate deletion is a human edit too.
+          content.field_sources[key]={by:"human"};
+        }
+      }
+      try{briefCollection({...content.answers,...Object.fromEntries(
+        ["networks","comments","history_months"].filter(k=>Object.hasOwn(args.answers as object,k)).map(k=>[k,(args.answers as BrandBriefAnswersV1)[k]])
+      )})}catch{fail("engagement_brief_invalid",422)}
+    }
     if (args.title !== undefined) {
       const title = typeof args.title === "string" ? args.title.trim() : "";
       if (!title || title.length > BRAND_BRIEF_LIMITS_V1.title) fail("engagement_title_invalid", 422);
@@ -347,21 +402,33 @@ export async function saveBrandEngagementBriefV1(args: Scope & {
 export async function approveBrandEngagementBriefV1(args: Scope & { engagement_id: string; revision: number;
 }) {
   const approved = await transaction(args.database, async client => {
-    await authorizeTeam(client, args);
+    const access=args.chat?await briefAccess(client,args):null;
+    if(!access)await authorizeTeam(client,args);
     const row = await lockEngagementRow(client, args.brand_id, args.engagement_id);
     if (row.status === "archived") fail("engagement_archived");
     const latest = await latestRevision(client, row.id);
     if (!latest || latest.revision !== args.revision) fail("engagement_revision_conflict");
+    if(row.approved_revision===args.revision)return {...engagement(row),newlyApproved:false};
+    if(access){
+      const revision=(await client.query("SELECT answers FROM brand_engagement_brief_revisions WHERE engagement_id=$1 AND revision=$2",[row.id,args.revision])).rows[0]!;
+      let collection;
+      try{collection=briefCollection(revision.answers)}catch{fail("engagement_brief_invalid",422)}
+      if(collection.comments && !access.team)fail("comments_require_manager",403);
+      const conversation=await ensureBriefLink(client,engagement(row),args.actor_user_id,"en-US");
+      await client.query(`UPDATE onboarding_agent_sessions SET revision=revision+1,updated_at=now(),
+        journal=jsonb_set(journal,'{approvedBrief}',$2::jsonb) WHERE conversation_id=$1`,
+        [conversation,JSON.stringify({revision:args.revision,collection})]);
+    }
     await client.query(
       `UPDATE brand_engagements SET status='approved', approved_revision=$2, approved_by_user_id=$3::uuid,
          approved_at=clock_timestamp(), updated_at=clock_timestamp() WHERE id=$1::uuid`,
       [row.id, args.revision, args.actor_user_id]);
-    return engagement(await loadEngagementRow(client, args.brand_id, row.id));
+    return {...engagement(await loadEngagementRow(client, args.brand_id, row.id)),newlyApproved:true};
   });
   return approved;
 }
 
-type SourceProposal=(input:{locale:"es-MX"|"en-US";workspace:string;organization:string;actor:string;brand:string;engagement:string;revision:number})=>Promise<boolean>;
+type SourceProposal=(input:{collection:ReturnType<typeof briefCollection>|null;locale:"es-MX"|"en-US";workspace:string;organization:string;actor:string;brand:string;engagement:string;revision:number})=>Promise<boolean>;
 /** A retry cannot approve or modify the engagement. Revalidate after COMMIT. */
 export async function retryApprovedSourcesV1(args: Scope & {
   engagement_id: string; revision: number;
@@ -378,7 +445,7 @@ export async function retryApprovedSourcesV1(args: Scope & {
         await authorizeTeam(db,args);
         return approvedSourceContext(db,scope);
       });
-      if(!row || !await args.proposeSources({...scope,locale:row.locale,workspace:row.workspace,organization:row.organization}))return;
+      if(!row || !await args.proposeSources({...scope,collection:row.collection,locale:row.locale,workspace:row.workspace,organization:row.organization}))return;
     }catch{console.warn("source_proposal_pending");return;}
   }
   for (let attempt=0;attempt<2;attempt++) {
@@ -409,11 +476,12 @@ export async function archiveBrandEngagementV1(args: Scope & { engagement_id: st
 
 export async function listBrandEngagementsV1(args: Scope) {
   return transaction(args.database, async client => {
-    await authorizeTeam(client, args);
+    const access=args.chat?await briefAccess(client,args):null;
+    if(!access)await authorizeTeam(client,args);
     const rows = (await client.query<EngagementRow>(
       `SELECT ${ENGAGEMENT_COLUMNS} FROM brand_engagements engagement JOIN brands brand ON brand.id = engagement.brand_id
-       WHERE engagement.brand_id=$1::uuid
-       ORDER BY (engagement.status='archived'), engagement.updated_at DESC, engagement.id`, [args.brand_id])).rows;
+       WHERE engagement.brand_id=$1::uuid AND ($2::boolean OR (engagement.created_by_user_id=$3 AND engagement.status<>'archived'))
+       ORDER BY (engagement.status='archived'), engagement.updated_at DESC, engagement.id`, [args.brand_id,access?.team??true,args.actor_user_id])).rows;
     return rows.map(engagement);
   });
 }
@@ -421,7 +489,8 @@ export async function listBrandEngagementsV1(args: Scope) {
 /** The engagement with every revision of its brief, newest first, and the studies that started from it. */
 export async function loadBrandEngagementV1(args: Scope & { engagement_id: string }) {
   return transaction(args.database, async client => {
-    await authorizeTeam(client, args);
+    const access=args.chat?await briefAccess(client,args):null;
+    if(!access)await authorizeTeam(client,args);
     const row = await loadEngagementRow(client, args.brand_id, args.engagement_id);
     const revisions = (await client.query<Omit<BrandEngagementBriefRevisionV1, "created_at" | "created_by"> & {
       created_at: Date | string; created_by_id: string | null; created_by_name: string | null;

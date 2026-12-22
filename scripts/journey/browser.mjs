@@ -279,10 +279,6 @@ export async function brief(team, base, run) {
   const { page, press, button, main, visit, ready } = team;
   await visit(base + "/briefs", "Briefs", "02-list");
   await page.waitForLoadState("load");
-  await press(button("New brief"));
-  const title = page.getByRole("dialog").getByLabel("Name");
-  await title.fill("Journey");
-  await title.blur();
   const navigation = [];
   const track = (response) => {
     if (new URL(response.url()).pathname.startsWith(base + "/briefs/")) navigation.push(response.status());
@@ -293,20 +289,46 @@ export async function brief(team, base, run) {
     page.waitForResponse(
       (res) => res.request().method() === "POST" && new URL(res.url()).pathname.endsWith("/engagements"),
     ),
-    press(button("Create brief")),
+    press(button("New brief")),
   ]);
   assert.equal(created.status(), 201, "brief creation");
   const { data } = await created.json();
   assert.match(data.id, /^[\da-f-]{36}$/);
   const path = base + "/briefs/" + data.id;
   try {
-    await ready(path, "Journey", "02-new", deadline);
+    await ready(path, data.title, "02-new", deadline);
   } catch (error) {
     console.log("Brief detail HTTP statuses", navigation);
     throw error;
   } finally {
     page.off("response", track);
   }
+  async function turn(message,reply,n){
+    const field=main.getByLabel("Message Brief",{exact:true});
+    await field.fill(message);
+    const [response]=await Promise.all([
+      page.waitForResponse(r=>r.request().method()==="POST" && new URL(r.url()).pathname.endsWith("/"+data.id+"/chat")),
+      press(button("Send"))
+    ]);
+    assert.equal(response.status(),200,"brief reply "+n);
+    assert.equal((await response.json()).data.messages.length,n*2);
+    await main.getByText(reply,{exact:true}).waitFor();
+    await team.snap("02-turn-"+n);
+  }
+  await turn("We need to improve delivery.","Which markets should I include?",1);
+  await team.visit(path,data.title,"02-resume");
+  await main.getByText("Which markets should I include?",{exact:true}).waitFor();
+  await turn("Mexico, news and X. Three months, posts only.","What question should the study answer?",2);
+  await turn("How does it affect loyalty?","Your draft is ready to review.",3);
+  if(page.viewportSize().width===390)await press(main.getByRole("tab",{name:"Document"}));
+  await main.getByText("How does delivery affect loyalty?",{exact:true}).waitFor();
+  await main.getByText("Initial keywords",{exact:true}).first().waitFor();
+  await team.snap("02-document");
+  await press(button("Edit by hand"));
+  await press(button("Edit · Name of the brief"));
+  await main.getByLabel("Name of the brief",{exact:true}).fill("Journey");
+  await press(button("Done"));
+  await main.getByText("Journey",{exact:true}).first().waitFor();
   async function edit(section, label, value, revision) {
     const group = main.locator(".ui-section").filter({ has: page.getByText(section, { exact: true }) });
     await press(group.getByRole("button", { name: /^Edit ·/ }).first());
@@ -315,11 +337,17 @@ export async function brief(team, base, run) {
     await main.getByText(new RegExp("Revision " + revision)).first().waitFor();
     assert.equal(await button("Save").count(), 0);
   }
-  await edit("Noisia fills this in", "Final research question", "How do delivery times affect repeat orders?", 2);
-  await edit("The question", "The business question, in one sentence", "What brings people back and what makes them leave?", 3);
-  await edit("General information", "Company", "Group " + run, 4);
-  await press(button("More actions"));
-  await press(page.getByText("Mark as approved", { exact: true }));
+  await edit("Noisia fills this in", "Final research question", "How do delivery times affect repeat orders?", 5);
+  await edit("The question", "The business question, in one sentence", "What brings people back and what makes them leave?", 6);
+  await edit("General information", "Company", "Group " + run, 7);
+  await team.snap("02-manual");
+  const [approval]=await Promise.all([
+    page.waitForResponse(r=>r.request().method()==="POST" && new URL(r.url()).pathname.endsWith("/"+data.id+"/approve")),
+    press(button("Approve brief"))
+  ]);
+  assert.equal((await approval.json()).data.newlyApproved,true);
+  const retry=await team.context.request.post(approval.url(),{data:{revision:7}});
+  assert.equal((await retry.json()).data.newlyApproved,false);
   await main
     .getByText(/Approved/)
     .first()
@@ -373,7 +401,7 @@ export async function readBrief(client, links, run) {
   assert.ok(!(await main.innerText()).includes("Group " + run));
   await ready(path, "Review brief", "02-wrong-person");
   await visit(links[role], "Review brief", "02-review");
-  await main.getByText("Revision 4", { exact: true }).waitFor();
+  await main.getByText("Revision 7", { exact: true }).waitFor();
   await main.getByText("Group " + run).waitFor();
   assert.equal(await client.button("Share revision").count(), 0);
   assert.equal(await client.button("Create link").count(), 0);

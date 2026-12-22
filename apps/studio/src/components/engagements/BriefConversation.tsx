@@ -1,0 +1,233 @@
+"use client";
+import { useLocale, useTranslations } from "next-intl";
+import { useRouter } from "next/navigation";
+import { useRef, useState, useTransition } from "react";
+import type { BriefMessage } from "@noisia/db/brief-chat";
+import {
+  UiStack,
+  UiSplit,
+  UiTabs,
+  UiMessage,
+  UiField,
+  UiTextArea,
+  UiStep,
+  UiNotice,
+  UiButton,
+  UiSheet,
+  UiSection,
+  UiProperties,
+  UiProperty,
+  UiChipRow,
+  UiTag,
+} from "@/components/ui";
+import { BriefEditor, type BriefEditorProps } from "./BriefEditor";
+
+export function BriefConversation({ initial, ...props }: BriefEditorProps & { initial: BriefMessage[] }) {
+  const t = useTranslations("Engagements.chat");
+  const words = useTranslations("Engagements");
+  const brief = useTranslations("Briefs");
+  const sendLabel = useTranslations("Onboarding");
+  const locale = useLocale();
+  const router = useRouter();
+  const [manual, setManual] = useState(false);
+  const [panel, setPanel] = useState<"chat" | "document">("chat");
+  const [messages, setMessages] = useState(initial);
+  const [text, setText] = useState("");
+  const [failure, setFailure] = useState<"send" | "approve" | null>(null);
+  const [sending, setSending] = useState(false);
+  const [refreshing, transition] = useTransition();
+  const busy = sending || refreshing;
+  const last = messages.at(-1);
+  const interrupted = last?.author === "person" ? last : undefined;
+  const paused = !!last?.paused;
+  const approved = props.approvedRevision === props.revision;
+  const comments = props.answers.comments?.[0] === "yes";
+  const base = `/api/brands/${props.brandId}/engagements/${props.engagementId}`;
+  const end = useRef<HTMLDivElement>(null);
+  function follow() {
+    requestAnimationFrame(() => end.current?.scrollIntoView({ block: "nearest" }));
+  }
+  async function post(action: "send" | "approve") {
+    if (busy || approved) return;
+    setFailure(null);
+    setSending(true);
+    const message = interrupted ?? {
+      key: crypto.randomUUID(),
+      text: paused ? t("resume") : text.trim(),
+      author: "person" as const,
+    };
+    if (action === "send" && !interrupted) {
+      setMessages([...messages, message]);
+      setText("");
+      follow();
+    }
+    try {
+      const response = await fetch(base + (action === "send" ? "/chat" : "/approve"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          action === "send"
+            ? {
+                message: message.text,
+                key: message.key,
+                locale,
+                resume: paused || (!!interrupted && !!messages.at(-2)?.paused),
+              }
+            : { revision: props.revision },
+        ),
+      });
+      if (!response.ok) throw Error();
+      if (action === "send") {
+        const { data } = await response.json();
+        setMessages(data.messages);
+        follow();
+      }
+      transition(() => router.refresh());
+    } catch {
+      setFailure(action);
+    } finally {
+      setSending(false);
+    }
+  }
+  if (manual || props.status === "archived")
+    return (
+      <BriefEditor
+        {...props}
+        backToChat={
+          props.status === "archived"
+            ? undefined
+            : () => {
+                setManual(false);
+                router.refresh();
+              }
+        }
+      />
+    );
+  const chat = (
+    <UiStack as="section" label={t("chat")}>
+      <UiMessage author="agent" name={t("agent")}>
+        {t("intro")}
+      </UiMessage>
+      {messages.map((m) => (
+        <UiMessage
+          key={m.key + m.author}
+          author={m.author}
+          name={m.author === "agent" ? t("agent") : undefined}
+        >
+          {m.paused ? t("pause") : m.text || t("updated")}
+        </UiMessage>
+      ))}
+      <div ref={end} aria-live="polite">
+        {sending ? <UiStep state="working" title={t("busy")} /> : null}
+        {failure === "send" ? <UiNotice tone="error">{t("error")}</UiNotice> : null}
+        {approved ? (
+          <UiNotice>{words("editor.approvedAt", { revision: props.revision })}</UiNotice>
+        ) : interrupted || paused ? (
+          !sending ? (
+            <UiButton disabled={busy} onClick={() => void post("send")}>
+              {t(paused ? "resume" : "retry")}
+            </UiButton>
+          ) : null
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (text.trim()) void post("send");
+            }}
+          >
+            <UiStack>
+              <UiField label={t("reply")} htmlFor="brief-reply">
+                <UiTextArea
+                  id="brief-reply"
+                  name="message"
+                  value={text}
+                  onChange={setText}
+                  rows={3}
+                  maxLength={4000}
+                  disabled={busy}
+                />
+              </UiField>
+              <UiButton type="submit" variant="primary" disabled={busy || !text.trim()}>
+                {sendLabel("sendMessage")}
+              </UiButton>
+            </UiStack>
+          </form>
+        )}
+      </div>
+    </UiStack>
+  );
+  const document = (
+    <UiSheet label={t("document")}>
+      <UiSection title={props.title}>
+        <UiStack>
+          <UiChipRow>
+            <UiTag tone={approved ? "positive" : "neutral"}>
+              {words(approved ? "status.approved" : "status.draft")} ·{" "}
+              {words("revision", { revision: props.revision })}
+            </UiTag>
+            <UiButton disabled={busy} onClick={() => setManual(true)}>
+              {t("manual")}
+            </UiButton>
+          </UiChipRow>
+          {comments ? <UiNotice>{t("warning")}</UiNotice> : null}
+          {failure === "approve" ? <UiNotice tone="error">{words("editor.conflict")}</UiNotice> : null}
+        </UiStack>
+      </UiSection>
+      {props.template.sections.map((section) => {
+        const fields = section.fields.filter(
+          (f) =>
+            props.answers[f.key]?.length && (comments || !["top_posts", "comments_per_post"].includes(f.key)),
+        );
+        if (!fields.length) return null;
+        return (
+          <UiSection key={section.key} title={brief(`sections.${section.key}.title`)}>
+            <UiProperties>
+              {fields.map((f) => {
+                const v = props.answers[f.key];
+                return (
+                  <UiProperty key={f.key} label={brief(`fields.${f.key}.label`)}>
+                    {Array.isArray(v)
+                      ? v.map((o) => (f.options?.includes(o) ? brief(`options.${f.key}.${o}`) : o)).join(", ")
+                      : v}
+                  </UiProperty>
+                );
+              })}
+            </UiProperties>
+          </UiSection>
+        );
+      })}
+      {!approved ? (
+        <UiSection>
+          <UiButton
+            disabled={busy || (comments && props.client)}
+            variant="primary"
+            onClick={() => void post("approve")}
+          >
+            {t("approve")}
+          </UiButton>
+        </UiSection>
+      ) : null}
+    </UiSheet>
+  );
+  return (
+    <UiSplit
+      shown={panel === "chat" ? "main" : "aside"}
+      mainId="brief-chat"
+      asideId="brief-document"
+      main={chat}
+      aside={document}
+      tabs={
+        <UiTabs
+          dock
+          label={t("panels")}
+          value={panel}
+          onChange={setPanel}
+          items={[
+            { id: "chat", label: t("chat"), panelId: "brief-chat" },
+            { id: "document", label: t("document"), panelId: "brief-document" },
+          ]}
+        />
+      }
+    />
+  );
+}

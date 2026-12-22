@@ -52,10 +52,32 @@ export async function journey(db, browser, origin, width, dir, output) {
     await db.query("UPDATE agent_brand_memory SET remote_id=NULL WHERE brand_id=$1",[scope.brand]);
     log("1 brand");
     const {links, engagement} = await brief(team, base, run);
+    const frozen=(await db.query(`SELECT j.journal->'approvedBrief' approved,r.answers,b.messages
+      FROM brand_onboarding_conversations c JOIN onboarding_agent_sessions j ON j.conversation_id=c.id
+      JOIN brand_engagement_brief_revisions r ON r.engagement_id=c.engagement_id AND r.revision=7
+      JOIN brief_chat_sessions b ON b.engagement_id=c.engagement_id AND b.actor_id=$2
+      WHERE c.engagement_id=$1`,[engagement,adminId])).rows;
+    assert.equal(frozen.length,1);
+    assert.equal(frozen[0].messages.length,6);
+    assert.equal(frozen[0].answers.business_question,"What brings people back and what makes them leave?");
+    assert.deepEqual(frozen[0].approved,{revision:7,collection:{history_months:3,networks:["news","x"],comments:false,keywords:["Demo "+run,"Grocery"]}});
+    assert.equal((await db.query("SELECT FROM noisia_usage_events WHERE brand_id=$1 AND feature='brief' AND profile='brief'",[scope.brand])).rowCount,3);
+    assert.equal((await db.query("SELECT FROM noisia_usage_events WHERE brand_id=$1 AND feature='brief' AND profile IS NULL",[scope.brand])).rowCount,1);
     for (const client of clients) {
-      await client.visit(base + "/briefs", "404", "02-private");
+      await client.visit(base + "/briefs", client.role==="admin"?"Briefs":"404", "02-private");
+      await client.visit(base + "/briefs/"+engagement, "404", "02-no-private-draft");
       await readBrief(client, links, run);
     }
+    const admin=clients[0].context.request;
+    const drafts="/api/brands/"+scope.brand+"/engagements";
+    assert.equal((await admin.get(drafts+"/"+engagement+"/chat")).status(),404);
+    const own=await admin.post(drafts,{data:{kind:"brand_study",title:"Private draft",
+      answers:{comments:["yes"],top_posts:"10",comments_per_post:"20"}}});
+    assert.equal(own.status(),201);
+    const ownUrl=drafts+"/"+(await own.json()).data.id;
+    assert.deepEqual(await (await admin.get(ownUrl+"/chat")).json(),{data:{messages:[]}});
+    assert.equal((await admin.post(ownUrl+"/approve",{data:{revision:1}})).status(),403);
+    assert.equal((await clients[1].context.request.get(ownUrl+"/chat")).status(),403);
     log("2 brief");
     await sources(team, db, scope, base, run);
     const importsUrl="/api/data-os/signal/"+scope.workspace+"/acquisition-plan/imports";

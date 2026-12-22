@@ -1,3 +1,4 @@
+import { chatTemplate } from "./collection";
 import { BRIEF_TEMPLATES } from "@/lib/engagements/brief-templates";
 import type { BriefAnswers, BriefField, BriefTemplate } from "@/lib/engagements/brief-template-types";
 
@@ -10,6 +11,8 @@ export function currentBriefTemplate(kind: string): BriefTemplate | null {
 
 /** The template a stored revision was written with, or null if this build no longer has it. */
 export function briefTemplateFor(key: string, version: number): BriefTemplate | null {
+  const base = currentBriefTemplate(key);
+  if (version === 2 && base) return chatTemplate(base);
   return BRIEF_TEMPLATES.find((template) => template.key === key && template.version === version) ?? null;
 }
 

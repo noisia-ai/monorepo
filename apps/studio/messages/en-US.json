@@ -6123,6 +6123,10 @@
       }
     },
     "sections": {
+      "collection": {
+        "title": "Listening plan",
+        "intro": "Choose what to collect after approval. By default, we look back three months across all supported networks and collect posts only."
+      },
       "general": {
         "title": "General information"
       },
@@ -6168,6 +6172,28 @@
       }
     },
     "fields": {
+      "history_months": {
+        "label": "History"
+      },
+      "networks": {
+        "label": "Networks"
+      },
+      "comments": {
+        "label": "Comments",
+        "help": "Comments may multiply volume hundreds or thousands of times. Team approval is required."
+      },
+      "top_posts": {
+        "label": "Most active posts",
+        "help": "Enter a whole number from 1 to 9,999."
+      },
+      "comments_per_post": {
+        "label": "Comments per post",
+        "help": "Enter a whole number from 1 to 9,999."
+      },
+      "keywords": {
+        "label": "Initial keywords",
+        "help": "Separate terms with commas or line breaks."
+      },
       "company": {
         "label": "Company"
       },
@@ -6534,6 +6560,25 @@
       }
     },
     "options": {
+      "history_months": {
+        "m1": "1 month",
+        "m3": "3 months",
+        "m12": "12 months",
+        "m24": "24 months"
+      },
+      "networks": {
+        "tiktok": "TikTok",
+        "x": "X",
+        "instagram": "Instagram",
+        "facebook": "Facebook",
+        "youtube": "YouTube",
+        "news": "News",
+        "google_maps": "Google Maps"
+      },
+      "comments": {
+        "no": "Posts only",
+        "yes": "Posts and comments"
+      },
       "deliverable_language": {
         "spanish": "Spanish",
         "english": "English",
@@ -6755,6 +6800,24 @@
     }
   },
   "Engagements": {
+    "chat": {
+      "agent": "Brief",
+      "chat": "Chat",
+      "panels": "Brief workspace",
+      "document": "Document",
+      "manual": "Edit by hand",
+      "back": "Back to chat",
+      "intro": "What decision are you trying to make? Tell me what you already know and I’ll draft the brief alongside our conversation.",
+      "approve": "Approve brief",
+      "warning": "Comments can multiply volume hundreds or thousands of times. Only an insights manager or a team admin can approve this choice.",
+      "busy": "Updating the brief…",
+      "reply": "Message Brief",
+      "retry": "Retry message",
+      "error": "Brief could not reply. Retry or edit the document by hand.",
+      "pause": "Brief has paused. Continue to pick up where you left off.",
+      "updated": "Review the document for changes.",
+      "resume": "Continue"
+    },
     "eyebrow": "{brand} · Briefs",
     "title": "Briefs",
     "subtitle": "Each brief of this brand and what was asked for.",

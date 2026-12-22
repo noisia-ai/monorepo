@@ -191,7 +191,7 @@ export async function reserveBrandIntakeAgentRunV1(args: {
   brand_id?: string | null; engagement_id?: string | null; transcript_id?: string | null;
   request_digest: string; model: string; estimated_input_tokens: number; max_output_tokens: number;
   /** A lower limit for this call. It can never raise the limit of the table. */
-  limit_micro_usd?: number;
+  limit_micro_usd?: number; briefChat?:boolean;
   /** The web searches the call may make. They are part of its cap. */
   max_web_searches?: number;
 }): Promise<BrandIntakeAgentReservationV1> {
@@ -207,7 +207,13 @@ export async function reserveBrandIntakeAgentRunV1(args: {
   if (cap > limit) fail("agent_cost_above_limit", 422);
 
   return transaction(args.database, async client => {
-    await authorizeTeam(client, args.actor_user_id, "spend");
+    if(args.briefChat){
+      if(args.kind!=="brand_research"||!args.brand_id||!args.engagement_id||args.transcript_id)fail("agent_scope_invalid",422);
+      const {briefAccess}=await import("./brief-access");
+      await briefAccess(client,{actor_user_id:args.actor_user_id,brand_id:args.brand_id,engagement_id:args.engagement_id});
+      const row=await client.query(`SELECT id FROM brand_engagements WHERE id=$1 AND brand_id=$2 AND status<>'archived' FOR SHARE`,[args.engagement_id,args.brand_id]);
+      if(!row.rowCount)fail("agent_forbidden",403);
+    }else await authorizeTeam(client, args.actor_user_id, "spend");
     // One reservation at a time per brand (or per person, before the brand exists), so the checks below see each other.
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended('brand-intake-agent:'||$1,0))", [args.brand_id ?? args.actor_user_id]);
 
@@ -218,7 +224,7 @@ export async function reserveBrandIntakeAgentRunV1(args: {
     if (existing) {
       const { request_digest, stale, ...row } = existing;
       // The same key for a different request is a mistake of the caller, never a replay.
-      if (request_digest !== args.request_digest) fail("agent_idempotency_key_conflict");
+      if (request_digest !== args.request_digest || (args.briefChat && (row.brand_id!==args.brand_id || row.engagement_id!==args.engagement_id))) fail("agent_idempotency_key_conflict");
       if (row.status === "completed") return { state: "replay", run: run(row) };
       if (row.status === "failed") return { state: "failed", run: run(row) };
       if (row.status === "outcome_unknown") return { state: "unknown", run: run(row) };
@@ -269,12 +275,22 @@ export async function reserveBrandIntakeAgentRunV1(args: {
   });
 }
 
+// The original intake trigger classifies all web research as onboarding.
+// Change attribution in the same settlement transaction, without creating a second receipt.
+async function attributeBriefResearch(client:Queryable,row:Row){
+  if(row.kind==="brand_research" && row.engagement_id && row.brand_id){
+    await client.query(`UPDATE noisia_usage_events SET feature='brief' WHERE feature='alta'
+      AND brand_id=$2 AND session_digest=sha256(convert_to('brand_intake_agent_runs:'||$1::text,'UTF8'))`,[row.id,row.brand_id]);
+  }
+}
+
 /** Nobody can say what this call cost, so it costs its cap. */
 async function closeAsUnknown(client: Queryable, run_id: string, error_code: string) {
   const row = (await client.query<Row>(
     `UPDATE brand_intake_agent_runs SET status='outcome_unknown', error_code=$2, cost_micro_usd=cap_micro_usd, completed_at=clock_timestamp()
      WHERE id=$1::uuid AND status='reserved' RETURNING ${COLUMNS}`, [run_id, error_code])).rows[0];
   if (!row) fail("agent_run_not_reserved");
+  await attributeBriefResearch(client,row);
   return run(row);
 }
 
@@ -300,6 +316,7 @@ export async function completeBrandIntakeAgentRunV1(args: {
          web_searches=$7, result=$5::jsonb, completed_at=clock_timestamp() WHERE id=$1::uuid RETURNING ${COLUMNS}`,
       [args.run_id, inputTokens(args.usage), args.usage.output_tokens, cost, JSON.stringify(args.result), cost > reserved.cap,
         args.usage.web_search_requests ?? null])).rows[0]!;
+    await attributeBriefResearch(client,row);
     return run(row);
   });
 }
@@ -327,6 +344,7 @@ export async function failBrandIntakeAgentRunV1(args: {
          web_searches=$7, completed_at=clock_timestamp() WHERE id=$1::uuid RETURNING ${COLUMNS}`,
       [args.run_id, error_code, usage ? inputTokens(usage) : null, usage?.output_tokens ?? null, cost, cost !== null && cost > reserved.cap,
         usage?.web_search_requests ?? null])).rows[0]!;
+    await attributeBriefResearch(client,row);
     return run(row);
   });
 }
