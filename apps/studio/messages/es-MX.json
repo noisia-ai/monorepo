@@ -6014,6 +6014,7 @@
   },
   "StudyStance": {"label": "Cómo se habla del tema", "kind": {"consumption": "Se consume: es algo que la gente compra, usa o elige", "position": "Se toma postura: es un asunto que la gente apoya o rechaza"}, "note": {"unset": "Nadie lo ha fijado: se lee como algo que se consume.", "agent": "Lo propuso el agente al leer el brief.", "human": "Lo fijó una persona."}, "help": "Los estudios lo usarán para preguntar por impulsos y frenos; lo que ya se contó no cambia. Se guarda al elegir.", "error": "No se pudo guardar. Inténtalo de nuevo."},
   "StudyPages": {
+    "previousVersions": "Versiones anteriores ({count})",
     "ready": "Listo para redactar",
     "reviewPlan": "Tu plan está listo para revisar",
     "review": "Revisar plan",
@@ -7560,6 +7561,8 @@
       "budget": "Pausa automática",
       "unavailable": "No pude completar la solicitud. Revisa la versión y pide un cambio a la vez.",
       "paused": "En pausa. Puedes continuar.",
+      "attachSurvey": "Adjuntar encuesta (CSV)",
+      "removeSurvey": "Quitar encuesta",
       "survey": "Encuesta CSV opcional · score o q1–q12 (0–10), o group,count (A–Z). Hasta 5,000 filas. Cada archivo tiene su propio chat.",
       "ready": "Tu estudio está listo.",
       "clientPause": "El chat de un lector está en pausa.",

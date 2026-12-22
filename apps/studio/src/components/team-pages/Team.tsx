@@ -1,3 +1,4 @@
+import { profileTimeZone } from "@/lib/studio-time-zone";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
@@ -24,7 +25,7 @@ export default async function TeamPage() {
 
   return (
     <UiPage title={t("title")} subtitle={t("subtitle")}>
-      <TeamManager
+      <TeamManager timeZone={await profileTimeZone(session.appUser)}
         currentUserId={session.appUser.id}
         members={members.map((m) => ({
           ...m,

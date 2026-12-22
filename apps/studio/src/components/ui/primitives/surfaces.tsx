@@ -104,7 +104,7 @@ export function UiCardHeader({
     <header className="ui-card-head">
       <div className="tw:min-w-0">
         <div className="tw:flex tw:items-center tw:gap-1">
-          <h3 className="ui-card-title">{title}</h3>
+          {title && <h3 className="ui-card-title">{title}</h3>}
           {help && <UiHelp content={help} />}
         </div>
         {subtitle && <div className="ui-secondary">{subtitle}</div>}

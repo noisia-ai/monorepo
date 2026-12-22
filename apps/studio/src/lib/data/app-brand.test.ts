@@ -42,6 +42,7 @@ function store(options: {
       return {
         id: workspaceId,
         slug: "air-fryer",
+        timezone: "Asia/Tokyo",
         status: options.workspaceStatus ?? "active",
         organizationId: brand.organizationId,
         subject: { type: "brand", id: brand.id }
@@ -54,7 +55,7 @@ function store(options: {
 test("a client with a live grant sees its brand", async () => {
   const brand = await loadAppBrandWithStore(store({ granted: ["client-a"] }).value, clientA, "air-fryer");
   assert.equal(brand?.id, BRAND_A);
-  assert.deepEqual(brand?.workspace, { id: WORKSPACE_A, slug: "air-fryer", status: "active" });
+  assert.deepEqual(brand?.workspace, { id: WORKSPACE_A, slug: "air-fryer", timezone: "Asia/Tokyo", status: "active" });
 });
 
 test("a client of another organization gets nothing, even with a grant row", async () => {
@@ -102,7 +103,7 @@ test("a workspace that belongs to another brand or organization is not attached"
   const mismatched: AppBrandStore = {
     loadBrandBySlug: fake.value.loadBrandBySlug,
     async resolveWorkspace(_user, workspaceId) {
-      return { id: workspaceId, slug: "other", status: "active", organizationId: ORG_B, subject: { type: "brand", id: BRAND_A } };
+      return { id: workspaceId, slug: "other", timezone: "UTC", status: "active", organizationId: ORG_B, subject: { type: "brand", id: BRAND_A } };
     }
   };
   assert.equal((await loadAppBrandWithStore(mismatched, team, "air-fryer"))?.workspace, null);

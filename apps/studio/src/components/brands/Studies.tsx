@@ -12,7 +12,7 @@ import { UiButton } from "../ui/UiButton";
 
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { studyBriefLanguage, studyBriefChoiceV1, studyCanDiscardV1, studyContinueKindV1, studyControlBodyV1, studyCreateInputSchemaV1, studyCreatedLabelV1, studyFormCategoryFromV1, studyFormFromBriefV1, studyNamesFromTextV1, studyPeriodFromDaysV1, studyNeedsNewOneV1, type StudyContinueKindV1, studyStepKeyV1 } from "@/lib/data-os/signal-study-api";
+import { studyBriefLanguage, studyBriefChoiceV1, studyCanDiscardV1, studyContinueKindV1, studyControlBodyV1, studyCreateInputSchemaV1, studyCreatedLabelV1, studyTitle, studyFormCategoryFromV1, studyFormFromBriefV1, studyNamesFromTextV1, studyPeriodFromDaysV1, studyNeedsNewOneV1, type StudyContinueKindV1, studyStepKeyV1 } from "@/lib/data-os/signal-study-api";
 import { signalStudyStopReasonV1 } from "@/lib/data-os/signal-listening-stop-reason";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
 import { signalPlatformNameV1, signalPublishedDayV1 } from "../signal-v2/signal-display-text";
@@ -249,7 +249,7 @@ export function Studies({
             {list.guidedEnabled && list.can_run && list.studies.some(reviewing) &&
               <UiNotice tone="success">{pages("reviewPlan")}</UiNotice>}
             {list.guidedEnabled && list.can_run && list.studies.map(study=>study.book ?
-              <StudyPlan key={study.id+":"+study.book.revision} book={study.book} name={study.name}
+              <StudyPlan key={study.id+":"+study.book.revision} book={study.book} name={studyTitle(study.name)}
                 endpoint={endpoint+"/"+study.id} onDone={()=>void resource.read()} onDenied={onAccessDenied}/> : null)}
             {list.studies.length === 0 ? (
               <UiNotice>{t("empty")}</UiNotice>
@@ -257,7 +257,7 @@ export function Studies({
               <UiTable label={t("title")}
                 columns={["col.name","col.status","col.created","open"].map(key=>({label:t(key),flexible:key==="col.status"}))}
                 rows={list.studies.map(study=>({key:study.id,cells:[
-                  study.name,
+                  studyTitle(study.name),
                   <>
                         {reviewing(study)?pages("reviewPlan"):t(studyStatusKeyV1(study))}
                         {study.status === "running" && !reviewing(study) ? ` · ${t(studyStepKeyV1(study))}` : ""}
@@ -276,7 +276,7 @@ export function Studies({
               onAccessDenied={onAccessDenied} onDone={() => void resource.read()} /></>
                         ) : null}
                       </>,
-                  studyCreatedLabelV1(study, list.studies, signalPublishedDayV1(study.created_at, locale)),
+                  studyCreatedLabelV1(study, list.studies, locale, timezone),
                   <UiButton key="study-detail"
                           type="button"
                           disabled={study.status !== "completed"}
@@ -415,8 +415,8 @@ function StudyReport({
   const toggle = (key: string) => setChosen(current => current.includes(key) ? current.filter(item => item !== key) : [...current, key]);
 
   return (
-    <UiStack label={study.name}>
-      <UiCardHeader title={study.name} />
+    <UiStack label={studyTitle(study.name)}>
+      <UiCardHeader title={studyTitle(study.name)} />
       <UiNotice>{t("directional")}</UiNotice>
       <UiNotice>
         {t("summary", { cut: output.cut.mentions.toLocaleString(), corpus: output.cut.corpus_mentions.toLocaleString(),

@@ -1,5 +1,6 @@
 "use client";
 import {uploadLimit} from "@/lib/agent-tools/file-limits";
+import { UiAttach } from "./ui/UiAttach";
 import { UiQuote } from "./ui/UiQuote";
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
@@ -14,7 +15,7 @@ import {
   UiField,
   UiDisclosure,
   UiTextInput,
-  UiLabeledInput,
+  UiChipRow,
   UiNotice,
 } from "@/components/ui";
 
@@ -113,51 +114,29 @@ export function StudyConversation({
       )}
     </UiStack>
   ));
+  const action = <UiButton type="submit" variant="primary" busy={busy} disabled={busy || (!paused && !text.trim())}>
+    {t(paused ? "resume" : "send")}
+  </UiButton>;
   return (
     <UiSheet>
       <UiSection title={t("title")}>
         <UiStack as="section" narrow label={t("title")}>
           <UiMessage author="agent">{t(team ? "team" : "client")}</UiMessage>
-          {team && (
-            <UiLabeledInput
-              label={t("survey")}
-              type="file"
-              accept=".csv,text/csv"
-              disabled={busy || !!paused}
-              ref={attachment}
-            />
-          )}
           {history.length > 1 && <UiDisclosure title={t("earlier")}>{history.slice(0, -1)}</UiDisclosure>}
           {history.at(-1)}
           {copied === "failed" && <UiNotice tone="warning">{t("clipboard")}</UiNotice>}
           {busy && <UiStep state="working" title={t("busy")} />}
-          {paused ? (
-            <UiButton disabled={busy} onClick={() => void submit()}>
-              {t("resume")}
-            </UiButton>
-          ) : (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void submit();
-              }}
-            >
-              <UiStack>
-                <UiField label={t("label")} htmlFor="study-message">
-                  <UiTextInput
-                    id="study-message"
-                    value={text}
-                    onChange={write}
-                    maxLength={1500}
-                    disabled={busy}
-                  />
-                </UiField>
-                <UiButton type="submit" variant="primary" busy={busy} disabled={busy || !text.trim()}>
-                  {t("send")}
-                </UiButton>
-              </UiStack>
-            </form>
-          )}
+          <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+            <UiStack>
+              {!paused && <UiField label={t("label")} htmlFor="study-message">
+                <UiTextInput id="study-message" value={text} onChange={write} maxLength={1500} disabled={busy} />
+              </UiField>}
+              {team ? <UiAttach ref={attachment} accept=".csv,text/csv" disabled={busy || !!paused}
+                label={t("attachSurvey")} inputLabel={t("survey")} hint={t("survey")} remove={t("removeSurvey")}>
+                {action}
+              </UiAttach> : <UiChipRow>{action}</UiChipRow>}
+            </UiStack>
+          </form>
         </UiStack>
       </UiSection>
     </UiSheet>

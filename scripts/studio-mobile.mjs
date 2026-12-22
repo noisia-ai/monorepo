@@ -297,12 +297,13 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       assert.ok((await control.boundingBox()).height>=40,await control.innerText());
     }
     await press(main.getByRole("button",{name:"Demo Uno",exact:true}).last());
-    await main.getByText("2026-01-04T11:20:00Z").waitFor();
+    await main.getByText("4 ene 2026, 05:20",{exact:true}).waitFor();
     await page.screenshot({path:join(output,"settings-receipts.png")});
     await press(main.getByRole("button",{name:"Siguiente",exact:true}));
-    await main.getByText("2026-01-01T10:20:00Z").waitFor();
+    await main.getByText("1 ene 2026, 04:20",{exact:true}).waitFor();
+    assert.doesNotMatch(await main.innerText(),/2026-01-0[14]T/);
     await press(main.getByRole("button",{name:"Anterior",exact:true}));
-    await main.getByText("2026-01-04T11:20:00Z").waitFor();
+    await main.getByText("4 ene 2026, 05:20",{exact:true}).waitFor();
     assert.deepEqual(errors,[]);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   });

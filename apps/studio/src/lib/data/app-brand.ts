@@ -14,7 +14,7 @@ export type AppBrand = {
   organizationName: string;
   organizationSlug: string;
   slug: string;
-  workspace: null | { id: string; slug: string; status: string };
+  workspace: null | { id: string; slug: string; timezone: string; status: string };
 };
 
 export type AppBrandRow = {
@@ -32,7 +32,7 @@ export interface AppBrandStore {
   resolveWorkspace(
     user: SignalWorkspaceUser,
     workspaceId: string
-  ): Promise<Pick<ResolvedSignalWorkspace, "id" | "slug" | "status" | "organizationId" | "subject"> | null>;
+  ): Promise<Pick<ResolvedSignalWorkspace, "id" | "slug" | "status" | "timezone" | "organizationId" | "subject"> | null>;
 }
 
 /**
@@ -59,7 +59,7 @@ export async function loadAppBrandWithStore(
     && resolved.subject.type === "brand"
     && resolved.subject.id === row.id
     && resolved.organizationId === row.organizationId
-    ? { id: resolved.id, slug: resolved.slug, status: resolved.status }
+    ? { id: resolved.id, slug: resolved.slug, timezone: resolved.timezone, status: resolved.status }
     : null;
   if (!isTeam && workspace?.status !== "active") return null;
   return {

@@ -1,3 +1,6 @@
+import { cookies } from "next/headers";
+import { previewCookie } from "@/lib/navigation/listening-preview";
+import { UiChipRow } from "@/components/ui/UiTag";
 import {canApproveAnalysis} from "@/lib/auth/roles";
 import {availableStudies} from "@noisia/db/study-revisions";
 import {pool} from "@/lib/db";
@@ -17,14 +20,15 @@ export default async function StudyPage({params}:{params:Promise<{slug:string;id
   const {brand,session}=await requireBrandSection(slug, "deliverables");
   if(!brand.workspace||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))notFound();
   const t=await getTranslations("StudyPages");
-  const edition=session.appUser.userType==="noisia_internal" && canApproveAnalysis(session.appUser.primaryRole)
+  const preview = (await cookies()).get(previewCookie(brand.workspace.id))?.value === "1";
+  const edition=!preview && session.appUser.userType==="noisia_internal" && canApproveAnalysis(session.appUser.primaryRole)
     ? (await availableStudies(pool,{actor:session.appUser.id,workspace:brand.workspace.id,
       brand:brand.id,organization:brand.organizationId,team:true})).find(row=>row.id===id):undefined;
   return <UiStack>
-    <UiLinkButton href={appBrandPath(slug,"deliverables")}>{t("back")}</UiLinkButton>
+    <UiChipRow><UiLinkButton href={appBrandPath(slug,"deliverables")}>{t("back")}</UiLinkButton>
     {edition && <UiLinkButton href={appBrandPath(slug,"deliverables")+"/online"+(edition.published?"":"?study="+id)}>
       {edition.published?(await getTranslations("StudyExample"))("online"):(await getTranslations("App.nav.brand"))("deliverables-manage")}
-    </UiLinkButton>}
-    <SignalFinishedStudies key={brand.workspace.id+id} workspaceId={brand.workspace.id} readerId={id} team={readsConsumerSignalV1(session.appUser)}/>
+    </UiLinkButton>}</UiChipRow>
+    <SignalFinishedStudies timezone={brand.workspace.timezone} key={brand.workspace.id+id} workspaceId={brand.workspace.id} readerId={id} team={!preview && readsConsumerSignalV1(session.appUser)}/>
   </UiStack>;
 }
