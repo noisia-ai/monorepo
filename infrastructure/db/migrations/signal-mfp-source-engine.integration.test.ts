@@ -87,6 +87,13 @@ test(
                 });
                 const brand = (await query("SELECT brand_id FROM signal_workspaces WHERE id=$1", [workspace])).rows[0]
                   .brand_id;
+                const categories = async () =>
+                  (await query(
+                    `SELECT id, canonical_name FROM intelligence_entities
+                     WHERE brand_id=$1 AND entity_type='category' AND status='active' ORDER BY id`,
+                    [brand],
+                  )).rows;
+                const parentCategories = await categories();
                 const key = randomUUID();
                 await query(
                   `INSERT INTO signal_connector_accounts(provider,account_key,credential_fingerprint,active,
@@ -105,6 +112,7 @@ test(
                   answers: { networks: ["tiktok"], keywords: "Bike", history_months: ["m3"] },
                 });
                 await approveBrandEngagementBriefV1({ ...owner, engagement_id: engagement.id, revision: 1 });
+                assert.deepEqual(await categories(), parentCategories, "preserve the existing native analysis context");
                 const job = (await dueConnectors(database))[0];
                 assert.ok(job, "first capture");
                 const adapter = monidConnector(key, {

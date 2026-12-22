@@ -191,9 +191,14 @@ export async function provisionMonid(
     )
       return null;
   }
-  // A new Monid brand reaches editorial consolidation before any manual
-  // semantic setup. Reuse the governed Brand OS category, including aliases.
-  await ensureSignalSemanticResolutionCategoryIdentityV1(db, workspace);
+  // Category identities are shared by the brand. Adding one after a native
+  // analysis changes the parent's context digest and blocks incremental work.
+  const native = await db.query(
+    `SELECT 1 FROM signal_workspaces w JOIN signal_topic_catalog_executions e ON e.workspace_id=w.id
+     WHERE w.brand_id=$1 AND w.organization_id=$2 AND e.input_contract='workspace-topic-engine-v1' LIMIT 1`,
+    [brand, organization],
+  );
+  if (!native.rowCount) await ensureSignalSemanticResolutionCategoryIdentityV1(db, workspace);
   const plan = randomUUID(),
     version = (current?.plan_version ?? 0) + 1;
   const identity = digest([brand, ctx.snapshot]),
