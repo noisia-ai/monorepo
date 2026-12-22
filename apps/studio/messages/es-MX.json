@@ -6184,11 +6184,11 @@
       },
       "top_posts": {
         "label": "Publicaciones con más actividad",
-        "help": "Escribe un número entero del 1 al 9999."
+        "help": "Escribe un número entero del 1 al 50."
       },
       "comments_per_post": {
         "label": "Comentarios por publicación",
-        "help": "Escribe un número entero del 1 al 9999."
+        "help": "Escribe un número entero del 1 al 500."
       },
       "keywords": {
         "label": "Palabras clave iniciales",

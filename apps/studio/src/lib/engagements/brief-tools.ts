@@ -147,7 +147,8 @@ export function briefWorker(database: Pool, scope: Required<BriefScope>, locale:
         input.huecos?.some((h) => !allowed.includes(h.campo))
       )
         return unavailable;
-      if (entries.includes("keywords") && !memory.fields?.keywords)
+      // Research must run first. When it finds nothing, the person's own terms may still be saved.
+      if (entries.includes("keywords") && !memory.fields?.keywords && memory.sources === undefined)
         return { error: true, data: { codigo: "investiga_y_guarda_la_fuente" } };
       if (
         entries.some((k) =>

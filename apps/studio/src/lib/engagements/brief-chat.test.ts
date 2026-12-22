@@ -82,6 +82,8 @@ test("brief collection has safe defaults and requires two bounded comment limits
     { networks: ["private"] },
     { comments: ["yes"] },
     { comments: ["yes"], top_posts: "4", comments_per_post: "0" },
+    { comments: ["yes"], top_posts: "51", comments_per_post: "20" },
+    { comments: ["yes"], top_posts: "10", comments_per_post: "501" },
   ])
     assert.throws(() => briefCollection(bad));
   assert.deepEqual(
@@ -89,6 +91,8 @@ test("brief collection has safe defaults and requires two bounded comment limits
       .comments,
     { top_posts: 8, comments_per_post: 32 },
   );
+  assert.deepEqual(briefCollection({ comments: ["yes"], top_posts: "50", comments_per_post: "500" }).comments,
+    { top_posts: 50, comments_per_post: 500 });
 });
 test("only a team manager can approve a request for comments, and retries schedule Sources once", async (t) => {
   const { approveBrandEngagementBriefV1 } = load("@noisia/db");

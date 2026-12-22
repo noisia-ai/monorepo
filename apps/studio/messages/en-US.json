@@ -6184,11 +6184,11 @@
       },
       "top_posts": {
         "label": "Most active posts",
-        "help": "Enter a whole number from 1 to 9,999."
+        "help": "Enter a whole number from 1 to 50."
       },
       "comments_per_post": {
         "label": "Comments per post",
-        "help": "Enter a whole number from 1 to 9,999."
+        "help": "Enter a whole number from 1 to 500."
       },
       "keywords": {
         "label": "Initial keywords",

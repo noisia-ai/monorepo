@@ -30,7 +30,9 @@ export function briefCollection(answers: Record<string, unknown>) {
       invalid();
     return v as string[];
   };
-  const count = (v: unknown) => (typeof v === "string" && /^[1-9]\d{0,3}$/u.test(v) ? Number(v) : invalid());
+  // Comments can multiply the volume by thousands: bound each side of the request.
+  const count = (v: unknown, max: number) =>
+    typeof v === "string" && /^[1-9]\d{0,3}$/u.test(v) && Number(v) <= max ? Number(v) : invalid();
   const values = { ...collectionDefaults(), ...answers };
   const comments = pick(values.comments, ["yes", "no"])[0] === "yes";
   const keywords = answers.keywords ?? "";
@@ -48,7 +50,7 @@ export function briefCollection(answers: Record<string, unknown>) {
     history_months: Number(pick(values.history_months, briefWindows)[0]!.slice(1)),
     networks: pick(values.networks, briefNetworks, false),
     comments: comments
-      ? { top_posts: count(answers.top_posts), comments_per_post: count(answers.comments_per_post) }
+      ? { top_posts: count(answers.top_posts, 50), comments_per_post: count(answers.comments_per_post, 500) }
       : false,
     keywords: terms,
   };
