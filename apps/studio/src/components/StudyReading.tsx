@@ -24,6 +24,18 @@ function openShared(href: string, replace: boolean) {
   else location.assign(destination.href);
 }
 
+// Automatic redirects follow a server read. Let the current document finish
+// a paint before unloading it, and cancel the redirect if the link changes.
+function redirectShared(href: string) {
+  const source = location.href;
+  let frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(() => {
+      if (location.href === source) openShared(href, true);
+    });
+  });
+  return () => cancelAnimationFrame(frame);
+}
+
 type Edition = Awaited<ReturnType<typeof readStories>>;
 type ReaderProps = {
   studyId:string;
@@ -137,9 +149,9 @@ export function StoryRedirect({ latest }: { latest: (token: string) => Promise<s
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let request = 0;
-    let frame: number | undefined;
+    let cancel: (() => void) | undefined;
     function read() {
-      if (frame !== undefined) cancelAnimationFrame(frame);
+      cancel?.();
       const id = ++request;
       const hash = location.hash;
       if (!/^#[\w-]{43}$/.test(hash)) {
@@ -153,17 +165,14 @@ export function StoryRedirect({ latest }: { latest: (token: string) => Promise<s
           setFailed(true);
           return;
         }
-        // Let the action finish delivering the document before unloading it.
-        frame = requestAnimationFrame(() => {
-          if (id === request && location.hash === hash) openShared(href + hash, true);
-        });
+        cancel = redirectShared(href + hash);
       });
     }
     read();
     window.addEventListener("hashchange", read);
     return () => {
       request++;
-      if (frame !== undefined) cancelAnimationFrame(frame);
+      cancel?.();
       window.removeEventListener("hashchange", read);
     };
   }, []);
@@ -186,8 +195,8 @@ export function StoryEntry({
     if (!automatic || !opensStories()) return;
     const target = {study,revision};
     const href = storyPath(location.pathname, 1, target, shared ? location.hash : "");
-    if (shared) openShared(href, true);
-    else router.replace(href);
+    if (shared) return redirectShared(href);
+    router.replace(href);
   }, [automatic, router, study, revision, shared]);
   return (
     <UiButton
