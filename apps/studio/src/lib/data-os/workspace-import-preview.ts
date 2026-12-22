@@ -101,3 +101,7 @@ export async function previewImport(file: File, timezone: string, signal: AbortS
     reader.releaseLock();
   }
 }
+
+export function workspaceToday(timeZone:string, now=new Date()) {
+  return new Intl.DateTimeFormat("sv-SE", {timeZone}).format(now);
+}

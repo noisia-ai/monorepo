@@ -1,7 +1,7 @@
 // In-memory across soft navigation only. Never store the file, signed URLs or
 // credentials in a snapshot. The caller derives the scope on the server.
 export type UploadSnapshot = {
-  key:string; slot:string; name:string; total:number; id?:string; percent:number;
+  key:string; slot:string; name:string; size:number; modified:number; total:number; id?:string; percent:number;
   state:"sending"|"confirming"|"sent"|"error";
 };
 type Job = {snapshot:UploadSnapshot; cancel:()=>void};
@@ -29,8 +29,20 @@ export function revokeUploads(scope:string){
   emit(scope);
 }
 
-export function startUpload(scope:string, input:Pick<UploadSnapshot,"key"|"slot"|"name"|"total">){
+type UploadInput=Omit<UploadSnapshot,"state"|"percent"|"id">;
+export function uploadInput(key:string,slot:string,file:File,form:FormData):UploadInput {
+  return {key,slot,name:file.name,size:file.size,modified:file.lastModified,total:Number(form.get("preview_records")??0)};
+}
+const active=(row:UploadSnapshot)=>row.state==="sending" || row.state==="confirming";
+export const activeTransfer=(rows:UploadSnapshot[],id:string)=>rows.some(row=>row.id===id && active(row));
+export function fileInFlight(rows:UploadSnapshot[],file:Pick<File,"name"|"size"|"lastModified">) {
+  return rows.some(row=>active(row) && row.name===file.name && row.size===file.size && row.modified===file.lastModified);
+}
+
+export function startUpload(scope:string, input:UploadInput){
   const jobs=sessions.get(scope)??new Map<string,Job>();
+  // Recheck synchronously. A second submit can precede React's next render.
+  if(fileInFlight(Array.from(jobs.values(),job=>job.snapshot),{...input,lastModified:input.modified}))return null;
   sessions.set(scope,jobs);
   const request={current:null as XMLHttpRequest|null};
   let cancelled=false;

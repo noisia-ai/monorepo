@@ -135,7 +135,8 @@ test("navigation detaches the reader, only revocation or explicit cancellation s
   const scope="workspace:actor";
   const received:number[]=[];
   const detach=watchUploads(scope,rows=>received.push(rows[0]?.percent??0));
-  const job=startUpload(scope,{key:"a",slot:"synthetic",name:"sample.csv",total:1000});
+  const job=startUpload(scope,{key:"a",slot:"synthetic",name:"sample.csv",total:1000,size:10,modified:1});
+  assert.ok(job);
   let aborted=0;
   job.request.current={abort(){aborted++;}} as XMLHttpRequest;
   job.update({percent:14});
@@ -149,7 +150,8 @@ test("navigation detaches the reader, only revocation or explicit cancellation s
   }
   const returnToPage=watchUploads(scope,rows=>received.push(rows[0]?.percent??0));
   assert.equal(received.at(-1),65);
-  const second=startUpload(scope,{key:"b",slot:"second",name:"next.csv",total:2});
+  const second=startUpload(scope,{key:"b",slot:"second",name:"next.csv",total:2,size:10,modified:1});
+  assert.ok(second);
   second.cancel();
   assert.equal(job.cancelled,false);
   revokeUploads(scope);
@@ -158,4 +160,42 @@ test("navigation detaches the reader, only revocation or explicit cancellation s
   job.update({percent:100});
   assert.equal(received.at(-1),0);
   returnToPage();
+});
+
+test("a remounted transfer keeps the gzip preview count and rejects duplicate submission until released",async()=>{
+  const {startUpload, watchUploads, revokeUploads, activeTransfer, uploadInput, fileInFlight}=await import("./workspace-upload-session");
+  const {previewImport}=await import("./workspace-import-preview");
+  const {gzipSync}=await import("node:zlib");
+  const scope="workspace:duplicate";
+  const file=new File([new Uint8Array(gzipSync("id,date\na,2026-01-01\nb,2026-01-02\n"))],"a.csv.gz",{lastModified:100});
+  const preview=await previewImport(file,"UTC",new AbortController().signal);
+  const form=new FormData();
+  form.set("file",file);
+  form.set("preview_records",String(preview.records));
+  const input=uploadInput("unique","slot",file,form);
+  const job=startUpload(scope,input);
+  assert.ok(job);
+  job.update({id:"receipt"});
+  const stop=watchUploads(scope,rows=>{
+    if(!rows.length)return;
+    assert.equal(rows.length,1);
+    assert.equal(rows[0]?.total,2);
+    assert.ok(fileInFlight(rows,file));
+    assert.ok(activeTransfer(rows,"receipt"));
+    assert.ok(!activeTransfer(rows,"other"));
+  });
+  assert.equal(startUpload(scope,{...input,key:"again"}),null);
+  job.update({state:"confirming"});
+  assert.equal(startUpload(scope,{...input,key:"again"}),null);
+  stop();
+  job.forget();
+  assert.ok(startUpload(scope,input));
+  revokeUploads(scope);
+});
+
+test("the import calendar opens on the workspace day across UTC midnight",async()=>{
+  const {workspaceToday}=await import("./workspace-import-preview");
+  const now=new Date("2026-12-22T03:00:00Z");
+  assert.equal(workspaceToday("America/Mexico_City",now),"2026-12-21");
+  assert.equal(workspaceToday("Asia/Tokyo",now),"2026-12-22");
 });

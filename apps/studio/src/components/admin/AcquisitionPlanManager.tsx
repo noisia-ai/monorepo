@@ -1,11 +1,11 @@
 "use client";
 import { isPrimaryBrandSlot } from "@/lib/data-os/workspace-acquisition-slot-view";
-import {previewImport} from "../../lib/data-os/workspace-import-preview";
+import {previewImport, workspaceToday} from "../../lib/data-os/workspace-import-preview";
 import {UiFileDrop} from "../ui/UiFileDrop";
 import {UiHiddenField} from "../ui/UiField";
 import {UiPeriod} from "../ui/UiPeriod";
 import {ConnectorStatus,type Slot as Capture} from "./ConnectorStatus";
-import {startUpload, revokeUploads, watchUploads, type UploadSnapshot} from "../../lib/data-os/workspace-upload-session";
+import {startUpload, fileInFlight, activeTransfer, uploadInput, revokeUploads, watchUploads, type UploadSnapshot} from "../../lib/data-os/workspace-upload-session";
 import {UiTable} from "../ui/UiTable";
 import {UiLinkButton} from "../ui/UiButton";
 import {UiHelp} from "../ui/primitives/surfaces";
@@ -315,7 +315,7 @@ export function AcquisitionPlanManager({
   const live = useRef(true), revoked = useRef(false), deniedCallback = useRef(onAccessDenied);
   deniedCallback.current = onAccessDenied;
   const [accessDenied, setAccessDenied] = useState(false);
-  const guardedFetch = useCallback(async (url:RequestInfo|URL, options?:RequestInit, transfer?:ReturnType<typeof startUpload>) => {
+  const guardedFetch = useCallback(async (url:RequestInfo|URL, options?:RequestInit, transfer?:NonNullable<ReturnType<typeof startUpload>>) => {
     const withdrawn=()=>revoked.current || (transfer ? !transfer.valid() : !live.current);
     if (withdrawn()) throw new DOMException("Access withdrawn", "AbortError");
     const response = await fetch(url, options);
@@ -804,15 +804,17 @@ export function AcquisitionPlanManager({
       && (!Number.isSafeInteger(queryVersion)||queryVersion<1||querySourceKey!==sourceKey)){
       setError(t("errors.queryEvidence"));return;
     }
+    const key=crypto.randomUUID();
+    const input=uploadInput(key,slot.slotKey,file,form);
+    const job=startUpload(scope,input);
+    if(!job)return;
+    const {total}=input;
     setBusy("import");setError(null);setImportResult(null);
     let pollingUrl:string|null=null;
     let trackedImportId: string | null = null;
     let transferComplete = false;
     setUploadTransferActive(true);
     setMonitorImportId(null);
-    const key=crypto.randomUUID();
-    const total=Number(form.get("preview_records")??0);
-    const job=startUpload(scope,{key,slot:slot.slotKey,name:file.name,total});
     selectedTransfer.current=job;
     const selected=()=>job.valid() && live.current && selectedTransfer.current===job;
     const transport:typeof fetch=(url,options)=>guardedFetch(url,options,job);
@@ -892,7 +894,7 @@ export function AcquisitionPlanManager({
   };
 
   const refreshImportStatus = async (item: ImportItem) => {
-    if (busy) return;
+    if (busy || activeTransfer(uploads,item.id)) return;
     setError(null);
     if (canConfirmImportUpload(item)) {
       setBusy(`finalize:${item.id}`);
@@ -1819,6 +1821,7 @@ export function AcquisitionPlanManager({
           <UiStack>
             <p>{`${t(`scopes.${drawer.slot.scope}`)} · ${drawer.slot.label}`}</p>
             <ImportForm
+              uploads={uploads}
               allowContentRevisions={plan?.content_revisions_enabled === true}
               canCancelUpload={uploadTransferActive}
               onCancelUpload={() => {
@@ -1897,7 +1900,7 @@ export function AcquisitionPlanManager({
                       ))}
                     </UiStack>
                     <div>
-                      {canConfirmImportUpload(item) ? (
+                      {canConfirmImportUpload(item) && !activeTransfer(uploads,item.id) ? (
                         <UiButton
                           variant="quiet"
                           disabled={Boolean(busy)}
@@ -2429,6 +2432,7 @@ function QueryForm({
 }
 
 export function ImportForm({
+  uploads = [],
   allowContentRevisions = false,
   canCancelUpload,
   onCancelUpload,
@@ -2446,6 +2450,7 @@ export function ImportForm({
   t,
   timezone,
 }: {
+  uploads?: UploadSnapshot[];
   allowContentRevisions?: boolean;
   canCancelUpload: boolean;
   onCancelUpload: () => void;
@@ -2484,13 +2489,14 @@ export function ImportForm({
     });
     return ()=>controller.abort();
   },[file,fileTimezone]);
+  const duplicate=Boolean(file && fileInFlight(uploads,file));
   const progressPercent =
     result?.failure?.code === "content_already_accepted" ? null : result?.progress.percent;
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if(!coverage?.from || !coverage.to || busy || !readyForImport)return;
+        if(!coverage?.from || !coverage.to || duplicate || busy || !readyForImport)return;
         const data=new FormData(event.currentTarget);
         if(coverage.records)data.set("preview_records",String(coverage.records));
         onSubmit(data);
@@ -2602,7 +2608,7 @@ export function ImportForm({
         {unreadable ? <UiNotice tone="error">{spaces(file?.name.endsWith(".gz")?"invalidGzip":"invalidDates")}</UiNotice>
           : coverage ? <UiStack>
             <span>{coverage.records ? spaces("fileCoverage",{count:coverage.records}) : spaces("manualDates")}</span>
-            <UiPeriod value={coverage} earliest={coverage.from} today={new Date().toISOString().slice(0,10)}
+            <UiPeriod value={coverage} earliest={coverage.from} today={workspaceToday(isIanaTimezone(timezone) ? timezone : DEFAULT_WORKSPACE_TIMEZONE)}
               timezone={fileTimezone} exactDates phone={window.matchMedia("(max-width: 800px)").matches}
               onApply={period=>setCoverage({...coverage,...period})}/>
           </UiStack> : file ? <span role="status">{spaces("readingDates")}</span> : null}
@@ -2627,13 +2633,13 @@ export function ImportForm({
           <UiButton variant="secondary" onClick={onCancelUpload} type="button">
             {t("actions.cancelUpload")}
           </UiButton>
-        ) : result && !isImportTerminal(result) ? (
+        ) : result && !activeTransfer(uploads,result.id) && !isImportTerminal(result) ? (
           <UiButton variant="secondary" disabled={busy} onClick={onRefreshStatus} type="button">
             {t(canConfirmImportUpload(result) ? "actions.confirmUpload" : "actions.refreshStatus")}
           </UiButton>
         ) : null}
         {error ? <UiNotice tone="error">{error}</UiNotice> : null}
-        <UiButton variant="primary" disabled={busy||!readyForImport||!coverage?.from||!coverage.to} type="submit">
+        <UiButton variant="primary" disabled={busy||duplicate||!readyForImport||!coverage?.from||!coverage.to} type="submit">
           <UploadSimple aria-hidden size={15} />
           {busy ? t("actions.uploading") : t("actions.importCsv")}
         </UiButton>
