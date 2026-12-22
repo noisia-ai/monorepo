@@ -4322,7 +4322,7 @@
         "excluded": "La mención queda excluida de este tópico."
       },
       "errors": {
-        "load": "No se pudo actualizar Topics.",
+        "load": "No se pudieron actualizar los tópicos.",
         "command": "No se pudo completar la acción.",
         "execution": "La ejecución se detuvo"
       },
