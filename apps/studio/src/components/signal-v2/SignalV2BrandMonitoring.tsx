@@ -1,5 +1,5 @@
 "use client";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { readSelection } from "./topic-filters";
 import { RouteRequest, useRouteRequest } from "../ui/useRouteRequest";
 import { BrandQuestions, type AskBrand } from "./BrandQuestions";
@@ -2174,6 +2174,7 @@ function appBrandSectionForModule(module: string): AppBrandSectionKey | null {
 function EmptyListeningFilters({calendar, timezone}: {calendar?: ListeningBounds | null; timezone: string}) {
   const controls = useTranslations("Controls");
   const locale = useLocale();
+  const router = useRouter();
   const params = new URLSearchParams(useSearchParams()?.toString());
   const today = calendar?.date_to ?? new Intl.DateTimeFormat("sv-SE", {timeZone: timezone}).format(new Date());
   const period = readSelection(params, today).period;
@@ -2187,7 +2188,7 @@ function EmptyListeningFilters({calendar, timezone}: {calendar?: ListeningBounds
           for (const key of ["desde","hasta","date_from","date_to"]) url.searchParams.delete(key);
           url.searchParams.set("start", range.from);
           url.searchParams.set("end", range.to);
-          window.location.assign(url);
+          router.push(url.pathname + url.search + url.hash, { scroll: false });
         }}/>}
     </AdaptiveFilter>
   </UiFilterBar>;
