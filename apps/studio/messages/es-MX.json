@@ -1,5 +1,6 @@
 {
   "SourceDiscovery": {
+    "unavailable": "Falta una conexión autorizada que cubra este periodo.",
     "title": "Plan de escucha",
     "period": "Del {from} al {until}. Empezamos por el mes más reciente.",
     "total": "{n, plural, one {# mención nueva} other {# menciones nuevas}}",

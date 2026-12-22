@@ -7,6 +7,8 @@ export type ConnectorRecovery = {runId?:string; download?:string; microUsd?:stri
 export type ConnectorInput = {
   attempt?:{workspace_id:string;execution_id:string};
   backup?:boolean;
+  cacheable?:boolean;
+  replay?:ConnectorArchive;
   recovery?:ConnectorRecovery;
   checkpoint?:(cursor:ConnectorRecovery)=>Promise<void>;
   provider: string; format: string; syntax: string; query: string; project: string;
@@ -21,11 +23,14 @@ export type ConnectorMention = {
   author?:string; shares?:number; views?:number; followers?:number; rating?:number;
   sentiment?:string; likes?:number; comments?:number; thread?:string;
 };
-export type ConnectorPage = { rows:ConnectorMention[]; delivered:number; bytes:number; cursor:string|null;
+// The part needed to apply another local date window. Never retain the raw provider response.
+export type ConnectorArchive = {rows:ConnectorMention[];places?:string[];next?:string|number};
+export type ConnectorPage = { archive?:ConnectorArchive; rows:ConnectorMention[]; delivered:number; bytes:number; cursor:string|null;
   microUsd?:string; retryAfterSeconds?:number; outcome?:'server'|'rate'; skipped?:number };
 export type ConnectorAdapter = {
   provider:string; format:string; adapter:string; syntax:string; days:number|null;
   leaseSeconds?:number; parallel:number; maxRows:number; maxBytes:number; count:false;
+  requestKey?(input:ConnectorInput):string;
   reserveMicroUsd?(input:ConnectorInput):string;
   supports(input:ConnectorInput):boolean;
   fetch(input:ConnectorInput):Promise<ConnectorPage>;

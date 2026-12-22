@@ -586,3 +586,19 @@ test("a dry probe changes to the actual fallback provider",async()=>{
  await fallback.run({backup:latest(c).backup});
  assert.equal(fallback.bodies()[0].provider,"apify");
 });
+
+test("historical windows replay an identical page locally, retaining older rows without a second POST",async()=>{
+ const m=mock(done({data:[{id:"old",text:"November",createdAt:"2026-11-20T10:00:00Z"},
+   {id:"current",text:"December",createdAt:date}]}));
+ const current={...input,project:"youtube",cacheable:true};
+ const previous={...current,from:"2026-11-01T00:00:00Z",until:from,publishedFrom:"2026-11-01T00:00:00Z"};
+ const first=await m.adapter.fetch(current);
+ assert.deepEqual(first.rows.map(r=>r.id),["current"]);
+ assert.ok(first.archive,"The first page must retain rows for older windows");
+ assert.equal(m.adapter.requestKey!(current),m.adapter.requestKey!(previous));
+ assert.notEqual(m.adapter.requestKey!(current),m.adapter.requestKey!({...previous,query:"other"}));
+ const second=await m.adapter.fetch({...previous,replay:first.archive});
+ assert.deepEqual(second.rows.map(r=>r.id),["old"]);
+ assert.equal(second.microUsd,"0");
+ assert.equal(m.requests.length,1);
+});

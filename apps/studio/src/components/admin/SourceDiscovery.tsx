@@ -101,7 +101,7 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
           <UiSection
             key={c.network}
             title={names[c.network]}
-            description={t("total", { n: counts.reduce((a, b) => a + b.count, 0) })}
+            description={c.connected ? t("total", { n: counts.reduce((a, b) => a + b.count, 0) }) : t("unavailable")}
           >
             <UiStack>
               <UiProperties>

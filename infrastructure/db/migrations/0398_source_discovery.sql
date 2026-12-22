@@ -33,4 +33,11 @@ ALTER TABLE public.signal_connector_runs
  ADD CHECK ((source_revision_id IS NULL)=(source_step IS NULL) AND (source_step IS NULL)=(source_expiry IS NULL));
 CREATE INDEX signal_source_history ON public.signal_connector_runs(workspace_id,source_revision_id,created_at)
  WHERE source_revision_id IS NOT NULL;
+-- A relative or local-only recipe can ask for exactly the same page in
+-- consecutive months. Keep normalized rows under the original page expiry.
+ALTER TABLE public.signal_connector_pages
+ ADD COLUMN source_request text,
+ ADD COLUMN source_archive jsonb;
+CREATE INDEX signal_source_request ON public.signal_connector_pages(workspace_id,source_request)
+ WHERE source_request IS NOT NULL;
 RESET lock_timeout;

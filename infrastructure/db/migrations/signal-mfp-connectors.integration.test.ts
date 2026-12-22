@@ -173,7 +173,29 @@ test(scenario+": "+(provider==="monid"?"Monid persists exact cost, retries, guar
             assert.ok(await inputRevision()>before);
             assert.equal((await client.query(`SELECT id FROM mentions WHERE workspace_id=$1 AND source_file_id=$2
               AND country='PE' AND quality_flags->>'language_mismatch'='true'`,[workspace,sealed.id])).rowCount,2);
-            await dueConnectors(pool);await tick();
+            await dueConnectors(pool);
+            // TikTok sends the same relative-window body for both months.
+            // Re-filter from stored normalized rows even after losing the worker.
+            await client.query("BEGIN");
+            const {queueSourceStep}=await import("../signal-connectors");
+            const older=(await sourcePanel(pool,workspace,actor))!.view.windows[1]!;
+            const replayId=await queueSourceStep(client,scope,revision,query,{...older,network:"tiktok",term:"Nube",
+              version:1,language:"es",backup:false});
+            const local=monidConnector(account,{send:async()=>{throw Error("unexpected transport")},sleep:async()=>{}});
+            const takeLocal=async()=>{
+              const job=(await dueConnectors(pool)).find(job=>job.id===replayId)!;
+              return reserveConnector(pool,job,new Map([[local.format,local]]));
+            };
+            const held=await takeLocal();
+            assert.equal(held?.price,"0");
+            await client.query("UPDATE signal_connector_runs SET lease_until=now()-interval '1 minute' WHERE id=$1",[replayId]);
+            const resumed=await takeLocal();assert.ok(resumed);
+            assert.equal(resumed.token,held?.token);
+            await settleConnector(pool,resumed,{page:await local.fetch(resumed.input)});
+            const localReceipt=(await client.query("SELECT requests,micro_usd,outcome FROM signal_connector_receipts WHERE attempt_id=$1",[resumed.token])).rows[0];
+            assert.deepEqual(localReceipt,{requests:0,micro_usd:"0",outcome:"reused_page"});
+            await client.query("ROLLBACK");
+            await tick();
             await capture("#alba",["Nube #Alba prueba"]);
             const panel=await sourcePanel(pool,workspace,actor);
             assert.deepEqual(panel?.view.channels[0]?.versions.at(-1)?.terms,["Nube","#alba"]);

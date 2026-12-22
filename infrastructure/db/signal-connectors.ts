@@ -320,7 +320,7 @@ export async function dueConnectors(pool:Pick<Pool,"connect"|"query">) {
     WHERE r.connection_id=c.id AND r.workspace_id=c.workspace_id AND r.recovery_cursor IS NOT NULL
       AND least(c.expires_at,b.effective_to,t.retain_until,t.effective_to)<=now()`);
   await pool.query("UPDATE signal_connector_runs SET source_summary=NULL WHERE source_expiry<=now() AND source_summary IS NOT NULL");
-  await pool.query("UPDATE signal_connector_pages SET body=NULL WHERE expires_at<now() AND body IS NOT NULL");
+  await pool.query("UPDATE signal_connector_pages SET body=NULL,source_archive=NULL WHERE expires_at<now() AND body IS NOT NULL");
   return (await pool.query<ConnectorJob>(`WITH due AS (
       SELECT r.id,c.account_id FROM signal_connector_runs r JOIN signal_connector_connections c ON c.id=r.connection_id
       WHERE r.status IN ('queued','waiting') AND r.due_at<=now() ORDER BY r.due_at LIMIT 30 FOR UPDATE OF r SKIP LOCKED
@@ -354,7 +354,7 @@ export async function scheduleConnectors(pool:Pick<Pool,"connect"|"query">) {
 function inputOf(a:Authority,r:Run):ConnectorInput {
   const step=r.source_step;
   const filters=step?{...(a.project==="maps"?{location:a.filters.location}:{}),...(step.comments?{comments:step.comments}:{})}:a.filters;
-  return {windowAnchor:r.quoted_at.toISOString(),provider:a.provider,format:a.format,syntax:a.syntax,query:step?.term??a.query,project:a.project,filters,backup:step?.backup,
+  return {windowAnchor:r.quoted_at.toISOString(),provider:a.provider,format:a.format,syntax:a.syntax,query:step?.term??a.query,project:a.project,filters,backup:step?.backup,cacheable:!!step,
     fingerprint:a.fingerprint,enterprise:a.enterprise,axis:a.provider!=="monid" && a.enterprise && r.mode==="incremental"?"collectedAt":"publishedAt",
     cursor:r.cursor_private,from:r.from_at.toISOString(),until:r.until_at.toISOString(),publishedFrom:a.start.toISOString(),
     publishedUntil:new Date(Math.min(+r.until_at,+a.end)).toISOString()};
@@ -414,6 +414,25 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
       };
       return {token,run:r,input,adapter,scope:s,price,reset:a.reset};
     };
+    // A provider without a precise date filter may receive an identical
+    // body across months. Only reuse pages from this revision and authority.
+    if(r.source_revision_id && adapter.requestKey && (!r.recovery_cursor || r.recovery_cursor==='{"replay":true}')){
+      const request=connectorDigest([seal(a),r.source_revision_id,adapter.requestKey(input)]);
+      const cached=await db.query(`SELECT source_archive FROM signal_connector_pages
+        WHERE workspace_id=$1 AND source_request=$2 AND source_archive IS NOT NULL AND expires_at>now() LIMIT 1`,
+        [s.workspace,request]);
+      if(cached.rowCount){
+        input.replay=cached.rows[0].source_archive;
+        if(r.recovery_cursor)return dispatch(r.lease,"0");
+        const token=randomUUID();
+        await db.query(`INSERT INTO signal_connector_attempts(id,workspace_id,run_id,account_id,page,generation,cycle_start,
+          tariff_revision,requests,deliveries,bytes,micro_usd) VALUES($1,$2,$3,$4,$5,$6,$7,$8,0,0,0,0)`,
+          [token,s.workspace,r.id,a.account,r.page,r.generation,a.cycle,a.tariff]);
+        await db.query(`UPDATE signal_connector_runs SET recovery_cursor='{"replay":true}' WHERE id=$1`,[r.id]);
+        return dispatch(token,"0");
+      }
+      if(r.recovery_cursor)return stop("failed","expired_page");
+    }
     if(r.recovery_cursor!==null){
       const previous=(await db.query(`SELECT att.micro_usd FROM signal_connector_attempts att
         WHERE att.id=$1 AND att.run_id=$2 AND att.workspace_id=$3 AND att.account_id=$4 AND att.page=$5
@@ -476,7 +495,7 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
     const outcome=connectorReceiptOutcome("error" in result?result.error:page?.outcome??"received",charged,held.price);
     const over=outcome==="over_reservation";
     await db.query(`INSERT INTO signal_connector_receipts(attempt_id,outcome,requests,deliveries,bytes,micro_usd,skipped_rows)
-      VALUES($1,$2,$3,$4,$5,$6,$7)`,[token,outcome,rate||localRejection?0:1,page?.delivered??0,page?.bytes??0,charged,page?.skipped??0]);
+      VALUES($1,$2,$3,$4,$5,$6,$7)`,[token,held.input.replay?"reused_page":outcome,rate||localRejection||held.input.replay?0:1,held.input.replay?0:page?.delivered??0,page?.bytes??0,charged,page?.skipped??0]);
     if("error" in result && result.error==="missing_run") return stop("reconciliation_required","missing_run");
     if(r.recovery_cursor) await db.query("UPDATE signal_connector_runs SET recovery_cursor=NULL WHERE id=$1",[r.id]);
     if(!page && over) return stop("reconciliation_required","over_reservation");
@@ -508,6 +527,11 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
     const digest=createHash("sha256").update(body).digest("hex");
     await db.query(`INSERT INTO signal_connector_pages(workspace_id,run_id,page,attempt_id,cursor_hash,digest,body,expires_at,row_count)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[scope.workspace,r.id,r.page,token,connectorDigest(r.cursor_private),digest,body,a.expiry,page.rows.length]);
+    if(page.archive && r.source_revision_id && adapter.requestKey){
+      const request=connectorDigest([seal(a),r.source_revision_id,adapter.requestKey(held.input)]);
+      await db.query(`UPDATE signal_connector_pages SET source_request=$2,source_archive=$3
+        WHERE attempt_id=$1 AND workspace_id=$4`,[token,request,page.archive,scope.workspace]);
+    }
     await db.query(`UPDATE signal_connector_runs SET page=page+1,cursor_private=$2,lease=NULL,lease_until=NULL,reason=NULL,
       failures=0,generation=generation+1,due_at=now(),status=$3 WHERE id=$1`,[r.id,next,next?"queued":"importing"]);
     if(over && next) return stop("paused_budget","over_reservation");
@@ -629,7 +653,8 @@ async function probeSummary(db:PoolClient,r:Run,rows:ConnectorPage["rows"]){
   if(ids.has(id(row)) || (row.type==="post" && row.url && urls.has(row.url)))return false;
   ids.add(id(row));if(row.type==="post" && row.url)urls.add(row.url);return true;
  });
- return summarize(fresh,plan.channels[0].versions[0].terms);
+ const channel=plan.channels.find((c:{network:string})=>c.network===r.source_step?.network);
+ return summarize(fresh,channel.versions[0].terms);
 }
 
 // Continue the very same cursor or publish its final page. Never replay a probe.

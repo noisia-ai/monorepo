@@ -107,7 +107,8 @@ async function history(db: PoolClient, row: Context) {
   ).rows;
 }
 async function dispatch(db: PoolClient, row: Context, actor: string, state: State, runs: Capture[]) {
-  for (const step of nextSteps(state, runs)) {
+  const connected = state.channels.filter((c) => state.targets[c.network]);
+  for (const step of nextSteps({ ...state, channels: connected }, runs)) {
     const target = state.targets[step.network];
     if (target) await queueSourceStep(db, { workspace: row.workspace, actor }, row.revision_id, target.query, step);
   }
@@ -116,7 +117,6 @@ async function dispatch(db: PoolClient, row: Context, actor: string, state: Stat
 async function launch(db: PoolClient, row: Context, actor: string, state: State) {
   if (!traffic() || !Object.keys(state.targets).length) return false;
   // Leave missing connections visible without spending on them or blocking other networks.
-  state.channels = state.channels.filter((c) => state.targets[c.network]);
   const inserted = await db.query(
     `INSERT INTO signal_source_plans(workspace_id,revision_id,actor_id,state)
   VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
@@ -207,7 +207,10 @@ async function checked(db: PoolClient, s: Scope) {
 export async function advanceSourcePlans(pool: Database) {
   if (!traffic() || process.env.NOISIA_AGENT_SOURCES_ENABLED !== "true") return;
   const due = await pool.query<Scope>(`WITH due AS (SELECT workspace_id,revision_id FROM signal_source_plans
-   WHERE next_check<=now() ORDER BY next_check LIMIT 8 FOR UPDATE SKIP LOCKED)
+   WHERE next_check<=now() AND EXISTS (
+     SELECT 1 FROM brand_engagement_brief_revisions current_brief JOIN brand_engagements active ON active.id=current_brief.engagement_id
+     WHERE current_brief.id=signal_source_plans.revision_id AND active.status='approved' AND active.approved_revision=current_brief.revision)
+   ORDER BY next_check LIMIT 8 FOR UPDATE SKIP LOCKED)
  UPDATE signal_source_plans p SET next_check=now()+interval '1 minute'
  FROM due JOIN brand_engagement_brief_revisions rev ON rev.id=due.revision_id
  JOIN brand_engagements e ON e.id=rev.engagement_id JOIN signal_workspaces w ON w.id=due.workspace_id AND w.brand_id=e.brand_id
@@ -225,6 +228,11 @@ export async function advanceSourcePlans(pool: Database) {
           (r) => r.step.probe === "initial" && ["queued", "sending", "waiting"].includes(r.status) && !r.summary,
         );
         for (const run of runs) {
+          if (run.status === "failed" && run.step.probe === "candidate") {
+            const channel = state.channels.find((ch) => ch.network === run.step.network)!;
+            if (channel.pending.some((p) => p.term === run.step.term))
+              decide(channel, { fresh: 0, relevant: 0, texts: [] }, run.step.term);
+          }
           if (run.reason !== "sample_review" || !run.summary || sampling) continue;
           const c = state.channels.find((ch) => ch.network === run.step.network)!;
           const trial = run.step.probe === "candidate";
@@ -257,7 +265,7 @@ export type Adjustment = {
 };
 function adjust(state: State, input: Adjustment) {
   const c = state.channels.find((item) => item.network === input.red);
-  if (!c || c.versions.length !== input.version) throw Error("stale_version");
+  if (!c || !state.targets[c.network] || c.versions.length !== input.version) throw Error("stale_version");
   if (input.restaurar !== undefined) revert(c, input.restaurar, input.version);
   else if (input.respaldo !== undefined) changeRecipe(c, input.respaldo, input.motivo);
   else if (input.consulta) candidate(c, input.consulta, input.motivo);
@@ -294,7 +302,7 @@ export async function sourceTool(
         return { estado: "sin_conexion", plan: projection(state) };
       if (input) {
         const c = state.channels.find((item) => item.network === input.red);
-        if (!c || !input.consulta) throw Error("missing_query");
+        if (!c || !state.targets[c.network] || !input.consulta) throw Error("missing_query");
         if (candidate(c, input.consulta, "sample")) await save(db, row, state);
       }
     } else if (!["fuentes__estado", "fuentes__proponer_plan"].includes(name)) throw Error("unknown_tool");
@@ -330,7 +338,7 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
     const daily = (
       await db.query<{ network: Network; day: string; count: number }>(
         `SELECT r.source_step->>'network' network,
-    to_char(m.published_at AT TIME ZONE $3,'YYYY-MM-DD') day,count(*)::int AS count
+    to_char(m.published_at AT TIME ZONE $3,'YYYY-MM-DD') AS "day",count(*)::int AS count
     FROM signal_connector_runs r JOIN import_batches b ON b.workspace_id=r.workspace_id AND b.connector_run_id=r.id
     JOIN mentions m ON m.workspace_id=b.workspace_id AND m.source_file_id=b.id AND m.canonical_mention_id=m.id
     WHERE r.workspace_id=$1 AND r.source_revision_id=$2 AND b.status='completed'

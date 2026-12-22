@@ -1,5 +1,6 @@
 {
   "SourceDiscovery": {
+    "unavailable": "An authorized connection is needed for this period.",
     "title": "Listening plan",
     "period": "From {from} to {until}, starting with the most recent month.",
     "total": "{n, plural, one {# new mention} other {# new mentions}}",
