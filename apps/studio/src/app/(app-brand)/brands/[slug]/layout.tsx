@@ -1,7 +1,7 @@
 import {getTranslations} from "next-intl/server";
 import {ingestionAlert,ingestionTeam} from "@noisia/db";
 import {pool} from "@/lib/db";
-import {UiNotice} from "@/components/ui/UiFeedback";
+import { IngestionAlert } from "@/components/brands/IngestionAlert";
 import { StudioMessages } from "@/i18n/StudioMessages";
 import type { ReactNode } from "react";
 
@@ -31,7 +31,7 @@ export default async function AppBrandLayout({
       navigation={navigation}
       user={{ email: session.appUser.email, fullName: session.appUser.fullName }}
     >
-      {alert && <UiNotice tone="warning">{(await getTranslations("ContinuousIngestion"))("alert")}</UiNotice>}
+      {alert && <IngestionAlert message={(await getTranslations("ContinuousIngestion"))("alert")} />}
       {children}
     </AppShell></StudioMessages>
   );
