@@ -7245,7 +7245,6 @@
       "unsaved": "Unsaved changes",
       "approve": "Mark as approved",
       "approving": "Approving…",
-      "approvedNow": "Revision {revision} approved",
       "approvedAt": "Approved at revision {revision}",
       "approveHint": "Save your changes before approving.",
       "archive": "Archive",

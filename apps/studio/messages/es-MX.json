@@ -7245,7 +7245,6 @@
       "unsaved": "Cambios sin guardar",
       "approve": "Marcar como aprobado",
       "approving": "Aprobando…",
-      "approvedNow": "Revisión {revision} aprobada",
       "approvedAt": "Aprobado en la revisión {revision}",
       "approveHint": "Guarda tus cambios antes de aprobar.",
       "archive": "Archivar",

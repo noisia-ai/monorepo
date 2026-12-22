@@ -338,15 +338,33 @@ export async function brief(team, base, run) {
       // that follows React's commit. Keep the actual no-overlap assertion.
       const tabs = main.getByRole("tab",{name:"Chat",exact:true});
       await tabs.waitFor();
-      const geometry = await button("Send").evaluate(async (send, chat) => {
-        await document.fonts.ready;
-        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
-        if (!send.isConnected || !chat.isConnected) return null;
-        const a = send.getBoundingClientRect(), b = chat.getBoundingClientRect();
-        return {top:a.top,bottom:a.bottom,height:a.height,tabs:b.top};
-      }, await tabs.elementHandle());
-      assert.ok(geometry && geometry.height>0 && geometry.top>=0 && geometry.bottom<=geometry.tabs,
-        "Send must clear the mobile tabs "+JSON.stringify(geometry));
+      const checkSend = async () => {
+        const geometry = await button("Send").evaluate(async (send, chat) => {
+          await document.fonts.ready;
+          await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+          if (!send.isConnected || !chat.isConnected) return null;
+          const a = send.getBoundingClientRect(), b = chat.getBoundingClientRect();
+          return {top:a.top,bottom:a.bottom,height:a.height,tabs:b.top};
+        }, await tabs.elementHandle());
+        assert.ok(geometry && geometry.height>0 && geometry.top>=0 && geometry.bottom<=geometry.tabs,
+          "Send must clear the mobile tabs "+JSON.stringify(geometry));
+      };
+      await checkSend();
+      if (n === 3) {
+        // Simulate the late reflow of a wrapped reply after the refresh.
+        const message = main.getByText(reply,{exact:true});
+        const previous = await message.evaluate(el => {
+          const value = el.style.paddingBottom;
+          el.style.paddingBottom = "120px";
+          return value;
+        });
+        try {
+          await checkSend();
+        } finally {
+          await message.evaluate((el,value) => { el.style.paddingBottom = value; }, previous);
+        }
+        await checkSend();
+      }
     }
     await team.snap("02-turn-"+n);
   }
