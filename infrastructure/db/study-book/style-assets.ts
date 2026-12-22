@@ -315,15 +315,16 @@ export async function archivePhoto(
 export async function notePhoto(db: PoolClient, s: StyleScope, key: string, fields: Record<string, unknown>) {
   const result = await db.query(
     `UPDATE study_style_assets SET metadata=metadata || $3::jsonb
-   WHERE study_id=$1 AND key=$2 AND kind='candidate' AND mime='image/png' AND NOT metadata ? 'approved'`,
+   WHERE study_id=$1 AND key=$2 AND kind='candidate' AND mime='image/png' AND NOT metadata ? 'approved'
+   AND (NOT $3::jsonb ? 'manual' OR coalesce((metadata->>'reviewUntil')::timestamptz,'-infinity')<=clock_timestamp())`,
     [s.studyId, key, JSON.stringify(fields)],
   );
   if (!result.rowCount) throw Error("theme_changed");
 }
 // Reuse the paid original even if the editor changed its crop or copy boxes.
 export async function latestCandidate(db: PoolClient, s: StyleScope, scene: string) {
-  const result = await db.query<{ key: string; file: Buffer }>(
-    `SELECT key,file FROM study_style_assets
+  const result = await db.query<{ key: string; file: Buffer; reason: string }>(
+    `SELECT key,file,metadata->>'reason' AS reason FROM study_style_assets
      WHERE study_id=$1 AND kind='candidate' AND mime='image/png' AND metadata->>'scene'=$2
        AND NOT metadata ? 'approved'
      ORDER BY created_at DESC,key LIMIT 1`,
@@ -331,11 +332,51 @@ export async function latestCandidate(db: PoolClient, s: StyleScope, scene: stri
   );
   return result.rows[0];
 }
+// Claim the existing PNG under the same short lock used by billing. No
+// connection is held during the bake or the provider review.
+export async function claimPhotoReview(db:PoolClient,s:StyleScope,key:string,scene:string,token:string) {
+  await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["style-cost:"+s.studyId]);
+  const result=await db.query(`UPDATE study_style_assets SET metadata=metadata ||
+    jsonb_build_object('reviewOwner',$4::text,'reviewUntil',clock_timestamp()+interval '8 minutes')
+    WHERE study_id=$1 AND key=$2 AND metadata->>'scene'=$3 AND kind='candidate' AND mime='image/png'
+    AND NOT metadata ? 'approved' AND coalesce((metadata->>'reviewUntil')::timestamptz,'-infinity')<=clock_timestamp()`,
+    [s.studyId,key,scene,token]);
+  return result.rowCount===1;
+}
+export async function releasePhotoReview(db:PoolClient,s:StyleScope,key:string,token:string) {
+  await db.query(`UPDATE study_style_assets SET metadata=metadata-'reviewOwner'-'reviewUntil'
+    WHERE study_id=$1 AND key=$2 AND kind='candidate' AND metadata->>'reviewOwner'=$3`,[s.studyId,key,token]);
+}
+export async function photoResult(db:PoolClient,s:StyleScope,scene:string,hash:string) {
+  const row=(await db.query<{key:string;warnings:string[]|null}>(`SELECT key,metadata->'warnings' warnings
+    FROM study_style_assets WHERE study_id=$1 AND kind='photo' AND metadata->>'scene'=$2
+      AND (metadata->>'sceneHash'=$3 OR metadata->>'originalHash'=$3)
+    ORDER BY created_at DESC,key LIMIT 1`,[s.studyId,scene,hash])).rows[0];
+  if (row) return row.warnings?.length ? {asset:row.key,warnings:row.warnings} : row.key;
+}
+// Poll only status, never the PNG. A paused or abandoned review can be
+// resumed by its owner without keeping a connection or a transaction open.
+export async function photoProgress(db: PoolClient, s: StyleScope, scene: string) {
+  const result=await db.query<{progress:string | null}>(`
+    SELECT CASE WHEN EXISTS (
+      SELECT FROM study_style_calls WHERE study_id=$1 AND kind='image' AND NOT paused
+        AND (scene=$2 OR left(scene,length($3))=$3) AND settled_at IS NULL
+    ) THEN 'pending' ELSE (
+      SELECT CASE WHEN (metadata->>'reviewUntil')::timestamptz>clock_timestamp() THEN 'pending'
+        WHEN created_at>now()-interval '8 minutes' THEN metadata->>'reason' END
+      FROM study_style_assets WHERE study_id=$1 AND kind='candidate'
+        AND mime='image/png' AND metadata->>'scene'=$2 AND NOT metadata ? 'approved'
+        ORDER BY created_at DESC,key LIMIT 1
+    ) END AS progress`,[s.studyId,scene,attemptPrefix(scene)]);
+  return result.rows[0]?.progress;
+}
+
 export async function photoCandidate(db: PoolClient, s: StyleScope, key: string) {
   const row = (
     await db.query<Asset>(
       `SELECT file,metadata,kind,mime FROM study_style_assets
-   WHERE study_id=$1 AND key=$2 AND kind='candidate' AND mime='image/png' AND NOT metadata ? 'approved'`,
+   WHERE study_id=$1 AND key=$2 AND kind='candidate' AND mime='image/png' AND NOT metadata ? 'approved'
+   AND coalesce((metadata->>'reviewUntil')::timestamptz,'-infinity')<=clock_timestamp()`,
       [s.studyId, key],
     )
   ).rows[0];
@@ -353,13 +394,15 @@ export async function photoInventory(db: PoolClient, s: StyleScope, versions: Pl
       hash: string;
       kind: string;
       reason: string;
+      rebaked: string | null;
       defects: string[] | null;
     }>(
       `
    SELECT key,metadata->>'scene' scene,coalesce(metadata->>'sceneHash',(
      SELECT v->>'hash' FROM jsonb_array_elements($2::jsonb) v
      WHERE v->'spec'->>'key'=entry.metadata->>'scene' AND v->'spec' IN (${scenesAtCreation}) LIMIT 1
-   )) hash,kind,metadata->>'reason' reason,metadata->'defects' defects
+   )) hash,kind,CASE WHEN (metadata->>'reviewUntil')::timestamptz>clock_timestamp() THEN 'pending'
+     ELSE metadata->>'reason' END reason,metadata->>'rebaked' rebaked,metadata->'defects' defects
    FROM study_style_assets entry WHERE study_id=$1 AND (
      (kind='photo' AND mime='image/jpeg' AND metadata->>'baked' IS DISTINCT FROM 'false') OR
      (kind='candidate' AND mime='image/png' AND NOT metadata ? 'approved'))

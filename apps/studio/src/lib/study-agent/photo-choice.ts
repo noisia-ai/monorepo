@@ -54,7 +54,7 @@ export async function preparePhoto(doc: StudyDocument, key: string, candidate: C
     kind: "photo" as const,
     mime: "image/jpeg",
     file: jpeg,
-    metadata: { ...metadata, sceneHash: sceneHash(scene), baked: true, candidate: key, manual: true },
+    metadata: { ...metadata, sceneHash: sceneHash(scene), bakedBoxes: scene.boxes, baked: true, candidate: key, manual: true },
   };
 }
 export function applyPhoto(doc: StudyDocument, key: unknown, asset: string) {
@@ -88,7 +88,14 @@ export async function choosePhoto(ctx: StudyDataContext, head: Revision, key: st
   if (action === "view") return { key, src: "data:image/png;base64," + candidate.file.toString("base64") };
   // Chromium runs outside the write transaction. Check the revision and the
   // candidate again under the study lock before recording either change.
-  const photo = await preparePhoto(doc, key, candidate);
+  let photo;
+  try {
+    photo = await preparePhoto(doc, key, candidate);
+  } catch (error) {
+    if (error instanceof Error && error.message.includes("low_luminance"))
+      return { kind: "photo_repair", arreglo: "photo_low_luminance" } as const;
+    throw error;
+  }
   const approved = assetKey(ctx.scope, photo);
   const document = applyPhoto(doc, scene.key, approved);
   const authorship = { ...head.authorship };

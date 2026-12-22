@@ -1,3 +1,4 @@
+import {sceneForSlide} from "../study-spec/image-plan";
 import {sanitizeFree} from "../study-page/free";
 import type {Finding} from "../study-spec/gates";
 import {checkBlock,matrixBrands,records,overBudget,safeAsset,tableRows} from "../study-page/blocks";
@@ -417,10 +418,13 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     }
     const extra=s.footnote?.extra && field(s.footnote.extra,text);
     const image=s.image && asset(s.image,s.id);
+    const scene=image && sceneForSlide(document.plan,s);
+    const photoBox=scene && scene.boxes.reduce((a,b)=>
+      (b[2]-b[0])*(b[3]-b[1])>(a[2]-a[0])*(a[3]-a[1])?b:a);
     const background=s.background?.startsWith("a_") && asset(s.background,s.id);
     return {id:s.id,...(s.chapter?{chapter:s.chapter}:{}),title,title_kind:s.title_kind,layout:s.layout,blocks,
       ...(blocks.some(b=>b.component==="cover" || b.component==="method")?{editionLabel}:{}),
-      footnote:[...bases,extra].filter(Boolean).join(" · "),...(image?{image}:{}),...(background?{background}:{})};
+      footnote:[...bases,extra].filter(Boolean).join(" · "),...(image?{image}:{}),...(photoBox?{photoBox}:{}),...(background?{background}:{})};
   });
   const parsedPage=resolvedPageSchema.safeParse({language:locale,theme:resolvedTheme,slides});
   for (const {path} of parsedPage.error?.issues ?? []) {

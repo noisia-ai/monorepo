@@ -18,11 +18,16 @@ export async function offline<T>(run: (page: Page) => Promise<T>) {
 }
 
 export type Box = [number, number, number, number];
-export async function bakePhoto(png: string, shape: "cover" | "divider" | "portrait", boxes: Box[]) {
+export async function bakePhoto(
+  png: string,
+  shape: "cover" | "divider" | "portrait",
+  boxes: Box[],
+  moved?: (boxes: Box[]) => void,
+) {
   if (png.length > 20_000_000 || !boxes.length) throw Error("invalid_photo");
   const encoded = await offline((page) =>
     page.evaluate(
-      async ({ png, shape, boxes }) => {
+      async ({ png, shape, boxes, relocate }) => {
         const image = new Image();
         image.src = "data:image/png;base64," + png;
         await image.decode();
@@ -51,22 +56,44 @@ export async function bakePhoto(png: string, shape: "cover" | "divider" | "portr
         image.src = result;
         await image.decode();
         ctx.drawImage(image, 0, 0);
-        for (const [x, y, right, bottom] of boxes) {
-          if (x < 0 || y < 0 || right > w || bottom > h || x >= right || y >= bottom) throw Error("invalid_box");
-          const pixels = ctx.getImageData(x, y, right - x, bottom - y).data;
-          let dark = 0;
-          for (let p = 0; p < pixels.length; p += 4) {
-            const l = Math.round(0.299 * pixels[p]! + 0.587 * pixels[p + 1]! + 0.114 * pixels[p + 2]!) / 255;
-            if (l < 0.98) dark++;
-          }
-          if (dark * 400 >= pixels.length) throw Error("low_luminance");
+        let best: typeof boxes | undefined;
+        let brightest = -1;
+        // Try the original first. Translate the whole group only after a failed contrast check.
+        const shifts = new Set([0]);
+        if (relocate) {
+          shifts.add(-Math.min(...boxes.map((b) => b[0])));
+          shifts.add(w - Math.max(...boxes.map((b) => b[2])));
         }
-        return result.split(",")[1]!;
+        candidate: for (const dx of shifts) {
+          const layout = boxes.map<Box>(([x, y, r, b]) => [x + dx, y, r + dx, b]);
+          let minimum = 1;
+          for (const [x, y, right, bottom] of layout) {
+            if (x < 0 || y < 0 || right > w || bottom > h || x >= right || y >= bottom) throw Error("invalid_box");
+            const pixels = ctx.getImageData(x, y, right - x, bottom - y).data;
+            let dark = 0,
+              total = 0;
+            for (let p = 0; p < pixels.length; p += 4) {
+              const l = Math.round(0.299 * pixels[p]! + 0.587 * pixels[p + 1]! + 0.114 * pixels[p + 2]!) / 255;
+              if (l < 0.98) dark++;
+              total += l;
+            }
+            if (dark * 400 >= pixels.length) continue candidate;
+            minimum = Math.min(minimum, (total * 4) / pixels.length);
+          }
+          if (!dx) return { jpeg: result.split(",")[1]!, best: undefined };
+          if (minimum > brightest) {
+            best = layout;
+            brightest = minimum;
+          }
+        }
+        if (!best) throw Error("low_luminance");
+        return { jpeg: result.split(",")[1]!, best };
       },
-      { png, shape, boxes },
+      { png, shape, boxes, relocate: !!moved },
     ),
   );
-  return Buffer.from(encoded, "base64");
+  if (encoded.best) moved?.(encoded.best);
+  return Buffer.from(encoded.jpeg, "base64");
 }
 
 // Only the current brand's images can leave storage for a visual comparison.

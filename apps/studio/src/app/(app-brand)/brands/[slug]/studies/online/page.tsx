@@ -121,7 +121,9 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           let preview;
           if(cmd.op==="photo"){
             if(!head || cmd.expected!==stamp || !prior || prior.status==="running")return null;
-            preview=await choosePhoto(ctx,head,cmd.key,cmd.action);
+            const choice=await choosePhoto(ctx,head,cmd.key,cmd.action);
+            if(choice?.kind==="photo_repair")return choice;
+            preview=choice;
             head=await store.read();
           }else if(cmd.op==="publish"){
             try{

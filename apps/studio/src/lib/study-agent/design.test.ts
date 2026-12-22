@@ -347,6 +347,11 @@ for (const count of [1, 2])
     doc.plan.chapters.length = doc.plan.questions.length = count;
     src.questions = doc.plan.questions.map((q) => q.text);
     assert.deepEqual(rule(doc, src, 6), []);
+    doc.page.slides.length = count * 5;
+    const lengthErrors = () => rule(doc, src, 21).filter((item) => item.lamina === "pagina");
+    assert.deepEqual(lengthErrors(), []);
+    doc.page.slides.pop();
+    assert.equal(lengthErrors().length, 1);
     const { components } = await import("../study-spec/components");
     assert.ok(components.contents.min <= count, "an index must fit the brief");
     doc.plan.chapters.pop();

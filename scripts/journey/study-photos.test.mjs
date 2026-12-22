@@ -102,13 +102,28 @@ function setup(layers = [], approved = true, designed = false) {
         });
       if (sql.includes("FROM noisia_features")) return result({ enabled: true });
       if (sql.includes("SELECT FROM study_agent_units")) return result();
-      if (sql.includes("SELECT key,file FROM study_style_assets")) {
-        const found = [...assets].reverse().find(([,a]) => a.kind === "candidate" && !a.metadata.approved && a.metadata.scene === args[1]);
-        return found ? result({ key: found[0], file: found[1].file }) : result();
+      if(sql.includes("metadata->'warnings' warnings")){
+        const found=[...assets].reverse().find(([,a])=>a.kind==="photo" && a.metadata.scene===args[1] &&
+          [a.metadata.sceneHash,a.metadata.originalHash].includes(args[2]));
+        return found ? result({key:found[0],warnings:found[1].metadata.warnings}):result();
       }
-      if (sql.includes("metadata->>'reason' reason")) {
+      if(sql.includes("'reviewOwner'")){
+        const item=assets.get(args[1]);
+        if(!item || item.metadata.approved)return result();
+        if(sql.includes("jsonb_build_object")){
+          if(item.metadata.reviewOwner)return result();
+          item.metadata.reviewOwner=args[3];
+        }else if(item.metadata.reviewOwner===args[2])delete item.metadata.reviewOwner;
+        return result({});
+      }
+      if (sql.includes("END AS progress")) return result({progress:"pending"});
+      if (sql.includes("SELECT key,file,metadata->>'reason' AS reason FROM study_style_assets")) {
+        const found = [...assets].reverse().find(([,a]) => a.kind === "candidate" && !a.metadata.approved && a.metadata.scene === args[1]);
+        return found ? result({ key: found[0], file: found[1].file, reason: found[1].metadata.reason }) : result();
+      }
+      if (sql.includes("metadata->>'rebaked' rebaked")) {
         return result(...[...assets].reverse().filter(([,a])=>!a.metadata.approved).map(([key,a])=>({
-          key, kind:a.kind, scene:a.metadata.scene, hash:a.metadata.sceneHash, reason:a.metadata.reason, defects:a.metadata.defects
+          key, kind:a.kind, scene:a.metadata.scene, hash:a.metadata.sceneHash, reason:a.metadata.reason, defects:a.metadata.defects, rebaked:a.metadata.rebaked
         })));
       }
       if (sql.includes("SELECT file,metadata,kind,mime FROM study_style_assets")) {
@@ -168,7 +183,27 @@ function setup(layers = [], approved = true, designed = false) {
       return result({ id: scope.workspaceId, primary_role: "noisia_admin" });
     },
   };
-  const store = async () => ({ connect: async () => db });
+  // Model the transaction lock and the outstanding image reservation.
+  let tail = Promise.resolve();
+  const pending = new Map();
+  const store = async () => ({ connect: async () => {
+    let unlock;
+    return {
+      release(){ unlock?.(); },
+      async query(sql,args) {
+        if(sql.includes("pg_advisory_xact_lock")){
+          const before=tail;
+          tail=new Promise(resolve=>{ unlock=resolve; });
+          await before;
+        }
+        const result=await db.query(sql,args);
+        if(sql.includes("sum(coalesce(spent")) result.rows[0].inflight=[...pending.values()].includes(args[3]);
+        if(sql.includes("INSERT INTO study_style_calls") && args[2]==="image")pending.set(result.rows[0].id,JSON.parse(args[4])[0]);
+        if(sql.includes("UPDATE study_style_calls SET spent"))pending.delete(args[0]);
+        return result;
+      }
+    };
+  }});
   const tools = createStyleTools(store);
   const style = (name, input) => tools[name](input, scope);
   const run = (name, input) => compose(env, name, input, name + docs.length);
@@ -267,7 +302,7 @@ test("a story mismatch identifies the exact expected and received scene without 
   assert.deepEqual(wrong.data.recibido, { id: "otra", kind: "apertura" });
   assert.equal(docs.length, 1);
 });
-async function offlinePhotos(t) {
+async function offlinePhotos(t, defects=[]) {
   Object.assign(process.env, {
     OPENAI_API_KEY: "offline",
     ANTHROPIC_API_KEY: "offline",
@@ -283,10 +318,21 @@ async function offlinePhotos(t) {
       model: JSON.parse(init.body).model,
       usage: { input_tokens: 10, output_tokens: 10 },
       stop_reason: "end_turn",
-      content: [{ type: "text", text: '{"defects":[]}' }],
+      content: [{ type: "text", text: JSON.stringify({defects}) }],
     });
   });
 }
+
+test("two simultaneous image requests share the purchase, review and asset", async t=>{
+  await offlinePhotos(t);
+  const { run, style, calls, plan, assets } = setup();
+  assert.equal((await run("plan.proponer",plan)).error, undefined);
+  const photo=()=>style("imagen.generar",{escena:"portada"});
+  const [a,b]=await Promise.all([photo(),photo()]);
+  assert.deepEqual(calls,["image","review"]);
+  assert.equal(a,b);
+  assert.equal(assets.get(a).kind,"photo");
+});
 
 test("a replacement plan with the same key cannot reuse a different scene", async (t) => {
   await offlinePhotos(t);
@@ -446,15 +492,64 @@ test("reject boxes outside the canvas instead of clipping them before buying", a
     assert.equal(bad.calls.length, 0);
   }
 });
-test("dark photo on the right gives a repair, new boxes reuse its PNG without a second purchase", async (t) => {
+for (const reason of ["low_luminance","bake_failed"])
+  test("recoverable "+reason+" blocks theme fallback until a moved bake was attempted",async t=>{
+    await offlinePhotos(t);
+    const { coverage }=local("./src/lib/study-style/photo-coverage.ts");
+    const { sceneHash }=local("./src/lib/study-style/images.ts");
+    const {plan,run,style,assets,calls,store}=setup();
+    const scene=plan.image_style.scenes[0];
+    scene.boxes=[[20,10,1910,520]];
+    assert.equal((await run("plan.proponer",plan)).error, undefined);
+    const file=await sharp({create:{width:1536,height:1024,channels:3,background:"#222"}}).png().toBuffer();
+    assets.set("a_000000000001",{kind:"candidate",file,mime:"image/png",metadata:{scene:scene.key,sceneHash:reason==="bake_failed" ? "previous" : sceneHash(scene),reason}});
+    const current=async()=> (await coverage(await store(),scope,[scene],true))[scene.key];
+    assert.equal((await current()).failed,false);
+    const result=await style("imagen.generar",{escena:scene.key});
+    assert.equal(result.reason,"low_luminance");
+    assert.equal((await current()).failed,true);
+    assert.deepEqual(calls,[]);
+  });
+test("automatic rebake moves the box to the bright side before theme fallback",async t=>{
   await offlinePhotos(t);
-  const { plan, run, style, assets, calls } = setup([],false);
-  plan.image_style.scenes[0].boxes = [[1000, 120, 1840, 560]];
+  const { plan,run,style,assets,calls,docs,d,env }=setup();
+  plan.image_style.scenes[0].boxes=[[1400,120,1800,560]];
+  assert.equal((await run("plan.proponer",plan)).error, undefined);
+  const get=()=>style("imagen.generar",{escena:"portada"});
+  const asset=await get();
+  assert.deepEqual(calls,["image","review"]);
+  const boxes=assets.get(asset).metadata.bakedBoxes;
+  assert.deepEqual(boxes,[[0,120,400,560]]);
+  d.plan=docs.at(-1).document.plan;
+  d.page.slides[0].image=asset;
+  const src=await env.sources();
+  const {resolveDocument}=local("./src/lib/study-data/resolve.ts");
+  const {renderStudyDocument}=local("./src/lib/study-page/document.ts");
+  const {offline}=local("./src/lib/study-style/media.ts");
+  const {page}=resolveDocument(d,src.refs,{theme:src.theme,role:"client",locale:d.edition.language});
+  const html=renderStudyDocument(page,{mode:"print",slides:[page.slides[0].id]});
+  const title=await offline(async browser=>{
+    await browser.setContent(html);
+    await browser.evaluate(()=>document.fonts.ready);
+    return browser.locator("[data-study-title]").first().boundingBox();
+  });
+  assert.ok(title.x>=0 && title.x+title.width<=400.1 && title.y>=120 && title.y+title.height<=560.1,JSON.stringify(title));
+  assert.deepEqual(d.plan.image_style.scenes[0].boxes,boxes);
+  const {sceneHash}=local("./src/lib/study-style/images.ts");
+  assert.equal(assets.get(asset).metadata.sceneHash,sceneHash(d.plan.image_style.scenes[0]));
+  assert.equal(await get(),asset);
+});
+
+test("a box spanning the entire photo gives a repair, new boxes reuse its PNG without a second purchase", async (t) => {
+  await offlinePhotos(t);
+  const { plan, run, style, assets, calls, docs } = setup([],false);
+  plan.image_style.scenes[0].boxes = [[20, 120, 1900, 560]];
   assert.equal((await run("plan.proponer", plan)).error, undefined);
   const get = () => style("imagen.generar", { escena: "portada" });
   const failure = await get();
   assert.equal(failure.reason, "low_luminance");
   assert.match(failure.arreglo, /caja.*lado blanco.*sujeto/i);
+  assert.deepEqual(docs.at(-1).document.plan.image_style.scenes[0].boxes,[[20,120,1900,560]]);
   assert.deepEqual(calls, ["image"]);
   const [key, candidate] = [...assets][0];
   assert.equal(candidate.metadata.reason, "low_luminance");
@@ -536,6 +631,10 @@ test("team can rebake a rejected candidate with the current card but never appro
     /acceso_denegado/,
   );
   assert.equal((await choosePhoto(ctx, head, key, "view")).src, "data:image/png;base64," + raw.toString("base64"));
+  const dark=structuredClone(head);
+  dark.document.plan.image_style.scenes[0].boxes=[[1400,120,1800,560]];
+  assert.deepEqual(await choosePhoto(ctx,dark,key,"approve"),{kind:"photo_repair",arreglo:"photo_low_luminance"});
+  assert.equal(docs.length,2);
   await choosePhoto(ctx, head, key, "approve");
   assert.equal(docs.length, 3);
   assert.equal(docs.at(-1).origin, "persona");
@@ -584,4 +683,44 @@ test("missing keys and divider cards use the theme and report notices without bu
   const findings=inspect(doc,await env.sources(),true).findings.filter(f=>/^regla:R[78]$/.test(f.id));
   assert.deepEqual(findings.map(f=>f.severidad),Array(5).fill("aviso"));
   assert.deepEqual(calls,[]);
+});
+
+test("concurrent followers and cached calls receive the same review warnings",async t=>{
+  await offlinePhotos(t,["stock_gesture"]);
+  const {run,style,calls,plan,docs,assets}=setup();
+  await run("plan.proponer",plan);
+  const get=()=>style("imagen.generar",{escena:"portada"});
+  const [a,b]=await Promise.all([get(),get()]);
+  assert.deepEqual(calls,["image","review"]);
+  assert.deepEqual(a.warnings,["stock_gesture"]);
+  assert.deepEqual(b,a);
+  assert.deepEqual(await get(),a);
+  assert.deepEqual(assets.get(a.asset).metadata.bakedBoxes,plan.image_style.scenes[0].boxes);
+  assert.equal(docs.length,1);
+});
+test("two resumptions of one paid original share one review",async t=>{
+  await offlinePhotos(t);
+  const {plan,run,style,calls,assets}=setup();
+  await run("plan.proponer",plan);
+  const file=await sharp({create:{width:1536,height:1024,channels:3,background:"#fff"}}).png().toBuffer();
+  assets.set("a_000000001111",{kind:"candidate",mime:"image/png",file,metadata:{scene:"portada",reason:"bake_failed"}});
+  const get=()=>style("imagen.generar",{escena:"portada"});
+  const [a,b]=await Promise.all([get(),get()]);
+  assert.deepEqual(calls,["review"]);
+  assert.equal(a,b);
+  assert.equal([...assets.values()].filter(r=>r.kind==="photo").length,1);
+});
+test("a portrait moves to the measured clear side on the right",async t=>{
+  await offlinePhotos(t);
+  const {plan,run,style,calls,assets,docs}=setup();
+  Object.assign(plan.image_style.scenes[0],{shape:"portrait",boxes:[[30,30,330,450]]});
+  await run("plan.proponer",plan);
+  const white=await sharp({create:{width:400,height:1536,channels:3,background:"#fff"}}).png().toBuffer();
+  const file=await sharp({create:{width:1024,height:1536,channels:3,background:"#222"}})
+    .composite([{input:white,left:624,top:0}]).png().toBuffer();
+  assets.set("a_000000001111",{kind:"candidate",mime:"image/png",file,metadata:{scene:"portada",reason:"low_luminance"}});
+  const key=await style("imagen.generar",{escena:"portada"});
+  assert.deepEqual(calls,["review"]);
+  assert.deepEqual(docs.at(-1).document.plan.image_style.scenes[0].boxes,[[724,30,1024,450]]);
+  assert.ok(assets.has(key));
 });
