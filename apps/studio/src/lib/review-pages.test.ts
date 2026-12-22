@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import {safeRelativePath} from "./auth/redirects";
+
+const read = (name: string) => readFile(new URL("../components/" + name + ".tsx", import.meta.url), "utf8");
+
+test("login preserves a local return address and drops external destinations", () => {
+  assert.equal(safeRelativePath("/brands", "/studio"), "/brands");
+  for (const next of ["//example.invalid","https://example.invalid"]) assert.equal(safeRelativePath(next,"/studio"), "/studio");
+});
+
+test("shared brief gives priority to answers and separates errors, loading and editing", async () => {
+  const source = await read("engagements/SharedBrief");
+  assert.match(source, /<UiSkeleton/);
+  assert.match(source, /<UiEmpty/);
+  assert.match(source, /<UiDisclosure title=\{t\("add"\)\}/);
+  assert.match(source, /!draft/);
+  assert.ok(source.indexOf("<UiProperties>") < source.indexOf('<UiDisclosure title={t("add")}'));
+});
+
+test("review and composer use shared controls and explain a blocked approval", async () => {
+  const source = await read("team-pages/StudyReview");
+  const approval = await read("analysis/ApproveAnalysisButton");
+  const composer = await read("analysis/SignalComposer");
+  assert.doesNotMatch(source + approval + composer, /<(?:details|button|textarea|input|select)\b/);
+  assert.match(source, /<UiPage/);
+  assert.match(source, /<UiDisclosure/);
+  assert.match(approval, /disabled \? t\("blocked"\)/);
+  assert.match(composer, /<UiSwitch/);
+  assert.match(composer, /<UiLabeledInput/);
+});

@@ -1,10 +1,10 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import Link from "next/link";
+import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 
-import { Icon } from "@/components/ui/Icon";
+import { UiSheet, UiSection, UiStack, UiChipRow, UiTag, UiSwitch, UiNotice, UiButton, UiLinkButton, UiLabeledInput, UiProperties, UiProperty } from "@/components/ui";
 import { composerModulesForLenses, labelForLens, normalizeStudyAnalysisPlan } from "@/lib/multimethod/analysis-plan";
 import {
   defaultSignalDemoBlurredSections,
@@ -49,6 +49,7 @@ export function SignalComposer({
   draft: DraftOutput;
 }) {
   const router = useRouter();
+  const t = useTranslations("AnalysisReview");
   const [isPending, startTransition] = useTransition();
   const studyPlan = useMemo(() => normalizeStudyAnalysisPlan(analysisPlan), [analysisPlan]);
   const plannedModuleKeys = useMemo(
@@ -60,17 +61,17 @@ export function SignalComposer({
     [draft?.manifest, plannedModuleKeys]
   );
   const [title, setTitle] = useState(draft?.title ?? `${brandName} · Triggers & Barriers`);
-  const [headline, setHeadline] = useState(draft?.headline ?? `Qué mueve y qué frena la decisión sobre ${brandName}`);
+  const [headline, setHeadline] = useState(draft?.headline ?? t("defaultHeadline",{brand:brandName}));
   const [summary, setSummary] = useState(
     draft?.summary ??
-      "Lectura client-safe del corpus aprobado: T&B Decision Field, patrones emergentes, inteligencia competitiva, acciones por equipo, evidencia y límites del análisis."
+      t("defaultSummary")
   );
   const [manifest, setManifest] = useState(initialManifest);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [publishFailures, setPublishFailures] = useState<PublishFailure[]>([]);
   const [outputId, setOutputId] = useState(draft?.id ?? null);
-  const [status, setStatus] = useState(draft?.status ?? "sin preparar");
+  const [status, setStatus] = useState(draft?.status ?? t("unprepared"));
 
   const selectedCount = signalModuleMeta.filter((module) => manifest[module.key]).length;
   const demoMode = useMemo(() => normalizeSignalDemoMode(manifest.demo_mode), [manifest.demo_mode]);
@@ -131,146 +132,55 @@ export function SignalComposer({
       };
 
       if (!response.ok || !payload.output) {
-        setError(payload.message ?? "No se pudo preparar Signal.");
+        setError(payload.message ?? t("failure"));
         setPublishFailures(Array.isArray(payload.failed_lenses) ? payload.failed_lenses : []);
         return;
       }
 
       setOutputId(payload.output.id);
       setStatus(payload.output.status);
-      setFeedback(action === "publish" ? "Signal publicado para cliente." : "Borrador guardado.");
+      setFeedback(action === "publish" ? t("published") : t("saved"));
       router.refresh();
     });
   }
 
-  return (
-    <section className="signal-composer-card">
-      <div className="signal-composer-head">
-        <div>
-          <p className="vitals-eyebrow">Siguiente paso</p>
-          <h2>Preparar Noisia Signal</h2>
-          <p>
-            Elige qué módulos vivos entran al cockpit cliente. El reporte queda publicado
-            con lectura editorial, pero consulta corpus, historia y lentes desde DB.
-          </p>
-        </div>
-        <div className="signal-composer-status">
-          <span>{status}</span>
-          <strong>{selectedCount} módulos</strong>
-          {demoMode.enabled ? <small>{demoBlurredCount} blurred</small> : null}
-        </div>
-      </div>
-
-      <div className="signal-composer-plan">
-        <span>Plan del estudio</span>
-        {studyPlan.selected_lenses.map((slug) => (
-          <small key={slug}>{labelForLens(slug)}</small>
-        ))}
-      </div>
-
-      <div className="signal-composer-form">
-        <label>
-          <span>Título interno</span>
-          <input value={title} onChange={(event) => setTitle(event.target.value)} />
-        </label>
-        <label>
-          <span>Headline editorial</span>
-          <input value={headline} onChange={(event) => setHeadline(event.target.value)} />
-        </label>
-        <label className="signal-composer-summary">
-          <span>Resumen para cliente</span>
-          <textarea value={summary} onChange={(event) => setSummary(event.target.value)} rows={4} />
-        </label>
-      </div>
-
-      <div className={`signal-demo-panel${demoMode.enabled ? " signal-demo-panel--active" : ""}`}>
-        <label className="signal-demo-switch">
-          <input checked={demoMode.enabled} onChange={toggleDemoMode} type="checkbox" />
-          <span className="signal-demo-switch-copy">
-            <strong>Demo mode</strong>
-            <small>
-              Publica una vista de prueba: las secciones marcadas se ven blurred en Signal. El deck de prensa no cambia.
-            </small>
-          </span>
-        </label>
-        {demoMode.enabled ? (
-          <p>
-            Marca “Blur demo” en los módulos premium. Los módulos apagados no se publican.
-          </p>
-        ) : null}
-      </div>
-
-      <div className="signal-module-grid">
-        {signalModuleMeta.map((module) => {
-          const active = manifest[module.key];
-          const demoLocked = demoMode.enabled && demoMode.blurredSections.includes(module.key);
-          return (
-            <article
-              className={`signal-module-card${active ? " signal-module-card--active" : ""}${demoLocked ? " signal-module-card--demo-locked" : ""}`}
-              key={module.key}
-            >
-              <button className="signal-module-card-main" onClick={() => toggleModule(module.key)} type="button">
-                <span className={`signal-module-status signal-module-status--${module.status}`}>
-                  {module.status === "ready" ? "Listo" : module.status === "partial" ? "Beta" : "Hold"}
-                </span>
-                <strong>{module.label}</strong>
-                <p>{module.description}</p>
-                <span className="signal-module-check">
-                  {active ? <Icon name="check" size={15} /> : <Icon name="x" size={15} />}
-                </span>
-              </button>
-              {demoMode.enabled ? (
-                <label className="signal-module-demo-toggle">
-                  <input
-                    checked={demoLocked}
-                    disabled={!active}
-                    onChange={() => toggleDemoBlur(module.key)}
-                    type="checkbox"
-                  />
-                  <span>Blur demo</span>
-                </label>
-              ) : null}
-            </article>
-          );
-        })}
-      </div>
-
-      <footer className="signal-composer-actions">
-        <div>
-          {feedback ? <p className="analysis-action-success">{feedback}</p> : null}
-          {error ? <p className="analysis-action-error">{error}</p> : null}
-          {publishFailures.length > 0 ? (
-            <div className="signal-publish-failures">
-              {publishFailures.map((failure) => (
-                <article key={`${failure.methodology_slug}-${failure.error}`}>
-                  <strong>{labelForLens(failure.methodology_slug)}</strong>
-                  <span>{failure.message}</span>
-                  {failure.failed_checks.length > 0 ? (
-                    <small>{failure.failed_checks.map((check) => check.detail).join(" · ")}</small>
-                  ) : null}
-                </article>
-              ))}
-            </div>
-          ) : null}
-        </div>
-        <div className="signal-composer-buttons">
-          {outputId ? (
-            <Link prefetch={false} className="wizard-cta wizard-cta--secondary" href={`/signal/${outputId}`}>
-              <Icon name="external" size={15} /> Abrir Signal
-            </Link>
-          ) : null}
-          <button className="wizard-cta wizard-cta--secondary" disabled={isPending} onClick={() => submit("save_draft")} type="button">
-            {isPending ? <Icon name="spinner" size={15} /> : <Icon name="pencil" size={15} />}
-            Guardar borrador
-          </button>
-          <button className="wizard-cta" disabled={isPending} onClick={() => submit("publish")} type="button">
-            {isPending ? <Icon name="spinner" size={15} /> : <Icon name="play" size={15} />}
-            Publicar
-          </button>
-        </div>
-      </footer>
-    </section>
-  );
+  return <UiSheet>
+    <UiSection title={t("compose")} actions={<UiTag>{status}</UiTag>}>
+      <UiStack>
+        <UiChipRow>{studyPlan.selected_lenses.map(slug=><UiTag key={slug}>{labelForLens(slug)}</UiTag>)}</UiChipRow>
+        <UiLabeledInput label={t("internalTitle")} value={title} onChange={setTitle}/>
+        <UiLabeledInput label={t("headline")} value={headline} onChange={setHeadline}/>
+        <UiLabeledInput label={t("summary")} rows={4} value={summary} onChange={setSummary}/>
+        <UiSwitch label={t("demo")} checked={demoMode.enabled} onChange={toggleDemoMode}/>
+        {demoMode.enabled && <UiNotice>{t("blurCount",{count:demoBlurredCount})}</UiNotice>}
+      </UiStack>
+    </UiSection>
+    <UiSection title={t("modules",{count:selectedCount})}>
+      <UiProperties>{signalModuleMeta.map(module=><UiProperty key={module.key} label={module.label}
+        action={<UiSwitch label={module.label} hideLabel checked={!!manifest[module.key]} onChange={()=>toggleModule(module.key)}/>}>
+        <UiStack gap={2}>
+          <UiChipRow><UiTag>{module.status}</UiTag></UiChipRow>
+          {module.description}
+          {demoMode.enabled && <UiSwitch checked={demoMode.blurredSections.includes(module.key)}
+            disabled={!manifest[module.key]} onChange={()=>toggleDemoBlur(module.key)} label={t("blur",{module:module.label})}/>}
+        </UiStack>
+      </UiProperty>)}</UiProperties>
+    </UiSection>
+    <UiSection>
+      <UiStack>
+        {feedback && <UiNotice>{feedback}</UiNotice>}
+        {error && <UiNotice tone="error">{error}</UiNotice>}
+        {publishFailures.map(failure=><UiNotice tone="error" key={failure.methodology_slug + failure.error}>
+          {labelForLens(failure.methodology_slug)} · {failure.message} {failure.failed_checks.map(check=>check.detail).join(" · ")}
+        </UiNotice>)}
+        <UiChipRow>
+          {outputId && <UiLinkButton href={`/signal/${outputId}`}>{t("open")}</UiLinkButton>}
+          <UiButton disabled={isPending} onClick={()=>submit("save_draft")}>{t("save")}</UiButton>
+          <UiButton variant="primary" disabled={isPending} onClick={()=>submit("publish")}>{t("publish")}</UiButton>
+        </UiChipRow>
+      </UiStack>
+    </UiSection>
+  </UiSheet>;
 }
 
 function normalizeManifest(value: unknown, plannedModuleKeys: SignalModuleKey[]): SignalOutputManifest {
