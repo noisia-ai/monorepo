@@ -297,7 +297,7 @@ export async function createBrandEngagementV1(args: Scope & {
     if(args.chat){
       // The existing share and Sources readers need a linked conversation even
       // when this brand never went through conversational onboarding.
-      await ensureBriefLink(client,created,args.actor_user_id,args.locale??"en-US");
+      await ensureBriefLink(client,created,args.actor_user_id,args.locale??access?.actor.locale??"en-US");
     }
     return created;
   });
@@ -414,7 +414,7 @@ export async function approveBrandEngagementBriefV1(args: Scope & { engagement_i
       let collection;
       try{collection=briefCollection(revision.answers)}catch{fail("engagement_brief_invalid",422)}
       if(collection.comments && !access.team)fail("comments_require_manager",403);
-      const conversation=await ensureBriefLink(client,engagement(row),args.actor_user_id,"en-US");
+      const conversation=await ensureBriefLink(client,engagement(row),args.actor_user_id,access.actor.locale);
       await client.query(`UPDATE onboarding_agent_sessions SET revision=revision+1,updated_at=now(),
         journal=jsonb_set(journal,'{approvedBrief}',$2::jsonb) WHERE conversation_id=$1`,
         [conversation,JSON.stringify({revision:args.revision,collection})]);

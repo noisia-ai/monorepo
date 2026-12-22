@@ -1,3 +1,4 @@
+import { PUBLIC_BRAND_NAME } from "./public-brand-name";
 import type { Pool, PoolClient } from "pg";
 
 import { isoTimestampV1, NOISIA_TEAM_ROLES_SQL_V1 } from "./brand-common";
@@ -241,7 +242,7 @@ export async function listOpenBrandOnboardingConversationsV1(args: { database: D
        FROM brand_onboarding_conversations c LEFT JOIN brands b ON b.id=c.brand_id
        WHERE c.opened_by_user_id=$1::uuid AND c.status='open' ORDER BY c.updated_at DESC, c.id LIMIT 20`, [args.actor_user_id])).rows;
     return rows.map(row => ({ id: row.id, brand_id: row.brand_id, name: typeof row.name === "string" && row.name.trim() ? row.name.trim().slice(0, 160)
-      : typeof row.first_name === "string" && /^[\p{L}\p{N} &'’().-]{2,120}$/u.test(row.first_name.trim()) ? row.first_name.trim() : null,
+      : typeof row.first_name === "string" && PUBLIC_BRAND_NAME.test(row.first_name.trim()) ? row.first_name.trim() : null,
       created_at: isoTimestampV1(row.created_at), updated_at: isoTimestampV1(row.updated_at) }));
   });
 }

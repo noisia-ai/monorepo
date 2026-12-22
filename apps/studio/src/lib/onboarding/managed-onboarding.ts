@@ -1,3 +1,4 @@
+import { PUBLIC_BRAND_NAME } from "@noisia/db/public-brand-name";
 import { featureEnabled } from "@/lib/business-features";
 import { drainOnboardingDeletions, onboardingAgentScope, onboardingJournal, loadBrandCallTranscriptV1,
   type BrandOnboardingEventInputV1 } from "@noisia/db";
@@ -45,7 +46,7 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string,
   };
   const first = now.events.find(e => e.kind === "message" && e.author === "person")?.payload.text;
   const requested = sheet.name?.source === "person" ? sheet.name.value : first;
-  const publicName = typeof requested === "string" && /^[\p{L}\p{N} &'’().-]{2,120}$/u.test(requested) ? requested : undefined;
+  const publicName = typeof requested === "string" && PUBLIC_BRAND_NAME.test(requested) ? requested : undefined;
   const brief = "Brief";
   const action = async (key: string, events: BrandOnboardingEventInputV1[]) =>
     deps.append({ ...args, idempotency_key: "managed:" + digest([args.idempotency_key, key]), events });
