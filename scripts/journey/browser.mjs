@@ -306,14 +306,27 @@ export async function brief(team, base, run) {
   async function turn(message,reply,n){
     const field=main.getByLabel("Message Brief",{exact:true});
     await field.fill(message);
-    const [response]=await Promise.all([
-      page.waitForResponse(r=>r.request().method()==="POST" && new URL(r.url()).pathname.endsWith("/"+data.id+"/chat")),
-      press(button("Send"))
-    ]);
-    assert.equal(response.status(),200,"brief reply "+n);
-    assert.equal((await response.json()).data.messages.length,n*2);
-    await main.getByText(reply,{exact:true}).waitFor();
-    await until(()=>field.isEnabled(),"expected a refreshed draft and enabled composer");
+    // Report only the turn and HTTP statuses. Never log the draft or query string.
+    const refreshes = [];
+    const trackRefresh = r => {
+      if (new URL(r.url()).pathname === path) refreshes.push(r.status());
+    };
+    page.on("response", trackRefresh);
+    try {
+      const [response]=await Promise.all([
+        page.waitForResponse(r=>r.request().method()==="POST" && new URL(r.url()).pathname.endsWith("/"+data.id+"/chat")),
+        press(button("Send"))
+      ]);
+      assert.equal(response.status(),200,"brief reply "+n);
+      assert.equal((await response.json()).data.messages.length,n*2);
+      await main.getByText(reply,{exact:true}).waitFor();
+      await until(()=>field.isEnabled(),"expected a refreshed draft and enabled composer");
+    } catch (error) {
+      console.log("Brief turn", n, "detail HTTP statuses after reply", refreshes);
+      throw error;
+    } finally {
+      page.off("response", trackRefresh);
+    }
     if(page.viewportSize().width===390) {
       const send=await button("Send").boundingBox();
       const chat=await main.getByRole("tab",{name:"Chat",exact:true}).boundingBox();

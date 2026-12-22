@@ -200,6 +200,10 @@ async function upload({page,press,ready,button},path,day,run,prefix){
     .getByText("Done",{exact:true})
     .first()
     .waitFor({ timeout: Math.max(1, deadline - Date.now()) });
+  // Team receipts count the rows included from this file, independently of earlier uploads.
+  await dialog.getByText(`${size} mentions included`, { exact: true }).waitFor({
+    timeout: Math.max(1, deadline - Date.now()),
+  });
   await ready(path, "Imports", "04-csv");
 }
 

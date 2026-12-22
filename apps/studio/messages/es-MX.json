@@ -51,7 +51,7 @@
     "read": "Leyendo menciones ({count, number})",
     "done": "Listo",
     "included": "{count, plural, one {# mención incluida} other {# menciones incluidas}}",
-    "repeated": "{count, number} menciones repetidas que se omitieron",
+    "repeated": "{count, plural, one {# mención repetida que se omitió} other {# menciones repetidas que se omitieron}}",
     "excluded": "{count, plural, one {# excluida} other {# excluidas}}",
     "why": "Una mención cuenta una sola vez, aunque se repita en este archivo o ya esté en otra carga de la marca."
   },

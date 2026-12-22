@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createServer } from "node:net";
 import { once } from "node:events";
@@ -9,6 +10,13 @@ import { storage } from "./storage.mjs";
 import { imports } from "./imports.mjs";
 import { checkAcceptance } from "./acceptance.mjs";
 import { connect } from "./actors.mjs";
+
+// Match stories-perf on runners without a GPU. Every WebKit launch in
+// this process (including the shared reader) inherits the same backend.
+if (process.platform === "linux" && !existsSync("/dev/dri")) {
+  process.env.WEBKIT_SKIA_ENABLE_CPU_RENDERING = "1";
+  console.log("WebKit using Skia CPU rendering");
+}
 
 const dir = resolve(process.argv[2]);
 assert.equal(new URL(process.env.DATABASE_URL).pathname, "/journey_ci");

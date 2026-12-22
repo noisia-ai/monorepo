@@ -51,7 +51,7 @@
     "read": "Reading mentions ({count, number})",
     "done": "Done",
     "included": "{count, plural, one {# mention included} other {# mentions included}}",
-    "repeated": "{count, number} repeated mentions skipped",
+    "repeated": "{count, plural, one {# repeated mention skipped} other {# repeated mentions skipped}}",
     "excluded": "{count, number} excluded",
     "why": "A mention counts once, even if it appears twice in this file or in an earlier upload for the brand."
   },
