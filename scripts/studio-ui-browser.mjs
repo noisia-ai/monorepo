@@ -214,12 +214,10 @@ for (const width of [1440, 390])
       if (phone) {
         const help = page.locator("button[data-help]:visible").first();
         await help.waitFor();
-        // Read the CSS dimensions directly. Subtracting transformed viewport
-        // coordinates in the browser protocol can return 43.999992 for 44px.
-        const target = await help.evaluate(button => {
-          const {width, height} = button.getBoundingClientRect();
-          return {width, height};
-        });
+        // Measure the layout box, independent of the entrance transform.
+        const target = await help.evaluate(button => ({
+          width: button.offsetWidth, height: button.offsetHeight,
+        }));
         assert.ok(target.width >= 44 && target.height >= 44, JSON.stringify(target));
       }
       // A scroll container used to hide an 870 px segment on a 390 px phone.

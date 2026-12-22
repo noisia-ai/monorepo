@@ -63,7 +63,7 @@ export function UiHelp({ content }: { content: MetricHelpContent }) {
           type="button"
           data-help=""
           aria-label={label}
-          className="ui-help tw:min-h-touch tw:min-w-touch tw:[.ui-card-head_&]:-ms-2"
+          className="ui-help tw:min-h-touch tw:min-w-touch tw:[.ui-card-head_&]:-ms-2 tw:[.ui-card-head_&]:-my-2"
           onClick={() => toggle(true)}
         >
           {icon}
