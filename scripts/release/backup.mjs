@@ -144,7 +144,9 @@ export async function verifyMigrationCut(client, through) {
     (SELECT convalidated FROM pg_catalog.pg_constraint WHERE conrelid='public.signal_labeling_calls'::regclass
       AND conname='jev_journal_bounds') AS journal_validated,
     EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgrelid='public.import_batches'::regclass
-      AND tgname='signal_pipeline_clock' AND pg_get_triggerdef(oid) LIKE '%progress_record_count%') AS measured_import,
+      AND tgname='signal_pipeline_clock' AND tgenabled IN ('O','A')
+      AND tgfoid=pg_catalog.to_regprocedure('public.signal_pipeline_clock_v1()')
+      AND position('NEW.progress_record_count' IN pg_catalog.pg_get_functiondef(tgfoid)) > 0) AS measured_import,
     EXISTS (SELECT FROM pg_catalog.pg_attribute
       WHERE attrelid='public.signal_workspace_interpretation_insufficiency_decisions'::regclass
         AND attname='provenance' AND NOT attisdropped) AS decision_origin,
