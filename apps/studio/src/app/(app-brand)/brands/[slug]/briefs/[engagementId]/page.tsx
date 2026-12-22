@@ -1,4 +1,3 @@
-import { UiPage } from "@/components/ui/primitives/surfaces";
 import { studyBookEstimate, SIGNAL_STUDY_AGENT_TEMPLATE_V1 as recipe } from "@noisia/query-engine";
 import { loadSignalWorkspaceCapabilitiesStoreV1 } from "@noisia/db";
 import { UiLinkButton } from "@/components/ui/UiButton";
@@ -190,9 +189,9 @@ export default async function BrandBriefPage({
       </UiSheet>
 
     </UiStack>;
-  return <UiPage measure="conversation" title={engagement.title} subtitle={engagement.title===briefs(`templates.${template.key}.title`)?brand.name:briefs(`templates.${template.key}.title`)}
-      actions={<UiLinkButton href={appBrandPath(slug,"briefs")}>{t("editor.back")}</UiLinkButton>}>
-      <BriefConversation key={engagement.id} client={client} initial={messages}
+  return <BriefConversation key={engagement.id} subtitle={engagement.title===briefs(`templates.${template.key}.title`)?brand.name:briefs(`templates.${template.key}.title`)}
+      actions={<UiLinkButton href={appBrandPath(slug,"briefs")}>{t("editor.back")}</UiLinkButton>}
+        client={client} initial={messages}
         related={related}
         shareHref={!client && briefEnabled() && engagement.status!=="archived"?`/brief-review/${engagement.id}`:undefined}
         answers={{...collectionDefaults(),...latest?.answers}}
@@ -204,6 +203,5 @@ export default async function BrandBriefPage({
         status={engagement.status}
         template={template}
         title={engagement.title}
-      />
-  </UiPage>;
+      />;
 }

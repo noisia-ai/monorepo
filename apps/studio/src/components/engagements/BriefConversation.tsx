@@ -20,9 +20,14 @@ import {
   UiChipRow,
   UiTag,
 } from "@/components/ui";
+import { UiPage } from "@/components/ui/primitives/surfaces";
 import { BriefEditor, type BriefEditorProps } from "./BriefEditor";
 
-export function BriefConversation({ initial, ...props }: BriefEditorProps & { initial: BriefMessage[] }) {
+export function BriefConversation({ initial, subtitle, actions, ...props }: BriefEditorProps & {
+  initial: BriefMessage[];
+  subtitle: string;
+  actions: React.ReactNode;
+}) {
   const t = useTranslations("Engagements.chat");
   const words = useTranslations("Engagements");
   const brief = useTranslations("Briefs");
@@ -88,8 +93,14 @@ export function BriefConversation({ initial, ...props }: BriefEditorProps & { in
       setSending(false);
     }
   }
-  if (manual || props.status === "archived")
-    return (
+  const editing = manual || props.status === "archived";
+  const frame = (content: React.ReactNode) => (
+    <UiPage title={props.title} subtitle={subtitle} actions={actions} measure={editing ? "review" : "conversation"}>
+      {content}
+    </UiPage>
+  );
+  if (editing)
+    return frame(
       <BriefEditor
         {...props}
         backToChat={
@@ -208,7 +219,7 @@ export function BriefConversation({ initial, ...props }: BriefEditorProps & { in
       ) : null}
     </UiSheet>
   );
-  return (
+  return frame(
     <UiSplit
       shown={panel === "chat" ? "main" : "aside"}
       mainId="brief-chat"

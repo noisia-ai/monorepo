@@ -703,7 +703,8 @@ processChecks({browser,origin,studio,css,output},{
       return {result:{revision:1,answers:{company:"Ejemplo"},fields:[{key:"company",kind:"text"}],canEdit:false,
         team:location.search.includes("client")?undefined:team}}}`,
     "@/lib/auth/app-guards":`export async function requireBrandSection(){if(location.search.includes("client"))throw Error("team only");return {brand:{slug:"demo",id:"brand",workspace:{id:"workspace",status:"active"}},session:{appUser:{id:"actor",userType:"noisia_internal"}}}}`,
-    "@/lib/agent-tools/approved-sources":"export const sourceEstimate=async()=>25",
+    "@noisia/db/brief-chat":"export const briefChat=()=>({read:async()=>({messages:[]})})",
+    "@/lib/engagements/brief-access":"export function clientDocument(){throw Error('Unexpected live team draft')}",
     "@/lib/agent-tools/brief-session":"export const briefEnabled=()=>true",
     "@/lib/db":"export const pool={}",
     "@noisia/query-engine":"export const SIGNAL_STUDY_AGENT_TEMPLATE_V1={}, studyBookEstimate=()=>({total:2250000})",
@@ -731,6 +732,13 @@ processChecks({browser,origin,studio,css,output},{
     else render(<SharedBrief engagement="sample"/>);
   `,
   async verify({main,press,page,capture,width,role}){
+    async function manual(){
+      await main.getByRole("textbox").waitFor();
+      if(width<768)await press(main.getByRole("tab",{name:"Documento"}));
+      await press(main.getByRole("button",{name:"Editar a mano"}));
+      await main.locator(".ui-review-side").waitFor();
+    }
+    if(role==="team")await manual();
     assert.equal(await main.locator("input, textarea, select").count(),0);
     assert.doesNotMatch(await main.innerText(),/PRIVATE|Engagements\.|Briefs\./);
     if(role==="client"){
@@ -804,6 +812,7 @@ processChecks({browser,origin,studio,css,output},{
     assert.equal(await page.evaluate(()=>window.sent.answers.company),"Editado");
     await capture("saved");
     await page.reload();
+    await manual();
     await press(button("Aceptar las verificadas (2)"));
     await page.waitForFunction(()=>window.sent?.field_sources.industry.by==="human");
     assert.equal(await page.evaluate(()=>window.sent.field_sources.company.by),"human");
@@ -828,13 +837,12 @@ processChecks({browser,origin,studio,css,output},{
     }/>);
   `,
   async verify({main,press,page,capture,width}){
-    assert.equal(await main.locator("input").count(),0);
-    await press(page.getByRole("button",{name:"Nuevo brief"}));
-    const dialog=page.getByRole("dialog");
-    await dialog.waitFor();
-    await dialog.locator("input[maxlength]").fill("Estudio de ejemplo");
-    await capture("sheet");
-    assert.equal(Math.round((await dialog.boundingBox()).width),Math.min(width,720));
+    assert.equal(await main.getByRole("textbox").count(),0);
+    const create=main.getByRole("button",{name:"Nuevo brief"});
+    await press(main.getByRole("combobox"));
+    await capture("kind");
+    await press(page.getByRole("option",{name:"Estudio de marca"}));
+    assert.equal(await page.getByRole("dialog").count(),0);
     // The router records the push but deliberately never commits the transition.
     const target="/brands/demo/briefs/sample";
     const methods=[];
@@ -843,18 +851,17 @@ processChecks({browser,origin,studio,css,output},{
       return route.fulfill({contentType:"text/html",body:"Brief"});
     });
     await page.clock.install();
-    await press(dialog.locator("button[type=submit]"));
+    await press(create);
     await page.waitForFunction(()=>window.lastPush==="/brands/demo/briefs/sample");
-    assert.deepEqual(await page.evaluate(()=>window.sent),{kind:"brand_study",title:"Estudio de ejemplo"});
+    assert.deepEqual(await page.evaluate(()=>window.sent),{kind:"brand_study",title:"Estudio de marca",locale:"es-MX"});
     if(width===375)await page.evaluate(()=>history.pushState(null,"","/brands/demo/studies"));
     await page.clock.fastForward(5000);
     if(width===375){
       assert.equal(new URL(page.url()).pathname,"/brands/demo/studies");
       assert.deepEqual(methods,[]);
       await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true})));
-      await dialog.waitFor({state:"hidden"});
-      await press(page.getByRole("button",{name:"Nuevo brief"}));
-      assert.equal(await dialog.locator("input[maxlength]").inputValue(),"");
+      await create.waitFor();
+      assert.ok(await create.isEnabled());
     }else{
       await page.waitForURL("**"+target);
       assert.deepEqual(methods,["GET"]);
