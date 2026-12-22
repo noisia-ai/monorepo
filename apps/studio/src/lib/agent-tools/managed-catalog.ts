@@ -6,7 +6,7 @@ import { BRIEF_TEMPLATES } from "@/lib/engagements/brief-templates";
 import { onboardingSheetValue } from "@/lib/onboarding/sheet-values";
 import { ONBOARDING_BRAND_FIELDS, onboardingBriefFields } from "@/lib/onboarding/field-catalog";
 import { Refusal } from "./contract";
-import { plan } from "./insights/plan";
+import { plan, readingPlan } from "./insights/plan";
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { catalog, toolConversation } from "./index";
@@ -97,8 +97,8 @@ export type ManagedContext = {
   context(cap: number, key: string, revision: number): Promise<unknown>;
   persist(before: Draft, next: Draft, key: string, sources: Record<string, string>): Promise<void>;
 };
-export function consultationTool(): CustomTool {
-  const schema = plan.extend({
+export function consultationTool(analyst=false): CustomTool {
+  const schema = (analyst ? plan : readingPlan).extend({
     intent: plan.shape.intent.describe("summary: volumen y tendencia; change: comparar periodos; topics: temas; mentions: buscar menciones; position: postura; report: informe publicado; weekday: día de la semana; clarify: pedir precisión antes de consultar."),
     period: plan.shape.period.describe("Usa screen para el periodo de la pantalla si no se pide otro."),
     network: plan.shape.network.describe("Red solicitada o cadena vacía para mantener el filtro actual."),

@@ -11,7 +11,7 @@ const operations=["BrandProgress","BrandContextPreparation","ClientProcessing","
   "Mfp","StudyLabeling","StudyStance","Listening","LabelingStudySettings","ClassicProcessingPolicy","AdminActions"];
 const scopes={
   root:["App","Controls","Session","Unauthorized","Nav","UiSystem"],
-  workspace:[...shell,...study,"SignalV2","Listening","Mfp"],
+  workspace:[...shell,...study,"StudyPage","SignalV2","Listening","Mfp"],
   brand:[...shell,"BrandProgress","Briefs","BriefReview","Engagements"],
   settings:[...shell,...operations,"BrandAccess","BrandOs","BrandDetail","BrandEdit","CompetitorManager",
     "KnowledgeBaseManager","Team","AccountFeatures","ConnectorStatus"],

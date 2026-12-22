@@ -1,3 +1,4 @@
+import {chartTypeSchema} from "../../study-spec/chart";
 import {uploadLimit} from "../file-limits";
 import { z } from "zod";
 import { COUNTRY_CATALOG } from "@/lib/country-catalog";
@@ -6,12 +7,24 @@ export const question = z.string().trim().min(2).max(500);
 const period = z.enum(["screen","month","yesterday","week","twoWeeks","weekComparison"]);
 const intent = z.enum(["summary","change","topics","mentions","position","report","weekday","clarify"]);
 const networks = ["tiktok","instagram","facebook","youtube","twitter","reddit","linkedin"] as const;
-export const plan = z.object({
+export const readingPlan = z.object({
   intent, period, country:z.string().regex(/^([A-Z]{2})?$/u),
   network:z.enum(["", ...networks]), term:z.string().trim().max(80).regex(/^[\p{L}\p{M}\d '-]*$/u)
 }).strict();
+export const plan = readingPlan.extend({
+  chart: chartTypeSchema.optional().describe("Use the requested chart type. Omit when no chart was requested."),
+  metric: z.enum(["engagement","sentiment","reviews","volume"]).optional().describe("Additional study reader for an explicit request."),
+  group: z.enum(["mes","red","pais","semana"]).optional().describe("Group the reading by month, network, country or week.")
+});
 export type Plan = z.infer<typeof plan>;
 export const request = z.object({
+  screen:z.enum(["overview","topics","mentions","studies"]).optional(),
+  topic:z.string().regex(/^t[a-f0-9]{32}$/).optional(),
+  countries:z.array(z.string().regex(/^[A-Z]{2,3}$/)).max(60).optional(),
+  map:z.boolean().optional(),
+  passing:z.boolean().optional(),
+  search:z.string().trim().max(300).optional(),
+  sentiment:z.enum(["negative","positive","neutral","unclassified"]).optional(),
   csv:z.string().min(1).max(uploadLimit).optional(),
   slug:z.string().trim().min(1).max(150), key:z.string().uuid(), question,
   language:z.enum(["es","en"]), start:z.string().date(), end:z.string().date(),
@@ -19,12 +32,12 @@ export const request = z.object({
   segment:z.enum(["conversation","advertising","hashtags","all"]),
   focus:z.enum(["default","","about","other_sense","passing","undetermined","all"]),
   audience:z.object({
-    networks:z.array(z.string().trim().min(1).max(100).regex(/^[^\0]+$/u)).max(20),
+    networks:z.array(z.string().trim().min(1).max(100).regex(/^[^\0]+$/u)).max(60),
     language:z.string().regex(/^(?:[A-Za-z][A-Za-z0-9_-]{0,11})?$/u),
     author:z.string().trim().max(120).regex(/^[^\0]*$/u)
   }).strict().optional(),
   action:z.enum(["ask","continue"])
-}).strict().refine(r=>r.start<=r.end && Date.parse(r.end)-Date.parse(r.start)<=365*86400000);
+}).strict().refine(r=>r.start<=r.end && Date.parse(r.end)-Date.parse(r.start)<=1096*86400000);
 export type RequestData = z.infer<typeof request>;
 export function interval(p:Plan, r:RequestData, today:string) {
   const move=(day:string,n:number)=>new Date(Date.parse(day)+n*86400000).toISOString().slice(0,10);

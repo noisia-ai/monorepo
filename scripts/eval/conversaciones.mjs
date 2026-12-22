@@ -19,9 +19,9 @@ export function cases(text = readFileSync(source, "utf8")) {
     return { id, profile, turns, criterion };
   });
   const expected = profiles.flatMap(profile =>
-    Array.from({ length: 10 }, (_, i) => profile + "-" + String(i + 1).padStart(2, "0")));
+    Array.from({ length: Math.max(10,rows.filter(row=>row.profile===profile).length) }, (_, i) => profile + "-" + String(i + 1).padStart(2, "0")));
   if (rows.length !== expected.length || rows.some((row, i) => row.id !== expected[i]))
-    throw Error("Expected ten ordered cases per profile");
+    throw Error("Expected at least ten consecutive cases per profile");
   return rows;
 }
 

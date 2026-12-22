@@ -1080,6 +1080,12 @@ export function SignalV2BrandMonitoring({
   /** The name a reader sees for each topic of this workspace: the one in the page's language when the map has it. */
   const questionFilters = topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
     ? topicsNarrativesData.filters : undefined;
+  const assistant=askBrand && appBrandSlug && appShell?.navigation.audience==="team"
+    ? {ask:askBrand,slug:appBrandSlug} : undefined;
+  const visibleMentions=currentModule==="mentions"?mentionsData?.native?.filters:undefined;
+  const mapParams=currentModule==="mentions" && mapQuery?new URLSearchParams(mapQuery):null;
+  const mapSelection=mapParams?readSelection(mapParams,calendar?.date_to??data.filter.date_range.end):undefined;
+  const periodForQuestion=(currentModule==="mentions"?mentionsData?.filter.date_range:undefined)??data.filter.date_range;
   const cut = listeningCut(data.coverage.mentions, data.filter.date_range, questionFilters);
   const nativeTopicNames: Record<string, string> = topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
     ? Object.fromEntries(topicsNarrativesData.terms.map((term) => [term.term_key, localizedSignalTopic(term, locale).label])) : {};
@@ -1563,7 +1569,7 @@ export function SignalV2BrandMonitoring({
         {/* An empty workspace draws Studies as a page of its own, with these actions beside its title. */}
         {currentModule === "study" && !emptyWorkspace && (!nativeConsumers || topicsNarrativesData?.source === "workspace_imported" || initialModuleState === "failed") ? prepareStudy : null}
         {currentModule==="topics" && appBrandSlug && (!pendingModule || pendingModule === "topics") ? (
-          <TopicDashboardPage brandName={brandName} calendar={calendar}
+          <TopicDashboardPage assistant={assistant} brandName={brandName} calendar={calendar}
             emptyAction={teamView && (manageTopicsHref || canRefreshInsights) ?
               <UiLinkButton variant="primary" href={appBrandPath(appBrandSlug, "sources")}>{t("emptyWorkspace.source.action")}</UiLinkButton> : undefined} key={data.workspace.id} workspaceId={data.workspace.id} timezone={data.workspace.timezone} mentionsPath={routes.mentions} />
         ) : initialModuleState === "failed" ? (
@@ -1790,7 +1796,7 @@ export function SignalV2BrandMonitoring({
         {questionNotice}
         {askBrand && appBrandSlug && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" &&
           data.filter.date_range.start && data.filter.date_range.end ? <BrandQuestions team={appShell?.navigation.audience==="team"} ask={askBrand} filters={{
-            slug:appBrandSlug,start:data.filter.date_range.start,end:data.filter.date_range.end,
+            slug:appBrandSlug,screen:"overview",start:data.filter.date_range.start,end:data.filter.date_range.end,
             country:signalCountryChoiceV1(topicsNarrativesData.filters),focus:signalFocusChoiceV1(topicsNarrativesData.filters),
             audience:cut.audience,
             segment:topicsNarrativesData.filters.conversation_segment??"conversation"
@@ -2128,6 +2134,17 @@ export function SignalV2BrandMonitoring({
         {currentModule==="study" && appBrandSlug && !nativeConsumers && !emptyWorkspace ?
           <SignalFinishedStudies key={data.workspace.id} workspaceId={data.workspace.id} base={appBrandPath(appBrandSlug,"deliverables")}
             startLabel={prepareStudy ? studyPages("create") : undefined} timezone={data.workspace.timezone} team={teamView}/> : null}
+        {assistant && !pendingModule && (currentModule==="study" || currentModule==="mentions") &&
+          <BrandQuestions team ask={assistant.ask} filters={{
+            slug:assistant.slug,screen:currentModule==="study"?"studies":"mentions",
+            start:mapSelection?.period.from??visibleMentions?.date_from??periodForQuestion.start,
+            end:mapSelection?.period.to??visibleMentions?.date_to??periodForQuestion.end,
+            country:mapSelection?.countries[0]??visibleMentions?.country_choice??"",focus:visibleMentions?.focus_choice??"default",
+            ...(mapSelection?{countries:mapSelection.countries,passing:mapSelection.passing,map:true}:{}),
+            topic:mapParams?.get("topic")??visibleMentions?.topic,search:visibleMentions?.search_query??undefined,sentiment:visibleMentions?.sentiment,
+            audience:mapSelection?{networks:mapSelection.networks,language:mapSelection.language,author:mapSelection.author}:visibleMentions?{networks:visibleMentions.platforms,language:visibleMentions.language??"",author:visibleMentions.author??""}:undefined,
+            segment:visibleMentions?.conversation_segment??"conversation"
+          }}/>}
         </UiSectionTitleProvider>
       </WorkspaceMain>
 

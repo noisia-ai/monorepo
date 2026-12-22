@@ -12,7 +12,7 @@ import { digest, check } from "./contract";
 import { managedClient, managedSettings } from "./managed-transport";
 import { managedTurn, turnReceipt } from "./managed-turn";
 import { teamStore, remember } from "./brand-memory";
-import { plan, type RequestData } from "./insights/plan";
+import { plan, readingPlan, type RequestData } from "./insights/plan";
 import type { Planning } from "./insights/planner";
 import type { Scope } from "./insights/service";
 import type { PublicationScope } from "@noisia/db/study-publication";
@@ -36,6 +36,7 @@ async function runSkill(
     message: string;
     csv?:string;
     resume?: boolean;
+    screen?:ReturnType<typeof analystScreen>;
     sourcePause?: string;
     sourceChat?: boolean;
     language?: string;
@@ -96,6 +97,7 @@ async function runSkill(
     personMessage: input.message,
     text: JSON.stringify({
       skill: feature,
+      screen: input.screen,
       survey:input.csv?"/mnt/session/uploads/survey.csv":undefined,
       role: input.role,
       locale: input.language,
@@ -151,7 +153,7 @@ async function runSkill(
         }
       }
       if (event.name !== "datos__consultar" || memory.readPlan?.turn === turn) return refusal;
-      const proposed = plan.safeParse(event.input);
+      const proposed = (s.team ? plan : readingPlan).safeParse(event.input);
       if (!proposed.success) return refusal;
       const { term, intent } = proposed.data;
       if (term && (intent !== "mentions" || !input.message.includes(term))) return refusal;
@@ -168,12 +170,20 @@ async function runSkill(
   return { paused: result.estado === "pausa", saved, turn, resumedFrom, prose:result.estado==="pausa"?"":result.mensaje };
 }
 
+// Untrusted filter values are data. Never send actor, brand, thread or workspace IDs.
+export function analystScreen(r:RequestData) {
+  return {page:r.screen??"overview",period:{from:r.start,to:r.end},countries:r.countries??(r.country?[r.country]:[]),
+    networks:r.audience?.networks??[],topic:r.topic,segment:r.segment,focus:r.focus,passing:r.passing,
+    search:r.search,sentiment:r.sentiment,language:r.audience?.language};
+}
+
 export async function planQuestion(scope: Scope, r: RequestData): Promise<Planning> {
   const { workspace, organization, brand, actor } = scope;
   const s = { workspace, organization, brand, actor: actor.id, team: actor.userType === "noisia_internal" };
   const { paused, saved, turn, prose, resumedFrom } = await runSkill(s, "questions", {
     key: r.key,
     message: r.question,csv:r.csv,
+    screen:s.team?analystScreen(r):undefined,
     language: r.language,
     role: actor.primaryRole,
     resume: r.action === "continue",

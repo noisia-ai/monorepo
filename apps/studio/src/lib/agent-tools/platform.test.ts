@@ -61,7 +61,7 @@ test("the deployed catalogs match the active contracts and isolate the recipient
     }
     const custom = definition.tools.filter((t) => t.type === "custom");
     if (id === "analista" || id === "cliente") {
-      assert.deepEqual(custom.find(t => t.name === "datos__consultar"), JSON.parse(JSON.stringify(consultationTool())));
+      assert.deepEqual(custom.find(t => t.name === "datos__consultar"), JSON.parse(JSON.stringify(consultationTool(id==="analista"))));
     }
     if (id === "brief") assert.deepEqual(custom,JSON.parse(JSON.stringify((await import("../engagements/brief-tools")).briefTools())));
     if (id === "alta") assert.deepEqual(custom, JSON.parse(JSON.stringify(onboardingTools(actor))));

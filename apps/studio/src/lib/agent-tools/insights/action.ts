@@ -60,7 +60,16 @@ async function resolve(slug:string):Promise<Scope|null>{
         return (await loadSignalStrategicReleasesV1(w,false)).history;
       },
       get position(){return JSON.parse(process.env.NOISIA_AGENT_POSITION_TOPICS??"{}")[w.id];},
-      ...(team?{weekdays:async(input:Parameters<typeof queryMonitoring>[2])=>{
+      ...(team?{
+        study:async(tool:import("../../study-spec/tools").DataToolName,input:unknown,language:"es"|"en")=>{
+          await requireView("knowledge");
+          const {evaluate}=await import("../../study-data/run");
+          const {datasetSchema}=await import("../../study-spec/dataset");
+          const {packet}=await evaluate(tool,input,{database:pool,actor,locale:language==="es"?"es-MX":"en-US",
+            scope:{actorId:actor.id,workspaceId:w.id,organizationId:w.organizationId,brandId:brand.id}});
+          return datasetSchema.parse(packet);
+        },
+        weekdays:async(input:Parameters<typeof queryMonitoring>[2])=>{
         await requireView("knowledge");
         return queryMonitoring(pool,{actor:actor.id,organization:w.organizationId,workspace:w.id,brand:brand.id},input);
       }}:{})

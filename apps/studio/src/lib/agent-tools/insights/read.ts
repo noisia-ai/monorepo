@@ -1,3 +1,6 @@
+import {answerPlot,plot,topicPlot} from "./chart";
+import type {Dataset} from "../../study-spec/dataset";
+import type {DataToolName} from "../../study-spec/tools";
 import { digest } from "../contract";
 import { z } from "zod";
 import type { TopicDashboard, DashboardQuery } from "@noisia/db/signal-topics-dashboard";
@@ -8,9 +11,10 @@ import { appBrandPath } from "@/lib/navigation/app-navigation";
 import { interval, fold, type Plan, type RequestData } from "./plan";
 import type { Answer } from "./tools";
 
-type TopicFilters=Pick<DashboardQuery,"range"|"compare"|"countries"|"networks"|"preview"|"sort"|"previewGrowth"|"language"|"author">;
+type TopicFilters=Pick<DashboardQuery,"range"|"compare"|"countries"|"networks"|"preview"|"sort"|"previewGrowth"|"language"|"author"|"passing">;
 export type Sources={
   timezone:string;
+  study?:(tool:DataToolName,input:unknown,language:"es"|"en")=>Promise<Dataset>;
   overview:(p:URLSearchParams)=>Promise<Pick<SignalWorkspaceOverviewV1,"denominator"|"series"|"monitoring"|"is_current">|null>;
   topics:(q:TopicFilters)=>Promise<TopicDashboard>;
   mentions:(p:URLSearchParams)=>Promise<Pick<NativeSignalMentionsViewData,"total_count"|"records"|"native">|null>;
@@ -27,7 +31,7 @@ function text(s:string) {
 }
 export function screenFilters(r:RequestData,p:Plan,today:string) {
   const {range,compare}=interval(p,r,today);
-  const country=p.country||r.country;
+  const country=p.country||r.country||r.countries?.[0]||"";
   const params=new URLSearchParams({start:range.from,end:range.to,conversation_segment:r.segment});
   if(country)params.set("country",country);
   if(r.focus && r.focus!=="default")params.set("focus",r.focus);
@@ -56,6 +60,12 @@ export function chapters(rows:Awaited<ReturnType<Sources["published"]>>){
 }
 
 export async function readCut(source:Sources,r:RequestData,p:Plan,today:string):Promise<Answer>{
+  const result=await readScreen(source,r,p,today);
+  if(result.chart || result.suggestion || result.kind==="unavailable" || !result.rows.length)return result;
+  return {...result,...answerPlot(result,r,interval(p,r,today).range,p.chart)};
+}
+
+async function readScreen(source:Sources,r:RequestData,p:Plan,today:string):Promise<Answer>{
   const {range,compare,params,country}=screenFilters(r,p,today);
   const base:Answer={kind:"unavailable",total:null,previous:null,period:range.from+" – "+range.to,
     timezone:source.timezone,subject:"",exampleTopic:"",rows:[],examples:[],href:appBrandPath(r.slug,"knowledge")+"?"+params};
@@ -68,8 +78,31 @@ export async function readCut(source:Sources,r:RequestData,p:Plan,today:string):
     return {...base,kind:"report",href:destination+"?chapter="+chapter.reference,period:"",
       subject:text(chapter.report+" · "+chapter.title+" — "+chapter.summary)};
   }
-  if(p.intent==="mentions"){
+  const onMap=r.screen==="topics" || r.map;
+  const countries=p.country?[p.country]:r.countries??(country?[country]:[]);
+  if(p.metric || p.group){
+    // A study reader cannot silently broaden a cut it cannot express.
+    const networks=p.network?[p.network]:params.getAll("network");
+    if(!source.study || countries.length>1 || country==="none" || networks.length>1 || r.audience?.author ||
+      r.topic || r.search || r.sentiment || r.segment!=="conversation" || r.focus==="other_sense" || r.focus==="undetermined")return base;
+    const filters={periodo:range,...(country?{pais:country}:{}),...(networks.length?{red:networks[0]}:{}),
+      ...(r.audience?.language?{idioma:r.audience.language}:{}),
+      ...(r.passing || r.focus==="all"?{foco:"todo"}:r.focus==="passing"?{foco:"de_paso"}:{})};
+    const metric=p.metric??"volume";
+    const reader={engagement:"engagement.resumen",sentiment:"sentimiento.resumen",reviews:"resenas.buscar",volume:"corpus.total"} as const;
+    const group=p.group??(metric==="reviews"?"mes":"red");
+    if(metric==="reviews" && group!=="mes")return base;
+    const data=await source.study(reader[metric],{...filters,...(metric==="reviews"?{vista:"mes"}:{agrupar_por:group})},r.language);
+    return {...base,kind:"metric",...plot(data,p.chart??(group==="mes"?"line":"table"),r)};
+  }
+  if(!onMap && countries.length>1)return base;
+  if((r.search || r.sentiment) && !["summary","mentions"].includes(p.intent))return base;
+  if(!r.map && (p.intent==="mentions" || (p.intent==="summary" && r.screen==="mentions"))){
+    if(countries.length>1 || r.passing)return base;
     const mentions=mentionParams(params);
+    if(r.topic)mentions.set("topic",r.topic);
+    if(r.search)mentions.set("q",r.search);
+    if(r.sentiment)mentions.set("sentiment",r.sentiment);
     if(p.term)mentions.set("q",p.term);
     if(p.network){
       const lookup=new URLSearchParams(mentions);
@@ -83,21 +116,21 @@ export async function readCut(source:Sources,r:RequestData,p:Plan,today:string):
     const page=await source.mentions(mentions);
     if(!page)return base;
     const total=page.total_count;
-    return {...base,kind:"mentions",total,subject:p.term,
+    return {...base,kind:"mentions",total,subject:p.term||r.search||"",
       rows:[{name:p.term||p.network||base.period,value:total}],
       examples:page.records.filter(row=>row.text_snippet).slice(0,3).map(row=>({
         network:row.platform??"",date:day(row.occurred_at),text:text(row.text_snippet!)
       }))};
   }
   if(p.intent==="weekday"){
-    if(!source.weekdays || params.has("network") || params.has("author") || params.has("language") || country || params.has("focus") || r.segment!=="conversation" || p.network)return base;
+    if(r.topic || r.passing || !source.weekdays || params.has("network") || params.has("author") || params.has("language") || country || params.has("focus") || r.segment!=="conversation" || p.network)return base;
     const rows=await source.weekdays({metrica:"menciones",dimensiones:["dia_semana"],
       periodo:{desde:range.from,hasta:range.to},filtros:{},limite:7});
     return {...base,kind:"weekday",total:rows.reduce((n,row)=>n+row.valor,0),
       rows:rows.map(row=>({name:row.grupo[0]!,value:row.valor}))};
   }
-  if(p.intent==="summary" || p.intent==="change"){
-    if(p.network)return base;
+  if(!onMap && !r.topic && (p.intent==="summary" || p.intent==="change")){
+    if(p.network)params.set("network",p.network);
     const current=await source.overview(params);
     if(!current?.is_current)return base;
     const rows=current.series.map(point=>({name:point.date,value:point.mention_count}));
@@ -119,11 +152,12 @@ export async function readCut(source:Sources,r:RequestData,p:Plan,today:string):
   const position=p.intent==="position"?mapping.safeParse(source.position).data:undefined;
   if(p.intent==="position" && !position)return base;
   const labels=position?.flatMap(item=>[item.support,item.opposition]);
-  const query:TopicFilters={range,compare,countries:country?[country]:[],networks:params.getAll("network"),
+  const query:TopicFilters={range,compare,countries,passing:r.passing,networks:params.getAll("network"),
     language:r.audience?.language,author:r.audience?.author,
-    preview:labels??"first",previewGrowth:!position,sort:"engagement"};
+    preview:r.topic??labels??"first",previewGrowth:!position && !r.topic,sort:"engagement"};
   const link=new URLSearchParams({desde:range.from,hasta:range.to,comparar:"custom",inicioRef:compare.from,finRef:compare.to});
-  if(country)link.set("pais",country);
+  for(const c of countries)link.append("pais",c);
+  if(r.passing)link.set("paso","1");
   for(const n of query.networks??[])link.append("red",n);
   if(query.language)link.set("idioma",query.language);
   if(query.author)link.set("autor",query.author);
@@ -137,6 +171,21 @@ export async function readCut(source:Sources,r:RequestData,p:Plan,today:string):
   const topics=map.groups.flatMap(g=>g.topics);
   base.href=appBrandPath(r.slug,"knowledge-topics")+"?"+link;
   if(!map.last)return base;
+  const selected=r.topic?topics.find(t=>t.key===r.topic):undefined;
+  if(r.topic && !selected)return base;
+  if(selected){
+    link.set("topico",selected.key);
+    const examples=map.preview?.topic.key===selected.key?map.preview.mentions:[];
+    return {...base,kind:"topic",total:selected.current.mentions,previous:selected.previous?.mentions??null,
+      subject:selected.name[r.language],exampleTopic:selected.name[r.language],href:appBrandPath(r.slug,"knowledge-topics")+"?"+link,
+      rows:[{name:selected.name[r.language],value:selected.current.mentions}],
+      ...(p.chart && p.chart!=="kpi"?topicPlot([selected],r,range,p.chart):{}),
+      examples:examples.slice(0,3).map(x=>({network:x.platform,date:day(x.published),text:text(x.text)}))};
+  }
+  if(!position && (p.chart || onMap && p.intent==="summary")){
+    return {...base,kind:"topic",subject:r.language==="es"?"Tópicos":"Topics",total:map.current.mentions,previous:map.previous?.mentions??null,
+      rows:[{name:base.period,value:map.current.mentions}],...(p.chart && p.chart!=="kpi"?topicPlot(topics,r,range,p.chart):{})};
+  }
   if(position){
     const rows=[];
     for(const item of position){

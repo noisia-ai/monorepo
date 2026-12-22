@@ -7636,6 +7636,9 @@
     "error": "No se pudo abrir el estudio."
   },
   "BrandQuestions": {
+    "metric": "Estas son las cifras con los filtros actuales.",
+    "topic": "{subject} registró {count} menciones.",
+    "suggestion": "Estos datos no admiten la gráfica solicitada. Prueba con {type} o acota los filtros.",
     "surveyTitle": "Adjuntar encuesta (CSV)", "surveyRemove": "Quitar archivo", "survey": "Columnas: score o q1–q12 (0–10), o group,count (A–Z). Hasta 5,000 filas. Cada archivo tiene su propio chat.",
     "resumeError": "No se pudo continuar. Actualiza para consultar el paso vigente.",
     "sourceEstimate": "Listo para procesar.",
@@ -7648,7 +7651,7 @@
     "sourcePause": "La preparación de fuentes del brief aprobado está en pausa.",
     "topicLink": "Explorar el tópico",
     "title": "Pregunta sobre esta marca",
-    "intro": "Pregunta por menciones o por los temas que crecieron. Usaré el periodo de Panorama si no indicas otro.",
+    "intro": "Pregunta por menciones o por los temas que crecieron. Usaré los filtros de esta pantalla.",
     "reading": "Consultando la conversación",
     "spent": "Lectura terminada.",
     "error": "No pude abrir esta lectura. Revisa el acceso y el periodo en Panorama.",

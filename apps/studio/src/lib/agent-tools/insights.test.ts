@@ -238,3 +238,87 @@ test("a planless reply belongs only to the same freshly authorized internal read
     assert.equal(revoked.state,"unavailable");
   }
 });
+
+test("the analyst answers from the filtered Mentions reader without requesting approval",async()=>{
+  process.env.NOISIA_AGENT_INSIGHTS_ENABLED=process.env.NOISIA_AGENT_TOOLS_ENABLED="true";
+  const {scope,seen,source}=fixture(true);
+  const raw={...request("How many results?"),screen:"mentions",topic:key(2),country:"MX",search:"delivery",
+    audience:{networks:["instagram"],language:"",author:""}};
+  const result=await ask(raw,{resolve:async()=>scope,managed:async()=>({state:"ready",plan:{
+    intent:"summary",period:"screen",network:"",country:"",term:""}})});
+  const params=new URLSearchParams(seen[0]?.split("?")[1]);
+  assert.equal(result.answer?.total,(await source.mentions(params))?.total_count);
+  assert.equal(params.get("topic"),raw.topic);
+  assert.equal(params.get("q"),"delivery");
+  assert.deepEqual(params.getAll("platform"),["instagram"]);
+  assert.equal(params.get("country"),"MX");
+  assert.equal(params.get("start"),raw.start);
+  assert.equal(params.get("end"),raw.end);
+  assert.doesNotMatch(JSON.stringify(result),/execution_id|private/);
+});
+
+test("the current map topic is resolved in this workspace, including country and network",async()=>{
+  const {scope,seen}=fixture(true);
+  const raw={...request("Total?"),screen:"topics",topic:key(2),country:"MX",audience:{networks:["TikTok"],author:"",language:""}};
+  const deps={resolve:async()=>scope,managed:async()=>({state:"ready" as const,plan:{
+    intent:"summary" as const,period:"screen" as const,network:"" as const,country:"",term:""}})};
+  const result=await ask(raw,deps);
+  assert.equal(result.answer?.total,6);
+  assert.match(seen[0]!,/TikTok/);
+  assert.match(seen[0]!,/MX/);
+  assert.equal((await ask({...raw,topic:key(9)},deps)).answer?.total??null,null);
+});
+
+test("a requested scatter uses verified points and the shared chart contract",async()=>{
+  const {scope,source}=fixture(true);
+  const groups=[{topics:Array.from({length:8},(_,i)=>({key:key(i),name:{es:"Tema "+i,en:"Topic "+i},
+    current:{mentions:10+i,interactions:20+i},previous:{mentions:6+i}}))}];
+  source.topics=async()=>({groups,current:{mentions:43},last:"2026-12-04"}) as never;
+  const result=await ask({...request("Dame una dispersión de menciones e interacciones"),screen:"studies"},
+    {resolve:async()=>scope,managed:async()=>({state:"ready",plan:{
+      intent:"topics",period:"screen",network:"",country:"",term:"",chart:"scatter"}})});
+  assert.equal(result.answer?.chart?.type,"scatter");
+  assert.equal(result.answer?.chart?.table.rows.length,8);
+  assert.deepEqual(result.answer?.chart?.encoding,{label:"topico",x:"mentions",y:"interacciones"});
+  assert.equal(result.answer?.total,43);
+  assert.deepEqual(result.answer?.chart?.table.rows[7]?.interacciones,{value:27,text:"27"});
+  assert.doesNotMatch(JSON.stringify(result.answer?.chart),/q_[a-f0-9]{12}|t[a-f0-9]{32}/);
+});
+
+test("the analyst uses the shared engagement reader without dropping a filter",async()=>{
+  const {scope,source}=fixture(true);
+  const calls:unknown[]=[];
+  source.study=async(tool,input)=>{
+    calls.push([tool,input]);
+    return {ref:"q_123456789abc",base:{subject:"Brand",label:"conversacion_recolectada",markets:["MX"],
+      period:{from:"2026-11-05",to:"2026-12-04"}},total_rows:1,
+      columns:[{name:"red",role:"dimension",type:"string",format:"entero"},{name:"interacciones",unit:"interactions",role:"measure",type:"integer",format:"entero"}],
+      rows:[{red:{k:"instagram",l:"Instagram"},interacciones:72}]};
+  };
+  const result=await ask({...request("Interactions by network"),screen:"overview",country:"MX",
+    audience:{networks:["instagram"],language:"",author:""}},{resolve:async()=>scope,managed:async()=>({state:"ready",plan:{
+      intent:"summary",period:"screen",network:"",country:"",term:"",metric:"engagement",chart:"bar"}})});
+  assert.deepEqual(calls,[["engagement.resumen",{agrupar_por:"red",periodo:{from:"2026-11-05",to:"2026-12-04"},pais:"MX",red:"instagram"}]]);
+  assert.deepEqual(result.answer?.chart?.table.rows[0]?.interacciones,{value:72,text:"72"});
+});
+
+test("topic trends keep one series per topic and refuse a misleading map or funnel",async()=>{
+  const {topicPlot}=await import("./insights/chart");
+  const topics=["Transit","Delivery"].map((name,i)=>({name:{es:name,en:name},
+    current:{mentions:20+i,daily:[{day:"2026-12-04",mentions:20+i}]}})) as never;
+  const r={...request("Trends by topic"),country:"MX"},range={from:r.start,to:r.end};
+  assert.equal(topicPlot(topics,r,range,"line").chart?.encoding.series,"topico");
+  assert.equal(topicPlot(topics,r,range,"map").chart,undefined);
+  assert.equal(topicPlot(topics,r,range,"funnel").chart,undefined);
+});
+
+test("a sparse default trend still yields a verified total without exposing a small cell",async()=>{
+  const {scope,source}=fixture(true);
+  source.overview=async()=>({is_current:true,denominator:21,series:[
+    {date:"2026-12-02",mention_count:1},{date:"2026-12-03",mention_count:20}]}) as never;
+  const result=await ask(request("Total?"),{resolve:async()=>scope,managed:async()=>({state:"ready",plan:{
+    intent:"summary",period:"screen",network:"",country:"",term:""}})});
+  assert.equal(result.answer?.chart?.type,"kpi");
+  assert.equal(result.answer?.chart?.table.rows.length,1);
+  assert.deepEqual(result.answer?.chart?.table.rows[0]?.mentions,{value:21,text:"21"});
+});

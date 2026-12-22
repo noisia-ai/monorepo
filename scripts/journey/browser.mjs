@@ -477,6 +477,7 @@ export async function listening(actor, base, run, count, team) {
     await press(button("Ask"));
     await main.getByText("Overview recorded " + count + " mentions.", { exact: true }).waitFor();
   }else assert.equal(await main.getByText(/Cost of this question/).count(),0);
+  if(role==="team")await main.locator("#ask-noisia").evaluate(el=>el.scrollIntoView({block:"center"}));
   await ready(overview, "Overview", "06-ask");
   const attachment=main.locator("#ask-noisia").getByRole("button",{name:"Attach survey (CSV)",exact:true});
   if(role==="team"){
@@ -503,6 +504,23 @@ export async function listening(actor, base, run, count, team) {
   await press(main.getByRole("button", { name: /Customer experience/ }).first());
   await main.getByText("View in Mentions", { exact: true }).first().waitFor();
   await ready(topics, phone ? "Customer experience" : "Topics", "06-detail");
+  const recorded=async(question,reply,label,kpi)=>{
+    const panel=main.locator("#ask-noisia");
+    await panel.locator("textarea").waitFor();
+    assert.equal(await panel.count(),1);
+    await panel.locator("textarea").fill(question);
+    await press(panel.getByRole("button",{name:"Ask",exact:true}));
+    const answer=panel.getByText(reply,{exact:true});
+    await answer.waitFor({timeout:35000});
+    await answer.evaluate(el=>el.scrollIntoView({block:"center"}));
+    if(kpi!==undefined){
+      const value=panel.locator('[data-analysis-chart="kpi"] .ui-kpi');
+      await value.waitFor();
+      assert.equal((await value.innerText()).trim(),String(kpi));
+    }
+    await actor.snap("06-analyst-"+label);
+  };
+  if(role==="team")await recorded("How many in this topic?",/Customer experience recorded [\d,]+ mentions/,"topic");
   await metric();
   await navigate(mentions, "Mentions", "06-mentions");
   await main
@@ -562,6 +580,12 @@ export async function listening(actor, base, run, count, team) {
   assert.ok(visible.includes("Rival " + run + " delivery"));
   assert.doesNotMatch(visible, /service observation|Demo \w+ delivery observation/);
   await ready(mentions, "Mentions", "06-filter");
+  if(role==="team"){
+    await page.keyboard.press("Escape");
+    await recorded("Show this filtered total as a KPI","I found "+matches+" mentions in the list.","filtered",matches);
+    await visit(base+"/studies","Studies","06-analyst-entry");
+    await recorded("What did we collect for this period?",/Overview recorded [\d,]+ mentions/,"studies");
+  }
 }
 
 export async function online(team, clients, base, run, db, scope, study) {
