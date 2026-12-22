@@ -23,6 +23,7 @@ export function BriefSharing({team,base,busy,send,href}:{team:Team;base:number;b
   const [message,say]=useState(""),[link,keep]=useState<string|null>(null);
   const who=team.recipients.find(p=>p.email===recipient);
   const clear=()=>{say("");keep(null);};
+  if(!team.mayShare)return <UiNotice>{t("shareRestricted")}</UiNotice>;
   const url=!busy && who ? link : null;
   return <UiStack>
     {team.recipients.length ? <>

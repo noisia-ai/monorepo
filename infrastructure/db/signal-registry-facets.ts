@@ -89,6 +89,7 @@ export async function liveRegistryFacets(db: Reader, workspaceId: string) {
         FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(root.quality_flags) = 'array'
           THEN root.quality_flags ELSE '[]'::jsonb END) value
       ) flag
+      WHERE root.quality_flags IS NOT NULL AND root.quality_flags NOT IN ('[]'::jsonb, '{}'::jsonb)
       UNION ALL
       SELECT DISTINCT root.id, 'provenance_source', source.id::text, source.name
       FROM roots root
@@ -97,7 +98,10 @@ export async function liveRegistryFacets(db: Reader, workspaceId: string) {
       JOIN data_sources source ON source.id = membership.data_source_id
         AND source.workspace_id = $1::uuid
     )
-    SELECT dimension, key, min(label) AS label, count(DISTINCT id)::int AS count
+    -- Scalar dimensions emit once per root. UNION deduplicates flags per
+    -- root and SELECT DISTINCT above deduplicates overlapping sources. Avoid
+    -- sorting every (dimension,key,id) just to deduplicate those rows again.
+    SELECT dimension, key, min(label) AS label, count(*)::int AS count
     FROM values
     WHERE key IS NOT NULL AND btrim(key) <> ''
     GROUP BY dimension, key

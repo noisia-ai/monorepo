@@ -200,7 +200,7 @@ export function adaptStudyQueryComposerInputV1(input: QueryComposerInput): Query
       contract_version: QUERY_COMPOSER_BRIEF_CONTRACT_VERSION,
       objective: cleanText(input.corpus.businessQuestion)
         || cleanText(input.corpus.name)
-        || `Acquire governed listening data for ${input.subject.name}`,
+        || `Find conversations about ${input.subject.name}`,
       purpose: cleanText(input.corpus.decisionToInform) || input.methodology.name,
       market: input.corpus.geoFocus[0] ?? input.subject.countries[0] ?? null,
       countries: uniqueStrings(input.subject.countries),

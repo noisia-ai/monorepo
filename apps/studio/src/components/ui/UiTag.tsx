@@ -15,10 +15,12 @@ export function UiTag({ children, tone = "neutral", evidence }: { children: Reac
   const [open, setOpen] = useState(false);
   const look = `ui-tag${tone === "neutral" ? "" : ` ui-tag--${tone}`}`;
   if (!evidence) return <span className={look}>{children}</span>;
+  // Only a verbatim needs browser quotation marks. Source cards contain
+  // links and metadata, and some supplied excerpts already include quotes.
+  const quote = typeof evidence === "string" && !/^(?:“[\s\S]*”|«[\s\S]*»|"[\s\S]*")$/u.test(evidence.trim());
   return <>
     <button className={`${look} ui-tag--opens`} type="button" aria-expanded={open} onClick={() => setOpen(current => !current)}>{children}</button>
-    {open ? (typeof evidence === "string" ? <q className="ui-evidence">{evidence}</q> :
-      <div className="ui-evidence">{evidence}</div>) : null}
+    {open && <div className="ui-evidence">{quote ? <q>{evidence}</q> : evidence}</div>}
   </>;
 }
 
