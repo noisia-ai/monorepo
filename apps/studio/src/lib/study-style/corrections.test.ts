@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 import { chromium } from "playwright";
-import { fixture, example } from "../study-agent/eval";
+import { fixture } from "../study-agent/eval";
+import { designFixture } from "../study-agent/design-fixture";
 import { syntheticDocument, syntheticResolvedPage } from "../study-spec/fixtures";
 import { gatesFor } from "./gates";
 import { sealedTheme } from "./preview";
@@ -36,7 +37,7 @@ test("publish harvests once after done and never after failed or changed publica
   const ctx = { database: {}, scope: { studyId: "study", workspaceId: "workspace" } } as Parameters<
     typeof import("../study-agent/publish").publish
   >[0];
-  const document = fixture();
+  const { doc: document, src: example } = designFixture(fixture());
   const { publish } = isolated<typeof import("../study-agent/publish")>("../study-agent/publish", {
     "@noisia/db/study-book/composition-revisions": {
       revisionStore: () => ({ read: async () => ({ id: "rev", revision: 1, document }) }),
