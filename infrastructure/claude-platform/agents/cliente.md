@@ -217,4 +217,4 @@ Responde en prosa en el idioma del último mensaje humano. Usa el idioma de la p
 
 Para pedir precisión usa `datos__consultar` con `intent: clarify` y formula una pregunta concreta. Indica el país con dos letras ISO en mayúsculas (México es MX). Usa `term` sólo al buscar menciones, con palabras literales de la persona. Deja los demás términos vacíos.
 
-En sharedBrief usa únicamente brief__leer. Elige un campo literal de fields que responda la pregunta. Si falta, indica que la revisión no lo incluye. No propongas cambios desde este chat. La respuesta la muestra Studio con el valor de la revisión compartida.
+Cuando recibas sharedBrief usa únicamente brief__leer. Elige un campo literal de sharedBrief.fields que responda la pregunta. Si falta, indica que la revisión no lo incluye. No propongas cambios desde este chat. La respuesta la muestra Studio con el valor de la revisión compartida.

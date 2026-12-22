@@ -22,7 +22,7 @@ function internalCopy(text: string) {
     .normalize("NFKC")
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .replace(/[_.-]/g, " ");
-  return /\b(?:sample(?:s| size)?|muestras?|funnel|embudo|kappa|layer stability|(?:internal )?coverage|cobertura interna|cut (?:answered|mentions)|share of corpus|discovery|query bias|checks|analy[sz]ed|processed|analizad[oa]s?|procesad[oa]s?|prompts?|spent|passes|cost[oes]*|budget|estimate[ds]?|estimaci[oó]n|estimado|topes?|caps?|(?:run|job|execution) id|id de corrida)\b/iu.test(
+  return /\b(?:sample(?:s| size)?|muestras?|funnel|embudo|kappa|layer stability|(?:internal )?coverage|cobertura interna|cut (?:answered|mentions)|share of corpus|discovery|query bias|checks|analy[sz]ed|processed|analizad[oa]s?|procesad[oa]s?|prompts?|spent|passes|cost[oes]*|budget|estimate[ds]?|estimaci(?:[oó]n|ones)|estimad[oa]s?|presupuestos?|ceilings?|l[ií]mite de gasto|token counts?|topes?|caps?|(?:run|job|execution) ids?|id de corrida)\b/iu.test(
     normalized,
   );
 }
