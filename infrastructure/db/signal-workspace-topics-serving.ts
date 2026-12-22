@@ -1346,6 +1346,16 @@ async function overview(client: PoolClient, args: Args, ctx: Context, monitoring
     limitations: ["classification_required", "current_display_rights_only"] };
 }
 
+// The Studio projection is already scoped to the authorized workspace and
+// context. Read both ends of studio_roots_period, retaining the metrics filter
+// and excluding missing timestamps exactly as MIN/MAX does.
+export const studioListeningBoundsSql = `${studioMentions("all")}
+  SELECT
+    ((SELECT published_at FROM all_roots WHERE metrics AND published_at IS NOT NULL
+      ORDER BY published_at ASC LIMIT 1) AT TIME ZONE $5)::date::text date_from,
+    ((SELECT published_at FROM all_roots WHERE metrics AND published_at IS NOT NULL
+      ORDER BY published_at DESC LIMIT 1) AT TIME ZONE $5)::date::text date_to`;
+
 // One civil calendar per authorized brand, independent of the selected topic or segment.
 export async function listeningBounds(args: Pick<Args,"database"|"workspace_id"|"actor_user_id"|"timezone"|"imported_fallback">) {
   return transaction(args.database, async client => {
@@ -1359,13 +1369,12 @@ export async function listeningBounds(args: Pick<Args,"database"|"workspace_id"|
     if (kept) return kept.available_dates;
     if (!ctx.generation && !ctx.imported) return null;
     const facts = Boolean(ctx.studio && ctx.studio.context_hash === studioContextHash(reader,ctx));
-    const population = facts ? studioMentions("all") :
-      populationSql(Boolean(ctx.imported),false,ctx.consolidated,false,ctx.facet_enabled,checkedProjectionSource(ctx),
-        Boolean(ctx.mass_labeling),"all",false,false,true,false,await currentImportFacts(client,args.workspace_id,ctx));
-    // Same all_roots and rights as overview, without any group, time series or membership read.
-    return (await client.query<{date_from:string|null;date_to:string|null}>(`${population}
+    const boundsSql = facts ? studioListeningBoundsSql : `${populationSql(
+      Boolean(ctx.imported),false,ctx.consolidated,false,ctx.facet_enabled,checkedProjectionSource(ctx),
+      Boolean(ctx.mass_labeling),"all",false,false,true,false,await currentImportFacts(client,args.workspace_id,ctx))}
       SELECT (min(published_at) AT TIME ZONE $5)::date::text date_from,
-        (max(published_at) AT TIME ZONE $5)::date::text date_to FROM all_roots WHERE metrics`,
+        (max(published_at) AT TIME ZONE $5)::date::text date_to FROM all_roots WHERE metrics`;
+    return (await client.query<{date_from:string|null;date_to:string|null}>(boundsSql,
       [args.workspace_id,ctx.mass_labeling?.id ?? ctx.generation?.id ?? null,null,null,ctx.filters.timezone,"[]"])).rows[0]!;
   });
 }
