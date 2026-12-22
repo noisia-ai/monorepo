@@ -4,7 +4,7 @@ import React, { createElement } from "react";
 import { chromium } from "playwright";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
-import { syntheticResolvedStories } from "../study-spec/fixtures";
+import { syntheticResolvedPage, syntheticResolvedStories } from "../study-spec/fixtures";
 import { resolvedStoriesSchema } from "../study-spec/resolved";
 import { assertClientSafe } from "../study-spec/privacy";
 import { UiStoryChart } from "../../components/ui/UiStoryChart";
@@ -106,4 +106,44 @@ test("the brand controls the founders' credit, including the accessible scene la
   const neutral = storyDocument(scene, "es-MX", undefined, { logo: "ninguno" });
   assert.match(neutral, /Firma de ejemplo/);
   assert.doesNotMatch(neutral, /data-story-logo|Ferdinand Meister/);
+});
+
+function postPlayer(role: "team" | "client", shared: boolean) {
+  const resolved = structuredClone(syntheticResolvedStories);
+  resolved.stories[0]!.scenes[0] = resolved.stories.flatMap(s => s.scenes).find(s => s.type === "post")!;
+  const children = createElement(UiStoryPlayer, { resolved, role, shared, studyHref: "/ui/study",
+    storiesHref: "/ui/study-stories", media: { "a/0": { capture: "/post.png" } } });
+  const provider = { locale: "en-US", timeZone: "UTC", messages: en, children };
+  return renderToStaticMarkup(createElement(NextIntlClientProvider, provider));
+}
+
+test("only a shared link blurs post captures, signed-in team and client see the original", () => {
+  for (const [role, shared] of [["team", false], ["client", false], ["client", true]] as const) {
+    const img = postPlayer(role, shared).match(/<img [^>]*src="\/post.png"[^>]*>/)?.[0];
+    assert.ok(img);
+    assert.equal(img.includes("filter:blur("), shared, role + " shared=" + shared);
+  }
+});
+
+test("sealed story previews fall back to the theme for root-relative media", async () => {
+  const page = structuredClone(syntheticResolvedPage);
+  page.slides[0]!.image = "/cover.png";
+  await renderStoryScenes(syntheticResolvedStories, { page, stories: ["a"], capture: false });
+  for (const scene of syntheticResolvedStories.stories.flatMap(s => s.scenes)) {
+    const body = storyDocument(scene, "en-US", undefined, { cover: "/cover.png", capture: "/post.png", logo: "/logo.png" }).split("<body>")[1]!;
+    assert.ok(!body.includes('src="/'));
+    assert.ok(body.includes('data-story-background="theme"'));
+  }
+});
+
+test("post cards use the shared surface radius", () => {
+  const post = postPlayer("client", false).match(/<div data-story-post[^>]*>/)?.[0];
+  assert.ok(post?.includes("var(--ui-radius-surface)"));
+});
+
+test("a total without a safe breakdown exposes no network labels, including to screen readers", () => {
+  const base = syntheticResolvedStories.stories[0]!.scenes.find(s => s.type === "base")!;
+  const body = storyDocument(base, "en-US").split("<body>")[1]!;
+  assert.ok(body.includes(base.value.text));
+  assert.ok(!body.includes("data-story-networks") && !base.networks.some(name => body.includes(name)));
 });

@@ -3948,7 +3948,6 @@
                                   "minLength": 1,
                                   "maxLength": 30
                                 },
-                                "minItems": 1,
                                 "maxItems": 6
                               },
                               "note": {

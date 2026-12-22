@@ -48,11 +48,20 @@ function textPoster(text: string) {
 
 const exitMs = parseInt(tokens.motion["story-exit"]);
 
-const Stage = memo(function Stage({ scene, active, reduced, media, theme, drill }: {
+const Stage = memo(function Stage({ scene, active, reduced, media, theme, drill, shared }: {
+  shared: boolean;
   theme?: ResolvedTheme; drill?: (token: string) => void;
   scene: ResolvedScene; active: boolean; reduced: boolean; media?: StoryMedia;
 }) {
   const t = useTranslations("StudyStories");
+  // Only the sliding window is mounted. Warm its adjacent covers without
+  // starting another player or exposing the photograph in the still.
+  useEffect(() => {
+    if (active || !media?.cover) return;
+    const photo = new Image();
+    photo.referrerPolicy = "no-referrer";
+    photo.src = media.cover;
+  }, [active, media?.cover]);
   const last = useRef({scene,media});
   const [leaving, exit] = useState<typeof last.current>();
   useEffect(() => {
@@ -66,10 +75,10 @@ const Stage = memo(function Stage({ scene, active, reduced, media, theme, drill 
   }, [leaving]);
   function draw(item: ResolvedScene, play: boolean, live = false, images?:StoryMedia) {
     if (item.type === "chart") return <UiStoryChart key={item.from_slide} scene={item} active={live} onDrill={drill} theme={theme} />;
-    return <UiStoryScenes scene={item} active={play} media={images} />;
+    return <UiStoryScenes scene={item} active={play} media={images} shared={shared} />;
   }
   if (!active && scene.type !== "chart") return <div className="ui-story-stage">
-    <img alt="" data-story-still="" style={{ width: "100%", aspectRatio: "9/16" }} src={textPoster(readableScene(scene, t("base")))} />
+    <img alt="" data-story-still="" style={{ width: "100%", aspectRatio: "9/16" }} src={textPoster(readableScene(scene, t("base"), media))} />
   </div>;
   return <div className="ui-story-stage">
     {draw(scene, active && !reduced, active, media)}
@@ -95,7 +104,7 @@ function Evidence({ story, scene, base, studyHref, shared, mentions, onSlide }: 
       !(Array.isArray(mentions) && mentions.some(m => m.text === s.text && m.network === s.platform)) &&
       <UiQuote key={i} source={sourceText(s.platform)} platform={sourceText(s.platform)} date={s.meta && sourceText(s.meta)}
         href={!shared && s.type === "post" ? s.url : undefined}>{sourceText(s.text)}</UiQuote>)}
-    {base && <UiMetric label={t("base")} headline={base.value.text} footer={[base.note, base.networks.join(", ")].join(" · ")} />}
+    {base && <UiMetric label={t("base")} headline={base.value.text} footer={base.note} />}
     {Array.from(notes, note => <span key={note}>{note}</span>)}
     {onSlide ? <UiButton onClick={onSlide} iconAfter="arrow-right">{t("slide")}</UiButton> :
       <UiLinkButton href={studyHref + "#" + scene.from_slide} iconAfter="arrow-right">{t("slide")}</UiLinkButton>}
@@ -218,7 +227,7 @@ export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHr
         if (preview && index !== active) return null;
         return <article key={item.id} className="ui-story-slot" data-slot={index}
           aria-hidden={index !== active} aria-label={item.title} aria-posinset={index + 1} aria-setsize={stories.length}>
-          {feed.window.includes(index) && <Stage scene={which} active={index === active} reduced={reduced}
+          {feed.window.includes(index) && <Stage shared={shared} scene={which} active={index === active} reduced={reduced}
             media={assets[item.id+"/"+(index===active?scene:0)] ?? assets[which.from_slide]} theme={theme} drill={onDrill ? drill : undefined} />}
         </article>;
       })}

@@ -1,4 +1,4 @@
-import { sceneMedia } from "./media";
+import { networkData, sceneMedia } from "./media";
 import { isDeepStrictEqual } from "node:util";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import { validateChart, type ChartSpec } from "../study-spec/chart";
@@ -132,8 +132,7 @@ function limitation(document: StudyDocument, texts: string[]) {
   const limits = [document.findings.three.cannot, ...document.plan.empty.flatMap(e=>[e.question,e.reason])].map(normalize);
   return texts.some(text=>{
     const value=normalize(text);
-    return limits.some(limit=>limit && (value===limit || limit.length>=12 && value.includes(limit))) ||
-      /\b(?:metodologia|methodology|limitaciones|limitations|(?:no (?:podemos|se puede|permite)|cannot|can t) (?:decir|saber|concluir|afirmar|determinar|say|tell|conclude|determine)|lo que (?:el estudio )?no (?:dice|sabemos|mide)|what we do not know)\b/.test(value);
+    return limits.some(limit => limit && (value === limit || (" " + value + " ").includes(" " + limit + " ")));
   });
 }
 
@@ -188,9 +187,9 @@ export const storyGates = ({ document, resolved, stories, datasets }: Input): Fi
       const media=sceneMedia(resolved,scene);
       return media.cover || media.capture || media.networks?.length;
     });
-    if (item.scenes.some(s=>s.type==="base" && !sceneMedia(resolved,s).networks))
+    if (item.scenes.some(s=>s.type==="base" && networkData(resolved,s) === null))
       fail("historia_visual","En base usa los nombres del desglose por red publicado, con el mismo periodo y mercado del total.",slide,item.id);
-    else if (!visual) fail("historia_visual","Usa una foto de la lámina o una gráfica de la página. Un fondo de tema o una cifra sola no bastan.",slide,item.id);
+    else if (!visual && expected !== "apertura") fail("historia_visual","Usa una foto de la lámina o una gráfica de la página. Un fondo de tema o una cifra sola no bastan.",slide,item.id);
     if (expected==="climax") {
       const plan=document.story_list?.items.find(s=>s.id===item.id);
       const claim=document.findings.claims.find(c=>c.id===plan?.claim);
@@ -202,7 +201,9 @@ export const storyGates = ({ document, resolved, stories, datasets }: Input): Fi
             ...page.blocks.flatMap(b=>Object.values(b.text))])) return true;
         return scene.type==="empty" && !claim?.refs.some(ref=>samePointer(ref)===samePointer(toPointer(scene.value)));
       });
-      if (!claim || claim.kind==="contexto" || invalid || types.filter(t=>t==="empty").length!==1 || limitation(document,[item.title,claim?.text ?? "",plan?.question ?? ""]))
+      if (!document.story_list)
+        fail("falta_lista_historias", "Guarda story_list antes de vincular el clímax a un hallazgo.", slide, item.id);
+      else if (!claim || claim.kind==="contexto" || invalid || types.filter(t=>t==="empty").length!==1 || limitation(document,[item.title,claim?.text ?? "",plan?.question ?? ""]))
         fail("climax_hallazgo","Elige un hallazgo de la lista y en empty usa una de sus cifras publicada en la página. Excluye el método y las limitaciones.",slide,item.id);
     }
     if (expected==="cierre") {

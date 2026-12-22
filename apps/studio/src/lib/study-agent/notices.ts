@@ -45,6 +45,7 @@ const labels: Record<Exclude<Finding["id"], `regla:${string}`> | "regla", [strin
   conteo: ["Ajusta el número de historias.", "Check the story count."],
   orden: ["Corrige el orden de las escenas.", "Check scene order."],
   historia_visual: ["Usa una foto o una gráfica del estudio.", "Use a study photo or chart."],
+  falta_lista_historias: ["Guarda la lista de historias (story_list).", "Save the story list (story_list)."],
   climax_hallazgo: ["Sustenta el clímax en un hallazgo.", "Base the climax on a finding."],
   apuesta_completa: ["Da a cada recomendación una cifra y un precedente o terreno libre.", "Give each recommendation a figure and a precedent or open field."],
   capitulo_completo: ["Completa el capítulo.", "Complete the chapter."],

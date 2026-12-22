@@ -11,7 +11,7 @@ import { chartPoster } from "../study-page/poster";
 import type { Locale } from "../study-spec/format";
 import type { Finding } from "../study-spec/gates";
 import type { ResolvedScene, ResolvedStories } from "../study-spec/resolved";
-import { sceneMedia, type StoryMedia } from "./media";
+import { sceneMedia, sealedStoryMedia, type StoryMedia } from "./media";
 import type { ResolvedPage } from "../study-spec/resolved";
 import { measureScene } from "./measure";
 
@@ -46,7 +46,7 @@ export function storyDocument(scene: ResolvedScene, language: Locale, css = shee
   }
   const { StudyStories, UiSystem } = language === "es-MX" ? es : en;
   const provider = { locale: language, timeZone: "UTC", messages: { StudyStories, UiSystem: { panel: UiSystem.panel } },
-    children: scene.type === "chart" ? createElement(UiStoryChart, { scene, active: false, art }) : createElement(UiStoryScenes, { scene, active: false, art, media }) };
+    children: scene.type === "chart" ? createElement(UiStoryChart, { scene, active: false, art }) : createElement(UiStoryScenes, { scene, active: false, art, media: media && sealedStoryMedia(media) }) };
   const markup = renderToStaticMarkup(createElement(NextIntlClientProvider, provider));
   return `<!doctype html><html lang="${language}"><head><meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">

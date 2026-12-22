@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ArrowUpRight, Quotes, Sparkle } from "@phosphor-icons/react/ssr";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
@@ -22,18 +22,18 @@ const safe = { top: 150, right: 84, bottom: 380, left: 84 };
 const typography = (size: number, color?: string): CSSProperties => ({ fontSize: unit(size), color, lineHeight: 1.12 });
 const stack: CSSProperties = { display: "grid", gap: unit(30), minWidth: 0 };
 const row: CSSProperties = { display: "flex", gap: unit(26), alignItems: "center", flexWrap: "wrap" };
-const bubble: CSSProperties = { background: "var(--ui-color-work)", padding: unit(34), borderRadius: unit(46) };
+const bubble: CSSProperties = { background: "var(--ui-color-work)", padding: unit(34), borderRadius: "var(--ui-radius-surface)" };
 export const sourceText = (s: string) => s
   .replace(/(?:[\p{L}\p{N}.!#$%&'*+\/=?^_`{|}~-]+)?@[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*/gu, "")
   .replace(/\s+([.,!?])/g, "$1").trim();
 
-export function readableScene(s: ResolvedScene, base: string): string {
+export function readableScene(s: ResolvedScene, base: string, media?: StoryMedia): string {
   switch (s.type) {
     case "cover": return [s.title, s.subtitle].join(" ");
     case "hook": case "takeaway": return s.text;
     case "quote": case "post": return sourceText([s.text, s.translation, s.platform, s.meta].join(" "));
     case "stat": return [s.value.text + s.suffix, s.label, s.context, s.note].join(" ");
-    case "base": return [base, s.value.text, ...s.networks, s.note].join(" ");
+    case "base": return [base, s.value.text, ...(media?.networks ?? []).map(row => row.name + " " + row.text), s.note].join(" ");
     case "split": return [s.left.label, s.left.value.text + s.left.suffix, s.right.label, s.right.value.text + s.right.suffix, s.caption, s.note].join(" ");
     case "answers": return [...s.items.map(i => i.label + " " + i.value.text + i.suffix), s.note].join(" ");
     case "tension": return [s.want, s.but, s.value?.text, s.note].join(" ");
@@ -49,6 +49,8 @@ export function StoryCanvas({ label, active, children, type, scene, art=artwork,
   art?: StoryArt; photo?: string;
   label: string; active: boolean; children: ReactNode; type: ResolvedScene["type"]; scene?: ResolvedScene;
 }) {
+  const [broken, setBroken] = useState<string>();
+  if (photo === broken) photo = undefined;
   const body = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!active || !body.current || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -68,9 +70,9 @@ export function StoryCanvas({ label, active, children, type, scene, art=artwork,
       backgroundImage:"url("+art(type==="cover" || type==="closing" ? "v-bottom.jpg":"v-soft.jpg")+")",
       backgroundSize:"cover",backgroundPosition:"center"}}/>
     {photo && <>
-      <img alt="" referrerPolicy="no-referrer" src={photo} style={{position:"absolute",bottom:0,left:0,width:"100%",
+      <img alt="" referrerPolicy="no-referrer" src={photo} onError={() => setBroken(photo)} style={{position:"absolute",bottom:0,left:0,width:"100%",
         height:type==="cover"?"100%":"61%",objectFit:"cover",objectPosition:"center 35%",
-        maskImage:type==="cover"?undefined:"linear-gradient(transparent,black 36%,black 84%,transparent)"}}/>
+        maskImage:type==="cover"?undefined:tokens.study.fade.replace("90deg", "0deg")}}/>
       <div style={{position:"absolute",inset:0,background:type==="cover"
         ? "linear-gradient(180deg,var(--ui-color-canvas),transparent 18%,transparent 32%,var(--ui-color-canvas) 72%)"
         : type==="hook" ? "linear-gradient(transparent 70%,var(--ui-color-canvas) 98%)"
@@ -124,35 +126,34 @@ function Figure({ value, active, suffix = "", size = 252, down = false, tone=tea
 function NetworkBars({scene,media,active,sealed}:{scene: Extract<TextScene,{type:"base"}>;media?:StoryMedia;active:boolean;sealed:boolean}) {
   const data=media?.networks;
   const step=parseInt(tokens.motion["chart-stagger"]);
-  const maximum=data ? Math.max(...data.map(d=>d.value)) : 1;
+  if (!data?.length) return null;
+  const maximum=Math.max(...data.map(d=>d.value));
   const height=scene.networks.length*112;
   return <div data-story-networks="" style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) 38% 17%",
     alignItems:"stretch",gap:unit(18),height:unit(height)}}>
     <div style={{display:"grid",gridAutoRows:"1fr"}}>
-      {scene.networks.map((name,i)=><div key={i} data-rise="" data-network-index={i} style={{...row,gap:unit(16),flexWrap:"nowrap",...typography(name.length>18?30:40)}}>
+      {data.map(({name},i)=><div key={i} data-rise="" data-network-index={i} style={{...row,gap:unit(16),flexWrap:"nowrap",...typography(name.length>18?30:40)}}>
         <SignalSourceIcon platform={name} size={46}/><span>{name}</span>
       </div>)}
     </div>
-    {data && <>
       <div data-network-bars="" style={{minWidth:0,minHeight:0,height:"100%"}}>
         {sealed ? <div style={{height:"100%",display:"grid",alignItems:"center",gridAutoRows:"1fr"}}>
-          {data.map(d=><div key={d.name} style={{width:d.value/maximum*100+"%",height:unit(34),borderRadius:unit(16),background:teal}}/>)}
+          {data.map(d=><div key={d.name} style={{width:d.value/maximum*100+"%",height:unit(34),borderRadius:tokens.plot["bar-radius"],background:teal}}/>)}
         </div> : <UiChart renderer="svg" fill active={active} label={scene.note} plot={{kind:"configured",option:{
           animationDuration:enter,animationDelay:(i:number)=>i*step,
           grid:{left:0,right:0,top:0,bottom:0},xAxis:{type:"value",min:0,max:maximum,show:false},
           yAxis:{type:"category",inverse:true,data:scene.networks,show:false},
-          series:[{type:"bar",barWidth:"30%",silent:true,itemStyle:{color:tokens.color.teal,borderRadius:8},
+          series:[{type:"bar",barWidth:"30%",silent:true,itemStyle:{color:tokens.color.teal,borderRadius:tokens.plot["bar-radius"]},
             data:data.map(d=>d.value)}]}}}/>}
       </div>
       <div style={{display:"grid",gridAutoRows:"1fr",alignItems:"center",textAlign:"right",...typography(38,teal)}}>
         {data.map(d=><strong key={d.name} data-rise="">{d.text}</strong>)}
       </div>
-    </>}
   </div>;
 }
 
 function content(s: TextScene, active: boolean, base: string, media: StoryMedia|undefined, art: StoryArt|undefined,
-  labels:{precedent:string;openField:string}) {
+  labels:{precedent:string;openField:string}, shared: boolean) {
   const figure = (value: ResolvedValue, size?: number, suffix?: string) => <Figure {...{ value, size, suffix, active }} />;
   switch (s.type) {
     case "cover": return <>
@@ -176,16 +177,16 @@ function content(s: TextScene, active: boolean, base: string, media: StoryMedia|
       const length = s.text.length + (s.translation?.length ?? 0);
       const size = length > 390 ? 35 : length > 240 ? 44 : length > 150 ? 56 : 70;
       if (media?.capture && s.type==="post") return <div data-story-post="" style={{...stack,...bubble,
-        borderRadius:unit(44),background:"var(--ui-color-canvas)",boxShadow:"var(--ui-shadow-float)"}}>
+        background:"var(--ui-color-canvas)",boxShadow:"var(--ui-shadow-float)"}}>
         <strong style={{...row,...typography(46)}}><SignalSourceIcon platform={s.platform} size={46}/>{sourceText(s.platform)}</strong>
         <img alt={sourceText(s.text)} src={media.capture} referrerPolicy="no-referrer"
-          style={{width:"100%",maxHeight:unit(s.translation?620:1020),objectFit:"contain"}}/>
+          style={{width:"100%",filter:shared?"blur(var(--ui-radius-control))":undefined,maxHeight:unit(s.translation?620:1020),objectFit:"contain"}}/>
         {s.translation && <span style={typography(36,muted)}>{sourceText(s.translation)}</span>}
       </div>;
       return <>
         <Quotes size={unit(98)} color={teal} weight="fill" />
         <div style={{ ...typography(size), ...stack }}>
-          <style>{`[data-story-canvas] .ui-quote{display:grid;gap:3cqw;margin:0;padding:4cqw;border:none;border-radius:5cqw 5cqw 5cqw 1cqw;background:var(--ui-color-work);white-space:normal}
+          <style>{`[data-story-canvas] .ui-quote{display:grid;gap:3cqw;margin:0;padding:4cqw;border:none;border-radius:var(--ui-radius-surface) var(--ui-radius-surface) var(--ui-radius-surface) var(--ui-radius-control);background:var(--ui-color-work);white-space:normal}
           [data-story-canvas] .ui-quote__source{display:flex;align-items:center;gap:1cqw;font-size:3.4cqw;color:var(--ui-color-muted)}
           `}</style>
           <UiQuote source={sourceText(s.platform)} platform={sourceText(s.platform)} date={s.meta && sourceText(s.meta)}>{sourceText(s.text)}</UiQuote>
@@ -224,7 +225,8 @@ function content(s: TextScene, active: boolean, base: string, media: StoryMedia|
   }
 }
 
-export const UiStoryScenes = memo(function UiStoryScenes({ scene, active, media, art }: {
+export const UiStoryScenes = memo(function UiStoryScenes({ scene, active, media, art, shared = false }: {
+  shared?: boolean;
   art?: StoryArt;
   scene: TextScene; active: boolean; media?: StoryMedia;
 }) {
@@ -237,9 +239,9 @@ export const UiStoryScenes = memo(function UiStoryScenes({ scene, active, media,
       media = { ...media, logo };
     }
   }
-  return <StoryCanvas art={art} photo={media?.cover} scene={scene} active={active} type={scene.type} label={readableScene(scene, base)}>
-    {content(scene,active,base,media,art,{precedent:t("precedent"),openField:t("openField")})}
+  return <StoryCanvas art={art} photo={media?.cover} scene={scene} active={active} type={scene.type} label={readableScene(scene, base, media)}>
+    {content(scene,active,base,media,art,{precedent:t("precedent"),openField:t("openField")},shared)}
     {"note" in scene && scene.note && <span style={{...typography(35, muted),
-      ...(media?.cover?{background:"var(--ui-color-canvas)",borderRadius:unit(22),padding:unit(16)}:{})}}>{scene.note}</span>}
+      ...(media?.cover?{background:"var(--ui-color-canvas)",borderRadius:"var(--ui-radius-control)",padding:unit(16)}:{})}}>{scene.note}</span>}
   </StoryCanvas>;
 });

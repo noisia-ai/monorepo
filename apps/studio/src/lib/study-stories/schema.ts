@@ -25,7 +25,7 @@ export function buildStoriesSchema<V extends z.ZodTypeAny, C extends z.ZodTypeAn
     z.object({ type: z.literal("quote"), ...source, ...quote }).strict(),
     z.object({ type: z.literal("takeaway"), ...source, text: text(140) }).strict(),
     z.object({ type: z.literal("cover"), ...source, title: text(90), subtitle: text(110).optional() }).strict(),
-    z.object({ type: z.literal("base"), ...source, value, networks: z.array(text(30)).min(1).max(6), note }).strict(),
+    z.object({ type: z.literal("base"), ...source, value, networks: z.array(text(30)).max(6), note }).strict(),
     z.object({ type: z.literal("answers"), ...source, items: z.array(side).min(1).max(3), note }).strict(),
     z.object({ type: z.literal("post"), ...source, ...quote, url: z.string().url().optional() }).strict(),
     z.object({ type: z.literal("empty"), ...source, value, bubbles: z.array(text(70)).min(2).max(4), note }).strict(),

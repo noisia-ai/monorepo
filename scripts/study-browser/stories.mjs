@@ -185,6 +185,26 @@ async function checkRender() {
 }
 
 if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  for (const scenario of ["preload", "fallback"]) test(engine + " adjacent story photo " + scenario, async t => {
+    const browser = await (engine === "webkit" ? webkit : chromium).launch();
+    try {
+      const page = await gallery(t, browser, 390, true, "3");
+      const photo = scenario === "preload" ? "story-delivery.png" : "story-example.png";
+      const requests = [];
+      await page.route("**/" + photo, route => {
+        requests.push(route.request().url());
+        return route.abort();
+      });
+      await page.goto(origin + path + (scenario === "preload" ? "/5" : "/1"));
+      await page.waitForSelector('.ui-story-player[data-reduced="true"]');
+      await page.waitForLoadState("networkidle");
+      assert.equal(requests.length, 1);
+      if (scenario === "fallback") {
+        assert.equal(await page.locator('[data-story-canvas="cover"] [data-story-background="theme"]').count(), 1);
+        assert.equal(await page.locator('img[src$="story-example.png"]').count(), 0);
+      }
+    } finally { await browser.close(); }
+  });
   test("sealed PNGs and maximum field lengths in both languages", async () => {
     await mkdir(output, { recursive: true });
     await checkRender();

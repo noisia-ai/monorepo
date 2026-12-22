@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { syntheticDocument, syntheticRefs, syntheticResolvedPage, syntheticResolvedStories } from "../study-spec/fixtures";
 import { findingSchema } from "../study-spec/gates";
+import { sceneMedia } from "./media";
 import { storyGates } from "./gates";
 
 const datasets = Object.fromEntries(Object.values(syntheticRefs).flatMap(item => "ref" in item ? [[item.ref, item] as const] : []));
@@ -191,3 +192,55 @@ test("a photo cannot justify invented network bars or hide a missing bet",()=>{
   }];
   assert.ok(ids(input).includes("apuesta_completa"));
 });
+
+test("a customer's uncertainty is a valid finding", () => {
+  const input = example();
+  input.stories.stories.find(s => s.kind === "climax")!.title = "Customers cannot tell when the order will arrive";
+  assert.deepEqual(ids(input), []);
+});
+
+test("only full normalized limitations match, including plan gaps", () => {
+  const input = example();
+  const climax = input.stories.stories.find(s => s.kind === "climax")!;
+  input.document.findings.three.cannot = "Costo del envío";
+  climax.title = "El costo del envío internacional frena la compra";
+  assert.ok(ids(input).includes("climax_hallazgo"));
+  climax.title = "El costo del envión internacional";
+  assert.deepEqual(ids(input), []);
+  input.document.plan.empty = [{ question: "¿Hay más?", reason: "Sin datos" }];
+  climax.title = "HAY MAS";
+  assert.ok(ids(input).includes("climax_hallazgo"));
+  climax.title = "Quedamos sin datos para comparar";
+  assert.ok(ids(input).includes("climax_hallazgo"));
+});
+
+test("a missing story_list gives a specific repair", () => {
+  const input = example();
+  delete input.document.story_list;
+  assert.ok(storyGates(input).some(f => f.arreglo.includes("story_list")));
+});
+
+for (const reason of ["absent", "small", "suppressed", "others", "empty"]) {
+  test("opening publishes only the total when the breakdown is " + reason, () => {
+    const input = example();
+    const base = input.stories.stories[0]!.scenes[2]!;
+    assert.ok(base.type === "base");
+    const block = input.resolved.slides.find(s => s.id === "s09")!.blocks[0]!;
+    const row = block.chart!.table.rows[0]!;
+    assert.equal(sceneMedia(input.resolved, base).networks?.length, 3);
+    if (reason === "absent") delete block.chart;
+    if (reason === "small" || reason === "suppressed") row.mentions = { value: reason === "small" ? 4 : null, text: "—" };
+    if (reason === "others") {
+      row.red = { k: "OTHER", l: "Otros" };
+      base.networks[0] = "Otros";
+    }
+    if (reason === "empty") {
+      base.networks = [];
+      const raw = input.document.stories!.stories[0]!.scenes[2]!;
+      assert.ok(raw.type === "base");
+      raw.networks = [];
+    }
+    assert.equal(sceneMedia(input.resolved, base).networks, undefined);
+    assert.ok(!ids(input).some(id => id === "historia_visual" || id === "limites_escena"));
+  });
+}
