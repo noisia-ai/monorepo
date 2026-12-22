@@ -33,6 +33,8 @@ test("empty listening sections share one action and no onboarding steps", async 
   const monitor = await read("signal-v2/SignalV2BrandMonitoring");
   assert.doesNotMatch(monitor,/signal-v2-empty-workspace__steps/);
   assert.match(monitor,/<UiEmpty icon=/);
-  assert.match(await read("signal-v2/SignalFinishedStudies"),/<UiEmpty icon=/);
+  const studies = await read("signal-v2/SignalFinishedStudies");
+  assert.match(studies,/!failed && studies\?\.length === 0 && <Books/);
+  assert.match(studies,/!studies.length \? <UiEmpty>/);
   assert.match(await read("signal-v2/TopicDashboardPage"), /<UiEmpty icon=/);
 });
