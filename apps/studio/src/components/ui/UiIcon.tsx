@@ -1,4 +1,4 @@
-import { ArrowRight, CaretDown, Check, CheckCircle, Paperclip, PauseCircle, PencilSimple, Plus, WarningCircle, X } from "@phosphor-icons/react/ssr";
+import { ArrowRight, CaretDown, Check, CheckCircle, Paperclip, PauseCircle, PencilSimple, Plus, WarningCircle, X } from "@phosphor-icons/react";
 
 /** Use semantic names for the shared Phosphor glyphs. */
 const ICONS = { add: Plus, "arrow-right": ArrowRight, attach: Paperclip, check: Check, "chevron-down": CaretDown, close: X, done: CheckCircle, edit: PencilSimple, paused: PauseCircle, warning: WarningCircle } as const;
