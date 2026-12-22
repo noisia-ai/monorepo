@@ -12,6 +12,9 @@
 !infrastructure/db/runtime-environment.mjs
 !infrastructure/db/runtime-environment.d.mts
 !infrastructure/db/package.json
+!infrastructure/db/study-book/
+!infrastructure/db/study-book/*.ts
+infrastructure/db/study-book/*.test.ts
 !infrastructure/db/schema/
 !infrastructure/db/schema/**
 !infrastructure/db/seeds/
