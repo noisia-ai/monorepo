@@ -121,8 +121,16 @@ for (const engine of [chromium, webkit]) {
     });
     assert.deepEqual(calls, ["x".repeat(43)]);
     const destination = base + "/historias/synthetic/2";
+    const documents = [];
+    p.on("request", (request) => {
+      if (request.isNavigationRequest()) documents.push(request.url());
+    });
+    const url = new URL(destination, p.url());
+    const hash = new URL(p.url()).hash;
     await p.evaluate((path) => window.resolveLink(path), destination);
-    assert.deepEqual(await p.evaluate(() => window.calls), ["x".repeat(43), destination + "#" + "x".repeat(43)]);
+    await p.waitForURL(url.href + hash, { timeout: 3000 });
+    assert.deepEqual(documents, [url.href]);
+    assert.equal(new URL(p.url()).hash, hash);
   });
   test("P5.1 " + engine.name() + " projection failure keeps a way back to the shared page", async (t) => {
     const p = await load(t, base + "/historias/synthetic/1");
