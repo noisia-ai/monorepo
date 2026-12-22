@@ -16,6 +16,7 @@ export type Sources = {
   competitors?: string[];
   questions?:string[];
   sample?: boolean;
+  photosUnavailable?: boolean;
   photos?: Record<string, {asset?:string; failed?:boolean}>;
   theme: ResolvedTheme;
   rules: Rule[];

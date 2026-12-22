@@ -28,10 +28,9 @@ export async function photoOptions(ctx: StudyDataContext, doc: StudyDocument) {
   scope(ctx);
   const rows = await styleTransaction(ctx.database, ctx.scope, (db) => photoInventory(db, ctx.scope));
   return rows.flatMap((r) => {
-    if (r.kind !== "candidate") return [];
+    if (r.kind !== "candidate" || r.reason === "pending") return [];
     try {
-      const { scene } = sceneFor(doc, r.scene);
-      if (sceneHash(scene) !== r.hash) return [];
+      sceneFor(doc, r.scene);
       return [{ key: r.key, scene: r.scene, reason: r.reason, defects: r.defects ?? [] }];
     } catch {
       return [];
@@ -46,7 +45,7 @@ export async function preparePhoto(doc: StudyDocument, key: string, candidate: C
     candidate.kind !== "candidate" ||
     candidate.mime !== "image/png" ||
     metadata.approved ||
-    sceneHash(scene) !== metadata.sceneHash
+    metadata.reason === "pending"
   )
     throw Error("theme_changed");
   const jpeg = await bakePhoto(file.toString("base64"), scene.shape, scene.boxes);
@@ -54,7 +53,7 @@ export async function preparePhoto(doc: StudyDocument, key: string, candidate: C
     kind: "photo" as const,
     mime: "image/jpeg",
     file: jpeg,
-    metadata: { ...metadata, baked: true, candidate: key, manual: true },
+    metadata: { ...metadata, sceneHash: sceneHash(scene), baked: true, candidate: key, manual: true },
   };
 }
 export function applyPhoto(doc: StudyDocument, key: unknown, asset: string) {
@@ -84,7 +83,7 @@ export async function choosePhoto(ctx: StudyDataContext, head: Revision, key: st
   const doc = studyDocumentSchema.parse(head.document);
   const candidate = await styleTransaction(ctx.database, ctx.scope, (db) => photoCandidate(db, ctx.scope, key));
   const { scene } = sceneFor(doc, candidate.metadata.scene);
-  if (sceneHash(scene) !== candidate.metadata.sceneHash) throw Error("theme_changed");
+  if (candidate.metadata.reason === "pending") throw Error("theme_changed");
   if (action === "view") return { key, src: "data:image/png;base64," + candidate.file.toString("base64") };
   // Chromium runs outside the write transaction. Check the revision and the
   // candidate again under the study lock before recording either change.

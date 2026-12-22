@@ -158,7 +158,10 @@ function setup(layers = [], approved = true, designed = false) {
       if (sql.includes("sum(coalesce(spent"))
         return result({ total: 0, ceiling: 0, attempts: calls.filter(k => k === args[2]).length, takes: takes.get(args[3]) ?? 0 });
       if (sql.includes("INSERT INTO study_style_calls")) {
-        if (args[2] === "image") takes.set(args[4], (takes.get(args[4]) ?? 0) + 1);
+        if (args[2] === "image") {
+          const key = args[4].startsWith("[") ? JSON.parse(args[4])[0] : args[4];
+          takes.set(key, (takes.get(key) ?? 0) + 1);
+        }
         calls.push(args[2]);
         return result({ id: String(calls.length) });
       }

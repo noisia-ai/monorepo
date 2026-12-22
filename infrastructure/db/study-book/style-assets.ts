@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
-import { scenesAtCreation } from "./style-history";
+import { attemptPrefix, scenePurchaseLimit, scenesAtCreation } from "./style-history";
 import { trackUpload } from "../agent-platform";
 import { styleTransaction, type Store, type StyleScope } from "./style-layers";
 
@@ -320,6 +320,17 @@ export async function notePhoto(db: PoolClient, s: StyleScope, key: string, fiel
   );
   if (!result.rowCount) throw Error("theme_changed");
 }
+// Reuse the paid original even if the editor changed its crop or copy boxes.
+export async function latestCandidate(db: PoolClient, s: StyleScope, scene: string) {
+  const result = await db.query<{ key: string; file: Buffer }>(
+    `SELECT key,file FROM study_style_assets
+     WHERE study_id=$1 AND kind='candidate' AND mime='image/png' AND metadata->>'scene'=$2
+       AND NOT metadata ? 'approved'
+     ORDER BY created_at DESC,key LIMIT 1`,
+    [s.studyId, scene],
+  );
+  return result.rows[0];
+}
 export async function photoCandidate(db: PoolClient, s: StyleScope, key: string) {
   const row = (
     await db.query<Asset>(
@@ -360,11 +371,15 @@ export async function photoInventory(db: PoolClient, s: StyleScope, versions: Pl
 export async function dispatchedPhotos(db: PoolClient, s: StyleScope, versions: PlannedPhoto[]) {
   return (
     await db.query<{ scene: string }>(
-      `SELECT DISTINCT v->'spec'->>'key' scene FROM study_style_calls entry
-   JOIN jsonb_array_elements($2::jsonb) v ON entry.scene=v->>'attemptKey'
-     OR (entry.scene=v->'spec'->>'key' AND v->'spec' IN (${scenesAtCreation}))
-   WHERE study_id=$1 AND kind='image' AND NOT paused AND settled_at IS NOT NULL`,
-      [s.studyId, JSON.stringify(versions.map(v => ({...v, attemptKey: JSON.stringify([v.spec.key, v.hash])})))],
+      `SELECT v->'spec'->>'key' scene FROM study_style_calls entry
+   JOIN jsonb_array_elements($2::jsonb) v ON entry.scene=v->'spec'->>'key'
+     OR left(entry.scene, length(v->>'prefix'))=v->>'prefix'
+   WHERE study_id=$1 AND kind='image' AND NOT paused
+   GROUP BY v
+   HAVING count(*) >= $3 OR bool_or(settled_at IS NOT NULL AND (entry.scene=v->>'attemptKey'
+     OR (entry.scene=v->'spec'->>'key' AND v->'spec' IN (${scenesAtCreation}))))`,
+      [s.studyId, JSON.stringify(versions.map(v => ({...v, prefix: attemptPrefix(v.spec.key),
+        attemptKey: JSON.stringify([v.spec.key, v.hash])}))), scenePurchaseLimit],
     )
   ).rows.map((r) => r.scene);
 }

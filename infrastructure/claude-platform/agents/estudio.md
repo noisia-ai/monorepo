@@ -1911,7 +1911,7 @@
     },
     {
       "name": "imagen__generar",
-      "description": "Genera una foto del plan aprobado. En escena envía la key exacta de la ficha de image_style.scenes, por ejemplo {\"escena\":\"portada\"}. El servidor obtiene title y dek del estudio, market de la edición e industry de la marca.",
+      "description": "Genera una foto del plan aprobado. En escena envía la key exacta de la ficha de image_style.scenes, por ejemplo {\"escena\":\"portada\"}. El servidor obtiene title y dek del estudio, market de la edición e industry de la marca. Reutiliza primero la candidata más reciente de esa clave con la ficha actual. Devuelve el identificador de la foto o {asset, warnings} si hay avisos. Con warning without_photo usa el fondo de tema y lee reason. low_luminance indica que la caja pisa la foto, muévela al lado blanco según arreglo. bake_failed indica preparación fallida, review_rejected incluye defects, review_failed indica revisión fallida, generation_failed incluye status si lo hay, timeout indica espera agotada y unavailable indica proveedor no disponible. Máximo tres compras por clave incluso al editar la ficha.",
       "type": "custom",
       "input_schema": {
         "type": "object",
@@ -2177,23 +2177,23 @@
                         "items": [
                           {
                             "type": "integer",
-                            "minimum": -8192,
-                            "maximum": 8192
+                            "minimum": 0,
+                            "maximum": 1920
                           },
                           {
                             "type": "integer",
-                            "minimum": -8192,
-                            "maximum": 8192
+                            "minimum": 0,
+                            "maximum": 1920
                           },
                           {
                             "type": "integer",
-                            "minimum": -8192,
-                            "maximum": 8192
+                            "minimum": 0,
+                            "maximum": 1920
                           },
                           {
                             "type": "integer",
-                            "minimum": -8192,
-                            "maximum": 8192
+                            "minimum": 0,
+                            "maximum": 1920
                           }
                         ]
                       },

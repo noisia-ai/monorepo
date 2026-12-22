@@ -223,6 +223,21 @@ function recommendations(s: Slide, slides: Slide[], page?: ResolvedPage) {
     })
   );
 }
+export function photoForSlide(plan: Plan, slide: Slide, src: Sources) {
+  const scenes = plan.image_style.scenes.filter(scene => typeof scene !== "string");
+  const divider = has(slide,"chapter_divider");
+  if (!divider && !has(slide,"cover")) return;
+  const index = plan.chapters.findIndex(c => c.id === slide.chapter);
+  const cards = scenes.filter(scene => scene.shape === "divider");
+  const scene = !divider ? scenes.find(scene => scene.shape === "cover") :
+    cards.some(c => plan.chapters.some(ch => ch.id === c.key))
+      ? cards.find(c => c.key === slide.chapter)
+      : cards[index];
+  const fact = scene && src.photos?.[scene.key];
+  const fallback = !fact?.asset && (fact?.failed || (divider && !scene) ||
+    src.photosUnavailable || src.theme.image.no_photos || !src.theme.image.count);
+  return { asset:fact?.asset, fallback };
+}
 export function pageDesign(doc: StudyDocument, src: Sources, page?: ResolvedPage) {
   const { slides } = doc.page,
     { chapters, questions } = doc.plan;
@@ -233,11 +248,9 @@ export function pageDesign(doc: StudyDocument, src: Sources, page?: ResolvedPage
   const index = slides.find((s) => has(s, "contents"));
   const thumbnails = index?.blocks.find((b) => b.component === "contents");
   const cover = slides[0];
-  const scenes = doc.plan.image_style.scenes.filter((s) => typeof s !== "string");
-  const art = (s: Slide, shape: "divider" | "cover", i = 0) => {
-    const scene = scenes.filter((c) => c.shape === shape)[i];
-    const fact = scene && src.photos?.[scene.key];
-    if (!s.image && s.background === "tema" && (fact?.failed || src.theme.image.no_photos || !src.theme.image.count)) {
+  const art = (s: Slide, shape: "divider" | "cover") => {
+    const fact = photoForSlide(doc.plan,s,src);
+    if (!s.image && s.background === "tema" && fact?.fallback) {
       out.push({
         ...issue(shape === "cover" ? "R8" : "R7", s.id),
         severidad: "aviso",
@@ -266,7 +279,7 @@ export function pageDesign(doc: StudyDocument, src: Sources, page?: ResolvedPage
       !title.includes(norm(q.text)) ||
       !new RegExp("\\b0?" + (i + 1) + "\\b").test(slide.title) ||
       figures.size < 2 ||
-      !art(slide, "divider", i) ||
+      !art(slide, "divider") ||
       !thumbnails ||
       !("data" in thumbnails) ||
       thumbnails.data["image_" + (i + 1)] !== slide.image

@@ -136,7 +136,7 @@ test("one shot, one retry after review, every call has a reservation and receipt
   assert.equal(images, 2);
 });
 test(
-  "real baked JPEG keeps copy bright on either side and rejects empty boxes",
+  "real JPEG is independent of the copy boxes and rejects dark areas",
   { skip: process.env.NOISIA_STUDY_BROWSER !== "1" },
   async () => {
     const source = await offline((page) =>
@@ -151,7 +151,7 @@ test(
     const jpeg = await bakePhoto(source, "cover", [[10, 10, 400, 400]]);
     assert.ok((await contactSheet([jpeg, jpeg])).length > 100);
     assert.equal(jpeg.subarray(0, 2).toString("hex"), "ffd8");
-    assert.deepEqual(await bakePhoto(source, "cover", [[20, 20, 500, 350]]),jpeg);
+    assert.deepEqual(await bakePhoto(source, "cover", [[20, 20, 500, 350]]), jpeg);
     await assert.rejects(bakePhoto(source, "divider", [[1400, 10, 1800, 600]]), /low_luminance/);
     await assert.rejects(bakePhoto(source, "divider", [[1940, 10, 2400, 100]]), /invalid_box/);
   },
@@ -167,6 +167,7 @@ function rig(t: import("node:test").TestContext, behavior: string[] = []) {
     billing: {
       reserve: async (c) => {
         events.push(c.kind);
+        if (behavior[0] === "scene_limit") throw Error("scene_limit");
         return c.kind;
       },
       settle: async (id) => {
@@ -258,4 +259,10 @@ test("photo prompts expand regional codes in English and preserve free-form mark
   assert.equal(residents("MX, AR"), "The people look like everyday residents of Mexico, Argentina.");
   assert.equal(residents("GB"), "The people look like everyday residents of United Kingdom.");
   assert.equal(residents("Synthetic market"), "The people look like everyday residents of Synthetic market.");
+});
+
+test("the generator propagates scene_limit before dispatch", async (t) => {
+  const r = rig(t, ["scene_limit"]);
+  await assert.rejects(r.run(), /scene_limit/);
+  assert.deepEqual(r.events, ["image"]);
 });

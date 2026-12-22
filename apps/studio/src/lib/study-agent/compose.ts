@@ -1,7 +1,6 @@
 import { storyQuoteLimit } from "../study-stories/schema";
-import { coverage } from "../study-style/photo-coverage";
-import { copyBoxes } from "../study-spec/image-plan";
-import { planDesign } from "./design";
+import { coverage, providerAvailable } from "../study-style/photo-coverage";
+import { planDesign, photoForSlide } from "./design";
 import { studyBrief } from "../study-data/brand";
 import { embedArtwork } from "../study-page/embed";
 import { library as explorations } from "@noisia/db/study-book/composition-explorations";
@@ -84,6 +83,7 @@ export async function sources(
     rules,
     refs,
     photos,
+    photosUnavailable: !providerAvailable(),
     sample:brief.sample,
     questions:brief.questions??[],
     competitors: [...new Set([brief.answers.competitors,brief.answers.report_competitors]
@@ -201,7 +201,7 @@ function planIssues(chapters: Draft["plan"]["chapters"]) {
 const pointerHint =
   "Usa q_<12 hex>.<columna>[<dimensión>=<clave>] con la ref, las columnas y las claves k del resultado de la herramienta de datos. Ejemplo: q_0123456789ab.mentions[motivo=m01].";
 const hints: Record<string, string> = {
-  invalid_box: "Usa [izquierda, arriba, derecha, abajo] con área positiva sobre 1920 × 1080 o 1024 × 1536 para retrato. El borde que sobresale se recorta.",
+  invalid_box: "Usa [izquierda, arriba, derecha, abajo] con área positiva sobre 1920 × 1080 o 1024 × 1536 para retrato. Mantén las cuatro coordenadas dentro del lienzo.",
   scene_count: "Iguala count al número de fichas de image_style.scenes.",
   duplicate_scene: "Usa una key distinta por escena.",
   "Invalid pointer": pointerHint,
@@ -402,7 +402,6 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
       }
       const plan = tools[name].parse(input);
       const issues = planIssues(plan.chapters);
-      for (const scene of plan.image_style.scenes) scene.boxes = copyBoxes(scene.shape, scene.boxes);
       if (plan.image_style.scenes.length) {
         const { checkScenes } = await import("../study-style/images");
         try {
@@ -524,14 +523,9 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
       }
     }
     const s = await env.sources(d);
-    if(name==="pagina.guardar"){
-      const scenes=d.plan.image_style.scenes.filter(scene=>typeof scene!=="string");
-      for(const slide of d.page.slides){
-        if(slide.image)continue;
-        const scene=slide.blocks.some(b=>b.component==="cover")?scenes.find(c=>c.shape==="cover"):
-          slide.blocks.some(b=>b.component==="chapter_divider")?
-            scenes.filter(c=>c.shape==="divider")[d.plan.chapters.findIndex(c=>c.id===slide.chapter)]:undefined;
-        if(scene&&s.photos?.[scene.key]?.failed)slide.background="tema";
+    if (name === "pagina.guardar") {
+      for (const slide of d.page.slides) {
+        if (!slide.image && photoForSlide(d.plan, slide, s)?.fallback) slide.background = "tema";
       }
     }
     if(name==="plan.proponer"){
@@ -570,7 +564,7 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
         return problem(
           g?.id ?? "limite_campo",
           i.path.join(".") || "documento",
-          hints[i.message] ??
+          (i.path.includes("boxes") ? hints.invalid_box : hints[i.message]) ??
             (i.code === "too_big" && i.type === "string"
               ? "Excede el máximo de " + i.maximum + " caracteres. Si es una cita, no la recortes: cambia la escena con historias.lista o usa otra lámina."
               : undefined) ??

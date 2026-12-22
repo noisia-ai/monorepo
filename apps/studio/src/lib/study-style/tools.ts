@@ -11,6 +11,7 @@ import {
   approvedMarks,
   comparisonPhotos,
   getAsset,
+  latestCandidate,
   plannedScenes,
   recentScenes,
   saveAsset,
@@ -210,6 +211,9 @@ export function createStyleTools(
         return savedPhoto(db, s, escena, hash, scene);
       });
       if (existing) return existing;
+      // A paid original can be baked again with the current card. A rejected
+      // re-review ends here instead of implicitly buying another image.
+      const paid = resume?.png ? undefined : await styleTransaction(pool, s, (db) => latestCandidate(db, s, escena));
       const past = await styleTransaction(pool, s, (db) => recentScenes(db, s, plan.industry, plan.market));
       const result = await generate(
         { env: process.env, fetch, billing: billing(pool, s, resume?.id) },
@@ -226,14 +230,16 @@ export function createStyleTools(
           related: past.filter((p) => p.related).map((p) => p.traits),
         },
         undefined,
-        resume,
-      );
-      if (result.warning === "scene_limit")
-        return validation(
-          "limite_intentos_escena",
-          "Esta escena ya agotó sus tres intentos. Continúa sin foto y no vuelvas a pedirla.",
-        );
-      if (result.warning) return result;
+        paid ? { attempt: 1, png: paid.file.toString("base64"), candidate: paid.key } : resume,
+      ).catch((error: unknown) => {
+        if (error instanceof Error && error.message === "scene_limit")
+          return validation(
+            "limite_intentos_escena",
+            "Esta escena ya agotó sus tres intentos. Continúa sin foto y no vuelvas a pedirla.",
+          );
+        throw error;
+      });
+      if ("codigo" in result || result.warning) return result;
       return styleTransaction(pool, s, async (db) => {
         const key = await saveAsset(db, s, {
           kind: "photo",

@@ -267,9 +267,9 @@ test("migrated study references and readers on a classified synthetic brand",{
       await assert.rejects(versioned(oldScene),/scene_limit/);
       await saveAsset(client,ctx.scope,{kind:"photo",mime:"image/jpeg",file:Buffer.from("second"),metadata:{scene:oldScene.key}});
       await savePlan(2,changed);
-      const current=async()=> (await coverage(pool,ctx.scope,[changed]))[changed.key];
+      const current=async()=> (await coverage(pool,ctx.scope,[changed],true))[changed.key];
       assert.equal((await current()).asset,undefined);
-      assert.equal((await current()).failed,false);
+      assert.equal((await current()).failed,true,"exhausted keys must offer a theme fallback after a card edit");
       await assert.rejects(versioned(changed),/scene_limit/);
       assert.equal(await savedPhoto(client,ctx.scope,oldScene.key,sceneHash(changed),changed),undefined);
       assert.equal((await client.query("SELECT count(*)::int n FROM study_style_calls WHERE study_id=$1 AND scene='old'",[s.study])).rows[0].n,3);

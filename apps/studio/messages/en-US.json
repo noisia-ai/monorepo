@@ -388,6 +388,7 @@
     "approvePhoto": "Approve this photo",
     "themeFallback": "The theme background replaces an unavailable photo.",
     "photo_pending": "Review pending",
+    "photo_low_luminance": "The text box overlaps the photo. Move it to the white side or request the subject on the opposite side.",
     "photo_bake_failed": "Could not prepare the photo",
     "photo_generation_failed": "Generation issue",
     "photo_review_failed": "Review unavailable",

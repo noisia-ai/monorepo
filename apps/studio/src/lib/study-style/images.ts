@@ -38,11 +38,16 @@ export type Traits = Pick<Scene, "people" | "face" | "emotion" | "camera" | "lig
 // Both the stored plan and resumed requests pass through the same strict
 // schema, which fixes field order and includes the crop and all text boxes.
 export function sceneHash(scene: Scene) {
-  return createHash("sha256").update(JSON.stringify(sceneSchema.parse(scene))).digest("hex");
+  return createHash("sha256")
+    .update(JSON.stringify(sceneSchema.parse(scene)))
+    .digest("hex");
 }
 const regions = new Intl.DisplayNames("en", { type: "region", fallback: "none" });
 function residents(market: string) {
-  return market.split(/,\s*/).map((value) => /^[A-Z]{2}$/.test(value) ? regions.of(value) ?? value : value).join(", ");
+  return market
+    .split(/,\s*/)
+    .map((value) => (/^[A-Z]{2}$/.test(value) ? (regions.of(value) ?? value) : value))
+    .join(", ");
 }
 export function traits(s: Scene): Traits {
   const { people, face, emotion, camera, light, setting } = s;
@@ -148,7 +153,10 @@ export async function generate(
   const scene = plan.scenes.find((s) => s.key === key);
   if (!scene) throw Error("unknown_scene");
   const { env } = services;
-  if (!env.OPENAI_API_KEY || !env.ANTHROPIC_API_KEY) throw Error("unavailable");
+  if ((!env.OPENAI_API_KEY && !resume?.png) || !env.ANTHROPIC_API_KEY) {
+    console.warn("study_photo_failed", { reason: "unavailable" });
+    return { warning: "without_photo", reason: "unavailable", background: "tema" } as const;
+  }
   const model = env.STUDY_IMAGE_MODEL ?? "gpt-image-2.6-sunburst";
   const size = scene.shape === "portrait" ? "1024x1536" : "1536x1024";
   const reserve = Number(env.NOISIA_STUDY_IMAGE_MICRO_USD ?? 200000);
@@ -197,15 +205,32 @@ export async function generate(
       const fields = { reason, ...(issues ? { defects: issues } : {}), ...(status !== undefined ? { status } : {}) };
       console.warn("study_photo_failed", { ...fields, attempt: attempt + 1 });
       if (candidate) await history.archive.note(candidate, fields);
-      return { warning: "without_photo" as const, background: "tema" as const, ...fields };
+      return {
+        warning: "without_photo" as const,
+        background: "tema" as const,
+        ...fields,
+        ...(reason === "low_luminance"
+          ? {
+              arreglo:
+                "La caja pisa la foto. Muévela al lado blanco o pide la foto con el sujeto del otro lado. Conserva la clave para reutilizar la candidata.",
+            }
+          : {}),
+      };
     };
     try {
       const png =
         (attempt === resume?.attempt ? resume.png : undefined) ??
         (await metered(
           services,
-          { kind: "image", scene: key, version: { hash: sceneHash(scene), spec: scene },
-            model, reserve, cap, pending: { plan, attempt } },
+          {
+            kind: "image",
+            scene: key,
+            version: { hash: sceneHash(scene), spec: scene },
+            model,
+            reserve,
+            cap,
+            pending: { plan, attempt },
+          },
           async (charge, receipt) => {
             const response = await services.fetch("https://api.openai.com/v1/images/generations", {
               method: "POST",
@@ -267,11 +292,15 @@ export async function generate(
       return { file, metadata: { ...metadata, candidate, warnings: issues, baked: true } };
     } catch (error) {
       const code = error instanceof Error ? error.message : "";
-      if (code === "scene_limit") return { warning: "scene_limit" } as const;
-      if (["cap", "theme_changed", "limit", "study_forbidden", "invalid_price", "archive_failed"].includes(code)) {
+      if (
+        ["scene_limit", "cap", "theme_changed", "limit", "study_forbidden", "invalid_price", "archive_failed"].includes(
+          code,
+        )
+      ) {
         console.warn("study_photo_interrupted", { code, attempt: attempt + 1 });
         throw error;
       }
+      if (stage === "bake_failed" && code.includes("low_luminance")) return failure("low_luminance");
       const timeout = error instanceof Error && (/^(Abort|Timeout)Error$/.test(error.name) || /timeout/i.test(code));
       return failure(timeout ? "timeout" : stage);
     }

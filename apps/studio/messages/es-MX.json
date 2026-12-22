@@ -388,6 +388,7 @@
     "approvePhoto": "Aprobar esta foto",
     "themeFallback": "Se usó el fondo del tema en lugar de una foto que no se pudo preparar.",
     "photo_pending": "Revisión pendiente",
+    "photo_low_luminance": "La caja pisa la foto. Muévela al lado blanco o pide la foto con el sujeto del otro lado.",
     "photo_bake_failed": "No se pudo preparar la foto",
     "photo_generation_failed": "Fallo de generación",
     "photo_review_failed": "Revisión no disponible",
