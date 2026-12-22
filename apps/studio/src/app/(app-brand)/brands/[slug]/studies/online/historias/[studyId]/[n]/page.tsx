@@ -6,6 +6,9 @@ import { pool } from "@/lib/db";
 import { drill } from "@/lib/study-agent/drill";
 import { readStories } from "@/lib/study-agent/stories";
 import { composerEnabled } from "@/lib/study-agent/catalog";
+import { getLocale } from "next-intl/server";
+import { studyChat, studyChatEnabled } from "@/lib/agent-tools/study-chat";
+import { studyAccess } from "@/lib/agent-tools/study-access";
 import { scope } from "../../../scope";
 
 export const dynamic = "force-dynamic";
@@ -44,6 +47,18 @@ export default async function Page({
       return;
     return readStories(pool, actor, user, target, token, studyId).catch(() => undefined);
   }
+  const canAsk = !s.team && await studyChatEnabled(s) && studyAccess(false).ask;
+  async function ask(raw:unknown) {
+    "use server";
+    try {
+      const { user, s: actor } = scope(await requireBrandSection(slug, "deliverables"));
+      if (target || actor.team || actor.actor !== s.actor) return null;
+      const {token}=z.object({token:z.string().regex(/^[\w-]{43}$/)}).parse(raw);
+      if (!await readStories(pool, actor, user, undefined, token, studyId)) return null;
+      const identity={id:user.id,status:user.status,organizationId:user.organizationId,primaryRole:user.primaryRole,userType:user.userType};
+      return await studyChat(actor,identity,await getLocale()==="es-MX"?"es-MX":"en-US",raw);
+    } catch {return null;}
+  }
   async function detail(locator: string, link?: string) {
     "use server";
     const { s: actor } = scope(await requireBrandSection(slug, "deliverables"));
@@ -56,6 +71,7 @@ export default async function Page({
       target={target}
       initial={Number(n)}
       open={open}
+      ask={canAsk ? ask : undefined}
       detail={target ? undefined : detail}
     />
   );

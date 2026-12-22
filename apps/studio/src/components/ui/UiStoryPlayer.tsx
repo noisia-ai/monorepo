@@ -16,6 +16,7 @@ import { UiQuote } from "./UiQuote";
 import { UiStoryScenes, readableScene, sourceText, type StoryMedia } from "./UiStoryScenes";
 
 type Props = {
+  conversation?: React.ReactNode;
   resolved: ResolvedStories;
   studyHref: string;
   storiesHref: string;
@@ -28,7 +29,7 @@ type Props = {
   onStudy?: (index:number, slide?:string)=>void;
   preview?: boolean;
 };
-type Sheet = "index" | "evidence";
+type Sheet = "index" | "evidence" | "ask";
 type Story = ResolvedStories["stories"][number];
 // Inactive text slots have no hooks, animations or interactive content.
 function textPoster(text: string) {
@@ -139,7 +140,7 @@ const styles = `
 `;
 
 /** The server passes the published projection only. No study, actor or mention lookup happens here. */
-export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHref, shared = false, preview, media:assets = {}, theme, onDrill, onStudy }: Props) {
+export function UiStoryPlayer({ conversation, resolved, initialStory = 0, studyHref, storiesHref, shared = false, preview, media:assets = {}, theme, onDrill, onStudy }: Props) {
   const { stories } = resolved;
   const t = useTranslations("StudyStories");
   const [sheet, open] = useState<Sheet>();
@@ -200,7 +201,7 @@ export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHr
     const trap = (event: KeyboardEvent) => {
       if (event.key !== "Tab") return;
       const scope = root.querySelector("dialog[open]") ?? root;
-      const targets = Array.from(scope.querySelectorAll<HTMLElement>("button:enabled,a[href],[tabindex='0']"))
+      const targets = Array.from(scope.querySelectorAll<HTMLElement>("button:enabled,textarea:enabled,input:enabled,a[href],[tabindex='0']"))
         .filter(el => el.getClientRects().length && !el.closest("[inert],[aria-hidden=true]"));
       const first = targets[0], last = targets.at(-1);
       if (!first || !last) return;
@@ -243,6 +244,7 @@ export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHr
         <div className="ui-story-row">
           {onStudy ? <UiButton variant="quiet" onClick={()=>onStudy(active)}><ArrowLeft />{t("full")}</UiButton> :
             <UiLinkButton variant="quiet" href={studyHref}><ArrowLeft />{t("back")}</UiLinkButton>}
+          {conversation && <UiButton variant="quiet" onClick={() => open("ask")}>{t("ask")}</UiButton>}
           <UiButton variant="quiet" onClick={() => open("index")}><List />{t("position", { n: active + 1, total: stories.length })}</UiButton>
         </div>
       </div>
@@ -262,7 +264,7 @@ export function UiStoryPlayer({ resolved, initialStory = 0, studyHref, storiesHr
         </div>}
       </div>
       {sheet && <UiPanel title={t(sheet)} onClose={close}>
-        {sheet === "index" ? <UiSheet>{stories.map((s, i) =>
+        {sheet === "ask" ? conversation : sheet === "index" ? <UiSheet>{stories.map((s, i) =>
           <UiSection key={s.id}><UiButton variant={active === i ? "primary" : "quiet"} block
             onClick={() => { close(); go(i, "index"); }}>{i + 1}. {s.title}{i === active && " · " + t("here")}</UiButton></UiSection>)}</UiSheet>
           : <Evidence {...{ story, scene: current, base, studyHref, shared, mentions }} onSlide={onStudy?()=>onStudy(active,current.from_slide):undefined} />}

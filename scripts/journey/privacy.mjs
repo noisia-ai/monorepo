@@ -21,7 +21,22 @@ const privateField =
   /(?:^|_)(?:sample(?:s|d|_size)?|kappa|κ|funnel|internal_coverage|source_coverage|interpretation_coverage|assigned_unique|membership_population|consumer_indicators|processed|analyzed|analysed|prompt|prompts|costs?|billing|prices?|budget|estimates?|estimated|ceiling|cap|hard_cap|micro_usd|input_tokens|output_tokens|run_id|run_ids|author_model|model_id|execution_id|job_id|processing_admission_id)(?:_|$)/i;
 const normalize = (key) => key.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
 
-index(JSON.parse(readFileSync("apps/studio/messages/en-US.json", "utf8")));
+const readerKeys=JSON.parse(readFileSync("apps/studio/src/i18n/reader-keys.json","utf8"));
+const copy=JSON.parse(readFileSync("apps/studio/src/i18n/reader-copy.json","utf8"));
+for(const locale of ["en-US","es-MX"]){
+  const messages=JSON.parse(readFileSync("apps/studio/messages/"+locale+".json","utf8"));
+  const reader={};
+  for(const key of readerKeys){
+    const path=key.split(".");
+    const value=path.reduce((node,name)=>node?.[name],messages);
+    if(typeof value!=="string")continue;
+    const leaf=path.pop();
+    path.reduce((node,name)=>node[name]??={},reader)[leaf]=copy[key]?.[locale]??value;
+  }
+  // Only exact public translations in reader order are safe, including the
+  // UI gallery's sample labels. A new sibling still fails the payload scan.
+  index(reader);
+}
 
 export function inspectPayload(text, denied = []) {
   const chunks = [];
@@ -29,7 +44,15 @@ export function inspectPayload(text, denied = []) {
     chunks.push(JSON.parse(value)[1]);
     return "";
   });
-  const data = markup + "\n" + chunks.join("");
+  // Read the declared byte count only. Adjacent Flight records can start
+  // with base64 characters, and private values can be inside the dictionary.
+  const data = (markup + "\n" + chunks.join("")).replace(/:T([0-9a-f]+),(?=H4sI)([A-Za-z0-9+/=]+)/gu,
+    (_, size, frame) => {
+      const length = parseInt(size, 16);
+      assert.ok(frame.length >= length, "incomplete compressed hydration");
+      const content = gunzipSync(Buffer.from(frame.slice(0,length),"base64"),{maxOutputLength:8*1024*1024});
+      return content.toString("utf8") + frame.slice(length);
+    });
   assert.ok(!/draft used figures that are not in the evidence|borrador usó cifras que no están en los datos|unsupported_number|unsupported_quote|draft included a monetary amount|borrador incluyó una cifra monetaria/iu.test(data),
     "writer diagnostic in client response or hydration");
   for (const id of denied) assert.ok(!data.includes(id), "private execution identifier");
@@ -38,6 +61,10 @@ export function inspectPayload(text, denied = []) {
     assert.ok(!/"(?:manifest|revision_id|source_digest|pricing|model|receipt|usage|agent_plan|questions|private_notes)"\s*:/.test(data),"internal study payload");
   }
   const normalized = data.replace(/\\u0022/gi, '"').replace(/\\+"/g, '"');
+  for(const match of normalized.matchAll(/"(?:text|error|prose)"\s*:\s*"([^"]*)"/gu)){
+    const words=normalize(match[1].normalize("NFKC")).replace(/[_-]/gu," ");
+    assert.ok(!/(?:\b(?:samples?|muestras?|kappa|funnel|embudo|internal coverage|cobertura interna|processed|analy[sz]ed|analizad[oa]s?|procesad[oa]s?|prompts?|costs?|costos?|estimate[ds]?|estimaci(?:[oó]n|ones)|estimad[oa]s?|presupuestos?|ceilings?|l[ií]mite de gasto|token counts?|topes?|caps?|budget|micro usd|(?:run|job|execution) ids?|id de corrida)\b|κ)/iu.test(words),"private conversation detail");
+  }
   for (const m of normalized.matchAll(/"([a-zA-Z_κ][\wκ-]*)"\s*:\s*(?!\s*null\b)/g)) {
     const key = normalize(m[1]);
     if (!privateField.test(key) && key !== "coverage") continue;

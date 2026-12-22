@@ -114,6 +114,25 @@
     },
     {
       "type": "custom",
+      "name": "brief__leer",
+      "description": "Select one visible field from the shared brief. Studio shows its saved answer.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "campo": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1
+          }
+        },
+        "required": [
+          "campo"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "type": "custom",
       "name": "brief__proponer_cambio",
       "description": "Proponer un cambio",
       "input_schema": {
@@ -197,3 +216,5 @@ Deja las cifras y voces en las tarjetas del estudio. Puedes señalar el apartado
 Responde en prosa en el idioma del último mensaje humano. Usa el idioma de la pantalla si aún no hay señal lingüística. Explica qué hiciste, qué encontraste y cuál sería el siguiente paso útil. Distingue lo propuesto de lo realizado. Mantén los importes, las instrucciones internas, los nombres de herramientas y las claves fuera de la conversación. No termines con un objeto estructurado. Termina con una pregunta sólo cuando falte una pista o un dato que impida avanzar.
 
 Para pedir precisión usa `datos__consultar` con `intent: clarify` y formula una pregunta concreta. Indica el país con dos letras ISO en mayúsculas (México es MX). Usa `term` sólo al buscar menciones, con palabras literales de la persona. Deja los demás términos vacíos.
+
+En sharedBrief usa únicamente brief__leer. Elige un campo literal de fields que responda la pregunta. Si falta, indica que la revisión no lo incluye. No propongas cambios desde este chat. La respuesta la muestra Studio con el valor de la revisión compartida.

@@ -2,7 +2,9 @@
 import {useTranslations} from "next-intl";
 import {useCallback,useEffect,useRef,useState} from "react";
 import {BriefSharing} from "./BriefSharing";
-import {reviewAction} from "@/app/actions/brief-review";
+import {StudyConversation} from "../StudyConversation";
+import {briefValue} from "@/lib/agent-tools/brief-value";
+import {reviewAction,askSharedBrief} from "@/app/actions/brief-review";
 import type {BriefCommand, BriefPanel} from "@/lib/agent-tools/brief-session";
 import {UiPage,UiSkeleton,UiEmpty,UiDisclosure,UiSection,UiSheet,UiStack,UiButton,UiChipRow,UiNotice} from "@/components/ui";
 import {TextControl,UiSelectField,Toggle} from "@/components/ui/primitives/inputs";
@@ -59,8 +61,7 @@ export function SharedBrief({engagement}:{engagement:string}){
   },[busy,panel,send]);
   const team=panel?.team,base=panel?.revision??0;
   const display=(key:string,v:Answer)=>{
-    const field=panel?.fields.find(f=>f.key===key);
-    return (Array.isArray(v)?v:[v]).map(x=>field?.options?.includes(x)?b(`options.${key}.${x}`):x).join(", ");
+    return panel ? briefValue(panel,key,v,b) : "";
   };
   const editor=(field:string,key:string,value:Answer,submit:(v:Answer)=>BriefCommand)=>{
     const schema=panel?.fields.find(f=>f.key===field);
@@ -79,6 +80,8 @@ export function SharedBrief({engagement}:{engagement:string}){
     {busy && !panel && <UiSkeleton label={t("loading")} />}
     {notice && panel && <UiNotice tone={notice==="sent"?"info":"warning"}>{t(notice)}</UiNotice>}
     {!busy && !panel && <UiSheet><UiSection><UiEmpty action={<UiButton variant="primary" onClick={()=>void send({action:"open",link:location.hash||undefined})}>{t("reload")}</UiButton>}>{t(notice || "failure")}</UiEmpty></UiSection></UiSheet>}
+    {panel && !team && <StudyConversation key={panel.revision} team={false} brief
+      ask={raw=>askSharedBrief(engagement,raw)} onResult={async()=>{}}/>}
     {team && team.proposals.length>0 && <UiSheet><UiSection title={t("pending")}><UiStack>
       {team.proposals.map(p=><UiStack key={p.key}>
         <strong>{b(`fields.${p.field}.label`)} · {t(p.origin)}</strong>

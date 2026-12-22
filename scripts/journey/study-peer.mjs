@@ -17,7 +17,8 @@ export function studyPeer(profile) {
       log.spanish =
         ["dale, arráncalo", "¿qué concluyó?"].includes(message) || message.startsWith("ok publícalo");
       if (reader) {
-        if (message === "¿qué concluyó?") add("leer", { parte: "conclusion" }, "lectura");
+        if (message === "What opens the published study?") add("leer",{parte:"apertura"},"lectura");
+        else if (message === "How does the published study close?" || message === "¿qué concluyó?") add("leer", { parte: "conclusion" }, "lectura");
         else if (message === "Open chapter 2") add("leer", { parte: "capitulo", capitulo: 2 }, "lectura");
         else if (message === "Compare the survey") add("leer", { parte: "encuesta" }, "lectura");
         else assert.fail("unexpected reader request");

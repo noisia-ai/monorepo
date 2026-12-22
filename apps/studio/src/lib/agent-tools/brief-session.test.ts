@@ -81,3 +81,22 @@ test("an internal reader can distinguish a restricted action from an empty conta
   assert.deepEqual(view?.links,[]);
   await assert.rejects(briefSession(row,{action:"share",email:"reader@example.test",base:1,edit:false}));
 });
+
+test("the client reader sees only the frozen fields and stops when the grant is revoked",async()=>{
+  const row=example();
+  row.version=2;
+  row.answers.history_months=["m3"];
+  const share=await briefSession(row,{action:"share",email:row.people[0]!.email,base:1,edit:false});
+  row.state=share.state!;
+  const link=share.result.team!.url!;
+  row.answers.company="Unpublished";
+  const client=()=>({...row,actor:{...row.actor,id:"reader",userType:"client",primaryRole:"client_admin",organizationId:"org"}});
+  const {clientBrief}=await import("./brief-session");
+  const current=await clientBrief(client(),link,key=>key==="options.history_months.m3"?"3 months":"Unexpected");
+  assert.deepEqual(current.answers,{company:"Example",history_months:"3 months"});
+  assert.doesNotMatch(JSON.stringify(current.answers),/PRIVATE|Unpublished|TRANSCRIPT/);
+  await assert.rejects(clientBrief(client(),link+"x",String));
+  const revoke=await briefSession(row,{action:"revoke",key:share.result.team!.links[0]!.key});
+  row.state=revoke.state!;
+  await assert.rejects(clientBrief(client(),link,String));
+});

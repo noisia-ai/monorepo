@@ -39,6 +39,7 @@ async function runSkill(
     screen?:ReturnType<typeof analystScreen>;
     sourcePause?: string;
     sourceChat?: boolean;
+    shared?: {binding:string;fields:string[];authorize:()=>Promise<void>};
     language?: string;
     role: string;
     revision?: number;
@@ -57,7 +58,8 @@ async function runSkill(
   const store = s.team ? await teamStore(s) : null;
   const profile = sources
     ? digest([config, feature, store, input.sourceChat ? [s.actor,input.engagement,input.revision] : input.key])
-    : digest([config,conversation,feature,s,input.role,store,input.language,"read-only-v2",input.csv?digest(input.csv):null]);
+    : digest([config,conversation,feature,s,input.role,store,input.language,"read-only-v2",input.csv?digest(input.csv):null,
+        ...(input.shared?[input.shared.binding]:[])]);
   const storage = studyJournal(pool, {
     ...s, skill: feature,
     source: sources ? { engagement: input.engagement!, revision: input.revision!,chat:input.sourceChat } : undefined,
@@ -96,7 +98,8 @@ async function runSkill(
     continueStep: resume ? "step-" + before?.pausedAt : undefined,
     personMessage: input.message,
     text: JSON.stringify({
-      skill: feature,
+      skill: input.shared?"sharedBrief":feature,
+      fields: input.shared?.fields,
       screen: input.screen,
       survey:input.csv?"/mnt/session/uploads/survey.csv":undefined,
       role: input.role,
@@ -106,14 +109,24 @@ async function runSkill(
     }),
     api: sessionTransport(client,{...config,cents:conversation},store,storage.orphan,input.csv),
     allowNative:(name,data)=>s.team && !sources && sandboxPermission(name,data,!!input.csv),
-    discardProse:!!input.csv,
+    discardProse:!!input.csv || !!input.shared,
     authorize: async () => {
       await storage.authorize();
+      await input.shared?.authorize();
       if (store) check((await teamStore(s)) === store, "sin_acceso");
     },
     async execute(event, memory,_remote,authority) {
       const refusal = { data: { codigo: "no_disponible" }, error: true };
       if (event.thread) return refusal;
+      if(input.shared){
+        if(s.team || sources || event.name!=="brief__leer" || memory.briefField?.turn===turn)return refusal;
+        const parsed=z.object({campo:z.string().min(1).max(120)}).strict().safeParse(event.input);
+        if(!parsed.success || !input.shared.fields.includes(parsed.data.campo))return refusal;
+        await input.shared.authorize();
+        memory.briefField={turn,field:parsed.data.campo};
+        // The reader selects a field. Only Studio resolves its value from the current grant.
+        return {data:{estado:"lectura"}};
+      }
       if(input.csv){
         if(event.name!=="archivo__incorporar" || memory.fileResult?.turn===turn)return refusal;
         try{
@@ -244,4 +257,29 @@ export async function proposeSources(
 export async function chatSources(s:PublicationScope,engagement:string,revision:number,key:string,message:string,language:string){
  const result=await runSkill(s,"connectors",{key,engagement,revision,message,language,role:"team",sourceChat:true});
  return {paused:result.paused,prose:teamProse(result.prose)};
+}
+
+export async function sharedBriefQuestion(
+  load:()=>Promise<Awaited<ReturnType<typeof import("./brief-session").clientBrief>>>,
+  input:{key:string;text:string;token:string},role:string,language:string
+) {
+  const {clientReading}=await import("./client-reading");
+  const first=await load();
+  const identity=(value:typeof first)=>digest(["sharedBrief",value.scope,input.token,value.revision]);
+  const binding=identity(first);
+  const current=async()=>{
+    const grant=await load();
+    check(binding===identity(grant),"sin_acceso");
+    return grant;
+  };
+  const fields=Object.keys(first.answers);
+  const result=await runSkill(first.scope,"questions",{
+    key:input.key,message:input.text,language,role,shared:{binding,fields,authorize:async()=>{await current();}},
+  });
+  const grant=await current();
+  if(result.paused)return {waiting:true} as const;
+  const choice=result.saved.tools?.briefField;
+  if(!choice || choice.turn!==result.turn || !Object.hasOwn(grant.answers,choice.field))return null;
+  const value=grant.answers[choice.field]!;
+  return clientReading({text:value,steps:[]});
 }

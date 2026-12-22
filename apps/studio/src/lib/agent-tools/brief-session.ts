@@ -1,3 +1,4 @@
+import {briefValue} from "./brief-value";
 import { z } from "zod";
 import type {ManagedBriefScope, ManagedBriefUpdate} from "@noisia/db";
 import {briefTemplateFor} from "@/lib/engagements/brief";
@@ -127,4 +128,14 @@ export async function briefSession(row:ManagedBriefScope,raw:unknown):Promise<Ma
     ...(url?{url}:{})
   };
   return {result,...(dirty?{state}:{}),change};
+}
+
+/** Resolve the recipient's frozen revision under the same locks as the shared page. */
+export async function clientBrief(row:ManagedBriefScope,link:string,translate:(key:string)=>string){
+  check(row.actor.userType==="client","sin_acceso");
+  const {result}=await briefSession(row,{action:"open",link});
+  check(!result.team,"sin_acceso");
+  const answers=Object.fromEntries(Object.entries(result.answers).map(([key,v])=>[key,briefValue(result,key,v,translate)]));
+  return {revision:result.revision,answers,
+    scope:{actor:row.actor.id,organization:row.organization,brand:row.brand,workspace:row.workspace.id,team:false}};
 }

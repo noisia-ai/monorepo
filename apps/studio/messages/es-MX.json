@@ -220,6 +220,7 @@
     }
   },
   "StudyStories": {
+    "ask": "Preguntar",
     "founders": "Ferdinand Meister y David Alfaro · Fundadores",
     "precedent": "Precedente",
     "openField": "Terreno libre",
@@ -7573,6 +7574,10 @@
       "removeSurvey": "Quitar encuesta",
       "survey": "Encuesta CSV opcional · score o q1–q12 (0–10), o group,count (A–Z). Hasta 5,000 filas. Cada archivo tiene su propio chat.",
       "ready": "Tu estudio está listo.",
+      "checkAnswer": "Consultar respuesta",
+      "briefTitle": "Pregunta sobre este brief",
+      "briefIntro": "Puedo responder con la revisión compartida.",
+      "waiting": "Tu pregunta está en espera del equipo.",
       "clientPause": "El chat de un lector está en pausa.",
       "resume": "Continuar",
       "revision": "Revisión {n}",
@@ -7681,6 +7686,8 @@
     "metric": "Estas son las cifras con los filtros actuales.",
     "topic": "{subject} registró {count} menciones.",
     "suggestion": "Estos datos no admiten la gráfica solicitada. Prueba con {type} o acota los filtros.",
+    "waiting": "Tu pregunta está en espera del equipo.",
+    "checkAnswer": "Consultar respuesta",
     "surveyTitle": "Adjuntar encuesta (CSV)", "surveyRemove": "Quitar archivo", "survey": "Columnas: score o q1–q12 (0–10), o group,count (A–Z). Hasta 5,000 filas. Cada archivo tiene su propio chat.",
     "resumeError": "No se pudo continuar. Actualiza para consultar el paso vigente.",
     "sourceEstimate": "Listo para procesar.",

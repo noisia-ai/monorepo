@@ -1,0 +1,21 @@
+# Cliente en estudios, historias y brief · 22 dic
+
+La persona invitada debe poder preguntar sobre la edición publicada o la revisión que se le compartió. La rama es `codex/agente-cliente` y el destino es `develop`.
+
+## Progreso
+
+- El inventario previo está en PROGRESO.md. La prueba inicial reprodujo la falta de lector de brief compartido, proyección segura, aviso neutral y conversación de brief.
+- Se conectó la conversación compartida al brief y al reproductor. En escritorio y en historias se verifica el texto de la apertura y la conclusión con la misma edición que muestra Studio.
+- Se agregaron los casos cliente-11 a 13 para evaluación posterior. El doble de journey prueba el enlace ajeno, la revisión congelada, el borrador posterior, la revocación y el control de pausa del equipo en la marca.
+
+## Sorpresas y descubrimientos
+
+El brief sintético ya había reemplazado la pregunta propuesta por el agente al compartir la revisión 7. La respuesta correcta es la misma que figura en esa revisión. Algunas opciones se guardan como códigos. La ficha y la conversación comparten su traducción. El diccionario de hidratación usa gzip y su orden de claves es el del catálogo de lectura.
+
+## Registro de decisiones
+
+Se conservan el diario y la aprobación de preguntas por el equipo. El lector del brief expone los nombres de los campos al planificador y Studio resuelve el valor de la revisión bajo autorización renovada. La respuesta excluye la prosa libre del proveedor. En historias se comprueban marca, destinatario, identificador público y enlace. Al abrir el panel se detiene la reproducción. Un enlace rechazado o un error interno sólo producen un aviso local.
+
+## Resultado y retrospectiva
+
+Para repetir en apps/studio, ejecutar `node --import tsx --test src/lib/agent-tools/{brief-session,client-reading,platform,study-chat,conversation-prose}.test.ts`. En la raíz ejecutar `node --test scripts/eval/{conversaciones,cliente}.test.mjs scripts/journey/privacy.test.mjs`, typecheck y lint. Studio journey usa las dos resoluciones y ambos motores. Cada entrada a la página se contrasta con la actividad anterior y sólo una pregunta explícita puede iniciar un turno. El resultado de CI y las capturas se entregan en PROGRESO.md. El auditor conserva la publicación de cliente.md y la evaluación real.

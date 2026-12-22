@@ -220,6 +220,7 @@
     }
   },
   "StudyStories": {
+    "ask": "Ask",
     "founders": "Ferdinand Meister and David Alfaro · Founders",
     "precedent": "Prior example",
     "openField": "No known precedent",
@@ -7573,6 +7574,10 @@
       "removeSurvey": "Remove survey",
       "survey": "Optional survey CSV · score or q1–q12 (0–10), or group,count (A–Z). Up to 5,000 rows. Each file has its own chat.",
       "ready": "Your study is ready.",
+      "checkAnswer": "Check answer",
+      "briefTitle": "Ask about this brief",
+      "briefIntro": "I can answer using the shared revision.",
+      "waiting": "Your question is waiting for the team.",
       "clientPause": "A reader’s chat is paused.",
       "resume": "Continue",
       "revision": "Revision {n}",
@@ -7681,6 +7686,8 @@
     "metric": "Here are the figures for these filters.",
     "topic": "{subject} recorded {count} mentions.",
     "suggestion": "This view cannot show the requested chart. Try {type} or narrow the filters.",
+    "waiting": "Your question is waiting for the team.",
+    "checkAnswer": "Check answer",
     "surveyTitle": "Attach survey (CSV)", "surveyRemove": "Remove file", "survey": "Columns: score or q1–q12 (0–10), or group,count (A–Z). Up to 5,000 rows. Each file has its own chat.",
     "resumeError": "Could not resume. Refresh to check the current step.",
     "sourceEstimate": "Ready to process.",
