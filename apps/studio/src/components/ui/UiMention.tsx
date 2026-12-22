@@ -56,7 +56,7 @@ export function UiMention({platform,author,date,text,href,interactions,selection
         <span className="ui-secondary">{date}</span>{actions}
       </div>
       {selection}
-      <div ref={body} className={expanded?"tw:break-words":"tw:break-words tw:line-clamp-5 tw:md:line-clamp-6"}>
+      <div ref={body} className={expanded?"tw:min-w-0 tw:wrap-anywhere":"tw:min-w-0 tw:wrap-anywhere tw:line-clamp-5 tw:md:line-clamp-6"}>
         {text.split(/(https?:\/\/[^\s<>"']+)/giu).map((part,i)=>i%2?
           <span key={i} className="tw:inline-block tw:max-w-full tw:truncate tw:align-bottom" title={part}>{part}</span>:part)}
       </div>

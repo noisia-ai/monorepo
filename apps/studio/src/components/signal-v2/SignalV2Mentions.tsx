@@ -4,7 +4,7 @@ import { UiListeningSkeleton, UiMentionGallery } from "../ui/UiListeningSkeleton
 import { UiMention, mentionGroups } from "../ui/UiMention";
 import { Button as Control } from "../ui/primitives/button";
 import { Actions,UiHelp } from "../ui/primitives/surfaces";
-import { ArrowClockwise,Columns, DotsSixVertical } from "@phosphor-icons/react";
+import { ArrowClockwise,Columns, DotsSixVertical, ListChecks } from "@phosphor-icons/react";
 import { ConversationExport } from "./ConversationExport";
 import { UiPageRange } from "../ui/UiTrail";
 
@@ -554,6 +554,33 @@ export function SignalV2Mentions({
     <UiButton onClick={()=>void copySelectedLinks()}>{t("mentions.actions.copyLinks")}</UiButton>
     <UiButton onClick={()=>setSelectedIds([])}>{t("mentions.actions.clearSelection")}</UiButton>
   </UiChipRow>:null;
+  const filterBar=textAvailable && (
+    <ListeningMentionBar phone={phone}
+      brandName={brandName}
+      count={data.total_count}
+      key={workspaceId}
+      native={native}
+      workspaceId={workspaceId}
+      disabled={busy}
+      timezone={data.filter.timezone ?? "UTC"}
+      query={nativeMentionQueryParams(data).toString()}
+      onDenied={() => {
+        setEvidenceInvalidated(true);
+        setSelectedIds([]);
+        setActiveRecord(null);
+        cursorHistory.current.clear();
+        onInvalidate?.();
+      }}
+      change={(query, sort) => {
+        void loadPage({ offset: 0, query, sort });
+      }}
+    />
+  );
+  const counts=(phone||!brandRoute) && (
+    <UiCardHeader title={phone?t("mentions.briefCount",{n:collected}):t("mentions.native.counts",{metrics:collected})}
+        help={{title:t("mentions.title"),body:t("mentionFilters.help"),reading:[filterNote,sourceNote].filter(Boolean).join(" ")}}
+        subtitle={phone?(filterNote || undefined):[filterNote,sourceNote].filter(Boolean).join(" ")||undefined}/>
+  );
   const downloadFilters=nativeMentionQueryParams(data);
   downloadFilters.set("scope_digest",native.scope_digest);
   return (
@@ -566,8 +593,12 @@ export function SignalV2Mentions({
           {native.can_export && native.is_current && <ConversationExport workspace={workspaceId} phone={phone} source="mentions"
             selection={downloadFilters.toString()} order={native.search_order} disabled={busy||!textAvailable}/>}
           {!phone && native.is_processing && <UiTag>{t("workspaceTopics.updating")}</UiTag>}
-          {phone && textAvailable && <UiButton variant="quiet" onClick={()=>{setSelectedIds([]);setSelecting(!selecting);}}>
-            {t(selecting?"mentions.doneSelecting":"mentions.selectRows")}</UiButton>}
+          {phone && textAvailable && <Control variant="quiet" aria-pressed={selecting}
+            title={t(selecting?"mentions.doneSelecting":"mentions.selectRows")}
+            aria-label={t(selecting?"mentions.doneSelecting":"mentions.selectRows")}
+            onClick={()=>{setSelectedIds([]);setSelecting(!selecting);}}>
+            <ListChecks size={20} aria-hidden/>
+          </Control>}
           {pendingRows>0&&<UiButton disabled={busy} onClick={()=>refreshRef.current()}>{t("mentions.newRows",{n:pendingRows})}</UiButton>}
           {!phone && brandRoute?<><UiTag>{t("mentions.countTag",{n:collected})}</UiTag>
             <UiHelp content={{title:t("mentions.title"),body:t("mentionFilters.help"),reading:[filterNote,sourceNote].filter(Boolean).join(" ")}}/>
@@ -577,34 +608,9 @@ export function SignalV2Mentions({
           </UiButton>}
         </UiChipRow>
       }
-      filters={
-        textAvailable && (
-          <ListeningMentionBar phone={phone}
-            brandName={brandName}
-            count={data.total_count}
-            key={workspaceId}
-            native={native}
-            workspaceId={workspaceId}
-            disabled={busy}
-            timezone={data.filter.timezone ?? "UTC"}
-            query={nativeMentionQueryParams(data).toString()}
-            onDenied={() => {
-              setEvidenceInvalidated(true);
-              setSelectedIds([]);
-              setActiveRecord(null);
-              cursorHistory.current.clear();
-              onInvalidate?.();
-            }}
-            change={(query, sort) => {
-              void loadPage({ offset: 0, query, sort });
-            }}
-          />
-        )
-      }
+      filters={phone ? <UiChipRow>{filterBar}{counts}</UiChipRow> : filterBar}
     >
-      {(phone||!brandRoute)&&<UiCardHeader title={phone?t("mentions.briefCount",{n:collected}):t("mentions.native.counts",{metrics:collected})}
-        help={{title:t("mentions.title"),body:t("mentionFilters.help"),reading:[filterNote,sourceNote].filter(Boolean).join(" ")}}
-        subtitle={phone?(filterNote || undefined):[filterNote,sourceNote].filter(Boolean).join(" ")||undefined}/>}
+      {!phone && counts}
           {native.withheld_evidence_count ? (
             <UiNotice>{t("mentions.native.withheld", { count: native.withheld_evidence_count })}</UiNotice>
           ) : null}
