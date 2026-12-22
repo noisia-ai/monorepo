@@ -66,7 +66,8 @@ test("every page of the app calls a guard itself", async () => {
 const BRAND_DETAIL_PAGES: Record<string, string> = {
   "/settings/studies": "brand-settings",
   "/studies/online": "deliverables",
-  "/studies/online/historias/[n]": "deliverables",
+  "/studies/online/historias/[studyId]": "deliverables",
+  "/studies/online/historias/[studyId]/[n]": "deliverables",
   "/studies/[id]": "deliverables",
   "/studies/runs": "deliverables-manage",
   "/studies/manage/review/[analysisId]": "deliverables-manage",

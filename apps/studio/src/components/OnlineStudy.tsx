@@ -22,7 +22,7 @@ type UnitAction={op:"photo";study:string;expected:string;action:"view"|"approve"
 type Hit={text:string;date:string;network:string;author?:string};
 type ChatHistory=Awaited<ReturnType<typeof import("@noisia/db/study-book/composition-revisions").chatChanges>>;
 type OlderChanges=(study:string,before:number)=>Promise<ChatHistory|null>;
-export type OnlineView=StudyView | {kind:"gates";issues:string[]} | {kind:"publication_exists"} | {kind:"done";reviewUnavailable:boolean} | {kind:"spec";page:ResolvedPage;stories?:boolean} | {kind:"changed";slides:string[]}
+export type OnlineView=StudyView | {kind:"gates";issues:string[]} | {kind:"publication_exists"} | {kind:"done";reviewUnavailable:boolean} | {kind:"spec";page:ResolvedPage;studyId:string;stories?:boolean} | {kind:"changed";slides:string[]}
   | {kind:"agent";photos?:{key:string;scene:string;reason:string;defects:string[]}[];preview?:{key:string;src:string};study:string;state:string;changes?:ChatHistory["changes"];moreChanges?:boolean;suggestions?:{label:string;text:string}[];keepStories?:boolean;progress?:{label:string;number?:number;status:string}[];storyRevision?:number;restartInMs?:number;expected:string;late:boolean;eta:number;pending?:string[];summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
 export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,detail,older}:{older?:OlderChanges;detail?:(token:string,link?:string)=>Promise<Hit[]|undefined>;catalog?:boolean;initialStudy?:string;ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:(input:unknown,study?:string)=>ReturnType<AskStudy>;act:(cmd:StudyCommand|UnitAction)=>Promise<OnlineView>}){
   const t=useTranslations("StudyExample");
@@ -244,14 +244,14 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
           {["new","approval","failed","paused"].includes(view.state) && <UiButton disabled={busy} onClick={()=>void submit({
             op:"unit",study:view.study,expected:view.expected,request:view.state==="new"?"start":view.state==="approval"?"approve":restart?"restart":"continue"
           })}>{view.state==="new"?a("compose"):view.state==="approval"?a("approve"):restart?a("restart"):a("resume")}</UiButton>}
-          {view.storyRevision && <StoryEntry draft={{study:view.study,revision:view.storyRevision}} shared={false} automatic={!!initialStudy && !busy}/>}
+          {view.storyRevision && <StoryEntry study={view.study} revision={view.storyRevision} shared={false} automatic={!!initialStudy && !busy}/>}
           {view.page && view.revision && <><UiStudyPage page={view.page} preserveFragment/>
             <UiButton disabled={busy} onClick={()=>void submit({op:"publish",study:view.study,revision:view.revision!})}>{a("publish")}</UiButton></>}
         </UiStack>
       </UiSection></UiSheet>}
       {view?.kind==="spec" && <UiSheet>
         <UiSection>
-          {view.stories && <StoryEntry shared={!team} automatic={!advice}/>}
+          {view.stories && <StoryEntry study={view.studyId} shared={!team} automatic={!advice}/>}
           <UiStudyPage key={jump} page={view.page} initialSlide={jump?index:target??index} preserveFragment onDrill={detail?token=>{
             const link=team?undefined:window.location.hash.slice(1);
             showDetail(undefined);

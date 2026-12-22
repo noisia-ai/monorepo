@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Pool } from "pg";
 import { studyPublication, type PublicationScope } from "@noisia/db/study-publication";
 import { revisionStore } from "@noisia/db/study-book/composition-revisions";
-import type { Actor } from "../agent-tools/contract";
+import { digest, type Actor } from "../agent-tools/contract";
 import { sceneMedia, type StoryMedia } from "../study-stories/media";
 import { studyDocumentSchema } from "../study-spec/layers";
 import { assertClientSafe } from "../study-spec/privacy";
@@ -12,6 +12,9 @@ import { sources } from "./compose";
 import { linkedPage } from "./drill";
 import { freeze } from "./publish";
 import { context } from "./units";
+
+// Public story URLs never expose the internal execution UUID or grant access.
+export const publicStudyId = (study:string) => digest(["story",study]).slice(0,32);
 
 export type DraftTarget = { study: string; revision: number };
 export async function readDraft(pool: Pool, s: PublicationScope, actor: Actor, target: DraftTarget) {
@@ -58,16 +61,17 @@ export async function readStories(
   actor: Actor,
   target?: DraftTarget,
   token?: string,
+  studyId?: string,
 ) {
   if (!composerEnabled() || actor.id !== s.actor) return;
   if (target) {
-    if (!s.team || token) return;
+    if (!s.team || token || target.study !== studyId) return;
     const draft = await readDraft(pool, s, actor, target);
     return draft && storyProjection(draft.page, draft.stories, false);
   }
   if (!s.team && !/^[\w-]{43}$/.test(token ?? "")) return;
   const release = await studyPublication(pool, s, { op: "read", token, includeStories: true });
-  if (release?.kind !== "reader" || !release.spec?.stories) return;
+  if (release?.kind !== "reader" || !release.spec?.stories || publicStudyId(release.spec.study)!==studyId) return;
   const { study, revision, page: raw, stories } = release.spec;
   const { page } = await linkedPage(pool, { ...s, study, revision, token }, raw);
   return page && storyProjection(page, stories, !s.team);

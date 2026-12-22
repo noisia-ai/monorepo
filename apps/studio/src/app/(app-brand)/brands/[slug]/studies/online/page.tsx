@@ -27,7 +27,7 @@ import {notFound} from "next/navigation";
 import {getLocale} from "next-intl/server";
 import {deliverStudy} from "@/lib/study-preview/delivery";
 import {scope} from "./scope";
-import {readDraft} from "@/lib/study-agent/stories";
+import {readDraft,publicStudyId} from "@/lib/study-agent/stories";
 import {command,reportStudyFailure} from "@/lib/study-preview/publication";
 import {DraftReading} from "@/components/StudyReading";
 import {OnlineStudy} from "@/components/OnlineStudy";
@@ -202,7 +202,7 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           }
           const {study,revision,page:rawPage}=result.spec;
           const {page}=await linkedPage(pool,{...actor,study,revision,token:cmd.token},rawPage);
-          return page?{kind:"spec",page,stories:result.spec.has_stories}:null;
+          return page?{kind:"spec",page,studyId:publicStudyId(study),stories:result.spec.has_stories}:null;
         }
       }
       const view = await deliverStudy(actor,cmd);

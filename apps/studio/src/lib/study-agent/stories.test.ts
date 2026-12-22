@@ -53,10 +53,10 @@ test("P5: the shared link stays in the fragment and a draft keeps its revision",
   const hash = "#" + "x".repeat(43);
   const url = pagePath("/online", 3, undefined, hash, "s04");
   assert.equal(url, "/online?view=page&fromStory=3&slide=s04" + hash);
-  assert.equal(storyPath("/online", 3, undefined, hash), "/online/historias/3" + hash);
+  assert.equal(storyPath("/online", 3, {study:"published"}, hash), "/online/historias/published/3" + hash);
   assert.equal(
     storyPath("/online", 4, { study: "draft", revision: 8 }),
-    "/online/historias/4?study=draft&revision=8",
+    "/online/historias/draft/4?revision=8",
   );
 });
 test("P5: one current stage and ordered chapters without identifiers, prompts or stale attempts", () => {
