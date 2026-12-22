@@ -2224,7 +2224,7 @@
         "unavailable": "Menciones no disponibles",
         "unavailableBody": "No se pudo abrir esta vista de menciones. Actualiza la lista para consultar el resultado disponible y tu acceso actual.",
         "subtitle": "Conversaciones del análisis de tu marca",
-        "focusList": "{count, number} tratan de la categoría y tienen texto visible.",
+        "focusList": "La lista muestra {count, number} con texto visible sobre la categoría.",
         "filteredList": "La lista muestra {count, number} con texto visible que cumplen los filtros elegidos.",
         "counts": "{metrics, number} menciones recolectadas en este periodo.", "allContent": "Incluye todo lo recolectado, también la publicidad y las publicaciones de sólo hashtags. Resumen y Tópicos muestran por omisión sólo la conversación, por eso su total es menor.", "pendingTopics": "Algunas de estas menciones todavía no tienen tópico, así que aún no cuentan en Resumen ni en Tópicos. Puedes explorarlas desde ahora.",
         "unassigned": "Incluye conversaciones sin tópico asignado o con resultados parciales. Seleccionar Tópicos no reduce esta lista.",
