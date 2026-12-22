@@ -22,11 +22,11 @@ import type {
 } from "@/lib/signal-v2/brand-monitoring";
 
 const AUTO_ADVANCE_MS = 50_000;
-const BLUE = "#1689f5";
-const BLUE_SOFT = "#8fcef9";
-const PURPLE = "#7157d9";
-const MUTED = "#737373";
-const GRID = "#ebebeb";
+const SERIES = tokens.chart[2];
+const COMPARISON = tokens.color.teal;
+const ALTERNATE = tokens.chart[3];
+const MUTED = tokens.color.muted;
+const GRID = tokens.color.fill;
 
 export type SignalInsightCarouselItem = {
   id: string;
@@ -219,7 +219,7 @@ export function MonthlyInsightCarousel({
           </small>
           <div className={`signal-v2-monthly-insights__headline signal-v2-monthly-insights__headline--${active.tone}`}>
             <InsightIcon insight={active} />
-            <h2 id={`monthly-insight-heading-${active.id}`}>{detail.headline}</h2>
+            <h2 className="ui-section-title" id={`monthly-insight-heading-${active.id}`}>{detail.headline}</h2>
           </div>
           <p>{detail.explanation}</p>
           <div className="signal-v2-monthly-insights__meta">
@@ -435,19 +435,19 @@ function buildInsightChartOption(
       trigger: "axis",
       appendToBody: true,
       confine: false,
-      backgroundColor: "#ffffff",
-      borderColor: "#d3d3d3",
+      backgroundColor: tokens.color.canvas,
+      borderColor: tokens.color["line-strong"],
       borderWidth: 1,
       padding: [7, 9],
-      textStyle: { color: "#303030", fontFamily: tokens.font.family, fontSize: 11, lineHeight: 16 },
-      extraCssText: "border-radius:8px;box-shadow:0 7px 22px rgba(0,0,0,.14)"
+      textStyle: { color: tokens.color.text, fontFamily: tokens.font.family, fontSize: tokens.plot.label, lineHeight: Number.parseInt(tokens.leading.meta, 10) },
+      extraCssText: `border-radius:${tokens.radius.control};box-shadow:${tokens.shadow.float}`
     }
   };
 
   if (chart.type === "line") {
     return {
       ...base,
-      color: [BLUE, BLUE_SOFT],
+      color: [SERIES, COMPARISON],
       grid: { top: 10, right: 8, bottom: 24, left: 8, containLabel: false },
       xAxis: {
         type: "category",
@@ -457,7 +457,7 @@ function buildInsightChartOption(
         axisTick: { show: false },
         axisLabel: {
           color: MUTED,
-          fontSize: 10,
+          fontSize: tokens.plot.label,
           interval: Math.max(Math.ceil(chart.current.length / 2) - 1, 0),
           showMinLabel: true,
           showMaxLabel: true
@@ -470,7 +470,7 @@ function buildInsightChartOption(
           type: "line",
           smooth: 0.3,
           symbol: "none",
-          lineStyle: { color: BLUE, width: 1.7 },
+          lineStyle: { color: SERIES, width: 1.7 },
           data: chart.current.map((point) => point.value)
         },
         ...(chart.previous.length > 0 ? [{
@@ -478,7 +478,7 @@ function buildInsightChartOption(
           type: "line" as const,
           smooth: 0.3,
           symbol: "none",
-          lineStyle: { color: BLUE, width: 1.4, type: "dotted" as const },
+          lineStyle: { color: SERIES, width: 1.4, type: "dotted" as const },
           data: alignValues(chart.previous.map((point) => point.value), chart.current.length)
         }] : [])
       ]
@@ -496,13 +496,13 @@ function buildInsightChartOption(
         trigger: "axis",
         valueFormatter: (value: unknown) => formatPercent(Number(value), locale)
       },
-      color: [BLUE, BLUE_SOFT],
+      color: [SERIES, COMPARISON],
       legend: {
         bottom: 0,
         itemWidth: 8,
         itemHeight: 8,
         icon: "circle",
-        textStyle: { color: MUTED, fontSize: 10 }
+        textStyle: { color: MUTED, fontSize: tokens.plot.label }
       },
       grid: { top: 8, right: 12, bottom: 30, left: 62 },
       xAxis: {
@@ -510,7 +510,7 @@ function buildInsightChartOption(
         min: 0,
         max: 1,
         splitLine: { lineStyle: { color: GRID } },
-        axisLabel: { formatter: (value: number) => formatPercent(value, locale), color: MUTED, fontSize: 9 },
+        axisLabel: { formatter: (value: number) => formatPercent(value, locale), color: MUTED, fontSize: tokens.plot.label },
         axisLine: { show: false },
         axisTick: { show: false }
       },
@@ -519,21 +519,21 @@ function buildInsightChartOption(
         data: categories,
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: "#303030", fontSize: 10 }
+        axisLabel: { color: tokens.color.text, fontSize: tokens.plot.label }
       },
       series: [
         {
           name: t("chart.current"),
           type: "bar",
           barMaxWidth: 12,
-          itemStyle: { color: BLUE, borderRadius: [0, 3, 3, 0] },
+          itemStyle: { color: SERIES, borderRadius: [0, 3, 3, 0] },
           data: chart.items.map((item) => total > 0 ? item.value / total : 0)
         },
         ...(previousTotal > 0 ? [{
           name: t("chart.previous"),
           type: "bar" as const,
           barMaxWidth: 12,
-          itemStyle: { color: BLUE_SOFT, borderRadius: [0, 3, 3, 0] },
+          itemStyle: { color: COMPARISON, borderRadius: [0, 3, 3, 0] },
           data: chart.items.map((item) => {
             const previous = chart.previous_items.find((candidate) => candidate.key === item.key);
             return previous ? previous.value / previousTotal : 0;
@@ -563,7 +563,7 @@ function buildInsightChartOption(
         trigger: "axis",
         formatter: (params: unknown) => comparisonTooltip(params, chart.items, t, locale)
       },
-      color: [BLUE, BLUE_SOFT],
+      color: [SERIES, COMPARISON],
       grid: { top: 10, right: 8, bottom: 22, left: 26 },
       xAxis: {
         type: "category",
@@ -572,7 +572,7 @@ function buildInsightChartOption(
         axisTick: { show: false },
         axisLabel: {
           color: MUTED,
-          fontSize: 10,
+          fontSize: tokens.plot.label,
           interval: 0,
           overflow: "truncate",
           width: 78
@@ -590,14 +590,14 @@ function buildInsightChartOption(
           name: t("chart.current"),
           type: "bar",
           barMaxWidth: 34,
-          itemStyle: { color: BLUE, borderRadius: [3, 3, 0, 0] },
+          itemStyle: { color: SERIES, borderRadius: [3, 3, 0, 0] },
           data: normalized.map((item) => item.current_index)
         },
         ...(chart.items.some((item) => item.previous != null) ? [{
           name: t("chart.previous"),
           type: "bar" as const,
           barMaxWidth: 34,
-          itemStyle: { color: BLUE_SOFT, borderRadius: [3, 3, 0, 0] },
+          itemStyle: { color: COMPARISON, borderRadius: [3, 3, 0, 0] },
           data: normalized.map((item) => item.previous_index)
         }] : [])
       ]
@@ -625,8 +625,8 @@ function buildInsightChartOption(
       axisLine: { show: false },
       axisTick: { show: false },
       axisLabel: {
-        color: "#303030",
-        fontSize: 10,
+        color: tokens.color.text,
+        fontSize: tokens.plot.label,
         overflow: "truncate",
         width: 90
       }
@@ -634,7 +634,7 @@ function buildInsightChartOption(
     series: [{
       type: "bar",
       barWidth: 9,
-      itemStyle: { color: chart.items[0]?.secondary_value == null ? BLUE : PURPLE, borderRadius: [0, 4, 4, 0] },
+      itemStyle: { color: chart.items[0]?.secondary_value == null ? SERIES : ALTERNATE, borderRadius: [0, 4, 4, 0] },
       data: items.map((item) => item.value)
     }]
   };
