@@ -72,7 +72,7 @@ export function UiSplit({ shown, main, aside, tabs, mainId, asideId }: { shown: 
 /** Additional evidence stays accessible without taking over the reading order. */
 export function UiDisclosure({title,children,onToggle,open,id}:{open?:boolean;id?:string;title:ReactNode;children:ReactNode;onToggle?:React.ReactEventHandler<HTMLDetailsElement>}){
   return (
-    <div className="tw:contents tw:[&>details>summary]:flex tw:[&>details>summary]:min-h-11 tw:[&>details>summary]:items-center tw:[&>details>summary]:justify-between tw:[&>details>summary]:gap-3 tw:[&>details>summary]:list-none tw:[&>details>summary::-webkit-details-marker]:hidden tw:[&>details>summary]:after:size-2 tw:[&>details>summary]:after:shrink-0 tw:[&>details>summary]:after:rotate-45 tw:[&>details>summary]:after:border-b-2 tw:[&>details>summary]:after:border-r-2 tw:[&>details[open]>summary]:after:rotate-225">
+    <div className="tw:contents tw:[&>details>summary]:flex tw:[&>details>summary]:min-h-11 tw:[&>details>summary]:items-center tw:[&>details>summary]:justify-between tw:[&>details>summary]:gap-3 tw:[&>details>summary]:list-none tw:[&>details>summary::-webkit-details-marker]:hidden tw:[&>details>summary]:after:me-1 tw:[&>details>summary]:after:size-2 tw:[&>details>summary]:after:shrink-0 tw:[&>details>summary]:after:rotate-45 tw:[&>details>summary]:after:border-b-2 tw:[&>details>summary]:after:border-r-2 tw:[&>details[open]>summary]:after:rotate-225">
       <details id={id} open={open} className="ui-disclosure" onToggle={onToggle}>
         <summary>{title}</summary>
         <UiStack>{children}</UiStack>
