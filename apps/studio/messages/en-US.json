@@ -6791,6 +6791,7 @@
       "title": "Invite someone",
       "subtitle": "The person joins {organization} and sees this brand. To change an email, invite the new one and remove the old one.",
       "email": "Email",
+      "emailHint": "Enter an email address to enable the invitation.",
       "emailPlaceholder": "name@company.com",
       "role": "Role",
       "submit": "Invite",

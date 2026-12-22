@@ -211,6 +211,7 @@ export function BrandAccessManager({
                 <UiFormGrid>
                   <UiLabeledInput
                     label={t("invite.email")}
+                    hint={!email.trim() ? t("invite.emailHint") : undefined}
                     type="email"
                     value={email}
                     required
@@ -220,13 +221,13 @@ export function BrandAccessManager({
                   />
                   <UiSelectField
                     label={t("invite.role")}
+                    hint={t(`roleHints.${role}`)}
                     name="role"
                     value={role}
                     onChange={(value) => setRole(value as typeof role)}
                     options={ROLES.map((value) => ({ value, label: roleLabel(value) }))}
                   />
                 </UiFormGrid>
-                <UiNotice>{t(`roleHints.${role}`)}</UiNotice>
                 <UiChipRow>
                   <UiButton variant="primary" disabled={busy !== null || !email.trim()} type="submit">
                     {busy === "invite" ? t("invite.submitting") : t("invite.submit")}

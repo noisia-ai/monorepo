@@ -1,10 +1,7 @@
-import Image from "next/image";
 import { UiChipRow } from "@/components/ui/UiTag";
 import { UiButton, UiLinkButton } from "@/components/ui/UiButton";
 import { UiPage } from "@/components/ui/primitives/surfaces";
 import { UiStack, UiSheet, UiSection } from "@/components/ui/UiSheet";
-
-const ProductImage = (Image as typeof Image & {default?: typeof Image}).default ?? Image;
 
 const copy = {
   "en-US": {
@@ -46,7 +43,9 @@ export function StudioRecovery({
       <UiStack narrow>
         <UiSheet>
           <UiSection>
-            <ProductImage src="/assets/logos/logo_black.svg" alt="Noisia" width={84} height={29} unoptimized />
+            {/* The same local SVG is served at every resolution. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/assets/logos/logo_black.svg" alt="Noisia" width={84} height={29} />
             <UiPage title={t[state]} subtitle={state === "denied" ? t.help : state === "failed" ? undefined : t.link}>
               <UiChipRow>
                 {retry ? (
