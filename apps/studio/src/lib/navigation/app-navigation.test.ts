@@ -87,6 +87,7 @@ test("the active item is the most specific one", () => {
   assert.equal(activeAppNavigationKey(items, "/brands/air-fryer/listening"), "knowledge");
   assert.equal(activeAppNavigationKey(items, "/brands/air-fryer/listening/topics"), "knowledge-topics");
   assert.equal(activeAppNavigationKey(items, "/brands/air-fryer/settings/profile"), "brand-context");
+  assert.equal(activeAppNavigationKey(items, "/brands/air-fryer/settings/studies"), "brand-settings");
   assert.equal(activeAppNavigationKey(items, "/brands/other"), null);
 });
 

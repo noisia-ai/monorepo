@@ -35,6 +35,7 @@ test("both account actions answer not found before reading or writing for every 
       "@noisia/db/noisia-features":{featureKeys:featureKeys,
         readUsage:async()=>({rows:[]}),readBusinessSettings:async()=>{accesses.push("read");return {organizations:[],settings:[],receipts:[{amount:"234"}]};},
         changeBusinessFeature:async(_:unknown,actor:string)=>accesses.push(actor)},
+      "@noisia/db/signal-first-build-policy":{readStepSettings:async()=>[],readStepCaps:async()=>[]},
       "@noisia/db/signal-automatic-processing":{
         readSignalAutomaticProcessingSwitchesV1:async()=>{accesses.push("brands");return [{workspace_id:workspace,organization_id:"o",name:"Brand",enabled:true}];},
         changeSignalAutomaticProcessingV1:async(_:unknown,change:{actor_user_id:string;workspace_id:string;enabled:boolean})=>{
@@ -111,14 +112,17 @@ test("each organization shows a switch per brand for processing new mentions, an
   const createElement=React.createElement as (type:unknown,props:unknown,...children:unknown[])=>never;
   const {renderToStaticMarkup}=await import("react-dom/server");
   const {NextIntlClientProvider}=await import("next-intl");
-  const {AccountFeatures}=await import("../components/team-pages/AccountFeatures");
+  const {AccountFeatures,OrganizationProcessing}=await import("../components/team-pages/AccountFeatures");
   const available=Object.fromEntries(featureKeys.map(key=>[key,true])) as never;
   const initial={organizations:[{id:"o1",name:"Synthetic organization"},{id:"o2",name:"Another organization"}],settings:[],available,
     brands:[{workspace_id:"w1",organization_id:"o1",name:"Synthetic brand",enabled:true},{workspace_id:"w2",organization_id:"o1",name:"Paused brand",enabled:false}]};
   for(const [locale,words] of [["es-MX",/Procesa solas las menciones nuevas/u],["en-US",/Processes new mentions by itself/u]] as const){
     const messages=JSON.parse(readFileSync(new URL(`../../messages/${locale}.json`,import.meta.url),"utf8"));
     const html=renderToStaticMarkup(createElement(NextIntlClientProvider,{locale,messages,timeZone:"UTC"},
-      createElement(AccountFeatures,{initial,save:async()=>true,saveBrand:async()=>true})));
+      createElement(React.Fragment,{},createElement(AccountFeatures,{initial,save:async()=>true,saveBrand:async()=>true}),
+        createElement(OrganizationProcessing,{organization:"o1",brands:initial.brands,steps:[],pending:false,changeBrand:async()=>{}}))));
+    assert.match(html,/Synthetic organization/);
+    assert.doesNotMatch(html,/<details/);
     assert.match(html,words);
     // One switch per brand, named for a screen reader with the brand, on unless it was turned off.
     const switches=[...html.matchAll(/<input[^>]*aria-label="([^"]*(?:Synthetic brand|Paused brand)[^"]*)"[^>]*>/gu)];
@@ -132,4 +136,22 @@ test("each organization shows a switch per brand for processing new mentions, an
   const before=renderToStaticMarkup(createElement(NextIntlClientProvider,{locale:"en-US",messages,timeZone:"UTC"},
     createElement(AccountFeatures,{initial:{organizations:initial.organizations,settings:[],available},save:async()=>true})));
   assert.doesNotMatch(before,/Processes new mentions by itself/u);
+});
+
+test("usage displays two decimals in the limits table and keeps the editor closed",async()=>{
+  const React=await import("react");
+  Object.assign(globalThis,{React});
+  const {renderToStaticMarkup}=await import("react-dom/server");
+  const {NextIntlClientProvider}=await import("next-intl");
+  const {StepLimits}=await import("../components/team-pages/AccountFeatures");
+  for(const locale of ["es-MX","en-US"]){
+    const messages=JSON.parse(readFileSync(new URL(`../../messages/${locale}.json`,import.meta.url),"utf8"));
+    const html=renderToStaticMarkup(React.createElement(NextIntlClientProvider,{locale,messages,timeZone:"UTC"} as React.ComponentProps<typeof NextIntlClientProvider>,
+      React.createElement(StepLimits,{organizations:[{id:"org",name:"Example"}],
+        caps:[{organization:"org",step:"listening_jev",policy:"example",enabled:false,configured:true,cap:"9365236"}],
+        save:async()=>null})));
+    assert.match(html,/9\.37/);
+    assert.doesNotMatch(html,/9\.365236|<details|<input/);
+    assert.match(html,/Example/);
+  }
 });

@@ -97,6 +97,8 @@
     }
   },
   "AccountFeatures": {
+    "edit": "Editar",
+    "cap": "Tope",
     "automatic": {
       "title": "Procesamiento automático",
       "mass_labeling_jev": "Clasificar",
@@ -114,9 +116,9 @@
     },
     "usage": "Consumo",
     "byBrand": "Consumo mensual por marca",
-    "usageBasis": "Meses en UTC desde el inicio del registro. El total excluye recibos pendientes. El historial inferior incluye operaciones de este resumen.",
+    "usageBasis": "El mes se cuenta desde la medianoche del día 1 en el meridiano de Greenwich. Los recibos pendientes no se suman al total.",
     "brand": "Marca",
-    "paused": "Sesiones en pausa",
+    "paused": "Pausas",
     "pending": "Pendientes",
     "areas": {
       "alta": "Alta",
@@ -545,6 +547,11 @@
     "requested": "Destino solicitado: {next}"
   },
   "StudyStyle": {
+    "suggestHint": "Describe un cambio para ver una propuesta.",
+    "default_closing": "Cierra con recomendaciones respaldadas por un precedente o identificadas como terreno libre, una respuesta de una frase y una firma.",
+    "default_sources": "Empieza por las tendencias de búsqueda y continúa con las reseñas.",
+    "default_aprobacion": "Avanza automáticamente por el plan, las tres frases y la lista de historias.",
+    "default_photo": "Usa fotos documentales espontáneas de personas adultas en situaciones cotidianas para las portadas y los separadores. Varía las expresiones, los lugares y los encuadres.",
     "proporciones": "Proporciones que necesitan una cifra, una por línea",
     "metadiscurso": "Expresiones reservadas al método, una por línea",
     "title": "Estilo de estudios",
@@ -3006,7 +3013,7 @@
       "data": { "eyebrow": "Operación", "title": "Datos", "subtitle": "Cobertura, frescura y calidad de las fuentes por marca." },
       "reports": { "eyebrow": "Operación", "title": "Reportes", "subtitle": "Versiones estratégicos y revisiones pendientes por marca." },
       "team": { "eyebrow": "Operación", "title": "Equipo y accesos", "subtitle": "Usuarios, roles y acceso por organización." },
-      "settings": { "eyebrow": "Administración", "title": "Configuración", "subtitle": "Tu idioma y tu acceso." },
+      "settings": { "eyebrow": "Administración", "title": "Ajustes", "subtitle": "Tu idioma y tu acceso." },
       "themes": { "eyebrow": "Investigación temática", "title": "Themes", "subtitle": "Estudios temáticos internos que no dependen de una marca." },
       "study": { "eyebrow": "Estudio", "title": "Workspace de análisis", "subtitle": "Cargando la superficie operativa del estudio." },
       "studyWizard": { "eyebrow": "Configuración del estudio", "title": "Nuevo estudio", "subtitle": "Define la pregunta, población y metodología del análisis." }
@@ -5173,8 +5180,9 @@
       "archive": { "title": "Retirar marca", "subtitle": "Si tiene dependencias, se archivará; si no, se eliminará después de confirmar.", "actionTitle": "Retirar esta marca" }
     },
     "globalSettings": {
+      "english": "English (United States)", "spanish": "Español (México)", "open": "Abrir ajustes",
       "account": "Ajustes de Noisia",
-      "eyebrow": "Administración", "title": "Configuración", "subtitle": "Tu idioma y tu acceso.",
+      "eyebrow": "Administración", "title": "Ajustes", "subtitle": "Tu idioma y tu acceso.",
       "general": { "title": "General", "subtitle": "Cómo ves la aplicación y qué puedes hacer en ella.", "language": "Idioma", "languageHint": "Cambia el idioma de toda la aplicación para ti." },
       "serving": {"title": "Origen de los datos", "subtitle": "Datos que se muestran al cliente.", "readMode": "Lectura", "readModeHint": "Fuente de la conversación visible.", "scope": "Alcance", "brand": "Marca", "scopeHint": "El cliente ve la conversación de su marca.", "rollback": "Volver a la versión previa", "rollbackValue": "La configuración conserva los datos.", "exploration": "Comparación con competidores", "deferred": "Disponible cuando se defina la conversación de la categoría."},
       "permissions": { "title": "Tu rol", "subtitle": "Tu rol decide qué puedes abrir y cambiar.", "role": "Rol actual", "team": "Administración de equipo", "manage": "Gestionar equipo" }

@@ -97,6 +97,8 @@
     }
   },
   "AccountFeatures": {
+    "edit": "Edit",
+    "cap": "Limit",
     "automatic": {
       "title": "Automatic processing",
       "mass_labeling_jev": "Classify",
@@ -114,9 +116,9 @@
     },
     "usage": "Usage",
     "byBrand": "Monthly usage by brand",
-    "usageBasis": "UTC months since metering began. Pending receipts are excluded from actual spending. The historical receipt list below overlaps this summary.",
+    "usageBasis": "Months start at midnight on the first day, Greenwich time. Pending receipts are excluded from the total.",
     "brand": "Brand",
-    "paused": "Paused sessions",
+    "paused": "Pauses",
     "pending": "Pending",
     "areas": {
       "alta": "Onboarding",
@@ -545,6 +547,11 @@
     "requested": "Requested destination: {next}"
   },
   "StudyStyle": {
+    "suggestHint": "Describe a change to preview a proposal.",
+    "default_closing": "Close with recommendations backed by a precedent or marked open territory, a one-sentence answer and a signature.",
+    "default_sources": "Start with search trends, then reviews.",
+    "default_aprobacion": "Continue automatically through the plan, three statements and story list.",
+    "default_photo": "Use candid documentary photographs of everyday adults for covers and chapter dividers. Vary expressions, settings and framing.",
     "proporciones": "Proportions that need a figure, one per line",
     "metadiscurso": "Process terms limited to the method, one per line",
     "title": "Study style",
@@ -5173,6 +5180,7 @@
       "archive": { "title": "Remove brand", "subtitle": "If it has dependencies, it will be archived; otherwise it will be deleted after confirmation.", "actionTitle": "Retire this brand" }
     },
     "globalSettings": {
+      "english": "English (United States)", "spanish": "Español (México)", "open": "Open settings",
       "account": "Noisia settings",
       "eyebrow": "Administration", "title": "Settings", "subtitle": "Your language and your access.",
       "general": { "title": "General", "subtitle": "How you see the app and what you can do in it.", "language": "Language", "languageHint": "Changes the language of the whole app for you." },

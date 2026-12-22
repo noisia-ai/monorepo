@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { formatSignalEvidenceDateV1 } from "../../components/signal-v2/signal-evidence-date";
+import { useState, useSyncExternalStore } from "react";
 import { UiPage } from "../../components/ui/primitives/surfaces";
 import { UiButton } from "../../components/ui/UiButton";
 import { UiField, UiTextArea, UiTextInput, UiSwitch } from "../../components/ui/UiField";
@@ -22,6 +23,7 @@ import { UiList } from "../../components/ui/UiList";
 import { RuleReview, QuarterlyReview } from "./RuleReview";
 import type { Screen, StyleAction } from "./settings";
 import type { Changes } from "./layers";
+import { localizedRule } from "./rule-label";
 import { editorialDefaults } from "./rules";
 
 type View = Screen["active"][number];
@@ -87,6 +89,7 @@ function Summary({ style, logo, t }: { style: View["effective"]; logo: string | 
     </UiProperties>
   );
 }
+const subscribe = () => () => {};
 export function StyleSettings({ initial, action, locale, words }: Props) {
   const [screen, setScreen] = useState(initial);
   const [layer, select] = useState(initial.active[0]!.layer);
@@ -102,8 +105,8 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
   const [manual, edit] = useState<Changes>({});
   const [lists, setLists] = useState<Partial<Record<keyof typeof editorialDefaults, string>>>({});
   const t = (key: string) => words[key] ?? key;
-  const date = (iso: string) =>
-    new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(iso));
+  const zone = useSyncExternalStore(subscribe, () => Intl.DateTimeFormat().resolvedOptions().timeZone, () => null);
+  const date = (iso: string) => zone ? formatSignalEvidenceDateV1(iso, locale, zone) : "…";
   function clear() {
     show(undefined);
     edit({});
@@ -196,7 +199,7 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
           {editable ? (
             <UiSection title={t("customize")}>
               <UiStack>
-                <UiField label={t("ask")} htmlFor="style-request">
+                <UiField label={t("ask")} htmlFor="style-request" hint={!request.trim() ? t("suggestHint") : undefined}>
                   <UiTextArea
                     id="style-request"
                     rows={2}
@@ -390,9 +393,11 @@ export function StyleSettings({ initial, action, locale, words }: Props) {
               label={t("rules")}
               items={effective.rules.map((r) => ({
                 id: r.id,
-                title: r.text,
-                tag: <UiTag>{t(r.check.kind)}</UiTag>,
-                trailing: view.evidence?.[r.id] ? t("corrections") + " · " + view.evidence[r.id] : undefined,
+                title: localizedRule(r,words),
+                trailing: <UiChipRow>
+                  <UiTag>{t(r.check.kind)}</UiTag>
+                  {view.evidence?.[r.id] ? t("corrections") + " · " + view.evidence[r.id] : null}
+                </UiChipRow>,
                 description:
                   t(r.layer) + " · " + (view.hits[r.id] ? t("triggered") + " " + date(view.hits[r.id]!) : t("never")),
               }))}

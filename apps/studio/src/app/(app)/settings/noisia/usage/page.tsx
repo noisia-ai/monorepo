@@ -2,6 +2,7 @@ import {requireTeamUser} from "@/lib/auth/app-guards";
 import {getLocale,getTranslations} from "next-intl/server";
 import {UiLinkButton} from "@/components/ui/UiButton";
 import {UiChipRow} from "@/components/ui/UiTag";
+import {usageCurrency} from "@/lib/usage-currency";
 import {UiTable} from "@/components/ui/UiTable";
 import {UiPage} from "@/components/ui/primitives/surfaces";
 import {UiSection,UiSheet} from "@/components/ui/UiSheet";
@@ -16,7 +17,7 @@ export default async function UsagePage({searchParams}:{searchParams:Promise<{pa
   const page=typeof raw==="string" && /^\d{1,6}$/u.test(raw)?Number(raw):0;
   const {data,initial,caps}=await loadUsage(page);
   const t=await getTranslations("AccountFeatures");
-  const format=new Intl.NumberFormat(await getLocale(),{style:"currency",currency:"USD",maximumFractionDigits:6});
+  const format=usageCurrency(await getLocale());
   const money=(cents:string|null)=>cents===null?"—":format.format(Number(cents)/100);
   return <UiPage measure="settings" title={t("usage")} actions={<UiLinkButton href="/settings/noisia">{t("title")}</UiLinkButton>}>
     <UiSheet>
