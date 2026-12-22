@@ -2,6 +2,7 @@ import type { StudyDocument } from "../study-spec/layers";
 import type { Slide, Block } from "../study-spec/page";
 import type { ResolvedPage } from "../study-spec/resolved";
 import type { Finding } from "../study-spec/gates";
+import { quoteForRole } from "../study-data/project";
 import { components } from "../study-spec/components";
 import { editorialWords } from "../study-style/rules";
 import type { Sources } from "./gates";
@@ -384,13 +385,14 @@ export function pageDesign(doc: StudyDocument, src: Sources, page?: ResolvedPage
               fail("R16", b);
               continue;
             }
+            const visible = quoteForRole(q, "client");
             const credit = norm(q.network + " " + q.date + " " + (q.author ?? ""));
             if (
               !q.verified ||
               (doc.edition.markets.length && (!q.country || !doc.edition.markets.includes(q.country))) ||
               (reviews && !/review|reseña|app store|google play|trustpilot/iu.test(q.network)) ||
               (networks.length && !networks.some((n) => norm(n) === norm(q.network))) ||
-              /&(?:\w+|#\d+|#x[\da-f]+);/iu.test([q.text, q.network, q.translation].join(" ")) ||
+              /&(?:\w+|#\d+|#x[\da-f]+);/iu.test([visible.text, visible.network, visible.translation].join(" ")) ||
               ![
                 "quote_capture",
                 "quote_bubble",

@@ -239,6 +239,8 @@ test("R16 checks source, repeated credits and encoded quotes", () => {
   const q = src.refs.c_000000000001!;
   assert.ok(typeof q === "object" && "network" in q);
   q.text = "Una opci&oacute;n";
+  assert.equal(rule(doc, src, 16).length, 0);
+  q.text = "Una opci&amp;oacute;n";
   assert.ok(rule(doc, src, 16).length);
   q.text = "Una opción";
   doc.plan.chapters[0]!.sources = ["resenas", "citas"];

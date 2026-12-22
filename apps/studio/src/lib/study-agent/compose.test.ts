@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { designFixture } from "./design-fixture";
 import { freeze } from "./publish";
 import { example, fixture } from "./eval";
 import { studyDocumentSchema } from "../study-spec/layers";
@@ -337,8 +338,9 @@ test("quote projection decodes named and numeric entities without changing evide
 test("page to six stories through the actual tools and all story gates", async () => {
   process.env.NOISIA_STUDY_AGENT_ENABLED = "true";
   const { env, docs } = setup();
-  const { doc, refs, plain } = readingPage();
-  const sources = { ...example, refs };
+  const { doc: reading, refs, plain, first } = readingPage();
+  const { doc, src: sources } = designFixture(reading);
+  sources.refs[first] = { ...refs[first], country: "MX" };
   env.sources = async () => sources;
   const { questions, chapters, empty, image_style, literals, logos } = doc.plan;
   const save = async (name: string, input: object) => {
@@ -354,9 +356,9 @@ test("page to six stories through the actual tools and all story gates", async (
   const result = inspect(saved, sources, true);
   assert.deepEqual(result.findings.filter(f => f.grupo === "historias" || f.severidad === "bloquea"), []);
   assert.deepEqual(result.stories!.stories.map(s => s.kind), ["apertura", "capitulo", "capitulo", "capitulo", "climax", "cierre"]);
-  assert.match(result.page!.slides[1]!.blocks[0]!.text.body_1!, /1,200/);
+  assert.match(result.page!.slides.find(s => s.id === "s02")!.blocks[0]!.text.body_1!, /1,200/);
   const client = freeze(saved, sources);
-  assert.equal(client.page.slides[4]!.blocks[0]!.quotes.voice![0]!.text, plain);
+  assert.equal(client.page.slides.find(s => s.id === "s05")!.blocks[0]!.quotes.voice![0]!.text, plain);
   assert.doesNotMatch(JSON.stringify(client), /&apos;|&#233;/);
   const scenes = client.stories.stories.flatMap(s => s.scenes);
   assert.ok(scenes.some(s => s.type === "base" && s.from_slide === "s02"));

@@ -105,13 +105,15 @@ export function designFixture(d: StudyDocument) {
       ]),
     },
   });
+  const reading = original.s02!.blocks[0]!;
+  const glossary = reading.component === "glossary";
   slides.push({
     ...original.s02!,
-    layout: "two",
+    layout: glossary ? "three" : "two",
     blocks: [
-      { ...original.s02!.blocks[0]!, area: "left" },
-      { id: "b2", area: "left", component: "by_network", data: { networks: "q_000000000005" } },
-      { id: "b3", area: "right", component: "monthly_compare", data: { months: "q_000000000003" } },
+      { ...reading, area: glossary ? "a" : "left" },
+      { id: "b2", area: glossary ? "b" : "left", component: "by_network", data: { networks: "q_000000000005" } },
+      { id: "b3", area: glossary ? "c" : "right", component: "monthly_compare", data: { months: "q_000000000003" } },
     ],
   });
   slides.push({ ...original.s04!, chapter: undefined });
