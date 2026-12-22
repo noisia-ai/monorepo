@@ -35,6 +35,10 @@ test("account actions answer not found before reading or writing for every non-a
       "@noisia/db/noisia-features":{featureKeys:featureKeys,
         readUsage:async()=>({rows:[]}),readBusinessSettings:async()=>{accesses.push("read");return {organizations:[],settings:[],receipts:[{amount:"234"}]};},
         changeBusinessFeature:async(_:unknown,actor:string)=>accesses.push(actor)},
+      "@noisia/db/source-authority":{
+        readSourceLimits:async()=>{accesses.push("source-caps");return [];},
+        setSourceLimit:async(_:unknown,actor:string,organization:string,policy:string,cap:number)=>{
+          accesses.push([actor,organization,policy,cap].join(":"));return true;}},
       "@noisia/db/signal-first-build-policy":{
         readStepSettings:async()=>{accesses.push("steps");return [];},
         readStepCaps:async()=>{accesses.push("caps");return [];},
@@ -57,6 +61,7 @@ test("account actions answer not found before reading or writing for every non-a
       await assert.rejects(exports.saveBrandProcessing({workspace,enabled:false}),/^Error: 404$/);
       await assert.rejects(exports.switchStep({...step,enabled:false}),/^Error: 404$/);
       await assert.rejects(exports.setStepCap({...step,amount:"1.25"}),/^Error: 404$/);
+      await assert.rejects(exports.setStepCap({...step,step:"source_plan",amount:"1.25"}),/^Error: 404$/);
       assert.deepEqual(accesses,[]);
     }else{
       for(const q of [{page:-1},{page:1.5},{page:0,detail:{organization:null,month:"2026-13"}},{page:0,actor:"x"}])
@@ -65,10 +70,12 @@ test("account actions answer not found before reading or writing for every non-a
       assert.match(JSON.stringify(await exports.loadUsage(0)),/234/);
       assert.equal(await exports.saveSetting({...change,actor:"other"}),false);
       assert.equal(await exports.saveSetting(change),true);
-      assert.deepEqual(accesses,["read","steps","brands","caps","read","actor"]);
+      assert.deepEqual(accesses,["read","steps","brands","caps","source-caps","read","actor"]);
       assert.equal(await exports.switchStep({...step,enabled:false}),true);
       assert.equal(await exports.setStepCap({...step,amount:"1.25"}),true);
       assert.deepEqual(accesses.slice(-2),["step:actor:false","step:actor:1250000"]);
+      assert.equal(await exports.setStepCap({...step,step:"source_plan",amount:"1.25"}),true);
+      assert.equal(accesses.at(-1),["actor",workspace,refused,1250000].join(":"));
       // The switch of a brand: the brands come with the settings, and only a whole, well formed change is written.
       assert.match(JSON.stringify(await exports.loadSettings()),/"brands":\[\{"workspace_id"/);
       for(const bad of [{workspace:"x",enabled:false},{workspace,enabled:"no"},{workspace},{workspace,enabled:false,actor:"other"}])
