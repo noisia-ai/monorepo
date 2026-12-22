@@ -16,6 +16,8 @@ for(const locale of ["en-US","es-MX"])test("shared catalog excludes team copy in
   const body=await response.json();
   assert.ok(body.BrandQuestions.examples && body.SignalV2.cards.volume.help.body && body.SignalV2.cards.attention.help.reading);
   assert.ok(body.TopicsV4 && body.Controls && body.App);
+  assert.ok(body.App.nav.resultMentions);
+  for (const key of ["allTopics", "fewer", "unspecified"]) assert.ok(body.Listening.metrics[key], key);
   for (const key of ["index","list","report","founders"]) assert.ok(body.StudyPage[key], "StudyPage."+key);
   assert.equal(body.StudyPage.tokens,undefined);
   assert.ok(body.SignalV2.dataScope.coverage && body.Listening.map.title && body.Listening.metrics.title);
