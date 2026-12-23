@@ -96,7 +96,7 @@ export async function runtime(ctx: StudyDataContext): Promise<Runtime> {
   const edition = {
     language: locale,
     markets: info.countries.filter((c) => /^[A-Z]{2}$/.test(c)),
-    period: { from: info.start ?? period.from, to: info.end ?? period.to },
+    period,
     verbs: locale === "es-MX" ? { up: "Motiva", down: "Desmotiva" } : { up: "Motivates", down: "Discourages" },
   };
   return { store, edition, sources: (d, role) => sources(ctx, d, role) };

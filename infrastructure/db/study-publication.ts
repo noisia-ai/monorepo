@@ -12,7 +12,7 @@ type Selection={
 };
 type Command={op:"publish";edition:Edition;spec?:Spec;version?:{id:string;pdf:Buffer;pptx:Buffer|null;source:string}}|{op:"share"|"revoke";email:string;clip?:string}|{op:"withdraw"}|{op:"read";token?:string;includeStories?:boolean;download?:"pdf"|"pptx"|"clip"};
 export type ClipState="idle"|"rendering"|"failed"|"ready";
-export type PublicationResult={kind:"empty"|"done"}|{kind:"reader";edition:Edition;legacyStudy?:string;spec?:{page:unknown;stories?:unknown;has_stories:boolean;study:string;revision:string};hasPresentation?:true;file?:Buffer;clip?:{source:string;state:ClipState;voiceUsed:boolean}}|{kind:"link";token:string};
+export type PublicationResult= {kind:"empty";ambiguous?:true}|{kind:"done"}|{kind:"reader";edition:Edition;legacyStudy?:string;spec?:{page:unknown;stories?:unknown;has_stories:boolean;study:string;revision:string};hasPresentation?:true;file?:Buffer;clip?:{source:string;state:ClipState;voiceUsed:boolean}}|{kind:"link";token:string};
 const digest=(token:string)=>createHash("sha256").update(token).digest("hex");
 
 // Re-evaluate the recipient and the original grant, including after a revoke/regrant.
@@ -102,7 +102,7 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command & Selection):Pro
     LIMIT 2`,[...scope,study,cmd.expectedRevision,inputToken===undefined?null:digest(inputToken),s.actor,cmd.storyId,cmd.clipSource])).rows;
   const publication=matches.length===1?matches[0]:undefined;
   if(!publication)return s.team && cmd.op==="read" && !cmd.expectedRevision && !cmd.published && !inputToken &&
-    !cmd.storyId && !cmd.clipSource && !study?{kind:"empty"}:null;
+    !cmd.storyId && !cmd.clipSource && !study?{kind:"empty",...(matches.length>1?{ambiguous:true as const}:{})}:null;
   if(publication.spec && !enabled)return null;
   if(cmd.published && !(await db.query(`SELECT FROM ${publication.spec?"study_spec_revisions":"study_revisions"} WHERE id=$1 AND study_id=$2
     AND workspace_id=$3 AND revision=$4`,[publication.spec??publication.revision_id,cmd.published.study,s.workspace,cmd.published.number])).rowCount)return null;

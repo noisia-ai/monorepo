@@ -189,3 +189,11 @@ test("a topic limit keeps visible categories instead of an empty non-additive Ot
   assert.ok(table.rows.every(row=>row.mentions && !("k" in row.mentions)));
   assert.ok(!table.flags?.includes("agrupado_otros"));
 });
+
+test("a deliberately different data window is visible in that slide title",()=>{
+  const refs=structuredClone(syntheticRefs);
+  Object.assign(refs.q_000000000001.base,{period:{from:"2026-02-05",to:"2026-02-20"}});
+  const {page}=resolve(refs);
+  assert.match(page.slides[1]!.title,/5.*20.*febrero.*2026/);
+  assert.equal(page.slides[2]!.title,syntheticResolvedPage.slides[2]!.title);
+});

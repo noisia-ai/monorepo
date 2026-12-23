@@ -555,7 +555,6 @@
     "sugerencia": "The assistant left suggestions for your edits. Ask for them in the conversation.",
     "revision_alta": "Review the outstanding high-priority findings.",
     "revision_no_disponible": "Independent review unavailable. Check the study manually.",
-    "publication_exists": "Withdraw the current publication first.",
     "title": "Study composition",
     "late": "This study may take more than three hours.",
     "running": "Current step · about {minutes} min",

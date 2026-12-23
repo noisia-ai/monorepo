@@ -159,10 +159,15 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
   const derivedRefs:Record<string,Dataset>={};
   const charts=new Map<string,ResolvedChart>();
   let bases=new Set<string>();
+  const windows=new Set<string>();
+  const dates=new Intl.DateTimeFormat(locale,{dateStyle:"long",timeZone:"UTC"});
   function source(ref:string,notes=bases) {
     const data=datasetSchema.parse(datasetFor(ref,refs));
     const base=baseText(data.base,locale)+(data.flags?.includes("base_chica") ?
       locale==="es-MX"?" · Base chica":" · Small base":"");
+    const {from,to}=data.base.period;
+    if(notes===bases && (from!==document.edition.period.from || to!==document.edition.period.to))
+      windows.add(dates.formatRange(new Date(from),new Date(to)).replace(/\s+/gu," "));
     notes.add(base);
     return {data,base};
   }
@@ -364,7 +369,8 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     const field=(v:string,resolve:(v:string)=>string)=>{
       try { return resolve(v); } catch (error) { report(error,s.id); return v; }
     };
-    const title=field(s.title,text);
+    windows.clear();
+    let title=field(s.title,text);
     const blocks:ResolvedBlock[]=[];
     for (const b of s.blocks) {
       try { blocks.push(block(b,s.id)); }
@@ -418,6 +424,8 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
       }
     }
     const extra=s.footnote?.extra && field(s.footnote.extra,text);
+    const other=[...windows].filter(w=>!title.includes(w)).join(" · ");
+    if(other)title=title+" · "+other;
     const image=s.image && asset(s.image,s.id);
     const scene=image && sceneForSlide(document.plan,s);
     // Coverage matches the full scene hash, including its measured boxes, to the baked JPEG.

@@ -92,6 +92,8 @@ export async function studyChat(
     if(selected)selection=z.string().uuid().parse(selected);
     else{
       const published=await studyPublication(pool,s,{op:"read"});
+      if(published?.kind==="empty" && published.ambiguous)
+        return {text:language==="es-MX"?"Elige un estudio para continuar.":"Choose a study to continue.",steps:[]};
       if(published?.kind==="reader")selection=published.spec?.study??published.legacyStudy;
     }
     if(selection)legacy=await ledger(pool,{...s,study:selection}).legacy();
