@@ -1,5 +1,6 @@
 "use client";
 
+import { UiButton } from "@/components/ui/UiButton";
 import { useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { WorkspaceTopicEvidenceMentionLink } from "./workspace-topic-evidence-link";
@@ -121,10 +122,10 @@ export function WorkspaceTopicEditorialOutcomes({ workspaceId, numericExecutionI
   return <section className="admin-section" aria-label={t("sectionLabel")}>
     <div className="admin-section__head"><div><h4 className="ui-card-title">{t("title")}</h4><p>{t("intro")}</p></div></div>
     <div className="admin-section__body admin-drawer-form">
-      <button type="button" className="admin-button" aria-expanded={open} aria-controls={panelId}
+      <UiButton type="button" aria-expanded={open} aria-controls={panelId}
         onClick={() => { const next = !open; setOpen(next); if (next && !page && !loading) void load(0); }}>
         {open ? t("hide") : t("show")}
-      </button>
+      </UiButton>
       {open ? <div id={panelId}>
         {loading ? <p role="status">{t("loading")}</p> : null}
         {failed ? <p role="alert" className="team-msg team-msg--error">{t("error")}</p> : null}
@@ -134,10 +135,10 @@ export function WorkspaceTopicEditorialOutcomes({ workspaceId, numericExecutionI
           {page.total === 0 ? <p>{t("empty")}</p> : <>
             <ul aria-label={t("groupsLabel")} className="admin-drawer-form__list">
               {page.items.map(item => <li key={item.group_key}>
-                <button type="button" className="admin-button" aria-pressed={selected === item.group_key}
+                <UiButton row type="button" aria-pressed={selected === item.group_key}
                   onClick={() => setSelected(item.group_key)}>
                 <span>{item.decision?.label || item.group_key}</span> <span>{t(`statuses.${item.outcome}`)} · {t(`phases.${item.phase}`)}</span>
-                </button>
+                </UiButton>
               </li>)}
             </ul>
             {selectedItem ? <article className="admin-section" aria-label={t("selectedGroup")}>
@@ -164,9 +165,9 @@ export function WorkspaceTopicEditorialOutcomes({ workspaceId, numericExecutionI
             </article> : null}
           </>}
           <div className="admin-form-actions">
-            <button type="button" className="admin-button" disabled={loading || offset === 0} onClick={() => void load(Math.max(0, offset - pageSize))}>{t("previous")}</button>
-            <button type="button" className="admin-button" disabled={loading || !canNext} onClick={() => void load(offset + pageSize)}>{t("next")}</button>
-            <button type="button" className="admin-button" disabled={loading} onClick={() => void load(offset)}>{t("refresh")}</button>
+            <UiButton type="button" disabled={loading || offset === 0} onClick={() => void load(Math.max(0, offset - pageSize))}>{t("previous")}</UiButton>
+            <UiButton type="button" disabled={loading || !canNext} onClick={() => void load(offset + pageSize)}>{t("next")}</UiButton>
+            <UiButton type="button" disabled={loading} onClick={() => void load(offset)}>{t("refresh")}</UiButton>
           </div>
         </> : null}
       </div> : null}

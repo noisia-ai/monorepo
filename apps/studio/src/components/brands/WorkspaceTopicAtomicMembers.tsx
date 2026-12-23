@@ -1,5 +1,6 @@
 "use client";
 
+import { UiButton } from "@/components/ui/UiButton";
 import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -43,8 +44,8 @@ export function WorkspaceTopicAtomicMembers({ workspaceId, numericExecutionId, g
     return () => controller.abort();
   }, [open, workspaceId, numericExecutionId, groupKey, cursor]);
   return <div className="topics-manager__atomic-members">
-    <button type="button" className="admin-button" aria-expanded={open} aria-controls={panelId}
-      onClick={() => setOpen(value => !value)}>{t(open ? "hideMembers" : "showMembers")}</button>
+    <UiButton type="button" aria-expanded={open} aria-controls={panelId}
+      onClick={() => setOpen(value => !value)}>{t(open ? "hideMembers" : "showMembers")}</UiButton>
     {open ? <div id={panelId}>
       {loading ? <p role="status">{t("membersLoading")}</p> : error ? <p role="alert">{t("membersError")}</p>
         : data && data.items.length === 0 ? <p>{t("membersEmpty")}</p> : null}
@@ -56,10 +57,10 @@ export function WorkspaceTopicAtomicMembers({ workspaceId, numericExecutionId, g
           <small>{item.platform} · {item.published_at.slice(0, 10)} · {t("memberChunks", { count: item.chunk_count })}</small>
         </li>)}</ul>
         <div className="admin-form-actions">
-          <button type="button" className="admin-button" disabled={cursors.length <= 1}
-            onClick={() => setCursors(value => value.slice(0, -1))}>{t("previous")}</button>
-          <button type="button" className="admin-button" disabled={!data.next_cursor}
-            onClick={() => { if (data.next_cursor) setCursors(value => [...value, data.next_cursor]); }}>{t("next")}</button>
+          <UiButton type="button" disabled={cursors.length <= 1}
+            onClick={() => setCursors(value => value.slice(0, -1))}>{t("previous")}</UiButton>
+          <UiButton type="button" disabled={!data.next_cursor}
+            onClick={() => { if (data.next_cursor) setCursors(value => [...value, data.next_cursor]); }}>{t("next")}</UiButton>
         </div>
       </> : null}
     </div> : null}

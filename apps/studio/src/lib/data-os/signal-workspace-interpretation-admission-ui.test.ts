@@ -115,8 +115,8 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.ok(html.includes(copy.authorize)); assert.ok(html.includes("Sonnet 4.6")); assert.ok(html.includes("America/Mexico_City"));
     assert.ok(html.includes(copy.partial)); assert.doesNotMatch(html, /3[.,]00/u); assert.doesNotMatch(html, /<input/u);
     assert.doesNotMatch(html, /<form|type="checkbox"|claude-opus/u);
-    assert.doesNotMatch(html, /class="admin-button admin-button--primary"[^>]*disabled/u);
-    assert.match(render(status, false), /class="admin-button admin-button--primary"[^>]*disabled/u);
+    assert.doesNotMatch(html, /<button(?=[^>]*class="ui-button ui-button--primary")(?=[^>]*disabled)[^>]*>/u);
+    assert.match(render(status, false), /<button(?=[^>]*class="ui-button ui-button--primary")(?=[^>]*disabled)[^>]*>/u);
     assert.ok(render({ ...status, admission: { ...admission, provider_available: false } }).includes(copy.providerDisabled));
     const prior = process.env.TZ;
     try {

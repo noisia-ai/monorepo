@@ -1,5 +1,7 @@
 "use client";
 
+import { UiButton } from "@/components/ui/UiButton";
+import { UiTextInput } from "@/components/ui/UiField";
 import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
@@ -45,15 +47,15 @@ export function WorkspaceTopicAtomicCensus({ workspaceId, numericExecutionId, me
   const searchNow = () => { setPage(1); setSearch(query.trim()); };
   return <section className="admin-section" data-topic-atomic-census="true">
     <div className="admin-section__head"><div><h3 className="ui-card-title">{t("title")}</h3><p>{t("body")}</p></div>
-      <button type="button" className="admin-button" aria-expanded={open} aria-controls={panelId}
-        onClick={() => setOpen(value => !value)}>{t(open ? "hide" : "show")}</button></div>
+      <UiButton type="button" aria-expanded={open} aria-controls={panelId}
+        onClick={() => setOpen(value => !value)}>{t(open ? "hide" : "show")}</UiButton></div>
     {open ? <div id={panelId} className="admin-section__body admin-drawer-form">
       {data ? <p role="status">{t("count", { matching: data.matching.toLocaleString(locale), total: data.total.toLocaleString(locale) })}
         {" · "}{t(data.revision_status === "validated" ? "validated" : "pending")}</p> : null}
       <form onSubmit={event => { event.preventDefault(); searchNow(); }} className="admin-form-actions">
-        <label>{t("searchLabel")} <input className="admin-input" value={query} maxLength={100}
-          onChange={event => setQuery(event.target.value)} placeholder={t("searchPlaceholder")} /></label>
-        <button className="admin-button" type="submit">{t("search")}</button>
+        <label>{t("searchLabel")} <UiTextInput value={query} maxLength={100}
+          onChange={nextValue => setQuery(nextValue)} placeholder={t("searchPlaceholder")} /></label>
+        <UiButton type="submit">{t("search")}</UiButton>
       </form>
       {loading ? <p role="status">{t("loading")}</p> : error ? <p role="alert">{t("error")}</p>
         : data && data.items.length === 0 ? <p>{t("empty")}</p> : null}
@@ -77,10 +79,10 @@ export function WorkspaceTopicAtomicCensus({ workspaceId, numericExecutionId, me
         </article>)}
       </div> : null}
       {data && data.matching > data.page_size ? <div className="admin-form-actions">
-        <button className="admin-button" type="button" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>{t("previous")}</button>
+        <UiButton type="button" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>{t("previous")}</UiButton>
         <span>{t("page", { page, pages: Math.ceil(data.matching / data.page_size) })}</span>
-        <button className="admin-button" type="button" disabled={page >= Math.ceil(data.matching / data.page_size) || loading}
-          onClick={() => setPage(page + 1)}>{t("next")}</button>
+        <UiButton type="button" disabled={page >= Math.ceil(data.matching / data.page_size) || loading}
+          onClick={() => setPage(page + 1)}>{t("next")}</UiButton>
       </div> : null}
     </div> : null}
   </section>;

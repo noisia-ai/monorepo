@@ -1,5 +1,6 @@
 "use client";
 
+import { UiButton } from "@/components/ui/UiButton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowClockwise } from "@phosphor-icons/react";
 import { useTranslations } from "next-intl";
@@ -73,9 +74,9 @@ export function ClientProcessingJourney({ workspaceId, initial = null, initialPr
     <div className="admin-section__head"><div><h3 className="ui-card-title">{t("title")}</h3><p>{t("body")}</p></div>
       <div className="admin-section__actions">
         {status ? <AdminStatus state={status === "ready" ? "good" : "warning"}>{t(`states.${status}`)}</AdminStatus> : null}
-        <button className="admin-button admin-button--compact" disabled={loading} onClick={refreshAll} type="button">
+        <UiButton disabled={loading} onClick={refreshAll} type="button">
           <ArrowClockwise aria-hidden size={15}/>{t("refresh")}
-        </button>
+        </UiButton>
       </div>
     </div>
     <div className="admin-section__body admin-drawer-form">

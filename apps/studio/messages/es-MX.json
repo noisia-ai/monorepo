@@ -5585,18 +5585,18 @@
     "showAllMentions": "Mostrar todas las menciones",
     "fullEstimate": "Estimación del recálculo completo",
     "journey": {
-      "title": "Procesamiento del workspace",
-      "body": "De las menciones importadas a conceptos con evidencia.",
+      "title": "Preparación de las menciones",
+      "body": "Revisa las fichas de las menciones y elige qué conceptos mostrar en Escucha.",
       "import": "Importar",
       "facets": "Ficha",
       "discover": "Descubrir",
       "membership": "Pertenencia",
-      "signal": "Signal"
+      "signal": "Escucha"
     },
     "facets": {
       "title": "Fichas de las menciones",
       "start": "Completar fichas pendientes",
-      "recalculate": "Recalcular ficha completa",
+      "recalculate": "Recalcular todas las fichas",
       "exceptions": "Revisar abstenciones"
     },
     "membership": {
@@ -5721,7 +5721,7 @@
     "dimension": "Dimensión",
     "filter": "Filtrar",
     "all": "Todas",
-    "selectPage": "Seleccionar esta página",
+    "selectPage": "Seleccionar las menciones de esta página",
     "selectMention": "Seleccionar mención",
     "mention": "Mención",
     "correct": "Corregir ficha",
@@ -5744,11 +5744,11 @@
     "withheld": "El texto no está disponible por los permisos vigentes de la fuente.",
     "preview": "Probar definición · 30 conversaciones",
     "previewEstimate": "Estimación de prueba · 30 conversaciones",
-    "saveBeforeFull": "Guarda la definición antes de calcular pertenencia completa o seleccionar en Signal.",
-    "selectSignal": "Mostrar este concepto en Signal",
-    "openSignal": "Abrir Signal",
+    "saveBeforeFull": "Guarda la definición antes de calcular la pertenencia o mostrar el concepto en Escucha.",
+    "selectSignal": "Mostrar este concepto en Escucha",
+    "openSignal": "Abrir Escucha",
     "count": "{count} resultados",
-    "previewNotice": "Esta prueba no publica pertenencias ni cambia Signal.",
+    "previewNotice": "Esta prueba no publica resultados ni modifica Escucha.",
     "previewChanged": "La definición cambió desde esta prueba. Prueba la nueva versión antes de evaluar sus resultados.",
     "previewResults": "Prueba de definición · {count} conversaciones",
     "scope": "Ámbito",

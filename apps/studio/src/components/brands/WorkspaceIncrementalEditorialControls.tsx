@@ -1,6 +1,7 @@
 "use client";
 
 import { UiSection } from "@/components/ui/UiSheet";
+import { UiButton } from "@/components/ui/UiButton";
 import { useEffect, useRef, useState } from "react";
 import type { OperationView } from "@/lib/api/operation-view";
 import type { IncrementalEditorialQuote } from "@/lib/data-os/incremental-editorial-quote";
@@ -92,8 +93,8 @@ export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRe
     {prep && !prep.is_current ? <p role="status">{t("changed")}</p> : null}
     {preparationRequest && prep?.can_prepare && !pendingRequest ? <>
       <p className="admin-drawer-form__hint">{t("prepareFree")}</p>
-      <div className="admin-form-actions"><button type="button" className="admin-button" disabled={!canSubmit || submitting || !status.decisions.can_prepare}
-        onClick={() => void onSubmit(preparationRequest)}>{t(prep.preparation?.status === "failed" ? "retryPreparation" : "prepare")}</button></div>
+      <div className="admin-form-actions"><UiButton type="button" disabled={!canSubmit || submitting || !status.decisions.can_prepare}
+        onClick={() => void onSubmit(preparationRequest)}>{t(prep.preparation?.status === "failed" ? "retryPreparation" : "prepare")}</UiButton></div>
     </> : !prep?.preparation && prep?.blocked_reason === "forbidden" ? <p role="status">{t("permission")}</p> : null}
     {admission ? <>
       {!execution ? <p className="admin-drawer-form__hint">{t("targetUnits", { count: admission.target_units })}</p> : null}
@@ -110,8 +111,8 @@ export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRe
       {["workspace_engine_interpretation_output_invalid", "workspace_engine_interpretation_repair_invalid"].includes(execution.error_code ?? "") ? <p role="alert">{t("invalidResult")}</p> : null}
       {retry && execution.can_retry && !pendingRequest ? <>
         <p className="admin-drawer-form__hint">{t(execution.recorded_recovery_available ? "recoverSaved" : "retryEffect")}</p>
-        <button className="admin-button" type="button" disabled={!canSubmit || submitting || !status.decisions.retry_editorial}
-          onClick={() => void onSubmit(retry)}>{t(execution.recorded_recovery_available ? "recover" : "retry")}</button>
+        <UiButton type="button" disabled={!canSubmit || submitting || !status.decisions.retry_editorial}
+          onClick={() => void onSubmit(retry)}>{t(execution.recorded_recovery_available ? "recover" : "retry")}</UiButton>
       </> : null}
     </div> : null}
       {authorization && !pendingRequest ? <>
@@ -119,27 +120,27 @@ export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRe
         <p>{t("expiry", { expiry: expiry(authorization.maximum_admission_not_after, authorization.budget_timezone), zone: authorization.budget_timezone })}</p>
         {quoting || !quote && !quoteError && validCap ? <p role="status">{t("quoting")}</p> : null}
         {quoteError ? <><p role="alert">{t("quoteError")}</p>
-          <button type="button" className="admin-button" disabled={!canSubmit || submitting || quoting || !validCap} onClick={() => void requestQuote()}>{t("quote")}</button></> : null}
+          <UiButton type="button" disabled={!canSubmit || submitting || quoting || !validCap} onClick={() => void requestQuote()}>{t("quote")}</UiButton></> : null}
         {quote ? <>
           <p>{t("quoteEstimate", { count: quote.target_units, model: "Claude Sonnet 4.6" })}</p>
           <p className="admin-drawer-form__hint">{t("quoteHelp", { expiry: formatWorkspaceAdmissionExpiry(quote.expires_at, authorization.budget_timezone, locale) })}</p>
         </> : null}
         {!admission?.provider_available || !admission.adapter_available ? <p role="status">{t("providerUnavailable")}</p> : null}
         {!validCap ? <p role="alert" className="workspace-form__error">{t("invalidCap")}</p> : null}
-        <div className="admin-form-actions"><button type="button" className="admin-button admin-button--primary"
+        <div className="admin-form-actions"><UiButton variant="primary" type="button"
           disabled={!canSubmit || submitting || !confirmation || !paidConfirmed}
-          onClick={() => { if (confirmation && quote && paidConfirmed) void onSubmit({ ...confirmation, quote_reference: quote.reference, confirmed: true }); }}>{t(renewal ? "renew" : "authorize")}</button></div>
+          onClick={() => { if (confirmation && quote && paidConfirmed) void onSubmit({ ...confirmation, quote_reference: quote.reference, confirmed: true }); }}>{t(renewal ? "renew" : "authorize")}</UiButton></div>
       </> : null}
       {operation?.can_revoke && operation.receipt.action === "authorize_interpretation" ? <>
         <p className="admin-drawer-form__hint">{t("stopEffect")}</p>
-        <button type="button" className="admin-button" disabled={!canRevoke || submitting} onClick={() => void onSubmit({ action: "revoke_incremental_editorial",
-          run_id: operation.execution_id, expected_admission_operation_id: operation.receipt.operation_id })}>{t("revoke")}</button>
+        <UiButton type="button" disabled={!canRevoke || submitting} onClick={() => void onSubmit({ action: "revoke_incremental_editorial",
+          run_id: operation.execution_id, expected_admission_operation_id: operation.receipt.operation_id })}>{t("revoke")}</UiButton>
       </> : null}
     {catalog ? <p role="status">{t("catalogSaved", { count: catalog.topic_count })}</p> : null}
     {pendingRequest ? <p role="status">{(pendingRequest.action === "begin_incremental_editorial" || pendingRequest.action === "renew_incremental_editorial") ? t(pendingRequest.action === "renew_incremental_editorial" ? "pendingRenew" : "pendingGrant", {
       expiry: expiry(pendingRequest.admission_not_after, execution?.renewal?.budget_timezone ?? admission?.budget_timezone ?? "UTC"), zone: execution?.renewal?.budget_timezone ?? admission?.budget_timezone ?? "UTC" })
       : t(pendingRequest.action === "revoke_incremental_editorial" ? "pendingRevoke" : pendingRequest.action === "retry_incremental_editorial" ? "pendingRetry" : "pendingPreparation")}</p> : null}
-    {canReplay && pendingRequest ? <button type="button" className="admin-button" onClick={() => void onReplay()}>{t("replay")}</button> : null}
+    {canReplay && pendingRequest ? <UiButton type="button" onClick={() => void onReplay()}>{t("replay")}</UiButton> : null}
     {hasDetails ? <details className="admin-topic-analysis__complete" data-incremental-editorial-details>
       <summary>{t("details")}</summary>
       <div className="admin-drawer-form">

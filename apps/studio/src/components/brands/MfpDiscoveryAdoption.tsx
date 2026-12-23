@@ -1,4 +1,6 @@
 "use client";
+import { UiSelectField } from "@/components/ui/primitives/inputs";
+import { UiButton } from "@/components/ui/UiButton";
 import {useRef,useState} from "react";
 import {useTranslations} from "next-intl";
 import type {WorkspaceTopicConsolidationActivationStatusV1} from "@/lib/data-os/workspace-topic-consolidation-activation";
@@ -26,20 +28,20 @@ export function MfpDiscoveryAdoption({workspaceId,canAdopt,sources,onAdopted,onA
     }catch(cause){setError(cause instanceof Error?cause.message:"request");setPending(intent.current!==null);}finally{setBusy(false);}
   };
   return <section className="admin-section" id="mfp-discovery"><div className="admin-section__head"><div><h3 className="ui-card-title">{t("discovery.title")}</h3><p>{t("discovery.body")}</p></div>
-    <button className="admin-button" type="button" disabled={resource.loading||busy} onClick={()=>void Promise.all([resource.read(),incremental.read()])}>{t("refresh")}</button></div>
+    <UiButton type="button" disabled={resource.loading||busy} onClick={()=>void Promise.all([resource.read(),incremental.read()])}>{t("refresh")}</UiButton></div>
     {resource.loading||incremental.loading?<p role="status" aria-live="polite">{t("loadingPopulation")}</p>:null}
     <div className="admin-section__body topics-manager__candidate-grid">{candidates.map(concept=>{
       const candidateId=`${concept.run_key}:${concept.concept_key}`;
       const adopted=sources.some(source=>source?.run_key===concept.run_key&&source.candidate_key===concept.concept_key);
       return <article key={candidateId}><h4 className="ui-card-title">{concept.label}</h4><p>{concept.definition}</p>
-        <label>{t("scope")}<select value={scope[candidateId]??""} disabled={adopted||busy||pending||!canAdopt}
-          onChange={event=>setScope(old=>({...old,[candidateId]:event.target.value}))}><option value="" disabled>{t("chooseScope")}</option>
-          {["primary_brand","competitor","category","all_conversations"].map(value=><option key={value} value={value}>{t(`scopes.${value}`)}</option>)}</select></label>
-        <button className="admin-button" type="button" disabled={adopted||busy||pending||!canAdopt||!scope[candidateId]||!concept.source_valid}
-          onClick={()=>void adopt(candidateId)}>{t(adopted?"discovery.adopted":"discovery.adopt")}</button></article>;
+        <UiSelectField label={t("scope")} value={scope[candidateId]??""} disabled={adopted||busy||pending||!canAdopt}
+          onChange={nextValue=>setScope(old=>({...old,[candidateId]:nextValue}))}
+          options={[{value:"",label:t("chooseScope"),disabled:true},...["primary_brand","competitor","category","all_conversations"].map(value=>({value,label:t(`scopes.${value}`)}))]} />
+        <UiButton type="button" disabled={adopted||busy||pending||!canAdopt||!scope[candidateId]||!concept.source_valid}
+          onClick={()=>void adopt(candidateId)}>{t(adopted?"discovery.adopted":"discovery.adopt")}</UiButton></article>;
     })}
     {!resource.loading&&!incremental.loading&&!candidates.length?<p>{t("discovery.empty")}</p>:null}</div>
     {resource.error||incremental.error||error?<p role="alert">{t(`errors.${mfpErrorKey(error??resource.error??incremental.error??"")}`)}</p>:null}
-    {pending?<button className="admin-button" disabled={busy} type="button" onClick={()=>void adopt()}>{t("retrySame")}</button>:null}
+    {pending?<UiButton disabled={busy} type="button" onClick={()=>void adopt()}>{t("retrySame")}</UiButton>:null}
   </section>;
 }
