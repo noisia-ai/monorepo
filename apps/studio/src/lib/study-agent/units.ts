@@ -14,8 +14,8 @@ import { sessionSpec, interruptRunning, managedClient, managedSettings, managedT
 import { sandboxPermission } from "../agent-tools/sandbox";
 import { getRefs } from "@noisia/db/study-book/data-refs";
 import { references } from "../study-data/refresh";
-import { datasetFor, small, type References } from "../study-data/gates-numbers";
-import { markers, parsePointer, resolvePointer } from "../study-spec/ref";
+import { small, type References } from "../study-data/gates-numbers";
+import { hasOpeningTotal } from "./opening";
 import { datasetSchema } from "../study-spec/dataset";
 import { approvalMode, type ApprovalStep, type Rule } from "../study-spec/theme";
 import { studyRules } from "../study-style";
@@ -135,37 +135,14 @@ export function closedToolMessage(unit: string) {
     ? "Esta herramienta no se usa en esta etapa. Para guardar usa " + open + "."
     : "Esta herramienta no se usa en esta etapa.";
 }
-function hasOpeningTotal(d: Draft, refs: References) {
-  function total(pointer: string) {
-    try {
-      const { ref, column, selector } = parsePointer(pointer);
-      if (column !== "mentions" || Object.keys(selector).length) return false;
-      const data = datasetFor(ref, refs);
-      const n = resolvePointer(pointer, data);
-      return data.base.label === "conversacion_recolectada" && !data.base.filters &&
-        data.base.period.from === d.edition.period.from && data.base.period.to === d.edition.period.to &&
-        data.total_rows === 1 && !data.columns.some(c => c.role === "dimension") &&
-        typeof n === "number" && n >= 0 && !small(n);
-    } catch {
-      return false;
-    }
-  }
-  return d.page.slides.some(slide => !slide.chapter && slide.blocks.some(block => {
-    if ("chart" in block) {
-      const { type, data, encoding } = block.chart;
-      return type === "kpi" && "ref" in data && encoding.value === "mentions" && total(data.ref + ".mentions");
-    }
-    if (block.component !== "conversation_total" && block.component !== "glossary") return false;
-    if (block.component === "conversation_total") {
-      const value = block.data.total ?? Object.values(block.data)[0];
-      return typeof value === "string" && total(value);
-    }
-    if (Object.entries(block.data).some(([key, value]) =>
-      /_\d+$/.test(key) && typeof value === "string" && total(value))) return true;
-    return Object.entries(block.text ?? {}).some(([key, text]) =>
-      /_\d+$/.test(key) && !Object.hasOwn(block.data, key) &&
-      markers(text).some(m => (!m.format || m.format === "entero") && total(m.pointer)));
-  }));
+export async function openingReferences(ctx: StudyDataContext, doc: Draft) {
+  const ids = [...new Set(JSON.stringify(doc.page).match(/q_[0-9a-f]{12}/g) ?? [])];
+  const rows = await getRefs(ctx.database, scope(ctx), ids);
+  return references(rows.filter(row => {
+    const input = row.params.input as Record<string, unknown> | undefined;
+    return row.tool === "corpus.total" && input?.agrupar_por === "nada" &&
+      Object.keys(input).every(k => k === "agrupar_por" || k === "periodo");
+  }), "client");
 }
 
 export function openingPatch(d: Draft, ref: string, authored: Record<string,string> = {}): Patch[] {
@@ -686,15 +663,7 @@ export async function drive(
             base_revision: revision, cambios: openingPatch(doc, data.ref, head.authorship),
           }, "unit:" + key);
         },
-        async openingRefs(doc) {
-          const ids = [...new Set(JSON.stringify(doc.page).match(/q_[0-9a-f]{12}/g) ?? [])];
-          const rows = await getRefs(ctx.database, scope(ctx), ids);
-          return references(rows.filter(row => {
-            const input = row.params.input as Record<string, unknown> | undefined;
-            return row.tool === "corpus.total" && input?.agrupar_por === "nada" &&
-              Object.keys(input).every(k => k === "agrupar_por" || k === "periodo");
-          }), "client");
-        },
+        openingRefs: doc => openingReferences(ctx,doc),
         review: async () => {
           const head = await store.read();
           if (!studyDocumentSchema.safeParse(head?.document).success) return [];

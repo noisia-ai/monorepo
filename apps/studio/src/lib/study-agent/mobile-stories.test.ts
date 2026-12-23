@@ -156,3 +156,32 @@ test("V2 · old page wording stays pending without blocking the stories",async()
   assert.ok(!result.error,JSON.stringify(result.data));
   assert.ok(revisions.at(-1)?.pending?.length);
 });
+
+function brokenPage(){
+  const state=setup();
+  const block=state.doc.page.slides.find(s=>s.id==="s10")!.blocks[0]!;
+  assert.ok("chart" in block && "ref" in block.chart.data);
+  block.chart.data.ref="q_000000000099";
+  assert.ok(inspect(state.doc,state.sources).findings.some(f=>f.grupo==="cifras" && f.id==="ref_resuelve" && f.lamina==="s10"));
+  return state;
+}
+for(const name of ["historias.guardar","historias.lista","hallazgos.guardar"])test("V3 · keep an unrelated slide's broken reference pending on "+name,async()=>{
+  const {doc,env,stories,revisions}=brokenPage();
+  const input=name==="historias.guardar"?{cambios:stories}:name==="historias.lista"?{items:doc.story_list!.items}:doc.findings;
+  const result=await compose(env,name,{base_revision:1,...input},name);
+  assert.ok(!result.error,JSON.stringify(result.data));
+  assert.equal(revisions.at(-1)?.revision,2);
+  assert.match(JSON.stringify(revisions.at(-1)?.pending),/(Lámina|Slide) 10/);
+});
+test("V3 · a new story reference is still hard on its own source slide",async()=>{
+  const {stories,save,revisions}=brokenPage();
+  const scene=stories.stories[1]!.scenes[1]!;
+  assert.ok(scene.type==="stat");
+  scene.value.ref="q_000000000098";
+  const result=await save(3);
+  assert.ok(result.error);
+  const issues=(result.data as {findings:{lamina:string;id:string}[]}).findings;
+  assert.ok(issues.some(f=>f.lamina===scene.from_slide && f.id==="ref_resuelve"));
+  assert.ok(!issues.some(f=>f.lamina==="s10"));
+  assert.equal(revisions.length,1);
+});

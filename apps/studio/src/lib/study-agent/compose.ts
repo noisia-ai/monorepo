@@ -383,6 +383,7 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
       (_, index) => origin !== "persona" || index !== env.acceptedSuggestion,
     );
     let d: Draft;
+    let baseline: (() => Finding[]) | undefined;
     if (name === "plan.proponer") {
       const prior = current?.document as Draft | undefined;
       // The plan can be replaced while its stage is open and nothing depends on it yet.
@@ -446,6 +447,14 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
         return saved(r);
       }
       const previous = await env.sources(d);
+      // Compare with a distinct revision only if the candidate actually has blockers.
+      // An earlier broken story is never a reason to accept another broken story.
+      const before = current.document as Draft;
+      if (name === "historias.guardar" || name === "historias.lista") {
+        baseline = () => checkDraft({ ...before, stories: undefined }, previous);
+      } else if (name === "hallazgos.guardar") {
+        baseline = () => checkDraft(before, previous);
+      }
       requireState(
         d.plan.status === "aprobado" || previous.approvals?.plan || manual,
         "plan_sin_aprobar",
@@ -527,15 +536,16 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
     if (auto("plan")) d.plan.status = "aprobado";
     if (d.story_list && auto("historias")) d.story_list.status = "aprobada";
     const remaining = checkDraft(d, s);
+    const existing = remaining.length && !manual ? baseline?.() : undefined;
+    const introduced = existing ? remaining.filter(f =>
+      !existing.some(old => old.id === f.id && old.lamina === f.lamina)) : remaining;
     if (name === "historias.guardar" && !manual) {
-      // Resolution and privacy failures may be attributed to the source slide.
-      // Always check those even if a previous story had the same problem.
-      const storyIssues = remaining.filter(f => f.grupo !== "texto" || f.bloque === "historias");
+      const storyIssues = introduced.filter(f => f.grupo !== "texto" || f.bloque === "historias");
       const hard = storyIssues.some(f => f.grupo !== "historias" || !softStories.has(f.id));
       if (hard || (storyIssues.length && !env.storyRejections)) return reject(storyIssues,!hard);
     } else if (!manual && (env.rejections ?? 0) < 2) {
       // Editing one slide should not require fixing unrelated slides first.
-      const added = remaining.filter(f => name !== "pagina.guardar" ||
+      const added = introduced.filter(f => name !== "pagina.guardar" ||
         targets.includes("slide:" + f.lamina) || f.id === "frase_repetida" ||
         !d.page.slides.some(slide => slide.id === f.lamina));
       if (added.length) return reject(added);

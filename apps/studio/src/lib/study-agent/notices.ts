@@ -1,4 +1,7 @@
+import { hasOpeningTotal } from "./opening";
+import type { References } from "../study-data/gates-numbers";
 import type { Draft } from "./compose";
+import { studyDocumentSchema } from "../study-spec/layers";
 import type { Finding } from "../study-spec/gates";
 
 // Neither a rule id nor the reviewer's raw diagnostic is public-facing copy.
@@ -85,16 +88,23 @@ export function boundedNotes(notes: string[]) {
 export function currentPending(
   last: { name?: string; revision: number; pending?: string[] } | undefined,
   head: { revision: number; document?: unknown; pending?: string[] } | undefined,
-  history: { name: string; status:string; pending?: string[] }[] = [],
+  history: { name: string; status:string; revision?:number; pending?: string[] }[] = [],
+  openingRefs?: References,
 ) {
   // Only unresolved step failures survive a later revision. Editorial notes
   // come from the current document. A successful retry supersedes its predecessor.
-  const latest = new Map(history.filter(u=>u.status==="done").map(u=>[u.name,u.pending ?? []]));
+  const latest = new Map(history.filter(u=>u.status==="done").map(u=>[u.name,u]));
   const durable = new Set(["revision_alta","proveedor_no_disponible","infraestructura"]);
   const doc = head?.document as Draft | undefined;
   function unresolved(name: string) {
     if (name === "plan") return !doc?.plan?.chapters.length;
     if (name === "hallazgos") return !doc?.findings;
+    if (name === "apertura" || name === "cierre" || name === "revision") {
+      if (!doc?.page?.slides.length || (head?.revision ?? 0) <= (latest.get(name)?.revision ?? 0)) return true;
+      if (name === "revision") return !studyDocumentSchema.safeParse(doc).success;
+      if (name === "cierre") return !doc.page.slides.some(s=>s.blocks.some(b=>b.component==="closing"));
+      return !hasOpeningTotal(doc,openingRefs);
+    }
     if (name === "lista") return !doc?.story_list;
     if (name === "historias") return !doc?.stories || !!doc.stale?.length;
     if (name.startsWith("capitulo-")) return !doc?.page?.slides.some(s => s.chapter === name.slice(9));
@@ -104,7 +114,7 @@ export function currentPending(
     note === "unidad_incompleta" ? unresolved(name) :
     note.startsWith("falta_") ? unresolved(note.slice(6)) : true;
   return boundedNotes([
-    ...[...latest].flatMap(([name,notes]) => notes.filter(note => durable.has(note) ||
+    ...[...latest].flatMap(([name,unit]) => (unit.pending ?? []).filter(note => durable.has(note) ||
       ((note === "unidad_incompleta" || note.startsWith("falta_")) && visible(name,note)))),
     ...(head?.pending ?? []),
     ...(last?.revision === (head?.revision ?? 0) ? (last?.pending ?? []).filter(note=>visible(last?.name ?? "",note)) : []),

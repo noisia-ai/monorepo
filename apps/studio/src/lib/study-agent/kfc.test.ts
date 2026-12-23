@@ -138,3 +138,20 @@ test("V2 · resolved prerequisites and stories leave no stale notices",async()=>
   const partial={...head,document:{...doc,stories:undefined}};
   assert.deepEqual(currentPending(history.at(-1),partial,history),["unidad_incompleta"]);
 });
+
+for(const name of ["apertura","cierre","revision"])test("V3 · clear resolved "+name+" without hiding a missing stage",async()=>{
+  const {currentPending}=await import("./notices");
+  const history=[{name,status:"done",revision:1,pending:["unidad_incompleta"]}];
+  const partial=fixture();
+  partial.page.slides=partial.page.slides.filter(s=>name==="revision"?false:!s.blocks.some(b=>b.component===(name==="apertura"?"conversation_total":"closing")));
+  assert.deepEqual(currentPending(undefined,{revision:2,document:partial},history),["unidad_incompleta"]);
+  assert.deepEqual(currentPending(undefined,{revision:3,document:doc},history),[]);
+});
+
+test("V3 · unresolved opening needs the actual total, not just a mentions pointer",async()=>{
+  const {currentPending}=await import("./notices");
+  const history=[{name:"apertura",status:"done",revision:1,pending:["unidad_incompleta"]}];
+  const head={revision:3,document:doc};
+  assert.deepEqual(currentPending(undefined,head,history,{}),["unidad_incompleta"]);
+  assert.deepEqual(currentPending(undefined,head,history,example.refs),[]);
+});
