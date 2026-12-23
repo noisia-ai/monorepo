@@ -1,5 +1,8 @@
 "use client";
 
+import tokens from "../../../../../packages/ui-tokens/tokens.json";
+import { chartSeries } from "../ui/UiChart";
+
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {UiTeamOnly} from "../ui/UiProcess";
 import {UiPage,UiRefresh} from "../ui/primitives/surfaces";
@@ -488,7 +491,7 @@ export function nativeTopicsVolumeChartV1(terms: SignalWorkspaceTopicsOverviewV1
     dataZoom: terms.length > 10 ? [{ type: "slider", yAxisIndex: 0, startValue: 0, endValue: 9, right: 0, width: 12 }] : [],
     series: [{ type: "bar", name: seriesName, barMaxWidth: 24,
       data: terms.map(term => ({ name: term.term_key, value: term.mention_count,
-        itemStyle: { color: term.term_key === selected ? "#1689f5" : "#8fcef9", borderRadius: [0, 3, 3, 0] } })) }] };
+        itemStyle: { color: chartSeries.primary, opacity: term.term_key === selected ? 1 : 0.45, borderRadius: [0, tokens.plot["bar-radius"], tokens.plot["bar-radius"], 0] } })) }] };
 }
 
 function formatTopicDate(value: string, locale: string) {

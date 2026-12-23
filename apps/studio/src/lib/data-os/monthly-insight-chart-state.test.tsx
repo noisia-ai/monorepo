@@ -17,7 +17,7 @@ echarts.use([BarChart, LineChart, DatasetComponent, GridComponent, LegendCompone
 const browser = new Window({ url: "https://studio.example.test/signal/synthetic/monitoring" });
 Object.assign(globalThis, { window: browser, document: browser.document, navigator: browser.navigator,
   HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true });
-const require = createRequire(import.meta.url);
+const require = createRequire(new URL("../../components/signal-v2/MonthlyInsightCarousel.tsx", import.meta.url));
 let currentChart: echarts.EChartsType;
 
 /** Use real React reconciliation and real ECharts option merging, substituting

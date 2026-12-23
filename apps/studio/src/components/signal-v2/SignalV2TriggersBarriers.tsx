@@ -1,6 +1,7 @@
 "use client";
 
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
+import { seriesColor } from "../ui/UiChart";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import {
@@ -50,9 +51,9 @@ const LAYERS: Layer[] = ["personal", "psicologico", "social", "cultural"];
 const POLARITY_FILTERS: PolarityFilter[] = ["all", "trigger", "barrier", "mixed"];
 const MAX_MATRIX_FINDINGS = 6;
 const POLARITY_COLORS = {
-  trigger: "#008060",
-  barrier: "#c4320a",
-  mixed: "#7157d9"
+  trigger: tokens.color.positive,
+  barrier: tokens.color.coral,
+  mixed: seriesColor(2)
 } as const;
 
 export function SignalV2TriggersBarriers({
@@ -315,13 +316,13 @@ export function SignalV2TriggersBarriers({
     if (selectedSeries.length === 0 || !readingFinding) return null;
     return {
       animationDuration: 220,
-      textStyle: { color: "#303030", fontFamily: tokens.font.family, fontSize: 12 },
+      textStyle: { color: tokens.color.text, fontFamily: tokens.font.family, fontSize: tokens.plot.label },
       grid: { left: 5, right: 5, top: 8, bottom: 5 },
       tooltip: {
         confine: true,
         padding: [6, 8],
         trigger: "axis",
-        textStyle: { fontFamily: tokens.font.family, fontSize: 12 },
+        textStyle: { fontFamily: tokens.font.family, fontSize: tokens.plot.label },
         formatter: (raw: unknown) => compactPresenceTooltip(raw, t)
       },
       xAxis: {

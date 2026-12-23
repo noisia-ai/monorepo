@@ -1,6 +1,7 @@
 "use client";
 
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
+import { chartSeries, seriesColor } from "../ui/UiChart";
 import {
   ArrowRight,
   CaretRight,
@@ -59,11 +60,9 @@ import {
   buildSignalTopicTrendOption
 } from "./SignalTopicChartOptions";
 
-const BLUE = "#1689f5";
-const BLUE_SOFT = "#8fcef9";
-const GRID = "#ebebeb";
-const TEXT = "#303030";
-const MUTED = "#737373";
+const GRID = tokens.color.fill;
+const TEXT = tokens.color.text;
+const MUTED = tokens.color.muted;
 const MIN_RELATIONSHIP_LIFT = 1.1;
 const MIN_RELATIONSHIP_MENTIONS = 2;
 const taxonomyInsightsRequests = new Map<
@@ -805,7 +804,7 @@ function LegacySignalV2TopicsNarratives({
             <header className="signal-v2-card__heading">
               <div>
                 <small>{t("detail.eyebrow")}</small>
-                <h2>
+                <h2 className="ui-section-title">
                   <SignalMetricHelp
                     content={{
                       title: t("helpers.interpretation.title"),
@@ -890,7 +889,7 @@ function LegacySignalV2TopicsNarratives({
                 </div>
                 <div className="signal-v2-tn__detail-charts">
                   <article>
-                    <h3 className="signal-v2-tn__subheading">
+                    <h3 className="ui-card-title">
                       <SignalMetricHelp
                         content={{
                           title: t("helpers.trend.title"),
@@ -907,7 +906,7 @@ function LegacySignalV2TopicsNarratives({
                     />
                   </article>
                   <article>
-                    <h3 className="signal-v2-tn__subheading">
+                    <h3 className="ui-card-title">
                       <SignalMetricHelp
                         content={{
                           title: t("helpers.sentimentEvidence.title"),
@@ -979,7 +978,7 @@ function LegacySignalV2TopicsNarratives({
             <header className="signal-v2-card__heading">
               <div>
                 <small>{t("cooccurrence.eyebrow")}</small>
-                <h2>
+                <h2 className="ui-section-title">
                   <SignalMetricHelp
                     content={{
                       title: t("helpers.cooccurrence.title"),
@@ -1287,11 +1286,11 @@ function buildConversationMapOption(
           `${labels.sentiment}: ${labels.sentimentLabels[datum.sentiment ?? "not_available"]}`
         ].join("<br/>");
       },
-      backgroundColor: "#fff",
-      borderColor: "#d3d3d3",
+      backgroundColor: tokens.color.canvas,
+      borderColor: tokens.color["line-strong"],
       borderWidth: 1,
-      textStyle: { color: TEXT, fontFamily: tokens.font.family, fontSize: 12 },
-      extraCssText: "border-radius:8px;box-shadow:0 7px 22px rgba(0,0,0,.14)"
+      textStyle: { color: TEXT, fontFamily: tokens.font.family, fontSize: tokens.plot.label },
+      extraCssText: `border-radius:${tokens.radius.control};box-shadow:${tokens.shadow.float}`
     },
     xAxis: {
       type: "value",
@@ -1303,12 +1302,12 @@ function buildConversationMapOption(
       nameTextStyle: {
         color: MUTED,
         fontFamily: tokens.font.family,
-        fontSize: 11
+        fontSize: tokens.plot.label
       },
       axisLabel: {
         color: MUTED,
         fontFamily: tokens.font.family,
-        fontSize: 10
+        fontSize: tokens.plot.label
       },
       axisLine: { lineStyle: { color: GRID } },
       splitLine: { lineStyle: { color: GRID } }
@@ -1322,12 +1321,12 @@ function buildConversationMapOption(
       nameTextStyle: {
         color: MUTED,
         fontFamily: tokens.font.family,
-        fontSize: 11
+        fontSize: tokens.plot.label
       },
       axisLabel: {
         color: MUTED,
         fontFamily: tokens.font.family,
-        fontSize: 10,
+        fontSize: tokens.plot.label,
         formatter: (value: number) => new Intl.NumberFormat(locale, {
           maximumFractionDigits: 0,
           notation: value >= 10_000 ? "compact" : "standard"
@@ -1344,8 +1343,8 @@ function buildConversationMapOption(
         return 16 + Math.sqrt(share / maxShare) * 38;
       },
       itemStyle: {
-        color: BLUE,
-        borderColor: "#fff",
+        color: chartSeries.primary,
+        borderColor: tokens.color.canvas,
         borderWidth: 2,
         opacity: 0.78
       },
@@ -1362,7 +1361,7 @@ function buildConversationMapOption(
           sentiment,
           itemStyle: {
             color: sentimentColor(sentiment),
-            borderColor: selected ? "#303030" : "#fff",
+            borderColor: selected ? tokens.color.text : tokens.color.canvas,
             borderWidth: selected ? 3 : 2,
             opacity: selected ? 1 : 0.76
           },
@@ -1417,12 +1416,12 @@ function buildRelationshipOption(
       symbolSize: 22 + Math.sqrt(term.mention_count / maxMentions) * 26,
       itemStyle: {
         color: sentimentColor(sentiment),
-        borderColor: selected ? "#155b9b" : "#fff",
+        borderColor: selected ? tokens.color["teal-text"] : tokens.color.canvas,
         borderWidth: selected ? 3 : 2,
         opacity: selectedTermKey && !adjacent ? 0.48 : 0.92
       },
       label: {
-        color: selected ? "#1f1f1f" : TEXT,
+        color: selected ? tokens.color.ink : TEXT,
         fontWeight: selected ? 650 : 500
       },
       z: selected ? 4 : adjacent ? 3 : 1
@@ -1452,11 +1451,11 @@ function buildRelationshipOption(
               labels.supportingMentions(item.data?.value ?? 0)
             ].join("<br/>");
       },
-      backgroundColor: "#fff",
-      borderColor: "#d3d3d3",
+      backgroundColor: tokens.color.canvas,
+      borderColor: tokens.color["line-strong"],
       borderWidth: 1,
-      textStyle: { color: TEXT, fontFamily: tokens.font.family, fontSize: 12 },
-      extraCssText: "border-radius:8px;box-shadow:0 7px 22px rgba(0,0,0,.14)"
+      textStyle: { color: TEXT, fontFamily: tokens.font.family, fontSize: tokens.plot.label },
+      extraCssText: `border-radius:${tokens.radius.control};box-shadow:${tokens.shadow.float}`
     },
     series: [{
       type: "graph",
@@ -1479,8 +1478,8 @@ function buildRelationshipOption(
         show: true,
         color: TEXT,
         fontFamily: tokens.font.family,
-        fontSize: 12,
-        lineHeight: 15,
+        fontSize: tokens.plot.label,
+        lineHeight: Number.parseInt(tokens.leading.meta, 10),
         position: "right",
         distance: 7,
         formatter: (params: unknown) => {
@@ -1488,8 +1487,8 @@ function buildRelationshipOption(
           return item.data?.displayName ?? "";
         }
       },
-      itemStyle: { color: BLUE_SOFT, borderColor: BLUE, borderWidth: 1 },
-      lineStyle: { color: "#9ca3a8", curveness: 0.05, opacity: 0.55 },
+      itemStyle: { color: chartSeries.secondary, borderColor: chartSeries.primary, borderWidth: 1 },
+      lineStyle: { color: tokens.color.faint, curveness: 0.05, opacity: 0.55 },
       emphasis: { focus: "adjacency" },
       data: nodes,
       links: relationships.map((pair) => {
@@ -1502,7 +1501,7 @@ function buildRelationshipOption(
           lift: pair.lift,
           value: pair.mention_count,
           lineStyle: {
-            color: touchesSelection ? "#6d8292" : "#aeb4b8",
+            color: touchesSelection ? tokens.color.muted : tokens.color["line-strong"],
             opacity: selectedTermKey ? (touchesSelection ? 0.9 : 0.23) : 0.55,
             width: 1 + Math.sqrt(pair.mention_count / maxShared) * 3.5
           }
@@ -1555,11 +1554,11 @@ function sentimentColor(
   sentiment: NonNullable<SignalTaxonomyTermMetricV1["dominant_sentiment"]>
 ) {
   return {
-    positive: "#07845f",
-    neutral: "#a7a7a7",
-    negative: "#d83b25",
-    mixed: "#5c83a3",
-    not_available: "#9fc9e8"
+    positive: tokens.color.positive,
+    neutral: tokens.color.muted,
+    negative: tokens.color.coral,
+    mixed: seriesColor(2),
+    not_available: tokens.color["line-strong"]
   }[sentiment];
 }
 

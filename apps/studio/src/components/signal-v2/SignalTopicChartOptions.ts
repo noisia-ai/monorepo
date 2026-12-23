@@ -1,11 +1,10 @@
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
+import { chartSeries } from "../ui/UiChart";
 import type { EChartsCoreOption } from "echarts/core";
 
-const BLUE = "#1689f5";
-const BLUE_SOFT = "#8fcef9";
-const GRID = "#ebebeb";
-const MUTED = "#737373";
-const TEXT = "#303030";
+const GRID = tokens.color.fill;
+const MUTED = tokens.color.muted;
+const TEXT = tokens.color.text;
 
 export type SignalTopicTrendPoint = {
   label: string;
@@ -29,11 +28,11 @@ export function buildSignalTopicTrendOption(
     tooltip: {
       trigger: "axis",
       confine: true,
-      backgroundColor: "#fff",
-      borderColor: "#d3d3d3",
+      backgroundColor: tokens.color.canvas,
+      borderColor: tokens.color["line-strong"],
       borderWidth: 1,
-      textStyle: { color: TEXT, fontFamily: tokens.font.family, fontSize: 12 },
-      extraCssText: "border-radius:8px;box-shadow:0 7px 22px rgba(0,0,0,.14)"
+      textStyle: { color: TEXT, fontFamily: tokens.font.family, fontSize: tokens.plot.label },
+      extraCssText: `border-radius:${tokens.radius.control};box-shadow:${tokens.shadow.float}`
     },
     xAxis: {
       type: "category",
@@ -44,7 +43,7 @@ export function buildSignalTopicTrendOption(
       axisLabel: {
         color: MUTED,
         fontFamily: tokens.font.family,
-        fontSize: 10,
+        fontSize: tokens.plot.label,
         hideOverlap: true
       }
     },
@@ -54,18 +53,18 @@ export function buildSignalTopicTrendOption(
       axisLabel: {
         color: MUTED,
         fontFamily: tokens.font.family,
-        fontSize: 10
+        fontSize: tokens.plot.label
       },
       splitLine: { lineStyle: { color: GRID } }
     },
     series: [{
       name: seriesName,
       type: "line",
-      smooth: 0.28,
+      smooth: tokens.plot.smooth,
       showSymbol: false,
-      lineStyle: { color: BLUE, width: 2 },
-      itemStyle: { color: BLUE },
-      areaStyle: { color: BLUE_SOFT, opacity: 0.18 },
+      lineStyle: { color: chartSeries.primary, width: tokens.plot.line },
+      itemStyle: { color: chartSeries.primary },
+      areaStyle: { color: chartSeries.primary, opacity: tokens.plot.area },
       data: points.map((point) => point.value)
     }]
   };
@@ -86,11 +85,11 @@ export function buildSignalTopicSentimentOption(
         const item = params as { name?: string; value?: number; percent?: number };
         return `<strong>${item.name ?? ""}</strong><br/>${item.value ?? 0} · ${Number(item.percent ?? 0).toFixed(1)}%`;
       },
-      backgroundColor: "#fff",
-      borderColor: "#d3d3d3",
+      backgroundColor: tokens.color.canvas,
+      borderColor: tokens.color["line-strong"],
       borderWidth: 1,
-      textStyle: { color: TEXT, fontFamily: tokens.font.family, fontSize: 12 },
-      extraCssText: "border-radius:8px;box-shadow:0 7px 22px rgba(0,0,0,.14)"
+      textStyle: { color: TEXT, fontFamily: tokens.font.family, fontSize: tokens.plot.label },
+      extraCssText: `border-radius:${tokens.radius.control};box-shadow:${tokens.shadow.float}`
     },
     graphic: [{
       type: "text",
@@ -99,7 +98,7 @@ export function buildSignalTopicSentimentOption(
       style: {
         text: String(total),
         fill: TEXT,
-        font: `${tokens.font.bold} 24px ${tokens.font.family}`,
+        font: `${tokens.font.bold} ${tokens.text.kpi} ${tokens.font.family}`,
         textAlign: "center",
         textVerticalAlign: "middle"
       }
@@ -109,13 +108,13 @@ export function buildSignalTopicSentimentOption(
       radius: ["58%", "78%"],
       center: ["50%", "50%"],
       minAngle: 2,
-      itemStyle: { borderColor: "#fff", borderWidth: 2 },
+      itemStyle: { borderColor: tokens.color.canvas, borderWidth: 2 },
       label: { show: false },
       emphasis: { scaleSize: 4 },
       data: [
-        { name: labels.positive, value: counts.positive, itemStyle: { color: "#008060" } },
-        { name: labels.neutral, value: counts.neutral, itemStyle: { color: "#d7d7d7" } },
-        { name: labels.negative, value: counts.negative, itemStyle: { color: "#d72c0d" } }
+        { name: labels.positive, value: counts.positive, itemStyle: { color: tokens.color.positive } },
+        { name: labels.neutral, value: counts.neutral, itemStyle: { color: tokens.color.muted } },
+        { name: labels.negative, value: counts.negative, itemStyle: { color: tokens.color.coral } }
       ]
     }]
   };
