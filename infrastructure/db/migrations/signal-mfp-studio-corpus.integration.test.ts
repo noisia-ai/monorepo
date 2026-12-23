@@ -55,12 +55,12 @@ test("corpus readers isolate workspace dictionaries, knowledge, edges, reviews a
         VALUES ('study_corpus',$1,'data_asset',$2,'owns')`, [corpusId, asset]);
       await db.query("INSERT INTO taxonomies(id,taxonomy_key,name) VALUES ($1,$2,'Global')", [taxonomy, taxonomy]);
       await db.query("INSERT INTO taxonomy_terms(id,taxonomy_id,term_key,label) VALUES ($1,$2,'tag','Synthetic')", [term, taxonomy]);
-      await db.query(`INSERT INTO record_tags(id,study_corpus_id,subject_type,subject_id,taxonomy_term_id)
-        VALUES ($1,$2,'mention',$3,$4)`, [tagId, corpusId, ids[0], term]);
+      await db.query(`INSERT INTO record_tags(id,study_corpus_id,subject_type,subject_id,taxonomy_term_id,evidence)
+        VALUES ($1,$2,'mention',$3,$4,jsonb_build_array(jsonb_build_object('mention_id',$3::uuid)))`, [tagId, corpusId, ids[0], term]);
       await db.query(`INSERT INTO brand_knowledge_sources(id,study_corpus_id,brand_id,source_kind,title)
         VALUES ($1,$2,$3,'brand_brief','Synthetic')`, [source, corpusId, brand]);
-      await db.query(`INSERT INTO knowledge_assertions(id,knowledge_source_id,assertion_text,assertion_type,status)
-        VALUES ($1,$2,'Synthetic','synthetic','candidate')`, [assertionId, source]);
+      await db.query(`INSERT INTO knowledge_assertions(id,knowledge_source_id,assertion_text,assertion_type,status,evidence)
+        VALUES ($1,$2,'Synthetic','synthetic','candidate',jsonb_build_array(jsonb_build_object('source_id',$2::uuid)))`, [assertionId, source]);
       await db.query("INSERT INTO brand_os_profiles(brand_id,name) VALUES ($1,'Synthetic')", [brand]);
       await db.query(`INSERT INTO dashboard_data_refs(output_id,study_corpus_id,ref_key,source_type)
         VALUES ($1,$2,'synthetic','api_query')`, [outputId, corpusId]);
@@ -88,8 +88,8 @@ test("corpus readers isolate workspace dictionaries, knowledge, edges, reviews a
     assert.ok(taxonomies.length >= 3 && !taxonomies.some(t => t.id === hidden));
     assert.deepEqual((await store.listDataOsTags(pool, corpusId)).tags.map(x => x.id), [own.tagId]);
     const queue = await store.getDataOsReviewQueue(pool, corpusId);
-    assert.equal(queue.tags.length, 1);
-    assert.equal(queue.assertions.length, 1);
+    assert.deepEqual(queue.tags.map(row => row.id), [own.tagId]);
+    assert.deepEqual(queue.assertions.map(row => row.id), [own.assertionId]);
     assert.equal((await store.getDataOsBrandOs(pool, corpusId)).profiles.length, 1);
     assert.deepEqual((await store.getDataOsKnowledge(pool, corpusId)).sources.map(x => x.id), [own.source]);
     assert.equal((await store.listPulseLiveCorpus(pool, corpusId)).mentions.length, 2);
