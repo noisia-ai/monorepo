@@ -13,6 +13,8 @@ test("strategic report reads and cancellation stay in the authorized workspace a
   const db = await database.connect();
   try {
     await db.query("BEGIN");
+    // CI puts public before pg_temp. Resolve the synthetic relations only in this transaction.
+    await db.query("SET LOCAL search_path = pg_temp, public, extensions");
     const { first, second, foreign, actors } = await createProcessingPolicyIdentitiesV1({ database, scoped: db });
     // Mirror the migrated development-era rows without creating real executions.
     for (const table of ["tb_analyses", "published_outputs", "signal_workspace_corpora",
