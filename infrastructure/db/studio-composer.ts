@@ -84,22 +84,47 @@ export type HistoryRow = {
   evidence_quote: string | null;
 };
 
-export function readComposerCandidates(pool: Reader, output: Publication, dateFrom: string, dateTo: string) {
-  const params: unknown[] = [];
-  const scopeClauses: string[] = [];
-  const observationClauses: string[] = ["1 = 1"];
-  const scopedCorpusIds = Array.from(new Set([output.studyCorpusId, output.baseCorpusId].flatMap((id) => id ? [id] : [])));
-  if (output.brandId) {
-    params.push(output.brandId);
-    scopeClauses.push(`cs.brand_id = $${params.length}`);
-  }
-  if (output.themeId) {
-    params.push(output.themeId);
-    scopeClauses.push(`cs.theme_id = $${params.length}`);
-  }
-  params.push(scopedCorpusIds);
-  scopeClauses.push(`COALESCE(lo.study_corpus_id, cs.study_corpus_id) = ANY($${params.length}::uuid[])`);
+// Apply the ownership boundary before ranking, and again when expanding history.
+// A link to another corpus, observation or mention is never itself a grant.
+const publicationScope = `authorized AS (
+  SELECT sc.id, sc.brand_id, sc.theme_id, COALESCE(b.organization_id, t.organization_id) AS organization_id
+  FROM published_outputs po
+  JOIN study_corpora sc ON sc.id = po.study_corpus_id
+  LEFT JOIN brands b ON b.id = sc.brand_id
+  LEFT JOIN themes t ON t.id = sc.theme_id
+  WHERE po.id = $1 AND sc.id = $2 AND po.status = 'published' AND po.archived_at IS NULL
+    AND po.brand_id IS NOT DISTINCT FROM sc.brand_id
+    AND po.theme_id IS NOT DISTINCT FROM sc.theme_id
+), allowed_corpora AS (
+  SELECT sc.id, a.organization_id, a.brand_id, a.theme_id
+  FROM study_corpora sc JOIN authorized a
+    ON sc.brand_id IS NOT DISTINCT FROM a.brand_id
+   AND sc.theme_id IS NOT DISTINCT FROM a.theme_id
+   AND (a.brand_id IS NOT NULL OR a.theme_id IS NOT NULL OR sc.id = a.id)
+), visible_observations AS (
+  SELECT so.* FROM signal_observations so
+  JOIN allowed_corpora c ON c.id = so.study_corpus_id
+  JOIN canonical_signals cs ON cs.id = so.canonical_signal_id
+    AND (cs.brand_id IS NULL OR cs.brand_id = c.brand_id)
+    AND (cs.theme_id IS NULL OR cs.theme_id = c.theme_id)
+    AND (cs.organization_id IS NULL OR cs.organization_id = c.organization_id)
+    AND (cs.study_corpus_id IS NULL OR cs.study_corpus_id IN (SELECT id FROM allowed_corpora))
+  WHERE so.published_output_id IS NULL OR EXISTS (
+    SELECT 1 FROM published_outputs po
+    WHERE po.id = so.published_output_id AND po.study_corpus_id = so.study_corpus_id
+      AND po.brand_id IS NOT DISTINCT FROM c.brand_id AND po.theme_id IS NOT DISTINCT FROM c.theme_id
+  )
+), visible_evidence AS (
+  SELECT e.* FROM signal_observation_evidence e
+  JOIN visible_observations so ON so.id = e.signal_observation_id
+  WHERE e.mention_id IS NULL OR EXISTS (
+    SELECT 1 FROM mentions m JOIN allowed_corpora c ON c.id = m.study_corpus_id WHERE m.id = e.mention_id
+  )
+)`;
 
+export function readComposerCandidates(pool: Reader, output: Publication, dateFrom: string, dateTo: string) {
+  const params: unknown[] = [output.id, output.studyCorpusId];
+  const observationClauses: string[] = ["1 = 1"];
   if (dateFrom) {
     params.push(dateFrom);
     observationClauses.push(`COALESCE(so.window_end, so.window_start) >= $${params.length}::date`);
@@ -111,10 +136,10 @@ export function readComposerCandidates(pool: Reader, output: Publication, dateFr
 
   return pool.query<ComposerRow>(
     `
-      WITH latest_observation AS (
+      WITH ${publicationScope}, latest_observation AS (
         SELECT DISTINCT ON (so.canonical_signal_id)
           so.*
-        FROM signal_observations so
+        FROM visible_observations so
         LEFT JOIN published_outputs po ON po.id = so.published_output_id
         WHERE ${observationClauses.join(" AND ")}
           AND (
@@ -122,7 +147,7 @@ export function readComposerCandidates(pool: Reader, output: Publication, dateFr
             OR EXISTS (
               SELECT 1
             FROM engine_analyses live_ea
-            WHERE live_ea.id = so.engine_analysis_id
+            WHERE live_ea.id = so.engine_analysis_id AND live_ea.study_corpus_id = so.study_corpus_id
               AND ${reusableComposerEngineAnalysisSql("live_ea")}
             )
           )
@@ -134,7 +159,7 @@ export function readComposerCandidates(pool: Reader, output: Publication, dateFr
       ),
       evidence_counts AS (
         SELECT signal_observation_id, COUNT(*)::int AS evidence_count
-        FROM signal_observation_evidence
+        FROM visible_evidence
         GROUP BY signal_observation_id
       )
       SELECT
@@ -174,15 +199,14 @@ export function readComposerCandidates(pool: Reader, output: Publication, dateFr
         ) AS evidence_examples
         FROM (
           SELECT *
-          FROM signal_observation_evidence
+          FROM visible_evidence
           WHERE signal_observation_id = lo.id
           ORDER BY is_protagonist DESC, position ASC, created_at ASC
           LIMIT 3
         ) e
         LEFT JOIN mentions m ON m.id = e.mention_id
       ) ex ON lo.id IS NOT NULL
-      WHERE (${scopeClauses.join(" OR ")})
-        AND cs.status <> 'archived'
+      WHERE cs.status <> 'archived'
         AND lo.id IS NOT NULL
       ORDER BY COALESCE(lo.composite_score, 0) DESC, COALESCE(lo.frequency, 0) DESC
       LIMIT 160
@@ -198,7 +222,8 @@ export function saveComposerDraft(pool: Reader, output: Publication, savedSelect
         output_id, study_corpus_id, status, selection, draft,
         notes, created_by_user_id, updated_by_user_id
       )
-      VALUES ($1, $2, 'draft', $3::jsonb, $4::jsonb, $5, $6, $6)
+      SELECT id, study_corpus_id, 'draft', $3::jsonb, $4::jsonb, $5, $6::uuid, $6::uuid
+      FROM published_outputs WHERE id = $1 AND study_corpus_id = $2 AND status = 'published' AND archived_at IS NULL
       ON CONFLICT (output_id)
       DO UPDATE SET
         study_corpus_id = EXCLUDED.study_corpus_id,
@@ -221,7 +246,7 @@ export function saveComposerDraft(pool: Reader, output: Publication, savedSelect
   );
 }
 
-export function readComposerEditorial(pool: Reader, outputId: string) {
+export function readComposerEditorial(pool: Reader, outputId: string, corpusId: string) {
   return pool.query<{
       id: string;
       status: string;
@@ -239,10 +264,12 @@ export function readComposerEditorial(pool: Reader, outputId: string) {
           notes,
           updated_at::text
         FROM signal_composer_edits
-        WHERE output_id = $1
+        WHERE output_id = $1 AND study_corpus_id = $2
+          AND EXISTS (SELECT 1 FROM published_outputs WHERE id = $1 AND study_corpus_id = $2
+            AND status = 'published' AND archived_at IS NULL)
         LIMIT 1
       `,
-      [outputId]
+      [outputId, corpusId]
     );
 }
 
@@ -303,7 +330,7 @@ export function readComposerCoverage(pool: Reader, studyCorpusId: string) {
             ce.is_category_baseline,
             COALESCE(SUM(CASE WHEN ib.status = 'completed' THEN ib.included_count ELSE 0 END), 0)::int AS included_count
           FROM corpus_entities ce
-          LEFT JOIN import_batches ib ON ib.corpus_entity_id = ce.id
+          LEFT JOIN import_batches ib ON ib.corpus_entity_id = ce.id AND ib.study_corpus_id = ce.study_corpus_id
           WHERE ce.study_corpus_id = $1
             AND ce.status <> 'archived'
           GROUP BY ce.id, ce.name, ce.entity_kind, ce.is_category_baseline
@@ -357,7 +384,7 @@ export function readComposerCoverage(pool: Reader, studyCorpusId: string) {
             COUNT(DISTINCT mqs.mention_id) FILTER (WHERE COALESCE(mqs.match_reason, '') <> 'csv_import_batch' AND mn.inclusion_status = 'included')::int AS shared_mention_count
           FROM query_packs qp
           LEFT JOIN mention_query_sources mqs ON mqs.query_pack_id = qp.id
-          LEFT JOIN mentions mn ON mn.id = mqs.mention_id
+          LEFT JOIN mentions mn ON mn.id = mqs.mention_id AND mn.study_corpus_id = qp.study_corpus_id
           WHERE qp.study_corpus_id = $1
           GROUP BY qp.id, qp.lens_slug, qp.signal_intent, qp.scope, qp.status, qp.mentions_returned
         `,
@@ -373,20 +400,8 @@ export function readSignalHistory(pool: Reader, output: Publication, filter: {
   dateTo: string;
   limit: number;
 }) {
-  const params: unknown[] = [];
-  const scopeClauses: string[] = [];
+  const params: unknown[] = [output.id, output.studyCorpusId];
   const filterClauses: string[] = [];
-  const scopedCorpusIds = Array.from(new Set([output.studyCorpusId, output.baseCorpusId].flatMap((id) => id ? [id] : [])));
-  if (output.brandId) {
-    params.push(output.brandId);
-    scopeClauses.push(`cs.brand_id = $${params.length}`);
-  }
-  if (output.themeId) {
-    params.push(output.themeId);
-    scopeClauses.push(`cs.theme_id = $${params.length}`);
-  }
-  params.push(scopedCorpusIds);
-  scopeClauses.push(`so.study_corpus_id = ANY($${params.length}::uuid[])`);
   if (filter.signalType) {
     params.push(filter.signalType);
     filterClauses.push(`cs.signal_type = $${params.length}`);
@@ -408,16 +423,15 @@ export function readSignalHistory(pool: Reader, output: Publication, filter: {
 
   return pool.query<HistoryRow>(
       `
-        WITH ranked_signals AS (
+        WITH ${publicationScope}, ranked_signals AS (
           SELECT
             cs.id,
             max(so.window_end) AS latest_window,
             max(so.frequency) AS latest_frequency
           FROM canonical_signals cs
-          JOIN signal_observations so ON so.canonical_signal_id = cs.id
+          JOIN visible_observations so ON so.canonical_signal_id = cs.id
           LEFT JOIN published_outputs po ON po.id = so.published_output_id
-          WHERE (${scopeClauses.join(" OR ")})
-            AND (
+          WHERE (
               so.published_output_id IS NULL
               OR (po.status = 'published' AND po.archived_at IS NULL)
             )
@@ -428,14 +442,14 @@ export function readSignalHistory(pool: Reader, output: Publication, filter: {
         ),
         evidence_counts AS (
           SELECT signal_observation_id, COUNT(*)::int AS evidence_count
-          FROM signal_observation_evidence
+          FROM visible_evidence
           GROUP BY signal_observation_id
         ),
         evidence_samples AS (
           SELECT DISTINCT ON (signal_observation_id)
             signal_observation_id,
             quote
-          FROM signal_observation_evidence
+          FROM visible_evidence
           WHERE COALESCE(quote, '') <> ''
           ORDER BY signal_observation_id, is_protagonist DESC, position ASC
         )
@@ -460,7 +474,7 @@ export function readSignalHistory(pool: Reader, output: Publication, filter: {
           es.quote AS evidence_quote
         FROM ranked_signals rs
         JOIN canonical_signals cs ON cs.id = rs.id
-        JOIN signal_observations so ON so.canonical_signal_id = cs.id
+        JOIN visible_observations so ON so.canonical_signal_id = cs.id
         LEFT JOIN published_outputs po ON po.id = so.published_output_id
         LEFT JOIN evidence_counts ec ON ec.signal_observation_id = so.id
         LEFT JOIN evidence_samples es ON es.signal_observation_id = so.id

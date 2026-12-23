@@ -108,7 +108,7 @@ export async function GET(request: Request, context: { params: Promise<{ outputI
     activeRows: result.rows
   });
   const draft = buildComposerDraft({ rows, dedupedRows, modules, opportunities, risks, selection, lensStatuses });
-  const editorial = await loadComposerEditorial(output.id);
+  const editorial = await loadComposerEditorial(output.id, output.studyCorpusId);
   const visible = applyComposerEditorialCut({
     modules,
     opportunities,
@@ -193,6 +193,7 @@ export async function POST(request: Request, context: { params: Promise<{ output
   const notes = parsed.data.notes?.trim() || null;
 
   const result = await saveComposerDraft(pool, output, savedSelection, draft, notes, session.appUser.id);
+  if (!result.rows.length) return Response.json({ error: "not_found" }, { status: 404 });
 
   return Response.json(
     {
@@ -258,9 +259,9 @@ function parseCsvParam(value: string | null) {
     .slice(0, 40);
 }
 
-async function loadComposerEditorial(outputId: string) {
+async function loadComposerEditorial(outputId: string, corpusId: string) {
   try {
-    const result = await readComposerEditorial(pool, outputId);
+    const result = await readComposerEditorial(pool, outputId, corpusId);
     return result.rows[0] ?? null;
   } catch (error) {
     if (isUndefinedTableError(error)) return null;
