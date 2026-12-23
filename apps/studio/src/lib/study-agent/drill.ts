@@ -1,3 +1,4 @@
+import { digest } from "../agent-tools/contract";
 import { createHmac } from "node:crypto";
 import { chartRows, detail, type Grant } from "@noisia/db/study-book/composition-drill";
 import { studyPublication, type PublicationScope } from "@noisia/db/study-publication";
@@ -8,6 +9,8 @@ import { datasetSchema } from "../study-spec/dataset";
 import { assertClientSafe } from "../study-spec/privacy";
 import { safePage } from "./publish";
 import { composerEnabled } from "./catalog";
+
+export const publicStudyId = (study:string) => digest(["story",study]).slice(0,32);
 
 type Source = Awaited<ReturnType<typeof chartRows>>["rows"][number];
 export function rowFilter(source: Source, fila: number): Search | undefined {
@@ -89,7 +92,7 @@ export function rowLocator(s: Grant, ref: string, fila: number) {
           fila,
         ]),
       )
-      .digest("hex")
+      .digest("hex") + (s.team ? "." + publicStudyId(s.study) : "")
   );
 }
 export function atClick(s: Grant, locator: string | undefined, ref: string, fila: number, now = Date.now()) {
@@ -165,8 +168,10 @@ export async function linkedPage(db: Database, s: Grant, raw: unknown, token?: s
   return { page };
 }
 export async function drill(db: Database, s: PublicationScope, token: string, link?: string, study?: string) {
-  if (!composerEnabled() || !/^(?:row|\d{13})\.[a-f0-9]{64}$/.test(token)) throw Error("detalle_no_disponible");
-  const release = await studyPublication(db, s, { op: "read", token: link });
+  const match = typeof token === "string" && /^(?:row|\d{13})\.[a-f0-9]{64}(?:\.([a-f0-9]{32}))?$/.exec(token);
+  if (!composerEnabled() || !match || (!s.team && match[1])) throw Error("detalle_no_disponible");
+  const storyId = match[1];
+  const release = await studyPublication(db, s, { op: "read", token: link, study, storyId });
   if (release?.kind !== "reader" || !release.spec || (study && study !== release.spec.study))
     throw Error("detalle_no_disponible");
   return (

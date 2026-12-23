@@ -6,11 +6,17 @@ export function storyPath(path: string, n: number, target: {study:string;revisio
     : "";
   return path + "/historias/" + encodeURIComponent(target.study) + "/" + n + params + hash;
 }
-export function pagePath(path: string, n: number, draft?: DraftTarget, hash = "", slide?: string) {
+export function pagePath(path: string, n: number, draft?: DraftTarget, hash = "", slide?: string, story?: string) {
   const params = new URLSearchParams({ view: "page", fromStory: String(n) });
   if (draft) {
     params.set("study", draft.study);
     params.set("revision", String(draft.revision));
+  }
+  // A team member returning from a published story has no grant fragment.
+  if (!draft && !hash) {
+    const current = typeof location === "undefined" ? "" : location.pathname;
+    const id = story ?? (current.startsWith(path + "/historias/") ? current.split("/").at(-2) : undefined);
+    if (id && /^[a-f0-9]{32}$/.test(id)) params.set("story", id);
   }
   if (slide) params.set("slide", slide);
   return path + "?" + params + hash;
@@ -71,4 +77,8 @@ export function redirectShared(href: string, onFailure?: () => void) {
     frame = requestAnimationFrame(navigate);
   });
   return cancel;
+}
+
+export function onlineStudyPath(base: string, { id, published }: { id: string; published: boolean }) {
+  return base + "/online" + (published ? "?published=" : "?study=") + encodeURIComponent(id);
 }

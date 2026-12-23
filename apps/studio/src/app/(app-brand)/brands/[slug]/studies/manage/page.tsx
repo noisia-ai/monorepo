@@ -1,3 +1,4 @@
+import { onlineStudyPath } from "@/lib/study-stories/navigation";
 import {studyTitle} from "@/lib/data-os/signal-study-api";
 import {availableStudies} from "@noisia/db/study-revisions";
 import {canApproveAnalysis} from "@/lib/auth/roles";
@@ -43,7 +44,7 @@ export default async function BrandDeliverablesManagePage({ params,searchParams 
     return <UiPage title={title} actions={<UiLinkButton href={base}>{words("back")}</UiLinkButton>}>
       <UiSheet><UiSection title={(await getTranslations("StudyExample"))("online")}>
         {studies.length?<UiList label={title} items={studies.map(study=>({
-          id:study.id,title:studyTitle(study.name),href:base+"/online"+(study.published?"":"?study="+study.id),
+          id:study.id,title:studyTitle(study.name),href:onlineStudyPath(base, study),
           trailing:<UiTag>{words(study.published?"published":"ready")}</UiTag>
         }))}/>:<UiLinkButton href={base+"/runs"}>{words("runs")}</UiLinkButton>}
         <UiLinkButton href={base+"/manage?registry=1"}>{words("registry")}</UiLinkButton>

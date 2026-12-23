@@ -1,3 +1,4 @@
+import { onlineStudyPath } from "@/lib/study-stories/navigation";
 import { cookies } from "next/headers";
 import { previewCookie } from "@/lib/navigation/listening-preview";
 import { UiChipRow } from "@/components/ui/UiTag";
@@ -26,7 +27,7 @@ export default async function StudyPage({params}:{params:Promise<{slug:string;id
       brand:brand.id,organization:brand.organizationId,team:true})).find(row=>row.id===id):undefined;
   return <UiStack>
     <UiChipRow><UiLinkButton href={appBrandPath(slug,"deliverables")}>{t("back")}</UiLinkButton>
-    {edition && <UiLinkButton reloadDocument={!edition.published} href={appBrandPath(slug,"deliverables")+"/online"+(edition.published?"":"?study="+id)}>
+    {edition && <UiLinkButton reloadDocument={!edition.published} href={onlineStudyPath(appBrandPath(slug,"deliverables"), edition)}>
       {edition.published?(await getTranslations("StudyExample"))("online"):(await getTranslations("App.nav.brand"))("deliverables-manage")}
     </UiLinkButton>}</UiChipRow>
     <SignalFinishedStudies timezone={brand.workspace.timezone} key={brand.workspace.id+id} workspaceId={brand.workspace.id} readerId={id} team={!preview && readsConsumerSignalV1(session.appUser)}/>
