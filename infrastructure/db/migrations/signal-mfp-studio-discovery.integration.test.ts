@@ -13,6 +13,8 @@ test("topic discovery confines revisions, proposals and both evidence groups to 
   const db = await database.connect();
   try {
     await db.query("BEGIN");
+    // CI puts public before pg_temp. Resolve the synthetic relations only in this transaction.
+    await db.query("SET LOCAL search_path = pg_temp, public, extensions");
     const { first, second, foreign } = await createProcessingPolicyIdentitiesV1({ database, scoped: db });
     for (const table of ["signal_topic_discovery_review_packets", "signal_topic_discovery_reviews",
       "signal_topic_discovery_review_decisions", "signal_topic_discovery_review_events", "analysis_artifacts",
