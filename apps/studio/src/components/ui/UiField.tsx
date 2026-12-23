@@ -32,8 +32,8 @@ const frame = (invalid?: boolean, disabled?: boolean, area = false) =>
 
 /** A line of text. `prefix` and `suffix` say its unit or its start ("$", "@", "kg"). */
 export function UiTextInput({ prefix, suffix, type = "text", invalid, disabled, onChange, ...input }: Text & Interaction<HTMLInputElement> & { autoComplete?:string;pattern?:string;prefix?: string; suffix?: ReactNode; type?: "text" | "email" | "url" | "search" | "date" | "number" | "datetime-local" | "month" | "file";accept?:string; step?:number;min?:number|string;max?:number|string;inputMode?:React.HTMLAttributes<HTMLInputElement>["inputMode"] }) {
-  const calendar = type === "date" || type === "month" || type === "datetime-local";
-  return <span className={frame(invalid, disabled) + (calendar ? " " + pickerFocus : "")}>
+  const picker = type === "file" || type === "date" || type === "month" || type === "datetime-local";
+  return <span className={frame(invalid, disabled) + (picker ? " " + pickerFocus : "")}>
     {prefix ? <span className="ui-input__affix">{prefix}</span> : null}
     <input data-ui-control="UiTextInput" className="ui-input__control" type={type} disabled={disabled} autoComplete="off" aria-invalid={invalid || undefined} onChange={event => onChange?.(event.target.value)} {...input} />
     {typeof suffix === "string" ? <span className="ui-input__affix">{suffix}</span> : suffix}

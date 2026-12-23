@@ -576,11 +576,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
           </p>
         )}
         <UiButton variant="primary" block type="submit" busy={isSubmitting} disabled={callBusy}>
-          {isSubmitting ? (
-            <>
-              <Icon name="spinner" size={14} /> {t("creating")}
-            </>
-          ) : (
+          {isSubmitting ? t("creating") : (
             <>
               <Icon name="save" size={14} /> {t(clientContext ? "createClient" : "create")}
             </>
