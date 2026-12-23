@@ -24,7 +24,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import {
-  UiReview, UiProgress, UiSectionTabs, UiTeamOnly, UiStepCard, UiPage, UiHelp, UiCardHeader, UiRefresh, UiScrollArea, UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, UiReadingList, useUiIndexSelection, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
+  UiReview, UiProgress, UiSectionTabs, UiTeamOnly, UiStepCard, UiPage, UiHelp, UiCardHeader, UiRefresh, UiScrollArea, UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, UiTableText, UiReadingList, useUiIndexSelection, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
   UiMetric, UiMetrics, UiChartFrame, UiChart, UiNetworkBars,
   UiAttach, UiSelectField, UiLabeledInput, UiFieldset, UiDisclosure, UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
@@ -243,7 +243,7 @@ export function UiGallery() {
       </UiReadingList>
       <UiTable label={t("pieces.dataTable.links")} columns={[{ label: t("pieces.dataTable.label") },
         { label: t("pieces.dataTable.detail"), numeric: true }]}
-        rows={[{ key: "delivery", href: "/ui", mobileSummary: t("pieces.dataTable.detail") + " · 12", cells: [t("pieces.dataTable.second"), 12] }]} />
+        rows={[{ key: "delivery", href: "/ui", mobileSummary: t("pieces.dataTable.detail") + " · 12", cells: [<UiTableText key="topic" value={t("pieces.dataTable.second")}/>, 12] }]} />
       {[false, true].map(matrix => <UiPendingTable key={String(matrix)} matrix={matrix}
         label={t("pieces.dataTable.loading")} labels={[t("pieces.dataTable.label"), t("pieces.dataTable.detail")]} />)}
       {[<UiEmpty key="empty">{t("pieces.dataTable.empty")}</UiEmpty>,

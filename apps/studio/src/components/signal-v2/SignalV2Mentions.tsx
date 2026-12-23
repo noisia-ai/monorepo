@@ -11,6 +11,7 @@ import { UiPageRange } from "../ui/UiTrail";
 import { signalDisplayTextV1 } from "./signal-display-text";
 import {UiDisclosure,UiProperties,UiProperty} from "../ui";
 import {ListeningMentionBar} from "./ListeningMentionBar";
+import { UiTableText } from "../ui/UiTable";
 import { useWideDetail } from "../ui/useUiIndexSelection";
 import {UiReadingList, UiPendingTable} from "../ui/UiTable";
 import {UiButton,UiPage,UiCardHeader,UiChipRow,UiTag,UiSheet,UiSection,UiNotice,UiStack,UiRefresh,UiSkeleton,UiEmpty,UiTable,UiQuote} from "../ui";
@@ -184,7 +185,9 @@ export function SignalV2Mentions({
   const [selecting,setSelecting]=useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [activeRecord, setActiveRecord] = useState<SignalMentionRecordV1 | null>(initialMention);
-  const [columns, setColumns] = useState<MentionColumnState[]>(DEFAULT_COLUMNS);
+  const [columns, setColumns] = useState<MentionColumnState[]>(() => [
+    ...DEFAULT_COLUMNS, {key:"author",visible:true}, {key:"topics",visible:true},
+  ]);
   const inlinePreview = useWideDetail();
   const [preferredLayout, setLayout] = useState<MentionsLayout>(brandRoute?"cards":"table");
   const [phone, setPhone] = useState(false);
@@ -284,7 +287,13 @@ export function SignalV2Mentions({
     () => data.records.filter((record) => selectedIds.includes(record.subject_id)),
     [data.records, selectedIds]
   );
-  const allowedColumns = columns.filter(column => !native || ["mention", "platform", "published"].includes(column.key));
+  const allowedColumns = columns.filter(({key}) => {
+    if (!native) return key !== "author" && key !== "topics";
+    if (key === "author") return data.records.some(row=>row.author);
+    if (key === "sentiment") return data.records.some(row=>row.sentiment);
+    if (key === "topics") return data.records.some(row=>row.tags.length);
+    return ["mention", "platform", "published", "engagement"].includes(key);
+  });
   const visibleColumns = allowedColumns.filter((column) => column.visible).map((column) => column.key);
   const activeFilterCount = Object.values(data.filter.dimensions)
     .reduce((total, values) => total + (values?.length ?? 0), 0)
@@ -484,6 +493,11 @@ export function SignalV2Mentions({
     if (links.length > 0) await navigator.clipboard.writeText(links.join("\n"));
   };
 
+  const selected = activeRecord && textAvailable ? activeRecord : null;
+  // A sheet does not take up table space. Keep the user's choices when it opens.
+  const tableColumns = native && inlinePreview && selected
+    ? visibleColumns.filter(key => ["mention", "platform", "published"].includes(key))
+    : visibleColumns;
   if (!native) return legacy();
   const toggle = (id: string) =>
     setSelectedIds((ids) => (ids.includes(id) ? ids.filter((v) => v !== id) : [...ids, id]));
@@ -508,8 +522,6 @@ export function SignalV2Mentions({
   );
   const subtitle =
     native.source === "workspace_imported" ? t("imported.mentionsSubtitle") : t("mentions.native.subtitle");
-  const selected = activeRecord && textAvailable ? activeRecord : null;
-  const preview = selected ?? (brandRoute?null:visibleRecords[0]);
   const { filters } = native;
   const explicitFilters = Boolean(
     filters.sentiment || filters.author || filters.language || filters.topic || filters.platforms.length ||
@@ -656,17 +668,17 @@ export function SignalV2Mentions({
               </div>)}</UiStack>
           </Overlay>}
           {pageError&&<UiNotice tone="error">{pageError}</UiNotice>}
-            <UiReadingList preview={inlinePreview && preview && (
+            <UiReadingList preview={inlinePreview && selected && (
               <UiSheet>
                 <UiSection title={t("mentions.native.excerpt")}>
-                  <MentionExcerpt selected={preview} timeZone={data.filter.timezone} />
+                  <MentionExcerpt selected={selected} timeZone={data.filter.timezone} />
                 </UiSection>
               </UiSheet>
             )}>
             <UiRefresh busy={busy} reserve="results">
               {visibleRecords.length === 0 && busy && layout === "table" ? (
                 <UiPendingTable label={t("actions.loading")}
-                  labels={visibleColumns.map(key => t(`mentions.table.${key}`))} />
+                  labels={tableColumns.map(key => t(`mentions.table.${key}`))} />
               ) : visibleRecords.length === 0 ? (
                 <UiSection>
                   {busy ? (
@@ -680,7 +692,8 @@ export function SignalV2Mentions({
               ) : layout === "table" ? (
                 <UiTable compact
                   label={t("mentions.title")}
-                  columns={visibleColumns.map(key=>({label:t(`mentions.table.${key}`),
+                  columns={tableColumns.map(key=>({label:t(`mentions.table.${key}`),
+                    numeric:key==="engagement",
                     order:key==="published" ? (native.sort_direction==="asc" ? "ascending" : "descending") : undefined,
                     sort:key==="published" ? () => {
                       void loadPage({offset:0,fresh:true,sort:native.sort_direction==="asc"?"publishedDesc":"publishedAsc"});
@@ -689,8 +702,8 @@ export function SignalV2Mentions({
                   rows={visibleRecords.map((record) => ({
                     key: record.subject_id,
                     onRowClick: () => activateRecord(record),
-                    selected: selectedIds.includes(record.subject_id) || (inlinePreview && record.subject_id === preview?.subject_id),
-                    cells: visibleColumns.map((key) =>
+                    selected: selectedIds.includes(record.subject_id) || (inlinePreview && record.subject_id === selected?.subject_id),
+                    cells: tableColumns.map((key) =>
                       key === "mention" ? (
                         <div key={key} className="ui-cell-preview"><UiChipRow>
                           {selecting&&choose(record)}
@@ -702,9 +715,11 @@ export function SignalV2Mentions({
                         <UiChipRow key={key}>
                           {record.platform ? <span title={pretty(record.platform)}><SignalSourceIcon platform={record.platform}/></span> : "—"}
                         </UiChipRow>
-                      ) : (
-                        formatDate(record.occurred_at, data.filter.timezone, locale)
-                      ),
+                      ) : key === "author" || key === "topics" ? (
+                        <UiTableText key={key} value={key === "author" ? record.author : record.tags.map(tag=>tag.label).join(", ")} />
+                      ) : key === "sentiment" ? t(`mentions.sentiment.${record.sentiment ?? "unclassified"}`)
+                        : key === "engagement" ? formatCount(record.interaction_count)
+                        : formatDate(record.occurred_at, data.filter.timezone, locale),
                     ),
                   }))}
                 />
@@ -903,7 +918,7 @@ export function SignalV2Mentions({
           {layout === "table" ? (
             <MentionResourceTable
               columnLabel={(column) => t(`mentions.table.${column}`)}
-              columns={visibleColumns}
+              columns={tableColumns}
               onActivate={activateRecord}
               onTogglePage={() => {
                 const pageIds = data.records.map((record) => record.subject_id);
@@ -932,7 +947,7 @@ export function SignalV2Mentions({
             <MentionCards
 
               activeRecord={activeRecord}
-              columns={visibleColumns}
+              columns={tableColumns}
               onActivate={activateRecord}
               onSelect={(record) => {
                 const selected = selectedIds.includes(record.subject_id);
@@ -953,7 +968,7 @@ export function SignalV2Mentions({
           ) : null}
           {showEmptyLoadingState
             ? layout === "table"
-              ? <MentionsTableSkeleton columns={visibleColumns.length + 1} />
+              ? <MentionsTableSkeleton columns={tableColumns.length + 1} />
               : <MentionsCardSkeleton />
             : null}
         </div>

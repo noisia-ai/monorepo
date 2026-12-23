@@ -210,3 +210,10 @@ test("repeated excerpts keep all source rows and separate short answers and plat
   assert.deepEqual(groups.map(group=>group.length),[2,1,1,1]);
   assert.equal(new Set(groups.flat()).size,records.length);
 });
+
+test("the interactions metric uses the short table label in both languages", async () => {
+  for (const locale of ["en-US","es-MX"]) {
+    const {SignalV2} = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
+    assert.equal(SignalV2.cards.attention.totalInteractions, SignalV2.mentions.table.engagement);
+  }
+});

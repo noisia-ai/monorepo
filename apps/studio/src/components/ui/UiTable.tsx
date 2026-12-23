@@ -50,6 +50,11 @@ export function UiTable({ caption, label, columns, rows, state, compact=false }:
 }
 
 
+/** Metadata stays compact while retaining the complete label on hover. */
+export function UiTableText({value}: {value?:string|null}) {
+  return value ? <span className="ui-table__text" title={value}>{value}</span> : <>—</>;
+}
+
 /** Wide comparisons keep their row and column headers, even on a phone. */
 export function MatrixTable({children,records}:{children:ReactNode;records?:boolean}){
   return <UiScrollArea axis="x"><table className="ui-matrix" data-records={records||undefined}>{children}</table></UiScrollArea>;

@@ -518,7 +518,7 @@ const page = () => (
           </> : <span>Demo</span>}
         </UiPage>
       </AppShell>
-    ) : <SignalAppShellProvider value={{ brandSlug: "demo", navigation: nav }}>
+    ) : location.pathname.startsWith("/signal/") ? <Screen /> : <SignalAppShellProvider value={{ brandSlug: "demo", navigation: nav }}>
       {location.search.includes("frame") ? <WorkspaceLoading/> : <Screen />}
     </SignalAppShellProvider>}
   </PathnameContext.Provider>
@@ -531,7 +531,7 @@ function Screen() {
     askBrand: studies && team && location.search.includes("density") ? async () => ({state:"unavailable" as const}) : undefined,
     activeStudy: null,
     brandName: "Synthetic QA",
-    brandRoute: "demo",
+    brandRoute: location.pathname.startsWith("/signal/") ? undefined : "demo",
     calendar: native.available_dates,
     canRefreshInsights: false,
     initialData:

@@ -73,3 +73,37 @@ Las pruebas reprodujeron los tres defectos de orden, desplazamiento y acción. E
 ### Actividad de marca y Estudios
 
 Inicio conserva el control de acceso del equipo y consulta en paralelo las rutas de lectura actuales de la marca. La lista de cambios compara cantidades absolutas entre periodos, omite temas sin referencia y enlaza al tópico en ese corte. Las fuentes muestran cuántas búsquedas recibieron datos y cuántas siguen pendientes. En Estudios, UiReadingList coloca la pregunta al lado de la lista y conserva el formulario debajo en móvil. La prueba de ancho falló con el cuadro extendido y pasó tras el cambio.
+
+### Exploración en Escucha
+
+A partir de 1440 px los indicadores de Tópicos dejan paso al directorio y al detalle antes de las gráficas generales. La línea por fila usa las cantidades diarias disponibles, sin inicializar un motor de gráficas por registro. En la tabla de Menciones, los campos de autor, sentimiento y tópico se ofrecen si el lector los proporciona. Al abrir el fragmento se conservan las preferencias de columna para el regreso. Se mantuvieron las tarjetas y los objetivos táctiles en teléfono.
+
+La prueba de densidad falló primero al no ver un tópico en la primera pantalla y luego al no encontrar las columnas de autor e interacciones. Se verificaron los dos perfiles en Chromium a 1440 px y la suite dirigida de 187 pruebas. El comparador conserva tanto la vista inicial como el panel seleccionado.
+
+### Comprobación final de la segunda revisión
+
+En Inicio, un mapa sin generación separada devolvía 404 al pedir las menciones sin segmento. Se conserva el segmento completo desde el resumen de cuatro entradas hasta el enlace a cada fragmento. El nuevo caso falló antes de corregirlo y pasaron las 36 pruebas dirigidas. Journey exige los cuatro enlaces. Se comprobó la navegación real con ambas familias de navegador a 390, 1440 y 1920 px.
+
+La copia de prueba anterior a #903 carecía del campo de publicación por estudio. Se renovó el entorno sintético con la migración existente, se descartaron las vistas afectadas y se repitieron las capturas. El comparador de la segunda revisión reúne 204 pares de 34 vistas. Está en la carpeta local de evidencia de escritorio, junto con las medidas y los registros de navegación.
+
+La galería detectó que la vista previa de una mención ocupaba hasta 157 caracteres por línea a 1920. Se quitó la excepción que anulaba la medida de lectura compartida. En Chromium y WebKit pasaron los dos perfiles a 1920. La comprobación conserva el máximo de 90 caracteres.
+
+Durante la verificación de CI, el marcador 0403 del verificador de despliegue y el predicado integrado en develop diferían. La pila de escritorio espera la corrección de la base para repetir PostgreSQL y journey. El estado por commit se registra en PROGRESO.md.
+
+## Tercera revisión de escritorio
+
+### Progreso
+
+El auditor recibió la segunda revisión con las ocho comprobaciones de cada PR y se integró #914. La tercera revisión parte de 8f496fb6b, que ya contiene #918 y #919. El orden de la pila es #904, #905, #908, #910, #911, #912, #915, #916 y #917. Cada rama parte del último commit de la anterior. Para verificar los resultados se consulta el commit de cabecera de cada PR en GitHub. El seguimiento por commit se conserva en la sección «Para el auditor · escritorio v3» de PROGRESO.md, junto a las pruebas en ui/escritorio23/v3.
+
+### Sorpresas y descubrimientos
+
+Una tabla compacta con siete columnas podía ensanchar la página 1.941 px a 1024. En Menciones el componente elegía la primera fila fuera de la marca incluso sin selección y quitaba columnas también cuando el detalle flotaba sobre la tabla. El cambio de orden en Tópicos destruía el detalle anterior al cruzar el ancho de escritorio. Un fallo de lectura en Inicio se confundía con una respuesta vacía.
+
+### Registro de decisiones
+
+UiTable conserva el desplazamiento horizontal y la lista larga sin desborde lateral comparte el desplazamiento vertical de la página. El generador de tokens actualiza en su sitio las consultas marcadas para detalle. La prueba cambia el valor del token para detectar intervalos olvidados. El servidor pasa la prioridad visual del brief a la conversación a partir de la revisión guardada, los campos visibles y la validación existente. La operación de aprobación conserva sus comprobaciones. Publicar es la acción primaria del equipo después de componer el estudio. Inicio mantiene los módulos disponibles cuando falla una lectura. El recorrido comprueba el destino de los tres tipos de enlace.
+
+### Resultado y retrospectiva
+
+Las pruebas de navegador comparan el desborde de página y tabla a 1024 y 1280, las columnas antes y después de seleccionar una mención con y sin marca a 1280 y 1440 y la identidad del elemento de detalle durante el recorrido de ida y vuelta. Mantener el mismo detalle con una clave estable permite moverlo en el orden de lectura sin perder su estado. La tabla y sus indicadores de carga comparten la selección de columnas. La entrega queda condicionada a ocho comprobaciones satisfactorias por commit, incluido el recorrido completo.
