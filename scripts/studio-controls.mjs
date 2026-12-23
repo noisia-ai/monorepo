@@ -25,18 +25,7 @@ export function inspectStudioControls({ includeDeferred = false } = {}) {
     // and every other control on these pages are still checked.
     function deferredOwner(el) {
       if (el.localName !== "button" || el.type !== "button") return;
-      // #879 currently owns primitives/surfaces.tsx (help, tooltip, filter,
-      // overflow menu) and UiNavigation.tsx (the signed-in account).
       const shape = Array.from(el.children, child => child.localName).join("/");
-      if (el.matches("[data-help][aria-label]") && shape === "svg") return "UiHelp #879";
-      if (el.id.startsWith("base-ui-")) {
-        if (el.hasAttribute("data-base-ui-tooltip-trigger") && ["", "span"].includes(shape)) return "Tooltip #879";
-        if (el.matches("[aria-haspopup=menu][aria-expanded][aria-label]") && shape === "svg") return "Menu #879";
-        if (el.matches("[data-base-ui-click-trigger][aria-haspopup=dialog][aria-expanded][aria-label]")) {
-          if (["span/svg", "svg/span/svg"].includes(shape)) return "FilterPill #879";
-          if (shape === "div" && el.closest("header")) return "UiNavigation #879";
-        }
-      }
       // #555, #876, #879 · The three pressed-state actions in the
       // sentiment chart legend still live in SignalV2BrandMonitoring.
       if (el.hasAttribute("aria-pressed") && el.parentElement.hasAttribute("aria-label")

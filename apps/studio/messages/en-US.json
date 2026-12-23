@@ -7810,7 +7810,7 @@
       },
       "button": {
         "name": "Button",
-        "use": "An action. One primary per view; quiet inside a row; danger when it removes or stops something."
+        "use": "An action. One primary per view; quiet inside a row; danger when it removes or stops something. UiButton accepts aria attributes such as aria-describedby to associate a hint. Use form to submit a form from a button outside it."
       },
       "iconButton": {
         "name": "Icon button",
@@ -7822,7 +7822,7 @@
       },
       "field": {
         "name": "Field and text",
-        "use": "Every control sits in a field: its label, its help or its error. An error replaces the help."
+        "use": "Every control sits in a field: its label, its help or its error. An error replaces the help. pickerFocus keeps the focus ring visible as the keyboard moves through a date or a file picker."
       },
       "textArea": {
         "name": "Long text",
@@ -7885,6 +7885,8 @@
       }
     },
     "demo": {
+      "submitHint": "Local example. Submitting only displays a confirmation.",
+      "submitted": "Example submission complete.",
       "save": "Save",
       "saving": "Saving",
       "cancel": "Cancel",

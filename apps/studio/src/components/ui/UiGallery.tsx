@@ -51,6 +51,7 @@ export function UiGallery() {
   const source = useTranslations("AdminWorkspace.data.acquisition.fields");
   const [retry, setRetry] = useState(false);
   const trend = [12, 20, 16, 26, 18].map((value, i) => ({ value, tick: String(i + 1), date: t("charts.date", { day: i + 1 }) }));
+  const [sent, setSent] = useState(false);
   const [countries,setCountries]=useState<string[]>([]);
   const [filtered, setFiltered] = useState(false);
   const [chosen, choose] = useUiIndexSelection("example", ["one", "two", "group"]);
@@ -99,7 +100,12 @@ export function UiGallery() {
       <UiChipRow><UiButton variant="primary">{t("demo.save")}</UiButton><UiButton>{t("demo.cancel")}</UiButton><UiButton variant="quiet">{t("demo.skip")}</UiButton><UiButton variant="danger">{t("demo.remove")}</UiButton></UiChipRow>
       <UiChipRow><UiButton variant="primary" busy>{t("demo.saving")}</UiButton><UiButton disabled>{t("demo.cancel")}</UiButton><UiButton icon="add">{t("demo.add")}</UiButton>
         <UiLinkButton href="/ui" iconAfter="arrow-right">{t("demo.open")}</UiLinkButton></UiChipRow>
-      <UiButton variant="primary" block>{t("demo.send")}</UiButton>
+      <form id="ui-doc-action" onSubmit={event => { event.preventDefault(); setSent(true); }}>
+        <UiLabeledInput label={t("demo.notes")} rows={2} defaultValue=""/>
+      </form>
+      <span id="ui-doc-action-hint">{t("demo.submitHint")}</span>
+      <UiButton variant="primary" block form="ui-doc-action" type="submit" aria-describedby="ui-doc-action-hint">{t("demo.send")}</UiButton>
+      {sent && <UiNotice tone="success">{t("demo.submitted")}</UiNotice>}
     </>)}
     {piece("iconButton", <UiChipRow><UiIconButton icon="edit" label={t("demo.edit")} /><UiIconButton icon="close" label={t("demo.close")} /><UiIconButton icon="attach" label={t("demo.attach")} /></UiChipRow>)}
     {piece("attach", <UiAttach label={t("demo.attach")} remove={t("demo.remove")} hint={t("demo.attachHint")} accept=".csv,text/csv"><UiButton variant="primary">{t("demo.send")}</UiButton></UiAttach>)}

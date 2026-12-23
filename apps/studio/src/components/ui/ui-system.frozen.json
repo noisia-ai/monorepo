@@ -1,8 +1,8 @@
 {
  "styles": {
   "app/globals.css": 3002,
-  "app/signal-v2/signal-v2.css": 1359,
-  "app/workspace-shell.css": 991
+  "app/signal-v2/signal-v2.css": 1356,
+  "app/workspace-shell.css": 986
  },
  "raw_controls": {
   "components/admin/GovernedViewsManager.tsx": 3,

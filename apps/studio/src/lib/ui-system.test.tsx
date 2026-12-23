@@ -202,6 +202,13 @@ for (const locale of ["en-US", "es-MX"]) {
       await click(nav.querySelector(".ui-nav-head button"));
       assert.equal(nav.getAttribute("data-compact"), compact);
       const text = page.element.textContent ?? "";
+      const submit = page.element.querySelector('button[form="ui-doc-action"]');
+      assert.equal(submit?.getAttribute("type"), "submit");
+      assert.ok(page.element.querySelector("form#ui-doc-action"));
+      assert.ok(page.element.querySelector("#" + submit?.getAttribute("aria-describedby")));
+      assert.match(text, /pickerFocus/);
+      assert.match(text, /aria-describedby/);
+      assert.ok(page.element.querySelector('[data-help][data-ui-control="UiHelp"]'));
       assert.equal(/UiSystem\./u.test(text), false, "no key is shown in place of its wording");
       assert.equal(page.element.querySelectorAll(".ui-doc__piece").length, 26);
       assert.equal(page.element.querySelectorAll(".ui-review progress").length,3);
@@ -652,4 +659,10 @@ test("all conversations stays on the unavailable mentions page if the calendar i
   assert.deepEqual(await initialListeningCalendar("mentions","all_conversations",async()=>dates),
     {calendar:dates,mentionsUnavailable:false});
   await assert.rejects(initialListeningCalendar("mentions","all_conversations",async()=>{throw Error("unrelated");}));
+});
+
+test("the shared title no longer needs either legacy title line", () => {
+  for (const file of ["workspace-shell.css", "signal-v2/signal-v2.css"]) {
+    assert.equal(/workspace-header__title-line|signal-v2-title-line/.test(readFileSync(path.join(SRC,"app",file),"utf8")),false);
+  }
 });

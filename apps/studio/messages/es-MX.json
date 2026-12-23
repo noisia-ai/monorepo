@@ -7810,7 +7810,7 @@
       },
       "button": {
         "name": "Botón",
-        "use": "Una acción. Una principal por vista; discreta dentro de una fila; de peligro cuando quita o detiene algo."
+        "use": "Una acción. Una principal por vista; discreta dentro de una fila; de peligro cuando quita o detiene algo. UiButton admite atributos aria como aria-describedby para asociar una ayuda. Con form puedes enviar el formulario aunque el botón esté fuera de él."
       },
       "iconButton": {
         "name": "Botón de ícono",
@@ -7822,7 +7822,7 @@
       },
       "field": {
         "name": "Campo y texto",
-        "use": "Todo control va en un campo: su etiqueta, su ayuda o su error. El error sustituye a la ayuda."
+        "use": "Todo control va en un campo: su etiqueta, su ayuda o su error. El error sustituye a la ayuda. pickerFocus conserva el contorno de foco al recorrer con el teclado los segmentos de una fecha o el selector de archivos."
       },
       "textArea": {
         "name": "Texto largo",
@@ -7885,6 +7885,8 @@
       }
     },
     "demo": {
+      "submitHint": "Ejemplo local. El envío sólo muestra una confirmación.",
+      "submitted": "Envío de ejemplo completado.",
       "save": "Guardar",
       "saving": "Guardando",
       "cancel": "Cancelar",
