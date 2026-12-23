@@ -2,6 +2,8 @@
 
 Corte `c8b4374a`. Sólo lectura. Encontré **76 candidatos** en 33 archivos. 69 sin regla específica detectable y 7 con estilo local, clases no resueltas o propiedades dinámicas. Las cifras cuentan sitios JSX, una vez por declaración. Una fila repetida por datos cuenta una vez.
 
+Las cifras del corte son históricas. Las filas marcadas «Retirado en #675» ya no requieren trabajo de interfaz. Se conserva el lector de evidencia F063.
+
 ## Qué revisar primero
 
 1. Cliente. Empezar por filtros y paginación de Menciones, los desplegables del estudio terminado y el mapa de escucha. Verificar sobre todo el foco de teclado, opciones activas y estados deshabilitados.
@@ -132,7 +134,7 @@ Rutas relativas a `apps/studio/src/`. El guion indica que no se encontró una p�
 | F029 | `components/admin/WorkspaceCorpusReadinessPanel.tsx:91` | details | 1 | sin regla | P14, P31, P42 |
 | F029 | `components/admin/WorkspaceCorpusReadinessPanel.tsx:92` | summary | 1 | sin regla | P14, P31, P42 |
 | F038 | `components/brands/BrandOsForm.tsx:417` | checkbox | 1 | sin regla | P13, P18, P30, P37, P41, P52, P58 |
-| F039 | `components/brands/BrandTopicEvaluationPanels.tsx:15` | summary | 1 | sin regla | — |
+| F039 | `components/brands/BrandTopicEvaluationPanels.tsx:15` · Retirado en #675 | summary | 1 | sin regla | — |
 | F050 | `components/brands/LabelingLexiconSuggestions.tsx:19` | details | 1 | sin regla | P10, P32, P51 |
 | F050 | `components/brands/LabelingLexiconSuggestions.tsx:20` | summary | 1 | sin regla | P10, P32, P51 |
 | F051 | `components/brands/LabelingStudySettings.tsx:78` | details | 1 | sin regla | P10, P32, P51 |
@@ -151,14 +153,14 @@ Rutas relativas a `apps/studio/src/`. El guion indica que no se encontró una p�
 | F060 | `components/brands/Studies.tsx:232` | summary | 1 | sin regla | P10, P32, P51 |
 | F060 | `components/brands/Studies.tsx:137` | textarea | 1 | sin regla | P10, P32, P51 |
 | F062 | `components/brands/StudyStance.tsx:24` | select | 1 | sin regla | P10, P32, P51 |
-| F065 | `components/brands/TopicCandidateRuleDraft.tsx:256` | details | 1 | sin regla | — |
-| F065 | `components/brands/TopicCandidateRuleDraft.tsx:256` | summary | 1 | sin regla | — |
-| F067 | `components/brands/TopicPreparationControls.tsx:232` | details | 1 | sin regla | — |
-| F067 | `components/brands/TopicPreparationControls.tsx:234` | input | 1 | sin regla | — |
-| F067 | `components/brands/TopicPreparationControls.tsx:232` | summary | 1 | sin regla | — |
-| F068 | `components/brands/TopicRuleCohortManager.tsx:157` | details | 1 | revisar | — |
-| F068 | `components/brands/TopicRuleCohortManager.tsx:186` | details | 1 | sin regla | — |
-| F068 | `components/brands/TopicRuleCohortManager.tsx:157, 186` | summary | 2 | sin regla | — |
+| F065 | `components/brands/TopicCandidateRuleDraft.tsx:256` · Retirado en #675 | details | 1 | sin regla | — |
+| F065 | `components/brands/TopicCandidateRuleDraft.tsx:256` · Retirado en #675 | summary | 1 | sin regla | — |
+| F067 | `components/brands/TopicPreparationControls.tsx:232` · Retirado en #675 | details | 1 | sin regla | — |
+| F067 | `components/brands/TopicPreparationControls.tsx:234` · Retirado en #675 | input | 1 | sin regla | — |
+| F067 | `components/brands/TopicPreparationControls.tsx:232` · Retirado en #675 | summary | 1 | sin regla | — |
+| F068 | `components/brands/TopicRuleCohortManager.tsx:157` · Retirado en #675 | details | 1 | revisar | — |
+| F068 | `components/brands/TopicRuleCohortManager.tsx:186` · Retirado en #675 | details | 1 | sin regla | — |
+| F068 | `components/brands/TopicRuleCohortManager.tsx:157, 186` · Retirado en #675 | summary | 2 | sin regla | — |
 | F071 | `components/brands/TopicsManager.tsx:444, 648` | details | 2 | sin regla | P10, P32, P51 |
 | F071 | `components/brands/TopicsManager.tsx:445, 648` | summary | 2 | sin regla | P10, P32, P51 |
 | F071 | `components/brands/TopicsManager.tsx:634` | textarea | 1 | sin regla | P10, P32, P51 |
@@ -220,7 +222,7 @@ Lista de todas las declaraciones incluidas, también las ocultas y las que tiene
 | F036 | `components/brands/AdminEntityActions.tsx` | 4 | button 41, 99, 160, 227 |
 | F037 | `components/brands/BrandEditForm.tsx` | 10 | button 199, 261, 362, 367 · input 211, 216, 230, 243, 252, 277 |
 | F038 | `components/brands/BrandOsForm.tsx` | 29 | button 61, 461, 568, 588, 639, 714, 752, 753, 869, 891, 909, 1051, 1071, 1088, 1224 · checkbox 417 · input 368, 373, 382, 386, 562, 847, 1022, 1032, 1173, 1184 · textarea 647, 699, 722 |
-| F039 | `components/brands/BrandTopicEvaluationPanels.tsx` | 2 | details 14 · summary 15 |
+| F039 | `components/brands/BrandTopicEvaluationPanels.tsx` · Retirado en #675 | 2 | details 14 · summary 15 |
 | F040 | `components/brands/ClassicProcessingPolicyCompletion.tsx` | 1 | button 21 |
 | F041 | `components/brands/ClientBrandContextProcessingQuote.tsx` | 2 | button 323, 346 |
 | F042 | `components/brands/ClientCorpusPreparationStep.tsx` | 2 | button 227, 231 |
@@ -228,8 +230,8 @@ Lista de todas las declaraciones incluidas, también las ocultas y las que tiene
 | F044 | `components/brands/CompetitorManager.tsx` | 4 | button 146, 168, 184 · textarea 160 |
 | F045 | `components/brands/DefinedInterestDecisionControls.tsx` | 4 | button 209, 211, 213, 216 |
 | F046 | `components/brands/DefinedInterestSignalControls.tsx` | 3 | button 121, 123, 125 |
-| F047 | `components/brands/FullEvidenceTopicCandidateManager.tsx` | 9 | button 97, 148, 150, 151, 153 · input 121 · textarea 124, 127, 130 |
-| F048 | `components/brands/FullEvidenceTopicEvaluationStatus.tsx` | 2 | button 57, 74 |
+| F047 | `components/brands/FullEvidenceTopicCandidateManager.tsx` · Retirado en #675 | 9 | button 97, 148, 150, 151, 153 · input 121 · textarea 124, 127, 130 |
+| F048 | `components/brands/FullEvidenceTopicEvaluationStatus.tsx` · Retirado en #675 | 2 | button 57, 74 |
 | F049 | `components/brands/KnowledgeBaseManager.tsx` | 14 | button 125, 161, 202, 205 · details 135, 173 · input 145, 186, 190 · select 191 · summary 137, 174 · textarea 158, 199 |
 | F050 | `components/brands/LabelingLexiconSuggestions.tsx` | 6 | button 42, 50, 52, 55 · details 19 · summary 20 |
 | F051 | `components/brands/LabelingStudySettings.tsx` | 14 | button 43, 71, 74, 90 · checkbox 64 · details 78 · input 48, 57, 66, 86 · select 79 · summary 78 · textarea 51, 68 |
@@ -245,12 +247,12 @@ Lista de todas las declaraciones incluidas, también las ocultas y las que tiene
 | F061 | `components/brands/StudyLabelingControls.tsx` | 7 | button 68, 84, 95, 101, 109, 120, 123 |
 | F062 | `components/brands/StudyStance.tsx` | 1 | select 24 |
 | F063 | `components/brands/TopicCandidateEvidence.tsx` | 3 | button 14, 30, 33 |
-| F064 | `components/brands/TopicCandidateRefinementSuggestion.tsx` | 5 | button 19, 36, 38 · details 26 · summary 26 |
-| F065 | `components/brands/TopicCandidateRuleDraft.tsx` | 15 | button 194, 209, 220, 221, 222, 223, 274, 276, 278, 279 · checkbox 263 · details 256 · summary 256 · textarea 252, 258 |
-| F066 | `components/brands/TopicEvaluationManager.tsx` | 15 | button 90, 92, 98, 113, 119, 137, 150, 152, 152, 154 · checkbox 133 · input 143 · textarea 144, 145, 146 |
-| F067 | `components/brands/TopicPreparationControls.tsx` | 7 | button 243, 245, 248, 250 · details 232 · input 234 · summary 232 |
-| F068 | `components/brands/TopicRuleCohortManager.tsx` | 14 | button 150, 156, 160, 165, 170, 172, 173, 174 · checkbox 148 · details 157, 186 · summary 157, 186 · table 182 |
-| F069 | `components/brands/TopicRuleSuggestionExecution.tsx` | 3 | button 78, 83, 84 |
+| F064 | `components/brands/TopicCandidateRefinementSuggestion.tsx` · Retirado en #675 | 5 | button 19, 36, 38 · details 26 · summary 26 |
+| F065 | `components/brands/TopicCandidateRuleDraft.tsx` · Retirado en #675 | 15 | button 194, 209, 220, 221, 222, 223, 274, 276, 278, 279 · checkbox 263 · details 256 · summary 256 · textarea 252, 258 |
+| F066 | `components/brands/TopicEvaluationManager.tsx` · Retirado en #675 | 15 | button 90, 92, 98, 113, 119, 137, 150, 152, 152, 154 · checkbox 133 · input 143 · textarea 144, 145, 146 |
+| F067 | `components/brands/TopicPreparationControls.tsx` · Retirado en #675 | 7 | button 243, 245, 248, 250 · details 232 · input 234 · summary 232 |
+| F068 | `components/brands/TopicRuleCohortManager.tsx` · Retirado en #675 | 14 | button 150, 156, 160, 165, 170, 172, 173, 174 · checkbox 148 · details 157, 186 · summary 157, 186 · table 182 |
+| F069 | `components/brands/TopicRuleSuggestionExecution.tsx` · Retirado en #675 | 3 | button 78, 83, 84 |
 | F070 | `components/brands/TopicSignalControls.tsx` | 2 | button 153, 157 |
 | F071 | `components/brands/TopicsManager.tsx` | 35 | button 330, 384, 401, 432, 437, 458, 509, 511, 512, 515, 518, 521, 525, 527, 531, 533, 604, 610, 620, 622 · checkbox 498 · details 444, 476, 497, 648 · input 399, 493 · select 451, 495 · summary 445, 477, 497, 648 · textarea 494, 634 |
 | F072 | `components/brands/WorkspaceAnalysisControls.tsx` | 10 | button 122, 205, 207, 209, 211, 213, 216 · details 190 · input 192 · summary 190 |

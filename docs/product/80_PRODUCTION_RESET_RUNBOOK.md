@@ -59,7 +59,7 @@ Las cookies anteriores no deben viajar entre hosts. Invalidar sesiones antiguas,
 
 ### 3. Release y prueba de salida
 
-1. **Auditor.** `git fetch origin`, seleccionar el SHA de develop con CI verde y ejecutar `node scripts/release/plan.mjs --through 0310` sustituyendo el número por la última migración **aplicada sin huecos**. El auditor informó que ya aplicó 0313 antes de integrar 0312. No tomar el número máximo como prueba de que 0312 existe ni repetir 0313 por aparecer en el plan. El listado local no conoce el registro remoto. Comparar la lista con el historial y las huellas SQL, incluidos huecos y ramas pendientes. Aplicar únicamente los archivos faltantes compatibles, en orden y por transacción, con el propietario habitual. Verificar objetos, privilegios y RLS después de cada archivo. Si falla, revertir la transacción, detener el avance, mantener el código compatible y preparar una corrección hacia adelante. Si falla por `lock_timeout`, revertir y reintentar con un timeout mayor en la ejecución del auditor, sin editar la migración versionada. En 0313 el worker leía `signal_workspace_features` y el auditor necesitó 25 segundos. Verificar el timeout efectivo si el archivo fija su propio límite. Nunca ejecutar el reset de CI aquí.
+1. **Auditor.** `git fetch origin`, seleccionar el SHA de develop con CI verde y ejecutar `node scripts/release/plan.mjs --through "$RELEASE_APPLIED_THROUGH"` usando la última migración **aplicada sin huecos**. El auditor informó que ya aplicó 0313 antes de integrar 0312. No tomar el número máximo como prueba de que 0312 existe ni repetir 0313 por aparecer en el plan. El listado local no conoce el registro remoto. Comparar la lista con el historial y las huellas SQL, incluidos huecos y ramas pendientes. Aplicar únicamente los archivos faltantes compatibles, en orden con el propietario habitual. Usar transacciones salvo para los archivos `_concurrent.sql`, que requieren autocommit y comprobar la validez del índice. Verificar objetos, privilegios y RLS después de cada archivo. Si falla, revertir la transacción, detener el avance, mantener el código compatible y preparar una corrección hacia adelante. Si falla por `lock_timeout`, revertir y reintentar con un timeout mayor en la ejecución del auditor, sin editar la migración versionada. En 0313 el worker leía `signal_workspace_features` y el auditor necesitó 25 segundos. Verificar el timeout efectivo si el archivo fija su propio límite. Nunca ejecutar el reset de CI aquí.
 2. **Auditor.** Con el checkout limpio en la raíz, fijar en un entorno protegido `RELEASE_TARGET` a `promote-uat`, `RELEASE_SHA`, `RELEASE_PROJECT_ID`, `RELEASE_ENVIRONMENT_ID`, `RELEASE_APPLIED_THROUGH` y el token de proyecto `RAILWAY_TOKEN` limitado al ambiente promovido. Comparar IDs con el inventario privado. Ejecutar en el corte futuro `node scripts/release/plan.mjs --through "$RELEASE_APPLIED_THROUGH" --execute --target promote-uat`. Sólo el auditor aplica SQL. El ejecutor rechaza pendientes, discrepancias con origin/develop y destinos implícitos. Usa [railway up](https://docs.railway.com/cli/up) sobre un archivo del commit, sin archivos locales. Espera el SUCCESS del despliegue identificado por mensaje único antes de avanzar del worker a Studio. Si la CLI cambia su formato o expira la espera, inspeccionar el despliegue existente antes de repetir. No cambia DNS. Comprobar las versiones, health y consumo único de colas.
 3. **Auditor.** En UAT ya debe existir un administrador. Comprobar su sesión y no volverlo a crear. Sólo en una instalación sin administrador y con 0312, configurar temporalmente `NOISIA_BOOTSTRAP_FOUNDER_EMAILS` con el correo exacto del primer titular. El primer acceso requiere correo verificado, emisor y sujeto válidos, sin invitación ni organización. Exigir que el registro de cierre esté vacío y no haya administrador activo. Retirar la variable al terminar. Como alternativa controlada para una cuenta verificada ya vinculada y sin asignaciones, usar el script de alta. Fijar `INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_SUBJECT`, `KINDE_ISSUER_URL`, `DATABASE_URL` directa con TLS verificable, sin parámetros y puerto explícito, y los pines `RELEASE_DB_HOST`, `RELEASE_DB_PORT`, `RELEASE_DB_NAME`, `RELEASE_DB_USER` además de RELEASE_TARGET. `node scripts/release/admin.mjs` muestra el plan. Con `--execute --target promote-uat` promueve sólo al titular vinculado sin grants en una transacción y comprueba el cierre persistente. Retirar la configuración temporal. Una suspensión posterior no reabre el alta. Nunca habilitar un dominio entero.
 4. **Fundador con Railway y DNS.** En ventana de mantenimiento, liberar únicamente el dominio de Studio del servicio antiguo, añadirlo a studio-uat y seguir los [registros de verificación y destino](https://docs.railway.com/networking/domains/working-with-domains) que indique Railway. Comprobar resolución, certificado, HTTPS y callback antes de reabrir escrituras. El worker no necesita dominio público. Confirmar que la web sigue en su servicio y comparar las rutas de nuevo.
@@ -90,8 +90,8 @@ Las cookies anteriores no deben viajar entre hosts. Invalidar sesiones antiguas,
 
 1. Capturar el SHA de código, versiones de imágenes, inventario de nombres y copia recuperable descrita en §4. Separar el despliegue público de la rama que cambiará. Preparar red, DNS y secretos nuevos sin reutilizar UAT.
 2. Crear DB, storage y Redis vacíos. Construir el esquema y catálogos como en §2. Verificar que el usuario de aplicación no pueda administrar infraestructura. Probar políticas con roles de cliente y equipo. No publicar API de datos genérica sobre tablas internas.
-3. Configurar identidad y levantar Studio en acceso restringido, hacer el primer ingreso, probar suspensión y otorgamiento por marca. Verificar health profundo, lectura con sesión y ninguna credencial en bundles o logs.
-4. Iniciar el worker del mismo SHA. Los consumidores query-engine y tb-analysis y varios drenadores arrancan desde index aun con engine-analysis apagado. Data OS habilita los consumidores adicionales. Reconciliar que no haya ejecuciones previas y que productor y consumidor vean la misma instancia. Mantener desactivados trabajos de prueba, recuperación UAT y shadow. Los targets de `packages/query-engine/src/data-os.ts` son para uso no productivo. No declarar producción como staging.
+3. Iniciar primero los workers del SHA elegido. Los consumidores query-engine y tb-analysis y varios drenadores arrancan desde index aun con engine-analysis apagado. Data OS habilita los consumidores adicionales. Reconciliar que no haya ejecuciones previas y que productor y consumidor vean la misma instancia. Mantener desactivados trabajos de prueba, recuperación UAT y shadow. Los targets de `packages/query-engine/src/data-os.ts` son para uso no productivo. No declarar producción como staging.
+4. Configurar identidad y levantar Studio en acceso restringido, hacer el primer ingreso, probar suspensión y otorgamiento por marca. Verificar health profundo, lectura con sesión y ninguna credencial en bundles o logs.
 5. Hacer la prueba de salida de §6 con presupuestos de producción definidos para esa prueba futura. Pasar tráfico al entorno nuevo gradualmente y vigilar latencia, 401/403, 5xx, backlog, jobs sin heartbeat, costos y reservas sin cierre. Si hay acceso cruzado, pérdida de integridad o gasto duplicado, aislar escrituras y seguir §4.
 
 ## 2. Base limpia · NOI-140
@@ -103,7 +103,7 @@ node scripts/production/reset-inventory.mjs
 git ls-files 'infrastructure/db/migrations/[0-9][0-9][0-9][0-9]_*.sql' | LC_ALL=C sort
 ```
 
-En el corte revisado hay **290 archivos** desde 0000 hasta 0309. Hay huecos legítimos. La migración 0000 crea, entre otras, las tablas de identidad y organización. No empezar en 0001. Excluir SQL de pruebas no numerado. El manifiesto calculado con las rutas y SHA-256 de los archivos tiene huella `6c9c666dc0dc8653cc613c6222709cad0498983d7c9bfc1eb2cb1d75962e5448`. Volver a calcular al cambiar el SHA.
+En el corte revisado hay **370 archivos** en `b89ba089d` desde 0000 hasta 0408. Hay huecos legítimos. La migración 0000 crea, entre otras, las tablas de identidad y organización. No empezar en 0001. Excluir SQL de pruebas no numerado. El manifiesto calculado con las rutas y SHA-256 de los archivos tiene huella `d76a0e140438796fce00c3892890d5eb91b5aa3f8a67aebd55a80d1b5371b57d`. Volver a calcular al cambiar el SHA.
 
 1. Usar el trabajo migrated-schema de CI como ensayo desechable. `infrastructure/db/scripts/smoke-migrations.ts:322–360` verifica esquema público vacío, comprueba vector, prepara extensions, instala pgcrypto, fija search_path a public, extensions y pg_temp y aplica en orden léxico, una transacción por archivo. La emulación de roles y la limpieza de esquema pertenecen exclusivamente al Postgres local de CI. La prueba especial de recibos de 0254 usa fixtures.
 2. En un proyecto nuevo, comprobar que existen los roles del proveedor, que public está vacío y que las extensiones y search_path coinciden con el ensayo. Usar un ejecutor de release con privilegios temporales, conexión directa y registro externo de SHA, archivo, digest, inicio, duración y resultado. Aplicar cada SQL numerado completo en una transacción, abortando al primer fallo. Conservar el historial de archivos aplicados fuera del esquema hasta que se cree el registro de release. Verificar tablas e índices de verifySchema y contrastar catálogo y ACL con `scripts/production/reset-audit.sql`. Comparar funciones, triggers, vistas y políticas con la referencia de CI. Revocar privilegios de instalación al terminar.
@@ -152,7 +152,7 @@ Una persona del equipo debe poder dar de alta una marca real en el entorno nuevo
 
 ## 7. Configuración por servicio
 
-Inventario estático de referencias a variables en código de runtime y constantes de nombres. Se excluyen scripts, pruebas, seeds y archivos con valores locales. Referencias detectadas en Studio (112), worker (120), db (33) y engine (19). Las dos últimas son bibliotecas dentro de los procesos consumidores. Configurar en el proceso que ejecuta esa función. El ejemplo de Studio también enumera opciones históricas sin lectura comprobada. No transportar el archivo de ejemplo entero. La detección estática no cubre todos los nombres construidos en ejecución o leídos por SDK.
+Inventario estático de referencias a variables en código de runtime y constantes de nombres. Se excluyen scripts, pruebas, seeds y archivos con valores locales. El inventario local de nombres detecta studio (149), worker (131), db (45), engine (21). Las dos últimas son bibliotecas dentro de los procesos consumidores. Configurar en el proceso que ejecuta esa función. El ejemplo de Studio también enumera opciones históricas sin lectura comprobada. No transportar el archivo de ejemplo entero. La detección estática no cubre todos los nombres construidos en ejecución o leídos por SDK.
 
 “Sí” indica dependencia de arranque o health. “Por función” depende del módulo habilitado. “Aislamiento” requiere alinear ambos extremos si comparten infraestructura. Usar nombres independientes en producción. “Excluir” deja fuera opciones de pruebas o funciones fuera del corte. No incluir valores en control de versiones. Las credenciales se inyectan desde el gestor de secretos únicamente en servidor.
 
@@ -382,11 +382,54 @@ Antes de `message_start` los errores de transporte y de estado HTTP dejan recibo
 
 Para `study_author_delivery_unknown`, el operador consulta `study-status --study <id>` de `services/workers/scripts/signal-listening-run.ts`. En `outstanding_dispatches` busca el envío y, si llegó, el identificador del mensaje. Coteja con el recibo del proveedor. Sin evidencia del importe, la exposición sigue pendiente. Con el cargo efectivo, incluso si el proveedor acreditó cero, usa el mismo programa con `study-reconcile --workspace <id> --actor <id> --study <id> --dispatch <envío> --receipt <referencia> --micro-usd <importe>`. El actor necesita permiso de proceso. Se registra el cargo una sola vez y por separado del reinicio. Continuar desde Estudios reutiliza las respuestas útiles y conserva el límite. No se reconcilian estimaciones.
 
+### Versiones y tráfico del corte
+
+El auditor compara los nombres con [80c](80c_VARIABLES_23_DIC.md). Registrar la versión anterior de cada perfil activo para poder volver atrás. Verificar que los identificadores sean distintos, que la versión pertenezca al perfil y que el tope y los recibos sigan vigentes. Conservar la versión compatible de Estudios para reanudar ediciones anteriores. Los nombres de esta tabla son condicionales. No habilitar perfiles por el solo hecho de que aparezcan aquí.
+
+| Servicio | Variable | Cuándo | Secreta | Procedencia o función |
+|---|---|---|---|---|
+| studio | `NOISIA_AGENT_ALTA_ID` | Perfil en uso | No | Identidad exclusiva del perfil |
+| studio | `NOISIA_AGENT_ALTA_VERSION` | Perfil en uso | No | Versión publicada y fijada del perfil |
+| studio | `NOISIA_AGENT_BRIEF_ID` | Perfil en uso | No | Identidad exclusiva del perfil |
+| studio | `NOISIA_AGENT_BRIEF_VERSION` | Perfil en uso | No | Versión publicada y fijada del perfil |
+| studio | `NOISIA_AGENT_FUENTES_ID` | Perfil en uso | No | Identidad exclusiva del perfil |
+| studio | `NOISIA_AGENT_FUENTES_VERSION` | Perfil en uso | No | Versión publicada y fijada del perfil |
+| studio | `NOISIA_AGENT_ANALISTA_ID` | Perfil en uso | No | Identidad exclusiva del perfil |
+| studio | `NOISIA_AGENT_ANALISTA_VERSION` | Perfil en uso | No | Versión publicada y fijada del perfil |
+| studio | `NOISIA_AGENT_ESTUDIO_ID` | Perfil en uso | No | Identidad exclusiva del perfil |
+| studio | `NOISIA_AGENT_ESTUDIO_VERSION` | Perfil en uso | No | Versión publicada y fijada del perfil |
+| studio | `NOISIA_AGENT_REDACTOR_ID` | Perfil en uso | No | Identidad exclusiva del perfil |
+| studio | `NOISIA_AGENT_REDACTOR_VERSION` | Perfil en uso | No | Versión publicada y fijada del perfil |
+| studio | `NOISIA_AGENT_CLIENTE_ID` | Perfil en uso | No | Identidad exclusiva del perfil |
+| studio | `NOISIA_AGENT_CLIENTE_VERSION` | Perfil en uso | No | Versión publicada y fijada del perfil |
+| studio | `NOISIA_AGENT_ESTUDIO_LEGACY_VERSION` | Edición heredada o regreso | No | Versión previa compatible con el estudio guardado |
+| studio, db | `NOISIA_AGENT_TOOLS_ENABLED` | Por función | No | Activación de la capacidad correspondiente |
+| studio | `NOISIA_AGENT_BRIEF_ENABLED` | Por función | No | Activación de la capacidad correspondiente |
+| studio | `NOISIA_AGENT_INSIGHTS_ENABLED` | Por función | No | Activación de la capacidad correspondiente |
+| studio, db | `NOISIA_AGENT_SOURCES_ENABLED` | Por función | No | Activación de la capacidad correspondiente |
+| studio, db | `NOISIA_AGENT_STUDIES_ENABLED` | Por función | No | Activación de la capacidad correspondiente |
+| studio, db | `NOISIA_AGENT_ENABLED` | Por función | No | Sesiones administradas |
+| studio, db | `NOISIA_STUDY_AGENT_ENABLED` | Por función | No | Autor de estudios |
+| studio | `NOISIA_AGENT_BUDGET_CENTS` | Sesiones administradas | No | Tope por sesión |
+| studio | `NOISIA_AGENT_ENVIRONMENT_ID` | Sesiones administradas | No | Entorno del proveedor |
+| studio | `NOISIA_AGENT_WEBHOOK_ENABLED` | Por función | No | Recepción de eventos |
+| studio | `ANTHROPIC_WEBHOOK_SIGNING_KEY` | Webhook activo | Sí | Firma del proveedor |
+| studio, worker, db | `NOISIA_CONNECTORS_ENABLED` | Por función | No | Mantener alineado entre servicios |
+| studio, worker, db | `NOISIA_CONNECTOR_TRAFFIC_ENABLED` | Por función | No | Mantener alineado entre servicios |
+| worker | `NOISIA_CONNECTOR_QUEUE_NAMESPACE` | Tráfico de conectores | No | Espacio exclusivo de las colas de captura |
+| worker | `MONID_API_KEY` | Tráfico y cuenta Monid activa | Sí | Credencial del proveedor |
+| worker | `SENTIONE_FREE_API_KEY` | Tráfico y cuenta SentiOne activa | Sí | Credencial gratuita del proveedor |
+| worker | `NOISIA_AUTOMATIC_PROCESSING_ENABLED` | Por función | No | Procesamiento inicial del worker de Data OS |
+
+**Secuencia de actualización.** Tras comprobar el esquema y las colas, desplegar primero workers. Comprobar arranque y consumo único antes de desplegar Studio del mismo SHA. Si falla un consumidor, mantener Studio en su versión anterior y reconciliar los trabajos pendientes antes de abrir tráfico.
+
+**Ingesta continua.** La 0399 guarda el permiso por workspace en `signal_ingestion_changes`. Consultar la última decisión de la marca y la vigencia de la delegación por conexión. Comprobar cuenta, derechos y límites antes de programar la siguiente ventana. La revocación debe retirar la delegación diaria. El procesamiento inicial automático es independiente de ese permiso. Revisar su interruptor expresamente porque el worker de Data OS lo inicia salvo desactivación explícita.
+
 ### Captura por conectores · activación separada
 
 - El auditor aplica 0322 antes de desplegar los lectores. Mantener `NOISIA_CONNECTORS_ENABLED` y `NOISIA_CONNECTOR_TRAFFIC_ENABLED` apagadas en Studio y workers. La primera muestra los controles al equipo. La segunda habilita comandos y tráfico.
 - En Studio, `NEXT_PUBLIC_APP_URL` debe ser el origen servido, con esquema, host y puerto si corresponde. Verificarlo al compilar y al ejecutar. Una discrepancia con Origin bloquea los comandos.
-- Sólo en workers, `SENTIONE_FREE_API_KEY` es la credencial gratuita. Nunca usar `SENTIONE_API_KEY` como respaldo. Comprobar su huella contra la cuenta y los saldos antes de habilitar tráfico. Usar `REDIS_URL` y un `NOISIA_CONNECTOR_QUEUE_NAMESPACE` exclusivo del ambiente. `CONNECTOR_TEST_MAX_MENTIONS_PER_SLOT` se reserva para ensayos fuera de producción.
+- Sólo en workers, comparar los proveedores activos de `signal_connector_accounts` con las credenciales disponibles. Para Monid se usa `MONID_API_KEY`. Para SentiOne se usa `SENTIONE_FREE_API_KEY`. Si ambas cuentas están activas se requieren las dos. La importación manual CSV no requiere una credencial de captura. Nunca usar `SENTIONE_API_KEY` como respaldo. Comprobar su huella contra la cuenta y los saldos antes de habilitar tráfico. Usar `REDIS_URL` y un `NOISIA_CONNECTOR_QUEUE_NAMESPACE` exclusivo del ambiente. `CONNECTOR_TEST_MAX_MENTIONS_PER_SLOT` se reserva para ensayos fuera de producción.
 - Cada tramo vuelve a validar derechos, permisos, versión y vigencia. La ventana gratuita conserva el minuto cotizado, incluso al continuar. Cualquier operador con permisos de proceso e importación puede retomar el cursor. La programación sólo retoma un tramo pausado al vencer la cadencia y con delegación vigente. Revisar los comandos por actor y los recibos por intento antes de conciliar.
 
 ### Detener el clasificador con trabajo en vuelo

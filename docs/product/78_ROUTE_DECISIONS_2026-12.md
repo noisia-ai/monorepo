@@ -23,7 +23,7 @@ Las rutas con usuario conocido o contrato siguen protegidas. La decisión es si 
 | Importaciones | 2 | Crear y seguir cargas desde una fuente. Se perdería la consulta del progreso por lote. |
 | Descubrimiento de tópicos | 9 | Revisar propuestas, excepciones e historial. Se perdería la preparación de un mapa desde el panel anterior. |
 | Validación de tópicos | 15 | Comparar candidatos, revisar evidencia y probar reglas. Se perderían pruebas y borradores de clasificación. |
-| Preparación de tópicos | 2 | Consultar y pedir preparación. Se perderían las acciones del panel antiguo. El acceso de equipo se revisa en #412. |
+| Preparación de tópicos | 0 | Retirado en #675 junto con el panel antiguo. El recuento inicial refleja el corte histórico. |
 | Serie de estudios | 1 | Comparar el resultado entre periodos. Se perdería la serie histórica. |
 | Trabajos | 1 | Seguir una tarea en cola. Se perdería el seguimiento desde los asistentes. |
 | Pulse anterior | 1 | Explorar menciones desde el informe publicado. Se conserva corpus. Las otras cinco lecturas duplican lo que se presenta en servidor. |
@@ -147,8 +147,8 @@ Una referencia a un componente indica el lugar donde se construye la URL. Una a 
 | `/api/data-os/signal/[workspaceId]/topics-narratives/profiles/[profileId]` | Taxonomía anterior | Retiro en #423 |
 | `/api/data-os/signal/[workspaceId]/topics-narratives/profiles/[profileId]/tags/[tagId]` | Taxonomía anterior | Retiro en #423 |
 | `/api/data-os/signal/[workspaceId]/topics-narratives/profiles` | Taxonomía anterior | Retiro en #423 |
-| `/api/data-os/signal/[workspaceId]/topics/preparation/quote` | Preparación de tópicos | Conservar · TopicPreparationControls.tsx:38,138 |
-| `/api/data-os/signal/[workspaceId]/topics/preparation` | Preparación de tópicos | Conservar · TopicPreparationControls.tsx:38,138 |
+| `/api/data-os/signal/[workspaceId]/topics/preparation/quote` | Preparación de tópicos | Retirado en #675 |
+| `/api/data-os/signal/[workspaceId]/topics/preparation` | Preparación de tópicos | Retirado en #675 |
 | `/api/data-os/signal/[workspaceId]/triggers-barriers/series` | Serie de estudios | Conservar · openapi.yaml:586 |
 | `/api/jobs/[id]` | Trabajos | Conservar · TbAnalysisRunPanel.tsx:190 |
 | `/api/pulse/[outputId]/chart/[dataRef]` | Pulse anterior | Retiro en #422 |
