@@ -1,3 +1,5 @@
+import { readStrategicReleases, hasReportIdentityColumns, type SignalStrategicReleaseSummary, type ReleaseRow } from "@noisia/db/studio-strategic-reports";
+export type { SignalStrategicReleaseSummary };
 import { createHash } from "node:crypto";
 
 import type { PoolClient } from "pg";
@@ -6,38 +8,6 @@ import { canManageCorpus } from "@/lib/auth/roles";
 import { pool } from "@/lib/db";
 import type { ResolvedSignalWorkspace } from "@/lib/data-os/signal-workspace";
 
-export type SignalStrategicReleaseSummary = {
-  release_id: string;
-  study_corpus_id?: string;
-  published_output_id?: string;
-  report_key: string;
-  report_revision?: number;
-  release_key?: string;
-  title: string;
-  status: string;
-  visibility?: string;
-  period_start: string;
-  period_end: string;
-  corpus_revision?: number;
-  snapshot_id?: string;
-  comparison_base_analysis_id?: string | null;
-  approved_at?: string | null;
-  published_at: string | null;
-  is_current: boolean;
-  artifact_count?: number;
-  temporal_metric_count?: number;
-  movement_counts?: Record<string, number>;
-  artifacts: Array<{
-    artifact_id: string;
-    artifact_key?: string;
-    artifact_type: string;
-    artifact_revision: number;
-    title: string | null;
-    summary: string | null;
-    review_status?: string;
-  }>;
-};
-
 export function canManageSignalStrategicReleases(
   isInternalUser: boolean,
   primaryRole: string
@@ -45,101 +15,11 @@ export function canManageSignalStrategicReleases(
   return isInternalUser && canManageCorpus(primaryRole);
 }
 
-type ReleaseRow = Omit<
-  SignalStrategicReleaseSummary,
-  "is_current" | "artifact_count" | "temporal_metric_count"
-> & {
-  is_current: boolean;
-  artifact_count: number | string;
-  temporal_metric_count: number | string;
-};
-
 export async function loadSignalStrategicReleasesV1(
   workspace: ResolvedSignalWorkspace,
   isInternalUser: boolean
 ) {
-  const hasReportIdentity = await hasSignalWorkspaceReportIdentityV1();
-  const reportIdentitySelect = hasReportIdentity
-    ? "release.report_key, release.report_revision,"
-    : "'triggers-barriers'::text AS report_key, 1::integer AS report_revision,";
-  const reportCurrentJoin = hasReportIdentity
-    ? `LEFT JOIN signal_workspace_report_current_releases report_current
-         ON report_current.workspace_id = release.workspace_id
-        AND report_current.report_key = release.report_key`
-    : "";
-  const currentReleaseExpression = hasReportIdentity
-    ? `COALESCE(
-         report_current.release_id = release.id,
-         legacy_current.release_id = release.id,
-         false
-       )`
-    : "COALESCE(legacy_current.release_id = release.id, false)";
-  const result = await pool.query<ReleaseRow>(
-    `SELECT
-       release.id::text AS release_id,
-       analysis.study_corpus_id::text,
-       ${reportIdentitySelect}
-       release.release_key,
-       release.title,
-       release.status,
-       release.visibility,
-       release.period_start::text,
-       release.period_end::text,
-       release.corpus_revision,
-       release.snapshot_id::text,
-       release.comparison_base_analysis_id::text,
-       release.approved_at::text,
-       release.published_at::text,
-       ${currentReleaseExpression} AS is_current,
-       (
-         SELECT COUNT(*)::integer
-         FROM signal_workspace_release_artifacts release_artifact
-         WHERE release_artifact.release_id = release.id
-           AND ($2::boolean OR release_artifact.visibility = 'client')
-       ) AS artifact_count,
-       (
-         SELECT COUNT(*)::integer
-         FROM tb_temporal_metrics metric
-         WHERE metric.tb_analysis_id = release.tb_analysis_id
-       ) AS temporal_metric_count,
-       COALESCE((
-         SELECT jsonb_object_agg(movement, movement_count ORDER BY movement)
-         FROM (
-           SELECT comparison.movement, COUNT(*)::integer AS movement_count
-           FROM tb_finding_temporal_comparisons comparison
-           WHERE comparison.tb_analysis_id = release.tb_analysis_id
-           GROUP BY comparison.movement
-         ) movement_summary
-       ), '{}'::jsonb) AS movement_counts,
-       COALESCE((
-         SELECT jsonb_agg(
-           jsonb_build_object(
-             'artifact_id', artifact.id,
-             'artifact_key', artifact.artifact_key,
-             'artifact_type', artifact.artifact_type,
-             'artifact_revision', release_artifact.artifact_revision,
-             'title', artifact.title,
-             'summary', artifact.summary,
-             'review_status', artifact.review_status
-           )
-           ORDER BY release_artifact.position, artifact.artifact_key
-         )
-         FROM signal_workspace_release_artifacts release_artifact
-         JOIN analysis_artifacts artifact ON artifact.id = release_artifact.artifact_id
-         WHERE release_artifact.release_id = release.id
-           AND artifact.revision = release_artifact.artifact_revision
-           AND ($2::boolean OR release_artifact.visibility = 'client')
-       ), '[]'::jsonb) AS artifacts
-     FROM signal_workspace_releases release
-     JOIN tb_analyses analysis ON analysis.id = release.tb_analysis_id
-     ${reportCurrentJoin}
-     LEFT JOIN signal_workspace_current_releases legacy_current
-       ON legacy_current.workspace_id = release.workspace_id
-     WHERE release.workspace_id = $1::uuid
-       AND ($2::boolean OR (release.status = 'published' AND release.visibility = 'client'))
-     ORDER BY release.period_end DESC, release.created_at DESC, release.id`,
-    [workspace.id, isInternalUser]
-  );
+  const result = await readStrategicReleases(pool, workspace, isInternalUser);
   const releases = result.rows.map(normalizeRelease).map(release => isInternalUser ? release : clientDeliverable(release, workspace));
   return {
     contract_version: "signal-backend-v1" as const,
@@ -150,24 +30,8 @@ export async function loadSignalStrategicReleasesV1(
   };
 }
 
-export async function hasSignalWorkspaceReportIdentityV1() {
-  const result = await pool.query<{ available: boolean }>(`
-    SELECT
-      to_regclass('public.signal_workspace_report_current_releases') IS NOT NULL
-      AND EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_schema = 'public'
-          AND table_name = 'signal_workspace_releases'
-          AND column_name = 'report_key'
-      )
-      AND EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_schema = 'public'
-          AND table_name = 'signal_workspace_releases'
-          AND column_name = 'report_revision'
-      ) AS available
-  `);
-  return result.rows[0]?.available === true;
+export function hasSignalWorkspaceReportIdentityV1() {
+  return hasReportIdentityColumns(pool);
 }
 
 export async function createSignalStrategicReleaseDraft(args: {

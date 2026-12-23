@@ -104,7 +104,8 @@ test("Triggers & Barriers V2 serves one relational cut without payload fallback"
     readFile(resolve(routeRoot, "findings/[findingId]/route.ts"), "utf8"),
     readFile(resolve(routeRoot, "findings/[findingId]/evidence/route.ts"), "utf8"),
     readFile(resolve(routeRoot, "series/route.ts"), "utf8"),
-    readFile(resolve(process.cwd(), "src/lib/data-os/signal-triggers-barriers-serving.ts"), "utf8"),
+    Promise.all([readFile(resolve(process.cwd(), "src/lib/data-os/signal-triggers-barriers-serving.ts"), "utf8"),
+      readFile(resolve(process.cwd(), "../../infrastructure/db/studio-strategic-reports.ts"), "utf8")]).then(parts => parts.join("\n")),
     readFile(resolve(process.cwd(), "src/components/signal-v2/SignalV2TriggersBarriers.tsx"), "utf8"),
     readFile(resolve(process.cwd(), "src/components/signal-v2/SignalAnalyticsFilter.tsx"), "utf8"),
     readFile(resolve(process.cwd(), "src/components/signal-v2/SignalDataScopeFilter.tsx"), "utf8")
