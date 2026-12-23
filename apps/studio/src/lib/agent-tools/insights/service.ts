@@ -3,7 +3,7 @@ import { appSessionAudience,canOpenAppBrandSection,isAppBrandSlug } from "@/lib/
 import { check,digest,type Actor } from "../contract";
 import { choose,type Billing,type Ledger,type Transport,type Planning } from "./planner";
 import { readCut,type Sources } from "./read";
-import { request,type Plan } from "./plan";
+import { request,localPlan,type Plan } from "./plan";
 import { answer,enabled,type Answer,type ReadName } from "./tools";
 
 export type Scope={actor:Actor;organization:string;brand:string;workspace:string;slug:string;
@@ -19,10 +19,11 @@ function authorized(scope:Scope|null,slug:string):asserts scope is Scope{
     appSessionAudience(scope.actor) && canOpenAppBrandSection(scope.actor.primaryRole,"knowledge") &&
     (scope.actor.userType==="noisia_internal" || scope.actor.organizationId===scope.organization),"sin_acceso");
 }
-function withinBrand(scope:Scope,from:string,to:string){
+function withinBrand(scope:Scope,period:Plan["period"],from:string,to:string){
   if(appSessionAudience(scope.actor)==="team")return;
   const b=scope.bounds;
-  check(b?.date_from && b.date_to && from>=b.date_from && to<=b.date_to,"sin_acceso");
+  check(b?.date_from && b.date_to && b.date_from<=b.date_to,"sin_acceso");
+  if(period==="screen")check(from>=b.date_from && to<=b.date_to,"sin_acceso");
 }
 export async function ask(raw:unknown,deps:Dependencies):Promise<Result>{
   try{
@@ -34,7 +35,9 @@ export async function ask(raw:unknown,deps:Dependencies):Promise<Result>{
     const {actor,organization,workspace,brand}=scope;
     const identity=(s:Scope)=>digest([s.actor.id,s.actor.primaryRole,s.organization,s.brand,s.workspace]);
     const team=appSessionAudience(actor)==="team";
-    withinBrand(scope,r.start,r.end);
+    // Reject an explicit out-of-bounds screen before planning. Recheck the actual
+    // period against the fresh grant in case the planner chose another range.
+    if(!team)withinBrand(scope,localPlan(r.question).period,r.start,r.end);
     if(r.csv)check(team && "managed" in deps,"sin_acceso");
     const decision="managed" in deps?await deps.managed(scope,r):await choose(r,{hash:identity(scope),actor:actor.id,workspace},deps);
     const account=team && decision.billing?{billing:decision.billing}:{};
@@ -66,7 +69,7 @@ export async function ask(raw:unknown,deps:Dependencies):Promise<Result>{
         return {thread,actorId:actor.id,organizationId:organization,epoch:1,edit:false,shared:true,
           directory:[],materials:[],insight:{workspace,brand,async run(name){
             check(name===expected);
-            withinBrand(current,r.start,r.end);
+            withinBrand(current,p.period,r.start,r.end);
             return readCut(current.source,r,p,current.today,team ? undefined : {
               from:current.bounds!.date_from!, to:current.bounds!.date_to!,
             });

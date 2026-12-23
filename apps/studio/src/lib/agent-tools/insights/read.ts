@@ -8,7 +8,7 @@ import type { MonitoringQuery, MonitoringRow } from "@noisia/db/agent-monitoring
 import type { SignalWorkspaceOverviewV1 } from "@noisia/query-engine";
 import type { NativeSignalMentionsViewData } from "@/lib/data-os/signal-workspace-mentions-native";
 import { appBrandPath } from "../../navigation/app-navigation";
-import { interval, fold, type Plan, type RequestData } from "./plan";
+import { interval, preceding, fold, type Plan, type RequestData } from "./plan";
 import type { Answer } from "./tools";
 
 type TopicFilters=Pick<DashboardQuery,"range"|"compare"|"countries"|"networks"|"preview"|"sort"|"previewGrowth"|"language"|"author"|"passing">;
@@ -40,7 +40,9 @@ export function screenFilters(r:RequestData,p:Plan,today:string,bounds?:Calendar
   const requested=interval(p,r,today);
   const visible=intersection(requested.range,bounds);
   const range=visible ?? requested.range;
-  const compare=intersection(requested.compare,bounds);
+  const prior=preceding(range);
+  const compare=visible && (!bounds || prior.from>=bounds.from) ? prior : null;
+  const dataThrough=bounds && requested.range.from>bounds.to ? bounds.to : undefined;
   const country=p.country||r.country||r.countries?.[0]||"";
   const params=new URLSearchParams({start:range.from,end:range.to,conversation_segment:r.segment});
   if(country)params.set("country",country);
@@ -48,7 +50,7 @@ export function screenFilters(r:RequestData,p:Plan,today:string,bounds?:Calendar
   for(const n of r.audience?.networks??[])params.append("network",n);
   if(r.audience?.language)params.set("language",r.audience.language);
   if(r.audience?.author)params.set("author",r.audience.author);
-  return {range,compare,params,country,empty:!visible};
+  return {range,compare,params,country,empty:!visible,dataThrough};
 }
 
 function mentionParams(params:URLSearchParams){
@@ -91,7 +93,7 @@ async function readScreen(source:Sources,r:RequestData,p:Plan,filters:ReturnType
   }
   // A requested day after the last mention is empty. Never substitute
   // another day's numbers or send an inverted range to a reader.
-  if(filters.empty)return {...base,kind:"summary",total:0,href:appBrandPath(r.slug,"knowledge")};
+  if(filters.empty)return {...base,kind:"summary",total:0,dataThrough:filters.dataThrough,href:appBrandPath(r.slug,"knowledge")};
   const onMap=r.screen==="topics" || r.map;
   const countries=p.country?[p.country]:r.countries??(country?[country]:[]);
   if(p.metric || p.group){
@@ -191,14 +193,14 @@ async function readScreen(source:Sources,r:RequestData,p:Plan,filters:ReturnType
   if(selected){
     link.set("topico",selected.key);
     const examples=map.preview?.topic.key===selected.key?map.preview.mentions:[];
-    return {...base,kind:"topic",total:selected.current.mentions,previous:selected.previous?.mentions??null,
+    return {...base,kind:"topic",total:selected.current.mentions,previous:compare?selected.previous?.mentions??null:null,
       subject:selected.name[r.language],exampleTopic:selected.name[r.language],href:appBrandPath(r.slug,"knowledge-topics")+"?"+link,
       rows:[{name:selected.name[r.language],value:selected.current.mentions}],
       ...(p.chart && p.chart!=="kpi"?topicPlot([selected],r,range,p.chart):{}),
       examples:examples.slice(0,3).map(x=>({network:x.platform,date:day(x.published),text:text(x.text)}))};
   }
   if(!position && (p.chart || onMap && p.intent==="summary")){
-    return {...base,kind:"topic",subject:r.language==="es"?"Tópicos":"Topics",total:map.current.mentions,previous:map.previous?.mentions??null,
+    return {...base,kind:"topic",subject:r.language==="es"?"Tópicos":"Topics",total:map.current.mentions,previous:compare?map.previous?.mentions??null:null,
       rows:[{name:base.period,value:map.current.mentions}],...(p.chart && p.chart!=="kpi"?topicPlot(topics,r,range,p.chart):{})};
   }
   if(position){
@@ -210,7 +212,7 @@ async function readScreen(source:Sources,r:RequestData,p:Plan,filters:ReturnType
     }
     base.rows=rows;
   }else{
-    const growth=topics.filter(t=>t.previous && t.current.mentions>t.previous.mentions)
+    const growth=topics.filter(t=>compare && t.previous && t.current.mentions>t.previous.mentions)
       .sort((a,b)=>(b.current.mentions-b.previous!.mentions)-(a.current.mentions-a.previous!.mentions));
     base.subject=growth[0]?.name[r.language]??"";
     if(p.intent==="topics")base.rows=growth.slice(0,6).map(t=>({
@@ -229,5 +231,5 @@ async function readScreen(source:Sources,r:RequestData,p:Plan,filters:ReturnType
   if(position)return {...base,kind:"position"};
   if(p.intent==="change")return {...base,kind:"change",evidenceHref:base.href,
     href:appBrandPath(r.slug,"knowledge")+"?"+params};
-  return {...base,kind:"topics",total:map.current.mentions,previous:map.previous?.mentions??null};
+  return {...base,kind:"topics",total:map.current.mentions,previous:compare?map.previous?.mentions??null:null};
 }

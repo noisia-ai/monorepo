@@ -1,5 +1,6 @@
 "use client";
 
+import {formatStudioDate} from "../../lib/studio-date";
 import {StudyBoundary} from "../ui/UiStudySlide";
 import {uploadLimit} from "@/lib/agent-tools/file-limits";
 import {useEffect,useId,useRef,useState} from "react";
@@ -101,7 +102,7 @@ export function AnswerCard({value:a}:{value:Answer}){
   const count=a.total===null?"":n(a.total);
   const reply=t(a.kind,{count,subject:a.subject||t("noGrowth")})+(a.previous===null?"":" "+t("previous",{count:n(a.previous)}));
   return <UiStack>
-    <UiMessage author="agent">{reply}</UiMessage>
+    <UiMessage author="agent">{reply+(a.dataThrough?" "+t("dataThrough",{date:formatStudioDate(a.dataThrough,{locale,timeZone:a.timezone})}):"")}</UiMessage>
     {a.suggestion?<UiNotice>{t("suggestion",{type:t("chartTypes."+a.suggestion)})}</UiNotice>:null}
     {a.chart?<StudyBoundary content={a.chart}><UiChartFrame title={a.chart.title} legend={a.period} source={a.timezone} summary={a.chart.table.base}>
       <div className={a.chart.type==="table" || a.chart.type==="kpi"?undefined:"tw:h-80"} data-analysis-chart={a.chart.type}>

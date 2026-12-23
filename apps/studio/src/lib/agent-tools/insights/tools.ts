@@ -11,7 +11,7 @@ const publicAnswer={
   chart:resolvedChartSchema.optional(),
   suggestion:chartTypeSchema.optional(),
   kind:z.enum(["metric","topic","summary","change","topics","mentions","weekday","position","report","clarify","unavailable"]),
-  total:count.nullable(), previous:count.nullable(),
+  total:count.nullable(), previous:count.nullable(),dataThrough:z.string().date().optional(),
   href:z.string().regex(/^\/brands\/[a-z0-9-]+\/(?:listening(?:\/(?:topics|mentions))?|studies)(?:\?|$)/u),
   evidenceHref:z.string().regex(/^\/brands\/[a-z0-9-]+\/listening\/topics\?/u).optional(),
   exampleTopic:z.string(),period:z.string(), timezone:z.string(), subject:z.string(),

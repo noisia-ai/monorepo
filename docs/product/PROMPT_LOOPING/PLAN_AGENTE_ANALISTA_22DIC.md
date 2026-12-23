@@ -40,3 +40,10 @@ Para repetir en local sin proveedor, ejecutar desde apps/studio `node --import t
 - Decisiones. Intersectar los periodos relativos y cada comparación con el calendario vigente. Un día posterior a la última mención devuelve cero con su fecha real, sin trasladar otra cifra. Los extremos explícitos se verifican antes de planificar y de leer. Las 19 sugerencias en español usan artículo.
 - Resultado. Repetir en Studio con node --test --import tsx src/lib/agent-tools/insights.test.ts src/i18n/reader-messages.test.ts y en la base desechable con el caso data-readers.postgres.test.ts. Incluye las dos pantallas y el tópico seleccionado.
 - Seguimiento de CI. El arnés de business-features.test.ts cargaba la acción sin su módulo de alcance. Reproduje un fallo en 46 pruebas y pasaron las 46 al cargar los dos módulos reales. La prueba exige que tanto la pregunta directa como la apertura de capítulo comprueben el interruptor de la organización real y que ninguna acceda al workspace deshabilitado.
+
+## Tercera revisión del 23 de diciembre
+
+- Progreso. Siete casos en rojo cubrieron el tamaño de la semana y del mes, la comparación, el historial insuficiente, el fin de pantalla en hoy y la fecha de los datos en ambos idiomas.
+- Descubrimientos. Intersectar los intervalos por separado comparaba cinco días con siete. La fecha final de pantalla también impedía consultar un periodo relativo.
+- Decisiones. Derivar la ventana previa del intervalo efectivo. Si no cabe entera, omitir la comparación. Validar las fechas de pantalla cuando se usan y volver a validar el plan antes de leer. En un día vacío posterior al último dato se muestra esa fecha en la tarjeta.
+- Resultado. En Studio, ejecutar `node --test --import tsx src/lib/business-features.test.ts src/lib/agent-tools/insights.test.ts src/i18n/reader-messages.test.ts`. Pasan las 53 pruebas. Las 51 pruebas de data-readers.postgres.test.ts pasaron en PostgreSQL local tras aplicar 366 migraciones.

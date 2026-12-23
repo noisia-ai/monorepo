@@ -7684,6 +7684,7 @@
     "error": "The study could not be opened."
   },
   "BrandQuestions": {
+    "dataThrough": "We have data through {date}.",
     "chartTypes": {
       "bar": "a bar chart",
       "diverging": "a diverging bar chart",

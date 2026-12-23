@@ -7684,6 +7684,7 @@
     "error": "No se pudo abrir el estudio."
   },
   "BrandQuestions": {
+    "dataThrough": "Hay datos hasta el {date}.",
     "chartTypes": {
       "bar": "una gráfica de barras",
       "diverging": "una gráfica de barras divergentes",
