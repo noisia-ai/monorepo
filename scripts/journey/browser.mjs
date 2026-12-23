@@ -492,7 +492,9 @@ export async function listening(actor, base, run, count, team) {
     await ready(path, title, label);
   };
   if (role === "team") {
-    await visit(base, "Demo " + run, "06-home");
+    await visit(base, "Home", "06-home");
+    const context = main.locator("header").filter({ has: page.locator("h1") }).locator(".ui-secondary");
+    assert.equal((await context.innerText()).split(" · ")[0], "Demo " + run);
     await main.getByText(count + " collected mentions", { exact: true }).waitFor();
     await press(main.getByText("Open Overview", { exact: true }));
   } else {
