@@ -7885,6 +7885,7 @@
       }
     },
     "demo": {
+      "pickerHint": "Usa Tab para recorrer las partes de la fecha. pickerFocus mantiene el contorno alrededor de todo el campo.",
       "submitHint": "Ejemplo local. El envío sólo muestra una confirmación.",
       "submitted": "Envío de ejemplo completado.",
       "save": "Guardar",

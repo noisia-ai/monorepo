@@ -7885,6 +7885,7 @@
       }
     },
     "demo": {
+      "pickerHint": "Use Tab to move between parts of the date. pickerFocus keeps the outline around the whole field.",
       "submitHint": "Local example. Submitting only displays a confirmation.",
       "submitted": "Example submission complete.",
       "save": "Save",

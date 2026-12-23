@@ -205,7 +205,11 @@ for (const locale of ["en-US", "es-MX"]) {
       const submit = page.element.querySelector('button[form="ui-doc-action"]');
       assert.equal(submit?.getAttribute("type"), "submit");
       assert.ok(page.element.querySelector("form#ui-doc-action"));
-      assert.ok(page.element.querySelector("#" + submit?.getAttribute("aria-describedby")));
+      const hint = page.element.querySelector("#" + submit?.getAttribute("aria-describedby"));
+      assert.ok(hint?.matches("form#ui-doc-action .ui-field .ui-field__hint"));
+      const date = page.element.querySelector('input[type="date"][aria-describedby="ui-doc-picker-hint"]');
+      assert.ok(date?.parentElement?.classList.contains("tw:focus-within:outline-ring"));
+      assert.ok(date?.closest(".ui-field")?.querySelector("#ui-doc-picker-hint")?.textContent?.includes("pickerFocus"));
       assert.match(text, /pickerFocus/);
       assert.match(text, /aria-describedby/);
       assert.ok(page.element.querySelector('[data-help][data-ui-control="UiHelp"]'));

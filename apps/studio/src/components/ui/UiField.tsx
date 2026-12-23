@@ -4,13 +4,13 @@ import { useId, type ReactNode } from "react";
  * The frame of every control: its label, its help and its error. The control goes inside; `id` ties the label to it.
  * An error replaces the help: one line under a control, never two.
  */
-export function UiField({ label, htmlFor, hint, error, required = false, children }: {
-  label: string; htmlFor?: string; hint?: string; error?: string | null; required?: boolean; children: ReactNode;
+export function UiField({ label, htmlFor, hint, hintId, error, required = false, children }: {
+  label: string; htmlFor?: string; hint?: string; hintId?: string; error?: string | null; required?: boolean; children: ReactNode;
 }) {
   return <div className="ui-field">
     <label className="ui-field__label" htmlFor={htmlFor}>{label}{required ? <span className="ui-field__required" aria-hidden> *</span> : null}</label>
     {children}
-    {error ? <small className="ui-field__error" role="alert">{error}</small> : hint ? <small className="ui-field__hint">{hint}</small> : null}
+    {error ? <small className="ui-field__error" role="alert">{error}</small> : hint ? <small className="ui-field__hint" id={hintId}>{hint}</small> : null}
   </div>;
 }
 

@@ -101,9 +101,10 @@ export function UiGallery() {
       <UiChipRow><UiButton variant="primary" busy>{t("demo.saving")}</UiButton><UiButton disabled>{t("demo.cancel")}</UiButton><UiButton icon="add">{t("demo.add")}</UiButton>
         <UiLinkButton href="/ui" iconAfter="arrow-right">{t("demo.open")}</UiLinkButton></UiChipRow>
       <form id="ui-doc-action" onSubmit={event => { event.preventDefault(); setSent(true); }}>
-        <UiLabeledInput label={t("demo.notes")} rows={2} defaultValue=""/>
+        <UiField label={t("demo.notes")} htmlFor="ui-doc-action-notes" hint={t("demo.submitHint")} hintId="ui-doc-action-hint">
+          <UiTextArea id="ui-doc-action-notes" aria-describedby="ui-doc-action-hint" rows={2} defaultValue=""/>
+        </UiField>
       </form>
-      <span id="ui-doc-action-hint">{t("demo.submitHint")}</span>
       <UiButton variant="primary" block form="ui-doc-action" type="submit" aria-describedby="ui-doc-action-hint">{t("demo.send")}</UiButton>
       {sent && <UiNotice tone="success">{t("demo.submitted")}</UiNotice>}
     </>)}
@@ -118,6 +119,9 @@ export function UiGallery() {
         <UiLabeledInput label={source("captureStart")} type="datetime-local"/>
         <UiSelectField label={t("demo.organization")} value={example} onChange={setExample} options={[{value:"one",label:t("demo.handle")},{value:"two",label:t("demo.brand")}]}/>
       </UiFieldset>
+      <UiField label={source("periodStart")} htmlFor="ui-doc-picker" hint={t("demo.pickerHint")} hintId="ui-doc-picker-hint">
+        <UiTextInput id="ui-doc-picker" type="date" aria-describedby="ui-doc-picker-hint"/>
+      </UiField>
       <UiField label={t("demo.handle")} htmlFor="ui-doc-handle" hint={t("demo.handleHint")}><UiTextInput id="ui-doc-handle" value="noisia" onChange={() => undefined} prefix="@" /></UiField>
       <UiField label={t("demo.slug")} htmlFor="ui-doc-slug" error={t("demo.slugError")}><UiTextInput id="ui-doc-slug" value="synthetic fryers" onChange={() => undefined} invalid /></UiField>
       <UiField label={t("demo.organization")} htmlFor="ui-doc-organization"><UiTextInput id="ui-doc-organization" value="Synthetic Org" onChange={() => undefined} disabled /></UiField>
