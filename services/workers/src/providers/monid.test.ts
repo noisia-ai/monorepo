@@ -256,7 +256,8 @@ test("YouTube dates use the frozen clock and comments use video IDs", async () =
   });
   assert.equal(rows[0]?.published, "2026-11-02T01:00:00.000Z");
   assert.equal(rows[1]?.published, "2026-11-30T01:00:00.000Z");
-  assert.deepEqual(m.bodies()[2].input.body, { video: "vid", limit: 100, cursor: "r2" });
+  assert.deepEqual(m.bodies()[1].input.body, { video: "vid", limit: 10 });
+  assert.deepEqual(m.bodies()[2].input.body, { video: "vid", limit: 9, cursor: "r2" });
 });
 test("Maps discovers places then requests at most 100 newest reviews once per unique place", async () => {
   const m = mock(

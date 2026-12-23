@@ -10,7 +10,7 @@ Una marca puede empezar por SentiOne o Monid y seguir importando de ambos. El br
 - [x] Verificar la categoría de #864 durante el avance con el candado del plan y la liquidación de #873 frente a publicación y recuperación.
 - [ ] Cuando #864 esté integrado, rebasar sólo los dos commits propios de #866 sobre origin/develop. Ejecutar el recorrido en Chromium y WebKit en el commit definitivo, comprobar CI y quitar el borrador.
 - [x] Parte 1. Probar ambos órdenes en PostgreSQL y en el recorrido, comprobar que el plan vigente mantiene las conexiones, la ingesta diaria y la deduplicación.
-- [ ] Parte 2. Verificar las ventanas de uno, tres, doce y veinticuatro meses, la autoridad de los comentarios y los parámetros del transporte. Ejercitar pausa y reanudación en doce meses.
+- [x] Parte 2. Verificar las ventanas de uno, tres, doce y veinticuatro meses, la autoridad de los comentarios y los parámetros del transporte. Ejercitar pausa y reanudación en doce meses.
 - [ ] Parte 3. Revisar el vocabulario con la herramienta de Fuentes y su prueba, excluir ruido y homónimos, aplicar dentro del tope y probar historial, reversión y prioridad de cambios humanos.
 - [ ] Validar db, Studio y workers, typecheck y lint, y comprobar todos los controles de GitHub Actions por PR. Registrar la evidencia en PROGRESO.md.
 
@@ -33,3 +33,11 @@ El motor y la resolución de categoría comparten el candado de taxonomía. La p
 Importaciones sustituía las cuatro conexiones por cero al comparar una huella sintética de Monid con la de Studio. El alta automática ahora calcula el mismo catálogo y crea los mismos espacios de captura que la reconciliación de Studio. Un borrador posterior queda en edición. En sentido inverso, repetir la preparación con un borrador abierto fallaba por una segunda política versión 1. Se reconoce la misma fuente con los mismos derechos y responsable.
 
 Un plan anterior a la categoría requiere actualizar la identidad. Si hay trabajo en curso o un borrador humano, se conserva y se bloquea la sustitución. Al reconciliar se comprueban las consultas copiadas y se trasladan las autorizaciones sin editar el historial. Comprobar sólo que había cuatro conexiones ocultaba un segundo defecto. Las cuatro quedaban sin captura diaria porque el programador desconocía el histórico de sus antecesoras. La consulta de cobertura sigue sólo copias idénticas del mismo origen y permisos. Dos ciclos en PostgreSQL 17 producen exactamente una corrida por red desde el fin del histórico en los tres escenarios. El CSV de SentiOne conserva su licencia propia. La captura de SentiOne por API con conexión aprobada se verifica en el caso dailyHuman de la suite de conectores.
+
+### Parte 2 · Historial y comentarios
+
+El plan ya transformaba los campos del brief en ventanas y muestreo. La vía manual permitía a un analista aprobar la ampliación. El cliente podía encenderla al guardar. Se exigió el permiso en ambas vías y se protegieron los límites. El selector de actividad y la advertencia existente se conservaron. El texto explica la selección y el valor inicial en ambos idiomas.
+
+La petición de YouTube pedía 100 aun cuando quedaban diez. El transporte ahora pide diez y después nueve si recibió una respuesta válida. Las rutas sin parámetro de cantidad siguen limitando al normalizar. La reserva diaria consultaba al adaptador y retiraba los comentarios ante cualquier negativa. Ahora omite comentarios sólo en redes sin esa capacidad. La prueba de un adaptador incompatible falló hasta quitar el segundo intento sin comentarios.
+
+En la base desechable del recorrido pasaron diez casos entre proveedores y brief. Se probaron cliente, analista, Insights Manager, doce ventanas de 30 días, límite bloqueante sin enviar, Continuar, la petición de la publicación más activa y dos respuestas, X, TikTok y un borrador posterior. Pasaron 34 casos del adaptador y 11 de chat y rutas.

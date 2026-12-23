@@ -277,7 +277,7 @@ export function BriefEditor(props: BriefEditorProps) {
                       <UiButton variant="danger" disabled={!!busy} onClick={()=>resolve([field],true)}>{t("discard")}</UiButton>
                     </>}
                   </UiChipRow>:null;
-                  if(editing!==section.key){
+                  if(editing!==section.key || (props.client && ["comments","top_posts","comments_per_post"].includes(field.key))){
                     const show=(v:string)=>options.includes(v)?optionLabel(v):v;
                     const plain=Array.isArray(value)?value.map(show).join(", "):show(value??"");
                     return plain||proposal?<UiProperties key={field.key}><UiProperty label={label} action={sectionAction(section.key,label)}>
