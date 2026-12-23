@@ -18,16 +18,21 @@ const diagnostic = /\b(?:sample size|tamaño de (?:la )?muestra|layer stability|
 // number in adjacent prose (including 5G) is not a diagnostic by itself.
 const metric = String.raw`(?:samples?|muestras?|coverage|cobertura|analy[sz]ed|processed|analizad[oa]s?|procesad[oa]s?|caps?)`;
 const amount = String.raw`\d+(?:[.,]\d+)?`;
-const quantified = new RegExp(String.raw`\b${metric}\b\s*(?:[:=]\s*\d|(?:(?:de|of|del)\s+)?${amount}\s*%)`,"iu");
-const numbered = new RegExp(String.raw`(?:^|[·\n])\s*(?:${metric}\s+(?:(?:de|of)\s+)?${amount}|${amount}\s+${metric})\s*(?=$|[·\n])`,"iu");
-const usage = /\b(?:(?:consumo|uso|gasto|cost[oe]?) de noisia|noisia (?:cost|budget|usage|spent|spend|gasto|consumo)|topes?|ceilings?|cap|kappa|embudo|funnel)\b\s*[:=]?\s*(?:de |of )?(?:[$€£]|usd|mxn)?\s*\d|\b(?:usd|micro usd)\s*\d+(?:[.,]\d+)?\s*(?:de |of )?(?:consumo|usage|spent|gasto)\b/iu;
-const field = /(?:^|[·\n])\s*(?:(?:discovery|checks|passes|estimate|estimaci[oó]n|estimad[oa]s?|estimaciones|presupuesto)\s*[:=]?\s*\d[\d.,]*|cost usd|ids?|opus)\s*(?=$|[·\n])/iu;
+const quantified = new RegExp(String.raw`\b${metric}\b[ \t]*(?:[:=][ \t]*${amount}[ \t]*%?|(?:(?:de|of|del)[ \t]+)?${amount}[ \t]*%)[ \t]*(?=$|[·\n])`,"iu");
+// A post may use a line break between items. Only a whole cell separated
+// by a middle dot counts as a field when it has no explicit assignment.
+const numbered = new RegExp(String.raw`(?:^|·)[ \t]*(?:${metric}[ \t]+(?:(?:de|of)[ \t]+)?${amount}|${amount}[ \t]+${metric})[ \t]*(?=$|·)`,"iu");
+const limit = String.raw`(?:topes?|ceilings?|caps?|kappa|embudo|funnel)`;
+const qualified = new RegExp(String.raw`\b(?:(?:internal|noisia)[ \t]+${limit}|${limit}[ \t]+(?:intern[oa]s?|(?:de )?noisia|de la corrida))\b`,"iu");
+const limitCell = new RegExp(String.raw`(?:^|·)[ \t]*${limit}[ \t]*[:=]?[ \t]*(?:(?:de|of)[ \t]+)?(?:[$€£]|usd|mxn)?[ \t]*${amount}[ \t]*%?[ \t]*(?=$|·)`,"iu");
+const usage = /\b(?:(?:consumo|uso|gasto|cost[oe]?) de noisia|noisia (?:cost|budget|usage|spent|spend|gasto|consumo))\b\s*[:=]?\s*(?:de |of )?(?:[$€£]|usd|mxn)?\s*\d|\b(?:usd|micro usd)\s*\d+(?:[.,]\d+)?\s*(?:de |of )?(?:consumo|usage|spent|gasto)\b/iu;
+const field = /(?:^|·)[ \t]*(?:(?:discovery|checks|passes|estimate|estimaci[oó]n|estimad[oa]s?|estimaciones|presupuesto)[ \t]*[:=]?[ \t]*\d[\d.,]*|cost usd|ids?|opus)[ \t]*(?=$|·)/iu;
 
 export function publishedCopy(text:string) {
   if(!text.trim() || secret.test(text))return false;
   const normalized=text.normalize("NFKC").replace(/([a-z])([A-Z])/g,"$1 $2").replace(/[_-]|\.(?!\d)/g," ");
   try { assertClientSafe(text); } catch { return false; }
-  return ![secret,diagnostic,quantified,numbered,usage,field].some(pattern=>pattern.test(normalized));
+  return ![secret,diagnostic,quantified,numbered,qualified,limitCell,usage,field].some(pattern=>pattern.test(normalized));
 }
 
 export function briefReading(answers:Record<string,string>,turn:string,

@@ -39,3 +39,10 @@ Para repetir en apps/studio, ejecutar `node --import tsx --test src/lib/agent-to
 - Descubrimientos. El arnés de ajustes ya está en develop en aa5fbff6e. El rebase quitó su copia y mantuvo los controles de archivos y de navegación del lector.
 - Decisiones. En fragmentos ya publicados, buscar indicadores internos y celdas de diagnóstico completas. Mantener las validaciones de la respuesta redactada y de las claves internas.
 - Resultado. Repetir en Studio con node --test --import tsx src/lib/agent-tools/client-reading.test.ts src/i18n/reader-messages.test.ts src/lib/business-features.test.ts. La autorización, el catálogo y las frases en los dos idiomas pasan en local. El auditor publica el perfil.
+
+## Tercera revisión del 23 de diciembre
+
+- Progreso. En la rama de seguimiento de #870, catorce casos fallaron antes de modificar el filtro y los lectores.
+- Descubrimientos. Una cantidad al principio de una frase se interpretaba como una celda de diagnóstico. Los saltos de línea del original también tenían el efecto de una separación de celdas.
+- Decisiones. Las expresiones ambiguas requieren un calificador interno o una celda completa. Conservar la validación del documento compartido. Comprobar cada fragmento antes de unir la respuesta y revisar el resultado de nuevo al devolverlo. Si todo el cuerpo está restringido, no responder con el título aislado.
+- Resultado. En Studio, ejecutar `node --test --import tsx src/lib/agent-tools/{client-reading,studies}.test.ts`. Los 65 casos incluyen precios, cobertura de telefonía, publicaciones multilínea, importes internos, diagnósticos y fragmentos de las dos clases de edición. No se modificó el perfil.

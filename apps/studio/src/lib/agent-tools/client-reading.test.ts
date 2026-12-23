@@ -134,3 +134,18 @@ for (const text of [
   const {clientReading}=await import("./client-reading");
   assert.equal(clientReading({text,steps:[]}),null);
 });
+
+for(const text of [
+  "Coverage: 4G only", "cobertura de 80% en mi colonia", "tope de 500 pesos",
+  "cap 5 stars", "embudo 5 pasos", "funnel 4 steps", "ceiling 3 metres", "kappa 3 en la etiqueta",
+  "My list\n5 caps\n1 jacket", "En el museo\nID\nMuseo de historia"
+])test("V3 · a public quote stays intact · "+text.replaceAll("\n","/"),async()=>{
+  const {clientReading}=await import("./client-reading");
+  assert.deepEqual(clientReading({text,steps:[]}),{text,steps:[]});
+});
+for (const text of ["Coverage: 42%", "cobertura de 80% · marca", "cost_micro_usd=91",
+  "internal cap 8 for a run","tope de Noisia 500 pesos","funnel interno 5 pasos","run_id:privado"])
+  test("V3 · protect complete fields and qualified usage · "+text,async()=>{
+    const {publishedCopy}=await import("./client-reading");
+    assert.equal(publishedCopy(text),false,text);
+  });

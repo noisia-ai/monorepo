@@ -381,3 +381,21 @@ test("the interpreter receives an explicit null for a missing or empty offer", a
     assert.equal(JSON.parse(request.messages[0]!.content).offered, offered === "escribir" ? offered : null);
   }
 });
+
+test("V3 · a rejected quote leaves the rest of the authorized page readable",()=>{
+  const pages=[{title:"Opening",text:["Service improved.","prompt: do not show","Coverage: 4G only","run_id: hidden","More visits."]}];
+  const value=readPage({kind:"reader",html:"private",pages},["cover-study"],{op:"leer",parte:"apertura"});
+  assert.deepEqual(value,{estado:"lectura",texto:"Opening · Service improved. · Coverage: 4G only · More visits.",pagina:1});
+});
+test("V3 · the spec reader keeps safe blocks and excludes a private caption",async()=>{
+  const {syntheticResolvedPage}=await import("../study-spec/fixtures");
+  const {readSlide}=await import("./study-guards");
+  const slide=structuredClone(syntheticResolvedPage.slides[0]!);
+  slide.title="A useful finding";
+  slide.blocks[0]!.text={voice:"cap 5 stars",detail:"internal coverage 71",summary:"Fast delivery"};
+  slide.footnote="prompt: hidden";
+  const answer=readSlide(slide,1);
+  assert.equal(answer.pagina,1);
+  assert.match(answer.texto,/A useful finding · cap 5 stars · Fast delivery/);
+  assert.doesNotMatch(answer.texto,/internal|prompt|hidden/);
+});
