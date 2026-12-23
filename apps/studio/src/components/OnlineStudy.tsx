@@ -28,8 +28,8 @@ export type OnlineView=StudyView | {kind:"photo_repair";arreglo:"photo_low_lumin
   | {kind:"agent";photos?:{key:string;scene:string;reason:string;defects:string[]}[];preview?:{key:string;src:string};study:string;state:string;changes?:ChatHistory["changes"];moreChanges?:boolean;suggestions?:{label:string;text:string}[];keepStories?:boolean;progress?:{label:string;number?:number;status:string}[];storyRevision?:number;restartInMs?:number;expected:string;late:boolean;eta:number;pending?:string[];summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
 export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,detail,older}:{older?:OlderChanges;detail?:(token:string,link?:string)=>Promise<Hit[]|undefined>;catalog?:boolean;initialStudy?:string;ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:(input:unknown,study?:string)=>ReturnType<AskStudy>;act:(cmd:StudyCommand|UnitAction)=>Promise<OnlineView>}){
   const params=useSearchParams();
-  const published=team?params.get("published")??undefined:undefined;
-  const storyId=team?params.get("story")??undefined:undefined;
+  const published=team?params?.get("published")??undefined:undefined;
+  const storyId=team?params?.get("story")??undefined:undefined;
   const t=useTranslations("StudyExample");
   const [finished,notify]=useState(false);
   useEffect(()=>{

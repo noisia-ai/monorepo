@@ -99,16 +99,26 @@ export function checkStudyPreview({browser,studio,output,css,origin}){
       const token="x".repeat(43);
       const errors=[];
       const example=process.env.STUDIO_CLIP_EXAMPLE;
-      let edition=null,granted=false,include=false;
+      let edition=null,granted=false,include=false,justPublished=false;
       await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{
         writeText:async value=>{window.copied=value;}
       }}));
+      const catalog={kind:"catalog",studies:[{id:"example",name:"Gallery edition"}]};
       await page.exposeFunction("action",cmd=>{
-        if(cmd.op==="read"){
-          if(cmd.token && (!granted||cmd.token!==token))return null;
-          if(!edition)return {kind:"catalog",studies:[{id:"example",name:"Gallery edition"}]};
+        if(cmd.op==="catalog"){
+          assert.equal(edition,null);
+          return catalog;
+        }
+        if(cmd.op==="publication" || cmd.op==="read"){
+          const team=cmd.op==="publication";
+          if(team){
+            assert.equal(cmd.token,undefined);
+            if(justPublished)assert.equal(cmd.publicationStudy,"example");
+            justPublished=false;
+          }else if(!granted||cmd.token!==token)return null;
+          if(!edition)return team?catalog:null;
           const {readingCopy}=tsRequire(join(studio,"src/lib/study-preview/continuous.ts"),import.meta.url);
-          const reader=present({kind:"reader",edition});
+          const reader=present({kind:"reader",edition,...(team?{legacyStudy:"example"}:{})});
           if(example){
             reader.pages[0].links=[];
             if(!cmd.token||include)reader.clip={source:"a".repeat(64),state:"ready"};
@@ -116,7 +126,12 @@ export function checkStudyPreview({browser,studio,output,css,origin}){
           return {...reader,html:readingCopy(reader.html)};
         }
         if(cmd.op==="select")return {kind:"preview",number:1,revision:"gallery",study:"example",changes:{},reader:present({kind:"reader",edition:freezeExample(lang,"kit",studio)})};
-        if(cmd.op==="publish")edition=freezeExample(lang,"kit",studio);
+        if(cmd.op==="publish"){
+          assert.equal(cmd.study,"example");
+          edition=freezeExample(lang,"kit",studio);
+          justPublished=true;
+        }
+        if(cmd.op==="share" || cmd.op==="revoke" || cmd.op==="withdraw")assert.equal(cmd.publicationStudy,"example");
         if(example && cmd.op==="download" && cmd.format==="clip" && (!cmd.token||granted&&include&&cmd.token===token))
           return {kind:"download",format:"clip",file:readFileSync(example).toString("base64")};
         if(cmd.op==="share"){include=!!cmd.clip;granted=true;return {kind:"link",token};}
