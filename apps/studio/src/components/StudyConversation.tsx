@@ -121,7 +121,7 @@ export function StudyConversation({
       )}
     </UiStack>
   ));
-  const action = <UiButton type="submit" variant="primary" busy={busy} disabled={busy || (!pending && !paused && !text.trim())}>
+  const action = <UiButton type="submit" variant={team ? "secondary" : "primary"} busy={busy} disabled={busy || (!pending && !paused && !text.trim())}>
     {t(pending ? "checkAnswer" : paused ? "resume" : "send")}
   </UiButton>;
   return (

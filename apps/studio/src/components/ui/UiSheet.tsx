@@ -62,6 +62,7 @@ export function UiSplit({ shown, main, aside, tabs, mainId, asideId, asideFirst 
     <div id={mainId}>{main}</div>
     <aside id={asideId}>{aside}</aside>
   </div>;
+  if (shown === "both" && !aside) return <>{main}</>;
   const side = <UiScrollArea className="ui-split__aside" id={asideId}>{aside}</UiScrollArea>;
   return <div className={`ui-split ui-split--${shown}`}>
     {asideFirst && side}

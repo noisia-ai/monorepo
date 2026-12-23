@@ -321,15 +321,15 @@ export function Studies({
                     {t(filledFrom.category === "brand" ? "form.fromBriefBrandCategory" : filledFrom.category === "brief" ? "form.fromBriefOwnCategory" : "form.fromBrief")}
                   </UiNotice>
                 ) : null}
-                <UiSelectField disabled={create.busy} label={editionCopy("editionLanguage")}
+                <UiSelectField segmented disabled={create.busy} label={editionCopy("editionLanguage")}
                   value={language} onChange={value=>setLanguage(value==="es-MX"?"es-MX":"en-US")}
                   options={[{value:"es-MX",label:"Español (México)"},
                     {value:"en-US",label:"English (US)"}]}/>
-                {list.guidedEnabled && (mode!=="create"||list.last_completed)?<UiSelectField label={t("plan.method")} value={guided?"guided":"classic"}
+                {list.guidedEnabled && (mode!=="create"||list.last_completed)?<UiSelectField segmented label={t("plan.method")} value={guided?"guided":"classic"}
                   options={["classic","guided"].map(value=>({value,label:t("plan."+value)}))}
                   onChange={value=>setGuided(value==="guided")}/>:null}
                 {field("name", 200)}
-                <UiSelectField
+                <UiSelectField segmented
                   disabled={create.busy}
                   label={t("form.kind")}
                   value={form.kind}

@@ -751,3 +751,14 @@ test("a stacked split keeps its context first on phones without tabs or a second
   assert.equal(split?.querySelectorAll(".ui-form-grid--cards").length, 1);
   assert.equal(split?.textContent, "ProgressSearches");
 });
+
+test("a segmented field exposes every translated choice and preserves the stored value", async () => {
+  const { UiSelectField } = await import("../components/ui/primitives/inputs");
+  const doc = new Window().document;
+  doc.body.innerHTML = previewMarkup(<UiSelectField segmented label="Edition language" value="en-US"
+    options={[{ value: "es-MX", label: "Español" }, { value: "en-US", label: "English" }]} />);
+  assert.equal(doc.querySelectorAll('[role=radio]').length, 2);
+  assert.equal(doc.querySelector('[role=radio][aria-checked=true]')?.textContent, "English");
+  assert.equal(doc.querySelector('[role=radiogroup]')?.getAttribute("aria-label"), "Edition language");
+  assert.equal(doc.querySelector('[role=combobox]'), null);
+});

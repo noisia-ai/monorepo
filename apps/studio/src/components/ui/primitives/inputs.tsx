@@ -159,10 +159,25 @@ export function Picker({ label, items, value, change, search }: Options & { sear
   return <UiSelectField label={label} options={items.map(value=>({value,label:value}))} value={value} onChange={change} hideLabel/>;
 }
 
-export function UiSelectField({label,options,value,onChange,disabled,hideLabel,name,required,defaultValue,hint,autoFocus}:{
- label:string;options:readonly {value:string;label:string;disabled?:boolean}[];value?:string;onChange?:(value:string)=>void;required?:boolean;defaultValue?:string;hint?:string;autoFocus?:boolean;disabled?:boolean;hideLabel?:boolean;name?:string;
+export function UiSelectField({segmented,label,options,value,onChange,disabled,hideLabel,name,required,defaultValue,hint,autoFocus}:{
+ segmented?:boolean;label:string;options:readonly {value:string;label:string;disabled?:boolean}[];value?:string;onChange?:(value:string)=>void;required?:boolean;defaultValue?:string;hint?:string;autoFocus?:boolean;disabled?:boolean;hideLabel?:boolean;name?:string;
 }){
  const id=useId();
+  if (segmented && options.length >= 2 && options.length <= 3) {
+    return <div className="ui-field">
+      {!hideLabel && <span className="ui-field__label">{label}</span>}
+      <RadioGroup aria-label={label} aria-describedby={hint ? id : undefined} name={name} disabled={disabled}
+        required={required} value={value} defaultValue={defaultValue} onValueChange={onChange}
+        className="tw:flex tw:flex-wrap tw:min-w-0 tw:gap-0.5 tw:p-0.5 tw:rounded-control tw:bg-secondary">
+        {options.map(option => <Radio.Root key={option.value} value={option.value} disabled={option.disabled}
+          data-ui-control="UiInputs" className={cn(item,
+            "tw:flex-1 tw:justify-center tw:text-center tw:whitespace-normal tw:wrap-anywhere tw:data-checked:bg-background tw:data-checked:shadow-rest")}>
+          {option.label}
+        </Radio.Root>)}
+      </RadioGroup>
+      {hint && <small className="ui-field__hint" id={id}>{hint}</small>}
+    </div>;
+  }
   return (
     <div className="ui-field">
       {!hideLabel && <label className="ui-field__label" htmlFor={id}>{label}</label>}

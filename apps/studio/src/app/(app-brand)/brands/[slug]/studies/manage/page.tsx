@@ -2,13 +2,13 @@ import { onlineStudyPath } from "@/lib/study-stories/navigation";
 import {studyTitle} from "@/lib/data-os/signal-study-api";
 import {availableStudies} from "@noisia/db/study-revisions";
 import {canApproveAnalysis} from "@/lib/auth/roles";
-import {UiList} from "@/components/ui/UiList";
+import {UiTable} from "@/components/ui/UiTable";
+import {UiChipRow, UiTag} from "@/components/ui/UiTag";
 import {canOpenStudyReview} from "@/lib/data/admin-report-states";
 import { requireBrandSection } from "@/lib/auth/app-guards";
 import { UiPage } from "@/components/ui/primitives/surfaces";
 import { UiSheet, UiSection, UiProperties, UiProperty, UiFormGrid } from "@/components/ui/UiSheet";
 import { UiLinkButton } from "@/components/ui/UiButton";
-import { UiTag } from "@/components/ui/UiTag";
 import { UiMetrics, UiMetric } from "@/components/ui/UiMetric";
 import { getLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
@@ -41,13 +41,18 @@ export default async function BrandDeliverablesManagePage({ params,searchParams 
     const studies=canApproveAnalysis(actor.appUser.primaryRole)?await availableStudies(pool,{
       actor:actor.appUser.id,brand:id,workspace:brand.workspace.id,organization:brand.organizationId,team:true
     }):[];
-    return <UiPage title={title} actions={<UiLinkButton href={base}>{words("back")}</UiLinkButton>}>
+    return <UiPage title={title} actions={<UiChipRow>
+      <UiLinkButton href={base}>{words("back")}</UiLinkButton>
+      <UiLinkButton href={base+"/manage?registry=1"}>{words("registry")}</UiLinkButton>
+    </UiChipRow>}>
       <UiSheet><UiSection title={(await getTranslations("StudyExample"))("online")}>
-        {studies.length?<UiList label={title} items={studies.map(study=>({
-          id:study.id,title:studyTitle(study.name),href:onlineStudyPath(base, study),
-          trailing:<UiTag>{words(study.published?"published":"ready")}</UiTag>
-        }))}/>:<UiLinkButton href={base+"/runs"}>{words("runs")}</UiLinkButton>}
-        <UiLinkButton href={base+"/manage?registry=1"}>{words("registry")}</UiLinkButton>
+        {studies.length?<UiTable label={title}
+          columns={[{label:words("study")},{label:words("status"),summary:true}]}
+          rows={studies.map(study=>({
+            key:study.id,href:onlineStudyPath(base, study),
+            cells:[studyTitle(study.name),<UiTag key="status" tone={study.published?"positive":undefined}>
+              {words(study.published?"published":"ready")}</UiTag>]
+          }))}/>:<UiLinkButton href={base+"/runs"}>{words("runs")}</UiLinkButton>}
       </UiSection></UiSheet>
     </UiPage>;
   }

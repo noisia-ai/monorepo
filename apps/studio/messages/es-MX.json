@@ -6078,6 +6078,8 @@
   },
   "StudyStance": {"label": "Cómo se habla del tema", "kind": {"consumption": "Se consume: es algo que la gente compra, usa o elige", "position": "Se toma postura: es un asunto que la gente apoya o rechaza"}, "note": {"unset": "Nadie lo ha fijado: se lee como algo que se consume.", "agent": "Lo propuso el agente al leer el brief.", "human": "Lo fijó una persona."}, "help": "Los estudios lo usarán para preguntar por impulsos y frenos; lo que ya se contó no cambia. Se guarda al elegir.", "error": "No se pudo guardar. Inténtalo de nuevo."},
   "StudyPages": {
+    "study": "Estudio",
+    "status": "Estado",
     "previousVersions": "Versiones anteriores ({count})",
     "ready": "Listo para redactar",
     "reviewPlan": "Tu plan está listo para revisar",
@@ -8011,7 +8013,7 @@
       },
       "layout": {
         "name": "Acomodo",
-        "use": "UiSplit coloca el contexto al lado en escritorio. En móvil, both apila los paneles y asideFirst coloca primero el contexto. UiFormGrid con cards ajusta las columnas de tarjetas al ancho disponible."
+        "use": "UiSelectField con segmented deja visibles dos o tres opciones. UiSplit coloca el contexto al lado en escritorio. En móvil, both apila los paneles y asideFirst coloca primero el contexto. UiFormGrid con cards ajusta las columnas de tarjetas al ancho disponible."
       },
       "icon": {
         "name": "Ícono",

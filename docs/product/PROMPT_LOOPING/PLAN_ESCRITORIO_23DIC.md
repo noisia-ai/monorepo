@@ -29,3 +29,10 @@ La prueba de Resumen reprodujo seis indicadores distribuidos en dos filas a 1440
 ## Briefs, Búsquedas, Importaciones y Procesamiento
 
 A 1920, el ancho anterior del chat era 1164 px y el del documento aprobado 1052 px. Se amplía el espacio de los dos paneles. Una aprobación sin historial evita una sección vacía. UiSplit admite apilar ambos paneles en teléfono y anteponer el estado al detalle. UiFormGrid permite que las tarjetas de fuentes aprovechen la fila. La prueba de orden y contenido de móvil se reprodujo en rojo y luego se aprobaron los 76 casos del grupo.
+
+### Estudios
+
+- [x] Lista con enlaces por fila, preparación con opciones visibles y conversación lateral en la lectura.
+- La edición quedaba detrás de la conversación en escritorio. UiSplit conserva el orden al apilar y evita una columna vacía cuando no hay chat.
+- UiSelectField ofrece segmentos para decisiones breves con nombre, valor y selección accesibles. El recorrido comprueba idioma inicial, cambio y persistencia.
+- La prueba falló al faltar los dos radios. Pasaron 66 pruebas y la galería en Chromium y WebKit. Falta la comparación completa de la pila.

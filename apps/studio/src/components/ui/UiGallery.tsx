@@ -126,6 +126,7 @@ export function UiGallery() {
         <UiLabeledInput label={source("file")} type="file" accept=".csv,text/csv"/>
         <UiLabeledInput label={source("captureStart")} type="datetime-local"/>
         <UiSelectField label={t("demo.organization")} value={example} onChange={setExample} options={[{value:"one",label:t("demo.handle")},{value:"two",label:t("demo.brand")}]}/>
+        <UiSelectField segmented label={t("demo.organization")} value={example} onChange={setExample} options={[{value:"one",label:t("demo.handle")},{value:"two",label:t("demo.brand")}]}/>
       </UiFieldset>
       <UiField label={source("periodStart")} htmlFor="ui-doc-picker" hint={t("demo.pickerHint")} hintId="ui-doc-picker-hint">
         <UiTextInput id="ui-doc-picker" type="date" aria-describedby="ui-doc-picker-hint"/>

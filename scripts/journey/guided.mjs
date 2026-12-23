@@ -94,13 +94,12 @@ export async function guided(db,team,base,engagement,run){
   for(const [label,value] of [["Exact subject of the study","Delivery services"],["Category","Delivery services"],["Own brand","Demo "+run]]){
     await dialog.getByLabel(label,{exact:true}).fill(value);
   }
-  const language=dialog.getByLabel("Edition language");
-  assert.match(await language.innerText(),/Español/);
-  await press(language);
-  await press(page.getByRole("option",{name:"English (US)",exact:true}));
-  await language.filter({hasText:"English"}).waitFor();
-  await press(language);
-  await press(page.getByRole("option",{name:"Español (México)",exact:true}));
+  const language=dialog.getByRole("radiogroup",{name:"Edition language"});
+  await language.getByRole("radio",{name:"Español (México)",checked:true}).waitFor();
+  await press(language.getByRole("radio",{name:"English (US)",exact:true}));
+  await language.getByRole("radio",{name:"English (US)",checked:true}).waitFor();
+  await press(language.getByRole("radio",{name:"Español (México)",exact:true}));
+  await language.getByRole("radio",{name:"Español (México)",checked:true}).waitFor();
   await snap("07-book-estimate");
   const [response]=await Promise.all([page.waitForResponse(r=>r.request().method()==="POST" && r.url().endsWith("/studies")),press(button("Create study"))]);
   assert.equal(response.status(),202);

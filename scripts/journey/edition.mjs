@@ -57,22 +57,21 @@ export async function publish(team,db,scope,study){
   // The study link lands directly on this offer, even with other finished studies.
   await button("Continue").waitFor();
   assert.equal((await readStudyDraft(db,s,study.id)).job,undefined);
-  const language=main.getByLabel("Edition language");
+  const language=main.getByRole("radiogroup",{name:"Edition language"});
   assert.equal(draft.defaultLanguage,"es-MX");
-  assert.match(await language.innerText(),/Español/);
+  await language.getByRole("radio",{name:"Español (México)",checked:true}).waitFor();
   await snap("07-author-estimate");
   const jobs=async()=> (await db.query(`SELECT status,spent_micro_usd::int spent FROM study_writing_jobs
     WHERE workspace_id=$1 AND study_id=$2 ORDER BY attempt`,[s.workspace,study.id])).rows;
   for(const [i,message] of [/Writing could not start\. Reopen the study to try again\./,/draft used figures that are not in the evidence/,/reconcile the receipt/].entries()){
     if(i===1){
       assert.equal((await readStudyDraft(db,s,study.id)).job.language,"es-MX");
-      await press(language);
-      await press(page.getByRole("option",{name:"English (US)"}));
-      await language.filter({hasText:"English"}).waitFor();
+      await press(language.getByRole("radio",{name:"English (US)"}));
+      await language.getByRole("radio",{name:"English (US)",checked:true}).waitFor();
       assert.equal((await jobs()).length,1);
       await snap("07-author-language");
     }
-    if(i===2)assert.match(await language.innerText(),/English/);
+    if(i===2)await language.getByRole("radio",{name:"English (US)",checked:true}).waitFor();
     await press(button("Continue"));
     await main.getByText(message).waitFor();
     assert.doesNotMatch(await main.innerText(),/before billing|USD\s*\d|\$\d/u);
