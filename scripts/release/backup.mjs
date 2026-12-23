@@ -111,10 +111,13 @@ const lateMarkers = {
   "0395": ["review_basis", 2],
   "0396": ["connector_recovery", 5],
   "0403": ["source_settlement", 2],
+  "0405": ["private_daily_pause", 2],
 };
 
 export function checkLateMarkers(marker, through, checkout) {
   for (const [version, [key, count]] of Object.entries(lateMarkers)) {
+    // Default privileges may already prohibit execution before the REVOKE.
+    if (version === "0405" && through < version) continue;
     // During integration 0404 can be present before the reserved 0403.
     // A missing file requires absence of both source-settlement markers.
     const present = version !== "0403" || !checkout || checkout.includes("0403_source_settlement.sql");
@@ -166,6 +169,15 @@ export async function verifyMigrationCut(client, through) {
        AND attname='failures' AND atttypid='integer'::regtype AND attnotnull)
        + (position('sp.state->>''cancelled''=''superseded''' IN pg_catalog.pg_get_functiondef(
            'public.enforce_signal_acquisition_import_seal_v1()'::regprocedure)) > 0)::int)::int AS source_settlement,
+    (SELECT count(*)::int FROM pg_catalog.pg_proc p
+       WHERE p.oid IN (pg_catalog.to_regprocedure('public.signal_close_daily_pause()'),
+                       pg_catalog.to_regprocedure('public.signal_close_superseded_daily_pause()'))
+         AND NOT EXISTS (SELECT FROM pg_catalog.aclexplode(
+           coalesce(p.proacl,pg_catalog.acldefault('f',p.proowner))) a
+           WHERE a.grantee=0 AND a.privilege_type='EXECUTE')
+         AND NOT EXISTS (SELECT FROM pg_catalog.pg_roles r
+           WHERE r.rolname IN ('anon','authenticated')
+             AND pg_catalog.has_function_privilege(r.oid,p.oid,'EXECUTE'))) AS private_daily_pause,
     position('step_estimate' IN pg_catalog.pg_get_functiondef('public.record_noisia_usage()'::regprocedure)) > 0 AS first_debit,
     EXISTS (SELECT FROM pg_catalog.pg_trigger WHERE tgname='usage_metric_interpretation'
       AND tgrelid='public.metric_interpretation_runs'::regclass AND tgenabled IN ('O','A')

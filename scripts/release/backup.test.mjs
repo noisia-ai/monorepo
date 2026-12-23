@@ -225,3 +225,15 @@ if (process.env.NOISIA_MFP_PG_CI === "true")
       await client.end();
     }
   });
+
+test("0405 requires both daily pause functions to be private, even after later cuts", () => {
+  const before = lateAt("0402");
+  const checkout = ["0402_source_service.sql", "0405_daily_pause_privileges.sql"];
+  checkLateMarkers({...before, private_daily_pause:2}, "0402", checkout);
+  for (const cut of ["0405","0406"]) {
+    for (const count of [undefined,0,1]) {
+      assert.throws(()=>checkLateMarkers({...before, private_daily_pause:count},cut,checkout),/0405/);
+    }
+    checkLateMarkers({...before, private_daily_pause:2},cut,checkout);
+  }
+});
