@@ -362,5 +362,6 @@
 0400_agent_event_retention_concurrent.sql
 0401_brief_chat_retention.sql
 0402_source_service.sql
+0403_source_settlement.sql
 0405_daily_pause_privileges.sql
 0406_study_publications_by_study.sql
