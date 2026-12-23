@@ -1,5 +1,6 @@
 "use client";
 
+import {refreshPublication} from "@/lib/study-preview/publication-refresh";
 import {canRestartStage} from "@noisia/db/study-book/turn-recovery";
 import {StoryEntry} from "./StudyReading";
 import {StudyConversation,type AskStudy} from "./StudyConversation";
@@ -192,7 +193,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       {team && release && <UiNotice tone="warning">{t("chat.clientPause")} <UiButton onClick={()=>void release()}>{t("chat.resume")}</UiButton></UiNotice>}
       {ask && view && (team||view.kind==="reader"||view.kind==="spec") && <StudyConversation ask={raw=>ask(raw,selected)} team={team}
         onResult={async result=>{
-          if(result.published){setView(await act({op:"publication",publicationStudy:selected}));go(0);}
+          if(result.published && team){setView(await refreshPublication(act,selected));go(0);}
           if(!result.published && view.kind==="agent")setView(await act({op:"select",study:view.study}));
           if(result.preview){setView(result.preview);go(0);}
           if(result.page){go(result.page-1);resetFrame(n=>n+1);}

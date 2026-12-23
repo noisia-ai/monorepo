@@ -43,3 +43,30 @@ test("a team drill from stories identifies its public study without exposing the
     else process.env.NOISIA_STUDY_DRILL_HMAC_KEY = prev;
   }
 });
+
+test("after chat withdrawal the team stays on the editable study and can publish its next revision", async () => {
+  const {refreshPublication}=await import("./publication-refresh");
+  const study=randomUUID(), other=randomUUID();
+  const calls:unknown[]=[];
+  const draft={kind:"preview",study,number:5};
+  const result=await refreshPublication(async request=>{
+    calls.push(request);
+    if(request.op==="publication")return request.publicationStudy===study?null:{kind:"reader",study:other};
+    return request.op==="select" && request.study===study?draft:null;
+  },study);
+  assert.deepEqual(result,draft);
+  assert.deepEqual(calls,[{op:"publication",publicationStudy:study},{op:"select",study}]);
+});
+
+test("publishing keeps the current reader, and a missing selection never chooses another draft", async () => {
+  const {refreshPublication}=await import("./publication-refresh");
+  const study=randomUUID(), reader={kind:"reader",study};
+  assert.equal(await refreshPublication(async request=>{
+    assert.deepEqual(request,{op:"publication",publicationStudy:study});
+    return reader;
+  },study),reader);
+  assert.equal(await refreshPublication(async request=>{
+    assert.equal(request.op,"publication");
+    return null;
+  }),null);
+});
