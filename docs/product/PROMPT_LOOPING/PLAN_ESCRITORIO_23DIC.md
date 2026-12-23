@@ -1,0 +1,23 @@
+# Studio en escritorio · 23 de diciembre
+
+## Meta y límites
+
+Medir Inicio, Marcas, la ficha, Escucha, Briefs, Fuentes, Estudios, Ajustes, Personas, Operación y el portal a 1440 × 900 y 1920 × 1080. Repetir a 390 × 844 en Chromium y WebKit. Comprobar el espacio que queda dentro del área de trabajo, las filas completas antes de desplazar, los controles, los títulos y las acciones. Reutilizar el sistema de Studio y documentar sus variantes en la galería. Mantener la lectura, el aislamiento y los permisos actuales. Usar sólo pruebas locales sintéticas y CI. El auditor integra los PR contra develop.
+
+## Progreso
+
+- Base de develop 335b5d73d con la pila de controles hasta #895 en 820291e2b. La revisión de la pila está en PLAN_INVENTARIO_CERO_23DIC.md. Comprobar su integración antes de cerrar.
+- Inicio, Marcas, portal y ficha. Se tomó la referencia con el recorrido local de Studio y con 40 clientes de prueba. La prueba de la tabla encontró cero enlaces de fila donde esperaba 40. La tabla conserva los destinos y separa las columnas que ya están disponibles. La ficha deja de limitar a 1120 px sus cuatro etapas y usa el título de navegación.
+- Para continuar, medir Escucha con las muestras de 350 menciones y 26 tópicos, y recorrer las áreas restantes en el orden de la meta. Verificar qué rutas existen para Tableros antes del cierre.
+
+## Sorpresas y descubrimientos
+
+La primera tabla de clientes dejó sólo cuatro filas completas a 390 px en lugar de doce. El resumen de móvil recuperó las doce sin perder la acción de fila. El portal de administración de cliente desemboca en la lista de sus propias marcas.
+
+## Registro de decisiones
+
+Usar la misma tabla con una cabecera de fila enlazada y un resumen opcional para teléfonos. En listas largas, acotar el desplazamiento de escritorio y mantener las columnas a la vista. Conservar el sector y el cliente como conceptos distintos. Omitir las columnas sin valores y los identificadores internos. Mantener el nombre de la marca y la organización junto a Inicio.
+
+## Resultado y retrospectiva
+
+En la muestra de 40 clientes, a 1440 px entran 17 filas completas en lugar de 16 y a 1920 entran 22 en lugar de 20. El encabezado conserva su posición después de desplazar 380 px. Verificar el cierre con tipos, lint, suite de Studio, los dos motores, guardia en cero y CI por commit. PROGRESO.md, sección «Para el auditor · escritorio 23-dic», reúne estados, mediciones, capturas y comparador.

@@ -2,6 +2,7 @@ import { formatStudioDate, formatStudioRange } from "@/lib/studio-date";
 import { getLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { brandProgress, listeningBounds, listBrandEngagementsV1 } from "@noisia/db";
+import { UiPageTitle } from "@/components/ui/UiPageTitle";
 import { UiTag } from "@/components/ui/UiTag";
 import { UiStack } from "@/components/ui/UiSheet";
 import { UiLinkButton } from "@/components/ui/UiButton";
@@ -45,7 +46,7 @@ export async function BrandOverview({id,slug,name,organizationName,workspace}:Ap
       {primary ? t(next) : label}
     </UiLinkButton>;
   return <UiStack>
-    <UiPageHeader level={1} title={name} context={organizationName}
+    <UiPageHeader level={1} title={<UiPageTitle>{name}</UiPageTitle>} context={[name, organizationName].filter(Boolean).join(" · ")}
       status={<UiTag tone={data?"positive":"neutral"}>{data?t("active"):t("starting")}</UiTag>}/>
     <UiMetrics>
       <UiStepCard title={t("brief")} status={<UiTag>{brief?t(brief.status==="approved"?"approved":"draft"):t("new")}</UiTag>}

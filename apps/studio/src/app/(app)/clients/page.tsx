@@ -1,6 +1,6 @@
 import {isConversationalOnboardingEnabled} from "@/lib/onboarding/onboarding-api";
 import { UiSheet, UiSection } from "@/components/ui/UiSheet";
-import { UiList } from "@/components/ui/UiList";
+import { UiTable } from "@/components/ui/UiTable";
 import { UiEmpty } from "@/components/ui/UiEmpty";
 import { UiPage } from "@/components/ui/primitives/surfaces";
 import { UiLinkButton } from "@/components/ui/UiButton";
@@ -33,13 +33,18 @@ export default async function ClientsPage() {
               {t("emptyTitle")} {t("emptyBody")}
             </UiEmpty>
           ) : (
-            <UiList
+            <UiTable
               label={t("title")}
-              items={organizations.map((organization) => ({
-                id: organization.id,
-                title: organization.displayName ?? organization.legalName,
-                description: t("brandCount", { count: organization.activeBrandsCount }),
+              columns={[
+                { label: t("client") }, { label: t("brands"), numeric: true },
+                { label: t("people"), numeric: true }, { label: t("invitations"), numeric: true },
+              ]}
+              rows={organizations.map(organization => ({
+                key: organization.id,
+                mobileSummary: t("brandCount", { count: organization.activeBrandsCount }),
                 href: `/clients/${encodeURIComponent(organization.slug)}`,
+                cells: [organization.displayName ?? organization.legalName, organization.activeBrandsCount,
+                  organization.usersCount, organization.pendingInvitationsCount],
               }))}
             />
           )}

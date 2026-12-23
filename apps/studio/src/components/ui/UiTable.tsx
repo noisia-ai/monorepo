@@ -4,10 +4,10 @@ import {UiScrollArea} from "./UiScrollArea";
 import type { ReactNode } from "react";
 import { UiChipRow } from "./UiTag";
 import { UiSkeleton } from "./UiEmpty";
-import { UiButton } from "./UiButton";
+import { UiButton, UiLinkButton } from "./UiButton";
 
 type Column = { label: string; summary?: boolean; flexible?: boolean; detail?: boolean; numeric?: boolean; order?: "ascending" | "descending"; sort?: () => void };
-type Row = { key: string; continuation?: boolean; cells: ReactNode[]; tags?: ReactNode; onOpen?: () => void; onRowClick?:()=>void; selected?: boolean };
+type Row = { key: string; href?: string; mobileSummary?: string; continuation?: boolean; cells: ReactNode[]; tags?: ReactNode; onOpen?: () => void; onRowClick?:()=>void; selected?: boolean };
 
 /** One DOM for both widths, with an accessible opener and a full-row pointer target. */
 export function UiTable({ caption, label, columns, rows, state, compact=false }: {
@@ -15,7 +15,9 @@ export function UiTable({ caption, label, columns, rows, state, compact=false }:
 }) {
   if (!columns.length || columns.length > 7 || rows.some(row => row.cells.length !== columns.length))
     throw Error("Invalid Studio table shape");
-  return <UiScrollArea axis={compact?"both":"x"} className={compact?"ui-compact-table":undefined}><table className="ui-table" role="table" aria-label={label}>
+  const long = rows.length > 10;
+  return <UiScrollArea axis={compact || long ? "both" : "x"}
+    className={compact ? "ui-compact-table" : long ? "ui-table-scroll" : undefined}><table className="ui-table" role="table" aria-label={label}>
     {caption ? <caption>{caption}</caption> : null}
     <thead role="rowgroup"><tr role="row">{columns.map((col, index) =>
       <th role="columnheader" key={index} scope="col" aria-sort={col.order} data-numeric={col.numeric}>
@@ -25,13 +27,16 @@ export function UiTable({ caption, label, columns, rows, state, compact=false }:
       </th>)}</tr></thead>
     <tbody role="rowgroup">{state ? <tr role="row"><td role="cell" colSpan={columns.length}>{state}</td></tr>
       : rows.map(row => <tr key={row.key} className="ui-table__row" role="row" data-selected={row.selected} data-continuation={row.continuation || undefined}
-          data-opens={!!(row.onOpen||row.onRowClick)} onClick={event => {
+          data-linked={row.href ? true : undefined} data-summary={row.href && row.mobileSummary ? true : undefined} data-opens={!!(row.onOpen||row.onRowClick)} onClick={event => {
             if (!(event.target as Element).closest("button, a, label, input, [role=checkbox]")) {
               event.currentTarget.querySelector<HTMLButtonElement>("th button")?.focus({ preventScroll: true });
               (row.onOpen??row.onRowClick)?.();
             }
           }}>
-          <th role="rowheader" scope="row">{row.onOpen ?
+          <th role="rowheader" scope="row">{row.href ?
+            <UiLinkButton variant="quiet" href={row.href} iconAfter="arrow-right">
+              <span>{row.cells[0]}{row.mobileSummary && <span className="ui-table__summary">{row.mobileSummary}</span>}</span>
+            </UiLinkButton> : row.onOpen ?
             <UiChipRow><UiButton variant="quiet" expanded={!!row.selected} onClick={row.onOpen}>{row.cells[0]}</UiButton>
               {row.tags}</UiChipRow> : row.cells[0]}</th>
           {row.cells.slice(1).map((cell, i) => <td key={i} role="cell" data-numeric={columns[i + 1]!.numeric}

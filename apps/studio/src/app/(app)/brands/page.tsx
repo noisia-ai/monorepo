@@ -66,7 +66,8 @@ export default async function BrandsPage({ searchParams }: { searchParams?: Stud
         brands={brands.data.map((brand) => ({
           href: appBrandPath(brand.slug, isTeam ? "overview" : "knowledge"),
           // The team works across clients, so it sees whose brand each one is.
-          industry: isTeam ? (brand.organizationName ?? brand.organizationSlug) : brand.industry,
+          client: brand.organizationName,
+          industry: brand.industry,
           name: brand.displayName ?? brand.name,
           slug: brand.slug,
         }))}

@@ -708,3 +708,17 @@ test("current finding rows remain highlighted without styling ordinary buttons a
   assert.equal(row?.classList.contains(current), true);
   assert.equal(button?.classList.contains(current), false);
 });
+
+test("a long directory links the row heading and keeps numeric headers in its scroll area", () => {
+  const doc = new Window().document;
+  const rows = Array.from({ length: 40 }, (_, i) => ({
+    key: String(i), href: "/clients/org-" + i, cells: ["Client " + i, i],
+  }));
+  doc.body.innerHTML = previewMarkup(<UiTable label="Clients"
+    columns={[{ label: "Client" }, { label: "Brands", numeric: true }]} rows={rows} />);
+  assert.equal(doc.querySelectorAll("tbody th a").length, 40);
+  assert.equal(doc.querySelector("tbody th a")?.getAttribute("href"), "/clients/org-0");
+  assert.equal(doc.querySelector("tbody th a")?.textContent, "Client 0");
+  assert.equal(doc.querySelectorAll("td[data-numeric=true]").length, 40);
+  assert.equal(doc.querySelector("table")?.parentElement?.getAttribute("data-ui-scroll"), "both");
+});

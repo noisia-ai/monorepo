@@ -1,4 +1,4 @@
-import { UiList } from "@/components/ui/UiList";
+import { UiTable } from "@/components/ui/UiTable";
 import { UiSheet, UiSection } from "@/components/ui/UiSheet";
 import { UiChipRow } from "@/components/ui/UiTag";
 import { UiEmpty } from "@/components/ui/UiEmpty";
@@ -9,6 +9,7 @@ import type { AppListPaging } from "@/lib/navigation/app-list-paging";
 export type AppBrandListItem = {
   href: string;
   industry: string | null;
+  client?: string | null;
   name: string;
   slug: string;
 };
@@ -29,6 +30,8 @@ export async function AppBrandList({
 }) {
   const t = await getTranslations("App.brands");
   const title = t("listTitle", { count: total ?? brands.length });
+  const client = brands.some(brand => brand.client);
+  const industry = brands.some(brand => brand.industry);
   function pageLink(href: string | null, key: "previous" | "next") {
     return href ? (
       <UiLinkButton href={href}>{t(`pagination.${key}`)}</UiLinkButton>
@@ -44,13 +47,16 @@ export async function AppBrandList({
             {t("emptyTitle")} {t("emptyBody")}
           </UiEmpty>
         ) : (
-          <UiList
+          <UiTable
             label={title}
-            items={brands.map((brand) => ({
-              id: brand.slug,
-              title: brand.name,
-              description: brand.industry ?? undefined,
-              href: brand.href,
+            columns={[
+              { label: t("brand") },
+              ...(client ? [{ label: t("client"), flexible: true }] : []),
+              ...(industry ? [{ label: t("industry"), flexible: true }] : []),
+            ]}
+            rows={brands.map(brand => ({
+              key: brand.slug, href: brand.href, mobileSummary: brand.client || brand.industry || undefined,
+              cells: [brand.name, ...(client ? [brand.client || "—"] : []), ...(industry ? [brand.industry || "—"] : [])],
             }))}
           />
         )}
