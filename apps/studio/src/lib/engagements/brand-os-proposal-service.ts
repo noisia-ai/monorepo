@@ -44,13 +44,13 @@ type ListeningQuestion = {
 
 export type BrandOsProposalDeps = {
   /** What the brand was filed under when it was created, in the words of the catalog: a starting point for its category, never the category itself. */
-  brandCategoryHint(brand_id: string): Promise<string | null>;
-  brandName(brand_id: string): Promise<string | null>;
+  brandCategoryHint(scope: Scope): Promise<string | null>;
+  brandName(scope: Scope): Promise<string | null>;
   /**
    * Which of these keys already name a topic in any map of the workspace, selected or not.
    * The writer of the study settings refuses an interest with such a key, so they are skipped beforehand.
    */
-  catalogTopicKeys(workspace_id: string, candidates: string[]): Promise<string[]>;
+  catalogTopicKeys(workspace_id: string, candidates: string[], scope: Scope): Promise<string[]>;
   callTool(request: BriefToBrandOsRequest): Promise<{ input: unknown; stop_reason: string | null; usage: BrandIntakeAgentUsageV1 }>;
   completeRun(args: { actor_user_id: string; result: Record<string, unknown>; run_id: string; usage: BrandIntakeAgentUsageV1 }): Promise<BrandIntakeAgentRunV1>;
   countTokens(request: BriefToBrandOsRequest): Promise<number>;
@@ -63,7 +63,7 @@ export type BrandOsProposalDeps = {
    * The keys of the questions the brand already asks, read straight from what is stored.
    * A topic and a question cannot share a key, so these are checked before any topic is written.
    */
-  listeningQuestionKeys(workspace_id: string): Promise<string[]>;
+  listeningQuestionKeys(workspace_id: string, scope: Scope): Promise<string[]>;
   loadEngagement(scope: Scope): Promise<{ engagement: BrandEngagementV1; revisions: BrandEngagementBriefRevisionV1[] }>;
   loadListening(args: { actor_user_id: string; workspace_id: string }): Promise<{ configuration: { questions: ListeningQuestion[] }; revision: number }>;
   loadPolicy(args: { actor_user_id: string; workspace_id: string }): Promise<Policy>;
@@ -84,7 +84,7 @@ export type BrandOsProposalDeps = {
     interest_threshold: number; interests: Policy["interests"]; lexicon_terms: string[]; workspace_id: string;
   }): Promise<unknown>;
   /** The active workspace of the brand, where its listening setup lives. */
-  workspaceId(brand_id: string): Promise<string | null>;
+  workspaceId(scope: Scope): Promise<string | null>;
 };
 
 /** The request for this engagement, built from the revision a person approved and nothing newer. */
@@ -98,7 +98,7 @@ async function prepare(scope: Scope, deps: BrandOsProposalDeps) {
   if (!template) fail("engagement_template_missing", 422);
   const lines = briefLines(template!, latest!.answers, deps.labels);
   if (lines.length === 0) fail("engagement_brief_empty", 422);
-  const brandName = await deps.brandName(scope.brand_id);
+  const brandName = await deps.brandName(scope);
   if (!brandName) fail("engagement_brand_not_found", 404);
   const request = briefToBrandOsRequest({ brandName: brandName!, kindTitle: deps.labels.kind(engagement.kind), lines });
   return { request, digest: briefToBrandOsRequestDigest(request), lines, revision: latest!.revision };
@@ -119,10 +119,10 @@ export const BRAND_OS_CATEGORY_MAX_CHARS = 160;
 export async function estimateBrandOsProposal(scope: Scope, deps: BrandOsProposalDeps): Promise<BrandOsProposalEstimate> {
   const prepared = await prepare(scope, deps);
   // What is paid for must have somewhere to be applied: a brand with no listening workspace is told before, not after.
-  const workspace_id = await deps.workspaceId(scope.brand_id);
+  const workspace_id = await deps.workspaceId(scope);
   if (!workspace_id) return fail("engagement_workspace_missing");
   const brand_has_category = (await deps.loadPolicy({ actor_user_id: scope.actor_user_id, workspace_id })).category.trim().length > 0;
-  const hint = brand_has_category ? null : (await deps.brandCategoryHint(scope.brand_id))?.trim().slice(0, BRAND_OS_CATEGORY_MAX_CHARS) ?? null;
+  const hint = brand_has_category ? null : (await deps.brandCategoryHint(scope))?.trim().slice(0, BRAND_OS_CATEGORY_MAX_CHARS) ?? null;
   const input_tokens = await deps.countTokens(prepared.request);
   const cap_micro_usd = deps.costCap({ input_tokens, max_output_tokens: BRIEF_TO_BRAND_OS_MAX_OUTPUT_TOKENS });
   return {
@@ -222,7 +222,7 @@ export async function applyBrandOsProposal(
   if (engagement.status === "archived") fail("engagement_archived");
   if (revisions[0]?.revision !== proposed.revision || engagement.approved_revision !== proposed.revision) fail("agent_proposal_stale");
   const accepted = selectFromBrandOsProposal(proposed.proposal, scope.selection);
-  const workspace_id = await deps.workspaceId(scope.brand_id);
+  const workspace_id = await deps.workspaceId(scope);
   if (!workspace_id) return fail("engagement_workspace_missing");
   const access = { actor_user_id: scope.actor_user_id, workspace_id };
 
@@ -230,8 +230,8 @@ export async function applyBrandOsProposal(
     const policy = await deps.loadPolicy(access);
     // Topics and questions share one space of keys. A topic that took the key of an existing
     // question would leave the listening setup invalid, so both are known before anything is written.
-    const questionKeys = await deps.listeningQuestionKeys(workspace_id);
-    const catalogKeys = accepted.topics.length > 0 ? await deps.catalogTopicKeys(workspace_id, accepted.topics.map((topic) => topic.key)) : [];
+    const questionKeys = await deps.listeningQuestionKeys(workspace_id, scope);
+    const catalogKeys = accepted.topics.length > 0 ? await deps.catalogTopicKeys(workspace_id, accepted.topics.map((topic) => topic.key), scope) : [];
     const takenKeys = new Set([...RESERVED, ...questionKeys, ...catalogKeys, ...policy.interests.map((interest) => interest.key),
       ...policy.topics.map((topic) => topic.topic_key)]);
     const knownTerms = new Set(policy.lexicon_terms.map((term) => term.trim().toLowerCase()));
