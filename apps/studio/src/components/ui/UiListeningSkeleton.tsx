@@ -21,6 +21,7 @@ export function UiListeningSkeleton({section,label,detail=false}:{
   section:"monitoring"|"topics"|"mentions";label:string;detail?:boolean;
 }) {
   const topics=section==="topics";
+  const figures = topics ? (detail ? 4 : 5) : 6;
   return <div className="tw:grid tw:gap-4 tw:min-w-0 tw:content-start" aria-busy="true" role="status"
     data-ui-skeleton={topics?detail?"detail":"page":section}>
     <span className="tw:sr-only">{label}</span>
@@ -28,8 +29,8 @@ export function UiListeningSkeleton({section,label,detail=false}:{
       {[4,6,2,5,3,6,4,2,5].map((lines,i)=><Card key={i}><UiSkeleton lines={lines+2}/></Card>)}
     </UiMentionGallery>:<>
       <div className={topics?topicFigures(detail):"ui-figures"}>
-        {Array.from({length:topics&&!detail?5:4},(_,i)=>
-          <Card key={i} className={cn("tw:min-h-(--ui-layout-metric)",i===4&&"tw:col-span-2 tw:wide:col-span-1")}>
+        {Array.from({length:figures},(_,i)=>
+          <Card key={i} className={cn("tw:min-h-(--ui-layout-metric)",topics&&i===4&&"tw:col-span-2 tw:wide:col-span-1")}>
             <UiSkeleton lines={1}/><UiPlotPlaceholder shape="number"/>
           </Card>)}
       </div>
