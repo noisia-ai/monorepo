@@ -30,9 +30,9 @@
     "./agents/cliente.md": {
       "kind": "agent",
       "id": "agent_01MzpwBghi6SujcbiB2BRpK3",
-      "version": "2",
-      "hash": "26fa9f0fe6e9f10a1b8c705fb89f1fa1",
-      "stamp": "2"
+      "version": "3",
+      "hash": "084f1b580e0b3da3b99790051aefb246",
+      "stamp": "3"
     },
     "./agents/estudio.md": {
       "kind": "agent",
