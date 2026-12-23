@@ -347,6 +347,7 @@ export async function listDataOsLineage(pool: Pool, corpusId: string, filters: D
         UNION ALL SELECT 'data_asset', id FROM data_assets WHERE study_corpus_id = $1
         UNION ALL SELECT 'dashboard_data_ref', id FROM dashboard_data_refs WHERE study_corpus_id = $1
         UNION ALL SELECT 'published_output', id FROM published_outputs WHERE study_corpus_id = $1
+        UNION ALL SELECT 'analysis_artifact', id FROM analysis_artifacts WHERE study_corpus_id = $1
         UNION ALL SELECT 'data_source', id FROM data_sources WHERE study_corpus_id = $1
         UNION ALL SELECT 'source_sync_run', r.id FROM source_sync_runs r
           JOIN data_sources d ON d.id = r.data_source_id WHERE d.study_corpus_id = $1

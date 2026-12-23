@@ -258,3 +258,30 @@ test("Signal Pulse live visibility keeps internals for internal users", () => {
     }
   });
 });
+
+test("review POST returns a safe 403 for a missing reviewer and propagates unrelated failures", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const ts = (await import("typescript")).default;
+  const source = await readFile(new URL("../../app/api/data-os/corpora/[id]/review-queue/route.ts", import.meta.url), "utf8");
+  let failure = "tag_reviewer_required";
+  const deps: Record<string, unknown> = {
+    zod: await import("zod"),
+    "../../../_lib/load": { loadDataOsCorpusContext: async () => ({
+      session: { appUser: { id: "actor" } }, corpus: { id: "authorized" }
+    }) },
+    "@/lib/api/responses": {},
+    "@/lib/data-os/serving": { reviewDataOsTag: async () => { throw new Error(failure); } }
+  };
+  const handlers: Record<string, (req: Request, context: unknown) => Promise<Response>> = {};
+  new Function("require", "exports", ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText)((key: string) => deps[key], handlers);
+  const review = () => handlers.POST!(new Request("https://example.invalid/review", {
+    method: "POST", body: JSON.stringify({ action: "approve", tag_id: "10000000-0000-4000-8000-000000000001" })
+  }), { params: Promise.resolve({ id: "requested" }) });
+  const denied = await review();
+  assert.equal(denied.status, 403);
+  assert.deepEqual(await denied.json(), { error: "forbidden" });
+  failure = "synthetic_store_failure";
+  await assert.rejects(review(), /synthetic_store_failure/);
+});
