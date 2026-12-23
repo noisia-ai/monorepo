@@ -199,7 +199,13 @@ export async function guided(db,team,base,engagement,run){
   await team.main.getByRole("heading",{level:1}).waitFor();
   await prepare.evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
   await snap("07-study-detail");
-  await press(prepare);
+  // A pending study read can supersede a client-side transition in WebKit.
+  // The editor must get its own document, with the selected study intact.
+  const [navigation]=await Promise.all([
+    page.waitForRequest(r=>r.isNavigationRequest() && new URL(r.url()).pathname===path+"/online"),
+    press(prepare)
+  ]);
+  assert.equal(navigation.resourceType(),"document");
   await page.waitForURL(u=>u.pathname===path+"/online" && u.searchParams.get("study")===id);
   await team.main.getByText(/There is not enough verified evidence for two chapters/).waitFor();
   await snap("07-open-finished");
