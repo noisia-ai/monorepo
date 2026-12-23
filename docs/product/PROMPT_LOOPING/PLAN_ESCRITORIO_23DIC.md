@@ -43,3 +43,11 @@ A 1920, el ancho anterior del chat era 1164 px y el del documento aprobado 1052 
 - UiSplit permite leer límites junto a consumos y personas junto a invitaciones. UiFormGrid agrupa los datos de la marca. Se separó el archivo de marca de las otras acciones.
 - En ambos idiomas falló la prueba de opciones visibles. Pasaron 59 pruebas de componentes, guardia y acceso. Ocho comprobaciones de navegador cubren guardado, consumos y recibos. La invitación sigue proponiendo lector. No hay una ruta de Tableros en la base consultada.
 - Quedan el contraste visual de la pila, la suite de Studio y CI por rama. El comparador registra las medidas por motor.
+
+### Inspección del recorrido completo
+
+La captura con volumen de Resumen a 1440 mostró una gráfica sola en la segunda fila. El panel de tendencia, sentimiento y redes usa cinco, cuatro y tres columnas respectivamente cuando se muestran juntos en este tamaño. Se conserva el comportamiento de una gráfica única y el de los otros anchos. Las pruebas de equipo y cliente habían registrado dos filas antes de la corrección.
+
+En Tópicos y Estudios la pregunta de seguimiento tenía el mismo peso visual que la acción de la página. La prueba comprueba ahora el botón renderizado en las cuatro pantallas. Se conserva como principal en Resumen y Menciones. Esta corrección sólo afecta la presentación. La guardia del sistema detectó un selector anidado en una primera versión. Se escribe ahora el selector completo de UiDashboardGrid. Pasaron 62 pruebas, incluidas las de la guardia.
+
+La revisión del ancho interior de las tablas detectó 23 px de desplazamiento en dos tarjetas de Búsquedas a 1440. El documento completo no desbordaba. Ahora el período puede ocupar dos líneas y la cuadrícula reserva más ancho para tablas de cuatro columnas. Se agregó al recorrido la comprobación dentro de cada tarjeta. Las pruebas locales de los dos motores pasaron a 390, 1440 y 1920. La prueba de Inicio comprueba por separado el título de menú y el contexto con el nombre de la marca.

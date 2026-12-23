@@ -132,6 +132,9 @@ export async function sources(team, db, scope, base, run) {
   assert.deepEqual(headings, headings.includes("Source")
     ? ["About", "Source", "Period", "Status"]
     : ["About", "Period", "Status"]);
+  const overflow = await main.locator(".ui-form-grid--cards table").evaluateAll(nodes =>
+    nodes.map(table => table.parentElement.scrollWidth - table.parentElement.clientWidth));
+  assert.ok(overflow.length > 0 && overflow.every(px => px <= 1), "search tables fit their cards: " + overflow);
   await team.snap("03-searches-ready");
   const path = base + "/sources/imports";
   await visit(path, "Imports", "03-plan");

@@ -1436,6 +1436,10 @@
   .ui-table__row td[data-flexible] > div { max-width: var(--ui-layout-detail); }
   .ui-table__row td button.ui-button,
   .ui-table__row:has(td[data-flexible]) td .ui-button { overflow-wrap: normal; white-space: nowrap; }
+  /* Let dates wrap in a card before they squeeze the name down to a few letters. */
+  .ui-form-grid--cards .ui-table__row td:not([data-summary]) { width: auto; white-space: normal; }
+  .ui-form-grid--cards .ui-table th,
+  .ui-form-grid--cards .ui-table td { padding-inline: var(--ui-space-1); }
   .ui-table thead th { overflow-wrap: normal; }
   .ui-panel .ui-choice__list, .ui-choice__list[data-replace] { position: static; }
 }
@@ -1742,6 +1746,9 @@
   .ui-content[data-measure=conversation]:has(.ui-split) { max-width: none; }
   .ui-content[data-measure=conversation] .ui-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .ui-form-grid--cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ui-layout-sample)), 1fr)); }
+  .ui-form-grid--cards:has(.ui-table thead th:nth-child(4)) {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ui-layout-rail)), 1fr));
+  }
   .ui-form-grid--cards > :only-child { grid-column: 1 / -1; }
 }
 @media (min-width: 1280px) {
@@ -1857,6 +1864,11 @@
 @media (min-width: 1280px) {
   .ui-dashboard > *, .ui-frame .ui-metrics > * { grid-column: span 4; }
   .ui-dashboard > [data-span=wide] { grid-column: span 8; }
+}
+/* @detail */ @media (1440px <= width < 1920px) {
+  /* Three charts fit three columns without leaving a single chart on a new row. */
+  .ui-dashboard:has(> [data-span=wide]:first-child + :not([data-span]) + :not([data-span]):last-child) > [data-span=wide] { grid-column: span 5; }
+  .ui-dashboard:has(> [data-span=wide]:first-child + :not([data-span]) + :not([data-span]):last-child) > :last-child { grid-column: span 3; }
 }
 @media (min-width: 1920px) {
   .ui-dashboard > *, .ui-frame .ui-metrics > * { grid-column: span 3; }

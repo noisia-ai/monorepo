@@ -70,7 +70,8 @@ function Conversation({ask,filters,initial,team}:{team:boolean;ask:AskBrand;filt
     }catch{set({...pending,result:{state:"unavailable"}});}
     finally{locked.current=false;}
   }
-  const action=<UiButton block={!team} variant="primary" disabled={waiting||(!paused&&question.trim().length<2)}
+  const secondary = filters.screen === "topics" || filters.screen === "studies";
+  const action=<UiButton block={!team} variant={secondary ? "secondary" : "primary"} disabled={waiting||(!paused&&question.trim().length<2)}
     onClick={()=>void send()}>{t(paused?(team?"continue":"checkAnswer"):"ask")}</UiButton>;
   return <UiStack>
     <UiMessage author="agent">{t("intro")}</UiMessage>
