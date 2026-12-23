@@ -734,6 +734,11 @@ processChecks({browser,origin,studio,css,output},{
     "@noisia/query-engine":"export const SIGNAL_STUDY_AGENT_TEMPLATE_V1={}, studyBookEstimate=()=>({total:2250000})",
     "@noisia/db":`export class BrandEngagementError extends Error {}
       export const loadSignalWorkspaceCapabilitiesStoreV1=async()=>({can_request_processing:true});
+      export async function countClientBriefProposals(pool,actor,brand,id){
+        if(brand!=="brand" || actor!=="actor" || id!=="sample" || location.search.includes("client"))throw Error("Unexpected review");
+        if(location.search.includes("denied"))throw Object.assign(new BrandEngagementError(),{status:403});
+        return 1;
+      }
       export const loadBrandEngagementV1=async()=>({
         engagement:{id:"sample",title:"Estudio de ejemplo",kind:"brand_study",revision:1,status:"draft",approved_revision:null},
         revisions:[{revision:1,created_at:"2026-12-10",provenance:"agent",answers:{company:"Ejemplo",industry:"Ejemplo sector",markets:"Mercado local"},
@@ -762,7 +767,15 @@ processChecks({browser,origin,studio,css,output},{
       await press(main.getByRole("button",{name:"Editar a mano"}));
       await main.locator(".ui-review-side").waitFor();
     }
-    if(role==="team")await manual();
+    const review=main.getByRole("link",{name:"Revisar propuestas",exact:true});
+    if(role==="team"){
+      assert.match(await main.innerText(),/Hay una propuesta del cliente por revisar/);
+      assert.equal(await review.getAttribute("href"),"/brief-review/sample");
+      await manual();
+    }else{
+      assert.equal(await review.count(),0);
+      assert.doesNotMatch(await main.innerText(),/propuesta del cliente por revisar/);
+    }
     assert.equal(await main.locator("input:not(#study-message), textarea:not(#study-message), select").count(),0);
     assert.equal(await main.locator("#study-message").count(),role==="client"?1:0);
     assert.doesNotMatch(await main.innerText(),/PRIVATE|Engagements\.|Briefs\./);
@@ -846,6 +859,12 @@ processChecks({browser,origin,studio,css,output},{
     await page.waitForFunction(()=>window.sent?.field_sources.industry.by==="human");
     assert.equal(await page.evaluate(()=>window.sent.field_sources.company.by),"human");
     assert.deepEqual(await page.evaluate(()=>window.sent.field_sources.markets),{by:"agent",verified:false});
+    if(width===390){
+      await page.goto(page.url()+"&denied");
+      await main.getByText("Esta revisión no está disponible. Comprueba tu acceso.").waitFor();
+      assert.equal(await review.count(),0);
+      await manual();
+    }
   }
 });
 

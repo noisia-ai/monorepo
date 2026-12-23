@@ -6530,7 +6530,25 @@
     "defaultHeadline": "What drives and holds back decisions about {brand}",
     "defaultSummary": "Findings, evidence and recommended actions from the study."
   },
-  "BriefReview": {"empty": "There are no answers yet.", "instructions": "Share revision {n}. Copy the link and send it to the selected recipient. Only they can open it for 30 days.", "createLink": "Create link", "shareRestricted": "Your role does not allow you to share this brief or manage access.", "noRecipient": "No recipients have access to this brand.", "manualCopy": "Select the link to copy it manually.","add":"Add answer","title": "Review brief", "loading": "Loading brief…", "failure": "This revision is unavailable. Check your access.", "conflict": "There is a newer revision. Reopen it to compare changes.", "share": "Share revision", "copy": "Copy link", "revoke": "Revoke", "edit": "Edit", "accept": "Accept", "reject": "Reject", "cancel": "Cancel", "propose": "Suggest change", "shareEdit": "Allow suggestions", "sent": "Suggestion sent", "revision": "Revision {n}", "web": "Web", "llamada": "Call", "persona": "Person", "pending": "Suggestions", "saved": "Link copied", "reload": "Refresh", "choose": "Recipient"},
+  "BriefReview": {
+    "reviewChange": "I drafted your suggestion. The team decides whether to apply it.",
+    "field": "Field",
+    "current": "Current text",
+    "proposed": "Suggested text",
+    "reason": "Your reason",
+    "why": "Reason",
+    "confirm": "Confirm suggestion",
+    "changes": "Your suggestions",
+    "pendingStatus": "Awaiting review",
+    "accepted": "Accepted by the team",
+    "rejected": "Rejected by the team",
+    "stale": "A newer revision is available",
+    "full": "Five suggestions are awaiting review. You can send more when the team decides.",
+    "notify": "{count, plural, one {One client suggestion needs review.} other {# client suggestions need review.}}",
+    "reviewLink": "Review suggestions",
+    "chatHint": "To suggest a change, tell me which answer to update, what it should say and why.",
+    "updated": "Accepted with edits",
+    "empty": "There are no answers yet.", "instructions": "Share revision {n}. Copy the link and send it to the selected recipient. Only they can open it for 30 days.", "createLink": "Create link", "shareRestricted": "Your role does not allow you to share this brief or manage access.", "noRecipient": "No recipients have access to this brand.", "manualCopy": "Select the link to copy it manually.","add":"Add answer","title": "Review brief", "loading": "Loading brief…", "failure": "This revision is unavailable. Check your access.", "conflict": "There is a newer revision. Reopen it to compare changes.", "share": "Share revision", "copy": "Copy link", "revoke": "Revoke", "edit": "Edit", "accept": "Accept", "reject": "Reject", "cancel": "Cancel", "propose": "Suggest change", "shareEdit": "Allow suggestions", "sent": "Suggestion sent", "revision": "Revision {n}", "web": "Web", "llamada": "Call", "persona": "Person", "pending": "Suggestions", "saved": "Link copied", "reload": "Refresh", "choose": "Recipient"},
   "Briefs": {
     "templates": {
       "brand_study": {

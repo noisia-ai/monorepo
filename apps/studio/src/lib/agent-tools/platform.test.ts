@@ -10,7 +10,7 @@ import { consultationTool, onboardingTools, studyTools } from "./managed-catalog
 import { evaluate, simulatedModel } from "./evaluation";
 
 const root = resolve("../../infrastructure/claude-platform");
-type Tool = { name: string; type: string; configs: { name: string; enabled: boolean }[] };
+type Tool = { input_schema?:{required?:string[]}; name: string; type: string; configs: { name: string; enabled: boolean }[] };
 const profile = (name: string) =>
   JSON.parse(readFileSync(join(root, "agents", name + ".md"), "utf8").split("---\n")[1]!) as {
     tools: Tool[];
@@ -46,6 +46,7 @@ test("the deployed catalogs match the active contracts and isolate the recipient
     assert.equal(definition.multiagent, undefined);
     const native = definition.tools.find((t) => t.type === "agent_toolset_20260401");
     if (id === "cliente") {
+      assert.deepEqual(definition.tools.find(t=>t.name==="brief__proponer_cambio")?.input_schema?.required,["campo","valor","motivo"]);
       assert.equal(native, undefined);
       assert.deepEqual(definition.skills, []);
       assert.deepEqual(

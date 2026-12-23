@@ -25,11 +25,13 @@ type Exchange = { key: string; question: string; answer: StudyReply };
 export function StudyConversation({
   team,
   brief=false,
+  children,
   ask,
   onResult,
 }: {
   team: boolean;
   brief?:boolean;
+  children?:React.ReactNode;
   ask: AskStudy;
   onResult: (reply: Answer) => Promise<void>;
 }) {
@@ -129,6 +131,7 @@ export function StudyConversation({
           <UiMessage author="agent">{t(brief?"briefIntro":team ? "team" : "client")}</UiMessage>
           {history.length > 1 && <UiDisclosure title={t("earlier")}>{history.slice(0, -1)}</UiDisclosure>}
           {history.at(-1)}
+          {brief && children}
           {copied === "failed" && <UiNotice tone="warning">{t("clipboard")}</UiNotice>}
           {busy && <UiStep state="working" title={t("busy")} />}
           <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>

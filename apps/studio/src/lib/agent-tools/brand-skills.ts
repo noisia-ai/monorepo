@@ -40,7 +40,7 @@ async function runSkill(
     board?: {cards:ReturnType<typeof import("./insights/boards").reportCards>;binding:string;authorize:()=>Promise<void>};
     sourcePause?: string;
     sourceChat?: boolean;
-    shared?: {binding:string;fields:string[];authorize:()=>Promise<void>};
+    shared?: {binding:string;fields:string[];editable:boolean;options:Record<string,readonly string[]>;authorize:()=>Promise<void>};
     language?: string;
     role: string;
     revision?: number;
@@ -105,7 +105,7 @@ async function runSkill(
       survey:input.csv?"/mnt/session/uploads/survey.csv":undefined,
       role: input.role,
       locale: input.language,
-      sharedBrief: input.shared ? {fields:input.shared.fields} : undefined,
+      sharedBrief: input.shared ? {fields:input.shared.fields,editable:input.shared.editable,options:input.shared.options} : undefined,
       message: input.message,
       revision: input.revision,
     }),
@@ -122,7 +122,16 @@ async function runSkill(
       const refusal = { data: { codigo: "no_disponible" }, error: true };
       if (event.thread || input.board) return refusal;
       if(input.shared){
-        if(s.team || sources || event.name!=="brief__leer" || memory.briefField?.turn===turn)return refusal;
+        if(s.team || sources || memory.briefDraft?.turn===turn)return refusal;
+        if(event.name==="brief__proponer_cambio" && input.shared.editable){
+          const {proposalInput}=await import("./brief-session");
+          const parsed=proposalInput.safeParse(event.input);
+          if(!parsed.success || !input.shared.fields.includes(parsed.data.campo) || !input.message.includes(parsed.data.motivo))return refusal;
+          await input.shared.authorize();
+          memory.briefDraft={turn,proposal:parsed.data};
+          return {data:{estado:"pendiente_de_confirmacion"}};
+        }
+        if(event.name!=="brief__leer" || memory.briefField?.turn===turn)return refusal;
         const parsed=z.object({campo:z.string().min(1).max(120)}).strict().safeParse(event.input);
         if(!parsed.success || !input.shared.fields.includes(parsed.data.campo))return refusal;
         await input.shared.authorize();
@@ -275,7 +284,9 @@ export async function chatSources(s:PublicationScope,engagement:string,revision:
 
 export async function sharedBriefQuestion(
   load:()=>Promise<Awaited<ReturnType<typeof import("./brief-session").clientBrief>>>,
-  input:{key:string;text:string;token:string},role:string,language:string,missing:string
+  input:{key:string;text:string;token:string},role:string,language:string,missing:string,
+  stage:(draft:{proposal:NonNullable<ToolMemory["briefDraft"]>["proposal"];turn:string;base:number;question:string})=>Promise<void>,
+  review:string
 ) {
   const {briefReading}=await import("./client-reading");
   const first=await load();
@@ -286,12 +297,20 @@ export async function sharedBriefQuestion(
     check(binding===identity(grant),"sin_acceso");
     return grant;
   };
-  const fields=Object.keys(first.answers);
+  const editable=first.editable;
+  const fields=editable?first.fields.map(f=>f.key):Object.keys(first.answers);
+  const options=Object.fromEntries(first.fields.filter(f=>editable && f.options).map(f=>[f.key,f.options!]));
   const result=await runSkill(first.scope,"questions",{
-    key:input.key,message:input.text,language,role,shared:{binding,fields,authorize:async()=>{await current();}},
+    key:input.key,message:input.text,language,role,shared:{binding,fields,editable,options,authorize:async()=>{await current();}},
   });
   const grant=await current();
   if(result.paused)return {waiting:true} as const;
+  const draft=result.saved.tools?.briefDraft;
+  if(draft?.turn===result.turn){
+    check(editable && grant.editable,"sin_acceso");
+    await stage({proposal:draft.proposal,turn:draft.turn,question:input.text,base:first.revision});
+    return {text:review,steps:[]};
+  }
   const choice=result.saved.tools?.briefField;
   return briefReading(grant.answers,result.turn,choice,missing);
 }

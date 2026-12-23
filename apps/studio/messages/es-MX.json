@@ -6530,7 +6530,25 @@
     "defaultHeadline": "Qué impulsa y frena la decisión sobre {brand}",
     "defaultSummary": "Hallazgos, evidencia y acciones recomendadas del estudio."
   },
-  "BriefReview": {"empty": "Aún no hay respuestas.", "instructions": "Comparte la revisión {n}. Copia el enlace y envíalo a la persona elegida. Solo ella podrá abrirlo durante 30 días.", "createLink": "Crear enlace", "shareRestricted": "Tu rol no permite compartir este brief ni gestionar el acceso.", "noRecipient": "No hay destinatarios con acceso a esta marca.", "manualCopy": "Selecciona el enlace para copiarlo manualmente.","add":"Agregar respuesta","title": "Revisar brief", "loading": "Cargando el brief…", "failure": "Esta revisión no está disponible. Comprueba tu acceso.", "conflict": "Hay una revisión nueva. Vuelve a abrirla para comparar los cambios.", "share": "Compartir revisión", "copy": "Copiar enlace", "revoke": "Revocar", "edit": "Editar", "accept": "Aceptar", "reject": "Rechazar", "cancel": "Cancelar", "propose": "Proponer cambio", "shareEdit": "Permitir propuestas", "sent": "Propuesta enviada", "revision": "Revisión {n}", "web": "Web", "llamada": "Llamada", "persona": "Persona", "pending": "Propuestas", "saved": "Enlace copiado", "reload": "Actualizar", "choose": "Destinatario"},
+  "BriefReview": {
+    "reviewChange": "Preparé tu propuesta. El equipo decide si la aplica.",
+    "field": "Campo",
+    "current": "Texto actual",
+    "proposed": "Texto propuesto",
+    "reason": "Tu motivo",
+    "why": "Motivo",
+    "confirm": "Confirmar propuesta",
+    "changes": "Tus propuestas",
+    "pendingStatus": "Pendiente de revisión",
+    "accepted": "Aceptada por el equipo",
+    "rejected": "Rechazada por el equipo",
+    "stale": "Hay una revisión más reciente",
+    "full": "Hay cinco propuestas pendientes. Podrás enviar más cuando el equipo las revise.",
+    "notify": "{count, plural, one {Hay una propuesta del cliente por revisar.} other {Hay # propuestas del cliente por revisar.}}",
+    "reviewLink": "Revisar propuestas",
+    "chatHint": "Para proponer un cambio, dime qué respuesta quieres modificar, qué debería decir y por qué.",
+    "updated": "Aceptada con cambios",
+    "empty": "Aún no hay respuestas.", "instructions": "Comparte la revisión {n}. Copia el enlace y envíalo a la persona elegida. Solo ella podrá abrirlo durante 30 días.", "createLink": "Crear enlace", "shareRestricted": "Tu rol no permite compartir este brief ni gestionar el acceso.", "noRecipient": "No hay destinatarios con acceso a esta marca.", "manualCopy": "Selecciona el enlace para copiarlo manualmente.","add":"Agregar respuesta","title": "Revisar brief", "loading": "Cargando el brief…", "failure": "Esta revisión no está disponible. Comprueba tu acceso.", "conflict": "Hay una revisión nueva. Vuelve a abrirla para comparar los cambios.", "share": "Compartir revisión", "copy": "Copiar enlace", "revoke": "Revocar", "edit": "Editar", "accept": "Aceptar", "reject": "Rechazar", "cancel": "Cancelar", "propose": "Proponer cambio", "shareEdit": "Permitir propuestas", "sent": "Propuesta enviada", "revision": "Revisión {n}", "web": "Web", "llamada": "Llamada", "persona": "Persona", "pending": "Propuestas", "saved": "Enlace copiado", "reload": "Actualizar", "choose": "Destinatario"},
   "Briefs": {
     "templates": {
       "brand_study": {

@@ -13,7 +13,7 @@ export async function reviewAction(engagement:string, input:BriefCommand){
   try{
     if(!briefEnabled()) return {error:"failure"} as const;
     const actor=(await getAuthenticatedAppUser())?.appUser;
-    if(!actor) return {error:"failure"} as const;
+    if(!actor || (input?.action==="confirm" && !await briefChatAccess(actor.organizationId))) return {error:"failure"} as const;
     const result=await reviewManagedBrief(pool,actor.id,z.string().uuid().parse(engagement),row=>briefSession(row,input));
     return {result};
   }catch(error){
@@ -31,6 +31,9 @@ export async function askSharedBrief(engagement:string,raw:unknown){
     const translate=await getTranslations("Briefs");
     const load=()=>reviewManagedBrief(pool,actor.id,id,async row=>({result:await clientBrief(row,"#"+input.token,translate)}));
     const chat=await getTranslations("StudyExample.chat");
-    return await sharedBriefQuestion(load,input,actor.primaryRole,await getLocale(),chat("briefMissing"));
+    const messages=await getTranslations("BriefReview");
+    return await sharedBriefQuestion(load,input,actor.primaryRole,await getLocale(),chat("briefMissing"),async draft=>{
+      await reviewManagedBrief(pool,actor.id,id,async row=>briefSession(row,{action:"open",link:"#"+input.token},draft));
+    },messages("reviewChange"));
   }catch{return null;}
 }
