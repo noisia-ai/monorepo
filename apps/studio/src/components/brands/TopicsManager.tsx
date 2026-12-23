@@ -1250,7 +1250,7 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
                                         <UiStack>
                                           <span>{item.platform}</span>
                                           <time>
-                                            {new Date(item.published_at).toLocaleDateString(locale)}
+                                            {formatStudioDate(item.published_at, {locale, timeZone: data.workspace.timezone ?? "UTC"})}
                                           </time>
                                           {item.semantic_score !== null ? (
                                             <span>{Math.round(item.semantic_score * 100)}%</span>
