@@ -55,9 +55,9 @@ export function UiFormGridWide({ children }: { children: ReactNode }) {
 /**
  * Two panels: what a person is working on, and what stays beside it. On a wide screen both are in view, the second
  * one staying in place while the first scrolls. On a phone only `shown` is drawn; the screen puts a `UiTabs` with
- * `dock` inside to switch between them. Use `both` to stack them on phones, with optional context first.
+ * `dock` inside to switch between them. Use `both` to stack them on phones, in reading order.
  */
-export function UiSplit({ shown, main, aside, tabs, mainId, asideId, asideFirst }: { shown: "main" | "aside" | "form" | "both"; asideFirst?: boolean; main: ReactNode; aside: ReactNode; tabs?: ReactNode; mainId?: string; asideId?: string }) {
+export function UiSplit({ shown, main, aside, tabs, mainId, asideId }: { shown: "main" | "aside" | "form" | "both"; main: ReactNode; aside: ReactNode; tabs?: ReactNode; mainId?: string; asideId?: string }) {
   if (shown === "form") return <div className="ui-form-help">
     <div id={mainId}>{main}</div>
     <aside id={asideId}>{aside}</aside>
@@ -65,9 +65,8 @@ export function UiSplit({ shown, main, aside, tabs, mainId, asideId, asideFirst 
   if (shown === "both" && !aside) return <>{main}</>;
   const side = <UiScrollArea className="ui-split__aside" id={asideId}>{aside}</UiScrollArea>;
   return <div className={`ui-split ui-split--${shown}`}>
-    {asideFirst && side}
     <div className="ui-split__main" id={mainId}>{main}</div>
-    {!asideFirst && side}
+    {side}
     {tabs}
   </div>;
 }

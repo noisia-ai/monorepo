@@ -21,7 +21,7 @@ export default async function UsagePage({searchParams}:{searchParams:Promise<{pa
   const format=usageCurrency(await getLocale());
   const money=(cents:string|null)=>cents===null?"—":format.format(Number(cents)/100);
   return <UiPage title={t("usage")} actions={<UiLinkButton href="/settings/noisia">{t("title")}</UiLinkButton>}>
-    <UiSplit shown="both" asideFirst aside={
+    <UiSplit shown="both" aside={
       <UiSheet><StepLimits caps={caps} organizations={initial.organizations} save={setStepCap}/></UiSheet>
     } main={
       <UiSheet>

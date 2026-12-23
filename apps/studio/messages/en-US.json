@@ -8013,7 +8013,7 @@
       },
       "layout": {
         "name": "Layout",
-        "use": "UiSelectField with segmented shows two or three options at once. UiSplit places context beside the task on desktop. On phones, both stacks the panels and asideFirst puts context first. UiFormGrid with cards fits card columns to the available width."
+        "use": "UiSelectField with segmented shows two or three options at once. UiSplit places context beside the task on desktop. With both, focus follows reading order and the panels stack on phones. UiFormGrid with cards fits card columns to the available width."
       },
       "icon": {
         "name": "Icon",

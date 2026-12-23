@@ -193,7 +193,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       {team && advice && <UiNotice tone="warning">{a(advice)}</UiNotice>}
       {team && finished && <UiNotice>{t("chat.ready")}</UiNotice>}
       {team && release && <UiNotice tone="warning">{t("chat.clientPause")} <UiButton onClick={()=>void release()}>{t("chat.resume")}</UiButton></UiNotice>}
-      <UiSplit shown="both" asideFirst aside=
+      <UiSplit shown="both" aside=
       {ask && view && canOpenStudyChat(team,view) && <StudyConversation key={initialStudy ?? published ?? storyId} ask={raw=>ask(raw,selected)} team={team}
         onResult={async result=>{
           if(result.published && team){setView(await refreshPublication(act,selected));go(0);}
@@ -257,7 +257,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
             <UiLabeledInput label={a("reason")} maxLength={300} value={reason} onChange={setReason}/>
             <UiButton disabled={busy||!reason.trim()} onClick={()=>void submit({op:"unit",study:view.study,request:"dismiss",expected:view.expected,reason})}>{a("dismiss")}</UiButton>
           </>}
-          {["new","approval","failed","paused"].includes(view.state) && <UiButton disabled={busy} onClick={()=>void submit({
+          {["new","approval","failed","paused"].includes(view.state) && <UiButton variant="primary" disabled={busy} onClick={()=>void submit({
             op:"unit",study:view.study,expected:view.expected,request:view.state==="new"?"start":view.state==="approval"?"approve":restart?"restart":"continue"
           })}>{view.state==="new"?a("compose"):view.state==="approval"?a("approve"):restart?a("restart"):a("resume")}</UiButton>}
           {view.storyRevision && <StoryEntry study={view.study} revision={view.storyRevision} shared={false} automatic={!!initialStudy && !busy}/>}

@@ -57,6 +57,9 @@ export function BriefConversation({ initial, subtitle, actions, ...server }: Bri
   const paused = !!last?.paused;
   const approved = props.approvedRevision === props.revision;
   const comments = props.answers.comments?.[0] === "yes";
+  const ready = !(comments && props.client) && props.template.sections.every(section =>
+    section.internal || section.fields.every(field =>
+      (!comments && ["top_posts", "comments_per_post"].includes(field.key)) || !!props.answers[field.key]?.length));
   const base = `/api/brands/${props.brandId}/engagements/${props.engagementId}`;
   const end = useRef<HTMLDivElement>(null);
   // WebKit can lay out the reply again after the React commit (fonts,
@@ -177,7 +180,7 @@ export function BriefConversation({ initial, subtitle, actions, ...server }: Bri
           <UiNotice>{words("editor.approvedAt", { revision: props.revision })}</UiNotice>
         ) : interrupted || paused ? (
           !sending ? (
-            <UiButton disabled={busy} onClick={() => void post("send")}>
+            <UiButton variant="primary" disabled={busy} onClick={() => void post("send")}>
               {t(paused ? "resume" : "retry")}
             </UiButton>
           ) : null
@@ -200,7 +203,7 @@ export function BriefConversation({ initial, subtitle, actions, ...server }: Bri
                   disabled={busy}
                 />
               </UiField>
-              <UiButton type="submit" disabled={busy || !text.trim()}>
+              <UiButton type="submit" variant={ready ? "secondary" : "primary"} disabled={busy || !text.trim()}>
                 {t("send")}
               </UiButton>
             </UiStack>
@@ -254,7 +257,7 @@ export function BriefConversation({ initial, subtitle, actions, ...server }: Bri
         <UiSection>
           <UiButton
             disabled={busy || (comments && props.client)}
-            variant="primary"
+            variant={ready && !interrupted && !paused ? "primary" : "secondary"}
             onClick={() => void post("approve")}
           >
             {t("approve")}

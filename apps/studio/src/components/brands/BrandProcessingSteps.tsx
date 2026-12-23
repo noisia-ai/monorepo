@@ -163,7 +163,7 @@ export function ProcessingTimeline({rows,open}:{rows:Step[];open?:(panel:Panel)=
     return number.format(row.items)+(row.total!=null?" / "+number.format(row.total):"");
   };
   return <UiSheet><UiSection title={t("title")} actions={<UiHelp content={{title:t("rate"),body:t("rateHelp")}}/>}>
-    <UiSplit shown="both" asideFirst aside={
+    <UiSplit shown="both" aside={
       <UiStack>
       <UiNotice tone={stopped?"error":"info"}>
         {stopped?t(current.provider_stop?`pause.${current.provider_stop}`:"interrupted",{stage:t(current.stage)}):t(current.stage)+" · "+t(current.status)}

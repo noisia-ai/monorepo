@@ -51,3 +51,21 @@ La captura con volumen de Resumen a 1440 mostró una gráfica sola en la segunda
 En Tópicos y Estudios la pregunta de seguimiento tenía el mismo peso visual que la acción de la página. La prueba comprueba ahora el botón renderizado en las cuatro pantallas. Se conserva como principal en Resumen y Menciones. Esta corrección sólo afecta la presentación. La guardia del sistema detectó un selector anidado en una primera versión. Se escribe ahora el selector completo de UiDashboardGrid. Pasaron 62 pruebas, incluidas las de la guardia.
 
 La revisión del ancho interior de las tablas detectó 23 px de desplazamiento en dos tarjetas de Búsquedas a 1440. El documento completo no desbordaba. Ahora el período puede ocupar dos líneas y la cuadrícula reserva más ancho para tablas de cuatro columnas. Se agregó al recorrido la comprobación dentro de cada tarjeta. Las pruebas locales de los dos motores pasaron a 390, 1440 y 1920. La prueba de Inicio comprueba por separado el título de menú y el contexto con el nombre de la marca.
+
+## Segunda revisión
+
+### Progreso
+
+El auditor integró la pila hasta #903. La segunda revisión de los controles se sigue en #914. Los seis PR de escritorio se rebasaron sobre 4d2663b79 con el selector de publicación vigente, las seis tarjetas de carga y el umbral de detalle de 1440 px en tokens. Pasaron 86 pruebas sobre esa pila. El siguiente corte cubre el foco, la acción principal y las columnas del directorio. Siguen la actividad de la marca, la colocación de la pregunta en Estudios y la densidad de Escucha.
+
+### Sorpresas y descubrimientos
+
+La rama del cliente ya salía antes de la lista del equipo. Ahora se enumeran los campos visibles de esa rama. El lector de menciones no expone clasificación por fila. El 23 de diciembre CI detectó una discrepancia en el marcador 0403 al combinar #721 con develop. Se informó al auditor.
+
+### Registro de decisiones
+
+UiSplit sigue el mismo orden de lectura en ambos tamaños. La lista de clientes usa el desplazamiento de la página y limita el ancho de la tabla numérica. El brief conserva las condiciones para aprobar y da prioridad al envío cuando falta una respuesta visible.
+
+### Resultado y retrospectiva
+
+Las pruebas reprodujeron los tres defectos de orden, desplazamiento y acción. En ambos motores, al desplazar 380 px los 40 clientes mantienen la cabecera y el enlace de fila completo. Las capturas y los informes de revisión se conservan en la carpeta de evidencia local de escritorio, subdirectorio v2.
