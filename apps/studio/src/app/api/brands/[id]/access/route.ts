@@ -30,7 +30,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (result.value.outcome === "invited") {
     // Keep the saved invitation usable even if delivery is unavailable. Never
     // build an emailed authentication link from request or forwarded headers.
-    const slug = email_configured && await loadAppBrandSlugById(access.actor.brand_id).catch(() => null);
+    const slug = email_configured && await loadAppBrandSlugById(access.actor.brand_id, access.actor.actor_user_id).catch(() => null);
     const loginUrl = slug && canonicalAppUrl(brandEntryPath(slug, "invited"));
     if (loginUrl && loginUrl.startsWith("https://")) {
       const appName = process.env.NEXT_PUBLIC_APP_NAME ?? "Noisia";

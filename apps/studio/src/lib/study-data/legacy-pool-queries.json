@@ -15,12 +15,6 @@
   "app/api/signal/[outputId]/history/route.ts": [
     "f79355d460c031b86786"
   ],
-  "app/signal/[outputId]/page.tsx": [
-    "6e145b96b4533645458f",
-    "867b195103c2594a5dfb",
-    "10266e51d51d79a6738c",
-    "95cd04cca184176f1f4b"
-  ],
   "lib/corpus/snapshots.ts": [
     "fd859a379c24a36c82f6",
     "7e632b8e096b4219ae73",
@@ -111,11 +105,6 @@
     "cff417cd1713a2a7dfa5",
     "cff417cd1713a2a7dfa5",
     "9557396d7694505cf83d"
-  ],
-  "lib/data-os/signal-client-settings.ts": [
-    "c338948c850bcfc672be",
-    "942ee4bcdf0f222eb3cb",
-    "530268afe220f0f0fdd1"
   ],
   "lib/data-os/signal-defined-interest-decision-v2.ts": [
     "447b7857132f95a0d039"
@@ -209,13 +198,6 @@
     "bdd0f6b84e25aff46694",
     "4d3f7967922633fcc57e"
   ],
-  "lib/data-os/signal-workspace.ts": [
-    "354053cb95d1006738c0",
-    "8da0b08321b6e49eb0b8",
-    "336330839ad935d84c57",
-    "2eede175789a193d13d1",
-    "9dcaa431b635461afc4c"
-  ],
   "lib/data-os/workspace-async-import.ts": [
     "f78a5b01984cf120d8c0",
     "58b36ff79dde3da491f9",
@@ -231,11 +213,6 @@
     "13503692b0fd381990ae",
     "eb42d38d5e8a4d0115da",
     "6a347282aec6d2fc6044"
-  ],
-  "lib/data/app-brand.ts": [
-    "08803508e788c0461b15",
-    "ca228326ea04129d8ec1",
-    "0637cc8b19a2ee9adb1c"
   ],
   "lib/data/corpora.ts": [
     "2033fac888e52798625e",

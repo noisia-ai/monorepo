@@ -38,13 +38,13 @@ export async function redirectLegacySignalWorkspace(
  * the old screen is no longer a side door to it.
  */
 export async function redirectLegacyBrand(
-  user: { primaryRole: string; userType: string },
+  user: { id: string; primaryRole: string; userType: string },
   brandId: string,
   section: AppBrandSectionKey,
   searchParams: SearchParams | Promise<SearchParams> = {}
 ) {
   if (!appSessionAudience(user)) return;
-  const slug = await loadAppBrandSlugById(brandId);
+  const slug = await loadAppBrandSlugById(brandId, user.id);
   if (!slug) return;
   if (!canOpenAppBrandSection(user.primaryRole, section)) notFound();
   redirect(appBrandPathWithSearch(slug, section, await searchParams));
