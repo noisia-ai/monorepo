@@ -134,3 +134,30 @@ for (const text of [
   const {clientReading}=await import("./client-reading");
   assert.equal(clientReading({text,steps:[]}),null);
 });
+
+for(const text of [
+  "Coverage: 4G only", "cobertura de 80% en mi colonia", "tope de 500 pesos",
+  "cap 5 stars", "embudo 5 pasos", "funnel 4 steps", "ceiling 3 metres", "kappa 3 en la etiqueta",
+  "My list\n5 caps\n1 jacket", "En el museo\nID\nMuseo de historia"
+])test("V3 · a public quote stays intact · "+text.replaceAll("\n","/"),async()=>{
+  const {clientReading}=await import("./client-reading");
+  assert.deepEqual(clientReading({text,steps:[]}),{text,steps:[]});
+});
+for (const text of ["Coverage: 42%", "cobertura de 80% · marca", "cost_micro_usd=91",
+  "internal cap 8 for a run","tope de Noisia 500 pesos","funnel interno 5 pasos","run_id:privado"])
+  test("V3 · protect complete fields and qualified usage · "+text,async()=>{
+    const {publishedCopy}=await import("./client-reading");
+    assert.equal(publishedCopy(text),false,text);
+  });
+
+for(const text of [
+  "tope automático de USD 15", "tope 15 USD", "tope de 15 USD", "tope 10 MXN",
+  "tope automatico de 15", "ingesta automática · tope de 15.25 USD · diario",
+  "muestra de 300 menciones", "Usamos una muestra de 300 publicaciones.", "muestra de 300 comentarios",
+  "Se analizaron 300 de 5000", "Se procesaron 300 de 5000", "Se clasificaron 300 de 5000",
+  "sample of 300 mentions", "A sample of 300 posts."
+])test("902 · no operational limits, sample counts or processed totals · "+text,async()=>{
+  const {clientReading,briefReading}=await import("./client-reading");
+  assert.equal(clientReading({text,steps:[]}),null);
+  assert.equal(briefReading({decision:text},"turn",{turn:"turn",field:"decision"},"missing"),null);
+});
