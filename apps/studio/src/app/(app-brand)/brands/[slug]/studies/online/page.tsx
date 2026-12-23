@@ -132,7 +132,6 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
               return {kind:"done",reviewUnavailable:result.reviewUnavailable};
             }catch(error){
               if(error instanceof PublicationGates)return {kind:"gates",issues:error.issues};
-              if(error instanceof Error && error.message==="publication_exists")return {kind:"publication_exists"};
               if(!(error instanceof Error) || !["review_cap","review_required"].includes(error.message))throw error;
             }
           }else if(cmd.op==="editorial"){

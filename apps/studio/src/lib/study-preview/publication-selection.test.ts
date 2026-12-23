@@ -79,3 +79,38 @@ test("manage and detail open the selected edition even when another study is liv
     assert.equal(onlineStudyPath(base, { id, published: false }), base + "/online?study=" + id);
   }
 });
+
+test("a trailing slash on a story cannot lose the selected publication", t => {
+  const path = "/brands/acme/studies/online", id = "a".repeat(32);
+  Object.assign(globalThis, {location:{pathname:path+"/historias/"+id+"/2/"}});
+  t.after(() => { Reflect.deleteProperty(globalThis,"location"); });
+  assert.equal(pagePath(path,2), path+"?view=page&fromStory=2&story="+id);
+});
+
+test("a previous story link can select a publication without choosing the newest", async () => {
+  const {legacyStoryTarget} = await import("../study-stories/navigation");
+  const a=randomUUID(), b=randomUUID(), id="a".repeat(32);
+  const choices=[a,b].map(study=>({id:study,published:true}));
+  assert.deepEqual(legacyStoryTarget("2",choices), {position:2});
+  assert.deepEqual(legacyStoryTarget("2",choices,b), {position:2,study:b});
+  assert.deepEqual(legacyStoryTarget("2",choices.slice(0,1)), {position:2,study:a});
+  assert.deepEqual(legacyStoryTarget(id,choices), {position:1,storyId:id});
+  assert.equal(legacyStoryTarget("2",choices,randomUUID()),null);
+  assert.equal(legacyStoryTarget("0",choices),null);
+});
+
+test("team chat waits for the choice between published studies", async () => {
+  const {canOpenStudyChat} = await import("./publication-refresh");
+  assert.equal(canOpenStudyChat(true,{kind:"catalog",studies:[{published:true},{published:true}]}),false);
+  assert.equal(canOpenStudyChat(true,{kind:"catalog",studies:[]}),true);
+  assert.equal(canOpenStudyChat(true,{kind:"spec"}),true);
+  assert.equal(canOpenStudyChat(false,{kind:"catalog",studies:[]}),false);
+  assert.equal(canOpenStudyChat(false,{kind:"reader"}),true);
+});
+
+test("a catalog of unpublished work can still start a team conversation", async () => {
+  const {canOpenStudyChat} = await import("./publication-refresh");
+  assert.equal(canOpenStudyChat(true,{kind:"catalog",studies:[{published:false}]}),true);
+  assert.equal(canOpenStudyChat(true,{kind:"catalog",studies:[{published:false},{published:false}]}),true);
+  assert.equal(canOpenStudyChat(true,{kind:"catalog",studies:[{published:false},{published:true}]}),false);
+});
