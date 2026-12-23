@@ -9,7 +9,8 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { BrandOsForm, IndustryFromCall } from "../../components/brands/BrandOsForm";
-import { FIRST_ENGAGEMENT_KINDS } from "./first-engagement";
+import { CallIntake } from "../../components/engagements/CallIntake";
+import { emptyFirstEngagement, FIRST_ENGAGEMENT_KINDS } from "./first-engagement";
 
 // The components are compiled with the classic JSX runtime here, which looks for React by name.
 Object.assign(globalThis, { React });
@@ -29,8 +30,14 @@ for (const locale of ["es-MX", "en-US"] as const) {
     assert.ok(html.includes(call.title) && html.includes(call.name) && html.includes(call.file) && html.includes(call.usePasted));
     // The block comes before the brand's own fields, which it fills.
     assert.ok(html.indexOf(call.title) < html.indexOf('name="name"'));
-    for (const kind of FIRST_ENGAGEMENT_KINDS) assert.ok(html.includes(`<option value="${kind}"`), kind);
-    assert.match(html, /<input accept="\.pdf,\.txt,\.md,\.vtt,\.srt,application\/pdf,text\/plain"[^>]*type="file"/u);
+    // The list is portalled on demand. Each allowed value must resolve to its translated label on the trigger.
+    for (const kind of FIRST_ENGAGEMENT_KINDS) {
+      const selected = render(<CallIntake disabled={false} value={emptyFirstEngagement(kind)}
+        onBrandFields={() => []} onBusyChange={() => {}} onChange={() => { throw Error("unexpected change"); }} />);
+      const trigger = selected.match(/<button[^>]*role="combobox"[^>]*>.*?<\/button>/u)?.[0];
+      assert.ok(trigger?.includes(messages.Briefs.templates[kind].title), kind);
+    }
+    assert.match(html, /<input(?=[^>]*accept="\.pdf,\.txt,\.md,\.vtt,\.srt,application\/pdf,text\/plain")(?=[^>]*type="file")[^>]*>/u);
     // Until a call is kept there is nothing to price, nothing to ask and nothing proposed.
     for (const absent of [call.acceptAll, call.startOver, call.brand, call.brief]) assert.equal(html.includes(absent), false, absent);
     assert.doesNotMatch(html, /type="checkbox"[^>]*checked/u);

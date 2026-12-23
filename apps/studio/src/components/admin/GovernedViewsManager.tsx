@@ -1,5 +1,11 @@
 "use client";
 
+import { UiButton } from "@/components/ui/UiButton";
+import { UiChipRow } from "@/components/ui/UiTag";
+import { UiDisclosure, UiStack } from "@/components/ui/UiSheet";
+import { UiTable } from "@/components/ui/UiTable";
+import { UiEmpty } from "@/components/ui/UiEmpty";
+import { UiNotice } from "@/components/ui/UiFeedback";
 import { ArrowCounterClockwise, ArrowsClockwise, CheckCircle, PauseCircle, WarningCircle } from "@phosphor-icons/react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -55,30 +61,33 @@ export function GovernedViewsManager({ initial, workspaceId, onChanged }: {
       subtitle={t("subtitle")}
       title={t("title")}
     >
-      {error ? <p className="workspace-form__error" role="alert">{error}</p> : null}
-      <div className="admin-table-wrap">
-        <table className="admin-table admin-table--data">
-          <thead><tr><th>{t("columns.view")}</th><th>{t("columns.modules")}</th><th>{t("columns.denominator")}</th><th>{t("columns.coverage")}</th><th>{t("columns.status")}</th><th aria-label={t("columns.actions")} /></tr></thead>
-          <tbody>{initial.views.map((view) => {
-            const stateTone = view.state === "current" || view.state === "ready" ? "good"
-              : view.state === "not_applicable" ? "not_available" : "warning";
-            return <tr key={view.view_key}>
-              <td><div className="admin-table__primary"><strong>{t(`views.${view.view_key}`)}</strong><small>{t("entities", { count: view.entity_count })}</small></div></td>
-              <td>{view.modules.map((module) => <div className="admin-table__primary" key={module.module_key}><strong>{t(`modules.${module.module_key}`)}</strong><small>{t(`states.${module.state}`)}</small></div>)}</td>
-              <td>{view.modules.map((module) => <div key={module.module_key}>{module.denominator_count ?? "—"}</div>)}</td>
-              <td>{view.modules.map((module) => <div key={module.module_key}>{module.coverage_state === "partial" ? t("coverage.partial") : t("coverage.notAvailable")}</div>)}</td>
-              <td><AdminStatus state={stateTone}>{t(`states.${view.state}`)}</AdminStatus>{view.blockers.length ? <details><summary>{t("blockers", { count: view.blockers.length })}</summary><ul>{view.blockers.map((blocker) => <li key={blocker}>{humanize(blocker)}</li>)}</ul></details> : null}</td>
-              <td><div className="admin-workspace-actions">
+      {error && <UiNotice tone="error">{error}</UiNotice>}
+      <UiTable label={t("title")} columns={[
+        { label:t("columns.view") }, { label:t("columns.modules") }, { label:t("columns.denominator"), numeric:true },
+        { label:t("columns.coverage") }, { label:t("columns.status"), summary:true }, { label:t("columns.actions") }
+      ]} state={initial.views.length ? undefined : <UiEmpty>{t("empty")}</UiEmpty>}
+        rows={initial.views.map(view => {
+          const stateTone = view.state === "current" || view.state === "ready" ? "good"
+            : view.state === "not_applicable" ? "not_available" : "warning";
+          return { key:view.view_key, cells: [
+            <UiStack key="view" gap={2}><strong>{t(`views.${view.view_key}`)}</strong><small>{t("entities", {count:view.entity_count})}</small></UiStack>,
+            view.modules.map(module => <UiStack gap={2} key={module.module_key}><strong>{t(`modules.${module.module_key}`)}</strong>
+              <small>{t(`states.${module.state}`)}</small></UiStack>),
+            view.modules.map(module => <div key={module.module_key}>{module.denominator_count ?? "—"}</div>),
+            view.modules.map(module => <div key={module.module_key}>{t(module.coverage_state === "partial" ? "coverage.partial" : "coverage.notAvailable")}</div>),
+            <UiStack key="state" gap={2}><AdminStatus state={stateTone}>{t(`states.${view.state}`)}</AdminStatus>
+              {view.blockers.length > 0 && <UiDisclosure title={t("blockers",{count:view.blockers.length})}>
+                <ul>{view.blockers.map(blocker => <li key={blocker}>{humanize(blocker)}</li>)}</ul>
+              </UiDisclosure>}</UiStack>,
+            <UiChipRow key="actions">
                 {!view.applicable ? <PauseCircle aria-label={t("states.not_applicable")} size={18} /> : null}
-                {view.applicable && view.state !== "current" ? <button className="admin-button admin-button--compact" disabled={busy !== null} onClick={() => void mutate(view.view_key, "reconcile", view.set_digest)} type="button"><ArrowsClockwise aria-hidden size={14} />{t("actions.reconcile")}</button> : null}
-                {view.state === "ready" && view.set_digest ? <button className="admin-button admin-button--compact admin-button--primary" disabled={busy !== null} onClick={() => void mutate(view.view_key, "promote", view.set_digest)} type="button"><CheckCircle aria-hidden size={14} />{t("actions.promote")}</button> : null}
-                {view.state === "current" && view.set_digest ? <button className="admin-button admin-button--compact admin-button--danger" disabled={busy !== null} onClick={() => void mutate(view.view_key, "withdraw", view.set_digest)} type="button"><ArrowCounterClockwise aria-hidden size={14} />{t("actions.withdraw")}</button> : null}
+                {view.applicable && view.state !== "current" ? <UiButton disabled={busy !== null} onClick={() => void mutate(view.view_key, "reconcile", view.set_digest)} type="button"><ArrowsClockwise aria-hidden size={14} />{t("actions.reconcile")}</UiButton> : null}
+                {view.state === "ready" && view.set_digest ? <UiButton variant="primary" disabled={busy !== null} onClick={() => void mutate(view.view_key, "promote", view.set_digest)} type="button"><CheckCircle aria-hidden size={14} />{t("actions.promote")}</UiButton> : null}
+                {view.state === "current" && view.set_digest ? <UiButton variant="danger" disabled={busy !== null} onClick={() => void mutate(view.view_key, "withdraw", view.set_digest)} type="button"><ArrowCounterClockwise aria-hidden size={14} />{t("actions.withdraw")}</UiButton> : null}
                 {view.applicable && view.state === "blocked" ? <WarningCircle aria-hidden size={18} /> : null}
-              </div></td>
-            </tr>;
-          })}</tbody>
-        </table>
-      </div>
+            </UiChipRow>
+          ] };
+        })} />
       <p className="admin-table__muted">{t("footnote")}</p>
     </AdminResourceSection>
   );

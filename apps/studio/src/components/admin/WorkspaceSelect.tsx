@@ -1,5 +1,7 @@
 "use client";
 
+import { UiButton } from "@/components/ui/UiButton";
+import { UiTextInput, UiHiddenField } from "@/components/ui/UiField";
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -86,8 +88,8 @@ export function WorkspaceSelect({
       if (!trigger) return;
       const rect = trigger.getBoundingClientRect();
       const viewportPadding = 8;
-      const width = Math.max(rect.width, 180);
-      const estimatedHeight = Math.min(276, visibleOptions.length * 36 + 12) + (search ? 48 : 0);
+      const width = Math.min(window.innerWidth - 2 * viewportPadding, Math.max(rect.width, 180));
+      const estimatedHeight = Math.min(276, visibleOptions.length * 44 + 12) + (search ? 48 : 0);
       const spaceBelow = window.innerHeight - rect.bottom - viewportPadding;
       const openAbove = spaceBelow < estimatedHeight && rect.top > spaceBelow;
       const left = Math.min(
@@ -179,13 +181,12 @@ export function WorkspaceSelect({
 
   return (
     <div className={["workspace-select", className].filter(Boolean).join(" ")} ref={rootRef}>
-      <input name={name} type="hidden" value={value} />
-      <button
+      <UiHiddenField name={name} value={value} />
+      <UiButton block
         aria-controls={listboxId}
         aria-expanded={isOpen}
         aria-haspopup="listbox"
         aria-label={ariaLabel}
-        className="workspace-select__trigger"
         disabled={disabled}
         onClick={() => {
           if (isOpen) setIsOpen(false);
@@ -198,23 +199,22 @@ export function WorkspaceSelect({
       >
         <span>{selected?.label ?? value}</span>
         <Icon aria-hidden name="chevron-down" size={14} />
-      </button>
+      </UiButton>
 
       {isOpen && popoverStyle ? createPortal((
         <div className={`workspace-select__popover${search ? " workspace-select__popover--searchable" : ""}`} ref={popoverRef} style={popoverStyle}>
-          {search ? <input aria-label={search.placeholder} aria-controls={listboxId}
+          {search ? <UiTextInput aria-label={search.placeholder} aria-controls={listboxId}
             aria-activedescendant={visibleOptions[activeIndex] ? `${listboxId}-${activeIndex}` : undefined}
-            autoComplete="off" autoFocus className="workspace-control workspace-select__search" placeholder={search.placeholder}
-            onChange={(event) => { setSearchQuery(event.target.value); setActiveIndex(0); }} onKeyDown={onKeyDown}
+            autoComplete="off" autoFocus placeholder={search.placeholder}
+            onChange={nextValue => { setSearchQuery(nextValue); setActiveIndex(0); }} onKeyDown={onKeyDown}
             role="combobox" aria-expanded="true" aria-autocomplete="list" value={searchQuery} /> : null}
           <div aria-label={ariaLabel} className="workspace-select__listbox" id={listboxId} role="listbox">
             {visibleOptions.map((option, index) => {
               const isSelected = option.value === value;
               return (
-                <button
+                <UiButton row
                   aria-disabled={option.disabled || undefined}
                   aria-selected={isSelected}
-                  className="workspace-select__option"
                   disabled={option.disabled}
                   data-highlighted={index === activeIndex ? "true" : undefined}
                   id={`${listboxId}-${index}`}
@@ -235,7 +235,7 @@ export function WorkspaceSelect({
                     {option.description ? <small>{option.description}</small> : null}
                   </span>
                   {isSelected ? <Icon aria-hidden name="check" size={14} /> : null}
-                </button>
+                </UiButton>
               );
             })}
             {search && !visibleOptions.length ? <p className="workspace-select__empty" role="status">{search.empty}</p> : null}

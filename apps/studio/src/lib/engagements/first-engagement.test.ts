@@ -52,7 +52,7 @@ test("the creation form sends the first engagement with the brand, and only the 
   assert.match(form, /const first = clientContext \? \{ intake: undefined \} : firstEngagementIntake\(firstEngagement\);/u);
   // While the call is being saved, priced or read, the brand cannot be created: by the button or by the keyboard.
   assert.match(form, /if \(callBusy\) \{ setError\(tCall\("waitForCall"\)\); return; \}/u);
-  assert.match(form, /type="submit" disabled=\{isSubmitting \|\| callBusy\}/u);
+  assert.match(form, /<UiButton variant="primary" block type="submit" busy=\{isSubmitting\} disabled=\{callBusy\}/u);
   assert.match(form, /onBusyChange=\{setCallBusy\}/u);
   // Recovering what the tab held before a reload counts as busy too: creating the brand meanwhile would send it without its call.
   assert.match(read("../../components/engagements/CallIntake.tsx"), /useEffect\(\(\) => \{ onBusyChange\(busy !== null \|\| recovering\); \}, \[busy, onBusyChange, recovering\]\);/u);
@@ -113,7 +113,7 @@ test("on the screen nothing is ticked for the person, an unbacked proposal canno
   assert.match(screen, /onChange\(\(current\) => \(\{ \.\.\.current, answers: \{\}, agent_fields: \[\], run_id: null, \.\.\.next \}\)\)/u);
   // Every change starts from the engagement as it is then: a name typed while a request travels is kept.
   assert.equal(screen.includes("...value"), false);
-  assert.match(screen, /onChange=\{\(event\) => startOver\(\{ kind: event\.target\.value \}\)\}/u);
+  assert.match(screen, /onChange=\{kind => startOver\(\{ kind \}\)\}/u);
 });
 
 test("every text of the screen exists in both languages, and every refusal it names has its words", () => {

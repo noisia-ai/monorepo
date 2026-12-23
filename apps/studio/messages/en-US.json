@@ -4719,17 +4719,56 @@
         "errors": { "command": "We couldn’t save the change. Try again." }
       },
       "governedViews": {
-        "eyebrow": "Available data", "title": "Saved views", "pageSubtitle": "Compile and publish only applicable, authorized module views.",
-        "subtitle": "Each module keeps an isolated denominator. Reconciliation is derived; promotion and withdrawal always require an explicit operator action.",
-        "currentCount": "{count} current views", "entities": "{count} registered names", "blockers": "{count} blockers",
-        "columns": { "view": "View", "modules": "Modules", "denominator": "Denominator", "coverage": "Coverage", "status": "Status", "actions": "Actions" },
-        "views": { "brand": "Brand", "competition": "Competition", "category": "Category", "all-governed": "All" },
-        "modules": { "brand-monitoring": "Brand Monitoring", "mentions": "Mentions", "topics-narratives": "Topics & Narratives" },
-        "states": { "not_applicable": "Not applicable", "blocked": "Blocked", "draft": "Draft", "evaluating": "Evaluating", "ready": "Ready to promote", "stale": "Stale", "current": "Current", "withdrawn": "Withdrawn" },
-        "coverage": { "partial": "Partial · abstained not available", "notAvailable": "Not available" },
-        "actions": { "reconcile": "Reconcile", "promote": "Promote", "withdraw": "Withdraw" },
-        "footnote": "No action changes the operational pointer. Brand withdrawal returns to its explicit compatibility bridge; other views become unavailable.",
-        "errors": { "operation": "We couldn’t update this view." }
+        "eyebrow": "Available data",
+        "title": "Saved views",
+        "pageSubtitle": "Compile and publish only applicable, authorized module views.",
+        "subtitle": "Each module counts its mentions separately. Review a view before publishing or withdrawing it.",
+        "currentCount": "{count} current views",
+        "entities": "{count} registered names",
+        "blockers": "{count} blockers",
+        "columns": {
+          "view": "View",
+          "modules": "Modules",
+          "denominator": "Denominator",
+          "coverage": "Coverage",
+          "status": "Status",
+          "actions": "Actions"
+        },
+        "views": {
+          "brand": "Brand",
+          "competition": "Competition",
+          "category": "Category",
+          "all-governed": "All"
+        },
+        "modules": {
+          "brand-monitoring": "Brand Monitoring",
+          "mentions": "Mentions",
+          "topics-narratives": "Topics & Narratives"
+        },
+        "states": {
+          "not_applicable": "Not applicable",
+          "blocked": "Blocked",
+          "draft": "Draft",
+          "evaluating": "Evaluating",
+          "ready": "Ready to publish",
+          "stale": "Stale",
+          "current": "Current",
+          "withdrawn": "Withdrawn"
+        },
+        "coverage": {
+          "partial": "Partial · abstained not available",
+          "notAvailable": "Not available"
+        },
+        "actions": {
+          "reconcile": "Update",
+          "promote": "Publish",
+          "withdraw": "Withdraw"
+        },
+        "footnote": "Withdrawing the brand view activates the fallback view. Other views become unavailable when withdrawn.",
+        "errors": {
+          "operation": "We couldn’t update this view."
+        },
+        "empty": "There are no saved views for this brand."
       },
       "workspaceMissing": { "title": "Workspace unavailable", "body": "This previous reader brand has not completed workspace initialization." },
       "advancedPreparation": {"title": "Advanced data and report diagnostics", "body": "Manage views, review labels and configure reports.", "loading": "Loading diagnostics…", "error": "We couldn't load the diagnostics.", "retry": "Retry"},

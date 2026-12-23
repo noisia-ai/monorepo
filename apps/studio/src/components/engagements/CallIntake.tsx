@@ -1,5 +1,7 @@
 "use client";
 
+import { Toggle, UiSelectField } from "@/components/ui/primitives/inputs";
+import { UiTextInput, UiTextArea } from "@/components/ui/UiField";
 import { UiButton } from "../ui/UiButton";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
@@ -250,44 +252,40 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
       <small className="new-study-hint">{t("hint")}</small>
 
       <div className="new-study-grid">
-        <label className="new-study-field">
-          <span>{t("kind")}</span>
-          <select className="filter-input new-study-input" disabled={locked} value={value.kind}
-            onChange={(event) => startOver({ kind: event.target.value })}>
-            {FIRST_ENGAGEMENT_KINDS.map((kind) => <option key={kind} value={kind}>{briefs(`templates.${kind}.title`)}</option>)}
-          </select>
-        </label>
+        <UiSelectField label={t("kind")} disabled={locked} value={value.kind}
+          onChange={kind => startOver({ kind })}
+          options={FIRST_ENGAGEMENT_KINDS.map(kind => ({ value: kind, label: briefs(`templates.${kind}.title`) }))} />
         <label className="new-study-field">
           <span>{t("name")}</span>
-          <input className="filter-input new-study-input" disabled={disabled} maxLength={200} placeholder={t("namePlaceholder")} value={value.title}
-            onChange={(event) => { const title = event.target.value; onChange((current) => ({ ...current, title })); }} />
+          <UiTextInput disabled={disabled} maxLength={200} placeholder={t("namePlaceholder")} value={value.title}
+            onChange={title => onChange(current => ({ ...current, title }))} />
         </label>
       </div>
 
       {call ? (
         <div className="brief-proposal__bar">
           <p className="brief-feedback" role="status">{t("saved", { name: call.file_name, chars: call.text_chars ?? 0 })}</p>
-          <button className="admin-button" disabled={locked} type="button"
+          <UiButton disabled={locked} type="button"
             onClick={() => { setCall(null); startOver({ transcript_id: null }); }}>
             {t("change")}
-          </button>
+          </UiButton>
         </div>
       ) : (
         <div className="new-study-grid">
           <label className="new-study-field">
             <span>{t("file")}</span>
-            <input accept=".pdf,.txt,.md,.vtt,.srt,application/pdf,text/plain" className="filter-input new-study-input" disabled={locked} type="file"
-              onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void upload(file); }} />
+            <UiTextInput accept=".pdf,.txt,.md,.vtt,.srt,application/pdf,text/plain" disabled={locked} type="file"
+              onInput={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void upload(file); }} />
             <small className="new-study-hint">{busy === "upload" ? t("uploading") : t("fileHint")}</small>
           </label>
           <label className="new-study-field">
             <span>{t("paste")}</span>
-            <textarea className="filter-input new-study-textarea" disabled={locked} rows={4} value={pasted}
-              onChange={(event) => setPasted(event.target.value)} />
-            <button className="admin-button" disabled={locked || !pasted.trim()} type="button"
+            <UiTextArea disabled={locked} rows={4} value={pasted}
+              onChange={setPasted} />
+            <UiButton disabled={locked || !pasted.trim()} type="button"
               onClick={() => void upload(new File([pasted], "call.txt", { type: "text/plain" }))}>
               {t("usePasted")}
-            </button>
+            </UiButton>
           </label>
         </div>
       )}
@@ -303,12 +301,12 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
           ) : <span />}
           {result ? (
             // This call was read for this kind of brief. Reading it again would only return the same reading: another call or another kind starts over.
-            <button className="admin-button" disabled type="button">{t("alreadyRead")}</button>
+            <UiButton disabled type="button">{t("alreadyRead")}</UiButton>
           ) : unknown ? (
-            <button className="admin-button" disabled={locked} type="button"
+            <UiButton disabled={locked} type="button"
               onClick={() => { newAttempt(); setEstimate(null); setUnknown(false); setError(null); }}>
               {t("startOver")}
-            </button>
+            </UiButton>
           ) : (
           <UiButton variant="primary" disabled={locked} onClick={() => void ask()} type="button">
             {busy==="estimate"?t("estimating"):busy==="run"?t("asking"):t("ask")}
@@ -334,11 +332,9 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
             <fieldset className="brief-proposal__group">
               <legend>{t("brand")}</legend>
               {proposal.brand.map((item) => (
-                <label className="brief-proposal__item" key={item.field}>
-                  <input checked={ticks.brand.includes(item.field)} disabled={!item.verified || disabled}
-                    onChange={() => toggle("brand", item.field)} type="checkbox" />
-                  <span><strong>{t(`brandFields.${item.field}`)}</strong><span className="brief-proposal__text">{shown(null, item.value)}</span>{source(null, item)}</span>
-                </label>
+                <Toggle key={item.field} checked={ticks.brand.includes(item.field)} disabled={!item.verified || disabled}
+                    onChange={() => toggle("brand", item.field)}
+                    label={<span><strong>{t(`brandFields.${item.field}`)}</strong><span className="brief-proposal__text">{shown(null, item.value)}</span>{source(null, item)}</span>} />
               ))}
             </fieldset>
           ) : null}
@@ -347,11 +343,9 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
             <fieldset className="brief-proposal__group">
               <legend>{t("brief")}</legend>
               {proposal.brief.map((item) => (
-                <label className="brief-proposal__item" key={item.field}>
-                  <input checked={ticks.brief.includes(item.field)} disabled={!item.verified || disabled}
-                    onChange={() => toggle("brief", item.field)} type="checkbox" />
-                  <span><strong>{briefLabel(item.field)}</strong><span className="brief-proposal__text">{shown(item.field, item.value)}</span>{source(item.field, item)}</span>
-                </label>
+                <Toggle key={item.field} checked={ticks.brief.includes(item.field)} disabled={!item.verified || disabled}
+                    onChange={() => toggle("brief", item.field)}
+                    label={<span><strong>{briefLabel(item.field)}</strong><span className="brief-proposal__text">{shown(item.field, item.value)}</span>{source(item.field, item)}</span>} />
               ))}
             </fieldset>
           ) : null}
@@ -363,10 +357,10 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
                 {passed && passed.unplaced.length > 0
                   ? ` ${t("unplaced", { fields: passed.unplaced.map((field) => t(`brandFields.${field}`)).join(", ") })}` : ""}
               </span>
-              <button className="admin-button admin-button--primary" disabled={locked || ticks.brand.length + ticks.brief.length === 0}
+              <UiButton variant="primary" disabled={locked || ticks.brand.length + ticks.brief.length === 0}
                 onClick={pass} type="button">
                 {t("pass", { count: ticks.brand.length + ticks.brief.length })}
-              </button>
+              </UiButton>
             </div>
           )}
         </>

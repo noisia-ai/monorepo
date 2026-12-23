@@ -11,22 +11,6 @@ import { scanStudio, studioFindings, type Finding } from "./studio-controls";
 // 2026-12-23. Only pre-existing native controls. Each migration removes
 // its exact entries here and its count in ui-system.frozen.json together.
 const exceptions: Record<string, readonly string[]> = {
-  "components/admin/GovernedViewsManager.tsx": [
-    "0841ee711080d90d", "4476a144c59bc8f0", "1e48043b2f4d271a",
-  ],
-  "components/admin/WorkspaceSelect.tsx": [
-    "3fddc99263616957", "196f18b127f45df7", "291efcf56a78bf76", "2880cc21add701cb",
-  ],
-  "components/brands/BrandOsForm.tsx": [
-    "453478d071a473d6", "a7f9a2218d252fbf", "245d82f99e4f1639", "9b2721acc36f25a4",
-    "506e94e723a8737d", "cec003de8e3131f0", "84ecd4fd548ed4b9", "309c844e6d7bcb4a",
-    "99ba07833c2d839a", "3de4d161dff283df", "38a8114339571733", "24e06fbea6f07ace",
-    "b7444aaa10246ebd", "38a8114339571733", "d5e863fe552adaea", "84686517f06b597b",
-    "606dfccce7b638ac", "a1e141ef589e1025", "a7470a28d96377d3", "76ce4433cc8afd09",
-    "958bde2ac2321189", "8fb957e3fa8bfa32", "2e3515d7d87ab7ec", "c00081bebdf4d146",
-    "95e0c43e0768539b", "2a53c290d04943de", "aba5e91363c688ae", "90c3b682ea7601bc",
-    "dc0772c64ffba893",
-  ],
   "components/brands/ClientCorpusPreparationStep.tsx": [
     "8cfba91bb16c834f", "dc47fdceaa7a4f67",
   ],
@@ -81,11 +65,6 @@ const exceptions: Record<string, readonly string[]> = {
   "components/brands/WorkspaceTopicLegacyEditorialOutcomes.tsx": [
     "13fe8f80a522f78d", "32a9dc539b61d95b", "374ba9db2d9ba63f", "016e1e1d32518387",
     "2435506c58309574",
-  ],
-  "components/engagements/CallIntake.tsx": [
-    "f8d2c96fbc5c267d", "8bdc2c9c3e511b34", "a738333cea1d73d0", "2ad39c96a80f6772",
-    "1b92306d9bb33ab0", "91462ab4d5e0a79f", "75fa3d207b165afe", "f8f3ece25182700e",
-    "bb52b74c12c8aeb0", "987b3ce4767ccf86", "54040ab7f8f0ba85",
   ],
   "components/mentions/MentionResourcePrimitives.tsx": [
     "8a47b2f3cfce2673", "e7f2348cb9c0e6e5", "0b5c129c4bc33e32", "d475d5bceadb6386",
@@ -159,7 +138,7 @@ const exceptions: Record<string, readonly string[]> = {
   ],
 };
 
-const ceiling = 239;
+const ceiling = 192;
 function enforceCeiling(total: number, previous: number) {
   assert.ok(total <= previous, `The control inventory grew from ${previous} to ${total}`);
 }
