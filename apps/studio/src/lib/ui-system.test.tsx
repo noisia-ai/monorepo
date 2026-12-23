@@ -740,3 +740,14 @@ test("all desktop detail media queries follow token changes, including ranges", 
   assert.ok(changed.includes("@media (min-width: 1501px)"));
   assert.ok(!changed.split("\n").some(line=>line.includes("@media") && line.includes(uiTokens.breakpoint.detail)));
 });
+
+test("a stacked split keeps its context first on phones without tabs or a second copy", async () => {
+  const { UiSplit, UiFormGrid } = await import("../components/ui/UiSheet");
+  const doc = new Window().document;
+  doc.body.innerHTML = previewMarkup(<UiSplit shown="both" asideFirst aside="Progress"
+    main={<UiFormGrid cards>Searches</UiFormGrid>} />);
+  const split = doc.querySelector(".ui-split");
+  assert.equal(split?.firstElementChild?.textContent, "Progress");
+  assert.equal(split?.querySelectorAll(".ui-form-grid--cards").length, 1);
+  assert.equal(split?.textContent, "ProgressSearches");
+});

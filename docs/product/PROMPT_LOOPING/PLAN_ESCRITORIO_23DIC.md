@@ -25,3 +25,7 @@ En la muestra de 40 clientes, a 1440 px entran 17 filas completas en lugar de 16
 ## Escucha y lectura en paralelo
 
 La prueba de Resumen reprodujo seis indicadores distribuidos en dos filas a 1440. La cuadrícula compartida los ajusta al ancho. Los nombres completos de red y autor acompañan a las etiquetas abreviadas. A partir de 1440, Menciones en tabla, la consulta de Búsquedas y el detalle de Briefs se leen junto a la lista. El primer ensayo dejó una segunda vista previa de 138 px dentro de la lista de Estudios. Se retiró esa duplicación porque el estudio ya tiene panel propio. Las pruebas de densidad verifican el ancho de la tabla y el cambio de tamaño. Las tarjetas conservan tres columnas a 1440 y cuatro a 1920.
+
+## Briefs, Búsquedas, Importaciones y Procesamiento
+
+A 1920, el ancho anterior del chat era 1164 px y el del documento aprobado 1052 px. Se amplía el espacio de los dos paneles. Una aprobación sin historial evita una sección vacía. UiSplit admite apilar ambos paneles en teléfono y anteponer el estado al detalle. UiFormGrid permite que las tarjetas de fuentes aprovechen la fila. La prueba de orden y contenido de móvil se reprodujo en rojo y luego se aprobaron los 76 casos del grupo.

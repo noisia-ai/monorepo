@@ -13,7 +13,7 @@ import { UiButton } from "../ui/UiButton";
 import { UiSection, UiSheet } from "../ui/UiSheet";
 import { useLocale, useTranslations } from "next-intl";
 import { UiNotice } from "../ui/UiFeedback";
-import { UiStack } from "../ui/UiSheet";
+import { UiStack, UiSplit } from "../ui/UiSheet";
 import { LabelingStudySettings } from "./LabelingStudySettings";
 import { ListeningCycle } from "./ListeningCycle";
 import { ListeningQuestions } from "./ListeningQuestions";
@@ -163,7 +163,8 @@ export function ProcessingTimeline({rows,open}:{rows:Step[];open?:(panel:Panel)=
     return number.format(row.items)+(row.total!=null?" / "+number.format(row.total):"");
   };
   return <UiSheet><UiSection title={t("title")} actions={<UiHelp content={{title:t("rate"),body:t("rateHelp")}}/>}>
-    <UiStack>
+    <UiSplit shown="both" asideFirst aside={
+      <UiStack>
       <UiNotice tone={stopped?"error":"info"}>
         {stopped?t(current.provider_stop?`pause.${current.provider_stop}`:"interrupted",{stage:t(current.stage)}):t(current.stage)+" · "+t(current.status)}
         {current.status==="running" && current.remaining!=null?" · "+t("end")+" "+time(current.remaining):null}
@@ -172,12 +173,14 @@ export function ProcessingTimeline({rows,open}:{rows:Step[];open?:(panel:Panel)=
         </UiButton> : null}
       </UiNotice>
       {trial?<UiNotice>{t(`trial.${trial}`)}</UiNotice>:null}
+      </UiStack>
+    } main={
       <UiTable label={t("title")} columns={[{label:t("stage")},{label:t("state"),summary:true},
         {label:t("progress"),numeric:true},{label:t("rate"),numeric:true},{label:t("end")}]}
         rows={rows.map(row=>({key:row.stage,cells:[t(row.stage),
           row.cause && row.status==="running"?t(row.status)+" · "+t(`delay.${row.cause}`):t(row.status),
           progress(row),row.status!=="running" || row.rate==null?"—":number.format(row.rate),
           row.status!=="running" || row.remaining==null?"—":time(row.remaining)]}))}/>
-    </UiStack>
+    } />
   </UiSection></UiSheet>;
 }

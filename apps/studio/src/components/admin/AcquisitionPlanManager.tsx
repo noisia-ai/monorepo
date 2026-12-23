@@ -1020,6 +1020,7 @@ export function AcquisitionPlanManager({
         <UiProperties>{missing.map(row=><UiProperty key={row.entry.slotKey} label={row.entry.label} action={action(row)}>
           {spaces("states.empty")}</UiProperty>)}</UiProperties>
       </UiDisclosure></UiSection></UiSheet>:null}
+      <UiFormGrid cards>
       {(["primary_brand","competitor","category","reference"] as const).map(scope=>{
         const group=assigned.filter(r=>r.entry.scope===scope);
         if(!group.length)return null;
@@ -1037,6 +1038,7 @@ export function AcquisitionPlanManager({
             })}/>:null}
         </UiSection></UiSheet>;
       })}
+      </UiFormGrid>
       {current&&drawer?.mode==="history"?<Overlay kind="sheet" open title={current.entry.label} onOpenChange={show=>{if(!show)closeDrawer();}}>
         <UiStack>
           <UiProperty label={spaces("channel")}>{current.source?.name??"CSV"}</UiProperty>
@@ -1337,7 +1339,7 @@ export function AcquisitionPlanManager({
                   )}>
                   <UiStack>
                   {!showConfiguration && <strong>{t("manualImport.conversations")}</strong>}
-                  <UiFormGrid>
+                  <UiFormGrid cards>
                     {slotViews.map((slot) => {
                       const working = slot.draft ?? slot.current;
                       const draftQuery = activeQuery(slot.draft);

@@ -180,7 +180,7 @@ export function UiGallery() {
         <UiField label={t("demo.organization")} htmlFor="ui-doc-grid-2"><UiTextInput id="ui-doc-grid-2" value="" onChange={() => undefined} /></UiField>
         <UiFormGridWide><UiField label={t("demo.notes")} htmlFor="ui-doc-grid-3"><UiTextInput id="ui-doc-grid-3" value="" onChange={() => undefined} /></UiField></UiFormGridWide>
       </UiFormGrid></form>} />
-      <UiSplit shown="main" main={<UiSheet><UiSection title={t("demo.conversation")} description={t("demo.agentSays")} /></UiSheet>}
+      <UiSplit shown="both" main={<UiSheet><UiSection title={t("demo.conversation")} description={t("demo.agentSays")} /></UiSheet>}
         aside={<UiSheet><UiSection title={t("demo.sheet")} description={t("demo.identityDescription")} /></UiSheet>} />
     </UiStack>)}
     {piece("contentStates", <UiStack>
