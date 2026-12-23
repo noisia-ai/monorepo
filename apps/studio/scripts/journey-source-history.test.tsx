@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { Window } from "happy-dom";
+import { NextIntlClientProvider } from "next-intl";
+
+const browser = new Window({ url: "https://studio.example.test/sources" });
+Object.assign(globalThis, {
+  window: browser,
+  self: browser,
+  document: browser.document,
+  HTMLElement: browser.HTMLElement,
+  React,
+  IS_REACT_ACT_ENVIRONMENT: true,
+});
+const { SourceDiscovery } = await import("../src/components/admin/SourceDiscovery");
+for (const locale of ["en-US", "es-MX"])
+  test("Sources shows dated changes and restores the selected version · " + locale, async (t) => {
+    const messages = JSON.parse(await readFile(new URL("../messages/" + locale + ".json", import.meta.url), "utf8"));
+    const changedAt = "2026-12-18T04:15:00Z";
+    const zone = "America/Mexico_City";
+    const view = {
+      revision: "approved",
+      windows: [{ from: "2026-11-10", until: "2026-12-10" }],
+      review: [],
+      daily: [],
+      runs: [],
+      continueGrant: null,
+      channels: [
+        {
+          network: "tiktok",
+          recipe: "Synthetic",
+          connected: true,
+          pending: [],
+          versions: [
+            { terms: ["Nube"], reason: "brief" },
+            { terms: ["Nube", "#alba"], reason: "cooccurrence 8/1", added: ["#alba"], changedAt },
+          ],
+        },
+      ],
+    };
+    const sent: unknown[] = [];
+    t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+      if (init.method === "POST") sent.push(JSON.parse(String(init.body)));
+      return Response.json(view);
+    });
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      await act(async () =>
+        root.render(
+          <NextIntlClientProvider messages={messages} locale={locale} timeZone={zone}>
+            <SourceDiscovery workspace="synthetic" timezone={zone} />
+          </NextIntlClientProvider>,
+        ),
+      );
+      const text = host.textContent ?? "";
+      assert.ok(text.includes("Nube · #alba"));
+      assert.ok(text.includes("8/1"));
+      assert.ok(text.includes(locale === "es-MX" ? "Se agregó #alba" : "Added #alba"));
+      assert.ok(
+        text.includes(
+          new Intl.DateTimeFormat(locale, { timeZone: zone, dateStyle: "medium", timeStyle: "short" }).format(
+            new Date(changedAt),
+          ),
+        ),
+      );
+      assert.doesNotMatch(text, /\$|USD/i);
+      const restore = Array.from(host.querySelectorAll("button")).find(
+        (b) => b.textContent === messages.SourceDiscovery.restore,
+      );
+      assert.ok(restore);
+      await act(async () => restore.click());
+      assert.deepEqual(sent, [{ revision: "approved", action: "revert", network: "tiktok", version: 2, target: 1 }]);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });

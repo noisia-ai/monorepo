@@ -58,6 +58,7 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
       </UiSheet>
     );
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: timezone });
+  const timestamp = new Intl.DateTimeFormat(locale, {dateStyle:"medium",timeStyle:"short",timeZone:timezone});
   const reason = (value: string) => {
     const [key, n] = value.split(" ");
     if (key === "revert") return t("restored", { n: n ?? "" });
@@ -168,7 +169,11 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
                     <UiSection
                       key={i}
                       title={t("version", { n: i + 1 })}
-                      description={reason(v.reason)}
+                      description={[
+                        v.changedAt && timestamp.format(new Date(v.changedAt)),
+                        v.added?.length ? t("added", {terms:v.added.join(" · ")}) : null,
+                        reason(v.reason),
+                      ].filter(Boolean).join(" · ")}
                       actions={
                         i < c.versions.length - 1 ? (
                           <Button

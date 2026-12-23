@@ -206,7 +206,7 @@ async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:bool
 // JSONB may reorder keys. Seal an ordered projection of every execution parameter.
 function sourceSeal(a:Authority,revision:string,t:SourceStep){
   return connectorDigest([seal(a),revision,t.network,t.version,t.term,t.backup,t.from,t.until,
-    t.comments?.topPosts,t.comments?.perPost,t.language,t.probe,t.reason]);
+    t.comments?.topPosts,t.comments?.perPost,t.language,t.probe,t.reason,...(t.dailyGrant?[t.dailyGrant]:[])]);
 }
 function stillAuthorized(r:Run,a:Authority) {
   if(r.reason==="authority_changed") return false;
@@ -596,6 +596,15 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
       delete input.filters.comments;
     }
     if(!stillAuthorized(r,a) || a.account!==job.account) return stop("failed","scope");
+    if (r.source_step?.dailyGrant && r.source_step.dailyGrant!==a.daily_grant) return stop("failed","scope");
+    if (r.source_step?.probe==="candidate" && !r.page) {
+      const current=await db.query(`SELECT FROM signal_source_plans p, jsonb_array_elements(p.state->'channels') ch
+        WHERE p.workspace_id=$1 AND p.revision_id=$2 AND NOT p.state?'cancelled'
+          AND ch->>'network'=$3 AND jsonb_array_length(ch->'versions')=$4
+          AND EXISTS (SELECT FROM jsonb_array_elements(ch->'pending') item WHERE item->>'term'=$5)`,
+        [s.workspace,r.source_revision_id,r.source_step.network,r.source_step.version,r.source_step.term]);
+      if(!current.rowCount) return stop("failed","scope");
+    }
     if(!adapter) return stop("waiting","adapter_unavailable",60);
     if(!adapter.supports(input)
       || (a.provider!=="monid" && !a.enterprise && +r.from_at<+r.quoted_at-7*86400000)) return stop("failed","scope");

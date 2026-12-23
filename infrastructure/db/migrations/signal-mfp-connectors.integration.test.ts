@@ -541,11 +541,26 @@ test(scenario+": "+cases[scenario],{
                 }
                 assert.deepEqual(sent,["Nube","Alba"]);
                 await complete(daily[0].id,2,0);
+                await client.query("BEGIN");
+                await setIngestion(pool,sw,false);
+                await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
+                await advanceSourcePlans(pool);
+                assert.equal((await client.query("SELECT FROM signal_connector_runs WHERE workspace_id=$1 AND source_step->>'probe'='candidate'",[workspace])).rowCount,0,
+                  "a disabled grant must not fund a new vocabulary trial");
+                await client.query("ROLLBACK");
                 await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
                 await advanceSourcePlans(pool);
                 const reviewed=(await client.query("SELECT status,source_reviewed_at FROM signal_connector_runs WHERE id=$1",[daily[0].id])).rows[0];
                 assert.equal(reviewed.status,"accepted");
                 assert.ok(reviewed.source_reviewed_at,"Fuentes learns from the daily batch");
+                const vocabulary=await sourceTool(pool,s,"fuentes__vocabulario");
+                assert.equal((vocabulary as {tiktok:{include:{term:string}[]}}).tiktok.include[0]?.term,"#nueva");
+                await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
+                await advanceSourcePlans(pool);
+                const probes=await client.query("SELECT source_step FROM signal_connector_runs WHERE workspace_id=$1 AND source_step->>'probe'='candidate'",[workspace]);
+                assert.equal(probes.rowCount,1);
+                assert.equal(probes.rows[0].source_step.term,"#nueva");
+                assert.equal(probes.rows[0].source_step.dailyGrant,String(daily[0].daily_grant));
                 await setIngestion(pool,sw,false);
                 assert.equal((await client.query("SELECT source_revision_id FROM signal_connector_connections WHERE query_id=$1",[targets[0].id])).rows[0].source_revision_id,revision);
                 return;
@@ -817,6 +832,10 @@ test(scenario+": "+cases[scenario],{
             const candidateRun=await capture("#alba",Array.from({length:5},(_,i)=>"Nube #Alba "+(i+20)));
             const panel=await sourcePanel(pool,workspace,actor);
             assert.deepEqual(panel?.view.channels[0]?.versions.at(-1)?.terms,["Nube","#alba"]);
+            const change=panel?.view.channels[0]?.versions.at(-1);
+            assert.ok(change?.changedAt && Number.isFinite(Date.parse(change.changedAt)));
+            assert.match(change.reason,/^cooccurrence /);
+            assert.deepEqual(change.added,["#alba"]);
             assert.equal(panel?.view.daily[0]?.count,2);
             await client.query("BEGIN");
             await complete(candidateRun,5,0);
@@ -841,7 +860,10 @@ test(scenario+": "+cases[scenario],{
             assert.equal((await dueConnectors(pool)).length,0);
             await client.query("ROLLBACK");
             await sourceTool(pool,s,"fuentes__ajustar",{red:"tiktok",version:2,restaurar:1,motivo:"fixture"});
-            assert.deepEqual((await sourcePanel(pool,workspace,actor))?.view.channels[0]?.versions.at(-1)?.terms,["Nube"]);
+            const restored=(await sourcePanel(pool,workspace,actor))?.view.channels[0]?.versions.at(-1);
+            assert.deepEqual(restored?.terms,["Nube"]);
+            assert.ok(restored.changedAt);
+            assert.equal(restored.reason,"revert 1");
             assert.equal((await client.query("SELECT 1 FROM signal_connector_attempts WHERE workspace_id=$1",[workspace])).rowCount,2);
           }finally{
             for(const [i,key] of ["NOISIA_CONNECTORS_ENABLED","NOISIA_AGENT_SOURCES_ENABLED","NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED"].entries()){
