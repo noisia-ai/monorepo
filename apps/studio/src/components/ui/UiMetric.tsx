@@ -56,7 +56,7 @@ function StandardMetric({
     <div className="ui-metric">
       <UiCardHeader title={label} help={{title:label,body:base,reading:note}}/>
       {loading ? (
-        <UiSkeleton label={base} lines={1} />
+        <UiSkeleton ariaLabel={label} label={sharedBase ? undefined : base} lines={1} />
       ) : (
         <>
           <strong>
