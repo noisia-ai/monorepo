@@ -220,6 +220,22 @@ test("migrated study references and readers on a classified synthetic brand",{
       assert.equal(await lookup("a".repeat(64)),saved);
       assert.equal(await lookup("b".repeat(64)),undefined);
     });
+    await t.test("a stale plan reservation after the box commit and a fresh caller both reuse the purchase",async()=>{
+      const {billing}=await import("./style-usage");
+      const {saveAsset,savedPhoto}=await import("./style-assets");
+      const ledger=billing(pool,ctx.scope);
+      const scene="shifted",originalHash="1".repeat(64),sceneHash="2".repeat(64);
+      const call={kind:"image" as const,model:"synthetic",scene,reserve:1,cap:100};
+      const ticket=await ledger.reserve({...call,version:{hash:originalHash,spec:{key:scene}}});
+      await ledger.settle(ticket,0);
+      const key=await saveAsset(client,ctx.scope,{kind:"photo",mime:"image/jpeg",file:Buffer.from("saved"),
+        metadata:{scene,originalHash,sceneHash,baked:true}});
+      for(const hash of [originalHash,sceneHash]){
+        await assert.rejects(ledger.reserve({...call,version:{hash,spec:{key:scene}}}),/scene_busy/);
+        assert.equal(await savedPhoto(client,ctx.scope,scene,hash),key);
+      }
+      assert.equal((await client.query("SELECT FROM study_style_calls WHERE study_id=$1 AND scene LIKE $2",[s.study,"%shifted%"])).rowCount,1);
+    });
     await t.test("concurrent reservations share one purchase per scene, excluding reviews and pauses",async()=>{
       const {billing}=await import("./style-usage");
       const ledger=billing(pool,ctx.scope);

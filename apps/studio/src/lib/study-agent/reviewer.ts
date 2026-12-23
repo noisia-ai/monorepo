@@ -220,10 +220,10 @@ export async function reviewCurrent(ctx: StudyDataContext) {
   const head = await revisionStore(ctx.database, scope(ctx)).read();
   if (!head) throw Error("revision_cambio");
   const d = studyDocumentSchema.parse(head.document);
-  const { refs, theme } = await sources(ctx, d, "client");
+  const { refs, theme, photos } = await sources(ctx, d, "client");
   let page: ResolvedPage;
   try {
-    page = resolveDocument(d, refs, { role: "client", theme, locale: d.edition.language }).page;
+    page = resolveDocument(d, refs, { role: "client", theme, photos, locale: d.edition.language }).page;
     assertClientSafe(page);
   } catch {
     // An incomplete draft cannot go to the reviewer. Publication independently

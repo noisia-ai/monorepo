@@ -186,8 +186,8 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           const issues=await reviews(pool,bound).open(head.revision);
           const ready={...agent,summary:issues,high:issues.length>0};
           try{
-            const {refs,theme}=await sources(ctx,doc.data,"client");
-            const page=safePage(resolveDocument(doc.data,refs,{role:"client",theme,locale:doc.data.edition.language}).page);
+            const {refs,theme,photos}=await sources(ctx,doc.data,"client");
+            const page=safePage(resolveDocument(doc.data,refs,{role:"client",theme,photos,locale:doc.data.edition.language}).page);
             return {...ready,page,revision:head.id,storyRevision:doc.data.stories?.stories.length && !doc.data.stale?.length?head.revision:undefined};
           }catch{return {...ready,pending:boundedNotes(["revision_incompleta",...pending])};}
         }

@@ -28,6 +28,7 @@ export function freeze(d: StudyDocument, src: Sources, addPosters = posters) {
   requireClientReferences(d, src.refs);
   const { page, stories } = resolveDocument(d, src.refs, {
     theme: src.theme,
+    photos: src.photos,
     role: "client",
     locale: d.edition.language,
   });
@@ -58,7 +59,7 @@ export async function publish(ctx: StudyDataContext, id: string) {
   const assets = Object.fromEntries(
     Object.entries(src.refs).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : [])),
   );
-  const changes = await refresh(d, ctx, { role: "client", theme: src.theme, locale: d.edition.language }, assets);
+  const changes = await refresh(d, ctx, { role: "client", theme: src.theme, photos: src.photos, locale: d.edition.language }, assets);
   if (changes.length) return { kind: "changed" as const, slides: [...new Set(changes.flatMap((c) => c.slides))] };
   const { findings } = inspect(d, src, true);
   requirePublishable(findings, d.page.slides, ctx.locale ?? d.edition.language);

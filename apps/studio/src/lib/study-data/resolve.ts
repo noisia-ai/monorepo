@@ -20,7 +20,7 @@ import {privacyGates} from "./gates-privacy";
 import {quoteText} from "@noisia/db/study-book/quote-text";
 import {quoteForRole} from "./project";
 
-export type Options={role:"team"|"client";locale:Locale;theme:ResolvedPage["theme"];drill?:boolean};
+export type Options={role:"team"|"client";locale:Locale;theme:ResolvedPage["theme"];photos?:Record<string,{asset?:string}>;drill?:boolean};
 type Drill={ref:string;fila:number;rol:Options["role"];vence:number};
 function sign({ref,fila,rol,vence}:Drill) {
   const key=process.env.NOISIA_STUDY_DRILL_HMAC_KEY;
@@ -419,8 +419,12 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     const extra=s.footnote?.extra && field(s.footnote.extra,text);
     const image=s.image && asset(s.image,s.id);
     const scene=image && sceneForSlide(document.plan,s);
-    const photoBox=scene && scene.boxes.reduce((a,b)=>
-      (b[2]-b[0])*(b[3]-b[1])>(a[2]-a[0])*(a[3]-a[1])?b:a);
+    // Coverage matches the full scene hash, including its measured boxes, to the baked JPEG.
+    // The slide has one indivisible 16:9 frame. Spanning separate boxes would place
+    // text on unmeasured pixels between them. Maximize the usable scale, not area.
+    const fit=([x,y,right,bottom]:[number,number,number,number])=>Math.min((right-x)/1920,(bottom-y)/1080);
+    const photoBox=scene && s.image && options.photos?.[scene.key]?.asset===s.image
+      ? scene.boxes.reduce((a,b)=>fit(b)>fit(a)?b:a) : undefined;
     const background=s.background?.startsWith("a_") && asset(s.background,s.id);
     return {id:s.id,...(s.chapter?{chapter:s.chapter}:{}),title,title_kind:s.title_kind,layout:s.layout,blocks,
       ...(blocks.some(b=>b.component==="cover" || b.component==="method")?{editionLabel}:{}),

@@ -510,6 +510,27 @@ for (const reason of ["low_luminance","bake_failed"])
     assert.equal((await current()).failed,true);
     assert.deepEqual(calls,[]);
   });
+function coverWithBoxes(boxes,approved){
+  const d=fixture(),asset="a_123456789abc";
+  d.plan.image_style={count:1,scenes:[{...scenes[0],boxes}]};
+  d.page.slides[0].image=asset;
+  const {resolveDocument}=local("./src/lib/study-data/resolve.ts");
+  const refs={...example.refs,[asset]:"data:image/jpeg;base64,YWJj"};
+  const {page}=resolveDocument(d,refs,{theme:example.theme,role:"client",locale:d.edition.language,
+    photos:{portada:{asset:approved?asset:"a_000000000000"}}});
+  return page.slides[0];
+}
+test("an older JPEG never inherits boxes measured on a different photo",()=>{
+  const slide=coverWithBoxes([[80,120,490,570]],false);
+  assert.ok(slide.image);
+  assert.equal(slide.photoBox,undefined);
+});
+test("multiple measured boxes use the one that fits the largest complete frame, not the biggest area",()=>{
+  // The widest band has more area but barely fits the text at slide aspect ratio.
+  const boxes=[[0,0,1900,180],[0,280,720,685],[900,300,1100,530]];
+  assert.deepEqual(coverWithBoxes(boxes,true).photoBox,boxes[1]);
+});
+
 test("automatic rebake moves the box to the bright side before theme fallback",async t=>{
   await offlinePhotos(t);
   const { plan,run,style,assets,calls,docs,d,env }=setup();
@@ -526,7 +547,7 @@ test("automatic rebake moves the box to the bright side before theme fallback",a
   const {resolveDocument}=local("./src/lib/study-data/resolve.ts");
   const {renderStudyDocument}=local("./src/lib/study-page/document.ts");
   const {offline}=local("./src/lib/study-style/media.ts");
-  const {page}=resolveDocument(d,src.refs,{theme:src.theme,role:"client",locale:d.edition.language});
+  const {page}=resolveDocument(d,src.refs,{theme:src.theme,photos:src.photos,role:"client",locale:d.edition.language});
   const html=renderStudyDocument(page,{mode:"print",slides:[page.slides[0].id]});
   const title=await offline(async browser=>{
     await browser.setContent(html);

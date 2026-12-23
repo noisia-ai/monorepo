@@ -257,8 +257,9 @@ export async function savedPhoto(db: PoolClient, s: StyleScope, key: string, sce
   const [row] = (
     await db.query<{ key: string }>(
       `SELECT key FROM study_style_assets
-    WHERE study_id=$1 AND kind='photo' AND metadata->>'scene'=$2 AND metadata->>'sceneHash'=$3
-    ORDER BY created_at DESC LIMIT 1`,
+    WHERE study_id=$1 AND kind='photo' AND metadata->>'scene'=$2
+      AND (metadata->>'sceneHash'=$3 OR metadata->>'originalHash'=$3)
+    ORDER BY created_at DESC,key LIMIT 1`,
       [s.studyId, key, sceneHash],
     )
   ).rows;
