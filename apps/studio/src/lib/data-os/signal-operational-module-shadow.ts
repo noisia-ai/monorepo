@@ -1,3 +1,4 @@
+import { queueShadow, recoverShadow, pendingShadow, claimShadow, failShadow, finishShadow, recordShadow } from "@noisia/db/studio-shadow";
 import { createHash } from "node:crypto";
 import type {
   SignalComparisonV1,
@@ -217,44 +218,10 @@ async function scheduleModuleShadow(
   );
 
   try {
-    const inserted = await pool.query<{ id: string; status: string }>(`
-      INSERT INTO signal_operational_shadow_requests (
-        workspace_id, population_id, legacy_study_corpus_id, module,
-        filters, filters_hash, request, dedupe_key,
-        population_version, population_definition_hash
-      ) VALUES (
-        $1::uuid, $2::uuid, $3::uuid, $4,
-        $5::jsonb, $6, $7::jsonb, $8,
-        $9::int, $10
-      )
-      ON CONFLICT (dedupe_key) DO UPDATE SET
-        status = CASE
-          WHEN signal_operational_shadow_requests.status = 'failed'
-            AND signal_operational_shadow_requests.attempt < 3 THEN 'pending'
-          WHEN signal_operational_shadow_requests.status = 'processing'
-            AND signal_operational_shadow_requests.locked_at < now() - interval '5 minutes'
-            AND signal_operational_shadow_requests.attempt < 3 THEN 'pending'
-          ELSE signal_operational_shadow_requests.status
-        END,
-        available_at = CASE
-          WHEN signal_operational_shadow_requests.status IN ('failed', 'processing')
-            THEN now()
-          ELSE signal_operational_shadow_requests.available_at
-        END,
-        updated_at = now()
-      RETURNING id::text, status
-    `, [
-      args.workspace.id,
-      population.id,
-      args.readScope.legacyCorpus?.id ?? null,
-      module,
-      JSON.stringify(args.filter),
-      filtersHash,
-      JSON.stringify(durableRequest),
-      dedupeKey,
-      population.version,
-      population.definition_hash
-    ]);
+    const inserted = await queueShadow(pool, {
+      workspaceId: args.workspace.id, population, legacyId: args.readScope.legacyCorpus?.id ?? null,
+      module, filtersHash
+    }, args.filter, durableRequest, dedupeKey);
     const row = inserted.rows[0];
     if (!row) throw new Error("signal_shadow_outbox_insert_missing");
     const shouldRun = row.status === "pending";
@@ -287,64 +254,20 @@ export async function drainSignalOperationalModuleShadowOutboxV1(
   workspaceId: string,
   preferredRequestId?: string
 ) {
-  await pool.query(`
-    UPDATE signal_operational_shadow_requests
-    SET status = CASE WHEN attempt >= 3 THEN 'dead_letter' ELSE 'failed' END,
-        available_at = now(), locked_at = NULL,
-        error_summary = jsonb_build_object(
-          'failure_kind', 'processing_lease_expired',
-          'error_name', 'stale_processing_lease'
-        ),
-        updated_at = now()
-    WHERE workspace_id = $1::uuid
-      AND status = 'processing'
-      AND locked_at < now() - interval '5 minutes'
-  `, [workspaceId]);
-  const pending = await pool.query<{ id: string }>(`
-    SELECT id::text
-    FROM signal_operational_shadow_requests
-    WHERE workspace_id = $1::uuid
-      AND status IN ('pending', 'failed')
-      AND attempt < 3
-      AND available_at <= now()
-    ORDER BY CASE WHEN id = $2::uuid THEN 0 ELSE 1 END,
-      available_at, created_at, id
-    LIMIT 3
-  `, [workspaceId, preferredRequestId ?? null]);
+  await recoverShadow(pool, workspaceId);
+  const pending = await pendingShadow(pool, workspaceId, preferredRequestId);
   const results = [];
   for (const request of pending.rows) {
-    results.push(await processSignalOperationalModuleShadowRequestV1(request.id));
+    results.push(await processSignalOperationalModuleShadowRequestV1(workspaceId, request.id));
   }
   return results;
 }
 
 export async function processSignalOperationalModuleShadowRequestV1(
+  workspaceId: string,
   requestId: string
 ) {
-  const claimed = await pool.query<{
-    id: string;
-    workspace_id: string;
-    population_id: string;
-    legacy_study_corpus_id: string | null;
-    module: ShadowModule;
-    filters: unknown;
-    request: Record<string, unknown>;
-    population_version: number;
-    population_definition_hash: string;
-    attempt: number;
-  }>(`
-    UPDATE signal_operational_shadow_requests shadow_request
-    SET status = 'processing', attempt = attempt + 1,
-        locked_at = now(), error_summary = '{}'::jsonb, updated_at = now()
-    WHERE shadow_request.id = $1::uuid
-      AND shadow_request.status IN ('pending', 'failed')
-      AND shadow_request.attempt < 3
-      AND shadow_request.available_at <= now()
-    RETURNING id::text, workspace_id::text, population_id::text,
-      legacy_study_corpus_id::text, module, filters, request,
-      population_version, population_definition_hash,
-      attempt
-  `, [requestId]);
+  const claimed = await claimShadow(pool, workspaceId, requestId);
   const row = claimed.rows[0];
   if (!row) return { state: "reconciliation_only" as const };
 
@@ -356,7 +279,7 @@ export async function processSignalOperationalModuleShadowRequestV1(
       requesterAuthority = parseSignalModuleShadowRequesterAuthorityV1(row.request);
     } catch {
       await markShadowRequest(
-        row.id,
+        row,
         "superseded",
         "signal_shadow_durable_authority_invalid"
       );
@@ -375,7 +298,7 @@ export async function processSignalOperationalModuleShadowRequestV1(
     );
     if (!requester) {
       await markShadowRequest(
-        row.id,
+        row,
         "superseded",
         "signal_shadow_requester_not_authorized"
       );
@@ -387,7 +310,7 @@ export async function processSignalOperationalModuleShadowRequestV1(
     );
     if (!workspace) {
       await markShadowRequest(
-        row.id,
+        row,
         "superseded",
         "signal_shadow_workspace_access_revoked"
       );
@@ -411,7 +334,7 @@ export async function processSignalOperationalModuleShadowRequestV1(
         throw new Error("signal_shadow_governed_resolution_dependency_failure");
       }
       await markShadowRequest(
-        row.id,
+        row,
         "superseded",
         servingScope.governed.reason
       );
@@ -425,7 +348,7 @@ export async function processSignalOperationalModuleShadowRequestV1(
     } catch (error) {
       if (!(error instanceof SignalBackendContractError)) throw error;
       await markShadowRequest(
-        row.id,
+        row,
         "superseded",
         typeof error.details.reason === "string"
           ? error.details.reason
@@ -436,7 +359,7 @@ export async function processSignalOperationalModuleShadowRequestV1(
     if (!sameSignalModuleShadowAuthorityV1(storedAuthority, currentAuthority)
       || servingScope.readScope.legacyCorpus?.id !== row.legacy_study_corpus_id) {
       await markShadowRequest(
-        row.id,
+        row,
         "superseded",
         "signal_shadow_authority_superseded"
       );
@@ -507,7 +430,7 @@ export async function processSignalOperationalModuleShadowRequestV1(
         comparisonRange
       });
     }
-    await markShadowRequest(row.id, "completed");
+    await markShadowRequest(row, "completed");
     return { state: "completed" as const };
   } catch (error) {
     const terminal = row.attempt >= 3;
@@ -516,22 +439,7 @@ export async function processSignalOperationalModuleShadowRequestV1(
       : "processing_or_dependency_failure";
     const errorName = shadowErrorName(error);
     try {
-      await pool.query(`
-        UPDATE signal_operational_shadow_requests
-        SET status = $2,
-            available_at = CASE WHEN $2 = 'failed' THEN now() + interval '30 seconds' ELSE available_at END,
-            error_summary = jsonb_build_object(
-              'failure_kind', $3::text,
-              'error_name', $4::text
-            ),
-            locked_at = NULL, updated_at = now()
-        WHERE id = $1::uuid AND status = 'processing'
-      `, [
-        row.id,
-        terminal ? "dead_letter" : "failed",
-        failureKind,
-        errorName
-      ]);
+      await failShadow(pool, row, terminal, failureKind, errorName);
     } catch (statusPersistenceError) {
       console.error("Signal operational shadow failure state could not be persisted.", {
         module: row.module,
@@ -553,23 +461,11 @@ export async function processSignalOperationalModuleShadowRequestV1(
 }
 
 async function markShadowRequest(
-  requestId: string,
+  lease: { id: string; workspace_id: string; attempt: number },
   status: "completed" | "superseded",
   reason: string | null = null
 ) {
-  await pool.query(`
-    UPDATE signal_operational_shadow_requests
-    SET status = $2, completed_at = now(), locked_at = NULL,
-        error_summary = CASE
-          WHEN $3::text IS NULL THEN '{}'::jsonb
-          ELSE jsonb_build_object(
-            'failure_kind', 'authorization_or_authority_superseded',
-            'error_name', $3::text
-          )
-        END,
-        updated_at = now()
-    WHERE id = $1::uuid AND status = 'processing'
-  `, [requestId, status, reason]);
+  await finishShadow(pool, lease, status, reason);
 }
 
 export async function recordSignalBrandMonitoringShadowV1(
@@ -995,34 +891,10 @@ async function persistShadow(input: {
         }
       };
   try {
-    await pool.query(`
-      INSERT INTO signal_operational_serving_shadow_results (
-        workspace_id, population_id, legacy_study_corpus_id, module,
-        filters_hash, population_version, population_definition_hash,
-        state, contract_violation_count, unexplained_count,
-        legacy_differences_by_scope, governed_summary, baseline_summary,
-        legacy_summary, duration_ms
-      ) VALUES (
-        $1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7,
-        $8, $9, $10, $11::jsonb, $12::jsonb, $13::jsonb, $14::jsonb, $15
-      )
-    `, [
-      input.args.workspace.id,
-      population.id,
-      input.args.readScope.legacyCorpus?.id ?? null,
-      input.module,
-      hashFilter(input.args.filter),
-      population.version,
-      population.definition_hash,
-      input.state,
-      input.contractViolationCount,
-      input.unexplainedCount,
-      JSON.stringify(input.differences),
-      JSON.stringify(governedSummary),
-      JSON.stringify(input.baselineSummary),
-      JSON.stringify(input.legacySummary),
-      input.durationMs
-    ]);
+    await recordShadow(pool, {
+      workspaceId: input.args.workspace.id, population, legacyId: input.args.readScope.legacyCorpus?.id ?? null,
+      module: input.module, filtersHash: hashFilter(input.args.filter)
+    }, input, governedSummary);
   } catch (error) {
     console.error("Signal operational module shadow result persistence failed.", {
       module: input.module,

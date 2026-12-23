@@ -762,10 +762,12 @@ test("module shadow uses a durable post-response outbox and stale population cac
     assert.doesNotMatch(route, /await recordSignal/u);
   }
   assert.match(taxonomy, /signalTopicsNarrativesOverviewContentHashV1\(payload\)/);
-  assert.match(shadow, /INSERT INTO signal_operational_shadow_requests/);
+  const queries = await readFile(resolve(process.cwd(), "../../infrastructure/db/studio-shadow.ts"), "utf8");
+  assert.match(shadow, /queueShadow\(pool,/);
+  assert.match(queries, /INSERT INTO signal_operational_shadow_requests/);
   assert.match(shadow, /drainSignalOperationalModuleShadowOutboxV1/);
-  assert.match(shadow, /stale_processing_lease/);
-  assert.match(shadow, /LIMIT 3/);
+  assert.match(queries, /stale_processing_lease/);
+  assert.match(queries, /LIMIT 3/);
   assert.match(shadow, /withSignalModuleShadowAuthorityV1/);
   assert.match(shadowAuthority, /SHADOW_AUTHORITY_KEY = "__governed_shadow_authority"/);
   assert.match(shadowAuthority, /\[SHADOW_AUTHORITY_KEY\]: authority/);
