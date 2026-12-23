@@ -6,7 +6,21 @@ type WorkspaceLookup = { organizationId: string | null } & (
   | { workspaceSlug: string; workspaceId?: never }
 );
 
-export function findAppBrand(pool: Database, slug: string) {
+// Actor ids come from the authenticated session. Never trust a caller flag
+// for cross-organization access, including redirects from legacy addresses.
+const brandAccess = `EXISTS (
+  SELECT 1 FROM users actor
+  WHERE actor.id = $2::uuid AND actor.status = 'active'
+    AND (actor.user_type = 'noisia_internal' OR (
+      actor.organization_id = brand.organization_id
+      AND EXISTS (SELECT 1 FROM user_brand_access grant_row
+        WHERE grant_row.brand_id = brand.id AND grant_row.user_id = actor.id AND grant_row.revoked_at IS NULL)
+      AND EXISTS (SELECT 1 FROM signal_workspaces w
+        WHERE w.brand_id = brand.id AND w.organization_id = brand.organization_id AND w.status = 'active')
+    ))
+)`;
+
+export function findAppBrand(pool: Database, slug: string, actorId: string) {
   return pool.query<{
       id: string;
       slug: string;
@@ -29,21 +43,24 @@ export function findAppBrand(pool: Database, slug: string) {
        LEFT JOIN signal_workspaces workspace
          ON workspace.brand_id = brand.id
         AND workspace.organization_id = brand.organization_id
-       WHERE brand.slug = $1
+       WHERE brand.slug = $1 AND ${brandAccess}
        ORDER BY (workspace.status = 'active') DESC NULLS LAST, workspace.created_at DESC NULLS LAST
        LIMIT 1`,
-      [slug]
+      [slug, actorId]
     );
 }
 
-export function findAppBrandSlug(pool: Database, brandId: string) {
-  return pool.query<{ slug: string }>("SELECT slug FROM brands WHERE id = $1::uuid", [brandId]);
+export function findAppBrandSlug(pool: Database, brandId: string, actorId: string) {
+  return pool.query<{ slug: string }>(`SELECT brand.slug FROM brands brand
+    WHERE brand.id = $1::uuid AND ${brandAccess}`, [brandId, actorId]);
 }
 
 export function listAppBrandLinks(pool: Database, user: { id: string; organizationId: string | null }) {
   return pool.query<{slug: string; name: string; industry: string | null}>(`
     SELECT b.slug, COALESCE(b.display_name,b.name) AS name, b.industry
     FROM brands b
+    JOIN users actor ON actor.id = $2::uuid AND actor.status = 'active'
+      AND actor.organization_id = b.organization_id
     WHERE b.organization_id = $1
       AND EXISTS (SELECT 1 FROM user_brand_access g
         WHERE g.brand_id=b.id AND g.user_id=$2 AND g.revoked_at IS NULL)
@@ -72,10 +89,11 @@ export function listWorkspaceOptions(pool: Database, user: { id: string; userTyp
      FROM signal_workspaces workspace
      LEFT JOIN brands brand ON brand.id = workspace.brand_id
      LEFT JOIN themes theme ON theme.id = workspace.theme_id
+     JOIN users actor ON actor.id = $1::uuid AND actor.status = 'active'
      WHERE workspace.status = 'active'
        AND (
-         $2::boolean
-         OR (
+         ($2::boolean AND actor.user_type = 'noisia_internal')
+         OR (actor.organization_id = workspace.organization_id AND
            workspace.organization_id = $3::uuid
            AND (
              workspace.theme_id IS NOT NULL
@@ -204,7 +222,14 @@ function workspaceSelectSql(predicate: string, userParameter: number) {
      AND swc.valid_to IS NULL
     LEFT JOIN study_corpora sc ON sc.id = swc.study_corpus_id
     LEFT JOIN methodologies methodology ON methodology.id = sc.methodology_id
+    JOIN users actor ON actor.id = $${userParameter}::uuid AND actor.status = 'active'
     WHERE sw.status <> 'archived'
+      AND (actor.user_type = 'noisia_internal' OR (
+        sw.organization_id = actor.organization_id AND (sw.theme_id IS NOT NULL OR EXISTS (
+          SELECT 1 FROM user_brand_access g
+          WHERE g.user_id = actor.id AND g.brand_id = sw.brand_id AND g.revoked_at IS NULL
+        ))
+      ))
       AND ${predicate}
     GROUP BY sw.id
     LIMIT 1
@@ -212,7 +237,15 @@ function workspaceSelectSql(predicate: string, userParameter: number) {
 }
 
 
-export function readClientSettings(pool: Database, workspace: { id: string }) {
+export function readClientSettings(pool: Database, workspace: {
+  id: string; organizationId: string; subject: { type: "brand" | "theme"; id: string }
+}) {
+  const scope = `EXISTS (
+    SELECT 1 FROM signal_workspaces w
+    WHERE w.id = $1::uuid AND w.organization_id = $2::uuid AND w.status <> 'archived'
+      AND (($3::text = 'brand' AND w.brand_id = $4::uuid) OR ($3 = 'theme' AND w.theme_id = $4::uuid))
+  )`;
+  const values = [workspace.id, workspace.organizationId, workspace.subject.type, workspace.subject.id];
   return Promise.all([
     pool.query<{
       name: string;
@@ -237,17 +270,17 @@ export function readClientSettings(pool: Database, workspace: { id: string }) {
         ORDER BY water.accepted_at DESC, water.id DESC
         LIMIT 1
       ) watermark ON true
-      WHERE source.workspace_id = $1::uuid
+      WHERE source.workspace_id = $1::uuid AND ${scope}
         AND source.status <> 'archived'
       ORDER BY lower(source.name), source.id
-    `, [workspace.id]),
+    `, values),
     pool.query<{ kind: string; version: number }>(`
       SELECT kind, version
       FROM signal_taxonomy_profiles
-      WHERE workspace_id = $1::uuid
+      WHERE workspace_id = $1::uuid AND ${scope}
         AND status = 'active'
       ORDER BY kind, version DESC
-    `, [workspace.id]),
+    `, values),
     pool.query<{ state: string | null; revision: number | null }>(`
       SELECT release.status AS state, release.report_revision AS revision
       FROM signal_workspace_reports report
@@ -258,9 +291,9 @@ export function readClientSettings(pool: Database, workspace: { id: string }) {
         ON release.id = pointer.release_id
        AND release.workspace_id = report.workspace_id
        AND release.report_key = report.report_key
-      WHERE report.workspace_id = $1::uuid
+      WHERE report.workspace_id = $1::uuid AND ${scope}
         AND report.report_key = 'triggers-barriers'
       LIMIT 1
-    `, [workspace.id])
+    `, values)
   ]);
 }

@@ -29,7 +29,7 @@ export type AppBrandRow = {
 };
 
 export interface AppBrandStore {
-  loadBrandBySlug(slug: string): Promise<AppBrandRow | null>;
+  loadBrandBySlug(slug: string, actorId: string): Promise<AppBrandRow | null>;
   resolveWorkspace(
     user: SignalWorkspaceUser,
     workspaceId: string
@@ -51,7 +51,7 @@ export async function loadAppBrandWithStore(
   slug: string
 ): Promise<AppBrand | null> {
   if (!isAppBrandSlug(slug)) return null;
-  const row = await store.loadBrandBySlug(slug);
+  const row = await store.loadBrandBySlug(slug, user.id);
   if (!row) return null;
   const isTeam = user.userType === "noisia_internal";
   if (!isTeam && (!user.organizationId || user.organizationId !== row.organizationId)) return null;
@@ -79,9 +79,9 @@ export const loadAppBrandForUser = cache((user: SignalWorkspaceUser, slug: strin
 );
 
 const postgresAppBrandStore: AppBrandStore = {
-  async loadBrandBySlug(slug) {
+  async loadBrandBySlug(slug, actorId) {
     const { pool } = await import("@/lib/db");
-    const result = await findAppBrand(pool, slug);
+    const result = await findAppBrand(pool, slug, actorId);
     const row = result.rows[0];
     if (!row) return null;
     return {
@@ -101,10 +101,10 @@ const postgresAppBrandStore: AppBrandStore = {
 };
 
 /** The app address of a brand known only by its id, as the old screens knew it. */
-export async function loadAppBrandSlugById(brandId: string) {
+export async function loadAppBrandSlugById(brandId: string, actorId: string) {
   if (!BRAND_ID_PATTERN.test(brandId)) return null;
   const { pool } = await import("@/lib/db");
-  const result = await findAppBrandSlug(pool, brandId);
+  const result = await findAppBrandSlug(pool, brandId, actorId);
   const slug = result.rows[0]?.slug;
   return slug && isAppBrandSlug(slug) ? slug : null;
 }
