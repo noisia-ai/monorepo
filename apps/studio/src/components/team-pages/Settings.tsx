@@ -24,7 +24,7 @@ export default async function AdminSettingsPage() {
   const role = session.appUser.primaryRole;
   return (
     <UiPage
-      title={t("globalSettings.title")}
+      measure="settings" title={t("globalSettings.title")}
       subtitle={t("globalSettings.subtitle")}
     >
       <UiFormGrid>
@@ -34,7 +34,7 @@ export default async function AdminSettingsPage() {
             description={t("globalSettings.general.subtitle")}
           >
             <UiProperties>
-              <UiProperty label={t("globalSettings.general.language")}>
+              <UiProperty editing label={t("globalSettings.general.language")}>
                 <LocaleSwitcher segmented
                   action={setUserLocaleAction}
                   ariaLabel={t("globalSettings.general.language")}

@@ -13,7 +13,7 @@ import {
 import {ManualBriefApproval} from "./BrandOsProposal";
 import {BriefSharePanel} from "./BriefSharing";
 import {Actions} from "@/components/ui/primitives/surfaces";
-import {briefProgress} from "@/lib/engagements/brief";
+import {briefFieldVisible,briefProgress} from "@/lib/engagements/brief";
 import { Toggle, Radios } from "@/components/ui/primitives/inputs";
 
 import { useRouter } from "next/navigation";
@@ -262,7 +262,7 @@ export function BriefEditor(props: BriefEditorProps) {
               <UiStack gap={4}>
                 {editing!==section.key&&!section.fields.some(f=>answers[f.key]?.length)?<UiProperties><UiProperty empty label={t("emptySection")}>{null}</UiProperty></UiProperties>:null}
                 {section.fields.map((field) => {
-                  if(!comments && ["top_posts","comments_per_post"].includes(field.key))return null;
+                  if(!briefFieldVisible(field.key,answers))return null;
                   const source = sources[field.key],
                     value = answers[field.key],
                     label = brief(`fields.${field.key}.label`),

@@ -709,7 +709,7 @@ test("current finding rows remain highlighted without styling ordinary buttons a
   assert.equal(button?.classList.contains(current), false);
 });
 
-test("a long directory links the row heading and keeps numeric headers in its scroll area", () => {
+test("a long directory links the row heading and uses the page for vertical scrolling", () => {
   const doc = new Window().document;
   const rows = Array.from({ length: 40 }, (_, i) => ({
     key: String(i), href: "/clients/org-" + i, cells: ["Client " + i, i],
@@ -720,7 +720,7 @@ test("a long directory links the row heading and keeps numeric headers in its sc
   assert.equal(doc.querySelector("tbody th a")?.getAttribute("href"), "/clients/org-0");
   assert.equal(doc.querySelector("tbody th a")?.textContent, "Client 0");
   assert.equal(doc.querySelectorAll("td[data-numeric=true]").length, 40);
-  assert.equal(doc.querySelector("table")?.parentElement?.getAttribute("data-ui-scroll"), "both");
+  assert.equal(doc.querySelector("table")?.parentElement?.getAttribute("data-ui-scroll"), "x");
 });
 
 test("the reading list switches to its detail panel at the shared detail breakpoint", () => {
@@ -741,15 +741,15 @@ test("all desktop detail media queries follow token changes, including ranges", 
   assert.ok(!changed.split("\n").some(line=>line.includes("@media") && line.includes(uiTokens.breakpoint.detail)));
 });
 
-test("a stacked split keeps its context first on phones without tabs or a second copy", async () => {
+test("the main task precedes its context in keyboard and reading order", async () => {
   const { UiSplit, UiFormGrid } = await import("../components/ui/UiSheet");
   const doc = new Window().document;
-  doc.body.innerHTML = previewMarkup(<UiSplit shown="both" asideFirst aside="Progress"
+  doc.body.innerHTML = previewMarkup(<UiSplit shown="both" aside="Progress"
     main={<UiFormGrid cards>Searches</UiFormGrid>} />);
   const split = doc.querySelector(".ui-split");
-  assert.equal(split?.firstElementChild?.textContent, "Progress");
+  assert.equal(split?.firstElementChild?.textContent, "Searches");
   assert.equal(split?.querySelectorAll(".ui-form-grid--cards").length, 1);
-  assert.equal(split?.textContent, "ProgressSearches");
+  assert.equal(split?.textContent, "SearchesProgress");
 });
 
 test("a segmented field exposes every translated choice and preserves the stored value", async () => {

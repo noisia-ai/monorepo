@@ -4,7 +4,7 @@ import { UiLinkButton } from "@/components/ui/UiButton";
 import { UiDisclosure, UiSheet, UiSection, UiProperties, UiProperty, UiStack } from "@/components/ui/UiSheet";
 import { UiTag, UiChipRow } from "@/components/ui/UiTag";
 import { BrandEngagementError, loadBrandEngagementV1 } from "@noisia/db";
-import { getFormatter, getTranslations } from "next-intl/server";
+import { getFormatter, getLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 import { BrandOsProposal } from "@/components/engagements/BrandOsProposal";
@@ -15,12 +15,15 @@ import { BriefConversation } from "@/components/engagements/BriefConversation";
 import {clientDocument} from "@/lib/engagements/brief-access";
 import {chatTemplate,publicBrief} from "@/lib/engagements/collection";
 import {briefChat} from "@noisia/db/brief-chat";
+import { canManageSources } from "@noisia/db/source-authority";
+import { collection } from "@noisia/db/source-discovery";
 import {collectionDefaults} from "@noisia/db/brief-collection";
 import { requireBrandSection } from "@/lib/auth/app-guards";
 import { pool } from "@/lib/db";
 import {
   briefChanges,
   briefFields,
+  briefProgress,
   briefTemplateFor,
   currentBriefTemplate,
 } from "@/lib/engagements/brief";
@@ -54,13 +57,27 @@ export default async function BrandBriefPage({
     brand_id:brand.id,actor_user_id:session.appUser.id,engagement_id:engagementId
   }).read()).messages;
 
-  const [t, briefs, format] = await Promise.all([
+  const [t, briefs, format, locale] = await Promise.all([
     getTranslations("Engagements"),
     getTranslations("Briefs"),
     getFormatter(),
+    getLocale(),
   ]);
   const { engagement, revisions, studies } = client?clientDocument(loaded):loaded;
   const latest = revisions[0];
+  const answers = {...collectionDefaults(), ...latest?.answers};
+  const progress = briefProgress(template, answers).client;
+  // This only ranks the actions. The approval endpoint verifies the saved
+  // revision and the actor again, including the additional permission for comments.
+  let readyToApprove = false;
+  if (latest && progress.filled === progress.total) {
+    try {
+      const request = collection(latest.answers, brand.name, locale);
+      readyToApprove = !request.comments || canManageSources(session.appUser);
+    } catch {
+      // A saved draft with invalid search terms can still be corrected in chat.
+    }
+  }
   const fields = new Map(briefFields(template).map((field) => [field.key, field]));
   const show = (field: string, value: string | string[] | null) => {
     if (value === null || value.length === 0) return t("history.empty");
@@ -205,7 +222,7 @@ export default async function BrandBriefPage({
         client={client} initial={messages}
         related={related}
         shareHref={pending!==null && !client && briefEnabled() && engagement.status!=="archived"?`/brief-review/${engagement.id}`:undefined}
-        answers={{...collectionDefaults(),...latest?.answers}}
+        answers={answers} readyToApprove={readyToApprove}
         approvedRevision={engagement.approved_revision}
         brandId={brand.id}
         engagementId={engagement.id}

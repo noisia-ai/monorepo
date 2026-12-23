@@ -69,10 +69,15 @@ export function briefChanges(template: BriefTemplate | null, before: BriefAnswer
     .map((field) => ({ field, before: before[field] ?? null, after: after[field] ?? null }));
 }
 
+export function briefFieldVisible(key: string, answers: BriefAnswers) {
+  return answers.comments?.[0] === "yes" || !["top_posts", "comments_per_post"].includes(key);
+}
+
 /** How much of the brief is filled, counting the client's part and the team's apart. */
 export function briefProgress(template: BriefTemplate, answers: BriefAnswers) {
   const count = (internal: boolean) => {
-    const fields = template.sections.filter((section) => Boolean(section.internal) === internal).flatMap((section) => section.fields);
+    const fields = template.sections.filter((section) => Boolean(section.internal) === internal).flatMap((section) => section.fields)
+      .filter(field => briefFieldVisible(field.key, answers));
     return { filled: fields.filter((field) => answers[field.key] !== undefined && answers[field.key]!.length > 0).length, total: fields.length };
   };
   return { client: count(false), internal: count(true) };

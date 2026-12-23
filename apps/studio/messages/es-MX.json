@@ -2704,7 +2704,7 @@
       "label": "Unidades de conversación del periodo",
       "mentions": "Menciones",
       "conversations": "Conversaciones",
-      "root_posts": "Publicaciones conversación",
+      "root_posts": "Publicaciones",
       "comments": "Comentarios",
       "help": {
         "mentions": {
@@ -2718,7 +2718,7 @@
           "reading": "Más conversaciones significa más discusiones independientes. Muchas menciones dentro de pocas conversaciones indican concentración."
         },
         "root_posts": {
-          "title": "Publicaciones conversación",
+          "title": "Publicaciones",
           "body": "Publicaciones originales que inician una conversación. Aquí no se cuentan respuestas ni comentarios.",
           "reading": "Muestran cuántos puntos de inicio independientes generaron discusión, no cuántas respuestas recibió cada uno."
         },
@@ -2776,7 +2776,7 @@
         "eyebrow": "Estructura",
         "title": "Cómo se compone la conversación",
         "aria": "Composición temporal de publicaciones conversación y comentarios",
-        "roots": "Publicaciones conversación",
+        "roots": "Publicaciones",
         "comments": "Comentarios",
         "help": {
           "title": "Cómo se compone la conversación",
@@ -8022,7 +8022,7 @@
       },
       "layout": {
         "name": "Acomodo",
-        "use": "UiSelectField con segmented deja visibles dos o tres opciones. UiSplit coloca el contexto al lado en escritorio. En móvil, both apila los paneles y asideFirst coloca primero el contexto. UiFormGrid con cards ajusta las columnas de tarjetas al ancho disponible."
+        "use": "UiSelectField con segmented deja visibles dos o tres opciones. UiSplit coloca el contexto al lado en escritorio. Con both, el foco sigue el orden de lectura y los paneles se apilan en móvil. UiFormGrid con cards ajusta las columnas de tarjetas al ancho disponible."
       },
       "icon": {
         "name": "Ícono",

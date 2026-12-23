@@ -470,9 +470,17 @@ const usage=location.pathname.endsWith("/settings/noisia/usage");
 const account=location.pathname.endsWith("/settings/noisia") || usage;
 const settings={organizations:[{id:"a",name:"Demo Uno"},{id:"b",name:"Demo Dos"}],settings:[],
   available:{search:true,onboarding:false,studies:true,questions:true,connectors:true}};
+import { UiTable } from "../apps/studio/src/components/ui/UiTable";
+function WideTable() {
+  const columns = Array.from({length:7}, (_,i) => ({label:"Column "+i}));
+  return <>
+    <UiTable compact columns={columns} rows={[{key:"long",cells:columns.map(({label})=>label.repeat(6))}]} />
+    <UiTable columns={[{label:"Name"}]} rows={Array.from({length:40}, (_,i)=>({key:String(i),cells:["Entry "+i]}))} />
+  </>;
+}
 const page = () => (
   <PathnameContext.Provider value={location.pathname}>
-    {showSpaces ? (
+    {location.search.includes("wideTable") ? <WideTable/> : showSpaces ? (
       <AppShell navigation={nav} user={{email:"demo@example.invalid",fullName:"Synthetic operator"}}>
         <UiPage title="Búsquedas">{nav.brand.items.some(item=>item.key==="sources")?<AcquisitionPlanManager surface="searches" workspaceId="w" timezone="UTC"
       searchLinks={{imports:"/brands/demo/sources/imports",briefs:"/brands/demo/briefs",connectors:true}}/>:<p>{nav.brand.items.map(i=>i.key).join(" ")}</p>}</UiPage>

@@ -15,9 +15,8 @@ export function UiTable({ caption, label, columns, rows, state, compact=false }:
 }) {
   if (!columns.length || columns.length > 7 || rows.some(row => row.cells.length !== columns.length))
     throw Error("Invalid Studio table shape");
-  const long = rows.length > 10;
-  return <UiScrollArea axis={compact || long ? "both" : "x"}
-    className={compact ? "ui-compact-table" : long ? "ui-table-scroll" : undefined}><table className="ui-table" role="table" aria-label={label}>
+  return <UiScrollArea axis={compact ? "both" : "x"}
+    className={compact ? "ui-compact-table" : rows.length > 10 ? "ui-table-directory" : undefined}><table className="ui-table" role="table" aria-label={label}>
     {caption ? <caption>{caption}</caption> : null}
     <thead role="rowgroup"><tr role="row">{columns.map((col, index) =>
       <th role="columnheader" key={index} scope="col" aria-sort={col.order} data-numeric={col.numeric}>

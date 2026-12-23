@@ -745,6 +745,7 @@ processChecks({browser,origin,studio,css,output},{
           field_sources:{company:{by:"agent",quote:"PRIVATE"},industry:{by:"agent",transcript_id:"PRIVATE"},
             markets:{by:"agent",verified:false}}}],studies:[]});`,
     "next-intl/server":`import {createTranslator,createFormatter} from "next-intl";import messages from "./messages/es-MX.json";
+      export const getLocale=async()=>"es-MX";
       export const getFormatter=async()=>createFormatter({locale:"es-MX",timeZone:"UTC"});
       export const getTranslations=async namespace=>createTranslator({locale:"es-MX",messages,namespace});`,
   },

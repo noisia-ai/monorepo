@@ -109,3 +109,14 @@ test("progress counts the client's part and the team's part apart", () => {
   const progress = briefProgress(template, { company: "Kitchen Co", study_formats: ["pdf"], commercial_terms: ["paid"], competitors: "" });
   assert.deepEqual(progress, { client: { filled: 2, total: 27 }, internal: { filled: 1, total: 10 } });
 });
+
+test("progress counts only visible comment settings when deciding which draft action to emphasize", () => {
+  const template = briefTemplateFor("brand_study",2)!;
+  const answers = Object.fromEntries(briefFields(template).map(f=>[f.key,"value"]));
+  delete answers.top_posts;
+  delete answers.comments_per_post;
+  const off = briefProgress(template,{...answers,comments:["no"]}).client;
+  assert.equal(off.filled,off.total);
+  const on = briefProgress(template,{...answers,comments:["yes"]}).client;
+  assert.equal(on.total-on.filled,2);
+});

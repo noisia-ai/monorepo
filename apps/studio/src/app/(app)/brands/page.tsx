@@ -38,7 +38,7 @@ export default async function BrandsPage({ searchParams }: { searchParams?: Stud
       </UiLinkButton>}>
       <AppBrandList
         brands={brands.slice((page-1)*APP_LIST_PAGE_SIZE, page*APP_LIST_PAGE_SIZE).map(brand => ({
-          ...brand, href: appBrandPath(brand.slug, "knowledge")
+          name: brand.name, slug: brand.slug, industry: brand.industry, href: appBrandPath(brand.slug, "knowledge")
         }))}
         paging={appListPaging({basePath: "/brands", page, total: brands.length})}
         total={brands.length}
@@ -64,7 +64,7 @@ export default async function BrandsPage({ searchParams }: { searchParams?: Stud
     >
       <AppBrandList
         brands={brands.data.map((brand) => ({
-          href: appBrandPath(brand.slug, isTeam ? "overview" : "knowledge"),
+          href: appBrandPath(brand.slug, "overview"),
           // The team works across clients, so it sees whose brand each one is.
           client: brand.organizationName,
           industry: brand.industry,

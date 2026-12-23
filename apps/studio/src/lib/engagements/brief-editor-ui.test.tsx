@@ -127,3 +127,26 @@ for (const locale of ["en-US","es-MX"] as const) test(locale + ": approval expla
     assert.match(page.element.textContent??"",locale==="en-US"?/keywords.*Instagram/i:/palabras clave.*Instagram/i);
   }finally{await page.unmount();}
 });
+
+test("the draft follows the server's approval priority even with prefilled answers", async () => {
+  const { BriefConversation } = await import("../../components/engagements/BriefConversation");
+  const messages = JSON.parse(await readFile(new URL("../../../messages/es-MX.json", import.meta.url), "utf8"));
+  const element = document.createElement("div");
+  const root = createRoot(element);
+  assert.ok(first);
+  const one = {...template,sections:[{key:template.sections[0]!.key,fields:[first]}]};
+  try {
+    for (const filled of [false,true]) {
+      await act(async () => root.render(
+        <AppRouterContext.Provider value={router}>
+          <NextIntlClientProvider locale="es-MX" messages={messages} timeZone="UTC">
+            <BriefConversation readyToApprove={filled} initial={[]} actions={null} subtitle="" template={one} revision={1}
+              approvedRevision={null} brandId="brand" engagementId="one" status="draft" title="Brief"
+              answers={{[first.key]:"Respuesta"}} fieldSources={{}} />
+          </NextIntlClientProvider>
+        </AppRouterContext.Provider>));
+      const primary = Array.from(element.querySelectorAll(".ui-button--primary"), b=>b.textContent);
+      assert.deepEqual(primary, [messages.Engagements.chat[filled ? "approve" : "send"]]);
+    }
+  } finally { await act(async () => root.unmount()); }
+});
