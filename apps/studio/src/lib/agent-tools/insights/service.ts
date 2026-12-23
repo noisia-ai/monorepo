@@ -8,8 +8,8 @@ import { answer,enabled,type Answer,type ReadName } from "./tools";
 
 export type Scope={actor:Actor;organization:string;brand:string;workspace:string;slug:string;
   visible:boolean;today:string;source:Sources;bounds:{date_from:string|null;date_to:string|null}|null};
-export type Result={aggregate?:string;state:"unavailable"|"paused"|"ready";prose?:string;billing?:Billing;answer?:Answer};
-type Dependencies={resolve:(slug:string)=>Promise<Scope|null>;} & ({journal:Ledger;transport:Transport}|{managed:(scope:Scope,request:import("./plan").RequestData)=>Promise<Planning>});
+export type Result={offer?:import('./boards').Offer;aggregate?:string;state:"unavailable"|"paused"|"ready";prose?:string;billing?:Billing;answer?:Answer};
+type Dependencies={offer?:typeof import('./board-service').offer;resolve:(slug:string)=>Promise<Scope|null>;} & ({journal:Ledger;transport:Transport}|{managed:(scope:Scope,request:import("./plan").RequestData)=>Promise<Planning>});
 const names:Record<Plan["intent"],ReadName>={
   change:"datos.topicos",topics:"datos.topicos",position:"datos.topicos",mentions:"datos.evidencia",
   report:"estudio.leer",summary:"datos.resumir",weekday:"datos.resumir",clarify:"datos.presentar"
@@ -78,6 +78,8 @@ export async function ask(raw:unknown,deps:Dependencies):Promise<Result>{
     });
     const result=await session.run(r.key,{herramienta:expected,entrada:{}});
     if(result.estado!=="done")return {state:"unavailable",...account};
-    return {state:"ready",...account,...(decision.prose?{prose:decision.prose}:{}),answer:answer.parse(result.resultado)};
+    const value=answer.parse(result.resultado);
+    const offer=await deps.offer?.(scope,r,p,value).catch(()=>undefined);
+    return {state:"ready",...account,...(decision.prose?{prose:decision.prose}:{}),answer:value,...(offer?{offer}:{})};
   }catch{return {state:"unavailable"};}
 }
