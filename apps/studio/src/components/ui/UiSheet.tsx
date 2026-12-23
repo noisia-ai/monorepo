@@ -45,8 +45,8 @@ export function UiStack({ children, gap = 3, as: Tag = "div", label, id, narrow 
  * Fields side by side on a wide screen, one under another on a phone. A field that needs the whole width (a long
  * text, a list) is wrapped in `UiFormGridWide`.
  */
-export function UiFormGrid({ children }: { children: ReactNode }) {
-  return <div className="ui-form-grid">{children}</div>;
+export function UiFormGrid({ children, cards }: { children: ReactNode; cards?: boolean }) {
+  return <div className={cards ? "ui-form-grid ui-form-grid--cards" : "ui-form-grid"}>{children}</div>;
 }
 export function UiFormGridWide({ children }: { children: ReactNode }) {
   return <div className="ui-form-grid__wide">{children}</div>;
@@ -55,16 +55,18 @@ export function UiFormGridWide({ children }: { children: ReactNode }) {
 /**
  * Two panels: what a person is working on, and what stays beside it. On a wide screen both are in view, the second
  * one staying in place while the first scrolls. On a phone only `shown` is drawn; the screen puts a `UiTabs` with
- * `dock` inside to switch between them.
+ * `dock` inside to switch between them. Use `both` to stack them on phones, with optional context first.
  */
-export function UiSplit({ shown, main, aside, tabs, mainId, asideId }: { shown: "main" | "aside" | "form"; main: ReactNode; aside: ReactNode; tabs?: ReactNode; mainId?: string; asideId?: string }) {
+export function UiSplit({ shown, main, aside, tabs, mainId, asideId, asideFirst }: { shown: "main" | "aside" | "form" | "both"; asideFirst?: boolean; main: ReactNode; aside: ReactNode; tabs?: ReactNode; mainId?: string; asideId?: string }) {
   if (shown === "form") return <div className="ui-form-help">
     <div id={mainId}>{main}</div>
     <aside id={asideId}>{aside}</aside>
   </div>;
+  const side = <UiScrollArea className="ui-split__aside" id={asideId}>{aside}</UiScrollArea>;
   return <div className={`ui-split ui-split--${shown}`}>
+    {asideFirst && side}
     <div className="ui-split__main" id={mainId}>{main}</div>
-    <UiScrollArea className="ui-split__aside" id={asideId}>{aside}</UiScrollArea>
+    {!asideFirst && side}
     {tabs}
   </div>;
 }

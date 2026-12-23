@@ -933,6 +933,8 @@
   }
 
   /* Both panels are in view: there is nothing to switch between. */
+  .ui-split--both > .ui-split__aside:first-child { grid-column: 2; grid-row: 1; }
+  .ui-split--both > .ui-split__main { grid-column: 1; grid-row: 1; }
   .ui-split > .ui-tabs {
     display: none;
   }
@@ -1729,6 +1731,12 @@
   .ui-content[data-measure=conversation] .ui-split {
     grid-template-columns: minmax(0, var(--ui-layout-form)) minmax(min(40%, var(--ui-layout-assistant)), var(--ui-layout-detail));
   }
+}
+@media (min-width: 1440px) {
+  .ui-content[data-measure=conversation]:has(.ui-split) { max-width: none; }
+  .ui-content[data-measure=conversation] .ui-split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .ui-form-grid--cards { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--ui-layout-sample)), 1fr)); }
+  .ui-form-grid--cards > :only-child { grid-column: 1 / -1; }
 }
 @media (min-width: 1280px) {
   .ui-content[data-measure=review] {

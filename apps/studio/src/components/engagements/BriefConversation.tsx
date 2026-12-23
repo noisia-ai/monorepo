@@ -6,7 +6,6 @@ import type { BriefMessage } from "@noisia/db/brief-chat";
 import {
   UiStack,
   UiSplit,
-  UiDisclosure,
   UiTabs,
   UiMessage,
   UiField,
@@ -138,7 +137,7 @@ export function BriefConversation({ initial, subtitle, actions, ...server }: Bri
   }
   const editing = manual || props.status === "archived";
   const frame = (content: React.ReactNode) => (
-    <UiPage title={props.title} subtitle={subtitle} actions={actions} measure={editing || approved ? "review" : "conversation"}>
+    <UiPage title={props.title} subtitle={subtitle} actions={actions} measure={editing ? "review" : "conversation"}>
       {content}
     </UiPage>
   );
@@ -201,7 +200,7 @@ export function BriefConversation({ initial, subtitle, actions, ...server }: Bri
                   disabled={busy}
                 />
               </UiField>
-              <UiButton type="submit" variant="primary" disabled={busy || !text.trim()}>
+              <UiButton type="submit" disabled={busy || !text.trim()}>
                 {t("send")}
               </UiButton>
             </UiStack>
@@ -264,11 +263,9 @@ export function BriefConversation({ initial, subtitle, actions, ...server }: Bri
       ) : null}
     </UiSheet>
   );
-  if (approved) return frame(
-    <UiStack>
-      {document}
-      <UiDisclosure title={t("chat")}>{chat}</UiDisclosure>
-    </UiStack>
+  if (approved) return frame(messages.length ?
+    <UiSplit shown="both" main={document}
+      aside={<UiSheet><UiSection title={t("chat")}>{chat}</UiSection></UiSheet>} /> : document
   );
   return frame(
     <UiSplit

@@ -8011,7 +8011,7 @@
       },
       "layout": {
         "name": "Layout",
-        "use": "How a screen places its pieces: a stack, a form grid, and two panels that become one at a time on a phone. A screen writes no CSS of its own."
+        "use": "UiSplit places context beside the task on desktop. On phones, both stacks the panels and asideFirst puts context first. UiFormGrid with cards fits card columns to the available width."
       },
       "icon": {
         "name": "Icon",

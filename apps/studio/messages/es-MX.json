@@ -8011,7 +8011,7 @@
       },
       "layout": {
         "name": "Acomodo",
-        "use": "Cómo una pantalla acomoda sus piezas: una pila, una rejilla de formulario y dos paneles que en celular se ven de uno en uno. Una pantalla no escribe CSS propio."
+        "use": "UiSplit coloca el contexto al lado en escritorio. En móvil, both apila los paneles y asideFirst muestra primero el contexto. UiFormGrid con cards ajusta las columnas de tarjetas al ancho disponible."
       },
       "icon": {
         "name": "Ícono",
