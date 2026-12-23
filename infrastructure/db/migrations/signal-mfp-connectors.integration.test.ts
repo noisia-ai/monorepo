@@ -289,7 +289,7 @@ test(scenario+": "+cases[scenario],{
               assert.ok(held);
               when=Date.parse(held.input.from)+1;
               const page=await adapter.fetch(held.input);
-              for(const phase of ["serviceSend","serviceImport","humanSend","humanImport","humanLate"]){
+              for(const phase of ["pendingSend","pendingImport","serviceSend","serviceImport","humanSend","humanImport","humanLate"]){
                 const importing=phase.endsWith("Import");
                 await client.query("BEGIN");
                 if(importing){
@@ -315,7 +315,21 @@ test(scenario+": "+cases[scenario],{
                 await client.query(`INSERT INTO brand_engagement_brief_revisions(engagement_id,revision,template_key,template_version,
                   answers,content_digest,provenance,created_by_user_id) VALUES($1,2,'synthetic',1,$2,$3,'human',$4)`,
                   [engagement,{networks:["x"],keywords:"Sol",history_months:["m3"]},sha("changed"),owner]);
-                await approveBrandEngagementBriefV1({...approval,revision:2});
+                if(phase.startsWith("pending")){
+                  // Fail the actual preparation after cancellation. Forward only this
+                  // inner savepoint rollback, keeping the fixture's outer fence.
+                  const database={connect:async()=>({
+                    release:()=>{},
+                    query:(sql:string,args:unknown[])=>{
+                      if(sql==="ROLLBACK TO SAVEPOINT brief_sources")return connection.query(sql);
+                      if(sql.includes("INSERT INTO signal_source_plans"))throw new Error("synthetic setup failure");
+                      return client.query(sql,args);
+                    }
+                  })} as unknown as Pool;
+                  await approveBrandEngagementBriefV1({...approval,revision:2,database});
+                  assert.equal((await client.query("SELECT approved_revision FROM brand_engagements WHERE id=$1",[engagement])).rows[0].approved_revision,2);
+                  assert.equal((await client.query("SELECT revision_id FROM signal_source_plans WHERE workspace_id=$1 AND NOT state?'cancelled'",[workspace])).rows[0].revision_id,revision);
+                }else await approveBrandEngagementBriefV1({...approval,revision:2});
                 }
                 if(!importing)await settleConnector(pool,held,{page:{...page,cursor:"no-more-pages"}});
                 if(phase==="humanLate"){

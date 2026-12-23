@@ -1,4 +1,4 @@
-import {sourceActor} from "./source-authority";
+import {sourceActor,replacedSourceApproval} from "./source-authority";
 import { signalWorkspaceFeatureEnabledV1 } from "./signal-workspace-features";
 export type SignalWorkspaceCapabilitiesV1 = {
   can_view: boolean;
@@ -109,7 +109,7 @@ export async function loadSignalWorkspaceCapabilitiesStoreV1(args: {
         OR EXISTS(SELECT FROM signal_connector_runs r JOIN signal_source_plans p
           ON p.workspace_id=r.workspace_id AND p.revision_id=r.source_revision_id AND p.actor_id=r.actor_id
           WHERE r.id=$3 AND r.workspace_id=w.id AND r.source_revision_id=v.id AND r.actor_id=$4
-            AND r.status IN ('sending','importing') AND p.state->>'cancelled'='superseded'))`,
+            AND r.status IN ('sending','importing') AND ${replacedSourceApproval}))`,
       [args.workspace_id,args.source.revision,args.source.finishingRun,sourceActor]);
     if(approved.rows.length) return {can_view:true,can_import_mentions:true,can_execute_topics:true,can_request_processing:true,
       can_edit_topics:false,can_adopt_topics:false,can_select_signal:false};

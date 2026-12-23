@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import type { PoolClient } from "pg";
 import { createMassLabelingProductDatabaseFixtureV1 } from "./signal-mass-labeling-product-database.synthetic.fixture";
@@ -42,8 +42,8 @@ test(
       await db.query(
         `INSERT INTO signal_connector_accounts(id,provider,account_key,credential_fingerprint,active,
     cycle_start,cycle_end,request_limit,delivery_limit,byte_limit,window_limit,parallelism,page_micro_usd,tranche_micro_usd,tariff_revision)
-    VALUES($1,'monid',$2,repeat('0',64),true,now()-interval '1 day',now()+interval '1 day',100,10000,1000000000,100,2,1000,7200,1)`,
-        [account, randomUUID()],
+    VALUES($1,'monid',$2,$3,true,now()-interval '1 day',now()+interval '1 day',100,10000,1000000000,100,2,1000,7200,1)`,
+        [account, randomUUID(), createHash("sha256").update(account).digest("hex")],
       );
       await db.query(
         `INSERT INTO brand_engagements(id,brand_id,kind,title,created_by_user_id)
@@ -353,6 +353,34 @@ test(
           ),
           1,
         );
+        const { monidConnector } = await import("../../../services/workers/src/providers/monid");
+        const { reserveConnector, dueConnectors, settleConnector } = await import("../signal-connectors");
+        let when = 0;
+        const adapter = monidConnector(account, {
+          send: async () => Response.json({ runId: "synthetic", cost: { value: "0.00038" }, output: {
+            data: [{ id: "test", text: "Nube #Alba", language: "en", region: "PE", createdAt: when, url: "https://example.test/nube" }],
+          } }),
+          sleep: async () => {},
+        });
+        const held = await reserveConnector(database, (await dueConnectors(database))[0]!, new Map([[adapter.format, adapter]]));
+        assert.ok(held);
+        when = Date.parse(held.input.from) + 1;
+        const page = await adapter.fetch(held.input);
+        // A human publisher has taken the plan lock, but has not yet committed.
+        await left.query("BEGIN");
+        await left.query(`UPDATE signal_acquisition_plans SET status='retired',retired_at=clock_timestamp(),
+          effective_to=clock_timestamp(),retired_by_user_id=$2 WHERE workspace_id=$1 AND status='current'`, [workspace, actor]);
+        const settlement = settleConnector(connection, held, { page: { ...page, cursor: "stop" } });
+        try {
+          await waitForLock(db, pid);
+          assert.deepEqual(await scalar(db, "SELECT pg_blocking_pids($1)", [pid]), [leftPid]);
+        } finally {
+          await left.query("COMMIT");
+          await settlement;
+        }
+        assert.deepEqual((await db.query("SELECT status,page,reason FROM signal_connector_runs WHERE id=$1", [held.run.id])).rows,
+          [{ status: "importing", page: 1, reason: null }]);
+        assert.equal(await scalar(db, "SELECT count(*)::int FROM import_batches WHERE connector_run_id=$1", [held.run.id]), 1);
       } finally {
         flags.forEach((k, i) => {
           if (before[i] === undefined) delete process.env[k];

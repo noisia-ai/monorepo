@@ -7,7 +7,7 @@ Una marca puede empezar por SentiOne o Monid y seguir importando de ambos. El br
 ## Progreso
 
 - [x] Reproducir la cola bloqueada por organizaciones inactivas, las palabras inválidas, la cobertura humana parcial, el linaje y el bloqueo de cuenta del reloj en #871. Revisar la respuesta tardía de Brand OS de #872.
-- [ ] Verificar la categoría de #864 durante el avance con el candado del plan y la liquidación de #873 frente a publicación y recuperación.
+- [x] Verificar la categoría de #864 durante el avance con el candado del plan y la liquidación de #873 frente a publicación y recuperación.
 - [ ] Cuando #864 esté integrado, rebasar sólo los dos commits propios de #866 sobre origin/develop. Ejecutar el recorrido en Chromium y WebKit en el commit definitivo, comprobar CI y quitar el borrador.
 - [ ] Parte 1. Probar ambos órdenes en PostgreSQL y en el recorrido, comprobar que el plan vigente mantiene las conexiones, la ingesta diaria y la deduplicación.
 - [ ] Parte 2. Verificar las ventanas de uno, tres, doce y veinticuatro meses, la autoridad de los comentarios y los parámetros del transporte. Ejercitar pausa y reanudación en doce meses.
@@ -25,3 +25,5 @@ La revisión Fuentes del 23 tiene prioridad. Se filtra primero según la configu
 ## Resultado y retrospectiva
 
 Pasaron 30 casos de conectores, la prueba de bloqueos con tres conexiones de PostgreSQL y 31 casos de interfaz y catálogo en la revisión de #871. La evidencia completa y los enlaces de CI se registran en las secciones de revisión y de entrega de Fuentes del 23 de diciembre.
+
+El motor y la resolución de categoría comparten el candado de taxonomía. La publicación humana sólo toma el plan, así que al liquidar se espera al plan antes de volver a leer su estado. El caso concurrente pasó de `failed/authority` sin página a una importación sellada. Si falla la preparación de la aprobación nueva, se permite finalizar la página enviada antes de esa aprobación, cotejando el intento, la revisión y la corrida original. Se comprobó tanto al recibir la página como al importarla. Se conserva 0403.

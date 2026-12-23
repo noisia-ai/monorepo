@@ -2,6 +2,26 @@ import type { PoolClient } from "pg";
 import type { Network } from "./source-discovery";
 
 export const sourceActor = "00000000-0000-4000-8000-000000000844";
+// Only a dispatched page may outlive its approval. The preparation savepoint
+// can roll back while the new brief remains approved. Use the same proof for
+// service capabilities and settlement (r = run, p = original source plan).
+export function sentSourcePageBefore(cutoff: "e.approved_at" | "plan.retired_at") {
+  return `EXISTS (
+    SELECT FROM signal_connector_attempts a
+    WHERE a.workspace_id=r.workspace_id AND a.run_id=r.id AND a.sent_at<=${cutoff}
+      AND ((r.status='sending' AND a.id=r.lease AND a.page=r.page)
+        OR (r.status='importing' AND a.page=r.page-1 AND EXISTS (
+          SELECT FROM signal_connector_pages pg WHERE pg.workspace_id=r.workspace_id
+            AND pg.run_id=r.id AND pg.attempt_id=a.id AND pg.page=a.page
+        )))
+  )`;
+}
+
+export const replacedSourceApproval = `(p.state->>'cancelled'='superseded' OR (
+  NOT p.state?'cancelled' AND e.status='approved' AND e.approved_revision>v.revision
+  AND ${sentSourcePageBefore("e.approved_at")}
+))`;
+
 export function canManageSources(user: { userType: string; primaryRole: string }) {
   return (
     user.userType === "noisia_internal" && ["noisia_admin", "admin", "insights_manager"].includes(user.primaryRole)

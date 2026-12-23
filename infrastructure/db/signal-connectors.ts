@@ -1,4 +1,4 @@
-import {sourceActor,sourceBudgetAllows} from "./source-authority";
+import {sourceActor,sourceBudgetAllows,replacedSourceApproval,sentSourcePageBefore} from "./source-authority";
 import {latest,summarize,type SourceStep,type Plan as SourcePlan} from "./source-discovery";
 import {briefCollection} from "./brief-collection";
 import { ingestionErrorCode, refreshIngestion } from "./continuous-ingestion";
@@ -73,22 +73,22 @@ async function finishingSuperseded(db:PoolClient,r:Run){
   if(!r.source_revision_id || !r.source_step || r.actor_id!==sourceActor)return false;
   await db.query(`SELECT a.id FROM signal_connector_accounts a JOIN signal_connector_connections c ON c.account_id=a.id
     WHERE c.id=$1 AND c.workspace_id=$2 FOR UPDATE OF a`,[r.connection_id,r.workspace_id]);
+  // Human publication locks only the plan. Wait for it without filtering on
+  // status, then read the committed status in the next statement.
+  await db.query(`SELECT plan.id FROM signal_acquisition_query_versions q
+    JOIN signal_acquisition_plans plan ON plan.workspace_id=q.workspace_id AND plan.id=q.plan_id
+    WHERE q.workspace_id=$1 AND q.id=$2 FOR SHARE OF plan`,[r.workspace_id,r.query_id]);
   return !!(await db.query(`SELECT FROM signal_source_plans p JOIN signal_connector_runs r
       ON r.workspace_id=p.workspace_id AND r.source_revision_id=p.revision_id AND r.actor_id=p.actor_id
     JOIN signal_acquisition_query_versions q ON q.workspace_id=r.workspace_id AND q.id=r.query_id
     JOIN signal_acquisition_plans plan ON plan.workspace_id=q.workspace_id AND plan.id=q.plan_id
+    JOIN brand_engagement_brief_revisions v ON v.id=p.revision_id
+    JOIN signal_workspaces w ON w.id=r.workspace_id
+    JOIN brand_engagements e ON e.id=v.engagement_id AND e.brand_id=w.brand_id
     WHERE p.workspace_id=$1 AND p.revision_id=$2 AND r.id=$3 AND r.actor_id=$4
       AND r.status IN ('sending','importing') AND (
-        (plan.status='current' AND p.state->>'cancelled'='superseded') OR
-        (plan.status='retired' AND EXISTS (
-          SELECT FROM signal_connector_attempts a
-          WHERE a.workspace_id=r.workspace_id AND a.run_id=r.id AND a.sent_at<=plan.retired_at
-            AND ((r.status='sending' AND a.id=r.lease AND a.page=r.page)
-              OR (r.status='importing' AND a.page=r.page-1 AND EXISTS (
-                SELECT FROM signal_connector_pages pg WHERE pg.workspace_id=r.workspace_id
-                  AND pg.run_id=r.id AND pg.attempt_id=a.id AND pg.page=a.page
-              )))
-        )))`,
+        (plan.status='current' AND ${replacedSourceApproval}) OR
+        (plan.status='retired' AND ${sentSourcePageBefore("plan.retired_at")}))`,
     [r.workspace_id,r.source_revision_id,r.id,r.actor_id])).rowCount;
 }
 
