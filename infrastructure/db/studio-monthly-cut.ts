@@ -76,6 +76,7 @@ export type MonthlyCutBackfillResult = {
 };
 
 export type RunMonthlyCutBackfillArgs = {
+  corpusId: string;
   outputId: string;
   dateFrom: string;
   dateTo: string;
@@ -176,7 +177,7 @@ export function classifyMonthlyCutMentions(
 }
 
 export async function runMonthlyCutBackfill(pool: Reader, args: RunMonthlyCutBackfillArgs): Promise<MonthlyCutBackfillResult> {
-  const ctx = await loadMonthlyCutContext(pool, args.outputId);
+  const ctx = await loadMonthlyCutContext(pool, args.outputId, args.corpusId);
   if (!ctx) {
     throw new Error("Signal output not found.");
   }
@@ -281,26 +282,31 @@ export async function runMonthlyCutBackfill(pool: Reader, args: RunMonthlyCutBac
   };
 }
 
-async function loadMonthlyCutContext(pool: Reader, outputId: string) {
+async function loadMonthlyCutContext(pool: Reader, outputId: string, corpusId: string) {
   const result = await pool.query<MonthlyCutContext>(
     `
       SELECT
         po.id::text AS output_id,
         po.study_corpus_id::text,
-        sc.base_corpus_id::text,
+        base.id::text AS base_corpus_id,
         po.brand_id::text,
         po.theme_id::text,
         COALESCE(b.organization_id, t.organization_id)::text AS organization_id
       FROM published_outputs po
       JOIN study_corpora sc ON sc.id = po.study_corpus_id
+      LEFT JOIN study_corpora base ON base.id = sc.base_corpus_id
+        AND base.brand_id IS NOT DISTINCT FROM sc.brand_id
+        AND base.theme_id IS NOT DISTINCT FROM sc.theme_id
       LEFT JOIN brands b ON b.id = po.brand_id
       LEFT JOIN themes t ON t.id = po.theme_id
-      WHERE po.id = $1
+      WHERE po.id = $1 AND sc.id = $2
+        AND po.brand_id IS NOT DISTINCT FROM sc.brand_id
+        AND po.theme_id IS NOT DISTINCT FROM sc.theme_id
         AND po.status = 'published'
         AND po.archived_at IS NULL
       LIMIT 1
     `,
-    [outputId]
+    [outputId, corpusId]
   );
   return result.rows[0] ?? null;
 }
@@ -320,7 +326,9 @@ async function loadMonthlyCutMentions(pool: Reader, args: {
   ];
   if (args.importBatchId) {
     params.push(args.importBatchId);
-    where.push(`m.source_file_id = $${params.length}::uuid`);
+    where.push(`m.source_file_id = $${params.length}::uuid AND EXISTS (
+      SELECT 1 FROM import_batches ib WHERE ib.id = m.source_file_id AND ib.study_corpus_id = m.study_corpus_id
+    )`);
   }
 
   const result = await pool.query<MonthlyCutMentionRow>(

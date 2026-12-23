@@ -36,6 +36,7 @@ export async function POST(request: Request, context: { params: Promise<{ output
   try {
     const result = await runMonthlyCutBackfill({
       outputId,
+      corpusId: output.studyCorpusId,
       dateFrom: parsed.data.dateFrom,
       dateTo: parsed.data.dateTo,
       importBatchId: parsed.data.importBatchId ?? null,

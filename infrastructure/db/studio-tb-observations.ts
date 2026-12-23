@@ -3,6 +3,7 @@ import type { Pool } from "pg";
 type Reader = Pick<Pool, "query">;
 
 export type PersistTbSignalObservationsArgs = {
+  corpusId: string;
   tbAnalysisId: string;
   publishedOutputId?: string | null;
 };
@@ -52,7 +53,7 @@ type EvidenceRow = {
 };
 
 export async function persistTbSignalObservations(pool: Reader, args: PersistTbSignalObservationsArgs) {
-  const ctx = await loadAnalysisContext(pool, args.tbAnalysisId);
+  const ctx = await loadAnalysisContext(pool, args);
   if (!ctx) {
     return { status: "skipped", reason: "analysis_not_found", signals: 0, observations: 0, evidence: 0, mappings: [] };
   }
@@ -128,7 +129,7 @@ export type TbSignalObservationDraft = {
   };
 };
 
-async function loadAnalysisContext(pool: Reader, tbAnalysisId: string): Promise<TbObservationContext | null> {
+async function loadAnalysisContext(pool: Reader, args: PersistTbSignalObservationsArgs): Promise<TbObservationContext | null> {
   const result = await pool.query<TbObservationContext>(
     `
       SELECT
@@ -142,10 +143,18 @@ async function loadAnalysisContext(pool: Reader, tbAnalysisId: string): Promise<
       JOIN study_corpora sc ON sc.id = ta.study_corpus_id
       LEFT JOIN brands b ON b.id = sc.brand_id
       LEFT JOIN themes t ON t.id = sc.theme_id
-      WHERE ta.id = $1
+      WHERE ta.id = $1 AND sc.id = $2
+        AND (ta.snapshot_id IS NULL OR EXISTS (
+          SELECT 1 FROM corpus_snapshots snap WHERE snap.id = ta.snapshot_id AND snap.study_corpus_id = sc.id
+        ))
+        AND ($3::uuid IS NULL OR EXISTS (
+          SELECT 1 FROM published_outputs po
+          WHERE po.id = $3 AND po.study_corpus_id = sc.id AND po.tb_analysis_id = ta.id
+            AND po.brand_id IS NOT DISTINCT FROM sc.brand_id AND po.theme_id IS NOT DISTINCT FROM sc.theme_id
+        ))
       LIMIT 1
     `,
-    [tbAnalysisId]
+    [args.tbAnalysisId, args.corpusId, args.publishedOutputId ?? null]
   );
   return result.rows[0] ?? null;
 }
@@ -170,7 +179,9 @@ async function loadFindings(pool: Reader, tbAnalysisId: string): Promise<TbFindi
         f.position_in_layer,
         COUNT(c.id)::int AS evidence_count
       FROM tb_findings f
+      JOIN tb_analyses ta ON ta.id = f.tb_analysis_id
       LEFT JOIN tb_finding_citations c ON c.finding_id = f.id
+        AND EXISTS (SELECT 1 FROM mentions m WHERE m.id = c.mention_id AND m.study_corpus_id = ta.study_corpus_id)
       WHERE f.tb_analysis_id = $1
       GROUP BY f.id
       ORDER BY f.score_compuesto DESC NULLS LAST, f.position_in_layer ASC
@@ -339,7 +350,9 @@ async function loadEvidence(pool: Reader, findingId: string): Promise<EvidenceRo
         c.is_protagonist,
         c.position
       FROM tb_finding_citations c
-      JOIN mentions m ON m.id = c.mention_id
+      JOIN tb_findings f ON f.id = c.finding_id
+      JOIN tb_analyses ta ON ta.id = f.tb_analysis_id
+      JOIN mentions m ON m.id = c.mention_id AND m.study_corpus_id = ta.study_corpus_id
       WHERE c.finding_id = $1
       ORDER BY c.is_protagonist DESC, c.position ASC
     `,

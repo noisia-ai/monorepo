@@ -373,6 +373,7 @@ export async function POST(
   if (isPublish && output?.id) {
     try {
       liveIntelligence = await persistTbSignalObservations({
+        corpusId: corpus.id,
         tbAnalysisId: state.analysis.id,
         publishedOutputId: output.id
       });
