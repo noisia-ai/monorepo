@@ -68,7 +68,7 @@ export function StoryCanvas({ label, active, children, type, scene, art=artwork,
       background: "var(--ui-color-work)", color: "var(--ui-color-ink)", overflow: "hidden" }}>
     <div data-story-background={photo?"photo":"theme"} style={{position:"absolute",inset:0,
       backgroundColor:"var(--ui-color-canvas)",
-      backgroundImage:photo && type==="cover"?undefined:"url("+art(type==="cover" || type==="closing" ? "v-bottom.jpg":"v-soft.jpg")+")",
+      backgroundImage:"url("+art(type==="cover" || type==="closing" ? "v-bottom.jpg":"v-soft.jpg")+")",
       backgroundSize:"cover",backgroundPosition:"center"}}/>
     {photo && <>
       <img alt="" referrerPolicy="no-referrer" src={photo} onError={() => setBroken(photo)} style={{position:"absolute",top:type==="cover"?0:undefined,bottom:type==="cover"?undefined:0,left:0,width:"100%",
