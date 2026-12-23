@@ -19,6 +19,7 @@ export { buildSignalSemanticContextSql } from "@noisia/db/studio-studies";
 
 export async function retrieveSignalSemanticContext(args: {
   outputId: string;
+  corpusId: string;
   query: string;
   limit?: number;
 }): Promise<{ matches: SemanticMatch[]; embeddingAvailable: boolean }> {
@@ -38,6 +39,7 @@ export async function retrieveSignalSemanticContext(args: {
   const limit = Math.min(Math.max(args.limit ?? 12, 1), 30);
   const result = await querySignalSemanticContext({
     outputId: args.outputId,
+    corpusId: args.corpusId,
     embedding: vectorLiteral(embedded.embedding),
     limit,
     embeddingModel
@@ -61,6 +63,7 @@ export async function retrieveSignalSemanticContext(args: {
 
 async function querySignalSemanticContext(args: {
   outputId: string;
+  corpusId: string;
   embedding: string;
   limit: number;
   embeddingModel: string;

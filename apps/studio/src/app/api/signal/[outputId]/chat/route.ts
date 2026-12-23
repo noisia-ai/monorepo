@@ -40,6 +40,7 @@ export async function POST(
 
   const retrieval = await retrieveSignalSemanticContext({
     outputId,
+    corpusId: output.studyCorpusId,
     query: parsed.data.question,
     limit: 12
   });

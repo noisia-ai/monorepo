@@ -35,21 +35,31 @@ export function readLatestCompositeAnalyses(pool: Reader, corpusId: string, meth
 
 export async function createGovernedPopulationSnapshot(pool: Reader, args: {
   corpusId: string;
+  brandId: string | null;
+  themeId: string | null;
   label: string;
   kind: "manual" | "approval";
   userId: string | null;
   scores?: unknown;
 }) {
-  const capability = await pool.query<{ available: boolean }>(`
+  const capability = await pool.query<{ available: boolean; authorized: boolean }>(`
     SELECT to_regprocedure(
       'create_signal_workspace_population_snapshot(uuid,uuid,uuid,text,text,uuid,jsonb)'
-    ) IS NOT NULL AS available
-  `);
+    ) IS NOT NULL AS available,
+    EXISTS (
+      SELECT 1 FROM study_corpora
+      WHERE id = $1 AND brand_id IS NOT DISTINCT FROM $2::uuid AND theme_id IS NOT DISTINCT FROM $3::uuid
+    ) AS authorized
+  `, [args.corpusId, args.brandId, args.themeId]);
+  // A changed owner must never fall through to the non-governed snapshot path.
+  if (!capability.rows[0]?.authorized) throw new Error("snapshot_scope_changed");
   if (!capability.rows[0]?.available) return null;
 
-  const scope = await pool.query<{ workspace_id: string; population_id: string }>(`
-    SELECT membership.workspace_id::text, pointer.population_id::text
+  const scope = await pool.query<{ workspace_id: string; population_id: string; matches: boolean }>(`
+    SELECT membership.workspace_id::text, pointer.population_id::text,
+      (workspace.brand_id IS NOT DISTINCT FROM $2::uuid AND workspace.theme_id IS NOT DISTINCT FROM $3::uuid) AS matches
     FROM signal_workspace_corpora membership
+    JOIN signal_workspaces workspace ON workspace.id = membership.workspace_id
     JOIN signal_workspace_population_pointers pointer
       ON pointer.workspace_id = membership.workspace_id
      AND pointer.purpose = 'operational'
@@ -60,9 +70,10 @@ export async function createGovernedPopulationSnapshot(pool: Reader, args: {
     WHERE membership.study_corpus_id = $1::uuid
       AND membership.valid_to IS NULL
     LIMIT 1
-  `, [args.corpusId]);
+  `, [args.corpusId, args.brandId, args.themeId]);
   const resolved = scope.rows[0];
   if (!resolved) return null;
+  if (!resolved.matches) throw new Error("snapshot_scope_changed");
 
   const created = await pool.query<{ snapshot_id: string; mention_count: number }>(`
     SELECT snapshot_id::text, mention_count
@@ -211,6 +222,9 @@ export async function loadTbAnalysisArtifactGraph(pool: Reader, args: {
     ? `AND EXISTS (
          SELECT 1
          FROM published_output_artifacts output_artifact
+         JOIN published_outputs po ON po.id = output_artifact.published_output_id
+           AND po.study_corpus_id = artifact.study_corpus_id
+           AND po.tb_analysis_id = artifact.tb_analysis_id
          WHERE output_artifact.published_output_id = $3::uuid
            AND output_artifact.artifact_id = artifact.id
            AND output_artifact.artifact_revision = artifact.revision
@@ -497,13 +511,14 @@ type SemanticMatchRow = {
 
 export function readSignalSemanticContext(pool: Reader, args: {
   outputId: string;
+  corpusId: string;
   embedding: string;
   limit: number;
   embeddingModel: string;
 }, liveStore: boolean) {
   return pool.query<SemanticMatchRow>(
     buildSignalSemanticContextSql({ liveStore }),
-    [args.outputId, args.embedding, args.limit, args.embeddingModel]
+    [args.outputId, args.embedding, args.limit, args.embeddingModel, args.corpusId]
   );
 }
 
@@ -542,14 +557,23 @@ export function buildSignalSemanticContextSql({ liveStore }: { liveStore: boolea
         SELECT
           po.id AS output_id,
           po.study_corpus_id,
-          sc.base_corpus_id,
+          base.id AS base_corpus_id,
+          COALESCE(b.organization_id, theme.organization_id) AS organization_id,
           po.brand_id,
           po.theme_id,
           ta.snapshot_id
         FROM published_outputs po
         JOIN study_corpora sc ON sc.id = po.study_corpus_id
-        LEFT JOIN tb_analyses ta ON ta.id = po.tb_analysis_id
+        LEFT JOIN brands b ON b.id = sc.brand_id
+        LEFT JOIN themes theme ON theme.id = sc.theme_id
+        LEFT JOIN study_corpora base ON base.id = sc.base_corpus_id
+          AND base.brand_id IS NOT DISTINCT FROM sc.brand_id
+          AND base.theme_id IS NOT DISTINCT FROM sc.theme_id
+        LEFT JOIN tb_analyses ta ON ta.id = po.tb_analysis_id AND ta.study_corpus_id = sc.id
         WHERE po.id = $1::uuid
+          AND po.study_corpus_id = $5::uuid
+          AND po.brand_id IS NOT DISTINCT FROM sc.brand_id
+          AND po.theme_id IS NOT DISTINCT FROM sc.theme_id
           AND po.status = 'published'
           AND po.archived_at IS NULL
         LIMIT 1
@@ -565,11 +589,21 @@ export function buildSignalSemanticContextSql({ liveStore }: { liveStore: boolea
         FROM semantic_embeddings se
         CROSS JOIN output_scope os
         WHERE se.embedding_model = $4
+          AND (se.organization_id IS NULL OR se.organization_id = os.organization_id)
+          AND (se.brand_id IS NULL OR se.brand_id = os.brand_id)
           AND se.study_corpus_id = ANY(array_remove(ARRAY[os.study_corpus_id, os.base_corpus_id], NULL)::uuid[])
           AND (
-            se.scope_type = 'knowledge_source'
+            (se.scope_type = 'knowledge_source' AND se.mention_id IS NULL AND EXISTS (
+              SELECT 1 FROM brand_knowledge_sources src
+              WHERE src.id = se.source_id
+                AND (src.study_corpus_id IS NULL OR src.study_corpus_id = se.study_corpus_id)
+                AND (src.brand_id IS NULL OR src.brand_id = os.brand_id)
+                AND (src.organization_id IS NULL OR src.organization_id = os.organization_id)
+                AND (src.study_corpus_id IS NOT NULL OR src.brand_id IS NOT NULL OR src.organization_id IS NOT NULL)
+            ))
             OR (
               se.scope_type = 'mention'
+              AND EXISTS (SELECT 1 FROM mentions m WHERE m.id = se.mention_id AND m.study_corpus_id = se.study_corpus_id)
               AND (${mentionEvidenceClause})
             )
           )
@@ -587,7 +621,7 @@ export function buildSignalSemanticContextSql({ liveStore }: { liveStore: boolea
         m.published_at::text,
         r.metadata
       FROM ranked r
-      LEFT JOIN brand_knowledge_sources bks ON bks.id = r.source_id
+      LEFT JOIN brand_knowledge_sources bks ON r.source_type = 'knowledge_source' AND bks.id = r.source_id
       LEFT JOIN mentions m ON m.id = r.mention_id
       ORDER BY r.similarity DESC
     `;

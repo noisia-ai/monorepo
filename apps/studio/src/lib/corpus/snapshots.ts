@@ -12,6 +12,8 @@ import { db, pool } from "@/lib/db";
  */
 export async function createCorpusSnapshot(args: {
   corpusId: string;
+  brandId: string | null;
+  themeId: string | null;
   label: string;
   kind: "manual" | "approval";
   userId: string | null;
