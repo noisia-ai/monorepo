@@ -1,5 +1,6 @@
 "use client";
 
+import { UiButton } from "@/components/ui/UiButton";
 import { CaretRight } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
 import { SignalMetricHelp, type SignalMetricHelpContent } from "./SignalMetricHelp";
@@ -37,8 +38,8 @@ export function SignalTopicsRankingCard<View extends string>({
     <header className="signal-v2-card__heading">
       <div><small>{eyebrow}</small><h2 className="ui-section-title">{title}</h2></div>
       <div className="signal-v2-tn__view-switch" role="group" aria-label={viewLabel}>
-        {views.map((view) => <button type="button" key={view.key} aria-pressed={view.key === activeView}
-          onClick={() => onViewChange(view.key)}>{view.label}</button>)}
+        {views.map((view) => <UiButton type="button" key={view.key} aria-pressed={view.key === activeView}
+          onClick={() => onViewChange(view.key)}>{view.label}</UiButton>)}
       </div>
     </header>
     {children}
@@ -67,13 +68,13 @@ export function SignalTopicsRankingList({ entries, labels, selectedKey, onSelect
       <span>{labels.term}</span><span>{labels.count}</span><span>{labels.share}</span>
       {labels.change === undefined ? null : <span>{labels.change}</span>}
     </div>
-    <div className="signal-v2-tn__rank-list">{entries.map(entry => <button
+    <div className="signal-v2-tn__rank-list">{entries.map(entry => <UiButton
       aria-pressed={entry.key === selectedKey} key={entry.key} onClick={() => onSelect(entry.key)} type="button">
       <span className="signal-v2-tn__term"><strong title={entry.label}>{entry.label}</strong>
         <i aria-hidden><b style={{ width: `${entry.count / maximum * 100}%` }} /></i></span>
       <b>{entry.formattedCount}</b><span>{entry.share}</span>
       {labels.change === undefined ? null : entry.change}
       <CaretRight size={14} />
-    </button>)}</div>
+    </UiButton>)}</div>
   </div>;
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { UiButton } from "@/components/ui/UiButton";
 import { setSignalMentionAttributeParamsV1 } from "./signal-mention-attribute-choice";
 import { useEffect, useMemo, useState } from "react";
 import { localizedSignalTopic } from "./signal-topic-localization";
@@ -59,7 +60,7 @@ export function SignalWorkspaceTopicDetail({ data, termKey, kind = "topic", onSe
   }, [data.workspace_id, generationId, membership, data.scope_digest, data.is_current, data.filters.conversation_segment, data.filters.date_from, data.filters.date_to, data.filters.countries, data.filters.category_focus, kind, termKey, attempt]);
   const current = data.is_current && detail && validNativeTopicDetail(detail, {
     workspace_id: data.workspace_id, generation_id: generationId, scope_digest: data.scope_digest, kind, term_key: termKey }) ? detail : null;
-  return <>{failed ? <p role="alert">{t("error")} <button className="signal-v2-filter" type="button" onClick={() => setAttempt(value => value + 1)}>{t("retry")}</button></p> : null}
+  return <>{failed ? <p role="alert">{t("error")} <UiButton type="button" onClick={() => setAttempt(value => value + 1)}>{t("retry")}</UiButton></p> : null}
     <SignalWorkspaceTopicDetailMetrics terms={data.terms} detail={current} loading={!current && !failed && data.is_current} onSelect={onSelect} />
   </>;
 }
@@ -99,9 +100,9 @@ export function SignalWorkspaceTopicDetailMetrics({ detail, terms, loading = fal
       </article>
     </div>
     <div className="signal-v2-tn__preview"><strong>{t("relationships")}</strong><p className="signal-v2-tn__evidence-intro">{t("relationshipMeaning")}</p>
-      {detail?.related_topics.length ? detail.related_topics.map(topic => <button key={topic.term_key} type="button" onClick={() => onSelect(topic.term_key)}>
+      {detail?.related_topics.length ? detail.related_topics.map(topic => <UiButton key={topic.term_key} type="button" onClick={() => onSelect(topic.term_key)}>
         <span>{relatedLabels.get(topic.term_key) ?? topic.label}</span><p>{t("shared", { count: number(topic.shared_mentions) })}</p>
-      </button>) : <p>{t(loading ? "loading" : detail ? "noRelationships" : "unavailable")}</p>}
+      </UiButton>) : <p>{t(loading ? "loading" : detail ? "noRelationships" : "unavailable")}</p>}
     </div>
   </div>;
 }

@@ -5,23 +5,8 @@
   "app/workspace-shell.css": 986
  },
  "raw_controls": {
-  "components/mentions/MentionResourcePrimitives.tsx": 13,
-  "components/signal-v2/MonthlyInsightCarousel.tsx": 3,
-  "components/signal-v2/NativeMonitoringInsightControls.tsx": 4,
-  "components/signal-v2/SignalAnalyticsFilter.tsx": 15,
-  "components/signal-v2/SignalDataScopeFilter.tsx": 2,
-  "components/signal-v2/SignalEvidenceDrawer.tsx": 2,
-  "components/signal-v2/SignalFilterControls.tsx": 8,
-  "components/signal-v2/SignalMentionAttributeFilters.tsx": 2,
-  "components/signal-v2/SignalMetricHelp.tsx": 1,
-  "components/signal-v2/SignalTopicsPrimitives.tsx": 2,
   "components/signal-v2/SignalV2BrandMonitoring.tsx": 8,
-  "components/signal-v2/SignalV2Mentions.tsx": 8,
-  "components/signal-v2/SignalV2RouteSkeleton.tsx": 3,
-  "components/signal-v2/SignalV2TopicsNarratives.tsx": 10,
   "components/signal-v2/SignalV2TriggersBarriers.tsx": 5,
-  "components/signal-v2/SignalV2WorkspaceTopics.tsx": 10,
-  "components/signal-v2/SignalWorkspaceTopicDetail.tsx": 2,
-  "components/workspace/WorkspaceShell.tsx": 10
+  "components/signal-v2/SignalV2WorkspaceTopics.tsx": 10
  }
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { UiButton } from "@/components/ui/UiButton";
 import {AdaptiveFilter} from "../ui/UiFilterBar";
 import {Button} from "../ui/primitives/button";
 import { ArrowRight, CaretDown, Database } from "@phosphor-icons/react";
@@ -71,10 +72,9 @@ export function SignalDataScopeFilter({
    </div>}</AdaptiveFilter>;
   return (
     <div className="signal-v2-filter-anchor" ref={anchorRef}>
-      <button
+      <UiButton
         aria-controls={popoverId}
         aria-expanded={open}
-        className={`signal-v2-filter${open ? " signal-v2-filter--active" : ""}`}
         disabled={disabled}
         onClick={() => setOpen((current) => !current)}
         type="button"
@@ -82,7 +82,7 @@ export function SignalDataScopeFilter({
         <Database size={15} />
         {t("filters.dataScope", { brand: brandName })}
         <CaretDown size={13} />
-      </button>
+      </UiButton>
       {open ? (
         <div aria-label={labels.eyebrow} className="signal-v2-scope-popover" id={popoverId} role="dialog">
           <small>{labels.eyebrow}</small>
@@ -98,7 +98,7 @@ export function SignalDataScopeFilter({
               <dd>{formatDateRange(coverageFrom, coverageThrough, locale)}</dd>
             </div>
           </dl>
-          {onOpenMentions && <button
+          {onOpenMentions && <UiButton
             onClick={() => {
               setOpen(false);
               onOpenMentions();
@@ -107,7 +107,7 @@ export function SignalDataScopeFilter({
           >
             {labels.open}
             <ArrowRight size={14} />
-          </button>}
+          </UiButton>}
         </div>
       ) : null}
     </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { UiButton } from "@/components/ui/UiButton";
 import { Sparkle, SpinnerGap } from "@phosphor-icons/react";
 import { useTranslations } from "next-intl";
 import type { useNativeMonitoringInsights } from "./useNativeMonitoringInsights";
@@ -13,19 +14,19 @@ export function NativeMonitoringInsightControls({ insights, mode = "all" }: {
   const unknown = view?.run?.status === "outcome_unknown";
   const canRequest = view?.authorization.can_request && view.authorization.provider_available;
   return <>
-    {mode !== "feedback" && (canRequest || running || unknown) ? <button className="signal-v2-filter signal-v2-filter--insights"
+    {mode !== "feedback" && (canRequest || running || unknown) ? <UiButton
       disabled={busy || Boolean(running) || unknown || Boolean(quote)} onClick={() => void insights.preview()} type="button">
       {busy || running ? <SpinnerGap className="signal-v2-spin" size={15} /> : <Sparkle size={15} />}
       {unknown ? t("reconciliation") : running ? t("running") : t("action")}
-    </button> : null}
+    </UiButton> : null}
     {mode !== "action" && quote ? <div className="signal-v2-card signal-v2-insight-quote" role="group" aria-label={t("quoteLabel")}>
-      <button className="signal-v2-filter" disabled={busy || unknown || !canRequest} onClick={() => void insights.confirm()} type="button">
+      <UiButton disabled={busy || unknown || !canRequest} onClick={() => void insights.confirm()} type="button">
         {submitted ? t("retrySame") : t("confirm")}
-      </button>
-      {!submitted ? <button className="signal-v2-filter" disabled={busy} onClick={insights.cancelQuote} type="button">{t("cancel")}</button> : null}
+      </UiButton>
+      {!submitted ? <UiButton disabled={busy} onClick={insights.cancelQuote} type="button">{t("cancel")}</UiButton> : null}
     </div> : null}
     {mode !== "action" && (error || unknown) ? <span className="signal-v2-error" role="alert">{error ?? t("reconciliation")}
-      <button disabled={busy} onClick={() => void insights.refresh()} type="button">{t("checkStatus")}</button>
+      <UiButton disabled={busy} onClick={() => void insights.refresh()} type="button">{t("checkStatus")}</UiButton>
     </span> : null}
   </>;
 }

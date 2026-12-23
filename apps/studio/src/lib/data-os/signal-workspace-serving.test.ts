@@ -154,7 +154,7 @@ test("Triggers & Barriers V2 serves one relational cut without payload fallback"
   assert.match(filterComponent, /const updateDraft = \(nextDraft: string\)/);
   assert.match(filterComponent, /readDateInputRange\(periodAnchorRef\.current/);
   assert.match(filterComponent, /data-signal-date-edge=\{edge\}/);
-  assert.match(filterComponent, /onChange=\{\(event\) => updateDraft\(event\.currentTarget\.value\)\}/);
+  assert.match(filterComponent, /<UiLabeledInput\b[\s\S]*?data-signal-date-edge=\{edge\}[\s\S]*?onChange=\{updateDraft\}/);
   assert.doesNotMatch(component, /balanceOption/);
   assert.doesNotMatch(component, /d3|forceSimulation|chord/i);
 });

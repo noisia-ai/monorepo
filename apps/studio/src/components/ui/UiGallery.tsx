@@ -1,5 +1,6 @@
 "use client";
 
+import { UiPeriodEditor } from "./UiPeriod";
 import { UiStudyPage, UiStudySlide, UiStudyBlocks, UiStudyEvidence, UiStudyCompare, UiStudyFree } from "./index";
 import { blockExample } from "../../lib/study-page/samples";
 import { UiStudyChart } from "./UiStudyChart";
@@ -65,6 +66,7 @@ export function UiGallery() {
   const choiceWords = useMemo(() => ({ remove: (item: string) => t("choice.remove", { name: item }), custom: (typed: string) => t("choice.custom", { text: typed }), empty: t("choice.empty") }), [t]);
   const [question,setQuestion] = useState("mentions");
   const [example,setExample]=useState("one");
+  const [period, setPeriod] = useState({ from: "2026-11-02", to: "2026-11-15" });
   const [chosenRow, setChosenRow] = useState(false);
   const [text, setText] = useState(""), [notes, setNotes] = useState(""), [on, setOn] = useState(true), [opened, setOpened] = useState(false);
   const [panel, setPanel] = useState<"conversation" | "sheet">("conversation"), [editing, setEditing] = useState(false), [brand, setBrand] = useState("Synthetic Fryers");
@@ -133,6 +135,8 @@ export function UiGallery() {
       <UiField label={t("demo.organization")} htmlFor="ui-doc-organization"><UiTextInput id="ui-doc-organization" value="Synthetic Org" onChange={() => undefined} disabled /></UiField>
     </div>)}
     {piece("choice", <div className="ui-doc__grid">
+      <UiPeriodEditor phone timezone="America/Mexico_City" value={period} earliest="2026-01-01" today="2026-12-15"
+        onApply={setPeriod} onCancel={() => setPeriod({ from: "2026-11-02", to: "2026-11-15" })} />
       <UiField label={t("demo.industry")} htmlFor="ui-doc-choice-one"><UiSelectOne id="ui-doc-choice-one" options={DEMO_OPTIONS} value={one} onChange={setOne} words={choiceWords} placeholder={t("demo.brandPlaceholder")} /></UiField>
       <UiField label={t("demo.markets")} htmlFor="ui-doc-choice-many"><UiSelectMany id="ui-doc-choice-many" allowCustom options={DEMO_OPTIONS} values={many} onChange={setMany} words={choiceWords} /></UiField>
     </div>)}

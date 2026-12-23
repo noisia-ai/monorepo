@@ -1,5 +1,6 @@
 "use client";
 
+import { UiButton } from "@/components/ui/UiButton";
 import {
   CalendarBlank,
   CaretDown,
@@ -57,9 +58,9 @@ export function SignalV2RouteSkeleton({
   return (
     <div aria-busy="true" aria-label={t("actions.loading")} className="signal-v2-shell signal-v2-route-skeleton">
       <WorkspaceTopbar className="signal-v2-topbar">
-        <button aria-hidden className="signal-v2-topbar__mobile-menu" tabIndex={-1} type="button">
+        <UiButton aria-hidden tabIndex={-1} type="button">
           <List size={19} weight="bold" />
-        </button>
+        </UiButton>
         <WorkspaceProductBrand href="#" product="Signal" />
         <WorkspaceSearchTrigger>{t("search.placeholder")}</WorkspaceSearchTrigger>
         <WorkspaceTopbarActions>
@@ -250,8 +251,8 @@ export function SignalV2ModuleSkeleton({
             ))}
           </section>
           <div className="signal-v2-tn__switch signal-v2-route-skeleton__static-tabs">
-            <button aria-selected="true" role="tab" type="button">{t("topicsNarratives.tabs.topics")}</button>
-            <button aria-selected="false" role="tab" type="button">{t("topicsNarratives.tabs.narratives")}</button>
+            <UiButton variant="secondary" aria-selected="true" role="tab" type="button">{t("topicsNarratives.tabs.topics")}</UiButton>
+            <UiButton variant="quiet" aria-selected="false" role="tab" type="button">{t("topicsNarratives.tabs.narratives")}</UiButton>
           </div>
           <div className="signal-v2-tn__grid">
             <section className="signal-v2-card signal-v2-tn__ranking signal-v2-tn__skeleton-card">

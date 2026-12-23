@@ -1,5 +1,6 @@
 "use client";
 
+import { UiButton } from "@/components/ui/UiButton";
 import { useTranslations } from "next-intl";
 import {
   useCallback,
@@ -123,11 +124,10 @@ export function SignalMetricHelp({
 
   return (
     <>
-      <button
+      <UiButton variant="quiet"
         aria-label={variant === "icon" ? label : undefined}
         aria-describedby={open ? tooltipId : undefined}
         aria-expanded={open}
-        className={`signal-v2-metric-help signal-v2-metric-help--${variant}`}
         onBlur={() => {
           if (!pinned) setOpen(false);
         }}
@@ -147,7 +147,7 @@ export function SignalMetricHelp({
         type="button"
       >
         {display ?? label}
-      </button>
+      </UiButton>
       {popover}
     </>
   );

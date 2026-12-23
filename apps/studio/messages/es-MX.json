@@ -3040,6 +3040,8 @@
     },
     "roles": {
       "noisia_admin": "Noisia admin",
+      "insights_manager": "Responsable de análisis",
+      "source_service": "Servicio de fuentes",
       "analyst": "Analista",
       "client_admin": "Cliente admin",
       "client_viewer": "Cliente lector"

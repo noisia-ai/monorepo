@@ -783,10 +783,10 @@ export function SignalV2Mentions({
       >
         <header className="signal-v2-mentions-index__head">
           <div className="signal-v2-mentions-tabs" role="tablist">
-            <button aria-selected="true" role="tab" type="button">
+            <UiButton variant="secondary" aria-selected="true" role="tab" type="button">
               {t("mentions.views.all")}
               <span>{formatCount(data.total_count)}</span>
-            </button>
+            </UiButton>
           </div>
           <div className="signal-v2-mentions-index__summary">
             <span>{t("mentions.summary", { count: data.total_count })}</span>
@@ -800,12 +800,12 @@ export function SignalV2Mentions({
               label={t("mentions.selection", { count: selectedIds.length })}
               onClear={() => setSelectedIds([])}
             >
-              <button onClick={() => void copySelectedLinks()} type="button">
+              <UiButton onClick={() => void copySelectedLinks()} type="button">
                 <Copy size={14} />{t("mentions.actions.copyLinks")}
-              </button>
-              <button onClick={exportSelection} type="button">
+              </UiButton>
+              <UiButton onClick={exportSelection} type="button">
                 <DownloadSimple size={14} />{t("mentions.actions.export")}
-              </button>
+              </UiButton>
             </MentionSelectionBar>
           ) : (
             <>
@@ -845,22 +845,22 @@ export function SignalV2Mentions({
                 className="signal-v2-mentions-layout"
                 role="group"
               >
-                <button
+                <UiButton variant="quiet"
                   aria-label={t("mentions.layout.table")}
                   aria-pressed={layout === "table"}
                   onClick={() => setLayout("table")}
                   type="button"
                 >
                   <ListBullets size={15} />
-                </button>
-                <button
+                </UiButton>
+                <UiButton variant="quiet"
                   aria-label={t("mentions.layout.cards")}
                   aria-pressed={layout === "cards"}
                   onClick={() => setLayout("cards")}
                   type="button"
                 >
                   <GridFour size={15} />
-                </button>
+                </UiButton>
               </div>}
               <MentionResourceSort
                 ariaLabel={t("mentions.sort.ariaLabel")}
@@ -892,9 +892,9 @@ export function SignalV2Mentions({
                 }}
                 onChange={setColumns}
               />
-              <button className="signal-v2-mentions-export" onClick={exportSelection} type="button">
+              <UiButton onClick={exportSelection} type="button">
                 <DownloadSimple size={15} />{t("mentions.actions.export")}
-              </button>
+              </UiButton>
             </>
           )}
           {loading || pageLoading ? (
@@ -1069,9 +1069,8 @@ function MentionCards({
                 <SignalSourceIcon platform={record.platform} size={15} />
                 {columns.includes("platform") ? pretty(record.platform) : t("mentions.card.mention")}
               </span>
-              <button
+              <UiButton variant="quiet"
                 aria-label={selected ? t("mentions.selectionRemove") : t("mentions.selectionAdd")}
-                className="signal-v2-mention-card__select"
                 onClick={(event) => {
                   event.stopPropagation();
                   onSelect(record);
@@ -1079,7 +1078,7 @@ function MentionCards({
                 type="button"
               >
                 {selected ? <Check size={12} weight="bold" /> : null}
-              </button>
+              </UiButton>
             </header>
             <div className="signal-v2-mention-card__body">
               {record.title ? <strong>{signalDisplayTextV1(record.title)}</strong> : null}
@@ -1311,9 +1310,9 @@ export function SignalMentionDetailDrawer({
                   </a>
                 ) : null}
                 {operatorAction ? (
-                  <button onClick={operatorAction.onClick} type="button">
+                  <UiButton onClick={operatorAction.onClick} type="button">
                     {operatorAction.label}<ArrowRight size={14} />
-                  </button>
+                  </UiButton>
                 ) : null}
               </div>
             ) : null}

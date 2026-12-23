@@ -12,6 +12,7 @@ Desde develop, corregir #880, #885 y #886, los accesos al mapa y la galería. De
 - #889 recupera el mapa con permiso de edición y los enlaces a Estudios. #890 documenta la galería y retira ocho reglas.
 - Alta, llamada, selector de perfil y vistas guardadas pasan de 239 a 192. Comprobar los montajes sintéticos en ambos motores y tamaños. Siguiente grupo, procesamiento y evaluación de tópicos.
 - Procesamiento y revisión editorial retiran otras 84 excepciones, de 192 a 108. Las capturas de cinco montajes en los dos navegadores detectaron enlaces de 20 px y un estado de consulta tras el error. Se corrigieron y pasaron los diez casos de móvil. Siguiente grupo, Menciones, filtros y navegación de Escucha.
+- #891 y #892 publicados. En Escucha, Menciones y navegación se retiran 85 controles. El calendario ocultaba la flecha de avance en pantallas estrechas. Se reutiliza el de UiPeriod con entrada escrita y etiquetas locales. Se probaron las dos direcciones y la escritura en ambos anchos y navegadores. Faltan 23 controles de Resumen, Tópicos y factores de decisión.
 - Probar en navegador cada grupo de pantallas a 390 y 1440 en Chromium y WebKit. Guardar capturas y recuentos por pantalla para el auditor en PROGRESO.md.
 
 ## Sorpresas y descubrimientos

@@ -182,6 +182,15 @@ async function click(element: Element | null | undefined) {
   await act(async () => { element.dispatchEvent(new browser.MouseEvent("click", { bubbles: true, cancelable: true }) as unknown as Event); });
 }
 
+test("team member roles received by Studio have a label in both languages", () => {
+  for (const locale of ["en-US", "es-MX"]) {
+    const messages = JSON.parse(readFileSync(path.resolve(SRC, `../messages/${locale}.json`), "utf8"));
+    for (const role of ["insights_manager", "source_service"]) {
+      assert.ok(messages.Team.roles[role]?.trim(), locale + " Team.roles." + role);
+    }
+  }
+});
+
 test("every piece of the system is on its page", () => {
   const page = readFileSync(path.join(UI, "UiGallery.tsx"), "utf8");
   const pieces = Object.keys(system).filter(name => /^Ui[A-Z]/u.test(name));

@@ -1,5 +1,6 @@
 "use client";
 
+import { UiButton } from "@/components/ui/UiButton";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import { chartSeries, seriesColor } from "../ui/UiChart";
 import {
@@ -552,10 +553,10 @@ function LegacySignalV2TopicsNarratives({
             mentionCount={section.coverage.included_mentions}
             onOpenMentions={onOpenMentions}
           />
-          <button className="signal-v2-filter" onClick={onOpenControls} type="button">
+          <UiButton onClick={onOpenControls} type="button">
             <Funnel size={15} />
             {common("filters.more")}
-          </button>
+          </UiButton>
           {manageTopicsHref ? (
             <Link className="signal-v2-filter" href={manageTopicsHref} prefetch={false}>
               {t("manage")}
@@ -563,8 +564,7 @@ function LegacySignalV2TopicsNarratives({
             </Link>
           ) : null}
           {canRefreshInsights ? (
-            <button
-              className="signal-v2-filter signal-v2-filter--insights"
+            <UiButton
               disabled={insights?.state === "pending"}
               onClick={() => void runInsights()}
               title={t("insights.budgetHelp", {
@@ -582,7 +582,7 @@ function LegacySignalV2TopicsNarratives({
                   : insights?.state === "ready"
                     ? t("insights.refreshWithBudget")
                     : t("insights.actionWithBudget")}
-            </button>
+            </UiButton>
           ) : null}
         </>}
         icon={<Quotes size={20} weight="fill" />}
@@ -603,22 +603,22 @@ function LegacySignalV2TopicsNarratives({
               pending: section.coverage.pending_mentions
             })}</p>
           </div>
-          <button
+          <UiButton variant="quiet"
             aria-label={t("partial.dismiss")}
             onClick={() => setCoverageNoticeDismissed(true)}
             type="button"
           >
             <X size={14} />
-          </button>
+          </UiButton>
         </section>
       ) : null}
 
       {insightRunError ? (
         <div className="signal-v2-error" role="alert">
           <span>{insightRunError}</span>
-          <button onClick={() => setInsightRunError(null)} type="button">
+          <UiButton onClick={() => setInsightRunError(null)} type="button">
             <X size={15} />
-          </button>
+          </UiButton>
         </div>
       ) : null}
 
@@ -725,7 +725,7 @@ function LegacySignalV2TopicsNarratives({
       </section>
 
       <div className="signal-v2-tn__switch" role="tablist">
-        <button
+        <UiButton variant={kind === "topic" ? "secondary" : "quiet"}
           aria-selected={kind === "topic"}
           onClick={() => selectKind("topic")}
           role="tab"
@@ -733,8 +733,8 @@ function LegacySignalV2TopicsNarratives({
         >
           {t("tabs.topics")}
           <span>{data.topics.terms.length}</span>
-        </button>
-        <button
+        </UiButton>
+        <UiButton variant={kind === "narrative" ? "secondary" : "quiet"}
           aria-selected={kind === "narrative"}
           onClick={() => selectKind("narrative")}
           role="tab"
@@ -742,7 +742,7 @@ function LegacySignalV2TopicsNarratives({
         >
           {t("tabs.narratives")}
           <span>{data.narratives.terms.length}</span>
-        </button>
+        </UiButton>
       </div>
 
       {section.state === "not_available" || section.terms.length === 0 ? (
@@ -821,13 +821,12 @@ function LegacySignalV2TopicsNarratives({
             ) : detailError ? (
               <div className="signal-v2-tn__unavailable" role="status">
                 <p>{t("detail.notAvailable")}</p>
-                <button
-                  className="signal-v2-tn__button"
+                <UiButton
                   onClick={() => setDetailRetryVersion((version) => version + 1)}
                   type="button"
                 >
                   {t("detail.retry")}
-                </button>
+                </UiButton>
               </div>
             ) : detail ? (
               <>
@@ -942,7 +941,7 @@ function LegacySignalV2TopicsNarratives({
                   {evidencePreviewLoading ? (
                     <TnEvidencePreviewSkeleton />
                   ) : evidencePreview?.records.slice(0, 5).map((record) => (
-                    <button key={record.mention_id} onClick={() => void openEvidence()} type="button">
+                    <UiButton key={record.mention_id} onClick={() => void openEvidence()} type="button">
                       <span>
                         <SignalSourceIcon
                           label={record.platform ?? t("evidence.unknownSource")}
@@ -953,7 +952,7 @@ function LegacySignalV2TopicsNarratives({
                       </span>
                       <p>{record.evidence_quotes[0]?.quote ?? record.text_snippet ?? record.title ?? t("evidence.noText")}</p>
                       <CaretRight size={13} />
-                    </button>
+                    </UiButton>
                   ))}
                 </div>
                 <div className="signal-v2-tn__detail-actions">
@@ -965,10 +964,10 @@ function LegacySignalV2TopicsNarratives({
                         })
                       : null}
                   </span>
-                  <button className="signal-v2-tn__button" onClick={() => void openEvidence()} type="button">
+                  <UiButton onClick={() => void openEvidence()} type="button">
                     {t("detail.openEvidence")}
                     <ArrowRight size={14} />
-                  </button>
+                  </UiButton>
                 </div>
               </>
             ) : null}
@@ -1029,7 +1028,7 @@ function LegacySignalV2TopicsNarratives({
                   selectedRelationships.slice(0, 8).map((pair) => {
                     const relatedTermKey = relationshipOtherKey(pair, selectedTermKey);
                     return (
-                      <button
+                      <UiButton
                         key={`${pair.left_term_key}:${pair.right_term_key}`}
                         onClick={() => selectTerm(relatedTermKey)}
                         type="button"
@@ -1047,7 +1046,7 @@ function LegacySignalV2TopicsNarratives({
                           </b>
                         </small>
                         <CaretRight size={14} />
-                      </button>
+                      </UiButton>
                     );
                   })
                 ) : (

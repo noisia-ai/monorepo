@@ -130,14 +130,14 @@ export function SignalEvidenceDrawer({
                 {quote ? <blockquote>{quote}</blockquote> : null}
                 <div className="signal-v2-tn__evidence-actions">
                   {onOpenEnriched ? (
-                    <button
+                    <UiButton
                       aria-busy={opening}
                       disabled={Boolean(openingRecordId)}
                       onClick={() => onOpenEnriched(record)}
                       type="button"
                     >
                       {opening ? <>{openingEnrichedLabel}<SpinnerGap className="signal-v2-tn__navigation-spinner" size={13} /></> : <>{viewEnrichedLabel}<ArrowRight size={13} /></>}
-                    </button>
+                    </UiButton>
                   ) : href ? (
                     <Link href={href} prefetch={false}>{viewEnrichedLabel}<ArrowRight size={13} /></Link>
                   ) : null}
@@ -152,14 +152,13 @@ export function SignalEvidenceDrawer({
           })}
         </div>
         {onLoadMore && loadMoreLabel ? (
-          <button
-            className="signal-v2-tn__button signal-v2-tn__load-more"
+          <UiButton
             disabled={loading}
             onClick={onLoadMore}
             type="button"
           >
             {loading ? loadingLabel : loadMoreLabel}
-          </button>
+          </UiButton>
         ) : null}
     </WorkspaceDrawer>
   );

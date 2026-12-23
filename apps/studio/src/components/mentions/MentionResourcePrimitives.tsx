@@ -1,5 +1,7 @@
 "use client";
 
+import { UiButton } from "@/components/ui/UiButton";
+import { UiTextInput } from "@/components/ui/UiField";
 import { signalDisplayTextV1 } from "@/components/signal-v2/signal-display-text";
 import {
   ArrowLeft,
@@ -81,17 +83,17 @@ export function MentionResourceSearch({
       }}
     >
       <MagnifyingGlass aria-hidden size={15} />
-      <input
+      <UiTextInput
         aria-label={ariaLabel}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={onChange}
         placeholder={placeholder}
         type="search"
         value={value}
       />
       {value ? (
-        <button aria-label={clearLabel} onClick={onClear} type="button">
+        <UiButton variant="quiet" aria-label={clearLabel} onClick={onClear} type="button">
           <X aria-hidden size={13} />
-        </button>
+        </UiButton>
       ) : null}
     </form>
   );
@@ -136,7 +138,7 @@ export function MentionResourceSort<Key extends string>({
 
   return (
     <div className="signal-v2-mentions-sort" ref={rootRef}>
-      <button
+      <UiButton variant="quiet"
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label={ariaLabel}
@@ -148,13 +150,12 @@ export function MentionResourceSort<Key extends string>({
         <span>{label}</span>
         <strong>{active.label}</strong>
         <CaretDown aria-hidden size={12} />
-      </button>
+      </UiButton>
       {open ? (
         <div className="signal-v2-mentions-sort__menu" role="menu">
           {options.map((option) => (
-            <button
+            <UiButton row
               aria-checked={value === option.key}
-              className={option.groupStart ? "is-group-start" : undefined}
               key={option.key}
               onClick={() => {
                 setOpen(false);
@@ -165,7 +166,7 @@ export function MentionResourceSort<Key extends string>({
             >
               <span>{value === option.key ? <Check aria-hidden size={14} weight="bold" /> : null}</span>
               {option.label}
-            </button>
+            </UiButton>
           ))}
         </div>
       ) : null}
@@ -238,14 +239,14 @@ export function MentionResourceColumns({
 
   return (
     <div className="signal-v2-mentions-columns" ref={rootRef}>
-      <button
+      <UiButton
         aria-expanded={open}
         aria-haspopup="menu"
         onClick={() => setOpen((current) => !current)}
         type="button"
       >
         <Columns aria-hidden size={15} />{labels.action}<CaretDown aria-hidden size={12} />
-      </button>
+      </UiButton>
       {open ? (
         <div className="signal-v2-mentions-columns__menu" role="menu">
           <div className="signal-v2-mentions-columns__sort">
@@ -281,7 +282,7 @@ export function MentionResourceColumns({
                       : <DotsSixVertical size={15} weight="bold" />}
                   </span>
                   <span>{columnLabel}</span>
-                  <button
+                  <UiButton variant="quiet"
                     aria-label={column.locked
                       ? labels.required
                       : column.visible
@@ -302,7 +303,7 @@ export function MentionResourceColumns({
                       : column.visible
                         ? <Eye aria-hidden size={15} />
                         : <EyeSlash aria-hidden size={15} />}
-                  </button>
+                  </UiButton>
                 </div>
               );
             })}
@@ -328,9 +329,9 @@ export function MentionSelectionBar({
     <div className="signal-v2-mentions-selection">
       <strong>{label}</strong>
       {children}
-      <button aria-label={clearLabel} onClick={onClear} type="button">
+      <UiButton variant="quiet" aria-label={clearLabel} onClick={onClear} type="button">
         <X aria-hidden size={14} />
-      </button>
+      </UiButton>
     </div>
   );
 }
@@ -372,13 +373,13 @@ export function MentionResourceTable({
       <thead>
         <tr>
           <th className="signal-v2-mentions-table__check">
-            <button
+            <UiButton variant="quiet"
               aria-label={allSelected ? selectionLabels.clearPage : selectionLabels.selectPage}
               onClick={onTogglePage}
               type="button"
             >
               {allSelected ? <CheckSquare aria-hidden size={16} weight="fill" /> : <span />}
-            </button>
+            </UiButton>
           </th>
           {columns.map((column) => (
             <th className={`signal-v2-mentions-table__${column}`} key={column}>
@@ -404,7 +405,7 @@ export function MentionResourceTable({
               tabIndex={0}
             >
               <td className="signal-v2-mentions-table__check">
-                <button
+                <UiButton variant="quiet"
                   aria-label={selected ? selectionLabels.remove : selectionLabels.add}
                   onClick={(event) => {
                     event.stopPropagation();
@@ -413,7 +414,7 @@ export function MentionResourceTable({
                   type="button"
                 >
                   {selected ? <Check aria-hidden size={12} weight="bold" /> : <span />}
-                </button>
+                </UiButton>
               </td>
               {columns.map((column) => {
                 const customCell = renderCell?.(column, record);
@@ -587,7 +588,7 @@ export function MentionResourcePagination({
       <span>{rangeLabel}</span>
       <div className="signal-v2-mentions-page-size" ref={rootRef}>
         <span>{labels.perPage}</span>
-        <button
+        <UiButton
           aria-expanded={open}
           aria-haspopup="menu"
           disabled={disabled}
@@ -596,11 +597,11 @@ export function MentionResourcePagination({
         >
           <strong>{pageSize}</strong>
           <CaretDown aria-hidden size={12} />
-        </button>
+        </UiButton>
         {open ? (
           <div className="signal-v2-mentions-page-size__menu" role="menu">
             {pageSizes.map((size) => (
-              <button
+              <UiButton row
                 aria-checked={pageSize === size}
                 key={size}
                 onClick={() => {
@@ -612,18 +613,18 @@ export function MentionResourcePagination({
               >
                 <span>{pageSize === size ? <Check aria-hidden size={14} weight="bold" /> : null}</span>
                 {size}
-              </button>
+              </UiButton>
             ))}
           </div>
         ) : null}
       </div>
       <div>
-        <button disabled={disabled || previousDisabled} onClick={onPrevious} type="button">
+        <UiButton disabled={disabled || previousDisabled} onClick={onPrevious} type="button">
           <ArrowLeft aria-hidden size={14} />{labels.previous}
-        </button>
-        <button disabled={disabled || nextDisabled} onClick={onNext} type="button">
+        </UiButton>
+        <UiButton disabled={disabled || nextDisabled} onClick={onNext} type="button">
           {labels.next}<ArrowRight aria-hidden size={14} />
-        </button>
+        </UiButton>
       </div>
     </footer>
   );

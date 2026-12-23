@@ -97,8 +97,8 @@ test("the brand's own markets are offered first, and only the ones the map place
   assert.deepEqual(signalMentionCountryGroupsV1(available, "", []), { brand: [], rest: signalMentionCountryChoicesV1(available, "") });
 
   const source = await readFile(new URL("../../components/signal-v2/SignalMentionAttributeFilters.tsx", import.meta.url), "utf8");
-  assert.match(source, /\{countries\.brand\.length \? <><optgroup label=\{t\("brandMarkets"\)\}>\{countries\.brand\.map\(option\)\}<\/optgroup>/u);
-  assert.match(source, /<optgroup label=\{t\("otherCountries"\)\}>\{countries\.rest\.map\(option\)\}<\/optgroup><\/> : countries\.rest\.map\(option\)\}/u);
+  assert.ok(source.includes('rows(countries.brand, t("brandMarkets"))'));
+  assert.ok(source.includes('rows(countries.rest, countries.brand.length ? t("otherCountries") : undefined)'));
   const route = await readFile(new URL("../../app/api/data-os/signal/[workspaceId]/mentions/attributes/route.ts", import.meta.url), "utf8");
   // The route asks the database layer and writes no statement of its own: the markets come inside the options, read
   // where the reader's right to the workspace is checked.
@@ -141,9 +141,10 @@ test("a list inside a filter pill takes the pill's look instead of the browser's
   for (const declared of ["border: 0", "background: transparent", "color: inherit", "font: inherit"]) assert.ok(rule.includes(declared), declared);
   // A reader who moves with the keyboard still sees where they are.
   assert.match(css, /\.signal-v2-filter select:focus-visible \{ outline: 2px solid #005bd3; outline-offset: 1px; \}/u);
-  // The three lists a client reads are inside such a pill: country and relevance here, content on the topics page.
+  // Country and relevance share the adaptive control at either breakpoint.
   const filters = await readFile(new URL("../../components/signal-v2/SignalMentionAttributeFilters.tsx", import.meta.url), "utf8");
-  assert.equal((filters.match(/<label className="signal-v2-filter"><span>\{t\("(?:countryLabel|focusLabel)"\)\}<\/span>\s*<select/gu) ?? []).length, 2);
+  assert.doesNotMatch(filters, /<select\b/u);
+  for (const key of ["countryLabel", "focusLabel"]) assert.ok(filters.includes(`<ChoiceFilter label={t("${key}")}`));
   const topics = await readFile(new URL("../../components/signal-v2/SignalV2WorkspaceTopics.tsx", import.meta.url), "utf8");
   assert.match(topics, /<label className="signal-v2-filter">[\s\S]{0,200}<select/u);
 });
