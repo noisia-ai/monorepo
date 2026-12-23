@@ -480,12 +480,12 @@ test("a late response cannot restore Mentions before Next commits the new route"
 });
 
 type EmptyReason = "source_missing" | "population_unavailable" | "empty_result";
-async function mountEmpty(module: "study" | "monitoring", manageTopicsHref: string | null,
-  options: { reason?: EmptyReason; canRefreshInsights?: boolean; client?: boolean; team?: boolean } = {}) {
+async function mountEmpty(module: "study" | "monitoring" | "topics", manageTopicsHref: string | null,
+  options: { legacy?: boolean; reason?: EmptyReason; canRefreshInsights?: boolean; client?: boolean; admin?: boolean; team?: boolean } = {}) {
   const element = document.createElement("div"); document.body.appendChild(element);
   const root: Root = createRoot(element);
   const page = createElement(SignalV2BrandMonitoring,
-    { activeModule: module, activeStudy: null, brandName: "Synthetic QA", brandRoute: "demo",
+    { activeModule: module, activeStudy: null, brandName: "Synthetic QA", brandRoute: options.legacy ? undefined : "demo",
       canRefreshInsights: options.canRefreshInsights ?? false, emptyWorkspace: true,
       emptyWorkspaceReason: options.reason ?? "source_missing", initialData: base, initialMention: null,
       initialMentions: null, initialSettings: null, initialTopicsNarratives: null, initialTriggersBarriers: null, legacyOutputId: null,
@@ -493,7 +493,7 @@ async function mountEmpty(module: "study" | "monitoring", manageTopicsHref: stri
       viewKey: "all_conversations" });
   // A client reads the page inside the app's shell, which is what tells the page who is reading.
   const shell = options.client || options.team
-    ? buildAppNavigation({ role: options.client ? "client_viewer" : "noisia_admin", brand: { name: "Synthetic QA", slug: "demo" } }) : null;
+    ? buildAppNavigation({ role: options.admin ? "client_admin" : options.client ? "client_viewer" : "noisia_admin", brand: { name: "Synthetic QA", slug: "demo" } }) : null;
   if (shell) assert.equal(shell.audience, options.client ? "client" : "team");
   await act(async () => root.render(createElement(AppRouterContext.Provider, { value: router }, createElement(NextIntlClientProvider,
     { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
@@ -575,4 +575,54 @@ test("the action of an empty page is named after where it leads", async () => {
     const action = [...sources.element.querySelectorAll("a")].find(link => link.textContent?.includes("Review sources"));
     assert.equal(action?.getAttribute("href"), "/brands/demo/sources/searches");
   } finally { await sources.close(); }
+});
+
+test("only an authorized client administrator can open the map from empty listening", async () => {
+  browser.history.replaceState(null, "", "/brands/demo/listening");
+  const map = "/brands/demo/listening/topics?map=edit";
+  for (const [admin, href] of [[true, map], [true, null], [false, null]] as const) {
+    const app = await mountEmpty("monitoring", href,
+      { client: true, admin, reason: "population_unavailable", canRefreshInsights: true });
+    try {
+      await settle();
+      const links = [...app.element.querySelectorAll("a")];
+      assert.equal(links.find(link => link.textContent?.includes("Review topics"))?.getAttribute("href") ?? null, href);
+      assert.equal(links.some(link => link.textContent?.includes("Review sources")), false);
+    } finally { await app.close(); }
+  }
+});
+
+test("strategic links do not rely on the retired decision anchor", async () => {
+  const source = await readFile(new URL("../../components/signal-v2/SignalV2BrandMonitoring.tsx", import.meta.url), "utf8");
+  assert.equal(source.includes("#tb-decision-field"), false);
+});
+
+for (const [reason, label, href] of [
+  ["source_missing", "Go to sources", "/brands/demo/sources/searches"],
+  ["empty_result", "Review sources", "/brands/demo/sources/searches"],
+  ["population_unavailable", "Review topics", "/brands/demo/settings/topics"]
+] as const) {
+  test("empty team Topics directs the operator according to " + reason, async () => {
+    browser.history.replaceState(null, "", "/brands/demo/listening/topics");
+    const saved = globalThis.fetch;
+    globalThis.fetch = async () => Response.json({ current: { mentions: 0 }, groups: [] });
+    try {
+      const app = await mountEmpty("topics", "/brands/demo/settings/topics", { team:true, reason, canRefreshInsights:true });
+      try {
+        await settle();
+        const action = [...app.element.querySelectorAll("a")].find(a => a.textContent === label);
+        assert.equal(action?.getAttribute("href"), href, app.element.textContent ?? "");
+      } finally { await app.close(); }
+    } finally { globalThis.fetch = saved; }
+  });
+}
+
+test("legacy team without sources goes to the brand before configuring topics", async () => {
+  browser.history.replaceState(null, "", "/signal/demo");
+  const app = await mountEmpty("monitoring", "/go/brand/brand/topics", { legacy:true, reason:"source_missing", canRefreshInsights:true });
+  try {
+    await settle();
+    const action = [...app.element.querySelectorAll("a")].find(a => a.textContent === "Go to sources");
+    assert.equal(action?.getAttribute("href"), "/go/brand/brand");
+  } finally { await app.close(); }
 });
