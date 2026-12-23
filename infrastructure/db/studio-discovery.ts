@@ -79,14 +79,15 @@ export const RUN_SELECT_SQL = `
     packet.reference_seed,packet.review_scope,packet.registered_at::text,artifact.content,
     'review-'||substr(packet.packet_digest,8,16) AS run_key
   FROM signal_topic_discovery_review_packets packet
-  JOIN analysis_artifacts artifact ON artifact.id=packet.artifact_id
+  JOIN analysis_artifacts artifact ON artifact.id=packet.artifact_id AND artifact.workspace_id=packet.workspace_id
 `;
 
 export const LATEST_DECISIONS_CTE = `WITH latest AS (
   SELECT DISTINCT ON(decision.review_id,decision.proposal_artifact_id)
     decision.*,artifact.artifact_key AS proposal_key
   FROM signal_topic_discovery_review_decisions decision
-  JOIN analysis_artifacts artifact ON artifact.id=decision.proposal_artifact_id
+  JOIN analysis_artifacts artifact ON artifact.id=decision.proposal_artifact_id AND artifact.workspace_id=decision.workspace_id
+  JOIN signal_topic_discovery_reviews owner ON owner.id=decision.review_id AND owner.workspace_id=decision.workspace_id
   ORDER BY decision.review_id,decision.proposal_artifact_id,decision.decision_revision DESC
 )`;
 
@@ -117,7 +118,7 @@ export function readDiscoveryProgress(pool: Reader, workspaceId: string, reviewI
         count(*) FILTER(WHERE merge_needed=true)::int AS merge,
         count(*) FILTER(WHERE split_needed=true)::int AS split,
         count(*) FILTER(WHERE none_acceptable=true)::int AS none_acceptable
-      FROM latest WHERE review_id=$1::uuid`, [reviewId]);
+      FROM latest WHERE review_id=$1::uuid AND workspace_id=$2::uuid`, [reviewId, workspaceId]);
 }
 
 export function readDiscoveryProposals(pool: Reader, workspaceId: string, packetId: string, reviewId: string, limit: number, position: number | null, filters: {
@@ -126,7 +127,7 @@ export function readDiscoveryProposals(pool: Reader, workspaceId: string, packet
 }) {
   const params: unknown[] = [packetId, reviewId, limit + 1, position,
     filters.status ?? null, filters.decision ?? null, filters.scope ?? null,
-    filters.search ?? null, filters.size ?? null, filters.stability ?? null];
+    filters.search ?? null, filters.size ?? null, filters.stability ?? null, workspaceId];
   return pool.query<ProposalListRow>(`${LATEST_DECISIONS_CTE}
     SELECT artifact.artifact_key AS proposal_key,artifact.title,artifact.position,
       artifact.content,latest.internal_coherence,latest.neighbor_distinction,
@@ -136,8 +137,11 @@ export function readDiscoveryProposals(pool: Reader, workspaceId: string, packet
       (${COMPLETE_DECISION_SQL}) AS reviewed
     FROM analysis_artifact_relations relation
     JOIN analysis_artifacts artifact ON artifact.id=relation.target_artifact_id
-    LEFT JOIN latest ON latest.review_id=$2::uuid AND latest.proposal_artifact_id=artifact.id
+    JOIN signal_topic_discovery_reviews owner ON owner.id=$2 AND owner.workspace_id=$11
+      AND owner.packet_artifact_id=relation.source_artifact_id
+    LEFT JOIN latest ON latest.workspace_id=$11 AND latest.review_id=$2::uuid AND latest.proposal_artifact_id=artifact.id
     WHERE relation.source_artifact_id=$1::uuid AND relation.relation_type='contains_proposal'
+      AND artifact.workspace_id=$11::uuid
       AND ($4::int IS NULL OR artifact.position>$4::int)
       AND ($5::text IS NULL OR ($5='reviewed' AND ${COMPLETE_DECISION_SQL})
         OR ($5='pending' AND NOT (${COMPLETE_DECISION_SQL})))
@@ -172,7 +176,7 @@ export function readDiscoveryDetail(pool: Reader, workspaceId: string, proposalK
     JOIN analysis_artifact_relations relation
       ON relation.target_artifact_id=artifact.id AND relation.relation_type='contains_proposal'
     JOIN signal_topic_discovery_review_packets packet ON packet.artifact_id=relation.source_artifact_id
-    WHERE packet.workspace_id=$1::uuid AND artifact.artifact_key=$2
+    WHERE packet.workspace_id=$1::uuid AND artifact.workspace_id=packet.workspace_id AND artifact.artifact_key=$2
   `, [workspaceId, proposalKey]);
 }
 
@@ -181,9 +185,12 @@ export function readDiscoveryExamples(pool: Reader, workspaceId: string, artifac
       SELECT link.source_id::text,link.evidence_role,link.quote,link.locator,link.position
       FROM analysis_evidence_groups evidence_group
       JOIN analysis_evidence_links link ON link.evidence_group_id=evidence_group.id
+      JOIN analysis_artifacts artifact ON artifact.id=evidence_group.artifact_id AND artifact.workspace_id=$2
+      JOIN mentions root ON root.id=link.source_id AND root.workspace_id=artifact.workspace_id
+        AND root.canonical_mention_id=root.id
       WHERE evidence_group.artifact_id=$1::uuid AND evidence_group.group_key='representatives'
       ORDER BY link.position,link.id LIMIT 8
-    `, [artifactId]);
+    `, [artifactId, workspaceId]);
 }
 
 export function readDiscoveryHistory(pool: Reader, workspaceId: string, packetId: string) {
@@ -196,7 +203,7 @@ export function readDiscoveryHistory(pool: Reader, workspaceId: string, packetId
   }>(`
     SELECT review.review_revision,event.event_kind,event.next_state,event.outcome,event.created_at::text
     FROM signal_topic_discovery_reviews review
-    JOIN signal_topic_discovery_review_events event ON event.review_id=reviewId
+    JOIN signal_topic_discovery_review_events event ON event.review_id=review.id AND event.workspace_id=review.workspace_id
     WHERE review.workspace_id=$1::uuid AND review.packet_artifact_id=$2::uuid
     ORDER BY review.review_revision,event.created_at,event.id
   `, [workspaceId, packetId]);
@@ -207,7 +214,10 @@ export function readDiscoveryOutliers(pool: Reader, workspaceId: string, packetI
       SELECT link.source_id::text,link.evidence_role,link.quote,link.locator,link.position
       FROM analysis_evidence_groups evidence_group
       JOIN analysis_evidence_links link ON link.evidence_group_id=evidence_group.id
+      JOIN analysis_artifacts artifact ON artifact.id=evidence_group.artifact_id AND artifact.workspace_id=$2
+      JOIN mentions root ON root.id=link.source_id AND root.workspace_id=artifact.workspace_id
+        AND root.canonical_mention_id=root.id
       WHERE evidence_group.artifact_id=$1::uuid AND evidence_group.group_key='outlier-reservoir'
       ORDER BY link.position,link.id LIMIT 8
-    `, [packetId]);
+    `, [packetId, workspaceId]);
 }
