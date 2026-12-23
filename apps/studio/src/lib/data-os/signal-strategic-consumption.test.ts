@@ -572,3 +572,37 @@ test("Review and release routes use atomic, durable idempotent v2 writers", asyn
   assert.match(service, /review_and_prepare_signal_tb_strategic_v2/u);
   assert.match(service, /promote_signal_workspace_report_release_v2/u);
 });
+
+test("DELETE hides filtered strategic runs and only acknowledges an actual cancellation result", async (t) => {
+  const ts = (await import("typescript")).default;
+  const { pool } = await import("../db");
+  const consumption = await import("./signal-strategic-consumption");
+  const source = await readFile(new URL(
+    "../../app/api/data-os/signal/[workspaceId]/reports/triggers-barriers/runs/[analysisId]/route.ts",
+    import.meta.url
+  ), "utf8");
+  const deps: Record<string, unknown> = {
+    "@/lib/api/operation-view": {},
+    "@/lib/data-os/signal-strategic-consumption": consumption,
+    "@/lib/data-os/signal-workspace-serving": { signalBackendErrorResponse: () => new Response(null, { status: 500 }) },
+    "@/app/api/data-os/_lib/load": {
+      loadSignalWorkspaceContextForManagement: async () => ({
+        workspace: { id: "authorized" }, session: { appUser: { id: "session-actor" } }
+      })
+    }
+  };
+  const handlers: Record<string, (req: Request, context: unknown) => Promise<Response>> = {};
+  new Function("require", "exports", ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText)((key: string) => deps[key], handlers);
+  let rows: Array<{ status: string }> = [];
+  const query = t.mock.method(pool, "query", async () => ({ rows }));
+  const cancel = () => handlers.DELETE!(new Request("https://example.invalid/run", { method: "DELETE" }),
+    { params: Promise.resolve({ workspaceId: "slug", analysisId: "requested" }) });
+  const missing = await cancel();
+  assert.equal(missing.status, 404);
+  assert.deepEqual(await missing.json(), { error: "strategic_run_not_found" });
+  assert.deepEqual(query.mock.calls[0]?.arguments[1], ["authorized", "requested", "session-actor"]);
+  rows = [{ status: "cancel_requested" }];
+  assert.equal((await cancel()).status, 202);
+});

@@ -75,8 +75,8 @@ export function readStrategicStatus(pool: Database, args: AnalysisScope, contrac
   );
 }
 
-export function cancelStrategicRun(pool: Database, args: AnalysisScope & { actorUserId: string }) {
-  return pool.query<{ status: string }>(
+export async function cancelStrategicRun(pool: Database, args: AnalysisScope & { actorUserId: string }) {
+  const result = await pool.query<{ status: string }>(
     `SELECT request_signal_strategic_run_cancel_v1($1::uuid,$2::uuid,$3::uuid) AS status
      FROM users actor WHERE actor.id = $3::uuid AND actor.status = 'active' AND actor.user_type = 'noisia_internal'
        AND lower(trim(actor.primary_role::text)) IN ('noisia_admin','analyst','founder','admin','kam','insights_manager','ux_data_specialist')
@@ -84,6 +84,9 @@ export function cancelStrategicRun(pool: Database, args: AnalysisScope & { actor
          WHERE control.workspace_id = $1::uuid AND control.tb_analysis_id = $2::uuid)`,
     [args.workspaceId, args.analysisId, args.actorUserId]
   );
+  // A prefilter miss must behave like a denial from the cancellation procedure.
+  if (!result.rows[0]?.status) throw Object.assign(new Error("strategic_run_not_found"), { code: "42501" });
+  return result;
 }
 
 export function readStrategicReview(pool: Database, args: AnalysisScope, report: string, contract: string) {
@@ -375,7 +378,9 @@ export function readPublishedCut(pool: Database, workspaceId: string, corpusId: 
      FROM published_outputs output
      JOIN tb_analyses analysis ON analysis.id = output.tb_analysis_id
      JOIN study_corpora corpus ON corpus.id = output.study_corpus_id AND corpus.id = analysis.study_corpus_id
-       AND corpus.brand_id IS NOT DISTINCT FROM output.brand_id AND corpus.theme_id IS NOT DISTINCT FROM output.theme_id
+       -- Historical publications may lack both owner keys. The corpus and its workspace must still agree.
+       AND ((output.brand_id IS NULL AND output.theme_id IS NULL)
+         OR (corpus.brand_id IS NOT DISTINCT FROM output.brand_id AND corpus.theme_id IS NOT DISTINCT FROM output.theme_id))
      JOIN signal_workspaces w ON w.id = $1::uuid AND (w.brand_id = corpus.brand_id OR w.theme_id = corpus.theme_id)
      JOIN corpus_snapshots s ON s.id = analysis.snapshot_id AND s.study_corpus_id = corpus.id
      JOIN signal_workspace_corpora membership

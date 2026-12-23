@@ -75,7 +75,7 @@ test("strategic report reads and cancellation stay in the authorized workspace a
     assert.equal((await reports.readStrategicStatus(db, scope, contract)).rows[0]?.status, "completed");
     assert.equal((await reports.readStrategicReview(db, scope, report, contract)).rows[0]?.study_corpus_id, corpusId);
     assert.equal((await reports.cancelStrategicRun(db, { ...scope, actorUserId: actors.internal })).rows[0]?.status, "completed");
-    assert.deepEqual((await reports.cancelStrategicRun(db, { ...scope, actorUserId: actors.firstAdmin })).rows, []);
+    assert.rejects(reports.cancelStrategicRun(db, { ...scope, actorUserId: actors.firstAdmin }), { code: "42501" });
     assert.equal((await reports.readStrategicFinding(db, {cut, findingId}, period))[0].rows[0]?.finding_id, findingId);
     assert.equal((await reports.readStrategicEvidence(db, {cut, findingId}, period, null, 5)).rows[0]?.mention_id, ids[0]);
     assert.equal((await reports.readFindingMetrics(db, cut, period)).rows[0]?.frequency_mentions, 1);
@@ -87,13 +87,33 @@ test("strategic report reads and cancellation stay in the authorized workspace a
       assert.deepEqual((await reports.readStrategicReleases(db, { id }, true)).rows, []);
       assert.deepEqual((await reports.readStrategicStatus(db, wrong, contract)).rows, []);
       assert.deepEqual((await reports.readStrategicReview(db, wrong, report, contract)).rows, []);
-      assert.deepEqual((await reports.cancelStrategicRun(db, { ...wrong, actorUserId: actors.internal })).rows, []);
+      assert.rejects(reports.cancelStrategicRun(db, { ...wrong, actorUserId: actors.internal }), { code: "42501" });
       const mixed = { ...cut, snapshot_id: (await seed(other.brand_id)).snapshotId };
       await assert.rejects(reports.readStrategicFinding(db, {cut: mixed, findingId}, period), /cut_unavailable/);
       await assert.rejects(reports.readStrategicEvidence(db, {cut: mixed, findingId}, period, null, 5), /cut_unavailable/);
       await assert.rejects(reports.readFindingMetrics(db, mixed, period), /cut_unavailable/);
       await assert.rejects(reports.readCodedMentionCount(db, mixed, period), /cut_unavailable/);
     }
+    await assert.rejects(reports.cancelStrategicRun(db, {
+      ...scope, analysisId: randomUUID(), actorUserId: actors.internal
+    }), { code: "42501" });
+    // Mirror historical rows with no owner keys and a workspace scoped by theme instead of brand.
+    await db.query("UPDATE published_outputs SET brand_id = NULL WHERE id = $1", [outputId]);
+    const published = async (workspace = workspaceId) =>
+      (await reports.readPublishedCut(db, workspace, corpusId, "test")).rows.map(row => row.output_id);
+    assert.deepEqual(await published(), [outputId]);
+    await db.query("INSERT INTO signal_workspace_corpora(workspace_id,study_corpus_id) VALUES ($1,$2)", [foreign.workspace_id, corpusId]);
+    assert.deepEqual(await published(foreign.workspace_id), []);
+    const theme = randomUUID();
+    await db.query("CREATE TEMP TABLE study_corpora ON COMMIT DROP AS SELECT * FROM public.study_corpora WHERE id = $1", [corpusId]);
+    await db.query("CREATE TEMP TABLE signal_workspaces ON COMMIT DROP AS SELECT * FROM public.signal_workspaces WHERE id = $1", [workspaceId]);
+    await db.query("UPDATE study_corpora SET theme_id = $1, brand_id = NULL", [theme]);
+    await db.query("UPDATE signal_workspaces SET theme_id = $1, brand_id = NULL", [theme]);
+    assert.deepEqual(await published(), [outputId]);
+    await db.query("UPDATE published_outputs SET theme_id = $1 WHERE id = $2", [theme, outputId]);
+    assert.deepEqual(await published(), [outputId]);
+    await db.query("UPDATE published_outputs SET theme_id = $1 WHERE id = $2", [randomUUID(), outputId]);
+    assert.deepEqual(await published(), []);
   } finally {
     await db.query("ROLLBACK");
     db.release();
