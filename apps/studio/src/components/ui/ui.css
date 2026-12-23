@@ -1858,6 +1858,11 @@
   .ui-dashboard > *, .ui-frame .ui-metrics > * { grid-column: span 4; }
   .ui-dashboard > [data-span=wide] { grid-column: span 8; }
 }
+@media (1440px <= width < 1920px) {
+  /* Three charts fit three columns without leaving a single chart on a new row. */
+  .ui-dashboard:has(> [data-span=wide]:first-child + :not([data-span]) + :not([data-span]):last-child) > [data-span=wide] { grid-column: span 5; }
+  .ui-dashboard:has(> [data-span=wide]:first-child + :not([data-span]) + :not([data-span]):last-child) > :last-child { grid-column: span 3; }
+}
 @media (min-width: 1920px) {
   .ui-dashboard > *, .ui-frame .ui-metrics > * { grid-column: span 3; }
   .ui-dashboard > [data-span=wide] { grid-column: span 6; }

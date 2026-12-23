@@ -239,6 +239,21 @@ test("native SPA navigation retains the server-normalized conversation segment a
   assert.equal(nativeWorkspaceNavigationQueryV1({ conversation_segment: "advertising" }, "mentions").get("conversation_segment"), "advertising");
 });
 
+test("questions defer to the main action of Topics and Studies", async () => {
+  const { BrandQuestions } = await import("../../components/signal-v2/BrandQuestions");
+  const messages = JSON.parse(await readFile(new URL("../../../messages/en-US.json", import.meta.url), "utf8"));
+  for (const screen of ["overview", "mentions", "topics", "studies"] as const) {
+    const html = renderToStaticMarkup(createElement(NextIntlClientProvider,
+      { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
+      createElement(BrandQuestions, { ask: async () => ({ state: "unavailable" as const }), team: true,
+        filters: { screen, slug: "synthetic", start: "2026-09-01", end: "2026-09-24", focus: "default", country: "", segment: "conversation" } })));
+    const ask = html.match(/<button[^>]*>Ask<\/button>/u)?.[0];
+    assert.ok(ask);
+    assert.doesNotMatch(ask, /\shidden\b/u);
+    assert.equal(ask.includes("ui-button--primary"), screen === "overview" || screen === "mentions", screen);
+  }
+});
+
 test("the question to the agent is in sight on Overview: it is not behind a closed disclosure", async () => {
   const { BrandQuestions } = await import("../../components/signal-v2/BrandQuestions");
   const messages = JSON.parse(await readFile(new URL("../../../messages/en-US.json", import.meta.url), "utf8"));
@@ -301,10 +316,10 @@ test("a distribution and a filtered topic legend use the question's original opt
   }
 });
 
-test("the primary question action is available before the composer receives focus", async () => {
+test("the question action is available before the composer receives focus", async () => {
   const source = await readFile(new URL("../../components/signal-v2/BrandQuestions.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(source, /hidden=\{!expanded/);
-  assert.ok(source.includes('variant="primary"'));
+  // The rendered button and its hierarchy are checked above for every screen.
 });
 
 test("both monitoring error banners have a localized dismissal distinct from search", async () => {

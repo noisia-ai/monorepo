@@ -97,6 +97,11 @@ export function densityChecks({browser,appBundle,studio,output,origin,css,measur
             const lines = await main.locator(".ui-figures").first().evaluate(row =>
               new Set([...row.children].map(item => item.getBoundingClientRect().top)).size);
             assert.equal(lines, 1, "overview figures fit a single desktop row");
+            if (width >= 1440) {
+              const tops=await main.locator(".ui-dashboard").first().evaluate(node=>
+                [...node.children].map(child=>Math.round(child.getBoundingClientRect().top)));
+              assert.equal(new Set(tops).size,1,"the three charts stay on the same row");
+            }
             const count=await main.locator(".ui-dashboard").first().evaluate(node=>{
               const columns=getComputedStyle(node).gridTemplateColumns.split(" ").length;
               const card=[...node.children].find(child=>!child.dataset.span);
