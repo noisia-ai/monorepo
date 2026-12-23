@@ -1,0 +1,69 @@
+import { featureEnabled } from "@/lib/business-features";
+import { listeningBounds, loadSignalWorkspaceCapabilitiesStoreV1 } from "@noisia/db";
+import { readTopicsDashboard } from "@noisia/db/signal-topics-dashboard";
+import { queryMonitoring } from "@noisia/db/agent-monitoring-query";
+import { loadAppBrandForUser } from "@/lib/data/app-brand";
+import { resolveSignalWorkspaceForUser } from "@/lib/data-os/signal-workspace";
+import { isSignalListeningEnabled } from "@/lib/data-os/signal-listening-api";
+import { loadSignalStrategicReleasesV1 } from "@/lib/data-os/signal-strategic-releases";
+import { loadNativeSignalTopicsPageV1 } from "@/lib/data-os/signal-workspace-topics-native";
+import { loadNativeSignalMentionsV1 } from "@/lib/data-os/signal-workspace-mentions-native";
+import { monitoringOverviewForReaderV1 } from "@/lib/data-os/signal-consumer-signal-reader";
+import { allowImportedSignalFallbackV1 } from "@/lib/data-os/signal-imported-serving";
+import { pool } from "@/lib/db";
+import { appSessionAudience,canOpenAppBrandSection } from "@/lib/navigation/app-navigation";
+import { check } from "../contract";
+import type { Scope } from "./service";
+
+export async function resolve(slug:string, actor:Scope["actor"] | undefined):Promise<Scope|null>{
+  if(!actor || actor.status!=="active" || !appSessionAudience(actor))return null;
+  const brand=await loadAppBrandForUser(actor,slug);
+  if(!brand?.workspace || !await featureEnabled("questions",brand.organizationId))return null;
+  const w=await resolveSignalWorkspaceForUser(actor,{workspaceId:brand.workspace.id});
+  if(!w || w.id!==brand.workspace.id || w.status!=="active" || w.subject.type!=="brand" ||
+    w.subject.id!==brand.id || w.organizationId!==brand.organizationId)return null;
+  const access={workspace_id:w.id,actor_user_id:actor.id,timezone:w.timezone};
+  const native={...access,imported_fallback:allowImportedSignalFallbackV1(w)};
+  const team=appSessionAudience(actor)==="team";
+  const capabilities=()=>loadSignalWorkspaceCapabilitiesStoreV1({...access,queryable:pool});
+  const caps=await capabilities();
+  const requireView=async(section:"knowledge"|"knowledge-mentions"|"knowledge-topics"|"deliverables")=>{
+    check(canOpenAppBrandSection(actor.primaryRole,section) && (await capabilities()).can_view,"sin_acceso");
+  };
+  return {actor,organization:w.organizationId,workspace:w.id,brand:brand.id,slug:brand.slug,
+    visible:caps.can_view,
+    bounds:team || !caps.can_view ? null : await listeningBounds({...native,database:pool}),
+    today:new Intl.DateTimeFormat("sv-SE",{timeZone:w.timezone}).format(new Date()),source:{
+      timezone:w.timezone,
+      async overview(params){
+        await requireView("knowledge");
+        const bundle=await loadNativeSignalTopicsPageV1(native,params,{surface:"monitoring"});
+        return monitoringOverviewForReaderV1(bundle?.overview??null,team);
+      },
+      async topics(query){
+        await requireView("knowledge-topics");
+        check(isSignalListeningEnabled());
+        return readTopicsDashboard({...access,database:pool,...query,readOnly:true});
+      },
+      async mentions(params){
+        await requireView("knowledge-mentions");
+        return loadNativeSignalMentionsV1({...native,team:false},params);
+      },
+      async published(){
+        await requireView("deliverables");
+        return (await loadSignalStrategicReleasesV1(w,false)).history;
+      },
+      get position(){return JSON.parse(process.env.NOISIA_AGENT_POSITION_TOPICS??"{}")[w.id];},
+      ...(team?{
+        study:async(tool:import("../../study-spec/tools").DataToolName,input:unknown,language:"es"|"en")=>{
+          await requireView("knowledge");
+          const {analystMetric}=await import("./metric");
+          return analystMetric(tool,input,{database:pool,actor,locale:language==="es"?"es-MX":"en-US",
+            scope:{actorId:actor.id,workspaceId:w.id,organizationId:w.organizationId,brandId:brand.id}});
+        },
+        weekdays:async(input:Parameters<typeof queryMonitoring>[2])=>{
+        await requireView("knowledge");
+        return queryMonitoring(pool,{actor:actor.id,organization:w.organizationId,workspace:w.id,brand:brand.id},input);
+      }}:{})
+    }};
+}

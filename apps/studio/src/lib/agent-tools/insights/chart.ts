@@ -77,7 +77,7 @@ export function screenPlot(
   type: ChartType,
   columns: Column[],
   rows: Row[],
-) {
+): Pick<Answer, "chart" | "suggestion"> {
   if (rows.length > 200) return { suggestion: "table" };
   const data = datasetSchema.parse({
     columns,

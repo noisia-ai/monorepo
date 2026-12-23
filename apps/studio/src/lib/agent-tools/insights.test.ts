@@ -39,7 +39,7 @@ function fixture(team=false){
   };
   const scope:Scope={actor:{id:randomUUID(),organizationId:"org",userType:team?"noisia_internal":"client",
     primaryRole:team?"noisia_admin":"client_viewer",status:"active"},slug:"prueba",visible:true,
-    source,organization:"org",workspace:randomUUID(),brand:randomUUID(),today:"2026-12-04"};
+    bounds:{date_from:"2024-01-01",date_to:"2026-12-04"},source,organization:"org",workspace:randomUUID(),brand:randomUUID(),today:"2026-12-04"};
   let calls=0;
   const deps={resolve:async()=>scope,journal,transport:async(body:ReturnType<typeof bodyFor>)=>{
     calls++;
@@ -321,4 +321,137 @@ test("a sparse default trend still yields a verified total without exposing a sm
   assert.equal(result.answer?.chart?.type,"kpi");
   assert.equal(result.answer?.chart?.table.rows.length,1);
   assert.deepEqual(result.answer?.chart?.table.rows[0]?.mentions,{value:21,text:"21"});
+});
+
+test("a 24 month Overview retains the screen denominator and every daily value",async()=>{
+  process.env.NOISIA_AGENT_TOOLS_ENABLED=process.env.NOISIA_AGENT_INSIGHTS_ENABLED="true";
+  const {scope,source}=fixture(true);
+  const start="2024-12-05";
+  const series=Array.from({length:730},(_,i)=>({date:new Date(Date.parse(start)+i*86400000).toISOString().slice(0,10),mention_count:10}));
+  source.overview=async()=>({is_current:true,denominator:7300,series}) as never;
+  const value=await ask({...request("Total?"),screen:"overview",start},{resolve:async()=>scope,
+    managed:async()=>({state:"ready",plan:{intent:"summary",period:"screen",network:"",country:"",term:""}})});
+  assert.equal(value.answer?.total,7300);
+  assert.equal(value.answer.rows.length,730);
+});
+
+test("a client cannot request more history than the brand, even by changing period in the plan",async()=>{
+  process.env.NOISIA_AGENT_TOOLS_ENABLED=process.env.NOISIA_AGENT_INSIGHTS_ENABLED="true";
+  const f=fixture();
+  const scope={...f.scope,bounds:{date_from:"2026-11-05",date_to:"2026-12-04"}};
+  const deps={...f.deps,resolve:async()=>scope};
+  for(const patch of [{start:"2026-11-04"},{end:"2026-12-05"}])
+    assert.equal((await ask({...request("Total?"),...patch},deps)).state,"unavailable");
+  assert.equal(f.calls(),0);
+  assert.equal((await ask(request("Total?"),deps)).state,"ready");
+  scope.bounds.date_from="2026-12-03";
+  assert.equal((await ask({...request("Total this week"),start:"2026-12-03"},deps)).answer?.period,"2026-12-03 – 2026-12-04");
+});
+
+async function renderAnswer(locale:string,value:import("./insights/tools").Answer){
+  const {AnswerCard}=await import("../../components/signal-v2/BrandQuestions");
+  const {NextIntlClientProvider}=await import("next-intl");
+  const {createElement:h}=await import("react");
+  const {renderToStaticMarkup}=await import("react-dom/server");
+  Object.assign(globalThis,{React:await import("react")});
+  const {readFileSync}=await import("node:fs");
+  const messages=JSON.parse(readFileSync("messages/"+locale+".json","utf8"));
+  return renderToStaticMarkup(h(NextIntlClientProvider,{locale,timeZone:"UTC",messages,
+    children:h(AnswerCard,{value})}));
+}
+function rejectedChart(locale:string){
+  return renderAnswer(locale,{kind:"summary",total:37,previous:null,subject:"",period:"",timezone:"UTC",
+    href:"/brands/demo/listening",exampleTopic:"",examples:[],rows:[{name:"Instagram",value:37}],suggestion:"scatter"});
+}
+test("a rejected chart recommends the localized chart name",async()=>{
+  assert.match(await rejectedChart("es-MX"),/dispersión/);
+  assert.match(await rejectedChart("en-US"),/scatter plot/);
+});
+test("a rejected chart keeps its verified figures available",async()=>{
+  assert.match(await rejectedChart("en-US"),/Instagram · 37/);
+});
+
+for(const [question,period] of [
+  ["Total this week","2026-11-28 – 2026-12-02"],
+  ["Total este mes","2026-12-01 – 2026-12-02"],
+  ["Total de ayer","2026-12-03 – 2026-12-03"]
+]) test("V2 · relative periods without mentions today · "+question,async()=>{
+  process.env.NOISIA_AGENT_TOOLS_ENABLED=process.env.NOISIA_AGENT_INSIGHTS_ENABLED="true";
+  const f=fixture();
+  f.scope.bounds!.date_to="2026-12-02";
+  const value=await ask({...request(question!),end:"2026-12-02"},f.deps);
+  assert.equal(value.state,"ready");
+  assert.equal(value.answer?.period,period);
+  if(question!.includes("ayer")){
+    assert.equal(value.answer?.total,0);
+    assert.deepEqual(f.seen,[]);
+  } else {
+    assert.equal(value.answer?.total,10);
+    assert.ok(f.seen.length);
+    assert.doesNotMatch(f.seen.join(" "),/2026-12-0[34]/);
+  }
+});
+test("V2 · client comparison does not read outside the brand period",async()=>{
+  const f=fixture();
+  f.scope.bounds={date_from:"2026-11-26",date_to:"2026-12-02"};
+  const response=await ask({...request("Compare total over two weeks"),start:"2026-11-26",end:"2026-12-02"},f.deps);
+  assert.equal(response.answer?.total,10);
+  assert.ok(f.seen.every(q=>!q.includes("2026-11-21")&&!q.includes("2026-12-04")));
+});
+test("V2 · all Spanish chart suggestions use an article",async()=>{
+  const messages=(await import("../../../messages/es-MX.json")).default;
+  for(const label of Object.values(messages.BrandQuestions.chartTypes))assert.match(label,/^un(?:a)? /u);
+});
+
+for(const [question,from,priorFrom,priorTo] of [
+  ["Total this week","2026-11-28","2026-11-23","2026-11-27"],
+  ["Total este mes","2026-12-01","2026-11-29","2026-11-30"],
+  ["Compare total over two weeks","2026-11-28","2026-11-23","2026-11-27"]
+] as const)test("V3 · equal windows for "+question,async()=>{
+  const {screenFilters}=await import("./insights/read");
+  const f=fixture();
+  f.scope.bounds!.date_to="2026-12-02";
+  const r={...request(question),end:"2026-12-02"};
+  const filters=screenFilters(r,localPlan(question),f.scope.today,{from:"2024-01-01",to:"2026-12-02"});
+  assert.deepEqual(filters.range,{from,to:"2026-12-02"});
+  assert.deepEqual(filters.compare,{from:priorFrom,to:priorTo});
+  if(question.startsWith("Compare")){
+    const result=await ask(r,f.deps);
+    assert.equal(result.answer?.previous,10);
+    assert.ok(f.seen.some(q=>q.includes("start="+priorFrom+"&end="+priorTo)));
+  }
+});
+
+test("V3 · no partial prior window when a full comparison cannot fit",async()=>{
+  const f=fixture();
+  f.scope.bounds={date_from:"2026-11-26",date_to:"2026-12-02"};
+  const r={...request("Compare total over two weeks"),start:"2026-11-26",end:"2026-12-02"};
+  const value=await ask(r,f.deps);
+  assert.equal(value.answer?.previous,null);
+  assert.equal(f.seen.filter(q=>q.startsWith("summary?")).length,1);
+  const map=await ask({...r,key:randomUUID(),screen:"topics"},f.deps);
+  assert.equal(map.answer?.previous,null);
+  assert.doesNotMatch(map.answer!.href,/inicioRef/);
+});
+test("V3 · a screen ending today is ignored for relative plans but checked for a screen read",async()=>{
+  const f=fixture();
+  f.scope.bounds!.date_to="2026-12-02";
+  for(const question of ["Total this week","Total este mes","Compare total over two weeks","Total ayer"]){
+    const result=await ask(request(question),f.deps);
+    assert.equal(result.state,"ready",question);
+  }
+  const before=f.seen.length;
+  const changed=await ask(request("Total this week"),{resolve:f.deps.resolve,
+    managed:async()=>({state:"ready",plan:localPlan("Total")})});
+  assert.equal(changed.state,"unavailable");
+  assert.equal(f.seen.length,before);
+});
+for(const locale of ["es-MX","en-US"])test("V3 · the empty yesterday answer names the latest data in "+locale,async()=>{
+  const f=fixture();
+  f.scope.bounds!.date_to="2026-12-02";
+  const result=await ask({...request("Total yesterday"),end:"2026-12-02"},f.deps);
+  assert.equal(result.answer?.total,0);
+  assert.deepEqual(f.seen,[]);
+  const html=await renderAnswer(locale,result.answer!);
+  assert.match(html,locale==="es-MX"?/datos hasta el 2 dic 2026/i:/data through Dec 2, 2026/i);
 });

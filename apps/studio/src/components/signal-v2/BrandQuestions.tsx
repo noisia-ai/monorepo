@@ -1,5 +1,7 @@
 "use client";
 
+import {formatStudioDate} from "../../lib/studio-date";
+import {StudyBoundary} from "../ui/UiStudySlide";
 import {uploadLimit} from "@/lib/agent-tools/file-limits";
 import {useEffect,useId,useRef,useState} from "react";
 import {useLocale,useTranslations} from "next-intl";
@@ -91,7 +93,7 @@ function Conversation({ask,filters,initial,team}:{team:boolean;ask:AskBrand;filt
   </UiStack>;
 }
 
-function AnswerCard({value:a}:{value:Answer}){
+export function AnswerCard({value:a}:{value:Answer}){
   const t=useTranslations("BrandQuestions"),locale=useLocale();
   const n=(value:number)=>value.toLocaleString(locale);
 
@@ -100,16 +102,16 @@ function AnswerCard({value:a}:{value:Answer}){
   const count=a.total===null?"":n(a.total);
   const reply=t(a.kind,{count,subject:a.subject||t("noGrowth")})+(a.previous===null?"":" "+t("previous",{count:n(a.previous)}));
   return <UiStack>
-    <UiMessage author="agent">{reply}</UiMessage>
-    {a.suggestion?<UiNotice>{t("suggestion",{type:a.suggestion})}</UiNotice>:null}
-    {a.chart?<UiChartFrame title={a.chart.title} legend={a.period} source={a.timezone} summary={a.chart.table.base}>
+    <UiMessage author="agent">{reply+(a.dataThrough?" "+t("dataThrough",{date:formatStudioDate(a.dataThrough,{locale,timeZone:a.timezone})}):"")}</UiMessage>
+    {a.suggestion?<UiNotice>{t("suggestion",{type:t("chartTypes."+a.suggestion)})}</UiNotice>:null}
+    {a.chart?<StudyBoundary content={a.chart}><UiChartFrame title={a.chart.title} legend={a.period} source={a.timezone} summary={a.chart.table.base}>
       <div className={a.chart.type==="table" || a.chart.type==="kpi"?undefined:"tw:h-80"} data-analysis-chart={a.chart.type}>
         <UiStudyChart chart={a.chart} static={a.chart.type==="kpi"}/>
       </div>
-      {rows.length?<UiDisclosure title={t("values")}>{rows.map((x,i)=><p key={i}>
+    </UiChartFrame></StudyBoundary>:null}
+    {rows.length?<UiDisclosure title={t("values")}>{rows.map((x,i)=><p key={i}>
         {x.name} · {n(x.value)}{x.previous===undefined?"":" · "+t("previous",{count:n(x.previous)})}
       </p>)}</UiDisclosure>:null}
-    </UiChartFrame>:null}
     {a.examples.length?<UiSection title={t("evidence",{topic:a.exampleTopic})}>
       <UiStack>{a.examples.map((x,i)=><UiMessage key={i} author="agent" name={x.network+" · "+x.date}>{x.text}</UiMessage>)}</UiStack>
     </UiSection>:null}

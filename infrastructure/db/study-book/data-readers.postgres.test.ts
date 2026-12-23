@@ -737,6 +737,61 @@ test("migrated study references and readers on a classified synthetic brand",{
     await assert.rejects(getRefs(pool,{...s,study:undefined},[entry.ref_id]));
     await assert.rejects(putRef(pool,s,{...entry,ref_id:"q_000000000002",snapshot:{body:"x".repeat(262144)}}));
     assert.equal(Number((await before()).refs),Number(baseline.refs)+1);
+    await t.test("ten equivalent Analyst questions leave one immutable brand reference",async()=>{
+      const {analystMetric}=await import(new URL("agent-tools/insights/metric.ts",studio).href);
+      const scope={...ctx.scope,studyId:undefined};
+      const refs=new Set<string>();
+      for(let n=0;n<10;n++){
+        const data=await analystMetric("engagement.resumen",{periodo,agrupar_por:"red"},{...ctx,scope});
+        refs.add(data.ref);
+      }
+      assert.equal(refs.size,1);
+      const stored=await client.query("SELECT ref_id FROM study_refs WHERE workspace_id=$1 AND brand_id=$2 AND scope='brand' AND tool='engagement.resumen'",[s.workspace,s.brand]);
+      assert.deepEqual(stored.rows,[{ref_id:[...refs][0]}]);
+    });
+    await t.test("Analyst uses the Overview and Topics screen populations, not membership sums",async()=>{
+      const {readTopicsDashboard}=await import("../signal-topics-dashboard");
+      const {loadSignalWorkspaceTopicsOverviewV1}=await import("../signal-workspace-topics-serving");
+      const {timezone}=(await client.query("SELECT timezone FROM signal_workspaces WHERE id=$1",[s.workspace])).rows[0];
+      assert.equal(timezone,"America/Mexico_City");
+      const access={database:pool,workspace_id:s.workspace,actor_user_id:s.actor,timezone,imported_fallback:true as const};
+      const overview=async(params:URLSearchParams)=>loadSignalWorkspaceTopicsOverviewV1({...access,
+        date_from:params.get("start"),date_to:params.get("end"),conversation_segment:"conversation"},{surface:"monitoring"});
+      const topics=(q:Pick<import("../signal-topics-dashboard").DashboardQuery,"range"|"compare">)=>readTopicsDashboard({...access,...q,readOnly:true});
+
+      const r={start:periodo.from,end:periodo.to,language:"en",segment:"conversation",focus:"default",country:"",question:"Total?"};
+      const p={intent:"summary",period:"screen",country:"",network:"",term:""};
+      const panel=await overview(new URLSearchParams({start:r.start,end:r.end}));
+      const map=await topics({range:periodo,compare:null});
+      assert.ok(panel && panel.denominator>0 && map.current.mentions>0);
+      const row=map.groups.flatMap(g=>g.topics).find(t=>t.current.mentions>0)!;
+      const {slug}=(await client.query("SELECT slug FROM brands WHERE id=$1",[s.brand])).rows[0];
+      // Use the Studio tsconfig and the same scope resolver as the server action.
+      // Only the authenticated principal is supplied by this synthetic fixture.
+      const {execFile}=await import("node:child_process");
+      const {promisify}=await import("node:util");
+      const script=`
+        const {resolve}=require("./src/lib/agent-tools/insights/scope.ts");
+        const {readCut}=require("./src/lib/agent-tools/insights/read.ts");
+        const {pool}=require("./src/lib/db.ts");
+        const {actor,slug,r,p,topic}=JSON.parse(process.argv[1]);
+        (async()=>{
+          const scope=await resolve(slug,actor);
+          if(!scope?.visible)throw Error("scope denied");
+          const totals=[scope.source.timezone];
+          for(const filters of [{screen:"overview"},{screen:"topics"},{screen:"topics",topic}]){
+            const answer=await readCut(scope.source,{...r,slug,...filters},p,r.end);
+            totals.push(answer.total);
+          }
+          process.stdout.write(JSON.stringify(totals));
+        })().finally(()=>pool.end());
+      `;
+      const {stdout}=await promisify(execFile)(process.execPath,["--import","tsx","-e",script,
+        JSON.stringify({actor,slug,r,p,topic:row.key})],{cwd:new URL("../../",studio),
+        env:{PATH:process.env.PATH,DATABASE_URL:url.href,DATABASE_SSL:"false",
+          NOISIA_AGENT_INSIGHTS_ENABLED:"true",NOISIA_AGENT_TOOLS_ENABLED:"true",NOISIA_SIGNAL_LISTENING_ENABLED:"true"}});
+      assert.deepEqual(JSON.parse(stdout),[timezone,panel.denominator,map.current.mentions,row.current.mentions]);
+    });
     await t.test("saved directions resolve for each audience, samples and small cells stay private",async()=>{
       const {resolveDocument}=await import(new URL("study-data/resolve.ts",studio).href);
       const {syntheticDocument,syntheticResolvedPage}=await import(new URL("study-spec/fixtures.ts",studio).href);

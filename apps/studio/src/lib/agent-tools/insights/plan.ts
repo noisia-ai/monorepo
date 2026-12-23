@@ -1,7 +1,7 @@
 import {chartTypeSchema} from "../../study-spec/chart";
 import {uploadLimit} from "../file-limits";
 import { z } from "zod";
-import { COUNTRY_CATALOG } from "@/lib/country-catalog";
+import { COUNTRY_CATALOG } from "../../country-catalog";
 
 export const question = z.string().trim().min(2).max(500);
 const period = z.enum(["screen","month","yesterday","week","twoWeeks","weekComparison"]);
@@ -39,13 +39,16 @@ export const request = z.object({
   action:z.enum(["ask","continue"])
 }).strict().refine(r=>r.start<=r.end && Date.parse(r.end)-Date.parse(r.start)<=1096*86400000);
 export type RequestData = z.infer<typeof request>;
+const move=(day:string,n:number)=>new Date(Date.parse(day)+n*86400000).toISOString().slice(0,10);
+export function preceding({from,to}:{from:string;to:string}){
+  const size=1+(Date.parse(to)-Date.parse(from))/86400000;
+  return {from:move(from,-size),to:move(from,-1)};
+}
 export function interval(p:Plan, r:RequestData, today:string) {
-  const move=(day:string,n:number)=>new Date(Date.parse(day)+n*86400000).toISOString().slice(0,10);
   const to=p.period==="screen"?r.end:p.period==="yesterday"?move(today,-1):today;
   const from=p.period==="screen"?r.start:p.period==="month"?today.slice(0,8)+"01":
     p.period==="yesterday"?to:move(to,p.period==="twoWeeks"?-13:-6);
-  const size=1+(Date.parse(to)-Date.parse(from))/86400000;
-  return {range:{from,to},compare:{from:move(from,-size),to:move(from,-1)}};
+  return {range:{from,to},compare:preceding({from,to})};
 }
 
 export const fold=(s:string)=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
