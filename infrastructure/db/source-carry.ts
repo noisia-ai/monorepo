@@ -16,14 +16,17 @@ export async function carryAcquisition(db: PoolClient, workspace: string, curren
     predecessor: string;
   }>(
     `WITH original AS MATERIALIZED (
-      SELECT s.*,gen_random_uuid() new_id,
-        max(slot_version) OVER (PARTITION BY slot_key)+row_number() OVER (PARTITION BY slot_key ORDER BY slot_version) new_version
-      FROM signal_acquisition_slots s WHERE workspace_id=$1 AND plan_id=$2
+      SELECT s.*,gen_random_uuid() new_id,head.previous_id,
+        head.last_version+row_number() OVER (PARTITION BY s.slot_key ORDER BY s.slot_version) new_version
+      FROM signal_acquisition_slots s
+      CROSS JOIN LATERAL (SELECT h.id previous_id,h.slot_version last_version FROM signal_acquisition_slots h
+        WHERE h.workspace_id=s.workspace_id AND h.slot_key=s.slot_key ORDER BY h.slot_version DESC LIMIT 1) head
+      WHERE workspace_id=$1 AND plan_id=$2
       AND (NOT EXISTS(SELECT FROM signal_acquisition_slots n WHERE n.plan_id=s.plan_id AND n.slot_key=s.slot_key AND n.slot_version>s.slot_version)
         OR (desired_state='retired' AND EXISTS(SELECT FROM signal_acquisition_query_versions q WHERE q.slot_id=s.id AND q.status='current')))
     ), linked AS (
       SELECT original.*,coalesce(lag(new_id) OVER (PARTITION BY slot_key ORDER BY slot_version),
-        first_value(id) OVER (PARTITION BY slot_key ORDER BY slot_version DESC)) previous
+        previous_id) previous
       FROM original
     ), copied AS (
     INSERT INTO signal_acquisition_slots(id,workspace_id,plan_id,slot_key,slot_version,scope,entity_type,entity_id,

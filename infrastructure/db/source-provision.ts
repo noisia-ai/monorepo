@@ -1,4 +1,4 @@
-import { acquisitionCatalog, buildDesiredSlots } from "./acquisition-catalog";
+import { acquisitionCatalog, acquisitionSequence, buildDesiredSlots } from "./acquisition-catalog";
 import { carryAcquisition } from "./source-carry";
 import { createHash, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
@@ -91,7 +91,7 @@ async function bindPolicy(db: PoolClient, workspace: string, organization: strin
 }
 
 // Called under the workspace setup lock with a server-resolved approval.
-// Do not replace a team's draft, disabled connector or policy history.
+// Never publish unreviewed edits or reactivate a disabled connector.
 export async function provisionMonid(
   db: PoolClient,
   workspace: string,
@@ -108,8 +108,7 @@ export async function provisionMonid(
   const ctx = (
     await db.query(
       `SELECT w.brand_id brand,w.organization_id organization,w.timezone,p.id profile,p.version,
-       p.metadata->>'snapshot_hash' snapshot,rev.content_digest,rev.revision,
-       EXISTS (SELECT FROM signal_acquisition_plans WHERE workspace_id=w.id AND status='draft') draft
+       p.metadata->>'snapshot_hash' snapshot,rev.content_digest,rev.revision
      FROM signal_workspaces w JOIN brand_engagements e ON e.brand_id=w.brand_id AND e.status='approved'
      JOIN brand_engagement_brief_revisions rev ON rev.id=$2 AND rev.engagement_id=e.id AND rev.revision=e.approved_revision
      LEFT JOIN brand_os_profiles p ON p.brand_id=w.brand_id AND p.organization_id=w.organization_id AND p.status='active'
@@ -118,7 +117,6 @@ export async function provisionMonid(
     )
   ).rows[0];
   if (!ctx || !config.channels.length) return "unavailable";
-  if (ctx.draft) return "draft";
   if (!ctx.profile) return "missingProfile";
   if (!ctx.snapshot) return "missingSnapshot";
   const { brand, organization } = ctx;
@@ -126,6 +124,21 @@ export async function provisionMonid(
   const accounts = await lockSourceAccounts(db, workspace, recovering);
   if (!accounts.length) return "noAccount";
   if (accounts.length > 1) return "manyAccounts";
+  // Serialize against reconcile and publication after locking the account.
+  await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
+    "signal-acquisition-plan:" + workspace,
+  ]);
+  // Compare timestamps in PostgreSQL (approval can differ by microseconds).
+  // Keep the unpublished version as evidence and carry only the current plan.
+  await db.query(
+    `UPDATE signal_acquisition_plans d SET status='discarded',retired_by_user_id=$3,retired_at=clock_timestamp()
+     FROM brand_engagements e JOIN brand_engagement_brief_revisions r
+       ON r.engagement_id=e.id AND r.revision=e.approved_revision
+     WHERE d.workspace_id=$1 AND d.status='draft' AND r.id=$2 AND e.brand_id=$4 AND e.status='approved'
+       AND (d.created_at<e.approved_at OR d.brand_os_profile_version<$5)`,
+    [workspace, revision, actor, brand, ctx.version],
+  );
+  const draft = await db.query("SELECT 1 FROM signal_acquisition_plans WHERE workspace_id=$1 AND status='draft'", [workspace]);
   const current = (
     await db.query(
       "SELECT id,plan_version,created_by_user_id FROM signal_acquisition_plans WHERE workspace_id=$1 AND status='current' FOR SHARE",
@@ -197,8 +210,12 @@ export async function provisionMonid(
     )
       return null;
   }
-  const plan = randomUUID(),
-    version = (current?.plan_version ?? 0) + 1;
+  // A second editor may have opened a draft while a pending approval was
+  // waiting for its account. Only the worker may build around that edit.
+  if (draft.rowCount && !recovering) return "draft";
+  if (draft.rowCount) await db.query("SET CONSTRAINTS signal_one_open_draft DEFERRED");
+  const plan = randomUUID();
+  const { version, slots } = await acquisitionSequence(db,workspace);
   const subject = {id:workspace,organizationId:organization,subject:{id:brand}};
   const catalog = current ? null : await acquisitionCatalog(db,subject);
   const identity = catalog?.catalogDigest ?? digest([brand, ctx.snapshot]),
@@ -230,21 +247,23 @@ export async function provisionMonid(
   const primary = current && (await carryAcquisition(db, workspace, current.id, plan, key));
   const slot = primary?.desired_state === "active" ? primary.id : randomUUID();
   if (catalog) {
-    for (const item of buildDesiredSlots(subject,{...catalog,profile:{digest:ctx.snapshot}},[],plan)) {
+    for (const item of buildDesiredSlots(subject,{...catalog,profile:{digest:ctx.snapshot}},[],plan,slots)) {
       await db.query(`INSERT INTO signal_acquisition_slots(id,workspace_id,plan_id,slot_key,slot_version,scope,entity_type,
-        entity_id,entity_revision_digest,label,desired_state,position,reference_decision_id,definition_hash,created_by_user_id)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+        entity_id,entity_revision_digest,label,desired_state,position,reference_decision_id,definition_hash,created_by_user_id,supersedes_slot_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
         [item.scope==="primary_brand"?slot:randomUUID(),workspace,plan,item.slot_key,item.slot_version,item.scope,item.entity_type,
-          item.entity_id,item.entity_revision_digest,item.label,item.desired_state,item.position,item.reference_decision_id,item.definition_hash,actor]);
+          item.entity_id,item.entity_revision_digest,item.label,item.desired_state,item.position,item.reference_decision_id,item.definition_hash,actor,item.supersedes_slot_id]);
     }
-  } else if (!primary || primary.desired_state !== "active")
+  } else if (!primary || primary.desired_state !== "active") {
+    const head = primary ?? slots.get("primary-brand");
     await db.query(
       `INSERT INTO signal_acquisition_slots(id,workspace_id,plan_id,slot_key,slot_version,scope,entity_type,entity_id,
    entity_revision_digest,label,desired_state,position,definition_hash,created_by_user_id,supersedes_slot_id)
    SELECT $1,$2,$3,'primary-brand',$4,'primary_brand','brand',$5,$6,'Monid','active',1,$6,$7,
    $8`,
-      [slot, workspace, plan, primary ? primary.slot_version + 1 : 1, brand, identity, actor, primary?.id],
+      [slot, workspace, plan, head ? head.slot_version + 1 : 1, brand, identity, actor, head?.id],
     );
+  }
   for (const entry of entries) {
     const hash = digest([key, entry.network]),
       query = randomUUID();
@@ -285,6 +304,7 @@ export async function provisionMonid(
    effective_from=now(),promoted_at=now(),promoted_by_user_id=$2 WHERE id=$1`,
     [plan, actor],
   );
+  if (draft.rowCount) await db.query("SET CONSTRAINTS signal_one_open_draft IMMEDIATE");
   await complete(key, { plan, origin: "brief", revision: ctx.revision });
   return primary?.desired_state === "retired" ? "activeSlotCreated" : null;
 }
