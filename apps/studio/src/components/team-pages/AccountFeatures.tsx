@@ -7,7 +7,7 @@ import {UiChipRow} from "../ui/UiTag";
 import type {StepSetting,StepCap} from "@noisia/db/signal-first-build-policy";
 import type {Change,Feature,Receipt,Spending,SpendingRequest,readBusinessSettings} from "@noisia/db/noisia-features";
 import {UiPage,Overlay} from "../ui/primitives/surfaces";
-import {UiSheet,UiSection,UiProperties,UiProperty,UiStack} from "../ui/UiSheet";
+import {UiFormGrid,UiSheet,UiSection,UiProperties,UiProperty,UiStack} from "../ui/UiSheet";
 import {UiSwitch,UiLabeledInput} from "../ui/UiField";
 import {UiSelectField} from "../ui/primitives/inputs";
 import {UiTable} from "../ui/UiTable";
@@ -87,32 +87,33 @@ export function AccountFeatures({initial,save,saveBrand,toggle,styleLink}:{initi
     return <UiProperty key={feature} label={label} action={
       !initial.available[feature]?<UiTag>{t("unavailable")}</UiTag>:
       organization===null?<UiSwitch label={label} hideLabel disabled={pending} checked={value??defaultEnabled(feature)} onChange={update}/>:
-      <UiSelectField label={label} hideLabel disabled={pending} options={options}
+      <UiSelectField segmented label={label} hideLabel disabled={pending} options={options}
         value={value==null?"inherit":value?"on":"off"} onChange={v=>update(v==="inherit"?null:v==="on")}/>
     }>{t(feature+".description")}</UiProperty>;
   })}</UiProperties>;
-  return <UiPage title={t("title")} actions={<UiChipRow>{!current && notice && <span role="status">{notice}</span>}{styleLink}</UiChipRow>}>
-    <UiSheet>
-      <UiSection title={t("functions")}>{switches(null)}</UiSection>
-      <UiSection title={t("organizations")} description={t("help")}>
-        <UiLabeledInput label={t("findOrganization")} value={query} onChange={search}/>
-        <UiTable label={t("organizations")} columns={[{label:t("organization")},{label:t("functions")}]}
-          rows={initial.organizations.filter(row=>row.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).map(row=>({
-            key:row.id, cells:[row.name,<UiButton key="edit" disabled={pending} onClick={()=>{setNotice("");edit(row.id);}}>{t("edit")}</UiButton>]
-          }))}/>
-        {current && <Overlay kind="sheet" open title={current.name} onOpenChange={open=>{if(!open && !pending)edit(undefined);}}>
-          <UiStack>
-            {notice && <span role="status">{notice}</span>}
-            {switches(current.id)}
-            <OrganizationProcessing organization={current.id} brands={brands} steps={steps} pending={pending}
-              changeStep={toggle?changeStep:undefined} changeBrand={saveBrand?changeBrand:undefined}/>
-          </UiStack>
-        </Overlay>}
-      </UiSection>
-      <UiSection title={t("usage")}>
-        <UiLinkButton href="/settings/noisia/usage">{t("usage")}</UiLinkButton>
-      </UiSection>
-    </UiSheet>
+  return <UiPage title={t("title")} actions={<UiChipRow>{!current && notice && <span role="status">{notice}</span>}<UiLinkButton href="/settings/noisia/usage">{t("usage")}</UiLinkButton>{styleLink}</UiChipRow>}>
+    <UiFormGrid>
+      <UiSheet>
+        <UiSection title={t("functions")}>{switches(null)}</UiSection>
+      </UiSheet>
+      <UiSheet>
+        <UiSection title={t("organizations")} description={t("help")}>
+          <UiLabeledInput label={t("findOrganization")} value={query} onChange={search}/>
+          <UiTable label={t("organizations")} columns={[{label:t("organization")},{label:t("functions")}]}
+            rows={initial.organizations.filter(row=>row.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).map(row=>({
+              key:row.id, cells:[row.name,<UiButton key="edit" disabled={pending} onClick={()=>{setNotice("");edit(row.id);}}>{t("edit")}</UiButton>]
+            }))}/>
+          {current && <Overlay kind="sheet" open title={current.name} onOpenChange={open=>{if(!open && !pending)edit(undefined);}}>
+            <UiStack>
+              {notice && <span role="status">{notice}</span>}
+              {switches(current.id)}
+              <OrganizationProcessing organization={current.id} brands={brands} steps={steps} pending={pending}
+                changeStep={toggle?changeStep:undefined} changeBrand={saveBrand?changeBrand:undefined}/>
+            </UiStack>
+          </Overlay>}
+        </UiSection>
+      </UiSheet>
+    </UiFormGrid>
   </UiPage>;
 }
 

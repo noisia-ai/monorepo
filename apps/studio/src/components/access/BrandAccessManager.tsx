@@ -12,7 +12,7 @@ import {
   UiSection,
   UiProperty,
   UiProperties,
-  UiFormGrid,
+  UiSplit,
   UiLabeledInput,
   UiEmpty,
   UiStack,
@@ -132,83 +132,84 @@ export function BrandAccessManager({
   return (
     <>
       {error ? <UiNotice tone="error">{t(`errors.${error}`)}</UiNotice> : null}
-      <UiSheet>
-        <UiSection
-          title={t("members.title", { count: access.members.length })}
-          description={t("members.subtitle")}
-        >
-          {access.members.length ? (
-            <UiProperties>
-              {access.members.map((member) => (
-                <UiProperty
-                  key={member.user_id}
-                  label={member.email}
-                  action={
-                    <UiChipRow>
-                      {member.status === "suspended" && (
-                        <UiTag tone="warning">{t("members.suspended")}</UiTag>
-                      )}
-                      {access.can_manage &&
-                        remove(`member:${member.user_id}`, t("members.remove"), `/members/${member.user_id}`)}
-                    </UiChipRow>
-                  }
-                >
-                  {member.full_name ? `${member.full_name} · ` : ""}
-                  {roleLabel(member.role)} ·{" "}
-                  {member.last_login_at
-                      ? t("members.lastLogin", { date: moment(member.last_login_at) }) : t("members.neverLoggedIn")}
-                </UiProperty>
-              ))}
-            </UiProperties>
-          ) : (
-            <UiEmpty>
-              {t("members.emptyTitle")} {t("members.emptyBody")}
-            </UiEmpty>
-          )}
-        </UiSection>
-        <UiSection
-          title={t("invitations.title", { count: access.invitations.length })}
-          description={t("invitations.subtitle")}
-        >
-          {access.invitations.length ? (
-            <UiProperties>
-              {access.invitations.map((invitation) => (
-                <UiProperty
-                  label={invitation.email}
-                  key={invitation.invitation_id}
-                  action={
-                    <UiChipRow>
-                      {invitation.expired ? (
-                        <UiTag tone="warning">{t("invitations.expired")}</UiTag>
-                      ) : (
-                        <UiButton onClick={() => void copyLink(invitation.invitation_id, "invited")}>
-                          {copied === invitation.invitation_id ? t("copied") : t("copyLink")}
-                        </UiButton>
-                      )}
-                      {access.can_manage &&
-                        remove(`invitation:${invitation.invitation_id}`, t("invitations.remove"), `/invitations/${invitation.invitation_id}`)}
-                    </UiChipRow>
-                  }
-                >
-                  {roleLabel(invitation.role)} · {t("invitations.sent", { date: day(invitation.invited_at) })}
-                  {invitation.expires_at && !invitation.expired ? ` · ${t("invitations.expires", { date: day(invitation.expires_at) })}` : ""}
-                </UiProperty>
-              ))}
-            </UiProperties>
-          ) : (
-            <UiEmpty>{t("invitations.empty")}</UiEmpty>
-          )}
-        </UiSection>
-      </UiSheet>
-      <UiSheet>
-        <UiSection
-          title={t("invite.title")}
-          description={t("invite.subtitle", { organization: access.organization.name })}
-        >
-          {access.can_manage ? (
-            <form onSubmit={invite}>
-              <UiStack>
-                <UiFormGrid>
+      <UiSplit shown="both" main={
+        <UiSheet>
+          <UiSection
+            title={t("members.title", { count: access.members.length })}
+            description={t("members.subtitle")}
+          >
+            {access.members.length ? (
+              <UiProperties>
+                {access.members.map((member) => (
+                  <UiProperty
+                    key={member.user_id}
+                    label={member.email}
+                    action={
+                      <UiChipRow>
+                        {member.status === "suspended" && (
+                          <UiTag tone="warning">{t("members.suspended")}</UiTag>
+                        )}
+                        {access.can_manage &&
+                          remove(`member:${member.user_id}`, t("members.remove"), `/members/${member.user_id}`)}
+                      </UiChipRow>
+                    }
+                  >
+                    {member.full_name ? `${member.full_name} · ` : ""}
+                    {roleLabel(member.role)} ·{" "}
+                    {member.last_login_at
+                        ? t("members.lastLogin", { date: moment(member.last_login_at) }) : t("members.neverLoggedIn")}
+                  </UiProperty>
+                ))}
+              </UiProperties>
+            ) : (
+              <UiEmpty>
+                {t("members.emptyTitle")} {t("members.emptyBody")}
+              </UiEmpty>
+            )}
+          </UiSection>
+          <UiSection
+            title={t("invitations.title", { count: access.invitations.length })}
+            description={t("invitations.subtitle")}
+          >
+            {access.invitations.length ? (
+              <UiProperties>
+                {access.invitations.map((invitation) => (
+                  <UiProperty
+                    label={invitation.email}
+                    key={invitation.invitation_id}
+                    action={
+                      <UiChipRow>
+                        {invitation.expired ? (
+                          <UiTag tone="warning">{t("invitations.expired")}</UiTag>
+                        ) : (
+                          <UiButton onClick={() => void copyLink(invitation.invitation_id, "invited")}>
+                            {copied === invitation.invitation_id ? t("copied") : t("copyLink")}
+                          </UiButton>
+                        )}
+                        {access.can_manage &&
+                          remove(`invitation:${invitation.invitation_id}`, t("invitations.remove"), `/invitations/${invitation.invitation_id}`)}
+                      </UiChipRow>
+                    }
+                  >
+                    {roleLabel(invitation.role)} · {t("invitations.sent", { date: day(invitation.invited_at) })}
+                    {invitation.expires_at && !invitation.expired ? ` · ${t("invitations.expires", { date: day(invitation.expires_at) })}` : ""}
+                  </UiProperty>
+                ))}
+              </UiProperties>
+            ) : (
+              <UiEmpty>{t("invitations.empty")}</UiEmpty>
+            )}
+          </UiSection>
+        </UiSheet>
+      } aside={
+        <UiSheet>
+          <UiSection
+            title={t("invite.title")}
+            description={t("invite.subtitle", { organization: access.organization.name })}
+          >
+            {access.can_manage ? (
+              <form onSubmit={invite}>
+                <UiStack>
                   <UiLabeledInput
                     label={t("invite.email")}
                     hint={!email.trim() ? t("invite.emailHint") : undefined}
@@ -219,7 +220,7 @@ export function BrandAccessManager({
                     onChange={setEmail}
                     placeholder={t("invite.emailPlaceholder")}
                   />
-                  <UiSelectField
+                  <UiSelectField segmented
                     label={t("invite.role")}
                     hint={t(`roleHints.${role}`)}
                     name="role"
@@ -227,35 +228,35 @@ export function BrandAccessManager({
                     onChange={(value) => setRole(value as typeof role)}
                     options={ROLES.map((value) => ({ value, label: roleLabel(value) }))}
                   />
-                </UiFormGrid>
-                <UiChipRow>
-                  <UiButton variant="primary" disabled={busy !== null || !email.trim()} type="submit">
-                    {busy === "invite" ? t("invite.submitting") : t("invite.submit")}
-                  </UiButton>
-                </UiChipRow>
-                {invited && (
-                  <UiNotice>
-                    {t(
-                      invited.outcome === "invited"
-                        ? invited.email_sent ? "invite.sent" : invited.email_configured ? "invite.notSent" : "invite.mailUnavailable"
-                        : `invite.${invited.outcome}`,
-                      { email: invited.email },
-                    )}
-                    {invited.role_kept ? ` ${t("invite.roleKept", { role: roleLabel(invited.role) })}` : ""}
-                    {invited.outcome !== "already" && (
-                      <UiButton onClick={() => void copyLink("invite", invited.outcome === "granted" ? "granted" : "invited")}>
-                        {copied === "invite" ? t("copied") : t("copyLink")}
-                      </UiButton>
-                    )}
-                  </UiNotice>
-                )}
-              </UiStack>
-            </form>
-          ) : (
-            <UiEmpty>{t("invite.adminOnly")}</UiEmpty>
-          )}
-        </UiSection>
-      </UiSheet>
+                  <UiChipRow>
+                    <UiButton variant="primary" disabled={busy !== null || !email.trim()} type="submit">
+                      {busy === "invite" ? t("invite.submitting") : t("invite.submit")}
+                    </UiButton>
+                  </UiChipRow>
+                  {invited && (
+                    <UiNotice>
+                      {t(
+                        invited.outcome === "invited"
+                          ? invited.email_sent ? "invite.sent" : invited.email_configured ? "invite.notSent" : "invite.mailUnavailable"
+                          : `invite.${invited.outcome}`,
+                        { email: invited.email },
+                      )}
+                      {invited.role_kept ? ` ${t("invite.roleKept", { role: roleLabel(invited.role) })}` : ""}
+                      {invited.outcome !== "already" && (
+                        <UiButton onClick={() => void copyLink("invite", invited.outcome === "granted" ? "granted" : "invited")}>
+                          {copied === "invite" ? t("copied") : t("copyLink")}
+                        </UiButton>
+                      )}
+                    </UiNotice>
+                  )}
+                </UiStack>
+              </form>
+            ) : (
+              <UiEmpty>{t("invite.adminOnly")}</UiEmpty>
+            )}
+          </UiSection>
+        </UiSheet>
+      } />
       <UiSheet>
         <UiSection title={t("log.title")} description={t("log.subtitle")}>
           {log.length ? (

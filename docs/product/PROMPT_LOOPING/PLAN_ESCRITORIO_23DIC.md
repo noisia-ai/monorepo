@@ -36,3 +36,10 @@ A 1920, el ancho anterior del chat era 1164 px y el del documento aprobado 1052 
 - La edición quedaba detrás de la conversación en escritorio. UiSplit conserva el orden al apilar y evita una columna vacía cuando no hay chat.
 - UiSelectField ofrece segmentos para decisiones breves con nombre, valor y selección accesibles. El recorrido comprueba idioma inicial, cambio y persistencia.
 - La prueba falló al faltar los dos radios. Pasaron 66 pruebas y la galería en Chromium y WebKit. Falta la comparación completa de la pila.
+
+### Ajustes y operación
+
+- [x] Cuenta, funciones por organización, consumo, personas y operación. Las secciones compartían un máximo de 960 px incluso en tablas a 1920. El límite se conserva en formularios simples. Las tablas y los paneles aprovechan el área de trabajo.
+- UiSplit permite leer límites junto a consumos y personas junto a invitaciones. UiFormGrid agrupa los datos de la marca. Se separó el archivo de marca de las otras acciones.
+- En ambos idiomas falló la prueba de opciones visibles. Pasaron 59 pruebas de componentes, guardia y acceso. Ocho comprobaciones de navegador cubren guardado, consumos y recibos. La invitación sigue proponiendo lector. No hay una ruta de Tableros en la base consultada.
+- Quedan el contraste visual de la pila, la suite de Studio y CI por rama. El comparador registra las medidas por motor.
