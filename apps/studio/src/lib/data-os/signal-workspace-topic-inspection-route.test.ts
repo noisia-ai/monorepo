@@ -208,7 +208,8 @@ test("the mounted workspace carries team help regardless of the initial module, 
   } }).outputText;
   for (const primaryRole of ["analyst", "client_viewer", "client_admin"]) {
     const team = primaryRole === "analyst";
-    let requested = false, canEdit = false;
+    let requested = false, canEdit = false, entryWorkspace = "w", entryBrand = "b";
+    let userType = team ? "noisia_internal" : "client";
     const dependencies: Record<string, unknown> = {
       "react/jsx-runtime": jsx,
       "@/components/signal-v2/SignalAppShellContext": {SignalAppShellProvider: () => null},
@@ -218,13 +219,13 @@ test("the mounted workspace carries team help regardless of the initial module, 
         requested && key === preview.previewCookie("w") ? { value:"1" } : undefined }) },
       "next-intl/server": { getLocale: async () => "es-MX" },
       "@/lib/auth/guards": { requirePortalUser: async () => ({
-        appUser: { primaryRole, userType: team ? "noisia_internal" : "client" }
+        appUser: { primaryRole, userType }
       }) },
       "@/lib/data-os/signal-workspace": {
         resolveSignalWorkspaceForUser: async () => ({ id: "w", status: "active", subject: { id: "b", type: "brand" } }),
         listSignalWorkspaceOptionsForUser: async () => [{label:"operator-only"}]
       },
-      "@/lib/data-os/workspace-management-entry": { loadClientBrandWorkspaceEntryV1: async () => ({ workspaceId:"w", brandId:"b", navigation:{topicsHref:"/signal/demo/manage/topics"}, capabilities:{ can_edit_topics:canEdit } }) },
+      "@/lib/data-os/workspace-management-entry": { loadClientBrandWorkspaceEntryV1: async () => ({ workspaceId:entryWorkspace, brandId:entryBrand, navigation:{topicsHref:"/signal/demo/manage/topics"}, capabilities:{ can_edit_topics:canEdit } }) },
       "@/lib/data-os/signal-strategic-releases": { loadSignalStrategicReleasesV1: async () => ({ history: [] }) },
       "@/lib/signal-v2/brand-monitoring": { buildEmptySignalBrandMonitoringV1: () => ({}) },
       "@/lib/signal-v2/workspace-navigation": { buildSignalStrategicStudyNavigation: () => [] },
@@ -272,6 +273,22 @@ test("the mounted workspace carries team help regardless of the initial module, 
         searchParams:Promise.resolve({view:"all_conversations",mention:""}) });
       const child = shell.props.children as {props: Record<string, unknown>};
       assert.equal(child.props.manageTopicsHref, primaryRole === "client_admin" ? "/brands/demo/listening/topics?map=edit" : null);
+    }
+    if (primaryRole === "client_admin") {
+      for (const [edit, workspace, brand, type] of [
+        [false,"w","b","client"], [true,"other","b","client"], [true,"w","other","client"],
+        [true,"w","b","noisia_internal"]
+      ] as const) {
+        canEdit = edit;
+        entryWorkspace = workspace;
+        entryBrand = brand;
+        userType = type;
+        const shell = await render({ activeModule:"topics", workspaceId:"w", app:{brandSlug:"demo",navigation},
+          searchParams:Promise.resolve({view:"all_conversations",mention:""}) });
+        const child = shell.props.children as {props: Record<string, unknown>};
+        assert.equal(child.props.manageTopicsHref, null, JSON.stringify({edit,workspace,brand,type}));
+      }
+      userType = "client";
     }
     canEdit = false;
     const openMentions = () => render({activeModule:"mentions",app:{brandSlug:"demo",navigation},workspaceId:"w",

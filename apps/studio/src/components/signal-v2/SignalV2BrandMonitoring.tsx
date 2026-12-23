@@ -1400,6 +1400,17 @@ export function SignalV2BrandMonitoring({
   const canonicalTopicsNarratives = `${routes.topics}${viewKey === "all_conversations" ? "?view=all_conversations" : viewSuffix}`;
   const canonicalSettings = `${routes.settings ?? routes.monitoring}${viewSuffix}`;
   const studiesHref = routes.study;
+  // Both empty surfaces use the same destination and label. Clients only
+  // get the map link authorized by the server, never the team's sources.
+  const toTopics = !!manageTopicsHref && (!teamView || emptyWorkspaceReason === "population_unavailable");
+  const emptyHref = toTopics ? manageTopicsHref
+    : teamView && (canRefreshInsights || manageTopicsHref)
+      ? appBrandSlug ? appBrandPath(appBrandSlug, "sources") : `/go/brand/${workspaceSubjectId}`
+      : null;
+  const emptyKey = toTopics ? "population" : emptyWorkspaceReason === "source_missing" ? "source" : "empty";
+  const emptyAction = emptyHref ? (
+    <UiLinkButton variant="primary" href={emptyHref}>{t(`emptyWorkspace.${emptyKey}.action`)}</UiLinkButton>
+  ) : undefined;
   const editingMap = useSearchParams()?.get("map") === "edit" && !teamView && !!manageTopicsHref;
   const firstStrategicStudy = strategicStudies[0] ?? null;
   // A brand served from a map reads its deliverables here: its finished studies, and the signal box when the map has
@@ -1574,10 +1585,7 @@ export function SignalV2BrandMonitoring({
               period={{date_from:null,date_to:null,timezone:data.workspace.timezone}}>{null}</SignalReviewedTopics>
           </UiPage> :
           <TopicDashboardPage assistant={assistant} brandName={brandName} calendar={calendar}
-            emptyAction={manageTopicsHref ?
-              <UiLinkButton variant="primary" href={manageTopicsHref}>{t("emptyWorkspace.population.action")}</UiLinkButton>
-              : teamView && canRefreshInsights ?
-              <UiLinkButton variant="primary" href={appBrandPath(appBrandSlug, "sources")}>{t("emptyWorkspace.source.action")}</UiLinkButton> : undefined} key={data.workspace.id} workspaceId={data.workspace.id} timezone={data.workspace.timezone} mentionsPath={routes.mentions} />
+            emptyAction={emptyAction} key={data.workspace.id} workspaceId={data.workspace.id} timezone={data.workspace.timezone} mentionsPath={routes.mentions} />
         ) : initialModuleState === "failed" ? (
           <UiPage actions={currentModule === "study" ? prepareStudy : null} title={t(currentModule === "mentions" ? "mentions.title" : currentModule === "topics"
             ? "topicsNarratives.title" : currentModule === "study" ? "nav.tb" : "title")}>
@@ -1633,11 +1641,9 @@ export function SignalV2BrandMonitoring({
           <SignalV2EmptyWorkspace
             title={t(currentModule === "mentions" ? "mentions.title" : "title")}
             filters={<EmptyListeningFilters calendar={calendar} timezone={data.workspace.timezone}/> }
-            canManage={Boolean(manageTopicsHref) || (teamView && canRefreshInsights)}
-            manageTopicsHref={manageTopicsHref}
+            action={emptyAction}
             reason={emptyWorkspaceReason}
-            sourcesHref={teamView && appBrandSlug ? appBrandPath(appBrandSlug, "sources") : null}
-            workspaceSubjectId={workspaceSubjectId}
+            toTopics={toTopics}
           />
         ) : currentModule === "study" && currentStudy && triggersBarriersData ? (
           <SignalV2TriggersBarriers
@@ -2224,32 +2230,23 @@ function EmptyListeningFilters({calendar, timezone}: {calendar?: ListeningBounds
 function SignalV2EmptyWorkspace({
   title,
   filters,
-  canManage,
-  manageTopicsHref,
+  action,
   reason,
-  sourcesHref,
-  workspaceSubjectId
+  toTopics
 }: {
   title: string;
   filters: React.ReactNode;
-  canManage: boolean;
-  manageTopicsHref: string | null;
+  action?: React.ReactNode;
   reason: "source_missing" | "population_unavailable" | "empty_result";
-  sourcesHref: string | null;
-  workspaceSubjectId: string;
+  toTopics: boolean;
 }) {
   const t = useTranslations("SignalV2");
   const contentKey = reason === "source_missing" ? "source" : reason === "empty_result" ? "empty" : "population";
-  // The action is named after where it leads: without a topics page to open, «topics pending» leads to the sources.
-  const toTopics = manageTopicsHref && (reason === "population_unavailable" || !sourcesHref);
-  const actionHref = toTopics ? manageTopicsHref : sourcesHref ?? `/go/brand/${workspaceSubjectId}`;
-  const actionKey = toTopics ? "population" : reason === "population_unavailable" ? "empty" : contentKey;
   return <UiPage title={title} filters={filters}>
     <UiSheet><UiSection>
-      <UiEmpty icon={<Database aria-hidden size={22}/>} action={canManage ?
-        <UiLinkButton variant="primary" href={actionHref}>{t(`emptyWorkspace.${actionKey}.action`)}</UiLinkButton> : undefined}>
-        {canManage ? t(`emptyWorkspace.${contentKey}.title`) : t(`emptyWorkspace.${contentKey}.readerBody`)}
-        {canManage && !toTopics && reason === "empty_result" ? " " + t("emptyWorkspace.empty.body") : null}
+      <UiEmpty icon={<Database aria-hidden size={22}/>} action={action}>
+        {action ? t(`emptyWorkspace.${contentKey}.title`) : t(`emptyWorkspace.${contentKey}.readerBody`)}
+        {action && !toTopics && reason === "empty_result" ? " " + t("emptyWorkspace.empty.body") : null}
       </UiEmpty>
     </UiSection></UiSheet>
   </UiPage>;

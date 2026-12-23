@@ -123,7 +123,7 @@ async function SignalV2WorkspaceContent({
   const clientEntry = !preview && session.appUser.userType === "client"
     && session.appUser.primaryRole === "client_admin" && workspace.subject.type === "brand"
     ? await loadClientBrandWorkspaceEntryV1(session.appUser, workspace.slug) : null;
-  const manageTopicsHref = !preview && session.appUser.userType === "noisia_internal"
+  const manageTopicsHref = !preview && appSessionAudience(session.appUser) === "team"
     ? app ? appBrandPath(app.brandSlug, "knowledge-setup")
       : workspace.subject.type === "brand" ? `/go/brand/${workspace.subject.id}/topics` : null
     : clientEntry?.capabilities.can_edit_topics && clientEntry.workspaceId === workspace.id
