@@ -105,7 +105,7 @@ test('Brand PATCH bulk updates and both automatic source inserts remain scoped a
  }
 });
 test('corpus readers retain their exact corpus branch and accept only non-corpus Brand OS context',async()=>{
- const readiness=await readFile(new URL('./readiness.ts',import.meta.url),'utf8');
+ const readiness=await readFile(new URL('../../../../../infrastructure/db/studio-corpus-readiness.ts',import.meta.url),'utf8');
  assert.match(readiness,/ks\.study_corpus_id = s\.id\s+OR \(s\.brand_id IS NOT NULL AND ks\.brand_id = s\.brand_id AND ks\.study_corpus_id IS NULL\)/u);
  const insights=await readFile(new URL('../../../../../infrastructure/db/signal-taxonomy-insights.ts',import.meta.url),'utf8');
  assert.equal((insights.match(/source\.study_corpus_id = \$1::uuid\s+OR \(\$2 = 'brand' AND source\.brand_id = \$3::uuid AND source\.study_corpus_id IS NULL\)/gu)??[]).length,2);
