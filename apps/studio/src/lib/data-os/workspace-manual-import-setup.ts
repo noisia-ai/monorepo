@@ -151,7 +151,26 @@ export async function prepareWorkspaceManualImportV1(args: Context & {
   // use. That connector is this setup's source: its rights are recorded on it, instead of on a second source that no
   // search of the plan uses. With none, or with several to choose from, the source is created as named here.
   const before = await loadSignalAcquisitionPlanV1(args);
-  const made = before.state !== "current" && before.draft_plan ? await args.queryable.query<{ source_key: string }>(`
+  const evidence = (key:string) => hash(JSON.stringify({ contract_version: WORKSPACE_MANUAL_IMPORT_SETUP_VERSION,
+    actor_id: args.actor.id, source_key: key, rights: args.input.rights }));
+  const existing = before.current_plan ? await loadWorkspaceManualImportSetupV1(args) : null;
+  if (existing?.configured) for (const item of existing.sources) {
+    if (item.name !== args.input.source_name) continue;
+    const same = await args.queryable.query(`SELECT FROM data_sources s
+      JOIN signal_provenance_policy_bindings b ON b.data_source_id=s.id AND b.workspace_id=s.workspace_id
+      JOIN signal_licensing_policies l ON l.id=b.licensing_policy_id AND l.workspace_id=s.workspace_id
+      JOIN signal_retention_policies r ON r.id=b.retention_policy_id AND r.workspace_id=s.workspace_id
+      WHERE s.workspace_id=$1 AND s.source_key=$2 AND s.provider=$3 AND b.import_batch_id IS NULL
+        AND b.status='active' AND l.status='active' AND r.status='active'
+        AND l.approval_evidence_hash=$4 AND r.approval_evidence_hash=$4`,
+      [args.workspace.id,item.source_key,args.input.provider,evidence(item.source_key)]);
+    if (same.rows.length) {
+      const result = {...existing,source_key:item.source_key};
+      await completeSignalProductOperationV1({ queryable: args.queryable, workspaceId: args.workspace.id, key: operation.key, result });
+      return result;
+    }
+  }
+  const made = !before.current_plan && before.draft_plan ? await args.queryable.query<{ source_key: string }>(`
     SELECT source_key FROM data_sources
     WHERE workspace_id=$1::uuid AND source_contract_version='signal-data-source-connector-v1'
       AND provider=$2 AND connection_method='manual-csv' AND status='active' FOR UPDATE
@@ -173,8 +192,7 @@ export async function prepareWorkspaceManualImportV1(args: Context & {
   const policyKey = `manual-${sourceId}`;
   const shared = { queryable: args.queryable, organizationId: args.workspace.organizationId, actor: args.actor, access: args.access };
   const definition = { workspace_id: args.workspace.id, policy_key: policyKey, policy_version: 1 };
-  const evidenceHash = hash(JSON.stringify({ contract_version: WORKSPACE_MANUAL_IMPORT_SETUP_VERSION,
-    actor_id: args.actor.id, source_key: source.source_key, rights: args.input.rights }));
+  const evidenceHash = evidence(source.source_key);
   const quality = await ensureSignalQualityPolicyDraftV1({ ...shared, idempotencyKey: stepKey("quality"), definition: {
     ...definition, min_quality_score: null, required_quality_flags: [], forbidden_quality_flags: [],
     canonical_root_disposition: "evaluate"
@@ -200,12 +218,24 @@ export async function prepareWorkspaceManualImportV1(args: Context & {
     actor: args.actor, access: args.access, objectKind: "provenance-binding", objectId: binding.binding_id, idempotencyKey: stepKey("activate-binding") });
 
   let plan = await loadSignalAcquisitionPlanV1(args);
-  if (plan.state !== "current") {
+  if (!plan.current_plan || plan.current_plan.blockers.length) {
     // A draft that someone began on Searches is finished here, not refused: this setup has just given it its
     // category and its source's rights, which nothing else in the product gives. A draft that is not ready yet, or no
     // draft at all, is brought up to date with the brand first. It becomes the plan only if nothing blocks it, and
     // whatever still does is told to the person: a refusal that only says "retry" leaves them with no way out.
     const began = Boolean(plan.draft_plan);
+    const previous = plan.current_plan?.version;
+    if (previous) {
+      // Never publish somebody's draft or replace a query while work is still in flight.
+      if (began) throw new WorkspaceManualImportSetupError("acquisition_setup_blocked",409,plan.current_plan!.blockers);
+      await args.queryable.query("SELECT FROM signal_source_plans WHERE workspace_id=$1 AND NOT state?'cancelled' FOR UPDATE",[args.workspace.id]);
+      await args.queryable.query("SELECT FROM signal_acquisition_plans WHERE workspace_id=$1 AND status='current' FOR UPDATE",[args.workspace.id]);
+      const open = await args.queryable.query(`SELECT FROM signal_connector_runs r
+        JOIN signal_acquisition_query_versions q ON q.id=r.query_id AND q.workspace_id=r.workspace_id
+        JOIN signal_acquisition_plans p ON p.id=q.plan_id AND p.status='current'
+        WHERE r.workspace_id=$1 AND r.status NOT IN ('empty','accepted','partial','failed') LIMIT 1`,[args.workspace.id]);
+      if(open.rows.length) throw new WorkspaceManualImportSetupError("acquisition_setup_blocked");
+    }
     if (!plan.draft_plan || !plan.readiness.ready_to_promote) {
       plan = await reconcileSignalAcquisitionPlanDraftV1({ ...args, idempotencyKey: stepKey("plan"),
         expectedCurrentVersion: plan.current_plan?.version ?? null, expectedBrandOsRevision: null });
@@ -221,11 +251,48 @@ export async function prepareWorkspaceManualImportV1(args: Context & {
         ? "Manual CSV setup: the draft the team prepared on Searches becomes the plan as it stands, with the queries a person reviewed; no semantic attribution is granted."
         : "Manual CSV setup: current Brand OS identities define capture slots; query evidence remains unavailable and no semantic attribution is granted."
     });
+    if (previous) await carryImportConnections(args, previous, draft.version);
   }
   const result = { ...await loadWorkspaceManualImportSetupV1(args), source_key: source.source_key };
   if (!result.configured) throw new WorkspaceManualImportSetupError("acquisition_setup_blocked");
   await completeSignalProductOperationV1({ queryable: args.queryable, workspaceId: args.workspace.id, key: operation.key, result });
   return result;
+}
+
+// Older automatic plans were sealed before the category existed. Only an
+// exact copy from this transaction's reconciliation may inherit a connection.
+// Keep historical rows and their foreign keys untouched.
+async function carryImportConnections(args: Context, previous: number, version: number) {
+  const copied = await args.queryable.query<{prior:string;query:string|null}>(`
+    WITH originals AS (
+      SELECT c.*, q.definition_hash, q.query_hash, q.provider_key
+      FROM signal_acquisition_plans p JOIN signal_acquisition_query_versions q ON q.plan_id=p.id AND q.workspace_id=p.workspace_id
+      JOIN signal_connector_connections c ON c.query_id=q.id AND c.workspace_id=p.workspace_id AND c.data_source_id=q.data_source_id
+      WHERE p.workspace_id=$1 AND p.plan_version=$2 AND p.status='retired' AND q.status='current' AND c.active
+      FOR SHARE OF c
+    ), copies AS (
+      INSERT INTO signal_connector_connections(workspace_id,organization_id,brand_id,account_id,data_source_id,query_id,binding_id,
+        rights_hash,project_ref,coverage_verified,active,expires_at,revision,filters,auto_until,auto_actor,daily_grant,daily_until,source_revision_id)
+      SELECT c.workspace_id,c.organization_id,c.brand_id,c.account_id,c.data_source_id,q.id,c.binding_id,c.rights_hash,
+        c.project_ref,c.coverage_verified,c.active,c.expires_at,c.revision,c.filters,c.auto_until,c.auto_actor,c.daily_grant,c.daily_until,c.source_revision_id
+      FROM originals c JOIN signal_acquisition_query_versions q ON q.workspace_id=c.workspace_id AND q.carried_from_query_version_id=c.query_id
+        AND q.data_source_id=c.data_source_id AND q.definition_hash=c.definition_hash AND q.query_hash=c.query_hash AND q.provider_key=c.provider_key
+      JOIN signal_acquisition_plans p ON p.id=q.plan_id AND p.workspace_id=q.workspace_id
+      WHERE p.plan_version=$3 AND p.status='current' AND q.status='current'
+      RETURNING query_id
+    ) SELECT c.query_id prior, mapped.query_id query FROM originals c LEFT JOIN (
+      SELECT q.carried_from_query_version_id, copies.query_id FROM copies JOIN signal_acquisition_query_versions q ON q.id=copies.query_id
+    ) mapped ON mapped.carried_from_query_version_id=c.query_id`,[args.workspace.id,previous,version]);
+  if (copied.rows.some(row=>!row.query)) throw new WorkspaceManualImportSetupError("acquisition_setup_blocked");
+  if (!copied.rows.length) return;
+  const mapping = Object.fromEntries(copied.rows.map(row=>[row.prior,row.query]));
+  await args.queryable.query(`UPDATE signal_source_plans p SET state=state || jsonb_build_object(
+    'planVersion',$3::int,'targets',(SELECT jsonb_object_agg(t.key,t.value || jsonb_build_object(
+      'query',$4::jsonb->>(t.value->>'query'),'version',$3::int)) FROM jsonb_each(p.state->'targets') t))
+    WHERE workspace_id=$1 AND NOT state?'cancelled' AND state->>'planVersion'=$2
+      AND state->'targets'<>'{}'::jsonb AND NOT EXISTS (
+        SELECT FROM jsonb_each(p.state->'targets') t WHERE NOT ($4::jsonb ? (t.value->>'query'))
+      )`,[args.workspace.id,String(previous),version,mapping]);
 }
 
 export async function prepareWorkspaceManualImportInTransactionV1(args: Omit<Parameters<typeof prepareWorkspaceManualImportV1>[0], "queryable">) {
