@@ -35,7 +35,7 @@ export function SignalTopicsRankingCard<View extends string>({
 }) {
   return <section className="signal-v2-card signal-v2-tn__ranking">
     <header className="signal-v2-card__heading">
-      <div><small>{eyebrow}</small><h2>{title}</h2></div>
+      <div><small>{eyebrow}</small><h2 className="ui-section-title">{title}</h2></div>
       <div className="signal-v2-tn__view-switch" role="group" aria-label={viewLabel}>
         {views.map((view) => <button type="button" key={view.key} aria-pressed={view.key === activeView}
           onClick={() => onViewChange(view.key)}>{view.label}</button>)}

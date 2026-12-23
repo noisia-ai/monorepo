@@ -44,7 +44,7 @@ export function WorkspaceTopicAtomicCensus({ workspaceId, numericExecutionId, me
   }, [workspaceId, numericExecutionId, page, search, open]);
   const searchNow = () => { setPage(1); setSearch(query.trim()); };
   return <section className="admin-section" data-topic-atomic-census="true">
-    <div className="admin-section__head"><div><h3>{t("title")}</h3><p>{t("body")}</p></div>
+    <div className="admin-section__head"><div><h3 className="ui-card-title">{t("title")}</h3><p>{t("body")}</p></div>
       <button type="button" className="admin-button" aria-expanded={open} aria-controls={panelId}
         onClick={() => setOpen(value => !value)}>{t(open ? "hide" : "show")}</button></div>
     {open ? <div id={panelId} className="admin-section__body admin-drawer-form">

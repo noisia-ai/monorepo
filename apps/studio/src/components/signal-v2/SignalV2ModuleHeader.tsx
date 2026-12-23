@@ -34,7 +34,6 @@ export function SignalV2ModuleHeader({
       subtitle={subtitle}
       title={title}
       titleId={titleId}
-      titleLineClassName="signal-v2-title-line"
     />
   );
 }

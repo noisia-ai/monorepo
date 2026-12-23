@@ -245,7 +245,7 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
     <section className="admin-section admin-intake-section">
       <div className="new-study-section-head">
         <p className="vitals-eyebrow">{t("eyebrow")}</p>
-        <h2>{t("title")}</h2>
+        <h2 className="ui-section-title">{t("title")}</h2>
       </div>
       <small className="new-study-hint">{t("hint")}</small>
 

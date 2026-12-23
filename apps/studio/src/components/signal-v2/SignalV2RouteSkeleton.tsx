@@ -258,7 +258,7 @@ export function SignalV2ModuleSkeleton({
               <header className="signal-v2-card__heading">
                 <div>
                   <small>{t("topicsNarratives.ranking.eyebrow")}</small>
-                  <h2>{t("topicsNarratives.ranking.topics")}</h2>
+                  <h2 className="ui-section-title">{t("topicsNarratives.ranking.topics")}</h2>
                 </div>
               </header>
               <div className="signal-v2-tn__skeleton-ranking">
@@ -269,7 +269,7 @@ export function SignalV2ModuleSkeleton({
               <header className="signal-v2-card__heading">
                 <div>
                   <small>{t("topicsNarratives.detail.eyebrow")}</small>
-                  <h2>{t("topicsNarratives.detail.topicDetail")}</h2>
+                  <h2 className="ui-section-title">{t("topicsNarratives.detail.topicDetail")}</h2>
                 </div>
               </header>
               <TaxonomyDetailSkeleton />
@@ -278,7 +278,7 @@ export function SignalV2ModuleSkeleton({
               <header className="signal-v2-card__heading">
                 <div>
                   <small>{t("topicsNarratives.cooccurrence.eyebrow")}</small>
-                  <h2>{t("topicsNarratives.cooccurrence.topicTitle")}</h2>
+                  <h2 className="ui-section-title">{t("topicsNarratives.cooccurrence.topicTitle")}</h2>
                 </div>
               </header>
               <i className="signal-v2-tn__skeleton-chart signal-v2-tn__skeleton-chart--relationship" />

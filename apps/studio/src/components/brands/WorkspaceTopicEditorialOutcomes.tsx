@@ -119,7 +119,7 @@ export function WorkspaceTopicEditorialOutcomes({ workspaceId, numericExecutionI
   const last = page ? offset + page.items.length : 0;
 
   return <section className="admin-section" aria-label={t("sectionLabel")}>
-    <div className="admin-section__head"><div><h4>{t("title")}</h4><p>{t("intro")}</p></div></div>
+    <div className="admin-section__head"><div><h4 className="ui-card-title">{t("title")}</h4><p>{t("intro")}</p></div></div>
     <div className="admin-section__body admin-drawer-form">
       <button type="button" className="admin-button" aria-expanded={open} aria-controls={panelId}
         onClick={() => { const next = !open; setOpen(next); if (next && !page && !loading) void load(0); }}>

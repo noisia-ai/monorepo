@@ -28,7 +28,7 @@ export function MfpMembershipControls({workspaceId,concept,dirty,canEdit,mention
   const startPreview=()=>preview.send({concept:previewConcept},"POST",finishPreview);
   const filter=(next:string)=>{setVerdict(next);setCursor(null);setSelection([]);};
   return <section className="mfp-membership" aria-busy={resource.loading||mutation.busy}>
-    <header className="admin-section__head"><div><h3>{t("membership.title")}</h3><p>{t("membership.body")}</p></div>
+    <header className="admin-section__head"><div><h3 className="ui-card-title">{t("membership.title")}</h3><p>{t("membership.body")}</p></div>
       <button type="button" className="admin-button" disabled={resource.loading} onClick={()=>void resource.read()}>{t("refresh")}</button></header>
     <p className="mfp-notice">{t("experimental")}</p>
     {resource.loading?<p role="status" aria-live="polite">{t("loadingPopulation")}</p>:null}
@@ -55,7 +55,7 @@ export function MfpMembershipControls({workspaceId,concept,dirty,canEdit,mention
         disabled={!resource.data.can_edit_topics||!canEdit||dirty||mutation.busy||mutation.pending}
         onChange={event=>void submit({selection:{concept_key:concept.concept_key,selected:event.target.checked,expected_selection_revision:current.selection_revision},idempotency_key:crypto.randomUUID()},"PATCH")}/>{t("selectSignal")}</label>
         <a href={signalHref}>{t("openSignal")}</a></div>:null}
-      <h4>{t("exceptions.title")}</h4><p>{t("exceptions.body")}</p>
+      <h4 className="ui-card-title">{t("exceptions.title")}</h4><p>{t("exceptions.body")}</p>
       <div className="mfp-filters"><label>{t("filter")}<select value={verdict} onChange={event=>filter(event.target.value)}>
         {["belongs","not_belongs",...(resource.data.route==="hybrid_h1"?["review_required"]:[]),"insufficient","refused","error","pending"].map(v=><option key={v} value={v}>{t(`verdicts.${v}`)}</option>)}</select></label>
         <button type="button" className="admin-button" onClick={()=>filter(resource.data?.route==="hybrid_h1"?"review_required":"insufficient")}>{t(resource.data.route==="hybrid_h1"?"exceptions.reviewHybrid":"exceptions.review")}</button>
@@ -87,7 +87,7 @@ export function MfpRunReceipt({run}:{run:MfpRun|null}) {
 }
 function MfpPreviewResults({endpoint,mentionHref,onAccessDenied}:{endpoint:string;mentionHref:string;onAccessDenied?:()=>void}) {
   const t=useTranslations("Mfp");const preview=useMfpResource<MfpPreview>(endpoint,"concept-membership-preview-v1",onAccessDenied,true);
-  return <section className="mfp-preview"><h4>{t("previewResults",{count:preview.data?.sample_size??30})}</h4><MfpRunReceipt run={preview.data?.run??null}/>
+  return <section className="mfp-preview"><h4 className="ui-card-title">{t("previewResults",{count:preview.data?.sample_size??30})}</h4><MfpRunReceipt run={preview.data?.run??null}/>
     {preview.error?<p role="alert">{t(`errors.${mfpErrorKey(preview.error)}`)}</p>:null}
     {preview.data?.items.map(item=><MfpEvidence key={`${item.root_id}:${item.concept_key}`} item={item} mentionHref={`${mentionHref}#mention-${item.root_id}`}/>)}
     <button className="admin-button" type="button" disabled={preview.loading} onClick={()=>void preview.read()}>{t("refresh")}</button></section>;
