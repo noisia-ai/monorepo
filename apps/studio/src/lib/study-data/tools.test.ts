@@ -1,5 +1,6 @@
 import test,{after,before} from "node:test";
 import assert from "node:assert/strict";
+import ts from "typescript";
 import {readdirSync,readFileSync} from "node:fs";
 import {dataTools,wireName,type DataToolName} from "../study-spec/tools";
 import {studyDataTools} from "./catalog";
@@ -193,10 +194,34 @@ for (const tool of ["corpus.total","menciones.muestra"]) test("client refresh re
   assert.equal(queries.filter(sql=>sql.includes("workspace.status workspace_status")).length,1);
   assert.equal(writes.length,1);
 });
+// Test fixtures can describe forbidden syntax. Check property references in the
+// program itself, including a method assigned to a variable before it is called.
+function referencesQuery(source:string) {
+  const file=ts.createSourceFile("module.ts",source,ts.ScriptTarget.Latest,true);
+  function contains(node:ts.Node):boolean {
+    if(ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)){
+      const method=ts.isPropertyAccessExpression(node)?node.name:node.argumentExpression;
+      if((ts.isIdentifier(method) || ts.isStringLiteralLike(method)) && method.text==="query"
+        && /\bpool$/.test(node.expression.getText(file)))return true;
+    }
+    return ts.forEachChild(node,child=>contains(child) || undefined)===true;
+  }
+  return contains(file);
+}
+
+test("the study data boundary sees actual pool access, including indirect and optional access",()=>{
+  for(const expression of ["pool.query()", "const query = pool /* note */ .query", 'pool["query"]()', "db.pool?.query()"])
+    assert.ok(referencesQuery(expression),expression);
+  assert.equal(referencesQuery('const example = "pool.query()"; // pool.query()'),false);
+});
+
 test("database statements stay outside Studio",()=>{
   const dir=new URL(".",import.meta.url);
-  for (const name of readdirSync(dir).filter(n=>n.endsWith(".ts")))
-    assert.doesNotMatch(readFileSync(new URL(name,dir),"utf8"),/pool\.query|\b(?:SELECT|INSERT|UPDATE)\s/u,name);
+  for (const name of readdirSync(dir).filter(n=>n.endsWith(".ts"))){
+    const source=readFileSync(new URL(name,dir),"utf8");
+    assert.doesNotMatch(source,/\b(?:SELECT|INSERT|UPDATE)\s/u,name);
+    assert.equal(referencesQuery(source),false,name);
+  }
 });
 test("quotes bind their verified original and keep private attribution in the team resolver",async()=>{
   const {ctx,writes}=fixture();
