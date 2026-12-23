@@ -7,6 +7,7 @@ import type { BrandAccessAuditEventV1, BrandClientAccessListV1 } from "@noisia/d
 import { NextIntlClientProvider } from "next-intl";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import React from "react";
+import { Window } from "happy-dom";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { BrandAccessManager } from "../../components/access/BrandAccessManager";
@@ -65,7 +66,13 @@ for (const locale of ["es-MX", "en-US"] as const) {
     // The sign-in link is offered for an invitation that can still be used, not for one that ran out.
     assert.equal(html.split(`>${t.copyLink}<`).length - 1, 1);
     assert.match(html, /<input[^>]*type="email"/u);
-    assert.ok(/<input[^>]*name="role"[^>]*value="client_viewer"/u.test(html), "the role offered first is the one that changes nothing");
+    const doc = new Window().document;
+    doc.body.innerHTML = html;
+    const roles = doc.querySelector('[role="radiogroup"]');
+    assert.equal(roles?.getAttribute("aria-label"), t.invite.role);
+    assert.equal(roles?.querySelectorAll('[role="radio"]').length, 2);
+    assert.equal(roles?.querySelector('[role="radio"][aria-checked="true"]')?.textContent, t.roles.client_viewer);
+    assert.equal(roles?.querySelector('input[name="role"][checked]')?.getAttribute("value"), "client_viewer");
     // The log says who did what; a first sign-in has no actor, and an actor without a name is shown by email.
     assert.ok(html.includes(t.log.events.access_revoked.replace("{actor}", "Admin Sintético").replace("{email}", "fue@casa-ejemplo.test")));
     assert.ok(html.includes(t.log.events.invitation_accepted.replace("{email}", "ana@casa-ejemplo.test")));

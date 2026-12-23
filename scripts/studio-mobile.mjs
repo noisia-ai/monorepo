@@ -276,8 +276,9 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
     const organization=main.getByRole("row").filter({has:page.getByText("Demo Uno",{exact:true})});
     await press(organization.getByRole("button",{name:"Editar",exact:true}));
     const editor=page.getByRole("dialog",{name:"Demo Uno",exact:true});
-    await press(editor.getByRole("combobox",{name:"Ask Noisia"}));
-    await press(page.getByRole("option",{name:"Encendido"}));
+    const askChoice=editor.getByRole("radiogroup",{name:"Ask Noisia"});
+    await press(askChoice.getByRole("radio",{name:"Encendido",exact:true}));
+    await askChoice.getByRole("radio",{name:"Encendido",checked:true}).waitFor();
     await editor.getByText("Guardado",{exact:true}).waitFor();
     assert.deepEqual(await page.evaluate(()=>window.savedChange),{organization:"a",feature:"questions",enabled:true});
     assert.doesNotMatch(await editor.innerHTML(),/USD|0\.45|2026-01-04/);

@@ -2,7 +2,7 @@ import { canConfigure } from "@/lib/business-features";
 import { UiPage } from "@/components/ui/primitives/surfaces";
 import { UiLinkButton } from "@/components/ui/UiButton";
 import { UiTag } from "@/components/ui/UiTag";
-import { UiSheet, UiSection, UiProperties, UiProperty } from "@/components/ui/UiSheet";
+import { UiFormGrid, UiSheet, UiSection, UiProperties, UiProperty } from "@/components/ui/UiSheet";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { setUserLocaleAction } from "@/app/actions/locale";
@@ -25,43 +25,51 @@ export default async function AdminSettingsPage() {
   return (
     <UiPage
       title={t("globalSettings.title")}
-        subtitle={t("globalSettings.subtitle")}
+      subtitle={t("globalSettings.subtitle")}
     >
-      <UiSheet>
-        <UiSection
-          title={t("globalSettings.general.title")}
-          description={t("globalSettings.general.subtitle")}
-        >
-          <UiProperties>
-            <UiProperty label={t("globalSettings.general.language")}>
-              <LocaleSwitcher
-                action={setUserLocaleAction}
-                ariaLabel={t("globalSettings.general.language")}
-                labels={{ "es-MX": t("globalSettings.spanish"), "en-US": t("globalSettings.english") }}
-                locale={locale}
-              />
-              {t("globalSettings.general.languageHint")}
-            </UiProperty>
-            <UiProperty
-              label={t("globalSettings.permissions.title")}
-              action={
-                canManageTeam(session.appUser.primaryRole) ? (
-                  <UiLinkButton href="/team" iconAfter="arrow-right">
-                    {t("globalSettings.permissions.manage")}
-                  </UiLinkButton>
-                ) : null
-              }
-            >
-              {/* A person reads the name of their role and what it lets them do, not its key. */}
-              <UiTag>{team.has(`roles.${role}`) ? team(`roles.${role}`) : role}</UiTag>
-              {team.has(`roleCatalog.descriptions.${role}`) ? team(`roleCatalog.descriptions.${role}`) : t("globalSettings.permissions.subtitle")}
-            </UiProperty>
-            {canConfigure(session.appUser) && <UiProperty label={t("globalSettings.account")}>
-              <UiLinkButton href="/settings/noisia" iconAfter="arrow-right">{t("globalSettings.open")}</UiLinkButton>
-            </UiProperty>}
-          </UiProperties>
-        </UiSection>
-      </UiSheet>
+      <UiFormGrid>
+        <UiSheet>
+          <UiSection
+            title={t("globalSettings.general.title")}
+            description={t("globalSettings.general.subtitle")}
+          >
+            <UiProperties>
+              <UiProperty label={t("globalSettings.general.language")}>
+                <LocaleSwitcher segmented
+                  action={setUserLocaleAction}
+                  ariaLabel={t("globalSettings.general.language")}
+                  labels={{ "es-MX": t("globalSettings.spanish"), "en-US": t("globalSettings.english") }}
+                  locale={locale}
+                />
+                {t("globalSettings.general.languageHint")}
+              </UiProperty>
+            </UiProperties>
+          </UiSection>
+        </UiSheet>
+        <UiSheet>
+          <UiSection title={t("globalSettings.permissions.title")}>
+            <UiProperties>
+              <UiProperty
+                label={t("globalSettings.permissions.role")}
+                action={
+                  canManageTeam(session.appUser.primaryRole) ? (
+                    <UiLinkButton href="/team" iconAfter="arrow-right">
+                      {t("globalSettings.permissions.manage")}
+                    </UiLinkButton>
+                  ) : null
+                }
+              >
+                {/* A person reads the name of their role and what it lets them do, not its key. */}
+                <UiTag>{team.has(`roles.${role}`) ? team(`roles.${role}`) : role}</UiTag>
+                {team.has(`roleCatalog.descriptions.${role}`) ? team(`roleCatalog.descriptions.${role}`) : t("globalSettings.permissions.subtitle")}
+              </UiProperty>
+              {canConfigure(session.appUser) && <UiProperty label={t("globalSettings.account")}>
+                <UiLinkButton href="/settings/noisia" iconAfter="arrow-right">{t("globalSettings.open")}</UiLinkButton>
+              </UiProperty>}
+            </UiProperties>
+          </UiSection>
+        </UiSheet>
+      </UiFormGrid>
     </UiPage>
   );
 }
