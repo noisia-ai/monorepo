@@ -1,10 +1,7 @@
 import {
   SIGNAL_WORKSPACE_DATA_PLANE_CONTRACT_VERSION,
   SignalBackendContractError,
-  buildSignalMentionReadPredicateV1,
-  buildSignalPopulationMentionReadPredicateV1,
   resolveSignalOperationalReadModeV1,
-  type SignalFilterV1,
   type SignalOperationalReadModeV1,
   type SignalOperationalReadScopeDescriptorV1
 } from "@noisia/query-engine";
@@ -132,73 +129,7 @@ export async function resolveSignalOperationalReadScopeV1(
   };
 }
 
-export function buildSignalOperationalMentionReadPredicateV1(
-  scope: SignalOperationalReadScopeV1,
-  filter: SignalFilterV1
-) {
-  if (scope.visibleSource === "governed_population") {
-    if (!scope.population) {
-      throw new SignalBackendContractError(
-        "not_available",
-        "Governed serving requires an active operational population.",
-        { reason: "operational_population_not_available" }
-      );
-    }
-    if (filter.dimensions.corpus_scope?.length) {
-      throw new SignalBackendContractError(
-        "unsupported_dimension",
-        "Operational scope is resolved server-side and cannot be selected by the client.",
-        { field: "dimension.corpus_scope", policy_key: scope.descriptor.policy_key }
-      );
-    }
-    return buildSignalPopulationMentionReadPredicateV1(
-      filter,
-      scope.population.id,
-      scope.workspace.id
-    );
-  }
-  if (!scope.legacyCorpus) {
-    throw new SignalBackendContractError(
-      "not_available",
-      "Legacy serving requires an operational corpus.",
-      { reason: "legacy_serving_corpus_not_available" }
-    );
-  }
-  return buildSignalMentionReadPredicateV1(
-    filter,
-    [scope.legacyCorpus.id],
-    scope.workspace.id
-  );
-}
-
-export function operationalMaterializationScopeV1(
-  scope: SignalOperationalReadScopeV1
-) {
-  if (scope.visibleSource === "governed_population") {
-    if (!scope.population) {
-      throw new SignalBackendContractError(
-        "not_available",
-        "Governed materialization requires an active population."
-      );
-    }
-    return {
-      kind: "governed_population" as const,
-      population_id: scope.population.id,
-      population_version: scope.population.version,
-      population_definition_hash: scope.population.definition_hash
-    };
-  }
-  if (!scope.legacyCorpus) {
-    throw new SignalBackendContractError(
-      "not_available",
-      "Legacy materialization requires an operational corpus."
-    );
-  }
-  return {
-    kind: "legacy_corpus" as const,
-    study_corpus_id: scope.legacyCorpus.id
-  };
-}
+export { buildSignalOperationalMentionReadPredicateV1, operationalMaterializationScopeV1 } from "@noisia/db/studio-workspace-serving";
 
 export function requireSignalOperationalReadScopeV1(
   workspace: ResolvedSignalWorkspace,

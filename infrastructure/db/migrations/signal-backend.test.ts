@@ -175,7 +175,7 @@ test("SB-07 persists versioned, budget-bounded interpretations without weakening
     readFile(resolve(process.cwd(), "../../services/workers/src/workers/signal-interpretation.ts"), "utf8"),
     readFile(resolve(process.cwd(), "../../services/workers/scripts/run-signal-home-interpretations.ts"), "utf8"),
     readFile(resolve(process.cwd(), "../../packages/query-engine/src/signal-interpretation-v1.ts"), "utf8"),
-    readFile(resolve(process.cwd(), "../../apps/studio/src/lib/data-os/signal-workspace-serving.ts"), "utf8"),
+    Promise.all([readFile(resolve(process.cwd(), "../../apps/studio/src/lib/data-os/signal-workspace-serving.ts"), "utf8"), readFile(resolve(process.cwd(), "studio-workspace-serving.ts"), "utf8")]).then(parts => parts.join("\n")),
     readFile(resolve(process.cwd(), "migrations/0046_analysis_artifact_evidence_graph.sql"), "utf8")
   ]);
   for (const table of [
