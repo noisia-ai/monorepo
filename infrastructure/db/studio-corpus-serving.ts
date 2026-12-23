@@ -833,6 +833,7 @@ export async function reviewDataOsTag(pool: Pool, corpusId: string, input: DataO
       return null;
     }
 
+    if (!input.reviewerUserId) throw new Error("tag_reviewer_required");
     if (current.signal_taxonomy_profile_id) {
       throw new Error(
         "signal_classification_ledger_required_10b: taxonomy decisions must be appended to the classification authority before projection"
@@ -854,7 +855,10 @@ export async function reviewDataOsTag(pool: Pool, corpusId: string, input: DataO
     const updated = await client.query(
       `
         UPDATE record_tags
-        SET review_status = $3
+        SET review_status = $3,
+            approval_source = CASE WHEN $3 = 'approved' THEN 'human' END,
+            approved_at = CASE WHEN $3 = 'approved' THEN statement_timestamp() END,
+            approval_policy_version = NULL
         WHERE id = $1
           AND study_corpus_id = $2
         RETURNING id, subject_type, subject_id, value, score, confidence, source,

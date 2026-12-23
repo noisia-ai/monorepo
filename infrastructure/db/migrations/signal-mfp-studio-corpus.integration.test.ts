@@ -96,7 +96,20 @@ test("corpus readers isolate workspace dictionaries, knowledge, edges, reviews a
     assert.equal((await store.getPulseLiveData(pool, outputId, corpusId)).dashboard_data_refs.length, 1);
     assert.deepEqual((await store.listPulseLiveMetrics(pool, corpusId)).metrics, []);
     const review = { reviewerUserId: actors.internal, action: "approve" as const };
-    assert.ok(await store.reviewDataOsTag(pool, corpusId, { ...review, tagId: own.tagId }));
+    await assert.rejects(store.reviewDataOsTag(pool, corpusId, { action: "approve", tagId: own.tagId }),
+      /tag_reviewer_required/);
+    const approved = await store.reviewDataOsTag(pool, corpusId, { ...review, tagId: own.tagId });
+    assert.equal(approved?.review_event.reviewer_user_id, actors.internal);
+    const provenance = async () => (await db.query(`SELECT review_status, approval_source,
+        approved_at IS NOT NULL AS stamped, approval_policy_version
+      FROM record_tags WHERE id = $1`, [own.tagId])).rows[0];
+    assert.deepEqual(await provenance(), {
+      review_status: "approved", approval_source: "human", stamped: true, approval_policy_version: null
+    });
+    await store.reviewDataOsTag(pool, corpusId, { ...review, tagId: own.tagId, action: "reject" });
+    assert.deepEqual(await provenance(), {
+      review_status: "rejected", approval_source: null, stamped: false, approval_policy_version: null
+    });
     assert.ok(await store.reviewDataOsAssertion(pool, corpusId, { ...review, assertionId: own.assertionId }));
     assert.equal(stack.length, 0);
   } finally {
