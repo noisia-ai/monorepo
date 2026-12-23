@@ -34,6 +34,11 @@ export type AdminBrandSqlRow = {
   latest_activity_at: Date | string | null;
 };
 
+// The registry is an internal, cross-organization report. Recheck the same
+// active roles as its transactional detail view on every independent read.
+const internalActor = `actor.status = 'active' AND actor.user_type = 'noisia_internal'
+    AND actor.primary_role IN ('noisia_admin','analyst','founder','admin','kam','insights_manager','ux_data_specialist')`;
+
 export function adminBrandWorkspacesSql(options: { restrictIds?: boolean; omitLegacyCoverage?: boolean } = {}) {
   return `
   SELECT
@@ -73,6 +78,7 @@ export function adminBrandWorkspacesSql(options: { restrictIds?: boolean; omitLe
     ) AS latest_activity_at
   FROM brands brand
   JOIN organizations organization ON organization.id = brand.organization_id
+  JOIN users actor ON actor.id = $2::uuid AND ${internalActor}
   LEFT JOIN signal_workspaces workspace
     ON workspace.brand_id = brand.id
    AND workspace.organization_id = brand.organization_id
@@ -154,7 +160,7 @@ export function adminBrandWorkspacesSql(options: { restrictIds?: boolean; omitLe
       AND analysis.strategic_contract_version = 'signal-tb-strategic-v1'
   ) report_state ON true
   WHERE ($1::text IS NULL OR brand.id::text=$1 OR brand.slug=$1)
-    ${options.restrictIds ? "AND brand.id=ANY($2::uuid[])" : ""}
+    ${options.restrictIds ? "AND brand.id=ANY($3::uuid[])" : ""}
   ORDER BY lower(COALESCE(brand.display_name, brand.name)), brand.id
 `;
 }
@@ -165,6 +171,7 @@ const ADMIN_BRAND_WORKSPACE_PAGE_INDEX_SQL = `
       lower(COALESCE(brand.display_name, brand.name)) sort_name
     FROM brands brand
     JOIN organizations organization ON organization.id=brand.organization_id
+    JOIN users actor ON actor.id = $6::uuid AND ${internalActor}
     WHERE ($1::text='' OR strpos(lower(COALESCE(brand.display_name,brand.name)),$1)>0
       OR strpos(lower(brand.slug),$1)>0 OR strpos(lower(COALESCE(brand.industry,'')),$1)>0)
       AND ($2::text='' OR strpos(lower(COALESCE(organization.display_name,organization.legal_name,organization.slug)),$2)>0
@@ -185,19 +192,19 @@ const ADMIN_BRAND_WORKSPACE_PAGE_INDEX_SQL = `
   ORDER BY visible.sort_name NULLS LAST,visible.brand_id NULLS LAST
 `;
 
-export function readBrandPageIndex(pool: Reader, args: { query: string; organization: string; status: string; page: number; pageSize: number }) {
+export function readBrandPageIndex(pool: Reader, actorId: string, args: { query: string; organization: string; status: string; page: number; pageSize: number }) {
   return pool.query<{ brand_id: string | null; total_count: number | string; safe_page: number | string }>(
     ADMIN_BRAND_WORKSPACE_PAGE_INDEX_SQL,
-    [args.query, args.organization, args.status, args.page, args.pageSize]
+    [args.query, args.organization, args.status, args.page, args.pageSize, actorId]
   );
 }
 
-export function readBrandPageRows(pool: Reader, ids: string[]) {
-  return pool.query<AdminBrandSqlRow>(adminBrandWorkspacesSql({ restrictIds: true, omitLegacyCoverage: true }), [null, ids]);
+export function readBrandPageRows(pool: Reader, actorId: string, ids: string[]) {
+  return pool.query<AdminBrandSqlRow>(adminBrandWorkspacesSql({ restrictIds: true, omitLegacyCoverage: true }), [null, actorId, ids]);
 }
 
-export function readBrandSummaries(pool: Reader, brandLookup: string | null, options: { omitLegacyCoverage?: boolean }) {
-  return pool.query<AdminBrandSqlRow>(adminBrandWorkspacesSql(options), [brandLookup]);
+export function readBrandSummaries(pool: Reader, actorId: string, brandLookup: string | null, options: { omitLegacyCoverage?: boolean }) {
+  return pool.query<AdminBrandSqlRow>(adminBrandWorkspacesSql(options), [brandLookup, actorId]);
 }
 
 export function readBrandIdentity(pool: Reader, brandLookup: string, user: { id: string }) {
@@ -207,7 +214,7 @@ export function readBrandIdentity(pool: Reader, brandLookup: string, user: { id:
     FROM brands brand
     JOIN organizations organization ON organization.id = brand.organization_id
     JOIN users actor ON actor.id = $2::uuid
-      AND actor.user_type = 'noisia_internal' AND actor.status = 'active'
+      AND ${internalActor}
     LEFT JOIN signal_workspaces workspace ON workspace.brand_id = brand.id
       AND workspace.organization_id = brand.organization_id AND workspace.status <> 'archived'
     WHERE brand.id::text = $1::text OR brand.slug = $1::text

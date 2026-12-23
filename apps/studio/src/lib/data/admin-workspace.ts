@@ -146,13 +146,13 @@ export async function listAdminBrandWorkspacePage(user: AdminUser, args: {
   if (!Number.isSafeInteger(args.page) || args.page < 1 || !Number.isSafeInteger(args.pageSize) || args.pageSize < 1 || args.pageSize > 100) {
     throw new Error("admin_brand_workspace_page_invalid");
   }
-  const index = await readBrandPageIndex(pool, args);
+  const index = await readBrandPageIndex(pool, user.id, args);
   const total = Number(index.rows[0]?.total_count ?? 0);
   const page = Number(index.rows[0]?.safe_page ?? 1);
   if (!Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(page) || page < 1) throw new Error("admin_brand_workspace_page_invalid");
   const ids = index.rows.flatMap(row => row.brand_id ? [row.brand_id] : []);
   if (!ids.length) return { rows: [], page, pageSize: args.pageSize, total, totalPages: Math.max(1, Math.ceil(total / args.pageSize)) };
-  const result = await readBrandPageRows(pool, ids);
+  const result = await readBrandPageRows(pool, user.id, ids);
   const rows = result.rows.map(row => ({ ...mapBrandWorkspaceRow(row), corpus: null }));
   return { rows, page, pageSize: args.pageSize, total, totalPages: Math.max(1, Math.ceil(total / args.pageSize)) };
 }
@@ -170,7 +170,7 @@ async function loadAdminBrandWorkspaceRows(
   brandLookup: string | null = null,
   options: { omitLegacyCoverage?: boolean; includeCorpus?: boolean } = {}
 ) {
-  const result = await readBrandSummaries(pool, brandLookup, options);
+  const result = await readBrandSummaries(pool, user.id, brandLookup, options);
   const corpus = options.includeCorpus === false ? new Map<string, AdminWorkspaceCorpusSummaryV1>()
     : await loadAdminWorkspaceCorpusSummariesV1({ queryable: pool, actor_user_id: user.id,
       workspace_ids: result.rows.flatMap(row => row.workspace_id ? [row.workspace_id] : []) });
@@ -748,6 +748,6 @@ function workspaceDetailSql() {
 
 export const getAdminBrandRegistryHeader = cache(async (user: AdminUser, brandLookup: string) => {
   if (user.userType !== "noisia_internal") return null;
-  const result = await withStudioReport(pool, client => client.query<AdminBrandSqlRow>(adminBrandWorkspacesSql(), [brandLookup]));
+  const result = await withStudioReport(pool, client => readBrandSummaries(client, user.id, brandLookup, {}));
   return result.rows[0] ? mapBrandWorkspaceRow(result.rows[0]) : null;
 });
