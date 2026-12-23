@@ -1,6 +1,7 @@
 "use client";
 
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
+import { seriesColor } from "../ui/UiChart";
 import {
   ArrowRight,
   CaretRight,
@@ -59,8 +60,8 @@ import {
   buildSignalTopicTrendOption
 } from "./SignalTopicChartOptions";
 
-const SERIES = tokens.chart[2];
-const COMPARISON = tokens.color.teal;
+const SERIES = seriesColor(1);
+const COMPARISON = seriesColor(0);
 const GRID = tokens.color.fill;
 const TEXT = tokens.color.text;
 const MUTED = tokens.color.muted;
@@ -1558,7 +1559,7 @@ function sentimentColor(
     positive: tokens.color.positive,
     neutral: tokens.color.faint,
     negative: tokens.color.coral,
-    mixed: tokens.chart[3],
+    mixed: seriesColor(2),
     not_available: tokens.color["line-strong"]
   }[sentiment];
 }

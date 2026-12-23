@@ -4,6 +4,8 @@ import React, { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import test from "node:test";
+import tokens from "../../../../../packages/ui-tokens/tokens.json";
+import { seriesColor } from "../../components/ui/UiChart";
 import ts from "typescript";
 import {localizedSignalTopic} from "../../components/signal-v2/signal-topic-localization";
 import * as attributeChoice from "../../components/signal-v2/signal-mention-attribute-choice";
@@ -224,17 +226,20 @@ test("the shared ranking card preserves the Laika view switch for native catalog
 
 test("shared Laika chart primitives preserve real values for governed and native Topics", () => {
   const trend = buildSignalTopicTrendOption([{ label: "1 Sep", value: 0 }, { label: "2 Sep", value: 12 }], "Mentions", false) as {
-    animation: boolean; xAxis: { data: string[] }; series: Array<{ areaStyle: { opacity: number }; data: number[] }>;
+    animation: boolean; xAxis: { data: string[] }; series: Array<{ areaStyle: { opacity: number; color:string }; data: number[] }>;
   };
   assert.equal(trend.animation, false); assert.deepEqual(trend.xAxis.data, ["1 Sep", "2 Sep"]);
-  assert.deepEqual(trend.series[0]!.data, [0, 12]); assert.equal(trend.series[0]!.areaStyle.opacity, 0.18);
+  assert.deepEqual(trend.series[0]!.data, [0, 12]); assert.equal(trend.series[0]!.areaStyle.opacity, tokens.plot.area);
+  assert.equal(trend.series[0]!.areaStyle.color, seriesColor(0));
   const sentiment = buildSignalTopicSentimentOption({ positive: 3, neutral: 2, negative: 5 },
     { positive: "Positive", neutral: "Neutral", negative: "Negative" }, false) as {
       animation: boolean; graphic: Array<{ style: { text: string } }>;
-      series: Array<{ data: Array<{ value: number }> }>;
+      series: Array<{ data: Array<{ value: number; itemStyle:{color:string} }> }>;
     };
   assert.equal(sentiment.animation, false); assert.equal(sentiment.graphic[0]!.style.text, "10");
   assert.deepEqual(sentiment.series[0]!.data.map(item => item.value), [3, 2, 5]);
+  assert.deepEqual(sentiment.series[0]!.data.map(item => item.itemStyle.color),
+    [tokens.color.positive, tokens.color.faint, tokens.color.coral]);
 });
 
 test("the real native Topics route opens one evidence mention through the enriched Mentions view", async () => {
@@ -253,7 +258,8 @@ test("native volume chart preserves exact keys and counts, with no fabricated se
   const option = nativeTopicsVolumeChartV1(terms, "topic1", "Mentions");
   assert.deepEqual(option.series[0]!.data.map(item => [item.name, item.value]), [["topic0", 0], ["topic1", 12]]);
   assert.equal(option.yAxis.axisLabel.formatter("topic1"), "Same name");
-  assert.equal(option.series[0]!.data[1]!.itemStyle.color, "#1689f5");
+  assert.equal(option.series[0]!.data[1]!.itemStyle.color, seriesColor(0));
+  assert.equal(option.series[0]!.data[0]!.itemStyle.color, tokens.color["line-strong"]);
   assert.equal(option.animation, false); assert.equal(option.tooltip.renderMode, "richText");
   assert.doesNotMatch(JSON.stringify(option), /sentiment|positive|negative|scatter/);
 });
@@ -587,6 +593,8 @@ async function initialInspectionFixture(payload: SignalWorkspaceTopicsOverviewV1
     "next-intl": { useLocale: () => "en-US", useTranslations: () => (key: string) => key },
     "./signal-topic-localization": { localizedSignalTopic }, "./SignalWorkspaceTopicDetail": { validNativeTopicDetail },
     "./signal-mention-attribute-choice": attributeChoice,
+    "../../../../../packages/ui-tokens/tokens.json": { default: tokens },
+    "../ui/UiChart": { seriesColor },
     "../ui/UiPeriod": { formatPeriod: () => "period" },
     "./signal-position-wording": positionWording
   };

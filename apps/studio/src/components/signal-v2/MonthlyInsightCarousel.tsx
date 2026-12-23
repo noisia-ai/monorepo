@@ -1,6 +1,7 @@
 "use client";
 
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
+import { seriesColor } from "../ui/UiChart";
 import {
   ArrowCircleDown,
   ArrowCircleUp,
@@ -22,9 +23,9 @@ import type {
 } from "@/lib/signal-v2/brand-monitoring";
 
 const AUTO_ADVANCE_MS = 50_000;
-const SERIES = tokens.chart[2];
-const COMPARISON = tokens.color.teal;
-const ALTERNATE = tokens.chart[3];
+const SERIES = seriesColor(1);
+const COMPARISON = seriesColor(0);
+const ALTERNATE = seriesColor(2);
 const MUTED = tokens.color.muted;
 const GRID = tokens.color.fill;
 
