@@ -43,7 +43,7 @@ export type BriefEditorProps = {
   title: string;
 };
 
-type Feedback = null | { kind: "saved" | "approved"; revision: number } | { kind: "unchanged" | "conflict" | "invalid" | "error" };
+type Feedback = null | { kind: "saved" | "approved"; revision: number } | { kind: "unchanged" | "conflict" | "invalid" | "invalidCollection" | "error" };
 
 const same = (left: BriefAnswers, right: BriefAnswers) => {
   const normalize = (answers: BriefAnswers) => JSON.stringify(Object.entries(answers)
@@ -165,6 +165,7 @@ export function BriefEditor(props: BriefEditorProps) {
         body: JSON.stringify(action === "approve" ? { revision: saved.revision } : {})
       });
       if (response.status === 409) { setFeedback({ kind: "conflict" }); return; }
+      if (action === "approve" && response.status === 422) { setFeedback({ kind: "invalidCollection" }); return; }
       if (!response.ok) throw new Error(String(response.status));
       const { data } = (await response.json()) as {
         data: { approved_revision: number | null; status: BriefEditorProps["status"] };

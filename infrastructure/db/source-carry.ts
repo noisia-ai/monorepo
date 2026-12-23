@@ -21,12 +21,16 @@ export async function carryAcquisition(db: PoolClient, workspace: string, curren
       FROM signal_acquisition_slots s WHERE workspace_id=$1 AND plan_id=$2
       AND (NOT EXISTS(SELECT FROM signal_acquisition_slots n WHERE n.plan_id=s.plan_id AND n.slot_key=s.slot_key AND n.slot_version>s.slot_version)
         OR (desired_state='retired' AND EXISTS(SELECT FROM signal_acquisition_query_versions q WHERE q.slot_id=s.id AND q.status='current')))
+    ), linked AS (
+      SELECT original.*,coalesce(lag(new_id) OVER (PARTITION BY slot_key ORDER BY slot_version),
+        first_value(id) OVER (PARTITION BY slot_key ORDER BY slot_version DESC)) previous
+      FROM original
     ), copied AS (
     INSERT INTO signal_acquisition_slots(id,workspace_id,plan_id,slot_key,slot_version,scope,entity_type,entity_id,
     entity_revision_digest,label,desired_state,position,definition_hash,created_by_user_id,supersedes_slot_id,reference_decision_id)
     SELECT new_id,workspace_id,$3,slot_key,new_version,scope,entity_type,entity_id,entity_revision_digest,
-      label,desired_state,position,definition_hash,$4,CASE WHEN new_version=slot_version+1 THEN id END,reference_decision_id
-      FROM original RETURNING id,slot_key,slot_version,desired_state)
+      label,desired_state,position,definition_hash,$4,previous,reference_decision_id
+      FROM linked ORDER BY slot_key,new_version RETURNING id,slot_key,slot_version,desired_state)
     SELECT c.*,o.id predecessor FROM copied c JOIN original o ON o.new_id=c.id ORDER BY c.slot_version DESC`,
     args,
   );

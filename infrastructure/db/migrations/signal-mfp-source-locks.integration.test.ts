@@ -216,12 +216,12 @@ test(
         await left.query("BEGIN");
         await left.query(lock, [account]);
         const advance = advanceSourcePlans(connection);
-        const waiting = await Promise.race([advance.then(() => false), waitForLock(db, pid).then(() => true)]);
+        const finishedWithoutAccount = await Promise.race([advance.then(() => true), delay(2000, false, { ref: false })]);
         await left.query("COMMIT");
         await advance;
-        assert.ok(waiting, "advance must lock the account even if bindSources finds an existing connection");
+        assert.ok(finishedWithoutAccount, "a read-only cycle must not wait for the shared Monid account");
         // Settlement writes the run twice. PostgreSQL checks its plan FK on the
-        // second write while the timer already holds the plan and wants the account.
+        // second write while approval already holds the plan and wants the account.
         const sending = await scalar<string>(
           db, "SELECT id FROM signal_connector_runs WHERE workspace_id=$1 AND status='queued'", [workspace],
         );
@@ -234,7 +234,7 @@ test(
         await left.query("BEGIN");
         await left.query("UPDATE signal_connector_runs SET recovery_cursor=NULL WHERE id=$1", [sending]);
         await left.query(lock, [account]);
-        const advancing = advanceSourcePlans(connection);
+        const approving = (await nextApproval(engagement, ++n))();
         try {
           await waitForLock(db, pid);
           assert.deepEqual(await scalar(db, "SELECT pg_blocking_pids($1)", [pid]), [leftPid]);
@@ -245,9 +245,9 @@ test(
           );
         } finally {
           await left.query("ROLLBACK");
-          await advancing;
+          await approving;
         }
-        await db.query("UPDATE signal_connector_runs SET status='queued' WHERE id=$1", [sending]);
+
         // Recover a valid but unprepared revision without waiting behind a busy shared account.
         process.env.NOISIA_AGENT_SOURCES_ENABLED = "false";
         await (
@@ -264,8 +264,8 @@ test(
         assert.equal(
           await scalar(
             db,
-            "SELECT count(*)::int FROM signal_source_plans WHERE NOT state?'cancelled' AND workspace_id=$1 AND revision_id IN (SELECT id FROM brand_engagement_brief_revisions WHERE engagement_id=$2)",
-            [workspace, engagement],
+            "SELECT count(*)::int FROM signal_source_plans WHERE NOT state?'cancelled' AND workspace_id=$1 AND revision_id IN (SELECT id FROM brand_engagement_brief_revisions WHERE engagement_id=$2 AND revision=$3)",
+            [workspace, engagement, n],
           ),
           0,
         );
@@ -273,8 +273,8 @@ test(
         assert.equal(
           await scalar(
             db,
-            "SELECT count(*)::int FROM signal_source_plans WHERE NOT state?'cancelled' AND workspace_id=$1 AND revision_id IN (SELECT id FROM brand_engagement_brief_revisions WHERE engagement_id=$2)",
-            [workspace, engagement],
+            "SELECT count(*)::int FROM signal_source_plans WHERE NOT state?'cancelled' AND workspace_id=$1 AND revision_id IN (SELECT id FROM brand_engagement_brief_revisions WHERE engagement_id=$2 AND revision=$3)",
+            [workspace, engagement, n],
           ),
           1,
         );

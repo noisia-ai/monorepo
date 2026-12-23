@@ -2,6 +2,7 @@ import { sourceActor, bindSources } from "./source-authority";
 import type { Pool, PoolClient } from "pg";
 import { approvedSourceContext, recordSourcePreparation } from "./agent-sources";
 import { businessFeature } from "./noisia-features";
+import { defaultEnabled } from "./feature-keys";
 import { ConnectorUnavailable, queueSourceStep, releaseSourceProbe } from "./signal-connectors";
 import {
   catalog,
@@ -332,28 +333,38 @@ async function recoverApprovals(pool: Database) {
     JOIN brand_onboarding_conversations c ON c.engagement_id=e.id AND c.brand_id=e.brand_id AND c.status<>'discarded'
     JOIN onboarding_agent_sessions j ON j.conversation_id=c.id
     JOIN brands b ON b.id=e.brand_id AND b.status='active'
-    WHERE e.status='approved' AND NOT EXISTS(SELECT FROM brand_engagement_brief_revisions later
+    WHERE e.status='approved'
+      AND coalesce((SELECT enabled FROM noisia_features WHERE feature='connectors'
+        AND (organization_id=b.organization_id OR organization_id IS NULL)
+        ORDER BY organization_id NULLS LAST LIMIT 1),$1)
+      AND NOT EXISTS(SELECT FROM brand_engagement_brief_revisions later
       WHERE later.engagement_id=e.id AND later.revision>r.revision)
       AND NOT EXISTS(SELECT FROM signal_source_plans p WHERE p.revision_id=r.id)
       AND NOT EXISTS(SELECT FROM brand_engagements newer WHERE newer.brand_id=e.brand_id AND newer.status='approved'
         AND (newer.approved_at,newer.id)>(e.approved_at,e.id))
       AND EXISTS(SELECT FROM signal_workspaces w WHERE w.brand_id=b.id AND w.organization_id=b.organization_id AND w.status='active')
-    ORDER BY j.journal#>>'{sourceWait,attempted}' NULLS FIRST,e.approved_at LIMIT 8`);
+    ORDER BY j.journal#>>'{sourceWait,attempted}' NULLS FIRST,e.approved_at LIMIT 8`, [defaultEnabled("connectors")]);
   for (const scope of pending.rows) {
+    let reason = "pending";
     try {
-      await tx(pool, async (db) => {
+      const ready = await tx(pool, async (db) => {
         await db.query("SET LOCAL lock_timeout='250ms'");
         const locked = await db.query(
           `SELECT FROM brand_engagements e WHERE id=$1 AND brand_id=$2
           AND status='approved' AND approved_revision=$3 FOR UPDATE SKIP LOCKED`,
           [scope.engagement, scope.brand, scope.revision],
         );
-        if (locked.rowCount) await startBriefSources(db, scope, true);
+        if (!locked.rowCount) return true; // An editor owns this approval.
+        return startBriefSources(db, scope, true);
       });
+      if (ready) continue;
     } catch (error) {
-      // The failed transaction rolled back. Rotate this exact approval behind
-      // untouched ones, without waiting for an active editor or clobbering a newer plan.
-      await pool.query(
+      if (invalidCollection(error)) reason = "invalidCollection";
+      console.warn("approved_source_preparation_pending");
+    }
+    // Rotate even a false result after commit or rollback. Preserve the specific
+    // reason already recorded for this revision by the preparation step.
+    await pool.query(
         `WITH retry AS (
         SELECT j.conversation_id,r.id FROM onboarding_agent_sessions j
         JOIN brand_onboarding_conversations c ON c.id=j.conversation_id AND c.status<>'discarded'
@@ -363,12 +374,12 @@ async function recoverApprovals(pool: Database) {
           AND NOT EXISTS(SELECT FROM signal_source_plans WHERE revision_id=r.id)
         FOR UPDATE OF j SKIP LOCKED)
         UPDATE onboarding_agent_sessions j SET journal=jsonb_set(journal,'{sourceWait}',
-          jsonb_build_object('revision',retry.id::text,'reason',$4::text,'attempted',clock_timestamp()))
+          jsonb_build_object('revision',retry.id::text,'reason',
+            CASE WHEN $4::text='pending' AND j.journal#>>'{sourceWait,revision}'=retry.id::text
+              THEN coalesce(j.journal#>>'{sourceWait,reason}',$4) ELSE $4 END,'attempted',clock_timestamp()))
         FROM retry WHERE j.conversation_id=retry.conversation_id`,
-        [scope.engagement, scope.brand, scope.revision, invalidCollection(error) ? "invalidCollection" : "pending"],
-      );
-      console.warn("approved_source_preparation_pending");
-    }
+      [scope.engagement, scope.brand, scope.revision, reason],
+    );
   }
 }
 
@@ -397,7 +408,7 @@ export async function advanceSourcePlans(
       }
       await tx(pool, async (db) => {
         const row = await checked(db, s);
-        const { lockSourceWork } = await import("./source-provision");
+        const { lockSourceWork, lockSourceAccounts } = await import("./source-provision");
         await lockSourceWork(db, s.workspace);
         const saved = await load(db, row);
         if (!saved || saved.actor_id !== s.actor) return;
@@ -418,14 +429,13 @@ export async function advanceSourcePlans(
           return;
         }
         if (state.issue === "edited") return;
-        if (current && current.plan_version === previous)
-          await bindSources(
-            db,
-            row.workspace,
-            row.revision_id,
-            state.channels.map((c) => c.network),
-          );
         state.targets = await currentTargets(db, row, state);
+        const missing = state.channels.filter((c) => !state.targets[c.network]).map((c) => c.network);
+        if (current && current.plan_version === previous && missing.length) {
+          await lockSourceAccounts(db, s.workspace);
+          await bindSources(db, row.workspace, row.revision_id, missing);
+          state.targets = await currentTargets(db, row, state);
+        }
         const runs = await history(db, row);
         const sampling = runs.some(
           (r) => r.step.probe === "initial" && ["queued", "sending", "waiting"].includes(r.status) && !r.summary,

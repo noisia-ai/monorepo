@@ -7264,6 +7264,7 @@
       "reload": "Reload",
       "error": "It could not be saved. Try again.",
       "invalid": "Some answers are not valid. Check them and save again.",
+      "invalidCollection": "Check the collection settings and keywords. Remove control characters. For Instagram, each keyword must form a valid hashtag.",
       "clear": "Clear selection",
       "agentProposed": "Proposed by the agent",
       "agentQuote": "From the call: “{quote}”",

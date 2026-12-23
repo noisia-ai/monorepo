@@ -120,7 +120,8 @@ export async function provisionMonid(
   if (!ctx.profile) return "missingProfile";
   if (!ctx.snapshot) return "missingSnapshot";
   const { brand, organization } = ctx;
-  const accounts = await lockSourceWork(db, workspace, recovering);
+  await lockSourceWork(db, workspace);
+  const accounts = await lockSourceAccounts(db, workspace, recovering);
   if (!accounts.length) return "noAccount";
   if (accounts.length > 1) return "manyAccounts";
   const current = (
@@ -159,7 +160,7 @@ export async function provisionMonid(
       source,
       digest(["approved-monid-v1", workspace, source, accounts[0].id, revision, ctx.content_digest]),
     );
-  const entries = config.channels.map((c) => ({ network: c.network, include: c.versions[0]!.terms }));
+  let entries = config.channels.map((c) => ({ network: c.network, include: c.versions[0]!.terms }));
   if (current) {
     const queries = (
       await db.query(
@@ -176,14 +177,14 @@ export async function provisionMonid(
     // An operator's Monid connector may already cover the requested network.
     // Reuse it, including its reviewed terms, without manufacturing another grant.
     const manual = queries.filter((q) => !q.origin);
-    if (manual.length && entries.every((e) => manual.some((q) => q.covered && q.terms.network === e.network)))
-      return null;
+    entries = entries.filter((e) => !manual.some((q) => q.covered && q.terms.network === e.network));
+    if (!entries.length) return null;
     if (
-      queries.length === entries.length &&
+      queries.length - manual.length === entries.length &&
       entries.every((e) =>
         queries.some(
           (q) =>
-            q.covered && q.terms.network === e.network && JSON.stringify(q.terms.include) === JSON.stringify(e.include),
+            q.origin && q.covered && q.terms.network === e.network && JSON.stringify(q.terms.include) === JSON.stringify(e.include),
         ),
       )
     )
@@ -277,7 +278,7 @@ export async function provisionMonid(
 // Sending/importing runs finish their current page independently. We only
 // change plan state, never its key. NO KEY UPDATE serializes writers but
 // lets settlement recheck the run's FK while holding the account.
-export async function lockSourceWork(db: PoolClient, workspace: string, recovering = false) {
+export async function lockSourceWork(db: PoolClient, workspace: string) {
   await db.query(
     `SELECT FROM signal_source_plans WHERE workspace_id=$1 AND NOT state?'cancelled'
     ORDER BY revision_id FOR NO KEY UPDATE`,
@@ -288,6 +289,11 @@ export async function lockSourceWork(db: PoolClient, workspace: string, recoveri
     AND status IN ('queued','waiting','paused_budget','reconciliation_required') ORDER BY id FOR UPDATE`,
     [workspace],
   );
+}
+
+// Acquire accounts only for provisioning or a missing binding. The ordinary
+// poll only reads connections. Dispatch and release lock their own account.
+export async function lockSourceAccounts(db: PoolClient, workspace: string, recovering = false) {
   // Never interpret a skipped account as a missing one or pick the only
   // unlocked account when two accounts are eligible.
   const accounts = (

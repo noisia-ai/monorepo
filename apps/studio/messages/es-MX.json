@@ -7264,6 +7264,7 @@
       "reload": "Recargar",
       "error": "No se pudo guardar. Inténtalo de nuevo.",
       "invalid": "Hay respuestas que no son válidas. Revísalas y guarda de nuevo.",
+      "invalidCollection": "Revisa la configuración de recolección y las palabras clave. Quita los caracteres de control. Para Instagram, cada palabra debe formar un hashtag válido.",
       "clear": "Quitar selección",
       "agentProposed": "Propuesto por el agente",
       "agentQuote": "De la llamada: «{quote}»",

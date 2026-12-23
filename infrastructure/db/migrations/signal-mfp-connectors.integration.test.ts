@@ -11,10 +11,15 @@ import {createSignalSentioneCsvIngester} from "../sentione-csv-ingest";
 import type { ConnectorAdapter } from "../signal-connector-contract";
 const sha=(value:string)=>"sha256:"+createHash("sha256").update(value).digest("hex");
 
-for(const scenario of ["legacyInvalid","invalidManual","retiredSlot","dailyHuman","human","draft","recovery","noAccount","manyAccounts","missingProfile","missingSnapshot","newPlan","sentione","monid","client","multiple","cadence","over","review","supersede","unverified","fallback","running","rejected","oversized"] as const) {
+for(const scenario of ["disabledQueue","noContext","badTerm","badTag","partialManual","legacyInvalid","invalidManual","retiredSlot","dailyHuman","human","draft","recovery","noAccount","manyAccounts","missingProfile","missingSnapshot","newPlan","sentione","monid","client","multiple","cadence","over","review","supersede","unverified","fallback","running","rejected","oversized"] as const) {
 const human=scenario==="retiredSlot" || scenario==="dailyHuman" || scenario==="human" || scenario==="draft" || scenario==="recovery";
 const provider=human || scenario==="sentione"?"sentione":"monid";
 const cases={
+  disabledQueue:"skip nine disabled brands before limiting recovery",
+  noContext:"rotate an approval even if recovery returns false",
+  badTerm:"refuse a control character before approving a chat brief",
+  badTag:"refuse empty Instagram hashtags on manual approval with default networks",
+  partialManual:"keep the operator's X query and generate only TikTok",
   invalidManual:"reject invalid collection before manual approval",
   legacyInvalid:"rotate failed recovery attempts and display a repairable cause",
   retiredSlot:"keep the human slot retired and use an active slot for Monid",
@@ -63,7 +68,7 @@ test(scenario+": "+cases[scenario],{
         const fixture=await seed(client);
         const {workspace,organization,actor,brand}=fixture;
         const source=randomUUID(),quality=randomUUID(),retention=randomUUID(),license=randomUUID();
-        const fresh=scenario==="invalidManual" || scenario==="legacyInvalid" || scenario==="newPlan" || scenario==="noAccount" || scenario==="manyAccounts" || scenario==="missingProfile" || scenario==="missingSnapshot" || scenario==="multiple" || scenario==="cadence";
+        const fresh=["disabledQueue","noContext","badTerm","badTag"].includes(scenario) || scenario==="invalidManual" || scenario==="legacyInvalid" || scenario==="newPlan" || scenario==="noAccount" || scenario==="manyAccounts" || scenario==="missingProfile" || scenario==="missingSnapshot" || scenario==="multiple" || scenario==="cadence";
         if(!fresh){
         await client.query(`INSERT INTO data_sources(id,workspace_id,organization_id,brand_id,source_type,provider,
           connection_method,name,source_contract_version,status,visibility)
@@ -124,9 +129,9 @@ test(scenario+": "+cases[scenario],{
           data_source_id,provider_key,provider_syntax_version,provider_schema_version,query_text_private,structured_terms,query_hash,
           definition_hash,cadence,default_period_start,default_period_end,timezone,status,effective_from,origin_kind,created_by_user_id,
           creation_idempotency_key,request_digest) VALUES($1,$2,$3,$4,$5,1,$6,$9,$10,$11,'synthetic',
-          CASE WHEN $9='monid' THEN '{"network":"tiktok"}'::jsonb ELSE '{}'::jsonb END,$7,$7,'daily',current_date-(CASE WHEN $9='monid' THEN 120 ELSE 30 END),current_date,'UTC',$12,now(),'operator',$8,$7,$7)`,
+          CASE WHEN $9='monid' THEN jsonb_build_object('network',$13::text) ELSE '{}'::jsonb END,$7,$7,'daily',current_date-(CASE WHEN $9='monid' THEN 120 ELSE 30 END),current_date,'UTC',$12,now(),'operator',$8,$7,$7)`,
           [query,workspace,plan,slot,"query-sha256-"+sha("q").slice(7),source,sha("query"),actor,provider,
-            monid?"keyword-v1":"lql-v2",monid?"monid-v1":"sentione-listen-v2",scenario==="dailyHuman"?"draft":"current"]);
+            monid?"keyword-v1":"lql-v2",monid?"monid-v1":"sentione-listen-v2",scenario==="dailyHuman"?"draft":"current",scenario==="partialManual"?"x":"tiktok"]);
   if (scenario==="dailyHuman") {
     const op = randomUUID();
     await client.query(
@@ -152,11 +157,11 @@ test(scenario+": "+cases[scenario],{
         if(!fresh)await client.query(`INSERT INTO signal_connector_connections(workspace_id,organization_id,brand_id,account_id,data_source_id,
           query_id,binding_id,rights_hash,project_ref,coverage_verified,active,expires_at,revision)
           SELECT $1,$2,$3,$4,$5,$6,id,definition_hash,$7,true,true,now()+interval '1 day',1 FROM signal_provenance_policy_bindings
-          WHERE workspace_id=$1 AND data_source_id=$5`,[workspace,organization,brand,account,source,query,monid?"tiktok":"123"]);
+          WHERE workspace_id=$1 AND data_source_id=$5`,[workspace,organization,brand,account,source,query,scenario==="partialManual"?"x":monid?"tiktok":"123"]);
         if(monid) await client.query(`UPDATE signal_connector_connections SET filters='{"comments":{"topPosts":1,"perPost":1}}' WHERE query_id=$1`,[query]);
         await client.query("COMMIT");
         const scope={workspace,actor};
-        if(human || fresh || scenario==="over" || scenario==="review" || scenario==="supersede" || scenario==="monid" || scenario==="client" || scenario==="unverified" || scenario==="fallback"){
+        if(scenario==="partialManual" || human || fresh || scenario==="over" || scenario==="review" || scenario==="supersede" || scenario==="monid" || scenario==="client" || scenario==="unverified" || scenario==="fallback"){
           await client.query("BEGIN");
           const previous=[process.env.NOISIA_CONNECTORS_ENABLED,process.env.NOISIA_AGENT_SOURCES_ENABLED,process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED];
           process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED="true";
@@ -178,7 +183,8 @@ test(scenario+": "+cases[scenario],{
               VALUES($1,$2,'brand_study','Synthetic engagement',$3)`,[engagement,brand,owner]);
             await client.query(`INSERT INTO brand_engagement_brief_revisions(id,engagement_id,revision,template_key,template_version,
               answers,content_digest,provenance,created_by_user_id) VALUES($1,$2,1,'synthetic',1,$3,$4,'human',$5)`,
-              [revision,engagement,{networks:scenario==="legacyInvalid" || scenario==="invalidManual"?[]:scenario==="multiple"?["tiktok","x","instagram","facebook"]:["tiktok"],keywords:"Nube",history_months:["m3"]},sha("Nube"),owner]);
+              [revision,engagement,scenario==="badTag"?{keywords:"!!!"}:scenario==="badTerm"?{keywords:"one\u0001two",networks:["x"]}:
+                {networks:scenario==="partialManual"?["x","tiktok"]:scenario==="legacyInvalid" || scenario==="invalidManual"?[]:scenario==="multiple"?["tiktok","x","instagram","facebook"]:["tiktok"],keywords:"Nube",history_months:["m3"]},sha("Nube"),owner]);
             await client.query(`INSERT INTO brand_onboarding_conversations(id,opened_by_user_id,brand_id,engagement_id,locale,linked_at)
               VALUES($1,$2,$3,$4,'es-MX',now())`,[conversation,owner,brand,engagement]);
             await client.query("INSERT INTO onboarding_agent_sessions(conversation_id) VALUES($1)",[conversation]);
@@ -189,6 +195,42 @@ test(scenario+": "+cases[scenario],{
               VALUES(gen_random_uuid(),'monid',$1,$2,true,now()-interval '1 day',now()+interval '1 day',100,10000,1000000000,100,2,1000,7200,1)`,[randomUUID(),sha("monid").slice(7)]);
             if(scenario==="recovery")process.env.NOISIA_AGENT_SOURCES_ENABLED="false";
             const approval={database:pool,actor_user_id:owner,brand_id:brand,engagement_id:engagement,revision:1,chat:true};
+            if(scenario==="badTag" || scenario==="badTerm"){
+              process.env.NOISIA_AGENT_SOURCES_ENABLED="false";
+              await assert.rejects(approveBrandEngagementBriefV1({...approval,chat:scenario==="badTerm"}),
+                {code:"engagement_brief_invalid",status:422});
+              assert.equal((await client.query("SELECT approved_revision FROM brand_engagements WHERE id=$1",[engagement])).rows[0].approved_revision,null);
+              return;
+            }
+            if(scenario==="disabledQueue" || scenario==="noContext"){
+              await client.query("UPDATE brand_engagements SET status='approved',approved_revision=1,approved_by_user_id=$2,approved_at=now() WHERE id=$1",[engagement,actor]);
+              if(scenario==="noContext"){
+                const {sourceActor}=await import("../source-authority");
+                await client.query("UPDATE users SET status='suspended' WHERE id=$1",[sourceActor]);
+                await advanceSourcePlans(pool);
+                const wait=(await client.query("SELECT journal->'sourceWait' wait FROM onboarding_agent_sessions WHERE conversation_id=$1",[conversation])).rows[0].wait;
+                assert.ok(wait?.attempted && wait.revision===revision);
+                return;
+              }
+              const disabled=randomUUID();
+              await client.query("INSERT INTO organizations(id,slug,legal_name,display_name,status) VALUES($1,$2,'Disabled','Disabled','active')",[disabled,"disabled-"+disabled.slice(0,8)]);
+              await client.query("INSERT INTO noisia_features(feature,organization_id,enabled) VALUES('connectors',$1,false)",[disabled]);
+              for(let i=0;i<9;i++){
+                const b=randomUUID(),e=randomUUID(),c=randomUUID();
+                await client.query(`INSERT INTO brands(id,organization_id,slug,name,display_name,countries,status)
+                  VALUES($1,$2,$3,'Disabled','Disabled',ARRAY['MX']::char(2)[],'active')`,[b,disabled,"disabled-"+b.slice(0,8)]);
+                await client.query("INSERT INTO brand_engagements(id,brand_id,kind,title,created_by_user_id) VALUES($1,$2,'brand_study','Disabled',$3)",[e,b,actor]);
+                await client.query(`INSERT INTO brand_engagement_brief_revisions(engagement_id,revision,template_key,template_version,answers,content_digest,provenance,created_by_user_id)
+                  VALUES($1,1,'synthetic',1,'{}',$2,'human',$3)`,[e,sha(e),actor]);
+                await client.query("UPDATE brand_engagements SET status='approved',approved_revision=1,approved_by_user_id=$2,approved_at=now()-interval '1 day' WHERE id=$1",[e,actor]);
+                await client.query("INSERT INTO brand_onboarding_conversations(id,opened_by_user_id,brand_id,engagement_id,locale,linked_at) VALUES($1,$2,$3,$4,'es-MX',now())",[c,actor,b,e]);
+                await client.query("INSERT INTO onboarding_agent_sessions(conversation_id) VALUES($1)",[c]);
+              }
+              await advanceSourcePlans(pool);
+              assert.equal((await client.query("SELECT FROM signal_source_plans WHERE revision_id=$1",[revision])).rowCount,1);
+              assert.equal((await client.query("SELECT FROM signal_source_plans p JOIN signal_workspaces w ON w.id=p.workspace_id WHERE w.organization_id=$1",[disabled])).rowCount,0);
+              return;
+            }
             if(scenario==="invalidManual"){
               await assert.rejects(approveBrandEngagementBriefV1({...approval,chat:false}),{code:"engagement_brief_invalid"});
               return;
@@ -209,6 +251,14 @@ test(scenario+": "+cases[scenario],{
             }
             assert.equal((await approveBrandEngagementBriefV1(approval)).newlyApproved,true);
             assert.equal((await approveBrandEngagementBriefV1(approval)).newlyApproved,false);
+            if(scenario==="partialManual"){
+              const {rows}=await client.query(`SELECT q.structured_terms->>'network' network,q.carried_from_query_version_id prior,c.active
+                FROM signal_acquisition_query_versions q JOIN signal_acquisition_plans p ON p.id=q.plan_id
+                LEFT JOIN signal_connector_connections c ON c.query_id=q.id
+                WHERE q.workspace_id=$1 AND p.status='current' AND q.status='current' ORDER BY 1`,[workspace]);
+              assert.deepEqual(rows,[{network:"tiktok",prior:null,active:true},{network:"x",prior:query,active:true}]);
+              return;
+            }
             if(scenario==="noAccount" || scenario==="manyAccounts" || scenario==="missingProfile" || scenario==="missingSnapshot" || scenario==="draft"){
               assert.equal((await sourcePanel(pool,workspace,actor))?.view.issue,scenario);
               assert.equal((await client.query("SELECT FROM signal_source_plans WHERE workspace_id=$1",[workspace])).rowCount,0);
@@ -243,6 +293,12 @@ test(scenario+": "+cases[scenario],{
                   WHERE plan_id=$1 AND provider_key='monid' ORDER BY 1`,[next,n]);
                 assert.deepEqual(monid.rows.map(x=>x.network),n===1?["tiktok"]:["instagram","x"]);
                 if(scenario==="retiredSlot"){
+                  if(n===2){
+                    const chain=await client.query(`SELECT s.slot_version,p.slot_version prior FROM signal_acquisition_slots s
+                      LEFT JOIN signal_acquisition_slots p ON p.id=s.supersedes_slot_id
+                      WHERE s.plan_id=$1 AND s.slot_key='primary-brand' ORDER BY 1`,[next]);
+                    assert.deepEqual(chain.rows,[{slot_version:4,prior:3},{slot_version:5,prior:4}]);
+                  }
                   const slots=await client.query(`SELECT q.provider_key,s.desired_state FROM signal_acquisition_query_versions q
                     JOIN signal_acquisition_slots s ON s.id=q.slot_id WHERE q.plan_id=$1 ORDER BY 1`,[next]);
                   assert.deepEqual(slots.rows.map(x=>x.desired_state),[...Array(n).fill("active"),"retired"]);
