@@ -1,5 +1,6 @@
 "use client";
 import { useRouter, useSearchParams } from "next/navigation";
+import { SignalReviewedTopics } from "./SignalListeningMap";
 import { readSelection } from "./topic-filters";
 import { RouteRequest, useRouteRequest } from "../ui/useRouteRequest";
 import { BrandQuestions, type AskBrand } from "./BrandQuestions";
@@ -1398,7 +1399,8 @@ export function SignalV2BrandMonitoring({
   const canonicalMentions = `${routes.mentions}${viewSuffix}`;
   const canonicalTopicsNarratives = `${routes.topics}${viewKey === "all_conversations" ? "?view=all_conversations" : viewSuffix}`;
   const canonicalSettings = `${routes.settings ?? routes.monitoring}${viewSuffix}`;
-  const legacyReport = legacyOutputId ? `/signal/${legacyOutputId}` : canonicalHome;
+  const studiesHref = routes.study;
+  const editingMap = useSearchParams()?.get("map") === "edit" && !teamView && !!manageTopicsHref;
   const firstStrategicStudy = strategicStudies[0] ?? null;
   // A brand served from a map reads its deliverables here: its finished studies, and the signal box when the map has
   // one. The page does not depend on that box: a map that has none yet still shows the studies.
@@ -1531,7 +1533,7 @@ export function SignalV2BrandMonitoring({
           />
           <NavLink
             active={(pendingModule ?? currentModule) === "study"}
-            href={nativeConsumers ? signalWorkspaceModuleHref(routes, "study", new URLSearchParams({ conversation_segment: "conversation" })) : firstStrategicStudy?.href ?? `${legacyReport}#tb-decision-field`}
+            href={nativeConsumers ? signalWorkspaceModuleHref(routes, "study", new URLSearchParams({ conversation_segment: "conversation" })) : firstStrategicStudy?.href ?? studiesHref}
             icon={<FileText />}
             label={t("nav.reports")}
             onNavigate={!nativeConsumers && firstStrategicStudy
@@ -1566,8 +1568,15 @@ export function SignalV2BrandMonitoring({
         {appShell && <UiBrandTabs navigation={appShell.navigation} onNavigateBrand={navigateAppBrandSection} active={appBrandSectionForModule(pendingModule ?? currentModule)} />}
         <UiSectionTitleProvider section={appBrandSlug ? appBrandSectionForModule(pendingModule ?? currentModule) : null}>
         {currentModule==="topics" && appBrandSlug && (!pendingModule || pendingModule === "topics") ? (
+          editingMap ? <UiPage title={navLabels("knowledge-topics")}
+            actions={<UiLinkButton href={routes.topics}>{t("topicsNarratives.title")}</UiLinkButton>}>
+            <SignalReviewedTopics enabled clientView servedFromMap workspaceId={data.workspace.id}
+              period={{date_from:null,date_to:null,timezone:data.workspace.timezone}}>{null}</SignalReviewedTopics>
+          </UiPage> :
           <TopicDashboardPage assistant={assistant} brandName={brandName} calendar={calendar}
-            emptyAction={teamView && (manageTopicsHref || canRefreshInsights) ?
+            emptyAction={manageTopicsHref ?
+              <UiLinkButton variant="primary" href={manageTopicsHref}>{t("emptyWorkspace.population.action")}</UiLinkButton>
+              : teamView && canRefreshInsights ?
               <UiLinkButton variant="primary" href={appBrandPath(appBrandSlug, "sources")}>{t("emptyWorkspace.source.action")}</UiLinkButton> : undefined} key={data.workspace.id} workspaceId={data.workspace.id} timezone={data.workspace.timezone} mentionsPath={routes.mentions} />
         ) : initialModuleState === "failed" ? (
           <UiPage actions={currentModule === "study" ? prepareStudy : null} title={t(currentModule === "mentions" ? "mentions.title" : currentModule === "topics"
@@ -1624,10 +1633,10 @@ export function SignalV2BrandMonitoring({
           <SignalV2EmptyWorkspace
             title={t(currentModule === "mentions" ? "mentions.title" : "title")}
             filters={<EmptyListeningFilters calendar={calendar} timezone={data.workspace.timezone}/> }
-            canManage={teamView && (Boolean(manageTopicsHref) || canRefreshInsights)}
+            canManage={Boolean(manageTopicsHref) || (teamView && canRefreshInsights)}
             manageTopicsHref={manageTopicsHref}
             reason={emptyWorkspaceReason}
-            sourcesHref={appBrandSlug ? appBrandPath(appBrandSlug, "sources") : null}
+            sourcesHref={teamView && appBrandSlug ? appBrandPath(appBrandSlug, "sources") : null}
             workspaceSubjectId={workspaceSubjectId}
           />
         ) : currentModule === "study" && currentStudy && triggersBarriersData ? (
@@ -1640,7 +1649,7 @@ export function SignalV2BrandMonitoring({
             workspaceSlug={data.workspace.slug}
           />
         ) : currentModule === "study" && currentStudy ? (
-          <StrategicStudyContent manageStudies={prepareStudy} canonicalHome={canonicalHome} study={currentStudy} />
+          <StrategicStudyContent studiesHref={studiesHref} manageStudies={prepareStudy} canonicalHome={canonicalHome} study={currentStudy} />
         ) : currentModule === "mentions" && nativeMentionsUnavailable ? (
           <section className="signal-v2-mentions-page">
             <SignalV2ModuleHeader title={t("mentions.title")} subtitle={t("mentions.native.subtitle")} status={t("mentions.native.unavailable")}
@@ -1668,7 +1677,7 @@ export function SignalV2BrandMonitoring({
         ) : currentModule === "topics" && topicsNarrativesData?.contract_version !== "signal-workspace-topics-serving-v1" && topicsNarrativesData ? (
           <SignalV2TopicsNarratives
             brandName={brandName}
-            canRefreshInsights={canRefreshInsights}
+            canRefreshInsights={teamView && canRefreshInsights}
             comparison={data.comparison}
             coverage={data.coverage}
             data={topicsNarrativesData}
@@ -1745,7 +1754,7 @@ export function SignalV2BrandMonitoring({
               <span className="signal-v2-filter__count">{activeGlobalFilterCount}</span>
             ) : null}
           </Button> : null}
-          {canRefreshInsights ? (
+          {teamView && canRefreshInsights ? (
             <Button
               disabled={insightRunState === "queued" || insightRunState === "running"}
               onClick={refreshMonthlyInsights}
@@ -2170,7 +2179,7 @@ export function SignalV2BrandMonitoring({
               <Link href={canonicalMentions} onClick={() => setSearchOpen(false)} prefetch={false}>
                 <ListMagnifyingGlass size={16} />{t("nav.mentions")}
               </Link>
-              <Link href={nativeConsumers ? signalWorkspaceModuleHref(routes, "study", new URLSearchParams({ conversation_segment: "conversation" })) : appShell ? routes.study : firstStrategicStudy?.href ?? `${legacyReport}#tb-decision-field`} onClick={() => setSearchOpen(false)} prefetch={false}>
+              <Link href={nativeConsumers ? signalWorkspaceModuleHref(routes, "study", new URLSearchParams({ conversation_segment: "conversation" })) : appShell ? routes.study : firstStrategicStudy?.href ?? studiesHref} onClick={() => setSearchOpen(false)} prefetch={false}>
                 <FileText size={16} />{t("nav.reports")}
               </Link>
             </div>
@@ -2232,26 +2241,28 @@ function SignalV2EmptyWorkspace({
   const t = useTranslations("SignalV2");
   const contentKey = reason === "source_missing" ? "source" : reason === "empty_result" ? "empty" : "population";
   // The action is named after where it leads: without a topics page to open, «topics pending» leads to the sources.
-  const toTopics = reason === "population_unavailable" && manageTopicsHref;
+  const toTopics = manageTopicsHref && (reason === "population_unavailable" || !sourcesHref);
   const actionHref = toTopics ? manageTopicsHref : sourcesHref ?? `/go/brand/${workspaceSubjectId}`;
-  const actionKey = toTopics || reason !== "population_unavailable" ? contentKey : "empty";
+  const actionKey = toTopics ? "population" : reason === "population_unavailable" ? "empty" : contentKey;
   return <UiPage title={title} filters={filters}>
     <UiSheet><UiSection>
       <UiEmpty icon={<Database aria-hidden size={22}/>} action={canManage ?
         <UiLinkButton variant="primary" href={actionHref}>{t(`emptyWorkspace.${actionKey}.action`)}</UiLinkButton> : undefined}>
         {canManage ? t(`emptyWorkspace.${contentKey}.title`) : t(`emptyWorkspace.${contentKey}.readerBody`)}
-        {canManage && reason === "empty_result" ? " " + t("emptyWorkspace.empty.body") : null}
+        {canManage && !toTopics && reason === "empty_result" ? " " + t("emptyWorkspace.empty.body") : null}
       </UiEmpty>
     </UiSection></UiSheet>
   </UiPage>;
 }
 
 function StrategicStudyContent({
+  studiesHref,
   manageStudies,
   canonicalHome,
   study
 }: {
   canonicalHome: string;
+  studiesHref: string;
   manageStudies: React.ReactNode;
   study: SignalStrategicStudyNavigationItem;
 }) {
@@ -2354,7 +2365,7 @@ function StrategicStudyContent({
               {study.legacyOutputId ? (
                 <Link
                   className="signal-v2-primary-link"
-                  href={`/signal/${study.legacyOutputId}#tb-decision-field`}
+                  href={studiesHref}
                   prefetch={false}
                 >
                   {t("strategicStudy.openCurrentView")} <ArrowRight size={14} />
@@ -2374,7 +2385,7 @@ function StrategicStudyContent({
           {study.legacyOutputId ? (
             <Link
               className="signal-v2-primary-link"
-              href={`/signal/${study.legacyOutputId}#tb-decision-field`}
+              href={studiesHref}
               prefetch={false}
             >
               {t("strategicStudy.openCurrentView")} <ArrowRight size={14} />

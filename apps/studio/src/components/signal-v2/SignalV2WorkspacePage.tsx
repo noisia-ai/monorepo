@@ -119,14 +119,16 @@ async function SignalV2WorkspaceContent({
     ? (await import("@/components/AgentContinuation")).AgentContinuation : null;
   const questionNotice = AgentContinuation && app ? <AgentContinuation slug={app.brandSlug} feature="questions" /> : null;
   const nativeInsightsWorkspaceId = process.env.NOISIA_MONITORING_INSIGHTS_ENABLED === "true" ? workspace.id : null;
-  // In the single app only the team sets up topics; a client has no such screen.
-  const manageTopicsHref = app
-    ? !preview && appSessionAudience(session.appUser) === "team" ? appBrandPath(app.brandSlug, "knowledge-setup") : null
-    : !preview && session.appUser.userType === "noisia_internal"
-    && workspace.subject.type === "brand"
-    ? `/go/brand/${workspace.subject.id}/topics`
-    : workspace.subject.type === "brand"
-      ? (await loadClientBrandWorkspaceEntryV1(session.appUser, workspace.slug))?.navigation.topicsHref ?? null
+  // A client edits only the reader map, never the team's processing settings.
+  const clientEntry = !preview && session.appUser.userType === "client"
+    && session.appUser.primaryRole === "client_admin" && workspace.subject.type === "brand"
+    ? await loadClientBrandWorkspaceEntryV1(session.appUser, workspace.slug) : null;
+  const manageTopicsHref = !preview && session.appUser.userType === "noisia_internal"
+    ? app ? appBrandPath(app.brandSlug, "knowledge-setup")
+      : workspace.subject.type === "brand" ? `/go/brand/${workspace.subject.id}/topics` : null
+    : clientEntry?.capabilities.can_edit_topics && clientEntry.workspaceId === workspace.id
+      && clientEntry.brandId === workspace.subject.id
+      ? app ? appBrandPath(app.brandSlug, "knowledge-topics") + "?map=edit" : clientEntry.navigation.topicsHref
       : null;
   const query = {...await searchParams};
   // The app's Studies page with nothing to serve from Signal is still the Studies page: it lists the brand's studies

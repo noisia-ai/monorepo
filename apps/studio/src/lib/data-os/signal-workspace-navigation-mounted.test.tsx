@@ -481,7 +481,7 @@ test("a late response cannot restore Mentions before Next commits the new route"
 
 type EmptyReason = "source_missing" | "population_unavailable" | "empty_result";
 async function mountEmpty(module: "study" | "monitoring", manageTopicsHref: string | null,
-  options: { reason?: EmptyReason; canRefreshInsights?: boolean; client?: boolean; team?: boolean } = {}) {
+  options: { reason?: EmptyReason; canRefreshInsights?: boolean; client?: boolean; admin?: boolean; team?: boolean } = {}) {
   const element = document.createElement("div"); document.body.appendChild(element);
   const root: Root = createRoot(element);
   const page = createElement(SignalV2BrandMonitoring,
@@ -493,7 +493,7 @@ async function mountEmpty(module: "study" | "monitoring", manageTopicsHref: stri
       viewKey: "all_conversations" });
   // A client reads the page inside the app's shell, which is what tells the page who is reading.
   const shell = options.client || options.team
-    ? buildAppNavigation({ role: options.client ? "client_viewer" : "noisia_admin", brand: { name: "Synthetic QA", slug: "demo" } }) : null;
+    ? buildAppNavigation({ role: options.admin ? "client_admin" : options.client ? "client_viewer" : "noisia_admin", brand: { name: "Synthetic QA", slug: "demo" } }) : null;
   if (shell) assert.equal(shell.audience, options.client ? "client" : "team");
   await act(async () => root.render(createElement(AppRouterContext.Provider, { value: router }, createElement(NextIntlClientProvider,
     { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
@@ -575,4 +575,24 @@ test("the action of an empty page is named after where it leads", async () => {
     const action = [...sources.element.querySelectorAll("a")].find(link => link.textContent?.includes("Review sources"));
     assert.equal(action?.getAttribute("href"), "/brands/demo/sources/searches");
   } finally { await sources.close(); }
+});
+
+test("only an authorized client administrator can open the map from empty listening", async () => {
+  browser.history.replaceState(null, "", "/brands/demo/listening");
+  const map = "/brands/demo/listening/topics?map=edit";
+  for (const [admin, href] of [[true, map], [true, null], [false, null]] as const) {
+    const app = await mountEmpty("monitoring", href,
+      { client: true, admin, reason: "population_unavailable", canRefreshInsights: true });
+    try {
+      await settle();
+      const links = [...app.element.querySelectorAll("a")];
+      assert.equal(links.find(link => link.textContent?.includes("Review topics"))?.getAttribute("href") ?? null, href);
+      assert.equal(links.some(link => link.textContent?.includes("Review sources")), false);
+    } finally { await app.close(); }
+  }
+});
+
+test("strategic links do not rely on the retired decision anchor", async () => {
+  const source = await readFile(new URL("../../components/signal-v2/SignalV2BrandMonitoring.tsx", import.meta.url), "utf8");
+  assert.equal(source.includes("#tb-decision-field"), false);
 });
