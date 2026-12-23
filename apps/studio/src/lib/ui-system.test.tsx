@@ -722,3 +722,12 @@ test("a long directory links the row heading and keeps numeric headers in its sc
   assert.equal(doc.querySelectorAll("td[data-numeric=true]").length, 40);
   assert.equal(doc.querySelector("table")?.parentElement?.getAttribute("data-ui-scroll"), "both");
 });
+
+test("the reading list switches to its detail panel at the shared detail breakpoint", () => {
+  const hook = readFileSync(path.join(UI, "useUiIndexSelection.ts"), "utf8");
+  assert.match(hook, /tokens\.breakpoint\.detail/);
+  assert.equal(uiTokens.breakpoint.detail, "1440px");
+  const css = readFileSync(path.join(UI, "ui.css"), "utf8");
+  assert.ok(css.split("@media (min-width: " + uiTokens.breakpoint.detail + ")")
+    .slice(1).some(block => block.split("@media")[0]!.includes(".ui-reading-list")));
+});

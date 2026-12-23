@@ -19,7 +19,7 @@ export function useDesktopWidth() {
 }
 
 // Keep the breakpoint in sync with the side-by-side layout of UiReadingList.
-const detail = "(min-width: 1440px)";
+const detail = `(min-width: ${tokens.breakpoint.detail})`;
 function listenToWidth(refresh: () => void) {
   const match = window.matchMedia?.(detail);
   match?.addEventListener("change", refresh);
