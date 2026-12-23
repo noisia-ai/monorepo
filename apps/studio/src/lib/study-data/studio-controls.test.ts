@@ -266,3 +266,42 @@ test("scanStudio also reads TS chart options and skips tests and non-screen rend
     assert.deepEqual(scanStudio(root).map(item=>item.file), ["chart.ts"]);
   } finally { rmSync(root, {recursive:true,force:true}); }
 });
+
+test("TS chart options reject functional and named colors and literal sizes even without hex or arrays", () => {
+  const root = mkdtempSync(join(tmpdir(), "studio-chart-"));
+  try {
+    writeFileSync(join(root,"chart.ts"), `
+      const chart = { color: "rebeccapurple", lineStyle: { color: "hsl(0 90% 30%)" },
+        axisLabel: { fontSize: 14 }, textStyle: { color: "navy" } };`);
+    const findings = scanStudio(root);
+    for (const literal of ["rebeccapurple","hsl(","14","navy"])
+      assert.ok(findings.some(f => f.value.includes(literal)), literal);
+  } finally { rmSync(root, {recursive:true,force:true}); }
+});
+
+test("text and anchors resembling hex remain text, but palette values are checked", () => {
+  assert.deepEqual(studioFindings("heading.tsx", `
+    const tags = ["#bad", "#feed", "#cafe"];
+    <a href="#bad">#feed and #cafe</a>`), []);
+  assert.deepEqual(studioFindings("labels.ts", 'const labels = { tipo_color: ["red", "blue"] };'), []);
+  assert.ok(studioFindings("chart.ts", 'const option = { color: "#bad" };').length);
+});
+
+test("style bindings and React element factories cannot bypass the inventory", () => {
+  // Local, direct style bindings are covered. Computed lookups and imports require type resolution.
+  const results = studioFindings("screen.tsx", `
+    const titleStyle = { fontSize: 17, padding: "12px" } as const;
+    <h1 style={titleStyle}>Title</h1>;
+    createElement("button", null); React.createElement("select", null);
+    React.createElement(UiButton, null);`);
+  assert.equal(results.filter(f => f.rule === "style").length, 2);
+  assert.equal(results.filter(f => f.rule === "native").length, 2);
+});
+
+test("each fingerprint occurrence consumes exactly one exception in its own file", () => {
+  const entry = {file:"sample.tsx", line:1, rule:"native", value:"<button>"};
+  const hash = createHash("sha256").update("native\0<button>").digest("hex").slice(0,16);
+  const audit = outstanding([entry, {...entry,line:3}, {...entry,line:7}], {"sample.tsx":[hash,hash]});
+  assert.deepEqual(audit.unexpected, [{...entry,line:7}]);
+  assert.deepEqual(audit.unused, []);
+});

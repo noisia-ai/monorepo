@@ -6,7 +6,7 @@ export type Finding = { file:string; line:number; rule:string; value:string };
 
 const raw = new Set(["input","select","textarea","button"]);
 const designProperty = /^(?:\w*[Cc]olor|background|fontSize|margin\w*|padding\w*|fill|stroke)$/;
-const color = /(?<![\w/&])(?:#[\da-f]{3}(?:[\da-f]{1}|[\da-f]{3}|[\da-f]{5})?\b|rgba?\s*\()/ig;
+const color = /(?<![\w/&])(?:#[\da-f]{3}(?:[\da-f]{1}|[\da-f]{3}|[\da-f]{5})?\b|(?:rgba?|hsla?)\s*\()/ig;
 const arbitrary = /(?:^|[\s:"'`])(!?(?:[\w-]+-)?\[[^\]]*(?:#[a-f0-9]{3,8}\b|(?:rgb|hsl|oklch)a?\(|-?(?:\d*\.)?\d+(?:r?em|px|pt|ch|ex|[dsl]?v[wh]|%|cm|mm|in|fr))[^\]]*\])/ig;
 
 export function studioFindings(file:string, source:string):Finding[] {
@@ -30,6 +30,14 @@ export function studioFindings(file:string, source:string):Finding[] {
       return value.head.text.trim()!=="" || value.templateSpans.some(span=>literal(span.expression) || span.literal.text.trim()!=="");
     return false;
   }
+  const optionColors = new Set<ts.Node>();
+  const bindings = new Map<string,ts.Expression>();
+  function collect(node:ts.Node) {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer)
+      bindings.set(node.name.text, node.initializer);
+    ts.forEachChild(node,collect);
+  }
+  if (file.endsWith(".tsx") && source.includes("style")) collect(tree);
   function checkStyle(node:ts.Node) {
     if(ts.isPropertyAssignment(node)){
       const key=ts.isComputedPropertyName(node.name)?node.name.expression:node.name;
@@ -39,17 +47,50 @@ export function studioFindings(file:string, source:string):Finding[] {
     ts.forEachChild(node,checkStyle);
   }
   function visit(node:ts.Node) {
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      const first = node.arguments[0];
+      if ((ts.isIdentifier(callee) && callee.text === "createElement" ||
+          ts.isPropertyAccessExpression(callee) && callee.name.text === "createElement") &&
+          first && ts.isStringLiteralLike(first) && raw.has(first.text)) {
+        report(node, "native", node.getText(tree).replace(/\s+/g," "));
+      }
+    }
+    if (file.endsWith(".ts") && ts.isPropertyAssignment(node)) {
+      const key = ts.isComputedPropertyName(node.name) ? node.name.expression : node.name;
+      const name = ts.isIdentifier(key) || ts.isStringLiteralLike(key) ? key.text : "";
+      const value = node.initializer;
+      if (name === "fontSize" && literal(value)) report(node, "style", node.getText(tree));
+      if (/^(?:color|[a-zA-Z]+Color|fill|stroke)$/.test(name)) {
+        for (const part of ts.isArrayLiteralExpression(value) ? value.elements : [value]) {
+          // ECharts resolves these link colors from its nodes.
+          if (ts.isStringLiteralLike(part) && /^(source|target|gradient|none|transparent)$/.test(part.text)) continue;
+          if (!literal(part)) continue;
+          optionColors.add(part);
+          report(part, "color", part.getText(tree));
+        }
+      }
+    }
     if(ts.isJsxOpeningElement(node)||ts.isJsxSelfClosingElement(node)){
       const name=node.tagName.getText(tree);
       if(raw.has(name))report(node,"native",node.getText(tree).replace(/\s+/g," "));
     }
     if(ts.isJsxAttribute(node)){
       const name=node.name.getText(tree);
-      if(name==="style" && node.initializer)checkStyle(node.initializer);
+      if (name === "style" && node.initializer) {
+        const value = ts.isJsxExpression(node.initializer) ? node.initializer.expression : undefined;
+        const binding = value && ts.isIdentifier(value) ? bindings.get(value.text) : undefined;
+        checkStyle(binding ?? node.initializer);
+      }
       if(name==="data-ui-control" || name==="data-ui-heading")report(node,"marker",name);
     }
     if(ts.isStringLiteralLike(node)||ts.isTemplateHead(node)||ts.isTemplateMiddle(node)||ts.isTemplateTail(node)||ts.isJsxText(node)) {
-      for(const match of node.text.matchAll(color))report(node,"color",match[0]);
+      // Hash-only words in links, prose and tags are ambiguous. A color
+      // property or utility still rejects them in a design context.
+      for (const match of node.text.matchAll(color)) {
+        if (optionColors.has(node) || (/^#[a-f]+$/i.test(match[0]) && !node.text.includes("["))) continue;
+        report(node,"color",match[0]);
+      }
       for(const match of node.text.matchAll(arbitrary))report(node,"utility",match[1]!);
     }
     ts.forEachChild(node,visit);
@@ -72,7 +113,7 @@ export function scanStudio(root:string) {
       if (!entry.isFile() || !/\.tsx?$/.test(file) || /\.(test|spec|d)\.tsx?$/.test(file) || renderers.has(file)) continue;
       const source = readFileSync(path,"utf8");
       // Plain TS has no JSX. Skip parsing modules with no possible literal styles.
-      if (file.endsWith(".ts") && !/#|rgb|\[/i.test(source)) continue;
+      if (file.endsWith(".ts") && !/#|rgb|hsl|color|fontSize|fill|stroke|createElement|\[/i.test(source)) continue;
       findings.push(...studioFindings(file,source));
     }
   }
