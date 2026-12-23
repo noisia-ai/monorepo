@@ -6,6 +6,7 @@ import {
   signalRetentionPolicyDefinitionHashV1,
   signalProvenancePolicyBindingDefinitionHashV1,
 } from "@noisia/query-engine";
+import { ensureSignalSemanticResolutionCategoryIdentityV1 } from "./signal-semantic-resolution";
 import type { Plan } from "./source-discovery";
 import { sourceActor as actor } from "./source-authority";
 
@@ -160,6 +161,7 @@ export async function provisionMonid(
       source,
       digest(["approved-monid-v1", workspace, source, accounts[0].id, revision, ctx.content_digest]),
     );
+  await ensureSourceCategory(db,workspace,brand,organization);
   let entries = config.channels.map((c) => ({ network: c.network, include: c.versions[0]!.terms }));
   if (current) {
     const queries = (
@@ -178,7 +180,11 @@ export async function provisionMonid(
     // Reuse it, including its reviewed terms, without manufacturing another grant.
     const manual = queries.filter((q) => !q.origin);
     entries = entries.filter((e) => !manual.some((q) => q.covered && q.terms.network === e.network));
-    if (!entries.length) return null;
+    // A manual publication can inherit a generated query for the same
+    // network. Reconcile even an empty remainder to retire that duplicate.
+    if (!entries.length && !queries.some((q) => q.origin && manual.some(
+      (m) => m.covered && m.terms.network === q.terms.network,
+    ))) return null;
     if (
       queries.length - manual.length === entries.length &&
       entries.every((e) =>
@@ -310,4 +316,31 @@ export async function lockSourceAccounts(db: PoolClient, workspace: string, reco
   ).rows;
   if (accounts.some((a) => !a.locked)) throw Error("source_account_busy");
   return accounts.filter((a) => a.eligible);
+}
+
+export async function ensureSourceCategory(db:PoolClient,workspace:string,brand:string,organization:string){
+  // Category identities are shared by the brand. Adding one after a native
+  // analysis changes the parent's context digest and blocks incremental work.
+  if ((await db.query(
+    "SELECT FROM intelligence_entities WHERE brand_id=$1 AND entity_type='category' AND status='active' LIMIT 1",
+    [brand],
+  )).rowCount) return;
+  // The native engine takes taxonomy before the workspace row. We already
+  // hold the row, so never wait here. The next poll retries a busy brand.
+  const workspaces = await db.query<{ id: string }>(
+    "SELECT id FROM signal_workspaces WHERE brand_id=$1 AND organization_id=$2 ORDER BY id",
+    [brand, organization],
+  );
+  for (const { id } of workspaces.rows) {
+    const lock = await db.query("SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS acquired", [
+      "signal-taxonomy:" + id + ":topic",
+    ]);
+    if (!lock.rows[0].acquired) return;
+  }
+  const native = await db.query(
+    `SELECT 1 FROM signal_workspaces w JOIN signal_topic_catalog_executions e ON e.workspace_id=w.id
+     WHERE w.brand_id=$1 AND w.organization_id=$2 AND e.input_contract='workspace-topic-engine-v1' LIMIT 1`,
+    [brand, organization],
+  );
+  if (!native.rowCount) await ensureSignalSemanticResolutionCategoryIdentityV1(db, workspace);
 }

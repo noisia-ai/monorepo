@@ -6,7 +6,7 @@ import type { PoolClient } from "pg";
 import { createMassLabelingProductDatabaseFixtureV1 } from "./signal-mass-labeling-product-database.synthetic.fixture";
 import { seed, scalar } from "./signal-import-finalization.synthetic.fixture";
 import { collection, sourceWindows } from "../source-discovery";
-import { provisionMonid } from "../source-provision";
+import { ensureSourceCategory, provisionMonid } from "../source-provision";
 import { bindSources } from "../source-authority";
 
 async function waitForLock(db: PoolClient, pid: number) {
@@ -151,6 +151,55 @@ test(
         await (
           await nextApproval(engagement, 2)
         )();
+        await db.query("UPDATE brands SET industry='Retail' WHERE id=$1", [brand]);
+        const taxonomy = "signal-taxonomy:" + workspace + ":topic";
+        const category = "SELECT count(*)::int FROM intelligence_entities WHERE brand_id=$1 AND entity_type='category' AND status='active'";
+        const due = () => db.query("UPDATE signal_source_plans SET next_check=now() WHERE workspace_id=$1", [workspace]);
+        const producer = process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED;
+        try {
+          process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED = "true";
+          await due();
+          await left.query("BEGIN");
+          await left.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [taxonomy]);
+          // At the category check, advance holds SHARE on the workspace. The
+          // native engine already owns the taxonomy and needs the workspace.
+          let engine: Promise<unknown> | undefined;
+          const cycle = {
+            ...connection,
+            connect: async () => ({
+              release() {},
+              query(sql: string, args: unknown[]) {
+                if (!engine && /signal-taxonomy|FROM intelligence_entities/.test(sql)) {
+                  engine = left.query("SELECT FROM signal_workspaces WHERE id=$1 FOR UPDATE", [workspace])
+                    .then(() => left.query("COMMIT")).catch((error) => error);
+                }
+                return right.query(sql, args).catch((error) => {
+                  if (error.code === "40P01") deadlock = error;
+                  throw error;
+                });
+              },
+            }),
+          } as unknown as typeof database;
+          let deadlock: Error | undefined;
+          await advanceSourcePlans(cycle);
+          assert.ok(engine);
+          const result = await engine;
+          if (result instanceof Error) throw result;
+          if (deadlock) throw deadlock;
+          assert.equal(await scalar(db, category, [brand]), 0);
+          await due();
+          await advanceSourcePlans(connection);
+          assert.equal(await scalar(db, category, [brand]), 1);
+          await right.query("BEGIN");
+          await ensureSourceCategory(right, workspace, brand, organization);
+          assert.equal(await scalar(left, "SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))", [taxonomy]), true);
+          await right.query("ROLLBACK");
+        } finally {
+          await left.query("ROLLBACK");
+          await right.query("ROLLBACK");
+          if (producer === undefined) delete process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED;
+          else process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED = producer;
+        }
         const leftPid = await scalar<number>(left, "SELECT pg_backend_pid()", []);
         let n = 2;
         for (const state of ["queued", "waiting", "paused_budget", "reconciliation_required", "other engagement"]) {
