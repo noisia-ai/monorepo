@@ -180,9 +180,9 @@ export async function guided(db,team,base,engagement,run){
   await visit(path+"/runs","Runs","07-finished");
   const manage=await visit(path+"/manage","Prepare & publish","07-prepare-direct");
   assert.ok((await manage.text()).includes("/online?study="+id));
-  const link=team.main.locator('a[href$="/online?study='+id+'"]');
-  await link.waitFor();
-  assert.match(await link.innerText(),/Ready to write/);
+  const link=page.locator('a[href$="/online?study='+id+'"]');
+  const status=team.main.getByRole("row").filter({has:link}).getByRole("cell");
+  assert.equal((await status.innerText()).trim(),"Ready to write");
   await visit(path,"Studies","07-unpublished");
   const row=team.main.locator('a[href$="/studies/'+id+'"]');
   await row.waitFor();
