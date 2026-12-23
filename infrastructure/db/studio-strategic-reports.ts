@@ -77,7 +77,11 @@ export function readStrategicStatus(pool: Database, args: AnalysisScope, contrac
 
 export function cancelStrategicRun(pool: Database, args: AnalysisScope & { actorUserId: string }) {
   return pool.query<{ status: string }>(
-    `SELECT request_signal_strategic_run_cancel_v1($1::uuid,$2::uuid,$3::uuid) AS status`,
+    `SELECT request_signal_strategic_run_cancel_v1($1::uuid,$2::uuid,$3::uuid) AS status
+     FROM users actor WHERE actor.id = $3::uuid AND actor.status = 'active' AND actor.user_type = 'noisia_internal'
+       AND lower(trim(actor.primary_role::text)) IN ('noisia_admin','analyst','founder','admin','kam','insights_manager','ux_data_specialist')
+       AND EXISTS (SELECT 1 FROM signal_strategic_run_controls control
+         WHERE control.workspace_id = $1::uuid AND control.tb_analysis_id = $2::uuid)`,
     [args.workspaceId, args.analysisId, args.actorUserId]
   );
 }
@@ -226,7 +230,9 @@ export async function readStrategicReleases(pool: Database, workspace: { id: str
            AND ($2::boolean OR release_artifact.visibility = 'client')
        ), '[]'::jsonb) AS artifacts
      FROM signal_workspace_releases release
-     JOIN tb_analyses analysis ON analysis.id = release.tb_analysis_id
+     JOIN tb_analyses analysis ON analysis.id = release.tb_analysis_id AND analysis.snapshot_id = release.snapshot_id
+     JOIN study_corpora owner ON owner.id = analysis.study_corpus_id
+     JOIN signal_workspaces w ON w.id = release.workspace_id AND (w.brand_id = owner.brand_id OR w.theme_id = owner.theme_id)
      ${reportCurrentJoin}
      LEFT JOIN signal_workspace_current_releases legacy_current
        ON legacy_current.workspace_id = release.workspace_id
@@ -261,6 +267,16 @@ export async function hasReportIdentityColumns(pool: Database) {
 type CutSource = "workspace_release" | "published_output";
 type Cut = { analysis_id: string; snapshot_id: string; study_corpus_id: string };
 type Period = { start: string; end: string };
+
+// A cut comes from a visibility-filtered workspace release or published output.
+// Reject mixed ids before reading even aggregate counts or returning any action.
+async function requireCut(pool: Database, cut: Cut) {
+  const result = await pool.query(`SELECT 1 FROM tb_analyses a
+    JOIN corpus_snapshots s ON s.id = a.snapshot_id AND s.study_corpus_id = a.study_corpus_id
+    WHERE a.id = $1::uuid AND s.id = $2::uuid AND a.study_corpus_id = $3::uuid`,
+  [cut.analysis_id, cut.snapshot_id, cut.study_corpus_id]);
+  if (!result.rows.length) throw new Error("strategic_cut_unavailable");
+}
 
 type PublishedSignalActionRow = {
   action_id: string;
@@ -327,7 +343,9 @@ export function readCurrentRelease(pool: Database, workspaceId: string, hasRepor
        release.corpus_revision,
        release.published_at::text
      FROM signal_workspace_releases release
-     JOIN tb_analyses analysis ON analysis.id = release.tb_analysis_id
+     JOIN tb_analyses analysis ON analysis.id = release.tb_analysis_id AND analysis.snapshot_id = release.snapshot_id
+     JOIN study_corpora owner ON owner.id = analysis.study_corpus_id
+     JOIN signal_workspaces w ON w.id = release.workspace_id AND (w.brand_id = owner.brand_id OR w.theme_id = owner.theme_id)
      ${reportCurrentJoin}
      WHERE release.workspace_id = $1::uuid
        ${reportFilter}
@@ -356,7 +374,10 @@ export function readPublishedCut(pool: Database, workspaceId: string, corpusId: 
        output.published_at::text
      FROM published_outputs output
      JOIN tb_analyses analysis ON analysis.id = output.tb_analysis_id
-     JOIN study_corpora corpus ON corpus.id = output.study_corpus_id
+     JOIN study_corpora corpus ON corpus.id = output.study_corpus_id AND corpus.id = analysis.study_corpus_id
+       AND corpus.brand_id IS NOT DISTINCT FROM output.brand_id AND corpus.theme_id IS NOT DISTINCT FROM output.theme_id
+     JOIN signal_workspaces w ON w.id = $1::uuid AND (w.brand_id = corpus.brand_id OR w.theme_id = corpus.theme_id)
+     JOIN corpus_snapshots s ON s.id = analysis.snapshot_id AND s.study_corpus_id = corpus.id
      JOIN signal_workspace_corpora membership
        ON membership.workspace_id = $1::uuid
       AND membership.study_corpus_id = output.study_corpus_id
@@ -382,6 +403,7 @@ export function readPublishedCut(pool: Database, workspaceId: string, corpusId: 
 }
 
 export async function readStrategicFinding(pool: Database, args: { cut: Cut; findingId: string }, period: Period) {
+  await requireCut(pool, args.cut);
   return Promise.all([pool.query<{
     finding_id: string;
     finding_name: string;
@@ -536,8 +558,9 @@ export async function readStrategicFinding(pool: Database, args: { cut: Cut; fin
   )]);
 }
 
-export function readStrategicEvidence(pool: Database, args: { cut: Cut; findingId: string },
+export async function readStrategicEvidence(pool: Database, args: { cut: Cut; findingId: string },
   period: Period, cursor: { position: number; mention_id: string } | null, limit: number) {
+  await requireCut(pool, args.cut);
   const params: unknown[] = [
     args.cut.analysis_id,
     args.cut.snapshot_id,
@@ -651,7 +674,8 @@ export function readStrategicEvidence(pool: Database, args: { cut: Cut; findingI
   );
 }
 
-export function readFindingMetrics(pool: Database, cut: Cut, period: Period) {
+export async function readFindingMetrics(pool: Database, cut: Cut, period: Period) {
+  await requireCut(pool, cut);
   return pool.query<PeriodFindingMetric>(
     `SELECT finding.finding_id,
        COALESCE(coded.frequency_mentions, 0)::int AS frequency_mentions,
@@ -688,7 +712,8 @@ export function readFindingMetrics(pool: Database, cut: Cut, period: Period) {
   );
 }
 
-export function readCodedMentionCount(pool: Database, cut: Cut, period: Period) {
+export async function readCodedMentionCount(pool: Database, cut: Cut, period: Period) {
+  await requireCut(pool, cut);
   return pool.query<{ count: number }>(
     `SELECT COUNT(DISTINCT coding.mention_id)::int AS count
      FROM tb_mention_codings coding
