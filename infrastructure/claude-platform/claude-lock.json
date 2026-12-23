@@ -44,9 +44,9 @@
     "./agents/fuentes.md": {
       "kind": "agent",
       "id": "agent_01UokG1L74TPBD253dBgcuQX",
-      "version": "3",
-      "hash": "6a52557b6e5c2660ec66e67255285c16",
-      "stamp": "3"
+      "version": "4",
+      "hash": "c77564b426d2283053df9780548e53a5",
+      "stamp": "4"
     },
     "./agents/redactor.md": {
       "kind": "agent",
