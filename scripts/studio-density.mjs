@@ -45,6 +45,11 @@ export function densityChecks({browser,appBundle,studio,output,origin,css,measur
         return route.fulfill({contentType:"text/html",body:`<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><body class="ui-studio"><div id="root"></div><script src="/density.js"></script></body></html>`});
       });
       if(role==="team" && width===widths[0]){
+        await page.goto(origin+"/brands/demo?team&brandActivity");
+        await page.locator('a[href="/brands/demo/studies?study=one"]').waitFor();
+        assert.equal(await page.getByText("Tópicos con mayor cambio").count(),0,"empty summaries stay hidden");
+        assert.equal(await page.getByRole("alert").count(),1,"failed summaries stay visible alongside available studies");
+        await page.getByText("Últimas menciones").waitFor();
         await page.goto(origin+"/brands/demo/listening?team&wideTable");
         const compact=page.locator(".ui-compact-table");
         await compact.waitFor();
@@ -131,6 +136,12 @@ export function densityChecks({browser,appBundle,studio,output,origin,css,measur
               return columns / Number(getComputedStyle(card).gridColumnStart.split(" ").at(-1));
             });
             assert.ok(width<1920 ? count===3 : width===1920 ? count===4 : count>=4 && count<=6, "dashboard columns "+count);
+          }
+          if(path==="studies" && role==="team"){
+            const question = await main.locator("#ask-noisia").boundingBox();
+            const list = await main.locator(".ui-list").first().boundingBox();
+            assert.ok(question && list && question.width <= 500 && question.x >= list.x + list.width,
+              "the question sits beside the study list at a readable width");
           }
           if(path==="listening/mentions"){
             await main.getByText("Mostrar tabla",{exact:true}).click();

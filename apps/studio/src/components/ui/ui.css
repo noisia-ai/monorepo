@@ -1913,6 +1913,9 @@
 
 .ui-reading-list, .ui-reading-list > * { min-width: 0; }
 .ui-reading-list > aside { display: none; }
+/* @detail */ @media (width < 1440px) {
+  .ui-reading-list[data-stack=true] > aside { display: block; margin-top: var(--ui-space-4); max-width: var(--ui-layout-form); }
+}
 .ui-reading-list .ui-table__row .ui-button,
 .ui-reading-list .ui-quote {
   max-width: min(100%, var(--ui-layout-reading));

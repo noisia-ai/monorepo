@@ -66,7 +66,7 @@ import { UiTextInput } from "../ui/UiField";
 import { UiButton, UiIconButton } from "../ui/UiButton";
 import { UiSection, UiSheet } from "../ui/UiSheet";
 import { RouteLoadingStatus } from "../workspace/RouteLoadingStatus";
-import { UiTable } from "../ui/UiTable";
+import { UiTable, UiReadingList } from "../ui/UiTable";
 import { UiHelp } from "../ui/primitives/surfaces";
 import { UiEmpty, UiSkeleton } from "../ui/UiEmpty";
 import { UiListeningSkeleton } from "../ui/UiListeningSkeleton";
@@ -1433,6 +1433,17 @@ export function SignalV2BrandMonitoring({
     .reduce((total, values) => total + (values?.length ?? 0), 0)
     + Number(Boolean(data.filter.search_query));
 
+  const questions = assistant && !pendingModule && (currentModule==="study" || currentModule==="mentions") &&
+          <BrandQuestions team ask={assistant.ask} filters={{
+            slug:assistant.slug,screen:currentModule==="study"?"studies":"mentions",
+            start:mapSelection?.period.from??visibleMentions?.date_from??periodForQuestion.start,
+            end:mapSelection?.period.to??visibleMentions?.date_to??periodForQuestion.end,
+            country:mapSelection?.countries[0]??visibleMentions?.country_choice??"",focus:visibleMentions?.focus_choice??"default",
+            ...(mapSelection?{countries:mapSelection.countries,passing:mapSelection.passing,map:true}:{}),
+            topic:mapParams?.get("topic")??visibleMentions?.topic,search:visibleMentions?.search_query??undefined,sentiment:visibleMentions?.sentiment,
+            audience:mapSelection?{networks:mapSelection.networks,language:mapSelection.language,author:mapSelection.author}:visibleMentions?{networks:visibleMentions.platforms,language:visibleMentions.language??"",author:visibleMentions.author??""}:undefined,
+            segment:visibleMentions?.conversation_segment??"conversation"
+          }}/>;
   return (
     <WorkspaceShell className={[
       "signal-v2-shell",
@@ -1577,6 +1588,7 @@ export function SignalV2BrandMonitoring({
       >
         {appShell && <UiBrandTabs navigation={appShell.navigation} onNavigateBrand={navigateAppBrandSection} active={appBrandSectionForModule(pendingModule ?? currentModule)} />}
         <UiSectionTitleProvider section={appBrandSlug ? appBrandSectionForModule(pendingModule ?? currentModule) : null}>
+        <UiReadingList stack preview={currentModule==="study" && questions}>
         {currentModule==="topics" && appBrandSlug && (!pendingModule || pendingModule === "topics") ? (
           editingMap ? <UiPage title={navLabels("knowledge-topics")}
             actions={<UiLinkButton href={routes.topics}>{t("topicsNarratives.title")}</UiLinkButton>}>
@@ -2148,17 +2160,8 @@ export function SignalV2BrandMonitoring({
         {currentModule==="study" && appBrandSlug && !nativeConsumers && !emptyWorkspace ?
           <SignalFinishedStudies key={data.workspace.id} workspaceId={data.workspace.id} base={appBrandPath(appBrandSlug,"deliverables")}
             startLabel={prepareStudy ? studyPages("create") : undefined} timezone={data.workspace.timezone} team={teamView}/> : null}
-        {assistant && !pendingModule && (currentModule==="study" || currentModule==="mentions") &&
-          <BrandQuestions team ask={assistant.ask} filters={{
-            slug:assistant.slug,screen:currentModule==="study"?"studies":"mentions",
-            start:mapSelection?.period.from??visibleMentions?.date_from??periodForQuestion.start,
-            end:mapSelection?.period.to??visibleMentions?.date_to??periodForQuestion.end,
-            country:mapSelection?.countries[0]??visibleMentions?.country_choice??"",focus:visibleMentions?.focus_choice??"default",
-            ...(mapSelection?{countries:mapSelection.countries,passing:mapSelection.passing,map:true}:{}),
-            topic:mapParams?.get("topic")??visibleMentions?.topic,search:visibleMentions?.search_query??undefined,sentiment:visibleMentions?.sentiment,
-            audience:mapSelection?{networks:mapSelection.networks,language:mapSelection.language,author:mapSelection.author}:visibleMentions?{networks:visibleMentions.platforms,language:visibleMentions.language??"",author:visibleMentions.author??""}:undefined,
-            segment:visibleMentions?.conversation_segment??"conversation"
-          }}/>}
+        </UiReadingList>
+        {currentModule==="mentions" && questions}
         </UiSectionTitleProvider>
       </WorkspaceMain>
 
