@@ -340,68 +340,34 @@ export async function listDataOsLineage(pool: Pool, corpusId: string, filters: D
   const offset = filters.offset ?? 0;
   const result = await pool.query(
     `
-      WITH scoped_edges AS (
-        SELECT le.*
-        FROM lineage_edges le
-        WHERE (
-          EXISTS (
-            SELECT 1
-            FROM data_assets da
-            WHERE da.study_corpus_id = $1
-              AND (
-                (le.source_type = 'data_asset' AND le.source_id = da.id)
-                OR (le.target_type = 'data_asset' AND le.target_id = da.id)
-              )
-          )
-          OR EXISTS (
-            SELECT 1
-            FROM dashboard_data_refs ddr
-            WHERE ddr.study_corpus_id = $1
-              AND (
-                (le.source_type = 'dashboard_data_ref' AND le.source_id = ddr.id)
-                OR (le.target_type = 'dashboard_data_ref' AND le.target_id = ddr.id)
-              )
-          )
-          OR EXISTS (
-            SELECT 1
-            FROM published_outputs po
-            WHERE po.study_corpus_id = $1
-              AND (
-                (le.source_type = 'published_output' AND le.source_id = po.id)
-                OR (le.target_type = 'published_output' AND le.target_id = po.id)
-              )
-          )
-          OR EXISTS (
-            SELECT 1
-            FROM data_sources ds
-            WHERE ds.study_corpus_id = $1
-              AND (
-                (le.source_type = 'data_source' AND le.source_id = ds.id)
-                OR (le.target_type = 'data_source' AND le.target_id = ds.id)
-              )
-          )
-          OR EXISTS (
-            SELECT 1
-            FROM source_sync_runs ssr
-            JOIN data_sources ds ON ds.id = ssr.data_source_id
-            WHERE ds.study_corpus_id = $1
-              AND (
-                (le.source_type = 'source_sync_run' AND le.source_id = ssr.id)
-                OR (le.target_type = 'source_sync_run' AND le.target_id = ssr.id)
-              )
-          )
-          OR EXISTS (
-            SELECT 1
-            FROM import_batches ib
-            WHERE ib.study_corpus_id = $1
-              AND (
-                (le.source_type = 'import_batch' AND le.source_id = ib.id)
-                OR (le.target_type = 'import_batch' AND le.target_id = ib.id)
-              )
-          )
-          OR (le.source_type = 'study_corpus' AND le.source_id = $1)
-          OR (le.target_type = 'study_corpus' AND le.target_id = $1)
-        )
+      WITH corpus AS (
+        SELECT id, brand_id, theme_id FROM study_corpora WHERE id = $1::uuid
+      ), owned(kind,id) AS (
+        SELECT 'study_corpus', id FROM corpus
+        UNION ALL SELECT 'data_asset', id FROM data_assets WHERE study_corpus_id = $1
+        UNION ALL SELECT 'dashboard_data_ref', id FROM dashboard_data_refs WHERE study_corpus_id = $1
+        UNION ALL SELECT 'published_output', id FROM published_outputs WHERE study_corpus_id = $1
+        UNION ALL SELECT 'data_source', id FROM data_sources WHERE study_corpus_id = $1
+        UNION ALL SELECT 'source_sync_run', r.id FROM source_sync_runs r
+          JOIN data_sources d ON d.id = r.data_source_id WHERE d.study_corpus_id = $1
+        UNION ALL SELECT 'import_batch', id FROM import_batches WHERE study_corpus_id = $1
+      ), allowed(kind,id) AS (
+        SELECT kind,id FROM owned
+        UNION ALL SELECT 'brand_knowledge_source', k.id FROM brand_knowledge_sources k
+          JOIN corpus c ON k.study_corpus_id = c.id OR (k.study_corpus_id IS NULL AND k.brand_id = c.brand_id)
+        UNION ALL SELECT 'tagging_rule_set', id FROM tagging_rule_sets WHERE scope <> 'workspace'
+        UNION ALL SELECT 'tagging_model_version', v.id FROM tagging_model_versions v
+          JOIN tagging_rule_sets r ON r.id = v.tagging_rule_set_id WHERE r.scope <> 'workspace'
+        UNION ALL SELECT 'tagging_rule_set', p.rule_set_id FROM signal_taxonomy_profiles p
+          JOIN signal_workspaces w ON w.id = p.workspace_id JOIN corpus c ON w.brand_id = c.brand_id OR w.theme_id = c.theme_id
+        UNION ALL SELECT 'tagging_model_version', p.model_version_id FROM signal_taxonomy_profiles p
+          JOIN signal_workspaces w ON w.id = p.workspace_id JOIN corpus c ON w.brand_id = c.brand_id OR w.theme_id = c.theme_id
+      ), scoped_edges AS (
+        SELECT le.* FROM lineage_edges le
+        WHERE EXISTS (SELECT 1 FROM owned o WHERE (o.kind, o.id) IN
+          ((le.source_type, le.source_id), (le.target_type, le.target_id)))
+          AND EXISTS (SELECT 1 FROM allowed a WHERE (a.kind,a.id) = (le.source_type,le.source_id))
+          AND EXISTS (SELECT 1 FROM allowed a WHERE (a.kind,a.id) = (le.target_type,le.target_id))
       ),
       filtered_edges AS (
         SELECT
@@ -505,6 +471,12 @@ export async function listDataOsTaxonomies(pool: Pool, corpusId: string) {
           AND rt.study_corpus_id = $1
       ) tag_counts ON true
       WHERE tx.status = 'active'
+        AND (tx.scope <> 'workspace' OR EXISTS (
+          SELECT 1 FROM signal_taxonomy_profiles p
+          JOIN signal_workspaces w ON w.id = p.workspace_id
+          JOIN study_corpora c ON c.id = $1 AND (c.brand_id = w.brand_id OR c.theme_id = w.theme_id)
+          WHERE p.taxonomy_id = tx.id AND p.status = 'active'
+        ))
       ORDER BY tx.taxonomy_key, tt.sort_order NULLS LAST, tt.label
     `,
     [corpusId]
@@ -1141,10 +1113,11 @@ export async function getDataOsBrandOs(pool: Pool, corpusId: string) {
                status, metadata, received_at, created_at, updated_at
         FROM brand_os_briefs
         WHERE brand_os_profile_id = ANY($1::uuid[])
+          AND (study_corpus_id IS NULL OR study_corpus_id = $2::uuid)
           AND status = 'active'
         ORDER BY received_at DESC, title
       `,
-      [profileIds]
+      [profileIds, corpusId]
     ),
     pool.query(
       `
@@ -1718,7 +1691,7 @@ export async function getPulseLiveData(pool: Pool, outputId: string, corpusId: s
         SELECT spm.*
         FROM signal_period_metrics spm
         JOIN report_periods rp ON rp.id = spm.period_id
-        WHERE spm.canonical_signal_id = cs.id
+        WHERE spm.canonical_signal_id = cs.id AND spm.study_corpus_id = $1 AND rp.study_corpus_id = $1
         ORDER BY rp.period_start DESC
         LIMIT 1
       ) latest_metrics ON true
@@ -1733,10 +1706,10 @@ export async function getPulseLiveData(pool: Pool, outputId: string, corpusId: s
     `
       SELECT id, ref_key, source_type, source_id, filters, visibility, created_at
       FROM dashboard_data_refs
-      WHERE output_id = $1
+      WHERE output_id = $1 AND study_corpus_id = $2
       ORDER BY ref_key
     `,
-    [outputId]
+    [outputId, corpusId]
   );
   const health = await getDataOsSourceHealth(pool, corpusId);
 
@@ -1783,7 +1756,7 @@ export async function listPulseLiveMetrics(pool: Pool, corpusId: string, filters
       FROM signal_period_metrics spm
       JOIN canonical_signals cs ON cs.id = spm.canonical_signal_id
       JOIN report_periods rp ON rp.id = spm.period_id
-      WHERE spm.study_corpus_id = $1
+      WHERE spm.study_corpus_id = $1 AND cs.study_corpus_id = $1 AND rp.study_corpus_id = $1
         AND ($2::text IS NULL OR spm.period_id::text = $2)
         AND ($3::text IS NULL OR spm.canonical_signal_id::text = $3)
       ORDER BY rp.period_start DESC, spm.rank NULLS LAST, spm.impact_v1 DESC NULLS LAST
