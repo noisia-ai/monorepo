@@ -27,37 +27,6 @@
     "1feba02212b4953c1ff6",
     "5ff9b0f94e84df5441b0"
   ],
-  "lib/data-os/published-corpus-explorer.ts": [
-    "cba3cdb358377ff2fec7",
-    "e885487415ee18b7e695",
-    "d9213f7673c517afa44e",
-    "ee4086acb5f88eb0f01d",
-    "7ba10913d7e93ed05c8f",
-    "fd11e0e24002a7441807",
-    "735a865dbbca793d5f45",
-    "e0701fe27eb1a97a2ead",
-    "ad03bc211c66f1d20c6b"
-  ],
-  "lib/data-os/published-signal-overview.ts": [
-    "d60b5f2c784f45b2d5a8",
-    "e3856818eacdb99bc9a0",
-    "3168d6cf3d654da6fbf1",
-    "c6f8538003887c1ea259",
-    "565a6002e03ab8569bab",
-    "3ab7040a24d0af3a7ce5",
-    "3c533ba300e9adf02f8e",
-    "e3f42b2235284eb5f47a",
-    "3b7a0fc614b126500e37",
-    "edc1ac9205edbec17913",
-    "2df55a0389c7fa064ed9",
-    "764e68b62f5bc14107e8",
-    "aeb24a9cacbcb4bea36c",
-    "ca8015f44e4558d89bc5",
-    "fcd49ead3147b2676596",
-    "e241f0876933f64023d0",
-    "470f94f18951d3ac1004",
-    "4528043c269dc67c410c"
-  ],
   "lib/data-os/signal-admin-mention-operator.ts": [
     "79fbf037815523f91ade",
     "554e90686f87b1c8ca38",
@@ -97,10 +66,6 @@
     "aab845807a2ecba006ab",
     "1c612295ca92882a329b",
     "3d56b43ef2ecd300f9a6"
-  ],
-  "lib/data-os/signal-serving.ts": [
-    "a85fdce881cf933575e1",
-    "b3910251ad34cc78cdd0"
   ],
   "lib/data-os/signal-strategic-consumption.ts": [
     "63711412a09bcfa531b2",
@@ -179,15 +144,6 @@
     "9c525a2d6b9138e87297",
     "3021e74ab66a2382f77a",
     "ee75ddc5a4c27f79442b"
-  ],
-  "lib/live-intelligence/corpus-explorer-route.ts": [
-    "c03d996b6a5870596bc5",
-    "a9a2bc81c3099744c51e",
-    "7d161f65ba161ce4d6c2",
-    "a85229a6e300e353dd2b",
-    "8dfde38664a7f5480133",
-    "4bd6a251b2bc1daa289a",
-    "76e9d153076bc68e7f60"
   ],
   "lib/live-intelligence/monthly-cut.ts": [
     "b126a31679fc6f2237c5",

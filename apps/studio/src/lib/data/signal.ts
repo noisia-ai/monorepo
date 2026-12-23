@@ -1,4 +1,5 @@
-import { and, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
+import { visibleOutput } from "@noisia/db/studio-published-signal";
+import { and, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
 
 import {
   brands,
@@ -22,22 +23,8 @@ export async function listSignalOutputsForUser(appUser: AppUser) {
   const where = [eq(publishedOutputs.status, "published"), isNull(publishedOutputs.archivedAt)];
 
   if (appUser.userType !== "noisia_internal") {
-    const accessRows = await db
-      .select({ brandId: userBrandAccess.brandId })
-      .from(userBrandAccess)
-      .where(and(eq(userBrandAccess.userId, appUser.id), isNull(userBrandAccess.revokedAt)));
-    const brandIds = accessRows.map((row) => row.brandId);
-    const accessClauses = [];
-
-    if (brandIds.length > 0) {
-      accessClauses.push(inArray(publishedOutputs.brandId, brandIds));
-    }
-    if (appUser.organizationId) {
-      accessClauses.push(eq(themes.organizationId, appUser.organizationId));
-    }
-
-    if (accessClauses.length === 0) return [];
-    where.push(or(...accessClauses)!);
+    if (!appUser.organizationId) return [];
+    where.push(visibleOutput(appUser.organizationId));
   }
 
   const rows = await db
@@ -63,6 +50,8 @@ export async function listSignalOutputsForUser(appUser: AppUser) {
     .innerJoin(methodologies, eq(methodologies.id, studyCorpora.methodologyId))
     .leftJoin(brands, eq(brands.id, publishedOutputs.brandId))
     .leftJoin(themes, eq(themes.id, publishedOutputs.themeId))
+    .leftJoin(userBrandAccess, and(eq(userBrandAccess.brandId, publishedOutputs.brandId),
+      eq(userBrandAccess.userId, appUser.id), isNull(userBrandAccess.revokedAt)))
     .where(and(...where))
     .orderBy(desc(publishedOutputs.publishedAt), desc(publishedOutputs.updatedAt));
 
@@ -83,11 +72,8 @@ export async function getSignalOutputForUser(appUser: AppUser, outputId: string)
   ];
 
   if (appUser.userType !== "noisia_internal") {
-    where.push(
-      appUser.organizationId
-        ? or(isNotNull(userBrandAccess.id), eq(themes.organizationId, appUser.organizationId))!
-        : isNotNull(userBrandAccess.id)
-    );
+    if (!appUser.organizationId) return null;
+    where.push(visibleOutput(appUser.organizationId));
   }
 
   try {

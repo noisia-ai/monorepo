@@ -551,18 +551,12 @@ async function verifyImplementationContracts(repoRoot: string) {
     join(repoRoot, "apps", "studio", "src", "app", "api", "corpora", "[id]", "tb-analysis", "[analysisId]", "signal-output", "route.ts"),
     "utf8"
   );
-  const signalOverview = await readFile(
-    join(repoRoot, "apps", "studio", "src", "lib", "data-os", "published-signal-overview.ts"),
-    "utf8"
-  );
+  const signalOverview = await readFile(join(repoRoot, "infrastructure", "db", "studio-published-signal.ts"), "utf8");
   const analysisArtifactGraph = await readFile(
     join(repoRoot, "apps", "studio", "src", "lib", "data-os", "analysis-artifact-graph.ts"),
     "utf8"
   );
-  const signalReadiness = await readFile(
-    join(repoRoot, "apps", "studio", "src", "lib", "data-os", "signal-serving.ts"),
-    "utf8"
-  );
+  const signalReadiness = signalOverview;
   const signalSemantics = await readFile(
     join(repoRoot, "apps", "studio", "src", "lib", "signal", "semantics.ts"),
     "utf8"
