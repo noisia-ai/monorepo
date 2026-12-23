@@ -1,8 +1,7 @@
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
-import { seriesColor } from "../ui/UiChart";
+import { chartSeries } from "../ui/UiChart";
 import type { EChartsCoreOption } from "echarts/core";
 
-const SERIES = seriesColor(0);
 const GRID = tokens.color.fill;
 const MUTED = tokens.color.muted;
 const TEXT = tokens.color.text;
@@ -63,9 +62,9 @@ export function buildSignalTopicTrendOption(
       type: "line",
       smooth: tokens.plot.smooth,
       showSymbol: false,
-      lineStyle: { color: SERIES, width: tokens.plot.line },
-      itemStyle: { color: SERIES },
-      areaStyle: { color: SERIES, opacity: tokens.plot.area },
+      lineStyle: { color: chartSeries.primary, width: tokens.plot.line },
+      itemStyle: { color: chartSeries.primary },
+      areaStyle: { color: chartSeries.primary, opacity: tokens.plot.area },
       data: points.map((point) => point.value)
     }]
   };
@@ -114,7 +113,7 @@ export function buildSignalTopicSentimentOption(
       emphasis: { scaleSize: 4 },
       data: [
         { name: labels.positive, value: counts.positive, itemStyle: { color: tokens.color.positive } },
-        { name: labels.neutral, value: counts.neutral, itemStyle: { color: tokens.color.faint } },
+        { name: labels.neutral, value: counts.neutral, itemStyle: { color: tokens.color.muted } },
         { name: labels.negative, value: counts.negative, itemStyle: { color: tokens.color.coral } }
       ]
     }]

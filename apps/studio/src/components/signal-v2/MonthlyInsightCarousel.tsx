@@ -1,7 +1,7 @@
 "use client";
 
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
-import { seriesColor } from "../ui/UiChart";
+import { chartSeries } from "../ui/UiChart";
 import {
   ArrowCircleDown,
   ArrowCircleUp,
@@ -23,9 +23,6 @@ import type {
 } from "@/lib/signal-v2/brand-monitoring";
 
 const AUTO_ADVANCE_MS = 50_000;
-const SERIES = seriesColor(1);
-const COMPARISON = seriesColor(0);
-const ALTERNATE = seriesColor(2);
 const MUTED = tokens.color.muted;
 const GRID = tokens.color.fill;
 
@@ -448,7 +445,7 @@ function buildInsightChartOption(
   if (chart.type === "line") {
     return {
       ...base,
-      color: [SERIES, COMPARISON],
+      color: [chartSeries.primary, chartSeries.secondary],
       grid: { top: 10, right: 8, bottom: 24, left: 8, containLabel: false },
       xAxis: {
         type: "category",
@@ -471,7 +468,7 @@ function buildInsightChartOption(
           type: "line",
           smooth: 0.3,
           symbol: "none",
-          lineStyle: { color: SERIES, width: 1.7 },
+          lineStyle: { color: chartSeries.primary, width: 1.7 },
           data: chart.current.map((point) => point.value)
         },
         ...(chart.previous.length > 0 ? [{
@@ -479,7 +476,7 @@ function buildInsightChartOption(
           type: "line" as const,
           smooth: 0.3,
           symbol: "none",
-          lineStyle: { color: SERIES, width: 1.4, type: "dotted" as const },
+          lineStyle: { color: chartSeries.secondary, width: 1.4, type: "dotted" as const },
           data: alignValues(chart.previous.map((point) => point.value), chart.current.length)
         }] : [])
       ]
@@ -497,7 +494,7 @@ function buildInsightChartOption(
         trigger: "axis",
         valueFormatter: (value: unknown) => formatPercent(Number(value), locale)
       },
-      color: [SERIES, COMPARISON],
+      color: [chartSeries.primary, chartSeries.secondary],
       legend: {
         bottom: 0,
         itemWidth: 8,
@@ -527,14 +524,14 @@ function buildInsightChartOption(
           name: t("chart.current"),
           type: "bar",
           barMaxWidth: 12,
-          itemStyle: { color: SERIES, borderRadius: [0, 3, 3, 0] },
+          itemStyle: { color: chartSeries.primary, borderRadius: [0, 3, 3, 0] },
           data: chart.items.map((item) => total > 0 ? item.value / total : 0)
         },
         ...(previousTotal > 0 ? [{
           name: t("chart.previous"),
           type: "bar" as const,
           barMaxWidth: 12,
-          itemStyle: { color: COMPARISON, borderRadius: [0, 3, 3, 0] },
+          itemStyle: { color: chartSeries.secondary, borderRadius: [0, 3, 3, 0] },
           data: chart.items.map((item) => {
             const previous = chart.previous_items.find((candidate) => candidate.key === item.key);
             return previous ? previous.value / previousTotal : 0;
@@ -564,7 +561,7 @@ function buildInsightChartOption(
         trigger: "axis",
         formatter: (params: unknown) => comparisonTooltip(params, chart.items, t, locale)
       },
-      color: [SERIES, COMPARISON],
+      color: [chartSeries.primary, chartSeries.secondary],
       grid: { top: 10, right: 8, bottom: 22, left: 26 },
       xAxis: {
         type: "category",
@@ -591,14 +588,14 @@ function buildInsightChartOption(
           name: t("chart.current"),
           type: "bar",
           barMaxWidth: 34,
-          itemStyle: { color: SERIES, borderRadius: [3, 3, 0, 0] },
+          itemStyle: { color: chartSeries.primary, borderRadius: [3, 3, 0, 0] },
           data: normalized.map((item) => item.current_index)
         },
         ...(chart.items.some((item) => item.previous != null) ? [{
           name: t("chart.previous"),
           type: "bar" as const,
           barMaxWidth: 34,
-          itemStyle: { color: COMPARISON, borderRadius: [3, 3, 0, 0] },
+          itemStyle: { color: chartSeries.secondary, borderRadius: [3, 3, 0, 0] },
           data: normalized.map((item) => item.previous_index)
         }] : [])
       ]
@@ -635,7 +632,7 @@ function buildInsightChartOption(
     series: [{
       type: "bar",
       barWidth: 9,
-      itemStyle: { color: chart.items[0]?.secondary_value == null ? SERIES : ALTERNATE, borderRadius: [0, 4, 4, 0] },
+      itemStyle: { color: chartSeries.primary, borderRadius: [0, 4, 4, 0] },
       data: items.map((item) => item.value)
     }]
   };

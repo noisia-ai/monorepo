@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import test from "node:test";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
-import { seriesColor } from "../../components/ui/UiChart";
+import { chartSeries, seriesColor } from "../../components/ui/UiChart";
 import ts from "typescript";
 import {localizedSignalTopic} from "../../components/signal-v2/signal-topic-localization";
 import * as attributeChoice from "../../components/signal-v2/signal-mention-attribute-choice";
@@ -239,7 +239,7 @@ test("shared Laika chart primitives preserve real values for governed and native
   assert.equal(sentiment.animation, false); assert.equal(sentiment.graphic[0]!.style.text, "10");
   assert.deepEqual(sentiment.series[0]!.data.map(item => item.value), [3, 2, 5]);
   assert.deepEqual(sentiment.series[0]!.data.map(item => item.itemStyle.color),
-    [tokens.color.positive, tokens.color.faint, tokens.color.coral]);
+    [tokens.color.positive, tokens.color.muted, tokens.color.coral]);
 });
 
 test("the real native Topics route opens one evidence mention through the enriched Mentions view", async () => {
@@ -259,7 +259,9 @@ test("native volume chart preserves exact keys and counts, with no fabricated se
   assert.deepEqual(option.series[0]!.data.map(item => [item.name, item.value]), [["topic0", 0], ["topic1", 12]]);
   assert.equal(option.yAxis.axisLabel.formatter("topic1"), "Same name");
   assert.equal(option.series[0]!.data[1]!.itemStyle.color, seriesColor(0));
-  assert.equal(option.series[0]!.data[0]!.itemStyle.color, tokens.color["line-strong"]);
+  const bar = option.series[0]!.data[0]!.itemStyle;
+  assert.equal(bar.color, seriesColor(0));
+  assert.ok(bar.opacity > 0 && bar.opacity < option.series[0]!.data[1]!.itemStyle.opacity);
   assert.equal(option.animation, false); assert.equal(option.tooltip.renderMode, "richText");
   assert.doesNotMatch(JSON.stringify(option), /sentiment|positive|negative|scatter/);
 });
@@ -594,7 +596,7 @@ async function initialInspectionFixture(payload: SignalWorkspaceTopicsOverviewV1
     "./signal-topic-localization": { localizedSignalTopic }, "./SignalWorkspaceTopicDetail": { validNativeTopicDetail },
     "./signal-mention-attribute-choice": attributeChoice,
     "../../../../../packages/ui-tokens/tokens.json": { default: tokens },
-    "../ui/UiChart": { seriesColor },
+    "../ui/UiChart": { chartSeries, seriesColor },
     "../ui/UiPeriod": { formatPeriod: () => "period" },
     "./signal-position-wording": positionWording
   };
@@ -838,3 +840,19 @@ for (const [name, payload] of [["a map with memberships", countedMap], ["topics 
     for (const figure of processedFigures) assert.equal(leaked.includes(figure), false, `${figure} is not drawn for a client even if it arrived`);
   });
 }
+
+test("Signal keeps the same primary and comparison series in every chart", async () => {
+  assert.equal(chartSeries.primary, seriesColor(0));
+  assert.equal(chartSeries.secondary, seriesColor(1));
+  assert.notEqual(chartSeries.primary, chartSeries.secondary);
+  for (const file of ["MonthlyInsightCarousel.tsx", "SignalV2TopicsNarratives.tsx",
+    "SignalV2BrandMonitoring.tsx", "SignalTopicChartOptions.ts", "SignalV2WorkspaceTopics.tsx"]) {
+    const source = await readFile(new URL("../../components/signal-v2/" + file, import.meta.url), "utf8");
+    assert.match(source, /chartSeries\.primary/, file);
+    assert.doesNotMatch(source, /seriesColor\([01]\)/, file);
+    if (file === "MonthlyInsightCarousel.tsx" || file === "SignalV2BrandMonitoring.tsx") {
+      assert.match(source, /color: \[chartSeries\.primary, chartSeries\.secondary\]/, file);
+      assert.doesNotMatch(source, /color: \[chartSeries\.secondary/, file);
+    }
+  }
+});

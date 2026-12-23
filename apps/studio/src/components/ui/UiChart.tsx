@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 
 export const palette = [tokens.color.teal, ...Object.values(tokens.chart).slice(1)];
 export const seriesColor = (index: number) => palette[index % palette.length]!;
+export const chartSeries = { primary: seriesColor(0), secondary: seriesColor(1) } as const;
 type Track = {
   name: string;
   data: (number | null)[];

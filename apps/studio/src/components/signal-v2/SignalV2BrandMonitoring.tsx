@@ -71,7 +71,7 @@ import { UiEmpty, UiSkeleton } from "../ui/UiEmpty";
 import { UiListeningSkeleton } from "../ui/UiListeningSkeleton";
 import { UiNotice } from "../ui/UiFeedback";
 import type { MonitoringAvailability } from "../../lib/data-os/signal-consumer-signal-reader";
-import {UiChart, isolatedSymbols, seriesColor} from "../ui/UiChart";
+import {UiChart, isolatedSymbols, chartSeries} from "../ui/UiChart";
 import { UiEvidenceRow } from "../ui/UiAnalytics";
 import { UiTag } from "../ui/UiTag";
 import {UiMetric} from "../ui/UiMetric";
@@ -181,7 +181,6 @@ export function nativeWorkspaceNavigationQueryV1(filters: {
   return query;
 }
 
-const CHART_BLUE=seriesColor(0),CHART_BLUE_SOFT=seriesColor(1),CHART_PURPLE=seriesColor(2),CHART_TEAL=tokens.color.positive;
 const GRID=tokens.color.line,TEXT=tokens.color.text,MUTED=tokens.color.muted;
 type ConversationMetric = "mentions" | "conversations" | "root_posts" | "comments";
 type SignalStandardModule = "monitoring" | "mentions" | "topics";
@@ -1139,7 +1138,7 @@ export function SignalV2BrandMonitoring({
     : t("cards.volume.gap", { start: formatDate(gap.start, locale), end: formatDate(gap.end, locale) });
 
   const volumeOption = useMemo<EChartsCoreOption>(() => ({
-    color: [CHART_BLUE, CHART_BLUE_SOFT],
+    color: [chartSeries.primary, chartSeries.secondary],
     tooltip: {
 
       trigger: "axis",
@@ -1177,7 +1176,7 @@ export function SignalV2BrandMonitoring({
         smooth: 0.28,
         connectNulls: false,
         ...isolatedSymbols(volumeCalendar.values),
-        lineStyle: { width: 2, color: CHART_BLUE },
+        lineStyle: { width: 2, color: chartSeries.primary },
         emphasis: { disabled: true },
         data: volumeCalendar.values
       },
@@ -1186,7 +1185,7 @@ export function SignalV2BrandMonitoring({
         type: "line",
         smooth: 0.28,
         showSymbol: false,
-        lineStyle: { width: 2, type: "dotted", color: CHART_BLUE_SOFT },
+        lineStyle: { width: 2, type: "dotted", color: chartSeries.secondary },
         emphasis: { disabled: true },
         data: alignStructuredPrevious(
           data.conversation_structure.previous_points,
@@ -1212,7 +1211,7 @@ export function SignalV2BrandMonitoring({
     const total = allBuckets.reduce((sum, bucket) => sum + bucket.sample_size, 0);
     const buckets = allBuckets.slice(0, 7).reverse();
     return {
-      color: [CHART_BLUE],
+      color: [chartSeries.primary],
       tooltip: {
 
         trigger: "item",
@@ -1243,7 +1242,7 @@ export function SignalV2BrandMonitoring({
   }, [data.platforms.buckets, t]);
 
   const compositionOption = useMemo<EChartsCoreOption>(() => ({
-    color: [CHART_PURPLE, CHART_BLUE_SOFT],
+    color: [chartSeries.primary, chartSeries.secondary],
     tooltip: {
 
       trigger: "axis",
@@ -1281,8 +1280,8 @@ export function SignalV2BrandMonitoring({
         stack: "conversation",
         smooth: 0.18,
         showSymbol: false,
-        lineStyle: { width: 1.5, color: CHART_PURPLE },
-        areaStyle: { color: CHART_PURPLE, opacity: 0.74 },
+        lineStyle: { width: 1.5, color: chartSeries.primary },
+        areaStyle: { color: chartSeries.primary, opacity: 0.74 },
         emphasis: { disabled: true },
         data: data.conversation_structure.points.map((point) => point.root_posts)
       },
@@ -1292,8 +1291,8 @@ export function SignalV2BrandMonitoring({
         stack: "conversation",
         smooth: 0.18,
         showSymbol: false,
-        lineStyle: { width: 1.5, color: CHART_BLUE_SOFT },
-        areaStyle: { color: CHART_BLUE_SOFT, opacity: 0.72 },
+        lineStyle: { width: 1.5, color: chartSeries.secondary },
+        areaStyle: { color: chartSeries.secondary, opacity: 0.72 },
         emphasis: { disabled: true },
         data: data.conversation_structure.points.map((point) => point.comments)
       }
@@ -1301,7 +1300,7 @@ export function SignalV2BrandMonitoring({
   }), [data.conversation_structure.points, locale, t]);
 
   const sentimentTrendOption = useMemo<EChartsCoreOption>(() => ({
-    color: [CHART_TEAL],
+    color: [chartSeries.primary],
     tooltip: {
 
       trigger: "axis",
@@ -1335,8 +1334,8 @@ export function SignalV2BrandMonitoring({
       smooth: 0.22,
       showSymbol: false,
       connectNulls: false,
-      lineStyle: { width: 2, color: CHART_TEAL },
-      areaStyle: { color: CHART_TEAL, opacity: 0.08 },
+      lineStyle: { width: 2, color: chartSeries.primary },
+      areaStyle: { color: chartSeries.primary, opacity: 0.08 },
       data: data.conversation_structure.points.map((point) => {
         const total = sentimentTotal(point.sentiment);
         if (total === 0) return null;
@@ -1350,7 +1349,7 @@ export function SignalV2BrandMonitoring({
   const driverOption = useMemo<EChartsCoreOption>(() => {
     const items = [...data.conversation_drivers.items].slice(0, 5).reverse();
     return {
-      color: [CHART_BLUE],
+      color: [chartSeries.primary],
       tooltip: {
 
         trigger: "item",

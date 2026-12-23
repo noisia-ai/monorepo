@@ -1,7 +1,7 @@
 "use client";
 
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
-import { seriesColor } from "../ui/UiChart";
+import { chartSeries, seriesColor } from "../ui/UiChart";
 import {
   ArrowRight,
   CaretRight,
@@ -60,8 +60,6 @@ import {
   buildSignalTopicTrendOption
 } from "./SignalTopicChartOptions";
 
-const SERIES = seriesColor(1);
-const COMPARISON = seriesColor(0);
 const GRID = tokens.color.fill;
 const TEXT = tokens.color.text;
 const MUTED = tokens.color.muted;
@@ -1345,7 +1343,7 @@ function buildConversationMapOption(
         return 16 + Math.sqrt(share / maxShare) * 38;
       },
       itemStyle: {
-        color: SERIES,
+        color: chartSeries.primary,
         borderColor: tokens.color.canvas,
         borderWidth: 2,
         opacity: 0.78
@@ -1489,7 +1487,7 @@ function buildRelationshipOption(
           return item.data?.displayName ?? "";
         }
       },
-      itemStyle: { color: COMPARISON, borderColor: SERIES, borderWidth: 1 },
+      itemStyle: { color: chartSeries.secondary, borderColor: chartSeries.primary, borderWidth: 1 },
       lineStyle: { color: tokens.color.faint, curveness: 0.05, opacity: 0.55 },
       emphasis: { focus: "adjacency" },
       data: nodes,
@@ -1557,7 +1555,7 @@ function sentimentColor(
 ) {
   return {
     positive: tokens.color.positive,
-    neutral: tokens.color.faint,
+    neutral: tokens.color.muted,
     negative: tokens.color.coral,
     mixed: seriesColor(2),
     not_available: tokens.color["line-strong"]
