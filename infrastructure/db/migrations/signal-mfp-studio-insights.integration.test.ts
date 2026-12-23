@@ -15,6 +15,8 @@ test("monitoring, approved tags, lineage and editorial context bind a workspace 
   const db = await database.connect();
   try {
     await db.query("BEGIN");
+    // CI puts public before pg_temp. Resolve the synthetic relations only in this transaction.
+    await db.query("SET LOCAL search_path = pg_temp, public, extensions");
     const { first, second, foreign } = await createProcessingPolicyIdentitiesV1({ database, scoped: db });
     for (const table of ["mentions", "signal_taxonomy_profiles", "taxonomy_terms", "record_tags", "lineage_edges",
       "metric_materializations", "metric_interpretations", "brand_os_profiles", "brand_os_objectives"]) {
