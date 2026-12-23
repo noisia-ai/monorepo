@@ -1,3 +1,4 @@
+import { findAppBrand, findAppBrandSlug, listAppBrandLinks } from "@noisia/db/studio-brand-access";
 import { cache } from "react";
 import { isAppBrandSlug } from "@/lib/navigation/app-navigation";
 import type { ResolvedSignalWorkspace, SignalWorkspaceUser } from "@/lib/data-os/signal-workspace";
@@ -80,33 +81,7 @@ export const loadAppBrandForUser = cache((user: SignalWorkspaceUser, slug: strin
 const postgresAppBrandStore: AppBrandStore = {
   async loadBrandBySlug(slug) {
     const { pool } = await import("@/lib/db");
-    const result = await pool.query<{
-      id: string;
-      slug: string;
-      name: string;
-      organization_id: string;
-      organization_slug: string;
-      organization_name: string;
-      workspace_id: string | null;
-    }>(
-      `SELECT
-         brand.id::text,
-         brand.slug,
-         COALESCE(brand.display_name, brand.name) AS name,
-         brand.organization_id::text,
-         organization.slug AS organization_slug,
-         COALESCE(organization.display_name, organization.legal_name, organization.slug) AS organization_name,
-         workspace.id::text AS workspace_id
-       FROM brands brand
-       JOIN organizations organization ON organization.id = brand.organization_id
-       LEFT JOIN signal_workspaces workspace
-         ON workspace.brand_id = brand.id
-        AND workspace.organization_id = brand.organization_id
-       WHERE brand.slug = $1
-       ORDER BY (workspace.status = 'active') DESC NULLS LAST, workspace.created_at DESC NULLS LAST
-       LIMIT 1`,
-      [slug]
-    );
+    const result = await findAppBrand(pool, slug);
     const row = result.rows[0];
     if (!row) return null;
     return {
@@ -129,7 +104,7 @@ const postgresAppBrandStore: AppBrandStore = {
 export async function loadAppBrandSlugById(brandId: string) {
   if (!BRAND_ID_PATTERN.test(brandId)) return null;
   const { pool } = await import("@/lib/db");
-  const result = await pool.query<{ slug: string }>("SELECT slug FROM brands WHERE id = $1::uuid", [brandId]);
+  const result = await findAppBrandSlug(pool, brandId);
   const slug = result.rows[0]?.slug;
   return slug && isAppBrandSlug(slug) ? slug : null;
 }
@@ -141,14 +116,6 @@ const BRAND_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 export const clientBrandLinks = cache(async (user: SignalWorkspaceUser) => {
   if (user.userType === "noisia_internal" || !user.organizationId) return [];
   const { pool } = await import("@/lib/db");
-  const { rows } = await pool.query<{slug: string; name: string; industry: string | null}>(`
-    SELECT b.slug, COALESCE(b.display_name,b.name) AS name, b.industry
-    FROM brands b
-    WHERE b.organization_id = $1
-      AND EXISTS (SELECT 1 FROM user_brand_access g
-        WHERE g.brand_id=b.id AND g.user_id=$2 AND g.revoked_at IS NULL)
-      AND EXISTS (SELECT 1 FROM signal_workspaces w
-        WHERE w.brand_id=b.id AND w.organization_id=b.organization_id AND w.status='active')
-    ORDER BY lower(COALESCE(b.display_name,b.name)), b.slug`, [user.organizationId,user.id]);
+  const { rows } = await listAppBrandLinks(pool, user);
   return rows.filter(row => isAppBrandSlug(row.slug));
 });

@@ -1,3 +1,4 @@
+import { listWorkspaceOptions, findWorkspace, findLegacyWorkspace } from "@noisia/db/studio-brand-access";
 import { cache } from "react";
 import {
   SignalBackendContractError,
@@ -130,51 +131,7 @@ export async function listSignalWorkspaceOptionsForUser(
   user: SignalWorkspaceUser
 ): Promise<SignalWorkspaceOption[]> {
   const { pool } = await import("@/lib/db");
-  const isInternal = user.userType === "noisia_internal";
-  const result = await pool.query<{
-    id: string;
-    slug: string;
-    name: string;
-    subject_type: "brand" | "theme";
-  }>(
-    `SELECT
-       workspace.id::text,
-       workspace.slug,
-       CASE
-         WHEN workspace.brand_id IS NOT NULL
-           THEN COALESCE(brand.display_name, brand.name, workspace.slug)
-         ELSE COALESCE(theme.name, workspace.slug)
-       END AS name,
-       CASE WHEN workspace.brand_id IS NOT NULL THEN 'brand' ELSE 'theme' END AS subject_type
-     FROM signal_workspaces workspace
-     LEFT JOIN brands brand ON brand.id = workspace.brand_id
-     LEFT JOIN themes theme ON theme.id = workspace.theme_id
-     WHERE workspace.status = 'active'
-       AND (
-         $2::boolean
-         OR (
-           workspace.organization_id = $3::uuid
-           AND (
-             workspace.theme_id IS NOT NULL
-             OR EXISTS (
-               SELECT 1
-               FROM user_brand_access access
-               WHERE access.user_id = $1::uuid
-                 AND access.brand_id = workspace.brand_id
-                 AND access.revoked_at IS NULL
-             )
-           )
-         )
-       )
-     ORDER BY lower(
-       CASE
-         WHEN workspace.brand_id IS NOT NULL
-           THEN COALESCE(brand.display_name, brand.name, workspace.slug)
-         ELSE COALESCE(theme.name, workspace.slug)
-       END
-     ), workspace.id`,
-    [user.id, isInternal, user.organizationId]
-  );
+  const result = await listWorkspaceOptions(pool, user);
   return result.rows.map((row) => ({
     id: row.id,
     slug: row.slug,
@@ -229,117 +186,14 @@ function publicWorkspace(row: SignalWorkspaceStoreRow): ResolvedSignalWorkspace 
 const postgresSignalWorkspaceStore: SignalWorkspaceResolverStore = {
   async loadWorkspace(lookup, userId) {
     const { pool } = await import("@/lib/db");
-    if (lookup.workspaceId && !lookup.organizationId) {
-      const result = await pool.query(
-        workspaceSelectSql("sw.id = $1::uuid", 2),
-        [lookup.workspaceId, userId]
-      );
-      return mapWorkspaceRow(result.rows[0]);
-    }
-    if (lookup.workspaceSlug && !lookup.organizationId) {
-      const result = await pool.query(
-        workspaceSelectSql(`sw.slug = $1 AND (
-          SELECT COUNT(*)
-          FROM signal_workspaces candidate
-          WHERE candidate.slug = $1
-            AND candidate.status <> 'archived'
-        ) = 1`, 2),
-        [lookup.workspaceSlug, userId]
-      );
-      return mapWorkspaceRow(result.rows[0]);
-    }
-    const params = lookup.workspaceId
-      ? [lookup.organizationId, lookup.workspaceId, userId]
-      : [lookup.organizationId, lookup.workspaceSlug, userId];
-    const predicate = lookup.workspaceId ? "sw.id = $2::uuid" : "sw.slug = $2";
-    const result = await pool.query(
-      workspaceSelectSql(`${predicate} AND sw.organization_id = $1::uuid`, 3),
-      params
-    );
-    return mapWorkspaceRow(result.rows[0]);
+    return mapWorkspaceRow(await findWorkspace(pool, lookup, userId));
   },
 
   async loadWorkspaceForLegacyOutput(outputId, userId) {
     const { pool } = await import("@/lib/db");
-    const result = await pool.query(
-      workspaceSelectSql(`EXISTS (
-        SELECT 1
-        FROM published_outputs po
-        JOIN signal_workspace_corpora mapped
-          ON mapped.study_corpus_id = po.study_corpus_id
-         AND mapped.workspace_id = sw.id
-         AND mapped.valid_to IS NULL
-        WHERE po.id = $1::uuid
-      )`, 2),
-      [outputId, userId]
-    );
-    return mapWorkspaceRow(result.rows[0]);
+    return mapWorkspaceRow(await findLegacyWorkspace(pool, outputId, userId));
   }
 };
-
-function workspaceSelectSql(predicate: string, userParameter: number) {
-  return `
-    SELECT
-      sw.id::text,
-      sw.organization_id::text,
-      sw.slug,
-      CASE
-        WHEN sw.brand_id IS NOT NULL THEN (
-          SELECT COALESCE(brand.display_name, brand.name, sw.slug)
-          FROM brands brand
-          WHERE brand.id = sw.brand_id
-        )
-        ELSE (
-          SELECT COALESCE(theme.name, sw.slug)
-          FROM themes theme
-          WHERE theme.id = sw.theme_id
-        )
-      END AS subject_name,
-      sw.brand_id::text,
-      sw.theme_id::text,
-      sw.timezone,
-      sw.status,
-      EXISTS (
-        SELECT 1
-        FROM user_brand_access uba
-        WHERE uba.user_id = $${userParameter}::uuid
-          AND uba.brand_id = sw.brand_id
-          AND uba.revoked_at IS NULL
-      ) AS has_brand_access,
-      COALESCE(
-        jsonb_agg(
-          jsonb_build_object(
-            'id', sc.id,
-            'name', sc.name,
-            'role', swc.role,
-            'status', sc.status,
-            'validFrom', swc.valid_from,
-            'methodologySlug', methodology.slug,
-            'outputId', (
-              SELECT output.id::text
-              FROM published_outputs output
-              WHERE output.study_corpus_id = sc.id
-                AND output.status = 'published'
-                AND output.archived_at IS NULL
-              ORDER BY output.published_at DESC NULLS LAST, output.updated_at DESC, output.id
-              LIMIT 1
-            )
-          ) ORDER BY swc.role, swc.valid_from DESC, sc.id
-        ) FILTER (WHERE swc.id IS NOT NULL),
-        '[]'::jsonb
-      ) AS corpora
-    FROM signal_workspaces sw
-    LEFT JOIN signal_workspace_corpora swc
-      ON swc.workspace_id = sw.id
-     AND swc.valid_to IS NULL
-    LEFT JOIN study_corpora sc ON sc.id = swc.study_corpus_id
-    LEFT JOIN methodologies methodology ON methodology.id = sc.methodology_id
-    WHERE sw.status <> 'archived'
-      AND ${predicate}
-    GROUP BY sw.id
-    LIMIT 1
-  `;
-}
 
 function mapWorkspaceRow(input: unknown): SignalWorkspaceStoreRow | null {
   if (!input || typeof input !== "object") return null;
