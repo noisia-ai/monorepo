@@ -89,3 +89,21 @@ La copia de prueba anterior a #903 carecía del campo de publicación por estudi
 La galería detectó que la vista previa de una mención ocupaba hasta 157 caracteres por línea a 1920. Se quitó la excepción que anulaba la medida de lectura compartida. En Chromium y WebKit pasaron los dos perfiles a 1920. La comprobación conserva el máximo de 90 caracteres.
 
 Durante la verificación de CI, el marcador 0403 del verificador de despliegue y el predicado integrado en develop diferían. La pila de escritorio espera la corrección de la base para repetir PostgreSQL y journey. El estado por commit se registra en PROGRESO.md.
+
+## Tercera revisión de escritorio
+
+### Progreso
+
+El auditor recibió la segunda revisión con las ocho comprobaciones de cada PR y se integró #914. La tercera revisión parte de 8f496fb6b, que ya contiene #918 y #919. El orden de la pila es #904, #905, #908, #910, #911, #912, #915, #916 y #917. Cada rama parte del último commit de la anterior. Para verificar los resultados se consulta el commit de cabecera de cada PR en GitHub. El seguimiento por commit se conserva en la sección «Para el auditor · escritorio v3» de PROGRESO.md, junto a las pruebas en ui/escritorio23/v3.
+
+### Sorpresas y descubrimientos
+
+Una tabla compacta con siete columnas podía ensanchar la página 1.941 px a 1024. En Menciones el componente elegía la primera fila fuera de la marca incluso sin selección y quitaba columnas también cuando el detalle flotaba sobre la tabla. El cambio de orden en Tópicos destruía el detalle anterior al cruzar el ancho de escritorio. Un fallo de lectura en Inicio se confundía con una respuesta vacía.
+
+### Registro de decisiones
+
+UiTable conserva el desplazamiento horizontal y la lista larga sin desborde lateral comparte el desplazamiento vertical de la página. El generador de tokens actualiza en su sitio las consultas marcadas para detalle. La prueba cambia el valor del token para detectar intervalos olvidados. El servidor pasa la prioridad visual del brief a la conversación a partir de la revisión guardada, los campos visibles y la validación existente. La operación de aprobación conserva sus comprobaciones. Publicar es la acción primaria del equipo después de componer el estudio. Inicio mantiene los módulos disponibles cuando falla una lectura. El recorrido comprueba el destino de los tres tipos de enlace.
+
+### Resultado y retrospectiva
+
+Las pruebas de navegador comparan el desborde de página y tabla a 1024 y 1280, las columnas antes y después de seleccionar una mención con y sin marca a 1280 y 1440 y la identidad del elemento de detalle durante el recorrido de ida y vuelta. Mantener el mismo detalle con una clave estable permite moverlo en el orden de lectura sin perder su estado. La tabla y sus indicadores de carga comparten la selección de columnas. La entrega queda condicionada a ocho comprobaciones satisfactorias por commit, incluido el recorrido completo.

@@ -493,6 +493,11 @@ export function SignalV2Mentions({
     if (links.length > 0) await navigator.clipboard.writeText(links.join("\n"));
   };
 
+  const selected = activeRecord && textAvailable ? activeRecord : null;
+  // A sheet does not take up table space. Keep the user's choices when it opens.
+  const tableColumns = native && inlinePreview && selected
+    ? visibleColumns.filter(key => ["mention", "platform", "published"].includes(key))
+    : visibleColumns;
   if (!native) return legacy();
   const toggle = (id: string) =>
     setSelectedIds((ids) => (ids.includes(id) ? ids.filter((v) => v !== id) : [...ids, id]));
@@ -517,11 +522,6 @@ export function SignalV2Mentions({
   );
   const subtitle =
     native.source === "workspace_imported" ? t("imported.mentionsSubtitle") : t("mentions.native.subtitle");
-  const selected = activeRecord && textAvailable ? activeRecord : null;
-  const preview = selected ?? (brandRoute?null:visibleRecords[0]);
-  // Preserve the column chooser while the excerpt temporarily takes up space.
-  const tableColumns = inlinePreview && !preview ? visibleColumns
-    : visibleColumns.filter(key => ["mention", "platform", "published"].includes(key));
   const { filters } = native;
   const explicitFilters = Boolean(
     filters.sentiment || filters.author || filters.language || filters.topic || filters.platforms.length ||
@@ -668,10 +668,10 @@ export function SignalV2Mentions({
               </div>)}</UiStack>
           </Overlay>}
           {pageError&&<UiNotice tone="error">{pageError}</UiNotice>}
-            <UiReadingList preview={inlinePreview && preview && (
+            <UiReadingList preview={inlinePreview && selected && (
               <UiSheet>
                 <UiSection title={t("mentions.native.excerpt")}>
-                  <MentionExcerpt selected={preview} timeZone={data.filter.timezone} />
+                  <MentionExcerpt selected={selected} timeZone={data.filter.timezone} />
                 </UiSection>
               </UiSheet>
             )}>
@@ -702,7 +702,7 @@ export function SignalV2Mentions({
                   rows={visibleRecords.map((record) => ({
                     key: record.subject_id,
                     onRowClick: () => activateRecord(record),
-                    selected: selectedIds.includes(record.subject_id) || (inlinePreview && record.subject_id === preview?.subject_id),
+                    selected: selectedIds.includes(record.subject_id) || (inlinePreview && record.subject_id === selected?.subject_id),
                     cells: tableColumns.map((key) =>
                       key === "mention" ? (
                         <div key={key} className="ui-cell-preview"><UiChipRow>
@@ -918,7 +918,7 @@ export function SignalV2Mentions({
           {layout === "table" ? (
             <MentionResourceTable
               columnLabel={(column) => t(`mentions.table.${column}`)}
-              columns={visibleColumns}
+              columns={tableColumns}
               onActivate={activateRecord}
               onTogglePage={() => {
                 const pageIds = data.records.map((record) => record.subject_id);
@@ -947,7 +947,7 @@ export function SignalV2Mentions({
             <MentionCards
 
               activeRecord={activeRecord}
-              columns={visibleColumns}
+              columns={tableColumns}
               onActivate={activateRecord}
               onSelect={(record) => {
                 const selected = selectedIds.includes(record.subject_id);
@@ -968,7 +968,7 @@ export function SignalV2Mentions({
           ) : null}
           {showEmptyLoadingState
             ? layout === "table"
-              ? <MentionsTableSkeleton columns={visibleColumns.length + 1} />
+              ? <MentionsTableSkeleton columns={tableColumns.length + 1} />
               : <MentionsCardSkeleton />
             : null}
         </div>

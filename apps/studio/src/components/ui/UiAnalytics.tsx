@@ -4,7 +4,7 @@ import { measureMomentum } from "./momentum";
 import { signalDisplayTextV1, signalPlatformNameV1 } from "../signal-v2/signal-display-text";
 
 import { useWideDetail } from "./useUiIndexSelection";
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ArrowDown, ArrowUp, CaretDown, CaretRight, ArrowUpRight } from "@phosphor-icons/react";
 import { addDays, differenceInCalendarDays, parseISO } from "date-fns";
@@ -426,6 +426,8 @@ export function UiOverview({
 }) {
   const { t, help, groupName, pct, number, lang } = useLabels();
   const wide = useWideDetail();
+  // Move the same subtree in reading order without resetting an open topic.
+  const detail = <Fragment key="detail">{children}</Fragment>;
   const groups = data.groups.filter((g) => !excluded(g) && g.current.mentions);
   const networks = data.current.networks.slice(0, 5);
   const points = groups.flatMap((g, i) =>
@@ -457,7 +459,7 @@ export function UiOverview({
     <UiPeriodChange period={selection.period.from + selection.period.to + period}>
       <div className={layout}>
         <Metrics data={data} groups={groups} period={period} />
-        {wide && children}
+        {wide && detail}
         <div className="tw:grid tw:gap-4 tw:min-w-0 tw:wide:grid-cols-12">
           <Card help={help("split")} title={t("split")} className="tw:wide:col-span-7">
             {phone ? (
@@ -578,7 +580,7 @@ export function UiOverview({
             )}
           </Card>
         </div>
-        {!wide && children}
+        {!wide && detail}
       </div>
     </UiPeriodChange>
   );

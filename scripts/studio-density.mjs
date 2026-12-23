@@ -24,6 +24,57 @@ function longestLine(element) {
   return Math.max(0,...lines.values());
 }
 
+async function checkDetailBreakpoint(page,origin){
+  const labels=[];
+  for(const brand of [true,false]){
+    for(const width of [1280,1440]){
+      await page.setViewportSize({width,height:900});
+      const path=brand?"/brands/demo/listening/mentions":"/signal/synthetic/mentions";
+      await page.goto(origin+path+"?team&density");
+      if(brand)await page.getByText("Mostrar tabla",{exact:true}).click();
+      const headings=page.locator(".ui-compact-table thead th");
+      await headings.first().waitFor();
+      const initial=await headings.allInnerTexts();
+      const aside=page.locator(".ui-reading-list > aside");
+      const automatic=await aside.count();
+      if(initial.includes("Autor")){
+        await page.getByRole("button",{name:"Columnas",exact:true}).click();
+        await page.getByRole("checkbox",{name:"Autor",exact:true}).click();
+        await page.keyboard.press("Escape");
+        await headings.getByText("Autor",{exact:true}).waitFor({state:"hidden"});
+      }
+      await page.locator(".ui-cell-preview button").first().click();
+      if(width>=1440)await aside.waitFor();
+      else await page.getByRole("dialog").waitFor();
+      labels.push({brand,width,initial,automatic,opened:await headings.allInnerTexts()});
+    }
+  }
+  console.log("mention columns",JSON.stringify(labels));
+  await page.setViewportSize({width:1440,height:900});
+  await page.goto(origin+"/brands/demo/listening/topics?team&density");
+  const detail=page.locator("[data-detail]").first();
+  await detail.waitFor();
+  const original=await detail.elementHandle();
+  for(const width of [1280,1440]){
+    await page.setViewportSize({width,height:900});
+    await page.waitForFunction(wide=>{
+      const panel=document.querySelector("[data-detail]");
+      const chart=document.querySelector("[data-plot=momentum]");
+      return panel && chart && Boolean(panel.compareDocumentPosition(chart) & Node.DOCUMENT_POSITION_FOLLOWING)===wide;
+    },width>=1440);
+    const retained=await original.evaluate(el=>el.isConnected);
+    console.log("topic detail retained",width,retained);
+    assert.ok(retained,"moving the detail must retain local state");
+  }
+  for(const {initial,automatic,opened,width} of labels){
+    assert.ok(initial.includes("Autor") && initial.includes("Interacciones"));
+    assert.equal(automatic,0);
+    assert.ok(!opened.includes("Autor"));
+    assert.equal(opened.includes("Interacciones"),width<1440);
+    if(width>=1440)assert.equal(opened.length,3);
+  }
+}
+
 export function densityChecks({browser,appBundle,studio,output,origin,css,measure}){
   const widths=process.env.STUDIO_CAPTURE_WIDTH?[Number(process.env.STUDIO_CAPTURE_WIDTH)]:[1920,2560];
   for(const width of widths)for(const role of ["team","client"]){
@@ -45,6 +96,7 @@ export function densityChecks({browser,appBundle,studio,output,origin,css,measur
         return route.fulfill({contentType:"text/html",body:`<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><body class="ui-studio"><div id="root"></div><script src="/density.js"></script></body></html>`});
       });
       if(role==="team" && width===widths[0]){
+        await checkDetailBreakpoint(page,origin);
         await page.goto(origin+"/brands/demo?team&brandActivity");
         await page.locator('a[href="/brands/demo/studies?study=one"]').waitFor();
         assert.equal(await page.getByText("Tópicos con mayor cambio").count(),0,"empty summaries stay hidden");

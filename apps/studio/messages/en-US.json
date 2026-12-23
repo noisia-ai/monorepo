@@ -2816,7 +2816,7 @@
       "attention": {
         "eyebrow": "Attention",
         "title": "Post performance",
-        "totalInteractions": "Total interactions",
+        "totalInteractions": "Interactions",
         "median": "Median per post",
         "p90": "90th percentile",
         "active": "Posts with interaction",
