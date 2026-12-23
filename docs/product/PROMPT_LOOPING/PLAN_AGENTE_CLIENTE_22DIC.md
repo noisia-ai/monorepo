@@ -32,3 +32,10 @@ Para repetir en apps/studio, ejecutar `node --import tsx --test src/lib/agent-to
 - Descubrimiento. Las dos rutas de lectura del estudio y la respuesta guardada aplicaban reglas de prosa a contenido ya publicado.
 - Decisión. Comprobar los fragmentos autorizados con la misma regla de privacidad, conservar el control de prosa generada y exigir el perfil cliente y la capacidad de preguntas en página y acción. Sólo la falta de campo tras revalidar el enlace devuelve la frase localizada.
 - Resultado. El precio del combo y el enlace público permanecen visibles. Un consumo, tope, identificador o prompt sigue excluido. Repetir también studies.test.ts, study-access.test.ts y scripts/studio-brief-browser.mjs.
+
+## Revisión del 23 de diciembre
+
+- Progreso. Se reprodujeron las diez frases legítimas bloqueadas, los renglones de precio y presupuesto y la falta del calificador de presupuesto de corrida.
+- Descubrimientos. El arnés de ajustes ya está en develop en aa5fbff6e. El rebase quitó su copia y mantuvo los controles de archivos y de navegación del lector.
+- Decisiones. En fragmentos ya publicados, buscar indicadores internos y celdas de diagnóstico completas. Mantener las validaciones de la respuesta redactada y de las claves internas.
+- Resultado. Repetir en Studio con node --test --import tsx src/lib/agent-tools/client-reading.test.ts src/i18n/reader-messages.test.ts src/lib/business-features.test.ts. La autorización, el catálogo y las frases en los dos idiomas pasan en local. El auditor publica el perfil.

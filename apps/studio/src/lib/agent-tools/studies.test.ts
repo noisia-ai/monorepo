@@ -326,7 +326,7 @@ test("the reader returns the published excerpt without HTML, financial or diagno
     "κ",
     "tamaño de muestra",
     "sample of 500",
-    "prompt",
+    "prompt: material privado",
     "embudo interno",
     "internal coverage",
     "total analizado",

@@ -46,10 +46,10 @@ test("client projection fails closed for every internal signal in published or b
     "discovery",
     "query_bias",
     "checks",
-    "prompt",
+    "prompt:",
     "spent_micro_usd",
     "passes",
-    "cost",
+    "Noisia cost",
     "estimate",
     "estimación",
     "estimada",
@@ -60,7 +60,7 @@ test("client projection fails closed for every internal signal in published or b
     "token count",
     "run_ids",
     "cap_micro_usd",
-    "budget",
+    "Noisia budget",
     "tope",
     "run_id",
     "runId",
@@ -107,10 +107,30 @@ test("the brief uses a fixed localized answer only for absent fields in this tur
   for (const [locale,expected] of [["en-US","The shared revision does not include that information."],
     ["es-MX","La revisión compartida no incluye ese dato."]] as const) {
     const missing=JSON.parse(readFileSync("messages/"+locale+".json","utf8")).StudyExample.chat.briefMissing;
-    const answers={company:"Public company",decision:"prompt privado"};
+    const answers={company:"Public company",decision:"prompt: privado"};
     for(const choice of [undefined,{turn:"old",field:"company"},{turn:"current",field:"toString"}])
       assert.deepEqual(briefReading(answers,"current",choice,missing),{text:expected,steps:[]});
     assert.deepEqual(briefReading(answers,"current",{turn:"current",field:"company"},missing),{text:"Public company",steps:[]});
     assert.equal(briefReading(answers,"current",{turn:"current",field:"decision"},missing),null);
   }
+});
+
+for (const text of [
+  "I spent $20 on this combo", "The spend 149 pesos was too much", "gasto de 300 al mes",
+  "el consumo de 2 litros al día", "Los prompts de ChatGPT fallan",
+  "cobertura de 5G", "cobertura 5G en mi zona", "coverage 4G is poor", "42 muestras de agua",
+  "5 caps of coffee", "cost 149", "budget 500", "cost 149 · budget 500 · combo familiar",
+  "12 muestras analizadas en el laboratorio", "5 samples of coffee", "Prompts for recipes"
+]) test("V2 · public corpus wording · "+text,async()=>{
+  const {clientReading}=await import("./client-reading");
+  assert.deepEqual(clientReading({text,steps:[]}),{text,steps:[]});
+});
+for (const text of [
+  "prompt: instrucciones", "System prompt goes here", "presupuesto de la corrida 220",
+  "Noisia usage 20", "spent_micro_usd=2000", "coverage 39%", "muestra = 200",
+  "caps: 4", "analizadas: 4", "processed = 90", "cobertura interna 17", "cap de 200",
+  "internal sample 42", "Noisia spend $149", "cost_micro_usd: 149"
+]) test("V2 · private field · "+text,async()=>{
+  const {clientReading}=await import("./client-reading");
+  assert.equal(clientReading({text,steps:[]}),null);
 });
