@@ -16,6 +16,8 @@ test("study reads preserve ordering and reject unrelated owners, publications an
   const db = await database.connect();
   try {
     await db.query("BEGIN");
+    // CI puts public before pg_temp. Resolve the synthetic relations only in this transaction.
+    await db.query("SET LOCAL search_path = pg_temp, public, extensions");
     const { first, second, foreign, actors } = await createProcessingPolicyIdentitiesV1({ database, scoped: db });
     // Isolate historical rows, including deliberately inconsistent foreign keys.
     for (const table of ["mentions", "corpus_snapshot_mentions", "semantic_embeddings", "brand_knowledge_sources",
