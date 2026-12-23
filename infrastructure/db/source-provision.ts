@@ -274,11 +274,13 @@ export async function provisionMonid(
 // After the engagement, session and workspace advisory lock, always lock
 // source plans, closable runs, accounts, then the acquisition plan. Reserve
 // starts at a run, advance at a source plan. Neither may wait in reverse.
-// Sending/importing runs finish their current page independently.
+// Sending/importing runs finish their current page independently. We only
+// change plan state, never its key. NO KEY UPDATE serializes writers but
+// lets settlement recheck the run's FK while holding the account.
 export async function lockSourceWork(db: PoolClient, workspace: string, recovering = false) {
   await db.query(
     `SELECT FROM signal_source_plans WHERE workspace_id=$1 AND NOT state?'cancelled'
-    ORDER BY revision_id FOR UPDATE`,
+    ORDER BY revision_id FOR NO KEY UPDATE`,
     [workspace],
   );
   await db.query(

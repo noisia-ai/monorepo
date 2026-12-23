@@ -220,6 +220,34 @@ test(
         await left.query("COMMIT");
         await advance;
         assert.ok(waiting, "advance must lock the account even if bindSources finds an existing connection");
+        // Settlement writes the run twice. PostgreSQL checks its plan FK on the
+        // second write while the timer already holds the plan and wants the account.
+        const sending = await scalar<string>(
+          db, "SELECT id FROM signal_connector_runs WHERE workspace_id=$1 AND status='queued'", [workspace],
+        );
+        assert.ok(sending);
+        await db.query("UPDATE signal_connector_runs SET status='sending' WHERE id=$1", [sending]);
+        await db.query(
+          "UPDATE signal_source_plans SET next_check=now() WHERE workspace_id=$1 AND NOT state?'cancelled'",
+          [workspace],
+        );
+        await left.query("BEGIN");
+        await left.query("UPDATE signal_connector_runs SET recovery_cursor=NULL WHERE id=$1", [sending]);
+        await left.query(lock, [account]);
+        const advancing = advanceSourcePlans(connection);
+        try {
+          await waitForLock(db, pid);
+          assert.deepEqual(await scalar(db, "SELECT pg_blocking_pids($1)", [pid]), [leftPid]);
+          await left.query("SET LOCAL lock_timeout='400ms'");
+          await left.query(
+            "UPDATE signal_connector_runs SET page=page+1,generation=generation+1,status='importing' WHERE id=$1",
+            [sending],
+          );
+        } finally {
+          await left.query("ROLLBACK");
+          await advancing;
+        }
+        await db.query("UPDATE signal_connector_runs SET status='queued' WHERE id=$1", [sending]);
         // Recover a valid but unprepared revision without waiting behind a busy shared account.
         process.env.NOISIA_AGENT_SOURCES_ENABLED = "false";
         await (

@@ -250,7 +250,7 @@ async function load(db: PoolClient, row: Context, readOnly = false) {
   return (
     await db.query<{ state: State; actor_id: string; resume_version: number }>(
       `SELECT state,actor_id,resume_version FROM signal_source_plans
- WHERE workspace_id=$1 AND revision_id=$2 AND NOT state?'cancelled' ${readOnly ? "" : "FOR UPDATE"}`,
+ WHERE workspace_id=$1 AND revision_id=$2 AND NOT state?'cancelled' ${readOnly ? "" : "FOR NO KEY UPDATE"}`,
       [row.workspace, row.revision_id],
     )
   ).rows[0];
@@ -382,7 +382,7 @@ export async function advanceSourcePlans(
    WHERE NOT state?'cancelled' AND next_check<=now() AND EXISTS (
      SELECT 1 FROM brand_engagement_brief_revisions current_brief JOIN brand_engagements active ON active.id=current_brief.engagement_id
      WHERE current_brief.id=signal_source_plans.revision_id AND active.status='approved' AND active.approved_revision=current_brief.revision)
-   ORDER BY next_check LIMIT 8 FOR UPDATE SKIP LOCKED)
+   ORDER BY next_check LIMIT 8 FOR NO KEY UPDATE SKIP LOCKED)
  UPDATE signal_source_plans p SET next_check=now()+interval '1 minute'
  FROM due JOIN brand_engagement_brief_revisions rev ON rev.id=due.revision_id
  JOIN brand_engagements e ON e.id=rev.engagement_id JOIN signal_workspaces w ON w.id=due.workspace_id AND w.brand_id=e.brand_id
