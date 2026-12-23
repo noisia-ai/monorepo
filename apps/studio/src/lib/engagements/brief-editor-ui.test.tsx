@@ -118,3 +118,12 @@ test("a delayed refresh cannot discard unsent composer text", async () => {
   recoverBriefRefresh(here, location, "");
   assert.equal(count, 1);
 });
+
+for (const locale of ["en-US","es-MX"] as const) test(locale + ": approval explains a rejected search term",async()=>{
+  const page=await mount(locale,422);
+  try{
+    await page.press(page.button(page.messages.Engagements.chat.approve));
+    assert.equal(page.sent.length,1);
+    assert.match(page.element.textContent??"",locale==="en-US"?/keywords.*Instagram/i:/palabras clave.*Instagram/i);
+  }finally{await page.unmount();}
+});

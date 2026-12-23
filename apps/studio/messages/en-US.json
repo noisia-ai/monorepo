@@ -1,5 +1,15 @@
 {
   "SourceDiscovery": {
+    "invalidCollection": "Review the networks, period and keywords in the brief and approve the correction.",
+    "slotNotice": "The primary source is paused. Sources added an active entry for Monid and kept the previous one paused.",
+    "noAccount": "There is no active Monid account. Sources will retry automatically.",
+    "manyAccounts": "Multiple Monid accounts are active. Keep one active account for this capture.",
+    "draft": "There is an unpublished plan draft. Sources will wait until it is published or discarded.",
+    "missingProfile": "The brand needs an active Brand OS profile.",
+    "missingSnapshot": "The active Brand OS profile is missing its snapshot.",
+    "disabled": "Check the Monid source and verify that its connection is active and authorized.",
+    "pending": "Source preparation is pending. It will retry automatically.",
+    "edited": "The team edited the published plan. Sources will keep those changes until the next brief approval.",
     "replaced": "The newly approved brief canceled the previous plan.",
     "review": "The {network} capture is under review. Closing keeps the reservation and prevents a repeat request.",
     "close": "Close",
@@ -7254,6 +7264,7 @@
       "reload": "Reload",
       "error": "It could not be saved. Try again.",
       "invalid": "Some answers are not valid. Check them and save again.",
+      "invalidCollection": "Check the collection settings and keywords. Remove control characters. For Instagram, each keyword must form a valid hashtag.",
       "clear": "Clear selection",
       "agentProposed": "Proposed by the agent",
       "agentQuote": "From the call: “{quote}”",

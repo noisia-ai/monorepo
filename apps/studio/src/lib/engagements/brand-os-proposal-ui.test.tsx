@@ -204,3 +204,45 @@ for (const screen of ["proposal","call"] as const) {
     }
   });
 }
+
+for (const stage of ["estimate","run"]) test("editing the brief during " + stage + " preserves only work already started",async()=>{
+  const {ManualBriefApproval}=await import("../../components/engagements/BrandOsProposal");
+  const messages=JSON.parse(await readFile(new URL("../../../messages/en-US.json",import.meta.url),"utf8"));
+  const t=messages.Engagements.proposal;
+  const original=globalThis.fetch, element=document.createElement("div");
+  document.body.appendChild(element);
+  const root=createRoot(element);
+  let release!:(r:Response)=>void;
+  let calls=0;
+  const quote=()=>Response.json({data:{...estimate,reference:"signed"}});
+  globalThis.fetch=async()=>{
+    calls++;
+    if(stage==="run" && calls===1)return quote();
+    return new Promise<Response>(resolve=>{release=resolve;});
+  };
+  const render=(approved:boolean)=>act(async()=>root.render(
+    <NextIntlClientProvider locale="en-US" messages={messages} timeZone="UTC">
+      <ManualBriefApproval.Provider value={approved}>
+        <BrandOsProposal approved brandId="brand" engagementId="one"/>
+      </ManualBriefApproval.Provider>
+    </NextIntlClientProvider>));
+  try{
+    await render(true);
+    const ask=[...element.querySelectorAll("button")].find(b=>b.textContent===t.ask);
+    assert.ok(ask);
+    await act(async()=>ask.click());
+    await render(false);
+    await act(async()=>release(stage==="estimate"?quote():Response.json({data:{
+      proposal:{category:null,stance:null,lexicon_terms:[],questions:[],topics:[topic]},revision:1,run_id:"synthetic"
+    }})));
+    assert.equal(calls,stage==="estimate"?1:2);
+    assert.ok(element.textContent?.includes(t.needsApproval));
+    if(stage==="run")assert.ok(element.textContent?.includes(topic.name),"show the completed proposal even while editing");
+    await render(true);
+    if(stage==="run")assert.ok(element.textContent?.includes(topic.name));
+  }finally{
+    await act(async()=>root.unmount());
+    globalThis.fetch=original;
+    element.remove();
+  }
+});

@@ -94,14 +94,18 @@ export function BrandOsProposal({
 
   // A quote cannot start work after the reader leaves or switches briefs.
   const session=useRef(0);
-  useEffect(()=>()=>{session.current++;setBusy(null);},[brandId,engagementId,approved]);
+  useEffect(()=>()=>{session.current++;setBusy(null);},[brandId,engagementId]);
+  // Editing invalidates a quote, but a run already started belongs to this
+  // brief. Let its answer arrive and require approval again before applying.
+  const quote=useRef(0);
+  useEffect(()=>()=>{quote.current++;},[approved]);
   async function ask() {
     if(busy || unknown || !approved)return;
-    const current=session.current;
+    const current=session.current, quoted=quote.current;
     setBusy("estimate");
     try {
       const estimate=await post<BrandOsProposalEstimate>("/estimate");
-      if(current!==session.current)return;
+      if(current!==session.current || quoted!==quote.current)return;
       setEstimate(estimate);
       if(!estimate?.allowed || !estimate.reference)return;
       setBrandHasCategory(estimate.brand_has_category);
@@ -125,7 +129,7 @@ export function BrandOsProposal({
   }
 
   async function apply() {
-    if (!result) return;
+    if (!approved || !result) return;
     setBusy("apply");
     const done = await post<BrandOsApplyResult>("/apply", { body: { run_id: result.run_id, selection, category_value: writesCategory ? ownCategory : undefined } });
     setApplied(done);
@@ -152,11 +156,11 @@ export function BrandOsProposal({
   const agentCategoryOffered = Boolean(proposal?.category?.verified);
   const writesCategory = brandHasCategory === false && Boolean(proposal) && !(agentCategoryOffered && selection.category);
 
-  if (!approved) return <p>{t("needsApproval")}</p>;
+  if (!approved && !result) return <p>{t("needsApproval")}</p>;
 
   return (
     <UiStack>
-      <UiStack>
+      {!approved ? <p>{t("needsApproval")}</p> : <UiStack>
         {estimate ? (
           <UiNotice tone={estimate.allowed ? "info" : "warning"}>
             {estimate.allowed
@@ -178,7 +182,7 @@ export function BrandOsProposal({
             {busy==="estimate"?t("estimating"):busy==="run"?t("asking"):t("ask")}
           </UiButton>
         )}
-      </UiStack>
+      </UiStack>}
       {error ? <p role="alert">{t(`errors.${error}`)}</p> : null}
 
       {result && proposal ? (
@@ -322,7 +326,7 @@ export function BrandOsProposal({
               ) : null}
               <UiButton
                 variant="primary"
-                disabled={busy !== null || (ticked === 0 && !(writesCategory && ownCategory.trim()))}
+                disabled={!approved || busy !== null || (ticked === 0 && !(writesCategory && ownCategory.trim()))}
                 onClick={() => void apply()}
                 type="button"
               >

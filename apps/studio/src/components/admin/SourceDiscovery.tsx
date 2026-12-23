@@ -48,6 +48,14 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
     };
   }, [url, refresh, t]);
   if (!view) return null;
+  if (view.issue)
+    return (
+      <UiSheet>
+        <UiSection title={t("title")}>
+          <UiMessage>{t(view.issue)}</UiMessage>
+        </UiSection>
+      </UiSheet>
+    );
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: timezone });
   const reason = (value: string) => {
     const [key, n] = value.split(" ");
@@ -90,6 +98,7 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
           until: date.format(new Date(view.windows[0]!.until)),
         })}
       >
+        {view.slotNotice ? <UiMessage>{t("slotNotice")}</UiMessage> : null}
         {view.replaced ? <UiMessage>{t("replaced")}</UiMessage> : null}
         {view.review.map(({ id, network }) => (
           <UiStack key={id}>

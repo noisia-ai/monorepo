@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type { PoolClient } from "pg";
@@ -114,6 +115,175 @@ test(
         await scalar(db, "SELECT count(*)::int FROM signal_acquisition_plans WHERE workspace_id=$1", [workspace]),
         3,
       );
+      const { approveBrandEngagementBriefV1 } = await import("../brand-engagements");
+      const { advanceSourcePlans, sourcePanel } = await import("../source-plans");
+      const flags = ["NOISIA_AGENT_SOURCES_ENABLED", "NOISIA_CONNECTORS_ENABLED", "NOISIA_CONNECTOR_TRAFFIC_ENABLED"];
+      const before = flags.map((k) => process.env[k]);
+      for (const k of flags) process.env[k] = "true";
+      try {
+        const connection = {
+          connect: async () => ({ query: right.query.bind(right), release() {} }),
+          query: right.query.bind(right),
+        } as unknown as typeof database;
+        async function nextApproval(id: string, n: number) {
+          await db.query(
+            `INSERT INTO brand_engagement_brief_revisions(engagement_id,revision,template_key,template_version,
+           answers,content_digest,provenance,created_by_user_id)
+           VALUES($1,$2,'synthetic',1,$3,$4,'human',$5)`,
+            [
+              id,
+              n,
+              { networks: ["tiktok"], keywords: "Nube " + n, history_months: ["m1"] },
+              "sha256:" + randomUUID().replaceAll("-", "").repeat(2),
+              actor,
+            ],
+          );
+          return () =>
+            approveBrandEngagementBriefV1({
+              database: connection,
+              actor_user_id: actor,
+              brand_id: brand,
+              engagement_id: id,
+              revision: n,
+              chat: true,
+            });
+        }
+        await (
+          await nextApproval(engagement, 2)
+        )();
+        const leftPid = await scalar<number>(left, "SELECT pg_backend_pid()", []);
+        let n = 2;
+        for (const state of ["queued", "waiting", "paused_budget", "reconciliation_required", "other engagement"]) {
+          const old = (
+            await db.query(
+              "SELECT id,source_revision_id FROM signal_connector_runs WHERE workspace_id=$1 AND status='queued'",
+              [workspace],
+            )
+          ).rows;
+          assert.equal(old.length, 1, state);
+          const other = state === "other engagement";
+          const target = other ? randomUUID() : engagement;
+          if (other)
+            await db.query(
+              "INSERT INTO brand_engagements(id,brand_id,kind,title,created_by_user_id) VALUES($1,$2,'brand_study','Second',$3)",
+              [target, brand, actor],
+            );
+          else await db.query("UPDATE signal_connector_runs SET status=$2 WHERE id=$1", [old[0].id, state]);
+          const approve = await nextApproval(target, other ? 1 : ++n);
+          await left.query("BEGIN");
+          if (other)
+            await left.query("SELECT FROM signal_source_plans WHERE revision_id=$1 FOR UPDATE", [
+              old[0].source_revision_id,
+            ]);
+          else await left.query("SELECT FROM signal_connector_runs WHERE id=$1 FOR UPDATE", [old[0].id]);
+          const pending = approve().catch((e) => e);
+          await waitForLock(db, pid);
+          assert.deepEqual(await scalar(db, "SELECT pg_blocking_pids($1)", [pid]), [leftPid]);
+          const reserved = await left
+            .query(lock, [account])
+            .then(() => left.query("COMMIT"))
+            .catch(async (e) => {
+              await left.query("ROLLBACK");
+              return e;
+            });
+          const result = await pending;
+          if (reserved instanceof Error) throw reserved;
+          if (result instanceof Error) throw result;
+          assert.equal(
+            await scalar(db, "SELECT reason FROM signal_connector_runs WHERE id=$1", [old[0].id]),
+            "superseded",
+            state,
+          );
+        }
+        // A GET must work while another operator edits the same session and holds the setup lock.
+        await left.query("BEGIN");
+        await left.query("SELECT FROM onboarding_agent_sessions FOR UPDATE");
+        await left.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
+          "workspace-manual-import-setup:" + workspace,
+        ]);
+        await left.query("SELECT FROM signal_source_plans WHERE workspace_id=$1 FOR UPDATE", [workspace]);
+        await right.query("SET lock_timeout='400ms'");
+        try {
+          assert.ok(await sourcePanel(connection, workspace, actor));
+        } finally {
+          await right.query("RESET lock_timeout");
+          await left.query("ROLLBACK");
+        }
+        await db.query(
+          "UPDATE signal_source_plans SET next_check=now() WHERE workspace_id=$1 AND NOT state?'cancelled'",
+          [workspace],
+        );
+        await left.query("BEGIN");
+        await left.query(lock, [account]);
+        const advance = advanceSourcePlans(connection);
+        const finishedWithoutAccount = await Promise.race([advance.then(() => true), delay(2000, false, { ref: false })]);
+        await left.query("COMMIT");
+        await advance;
+        assert.ok(finishedWithoutAccount, "a read-only cycle must not wait for the shared Monid account");
+        // Settlement writes the run twice. PostgreSQL checks its plan FK on the
+        // second write while approval already holds the plan and wants the account.
+        const sending = await scalar<string>(
+          db, "SELECT id FROM signal_connector_runs WHERE workspace_id=$1 AND status='queued'", [workspace],
+        );
+        assert.ok(sending);
+        await db.query("UPDATE signal_connector_runs SET status='sending' WHERE id=$1", [sending]);
+        await db.query(
+          "UPDATE signal_source_plans SET next_check=now() WHERE workspace_id=$1 AND NOT state?'cancelled'",
+          [workspace],
+        );
+        await left.query("BEGIN");
+        await left.query("UPDATE signal_connector_runs SET recovery_cursor=NULL WHERE id=$1", [sending]);
+        await left.query(lock, [account]);
+        const approving = (await nextApproval(engagement, ++n))();
+        try {
+          await waitForLock(db, pid);
+          assert.deepEqual(await scalar(db, "SELECT pg_blocking_pids($1)", [pid]), [leftPid]);
+          await left.query("SET LOCAL lock_timeout='400ms'");
+          await left.query(
+            "UPDATE signal_connector_runs SET page=page+1,generation=generation+1,status='importing' WHERE id=$1",
+            [sending],
+          );
+        } finally {
+          await left.query("ROLLBACK");
+          await approving;
+        }
+
+        // Recover a valid but unprepared revision without waiting behind a busy shared account.
+        process.env.NOISIA_AGENT_SOURCES_ENABLED = "false";
+        await (
+          await nextApproval(engagement, ++n)
+        )();
+        process.env.NOISIA_AGENT_SOURCES_ENABLED = "true";
+        await left.query("BEGIN");
+        await left.query(lock, [account]);
+        const recovery = advanceSourcePlans(connection);
+        const finished = await Promise.race([recovery.then(() => true), delay(2000, false, { ref: false })]);
+        await left.query("COMMIT");
+        await recovery;
+        assert.equal(finished, true, "busy Monid account cannot stall recovery");
+        assert.equal(
+          await scalar(
+            db,
+            "SELECT count(*)::int FROM signal_source_plans WHERE NOT state?'cancelled' AND workspace_id=$1 AND revision_id IN (SELECT id FROM brand_engagement_brief_revisions WHERE engagement_id=$2 AND revision=$3)",
+            [workspace, engagement, n],
+          ),
+          0,
+        );
+        await advanceSourcePlans(connection);
+        assert.equal(
+          await scalar(
+            db,
+            "SELECT count(*)::int FROM signal_source_plans WHERE NOT state?'cancelled' AND workspace_id=$1 AND revision_id IN (SELECT id FROM brand_engagement_brief_revisions WHERE engagement_id=$2 AND revision=$3)",
+            [workspace, engagement, n],
+          ),
+          1,
+        );
+      } finally {
+        flags.forEach((k, i) => {
+          if (before[i] === undefined) delete process.env[k];
+          else process.env[k] = before[i];
+        });
+      }
     } finally {
       await left.query("ROLLBACK");
       await right.query("ROLLBACK");

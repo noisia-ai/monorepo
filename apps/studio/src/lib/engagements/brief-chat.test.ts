@@ -145,8 +145,8 @@ test("only a team manager can approve a request for comments, and retries schedu
       if (sql.includes("FROM brand_engagements engagement"))
         return { rows: [{ ...row, approved_revision: approved ? 3 : null }] };
       if (sql.includes("SELECT revision, content_digest")) return { rows: [{ revision: 3 }] };
-      if (sql.includes("SELECT answers FROM brand_engagement_brief_revisions"))
-        return { rows: [{ answers: { comments: ["yes"], top_posts: "20", comments_per_post: "100" } }] };
+      if (sql.includes("SELECT r.answers,b.name FROM brand_engagement_brief_revisions"))
+        return { rows: [{ name: "Nube", answers: { comments: ["yes"], top_posts: "20", comments_per_post: "100" } }] };
       if (sql.includes("FROM brand_onboarding_conversations")) return { rows: [{ id }] };
       if (sql.includes("onboarding_agent_sessions")) return { rows: [] };
       if (sql.startsWith("UPDATE brand_engagements SET status=")) {

@@ -1,0 +1,27 @@
+# Fuentes y recorrido de Studio · 23 de diciembre
+
+## Objetivo
+
+Una marca puede empezar por SentiOne o Monid y seguir importando de ambos. El brief aprobado determina el historial y el muestreo de comentarios. El vocabulario se revisa después del histórico y de cada lote diario, con prueba, límite, historial y reversión. El equipo ve el motivo y conserva la última palabra. El auditor integra y publica. Todo el trabajo se valida con datos sintéticos, PostgreSQL 17 y Redis aislados, transporte simulado y sin publicar agentes.
+
+## Progreso
+
+- [x] Reproducir la cola bloqueada por organizaciones inactivas, las palabras inválidas, la cobertura humana parcial, el linaje y el bloqueo de cuenta del reloj en #871. Revisar la respuesta tardía de Brand OS de #872.
+- [ ] Verificar la categoría de #864 durante el avance con el candado del plan y la liquidación de #873 frente a publicación y recuperación.
+- [ ] Cuando #864 esté integrado, rebasar sólo los dos commits propios de #866 sobre origin/develop. Ejecutar el recorrido en Chromium y WebKit en el commit definitivo, comprobar CI y quitar el borrador.
+- [ ] Parte 1. Probar ambos órdenes en PostgreSQL y en el recorrido, comprobar que el plan vigente mantiene las conexiones, la ingesta diaria y la deduplicación.
+- [ ] Parte 2. Verificar las ventanas de uno, tres, doce y veinticuatro meses, la autoridad de los comentarios y los parámetros del transporte. Ejercitar pausa y reanudación en doce meses.
+- [ ] Parte 3. Revisar el vocabulario con la herramienta de Fuentes y su prueba, excluir ruido y homónimos, aplicar dentro del tope y probar historial, reversión y prioridad de cambios humanos.
+- [ ] Validar db, Studio y workers, typecheck y lint, y comprobar todos los controles de GitHub Actions por PR. Registrar la evidencia en PROGRESO.md.
+
+## Sorpresas y descubrimientos
+
+La selección de pendientes aplicaba el límite antes de comprobar el permiso de conectores. Una respuesta falsa sin excepción tampoco rotaba la aprobación. En la prueba sintética las nueve marcas excluidas impedían que se recuperara la décima en el primer ciclo. Las versiones de slot se numeran por espacio y clave, incluso si dos filas comparten la clave. PostgreSQL exige un predecesor inmediato.
+
+## Registro de decisiones
+
+La revisión Fuentes del 23 tiene prioridad. Se filtra primero según la configuración efectiva de la organización, se revalida dentro de la transacción y se actualiza el intento conservando el motivo preciso. El avance sólo necesita la cuenta al establecer una conexión ausente o despachar o resolver una página. La aprobación valida las palabras con la misma conversión por red que el plan. Se distingue una cotización aún pendiente de una propuesta ya iniciada. Al editar se invalida la primera y se conserva el resultado de la segunda. La aplicación requiere un brief aprobado.
+
+## Resultado y retrospectiva
+
+Pasaron 30 casos de conectores, la prueba de bloqueos con tres conexiones de PostgreSQL y 31 casos de interfaz y catálogo en la revisión de #871. La evidencia completa y los enlaces de CI se registran en las secciones de revisión y de entrega de Fuentes del 23 de diciembre.

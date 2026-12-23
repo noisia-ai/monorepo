@@ -44,6 +44,9 @@ export async function bindSources(db: PoolClient, workspace: string, revision: s
     `UPDATE signal_connector_connections c SET source_revision_id=$2
     FROM signal_workspaces w, signal_connector_accounts a
     WHERE c.workspace_id=$1 AND w.id=c.workspace_id AND c.brand_id=w.brand_id AND c.organization_id=w.organization_id
+      AND EXISTS(SELECT FROM signal_acquisition_query_versions q JOIN signal_acquisition_plans p
+        ON p.id=q.plan_id AND p.workspace_id=q.workspace_id AND p.status='current'
+        WHERE q.workspace_id=c.workspace_id AND q.id=c.query_id AND q.status='current')
       AND c.account_id=a.id AND a.active AND a.provider='monid' AND c.active AND c.expires_at>now()
       AND (c.project_ref=ANY($3::text[])) AND c.source_revision_id IS DISTINCT FROM $2
       AND NOT EXISTS (SELECT FROM brand_engagement_brief_revisions old

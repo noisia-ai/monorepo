@@ -1,3 +1,4 @@
+import { carryAcquisition } from "./source-carry";
 import { createHash, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import {
@@ -89,32 +90,40 @@ async function bindPolicy(db: PoolClient, workspace: string, organization: strin
 
 // Called under the workspace setup lock with a server-resolved approval.
 // Do not replace a team's draft, disabled connector or policy history.
-export async function provisionMonid(db: PoolClient, workspace: string, revision: string, config: Plan) {
+export async function provisionMonid(
+  db: PoolClient,
+  workspace: string,
+  revision: string,
+  config: Plan,
+  recovering = false,
+) {
   // Same setup lock as approvedSourceContext, including direct callers. Import
   // authority locks the account before the plan. Keep that order even if
   // retiring the current plan later upgrades our shared plan lock.
-  await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["workspace-manual-import-setup:" + workspace]);
+  await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [
+    "workspace-manual-import-setup:" + workspace,
+  ]);
   const ctx = (
     await db.query(
-      `SELECT w.brand_id brand,w.organization_id organization,w.timezone,p.id profile,
-   p.version,p.metadata->>'snapshot_hash' snapshot,rev.content_digest,account.id account
- FROM signal_workspaces w JOIN brand_os_profiles p ON p.brand_id=w.brand_id AND p.organization_id=w.organization_id AND p.status='active'
- JOIN brand_engagements e ON e.brand_id=w.brand_id AND e.status='approved'
- JOIN brand_engagement_brief_revisions rev ON rev.id=$2 AND rev.engagement_id=e.id AND rev.revision=e.approved_revision
- CROSS JOIN (SELECT (array_agg(id))[1] id FROM signal_connector_accounts WHERE provider='monid' AND active
-   AND cycle_start<=now() AND cycle_end>now() HAVING count(*)=1) account
- WHERE w.id=$1 AND w.status='active' AND NOT EXISTS (SELECT FROM signal_acquisition_plans WHERE workspace_id=w.id AND status='draft')
- ORDER BY p.version DESC LIMIT 1`,
+      `SELECT w.brand_id brand,w.organization_id organization,w.timezone,p.id profile,p.version,
+       p.metadata->>'snapshot_hash' snapshot,rev.content_digest,rev.revision,
+       EXISTS (SELECT FROM signal_acquisition_plans WHERE workspace_id=w.id AND status='draft') draft
+     FROM signal_workspaces w JOIN brand_engagements e ON e.brand_id=w.brand_id AND e.status='approved'
+     JOIN brand_engagement_brief_revisions rev ON rev.id=$2 AND rev.engagement_id=e.id AND rev.revision=e.approved_revision
+     LEFT JOIN brand_os_profiles p ON p.brand_id=w.brand_id AND p.organization_id=w.organization_id AND p.status='active'
+     WHERE w.id=$1 AND w.status='active' ORDER BY p.version DESC LIMIT 1`,
       [workspace, revision],
     )
   ).rows[0];
-  if (!ctx || !config.channels.length || !ctx.snapshot) return;
+  if (!ctx || !config.channels.length) return "unavailable";
+  if (ctx.draft) return "draft";
+  if (!ctx.profile) return "missingProfile";
+  if (!ctx.snapshot) return "missingSnapshot";
   const { brand, organization } = ctx;
-  const account = await db.query(
-    "SELECT FROM signal_connector_accounts WHERE id=$1 AND provider='monid' AND active AND cycle_start<=now() AND cycle_end>now() FOR UPDATE",
-    [ctx.account],
-  );
-  if (!account.rowCount) return;
+  await lockSourceWork(db, workspace);
+  const accounts = await lockSourceAccounts(db, workspace, recovering);
+  if (!accounts.length) return "noAccount";
+  if (accounts.length > 1) return "manyAccounts";
   const current = (
     await db.query(
       "SELECT id,plan_version,created_by_user_id FROM signal_acquisition_plans WHERE workspace_id=$1 AND status='current' FOR SHARE",
@@ -127,10 +136,9 @@ export async function provisionMonid(db: PoolClient, workspace: string, revision
       [workspace, brand, organization],
     )
   ).rows;
-  if (existing.length > 1 || (existing[0] && existing[0].status !== "active")) return;
+  if (existing.length > 1 || (existing[0] && existing[0].status !== "active")) return "disabled";
   const source = existing[0]?.id ?? randomUUID();
   if (!existing.length) {
-    if (current && current.created_by_user_id !== actor) return;
     await db.query(
       `INSERT INTO data_sources(id,workspace_id,organization_id,brand_id,source_type,provider,connection_method,name,source_contract_version,status,visibility)
     VALUES($1,$2,$3,$4,'social-listening','monid','api','Monid','signal-data-source-connector-v1','active','internal')`,
@@ -150,38 +158,42 @@ export async function provisionMonid(db: PoolClient, workspace: string, revision
       workspace,
       organization,
       source,
-      digest(["approved-monid-v1", workspace, source, ctx.account, revision, ctx.content_digest]),
+      digest(["approved-monid-v1", workspace, source, accounts[0].id, revision, ctx.content_digest]),
     );
-  const entries = config.channels.map((c) => ({ network: c.network, include: c.versions[0]!.terms }));
+  let entries = config.channels.map((c) => ({ network: c.network, include: c.versions[0]!.terms }));
   if (current) {
-    if (current.created_by_user_id !== actor) return;
     const queries = (
       await db.query(
-        `SELECT q.structured_terms terms,c.active,c.coverage_verified verified,
+        `SELECT q.structured_terms terms,q.origin_reference_id origin,c.active,c.coverage_verified verified,
        (q.default_period_start::timestamp AT TIME ZONE q.timezone)<=$3::timestamptz
        AND ((q.default_period_end+1)::timestamp AT TIME ZONE q.timezone)>=$4::timestamptz covered FROM signal_acquisition_query_versions q
+     JOIN signal_acquisition_slots s ON s.id=q.slot_id AND s.desired_state='active'
      LEFT JOIN signal_connector_connections c ON c.workspace_id=q.workspace_id AND c.query_id=q.id
-     WHERE q.workspace_id=$1 AND q.plan_id=$2 AND q.status='current'`,
+     WHERE q.workspace_id=$1 AND q.plan_id=$2 AND q.status='current' AND q.provider_key='monid'`,
         [workspace, current.id, config.windows.at(-1)!.from, config.windows[0]!.until],
       )
     ).rows;
-    if (queries.some((q) => q.active === false || q.verified === false)) return;
+    if (queries.some((q) => q.active === false || q.verified === false)) return "disabled";
+    // An operator's Monid connector may already cover the requested network.
+    // Reuse it, including its reviewed terms, without manufacturing another grant.
+    const manual = queries.filter((q) => !q.origin);
+    entries = entries.filter((e) => !manual.some((q) => q.covered && q.terms.network === e.network));
+    if (!entries.length) return null;
     if (
-      queries.length === entries.length &&
+      queries.length - manual.length === entries.length &&
       entries.every((e) =>
         queries.some(
           (q) =>
-            q.covered && q.terms.network === e.network && JSON.stringify(q.terms.include) === JSON.stringify(e.include),
+            q.origin && q.covered && q.terms.network === e.network && JSON.stringify(q.terms.include) === JSON.stringify(e.include),
         ),
       )
     )
-      return;
+      return null;
   }
   const plan = randomUUID(),
-    slot = randomUUID(),
     version = (current?.plan_version ?? 0) + 1;
   const identity = digest([brand, ctx.snapshot]),
-    key = digest([workspace, revision, entries, identity, source]);
+    key = digest([workspace, revision, entries, identity, source, current?.id]);
   async function operation(action: string, id: string) {
     await db.query(
       `INSERT INTO signal_governance_control_operations(workspace_id,actor_user_id,action,request_digest,idempotency_key,status)
@@ -199,17 +211,23 @@ export async function provisionMonid(db: PoolClient, workspace: string, revision
   await operation("reconcile-acquisition-plan", key);
   await db.query(
     `INSERT INTO signal_acquisition_plans(id,workspace_id,plan_version,status,brand_os_profile_id,
-   brand_os_profile_version,brand_os_digest,identity_catalog_digest,draft_digest,created_by_user_id,creation_idempotency_key,request_digest,supersedes_plan_id)
-   VALUES($1,$2,$3,'draft',$4,$5,$6,$7,$8,$9,$8,$8,$10)`,
+   brand_os_profile_version,brand_os_digest,identity_catalog_digest,draft_digest,created_by_user_id,creation_idempotency_key,request_digest,supersedes_plan_id,
+     acquisition_brief,acquisition_brief_contract_version,acquisition_brief_digest)
+   SELECT $1,$2,$3,'draft',$4,$5,$6,coalesce(p.identity_catalog_digest,$7),$8,$9,$8,$8,p.id,
+     p.acquisition_brief,p.acquisition_brief_contract_version,p.acquisition_brief_digest
+   FROM (SELECT $10::uuid id) prior LEFT JOIN signal_acquisition_plans p ON p.id=prior.id AND p.workspace_id=$2`,
     [plan, workspace, version, ctx.profile, ctx.version, ctx.snapshot, identity, key, actor, current?.id],
   );
-  await db.query(
-    `INSERT INTO signal_acquisition_slots(id,workspace_id,plan_id,slot_key,slot_version,scope,entity_type,entity_id,
+  const primary = current && (await carryAcquisition(db, workspace, current.id, plan, key));
+  const slot = primary?.desired_state === "active" ? primary.id : randomUUID();
+  if (!primary || primary.desired_state !== "active")
+    await db.query(
+      `INSERT INTO signal_acquisition_slots(id,workspace_id,plan_id,slot_key,slot_version,scope,entity_type,entity_id,
    entity_revision_digest,label,desired_state,position,definition_hash,created_by_user_id,supersedes_slot_id)
    SELECT $1,$2,$3,'primary-brand',$4,'primary_brand','brand',$5,$6,'Monid','active',1,$6,$7,
-   (SELECT id FROM signal_acquisition_slots WHERE workspace_id=$2 AND plan_id=$8 AND slot_key='primary-brand' ORDER BY slot_version DESC LIMIT 1)`,
-    [slot, workspace, plan, version, brand, identity, actor, current?.id],
-  );
+   $8`,
+      [slot, workspace, plan, primary ? primary.slot_version + 1 : 1, brand, identity, actor, primary?.id],
+    );
   for (const entry of entries) {
     const hash = digest([key, entry.network]),
       query = randomUUID();
@@ -250,5 +268,46 @@ export async function provisionMonid(db: PoolClient, workspace: string, revision
    effective_from=now(),promoted_at=now(),promoted_by_user_id=$2 WHERE id=$1`,
     [plan, actor],
   );
-  await complete(key, { plan });
+  await complete(key, { plan, origin: "brief", revision: ctx.revision });
+  return primary?.desired_state === "retired" ? "activeSlotCreated" : null;
+}
+
+// After the engagement, session and workspace advisory lock, always lock
+// source plans, closable runs, accounts, then the acquisition plan. Reserve
+// starts at a run, advance at a source plan. Neither may wait in reverse.
+// Sending/importing runs finish their current page independently. We only
+// change plan state, never its key. NO KEY UPDATE serializes writers but
+// lets settlement recheck the run's FK while holding the account.
+export async function lockSourceWork(db: PoolClient, workspace: string) {
+  await db.query(
+    `SELECT FROM signal_source_plans WHERE workspace_id=$1 AND NOT state?'cancelled'
+    ORDER BY revision_id FOR NO KEY UPDATE`,
+    [workspace],
+  );
+  await db.query(
+    `SELECT FROM signal_connector_runs WHERE workspace_id=$1 AND source_revision_id IS NOT NULL
+    AND status IN ('queued','waiting','paused_budget','reconciliation_required') ORDER BY id FOR UPDATE`,
+    [workspace],
+  );
+}
+
+// Acquire accounts only for provisioning or a missing binding. The ordinary
+// poll only reads connections. Dispatch and release lock their own account.
+export async function lockSourceAccounts(db: PoolClient, workspace: string, recovering = false) {
+  // Never interpret a skipped account as a missing one or pick the only
+  // unlocked account when two accounts are eligible.
+  const accounts = (
+    await db.query(
+      `WITH required AS MATERIALIZED (SELECT a.id
+    FROM signal_connector_accounts a WHERE (a.provider='monid' AND a.active AND a.cycle_start<=now() AND a.cycle_end>now())
+    OR EXISTS(SELECT FROM signal_connector_connections c WHERE c.workspace_id=$1 AND c.account_id=a.id)
+    ), locked AS (
+      SELECT a.id,a.provider='monid' AND a.active AND a.cycle_start<=now() AND a.cycle_end>now() eligible FROM signal_connector_accounts a JOIN required r ON r.id=a.id
+      ORDER BY a.id FOR UPDATE OF a ${recovering ? "SKIP LOCKED" : ""}
+    ) SELECT r.id,l.eligible,l.id locked FROM required r LEFT JOIN locked l ON l.id=r.id`,
+      [workspace],
+    )
+  ).rows;
+  if (accounts.some((a) => !a.locked)) throw Error("source_account_busy");
+  return accounts.filter((a) => a.eligible);
 }

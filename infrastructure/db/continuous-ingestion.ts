@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 import { briefTeamRole } from "./brief-access";
+import { sourceActor } from "./source-authority";
 import { businessFeature } from "./noisia-features";
 
 type Database = Pick<Pool, "query" | "connect">;
@@ -83,8 +84,18 @@ async function refresh(db: PoolClient, workspace: string) {
     WHERE g.enabled AND c.workspace_id=w.id AND c.brand_id=w.brand_id AND c.organization_id=w.organization_id
       AND c.active AND c.coverage_verified AND c.expires_at>now() AND c.query_id=q.id AND c.data_source_id=q.data_source_id
       AND (c.daily_grant IS DISTINCT FROM g.id OR (coalesce(c.daily_until,c.auto_until)>now() AND coalesce(c.daily_until,c.auto_until)<now()+interval '7 days'))
-      AND coalesce((SELECT decision FROM signal_acquisition_query_review_events e WHERE e.workspace_id=w.id
-       AND e.query_version_id=q.id ORDER BY event_sequence DESC LIMIT 1),
+      AND coalesce((WITH RECURSIVE lineage AS (
+         -- Review events are immutable and only valid for drafts. Follow
+         -- identical service copies to the actual human decision instead.
+         SELECT q.id,q.carried_from_query_version_id,q.created_by_user_id,0 depth
+         UNION ALL
+         SELECT prior.id,prior.carried_from_query_version_id,prior.created_by_user_id,l.depth+1 FROM lineage l
+         JOIN signal_acquisition_query_versions prior ON prior.id=l.carried_from_query_version_id
+         WHERE l.created_by_user_id=$2 AND prior.workspace_id=w.id AND prior.data_source_id=q.data_source_id AND prior.definition_hash=q.definition_hash
+           AND prior.query_hash=q.query_hash AND prior.query_key=q.query_key AND prior.provider_key=q.provider_key
+           AND prior.structured_terms=q.structured_terms AND prior.query_text_private=q.query_text_private
+       ) SELECT e.decision FROM lineage l JOIN signal_acquisition_query_review_events e
+         ON e.workspace_id=w.id AND e.query_version_id=l.id ORDER BY l.depth,e.event_sequence DESC LIMIT 1),
        CASE WHEN q.provider_schema_version='monid-v1' AND EXISTS (
          SELECT 1 FROM signal_source_plans plan
          JOIN brand_engagement_brief_revisions rev ON rev.id=plan.revision_id
@@ -93,7 +104,7 @@ async function refresh(db: PoolClient, workspace: string) {
            AND e.brand_id=c.brand_id AND e.status='approved' AND e.approved_revision=rev.revision
            AND plan.state->'targets'->c.project_ref->>'query'=q.id::text
        ) THEN 'approved' END)='approved'`,
-    [workspace],
+    [workspace,sourceActor],
   );
 }
 const networkErrors = new Set(["ECONNRESET","ETIMEDOUT","ECONNREFUSED","ECONNABORTED","EHOSTUNREACH",

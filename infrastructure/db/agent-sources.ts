@@ -8,7 +8,7 @@ export type PreparedFile={slot:string;label:string;query:string;collection?:Coll
 
 /** The post-commit retry holds the engagement lock and revalidates the exact revision.
  * Do not let a supplied workspace, category or account select the target. */
-export async function approvedSourceContext(db:PoolClient,scope:Approval,mode: 'prepare'|'read'='prepare') {
+export async function approvedSourceContext(db:PoolClient,scope:Approval,mode: 'prepare'|'read'|'recover'|'panel'='prepare') {
   const row=(await db.query<{
     role:string;conversation:string;locale:"es-MX"|"en-US";workspace:string;organization:string;slug:string;zone:string;name:string;industry:string|null;
     collection:Collection|null;approved_day:string;
@@ -27,16 +27,18 @@ export async function approvedSourceContext(db:PoolClient,scope:Approval,mode: '
     JOIN brand_onboarding_conversations c ON c.engagement_id=e.id AND c.brand_id=b.id AND c.status<>'discarded'
     JOIN onboarding_agent_sessions j ON j.conversation_id=c.id
     JOIN users u ON u.id=$4 AND u.status='active' AND u.user_type='noisia_internal'
-    JOIN brand_os_profiles p ON p.brand_id=b.id AND p.organization_id=b.organization_id AND p.status='active'
-    WHERE e.id=$1 AND b.id=$2 AND e.status='approved' AND e.approved_revision=$3
+    LEFT JOIN LATERAL (SELECT metadata,version FROM brand_os_profiles
+      WHERE brand_id=b.id AND organization_id=b.organization_id AND status='active'
+      ORDER BY version DESC LIMIT 1 ${mode==="panel"?"":"FOR SHARE"}) p ON true
+    WHERE ($5 OR p.version IS NOT NULL) AND e.id=$1 AND b.id=$2 AND e.status='approved' AND e.approved_revision=$3
       AND e.approved_revision=(SELECT max(revision) FROM brand_engagement_brief_revisions WHERE engagement_id=e.id)
-    ORDER BY p.version DESC,w.id LIMIT 1 FOR UPDATE OF j FOR SHARE OF b,w,u,p`,
-    [scope.engagement,scope.brand,scope.revision,scope.actor])).rows[0];
+    ORDER BY p.version DESC,w.id LIMIT 1 ${mode==="panel"?"":"FOR UPDATE OF j FOR SHARE OF b,w,u"}`,
+    [scope.engagement,scope.brand,scope.revision,scope.actor,mode==="recover" || mode==="panel"])).rows[0];
   if(!row || (mode==='prepare' && row.prepared===scope.revision)) return null;
-  await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["workspace-manual-import-setup:"+row.workspace]);
+  if(mode!=="panel")await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["workspace-manual-import-setup:"+row.workspace]);
   const caps=await loadSignalWorkspaceCapabilitiesStoreV1({queryable:db,workspace_id:row.workspace,
-    actor_user_id:scope.actor,lock_authority:true});
-  const management=mode==="read" && scope.actor!==sourceActor;
+    actor_user_id:scope.actor,lock_authority:mode!=="panel"});
+  const management=(mode==="read" || mode==="panel") && scope.actor!==sourceActor;
   const authorized=management ? canManageSources({userType:"noisia_internal",primaryRole:row.role}) : caps.can_request_processing;
   if(!authorized || !caps.can_import_mentions || !caps.can_execute_topics) throw Error("source_access_denied");
   return {...row,process:caps.can_request_processing};

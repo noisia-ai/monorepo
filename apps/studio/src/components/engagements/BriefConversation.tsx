@@ -49,7 +49,7 @@ export function BriefConversation({ initial, subtitle, actions, ...server }: Bri
   const [panel, setPanel] = useState<"chat" | "document">("chat");
   const [messages, setMessages] = useState(initial);
   const [text, setText] = useState("");
-  const [failure, setFailure] = useState<"send" | "approve" | null>(null);
+  const [failure, setFailure] = useState<"send" | "approve" | "invalidCollection" | null>(null);
   const [sending, setSending] = useState(false);
   const [refreshing, transition] = useTransition();
   const busy = sending || refreshing;
@@ -123,6 +123,7 @@ export function BriefConversation({ initial, subtitle, actions, ...server }: Bri
             : { revision: props.revision },
         ),
       });
+      if (action === "approve" && response.status === 422) { setFailure("invalidCollection"); return; }
       if (!response.ok) throw Error();
       if (action === "send") {
         const { data } = await response.json();
@@ -223,6 +224,7 @@ export function BriefConversation({ initial, subtitle, actions, ...server }: Bri
             </UiButton>
           </UiChipRow>
           {comments ? <UiNotice>{t("warning")}</UiNotice> : null}
+          {failure === "invalidCollection" ? <UiNotice tone="error">{words("editor.invalidCollection")}</UiNotice> : null}
           {failure === "approve" ? <UiNotice tone="error">{words("editor.conflict")}</UiNotice> : null}
         </UiStack>
       </UiSection>
