@@ -528,7 +528,7 @@ test(scenario+": "+cases[scenario],{
 
                 const sent:string[]=[];
                 const adapter=monidConnector(account,{send:async()=>Response.json({runId:"synthetic"+sent.length,cost:{value:0},
-                  output:{data:[{id:"new"+sent.length,text:"Nube #Nueva "+sent.length,language:"en",region:"PE",
+                  output:{data:[{id:"new"+sent.length,text:"Alba #Nueva "+sent.length,language:"en",region:"PE",
                     createdAt:+end+60000,url:"https://example.test/new"+sent.length}]}}),sleep:async()=>{}});
                 for(const term of ["Nube","Alba"]){
                   const job=(await dueConnectors(pool)).find(j=>j.id===daily[0].id);
@@ -541,6 +541,16 @@ test(scenario+": "+cases[scenario],{
                 }
                 assert.deepEqual(sent,["Nube","Alba"]);
                 await complete(daily[0].id,2,0);
+                // Both mentions contain only the newly learned term. Restoring
+                // the brief before review must remove that anchor immediately.
+                await client.query("BEGIN");
+                try {
+                  await sourceTool(pool,s,"fuentes__ajustar",{red:"tiktok",version:2,restaurar:1,motivo:"fixture"});
+                  await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
+                  await advanceSourcePlans(pool);
+                  const reverted=await sourceTool(pool,s,"fuentes__vocabulario") as {tiktok:{include:unknown[]}};
+                  assert.deepEqual(reverted.tiktok.include,[],"reverted terms cannot anchor suggestions");
+                } finally {await client.query("ROLLBACK");}
                 await client.query("BEGIN");
                 await setIngestion(pool,sw,false);
                 await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);

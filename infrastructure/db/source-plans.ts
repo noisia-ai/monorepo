@@ -334,7 +334,7 @@ async function learn(db: PoolClient, row: Context, state: State) {
         [row.workspace, b.batch],
       )
     ).rows;
-    const suggestions=fuentes__vocabulario(state,{network:c.network,evidence,terms:c.versions[0]!.terms});
+    const suggestions=fuentes__vocabulario(state,{network:c.network,evidence,terms:latest(c).terms});
     for (const item of suggestions[c.network]!.include) {
       if (fuentes__probar(state,c.network,item.term,"cooccurrence " + item.hits + "/" + item.background,b.grant_id ?? undefined)) break;
     }
