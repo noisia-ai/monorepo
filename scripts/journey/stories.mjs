@@ -244,7 +244,12 @@ async function fallback(db, s, who, path, email, empty) {
     await page.getByText("The study could not be opened.", { exact: true }).first().waitFor();
     assert.equal(new URL(page.url()).pathname, path + "/historias/"+publicStudyId(s.study)+"/1");
     await snap("p5-projection-error");
-    await press(page.getByRole("link", { name: "View full study", exact: true }));
+    // A router transition can be discarded by the action that just settled.
+    const [document] = await Promise.all([
+      page.waitForRequest(r => r.resourceType() === "document" && new URL(r.url()).pathname === path),
+      press(page.getByRole("link", { name: "View full study", exact: true })),
+    ]);
+    assert.ok(!document.url().includes(shared.token));
     await page.locator('section[data-slide="s01"]').first().waitFor();
     assert.equal(new URL(page.url()).searchParams.get("view"), "page");
   }
