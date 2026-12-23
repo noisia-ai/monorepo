@@ -16,6 +16,8 @@ test("legacy and governed reads keep canonical ids, membership, metrics and bind
   const db = await database.connect();
   try {
     await db.query("BEGIN");
+    // CI puts public before pg_temp. Resolve the synthetic relations only in this transaction.
+    await db.query("SET LOCAL search_path = pg_temp, public, extensions");
     const { first, second, foreign } = await createProcessingPolicyIdentitiesV1({ database, scoped: db });
     await db.query(`CREATE TEMP TABLE mentions ON COMMIT DROP AS TABLE public.mentions WITH NO DATA;
       CREATE TEMP TABLE signal_population_memberships ON COMMIT DROP AS TABLE public.signal_population_memberships WITH NO DATA`);
