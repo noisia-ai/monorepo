@@ -44,6 +44,29 @@ export function densityChecks({browser,appBundle,studio,output,origin,css,measur
         if(!route.request().isNavigationRequest())return route.abort();
         return route.fulfill({contentType:"text/html",body:`<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><body class="ui-studio"><div id="root"></div><script src="/density.js"></script></body></html>`});
       });
+      if(role==="team" && width===widths[0]){
+        await page.goto(origin+"/brands/demo/listening?team&wideTable");
+        const compact=page.locator(".ui-compact-table");
+        await compact.waitFor();
+        const measurements=[];
+        for(const size of [1024,1280]){
+          await page.setViewportSize({width:size,height:800});
+          const bounds=await compact.evaluate(el=>{
+            el.scrollLeft=el.scrollWidth;
+            return [document.documentElement.scrollWidth-innerWidth,el.scrollLeft,el.clientWidth,el.scrollWidth];
+          });
+          measurements.push([size,...bounds]);
+          const header=page.locator("table").last().locator("thead");
+          await page.evaluate(()=>window.scrollTo(0,380));
+          assert.ok(await page.evaluate(()=>scrollY>=380));
+          assert.ok(Math.abs((await header.boundingBox()).y)<=1,"directory headings follow the page");
+          await page.evaluate(()=>window.scrollTo(0,0));
+        }
+        console.log("seven columns",measurements);
+        assert.ok(measurements.every(([,overflow,scrolled])=>overflow<=1 && scrolled>0),
+          "the table owns horizontal overflow at 1024 and 1280");
+        await page.setViewportSize({width,height:phone?812:900});
+      }
       const main=page.locator(".workspace-shell__main");
       for(const [path,selector] of [
         ["listening",".ui-dashboard"],

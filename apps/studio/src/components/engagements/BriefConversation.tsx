@@ -2,6 +2,7 @@
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { briefFieldVisible } from "@/lib/engagements/brief";
 import type { BriefMessage } from "@noisia/db/brief-chat";
 import {
   UiStack,
@@ -27,7 +28,8 @@ export function recoverBriefRefresh(here: string, location: Pick<Location, "href
   if (!text && location.href === here) location.reload();
 }
 
-export function BriefConversation({ initial, subtitle, actions, ...server }: BriefEditorProps & {
+export function BriefConversation({ readyToApprove, initial, subtitle, actions, ...server }: BriefEditorProps & {
+  readyToApprove: boolean;
   initial: BriefMessage[];
   subtitle: string;
   actions: React.ReactNode;
@@ -57,9 +59,6 @@ export function BriefConversation({ initial, subtitle, actions, ...server }: Bri
   const paused = !!last?.paused;
   const approved = props.approvedRevision === props.revision;
   const comments = props.answers.comments?.[0] === "yes";
-  const ready = !(comments && props.client) && props.template.sections.every(section =>
-    section.internal || section.fields.every(field =>
-      (!comments && ["top_posts", "comments_per_post"].includes(field.key)) || !!props.answers[field.key]?.length));
   const base = `/api/brands/${props.brandId}/engagements/${props.engagementId}`;
   const end = useRef<HTMLDivElement>(null);
   // WebKit can lay out the reply again after the React commit (fonts,
@@ -203,7 +202,7 @@ export function BriefConversation({ initial, subtitle, actions, ...server }: Bri
                   disabled={busy}
                 />
               </UiField>
-              <UiButton type="submit" variant={ready ? "secondary" : "primary"} disabled={busy || !text.trim()}>
+              <UiButton type="submit" variant={readyToApprove ? "secondary" : "primary"} disabled={busy || !text.trim()}>
                 {t("send")}
               </UiButton>
             </UiStack>
@@ -233,7 +232,7 @@ export function BriefConversation({ initial, subtitle, actions, ...server }: Bri
       {props.template.sections.map((section) => {
         const fields = section.fields.filter(
           (f) =>
-            props.answers[f.key]?.length && (comments || !["top_posts", "comments_per_post"].includes(f.key)),
+            props.answers[f.key]?.length && briefFieldVisible(f.key, props.answers),
         );
         if (!fields.length) return null;
         return (
@@ -257,7 +256,7 @@ export function BriefConversation({ initial, subtitle, actions, ...server }: Bri
         <UiSection>
           <UiButton
             disabled={busy || (comments && props.client)}
-            variant={ready && !interrupted && !paused ? "primary" : "secondary"}
+            variant={readyToApprove && !interrupted && !paused ? "primary" : "secondary"}
             onClick={() => void post("approve")}
           >
             {t("approve")}

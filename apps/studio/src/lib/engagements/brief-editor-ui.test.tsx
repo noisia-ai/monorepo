@@ -128,7 +128,7 @@ for (const locale of ["en-US","es-MX"] as const) test(locale + ": approval expla
   }finally{await page.unmount();}
 });
 
-test("a draft prioritizes sending responses until its visible client fields are complete", async () => {
+test("the draft follows the server's approval priority even with prefilled answers", async () => {
   const { BriefConversation } = await import("../../components/engagements/BriefConversation");
   const messages = JSON.parse(await readFile(new URL("../../../messages/es-MX.json", import.meta.url), "utf8"));
   const element = document.createElement("div");
@@ -140,9 +140,9 @@ test("a draft prioritizes sending responses until its visible client fields are 
       await act(async () => root.render(
         <AppRouterContext.Provider value={router}>
           <NextIntlClientProvider locale="es-MX" messages={messages} timeZone="UTC">
-            <BriefConversation initial={[]} actions={null} subtitle="" template={one} revision={1}
+            <BriefConversation readyToApprove={filled} initial={[]} actions={null} subtitle="" template={one} revision={1}
               approvedRevision={null} brandId="brand" engagementId="one" status="draft" title="Brief"
-              answers={filled ? {[first.key]:"Respuesta"} : {}} fieldSources={{}} />
+              answers={{[first.key]:"Respuesta"}} fieldSources={{}} />
           </NextIntlClientProvider>
         </AppRouterContext.Provider>));
       const primary = Array.from(element.querySelectorAll(".ui-button--primary"), b=>b.textContent);

@@ -720,7 +720,7 @@ test("a long directory links the row heading and uses the page for vertical scro
   assert.equal(doc.querySelector("tbody th a")?.getAttribute("href"), "/clients/org-0");
   assert.equal(doc.querySelector("tbody th a")?.textContent, "Client 0");
   assert.equal(doc.querySelectorAll("td[data-numeric=true]").length, 40);
-  assert.equal(doc.querySelector("table")?.parentElement?.getAttribute("data-ui-scroll"), "none");
+  assert.equal(doc.querySelector("table")?.parentElement?.getAttribute("data-ui-scroll"), "x");
 });
 
 test("the reading list switches to its detail panel at the shared detail breakpoint", () => {
