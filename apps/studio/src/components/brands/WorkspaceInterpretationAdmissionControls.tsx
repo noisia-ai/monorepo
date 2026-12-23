@@ -1,5 +1,6 @@
 "use client";
 
+import { UiSection } from "@/components/ui/UiSheet";
 import { useLocale, useTranslations } from "next-intl";
 import { formatWorkspaceAdmissionExpiry } from "@/lib/data-os/signal-workspace-interpretation-admission-ui";
 import type { AnalysisScreen as WorkspaceAnalysisStatus, ScreenAdmission as WorkspaceInterpretationAdmissionRequest } from "@/lib/data-os/workspace-analysis-screen";
@@ -18,7 +19,7 @@ export function WorkspaceInterpretationAdmissionControls({ status, canAuthorize,
     : admission.blocked_reason === "workspace_engine_inputs_stale" ? "inputsChanged"
       : admission.blocked_reason === "workspace_engine_interpretation_admission_cap_exceeded" ? "budgetUnavailable" : "unavailable";
   const enabled = Boolean(canAuthorize && body);
-  return <div className="admin-drawer-form" style={{ borderTop: "1px solid var(--workspace-border)", paddingTop: 16 }} data-interpretation-admission={admission.current?.action ?? "none"}>
+  return <UiSection><div className="admin-drawer-form" data-interpretation-admission={admission.current?.action ?? "none"}>
     <strong>{t("title")}</strong>
     {!receiptsAlreadyVisible ? <p className="admin-drawer-form__hint">{t("receipts")}
       {status.decisions.admission_terminal ? <> {t("terminal")}</> : null}</p> : null}
@@ -46,5 +47,5 @@ export function WorkspaceInterpretationAdmissionControls({ status, canAuthorize,
         action: "revoke_interpretation", run_id: admission.execution_id, expected_admission_operation_id: admission.current.operation_id
       }); }}>{t("revoke")}</button>
     </> : null}
-  </div>;
+  </div></UiSection>;
 }

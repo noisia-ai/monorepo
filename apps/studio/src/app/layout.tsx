@@ -1,3 +1,4 @@
+import tokens from "../../../../packages/ui-tokens/tokens.json";
 import type { Metadata, Viewport } from "next";
 import { NextIntlClientProvider } from "next-intl";
 import { StudioMessages } from "@/i18n/StudioMessages";
@@ -18,7 +19,7 @@ export const metadata: Metadata = {
  * A phone's browser paints its own strip above the page. It takes the colour of the top bar (workspace-shell.css), so
  * the bar and the strip read as one piece instead of a black bar under a white band.
  */
-export const viewport: Viewport = { themeColor: "#0a0a0a" };
+export const viewport: Viewport = { themeColor: tokens.color.ink };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const locale = await getLocale();
