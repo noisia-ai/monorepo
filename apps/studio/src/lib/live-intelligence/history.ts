@@ -1,23 +1,5 @@
-export type HistoryRow = {
-  canonical_signal_id: string;
-  canonical_title: string;
-  signal_type: string;
-  signal_status: string;
-  first_seen_at: string | null;
-  last_seen_at: string | null;
-  observation_id: string;
-  window_start: string | null;
-  window_end: string | null;
-  frequency: number;
-  intensity: string | null;
-  sentiment: string | null;
-  composite_score: string | null;
-  confidence: string | null;
-  rank: number | null;
-  delta_vs_previous: string | null;
-  evidence_count: number;
-  evidence_quote: string | null;
-};
+import type { HistoryRow } from "@noisia/db/studio-composer";
+export type { HistoryRow } from "@noisia/db/studio-composer";
 
 export type HistoryTrendStatus = "emerging" | "rising" | "active" | "fading" | "dormant" | "recurring";
 
