@@ -326,7 +326,7 @@ export function SignalV2TriggersBarriers({
         data: selectedSeries.map((item) => item.mentions),
         lineStyle: { width: 2, color: POLARITY_COLORS[readingFinding.polarity] },
         itemStyle: { color: POLARITY_COLORS[readingFinding.polarity] },
-        areaStyle: { color: `${POLARITY_COLORS[readingFinding.polarity]}14` }
+        areaStyle: { color: POLARITY_COLORS[readingFinding.polarity], opacity: tokens.plot.area }
       }]
     };
   }, [readingFinding, selectedSeries, t]);

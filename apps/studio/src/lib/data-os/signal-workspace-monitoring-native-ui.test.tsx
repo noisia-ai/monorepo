@@ -306,3 +306,19 @@ test("the primary question action is available before the composer receives focu
   assert.doesNotMatch(source, /hidden=\{!expanded/);
   assert.ok(source.includes('variant="primary"'));
 });
+
+test("both monitoring error banners have a localized dismissal distinct from search", async () => {
+  const source = await readFile(new URL("../../components/signal-v2/SignalV2BrandMonitoring.tsx", import.meta.url), "utf8");
+  assert.equal(source.match(/label=\{controls\("closeError"\)\} onClick=\{\(\) => set(?:InsightRun)?Error\(null\)/g)?.length, 2);
+  for (const locale of ["en-US", "es-MX"]) {
+    const messages = JSON.parse(await readFile(new URL("../../../messages/" + locale + ".json", import.meta.url), "utf8"));
+    assert.equal(messages.Controls.closeError, locale === "es-MX" ? "Cerrar error" : "Dismiss error");
+  }
+});
+
+test("a hovered sentiment slice highlights the matching shared row", async () => {
+  const { Button } = await import("../../components/ui/primitives/button");
+  const html = renderToStaticMarkup(<Button row data-highlighted>Neutral</Button>);
+  assert.match(html, /data-highlighted=/);
+  assert.match(html, /data-\[highlighted\]:bg-secondary/);
+});

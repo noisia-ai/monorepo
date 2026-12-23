@@ -846,6 +846,12 @@ for (const [name, payload] of [["a map with memberships", countedMap], ["topics 
   });
 }
 
+const directPalette = /seriesColor\(\s*[01]\s*\)|\btokens\s*\.\s*chart\s*\[|(?<!&)#[a-f\d]{3,8}\b/i;
+test("the Signal palette guard catches direct chart indexes and literal chart colors", () => {
+  for (const value of ["tokens.chart[2]", "tokens.chart [ index ]", '"#fff"', "'#987abc'"])
+    assert.match("const option = { itemStyle: { color: " + value + " } };", directPalette, value);
+});
+
 test("Signal keeps the same primary and comparison series in every chart", async () => {
   assert.equal(chartSeries.primary, seriesColor(0));
   assert.equal(chartSeries.secondary, seriesColor(1));
@@ -854,7 +860,7 @@ test("Signal keeps the same primary and comparison series in every chart", async
     "SignalV2BrandMonitoring.tsx", "SignalTopicChartOptions.ts", "SignalV2WorkspaceTopics.tsx"]) {
     const source = await readFile(new URL("../../components/signal-v2/" + file, import.meta.url), "utf8");
     assert.match(source, /chartSeries\.primary/, file);
-    assert.doesNotMatch(source, /seriesColor\([01]\)/, file);
+    assert.doesNotMatch(source, directPalette, file);
     if (file === "MonthlyInsightCarousel.tsx" || file === "SignalV2BrandMonitoring.tsx") {
       assert.match(source, /color: \[chartSeries\.primary, chartSeries\.secondary\]/, file);
       assert.doesNotMatch(source, /color: \[chartSeries\.secondary/, file);
