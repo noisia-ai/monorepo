@@ -565,6 +565,15 @@ export async function listening(actor, base, run, count, team) {
       assert.equal((await value.innerText()).trim(),String(kpi));
     }
     await actor.snap("06-analyst-"+label);
+    await press(panel.getByRole("button",{name:"Save to board",exact:true}));
+    const title=panel.getByLabel("Exploration title",{exact:true});
+    assert.equal(await title.inputValue(),"Selected mentions");
+    await title.fill({topic:"Service",filtered:"Delivery",studies:"Conversation"}[label]);
+    if(label==="topic")await panel.getByLabel("Board name",{exact:true}).fill("Customer voice");
+    else await panel.getByText("Customer voice",{exact:true}).first().waitFor();
+    await press(panel.getByRole("button",{name:"Save exploration",exact:true}));
+    await panel.getByText("Saved to board",{exact:true}).waitFor();
+    await actor.snap("06-saved-"+label);
   };
   if(role==="team")await recorded("How many in this topic?",/Customer experience recorded [\d,]+ mentions/,"topic");
   await metric();

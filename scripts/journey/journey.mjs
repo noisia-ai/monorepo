@@ -1,3 +1,4 @@
+import { boardsJourney } from "./boards.mjs";
 import {manualApproval} from "./brief-approval.mjs";
 import {briefChat} from "../../infrastructure/db/brief-chat.ts";
 import { cycleUsage } from "./cycle-usage.mjs";
@@ -191,6 +192,8 @@ export async function journey(db, browser, origin, width, dir, output) {
     assert.equal(skills.filter(v=>v.feature==="questions" && v.user_type==="client").length,4,"separate shared brief and overview per recipient");
     assert.equal(skills.filter(v=>v.feature==="questions" && v.user_type==="noisia_internal").length,2);
     for(const skill of skills)assert.ok(skill.remote_id.startsWith(skill.user_type==="client"?"none-":skill.store+"-"));
+    await boardsJourney(team,adminClient,base);
+    log("6 boards");
     const study = await guided(db, team, base, engagement, run);
     for (const client of clients) client.denied.push(study.id, ...Object.values(study.state.runs));
     log("7 guided study");

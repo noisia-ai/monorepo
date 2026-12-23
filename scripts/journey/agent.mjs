@@ -100,7 +100,10 @@ export default class Agent {
         assert.deepEqual(spec.agent, { type: "agent", id: "fixture-" + profile, version: 7 });
         assert.ok(["alta", "brief", "estudio", "cliente", "analista", "fuentes"].includes(profile));
         if (profile === "cliente" || profile === "alta" || profile === "brief") assert.deepEqual(spec.resources, []);
-        if (profile === "estudio" || profile === "analista" || profile === "fuentes") {
+        if(profile==="analista" && !store){
+          assert.deepEqual(spec.resources,[]);
+          log.board=true;
+        }else if (profile === "estudio" || profile === "analista" || profile === "fuentes") {
           assert.equal(store.access, "read_only");
           assert.match(store.memory_store_id, /^brand-/);
         }
@@ -313,6 +316,18 @@ export default class Agent {
               return { data: [message] };
             }
             if (request.skill === "questions") {
+              if(log.board || request.board){
+                assert.equal(log.profile,"analista");
+                assert.ok(log.board);
+                assert.deepEqual(request.board.map(c=>c.title),["Delivery","Service","Conversation"]);
+                assert.ok(request.board.every(c=>c.total>0 && c.period));
+                assert.doesNotMatch(JSON.stringify(request.board),/secret|definition|examples|coverage|[0-9a-f]{32}/iu);
+                log.push(
+                  {type:"agent.message",id:id(),content:[{type:"text",text:"Delivery is part of the overall conversation."}]},
+                  {type:"session.status_idle",id:id(),stop_reason:{type:"end_turn"}},
+                );
+                return {data:[message]};
+              }
               if (request.message === "Which period did you mean?") {
                 assert.equal(log.profile, "analista");
                 log.push(
@@ -345,7 +360,8 @@ export default class Agent {
                 id: id(),
                 name: "datos__consultar",
                 input: { intent: "summary", period: "screen", country: "", term: "", network: "",
-                  ...(request.message==="Show this filtered total as a KPI"?{chart:"kpi"}:{}) },
+                  ...(log.profile==="analista"?{title:"Selected mentions"}:{}),
+                  ...(request.message==="Show this filtered total as a KPI"?{chart:"kpi"}:request.message==="What did we collect for this period?"?{chart:"bar"}:{}) },
               });
               return { data: [message] };
             }

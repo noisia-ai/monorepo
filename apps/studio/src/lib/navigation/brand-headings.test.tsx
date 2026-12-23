@@ -66,12 +66,13 @@ for (const [locale, messages] of [["en-US", en], ["es-MX", es]] as const) {
         </PathnameContext.Provider>,
       );
       const items = navigation.brand!.items;
+      assert.match(html,/demo\/boards/u);
       if (role.startsWith("client")) {
-        assert.deepEqual(items.map(item => item.key), [...(role==="client_admin"?["briefs"]:[]), "knowledge", "knowledge-topics", "knowledge-mentions", "deliverables"]);
+        assert.deepEqual(items.map(item => item.key), [...(role==="client_admin"?["briefs"]:[]), "knowledge", "knowledge-topics", "knowledge-mentions", "boards", "deliverables"]);
         assert.ok(items.every(item => !item.group));
         assert.doesNotMatch(html + JSON.stringify(navigation), /processing|excluded|\/settings|\/manage|sources|Procesamiento|excluidas/iu);
       } else {
-        assert.equal(new Set(items.map(item => item.group ?? item.key)).size, role==="analyst"?5:6);
+        assert.equal(new Set(items.map(item => item.group ?? item.key)).size, role==="analyst"?6:7);
         assert.match(html, /sources\/searches/u);
         assert.match(html, /listening\/mentions/u);
         assert.doesNotMatch(html, /sources\/processing|settings\/people/u);
@@ -80,3 +81,19 @@ for (const [locale, messages] of [["en-US", en], ["es-MX", es]] as const) {
     });
   }
 }
+
+test("A1 A2 A7 save and review cards in the gallery grid in both locales",async()=>{
+  const {BoardGrid,SaveExploration}=await import("../../components/signal-v2/BrandBoards");
+  for(const [locale,messages] of [["en-US",en],["es-MX",es]] as const){
+    const html=renderToStaticMarkup(<NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
+      <SaveExploration offer={{title:"Volume",items:[],team:true,save:async()=>null}}/>
+      <BoardGrid label="Week" cards={[{title:"Orders",wide:true,value:{period:"December",total:123,previous:null,rows:[],chart:undefined}}]}/>
+    </NextIntlClientProvider>);
+    assert.ok(html.includes(messages.Boards.save));
+    assert.match(html,/ui-dashboard/);
+    assert.match(html,/data-span="full"/);
+    assert.match(html,/Orders/);
+    assert.match(html,/123/);
+    assert.ok(!html.includes(messages.Boards.adjust));
+  }
+});

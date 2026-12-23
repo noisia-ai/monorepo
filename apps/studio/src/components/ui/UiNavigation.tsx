@@ -167,7 +167,7 @@ function Glyph({ id }: { id: string }) {
   const Draw = ({
     overview: House, briefs: ClipboardText, sources: Database, listening: Waves,
     knowledge: ChartLine, "knowledge-topics": Tag, "knowledge-mentions": Chats,
-    deliverables: FileText, settings: Gear, clients: Buildings, brands: Tag, team: UsersThree,
+    boards: ChartLine, deliverables: FileText, settings: Gear, clients: Buildings, brands: Tag, team: UsersThree,
     back: ArrowLeft, exit: SignOut,
   } as Record<string, typeof House>)[id] ?? DotsThree;
   return <Draw size={18} aria-hidden />;
