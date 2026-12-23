@@ -29,15 +29,15 @@ export async function approvedSourceContext(db:PoolClient,scope:Approval,mode: '
     JOIN users u ON u.id=$4 AND u.status='active' AND u.user_type='noisia_internal'
     LEFT JOIN LATERAL (SELECT metadata,version FROM brand_os_profiles
       WHERE brand_id=b.id AND organization_id=b.organization_id AND status='active'
-      ORDER BY version DESC LIMIT 1 FOR SHARE) p ON true
+      ORDER BY version DESC LIMIT 1 ${mode==="panel"?"":"FOR SHARE"}) p ON true
     WHERE ($5 OR p.version IS NOT NULL) AND e.id=$1 AND b.id=$2 AND e.status='approved' AND e.approved_revision=$3
       AND e.approved_revision=(SELECT max(revision) FROM brand_engagement_brief_revisions WHERE engagement_id=e.id)
-    ORDER BY p.version DESC,w.id LIMIT 1 FOR UPDATE OF j FOR SHARE OF b,w,u`,
+    ORDER BY p.version DESC,w.id LIMIT 1 ${mode==="panel"?"":"FOR UPDATE OF j FOR SHARE OF b,w,u"}`,
     [scope.engagement,scope.brand,scope.revision,scope.actor,mode==="recover" || mode==="panel"])).rows[0];
   if(!row || (mode==='prepare' && row.prepared===scope.revision)) return null;
-  await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["workspace-manual-import-setup:"+row.workspace]);
+  if(mode!=="panel")await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["workspace-manual-import-setup:"+row.workspace]);
   const caps=await loadSignalWorkspaceCapabilitiesStoreV1({queryable:db,workspace_id:row.workspace,
-    actor_user_id:scope.actor,lock_authority:true});
+    actor_user_id:scope.actor,lock_authority:mode!=="panel"});
   const management=(mode==="read" || mode==="panel") && scope.actor!==sourceActor;
   const authorized=management ? canManageSources({userType:"noisia_internal",primaryRole:row.role}) : caps.can_request_processing;
   if(!authorized || !caps.can_import_mentions || !caps.can_execute_topics) throw Error("source_access_denied");

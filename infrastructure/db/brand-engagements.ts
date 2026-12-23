@@ -409,10 +409,10 @@ export async function approveBrandEngagementBriefV1(args: Scope & { engagement_i
     const latest = await latestRevision(client, row.id);
     if (!latest || latest.revision !== args.revision) fail("engagement_revision_conflict");
     if(row.approved_revision===args.revision)return {...engagement(row),newlyApproved:false};
+    const revision=(await client.query("SELECT answers FROM brand_engagement_brief_revisions WHERE engagement_id=$1 AND revision=$2",[row.id,args.revision])).rows[0]!;
+    let collection;
+    try{collection=briefCollection(revision.answers)}catch{fail("engagement_brief_invalid",422)}
     if(access){
-      const revision=(await client.query("SELECT answers FROM brand_engagement_brief_revisions WHERE engagement_id=$1 AND revision=$2",[row.id,args.revision])).rows[0]!;
-      let collection;
-      try{collection=briefCollection(revision.answers)}catch{fail("engagement_brief_invalid",422)}
       if(collection.comments && !access.team)fail("comments_require_manager",403);
       const conversation=await ensureBriefLink(client,engagement(row),args.actor_user_id,access.actor.locale);
       await client.query(`UPDATE onboarding_agent_sessions SET revision=revision+1,updated_at=now(),

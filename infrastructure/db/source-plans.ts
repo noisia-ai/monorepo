@@ -25,12 +25,14 @@ type Scope = Approval & { workspace: string; organization: string };
 type Database = Pick<Pool, "connect" | "query">;
 type Target = { query: string; version: number; verified: boolean };
 type Issue =
-  | NonNullable<Awaited<ReturnType<typeof import("./source-provision").provisionMonid>>>
+  | Exclude<Awaited<ReturnType<typeof import("./source-provision").provisionMonid>>, null | "activeSlotCreated">
+  | "invalidCollection"
   | "pending"
   | "edited";
 type State = Plan & {
   issue?: Issue | null;
   planVersion?: number;
+  slotNotice?: boolean;
   replaced?: boolean;
   targets: Partial<Record<Network, Target>>;
   suggestions: Partial<Record<Network, ReturnType<typeof vocabulary>>>;
@@ -52,7 +54,7 @@ async function tx<T>(pool: Database, fn: (db: PoolClient) => Promise<T>) {
   }
 }
 
-async function propose(db: PoolClient, row: Context, bind = true) {
+async function propose(db: PoolClient, row: Context, bind = true, recovering = false) {
   const brief = (
     await db.query(
       `SELECT rev.answers,e.approved_at FROM brand_engagement_brief_revisions rev
@@ -60,12 +62,28 @@ async function propose(db: PoolClient, row: Context, bind = true) {
       [row.revision_id],
     )
   ).rows[0];
-  const config = collection(brief.answers, row.name, row.locale);
+  let config;
+  try {
+    config = collection(brief.answers, row.name, row.locale);
+  } catch (error) {
+    if (bind || !invalidCollection(error)) throw error;
+    // Older approvals may predate validation. Show the reason without inventing a collection.
+    return {
+      channels: [],
+      windows: [],
+      language: row.locale,
+      targets: {},
+      suggestions: {},
+      issue: "invalidCollection",
+    } as State;
+  }
   const windows = sourceWindows(brief.approved_at, config.months);
   const state: State = { ...config, windows, targets: {}, suggestions: {} };
   if (bind) {
     const { provisionMonid } = await import("./source-provision");
-    state.issue = await provisionMonid(db, row.workspace, row.revision_id, state);
+    const result = await provisionMonid(db, row.workspace, row.revision_id, state, recovering);
+    state.slotNotice = result === "activeSlotCreated";
+    state.issue = result === "activeSlotCreated" ? null : result;
     if (!state.issue)
       await bindSources(
         db,
@@ -196,15 +214,15 @@ async function launch(db: PoolClient, row: Context, state: State) {
   return true;
 }
 
-export async function startBriefSources(db: PoolClient, scope: Omit<Approval, "actor">) {
+export async function startBriefSources(db: PoolClient, scope: Omit<Approval, "actor">, recovering = false) {
   if (!traffic() || process.env.NOISIA_AGENT_SOURCES_ENABLED !== "true") return false;
   const service = { ...scope, actor: sourceActor };
   const row = await approvedSourceContext(db, service, "recover");
   if (!row || !(await businessFeature(db, "connectors", row.organization))) return false;
-  return prepareMonidSources(db, row, service);
+  return prepareMonidSources(db, row, service, recovering);
 }
 
-export async function prepareMonidSources(db: PoolClient, row: Context, scope: Approval) {
+export async function prepareMonidSources(db: PoolClient, row: Context, scope: Approval, recovering = false) {
   if (!traffic()) return false;
   if (
     (
@@ -220,7 +238,7 @@ export async function prepareMonidSources(db: PoolClient, row: Context, scope: A
   )
     return false;
   const existing = await load(db, row);
-  const state = existing?.state ?? (await propose(db, row));
+  const state = existing?.state ?? (await propose(db, row, true, recovering));
   if (!existing && !(await launch(db, row, state))) return false;
   const version = Object.values(state.targets)[0]?.version;
   if (!version) return false;
@@ -228,11 +246,11 @@ export async function prepareMonidSources(db: PoolClient, row: Context, scope: A
   return true;
 }
 
-async function load(db: PoolClient, row: Context) {
+async function load(db: PoolClient, row: Context, readOnly = false) {
   return (
     await db.query<{ state: State; actor_id: string; resume_version: number }>(
       `SELECT state,actor_id,resume_version FROM signal_source_plans
- WHERE workspace_id=$1 AND revision_id=$2 AND NOT state?'cancelled' FOR UPDATE`,
+ WHERE workspace_id=$1 AND revision_id=$2 AND NOT state?'cancelled' ${readOnly ? "" : "FOR UPDATE"}`,
       [row.workspace, row.revision_id],
     )
   ).rows[0];
@@ -301,6 +319,10 @@ async function checked(db: PoolClient, s: Scope, mode: "read" | "panel" = "read"
   return row;
 }
 
+function invalidCollection(error: unknown) {
+  return error instanceof Error && ["invalid_collection", "invalid_term", "invalid_hashtag"].includes(error.message);
+}
+
 // Revisit even approvals made before a wait reason was recorded or where
 // SentiOne was prepared in the meantime. Never revive a cancelled plan.
 async function recoverApprovals(pool: Database) {
@@ -320,15 +342,31 @@ async function recoverApprovals(pool: Database) {
   for (const scope of pending.rows) {
     try {
       await tx(pool, async (db) => {
-        // Match approval's engagement -> session -> workspace -> account -> plan order.
+        await db.query("SET LOCAL lock_timeout='250ms'");
         const locked = await db.query(
           `SELECT FROM brand_engagements e WHERE id=$1 AND brand_id=$2
           AND status='approved' AND approved_revision=$3 FOR UPDATE SKIP LOCKED`,
           [scope.engagement, scope.brand, scope.revision],
         );
-        if (locked.rowCount) await startBriefSources(db, scope);
+        if (locked.rowCount) await startBriefSources(db, scope, true);
       });
-    } catch {
+    } catch (error) {
+      // The failed transaction rolled back. Rotate this exact approval behind
+      // untouched ones, without waiting for an active editor or clobbering a newer plan.
+      await pool.query(
+        `WITH retry AS (
+        SELECT j.conversation_id,r.id FROM onboarding_agent_sessions j
+        JOIN brand_onboarding_conversations c ON c.id=j.conversation_id AND c.status<>'discarded'
+        JOIN brand_engagements e ON e.id=c.engagement_id AND e.brand_id=c.brand_id
+        JOIN brand_engagement_brief_revisions r ON r.engagement_id=e.id AND r.revision=e.approved_revision
+        WHERE e.id=$1 AND e.brand_id=$2 AND e.approved_revision=$3 AND e.status='approved'
+          AND NOT EXISTS(SELECT FROM signal_source_plans WHERE revision_id=r.id)
+        FOR UPDATE OF j SKIP LOCKED)
+        UPDATE onboarding_agent_sessions j SET journal=jsonb_set(journal,'{sourceWait}',
+          jsonb_build_object('revision',retry.id::text,'reason',$4::text,'attempted',clock_timestamp()))
+        FROM retry WHERE j.conversation_id=retry.conversation_id`,
+        [scope.engagement, scope.brand, scope.revision, invalidCollection(error) ? "invalidCollection" : "pending"],
+      );
       console.warn("approved_source_preparation_pending");
     }
   }
@@ -359,6 +397,8 @@ export async function advanceSourcePlans(
       }
       await tx(pool, async (db) => {
         const row = await checked(db, s);
+        const { lockSourceWork } = await import("./source-provision");
+        await lockSourceWork(db, s.workspace);
         const saved = await load(db, row);
         if (!saved || saved.actor_id !== s.actor) return;
         const { state } = saved;
@@ -491,7 +531,7 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
     ).rows[0];
     if (!s) return null;
     const row = await checked(db, s, "panel");
-    const saved = await load(db, row);
+    const saved = await load(db, row, true);
     const state = saved?.state ?? (await propose(db, row, false));
     const resume_version = saved?.resume_version ?? 0;
     if (!saved) {
@@ -500,7 +540,7 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
          WHERE conversation_id=$1 AND journal#>>'{sourceWait,revision}'=$2`,
         [row.conversation, row.revision_id],
       );
-      state.issue = wait.rows[0]?.reason ?? "pending";
+      state.issue ??= wait.rows[0]?.reason ?? "pending";
     }
     const daily = (
       await db.query<{ network: Network; day: string; count: number }>(
@@ -536,6 +576,7 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
       scope: s,
       view: {
         issue: state.issue ?? null,
+        slotNotice: !!state.slotNotice,
         replaced: !!state.replaced,
         review: all
           .filter((r) => r.status === "reconciliation_required")

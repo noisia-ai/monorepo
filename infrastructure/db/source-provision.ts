@@ -90,7 +90,13 @@ async function bindPolicy(db: PoolClient, workspace: string, organization: strin
 
 // Called under the workspace setup lock with a server-resolved approval.
 // Do not replace a team's draft, disabled connector or policy history.
-export async function provisionMonid(db: PoolClient, workspace: string, revision: string, config: Plan) {
+export async function provisionMonid(
+  db: PoolClient,
+  workspace: string,
+  revision: string,
+  config: Plan,
+  recovering = false,
+) {
   // Same setup lock as approvedSourceContext, including direct callers. Import
   // authority locks the account before the plan. Keep that order even if
   // retiring the current plan later upgrades our shared plan lock.
@@ -114,17 +120,7 @@ export async function provisionMonid(db: PoolClient, workspace: string, revision
   if (!ctx.profile) return "missingProfile";
   if (!ctx.snapshot) return "missingSnapshot";
   const { brand, organization } = ctx;
-  // Copying a human connection also references its account. Lock all
-  // affected accounts in a stable order before touching any plan rows.
-  const accounts = (
-    await db.query(
-      `SELECT a.id,a.provider='monid' AND a.active AND a.cycle_start<=now() AND a.cycle_end>now() eligible
-    FROM signal_connector_accounts a WHERE (a.provider='monid' AND a.active AND a.cycle_start<=now() AND a.cycle_end>now())
-    OR EXISTS(SELECT FROM signal_connector_connections c WHERE c.workspace_id=$1 AND c.account_id=a.id)
-    ORDER BY a.id FOR UPDATE`,
-      [workspace],
-    )
-  ).rows.filter((a) => a.eligible);
+  const accounts = await lockSourceWork(db, workspace, recovering);
   if (!accounts.length) return "noAccount";
   if (accounts.length > 1) return "manyAccounts";
   const current = (
@@ -170,6 +166,7 @@ export async function provisionMonid(db: PoolClient, workspace: string, revision
         `SELECT q.structured_terms terms,q.origin_reference_id origin,c.active,c.coverage_verified verified,
        (q.default_period_start::timestamp AT TIME ZONE q.timezone)<=$3::timestamptz
        AND ((q.default_period_end+1)::timestamp AT TIME ZONE q.timezone)>=$4::timestamptz covered FROM signal_acquisition_query_versions q
+     JOIN signal_acquisition_slots s ON s.id=q.slot_id AND s.desired_state='active'
      LEFT JOIN signal_connector_connections c ON c.workspace_id=q.workspace_id AND c.query_id=q.id
      WHERE q.workspace_id=$1 AND q.plan_id=$2 AND q.status='current' AND q.provider_key='monid'`,
         [workspace, current.id, config.windows.at(-1)!.from, config.windows[0]!.until],
@@ -221,14 +218,14 @@ export async function provisionMonid(db: PoolClient, workspace: string, revision
     [plan, workspace, version, ctx.profile, ctx.version, ctx.snapshot, identity, key, actor, current?.id],
   );
   const primary = current && (await carryAcquisition(db, workspace, current.id, plan, key));
-  const slot = primary ?? randomUUID();
-  if (!primary)
+  const slot = primary?.desired_state === "active" ? primary.id : randomUUID();
+  if (!primary || primary.desired_state !== "active")
     await db.query(
       `INSERT INTO signal_acquisition_slots(id,workspace_id,plan_id,slot_key,slot_version,scope,entity_type,entity_id,
    entity_revision_digest,label,desired_state,position,definition_hash,created_by_user_id,supersedes_slot_id)
    SELECT $1,$2,$3,'primary-brand',$4,'primary_brand','brand',$5,$6,'Monid','active',1,$6,$7,
-   (SELECT id FROM signal_acquisition_slots WHERE workspace_id=$2 AND plan_id=$8 AND slot_key='primary-brand' ORDER BY slot_version DESC LIMIT 1)`,
-      [slot, workspace, plan, version, brand, identity, actor, current?.id],
+   $8`,
+      [slot, workspace, plan, primary ? primary.slot_version + 1 : 1, brand, identity, actor, primary?.id],
     );
   for (const entry of entries) {
     const hash = digest([key, entry.network]),
@@ -271,5 +268,38 @@ export async function provisionMonid(db: PoolClient, workspace: string, revision
     [plan, actor],
   );
   await complete(key, { plan, origin: "brief", revision: ctx.revision });
-  return null;
+  return primary?.desired_state === "retired" ? "activeSlotCreated" : null;
+}
+
+// After the engagement, session and workspace advisory lock, always lock
+// source plans, closable runs, accounts, then the acquisition plan. Reserve
+// starts at a run, advance at a source plan. Neither may wait in reverse.
+// Sending/importing runs finish their current page independently.
+export async function lockSourceWork(db: PoolClient, workspace: string, recovering = false) {
+  await db.query(
+    `SELECT FROM signal_source_plans WHERE workspace_id=$1 AND NOT state?'cancelled'
+    ORDER BY revision_id FOR UPDATE`,
+    [workspace],
+  );
+  await db.query(
+    `SELECT FROM signal_connector_runs WHERE workspace_id=$1 AND source_revision_id IS NOT NULL
+    AND status IN ('queued','waiting','paused_budget','reconciliation_required') ORDER BY id FOR UPDATE`,
+    [workspace],
+  );
+  // Never interpret a skipped account as a missing one or pick the only
+  // unlocked account when two accounts are eligible.
+  const accounts = (
+    await db.query(
+      `WITH required AS MATERIALIZED (SELECT a.id
+    FROM signal_connector_accounts a WHERE (a.provider='monid' AND a.active AND a.cycle_start<=now() AND a.cycle_end>now())
+    OR EXISTS(SELECT FROM signal_connector_connections c WHERE c.workspace_id=$1 AND c.account_id=a.id)
+    ), locked AS (
+      SELECT a.id,a.provider='monid' AND a.active AND a.cycle_start<=now() AND a.cycle_end>now() eligible FROM signal_connector_accounts a JOIN required r ON r.id=a.id
+      ORDER BY a.id FOR UPDATE OF a ${recovering ? "SKIP LOCKED" : ""}
+    ) SELECT r.id,l.eligible,l.id locked FROM required r LEFT JOIN locked l ON l.id=r.id`,
+      [workspace],
+    )
+  ).rows;
+  if (accounts.some((a) => !a.locked)) throw Error("source_account_busy");
+  return accounts.filter((a) => a.eligible);
 }

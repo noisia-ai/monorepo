@@ -1,5 +1,7 @@
 {
   "SourceDiscovery": {
+    "invalidCollection": "Revisa las redes, el periodo y las palabras clave del brief y aprueba la corrección.",
+    "slotNotice": "La fuente principal está pausada. Fuentes creó una entrada activa para Monid y mantuvo la pausa anterior.",
     "noAccount": "No hay una cuenta de Monid activa. Fuentes volverá a intentarlo automáticamente.",
     "manyAccounts": "Hay varias cuentas de Monid activas. Deja una sola activa para esta captura.",
     "draft": "Hay un borrador del plan sin publicar. Fuentes esperará a que se publique o se descarte.",
