@@ -22,6 +22,7 @@ const bundle = await build({
     import {NextIntlClientProvider} from "next-intl";
     import {AppRouterContext} from "next/dist/shared/lib/app-router-context.shared-runtime";
     import {StoryEntry,StoryReading,StoryRedirect} from "./src/components/StudyReading";
+    import {syntheticResolvedPage} from "./src/lib/study-spec/fixtures";
     import {OnlineStudy} from "./src/components/OnlineStudy";
     import messages from "./messages/es-MX.json";
     const root=createRoot(document.querySelector("main"));
@@ -29,6 +30,7 @@ const bundle = await build({
     const router={replace:href=>window.calls.push(href),push:href=>window.calls.push(href)};
     const open=async()=>{window.calls.push("open");throw Error("projection")};
     const act=async cmd=>{
+      if(window.composed)return {kind:"agent",study:"synthetic",expected:"stamp",state:"done",revision:1,page:syntheticResolvedPage};
       if(window.photos){
         if(cmd.op==="photo"){
           window.calls.push([cmd.action,cmd.key,cmd.expected,cmd.study]);
@@ -91,6 +93,13 @@ for (const engine of [chromium, webkit]) {
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
     return page;
   }
+  test("Publish is the primary action for a composed study " + engine.name(), async t => {
+    const p = await load(t, base, 1440);
+    await p.evaluate(() => { window.composed = true; window.show("pause"); });
+    const publish = p.getByRole("button", { name: "Publicar esta revisión", exact: true });
+    await publish.waitFor({timeout:5000});
+    assert.deepEqual(await p.locator("main .ui-button--primary").allTextContents(), ["Publicar esta revisión"]);
+  });
   for (const width of [390, 1440])
     test("photo candidate, team only " + engine.name() + " " + width, async (t) => {
       const p = await load(t, base, width);

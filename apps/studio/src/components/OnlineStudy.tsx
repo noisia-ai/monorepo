@@ -262,7 +262,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
           })}>{view.state==="new"?a("compose"):view.state==="approval"?a("approve"):restart?a("restart"):a("resume")}</UiButton>}
           {view.storyRevision && <StoryEntry study={view.study} revision={view.storyRevision} shared={false} automatic={!!initialStudy && !busy}/>}
           {view.page && view.revision && <><UiStudyPage page={view.page} preserveFragment/>
-            <UiButton disabled={busy} onClick={()=>void submit({op:"publish",study:view.study,revision:view.revision!})}>{a("publish")}</UiButton></>}
+            <UiButton variant="primary" disabled={busy} onClick={()=>void submit({op:"publish",study:view.study,revision:view.revision!})}>{a("publish")}</UiButton></>}
         </UiStack>
       </UiSection></UiSheet>}
       {view?.kind==="spec" && <UiSheet>
