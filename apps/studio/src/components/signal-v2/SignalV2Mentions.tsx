@@ -11,7 +11,7 @@ import { UiPageRange } from "../ui/UiTrail";
 import { signalDisplayTextV1 } from "./signal-display-text";
 import {UiDisclosure,UiProperties,UiProperty} from "../ui";
 import {ListeningMentionBar} from "./ListeningMentionBar";
-import tokens from "../../../../../packages/ui-tokens/tokens.json";
+import { useWideDetail } from "../ui/useUiIndexSelection";
 import {UiReadingList, UiPendingTable} from "../ui/UiTable";
 import {UiButton,UiPage,UiCardHeader,UiChipRow,UiTag,UiSheet,UiSection,UiNotice,UiStack,UiRefresh,UiSkeleton,UiEmpty,UiTable,UiQuote} from "../ui";
 import {AdaptiveFilter,ChoiceFilter,UiFilterBar} from "../ui/UiFilterBar";
@@ -185,15 +185,7 @@ export function SignalV2Mentions({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [activeRecord, setActiveRecord] = useState<SignalMentionRecordV1 | null>(initialMention);
   const [columns, setColumns] = useState<MentionColumnState[]>(DEFAULT_COLUMNS);
-  const [inlinePreview, setInlinePreview] = useState(false);
-  useEffect(() => {
-    const wide = window.matchMedia?.(`(min-width: ${tokens.breakpoint.reading})`);
-    if (!wide) return;
-    const sync = () => setInlinePreview(wide.matches);
-    sync();
-    wide.addEventListener?.("change", sync);
-    return () => wide.removeEventListener?.("change", sync);
-  }, []);
+  const inlinePreview = useWideDetail();
   const [preferredLayout, setLayout] = useState<MentionsLayout>(brandRoute?"cards":"table");
   const [phone, setPhone] = useState(false);
   useLayoutEffect(() => {

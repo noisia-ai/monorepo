@@ -722,3 +722,21 @@ test("a long directory links the row heading and keeps numeric headers in its sc
   assert.equal(doc.querySelectorAll("td[data-numeric=true]").length, 40);
   assert.equal(doc.querySelector("table")?.parentElement?.getAttribute("data-ui-scroll"), "both");
 });
+
+test("the reading list switches to its detail panel at the shared detail breakpoint", () => {
+  const hook = readFileSync(path.join(UI, "useUiIndexSelection.ts"), "utf8");
+  assert.match(hook, /tokens\.breakpoint\.detail/);
+  const css = readFileSync(path.join(UI, "ui.css"), "utf8");
+  assert.ok(css.split("@media (min-width: " + uiTokens.breakpoint.detail + ")")
+    .slice(1).some(block => block.split("@media")[0]!.includes(".ui-reading-list")));
+});
+
+test("all desktop detail media queries follow token changes, including ranges", async () => {
+  const build = path.resolve(SRC, "../../../packages/ui-tokens/build.mjs");
+  const { detailMedia } = await import(build) as {detailMedia: (css:string, tokens:typeof uiTokens) => string};
+  const css = readFileSync(path.join(UI, "ui.css"), "utf8");
+  assert.equal(detailMedia(css, uiTokens), css, "regenerate Studio breakpoints");
+  const changed = detailMedia(css, {...uiTokens, breakpoint:{...uiTokens.breakpoint,detail:"1501px"}});
+  assert.ok(changed.includes("@media (min-width: 1501px)"));
+  assert.ok(!changed.split("\n").some(line=>line.includes("@media") && line.includes(uiTokens.breakpoint.detail)));
+});

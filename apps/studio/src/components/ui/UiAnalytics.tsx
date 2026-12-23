@@ -136,7 +136,7 @@ export function UiLeadingNetwork({ data: { current, previous }, period }: { data
       const before=previous?.mentions?(previous.networks.find(n=>n.name===network.name)?.value??0)/previous.mentions:undefined;
       return <div key={network.name} className={row}>
         <SignalSourceIcon platform={network.name}/>
-        <span className="tw:truncate tw:grow">{signalPlatformNameV1(network.name)}</span>
+        <span className="tw:truncate tw:grow" title={signalPlatformNameV1(network.name)}>{signalPlatformNameV1(network.name)}</span>
         <strong>{pct(share)}</strong>
         {before!==undefined&&<Delta points a={share} b={before} period={period}/>}
       </div>;

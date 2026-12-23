@@ -21,3 +21,7 @@ Usar la misma tabla con una cabecera de fila enlazada y un resumen opcional para
 ## Resultado y retrospectiva
 
 En la muestra de 40 clientes, a 1440 px entran 17 filas completas en lugar de 16 y a 1920 entran 22 en lugar de 20. El encabezado conserva su posición después de desplazar 380 px. Verificar el cierre con tipos, lint, suite de Studio, los dos motores, guardia en cero y CI por commit. PROGRESO.md, sección «Para el auditor · escritorio 23-dic», reúne estados, mediciones, capturas y comparador.
+
+## Escucha y lectura en paralelo
+
+La prueba de Resumen reprodujo seis indicadores distribuidos en dos filas a 1440. La cuadrícula compartida los ajusta al ancho. Los nombres completos de red y autor acompañan a las etiquetas abreviadas. A partir de 1440, Menciones en tabla, la consulta de Búsquedas y el detalle de Briefs se leen junto a la lista. El primer ensayo dejó una segunda vista previa de 138 px dentro de la lista de Estudios. Se retiró esa duplicación porque el estudio ya tiene panel propio. Las pruebas de densidad verifican el ancho de la tabla y el cambio de tamaño. Las tarjetas conservan tres columnas a 1440 y cuatro a 1920.

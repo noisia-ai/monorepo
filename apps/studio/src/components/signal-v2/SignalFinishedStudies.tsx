@@ -141,7 +141,7 @@ export function SignalFinishedStudies({ workspaceId, base, startLabel, team=fals
   };
   const { current, previous } = groupStudyVersions(studies ?? [], locale);
   const selected = studies?.find(study => study.id === open);
-  const renderRows = (rows: Study[]) => <UiList preview label={t("title")} items={rows.map(study => ({
+  const renderRows = (rows: Study[]) => <UiList label={t("title")} items={rows.map(study => ({
             id: study.id, title: studyCard(study).name,
             ...(base?{href:base+"/"+encodeURIComponent(study.id),trailing:team && study.edition?
               <UiTag tone={study.edition==="published"?"positive":undefined}>{words(study.edition)}</UiTag>:undefined}:{}),
