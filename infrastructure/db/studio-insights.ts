@@ -73,6 +73,7 @@ export async function loadMaterializationLineage(
   filtersHash: string,
   metric: "topic.volume" | "narrative.volume"
 ) {
+  if (workspace.id !== readScope.workspace.id) return [];
   const population = readScope.visibleSource === "governed_population"
     ? readScope.population
     : null;
@@ -80,8 +81,8 @@ export async function loadMaterializationLineage(
   if (!scopeId) return [];
   const scopeSql = population
     ? `population_id = $2::uuid
-      AND population_version = ${population.version}
-      AND population_definition_hash = '${population.definition_hash.replaceAll("'", "''")}'`
+      AND population_version = $5
+      AND population_definition_hash = $6`
     : "study_corpus_id = $2::uuid";
   const result = await pool.query<{
     materialization_key: string;
@@ -103,14 +104,14 @@ export async function loadMaterializationLineage(
       AND metric_version = 1
       AND (cache_scope <> 'ad_hoc' OR expires_at > now())
     ORDER BY period_start
-  `, [workspace.id, scopeId, filtersHash, metric]);
+  `, [workspace.id, scopeId, filtersHash, metric, ...(population ? [population.version, population.definition_hash] : [])]);
   return result.rows.map((row) => ({
     ...row,
     computed_at: row.computed_at.toISOString()
   }));
 }
 
-export async function loadGovernedEdges(pool: Reader, ids: string[]) {
+export async function loadGovernedEdges(pool: Reader, workspaceId: string, ids: string[]) {
   const result = await pool.query<{
     source_type: string;
     source_id: string;
@@ -118,14 +119,41 @@ export async function loadGovernedEdges(pool: Reader, ids: string[]) {
     target_id: string;
     relation_type: string;
   }>(`
-    SELECT source_type, source_id::text, target_type,
-      target_id::text, relation_type
+    WITH profiles AS (
+      SELECT * FROM signal_taxonomy_profiles WHERE workspace_id = $2 AND status = 'active'
+    ), scoped AS (
+      SELECT id FROM profiles UNION SELECT taxonomy_id FROM profiles
+      UNION SELECT rule_set_id FROM profiles UNION SELECT model_version_id FROM profiles
+      UNION SELECT id FROM taxonomy_terms WHERE taxonomy_id IN (SELECT taxonomy_id FROM profiles)
+    ), brand_profiles AS (
+      SELECT p.id FROM brand_os_profiles p JOIN signal_workspaces w
+        ON p.brand_id = w.brand_id OR p.theme_id = w.theme_id
+      WHERE w.id = $2
+    )
+    SELECT source_type, source_id::text, target_type, target_id::text, relation_type
     FROM lineage_edges
-    WHERE source_id = ANY($1::uuid[])
-       OR target_id = ANY($1::uuid[])
+    WHERE (source_id = ANY($1::uuid[]) OR target_id = ANY($1::uuid[]))
+      AND target_id IN (SELECT id FROM scoped)
+      AND (
+        source_id IN (SELECT id FROM scoped)
+        OR (source_type = 'brand_os_brief' AND source_id IN (
+          SELECT id FROM brand_os_briefs WHERE brand_os_profile_id IN (SELECT id FROM brand_profiles)))
+        OR (source_type = 'brand_os_objective' AND source_id IN (
+          SELECT id FROM brand_os_objectives WHERE brand_os_profile_id IN (SELECT id FROM brand_profiles)))
+        OR (source_type = 'brand_os_audience' AND source_id IN (
+          SELECT id FROM brand_os_audiences WHERE brand_os_profile_id IN (SELECT id FROM brand_profiles)))
+        OR (source_type = 'mention_sample' AND EXISTS (
+          SELECT 1 FROM mentions m WHERE m.id = lineage_edges.source_id AND m.workspace_id = $2))
+        OR (source_type = 'knowledge_assertion' AND EXISTS (
+          SELECT 1 FROM knowledge_assertions a JOIN brand_knowledge_sources src ON src.id = a.knowledge_source_id
+          JOIN signal_workspaces w ON w.id = $2
+          WHERE a.id = lineage_edges.source_id AND (src.brand_id = w.brand_id OR EXISTS (
+            SELECT 1 FROM signal_workspace_corpora c WHERE c.workspace_id = w.id
+              AND c.study_corpus_id = src.study_corpus_id AND c.valid_to IS NULL))))
+      )
     ORDER BY source_type, source_id, target_type, target_id, relation_type
     LIMIT 500
-  `, [ids]);
+  `, [ids, workspaceId]);
   return result.rows;
 }
 
@@ -313,7 +341,7 @@ function rebasePredicateParameters(sql: string, offset: number) {
   ));
 }
 
-export function readMonthlyCoverage(pool: Reader, corpus: { id: string }) {
+export function readMonthlyCoverage(pool: Reader, workspaceId: string, corpus: { id: string }) {
   return pool.query<{
     date_from: string | null;
     date_through: string | null;
@@ -324,9 +352,9 @@ export function readMonthlyCoverage(pool: Reader, corpus: { id: string }) {
       max(published_at)::date::text AS date_through,
       count(*)::int AS mentions
     FROM mentions
-    WHERE study_corpus_id = $1::uuid
+    WHERE study_corpus_id = $1::uuid AND workspace_id = $2::uuid
       AND inclusion_status = 'included'
-  `, [corpus.id]);
+  `, [corpus.id, workspaceId]);
 }
 
 export function readConversationWindow(pool: Reader, scope: Scope, filter: SignalFilterV1) {
@@ -447,6 +475,9 @@ export function readConversationWindow(pool: Reader, scope: Scope, filter: Signa
 
 export function readConversationDrivers(pool: Reader, scope: Scope, filter: SignalFilterV1, evidenceReadScope?: Scope) {
   const predicate = buildSignalOperationalMentionReadPredicateV1(scope, filter);
+  if (evidenceReadScope && evidenceReadScope.workspace.id !== scope.workspace.id) {
+    throw new Error("workspace_scope_mismatch");
+  }
   const evidencePredicate = evidenceReadScope
     ? buildSignalOperationalMentionReadPredicateV1(
         evidenceReadScope,
@@ -545,6 +576,9 @@ export function readConversationDrivers(pool: Reader, scope: Scope, filter: Sign
 
 export function readConversationHighlights(pool: Reader, scope: Scope, filter: SignalFilterV1, evidenceReadScope?: Scope) {
   const predicate = buildSignalOperationalMentionReadPredicateV1(scope, filter);
+  if (evidenceReadScope && evidenceReadScope.workspace.id !== scope.workspace.id) {
+    throw new Error("workspace_scope_mismatch");
+  }
   const evidencePredicate = evidenceReadScope
     ? buildSignalOperationalMentionReadPredicateV1(
         evidenceReadScope,
@@ -601,6 +635,7 @@ export function readInsightEditorial(pool: Reader, input: {
   readScope: Scope;
   filter: SignalFilterV1;
 }) {
+  if (input.workspace.id !== input.readScope.workspace.id) return null;
   const scopePredicate = input.readScope.visibleSource === "governed_population"
     ? "interpretation.data_scope->>'population_id' = $2::text"
     : "interpretation.study_corpus_id = $2::uuid";
@@ -632,6 +667,7 @@ export function readInsightContext(pool: Reader, workspace: {
   id: string;
   subject: { type: string; id: string };
 }, scope: Scope) {
+  if (scope.workspace.id !== workspace.id) throw new Error("workspace_scope_mismatch");
   const corpusId = scope.legacyCorpus?.id ?? null;
   const briefScopeSql = scope.visibleSource === "governed_population"
     ? ""
@@ -649,7 +685,9 @@ export function readInsightContext(pool: Reader, workspace: {
       WITH profiles AS (
         SELECT id
         FROM brand_os_profiles
-        WHERE ${subjectColumn} = $1::uuid
+        WHERE ${subjectColumn} = (
+          SELECT ${subjectColumn} FROM signal_workspaces WHERE id = $1::uuid
+        )
           AND status = 'active'
       ),
       briefs AS (
@@ -682,5 +720,5 @@ export function readInsightContext(pool: Reader, workspace: {
           WHERE audience.brand_os_profile_id IN (SELECT id FROM profiles)
             AND audience.status = 'active') AS audiences,
         (SELECT count(*)::int FROM relevant_assertions) AS approved_assertions
-    `, [workspace.subject.id, corpusId]);
+    `, scope.visibleSource === "governed_population" ? [workspace.id] : [workspace.id, corpusId]);
 }

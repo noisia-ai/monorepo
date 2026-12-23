@@ -210,7 +210,8 @@ export async function loadSignalTopicsNarrativesGovernedModuleProofV1(args: {
 }
 
 async function loadTopicsNarrativesShadowScope(
-  filter: SignalFilterV1,
+  workspaceId: string,
+  predicate: ReturnType<typeof buildSignalMentionReadPredicateV1>,
   queryable?: SignalServingQueryable
 ) {
   const params = [
@@ -862,7 +863,7 @@ export async function loadSignalTaxonomyLineageV1(args: {
   }
   const sources = await readLineageSources(pool, readScope, filter);
   const edges = args.isInternalUser
-    ? await loadGovernedEdges(pool, [
+    ? await loadGovernedEdges(pool, args.workspace.id, [
         profile.profile_id,
         profile.taxonomy_id,
         profile.rule_set_id,

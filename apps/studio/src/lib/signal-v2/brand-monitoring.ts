@@ -729,7 +729,7 @@ export async function prepareSignalMonthlyInsightPacketV1(
 ): Promise<SignalMonthlyInsightPacketV1> {
   const corpus = operationalCorpus(workspace);
   if (!corpus) throw new Error("Signal workspace has no operational corpus.");
-  const coverageResult = await readMonthlyCoverage(pool, corpus);
+  const coverageResult = await readMonthlyCoverage(pool, workspace.id, corpus);
   const coverage = {
     date_from: coverageResult.rows[0]?.date_from ?? null,
     date_through: coverageResult.rows[0]?.date_through ?? null,
