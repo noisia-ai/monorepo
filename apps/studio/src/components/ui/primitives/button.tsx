@@ -11,7 +11,12 @@ export const buttonVariants = cva("ui-button", {
   }
 });
 
-export function Button({ className, variant, block, ...props }: Omit<BaseButton.Props, "className"> &
-  VariantProps<typeof buttonVariants> & { className?: string }) {
-  return <BaseButton data-ui-control="UiButton" data-slot="button" className={cn(buttonVariants({ variant, block }), className)} {...props} />;
+export function Button({ className, variant, block, row, backdrop, ...props }: Omit<BaseButton.Props, "className"> &
+  VariantProps<typeof buttonVariants> & { className?: string; row?: boolean; backdrop?: boolean }) {
+  return <BaseButton data-ui-control="UiButton" data-slot="button" className={cn(
+    !row && !backdrop && buttonVariants({ variant, block }),
+    backdrop && "tw:appearance-none tw:cursor-pointer tw:border-0 tw:focus-visible:outline-ring",
+    row && "tw:relative tw:w-full tw:aria-selected:bg-secondary tw:aria-pressed:bg-secondary tw:aria-checked:bg-secondary",
+    className
+  )} {...props} />;
 }

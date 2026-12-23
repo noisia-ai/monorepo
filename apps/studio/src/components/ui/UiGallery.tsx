@@ -51,6 +51,7 @@ export function UiGallery() {
   const source = useTranslations("AdminWorkspace.data.acquisition.fields");
   const [retry, setRetry] = useState(false);
   const trend = [12, 20, 16, 26, 18].map((value, i) => ({ value, tick: String(i + 1), date: t("charts.date", { day: i + 1 }) }));
+  const [sent, setSent] = useState(false);
   const [countries,setCountries]=useState<string[]>([]);
   const [filtered, setFiltered] = useState(false);
   const [chosen, choose] = useUiIndexSelection("example", ["one", "two", "group"]);
@@ -64,6 +65,7 @@ export function UiGallery() {
   const choiceWords = useMemo(() => ({ remove: (item: string) => t("choice.remove", { name: item }), custom: (typed: string) => t("choice.custom", { text: typed }), empty: t("choice.empty") }), [t]);
   const [question,setQuestion] = useState("mentions");
   const [example,setExample]=useState("one");
+  const [chosenRow, setChosenRow] = useState(false);
   const [text, setText] = useState(""), [notes, setNotes] = useState(""), [on, setOn] = useState(true), [opened, setOpened] = useState(false);
   const [panel, setPanel] = useState<"conversation" | "sheet">("conversation"), [editing, setEditing] = useState(false), [brand, setBrand] = useState("Synthetic Fryers");
   const piece = (key: string, children: ReactNode) => <Piece name={t(`pieces.${key}.name`)} use={t(`pieces.${key}.use`)}>{children}</Piece>;
@@ -96,10 +98,21 @@ export function UiGallery() {
       <UiStudyChart chart={{ ...exampleChart, table: { ...exampleChart.table, rows: [] } }}/>
     </UiStack></section>
     {piece("button", <>
+      <UiChipRow>
+        <UiButton row onClick={() => setChosenRow(!chosenRow)} aria-pressed={chosenRow}>{t("demo.share")}</UiButton>
+        <UiButton row disabled>{t("demo.cancel")}</UiButton>
+        <UiButton row busy>{t("demo.saving")}</UiButton>
+      </UiChipRow>
       <UiChipRow><UiButton variant="primary">{t("demo.save")}</UiButton><UiButton>{t("demo.cancel")}</UiButton><UiButton variant="quiet">{t("demo.skip")}</UiButton><UiButton variant="danger">{t("demo.remove")}</UiButton></UiChipRow>
       <UiChipRow><UiButton variant="primary" busy>{t("demo.saving")}</UiButton><UiButton disabled>{t("demo.cancel")}</UiButton><UiButton icon="add">{t("demo.add")}</UiButton>
         <UiLinkButton href="/ui" iconAfter="arrow-right">{t("demo.open")}</UiLinkButton></UiChipRow>
-      <UiButton variant="primary" block>{t("demo.send")}</UiButton>
+      <form id="ui-doc-action" onSubmit={event => { event.preventDefault(); setSent(true); }}>
+        <UiField label={t("demo.notes")} htmlFor="ui-doc-action-notes" hint={t("demo.submitHint")} hintId="ui-doc-action-hint">
+          <UiTextArea id="ui-doc-action-notes" aria-describedby="ui-doc-action-hint" rows={2} defaultValue=""/>
+        </UiField>
+      </form>
+      <UiButton variant="primary" block form="ui-doc-action" type="submit" aria-describedby="ui-doc-action-hint">{t("demo.send")}</UiButton>
+      {sent && <UiNotice tone="success">{t("demo.submitted")}</UiNotice>}
     </>)}
     {piece("iconButton", <UiChipRow><UiIconButton icon="edit" label={t("demo.edit")} /><UiIconButton icon="close" label={t("demo.close")} /><UiIconButton icon="attach" label={t("demo.attach")} /></UiChipRow>)}
     {piece("attach", <UiAttach label={t("demo.attach")} remove={t("demo.remove")} hint={t("demo.attachHint")} accept=".csv,text/csv"><UiButton variant="primary">{t("demo.send")}</UiButton></UiAttach>)}
@@ -112,7 +125,10 @@ export function UiGallery() {
         <UiLabeledInput label={source("captureStart")} type="datetime-local"/>
         <UiSelectField label={t("demo.organization")} value={example} onChange={setExample} options={[{value:"one",label:t("demo.handle")},{value:"two",label:t("demo.brand")}]}/>
       </UiFieldset>
-      <UiField label={t("demo.handle")} htmlFor="ui-doc-handle" hint={t("demo.handleHint")}><UiTextInput id="ui-doc-handle" value="noisia" onChange={() => undefined} prefix="@" /></UiField>
+      <UiField label={source("periodStart")} htmlFor="ui-doc-picker" hint={t("demo.pickerHint")} hintId="ui-doc-picker-hint">
+        <UiTextInput id="ui-doc-picker" type="date" aria-describedby="ui-doc-picker-hint"/>
+      </UiField>
+      <UiField label={t("demo.handle")} htmlFor="ui-doc-handle" hint={t("demo.handleHint")}><UiTextInput id="ui-doc-handle" placeholder="noisia" value={text} onChange={setText} prefix="@" suffix={<UiButton variant="quiet" onClick={() => setText("")}>{t("demo.cancel")}</UiButton>} /></UiField>
       <UiField label={t("demo.slug")} htmlFor="ui-doc-slug" error={t("demo.slugError")}><UiTextInput id="ui-doc-slug" value="synthetic fryers" onChange={() => undefined} invalid /></UiField>
       <UiField label={t("demo.organization")} htmlFor="ui-doc-organization"><UiTextInput id="ui-doc-organization" value="Synthetic Org" onChange={() => undefined} disabled /></UiField>
     </div>)}

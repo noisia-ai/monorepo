@@ -884,11 +884,11 @@
       "displayName": "Nombre visible",
       "organization": "Organización",
       "slug": "Dirección",
-      "slugPlaceholder": "se-autogenera si lo dejas vacío",
+      "slugPlaceholder": "Se genera automáticamente si lo dejas vacío",
       "industry": "Industria",
-      "industryPlaceholder": "Busca o escribe: Beauty & Personal Care, Retail...",
+      "industryPlaceholder": "Busca o escribe una industria",
       "subindustry": "Subindustria",
-      "subindustryPlaceholder": "Agrega una o más: Pet Food, Marketplace, Accessories...",
+      "subindustryPlaceholder": "Busca una o varias subindustrias",
       "subindustryDisabled": "Primero selecciona una industria",
       "industryFromCallClosest": "La llamada dijo «{said}», que no está en el catálogo. La más cercana es {closest}.",
       "industryFromCallNone": "La llamada dijo «{said}», que no está en el catálogo. Elige la industria que más se le parezca.",
@@ -900,20 +900,20 @@
       "timezoneEmpty": "No hay zonas que coincidan con la búsqueda.",
       "description": "Descripción estratégica",
       "seedsEyebrow": "Contexto adicional",
-      "seedsTitle": "Aliases, competidores y contexto base",
+      "seedsTitle": "Otros nombres, competidores y contexto",
       "countries": "Países / mercados",
       "globalMarket": "Global",
       "countryPlaceholder": "Global · elige países para acotar el mercado",
-      "aliases": "Aliases / handles",
-      "aliasesPlaceholder": "@marca, marca sin acento, app...",
+      "aliases": "Otros nombres y cuentas",
+      "aliasesPlaceholder": "Nombre alternativo, @cuenta…",
       "competitors": "Competidores",
-      "competitorsPlaceholder": "Ulta Beauty, Liverpool, Palacio de Hierro...",
-      "competitorsHint": "Sólo nombres de competidores, uno por línea. No pegues rankings, links, tablas o bullets de ChatGPT aquí; eso va en Notas de Knowledge Base.",
-      "notes": "Notas de Knowledge Base",
+      "competitorsPlaceholder": "Un competidor por línea",
+      "competitorsHint": "Escribe sólo los nombres. Añade enlaces y otra información en las notas.",
+      "notes": "Notas de la marca",
       "notesPlaceholder": "Qué vende, qué promete, fricciones conocidas, canales importantes, campañas recientes, restricciones legales u operativas...",
       "aiEyebrow": "Ayuda con IA · Opcional",
       "aiGenerating": "Investigando marca...",
-      "aiStartTitle": "Investigación opcional para ayudarte a completar el contexto",
+      "aiStartTitle": "Completar el contexto de la marca",
       "aiStart": "Investigar marca",
       "aiBudgetHint": "La investigación usa fuentes públicas.",
       "aiAdminOnly": "Sólo los administradores pueden iniciar una investigación.",
@@ -942,12 +942,12 @@
       },
       "aiRefineTitle": "Refinar borradores",
       "aiRegenerate": "Refinar",
-      "aiRefinePlaceholder": "Ej. más premium, más retail, menos genérico, enfócate en eCommerce...",
+      "aiRefinePlaceholder": "Enfócate en las ventas en línea",
       "aiAccept": "Aceptar",
       "aiDiscard": "Descartar",
       "aiError": "No se pudieron preparar sugerencias. Intenta de nuevo.",
       "aiDescriptionTitle": "Descripción estratégica sugerida",
-      "aiAliasesTitle": "Aliases / handles sugeridos",
+      "aiAliasesTitle": "Otros nombres y cuentas sugeridos",
       "aiCompetitorsTitle": "Competidores sugeridos",
       "aiKnowledgeTitle": "Contexto adicional sugerido",
       "creating": "Creando...",
@@ -4731,17 +4731,56 @@
         "errors": { "command": "No pudimos guardar el cambio. Inténtalo de nuevo." }
       },
       "governedViews": {
-        "eyebrow": "Datos disponibles", "title": "Vistas guardadas", "pageSubtitle": "Compila y publica sólo views aplicables y autorizadas por módulo.",
-        "subtitle": "Cada módulo conserva un denominador aislado. La reconciliación es derivada; promoción y retiro siempre requieren una acción explícita.",
-        "currentCount": "{count} views current", "entities": "{count} nombres registrados", "blockers": "{count} bloqueos",
-        "columns": { "view": "View", "modules": "Módulos", "denominator": "Denominador", "coverage": "Cobertura", "status": "Estado", "actions": "Acciones" },
-        "views": { "brand": "Marca", "competition": "Competencia", "category": "Categoría", "all-governed": "Todas" },
-        "modules": { "brand-monitoring": "Brand Monitoring", "mentions": "Mentions", "topics-narratives": "Topics & Narratives" },
-        "states": { "not_applicable": "No aplica", "blocked": "Bloqueada", "draft": "Draft", "evaluating": "Evaluando", "ready": "Lista para promover", "stale": "Desactualizada", "current": "Current", "withdrawn": "Retirada" },
-        "coverage": { "partial": "Parcial · abstained no disponible", "notAvailable": "No disponible" },
-        "actions": { "reconcile": "Reconciliar", "promote": "Promover", "withdraw": "Retirar" },
-        "footnote": "Ninguna acción cambia el pointer operacional. Retirar brand vuelve a su bridge explícito; las otras views quedan no disponibles.",
-        "errors": { "operation": "No pudimos actualizar la vista." }
+        "eyebrow": "Datos disponibles",
+        "title": "Vistas guardadas",
+        "pageSubtitle": "Revisa las vistas disponibles para cada módulo.",
+        "subtitle": "Cada módulo cuenta sus menciones por separado. Puedes revisar una vista antes de publicarla o retirarla.",
+        "currentCount": "{count, plural, one {# vista vigente} other {# vistas vigentes}}",
+        "entities": "{count} nombres registrados",
+        "blockers": "{count} bloqueos",
+        "columns": {
+          "view": "Vista",
+          "modules": "Módulos",
+          "denominator": "Denominador",
+          "coverage": "Cobertura",
+          "status": "Estado",
+          "actions": "Acciones"
+        },
+        "views": {
+          "brand": "Marca",
+          "competition": "Competencia",
+          "category": "Categoría",
+          "all-governed": "Todas"
+        },
+        "modules": {
+          "brand-monitoring": "Resumen",
+          "mentions": "Menciones",
+          "topics-narratives": "Tópicos y narrativas"
+        },
+        "states": {
+          "not_applicable": "No aplica",
+          "blocked": "Bloqueada",
+          "draft": "Borrador",
+          "evaluating": "Evaluando",
+          "ready": "Lista para publicar",
+          "stale": "Desactualizada",
+          "current": "Vigente",
+          "withdrawn": "Retirada"
+        },
+        "coverage": {
+          "partial": "Parcial · sin datos de abstención",
+          "notAvailable": "No disponible"
+        },
+        "actions": {
+          "reconcile": "Actualizar",
+          "promote": "Publicar",
+          "withdraw": "Retirar"
+        },
+        "footnote": "Al retirar la vista de marca se usa la vista de respaldo. Las demás vistas dejan de estar disponibles al retirarlas.",
+        "errors": {
+          "operation": "No pudimos actualizar la vista."
+        },
+        "empty": "No hay vistas guardadas para esta marca."
       },
       "workspaceMissing": { "title": "Workspace no disponible", "body": "Esta marca lectura anterior no terminó la inicialización del workspace." },
       "advancedPreparation": {"title": "Diagnósticos avanzados de datos y reportes", "body": "Administra las vistas, revisa etiquetas y configura reportes.", "loading": "Cargando diagnósticos…", "error": "No pudimos cargar los diagnósticos.", "retry": "Reintentar"},
@@ -7845,7 +7884,7 @@
       },
       "button": {
         "name": "Botón",
-        "use": "Una acción. Una principal por vista; discreta dentro de una fila; de peligro cuando quita o detiene algo."
+        "use": "Una acción. Una principal por vista; discreta dentro de una fila; de peligro cuando quita o detiene algo. UiButton admite atributos aria como aria-describedby para asociar una ayuda. Con form puedes enviar el formulario aunque el botón esté fuera de él."
       },
       "iconButton": {
         "name": "Botón de ícono",
@@ -7857,7 +7896,7 @@
       },
       "field": {
         "name": "Campo y texto",
-        "use": "Todo control va en un campo: su etiqueta, su ayuda o su error. El error sustituye a la ayuda."
+        "use": "Todo control va en un campo: su etiqueta, su ayuda o su error. El error sustituye a la ayuda. pickerFocus conserva el contorno de foco al recorrer con el teclado los segmentos de una fecha o el selector de archivos."
       },
       "textArea": {
         "name": "Texto largo",
@@ -7920,6 +7959,9 @@
       }
     },
     "demo": {
+      "pickerHint": "Usa Tab para recorrer las partes de la fecha. pickerFocus mantiene el contorno alrededor de todo el campo.",
+      "submitHint": "Ejemplo local. El envío sólo muestra una confirmación.",
+      "submitted": "Envío de ejemplo completado.",
       "save": "Guardar",
       "saving": "Guardando",
       "cancel": "Cancelar",

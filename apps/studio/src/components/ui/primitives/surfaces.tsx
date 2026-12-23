@@ -61,7 +61,7 @@ export function UiHelp({ content }: { content: MetricHelpContent }) {
       <>
         <button
           type="button"
-          data-help=""
+          data-ui-control="UiHelp" data-help=""
           aria-label={label}
           className="ui-help tw:min-h-touch tw:min-w-touch tw:[.ui-card-head_&]:-ms-2 tw:[.ui-card-head_&]:-my-2"
           onClick={() => toggle(true)}
@@ -75,7 +75,7 @@ export function UiHelp({ content }: { content: MetricHelpContent }) {
     );
   return (
     <Popover.Root open={open} onOpenChange={toggle}>
-      <Popover.Trigger data-help="" className="ui-help tw:min-h-touch tw:min-w-touch" aria-label={label} openOnHover delay={120}>
+      <Popover.Trigger data-ui-control="UiHelp" data-help="" className="ui-help tw:min-h-touch tw:min-w-touch" aria-label={label} openOnHover delay={120}>
         {icon}
       </Popover.Trigger>
       <Popover.Portal>
@@ -276,7 +276,7 @@ export function FilterPill({
 }: Omit<Panel, "title"> & { label: string; value?: string; icon?: ReactNode }) {
   return (
     <Popover.Root {...state}>
-      <Popover.Trigger className={pill} aria-label={value ? label + " · " + value : label}>
+      <Popover.Trigger data-ui-control="FilterPill" className={pill} aria-label={value ? label + " · " + value : label}>
         {icon}
         <span className="tw:truncate">{value || label}</span>
         <CaretDown size={13} />
@@ -295,7 +295,7 @@ export function FilterPill({
 export function Hint({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Tooltip.Root>
-      <Tooltip.Trigger className={cn(item, "tw:min-h-0 tw:p-0 tw:text-ui-xs")}>{children}</Tooltip.Trigger>
+      <Tooltip.Trigger data-ui-control="Hint" className={cn(item, "tw:min-h-0 tw:p-0 tw:text-ui-xs")}>{children}</Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Positioner className={layer} sideOffset={4}>
           <Tooltip.Popup
@@ -320,7 +320,7 @@ export function Actions({ items,menu=false }: { items: Action[];menu?:boolean })
     ) : null;
   return (
     <Menu.Root>
-      <Menu.Trigger className={pill} aria-label={t("more")} onPointerDown={event=>{
+      <Menu.Trigger data-ui-control="Actions" className={pill} aria-label={t("more")} onPointerDown={event=>{
         // Escape restores keyboard focus. A second pointer press on that same
         // trigger needs a new focus event for :focus-visible to change modality.
         if(event.currentTarget.matches(":focus-visible"))event.currentTarget.blur();

@@ -367,3 +367,10 @@ test("existing non-searchable select remains closed with its original submitted 
   assert.match(html, /<input\b(?=[^>]* name="status")(?=[^>]* type="hidden")[^>]* value="active"/u);
   assert.doesNotMatch(html, /workspace-select__search|role="listbox"/u);
 });
+
+test("creating a brand delegates its single progress indicator to UiButton", async () => {
+  const source = await readFile(new URL("../components/brands/BrandOsForm.tsx", import.meta.url), "utf8");
+  const submit = source.match(/<UiButton[^>]*type="submit"[\s\S]*?<\/UiButton>/)?.[0] ?? "";
+  assert.match(submit, /busy=\{isSubmitting\}/);
+  assert.doesNotMatch(submit, /name="spinner"/);
+});

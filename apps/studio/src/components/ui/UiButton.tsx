@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 
+import { item } from "./primitives/surfaces";
 import { Button, buttonVariants } from "./primitives/button";
 import { UiIcon, type UiIconName } from "./UiIcon";
 
@@ -20,12 +21,14 @@ type Common = {
 /** An action. While it is working it says so and cannot be pressed again. */
 export function UiButton({
   children, variant = "secondary", icon, iconAfter, block, busy = false, disabled = false,
-  type = "button", expanded, ...action
+  type = "button", expanded, row, ...action
 }: Common & Omit<React.ComponentPropsWithRef<"button">, "className" | "style" | "color" | "children"> & {
+  /** A menu or list option can wrap and uses the same target as the system picker. */
+  row?: boolean;
   expanded?: boolean;
   busy?: boolean;
 }) {
-  return <Button {...action} variant={variant} block={block} type={type}
+  return <Button {...action} row={row} className={row ? item : undefined} variant={variant} block={block} type={type}
     aria-expanded={expanded ?? action["aria-expanded"]} disabled={disabled || busy}
     aria-busy={busy || action["aria-busy"]}>
     {busy ? <span className="ui-spinner" aria-hidden /> : icon ? <UiIcon name={icon} /> : null}{children}{iconAfter ? <UiIcon name={iconAfter} /> : null}

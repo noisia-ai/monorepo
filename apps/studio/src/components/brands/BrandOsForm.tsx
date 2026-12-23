@@ -1,5 +1,10 @@
 "use client";
 
+import { Toggle } from "@/components/ui/primitives/inputs";
+import { UiChipRow } from "@/components/ui/UiTag";
+import { UiChip } from "@/components/ui/UiChoice";
+import { UiButton } from "@/components/ui/UiButton";
+import { UiTextInput, UiHiddenField, UiTextArea } from "@/components/ui/UiField";
 import { type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
@@ -59,7 +64,7 @@ export function IndustryFromCall({ closest, disabled, onUse, said }: {
       {closest ? t("industryFromCallClosest", { said, closest }) : t("industryFromCallNone", { said })}
       {closest ? " " : null}
       {closest ? (
-        <button className="admin-button" disabled={disabled} onClick={() => onUse(closest)} type="button">{t("industryUseClosest", { closest })}</button>
+        <UiButton disabled={disabled} onClick={() => onUse(closest)} type="button">{t("industryUseClosest", { closest })}</UiButton>
       ) : null}
     </p>
   );
@@ -365,12 +370,12 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
         <div className="new-study-grid">
           <label className="new-study-field">
             <span>{t("brand")}</span>
-            <input className="filter-input new-study-input" name="name" required minLength={2} maxLength={160} value={brandValue}
-              onBlur={() => { leaveResearchedBrand(brandValue); }} onChange={(event) => setBrandValue(event.target.value)} />
+            <UiTextInput name="name" required minLength={2} maxLength={160} value={brandValue}
+              onBlur={() => { leaveResearchedBrand(brandValue); }} onChange={setBrandValue} />
           </label>
           <label className="new-study-field">
             <span>{t("displayName")}</span>
-            <input className="filter-input new-study-input" name="display_name" maxLength={160} value={displayNameValue} onChange={(event) => setDisplayNameValue(event.target.value)} />
+            <UiTextInput name="display_name" maxLength={160} value={displayNameValue} onChange={setDisplayNameValue} />
           </label>
         </div>
 
@@ -379,11 +384,11 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
             <span>{t("organization")}</span>
             {clientContext
               ? <span className="filter-input new-study-input" aria-readonly="true">{clientContext.organizationName}</span>
-              : <input className="filter-input new-study-input" name="organization_name" required minLength={2} maxLength={180} value={organizationValue} onChange={(event) => setOrganizationValue(event.target.value)} />}
+              : <UiTextInput name="organization_name" required minLength={2} maxLength={180} value={organizationValue} onChange={setOrganizationValue} />}
           </label>
           {!clientContext ? <label className="new-study-field">
               <span>{t("slug")}</span>
-              <input className="filter-input new-study-input" name="slug" placeholder={t("slugPlaceholder")} />
+              <UiTextInput name="slug" placeholder={t("slugPlaceholder")} />
             </label> : null}
         </div>
 
@@ -406,11 +411,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
           <WorkspaceTimezoneField value={timezoneValue} onChange={setTimezoneValue} surface="study" disabled={isSubmitting} />
           <div aria-hidden="true" />
         </div>
-        {mfpOptInAllowed ? <label className="admin-checkbox">
-          <input type="checkbox" checked={mfpOptIn} disabled={isSubmitting}
-            onChange={event=>setMfpOptIn(event.target.checked)} />
-          <span>{t("mfpOptIn")}</span>
-        </label> : null}
+        {mfpOptInAllowed ? <Toggle checked={mfpOptIn} disabled={isSubmitting} onChange={setMfpOptIn} label={t("mfpOptIn")} /> : null}
 
         <div className="new-study-grid">
           <TokenCatalogField
@@ -430,8 +431,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
           <div>
             <p className="vitals-eyebrow">{t("aiEyebrow")}</p>
             <strong>{t("aiStartTitle")}</strong>
-            <small>{t("aiBudgetHint")}</small>
-            {agentSpendAllowed ? null : <small>{t("aiAdminOnly")}</small>}
+            <small>{t("aiBudgetHint")}{!agentSpendAllowed && " " + t("aiAdminOnly")}</small>
             {aiEstimate ? (
               <small role="status">
                 {aiEstimate.allowed
@@ -451,8 +451,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
               </span>
             )}
           </div>
-          <button
-            className="admin-button"
+          <UiButton
             type="button"
             disabled={researchLocked}
             onClick={() => {
@@ -462,7 +461,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
             <Icon name={aiStatus === "loading" ? "spinner" : "sparkle"} size={14} /> {aiUnknown
               ? t("aiStartOver")
               : shownCost("")?.allowed ? t("aiStartConfirm") : t("aiStart")}
-          </button>
+          </UiButton>
         </div>
       </section>
 
@@ -552,14 +551,12 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
             <p className="vitals-eyebrow">{t("aiEyebrow")}</p>
             <strong>{aiStatus === "loading" ? t("aiGenerating") : t("aiRefineTitle")}</strong>
           </div>
-          <input
-            className="filter-input new-study-input"
+          <UiTextInput
             placeholder={t("aiRefinePlaceholder")}
             value={aiRefineInstruction}
-            onChange={(event) => setAiRefineInstruction(event.target.value)}
+            onChange={setAiRefineInstruction}
           />
-          <button
-            className="admin-button brand-ai-refine-button"
+          <UiButton
             type="button"
             disabled={researchLocked || aiUnknown}
             onClick={() => {
@@ -568,7 +565,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
           >
             <Icon name={aiStatus === "loading" ? "spinner" : "sparkle"} size={14} /> {aiRefineInstruction.trim() && shownCost(aiRefineInstruction)?.allowed
               ? t("aiRegenerateConfirm") : t("aiRegenerate")}
-          </button>
+          </UiButton>
         </div>
       </section>
 
@@ -578,17 +575,13 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
             <Icon name="alert" size={14} /> {error}
           </p>
         )}
-        <button className="admin-button admin-button--primary" type="submit" disabled={isSubmitting || callBusy}>
-          {isSubmitting ? (
-            <>
-              <Icon name="spinner" size={14} /> {t("creating")}
-            </>
-          ) : (
+        <UiButton variant="primary" block type="submit" busy={isSubmitting} disabled={callBusy}>
+          {isSubmitting ? t("creating") : (
             <>
               <Icon name="save" size={14} /> {t(clientContext ? "createClient" : "create")}
             </>
           )}
-        </button>
+        </UiButton>
       </footer>
     </form>
   );
@@ -626,24 +619,25 @@ function SmartTextareaField({
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <label className="new-study-field new-study-field--wide">
-      <span>{label}</span>
-      <div className={`smart-textarea-wrap${expanded ? " smart-textarea-wrap--expanded" : ""}`}>
-        <button
+    <div className="new-study-field new-study-field--wide">
+      <UiChipRow>
+        <span>{label}</span>
+        <UiButton variant="quiet"
+          expanded={expanded}
           aria-label={t(expanded ? "collapseField" : "expandField")}
-          className="textarea-expand-toggle"
           type="button"
           onClick={() => setExpanded((value) => !value)}
         >
           <Icon name={expanded ? "minimize" : "maximize"} size={14} />
-        </button>
-        <textarea
-          className="filter-input new-study-textarea new-study-textarea--expandable"
+        </UiButton>
+      </UiChipRow>
+      <div className={`smart-textarea-wrap${expanded ? " smart-textarea-wrap--expanded" : ""}`}>
+        <UiTextArea rows={expanded ? 12 : 4} aria-label={label}
           maxLength={maxLength}
           name={name}
           placeholder={loading ? "" : placeholder}
           value={value}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={onChange}
         />
         {loading && (
           <div className="smart-field-skeleton smart-field-skeleton--textarea" aria-hidden="true">
@@ -663,7 +657,7 @@ function SmartTextareaField({
           <pre>{suggestionText}</pre>
         </InlineAiSuggestion>
       )}
-    </label>
+    </div>
   );
 }
 
@@ -689,8 +683,7 @@ export function ExpandableTextareaField({
     return (
       <label className="workspace-field workspace-field--wide">
         <span>{label}</span>
-        <textarea
-          className="workspace-control workspace-control--textarea"
+        <UiTextArea
           defaultValue={defaultValue}
           maxLength={maxLength}
           name={name}
@@ -701,26 +694,27 @@ export function ExpandableTextareaField({
   }
 
   return (
-    <label className="new-study-field new-study-field--wide">
-      <span>{label}</span>
-      <div className={`smart-textarea-wrap${expanded ? " smart-textarea-wrap--expanded" : ""}`}>
-        <button
+    <div className="new-study-field new-study-field--wide">
+      <UiChipRow>
+        <span>{label}</span>
+        <UiButton variant="quiet"
+          expanded={expanded}
           aria-label={t(expanded ? "collapseField" : "expandField")}
-          className="textarea-expand-toggle"
           type="button"
           onClick={() => setExpanded((value) => !value)}
         >
           <Icon name={expanded ? "minimize" : "maximize"} size={14} />
-        </button>
-        <textarea
-          className="filter-input new-study-textarea new-study-textarea--expandable"
+        </UiButton>
+      </UiChipRow>
+      <div className={`smart-textarea-wrap${expanded ? " smart-textarea-wrap--expanded" : ""}`}>
+        <UiTextArea rows={expanded ? 12 : 4} aria-label={label}
           defaultValue={defaultValue}
           maxLength={maxLength}
           name={name}
           placeholder={placeholder}
         />
       </div>
-    </label>
+    </div>
   );
 }
 
@@ -742,8 +736,8 @@ function InlineAiSuggestion({
       <div className="field-ai-suggestion-head">
         <span><Icon name="sparkle" size={13} /> {title}</span>
         <div>
-          <button type="button" onClick={onAccept}>{labels.accept}</button>
-          <button type="button" onClick={onDiscard}>{labels.discard}</button>
+          <UiButton variant="primary" type="button" onClick={onAccept}>{labels.accept}</UiButton>
+          <UiButton variant="quiet" type="button" onClick={onDiscard}>{labels.discard}</UiButton>
         </div>
       </div>
       {children}
@@ -834,56 +828,43 @@ export function CatalogCombobox({
   }
 
   return (
-    <label className={`${surface === "workspace" ? "workspace-field" : "new-study-field"} catalog-combo${disabled ? " catalog-combo--disabled" : ""}`}>
+    <div className={`${surface === "workspace" ? "workspace-field" : "new-study-field"} catalog-combo${disabled ? " catalog-combo--disabled" : ""}`}>
       <span>{label}</span>
-      <div className="catalog-combo-control">
-        <input
+        <UiTextInput
           autoComplete="off"
-          className={surface === "workspace" ? "workspace-control" : "filter-input new-study-input"}
           disabled={disabled}
           name={name}
           placeholder={disabled ? disabledHint ?? placeholder : placeholder}
           required={required}
+          aria-label={label}
           role="combobox"
           aria-expanded={isOpen}
           aria-controls={listboxId}
           aria-autocomplete="list"
           value={value}
           onBlur={() => window.setTimeout(() => setIsOpen(false), 120)}
-          onChange={(event) => {
-            onChange(event.target.value);
+          onChange={nextValue => {
+            onChange(nextValue);
             setBrowseAll(false);
             setIsOpen(true);
             setActiveIndex(0);
           }}
           onFocus={openCatalog}
           onKeyDown={onKeyDown}
+          suffix={<UiButton variant="quiet" aria-label={t("openCatalog", { label })}
+            disabled={disabled} expanded={isOpen} aria-controls={listboxId}
+            onMouseDown={event => event.preventDefault()}
+            onClick={() => isOpen ? setIsOpen(false) : openCatalog()}>
+            <Icon name="chevron-down" size={14} />
+          </UiButton>}
         />
-        <button
-          aria-label={t("openCatalog", { label })}
-          className="catalog-combo-trigger"
-          disabled={disabled}
-          type="button"
-          onMouseDown={(event) => {
-            event.preventDefault();
-            if (isOpen) {
-              setIsOpen(false);
-            } else {
-              openCatalog();
-            }
-          }}
-        >
-          <Icon name="chevron-down" size={14} />
-        </button>
-      </div>
       {isOpen && (
         <div className="catalog-combo-menu" id={listboxId} role="listbox">
           {visibleOptions.map((option, index) => {
             const isSelected = option.value.toLowerCase() === normalizedValue;
             return (
-              <button
+              <UiButton row
                 aria-selected={isSelected}
-                className="catalog-combo-option"
                 data-highlighted={index === activeIndex ? "true" : undefined}
                 key={option.value}
                 type="button"
@@ -895,12 +876,11 @@ export function CatalogCombobox({
               >
                 <span>{option.label}</span>
                 {isSelected ? <Icon aria-hidden name="check" size={14} /> : null}
-              </button>
+              </UiButton>
             );
           })}
           {showCustom && (
-            <button
-              className="catalog-combo-option catalog-combo-option--custom"
+            <UiButton row
               type="button"
               role="option"
               aria-selected={false}
@@ -911,14 +891,14 @@ export function CatalogCombobox({
               }}
             >
               {t("useCustom", { value: value.trim() })}
-            </button>
+            </UiButton>
           )}
           {visibleOptions.length === 0 && !showCustom && (
             <span className="catalog-combo-empty">{t("noCatalogMatches")}</span>
           )}
         </div>
       )}
-    </label>
+    </div>
   );
 }
 
@@ -1010,60 +990,42 @@ export function TokenCatalogField({
   }
 
   return (
-    <label className={`${surface === "workspace" ? "workspace-field" : "new-study-field"} token-field${disabled ? " catalog-combo--disabled" : ""}`}>
+    <div className={`${surface === "workspace" ? "workspace-field" : "new-study-field"} token-field${disabled ? " catalog-combo--disabled" : ""}`}>
       <span>{label}</span>
-      <input name={name} type="hidden" value={values.join(", ")} />
-      <div
-        className={`token-input-shell token-input-shell--with-trigger${surface === "workspace" ? " workspace-token-input" : ""}`}
-        onClick={() => {
-          openCatalog();
-        }}
-      >
-        {values.map((value) => (
-          <Token key={value} label={options.find((option) => option.value === value)?.label ?? value} onRemove={() => remove(value)} surface={surface} />
-        ))}
-        <input
+      <UiHiddenField name={name} value={values.join(", ")} />
+      {values.length > 0 && <UiChipRow>{values.map((value) => (
+        <UiChip key={value} removeLabel={t("removeToken", { label: options.find((option) => option.value === value)?.label ?? value })} onRemove={() => remove(value)}>{options.find((option) => option.value === value)?.label ?? value}</UiChip>
+      ))}</UiChipRow>}
+        <UiTextInput
           autoComplete="off"
-          className="token-input"
           disabled={disabled}
           placeholder={disabled ? disabledHint ?? placeholder : values.length === 0 ? placeholder : ""}
+          aria-label={label}
           role="combobox"
           aria-expanded={isOpen}
           aria-controls={listboxId}
           value={draft}
           onBlur={() => window.setTimeout(() => setIsOpen(false), 120)}
-          onChange={(event) => {
-            setDraft(event.target.value);
+          onChange={nextValue => {
+            setDraft(nextValue);
             setIsOpen(true);
           }}
           onFocus={() => {
             openCatalog();
           }}
           onKeyDown={onKeyDown}
+          suffix={<UiButton variant="quiet" aria-label={t("openCatalog", { label })}
+            disabled={disabled} expanded={isOpen} aria-controls={listboxId}
+            onMouseDown={event => event.preventDefault()}
+            onClick={() => isOpen ? setIsOpen(false) : openCatalog()}>
+            <Icon name="chevron-down" size={14} />
+          </UiButton>}
         />
-        <button
-          aria-label={t("openCatalog", { label })}
-          className="token-input-trigger"
-          disabled={disabled}
-          type="button"
-          onMouseDown={(event) => {
-            event.preventDefault();
-            if (isOpen) {
-              setIsOpen(false);
-            } else {
-              openCatalog();
-            }
-          }}
-        >
-          <Icon name="chevron-down" size={14} />
-        </button>
-      </div>
       {isOpen && !disabled && (matches.length > 0 || canUseCustom) && (
         <div className="token-field-menu" id={listboxId} role="listbox">
           {matches.map((option, index) => (
-            <button
+            <UiButton row
               aria-selected="false"
-              className="catalog-combo-option"
               data-highlighted={index === activeIndex ? "true" : undefined}
               key={option.value}
               onMouseDown={(event) => {
@@ -1075,12 +1037,11 @@ export function TokenCatalogField({
               type="button"
             >
               <span>{option.label}</span>
-            </button>
+            </UiButton>
           ))}
           {canUseCustom && (
-            <button
+            <UiButton row
               type="button"
-              className="catalog-combo-option catalog-combo-option--custom"
               role="option"
               aria-selected={false}
               onMouseDown={(event) => {
@@ -1090,11 +1051,11 @@ export function TokenCatalogField({
               }}
             >
               {t("useCustom", { value: draft.trim() })}
-            </button>
+            </UiButton>
           )}
         </div>
       )}
-    </label>
+    </div>
   );
 }
 
@@ -1125,6 +1086,7 @@ export function TokenInputField({
   onDiscardSuggestion?: () => void;
   onChange: (values: string[]) => void;
 }) {
+  const t = useTranslations("BrandOs.form");
   const [draft, setDraft] = useState("");
   const suggestionReady = Boolean(suggestionValues?.length && suggestionLabels && suggestionTitle && onAcceptSuggestion && onDiscardSuggestion);
 
@@ -1161,30 +1123,28 @@ export function TokenInputField({
   }
 
   return (
-    <label className={`${surface === "workspace" ? "workspace-field" : "new-study-field"} token-field`}>
+    <div className={`${surface === "workspace" ? "workspace-field" : "new-study-field"} token-field`}>
       <span>{label}</span>
-      <input name={name} type="hidden" value={values.join("\n")} />
-      <div className={`token-input-shell token-input-shell--tall${surface === "workspace" ? " workspace-token-input" : ""}`}>
-        {values.map((value) => (
-          <Token key={value} label={value} onRemove={() => remove(value)} surface={surface} />
-        ))}
+      <UiHiddenField name={name} value={values.join("\n")} />
+      {values.length > 0 && <UiChipRow>{values.map((value) => (
+        <UiChip key={value} removeLabel={t("removeToken", { label: value })} onRemove={() => remove(value)}>{value}</UiChip>
+      ))}</UiChipRow>}
         {loading && (
           <div className="token-input-skeleton" aria-hidden="true">
             <span className="smart-skeleton-line smart-skeleton-line--chip" />
             <span className="smart-skeleton-line smart-skeleton-line--short" />
           </div>
         )}
-        <input
+        <UiTextInput
           autoComplete="off"
-          className="token-input"
           placeholder={loading ? "" : values.length === 0 ? placeholder : ""}
           value={draft}
           onBlur={() => addMany(draft)}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={setDraft}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
+          aria-label={label}
         />
-      </div>
       {suggestionReady && suggestionLabels && suggestionTitle && onAcceptSuggestion && onDiscardSuggestion && (
         <InlineAiSuggestion
           labels={suggestionLabels}
@@ -1197,38 +1157,7 @@ export function TokenInputField({
           </div>
         </InlineAiSuggestion>
       )}
-    </label>
-  );
-}
-
-function Token({
-  label,
-  onRemove,
-  surface = "study"
-}: {
-  label: string;
-  onRemove: () => void;
-  surface?: BrandFormSurface;
-}) {
-  const t = useTranslations("BrandOs.form");
-  return (
-    <span className={surface === "workspace" ? "workspace-chip" : "token-chip"}>
-      {label}
-      <button
-        aria-label={t("removeToken", { label })}
-        type="button"
-        onClick={(event) => {
-          event.stopPropagation();
-          onRemove();
-        }}
-        onMouseDown={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-        }}
-      >
-        <Icon name="x" size={12} />
-      </button>
-    </span>
+    </div>
   );
 }
 

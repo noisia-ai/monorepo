@@ -2258,32 +2258,6 @@
   margin-bottom: 6px;
 }
 
-.signal-v2-title-line {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.signal-v2-title-line h1 {
-  margin: 0;
-  color: #303030;
-  font-size: 18px;
-  font-weight: var(--ui-font-bold);
-  line-height: 23px;
-  letter-spacing: -0.012em;
-}
-
-.signal-v2-title-line > span {
-  border-radius: 6px;
-  background: #dedede;
-  color: #666;
-  padding: 0 6px;
-  font-size: 10px;
-  font-weight: 650;
-  line-height: 16px;
-  text-transform: uppercase;
-}
-
 .signal-v2-page-head p {
   margin: 1px 0 0 27px;
   color: #6a6a6a;

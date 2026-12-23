@@ -112,7 +112,7 @@ export function UiTopbar({ home, person, navigation,email,language,preview }: {
     </Button>
     <div data-ui-filter-slot=""/>
     <Popover.Root>
-      <Popover.Trigger aria-label={person} className="ui-account-trigger">
+      <Popover.Trigger data-ui-control="UiNavigation" aria-label={person} className="ui-account-trigger">
         <WorkspaceAccount label={initials} name={person}/>
       </Popover.Trigger>
       <Popover.Portal>
@@ -287,7 +287,7 @@ export function UiNavigation({
   );
   const button = (group: Group) => (
     <Popover.Root key={group.id} open={!phone && flyout === group.id} onOpenChange={open => setFlyout(open ? group.id : null)}>
-      <Popover.Trigger title={group.label} aria-label={group.label} data-active={group.children.some(e => e.active)}>
+      <Popover.Trigger data-ui-control="UiNavigation" title={group.label} aria-label={group.label} data-active={group.children.some(e => e.active)}>
         <Glyph id={group.id} />
       </Popover.Trigger>
       <Popover.Portal>
