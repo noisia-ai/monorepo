@@ -240,6 +240,9 @@ export function UiGallery() {
           tags: n === selectedRow ? <UiTag>{t("pieces.list.loading")}</UiTag> : null,
           cells: [t(n === 1 ? "pieces.dataTable.first" : "pieces.dataTable.second"), n * 12], onOpen: () => setSelectedRow(n) }))} />
       </UiReadingList>
+      <UiTable label={t("pieces.dataTable.links")} columns={[{ label: t("pieces.dataTable.label") },
+        { label: t("pieces.dataTable.detail"), numeric: true }]}
+        rows={[{ key: "delivery", href: "/ui", mobileSummary: t("pieces.dataTable.detail") + " · 12", cells: [t("pieces.dataTable.second"), 12] }]} />
       {[false, true].map(matrix => <UiPendingTable key={String(matrix)} matrix={matrix}
         label={t("pieces.dataTable.loading")} labels={[t("pieces.dataTable.label"), t("pieces.dataTable.detail")]} />)}
       {[<UiEmpty key="empty">{t("pieces.dataTable.empty")}</UiEmpty>,
