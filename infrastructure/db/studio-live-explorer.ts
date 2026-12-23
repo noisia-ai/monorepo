@@ -137,7 +137,20 @@ export function buildCorpusExplorerSql(args: {
 export async function readLiveExplorer(pool: Database, output: {
   id: string; studyCorpusId: string; baseCorpusId: string | null;
 }, filters: CorpusExplorerFilters, options: { canonicalMethodologySlug?: "signal-pulse" }) {
-  const scopedCorpusIds = Array.from(new Set([output.studyCorpusId, output.baseCorpusId].flatMap((id) => id ? [id] : [])));
+  // Rebuild the permitted baseline from the authorized published output.
+  const result = await pool.query<{ id: string; base_id: string | null }>(`
+    SELECT c.id, base.id AS base_id
+    FROM published_outputs o
+    JOIN study_corpora c ON c.id = o.study_corpus_id
+      AND c.brand_id IS NOT DISTINCT FROM o.brand_id AND c.theme_id IS NOT DISTINCT FROM o.theme_id
+    LEFT JOIN study_corpora base ON base.id = c.base_corpus_id
+      AND base.brand_id IS NOT DISTINCT FROM c.brand_id AND base.theme_id IS NOT DISTINCT FROM c.theme_id
+    WHERE o.id = $1::uuid AND c.id = $2::uuid AND o.status = 'published' AND o.archived_at IS NULL
+      AND c.base_corpus_id IS NOT DISTINCT FROM $3::uuid
+      AND base.id IS NOT DISTINCT FROM $3::uuid`, [output.id, output.studyCorpusId, output.baseCorpusId]);
+  const owner = result.rows[0];
+  if (!owner) throw new Error("signal_cut_unavailable");
+  const scopedCorpusIds = owner.base_id ? [owner.id, owner.base_id] : [owner.id];
   const corpusSql = buildCorpusExplorerSql({ scopedCorpusIds, filters });
   const canonicalSignalIdSelect = options.canonicalMethodologySlug === "signal-pulse"
     ? "max(cs.id::text) FILTER (WHERE cs.methodology_slug = 'signal-pulse')"

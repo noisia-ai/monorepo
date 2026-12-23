@@ -1,6 +1,47 @@
+import { and, eq, isNotNull, isNull, or } from "drizzle-orm";
+import { brands, publishedOutputs, studyCorpora, themes, userBrandAccess } from "./schema/index";
 import type { Pool } from "pg";
 
 type Database = Pick<Pool, "query">;
+
+export function visibleOutput(organizationId: string) {
+  return or(
+    and(eq(brands.organizationId, organizationId), eq(studyCorpora.brandId, brands.id),
+      isNull(publishedOutputs.themeId), isNotNull(userBrandAccess.id)),
+    and(eq(themes.organizationId, organizationId), eq(studyCorpora.themeId, themes.id),
+      isNull(publishedOutputs.brandId))
+  )!;
+}
+
+// The caller has authorized this analysis or corpus. Validate every secondary
+// identifier before starting the fan-out, including releases without an output.
+async function requireAnalysisCut(pool: Database, scope: {
+  analysisId: string; snapshotId: string; outputId?: string | null; corpusId?: string;
+}) {
+  const result = await pool.query(`
+    SELECT 1
+    FROM tb_analyses a
+    JOIN corpus_snapshots s ON s.id = a.snapshot_id AND s.study_corpus_id = a.study_corpus_id
+    JOIN study_corpora c ON c.id = a.study_corpus_id
+    WHERE a.id = $1::uuid AND s.id = $2::uuid
+      AND ($3::uuid IS NULL OR c.id = $3)
+      AND ($4::uuid IS NULL OR EXISTS (
+        SELECT 1 FROM published_outputs o
+        WHERE o.id = $4 AND o.study_corpus_id = c.id AND o.tb_analysis_id = a.id
+          AND o.brand_id IS NOT DISTINCT FROM c.brand_id AND o.theme_id IS NOT DISTINCT FROM c.theme_id
+      ))
+      AND NOT EXISTS (
+        SELECT 1 FROM corpus_snapshot_mentions link
+        JOIN mentions m ON m.id = link.mention_id
+        WHERE link.snapshot_id = s.id AND m.study_corpus_id IS DISTINCT FROM c.id
+          AND NOT EXISTS (
+            SELECT 1 FROM study_corpora base
+            WHERE base.id = c.base_corpus_id AND base.id = m.study_corpus_id
+              AND base.brand_id IS NOT DISTINCT FROM c.brand_id AND base.theme_id IS NOT DISTINCT FROM c.theme_id
+          )
+      )`, [scope.analysisId, scope.snapshotId, scope.corpusId ?? null, scope.outputId ?? null]);
+  if (!result.rows.length) throw new Error("signal_cut_unavailable");
+}
 
 type MobilityRow = { count: number; movilidad: string | null };
 
@@ -79,6 +120,7 @@ function buildSnapshotCodingFilter(args: LoadPublishedSignalOverviewArgs) {
 }
 
 export async function readPublishedOverview(pool: Database, args: LoadPublishedSignalOverviewArgs) {
+  await requireAnalysisCut(pool, args);
   const mentionFilter = buildSnapshotMentionFilter(args);
   const codingFilter = buildSnapshotCodingFilter(args);
   const analysisParams = [args.analysisId];
@@ -520,6 +562,7 @@ export async function readPublishedOverview(pool: Database, args: LoadPublishedS
 export async function readSignalReadiness(pool: Database, args: {
   analysisId: string; snapshotId: string; outputId?: string | null;
 }) {
+  await requireAnalysisCut(pool, args);
   const counts = await pool.query<{
     mentions: number;
     findings: number;
@@ -905,6 +948,7 @@ function buildSqlParts(args: PublishedCorpusExplorerArgs): SqlParts {
 }
 
 export async function readPublishedExplorer(pool: Database, args: PublishedCorpusExplorerArgs) {
+  await requireAnalysisCut(pool, args);
   const sql = buildSqlParts(args);
   const limitParam = `$${sql.values.length + 1}`;
   const offsetParam = `$${sql.values.length + 2}`;
