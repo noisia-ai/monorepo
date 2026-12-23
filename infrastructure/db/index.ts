@@ -177,3 +177,4 @@ export * from "./signal-connectors";
 export * from "./continuous-ingestion";
 export * from "./agent-sources";
 export * from "./brand-question-ledger";
+export * from "./acquisition-catalog";

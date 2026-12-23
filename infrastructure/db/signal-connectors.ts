@@ -12,7 +12,7 @@ import { connectorReceiptOutcome, connectorCycleLimits, connectorDigest, connect
 type Scope={workspace:string;actor:string};
 type Mode="incremental"|"backfill";
 type Authority={
-  superseded?:boolean;brand:string;bound:boolean;source_revision_id:string|null;
+  lineage:string[];superseded?:boolean;brand:string;bound:boolean;source_revision_id:string|null;
   organization:string; workspace:string; connection:string; account:string; query_id:string; plan:string; slot:string;
   provider:string; format:string; syntax:string; query:string; project:string; filters:Record<string,unknown>;
   fingerprint:string; enterprise:boolean; start:Date; end:Date; previous:Date|null; interrupted:Date|null; history:Date|null; revision:number;
@@ -117,14 +117,15 @@ async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:bool
       c.project_ref project,c.filters,a.credential_fingerprint fingerprint,a.enterprise,
       (q.default_period_start::timestamp AT TIME ZONE q.timezone) AS start,
       ((q.default_period_end+1)::timestamp AT TIME ZONE q.timezone) AS end,
+      lineage.ids lineage,
       (SELECT max(r.until_at) FROM signal_connector_runs r
-        WHERE r.workspace_id=w.id AND r.connection_id=c.id AND r.query_id=q.id AND r.mode=$3 AND r.source_revision_id IS NULL
+        WHERE r.workspace_id=w.id AND r.connection_id=ANY(lineage.ids) AND r.mode=$3 AND r.source_revision_id IS NULL
         AND r.status IN ('accepted','empty')) previous,
       (SELECT max(r.until_at) FROM signal_connector_runs r
-        WHERE r.workspace_id=w.id AND r.connection_id=c.id AND r.query_id=q.id AND r.daily_grant IS NOT NULL
+        WHERE r.workspace_id=w.id AND r.connection_id=ANY(lineage.ids) AND r.daily_grant IS NOT NULL
           AND r.status='failed' AND r.reason='authority_changed') interrupted,
       (SELECT max(h.until_at) FROM signal_connector_runs h WHERE h.workspace_id=w.id
-        AND h.connection_id=c.id AND h.query_id=q.id AND h.daily_grant IS NULL AND h.source_revision_id IS NOT DISTINCT FROM c.source_revision_id
+        AND h.connection_id=ANY(lineage.ids) AND h.daily_grant IS NULL AND h.source_revision_id IS NOT DISTINCT FROM c.source_revision_id
         AND h.status IN ('accepted','empty')) history,c.revision,b.definition_hash rights,
       least(c.expires_at,b.effective_to,t.retain_until,t.effective_to,l.effective_to,g.effective_to) expiry,
       a.tariff_revision tariff,a.page_micro_usd price,a.tranche_micro_usd tranche,
@@ -133,6 +134,23 @@ async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:bool
     `+targets(superseded)+`
     JOIN signal_connector_connections c ON c.workspace_id=w.id AND c.organization_id=w.organization_id
       AND c.brand_id=w.brand_id AND c.query_id=q.id AND c.data_source_id=d.id AND c.active
+    -- Reconciliation can copy an immutable query to a new category catalog.
+    -- Reuse coverage only across exact copies with the same provider authority.
+    CROSS JOIN LATERAL (
+      WITH RECURSIVE chain(id,prior) AS (
+        SELECT c.id,q.carried_from_query_version_id
+        UNION
+        SELECT old.id,prev.carried_from_query_version_id FROM chain
+        JOIN signal_acquisition_query_versions prev ON prev.id=chain.prior AND prev.workspace_id=w.id
+          AND prev.definition_hash=q.definition_hash AND prev.query_hash=q.query_hash AND prev.query_key=q.query_key
+          AND prev.data_source_id=q.data_source_id AND prev.provider_key=q.provider_key AND prev.structured_terms=q.structured_terms
+          AND prev.query_text_private=q.query_text_private
+        JOIN signal_connector_connections old ON old.query_id=prev.id AND old.workspace_id=w.id AND old.active
+          AND old.account_id=c.account_id AND old.project_ref=c.project_ref AND old.binding_id=c.binding_id
+          AND old.rights_hash=c.rights_hash AND old.filters=c.filters AND old.revision=c.revision
+          AND old.source_revision_id IS NOT DISTINCT FROM c.source_revision_id
+      ) SELECT array_agg(id) ids FROM chain
+    ) lineage
     LEFT JOIN signal_ingestion_changes grant_row ON grant_row.id=c.daily_grant AND grant_row.workspace_id=w.id AND grant_row.enabled
     JOIN signal_connector_accounts a ON a.id=c.account_id AND a.provider=q.provider_key AND a.active
     JOIN signal_provenance_policy_bindings b ON b.id=c.binding_id AND b.definition_hash=c.rights_hash
@@ -211,9 +229,9 @@ async function dailySource(db:PoolClient,a:Authority):Promise<DailyPlan> {
       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(state->'windows') w
         WHERE NOT EXISTS (SELECT 1 FROM signal_connector_runs h
           WHERE h.workspace_id=p.workspace_id AND h.source_revision_id=p.revision_id
-          AND h.connection_id=$5 AND h.query_id::text=$4 AND h.status IN ('accepted','empty')
+          AND h.connection_id=ANY($5::uuid[]) AND h.status IN ('accepted','empty')
           AND h.from_at=(w->>'from')::timestamptz AND h.until_at=(w->>'until')::timestamptz))`,
-    [a.workspace,a.source_revision_id,a.project,a.query_id,a.connection])).rows[0]?.state;
+    [a.workspace,a.source_revision_id,a.project,a.query_id,a.lineage])).rows[0]?.state;
   const channel=plan?.channels.find(c=>c.network===a.project);
   requireFact(a.source_revision_id && plan && channel && latest(channel)?.terms.length);
   const {terms,backup}=latest(channel);
@@ -322,9 +340,9 @@ async function commandInTransaction(db:PoolClient,s:Scope,cmd:Command,automatic:
       const catchingUp=last>0 && last<Date.now()-2*86400000;
       if(catchingUp) await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["daily:"+a.brand]);
       const recent=await db.query(`SELECT 1 FROM signal_connector_runs r
-        WHERE r.workspace_id=$1 AND ((r.query_id=$2 AND (r.status NOT IN ('accepted','empty','partial','failed')
+        WHERE r.workspace_id=$1 AND ((r.connection_id=ANY($2::uuid[]) AND (r.status NOT IN ('accepted','empty','partial','failed')
           OR (${dailyCooldown}))) OR ($3 AND r.daily_grant IS NOT NULL AND r.status IN ('queued','sending','waiting','importing')))
-        LIMIT 1`,[s.workspace,cmd.query,catchingUp]);
+        LIMIT 1`,[s.workspace,a.lineage,catchingUp]);
       requireFact(!recent.rowCount);
     }
     const paused=cmd.resume?(await db.query<Run>(`SELECT * FROM signal_connector_runs WHERE workspace_id=$1 AND query_id=$2

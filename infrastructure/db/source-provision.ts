@@ -1,3 +1,4 @@
+import { acquisitionCatalog, buildDesiredSlots } from "./acquisition-catalog";
 import { carryAcquisition } from "./source-carry";
 import { createHash, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
@@ -198,7 +199,9 @@ export async function provisionMonid(
   }
   const plan = randomUUID(),
     version = (current?.plan_version ?? 0) + 1;
-  const identity = digest([brand, ctx.snapshot]),
+  const subject = {id:workspace,organizationId:organization,subject:{id:brand}};
+  const catalog = current ? null : await acquisitionCatalog(db,subject);
+  const identity = catalog?.catalogDigest ?? digest([brand, ctx.snapshot]),
     key = digest([workspace, revision, entries, identity, source, current?.id]);
   async function operation(action: string, id: string) {
     await db.query(
@@ -226,7 +229,15 @@ export async function provisionMonid(
   );
   const primary = current && (await carryAcquisition(db, workspace, current.id, plan, key));
   const slot = primary?.desired_state === "active" ? primary.id : randomUUID();
-  if (!primary || primary.desired_state !== "active")
+  if (catalog) {
+    for (const item of buildDesiredSlots(subject,{...catalog,profile:{digest:ctx.snapshot}},[],plan)) {
+      await db.query(`INSERT INTO signal_acquisition_slots(id,workspace_id,plan_id,slot_key,slot_version,scope,entity_type,
+        entity_id,entity_revision_digest,label,desired_state,position,reference_decision_id,definition_hash,created_by_user_id)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+        [item.scope==="primary_brand"?slot:randomUUID(),workspace,plan,item.slot_key,item.slot_version,item.scope,item.entity_type,
+          item.entity_id,item.entity_revision_digest,item.label,item.desired_state,item.position,item.reference_decision_id,item.definition_hash,actor]);
+    }
+  } else if (!primary || primary.desired_state !== "active")
     await db.query(
       `INSERT INTO signal_acquisition_slots(id,workspace_id,plan_id,slot_key,slot_version,scope,entity_type,entity_id,
    entity_revision_digest,label,desired_state,position,definition_hash,created_by_user_id,supersedes_slot_id)
