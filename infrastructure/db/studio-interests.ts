@@ -20,7 +20,7 @@ export function readInterestStatusV2(pool: Reader, scope: Actor) {
         WHERE batch.owner_id=owner.id AND batch.state='rejected'
           AND batch.last_error_code='provider_inventory_absent')) result
     FROM signal_interest_decision_owners_v1 owner
-    JOIN signal_classification_generations generation ON generation.id=owner.generation_id
+    JOIN signal_classification_generations generation ON generation.id=owner.generation_id AND generation.workspace_id=owner.workspace_id
     JOIN signal_topic_catalog_executions execution ON execution.generation_id=generation.id
       AND execution.workspace_id=owner.workspace_id
     WHERE owner.workspace_id=$1::uuid AND owner.actor_user_id=$2::uuid AND owner.term_key=$3
@@ -37,7 +37,7 @@ export function readInterestStatusV1(pool: Reader, scope: Actor) {
       'classification_error_code',execution.error_code,
       'generation_status',generation.status) result
     FROM signal_interest_decision_owners_v1 owner
-    JOIN signal_classification_generations generation ON generation.id=owner.generation_id
+    JOIN signal_classification_generations generation ON generation.id=owner.generation_id AND generation.workspace_id=owner.workspace_id
     JOIN signal_topic_catalog_executions execution ON execution.generation_id=generation.id
       AND execution.workspace_id=owner.workspace_id
     WHERE owner.workspace_id=$1::uuid AND owner.actor_user_id=$2::uuid AND owner.term_key=$3
@@ -137,7 +137,7 @@ export function readLatestResolution(pool: Reader, workspaceId: string) {
         count(*) FILTER(WHERE item.provider_result_status='errored')::int errored,
         count(*) FILTER(WHERE item.provider_result_status='canceled')::int canceled,
         count(*) FILTER(WHERE item.provider_result_status='expired')::int expired
-      FROM latest LEFT JOIN signal_semantic_resolution_run_items item ON item.run_id=latest.id
+      FROM latest LEFT JOIN signal_semantic_resolution_run_items item ON item.run_id=latest.id AND item.workspace_id=latest.workspace_id
     ), child_rows AS (
       SELECT child.run_id,jsonb_agg(jsonb_build_object(
         'ordinal',child.ordinal,'status',child.status,'item_count',child.item_count,
@@ -150,11 +150,11 @@ export function readLatestResolution(pool: Reader, workspaceId: string) {
         'updated_at',child.updated_at
       ) ORDER BY child.ordinal) AS children
       FROM signal_semantic_resolution_child_batches child
-      JOIN latest ON latest.id=child.run_id GROUP BY child.run_id
+      JOIN latest ON latest.id=child.run_id AND latest.workspace_id=child.workspace_id GROUP BY child.run_id
     ), outbox AS (
       SELECT count(*) FILTER(WHERE item.status IN ('pending','dispatching','dispatched','failed'))::int active,
         count(*) FILTER(WHERE item.status='dead_letter')::int dead_letter
-      FROM latest LEFT JOIN signal_semantic_resolution_child_outbox item ON item.run_id=latest.id
+      FROM latest LEFT JOIN signal_semantic_resolution_child_outbox item ON item.run_id=latest.id AND item.workspace_id=latest.workspace_id
     )
     SELECT latest.id::text AS run_id,latest.status,latest.model_version,
       latest.pricing_version,latest.total_items,latest.completed_items,latest.failed_items,
@@ -164,7 +164,7 @@ export function readLatestResolution(pool: Reader, workspaceId: string) {
       latest.budget_cap_usd::text AS hard_cap_usd,
       greatest(COALESCE(latest.hard_cap_micro_usd,0)-COALESCE((
         SELECT sum(child.reserved_cost_micro_usd) FROM signal_semantic_resolution_child_batches child
-        WHERE child.run_id=latest.id
+        WHERE child.run_id=latest.id AND child.workspace_id=latest.workspace_id
       ),0),0)::text AS hard_cap_headroom_micro_usd,
       item_counts.succeeded AS provider_succeeded_items,item_counts.errored AS provider_errored_items,
       item_counts.canceled AS provider_canceled_items,item_counts.expired AS provider_expired_items,
@@ -192,6 +192,8 @@ export function resumeResolution(pool: Reader, args: Run & { childOrdinal: numbe
     CROSS JOIN LATERAL resume_signal_semantic_resolution_child_v1(
       $1::uuid,$2::uuid,child.id,$3::uuid,$4
     ) resumed
-    WHERE child.run_id=$2::uuid AND child.workspace_id=$1::uuid AND child.ordinal=$5::int
+    WHERE EXISTS (SELECT 1 FROM signal_semantic_resolution_runs parent
+      WHERE parent.id=child.run_id AND parent.workspace_id=child.workspace_id)
+      AND child.run_id=$2::uuid AND child.workspace_id=$1::uuid AND child.ordinal=$5::int
   `,[args.workspaceId,args.runId,args.actorUserId,key,args.childOrdinal]);
 }

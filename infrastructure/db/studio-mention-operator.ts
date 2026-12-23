@@ -338,6 +338,13 @@ export function readOperatorDetail(pool: Reader, args: { workspaceId: string; me
           'tb_analysis_id', tag.tb_analysis_id::text, 'created_at', tag.created_at::text
         ) ORDER BY taxonomy.taxonomy_key, term.term_key, tag.created_at, tag.id)
           FROM record_tags tag
+          JOIN signal_workspaces owner ON owner.id = $1::uuid
+            AND (tag.organization_id IS NULL OR tag.organization_id = owner.organization_id)
+            AND (tag.brand_id IS NULL OR tag.brand_id = owner.brand_id)
+            AND (tag.study_corpus_id IS NULL OR EXISTS (
+              SELECT 1 FROM signal_workspace_corpora owned WHERE owned.workspace_id = owner.id
+                AND owned.study_corpus_id = tag.study_corpus_id
+            ))
           JOIN taxonomy_terms term ON term.id = tag.taxonomy_term_id
           JOIN taxonomies taxonomy ON taxonomy.id = term.taxonomy_id
           WHERE tag.subject_type = 'mention'
@@ -350,6 +357,10 @@ export function readOperatorDetail(pool: Reader, args: { workspaceId: string; me
         ) ORDER BY entity.entity_type, entity.canonical_name, link.id)
           FROM record_entity_links link
           JOIN intelligence_entities entity ON entity.id = link.entity_id
+          JOIN signal_workspaces owner ON owner.id = $1::uuid
+            AND (entity.organization_id IS NULL OR entity.organization_id = owner.organization_id)
+            AND (entity.brand_id IS NULL OR entity.brand_id = owner.brand_id)
+            AND (entity.theme_id IS NULL OR entity.theme_id = owner.theme_id)
           WHERE link.subject_type = 'mention'
             AND link.subject_id IN (SELECT id FROM family)), '[]'::jsonb) AS entities,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -360,6 +371,13 @@ export function readOperatorDetail(pool: Reader, args: { workspaceId: string; me
           'tb_analysis_id', feature.tb_analysis_id::text, 'created_at', feature.created_at::text
         ) ORDER BY feature.feature_key, feature.created_at, feature.id)
           FROM record_feature_values feature
+          JOIN signal_workspaces owner ON owner.id = $1::uuid
+            AND (feature.organization_id IS NULL OR feature.organization_id = owner.organization_id)
+            AND (feature.brand_id IS NULL OR feature.brand_id = owner.brand_id)
+            AND (feature.study_corpus_id IS NULL OR EXISTS (
+              SELECT 1 FROM signal_workspace_corpora owned WHERE owned.workspace_id = owner.id
+                AND owned.study_corpus_id = feature.study_corpus_id
+            ))
           WHERE feature.subject_type = 'mention'
             AND feature.subject_id IN (SELECT id FROM family)), '[]'::jsonb) AS features,
         COALESCE((SELECT jsonb_agg(jsonb_build_object(
