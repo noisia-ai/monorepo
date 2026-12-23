@@ -178,7 +178,8 @@ async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:bool
       try {settings=briefCollection(brief.answers).comments;} catch {throw new ConnectorUnavailable()}
       const filters={...a.filters};
       delete filters.comments;
-      if(typeof settings==="object" && a.provider==="monid" && catalog[a.project as Network]?.comments)filters.comments={topPosts:settings.top_posts,perPost:settings.comments_per_post};
+      if(typeof settings==="object" && (a.provider!=="monid" || catalog[a.project as Network]?.comments))
+        filters.comments={topPosts:settings.top_posts,perPost:settings.comments_per_post};
       a.filters=filters;
     }
   }
@@ -588,6 +589,12 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
     if(!await businessFeature(db,"connectors",a.organization))return null;
     const adapter=adapters.get(a.format);
     const input=inputOf(a,r);
+    // SentiOne capabilities depend on the adapter. Monid networks were
+    // resolved above, so a rejected Monid request must fail with its filters intact.
+    if(a.provider==="sentione" && r.daily_grant && adapter && input.filters.comments && !adapter.supports(input)){
+      input.filters={...input.filters};
+      delete input.filters.comments;
+    }
     if(!stillAuthorized(r,a) || a.account!==job.account) return stop("failed","scope");
     if(!adapter) return stop("waiting","adapter_unavailable",60);
     if(!adapter.supports(input)
