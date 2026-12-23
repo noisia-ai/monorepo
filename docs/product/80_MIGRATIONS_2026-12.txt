@@ -367,3 +367,4 @@
 0405_daily_pause_privileges.sql
 0406_study_publications_by_study.sql
 0407_analyst_boards.sql
+0408_acquisition_draft_discard.sql
