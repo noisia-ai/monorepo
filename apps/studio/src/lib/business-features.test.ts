@@ -103,8 +103,11 @@ test("a stale admin session cannot write a switch or its audit entry",async()=>{
 });
 
 test("a disabled brand cannot ask from a direct server action or open a chapter",async()=>{
-  const code=readFileSync(new URL("./agent-tools/insights/action.ts",import.meta.url),"utf8");
-  const js=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  const load=(name:"action"|"scope",target:object)=>{
+    const code=readFileSync(new URL(`./agent-tools/insights/${name}.ts`,import.meta.url),"utf8");
+    const js=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+    new Function("require","exports",js)((key:string)=>deps[key]??{},target);
+  };
   const actions={} as {askBrand:(r:unknown)=>Promise<unknown>;publishedChapter:(s:string,h:string)=>Promise<unknown>};
   const reads:string[]=[];
   const deps:Record<string,unknown>={
@@ -116,7 +119,8 @@ test("a disabled brand cannot ask from a direct server action or open a chapter"
     "./service":{ask:(_:unknown,d:{resolve:(slug:string)=>Promise<unknown>})=>d.resolve("demo").then(value=>value??{state:"unavailable"})},
     "@/lib/data-os/signal-workspace":{resolveSignalWorkspaceForUser:()=>assert.fail("disabled workspace access")}
   };
-  new Function("require","exports",js)((key:string)=>deps[key]??{},actions);
+  load("scope",deps["./scope"]={});
+  load("action",actions);
   assert.deepEqual(await actions.askBrand({organization:"other"}),{state:"unavailable",answer:undefined});
   assert.equal(await actions.publishedChapter("demo","a".repeat(64)),null);
   assert.deepEqual(reads,["questions/actual","questions/actual"]);
