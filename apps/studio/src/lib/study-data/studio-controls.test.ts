@@ -157,3 +157,14 @@ test("each fingerprint occurrence consumes exactly one exception in its own file
   assert.deepEqual(audit.unexpected, [{...entry,line:7}]);
   assert.deepEqual(audit.unused, []);
 });
+
+test("TSX chart options and detached palettes reject letter-only hex, named colors and sizes", () => {
+  const findings = studioFindings("chart.tsx", `
+    const palette = ["#ccc", "#eee", "#abc"];
+    const option = { itemStyle: {color:"#fff",borderColor:"#ddd"},
+      lineStyle:{color:"navy"}, textStyle:{fontSize:13} };
+    <a href="#abc">#fff #123</a>;`);
+  for (const value of ["#fff", "#ccc", "#ddd", "#eee", "#abc", "navy", "13"])
+    assert.equal(findings.filter(item => item.value.includes(value)).length, 1, value);
+  assert.deepEqual(studioFindings("text.tsx", '<a href="#123">#bad #feed #123</a>'), []);
+});

@@ -571,6 +571,7 @@
     "close": "Cerrar detalle"
   },
   "Controls": {
+    "closeError": "Cerrar error",
     "monthShort": "30 días",
     "allPeriod": "Todo el periodo",
     "metricHelp": "Acerca de {title}",

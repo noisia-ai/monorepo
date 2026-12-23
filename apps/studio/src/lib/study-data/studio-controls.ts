@@ -12,7 +12,12 @@ const arbitrary = /(?:^|[\s:"'`])(!?(?:[\w-]+-)?\[[^\]]*(?:#[a-f0-9]{3,8}\b|(?:r
 export function studioFindings(file:string, source:string):Finding[] {
   const tree=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const issues:Finding[]=[];
+  const styled = new Set<ts.Node>();
   function report(node:ts.Node, rule:string, value:string) {
+    if (rule === "style") {
+      if (styled.has(node)) return;
+      styled.add(node);
+    }
     issues.push({file,line:tree.getLineAndCharacterOfPosition(node.getStart(tree)).line+1,rule,value});
   }
   // Check the possible values, not literals in the condition or token index.
@@ -38,13 +43,25 @@ export function studioFindings(file:string, source:string):Finding[] {
     ts.forEachChild(node,collect);
   }
   if (file.endsWith(".tsx") && source.includes("style")) collect(tree);
+  const inlineStyles = new Set<ts.Node>();
   function checkStyle(node:ts.Node) {
+    inlineStyles.add(node);
     if(ts.isPropertyAssignment(node)){
       const key=ts.isComputedPropertyName(node.name)?node.name.expression:node.name;
       const name=ts.isIdentifier(key)||ts.isStringLiteralLike(key)?key.text:"";
       if(designProperty.test(name) && literal(node.initializer)) report(node,"style",node.getText(tree));
     }
     ts.forEachChild(node,checkStyle);
+  }
+  function isText(node:ts.Node):boolean {
+    if (ts.isJsxText(node)) return true;
+    const parent = node.parent;
+    if (ts.isJsxExpression(parent) || ts.isArrayLiteralExpression(parent) || ts.isTemplateExpression(parent))
+      return isText(parent);
+    if (ts.isJsxElement(parent) || ts.isJsxFragment(parent)) return true;
+    if (ts.isJsxAttribute(parent) || ts.isPropertyAssignment(parent) || ts.isVariableDeclaration(parent))
+      return /^(?:href|anchor|tags?|title|label|text|content|description|children)$/i.test(parent.name.getText(tree));
+    return false;
   }
   function visit(node:ts.Node) {
     if (ts.isCallExpression(node)) {
@@ -56,7 +73,7 @@ export function studioFindings(file:string, source:string):Finding[] {
         report(node, "native", node.getText(tree).replace(/\s+/g," "));
       }
     }
-    if (file.endsWith(".ts") && ts.isPropertyAssignment(node)) {
+    if (!inlineStyles.has(node) && ts.isPropertyAssignment(node)) {
       const key = ts.isComputedPropertyName(node.name) ? node.name.expression : node.name;
       const name = ts.isIdentifier(key) || ts.isStringLiteralLike(key) ? key.text : "";
       const value = node.initializer;
@@ -88,7 +105,7 @@ export function studioFindings(file:string, source:string):Finding[] {
       // Hash-only words in links, prose and tags are ambiguous. A color
       // property or utility still rejects them in a design context.
       for (const match of node.text.matchAll(color)) {
-        if (optionColors.has(node) || (/^#[a-f]+$/i.test(match[0]) && !node.text.includes("["))) continue;
+        if (optionColors.has(node) || (match[0].startsWith("#") && isText(node))) continue;
         report(node,"color",match[0]);
       }
       for(const match of node.text.matchAll(arbitrary))report(node,"utility",match[1]!);

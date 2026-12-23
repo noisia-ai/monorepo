@@ -64,3 +64,29 @@ test("two paints win the race, and changing the fragment or unmounting cancels t
   paint();
   assert.deepEqual(calls, ["https://example.invalid/stories/1#share"]);
 });
+
+test("legacy story page sends a team with two releases to chooseStory and rejects client overrides", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { compileFunction } = await import("node:vm");
+  const { transformSync } = await import("esbuild");
+  const page = new URL("../../app/(app-brand)/brands/[slug]/studies/online/historias/[studyId]/page.tsx", import.meta.url);
+  const load = compileFunction(transformSync(readFileSync(page, "utf8"), { loader:"tsx", format:"cjs" }).code, ["module","require"]);
+  for (const team of [true, false]) {
+    const releases = [{id:"a",published:true},{id:"b",published:true}];
+    const modules: Record<string,unknown> = {
+      "@/lib/auth/app-guards": { requireBrandSection: async () => ({team}) },
+      "../../scope": { scope: (s:unknown) => ({s}) },
+      "next/navigation": { notFound: () => { throw Error("404"); }, redirect: (path:string) => { throw Error(path); } },
+      "@/lib/study-agent/catalog": { composerEnabled: () => true },
+      "@/lib/study-stories/navigation": await import("./navigation"),
+      "@noisia/db/study-revisions": { availableStudies: async () => { assert.ok(team); return releases; } },
+      "@noisia/db/study-publication": { studyPublication: () => assert.fail("must not read a release") },
+    };
+    const entry = {exports: {} as typeof import("../../app/(app-brand)/brands/[slug]/studies/online/historias/[studyId]/page")};
+    load(entry,(id:string)=>modules[id] ?? {});
+    await assert.rejects(entry.exports.default({
+      params:Promise.resolve({slug:"brand",studyId:"3"}),
+      searchParams:Promise.resolve(team ? {} : {published:"a"}),
+    }), {message:team ? "/brands/brand/studies/online?chooseStory=3" : "404"});
+  }
+});

@@ -1151,7 +1151,7 @@ export function SignalV2BrandMonitoring({
       itemWidth: 8,
       itemHeight: 8,
       icon: "circle",
-      textStyle: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12 }
+      textStyle: { color: MUTED, fontFamily: tokens.font.family, fontSize: tokens.plot.label }
     },
     grid: { top: 8, right: parseInt(tokens.space["3"], 10), bottom: 32, left: 0, containLabel:true },
     xAxis: {
@@ -1160,13 +1160,13 @@ export function SignalV2BrandMonitoring({
       data: volumeCalendar.days.map(day => volumeDate.format(new Date(day.slice(0, 10)))),
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12, hideOverlap: true, showMaxLabel: true }
+      axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: tokens.plot.label, hideOverlap: true, showMaxLabel: true }
     },
     yAxis: {
       type: "value",
       minInterval: 1,
       splitLine: { lineStyle: { color: GRID } },
-      axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12 },
+      axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: tokens.plot.label },
       axisLine: { show: false },
       axisTick: { show: false }
     },
@@ -1222,7 +1222,7 @@ export function SignalV2BrandMonitoring({
       xAxis: {
         type: "value",
         splitLine: { lineStyle: { color: GRID } },
-        axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12 },
+        axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: tokens.plot.label },
         axisLine: { show: false },
         axisTick: { show: false }
       },
@@ -1231,7 +1231,7 @@ export function SignalV2BrandMonitoring({
         data: buckets.map((bucket) => prettify(bucket.label)),
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: TEXT, fontFamily: tokens.font.family, fontSize: 12, width: 72, overflow: "truncate" }
+        axisLabel: { color: TEXT, fontFamily: tokens.font.family, fontSize: tokens.plot.label, width: 72, overflow: "truncate" }
       },
       series: [{
         type: "bar",
@@ -1255,7 +1255,7 @@ export function SignalV2BrandMonitoring({
       itemWidth: 8,
       itemHeight: 8,
       icon: "circle",
-      textStyle: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12 }
+      textStyle: { color: MUTED, fontFamily: tokens.font.family, fontSize: tokens.plot.label }
     },
     grid: { top: 12, right: 10, bottom: 48, left: 38 },
     xAxis: {
@@ -1264,13 +1264,13 @@ export function SignalV2BrandMonitoring({
       data: data.conversation_structure.points.map((point) => shortDate(point.period_start, locale)),
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12, hideOverlap: true }
+      axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: tokens.plot.label, hideOverlap: true }
     },
     yAxis: {
       type: "value",
       minInterval: 1,
       splitLine: { lineStyle: { color: GRID } },
-      axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12 },
+      axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: tokens.plot.label },
       axisLine: { show: false },
       axisTick: { show: false }
     },
@@ -1315,7 +1315,7 @@ export function SignalV2BrandMonitoring({
       data: data.conversation_structure.points.map((point) => shortDate(point.period_start, locale)),
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12, hideOverlap: true }
+      axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: tokens.plot.label, hideOverlap: true }
     },
     yAxis: {
       type: "value",
@@ -1323,7 +1323,7 @@ export function SignalV2BrandMonitoring({
       axisLabel: {
         color: MUTED,
         fontFamily: tokens.font.family,
-        fontSize: 12,
+        fontSize: tokens.plot.label,
         formatter: (value: number) => `${value}%`
       },
       axisLine: { show: false },
@@ -1361,7 +1361,7 @@ export function SignalV2BrandMonitoring({
         type: "value",
         minInterval: 1,
         splitLine: { lineStyle: { color: GRID } },
-        axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12 },
+        axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: tokens.plot.label },
         axisLine: { show: false },
         axisTick: { show: false }
       },
@@ -1373,7 +1373,7 @@ export function SignalV2BrandMonitoring({
         axisLabel: {
           color: TEXT,
           fontFamily: tokens.font.family,
-          fontSize: 12,
+          fontSize: tokens.plot.label,
           width: 98,
           overflow: "truncate"
         }
@@ -1387,7 +1387,7 @@ export function SignalV2BrandMonitoring({
           position: "right",
           color: MUTED,
           fontFamily: tokens.font.family,
-          fontSize: 12
+          fontSize: tokens.plot.label
         },
         data: items.map((item) => item.mention_count)
       }]
@@ -1793,14 +1793,14 @@ export function SignalV2BrandMonitoring({
           <div className="signal-v2-error" role="alert">
             <Warning size={18} />
             <span>{error}</span>
-            <UiIconButton icon="close" label={t("search.close")} onClick={() => setError(null)} />
+            <UiIconButton icon="close" label={controls("closeError")} onClick={() => setError(null)} />
           </div>
         ) : null}
         {insightRunError ? (
           <div className="signal-v2-error" role="alert">
             <Warning size={18} />
             <span>{insightRunError}</span>
-            <UiIconButton icon="close" label={t("search.close")} onClick={() => setInsightRunError(null)} />
+            <UiIconButton icon="close" label={controls("closeError")} onClick={() => setInsightRunError(null)} />
           </div>
         ) : null}
         {nativeInsightsWorkspaceId ? <NativeMonitoringInsightControls insights={nativeInsights} mode="feedback" /> : null}
