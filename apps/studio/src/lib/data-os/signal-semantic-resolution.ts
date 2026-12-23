@@ -1,3 +1,4 @@
+import { readLatestResolution, cancelResolution, resumeResolution } from "@noisia/db/studio-interests";
 import {
   buildSignalSemanticResolutionPreflightV2,
   loadSignalSemanticResolutionSelectionV2
@@ -18,54 +19,7 @@ import { pool } from "@/lib/db";
 import { loadSemanticResolutionRuntimeReadiness } from "@/lib/queue/data-os";
 
 export function loadLatestWorkspaceSemanticResolution(workspaceId: string) {
-  return pool.query(`
-    WITH latest AS (
-      SELECT run.* FROM signal_semantic_resolution_runs run
-      WHERE run.workspace_id=$1::uuid ORDER BY run.created_at DESC,run.id DESC LIMIT 1
-    ), item_counts AS (
-      SELECT count(*) FILTER(WHERE item.provider_result_status='succeeded')::int succeeded,
-        count(*) FILTER(WHERE item.provider_result_status='errored')::int errored,
-        count(*) FILTER(WHERE item.provider_result_status='canceled')::int canceled,
-        count(*) FILTER(WHERE item.provider_result_status='expired')::int expired
-      FROM latest LEFT JOIN signal_semantic_resolution_run_items item ON item.run_id=latest.id
-    ), child_rows AS (
-      SELECT child.run_id,jsonb_agg(jsonb_build_object(
-        'ordinal',child.ordinal,'status',child.status,'item_count',child.item_count,
-        'completed_items',child.completed_items,'failed_items',child.failed_items,
-        'provider_status',child.provider_batch_status,
-        'estimated_cost_usd',child.estimated_cost_usd::text,
-        'reserved_cost_usd',child.reserved_cost_usd::text,
-        'actual_cost_usd',child.actual_cost_usd::text,'error_code',child.error_code,
-        'started_at',child.started_at,'completed_at',child.completed_at,
-        'updated_at',child.updated_at
-      ) ORDER BY child.ordinal) AS children
-      FROM signal_semantic_resolution_child_batches child
-      JOIN latest ON latest.id=child.run_id GROUP BY child.run_id
-    ), outbox AS (
-      SELECT count(*) FILTER(WHERE item.status IN ('pending','dispatching','dispatched','failed'))::int active,
-        count(*) FILTER(WHERE item.status='dead_letter')::int dead_letter
-      FROM latest LEFT JOIN signal_semantic_resolution_child_outbox item ON item.run_id=latest.id
-    )
-    SELECT latest.id::text AS run_id,latest.status,latest.model_version,
-      latest.pricing_version,latest.total_items,latest.completed_items,latest.failed_items,
-      latest.child_batch_count,latest.completed_child_batch_count,
-      latest.failed_child_batch_count,latest.canceled_child_batch_count,
-      latest.estimated_cost_usd::text,latest.actual_cost_usd::text,
-      latest.budget_cap_usd::text AS hard_cap_usd,
-      greatest(COALESCE(latest.hard_cap_micro_usd,0)-COALESCE((
-        SELECT sum(child.reserved_cost_micro_usd) FROM signal_semantic_resolution_child_batches child
-        WHERE child.run_id=latest.id
-      ),0),0)::text AS hard_cap_headroom_micro_usd,
-      item_counts.succeeded AS provider_succeeded_items,item_counts.errored AS provider_errored_items,
-      item_counts.canceled AS provider_canceled_items,item_counts.expired AS provider_expired_items,
-      COALESCE(child_rows.children,'[]'::jsonb) AS children,
-      outbox.active AS active_outbox_count,outbox.dead_letter AS dead_letter_count,
-      latest.cancellation_requested_at::text,latest.next_policy_transition_at::text,
-      latest.error_code,latest.created_at::text,latest.started_at::text,
-      latest.completed_at::text,latest.updated_at::text
-    FROM latest CROSS JOIN item_counts CROSS JOIN outbox
-    LEFT JOIN child_rows ON child_rows.run_id=latest.id
-  `,[workspaceId]).then((result)=>result.rows[0]??null);
+  return readLatestResolution(pool, workspaceId).then((result)=>result.rows[0]??null);
 }
 
 export async function loadWorkspaceSemanticResolutionPreflight(args: {
@@ -419,11 +373,7 @@ export async function cancelWorkspaceSemanticResolutionV2(args:{
 }){
   const key=signalSemanticStableHashV1({operation:"cancel-semantic-resolution-v2",
     workspace_id:args.workspaceId,run_id:args.runId,supplied_key:args.idempotencyKey});
-  const result=await pool.query<{status:string}>(`
-    SELECT request_cancel_signal_semantic_resolution_run_v1(
-      $1::uuid,$2::uuid,$3::uuid,$4
-    ) AS status
-  `,[args.workspaceId,args.runId,args.actorUserId,key]);
+  const result=await cancelResolution(pool, args, key);
   return {run_id:args.runId,status:result.rows[0]?.status??"unknown"};
 }
 
@@ -433,13 +383,7 @@ export async function resumeWorkspaceSemanticResolutionChildV2(args:{
   const key=signalSemanticStableHashV1({operation:"resume-semantic-resolution-child-v2",
     workspace_id:args.workspaceId,run_id:args.runId,child_ordinal:args.childOrdinal,
     supplied_key:args.idempotencyKey});
-  const result=await pool.query<{replayed:boolean}>(`
-    SELECT resumed.replayed FROM signal_semantic_resolution_child_batches child
-    CROSS JOIN LATERAL resume_signal_semantic_resolution_child_v1(
-      $1::uuid,$2::uuid,child.id,$3::uuid,$4
-    ) resumed
-    WHERE child.run_id=$2::uuid AND child.workspace_id=$1::uuid AND child.ordinal=$5::int
-  `,[args.workspaceId,args.runId,args.actorUserId,key,args.childOrdinal]);
+  const result=await resumeResolution(pool, args, key);
   if(!result.rows[0])throw new Error("semantic_resolution_child_not_found");
   return {run_id:args.runId,child_ordinal:args.childOrdinal,replayed:result.rows[0].replayed,status:"queued" as const};
 }
