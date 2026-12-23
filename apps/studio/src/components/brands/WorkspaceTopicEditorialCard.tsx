@@ -33,7 +33,7 @@ export function WorkspaceTopicEditorialCard({ value, workspaceId, numericExecuti
   const preparing = !!value.batch_progress && value.batch_progress.pending > 0
     && Object.keys(value.batch_progress.batch_states).length === 0 && !preparationFailed;
   return <section className="admin-section topics-manager__editorial" data-topic-editorial-state={state} data-serving-activation="not-activated">
-    <div className="admin-section__head"><div><h3>{t("title")}</h3><p>{t("body")}</p></div></div>
+    <div className="admin-section__head"><div><h3 className="ui-card-title">{t("title")}</h3><p>{t("body")}</p></div></div>
     <div className="admin-section__body admin-drawer-form">
       <p role="status">{t(`states.${state}`)}</p>
       {value.status==="start_failed" && value.start_error_code ? <p role="alert" className="team-msg team-msg--error">
@@ -261,7 +261,7 @@ export function WorkspaceTopicEditorialControls({ workspaceId, actorId, numericE
       onStart={() => value.quote ? void submit() : void read(true)} onRetry={() => void submit()}
       onComplete={() => void submit()} onReplay={() => void submit(true)} onRefresh={() => void read()} />
     {renewalExecution ? <section className="admin-section" aria-label={t("renewal.title")}>
-      <div className="admin-section__head"><div><h3>{t("renewal.title")}</h3><p>{t("renewal.body")}</p></div></div>
+      <div className="admin-section__head"><div><h3 className="ui-card-title">{t("renewal.title")}</h3><p>{t("renewal.body")}</p></div></div>
       <div className="admin-section__body admin-drawer-form">
         {renewal?.status === "ready_to_authorize" && renewal.limit_reference && renewal.quote_expires_at ? <>
           <p role="status">{t("renewal.available")}</p>

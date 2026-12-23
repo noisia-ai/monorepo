@@ -70,7 +70,7 @@ export function ClientProcessingJourney({ workspaceId, initial = null, initialPr
   const canRequest = currentView?.can_request_processing === true;
   return <section className="admin-section client-processing-journey" data-client-processing-policy
     aria-busy={loading} aria-label={t("title")}>
-    <div className="admin-section__head"><div><h3>{t("title")}</h3><p>{t("body")}</p></div>
+    <div className="admin-section__head"><div><h3 className="ui-card-title">{t("title")}</h3><p>{t("body")}</p></div>
       <div className="admin-section__actions">
         {status ? <AdminStatus state={status === "ready" ? "good" : "warning"}>{t(`states.${status}`)}</AdminStatus> : null}
         <button className="admin-button admin-button--compact" disabled={loading} onClick={refreshAll} type="button">

@@ -1,5 +1,6 @@
 "use client";
 
+import { UiChipRow, UiTag } from "@/components/ui/UiTag";
 import { UiPageTitle } from "@/components/ui/UiPageTitle";
 import Image from "next/image";
 import Link from "next/link";
@@ -186,7 +187,7 @@ export function WorkspaceConfirmDialog({
       >
         <header className="workspace-dialog__head">
           <div>
-            <h2>{title}</h2>
+            <h2 className="ui-section-title">{title}</h2>
             <p>{message}</p>
           </div>
           <button
@@ -371,8 +372,7 @@ export function WorkspaceHeader({
   status,
   subtitle,
   title,
-  titleId,
-  titleLineClassName
+  titleId
 }: {
   aside?: ReactNode;
   className?: string;
@@ -385,7 +385,6 @@ export function WorkspaceHeader({
   subtitle?: ReactNode;
   title: ReactNode;
   titleId?: string;
-  titleLineClassName?: string;
   "data-signal-module-header"?: string;
 }) {
   return (
@@ -402,11 +401,11 @@ export function WorkspaceHeader({
       <div className={classes("workspace-header__head", headClassName)}>
         <div>
           {eyebrow ? <p className="workspace-header__eyebrow">{eyebrow}</p> : null}
-          <div className={classes("workspace-header__title-line", titleLineClassName)}>
+          <UiChipRow>
             {icon}
-            <h1 id={titleId}><UiPageTitle>{title}</UiPageTitle></h1>
-            {status ? <span>{status}</span> : null}
-          </div>
+            <h1 className="ui-title" id={titleId}><UiPageTitle>{title}</UiPageTitle></h1>
+            {status ? <UiTag>{status}</UiTag> : null}
+          </UiChipRow>
           {subtitle ? <p className="workspace-header__subtitle">{subtitle}</p> : null}
         </div>
         {aside}
@@ -502,7 +501,7 @@ export function WorkspaceDrawer({
         <header className={classes("workspace-drawer__header", headerClassName)}>
           <div>
             {eyebrow ? <small>{eyebrow}</small> : null}
-            <h2>{title}</h2>
+            <h2 className="ui-section-title">{title}</h2>
           </div>
           <button aria-label={closeLabel} onClick={onClose} ref={closeButtonRef} type="button">
             <X aria-hidden size={17} />

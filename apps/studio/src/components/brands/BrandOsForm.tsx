@@ -359,7 +359,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
       <section className="admin-section admin-intake-section admin-intake-section--raised">
         <div className="new-study-section-head">
           <p className="vitals-eyebrow">{t("identityEyebrow")}</p>
-          <h2>{t("identityTitle")}</h2>
+          <h2 className="ui-section-title">{t("identityTitle")}</h2>
         </div>
 
         <div className="new-study-grid">
@@ -469,7 +469,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
       <section className="admin-section admin-intake-section">
         <div className="new-study-section-head">
           <p className="vitals-eyebrow">{t("seedsEyebrow")}</p>
-          <h2>{t("seedsTitle")}</h2>
+          <h2 className="ui-section-title">{t("seedsTitle")}</h2>
         </div>
 
         <div className="new-study-grid">

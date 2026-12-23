@@ -74,7 +74,7 @@ export function MfpFacetWorkspace({workspaceId,dataHref,signalHref,onAccessDenie
   const canRequest=Boolean(status.data?.enabled&&status.data.provider_available&&browser.data?.can_request_processing&&!status.error&&!mutation.busy&&!mutation.pending);
   const canStart=canRequest&&!active;
   return <section className="admin-section mfp-workspace" id="mention-facets" aria-busy={status.loading||browser.loading}>
-    <div className="admin-section__head"><div><h3>{t("journey.title")}</h3><p>{t("journey.body")}</p></div>
+    <div className="admin-section__head"><div><h3 className="ui-card-title">{t("journey.title")}</h3><p>{t("journey.body")}</p></div>
       <button className="admin-button" type="button" onClick={()=>void refresh()} disabled={status.loading||browser.loading}>{t("refresh")}</button></div>
     <div className="admin-section__body">
       <ol className="client-processing-journey__steps mfp-journey">
@@ -103,7 +103,7 @@ export function MfpFacetWorkspace({workspaceId,dataHref,signalHref,onAccessDenie
         </div><p className="admin-drawer-form__hint">{t("estimateNotice")}</p>
       </>:null}
       {!status.data?.provider_available?<p>{t("errors.provider")}</p>:null}
-      <h3>{t("facets.title")}</h3>
+      <h3 className="ui-card-title">{t("facets.title")}</h3>
       {rootId?<button className="admin-button" type="button" onClick={()=>{setRootId(null);window.history.replaceState(null,"",window.location.pathname+window.location.search);}}>{t("showAllMentions")}</button>:null}
       <div className="mfp-filters"><label>{t("dimension")}<select value={dimension} onChange={event=>{setDimension(event.target.value);setValue("");setCursor(null);}}>
         {dimensions.map(d=><option key={d} value={d}>{t(`dimensions.${d}`)}</option>)}</select></label>

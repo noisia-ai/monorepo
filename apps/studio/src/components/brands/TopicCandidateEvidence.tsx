@@ -10,7 +10,7 @@ export function TopicCandidateEvidenceView({collection,page,loading,error,t,onLo
   collection:"candidate"|"refinement";page:SignalTopicEvaluationV2CandidateEvidencePage|null;
   loading:boolean;error:boolean;t:Translate;onLoad:(cursor?:string|null)=>void}){
   return<section className="topic-evaluation-manager__evidence" aria-label={t(`citations.${collection}.title`)}>
-    <h3>{t(`citations.${collection}.title`)}</h3><p>{t(`citations.${collection}.body`)}</p>
+    <h3 className="ui-card-title">{t(`citations.${collection}.title`)}</h3><p>{t(`citations.${collection}.body`)}</p>
     {!page?<button className="admin-button" disabled={loading} onClick={()=>onLoad()} type="button">
       {t("citations.load")}</button>:null}
     {loading?<p aria-live="polite" aria-busy="true" role="status">{t("citations.loading")}</p>:null}

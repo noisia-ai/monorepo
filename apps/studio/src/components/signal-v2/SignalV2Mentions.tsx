@@ -1300,7 +1300,7 @@ export function SignalMentionDetailDrawer({
               <span className="signal-v2-neutral-chip">{t(`mentions.roles.${record.conversation_role}`)}</span>
               <MentionSentiment value={record.sentiment} />
             </div> : null}
-            {record.title ? <h2>{signalDisplayTextV1(record.title)}</h2> : null}
+            {record.title ? <h2 className="ui-section-title">{signalDisplayTextV1(record.title)}</h2> : null}
             <p>{record.text_snippet ? signalDisplayTextV1(record.text_snippet) : t("mentions.detail.noText")}</p>
             <small>{formatDateTime(record.occurred_at, timeZone, locale)}</small>
             {record.url || operatorAction ? (
@@ -1338,7 +1338,7 @@ function DetailSection({
   return (
     <section className="signal-v2-mention-drawer__section">
       <div className="signal-v2-mention-drawer__section-title">
-        <h3>
+        <h3 className="ui-card-title">
           {help ? (
             <SignalMetricHelp
               content={{
