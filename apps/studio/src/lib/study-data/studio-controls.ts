@@ -10,7 +10,7 @@ const color = /(?<![\w/&])(?:#[\da-f]{3}(?:[\da-f]{1}|[\da-f]{3}|[\da-f]{5})?\b|
 const arbitrary = /(?:^|[\s:"'`])(!?(?:[\w-]+-)?\[[^\]]*(?:#[a-f0-9]{3,8}\b|(?:rgb|hsl|oklch)a?\(|-?(?:\d*\.)?\d+(?:r?em|px|pt|ch|ex|[dsl]?v[wh]|%|cm|mm|in|fr))[^\]]*\])/ig;
 
 export function studioFindings(file:string, source:string):Finding[] {
-  const tree=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+  const tree=ts.createSourceFile(file,source,ts.ScriptTarget.Latest,true,file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const issues:Finding[]=[];
   function report(node:ts.Node, rule:string, value:string) {
     issues.push({file,line:tree.getLineAndCharacterOfPosition(node.getStart(tree)).line+1,rule,value});
@@ -58,13 +58,22 @@ export function studioFindings(file:string, source:string):Finding[] {
   return issues;
 }
 
+// These outputs are email HTML, video frames and raster or vector artwork.
+// They cannot inherit the Studio theme. Keep the list at file granularity.
+const renderers = new Set(["lib/email.ts", "lib/study-preview/clip-render.ts",
+  "lib/study-style/images.ts", "lib/study-style/logo.ts"]);
+
 export function scanStudio(root:string) {
   const findings:Finding[]=[];
   function walk(dir:string) {
     for(const entry of readdirSync(dir,{withFileTypes:true})){
       const path=join(dir,entry.name), file=relative(root,path).split(sep).join("/");
       if(entry.isDirectory() && file!=="components/ui")walk(path);
-      if(entry.isFile() && file.endsWith(".tsx"))findings.push(...studioFindings(file,readFileSync(path,"utf8")));
+      if (!entry.isFile() || !/\.tsx?$/.test(file) || /\.(test|spec|d)\.tsx?$/.test(file) || renderers.has(file)) continue;
+      const source = readFileSync(path,"utf8");
+      // Plain TS has no JSX. Skip parsing modules with no possible literal styles.
+      if (file.endsWith(".ts") && !/#|rgb|\[/i.test(source)) continue;
+      findings.push(...studioFindings(file,source));
     }
   }
   walk(root);

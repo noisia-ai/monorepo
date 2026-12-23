@@ -1,18 +1,16 @@
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { scanStudio, studioFindings, type Finding } from "./studio-controls";
 
-// 2026-12-22. Only existing expressions blocked by other open PRs.
-// Each fingerprint covers one rule and its JSX or literal. An addition, a
-// replacement or a duplicate still fails, even in an entry below. No page,
-// route, heading or whole folder is excluded. Remove these with the owners.
+// 2026-12-23. Only pre-existing native controls. Each migration removes
+// its exact entries here and its count in ui-system.frozen.json together.
 const exceptions: Record<string, readonly string[]> = {
-  // 2026-12-22 · PR #879 owns ui-system.frozen.json. Its existing test
-  // requires lowering the exact count in the same change as each removal.
-  // Temporary native controls only. Drop these entries with the forms,
-  // processing and listening migrations. No color or spacing is deferred here.
   "components/admin/GovernedViewsManager.tsx": [
     "0841ee711080d90d", "4476a144c59bc8f0", "1e48043b2f4d271a",
   ],
@@ -126,6 +124,10 @@ const exceptions: Record<string, readonly string[]> = {
   "components/signal-v2/SignalTopicsPrimitives.tsx": [
     "ba1bb7978d7e630e", "a44c54be7b990481",
   ],
+  "components/signal-v2/SignalV2BrandMonitoring.tsx": [
+    "9739824fb970bbd0", "9454f5ba7197d8ae", "2e5561c19e1575a3", "bcf666f71a253ed9",
+    "746476610704e64a", "473fb0b3eb21e8c8", "868a085278329e7b", "c65c59282c35ee45",
+  ],
   "components/signal-v2/SignalV2Mentions.tsx": [
     "9ebf3aca5b3214df", "020c9e691ad398c1", "9d21a682da5eb1a5", "40e6872c86f446ec",
     "da40be9368681f14", "1d26d3e7a0e529e6", "8b8b800d78620dd8", "436c6c0ba1888a54",
@@ -138,6 +140,15 @@ const exceptions: Record<string, readonly string[]> = {
     "80e883c3e1ebd82b", "d2ba5f2e5f5b1789", "7bda0454cb3beb91", "712345e05e24f896",
     "6416b9c963e9c4ac", "3e051a4b844ae868",
   ],
+  "components/signal-v2/SignalV2TriggersBarriers.tsx": [
+    "1dec694a154da833", "76f6685b421fc5ea", "576c1afdd0b6e938", "f2b166755338c6c8",
+    "83b39899f6eed28d",
+  ],
+  "components/signal-v2/SignalV2WorkspaceTopics.tsx": [
+    "be2fe6e624521a43", "7fb7c4cbe3da936a", "2cbf89d1b760441f", "7d1fee3422eb641b",
+    "fc32fb2071b363d7", "e95b55025a1fe701", "5ddb316457c87728", "40fa1640f425d1f7",
+    "1157fdb01a5909a2", "23a3734d718663d9",
+  ],
   "components/signal-v2/SignalWorkspaceTopicDetail.tsx": [
     "cd059e926b8ca511", "6dbce3b17c76aada",
   ],
@@ -146,78 +157,16 @@ const exceptions: Record<string, readonly string[]> = {
     "2706eb5f88aa7a8b", "dd9ada07e69c5cb6", "0e3a6ea373b299de", "64890ab49b413a28",
     "0e3a6ea373b299de", "9ebf3aca5b3214df",
   ],
-  // Metadata for the browser theme. #785 owns this layout.
-  "app/layout.tsx": [
-    "04ef9d6ee6680f2c",
-  ],
-  // Old Signal output and its panels are removed together by #852, also in rehearsal #879.
-  "app/signal/[outputId]/page.tsx": [
-    "9a8006d723257992", "22accf5ef964f8b8", "771060856b7b862c", "fee9b6c0c7cd958c",
-  ],
-  // Listening and map actions are shared by #555, #876 and #879.
-  "components/signal-v2/SignalV2BrandMonitoring.tsx": [
-    "9739824fb970bbd0", "9454f5ba7197d8ae", "2e5561c19e1575a3", "bcf666f71a253ed9",
-    "746476610704e64a", "473fb0b3eb21e8c8", "868a085278329e7b", "c65c59282c35ee45",
-  ],
-  // Decision chart and filters belong to #555 and #879.
-  "components/signal-v2/SignalV2TriggersBarriers.tsx": [
-    "760ee00690ada006", "a198981ca4fd5683", "28f9a6bc8d0fee46", "9bea06675b9eda70",
-    "1dec694a154da833", "76f6685b421fc5ea", "576c1afdd0b6e938", "f2b166755338c6c8",
-    "83b39899f6eed28d",
-  ],
-  // Conversation filters and plot belong to #555 and #879.
-  "components/signal-v2/SignalV2WorkspaceTopics.tsx": [
-    "be2fe6e624521a43", "7fb7c4cbe3da936a", "2cbf89d1b760441f", "7d1fee3422eb641b",
-    "fc32fb2071b363d7", "e95b55025a1fe701", "5ddb316457c87728", "40fa1640f425d1f7",
-    "1157fdb01a5909a2", "23a3734d718663d9", "40eff87ec62ac401", "d18eabdabe3f2ec0",
-  ],
-  "components/signal/FindingDetailWorkspace.tsx": [
-    "acf364752c617244", "0264bf168bca1920", "5a3c564c5e10346c", "90702d041762b858",
-  ],
-  "components/signal/SignalCorpusChat.tsx": [
-    "f8f40886fdd4aed9", "a27afff4afbd4c8f",
-  ],
-  "components/signal/SignalCorpusExplorer.tsx": [
-    "8c72c6c80fe01c7a", "3e79310b0b136198", "8d9dff1efacedf0e", "bcad86494f48198a",
-    "2df20bdd60b9b54d", "46c2d694455b0967", "89442ed5febaef4b", "08e5e2072f3fd188",
-  ],
-  "components/signal/SignalDashboardCharts.tsx": [
-    "d3df029a6ae90fc6", "c4a28a2c86c9707b", "fee9b6c0c7cd958c", "84a96883f43538d5",
-    "693f9fc5554204a2", "f38593ed710e8284", "bd13f48e49d55182", "a1fc6842131a87c6",
-    "518c438bc5091e19", "22accf5ef964f8b8", "f78656993cd653c3", "fee9b6c0c7cd958c",
-  ],
-  "components/signal/SignalDataOsTimeline.tsx": [
-    "6aef869b2965735a",
-  ],
-  "components/signal/SignalHistoricalOverview.tsx": [
-    "86698d4a26177962", "d2cb1eb21898ae64", "6ca9f8b4c4b2282c", "e450b5ffc1856329",
-    "91c6ab76ac818981", "573c5d46768fa402",
-  ],
-  "components/signal/SignalLiveComposer.tsx": [
-    "78a606e513a9443e", "b690e6336f404c84", "0ade73b55170f0cc", "4c14e89c3a0f09c7",
-    "fe19feb3c7ffb9ce", "891ed6dd5d8e6d6b", "8e94013dfa6ca5de", "8a5c93b607f0aa30",
-    "e07a30f8169e66d1", "6ce341eedfcff4e3", "68a67ee7b047a68e", "d4335f9e554abb40",
-  ],
-  "components/signal/SignalMonthlyDataPanel.tsx": [
-    "6b7648435e2a2ff2", "aaf8045c6db28457", "af9a6b059efc10e6", "155d107e4cd9614e",
-    "523ef46268163d85", "4342bf852825ccde",
-  ],
-  "components/signal/SignalOpportunitiesExplorer.tsx": [
-    "7cfd67231833af9c",
-  ],
-  "components/signal/SignalReportShell.tsx": [
-    "fbe46a3f14cfe44f", "c94f044ca99d65d1", "9023a56afd2a9040", "423bffbde168bf6f",
-    "86f236f9bafa1876", "606a750e7a583976", "c93001ffcab233ef", "9ebf3aca5b3214df",
-    "b57d407fa4acb675",
-  ],
-  "components/signal/SignalTriggerExplorer.tsx": [
-    "b399600716e39598", "39db03b6a88ad369", "5898012ef37c85b9", "105daa99b448a9ac",
-  ],
 };
 
-function outstanding(findings: Finding[]) {
-  const remaining = new Map(Object.entries(exceptions).map(([file, hashes]) => [file, [...hashes]]));
-  return findings.filter(({file,rule,value}) => {
+const ceiling = 239;
+function enforceCeiling(total: number, previous: number) {
+  assert.ok(total <= previous, `The control inventory grew from ${previous} to ${total}`);
+}
+
+function outstanding(findings: Finding[], inventory = exceptions) {
+  const remaining = new Map(Object.entries(inventory).map(([file, hashes]) => [file, [...hashes]]));
+  const unexpected = findings.filter(({file,rule,value}) => {
     const allowed = remaining.get(file);
     if (!allowed) return true;
     const hash = createHash("sha256").update(rule + "\0" + value).digest("hex").slice(0,16);
@@ -226,13 +175,16 @@ function outstanding(findings: Finding[]) {
     allowed.splice(index,1);
     return false;
   });
+  const unused = [...remaining].flatMap(([file, hashes]) => hashes.map(hash => file + " " + hash));
+  return { unexpected, unused };
 }
 
 test("an existing exception cannot cover another use, rule or file", () => {
-  const original={ file:"app/layout.tsx", line:1, rule:"color", value:"#0a0a0a" };
-  const duplicate={...original,line:2}, changed={...original,value:"#101010"};
+  const original={ file:"example.tsx", line:1, rule:"native", value:"<button>" };
+  const duplicate={...original,line:2}, changed={...original,value:"<select>"};
   const other={...original,file:"app/page.tsx"};
-  assert.deepEqual(outstanding([original,duplicate,changed,other]),[duplicate,changed,other]);
+  const hash = createHash("sha256").update("native\0<button>").digest("hex").slice(0,16);
+  assert.deepEqual(outstanding([original,duplicate,changed,other], {"example.tsx":[hash]}).unexpected,[duplicate,changed,other]);
 });
 
 test("Studio rejects native fields, forged markers and literal styles, including multiline JSX",()=>{
@@ -251,8 +203,28 @@ test("Studio rejects native fields, forged markers and literal styles, including
 });
 
 test("Studio screens use shared controls and design tokens",()=>{
-  const items=outstanding(scanStudio(fileURLToPath(new URL("../../",import.meta.url))));
+  const root = fileURLToPath(new URL("../../",import.meta.url));
+  const { unexpected:items, unused } = outstanding(scanStudio(root));
   assert.equal(items.length,0,items.map(x=>x.file+":"+x.line+" "+x.rule+" "+x.value.slice(0,55)).join("\n"));
+  assert.deepEqual(unused, [], "Remove stale exceptions: " + unused.join(", "));
+  const counts = Object.fromEntries(Object.entries(exceptions).map(([file, hashes]) => [file, hashes.length]));
+  const inventory = "components/ui/ui-system.frozen.json";
+  const frozen = JSON.parse(readFileSync(join(root, inventory), "utf8"));
+  assert.deepEqual(counts, frozen.raw_controls);
+  const total = Object.values(counts).reduce((a,b)=>a+b,0);
+  enforceCeiling(total, ceiling);
+  assert.equal(total, ceiling, "Lower the ceiling with the inventory");
+  // The full-history CI checkout lets us check a PR against its target
+  // even if both local inventories and the numeric ceiling were raised.
+  if (process.env.GITHUB_WORKFLOW === "ci" && process.env.GITHUB_EVENT_PATH) {
+    const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+    const base = event.pull_request?.base.sha ?? event.before;
+    assert.match(base, /^[a-f0-9]{40}$/);
+    const old = execFileSync("git", ["show", base + ":apps/studio/src/" + inventory], {cwd:root, encoding:"utf8"});
+    const before: Record<string, number> = JSON.parse(old).raw_controls;
+    enforceCeiling(total, Object.values(before).reduce((a,b)=>a+b,0));
+    for (const [file,count] of Object.entries(counts)) enforceCeiling(count, before[file] ?? 0);
+  }
 });
 
 test("conditional literals, assertions, computed keys and inline utilities cannot hide a style", () => {
@@ -269,4 +241,28 @@ test("conditional literals, assertions, computed keys and inline utilities canno
       margin: compact ? tokens.space.sm : tokens.space.md}} />
     <span>&#039;</span>
   `),[]);
+});
+
+test("an unused fingerprint is a failure, including an extra copy", () => {
+  const entry = {file:"sample.tsx", line:1, rule:"native", value:"<button>"};
+  const fingerprint = createHash("sha256").update("native\0<button>").digest("hex").slice(0,16);
+  const audit = outstanding([entry], {"sample.tsx":[fingerprint, fingerprint]});
+  assert.deepEqual(audit.unused, ["sample.tsx " + fingerprint]);
+});
+
+test("the exception ceiling can only decrease", () => {
+  assert.doesNotThrow(() => enforceCeiling(1, 2));
+  assert.throws(() => enforceCeiling(2, 1));
+});
+
+test("scanStudio also reads TS chart options and skips tests and non-screen renderers", () => {
+  const root = mkdtempSync(join(tmpdir(), "studio-guard-"));
+  try {
+    for (const file of ["chart.ts","chart.test.ts","chart.spec.tsx","components/ui/input.tsx","lib/email.ts",
+      "lib/study-preview/clip-render.ts","lib/study-style/images.ts","lib/study-style/logo.ts"]) {
+      mkdirSync(dirname(join(root,file)), {recursive:true});
+      writeFileSync(join(root,file), 'export const option = { color: "#123abc" };');
+    }
+    assert.deepEqual(scanStudio(root).map(item=>item.file), ["chart.ts"]);
+  } finally { rmSync(root, {recursive:true,force:true}); }
 });
