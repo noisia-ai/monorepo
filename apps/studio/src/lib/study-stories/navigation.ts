@@ -15,7 +15,7 @@ export function pagePath(path: string, n: number, draft?: DraftTarget, hash = ""
   // A team member returning from a published story has no grant fragment.
   if (!draft && !hash) {
     const current = typeof location === "undefined" ? "" : location.pathname;
-    const id = story ?? (current.startsWith(path + "/historias/") ? current.split("/").at(-2) : undefined);
+    const id = story ?? (current.startsWith(path + "/historias/") ? current.replace(/\/+$/, "").split("/").at(-2) : undefined);
     if (id && /^[a-f0-9]{32}$/.test(id)) params.set("story", id);
   }
   if (slide) params.set("slide", slide);
@@ -81,4 +81,16 @@ export function redirectShared(href: string, onFailure?: () => void) {
 
 export function onlineStudyPath(base: string, { id, published }: { id: string; published: boolean }) {
   return base + "/online" + (published ? "?published=" : "?study=") + encodeURIComponent(id);
+}
+
+// Older numeric links name a position only. Never interpret it as a study
+// or use the first publication when there is more than one candidate.
+export function legacyStoryTarget(segment:string, studies:readonly {id:string;published:boolean}[], published?:string) {
+  if (/^[a-f0-9]{32}$/.test(segment)) return published ? null : {position:1,storyId:segment};
+  if (!/^[1-9]\d?$/.test(segment)) return null;
+  const position = Number(segment);
+  const available = studies.filter(row=>row.published);
+  if (published !== undefined)
+    return available.some(row=>row.id===published) ? {position,study:published} : null;
+  return available.length===1 ? {position,study:available[0]!.id} : {position};
 }

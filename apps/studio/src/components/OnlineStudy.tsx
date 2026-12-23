@@ -1,6 +1,6 @@
 "use client";
 
-import {refreshPublication} from "@/lib/study-preview/publication-refresh";
+import {canOpenStudyChat,refreshPublication} from "@/lib/study-preview/publication-refresh";
 import {canRestartStage} from "@noisia/db/study-book/turn-recovery";
 import {StoryEntry} from "./StudyReading";
 import {StudyConversation,type AskStudy} from "./StudyConversation";
@@ -17,18 +17,21 @@ import {UiButton,UiLinkButton} from "./ui/UiButton";
 import {UiSkeleton} from "./ui/UiEmpty";
 import {UiStudyPage} from "./ui/UiStudyPage";
 import type {ResolvedPage} from "@/lib/study-spec/resolved";
-import {useSearchParams} from "next/navigation";
+import {usePathname,useSearchParams} from "next/navigation";
 import {UiPresentation,UiStudyVideo} from "./ui/UiPresentation";
 
 type UnitAction={op:"photo";study:string;expected:string;action:"view"|"approve";key:string}|{op:"editorial";study:string;expected:string;action:"accept"|"discard"|"keepStories";index?:number}|{op:"unit";study:string;request:"start"|"approve"|"continue"|"restart"|"dismiss";expected:string;reason?:string};
 type Hit={text:string;date:string;network:string;author?:string};
 type ChatHistory=Awaited<ReturnType<typeof import("@noisia/db/study-book/composition-revisions").chatChanges>>;
 type OlderChanges=(study:string,before:number)=>Promise<ChatHistory|null>;
-export type OnlineView=StudyView | {kind:"photo_repair";arreglo:"photo_low_luminance"} | {kind:"gates";issues:string[]} | {kind:"publication_exists"} | {kind:"done";reviewUnavailable:boolean} | {kind:"changed";slides:string[]}
+export type OnlineView=StudyView | {kind:"photo_repair";arreglo:"photo_low_luminance"} | {kind:"gates";issues:string[]} | {kind:"done";reviewUnavailable:boolean} | {kind:"changed";slides:string[]}
   | {kind:"agent";photos?:{key:string;scene:string;reason:string;defects:string[]}[];preview?:{key:string;src:string};study:string;state:string;changes?:ChatHistory["changes"];moreChanges?:boolean;suggestions?:{label:string;text:string}[];keepStories?:boolean;progress?:{label:string;number?:number;status:string}[];storyRevision?:number;restartInMs?:number;expected:string;late:boolean;eta:number;pending?:string[];summary?:string[];high?:boolean;page?:ResolvedPage;revision?:string};
 export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,detail,older}:{older?:OlderChanges;detail?:(token:string,link?:string)=>Promise<Hit[]|undefined>;catalog?:boolean;initialStudy?:string;ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:(input:unknown,study?:string)=>ReturnType<AskStudy>;act:(cmd:StudyCommand|UnitAction)=>Promise<OnlineView>}){
   const params=useSearchParams();
+  const base=usePathname()?.replace(/\/+$/, "");
   const published=team?params?.get("published")??undefined:undefined;
+  const position=team?params?.get("chooseStory"):null;
+  const chooseStory=position && /^[1-9]\d?$/.test(position) ? position : null;
   const storyId=team?params?.get("story")??undefined:undefined;
   const t=useTranslations("StudyExample");
   const [finished,notify]=useState(false);
@@ -49,7 +52,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
   const a=useTranslations("StudyAgent");
   const [detailRows,showDetail]=useState<Hit[]>();
   const [issues,showIssues]=useState<string[]>();
-  const [advice,advise]=useState<"publication_exists"|"revision_no_disponible">();
+  const [advice,advise]=useState<"revision_no_disponible">();
   const [reason,setReason]=useState("");
   useEffect(()=>{
     showDetail(undefined);
@@ -105,7 +108,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       const token=window.location.hash.slice(1);
       pointTo(new URLSearchParams(location.search).get("slide")??undefined);
       if(!team && !token){setView(null);return;}
-      void act(!team?{op:"read",token}:initialStudy?{op:"select",study:initialStudy}:catalog?{op:"catalog"}:{op:"publication",publicationStudy:published,storyId}).catch(()=>null).then(result=>{
+      void act(!team?{op:"read",token}:initialStudy?{op:"select",study:initialStudy}:catalog || chooseStory?{op:"catalog"}:{op:"publication",publicationStudy:published,storyId}).catch(()=>null).then(result=>{
         if(seq===current)setView(result);
       });
     }
@@ -121,7 +124,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       window.removeEventListener("pagehide",hide);
       window.removeEventListener("pageshow",restore);
     };
-  },[team,act,initialStudy,catalog,published,storyId]);
+  },[team,act,initialStudy,catalog,published,storyId,chooseStory]);
 
   const preview=view?.kind==="preview"?view:null;
   const restart=view?.kind==="agent" && view.state==="paused" && canRestartStage(view.pending);
@@ -143,7 +146,6 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       if(!result){say("error");return;}
       if(result.kind==="photo_repair"){setPhotoRepair(result.arreglo);return;}
       if(result.kind==="gates"){showIssues(result.issues);return;}
-      if(result.kind==="publication_exists"){advise(result.kind);return;}
       if(result.kind==="done" && "reviewUnavailable" in result && result.reviewUnavailable)advise("revision_no_disponible");
       if(result.kind==="failure"){say(result.reason);return;}
       if(result.kind==="link")setLink(window.location.origin+window.location.pathname+"#"+result.token);
@@ -191,7 +193,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       {team && advice && <UiNotice tone="warning">{a(advice)}</UiNotice>}
       {team && finished && <UiNotice>{t("chat.ready")}</UiNotice>}
       {team && release && <UiNotice tone="warning">{t("chat.clientPause")} <UiButton onClick={()=>void release()}>{t("chat.resume")}</UiButton></UiNotice>}
-      {ask && view && (team||view.kind==="reader"||view.kind==="spec") && <StudyConversation ask={raw=>ask(raw,selected)} team={team}
+      {ask && view && canOpenStudyChat(team,view) && <StudyConversation key={selected} ask={raw=>ask(raw,selected)} team={team}
         onResult={async result=>{
           if(result.published && team){setView(await refreshPublication(act,selected));go(0);}
           if(!result.published && view.kind==="agent")setView(await act({op:"select",study:view.study}));
@@ -199,7 +201,9 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
           if(result.page){go(result.page-1);resetFrame(n=>n+1);}
         }}/>}
       {team && view?.kind==="catalog" && <UiSheet><UiSection title={t("choose")}>
-        <UiStack>{view.studies.length?view.studies.map(study=><UiButton key={study.id} disabled={busy}
+        <UiStack>{view.studies.length?view.studies.map(study=>base && chooseStory && study.published
+          ? <UiLinkButton key={study.id} href={base+"/historias/"+chooseStory+"?published="+encodeURIComponent(study.id)}>{study.name}</UiLinkButton>
+          : <UiButton key={study.id} disabled={busy}
           onClick={()=>void submit(study.published?{op:"publication",publicationStudy:study.id}:{op:"select",study:study.id})}>{study.name}</UiButton>):<UiNotice>{t("none")}</UiNotice>}</UiStack>
       </UiSection></UiSheet>}
       {team && view?.kind==="unavailable" && <UiNotice tone="warning">

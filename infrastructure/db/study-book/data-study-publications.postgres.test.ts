@@ -68,6 +68,12 @@ test("two publications in one brand retain separate grants, revisions, stories a
     assert.equal(await studyPublication(pool, team, { op: "withdraw" }), null);
     assert.equal((await studyPublication(pool, team, { op: "read" }))?.kind, "empty");
     assert.equal(await studyPublication(pool, reader, { op: "read", storyId: story(b), token: first.token }), null);
+    for (const actor of [{...reader,brand:randomUUID()},{...reader,organization:randomUUID()}]) {
+      for (const issued of [first,second]) {
+        assert.equal(await studyPublication(pool,actor,{op:"read",token:issued.token,study:issued.spec.study}),null);
+        assert.equal(await studyPublication(pool,actor,{op:"read",token:issued.token,storyId:story(issued.spec.study),includeStories:true}),null);
+      }
+    }
     const stories = await studyPublication(pool, team, { op: "read", storyId: story(b), includeStories: true });
     assert.ok(stories?.kind === "reader");
     assert.deepEqual(stories.spec?.stories, second.spec.resolved.stories);

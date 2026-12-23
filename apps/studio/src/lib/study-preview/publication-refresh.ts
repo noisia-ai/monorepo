@@ -10,3 +10,9 @@ export async function refreshPublication<T>(
   if (reader !== null || !selected) return reader;
   return act({ op: "select", study: selected });
 }
+
+export function canOpenStudyChat(team:boolean, view:{kind:string;studies?:readonly {published:boolean}[]}) {
+  if (!team) return view.kind === "reader" || view.kind === "spec";
+  // Keep the empty catalog available to start a first study.
+  return view.kind !== "catalog" || !view.studies?.length;
+}
