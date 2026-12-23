@@ -77,20 +77,42 @@ test("corpus readers isolate workspace dictionaries, knowledge, edges, reviews a
       assert.equal(await store.reviewDataOsAssertion(pool, corpusId, { assertionId: other.assertionId, action: "approve" }), null);
       assert.deepEqual((await store.getPulseLiveData(pool, other.outputId, corpusId)).dashboard_data_refs, []);
     }
+    await db.query("CREATE TEMP TABLE analysis_artifacts ON COMMIT DROP AS TABLE public.analysis_artifacts WITH NO DATA");
+    await db.query("CREATE TEMP TABLE signal_taxonomy_profiles ON COMMIT DROP AS TABLE public.signal_taxonomy_profiles WITH NO DATA");
+    const peer = randomUUID(), artifact = randomUUID(), outside = randomUUID(), active = randomUUID();
+    await db.query(`INSERT INTO study_corpora(id,brand_id,name,methodology_id,methodology_version_at_creation,
+      business_question,decision_to_inform,status) VALUES ($1,$2,'Peer',$3,'1.0.0','Q','D','corpus_approved')`,
+    [peer, first.brand_id, method]);
+    await db.query(`INSERT INTO analysis_artifacts(id,study_corpus_id) VALUES ($1,$2),($3,$4)`,
+      [artifact, corpusId, outside, peer]);
+    await db.query(`INSERT INTO lineage_edges(source_type,source_id,target_type,target_id,relation_type)
+      VALUES ('analysis_artifact',$1,'published_output',$3,'published'),('analysis_artifact',$2,'published_output',$3,'published')`,
+    [artifact, outside, outputId]);
+    await db.query(`INSERT INTO brand_os_briefs(brand_os_profile_id,study_corpus_id,brief_type,title)
+      SELECT id, $1::uuid, 'synthetic','Visible' FROM brand_os_profiles WHERE brand_id=$3
+      UNION ALL SELECT id, $2::uuid, 'synthetic','Private' FROM brand_os_profiles WHERE brand_id=$3`,
+    [corpusId, peer, first.brand_id]);
+    await db.query("INSERT INTO taxonomies(id,taxonomy_key,name,scope) VALUES ($1,$2,'Active','workspace')", [active, active]);
+    await db.query(`INSERT INTO signal_taxonomy_profiles(workspace_id,taxonomy_id,status)
+      VALUES ($1,$2,'active'), ($3,$4,'active')`, [first.workspace_id, active, foreign.workspace_id, hidden]);
     const result = await readCorpusReadiness(pool, corpusId);
     assert.equal(Number(result[0].rows[0]?.data_sources), 2);
     assert.equal(Number(result[0].rows[0]?.knowledge_sources), 1);
     assert.deepEqual((await store.listDataOsSources(pool, corpusId)).map(x => x.name), ["A", "B"]);
     assert.deepEqual((await store.getDataOsSourceHealth(pool, corpusId)).assets.map(x => x.id), [own.asset]);
     assert.deepEqual((await store.getDataOsCatalog(pool, corpusId)).assets.map(x => x.id), [own.asset]);
-    assert.equal((await store.listDataOsLineage(pool, corpusId)).lineage_edges.length, 1);
+    const { lineage_edges } = await store.listDataOsLineage(pool, corpusId);
+    assert.deepEqual(lineage_edges.map(edge => edge.source_id).sort(), [corpusId, artifact].sort());
     const { taxonomies } = await store.listDataOsTaxonomies(pool, corpusId);
+    assert.ok(taxonomies.some(t => t.id === active));
     assert.ok(taxonomies.length >= 3 && !taxonomies.some(t => t.id === hidden));
     assert.deepEqual((await store.listDataOsTags(pool, corpusId)).tags.map(x => x.id), [own.tagId]);
     const queue = await store.getDataOsReviewQueue(pool, corpusId);
     assert.deepEqual(queue.tags.map(row => row.id), [own.tagId]);
     assert.deepEqual(queue.assertions.map(row => row.id), [own.assertionId]);
-    assert.equal((await store.getDataOsBrandOs(pool, corpusId)).profiles.length, 1);
+    const { profiles } = await store.getDataOsBrandOs(pool, corpusId);
+    assert.equal(profiles.length, 1);
+    assert.deepEqual(profiles[0]?.briefs.map((brief: {title: string}) => brief.title), ["Visible"]);
     assert.deepEqual((await store.getDataOsKnowledge(pool, corpusId)).sources.map(x => x.id), [own.source]);
     assert.equal((await store.listPulseLiveCorpus(pool, corpusId)).mentions.length, 2);
     assert.equal((await store.getPulseLiveData(pool, outputId, corpusId)).dashboard_data_refs.length, 1);

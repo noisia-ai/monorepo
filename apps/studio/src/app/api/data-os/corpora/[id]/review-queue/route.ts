@@ -39,19 +39,27 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const parsed = reviewQueueSchema.safeParse(await request.json().catch(() => ({})));
   if (!parsed.success) return validationError(parsed.error);
 
-  const reviewed = parsed.data.assertion_id
-    ? await reviewDataOsAssertion(loaded.corpus.id, {
-        action: parsed.data.action,
-        assertionId: parsed.data.assertion_id,
-        notes: parsed.data.notes,
-        reviewerUserId: loaded.session.appUser.id
-      })
-    : await reviewDataOsTag(loaded.corpus.id, {
-        action: parsed.data.action,
-        notes: parsed.data.notes,
-        reviewerUserId: loaded.session.appUser.id,
-        tagId: parsed.data.tag_id as string
-      });
+  let reviewed;
+  try {
+    reviewed = parsed.data.assertion_id
+      ? await reviewDataOsAssertion(loaded.corpus.id, {
+          action: parsed.data.action,
+          assertionId: parsed.data.assertion_id,
+          notes: parsed.data.notes,
+          reviewerUserId: loaded.session.appUser.id
+        })
+      : await reviewDataOsTag(loaded.corpus.id, {
+          action: parsed.data.action,
+          notes: parsed.data.notes,
+          reviewerUserId: loaded.session.appUser.id,
+          tagId: parsed.data.tag_id as string
+        });
+  } catch (error) {
+    if (error instanceof Error && error.message === "tag_reviewer_required") {
+      return Response.json({ error: "forbidden" }, { status: 403 });
+    }
+    throw error;
+  }
 
   if (!reviewed) {
     return Response.json(

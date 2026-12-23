@@ -187,13 +187,7 @@ function workspaceSelectSql(predicate: string, userParameter: number) {
       sw.theme_id::text,
       sw.timezone,
       sw.status,
-      EXISTS (
-        SELECT 1
-        FROM user_brand_access uba
-        WHERE uba.user_id = $${userParameter}::uuid
-          AND uba.brand_id = sw.brand_id
-          AND uba.revoked_at IS NULL
-      ) AS has_brand_access,
+      permission.has_brand_access,
       COALESCE(
         jsonb_agg(
           jsonb_build_object(
@@ -223,15 +217,18 @@ function workspaceSelectSql(predicate: string, userParameter: number) {
     LEFT JOIN study_corpora sc ON sc.id = swc.study_corpus_id
     LEFT JOIN methodologies methodology ON methodology.id = sc.methodology_id
     JOIN users actor ON actor.id = $${userParameter}::uuid AND actor.status = 'active'
+    CROSS JOIN LATERAL (
+      SELECT EXISTS (
+        SELECT 1 FROM user_brand_access g
+        WHERE g.user_id = actor.id AND g.brand_id = sw.brand_id AND g.revoked_at IS NULL
+      ) AS has_brand_access
+    ) permission
     WHERE sw.status <> 'archived'
       AND (actor.user_type = 'noisia_internal' OR (
-        sw.organization_id = actor.organization_id AND (sw.theme_id IS NOT NULL OR EXISTS (
-          SELECT 1 FROM user_brand_access g
-          WHERE g.user_id = actor.id AND g.brand_id = sw.brand_id AND g.revoked_at IS NULL
-        ))
+        sw.organization_id = actor.organization_id AND (sw.theme_id IS NOT NULL OR permission.has_brand_access)
       ))
       AND ${predicate}
-    GROUP BY sw.id
+    GROUP BY sw.id, permission.has_brand_access
     LIMIT 1
   `;
 }
