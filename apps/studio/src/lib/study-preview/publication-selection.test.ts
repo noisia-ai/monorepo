@@ -70,3 +70,12 @@ test("publishing keeps the current reader, and a missing selection never chooses
     return null;
   }),null);
 });
+
+test("manage and detail open the selected edition even when another study is live", async () => {
+  const { onlineStudyPath } = await import("../study-stories/navigation");
+  const base = "/brands/demo/studies";
+  for (const id of [randomUUID(), randomUUID()]) {
+    assert.equal(onlineStudyPath(base, { id, published: true }), base + "/online?published=" + id);
+    assert.equal(onlineStudyPath(base, { id, published: false }), base + "/online?study=" + id);
+  }
+});

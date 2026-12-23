@@ -78,3 +78,7 @@ export function redirectShared(href: string, onFailure?: () => void) {
   });
   return cancel;
 }
+
+export function onlineStudyPath(base: string, { id, published }: { id: string; published: boolean }) {
+  return base + "/online" + (published ? "?published=" : "?study=") + encodeURIComponent(id);
+}

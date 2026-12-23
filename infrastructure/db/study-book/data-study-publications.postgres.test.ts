@@ -93,6 +93,16 @@ test("two publications in one brand retain separate grants, revisions, stories a
     assert.deepEqual(await visible(), [a,b]);
     assert.equal((await studyPublication(pool, team, { op: "withdraw", study: a }))?.kind, "done");
     assert.equal(await read(update.token), null);
+    for (const download of ["pdf", "pptx"] as const) {
+      for (const retired of [first, update]) {
+        assert.equal(await studyPublication(pool, reader, { op:"read", token:retired.token, download }), null);
+        assert.equal(await studyPublication(pool, team, { op:"read", study:a, expectedRevision:retired.spec.id, download }), null);
+      }
+      assert.equal(await studyPublication(pool, team, { op:"read", study:a, download }), null);
+      const live = await studyPublication(pool, reader, { op:"read", token:second.token, download });
+      assert.ok(live?.kind === "reader");
+      assert.deepEqual(live.file, second.spec[download]);
+    }
     assert.equal((await read(second.token))?.kind, "reader");
     assert.deepEqual(await visible(), [b]);
     assert.equal((await studyPublication(pool, team, { op: "revoke", study: b, email }))?.kind, "done");
