@@ -137,13 +137,17 @@ export async function studyJourney(db, team, clients, scope, run, base) {
   ).rows;
   assert.equal(store.length, 1);
   const mounted = (
-    await db.query("SELECT remote_id FROM study_agent_sessions WHERE workspace_id=$1 AND actor_id=$2", [
+    await db.query("SELECT feature,remote_id FROM study_agent_sessions WHERE workspace_id=$1 AND actor_id=$2", [
       scope.workspace,
       scope.actor,
     ])
   ).rows;
-  assert.ok(mounted.length >= 2);
-  assert.ok(mounted.every((row) => row.remote_id.startsWith(store[0].remote_id + "-")));
+  assert.ok(mounted.length >= 3);
+  // Only the board report runs without the team's brand memory. The agent
+  // fixture also checks the empty resource list and the three expected cards.
+  const reports = mounted.filter(row => row.remote_id.startsWith("none-board-"));
+  assert.deepEqual(reports.map(row => row.feature), ["questions"]);
+  assert.ok(mounted.every(row => row === reports[0] || row.remote_id.startsWith(store[0].remote_id + "-")));
   await say(
     team,
     "Build a study for Parcel delivery using the Journey brief",

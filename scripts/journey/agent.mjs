@@ -93,7 +93,6 @@ export default class Agent {
     sessions: {
       create: async (spec) => {
         const store = spec.resources.find((r) => r.type === "memory_store");
-        const key = (store?.memory_store_id ?? "none") + "-" + id();
         const log = [];
         assert.deepEqual(spec.async_tools, { type: "enabled" });
         const profile = spec.agent.id.slice("fixture-".length);
@@ -117,6 +116,7 @@ export default class Agent {
         log.profile = profile;
         log.budget = spec.budget;
         if (profile === "estudio" || profile === "cliente") log.study = studyPeer(profile);
+        const key = (store?.memory_store_id ?? (log.board ? "none-board" : "none")) + "-" + id();
         sessions.set(key, log);
         return { id: key };
       },
