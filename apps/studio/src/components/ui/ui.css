@@ -1991,7 +1991,6 @@
   .ui-compact-table .ui-table tbody td, .ui-compact-table .ui-table tbody th { padding-block: 0; }
   .ui-compact-table .ui-table tbody button { min-height: var(--ui-layout-spark); }
   .ui-compact-table .ui-table tbody .ui-cell-preview { min-width:var(--ui-layout-chart); }
-  .ui-compact-table .ui-table tbody .ui-cell-preview .ui-button { max-width:100%; }
   .ui-table__text { max-width:var(--ui-layout-metric); }
 }
 

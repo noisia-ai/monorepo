@@ -79,3 +79,13 @@ Inicio conserva el control de acceso del equipo y consulta en paralelo las rutas
 A partir de 1440 px los indicadores de Tópicos dejan paso al directorio y al detalle antes de las gráficas generales. La línea por fila usa las cantidades diarias disponibles, sin inicializar un motor de gráficas por registro. En la tabla de Menciones, los campos de autor, sentimiento y tópico se ofrecen si el lector los proporciona. Al abrir el fragmento se conservan las preferencias de columna para el regreso. Se mantuvieron las tarjetas y los objetivos táctiles en teléfono.
 
 La prueba de densidad falló primero al no ver un tópico en la primera pantalla y luego al no encontrar las columnas de autor e interacciones. Se verificaron los dos perfiles en Chromium a 1440 px y la suite dirigida de 187 pruebas. El comparador conserva tanto la vista inicial como el panel seleccionado.
+
+### Comprobación final de la segunda revisión
+
+En Inicio, un mapa sin generación separada devolvía 404 al pedir las menciones sin segmento. Se conserva el segmento completo desde el resumen de cuatro entradas hasta el enlace a cada fragmento. El nuevo caso falló antes de corregirlo y pasaron las 36 pruebas dirigidas. Journey exige los cuatro enlaces. Se comprobó la navegación real con ambas familias de navegador a 390, 1440 y 1920 px.
+
+La copia de prueba anterior a #903 carecía del campo de publicación por estudio. Se renovó el entorno sintético con la migración existente, se descartaron las vistas afectadas y se repitieron las capturas. El comparador de la segunda revisión reúne 204 pares de 34 vistas. Está en la carpeta local de evidencia de escritorio, junto con las medidas y los registros de navegación.
+
+La galería detectó que la vista previa de una mención ocupaba hasta 157 caracteres por línea a 1920. Se quitó la excepción que anulaba la medida de lectura compartida. En Chromium y WebKit pasaron los dos perfiles a 1920. La comprobación conserva el máximo de 90 caracteres.
+
+Durante la verificación de CI, el marcador 0403 del verificador de despliegue y el predicado integrado en develop diferían. La pila de escritorio espera la corrección de la base para repetir PostgreSQL y journey. El estado por commit se registra en PROGRESO.md.
