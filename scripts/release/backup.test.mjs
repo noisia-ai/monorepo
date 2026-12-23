@@ -80,7 +80,7 @@ function fake(first = contents, second = first, interpretations = true, extra = 
     async query(sql) {
       commands.push(sql);
       assert.match(sql, /^(?:BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY|SELECT\s|SET LOCAL |ROLLBACK)/);
-      if (sql.includes("pg_get_functiondef")) return { rows: [{ ...lateAt("0344"), first_debit: true, interpretations, journal_columns: 0, journal_validated: null, measured_import: false, decision_origin: false, page_recovery: false, old_projection_functions: 2 }] };
+      if (sql.includes("pg_get_functiondef")) return { rows: [{ ...lateAt("0344"), settlement_columns: 0, import_seal: "", first_debit: true, interpretations, journal_columns: 0, journal_validated: null, measured_import: false, decision_origin: false, page_recovery: false, old_projection_functions: 2 }] };
       if (sql.includes("pg_catalog.pg_trigger")) return { rows: extra.map(name => ({ name })) };
       if (sql.includes("pg_catalog.pg_class"))
         return { rows: [{ name: "users" }, { name: 'foreign"identifier' }, ...extra.map(name => ({ name }))] };
@@ -236,4 +236,17 @@ test("0405 requires both daily pause functions to be private, even after later c
     }
     checkLateMarkers({...before, private_daily_pause:2},cut,checkout);
   }
+});
+
+test("0403 recognizes the receipted final page and rejects partial settlement guards", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { hasSettlementGuard } = await import("./backup.mjs");
+  const body = readFileSync(new URL("../../infrastructure/db/migrations/0403_source_settlement.sql", import.meta.url), "utf8")
+    .split("$guard$")[1];
+  assert.ok(body);
+  assert.equal(hasSettlementGuard(body), true);
+  for (const required of ["a.sent_at<=plan.retired_at", "pg.page=r.page-1", "rc.attempt_id=a.id"]) {
+    assert.equal(hasSettlementGuard(body.replace(required, "true")), false);
+  }
+  assert.equal(hasSettlementGuard("sp.state->>'cancelled'='superseded'"), false);
 });
