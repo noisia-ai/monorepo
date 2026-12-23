@@ -156,7 +156,11 @@ export default class Agent {
               assert.ok(request.sharedBrief.fields.includes("business_question"));
               assert.ok(!JSON.stringify(request).includes("brings people back"));
               log.sharedBrief=true;
-              log.push({type:"agent.custom_tool_use",evaluated_permission:"allow",id:id(),name:"brief__leer",input:{campo:"business_question"}});
+              const change=request.message.includes("repeat orders");
+              if(change)assert.equal(request.sharedBrief.editable,true);
+              log.push({type:"agent.custom_tool_use",evaluated_permission:"allow",id:id(),
+                name:change?"brief__proponer_cambio":"brief__leer",
+                input:change?{campo:"business_question",valor:"What drives repeat orders?",motivo:"we need a retention plan"}:{campo:"business_question"}});
             }else{
               assert.ok(!event.is_error);
               log.push({type:"agent.message",id:id(),content:[{type:"text",text:"Private prompt, run_id 157"}]},

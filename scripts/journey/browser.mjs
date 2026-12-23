@@ -432,6 +432,7 @@ async function share(team, run, panel, expected) {
       await press(field);
       await press(page.getByRole("option", { name: email }));
     }
+    if(role==="admin")await press(panel.getByRole("switch",{name:"Allow suggestions"}).locator(".."));
     const n = await button("Revoke").count();
     await press(button("Create link"));
     await button("Revoke").nth(n).waitFor();

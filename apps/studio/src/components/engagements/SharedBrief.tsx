@@ -41,7 +41,8 @@ export function SharedBrief({engagement,canAsk}:{engagement:string;canAsk:boolea
     if(!("result" in response) || !response.result){set(undefined);write(undefined);say(response.error??"failure");return;}
     set(response.result);
     if(!background){write(undefined);choose("");}
-    if(input.action==="propose")say("sent");
+    else if(!response.result.changes?.some(p=>p.status==="pending"))say("");
+    if(input.action==="propose" || input.action==="confirm")say("sent");
     return response.result.team;
   },[engagement]);
   useEffect(()=>{
@@ -56,8 +57,11 @@ export function SharedBrief({engagement,canAsk}:{engagement:string;canAsk:boolea
   },[send]);
   useEffect(()=>{
     if(!panel || panel.team || busy)return;
-    const timer=setInterval(()=>void send({action:"open",link:location.hash},true),30000);
-    return ()=>clearInterval(timer);
+    const awaiting=panel.changes?.some(item=>item.status==="pending");
+    // Schedule after the last response. A slow connection must not discard an
+    // earlier confirmation or stop a decision reaching an already open chat.
+    const timer=setTimeout(()=>void send({action:"open",link:location.hash},true),awaiting?4000:30000);
+    return ()=>clearTimeout(timer);
   },[busy,panel,send]);
   const team=panel?.team,base=panel?.revision??0;
   const display=(key:string,v:Answer)=>{
@@ -74,6 +78,11 @@ export function SharedBrief({engagement,canAsk}:{engagement:string;canAsk:boolea
     </UiStack>;
   };
   const proposal=(field:string)=>editor(field,field,panel?.answers[field]??"",value=>({action:"propose",field,value,base,link:location.hash||undefined}));
+  const preview=panel?.preview;
+  const statuses=panel?.changes?.map((p,i)=><UiStack key={i}>
+    <strong>{b(`fields.${p.field}.label`)} · {t(p.status==="pending"?"pendingStatus":p.status)}</strong>
+    <p>{display(p.field,p.value)}</p>
+  </UiStack>);
   const answers = panel?.fields.filter(f=>panel.answers[f.key]) ?? [];
   const available = panel?.fields.filter(f=>!panel.answers[f.key]) ?? [];
   return <UiPage measure="settings" title={t("title")} subtitle={panel?t("revision",{n:base}):undefined}>
@@ -81,15 +90,34 @@ export function SharedBrief({engagement,canAsk}:{engagement:string;canAsk:boolea
     {notice && panel && <UiNotice tone={notice==="sent"?"info":"warning"}>{t(notice)}</UiNotice>}
     {!busy && !panel && <UiSheet><UiSection><UiEmpty action={<UiButton variant="primary" onClick={()=>void send({action:"open",link:location.hash||undefined})}>{t("reload")}</UiButton>}>{t(notice || "failure")}</UiEmpty></UiSection></UiSheet>}
     {canAsk && panel && !team && <StudyConversation key={panel.revision} team={false} brief
-      ask={raw=>askSharedBrief(engagement,raw)} onResult={async()=>{}}/>}
+      ask={raw=>askSharedBrief(engagement,raw)} onResult={async()=>{await send({action:"open",link:location.hash},true);}}>
+      {panel.canEdit && !preview && !statuses?.length?<UiNotice>{t("chatHint")}</UiNotice>:null}
+      {preview?<UiStack>
+        <UiProperties>
+          <UiProperty label={t("field")}>{b(`fields.${preview.field}.label`)}</UiProperty>
+          <UiProperty label={t("current")}>{display(preview.field,panel.answers[preview.field]??"—")}</UiProperty>
+          <UiProperty label={t("proposed")}>{display(preview.field,preview.value)}</UiProperty>
+          <UiProperty label={t("reason")}>{preview.reason}</UiProperty>
+        </UiProperties>
+        <UiButton variant="primary" disabled={busy} onClick={()=>void send({action:"confirm",ticket:preview.ticket,link:location.hash,base})}>{t("confirm")}</UiButton>
+      </UiStack>:null}
+      {statuses}
+    </StudyConversation>}
+    {panel?.full?<UiNotice>{t("full")}</UiNotice>:null}
+    {statuses?.length?<UiSheet><UiSection title={t("changes")}><UiStack>{statuses}</UiStack></UiSection></UiSheet>:null}
     {team && team.proposals.length>0 && <UiSheet><UiSection title={t("pending")}><UiStack>
+      {team.proposals.some(p=>p.reason)?<UiNotice>{t("notify",{count:team.proposals.filter(p=>p.reason).length})}</UiNotice>:null}
       {team.proposals.map(p=><UiStack key={p.key}>
         <strong>{b(`fields.${p.field}.label`)} · {t(p.origin)}</strong>
-        {display(p.field,p.value)}
+        {p.reason?<UiStack>
+          <p>{t("current")} · {display(p.field,panel?.answers[p.field]??"—")}</p>
+          <p>{t("proposed")} · {display(p.field,p.value)}</p>
+          <p>{t("why")} · {p.reason}</p>
+        </UiStack>:display(p.field,p.value)}
         {p.stale && <UiNotice>{t("conflict")}</UiNotice>}
         <UiChipRow>{!p.stale && <UiButton disabled={busy} onClick={()=>void send({action:"resolve",base,proposal:p.key,decision:"aceptar"})}>{t("accept")}</UiButton>}
           <UiButton disabled={busy} onClick={()=>void send({action:"resolve",base,proposal:p.key,decision:"rechazar"})}>{t("reject")}</UiButton></UiChipRow>
-        {editor(p.field,p.key,p.value,value=>({action:"resolve",base,proposal:p.key,decision:"editar",value}))}
+        {!p.stale && editor(p.field,p.key,p.value,value=>({action:"resolve",base,proposal:p.key,decision:"editar",value}))}
       </UiStack>)}
     </UiStack></UiSection></UiSheet>}
     {panel && <UiSheet>

@@ -1,3 +1,4 @@
+import {proposalJourney} from "./proposal.mjs";
 import {manualApproval} from "./brief-approval.mjs";
 import {briefChat} from "../../infrastructure/db/brief-chat.ts";
 import { cycleUsage } from "./cycle-usage.mjs";
@@ -203,6 +204,8 @@ export async function journey(db, browser, origin, width, dir, output) {
     await online(team, clients, base, run, db, scope, study);
     for (const who of actors) await who.verify();
     log("7 study and withdrawal");
+    await proposalJourney(db,team,adminClient,viewer,base,engagement,links);
+    log("7 proposal");
     for(const client of clients)await client.visit("/settings/noisia/usage","404","08-denied");
     // An isolated synthetic organization with no workspace can never dispatch a job.
     const name="Automatic "+run;

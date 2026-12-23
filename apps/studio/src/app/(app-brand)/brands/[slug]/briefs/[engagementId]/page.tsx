@@ -8,7 +8,9 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 import { BrandOsProposal } from "@/components/engagements/BrandOsProposal";
-import { briefEnabled } from "@/lib/agent-tools/brief-session";
+import {UiNotice} from "@/components/ui/UiFeedback";
+import {reviewManagedBrief} from "@noisia/db";
+import {briefEnabled,clientSuggestions} from "@/lib/agent-tools/brief-session";
 import { BriefConversation } from "@/components/engagements/BriefConversation";
 import {clientDocument} from "@/lib/engagements/brief-access";
 import {chatTemplate,publicBrief} from "@/lib/engagements/collection";
@@ -189,7 +191,13 @@ export default async function BrandBriefPage({
       </UiSheet>
 
     </UiStack>;
-  return <BriefConversation key={engagement.id} subtitle={engagement.title===briefs(`templates.${template.key}.title`)?brand.name:briefs(`templates.${template.key}.title`)}
+  const pending=!client && briefEnabled() && engagement.status!=="archived" ?
+    await reviewManagedBrief(pool,session.appUser.id,engagement.id,async row=>({result:clientSuggestions(row)}))
+      .catch(error=>{if(error instanceof BrandEngagementError && error.status===404)return 0;throw error;}):0;
+  const review=await getTranslations("BriefReview");
+  return <>
+    {pending>0?<UiNotice>{review("notify",{count:pending})} <UiLinkButton href={"/brief-review/"+engagement.id}>{review("reviewLink")}</UiLinkButton></UiNotice>:null}
+    <BriefConversation key={engagement.id} subtitle={engagement.title===briefs(`templates.${template.key}.title`)?brand.name:briefs(`templates.${template.key}.title`)}
       actions={<UiLinkButton href={appBrandPath(slug,"briefs")}>{t("editor.back")}</UiLinkButton>}
         client={client} initial={messages}
         related={related}
@@ -203,5 +211,6 @@ export default async function BrandBriefPage({
         status={engagement.status}
         template={template}
         title={engagement.title}
-      />;
+      />
+  </>;
 }
