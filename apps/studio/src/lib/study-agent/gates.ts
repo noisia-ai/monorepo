@@ -56,7 +56,13 @@ export function textGates(document: StudyDocument, page?: ResolvedPage) {
     )
       findings.push(problem("palabra_vetada", id, "Sustituye la muletilla por una observación concreta."));
   };
-  texts({ document, role: "team" }, check);
+  texts({ document, role: "team" }, (text, id, method, block, story) => {
+    const start = findings.length;
+    check(text, id, method, block);
+    // Keep the slide location while distinguishing scene text from the
+    // underlying slide when checking a story edit in one pass.
+    if (story) for (let i = start; i < findings.length; i++) findings[i]!.bloque = "historias";
+  });
   for (const slide of document.page.slides) {
     const at = slide.id;
     const resolved = page?.slides.find((s) => s.id === at);

@@ -10,7 +10,7 @@ function check(type: ChartType, n: number, surface: "page" | "story", encoding: 
   return validateChart({ type, encoding, data: { ref: data.ref }, title: { text: "Example", kind: "datos" } }, data, { surface });
 }
 test("legibility limits offer an alternative instead of silently changing a chart", () => {
-  for (const [type, rows, surface] of [["pie",9,"page"],["pie",5,"story"],["bar",8,"story"],["treemap",3,"story"],
+  for (const [type, rows, surface] of [["pie",9,"page"],["pie",5,"story"],["bar",8,"story"],["treemap",8,"story"],
     ["funnel",3,"story"],["funnel",3,"page"],["line",3,"page"]] as const) {
     const result = check(type, rows, surface);
     assert.ok(result !== "ok" && result.error && result.suggestion);

@@ -329,17 +329,6 @@ function checkDraft(d: Draft, s: Sources) {
   if (doc.page.slides.length) studyDocumentSchema.innerType().parse(doc);
   return inspect(doc, s).findings.filter((f) => f.severidad === "bloquea");
 }
-function introduced(old: Finding[], next: Finding[]) {
-  const counts = new Map<string, number>();
-  const id = (f: Finding) => JSON.stringify([f.id, f.lamina, f.bloque, f.detalle]);
-  for (const f of old) counts.set(id(f), (counts.get(id(f)) ?? 0) + 1);
-  return next.filter((f) => {
-    const k = id(f),
-      n = counts.get(k) ?? 0;
-    if (n) counts.set(k, n - 1);
-    return !n;
-  });
-}
 export async function compose(env: Runtime, name: string, input: unknown, key: string): Promise<Result> {
   try {
     if (!Object.hasOwn(tools, name)) throw Error("herramienta");
@@ -393,7 +382,6 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
     const suggestions = (current?.suggestions ?? []).filter(
       (_, index) => origin !== "persona" || index !== env.acceptedSuggestion,
     );
-    let old: Finding[] = [];
     let d: Draft;
     if (name === "plan.proponer") {
       const prior = current?.document as Draft | undefined;
@@ -458,7 +446,6 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
         return saved(r);
       }
       const previous = await env.sources(d);
-      old = checkDraft(d, previous);
       requireState(
         d.plan.status === "aprobado" || previous.approvals?.plan || manual,
         "plan_sin_aprobar",
@@ -540,14 +527,19 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
     if (auto("plan")) d.plan.status = "aprobado";
     if (d.story_list && auto("historias")) d.story_list.status = "aprobada";
     const remaining = checkDraft(d, s);
-    const added = introduced(old, remaining);
-    if (name === "historias.guardar") {
-      // A different rejected write must never unlock a story, and an earlier
-      // story must not hide the same bad binding on a new save.
-      const storyIssues = introduced(checkDraft({ ...d, stories:undefined }, s), remaining);
-      const hard = storyIssues.some(f=>f.grupo!=="historias" || !softStories.has(f.id));
+    if (name === "historias.guardar" && !manual) {
+      // Resolution and privacy failures may be attributed to the source slide.
+      // Always check those even if a previous story had the same problem.
+      const storyIssues = remaining.filter(f => f.grupo !== "texto" || f.bloque === "historias");
+      const hard = storyIssues.some(f => f.grupo !== "historias" || !softStories.has(f.id));
       if (hard || (storyIssues.length && !env.storyRejections)) return reject(storyIssues,!hard);
-    } else if (!manual && added.length && (env.rejections ?? 0) < 2) return reject(added);
+    } else if (!manual && (env.rejections ?? 0) < 2) {
+      // Editing one slide should not require fixing unrelated slides first.
+      const added = remaining.filter(f => name !== "pagina.guardar" ||
+        targets.includes("slide:" + f.lamina) || f.id === "frase_repetida" ||
+        !d.page.slides.some(slide => slide.id === f.lamina));
+      if (added.length) return reject(added);
+    }
     if (origin === "persona") for (const k of targets) authorship[k] = "persona";
     return saved(
       await env.store.save({

@@ -46,7 +46,7 @@ test("A2 · disconnection resumes a single turn, logs only provider metadata and
   const result=await units.runStage(unit("revision"),[],{...io,sleep:async ms=>{waits.push(ms)},turn:async()=>{
     throw Object.assign(Error("secret content"),{status:503,request_id:"req_123",headers:{"x-api-key":"private"}});
   }});
-  assert.deepEqual(waits,[250,1000]);
+  assert.deepEqual(waits,[5000,30000]);
   assert.equal(logs.length,3);
   const log=JSON.stringify(logs);
   for(const word of ["anthropic","503","req_123","revision"])assert.match(log,new RegExp(word));
@@ -100,4 +100,41 @@ test("B4 · two correction passes at most, with review of the saved revision",as
     assert.equal(units.nextStage(rows,doc)?.name,attempt===1?"revision":"lista");
   }
   assert.equal(calls,2);
+});
+
+for (const name of ["plan","hallazgos","revision","historias","listo"]) test("V2 · provider recovery for "+name,()=>{
+  const rows=previous(name);
+  const partial=name==="plan"?undefined:name==="hallazgos"?{...doc,findings:undefined}:doc;
+  for(let n=1;n<=3;n++){
+    rows.push({...unit(name,n),status:"done",pending:["proveedor_no_disponible"]});
+    const next=units.planUnit(rows,partial,1,{...options,rules:[]});
+    if(n<3 || name==="plan" || name==="hallazgos"){
+      assert.equal(next?.name,name);
+      assert.ok(next?.rotate);
+      assert.deepEqual(JSON.parse(next.instruction).pendientes,["proveedor_no_disponible"]);
+    } else assert.notEqual(next?.name,name);
+  }
+});
+test("V2 · no empty prerequisites even after repeated exhausted tool budgets",()=>{
+  for(const name of ["plan","hallazgos"]){
+    const rows=previous(name);
+    for(let n=1;n<=4;n++)rows.push({...unit(name,n),status:"done",pending:["unidad_incompleta","falta_"+name]});
+    assert.equal(units.nextStage(rows,name==="plan"?undefined:{...doc,findings:undefined})?.name,name);
+    assert.notEqual(units.nextStage(rows,doc)?.name,name);
+  }
+});
+test("V2 · keep high review findings across revisions until superseded",async()=>{
+  const {currentPending}=await import("./notices");
+  const history=[{name:"revision",status:"done",pending:["revision_alta"]}];
+  assert.deepEqual(currentPending(undefined,{revision:5},history),["revision_alta"]);
+  assert.deepEqual(currentPending(undefined,{revision:5},[...history,{name:"revision",status:"done",pending:[]}]),[]);
+});
+test("V2 · resolved prerequisites and stories leave no stale notices",async()=>{
+  const {currentPending}=await import("./notices");
+  const history=["plan","hallazgos","historias"].map(name=>({name,revision:1,status:"done",
+    pending:["unidad_incompleta",...(name==="historias"?[]:["falta_"+name])]}));
+  const head={revision:2,document:doc};
+  assert.deepEqual(currentPending(history.at(-1),head,history),[]);
+  const partial={...head,document:{...doc,stories:undefined}};
+  assert.deepEqual(currentPending(history.at(-1),partial,history),["unidad_incompleta"]);
 });

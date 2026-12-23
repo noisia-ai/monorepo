@@ -25,8 +25,13 @@ export function mobileChart(chart:ResolvedChart, locale:Locale):ResolvedChart {
       return chart;
     keys.add(category.k);
   }
+  const score=(row:typeof rows[number])=>{
+    const cell=row[value];
+    return cell && "value" in cell ? cell.value! : 0;
+  };
+  const ordered=[...rows].sort((a,b)=>score(b)-score(a));
   const group=rows.length>phoneBars;
-  const visible=group?rows.slice(0,phoneBars-1):rows;
+  const visible=group?ordered.slice(0,phoneBars-1):ordered;
   const short:ResolvedTable["rows"]=visible.map(row=>{
     const category=row[label]!;
     if (!("l" in category)) return row;
@@ -36,7 +41,7 @@ export function mobileChart(chart:ResolvedChart, locale:Locale):ResolvedChart {
   });
   if (group) {
     if (visible.some(row=>{const c=row[label];return c && "k" in c && c.k==="otros"})) return chart;
-    const sum=rows.slice(visible.length).reduce((total,row)=>{
+    const sum=ordered.slice(visible.length).reduce((total,row)=>{
       const cell=row[value];
       return total+(cell && "value" in cell ? cell.value ?? 0 : 0);
     },0);

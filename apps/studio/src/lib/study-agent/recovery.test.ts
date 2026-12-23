@@ -566,7 +566,7 @@ for (const code of [
     };
     assert.equal(result?.status, immediate[code] ? "paused" : "done");
     assert.equal(attempts, immediate[code] ? 1 : 3);
-    assert.deepEqual(io.waits, immediate[code] ? [] : [250, 1000]);
+    assert.deepEqual(io.waits, immediate[code] ? [] : [5000, 30000]);
     assert.ok(
       result?.pending.includes(immediate[code] ?? "proveedor_no_disponible"),
     );
@@ -583,7 +583,7 @@ test("P3.2.3: transient failure resumes the same remote turn within the original
   };
   const result = await stages.runStage(unit("apertura"), [], io);
   assert.equal(result?.status, "done");
-  assert.deepEqual(io.waits, [250]);
+  assert.deepEqual(io.waits, [5000]);
   assert.equal(t.sends(), 1);
   assert.equal(t.raises.length, 0);
   assert.equal(stages.readUsage(t.journal(), "one").actual, 30000);

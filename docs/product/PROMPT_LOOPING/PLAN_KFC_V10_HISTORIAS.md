@@ -27,3 +27,10 @@ La opción cortas de citas.candidatas busca originales completos. Conserva el co
 ## Resultado y retrospectiva
 
 Seis fallos de control quedaron en verde. PostgreSQL confirmó la reserva independiente de ambos intentos del revisor y la exclusión de solicitudes concurrentes. El recorrido sintético pasó de una pausa en apertura a seis historias guardadas con un pendiente de dos cifras. Las capturas de las dos escenas se generan en journey-screens/kfc-v10 con node --test scripts/journey/kfc-v10.test.mjs desde la raíz. Se cubren Chromium y WebKit a 390 y 1440 px. Ejecutar en Studio con node --import tsx --test src/lib/study-agent/kfc.test.ts. Usar PostgreSQL de prueba local para el registro de costes.
+
+## Revisión del 23 de diciembre
+
+- Progreso. Se reprodujeron la sugerencia manual rechazada, el contador perdido tras ajustar la lista y los fallos transitorios que saltaban etapas. El recorrido intercala historias.lista entre el rechazo y la corrección.
+- Descubrimientos. El filtro de país redundante descartaba originales sin etiqueta, aunque ya pertenecían al mercado de la edición. Las comprobaciones del borrador se repetían para descontar incidencias anteriores.
+- Decisiones. Un único pase distingue el texto de escena del de la página. Se conservan las comprobaciones de datos y publicación. Cada intento usa la asignación existente. Se esperan 5 y 30 segundos con el latido activo. Si faltan plan o hallazgos el siguiente intento sigue en esa unidad, con una espera adicional tras el tercero. En historias se conservan las gráficas compactas de conversión y de árbol hasta siete filas, como pidió el auditor. La agrupación de barras ordena de mayor a menor.
+- Resultado y retrospectiva. La aceptación manual conserva el pendiente. El lector en PostgreSQL conserva originales sin país en un único mercado. Repetir desde Studio las pruebas de kfc, mobile-stories y recovery, y desde la raíz el recorrido sintético anterior. Las pruebas y la CI se detallan en PROGRESO.md.

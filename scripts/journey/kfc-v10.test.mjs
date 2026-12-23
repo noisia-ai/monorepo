@@ -93,6 +93,7 @@ async function evaluate() {
       } else if (name === "historias") {
         yield write("historias__guardar", "first", { cambios:stories });
         assert.ok(answers.get("first").data.findings.some(f=>f.id==="una_cifra_por_pantalla"));
+        yield write("historias__lista", "adjusted-list", { items:list.items });
         yield write("historias__guardar", "second", { cambios:stories });
         assert.ok(answers.get("second").data.degraded);
       }

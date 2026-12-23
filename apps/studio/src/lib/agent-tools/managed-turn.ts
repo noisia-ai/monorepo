@@ -733,7 +733,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
         if (output?.estado === "rechazada" && "editorial" in output && output.editorial===true)
           current.storyRejections=(current.storyRejections ?? 0)+1;
         else if (!entry.result.error) current.storyRejections=0;
-      } else if (event.name==="historias__lista" && !entry.result.error) current.storyRejections=0;
+      }
       if (current.finalSave === digest(event.id)) {
         if (!entry.result.error) {
           if (current.stopped === "tool_limit") delete current.stopped;

@@ -86,11 +86,15 @@ export function nextStage(rows: Progress[], d?: Draft) {
     const attempts = rows.filter(r => r.name === name && r.status === "done");
     const last = attempts.at(-1);
     if (!last) return true;
-    if (last.pending?.includes("proveedor_no_disponible")) return false;
-    const missing = (name === "plan" && !d?.plan.chapters.length) || (name === "hallazgos" && !d?.findings);
+    // Nothing downstream is meaningful without both prerequisites. The
+    // ledger reserves each attempt from the same allowance, including outages.
+    if (name === "plan" || name === "hallazgos") return !complete({name,revision:0},0,d);
+    const offline = (attempt: Progress) => attempt.pending?.includes("proveedor_no_disponible");
+    if (attempts.length >= 3) return false;
+    if (offline(last)) return true;
     const incomplete = last.pending?.includes("unidad_incompleta");
     const correction = name === "revision" && last.pending?.includes("revision_alta");
-    return attempts.length < (name === "revision" ? 2 : 3) && (missing || incomplete || correction);
+    return incomplete || (correction && attempts.filter(row => !offline(row)).length < 2);
   });
 }
 export function prompts(rules: Rule[]) {
@@ -543,7 +547,7 @@ async function retryTurn(io: StageIO, stage: string, issues?: Issue[]) {
       if (!providerFailure(error)) throw error;
       providerEvent(stage, error);
       if (attempt >= 2) throw error;
-      const wait = attempt === 0 ? 250 : 1000;
+      const wait = attempt === 0 ? 5000 : 30000;
       if (io.sleep) await io.sleep(wait);
       else await new Promise((resolve) => setTimeout(resolve, wait));
     }
@@ -656,6 +660,12 @@ export async function drive(
     const timer = setInterval(() => void book.heartbeat(u).catch(() => {}), 30000);
     try {
       let journal: unknown;
+      // The heartbeat above continues through both backoff windows. Throttle
+      // repeated prerequisite failures even if a turn used no tools.
+      if ((u.name === "plan" || u.name === "hallazgos") && u.attempt > 3) {
+        await new Promise(resolve => setTimeout(resolve, 30000));
+        await book.heartbeat(u);
+      }
       const outcome = await runStage(u, rules, {
         profile: {
           version: managedSettings("estudio").version,
@@ -707,7 +717,7 @@ export async function drive(
         outcome.bytes,
         recoveredUsage(journal),
       );
-      if (outcome.status !== "done" || (u.name === "listo" && !outcome.pending.includes("unidad_incompleta"))) return;
+      if (outcome.status !== "done") return;
     } finally {
       clearInterval(timer);
     }

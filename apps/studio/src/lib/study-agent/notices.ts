@@ -1,3 +1,4 @@
+import type { Draft } from "./compose";
 import type { Finding } from "../study-spec/gates";
 
 // Neither a rule id nor the reviewer's raw diagnostic is public-facing copy.
@@ -82,17 +83,30 @@ export function boundedNotes(notes: string[]) {
   return [...new Set(notes.map((s) => s.trim().slice(0, 200)).filter(Boolean))].slice(0, 50);
 }
 export function currentPending(
-  last: { revision: number; pending?: string[] } | undefined,
-  head: { revision: number; pending?: string[] } | undefined,
+  last: { name?: string; revision: number; pending?: string[] } | undefined,
+  head: { revision: number; document?: unknown; pending?: string[] } | undefined,
   history: { name: string; status:string; pending?: string[] }[] = [],
 ) {
   // Only unresolved step failures survive a later revision. Editorial notes
   // come from the current document. A successful retry supersedes its predecessor.
   const latest = new Map(history.filter(u=>u.status==="done").map(u=>[u.name,u.pending ?? []]));
-  const durable = new Set(["unidad_incompleta","falta_plan","falta_hallazgos","proveedor_no_disponible","infraestructura"]);
+  const durable = new Set(["revision_alta","proveedor_no_disponible","infraestructura"]);
+  const doc = head?.document as Draft | undefined;
+  function unresolved(name: string) {
+    if (name === "plan") return !doc?.plan?.chapters.length;
+    if (name === "hallazgos") return !doc?.findings;
+    if (name === "lista") return !doc?.story_list;
+    if (name === "historias") return !doc?.stories || !!doc.stale?.length;
+    if (name.startsWith("capitulo-")) return !doc?.page?.slides.some(s => s.chapter === name.slice(9));
+    return true;
+  }
+  const visible = (name:string, note:string) =>
+    note === "unidad_incompleta" ? unresolved(name) :
+    note.startsWith("falta_") ? unresolved(note.slice(6)) : true;
   return boundedNotes([
-    ...[...latest.values()].flat().filter(note=>durable.has(note)),
+    ...[...latest].flatMap(([name,notes]) => notes.filter(note => durable.has(note) ||
+      ((note === "unidad_incompleta" || note.startsWith("falta_")) && visible(name,note)))),
     ...(head?.pending ?? []),
-    ...(last?.revision === (head?.revision ?? 0) ? (last?.pending ?? []) : []),
+    ...(last?.revision === (head?.revision ?? 0) ? (last?.pending ?? []).filter(note=>visible(last?.name ?? "",note)) : []),
   ]);
 }

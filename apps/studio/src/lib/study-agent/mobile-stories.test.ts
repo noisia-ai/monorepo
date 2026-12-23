@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type {Revision} from "@noisia/db/study-book/composition-revisions";
 import {fixture,example} from "./eval";
-import {compose,type Runtime} from "./compose";
+import {mobileChart} from "../study-stories/mobile-chart";
+import {compose,editorialChoice,type Runtime} from "./compose";
 import {inspect} from "./gates";
 import {permits,sequence} from "./units";
 import {resolveDocument} from "../study-data/resolve";
@@ -98,4 +99,60 @@ test("C5 · matrix failures give both actual and allowed dimensions",()=>{
     const issue=inspect({...doc,stories},sources).findings.find(f=>f.id==="limites_moviles" && f.lamina==="s07");
     assert.match(issue?.arreglo ?? "",locale==="es-MX"?/escena.*5.*máximo.*4/i:/scene.*5.*maximum.*4/i);
   }
+});
+
+test("V2 · accept a human story suggestion with an order warning",async()=>{
+  const {doc,stories,env,revisions}=setup();
+  for(const scenes of [stories.stories[0]!.scenes,doc.story_list!.items[0]!.scenes]) {
+    const first=scenes[0]!;
+    scenes[0]=scenes[1]!;
+    scenes[1]=first;
+  }
+  const head=revisions[0]!;
+  head.suggestions=[{name:"historias.guardar",input:{cambios:stories}}];
+  await editorialChoice(env,head,"accept","manual",0);
+  const saved=revisions.at(-1)!;
+  assert.equal(saved.origin,"persona");
+  assert.equal(saved.authorship?.stories,"persona");
+  assert.match(JSON.stringify(saved.pending),/cover → hook/);
+  assert.deepEqual(saved.suggestions,[]);
+});
+test("V2 · one validation of the draft per story save", async()=>{
+  const {doc,stories,sources,save}=setup();
+  let visits=0;
+  const refs=sources.refs;
+  Object.defineProperty(sources,"refs",{get(){visits++;return refs}});
+  inspect({...doc,stories},sources);
+  const once=visits;
+  visits=0;
+  await save(1);
+  assert.equal(visits,once);
+});
+function graph(){
+  const {doc,stories,sources}=setup();
+  const scene=inspect({...doc,stories},sources).stories!.stories[1]!.scenes[2]!;
+  assert.ok(scene.type==="chart");
+  return scene.spec;
+}
+test("V2 · rank before grouping mobile bars and preserve the original",()=>{
+  const chart=graph();
+  const row=(n:number)=>({motivo:{k:"m"+n,l:"Item "+n},mentions:{value:n,text:String(n)}});
+  chart.table.rows=[10,20,30,40,50,60,70,80].map(row);
+  const output=mobileChart(chart,"es-MX");
+  assert.deepEqual(output.table.rows.map(r=>r.mentions),[80,70,60,50,40,30,30].map(n=>row(n).mentions));
+  assert.deepEqual(chart.table.rows[0],row(10));
+});
+for(const type of ["funnel","treemap"] as const)test("V2 · preserve a compact "+type,()=>{
+  const chart=graph();
+  chart.type=type;
+  chart.table.rows=chart.table.rows.slice(0,3);
+  assert.equal(mobileChart(chart,"es-MX").type,type);
+});
+
+test("V2 · old page wording stays pending without blocking the stories",async()=>{
+  const {doc,save,revisions}=setup();
+  doc.page.slides[0]!.title="Cómo potenciar el servicio";
+  const result=await save(1);
+  assert.ok(!result.error,JSON.stringify(result.data));
+  assert.ok(revisions.at(-1)?.pending?.length);
 });
