@@ -92,7 +92,7 @@ export function AnalyticsGallery() {
   const [detail, show] = useState(false);
   return (
     <div className="tw:grid tw:min-w-0 tw:gap-4 tw:bg-secondary tw:p-3">
-      <h2>{t("title")}</h2>
+      <h2 className="ui-section-title">{t("title")}</h2>
       <div className="tw:overflow-x-auto">
         <Segments label={t("title")} items={states} value={state} change={change} />
       </div>

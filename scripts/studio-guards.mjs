@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { inspectStudioControls } from "./studio-controls.mjs";
 
 // This function runs in the document. It cannot rely on test-time selectors for typography.
 export function observeStudio() {
@@ -47,6 +48,7 @@ export async function checkStudio(page, { shell = true } = {}) {
         throw Error("Missing local Studio font at "+weight);
     }
   });
+  assert.deepEqual(await page.evaluate(inspectStudioControls), [], "Studio controls and headings");
   const result = await page.evaluate((shell) => {
     const errors = new Set(),
       main = document.querySelector(shell ? "main#signal-v2-content" : "main");

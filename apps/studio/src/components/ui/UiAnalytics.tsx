@@ -385,7 +385,7 @@ function GroupBars({
           ? fraction(g.current.networks.find((n) => n.name === source.name)?.value ?? 0, source.value)
           : g.current.share;
         return (
-          <button
+          <button data-ui-control="UiAnalytics"
             type="button"
             key={g.key}
             className={cn(item, "tw:grid tw:p-0 tw:gap-1 tw:w-full tw:text-foreground")}
@@ -461,7 +461,7 @@ export function UiOverview({
               <>
                 <div className="tw:sr-only tw:focus-within:not-sr-only">
                   {groups.map((g) => (
-                    <button key={g.key} type="button" className={item} onClick={() => pick(g)}>
+                    <button data-ui-control="UiAnalytics" key={g.key} type="button" className={item} onClick={() => pick(g)}>
                       {groupName(g)} {pct(g.current.share)} · {number(g.current.mentions)}
                     </button>
                   ))}
@@ -628,7 +628,7 @@ export function UiDirectory({
               className={cn(surface, "tw:overflow-hidden tw:scroll-mt-14")}
             >
               {!groupOnly && (
-                <button
+                <button data-ui-control="UiAnalytics"
                   type="button"
                   aria-expanded={phone ? undefined : !closed}
                   className={cn(item, "tw:w-full tw:py-3 tw:gap-3")}
@@ -667,7 +667,7 @@ export function UiDirectory({
               )}
               {(groupOnly || (!phone && !closed)) &&
                 g.topics.map((topic) => (
-                  <button
+                  <button data-ui-control="UiAnalytics"
                     key={topic.key}
                     type="button"
                     aria-pressed={selected === topic.key}
@@ -930,7 +930,7 @@ export function UiAnalysisLayout({
         >
           {crumbs}
           {back && !crumbs && (
-            <button type="button" onClick={back} className={cn(item, "tw:px-1")}>
+            <button data-ui-control="UiAnalytics" type="button" onClick={back} className={cn(item, "tw:px-1")}>
               <CaretRight className="tw:rotate-180" />
               {t("back")}
             </button>
@@ -940,8 +940,8 @@ export function UiAnalysisLayout({
           ) : (
             <h1
               className={cn(
-                "tw:m-0 tw:font-bold tw:truncate tw:transition-all tw:motion-reduce:transition-none",
-                compact ? "tw:text-ui-md" : "tw:text-ui-lg",
+                "tw:truncate tw:transition-all tw:motion-reduce:transition-none",
+                compact ? "ui-section-title" : "ui-title",
               )}
             >
               <UiPageTitle>{title}</UiPageTitle>

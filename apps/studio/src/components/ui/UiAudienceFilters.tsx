@@ -288,7 +288,7 @@ export function UiAudienceFilters({ phone, today, earliest, last, timezone, valu
           </FilterPill>
         );
       })}
-      {(hasAudience || extraFields.length > 0) && <button type="button" className={pill} onClick={() => show("more")}>
+      {(hasAudience || extraFields.length > 0) && <button data-ui-control="UiAudienceFilters" type="button" className={pill} onClick={() => show("more")}>
         <SlidersHorizontal />
         {t("more")}
         {value.author || value.language || value.passing ? " •" : ""}

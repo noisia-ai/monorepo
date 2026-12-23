@@ -18,10 +18,16 @@ type Common = {
 
 
 /** An action. While it is working it says so and cannot be pressed again. */
-export function UiButton({ children, variant = "secondary", icon, iconAfter, block, busy = false, disabled = false, type = "button", form, expanded, title, onClick }: Common & {
-  form?:string; expanded?: boolean; title?: string; busy?: boolean; disabled?: boolean; type?: "button" | "submit"; onClick?: () => void;
+export function UiButton({
+  children, variant = "secondary", icon, iconAfter, block, busy = false, disabled = false,
+  type = "button", expanded, ...action
+}: Common & Omit<React.ComponentPropsWithRef<"button">, "className" | "style" | "color" | "children"> & {
+  expanded?: boolean;
+  busy?: boolean;
 }) {
-  return <Button variant={variant} block={block} type={type} form={form} title={title} aria-expanded={expanded} disabled={disabled || busy} aria-busy={busy || undefined} onClick={onClick}>
+  return <Button {...action} variant={variant} block={block} type={type}
+    aria-expanded={expanded ?? action["aria-expanded"]} disabled={disabled || busy}
+    aria-busy={busy || action["aria-busy"]}>
     {busy ? <span className="ui-spinner" aria-hidden /> : icon ? <UiIcon name={icon} /> : null}{children}{iconAfter ? <UiIcon name={iconAfter} /> : null}
   </Button>;
 }
@@ -38,5 +44,5 @@ export function UiLinkButton({ children, variant = "secondary", icon, iconAfter,
 
 /** An action shown as an icon alone. Its name is said to whoever cannot see the icon. */
 export function UiIconButton({ icon, label, disabled = false, onClick, expanded }: { expanded?: boolean; icon: UiIconName; label: string; disabled?: boolean; onClick?: () => void }) {
-  return <button className="ui-icon-button" aria-expanded={expanded} type="button" aria-label={label} disabled={disabled} onClick={onClick}><UiIcon name={icon} /></button>;
+  return <button data-ui-control="UiButton" className="ui-icon-button" aria-expanded={expanded} type="button" aria-label={label} disabled={disabled} onClick={onClick}><UiIcon name={icon} /></button>;
 }
