@@ -51,15 +51,6 @@
     "1c612295ca92882a329b",
     "3d56b43ef2ecd300f9a6"
   ],
-  "lib/data-os/signal-strategic-consumption.ts": [
-    "63711412a09bcfa531b2",
-    "1bc74aa695f670329c5a",
-    "a06a746b6e445bd8583e"
-  ],
-  "lib/data-os/signal-strategic-releases.ts": [
-    "971a6774cd10a8a0d71a",
-    "cd82cd1aa14f8ab36365"
-  ],
   "lib/data-os/signal-topics-narratives-serving.ts": [
     "2066a92453cb745eba36",
     "94d35fcd68e37f9301df",
@@ -68,15 +59,6 @@
     "a21ed39a459c70a8063d",
     "8532ef153e8c2bb6dfbe",
     "c64761c2c8ae1eb17dd4"
-  ],
-  "lib/data-os/signal-triggers-barriers-serving.ts": [
-    "f8dc934dc0560aa826c2",
-    "c83265f79c3408579665",
-    "43a32ef1061e1de74ead",
-    "0bcb4df4752224e1f180",
-    "a65761472da693d17865",
-    "3bfbfc01fab83445013d",
-    "878d4a4cf7f99349c5bf"
   ],
   "lib/data-os/workspace-async-import.ts": [
     "f78a5b01984cf120d8c0",

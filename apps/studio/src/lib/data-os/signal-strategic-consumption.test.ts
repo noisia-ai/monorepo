@@ -517,7 +517,7 @@ test("canonical route never accepts browser authority IDs or sensitive GET query
 test("status and client evidence contracts stay workspace-scoped and capability-safe", async () => {
   const strategic = await readFile(resolve(
     process.cwd(), "src/lib/data-os/signal-strategic-consumption.ts"
-  ), "utf8");
+  ), "utf8") + await readFile(resolve(process.cwd(), "../../infrastructure/db/studio-strategic-reports.ts"), "utf8");
   assert.match(strategic, /control\.workspace_id=\$1::uuid AND control\.tb_analysis_id=\$2::uuid/u);
   assert.match(strategic, /analysis\.strategic_contract_version=\$3::text/u);
   assert.match(strategic, /latest\.last_error->>'code'/u);
@@ -525,7 +525,7 @@ test("status and client evidence contracts stay workspace-scoped and capability-
 
   const evidence = await readFile(resolve(
     process.cwd(), "src/lib/data-os/signal-triggers-barriers-serving.ts"
-  ), "utf8");
+  ), "utf8") + await readFile(resolve(process.cwd(), "../../infrastructure/db/studio-strategic-reports.ts"), "utf8");
   assert.match(evidence, /usage_purpose='client-mention-list'/u);
   assert.match(evidence, /usage_purpose='client-text-or-excerpt'/u);
   assert.match(evidence, /retention\.retention_state='allowed'/u);

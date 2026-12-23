@@ -1,3 +1,4 @@
+import { readStrategicStatus, cancelStrategicRun, readStrategicReview, type SignalTbStrategicReviewScope } from "@noisia/db/studio-strategic-reports";
 import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 
@@ -860,13 +861,7 @@ export async function launchSignalTbStrategicRunV2(
   };
 }
 
-export type SignalTbStrategicReviewScope = {
-  study_corpus_id: string;
-  snapshot_id: string;
-  status: string;
-  run_status: "needs_review" | "completed";
-  failed_gates: number;
-};
+export type { SignalTbStrategicReviewScope };
 
 export type SignalTbStrategicRunStatus = {
   status: string;
@@ -908,67 +903,7 @@ export async function loadSignalTbStrategicRunStatus(args: {
   workspaceId: string;
   analysisId: string;
 }): Promise<SignalTbStrategicRunStatus | null> {
-  const result = await pool.query<{
-    status: string;
-    current_step: string;
-    workspace_slug: string;
-    cancel_requested_at: string | null;
-    cancelled_at: string | null;
-    last_heartbeat_at: string | null;
-    authority_valid_until: string | null;
-    provider: "anthropic";
-    model_version: string;
-    prompt_version: string;
-    pricing_version: string;
-    reserved_cost_usd: string;
-    actual_cost_usd: string;
-    hard_cap_usd: string;
-    completed_steps: number;
-    pending_steps: number;
-    failed_steps: number;
-    latest_pipeline_step: string | null;
-    latest_step_status: string | null;
-    latest_step_attempt: number | null;
-    latest_dispatch_attempt: number | null;
-    latest_error_code: string | null;
-    failed_gates: number;
-    release_ready: boolean;
-  }>(
-    `SELECT control.status,analysis.current_step,workspace.slug AS workspace_slug,
-       control.cancel_requested_at::text,control.cancelled_at::text,
-       control.last_heartbeat_at::text,control.reserved_cost_usd::text,
-       control.authority_valid_until::text,control.provider,control.model_version,
-       control.prompt_version,control.pricing_version,
-       control.actual_cost_usd::text,control.hard_cap_usd::text,
-       (SELECT count(*)::int FROM signal_strategic_step_outbox step
-        WHERE step.run_control_id=control.id AND step.status='completed') AS completed_steps,
-       (SELECT count(*)::int FROM signal_strategic_step_outbox step
-        WHERE step.run_control_id=control.id
-          AND step.status IN ('pending','dispatching','dispatched','running')) AS pending_steps,
-       (SELECT count(*)::int FROM signal_strategic_step_outbox step
-        WHERE step.run_control_id=control.id
-          AND step.status IN ('failed','dead_letter')) AS failed_steps,
-       latest.pipeline_step AS latest_pipeline_step,latest.status AS latest_step_status,
-       latest.attempt AS latest_step_attempt,latest.dispatch_attempt AS latest_dispatch_attempt,
-       CASE WHEN NULLIF(latest.last_error->>'code','') IS NULL THEN NULL
-        ELSE left(regexp_replace(latest.last_error->>'code','[^a-zA-Z0-9._-]','','g'),120)
-       END AS latest_error_code,
-       (SELECT count(*)::int FROM tb_quality_gates gate
-        WHERE gate.tb_analysis_id=analysis.id AND NOT gate.passed) AS failed_gates,
-       (analysis.status IN ('approved_by_im','approved_by_kam')) AS release_ready
-     FROM signal_strategic_run_controls control
-     JOIN tb_analyses analysis ON analysis.id=control.tb_analysis_id
-       AND analysis.workspace_id=control.workspace_id
-     JOIN signal_workspaces workspace ON workspace.id=control.workspace_id
-     LEFT JOIN LATERAL (
-       SELECT step.pipeline_step,step.status,step.attempt,step.dispatch_attempt,step.last_error
-       FROM signal_strategic_step_outbox step WHERE step.run_control_id=control.id
-       ORDER BY step.created_at DESC,step.id DESC LIMIT 1
-     ) latest ON true
-     WHERE control.workspace_id=$1::uuid AND control.tb_analysis_id=$2::uuid
-       AND analysis.strategic_contract_version=$3::text`,
-    [args.workspaceId, args.analysisId, SIGNAL_TB_STRATEGIC_V2_CONTRACT_VERSION]
-  );
+  const result = await readStrategicStatus(pool, args, SIGNAL_TB_STRATEGIC_V2_CONTRACT_VERSION);
   const row = result.rows[0];
   if (!row) return null;
   return {
@@ -1018,10 +953,7 @@ export async function requestSignalTbStrategicRunCancel(args: {
   analysisId: string;
   actorUserId: string;
 }): Promise<string | null> {
-  const result = await pool.query<{ status: string }>(
-    `SELECT request_signal_strategic_run_cancel_v1($1::uuid,$2::uuid,$3::uuid) AS status`,
-    [args.workspaceId, args.analysisId, args.actorUserId]
-  );
+  const result = await cancelStrategicRun(pool, args);
   return result.rows[0]?.status ?? null;
 }
 
@@ -1029,31 +961,7 @@ export async function loadSignalTbStrategicReviewScope(args: {
   workspaceId: string;
   analysisId: string;
 }): Promise<SignalTbStrategicReviewScope | null> {
-  const result = await pool.query<SignalTbStrategicReviewScope>(
-    `SELECT analysis.study_corpus_id::text, analysis.snapshot_id::text,
-       analysis.status, control.status AS run_status,
-       (SELECT count(*)::integer FROM tb_quality_gates gate
-        WHERE gate.tb_analysis_id = analysis.id AND gate.passed = false) AS failed_gates
-     FROM tb_analyses analysis
-     JOIN signal_workspace_reports report
-       ON report.workspace_id = analysis.workspace_id
-      AND report.report_key = analysis.report_key
-     JOIN signal_strategic_run_controls control
-       ON control.workspace_id=analysis.workspace_id
-      AND control.tb_analysis_id=analysis.id
-      AND control.snapshot_id=analysis.snapshot_id
-      AND control.status IN ('needs_review','completed')
-     WHERE analysis.id = $1::uuid
-       AND analysis.workspace_id = $2::uuid
-      AND analysis.report_key = $3::text
-      AND analysis.strategic_contract_version = $4::text`,
-    [
-      args.analysisId,
-      args.workspaceId,
-      SIGNAL_TB_REPORT_KEY,
-      SIGNAL_TB_STRATEGIC_V2_CONTRACT_VERSION
-    ]
-  );
+  const result = await readStrategicReview(pool, args, SIGNAL_TB_REPORT_KEY, SIGNAL_TB_STRATEGIC_V2_CONTRACT_VERSION);
   return result.rows[0] ?? null;
 }
 

@@ -1,3 +1,4 @@
+import { readPublishedCut, readCurrentRelease, readStrategicFinding, readStrategicEvidence, readFindingMetrics, readCodedMentionCount, type PeriodFindingMetric, type CutRow } from "@noisia/db/studio-strategic-reports";
 import {
   SIGNAL_BACKEND_CONTRACT_VERSION,
   SignalBackendContractError,
@@ -15,7 +16,6 @@ import {
 import {
   loadPublishedSignalOverview,
   mapPublishedSignalActions,
-  type PublishedSignalActionRow,
   type PublishedSignalOverview
 } from "@/lib/data-os/published-signal-overview";
 import type { PublicActionCard, PublicTbFinding } from "@/lib/signal/contracts";
@@ -122,20 +122,6 @@ export type SignalTriggersBarriersSeriesV2 = {
   records: PublishedSignalOverview["finding_time_series"];
 };
 
-type CutRow = {
-  source: CutSource;
-  source_id: string;
-  output_id: string | null;
-  analysis_id: string;
-  snapshot_id: string;
-  study_corpus_id: string;
-  title: string;
-  period_start: string | null;
-  period_end: string | null;
-  corpus_revision: number | string | null;
-  published_at: string | null;
-};
-
 export async function resolveSignalTriggersBarriersCutV2(args: {
   workspace: ResolvedSignalWorkspace;
   reportKey?: string;
@@ -151,83 +137,12 @@ export async function resolveSignalTriggersBarriersCutV2(args: {
   }
 
   const hasReportIdentity = await hasSignalWorkspaceReportIdentityV1();
-  const reportCurrentJoin = hasReportIdentity
-    ? `LEFT JOIN signal_workspace_report_current_releases current_release
-         ON current_release.workspace_id = release.workspace_id
-        AND current_release.report_key = release.report_key
-        AND current_release.release_id = release.id`
-    : `LEFT JOIN signal_workspace_current_releases current_release
-         ON current_release.workspace_id = release.workspace_id
-        AND current_release.release_id = release.id`;
-  const reportFilter = hasReportIdentity ? "AND release.report_key = $2" : "";
-
-  const release = await pool.query<CutRow>(
-    `SELECT
-       'workspace_release'::text AS source,
-       release.id::text AS source_id,
-       NULL::text AS output_id,
-       release.tb_analysis_id::text AS analysis_id,
-       release.snapshot_id::text,
-       analysis.study_corpus_id::text,
-       release.title,
-       release.period_start::text,
-       release.period_end::text,
-       release.corpus_revision,
-       release.published_at::text
-     FROM signal_workspace_releases release
-     JOIN tb_analyses analysis ON analysis.id = release.tb_analysis_id
-     ${reportCurrentJoin}
-     WHERE release.workspace_id = $1::uuid
-       ${reportFilter}
-       AND release.status = 'published'
-       AND release.visibility = 'client'
-     ORDER BY (current_release.release_id IS NOT NULL) DESC,
-       release.period_end DESC, release.published_at DESC NULLS LAST, release.id
-     LIMIT 1`,
-    hasReportIdentity ? [args.workspace.id, reportKey] : [args.workspace.id]
-  );
+  const release = await readCurrentRelease(pool, args.workspace.id, hasReportIdentity, reportKey);
   if (release.rows[0]) return normalizeCut(release.rows[0]);
 
   if (!args.studyCorpusId) return null;
 
-  const published = await pool.query<CutRow>(
-    `SELECT
-       'published_output'::text AS source,
-       output.id::text AS source_id,
-       output.id::text AS output_id,
-       output.tb_analysis_id::text AS analysis_id,
-       analysis.snapshot_id::text,
-       output.study_corpus_id::text,
-       output.title,
-       COALESCE(analysis.period_start, snapshot_scope.period_start)::text AS period_start,
-       COALESCE(analysis.period_end, snapshot_scope.period_end)::text AS period_end,
-       COALESCE(analysis.corpus_revision, corpus.corpus_revision)::int AS corpus_revision,
-       output.published_at::text
-     FROM published_outputs output
-     JOIN tb_analyses analysis ON analysis.id = output.tb_analysis_id
-     JOIN study_corpora corpus ON corpus.id = output.study_corpus_id
-     JOIN signal_workspace_corpora membership
-       ON membership.workspace_id = $1::uuid
-      AND membership.study_corpus_id = output.study_corpus_id
-      AND membership.valid_to IS NULL
-     LEFT JOIN LATERAL (
-       SELECT MIN(mention.published_at)::date AS period_start,
-         MAX(mention.published_at)::date AS period_end
-       FROM corpus_snapshot_mentions snapshot_mention
-       JOIN mentions mention ON mention.id = snapshot_mention.mention_id
-       WHERE snapshot_mention.snapshot_id = analysis.snapshot_id
-     ) snapshot_scope ON true
-     WHERE output.study_corpus_id = $2::uuid
-       AND output.status = 'published'
-       AND output.archived_at IS NULL
-       AND output.manifest #>> '{data_contract,version}' = $3
-       AND output.manifest #>> '{data_contract,source_of_truth}' = 'relational'
-       AND output.tb_analysis_id IS NOT NULL
-       AND analysis.snapshot_id IS NOT NULL
-     ORDER BY output.published_at DESC NULLS LAST, output.updated_at DESC, output.id
-     LIMIT 1`,
-    [args.workspace.id, args.studyCorpusId, SIGNAL_SERVING_CONTRACT_VERSION]
-  );
+  const published = await readPublishedCut(pool, args.workspace.id, args.studyCorpusId, SIGNAL_SERVING_CONTRACT_VERSION);
   return published.rows[0] ? normalizeCut(published.rows[0]) : null;
 }
 
@@ -374,158 +289,7 @@ export async function loadSignalTriggersBarriersFindingV2(args: {
   dateTo?: string | null;
 }): Promise<SignalTriggersBarriersFindingDetailV2 | null> {
   const period = resolveSignalTriggersBarriersPeriodV2(args.cut, args.dateFrom, args.dateTo);
-  const [result, actionsResult] = await Promise.all([pool.query<{
-    finding_id: string;
-    finding_name: string;
-    polarity: string;
-    layer: string;
-    mobility: string | null;
-    confidence: string | null;
-    frequency_mentions: number;
-    intensity_score: string | null;
-    predictive_capacity: string | null;
-    composite_score: string | null;
-    evidence_count: number;
-    platforms: string[];
-    public_quote: string | null;
-    mobility_reason: string | null;
-    reading_title: string | null;
-    reading_description: string | null;
-    reading_content: Record<string, unknown> | null;
-    limitation: string | null;
-  }>(
-    `SELECT finding.finding_id,
-       finding.nombre_comercial AS finding_name,
-       lower(finding.polarity) AS polarity,
-       lower(finding.layer) AS layer,
-       finding.movilidad AS mobility,
-       finding.confidence,
-       COALESCE(period_coding.frequency_mentions, 0)::int AS frequency_mentions,
-       period_coding.intensity_score::text AS intensity_score,
-       finding.capacidad_predictiva::text AS predictive_capacity,
-       finding.score_compuesto::text AS composite_score,
-       COALESCE(period_evidence.evidence_count, 0)::int AS evidence_count,
-       COALESCE(period_coding.platforms, ARRAY[]::text[]) AS platforms,
-       CASE
-         WHEN jsonb_typeof(finding.cita_protagonista) = 'string'
-           THEN trim(BOTH '"' FROM finding.cita_protagonista::text)
-         WHEN jsonb_typeof(finding.cita_protagonista) = 'object'
-           THEN COALESCE(finding.cita_protagonista->>'text', finding.cita_protagonista->>'quote')
-         ELSE NULL
-       END AS public_quote,
-       finding.movilidad_razon AS mobility_reason,
-       dive.title AS reading_title,
-       dive.summary AS reading_description,
-       dive.content AS reading_content,
-       CASE
-         WHEN jsonb_typeof(analysis.limitations) = 'string'
-           THEN trim(BOTH '"' FROM analysis.limitations::text)
-         WHEN jsonb_typeof(analysis.limitations) = 'object'
-           THEN COALESCE(analysis.limitations->>'summary', analysis.limitations->>'description')
-         ELSE NULL
-       END AS limitation
-     FROM tb_findings finding
-     JOIN tb_analyses analysis ON analysis.id = finding.tb_analysis_id
-     LEFT JOIN LATERAL (
-       SELECT COUNT(DISTINCT coding.mention_id)::int AS frequency_mentions,
-         AVG(coding.intensity_score) AS intensity_score,
-         COALESCE(
-           ARRAY_AGG(DISTINCT COALESCE(
-             NULLIF(BTRIM(mention.resolved_platform), ''),
-             NULLIF(BTRIM(mention.platform), '')
-           )) FILTER (WHERE COALESCE(
-             NULLIF(BTRIM(mention.resolved_platform), ''),
-             NULLIF(BTRIM(mention.platform), '')
-           ) IS NOT NULL),
-           ARRAY[]::text[]
-         ) AS platforms
-       FROM tb_mention_codings coding
-       JOIN corpus_snapshot_mentions snapshot_mention
-         ON snapshot_mention.snapshot_id = $2::uuid
-        AND snapshot_mention.mention_id = coding.mention_id
-       JOIN mentions mention ON mention.id = coding.mention_id
-       WHERE coding.tb_analysis_id = finding.tb_analysis_id
-         AND coding.finding_id = finding.id
-         AND mention.published_at >= $4::date
-         AND mention.published_at < ($5::date + interval '1 day')
-     ) period_coding ON true
-     LEFT JOIN LATERAL (
-       SELECT COUNT(DISTINCT citation.mention_id)::int AS evidence_count
-       FROM tb_finding_citations citation
-       JOIN corpus_snapshot_mentions snapshot_mention
-         ON snapshot_mention.snapshot_id = $2::uuid
-        AND snapshot_mention.mention_id = citation.mention_id
-       JOIN mentions mention ON mention.id = citation.mention_id
-       WHERE citation.finding_id = finding.id
-         AND mention.published_at >= $4::date
-         AND mention.published_at < ($5::date + interval '1 day')
-     ) period_evidence ON true
-     LEFT JOIN LATERAL (
-       SELECT artifact.title, artifact.summary, artifact.content
-       FROM analysis_artifacts artifact
-       WHERE artifact.tb_analysis_id = finding.tb_analysis_id
-         AND artifact.artifact_type = 'evidence_deep_dive'
-         AND artifact.content->>'finding_id' = finding.finding_id
-         AND artifact.review_status IN ('accepted', 'corrected', 'limited')
-         AND NOT EXISTS (
-           SELECT 1 FROM analysis_artifacts newer
-           WHERE newer.tb_analysis_id = artifact.tb_analysis_id
-             AND newer.artifact_key = artifact.artifact_key
-             AND newer.revision > artifact.revision
-         )
-       ORDER BY artifact.revision DESC
-       LIMIT 1
-     ) dive ON true
-     WHERE finding.tb_analysis_id = $1::uuid
-       AND finding.finding_id = $3
-     LIMIT 1`,
-    [args.cut.analysis_id, args.cut.snapshot_id, args.findingId, period.start, period.end]
-  ), pool.query<PublishedSignalActionRow>(
-    `SELECT action.action_id,
-       action.target_team,
-       action.kind,
-       action.title,
-       COALESCE((
-         SELECT array_agg(linked_finding.finding_id ORDER BY linked.position, linked_finding.finding_id)
-         FROM tb_action_findings linked
-         JOIN tb_findings linked_finding ON linked_finding.id = linked.finding_id
-         WHERE linked.action_id = action.id
-           AND linked_finding.tb_analysis_id = action.tb_analysis_id
-       ), ARRAY[]::text[]) AS finding_ids,
-       primary_finding.finding_id AS primary_finding_id,
-       action.rationale,
-       action.action_text,
-       action.suggested_channel,
-       action.suggested_format,
-       action.success_signal,
-       action.estimated_effort,
-       action.estimated_impact,
-       action.confidence,
-       action.priority_rank::int,
-       (
-         SELECT COUNT(DISTINCT snapshot_mention.mention_id)::int
-         FROM tb_action_findings evidence_link
-         JOIN tb_findings evidence_finding ON evidence_finding.id = evidence_link.finding_id
-         JOIN tb_finding_citations citation ON citation.finding_id = evidence_link.finding_id
-         JOIN corpus_snapshot_mentions snapshot_mention
-           ON snapshot_mention.mention_id = citation.mention_id
-          AND snapshot_mention.snapshot_id = $2::uuid
-         WHERE evidence_link.action_id = action.id
-           AND evidence_finding.tb_analysis_id = action.tb_analysis_id
-       ) AS citation_count
-     FROM tb_action_studio action
-     JOIN tb_action_findings selected_link ON selected_link.action_id = action.id
-     JOIN tb_findings selected_finding
-       ON selected_finding.id = selected_link.finding_id
-      AND selected_finding.tb_analysis_id = action.tb_analysis_id
-     LEFT JOIN tb_findings primary_finding
-       ON primary_finding.id = action.primary_finding_id
-      AND primary_finding.tb_analysis_id = action.tb_analysis_id
-     WHERE action.tb_analysis_id = $1::uuid
-       AND selected_finding.finding_id = $3
-     ORDER BY action.priority_rank, selected_link.position, action.created_at, action.id`,
-    [args.cut.analysis_id, args.cut.snapshot_id, args.findingId]
-  )]);
+  const [result, actionsResult] = await readStrategicFinding(pool, args, period);
   const row = result.rows[0];
   if (!row) return null;
   const content = recordValue(row.reading_content);
@@ -569,117 +333,7 @@ export async function loadSignalTriggersBarriersEvidenceV2(args: {
   const period = resolveSignalTriggersBarriersPeriodV2(args.cut, args.dateFrom, args.dateTo);
   const limit = boundedLimit(args.limit);
   const cursor = args.cursor ? decodeEvidenceCursor(args.cursor, args) : null;
-  const params: unknown[] = [
-    args.cut.analysis_id,
-    args.cut.snapshot_id,
-    args.findingId,
-    period.start,
-    period.end
-  ];
-  let cursorSql = "";
-  if (cursor) {
-    params.push(cursor.position, cursor.mention_id);
-    cursorSql = `AND (citation_position, id) > ($6::int, $7::uuid)`;
-  }
-  params.push(limit + 1);
-  const result = await pool.query<{
-    mention_id: string | null;
-    text: string | null;
-    title: string | null;
-    platform: string | null;
-    content_type: string | null;
-    occurred_at: Date | null;
-    source_url: string | null;
-    is_protagonist: boolean | null;
-    citation_position: number | null;
-    total_count: number;
-    evidence_allowed: boolean;
-  }>(
-    `WITH governed AS (
-       SELECT EXISTS (
-         SELECT 1 FROM signal_strategic_run_controls control
-         WHERE control.workspace_id=(SELECT snapshot.workspace_id FROM corpus_snapshots snapshot
-           WHERE snapshot.id=$2::uuid)
-           AND control.tb_analysis_id=$1::uuid AND control.snapshot_id=$2::uuid
-       ) AS governed_v2
-     ), scoped AS (
-       SELECT mention.id,
-         COALESCE(NULLIF(mention.text_snippet, ''), NULLIF(mention.text_clean, ''), mention.title, '') AS text,
-         mention.title,
-         COALESCE(mention.resolved_platform, mention.platform) AS platform,
-         mention.content_type,
-         mention.published_at AS occurred_at,
-         mention.url AS source_url,
-         citation.is_protagonist,
-         citation.position AS citation_position,
-         NOT (SELECT governed_v2 FROM governed) OR EXISTS (
-           SELECT 1 FROM signal_mention_import_memberships provenance
-           JOIN LATERAL (
-             SELECT binding.licensing_policy_id,binding.retention_policy_id
-             FROM signal_provenance_policy_bindings binding
-             WHERE binding.workspace_id=mention.workspace_id
-               AND binding.data_source_id=provenance.data_source_id
-               AND (binding.import_batch_id=provenance.import_batch_id
-                 OR binding.import_batch_id IS NULL)
-               AND binding.status='active' AND binding.effective_from<=now()
-               AND (binding.effective_to IS NULL OR binding.effective_to>now())
-             ORDER BY (binding.import_batch_id IS NOT NULL) DESC,
-               binding.binding_version DESC,binding.id LIMIT 1
-           ) applicable ON true
-           JOIN signal_licensing_policies license
-             ON license.id=applicable.licensing_policy_id
-            AND license.workspace_id=mention.workspace_id
-            AND license.status='active' AND license.effective_from<=now()
-            AND (license.effective_to IS NULL OR license.effective_to>now())
-           JOIN signal_retention_policies retention
-             ON retention.id=applicable.retention_policy_id
-            AND retention.workspace_id=mention.workspace_id
-            AND retention.status='active' AND retention.retention_state='allowed'
-            AND retention.effective_from<=now()
-            AND (retention.effective_to IS NULL OR retention.effective_to>now())
-            AND (retention.retain_until IS NULL OR retention.retain_until>now())
-           JOIN signal_licensing_policy_usages list_usage
-             ON list_usage.licensing_policy_id=license.id
-            AND list_usage.usage_purpose='client-mention-list'
-            AND list_usage.decision='allowed'
-           JOIN signal_licensing_policy_usages text_usage
-             ON text_usage.licensing_policy_id=license.id
-            AND text_usage.usage_purpose='client-text-or-excerpt'
-            AND text_usage.decision='allowed'
-           WHERE provenance.workspace_id=mention.workspace_id
-             AND provenance.mention_id=mention.id
-         ) AS evidence_allowed
-       FROM tb_findings finding
-       JOIN tb_finding_citations citation ON citation.finding_id = finding.id
-       JOIN corpus_snapshot_mentions snapshot_mention
-         ON snapshot_mention.snapshot_id = $2::uuid
-        AND snapshot_mention.mention_id = citation.mention_id
-       JOIN mentions mention ON mention.id = citation.mention_id
-       WHERE finding.tb_analysis_id = $1::uuid
-         AND finding.finding_id = $3
-         AND mention.published_at >= $4::date
-         AND mention.published_at < ($5::date + interval '1 day')
-     ), authority AS (
-       SELECT COALESCE(bool_and(evidence_allowed),true) AS evidence_allowed,
-         count(*)::int AS total_count FROM scoped
-     )
-     SELECT CASE WHEN authority.evidence_allowed THEN id::text END AS mention_id,
-       CASE WHEN authority.evidence_allowed THEN text END AS text,
-       CASE WHEN authority.evidence_allowed THEN title END AS title,
-       CASE WHEN authority.evidence_allowed THEN platform END AS platform,
-       CASE WHEN authority.evidence_allowed THEN content_type END AS content_type,
-       CASE WHEN authority.evidence_allowed THEN occurred_at END AS occurred_at,
-       CASE WHEN authority.evidence_allowed THEN source_url END AS source_url,
-       CASE WHEN authority.evidence_allowed THEN is_protagonist END AS is_protagonist,
-       CASE WHEN authority.evidence_allowed THEN citation_position END AS citation_position,
-       authority.total_count,authority.evidence_allowed
-     FROM scoped AS mention
-     CROSS JOIN authority
-     WHERE true ${cursorSql}
-     ORDER BY citation_position, id
-     LIMIT $${params.length}::int`,
-    params
-  );
+  const result = await readStrategicEvidence(pool, args, period, cursor, limit);
   const evidenceAllowed = result.rows[0]?.evidence_allowed !== false;
   const authorizedRows = evidenceAllowed
     ? result.rows.filter((row): row is typeof row & {
@@ -727,13 +381,6 @@ export async function loadSignalTriggersBarriersEvidenceV2(args: {
 
 type SignalTriggersBarriersPeriodV2 = { start: string; end: string };
 
-type PeriodFindingMetric = {
-  finding_id: string;
-  frequency_mentions: number;
-  intensity_score: string | null;
-  evidence_count: number;
-};
-
 export function resolveSignalTriggersBarriersPeriodV2(
   cut: Pick<SignalTriggersBarriersCutV2, "period_start" | "period_end">,
   requestedStart?: string | null,
@@ -762,40 +409,7 @@ async function loadPeriodFindingMetrics(
   cut: SignalTriggersBarriersCutV2,
   period: SignalTriggersBarriersPeriodV2
 ) {
-  const result = await pool.query<PeriodFindingMetric>(
-    `SELECT finding.finding_id,
-       COALESCE(coded.frequency_mentions, 0)::int AS frequency_mentions,
-       coded.intensity_score::text,
-       COALESCE(evidence.evidence_count, 0)::int AS evidence_count
-     FROM tb_findings finding
-     LEFT JOIN LATERAL (
-       SELECT COUNT(DISTINCT coding.mention_id)::int AS frequency_mentions,
-         AVG(coding.intensity_score) AS intensity_score
-       FROM tb_mention_codings coding
-       JOIN corpus_snapshot_mentions snapshot_mention
-         ON snapshot_mention.snapshot_id = $2::uuid
-        AND snapshot_mention.mention_id = coding.mention_id
-       JOIN mentions mention ON mention.id = coding.mention_id
-       WHERE coding.tb_analysis_id = finding.tb_analysis_id
-         AND coding.finding_id = finding.id
-         AND mention.published_at >= $3::date
-         AND mention.published_at < ($4::date + interval '1 day')
-     ) coded ON true
-     LEFT JOIN LATERAL (
-       SELECT COUNT(DISTINCT citation.mention_id)::int AS evidence_count
-       FROM tb_finding_citations citation
-       JOIN corpus_snapshot_mentions snapshot_mention
-         ON snapshot_mention.snapshot_id = $2::uuid
-        AND snapshot_mention.mention_id = citation.mention_id
-       JOIN mentions mention ON mention.id = citation.mention_id
-       WHERE citation.finding_id = finding.id
-         AND mention.published_at >= $3::date
-         AND mention.published_at < ($4::date + interval '1 day')
-     ) evidence ON true
-     WHERE finding.tb_analysis_id = $1::uuid
-     ORDER BY finding.finding_id`,
-    [cut.analysis_id, cut.snapshot_id, period.start, period.end]
-  );
+  const result = await readFindingMetrics(pool, cut, period);
   return new Map(result.rows.map((row) => [row.finding_id, row]));
 }
 
@@ -803,18 +417,7 @@ async function loadPeriodCodedMentionCount(
   cut: SignalTriggersBarriersCutV2,
   period: SignalTriggersBarriersPeriodV2
 ) {
-  const result = await pool.query<{ count: number }>(
-    `SELECT COUNT(DISTINCT coding.mention_id)::int AS count
-     FROM tb_mention_codings coding
-     JOIN corpus_snapshot_mentions snapshot_mention
-       ON snapshot_mention.snapshot_id = $2::uuid
-      AND snapshot_mention.mention_id = coding.mention_id
-     JOIN mentions mention ON mention.id = coding.mention_id
-     WHERE coding.tb_analysis_id = $1::uuid
-       AND mention.published_at >= $3::date
-       AND mention.published_at < ($4::date + interval '1 day')`,
-    [cut.analysis_id, cut.snapshot_id, period.start, period.end]
-  );
+  const result = await readCodedMentionCount(pool, cut, period);
   return numeric(result.rows[0]?.count);
 }
 
