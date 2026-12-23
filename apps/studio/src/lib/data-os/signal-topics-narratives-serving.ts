@@ -1,3 +1,4 @@
+import { type ProfileRow, loadActiveProfiles, loadActiveTerm, loadGovernedEdges, loadMaterializationLineage, readLineageSources, readTermSentiment, readTermSignals } from "@noisia/db/studio-topics-narratives";
 import { createHash } from "node:crypto";
 
 import {
@@ -55,18 +56,6 @@ type MaterializationRow = {
   state: SignalTaxonomyServingStateV1;
   data_watermark_hash: string;
   computed_at: Date;
-};
-
-type ProfileRow = {
-  profile_id: string;
-  taxonomy_id: string;
-  rule_set_id: string;
-  model_version_id: string;
-  kind: SignalTaxonomyKindV1;
-  version: number;
-  context_hash: string;
-  activated_at: Date | null;
-  term_count: number;
 };
 
 type Snapshot = SignalTaxonomyOverviewSectionV1 & {
@@ -339,15 +328,14 @@ async function loadSignalTopicsNarrativesSnapshotV1(args: {
     : null;
   // Term detail reuses this snapshot. Keep the remote Postgres reads
   // sequential so the Studio pool is not exhausted by one interaction.
-  const profiles = await loadActiveProfiles(args.workspace.id);
+  const profiles = await loadActiveProfiles(pool, args.workspace.id);
   const currentRows = await loadTaxonomyMaterializationRows(
     args.workspace,
     args.filter,
     readScope
   );
   const termSignals = await loadTermOverviewSignals(
-    args.workspace.id,
-    currentPredicate,
+    args.filter,
     readScope
   );
   const comparisonRows = comparisonFilter
@@ -432,7 +420,7 @@ export async function loadSignalTaxonomyTermDetailV1(args: {
   // already trigger detail, evidence, and lineage requests from the client;
   // parallel reads inside detail unnecessarily contend for the small runtime
   // pool and can turn an otherwise valid term into a transient 503.
-  const termDefinition = await loadActiveTerm(args.workspace.id, args.kind, termKey);
+  const termDefinition = await loadActiveTerm(pool, args.workspace.id, args.kind, termKey);
   if (!termDefinition) {
     throw new SignalBackendContractError(
       "not_available",
@@ -856,9 +844,9 @@ export async function loadSignalTaxonomyLineageV1(args: {
   const filter = filterForTerm(args.filter, args.kind, termKey);
   const filtersHash = signalFiltersHashV1(args.filter);
   const [profiles, term, materializations] = await Promise.all([
-    loadActiveProfiles(args.workspace.id),
-    loadActiveTerm(args.workspace.id, args.kind, termKey),
-    loadMaterializationLineage(
+    loadActiveProfiles(pool, args.workspace.id),
+    loadActiveTerm(pool, args.workspace.id, args.kind, termKey),
+    loadMaterializationLineage(pool,
       args.workspace,
       readScope,
       filtersHash,
@@ -873,24 +861,9 @@ export async function loadSignalTaxonomyLineageV1(args: {
       { kind: args.kind, term_key: termKey }
     );
   }
-  const predicate = buildSignalOperationalMentionReadPredicateV1(readScope, filter);
-  const sources = await pool.query<{
-    mention_count: number;
-    import_batch_count: number;
-    import_batch_ids: string[];
-  }>(`
-    SELECT count(DISTINCT m.id)::int AS mention_count,
-      count(DISTINCT m.source_file_id)::int AS import_batch_count,
-      COALESCE(
-        array_agg(DISTINCT m.source_file_id::text)
-          FILTER (WHERE m.source_file_id IS NOT NULL),
-        ARRAY[]::text[]
-      ) AS import_batch_ids
-    FROM mentions m
-    WHERE ${predicate.sql}
-  `, predicate.params);
+  const sources = await readLineageSources(pool, readScope, filter);
   const edges = args.isInternalUser
-    ? await loadGovernedEdges([
+    ? await loadGovernedEdges(pool, args.workspace.id, [
         profile.profile_id,
         profile.taxonomy_id,
         profile.rule_set_id,
@@ -940,52 +913,6 @@ function comparisonFilterV1(
     comparison_date_range: range
   });
   return normalizeSignalFilterV1({ ...filter, date_range: range });
-}
-
-async function loadActiveProfiles(workspaceId: string) {
-  const result = await pool.query<ProfileRow>(`
-    SELECT profile.id::text AS profile_id,
-      profile.taxonomy_id::text, profile.rule_set_id::text,
-      profile.model_version_id::text, profile.kind, profile.version,
-      profile.context_hash, profile.approved_at AS activated_at,
-      count(term.id)::int AS term_count
-    FROM signal_taxonomy_profiles profile
-    LEFT JOIN taxonomy_terms term
-      ON term.taxonomy_id = profile.taxonomy_id
-     AND term.status = 'active'
-    WHERE profile.workspace_id = $1::uuid
-      AND profile.status = 'active'
-    GROUP BY profile.id
-    ORDER BY profile.kind
-  `, [workspaceId]);
-  return result.rows;
-}
-
-async function loadActiveTerm(
-  workspaceId: string,
-  kind: SignalTaxonomyKindV1,
-  termKey: string
-) {
-  const result = await pool.query<{
-    term_id: string;
-    term_key: string;
-    label: string;
-    definition: string | null;
-    statement: string | null;
-  }>(`
-    SELECT term.id::text AS term_id, term.term_key, term.label,
-      term.description AS definition,
-      NULLIF(term.metadata->>'statement', '') AS statement
-    FROM signal_taxonomy_profiles profile
-    JOIN taxonomy_terms term
-      ON term.taxonomy_id = profile.taxonomy_id
-     AND term.status = 'active'
-    WHERE profile.workspace_id = $1::uuid
-      AND profile.kind = $2
-      AND profile.status = 'active'
-      AND term.term_key = $3
-  `, [workspaceId, kind, termKey]);
-  return result.rows[0] ?? null;
 }
 
 async function loadTaxonomyMaterializationRows(
@@ -1082,114 +1009,10 @@ function taxonomyMaterializationRow(
 }
 
 async function loadTermOverviewSignals(
-  workspaceId: string,
-  predicate: ReturnType<typeof buildSignalMentionReadPredicateV1>,
+  filter: SignalFilterV1,
   readScope: SignalOperationalReadScopeV1
 ): Promise<TermOverviewSignals> {
-  const params = [...predicate.params, workspaceId];
-  const workspaceParameter = `$${params.length}`;
-  const taggedMentionJoin = readScope.visibleSource === "legacy_corpus"
-    ? "tagged_mention.id = m.id"
-    : `tagged_mention.workspace_id = m.workspace_id
-       AND tagged_mention.canonical_mention_id = m.canonical_mention_id`;
-  const result = await pool.query<{
-    kind: SignalTaxonomyKindV1;
-    term_key: string;
-    engagement_total: string;
-    positive_mentions: number;
-    neutral_mentions: number;
-    negative_mentions: number;
-  }>(`
-    WITH approved_term_mentions AS (
-      SELECT DISTINCT
-        m.id AS mention_id,
-        profile.kind,
-        term.term_key,
-        m.sentiment_score,
-        GREATEST(
-          0,
-          CASE
-            WHEN COALESCE(
-              m.engagement->>'engagement',
-              m.engagement->>'interactions'
-            ) ~ '^-?[0-9]+(?:\\.[0-9]+)?$'
-              THEN COALESCE(
-                m.engagement->>'engagement',
-                m.engagement->>'interactions'
-              )::numeric
-            ELSE
-              COALESCE(
-                CASE
-                  WHEN m.engagement->>'likes' ~ '^-?[0-9]+(?:\\.[0-9]+)?$'
-                    THEN (m.engagement->>'likes')::numeric
-                END,
-                0
-              )
-              + COALESCE(
-                CASE
-                  WHEN m.engagement->>'comments' ~ '^-?[0-9]+(?:\\.[0-9]+)?$'
-                    THEN (m.engagement->>'comments')::numeric
-                END,
-                0
-              )
-              + COALESCE(
-                CASE
-                  WHEN m.engagement->>'shares' ~ '^-?[0-9]+(?:\\.[0-9]+)?$'
-                    THEN (m.engagement->>'shares')::numeric
-                END,
-                0
-              )
-              + COALESCE(
-                CASE
-                  WHEN m.engagement->>'reposts' ~ '^-?[0-9]+(?:\\.[0-9]+)?$'
-                    THEN (m.engagement->>'reposts')::numeric
-                END,
-                0
-              )
-              + COALESCE(
-                CASE
-                  WHEN m.engagement->>'saves' ~ '^-?[0-9]+(?:\\.[0-9]+)?$'
-                    THEN (m.engagement->>'saves')::numeric
-                END,
-                0
-              )
-          END
-        ) AS engagement_value
-      FROM mentions m
-      JOIN record_tags tag
-        ON tag.subject_type = 'mention'
-       AND tag.review_status = 'approved'
-      JOIN mentions tagged_mention
-        ON tagged_mention.id = tag.subject_id
-       AND ${taggedMentionJoin}
-      JOIN signal_taxonomy_profiles profile
-        ON profile.id = tag.signal_taxonomy_profile_id
-       AND profile.model_version_id = tag.model_version_id
-       AND profile.workspace_id = ${workspaceParameter}::uuid
-       AND profile.status = 'active'
-      JOIN taxonomy_terms term
-        ON term.id = tag.taxonomy_term_id
-       AND term.taxonomy_id = profile.taxonomy_id
-       AND term.status = 'active'
-      WHERE ${predicate.sql}
-    )
-    SELECT
-      kind,
-      term_key,
-      COALESCE(sum(engagement_value), 0)::text AS engagement_total,
-      count(DISTINCT mention_id) FILTER (
-        WHERE sentiment_score > 0.2
-      )::int AS positive_mentions,
-      count(DISTINCT mention_id) FILTER (
-        WHERE sentiment_score IS NOT NULL
-          AND sentiment_score BETWEEN -0.2 AND 0.2
-      )::int AS neutral_mentions,
-      count(DISTINCT mention_id) FILTER (
-        WHERE sentiment_score < -0.2
-      )::int AS negative_mentions
-    FROM approved_term_mentions
-    GROUP BY kind, term_key
-  `, params);
+  const result = await readTermSignals(pool, readScope, filter);
   const totals: TermOverviewSignals = {
     topic: new Map(),
     narrative: new Map()
@@ -1232,26 +1055,7 @@ async function loadTermSentimentSummary(
   termKey: string
 ) {
   const scopedFilter = filterForTerm(filter, kind, termKey);
-  const predicate = buildSignalOperationalMentionReadPredicateV1(readScope, scopedFilter);
-  const result = await pool.query<{
-    total_mentions: number;
-    positive_mentions: number;
-    neutral_mentions: number;
-    negative_mentions: number;
-    unclassified_mentions: number;
-  }>(`
-    SELECT
-      count(DISTINCT m.id)::int AS total_mentions,
-      count(DISTINCT m.id) FILTER (WHERE m.sentiment_score > 0.2)::int AS positive_mentions,
-      count(DISTINCT m.id) FILTER (
-        WHERE m.sentiment_score IS NOT NULL
-          AND m.sentiment_score BETWEEN -0.2 AND 0.2
-      )::int AS neutral_mentions,
-      count(DISTINCT m.id) FILTER (WHERE m.sentiment_score < -0.2)::int AS negative_mentions,
-      count(DISTINCT m.id) FILTER (WHERE m.sentiment_score IS NULL)::int AS unclassified_mentions
-    FROM mentions m
-    WHERE ${predicate.sql}
-  `, predicate.params);
+  const result = await readTermSentiment(pool, readScope, scopedFilter);
   const row = result.rows[0] ?? {
     total_mentions: 0,
     positive_mentions: 0,
@@ -1593,68 +1397,6 @@ function publicProfile(
       context_hash: profile.context_hash
     } : {})
   };
-}
-
-async function loadMaterializationLineage(
-  workspace: ResolvedSignalWorkspace,
-  readScope: SignalOperationalReadScopeV1,
-  filtersHash: string,
-  metric: "topic.volume" | "narrative.volume"
-) {
-  const population = readScope.visibleSource === "governed_population"
-    ? readScope.population
-    : null;
-  const scopeId = population?.id ?? readScope.legacyCorpus?.id;
-  if (!scopeId) return [];
-  const scopeSql = population
-    ? `population_id = $2::uuid
-      AND population_version = ${population.version}
-      AND population_definition_hash = '${population.definition_hash.replaceAll("'", "''")}'`
-    : "study_corpus_id = $2::uuid";
-  const result = await pool.query<{
-    materialization_key: string;
-    data_watermark_hash: string;
-    state: SignalTaxonomyServingStateV1;
-    computed_at: Date;
-  }>(`
-    SELECT materialization_key, data_watermark_hash,
-      CASE
-        WHEN stale_after IS NOT NULL AND stale_after <= now() THEN 'stale'
-        ELSE materialization_state
-      END AS state,
-      computed_at
-    FROM metric_materializations
-    WHERE workspace_id = $1::uuid
-      AND ${scopeSql}
-      AND filters_hash = $3
-      AND metric_key = $4
-      AND metric_version = 1
-      AND (cache_scope <> 'ad_hoc' OR expires_at > now())
-    ORDER BY period_start
-  `, [workspace.id, scopeId, filtersHash, metric]);
-  return result.rows.map((row) => ({
-    ...row,
-    computed_at: row.computed_at.toISOString()
-  }));
-}
-
-async function loadGovernedEdges(ids: string[]) {
-  const result = await pool.query<{
-    source_type: string;
-    source_id: string;
-    target_type: string;
-    target_id: string;
-    relation_type: string;
-  }>(`
-    SELECT source_type, source_id::text, target_type,
-      target_id::text, relation_type
-    FROM lineage_edges
-    WHERE source_id = ANY($1::uuid[])
-       OR target_id = ANY($1::uuid[])
-    ORDER BY source_type, source_id, target_type, target_id, relation_type
-    LIMIT 500
-  `, [ids]);
-  return result.rows;
 }
 
 function metricKey(kind: SignalTaxonomyKindV1) {

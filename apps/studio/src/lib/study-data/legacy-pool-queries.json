@@ -42,15 +42,6 @@
     "1c612295ca92882a329b",
     "3d56b43ef2ecd300f9a6"
   ],
-  "lib/data-os/signal-topics-narratives-serving.ts": [
-    "2066a92453cb745eba36",
-    "94d35fcd68e37f9301df",
-    "01ded9befd0ffc70a1d8",
-    "a4c366fa5aa847329020",
-    "a21ed39a459c70a8063d",
-    "8532ef153e8c2bb6dfbe",
-    "c64761c2c8ae1eb17dd4"
-  ],
   "lib/data-os/workspace-async-import.ts": [
     "f78a5b01984cf120d8c0",
     "58b36ff79dde3da491f9",
@@ -86,14 +77,5 @@
   ],
   "lib/runtime/health.ts": [
     "23bf15a045a94de4bf84"
-  ],
-  "lib/signal-v2/brand-monitoring.ts": [
-    "09e70de2610d6a3aa9bd",
-    "7707033710f44a548e1c",
-    "656768c2a1309cea33ad",
-    "ab9d44c009a186910bd2",
-    "a22749a39691a2eb9085",
-    "2f4aae70786b4539d2b7",
-    "39b61ef59cde329486b4"
   ]
 }
