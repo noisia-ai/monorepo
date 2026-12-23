@@ -126,6 +126,13 @@ export function checkLateMarkers(marker, through, checkout) {
   }
 }
 
+export function hasSettlementGuard(definition) {
+  return typeof definition === "string"
+    && definition.includes("plan.status='retired' AND a.sent_at<=plan.retired_at")
+    && definition.includes("pg.page=r.page-1")
+    && definition.includes("JOIN public.signal_connector_receipts rc ON rc.attempt_id=a.id");
+}
+
 export async function verifyMigrationCut(client, through) {
   check(files.some(file => file.slice(0,4) === through) && through >= "0343");
   const {
@@ -164,11 +171,11 @@ export async function verifyMigrationCut(client, through) {
                              'public.signal_provider_mention_observations'::regclass)
             OR (conrelid='public.import_batches'::regclass AND conname='import_batches_acquisition_shape'
                 AND position('monid-run-v1' IN pg_catalog.pg_get_constraintdef(oid)) > 0))))::int AS connector_recovery,
-    ((SELECT count(*) FROM pg_catalog.pg_attribute WHERE NOT attisdropped
+    (SELECT count(*)::int FROM pg_catalog.pg_attribute WHERE NOT attisdropped
        AND attrelid=pg_catalog.to_regclass('public.signal_monid_outputs')
-       AND attname='failures' AND atttypid='integer'::regtype AND attnotnull)
-       + (position('sp.state->>''cancelled''=''superseded''' IN pg_catalog.pg_get_functiondef(
-           'public.enforce_signal_acquisition_import_seal_v1()'::regprocedure)) > 0)::int)::int AS source_settlement,
+       AND attname='failures' AND atttypid='integer'::regtype AND attnotnull) AS settlement_columns,
+    pg_catalog.pg_get_functiondef(
+       'public.enforce_signal_acquisition_import_seal_v1()'::regprocedure) AS import_seal,
     (SELECT count(*)::int FROM pg_catalog.pg_proc p
        WHERE p.oid IN (pg_catalog.to_regprocedure('public.signal_close_daily_pause()'),
                        pg_catalog.to_regprocedure('public.signal_close_superseded_daily_pause()'))
@@ -197,7 +204,10 @@ export async function verifyMigrationCut(client, through) {
       'public.guard_signal_mass_labeling_jev_recovery_v1()'::regprocedure)) > 0 AS page_recovery,
     (SELECT count(*)::int FROM pg_catalog.pg_proc WHERE pronamespace='public'::regnamespace AND pronargs=0
       AND proname IN ('refresh_signal_mass_labeling_serving_text_v1','refresh_signal_mass_labeling_category_text_v1')) AS old_projection_functions`);
-  checkLateMarkers(marker, through, files);
+  checkLateMarkers({
+    ...marker,
+    source_settlement: marker.settlement_columns + Number(hasSettlementGuard(marker.import_seal)),
+  }, through, files);
   check(marker.first_debit && marker.interpretations === (through >= "0344"));
   // The release branch can be ahead of the database. Compare both sides of
   // the declared cut and reject a partial application or an unknown marker.

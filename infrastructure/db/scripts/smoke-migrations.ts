@@ -374,6 +374,18 @@ async function main() {
             file === "0404_signal_family_pages.sql" || file === "0405_daily_pause_privileges.sql")) {
         const {verifyMigrationCut} = await import(new URL("../../../scripts/release/backup.mjs", import.meta.url).href);
         await verifyMigrationCut(client, file.slice(0, 4));
+        if (file === "0403_source_settlement.sql") {
+          // Simulate an incomplete cut only on disposable CI. Preserve the real function definition.
+          const { rejects } = await import("node:assert/strict");
+          await client.query("BEGIN");
+          try {
+            await client.query("ALTER TABLE public.signal_monid_outputs RENAME COLUMN failures TO synthetic_missing_failures");
+            await rejects(verifyMigrationCut(client, "0403"), /Release marker mismatch at 0403/);
+          } finally {
+            await client.query("ROLLBACK");
+          }
+          await verifyMigrationCut(client, "0403");
+        }
         if (file === "0405_daily_pause_privileges.sql") {
           // Only the disposable migration database. Each grant is rolled back.
           const { rejects } = await import("node:assert/strict");
