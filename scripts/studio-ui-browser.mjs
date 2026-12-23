@@ -212,13 +212,17 @@ for (const width of [1440, 390])
         throw new Error(errors.join(", ") || error.message);
       });
       if (phone) {
-        const help = page.locator("button[data-help]:visible").first();
-        await help.waitFor();
-        // Measure the layout box, independent of the entrance transform.
-        const target = await help.evaluate(button => ({
-          width: button.offsetWidth, height: button.offsetHeight,
-        }));
-        assert.ok(target.width >= 44 && target.height >= 44, JSON.stringify(target));
+        const help = page.locator("button[data-help]:visible");
+        const home = page.locator(".ui-frame-top .workspace-shell__product-brand:visible");
+        await help.first().waitFor();
+        await home.first().waitFor();
+        // Check every example, including help next to a shrinking filter.
+        // Measure the layout box independently of the entrance transform.
+        const small = await help.or(home).evaluateAll(elements => elements.flatMap(el =>
+          el.offsetWidth < 44 || el.offsetHeight < 44
+            ? [{ control: el.getAttribute("aria-label") || el.className, width: el.offsetWidth, height: el.offsetHeight }]
+            : []));
+        assert.deepEqual(small, []);
       }
       // A scroll container used to hide an 870 px segment on a 390 px phone.
       const longSegments = await page.locator('[role="tablist"] [role="tab"]').evaluateAll(tabs =>

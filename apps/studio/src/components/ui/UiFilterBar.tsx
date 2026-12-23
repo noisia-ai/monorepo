@@ -209,7 +209,7 @@ export function AdaptiveFilter({
 }
 /** Keep a filter and its explanation together in a single cell of the compact grid. */
 export function UiFilterWithHelp({children}: {children: ReactNode}) {
-  return <div className="tw:flex tw:min-w-0 tw:items-center tw:gap-1 tw:*:min-w-0">{children}</div>;
+  return <div className="tw:flex tw:min-w-0 tw:items-center tw:gap-1 tw:[&>:not([data-help])]:min-w-0">{children}</div>;
 }
 
 type Choice = { value: string; name: string; group?: string };

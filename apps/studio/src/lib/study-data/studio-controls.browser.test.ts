@@ -47,6 +47,11 @@ for (const engine of [chromium,webkit]) {
         const triggers=await page.evaluate(inspectStudioControls) as {rule:string;component:string|null}[];
         assert.equal(triggers.filter(f=>f.rule==="ownership").length,2);
         assert.equal(triggers.filter(f=>f.rule==="border" && f.component==="UiHelp").length,1);
+        // Three unmarked legend actions used to bypass ownership by their shape.
+        await page.setContent(`<main><div aria-label="Sentiment">${Array.from({length:3}, () =>
+          '<button type="button" aria-pressed="false"><i></i><span>Label</span><strong>1</strong></button>').join("")}</div></main>`);
+        const legend = await page.evaluate(inspectStudioControls) as {rule:string}[];
+        assert.equal(legend.filter(f=>f.rule==="ownership").length,3);
         const controls=renderToStaticMarkup(h("main",{className:"ui-scope"},
           h("h1",{className:"ui-title"},"Studio"),
           h(UiButton,{children:"Save"}), h(UiTextInput,{defaultValue:""}),

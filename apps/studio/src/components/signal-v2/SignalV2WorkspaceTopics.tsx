@@ -6,6 +6,8 @@ import { chartSeries } from "../ui/UiChart";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {UiTeamOnly} from "../ui/UiProcess";
 import {UiPage,UiRefresh} from "../ui/primitives/surfaces";
+import { UiTabs } from "../ui/UiTabs";
+import { UiSelectField } from "../ui/primitives/inputs";
 import {UiButton} from "../ui/UiButton";
 import {UiChipRow, UiTag} from "../ui/UiTag";
 import {UiSheet,UiSection,UiDisclosure} from "../ui/UiSheet";
@@ -109,13 +111,13 @@ function SignalImportedTopics({ manageStudies, data, loading, manageTopicsHref, 
     <SignalV2ModuleHeader icon={<Quotes size={20} weight="fill" />} title={t("workspaceTopics.title")}
       subtitle={t("imported.classificationPending")} status={t("imported.status")}
       aside={manageTopicsHref ? <Link className="signal-v2-filter" href={manageTopicsHref} prefetch={false}>{t("workspaceTopics.manage")}</Link> : null}
-      controls={<>{manageStudies}<button className="signal-v2-filter" type="button" disabled={loading} onClick={() => void onRefresh?.()}>
-        <ArrowClockwise size={16} />{t("workspaceTopics.refresh")}</button></>} />
+      controls={<>{manageStudies}<UiButton type="button" disabled={loading} onClick={() => void onRefresh?.()}>
+        <ArrowClockwise size={16} />{t("workspaceTopics.refresh")}</UiButton></>} />
     {refreshFailed ? <div className="signal-v2-error" role="alert">{t("workspaceTopics.refreshError")}</div> : null}
     <section className="signal-v2-tn__empty" aria-busy={loading} role="status">
       <Quotes size={24} aria-hidden /><strong>{t("imported.topicsTitle")}</strong>
       <p>{t("imported.topicsBody", { count: data.denominator })}</p>
-      <button className="signal-v2-filter" type="button" onClick={onOpenMentions}>{t("coverage.open")}</button>
+      <UiButton type="button" onClick={onOpenMentions}>{t("coverage.open")}</UiButton>
     </section>
   </div>;
 }
@@ -128,7 +130,6 @@ function SignalComputedWorkspaceTopics({ studyBase, manageStudies, initialBundle
   const [section, setSection] = useState<NativeTopicSection>("topics");
   const [rankingView, setRankingView] = useState<"list" | "chart">("list");
   const tabsId = useId();
-  const tabButtons = useRef<Array<HTMLButtonElement | null>>([]);
 
   const refreshCallback = useRef(onRefresh); refreshCallback.current = onRefresh;
   const initial = validInitialTopicBundle(initialBundle, data);
@@ -287,22 +288,19 @@ function SignalComputedWorkspaceTopics({ studyBase, manageStudies, initialBundle
     <SignalV2ModuleHeader icon={surface === "summary" ? <Gauge size={20} weight="fill" /> : <Quotes size={20} weight="fill" />} title={t(surface === "summary" ? "summaryTitle" : "title")} subtitle={t("scope")}
       status={t(data.is_processing ? "updating" : data.is_current ? newDataPending ? "newData" : data.interpretation_coverage?.complete === false ? "partialCurrent" : "current" : "stale")}
       aside={manageTopicsHref ? <Link className="signal-v2-filter" href={manageTopicsHref} prefetch={false}>{t("manage")}</Link> : null}
-      controls={<>{data.population_segments && onConversationSegment ? <label className="signal-v2-filter">
-        <span>{t("conversationSegment.label")}</span>
-        <select aria-label={t("conversationSegment.label")} disabled={loading}
-          value={data.filters.conversation_segment ?? "all"}
-          onChange={event => void onConversationSegment(event.target.value as ConversationSegment)}>
-          {(["conversation", "advertising", "hashtags", "all"] as const).map(segment => <option key={segment} value={segment}>
-            {t(`conversationSegment.${segment}`)}
-          </option>)}
-        </select>
-      </label> : null}{data.population_segments && onAttributeChoice ? <SignalMentionAttributeFilters workspaceId={data.workspace_id} disabled={loading}
+      controls={<>{data.population_segments && onConversationSegment ? <UiSelectField
+        label={t("conversationSegment.label")} disabled={loading}
+        value={data.filters.conversation_segment ?? "all"}
+        options={(["conversation", "advertising", "hashtags", "all"] as const).map(value => ({
+          value, label: t(`conversationSegment.${value}`)
+        }))}
+        onChange={value => void onConversationSegment(value as ConversationSegment)} /> : null}{data.population_segments && onAttributeChoice ? <SignalMentionAttributeFilters workspaceId={data.workspace_id} disabled={loading}
         country={signalCountryChoiceV1(data.filters)} focus={signalFocusChoiceV1(data.filters)} onChange={choice => void onAttributeChoice(choice)} /> : null}{filter ? <SignalAnalyticsFilter boundedToCoverage filter={filter} comparison={{ mode: "none", date_range: null }}
         coverage={{ date_from: data.available_dates.date_from, date_through: data.available_dates.date_to }} loading={loading}
         showComparison={false} onApply={selection => onApplyFilter({ ...selection, comparisonMode: "none", dimensions: {}, searchQuery: "" })} /> : null}
         {dateFrom && dateTo ? <SignalDataScopeFilter brandName={brandName} coverageFrom={dateFrom} coverageThrough={dateTo}
           disabled={loading} mentionCount={data.denominator} onOpenMentions={onOpenMentions} /> : null}
-        <button className="signal-v2-filter" type="button" disabled={loading} onClick={() => void refresh()}><ArrowClockwise size={16} />{t("refresh")}</button>
+        <UiButton type="button" disabled={loading} onClick={() => void refresh()}><ArrowClockwise size={16} />{t("refresh")}</UiButton>
         <span>{t("workspaceTimezone", { timezone: workspaceTimezone })}</span></>} />
     {refreshFailed ? <div className="signal-v2-error" role="alert">{t("refreshError")}</div> : null}
     <SignalReviewedTopics enabled={surface === "topics"} workspaceId={data.workspace_id} segment={data.filters.conversation_segment} filters={data.filters} refreshKey={data.observed_at}
@@ -311,22 +309,16 @@ function SignalComputedWorkspaceTopics({ studyBase, manageStudies, initialBundle
     {data.consumer_indicators && teamView ? <SignalWorkspaceConsumerIndicators data={data} loading={loading}
       workspaceTimezone={workspaceTimezone} onOpenMention={onOpenMention} /> : null}
     <div aria-busy={loading} className={`signal-v2-tn__data-stage${loading ? " signal-v2-dashboard-stage--loading" : ""}`}>
-    {surface === "topics" ? <div className="signal-v2-tn__switch signal-v2-tn__switch--native" role="tablist" aria-label={t("sections.label")}>
-      {sections.map((key, index) => <button key={key} type="button" role="tab" id={`${tabsId}-${key}`}
-        aria-controls={`${tabsId}-panel`} aria-selected={section === key} tabIndex={section === key ? 0 : -1}
-        ref={element => { tabButtons.current[index] = element; }} onClick={() => selectSection(key)}
-        onKeyDown={event => {
-          const next = event.key === "Home" ? 0 : event.key === "End" ? sections.length - 1
-            : event.key === "ArrowRight" ? (index + 1) % sections.length
-            : event.key === "ArrowLeft" ? (index + sections.length - 1) % sections.length : null;
-          if (next === null) return;
-          event.preventDefault(); selectSection(sections[next]!); tabButtons.current[next]?.focus();
-        }}>{t(mfp && key === "noise" ? "mfp.unrelated" : mfp && key === "unresolved" ? "mfp.without_concept" : `sections.${key}`)}<span>{key === "topics" ? number(workspaceTermsForSectionV1(data, "topics").length)
+    {surface === "topics" ? <UiTabs label={t("sections.label")} value={section} onChange={selectSection}
+      items={sections.map(key => {
+        const name = t(mfp && key === "noise" ? "mfp.unrelated" : mfp && key === "unresolved" ? "mfp.without_concept" : `sections.${key}`);
+        const amount = key === "topics" ? number(workspaceTermsForSectionV1(data, "topics").length)
           : key === "interests" ? number(workspaceTermsForSectionV1(data, "interests").length)
           : key === "narratives" ? consolidated || membership ? number(workspaceTermsForSectionV1(data, "narratives").length) : t("sections.unavailable")
           : key === "noise" ? mfp ? number(mfp.unrelated) : data.coverage.noise === null ? t("sections.unavailable") : number(data.coverage.noise)
-          : mfp ? number(mfp.without_concept) : data.coverage.unresolved === null ? t("sections.unavailable") : number(data.coverage.unresolved)}</span></button>)}
-    </div> : null}
+          : mfp ? number(mfp.without_concept) : data.coverage.unresolved === null ? t("sections.unavailable") : number(data.coverage.unresolved);
+        return { id: key, label: name, count: amount, panelId: `${tabsId}-panel`, tabId: `${tabsId}-${key}` };
+      })} /> : null}
     <div id={`${tabsId}-panel`} role={surface === "topics" ? "tabpanel" : undefined}
       aria-labelledby={surface === "topics" ? `${tabsId}-${section}` : undefined} tabIndex={surface === "topics" ? 0 : undefined}>
     {surface === "topics" && (section === "noise" || section === "unresolved" || section === "narratives" && !consolidated && !membership)
@@ -346,8 +338,8 @@ function SignalComputedWorkspaceTopics({ studyBase, manageStudies, initialBundle
           : <><p className="signal-v2-tn__evidence-intro">{t(sectionKind === "narrative" ? "narrativesChartHelp" : "chartHelp")}</p>
             <SignalEChart ariaLabel={t(sectionKind === "narrative" ? "selectedNarratives" : "selectedTopics")} onDatumClick={select}
               option={nativeTopicsVolumeChartV1(visibleTerms, term?.term_key ?? null, t("mentions"), locale)} /></>}
-        {surface === "topics" && sectionTerms.length > termLimit ? <button className="signal-v2-filter" type="button" onClick={() => setTermLimit(value => value + 50)}>{t("more")}</button> : null}
-        {surface === "summary" && onOpenTopics ? <button className="signal-v2-filter" type="button" onClick={onOpenTopics}>{t("openTopics")}</button> : null}
+        {surface === "topics" && sectionTerms.length > termLimit ? <UiButton type="button" onClick={() => setTermLimit(value => value + 50)}>{t("more")}</UiButton> : null}
+        {surface === "summary" && onOpenTopics ? <UiButton type="button" onClick={onOpenTopics}>{t("openTopics")}</UiButton> : null}
       </SignalTopicsRankingCard>
       <section className="signal-v2-card signal-v2-tn__detail" aria-label={t(sectionKind === "narrative" ? "narrativeDetailTitle" : "detailTitle")}>
         <header className="signal-v2-card__heading"><div><small>{t("definition")}</small><h2>{t(sectionKind === "narrative" ? "narrativeDetailTitle" : "detailTitle")}</h2></div></header>
@@ -366,17 +358,17 @@ function SignalComputedWorkspaceTopics({ studyBase, manageStudies, initialBundle
         <div className="signal-v2-tn__evidence-intro"><p>{t(sectionKind === "narrative" ? "narrativeMembership"
           : term?.basis === "concept_membership" ? "mfp.membership" : term?.basis === "defined_interest" ? "definedMembership" : "membership", { count: term?.mention_count ?? 0 })}</p>
           <p>{term?.basis === "concept_membership" ? t("mfp.quality") : term?.basis === "defined_interest" ? t("definedQuality") : t("traceability")}</p></div>
-        <div className="signal-v2-tn__detail-actions"><button className="signal-v2-tn__button" type="button" disabled={loading || refreshFailed || !term || term.evidence_available === false || !data.is_current}
-          onClick={() => { if (readBlocked.current) return; setDrawer(true); if (!evidence && !reading) void read(); }}><Quotes size={15} />{t(massPopulation ? "detailsAndEvidence" : "evidence")}</button></div>
+        <div className="signal-v2-tn__detail-actions"><UiButton variant="primary" type="button" disabled={loading || refreshFailed || !term || term.evidence_available === false || !data.is_current}
+          onClick={() => { if (readBlocked.current) return; setDrawer(true); if (!evidence && !reading) void read(); }}><Quotes size={15} />{t(massPopulation ? "detailsAndEvidence" : "evidence")}</UiButton></div>
         {term?.evidence_available === false ? <p className="signal-v2-tn__evidence-intro">{t("definedEvidencePending")}</p> : null}
-        {term && (!massPopulation || detail || reading || error) ? <>{error ? <p role="alert">{t("detailMetrics.error")} <button className="signal-v2-filter" type="button" onClick={() => void read()}>{t("detailMetrics.retry")}</button></p> : null}
+        {term && (!massPopulation || detail || reading || error) ? <>{error ? <p role="alert">{t("detailMetrics.error")} <UiButton type="button" onClick={() => void read()}>{t("detailMetrics.retry")}</UiButton></p> : null}
           <SignalWorkspaceTopicDetailMetrics terms={data.terms} detail={data.is_current && detail && validNativeTopicDetail(detail, {
             workspace_id: data.workspace_id, generation_id: termGeneration, scope_digest: data.scope_digest, kind: sectionKind, term_key: term.term_key }) ? detail : null}
             loading={reading && !error} onSelect={select} /></> : null}
         {term?.evidence_available !== false && (!massPopulation || evidence || reading || error) ? <div className="signal-v2-tn__preview"><strong>{t(term?.basis !== "computed_cluster" ? "membershipEvidence" : "detailMetrics.evidence")}</strong>
-          {evidence?.items.slice(0, 5).map(item => <button key={item.mention_id} type="button" onClick={() => setDrawer(true)}>
+          {evidence?.items.slice(0, 5).map(item => <UiButton row key={item.mention_id} type="button" onClick={() => setDrawer(true)}>
             <span><SignalSourceIcon label={item.platform} platform={item.platform} size={15} />{item.platform}</span><p>{item.text}</p>
-          </button>)}
+          </UiButton>)}
           {!evidence?.items.length ? <p>{t(reading ? "loading" : "noEvidence")}</p> : null}
           {error ? <p role="alert">{t(error === "evidenceStale" ? "evidenceStale" : "evidenceError")}</p> : null}
         </div> : null}

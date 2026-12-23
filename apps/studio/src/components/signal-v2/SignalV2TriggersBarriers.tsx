@@ -1,14 +1,16 @@
 "use client";
 
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
+import { UiChipRow } from "../ui/UiTag";
+import { UiScrollArea } from "../ui/UiScrollArea";
+import { Button } from "../ui/primitives/button";
+import { UiButton } from "../ui/UiButton";
+import { UiSelectField } from "../ui/primitives/inputs";
 import { seriesColor } from "../ui/UiChart";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
-  CaretDown,
-  Check,
-  Funnel,
   Info,
   Quotes,
   Target
@@ -88,12 +90,10 @@ export function SignalV2TriggersBarriers({
   const [drawerError, setDrawerError] = useState<string | null>(null);
   const [openingMentionId, setOpeningMentionId] = useState<string | null>(null);
   const [polarityFilter, setPolarityFilter] = useState<PolarityFilter>("all");
-  const [polarityFilterOpen, setPolarityFilterOpen] = useState(false);
   const detailCache = useRef(new Map<string, SignalTriggersBarriersFindingDetailV2>());
   const evidenceCache = useRef(new Map<string, SignalTriggersBarriersEvidencePageV2>());
   const selectionRequest = useRef<AbortController | null>(null);
   const drawerRequest = useRef<AbortController | null>(null);
-  const polarityFilterRef = useRef<HTMLDivElement>(null);
   const selectionScope = `${data.cut.analysis_id}:${data.filter.date_range.start}:${data.filter.date_range.end}`;
   const previousSelectionScope = useRef(selectionScope);
 
@@ -127,24 +127,6 @@ export function SignalV2TriggersBarriers({
     drawerRequest.current?.abort();
   }, []);
 
-  useEffect(() => {
-    if (!polarityFilterOpen) return;
-    const closeOnPointerDown = (event: PointerEvent) => {
-      const target = event.target;
-      if (target instanceof Node && !polarityFilterRef.current?.contains(target)) {
-        setPolarityFilterOpen(false);
-      }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setPolarityFilterOpen(false);
-    };
-    document.addEventListener("pointerdown", closeOnPointerDown);
-    window.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOnPointerDown);
-      window.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [polarityFilterOpen]);
 
   const selectedFinding = data.findings.find((finding) => finding.finding_id === selectedId) ?? null;
   const readingFinding = data.findings.find((finding) => finding.finding_id === detail?.finding_id)
@@ -255,7 +237,6 @@ export function SignalV2TriggersBarriers({
 
   const selectPolarityFilter = (nextFilter: PolarityFilter) => {
     setPolarityFilter(nextFilter);
-    setPolarityFilterOpen(false);
     if (nextFilter === "all" || selectedFinding?.polarity === nextFilter) return;
     const nextFinding = activeFindings
       .filter((finding) => finding.polarity === nextFilter)
@@ -353,7 +334,7 @@ export function SignalV2TriggersBarriers({
   return (
     <section className="signal-v2-tb" aria-labelledby="signal-v2-tb-title">
       <SignalV2ModuleHeader
-        controls={<>
+        controls={<UiChipRow>
           {manageStudies}
           <SignalAnalyticsFilter
             boundedToCoverage
@@ -379,37 +360,11 @@ export function SignalV2TriggersBarriers({
             mentionCount={data.metrics.coded_mentions_total}
             onOpenMentions={onOpenMentions}
           />
-          <div className="signal-v2-filter-anchor" ref={polarityFilterRef}>
-            <button
-              aria-expanded={polarityFilterOpen}
-              className={`signal-v2-filter${polarityFilterOpen ? " signal-v2-filter--active" : ""}`}
-              disabled={filterNavigationPending}
-              onClick={() => setPolarityFilterOpen((open) => !open)}
-              type="button"
-            >
-              <Funnel size={15} />
-              {t(`filters.polarity.${polarityFilter}`)}
-              <CaretDown size={13} />
-            </button>
-            {polarityFilterOpen ? (
-              <div aria-label={t("filters.polarityLabel")} className="signal-v2-tb-filter-popover" role="menu">
-                {POLARITY_FILTERS.map((filter) => (
-                  <button
-                    aria-checked={polarityFilter === filter}
-                    data-polarity={filter === "all" ? undefined : filter}
-                    key={filter}
-                    onClick={() => selectPolarityFilter(filter)}
-                    role="menuitemradio"
-                    type="button"
-                  >
-                    <span>{filter !== "all" ? <i /> : null}{t(`filters.polarity.${filter}`)}</span>
-                    {polarityFilter === filter ? <Check size={14} weight="bold" /> : null}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        </>}
+          <UiSelectField hideLabel label={t("filters.polarityLabel")} value={polarityFilter}
+            disabled={filterNavigationPending}
+            options={POLARITY_FILTERS.map(value => ({ value, label: t(`filters.polarity.${value}`) }))}
+            onChange={value => selectPolarityFilter(value as PolarityFilter)} />
+        </UiChipRow>}
         icon={<Target size={20} weight="fill" />}
         status={t("status")}
         subtitle={t("subtitle")}
@@ -436,6 +391,7 @@ export function SignalV2TriggersBarriers({
               help={translatedHelp(t, "helpers.decisionField")}
               title={t("decision.title")}
             />
+            <UiScrollArea axis="x" tabIndex={0}>
             <div className="signal-v2-tb-matrix" role="grid" aria-label={t("decision.matrixLabel")}>
               <div className="signal-v2-tb-matrix__corner" />
               {LAYERS.map((layer) => (
@@ -476,6 +432,7 @@ export function SignalV2TriggersBarriers({
                 }));
               })}
             </div>
+            </UiScrollArea>
             <div className="signal-v2-tb-legend">
               <span><i data-polarity="trigger" />{t("polarity.trigger")}</span>
               <span><i data-polarity="barrier" />{t("polarity.barrier")}</span>
@@ -506,7 +463,7 @@ export function SignalV2TriggersBarriers({
             {ranked.length > 0 ? <ol>
               {ranked.map((finding, index) => (
                 <li key={finding.finding_id}>
-                  <button className="signal-v2-tb-ranking__row" aria-current={finding.finding_id === selectedId ? "true" : undefined} onClick={() => void selectFinding(finding.finding_id)} type="button">
+                  <UiButton row aria-current={finding.finding_id === selectedId ? "true" : undefined} onClick={() => void selectFinding(finding.finding_id)} type="button">
                     <span className="signal-v2-tb-ranking__index">{String(index + 1).padStart(2, "0")}</span>
                     <div className="signal-v2-tb-ranking__content">
                       <strong>{finding.finding_name}</strong>
@@ -519,7 +476,7 @@ export function SignalV2TriggersBarriers({
                       </span>
                     </div>
                     <span aria-hidden="true" className="signal-v2-tb-ranking__arrow"><ArrowRight size={14} /></span>
-                  </button>
+                  </UiButton>
                 </li>
               ))}
             </ol> : <FilteredFindingsEmpty />}
@@ -676,7 +633,7 @@ function FindingReading({
       <section aria-busy="true" className="signal-v2-tb-panel signal-v2-tb-reading signal-v2-tb-reading--loading">
         <header className="signal-v2-tb-reading__head">
           <div>
-            <small>{selectedFinding.finding_id}</small>
+            <small>{t("snapshot.title")}</small>
             <h2>{selectedFinding.finding_name}</h2>
           </div>
           <div className="signal-v2-tb-reading__chips">
@@ -703,7 +660,7 @@ function FindingReading({
       {error ? <p className="signal-v2-tb-error" role="alert">{error}</p> : null}
       <header className="signal-v2-tb-reading__head">
         <div>
-          <small>{selectedFinding.finding_id}</small>
+          <small>{t("snapshot.title")}</small>
           <h2>{detail.reading.title}</h2>
         </div>
         <div className="signal-v2-tb-reading__chips">
@@ -745,7 +702,7 @@ function FindingReading({
               <small>{t("preview.eyebrow")}</small>
               <strong>{t("preview.count", { count: preview.page.total_count })}</strong>
             </div>
-            <button className="signal-v2-tn__button" onClick={onOpenEvidence} type="button">{t("preview.open")}<ArrowRight size={14} /></button>
+            <UiButton variant="primary" onClick={onOpenEvidence} type="button">{t("preview.open")}<ArrowRight size={14} /></UiButton>
           </div>
         ) : null}
         {detail.reading.limitation ? <p className="signal-v2-tb-reading__limitation"><strong>{t("reading.limitations")}</strong>{detail.reading.limitation}</p> : null}
@@ -841,7 +798,7 @@ function FindingBubble({
     : null;
   return (
     <>
-      <button
+      <Button variant="quiet"
         aria-describedby={tooltipOpen ? tooltipId : undefined}
         aria-label={t("decision.bubbleLabel", {
           name: finding.finding_name,
@@ -850,7 +807,6 @@ function FindingBubble({
           total: totalCodedMentions
         })}
         aria-pressed={selected}
-        className="signal-v2-tb-bubble"
         data-polarity={finding.polarity}
         onBlur={() => setTooltipOpen(false)}
         onClick={() => void onSelect(finding.finding_id)}
@@ -858,9 +814,11 @@ function FindingBubble({
         onMouseEnter={() => setTooltipOpen(true)}
         onMouseLeave={() => setTooltipOpen(false)}
         ref={anchorRef}
-        style={{ "--tb-bubble-size": `${size}px` } as React.CSSProperties}
         type="button"
-      />
+      >
+        <span aria-hidden="true" className="signal-v2-tb-bubble"
+          style={{ "--tb-bubble-size": `${size}px` } as React.CSSProperties} />
+      </Button>
       {tooltip}
     </>
   );

@@ -697,3 +697,14 @@ test("period actions stay at the bottom of a scrolling picker", async () => {
   assert.match(html, /tw:sticky/);
   assert.match(html, /tw:bottom-0/);
 });
+
+test("current finding rows remain highlighted without styling ordinary buttons as rows", async () => {
+  const { UiButton } = await import("../components/ui/UiButton");
+  const doc = new Window().document;
+  doc.body.innerHTML = previewMarkup(<><UiButton row aria-current="true">One</UiButton>
+    <UiButton aria-current="true">Two</UiButton></>);
+  const [row, button] = doc.querySelectorAll("button");
+  const current = "tw:aria-[current=true]:bg-secondary";
+  assert.equal(row?.classList.contains(current), true);
+  assert.equal(button?.classList.contains(current), false);
+});

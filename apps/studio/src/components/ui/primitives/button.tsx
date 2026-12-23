@@ -16,7 +16,7 @@ export function Button({ className, variant, block, row, backdrop, ...props }: O
   return <BaseButton data-ui-control="UiButton" data-slot="button" className={cn(
     !row && !backdrop && buttonVariants({ variant, block }),
     backdrop && "tw:appearance-none tw:cursor-pointer tw:border-0 tw:focus-visible:outline-ring",
-    row && "tw:relative tw:w-full tw:aria-selected:bg-secondary tw:aria-pressed:bg-secondary tw:aria-checked:bg-secondary",
+    row && "tw:relative tw:w-full tw:aria-selected:bg-secondary tw:aria-pressed:bg-secondary tw:aria-checked:bg-secondary tw:aria-[current=true]:bg-secondary",
     className
   )} {...props} />;
 }

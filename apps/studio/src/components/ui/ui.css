@@ -1655,6 +1655,7 @@
 }
 .ui-frame > .ui-frame-top { grid-area: top; }
 .ui-frame-top .workspace-shell__account { display: flex; }
+.ui-frame-top > .workspace-shell__product-brand { min-height: var(--ui-touch); }
 .ui-frame-top > .ui-button, .ui-frame-top [data-ui-filter-slot] > .ui-button {
   width: var(--ui-touch); height: var(--ui-touch); padding: 0; color: inherit; background: transparent; border: 0;
 }

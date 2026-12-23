@@ -8,25 +8,10 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { scanStudio, studioFindings, type Finding } from "./studio-controls";
 
-// 2026-12-23. Only pre-existing native controls. Each migration removes
-// its exact entries here and its count in ui-system.frozen.json together.
-const exceptions: Record<string, readonly string[]> = {
-  "components/signal-v2/SignalV2BrandMonitoring.tsx": [
-    "9739824fb970bbd0", "9454f5ba7197d8ae", "2e5561c19e1575a3", "bcf666f71a253ed9",
-    "746476610704e64a", "473fb0b3eb21e8c8", "868a085278329e7b", "c65c59282c35ee45",
-  ],
-  "components/signal-v2/SignalV2TriggersBarriers.tsx": [
-    "1dec694a154da833", "76f6685b421fc5ea", "576c1afdd0b6e938", "f2b166755338c6c8",
-    "83b39899f6eed28d",
-  ],
-  "components/signal-v2/SignalV2WorkspaceTopics.tsx": [
-    "be2fe6e624521a43", "7fb7c4cbe3da936a", "2cbf89d1b760441f", "7d1fee3422eb641b",
-    "fc32fb2071b363d7", "e95b55025a1fe701", "5ddb316457c87728", "40fa1640f425d1f7",
-    "1157fdb01a5909a2", "23a3734d718663d9",
-  ],
-};
+// Studio has no remaining native controls outside the shared system.
+const exceptions: Record<string, readonly string[]> = {};
 
-const ceiling = 23;
+const ceiling = 0;
 function enforceCeiling(total: number, previous: number) {
   assert.ok(total <= previous, `The control inventory grew from ${previous} to ${total}`);
 }
