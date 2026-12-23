@@ -2398,6 +2398,8 @@
       "selectionAdd": "Seleccionar mención",
       "selectionRemove": "Quitar mención de la selección",
       "table": {
+        "author": "Autor",
+        "topics": "Tópico",
         "mention": "Mención",
         "platform": "Fuente",
         "scope": "Alcance de fuente",
@@ -2814,7 +2816,7 @@
       "attention": {
         "eyebrow": "Atención",
         "title": "Rendimiento de publicaciones conversación",
-        "totalInteractions": "Interacciones totales",
+        "totalInteractions": "Interacciones",
         "median": "Mediana por publicación",
         "p90": "Percentil 90",
         "active": "Publicaciones con interacción",

@@ -3,6 +3,7 @@ import { UiPageTitle } from "@/components/ui/UiPageTitle";
 import { measureMomentum } from "./momentum";
 import { signalDisplayTextV1, signalPlatformNameV1 } from "../signal-v2/signal-display-text";
 
+import { useWideDetail } from "./useUiIndexSelection";
 import { useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ArrowDown, ArrowUp, CaretDown, CaretRight, ArrowUpRight } from "@phosphor-icons/react";
@@ -409,12 +410,14 @@ function GroupBars({
 }
 
 export function UiOverview({
+  children,
   data,
   selection,
   period,
   phone,
   pick,
 }: {
+  children?: ReactNode;
   data: TopicDashboard;
   selection: Selection;
   period: string;
@@ -422,6 +425,7 @@ export function UiOverview({
   pick: (g: TopicGroup, t?: TopicRow) => void;
 }) {
   const { t, help, groupName, pct, number, lang } = useLabels();
+  const wide = useWideDetail();
   const groups = data.groups.filter((g) => !excluded(g) && g.current.mentions);
   const networks = data.current.networks.slice(0, 5);
   const points = groups.flatMap((g, i) =>
@@ -453,6 +457,7 @@ export function UiOverview({
     <UiPeriodChange period={selection.period.from + selection.period.to + period}>
       <div className={layout}>
         <Metrics data={data} groups={groups} period={period} />
+        {wide && children}
         <div className="tw:grid tw:gap-4 tw:min-w-0 tw:wide:grid-cols-12">
           <Card help={help("split")} title={t("split")} className="tw:wide:col-span-7">
             {phone ? (
@@ -573,9 +578,20 @@ export function UiOverview({
             )}
           </Card>
         </div>
+        {!wide && children}
       </div>
     </UiPeriodChange>
   );
+}
+
+// A directory can have hundreds of rows. A static line needs no chart instance.
+function RowTrend({ daily, color }: { daily: DailyVolume[]; color: string }) {
+  if (daily.length < 2) return <span data-trend="" aria-hidden />;
+  const high = Math.max(...daily.map(day=>day.mentions), 1);
+  const points = daily.map((day,i) => [i*60/(daily.length-1), 18-16*day.mentions/high].join(",")).join(" ");
+  return <svg data-trend="" viewBox="0 0 60 20" aria-hidden>
+    <polyline points={points} fill="none" stroke={color} strokeWidth={1.5} strokeLinejoin="round"/>
+  </svg>;
 }
 
 export function UiDirectory({
@@ -606,6 +622,7 @@ export function UiDirectory({
           <UiCardHeader title={t("explore")} help={help("explore")} />
           <div className="ui-counters ui-secondary">
             <span />
+            <span data-trend="">{t("trend")}</span>
             {["mentions", "interactions", "change"].map((k) => (
               <span key={k}>{t(k)}</span>
             ))}
@@ -676,6 +693,7 @@ export function UiDirectory({
                     onClick={() => pick(g, topic)}
                   >
                     <span>{topic.name[lang]}</span>
+                    {!phone && <RowTrend daily={topic.current.daily} color={color}/>}
                     <span>
                       {number(topic.current.mentions)}
                       {phone && " " + t("mentions").toLocaleLowerCase()}

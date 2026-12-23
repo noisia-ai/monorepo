@@ -73,3 +73,9 @@ Las pruebas reprodujeron los tres defectos de orden, desplazamiento y acción. E
 ### Actividad de marca y Estudios
 
 Inicio conserva el control de acceso del equipo y consulta en paralelo las rutas de lectura actuales de la marca. La lista de cambios compara cantidades absolutas entre periodos, omite temas sin referencia y enlaza al tópico en ese corte. Las fuentes muestran cuántas búsquedas recibieron datos y cuántas siguen pendientes. En Estudios, UiReadingList coloca la pregunta al lado de la lista y conserva el formulario debajo en móvil. La prueba de ancho falló con el cuadro extendido y pasó tras el cambio.
+
+### Exploración en Escucha
+
+A partir de 1440 px los indicadores de Tópicos dejan paso al directorio y al detalle antes de las gráficas generales. La línea por fila usa las cantidades diarias disponibles, sin inicializar un motor de gráficas por registro. En la tabla de Menciones, los campos de autor, sentimiento y tópico se ofrecen si el lector los proporciona. Al abrir el fragmento se conservan las preferencias de columna para el regreso. Se mantuvieron las tarjetas y los objetivos táctiles en teléfono.
+
+La prueba de densidad falló primero al no ver un tópico en la primera pantalla y luego al no encontrar las columnas de autor e interacciones. Se verificaron los dos perfiles en Chromium a 1440 px y la suite dirigida de 187 pruebas. El comparador conserva tanto la vista inicial como el panel seleccionado.

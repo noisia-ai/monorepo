@@ -234,6 +234,45 @@ export function TopicDashboardPage({
       options={data?.options ?? { countries: [], networks: [], languages: [] }}
     />
   );
+  const explorer = data && (
+    <UiExplorer
+      phone={phone && !chosen}
+      list={
+        phone && chosen ? null : (
+          <UiDirectory groups={groups} phone={phone} pick={pick} selected={chosen?.key} />
+        )
+      }
+    >
+      {chosen && owner && (
+        <Focus
+          key={endpoint}
+          initial={data.preview}
+          revision={revision}
+          topic={chosen}
+          group={owner}
+          groups={groups}
+          endpoint={endpoint}
+          selection={s}
+          phone={phone}
+          period={period}
+          timezone={timezone}
+          mentionsPath={mentionsPath}
+          editable={data.editable && !overview.pending}
+          onEdit={(target) => {
+            const dest = groups.find((g) => g.topics.some((t) => t.key === target));
+            if (dest)
+              pick(
+                dest,
+                dest.topics.find((t) => t.key === target),
+                true,
+              );
+            else write(selectionParams(s), true);
+            reload((n) => n + 1);
+          }}
+        />
+      )}
+    </UiExplorer>
+  );
   return (
     <><UiAnalysisLayout
       title={title}
@@ -275,48 +314,10 @@ export function TopicDashboardPage({
             <UiDirectory phone groupOnly groups={[owner]} pick={pick} />
           </UiReportDetail>
         ) : (
-          <>
-            {(!phone || !chosen) && (
-              <UiOverview data={data} phone={phone} selection={s} period={period} pick={pick} />
-            )}
-            <UiExplorer
-              phone={phone && !chosen}
-              list={
-                phone && chosen ? null : (
-                  <UiDirectory groups={groups} phone={phone} pick={pick} selected={chosen?.key} />
-                )
-              }
-            >
-              {chosen && owner && (
-                <Focus
-                  key={endpoint}
-                  initial={data.preview}
-                  revision={revision}
-                  topic={chosen}
-                  group={owner}
-                  groups={groups}
-                  endpoint={endpoint}
-                  selection={s}
-                  phone={phone}
-                  period={period}
-                  timezone={timezone}
-                  mentionsPath={mentionsPath}
-                  editable={data.editable && !overview.pending}
-                  onEdit={(target) => {
-                    const dest = groups.find((g) => g.topics.some((t) => t.key === target));
-                    if (dest)
-                      pick(
-                        dest,
-                        dest.topics.find((t) => t.key === target),
-                        true,
-                      );
-                    else write(selectionParams(s), true);
-                    reload((n) => n + 1);
-                  }}
-                />
-              )}
-            </UiExplorer>
-          </>
+          phone && chosen ? explorer :
+            <UiOverview data={data} phone={phone} selection={s} period={period} pick={pick}>
+              {explorer}
+            </UiOverview>
         )}
       </UiRefresh>
     </UiAnalysisLayout>

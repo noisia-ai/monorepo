@@ -143,8 +143,21 @@ export function densityChecks({browser,appBundle,studio,output,origin,css,measur
             assert.ok(question && list && question.width <= 500 && question.x >= list.x + list.width,
               "the question sits beside the study list at a readable width");
           }
+          if(path==="listening/topics"){
+            const first = await main.locator("[data-topic]").first().boundingBox();
+            const detail = await main.locator("[data-detail]").first().boundingBox();
+            assert.ok(first && detail && first.y < 800 && detail.x >= first.x + first.width,
+              "the directory and detail appear together before the first fold");
+            assert.ok(first.height <= 40, "desktop topic rows stay compact");
+            assert.ok(await main.locator("[data-topic] svg[data-trend]").count() > 0, "trends are visible per topic");
+          }
           if(path==="listening/mentions"){
             await main.getByText("Mostrar tabla",{exact:true}).click();
+            const columns = await main.locator(".ui-compact-table thead th").allInnerTexts();
+            assert.ok(columns.includes("Autor") && columns.includes("Interacciones"),"show available metadata before selection");
+            assert.ok(!columns.includes("Sentimiento") && !columns.includes("Tópico"),"omit absent classification");
+            const first = await main.locator(".ui-compact-table tbody tr").first().boundingBox();
+            assert.ok(first && first.height <= 40, "desktop mention rows stay compact");
             await main.locator(".ui-cell-preview button").first().click();
             const detail=main.locator(".ui-reading-list > aside");
             await detail.waitFor();

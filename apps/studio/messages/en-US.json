@@ -2398,6 +2398,8 @@
       "selectionAdd": "Select mention",
       "selectionRemove": "Remove mention from selection",
       "table": {
+        "author": "Author",
+        "topics": "Topic",
         "mention": "Mention",
         "platform": "Source",
         "scope": "Source scope",

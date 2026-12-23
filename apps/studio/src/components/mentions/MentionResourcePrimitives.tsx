@@ -32,6 +32,7 @@ import { SignalSourceIcon } from "@/components/signal-v2/SignalSourceIcon";
 import type { SignalMentionRecordV1 } from "@/lib/data-os/signal-workspace-serving";
 
 export type MentionColumn =
+  | "author"
   | "mention"
   | "inclusion"
   | "operator"
@@ -470,6 +471,7 @@ export function MentionRecordCell({
 }) {
   const t = useTranslations("SignalV2");
   switch (column) {
+    case "author": return <td>{record.author || "—"}</td>;
     case "inclusion":
     case "operator":
       return null;
