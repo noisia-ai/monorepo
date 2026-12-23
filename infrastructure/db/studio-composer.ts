@@ -4,9 +4,6 @@ type Reader = Pick<Pool, "query">;
 type Publication = {
   id: string;
   studyCorpusId: string;
-  baseCorpusId: string | null;
-  brandId: string | null;
-  themeId: string | null;
 };
 
 export type ComposerRow = {
@@ -87,20 +84,21 @@ export type HistoryRow = {
 // Apply the ownership boundary before ranking, and again when expanding history.
 // A link to another corpus, observation or mention is never itself a grant.
 const publicationScope = `authorized AS (
-  SELECT sc.id, sc.brand_id, sc.theme_id, COALESCE(b.organization_id, t.organization_id) AS organization_id
+  SELECT sc.id, sc.base_corpus_id, sc.brand_id, sc.theme_id,
+    (po.brand_id IS NULL AND po.theme_id IS NULL) AS unowned, COALESCE(b.organization_id, t.organization_id) AS organization_id
   FROM published_outputs po
   JOIN study_corpora sc ON sc.id = po.study_corpus_id
   LEFT JOIN brands b ON b.id = sc.brand_id
   LEFT JOIN themes t ON t.id = sc.theme_id
   WHERE po.id = $1 AND sc.id = $2 AND po.status = 'published' AND po.archived_at IS NULL
-    AND po.brand_id IS NOT DISTINCT FROM sc.brand_id
-    AND po.theme_id IS NOT DISTINCT FROM sc.theme_id
+    AND ((po.brand_id IS NULL AND po.theme_id IS NULL)
+      OR (po.brand_id IS NOT DISTINCT FROM sc.brand_id AND po.theme_id IS NOT DISTINCT FROM sc.theme_id))
 ), allowed_corpora AS (
   SELECT sc.id, a.organization_id, a.brand_id, a.theme_id
   FROM study_corpora sc JOIN authorized a
     ON sc.brand_id IS NOT DISTINCT FROM a.brand_id
    AND sc.theme_id IS NOT DISTINCT FROM a.theme_id
-   AND (a.brand_id IS NOT NULL OR a.theme_id IS NOT NULL OR sc.id = a.id)
+   AND (NOT a.unowned OR sc.id = a.id OR sc.id = a.base_corpus_id)
 ), visible_observations AS (
   SELECT so.* FROM signal_observations so
   JOIN allowed_corpora c ON c.id = so.study_corpus_id
@@ -112,7 +110,8 @@ const publicationScope = `authorized AS (
   WHERE so.published_output_id IS NULL OR EXISTS (
     SELECT 1 FROM published_outputs po
     WHERE po.id = so.published_output_id AND po.study_corpus_id = so.study_corpus_id
-      AND po.brand_id IS NOT DISTINCT FROM c.brand_id AND po.theme_id IS NOT DISTINCT FROM c.theme_id
+      AND ((po.brand_id IS NULL AND po.theme_id IS NULL)
+        OR (po.brand_id IS NOT DISTINCT FROM c.brand_id AND po.theme_id IS NOT DISTINCT FROM c.theme_id))
   )
 ), visible_evidence AS (
   SELECT e.* FROM signal_observation_evidence e

@@ -47,6 +47,10 @@ test("topic discovery confines revisions, proposals and both evidence groups to 
     }
     for (const workspace of [w,second.workspace_id,foreign.workspace_id]) {
       const own = workspace === w;
+      const current = await reads.readCurrentReview(db, workspace, packet);
+      assert.equal(current?.id ?? null, own ? review : null);
+      const last = await reads.readLatestDecision(db, workspace, review, ids[0]!);
+      assert.equal(last?.decision_revision ?? null, own ? 2 : null);
       assert.deepEqual((await reads.readDiscoveryRuns(db, workspace)).rows.map(r => r.artifact_id), own ? [packet] : []);
       assert.equal((await reads.readDiscoveryProgress(db, workspace, review)).rows[0]?.merge, own ? 2 : 0);
       const proposals = await reads.readDiscoveryProposals(db, workspace, packet, review, 10, null, {});

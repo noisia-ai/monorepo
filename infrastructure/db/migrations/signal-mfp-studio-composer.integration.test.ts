@@ -95,6 +95,22 @@ test("composer and history apply publication scope before and after ranking, inc
       assert.equal((await readComposerEditorial(db, output.id, cut.corpusId)).rowCount, 0);
     }
     assert.equal((await readComposerEditorial(db, output.id, own.corpusId)).rows[0]?.notes, "Own");
+    // Unowned legacy outputs can see their stored base, never an arbitrary unowned sibling.
+    await db.query("CREATE TEMP TABLE study_corpora ON COMMIT DROP AS TABLE public.study_corpora WITH NO DATA");
+    await db.query("CREATE TEMP TABLE published_outputs ON COMMIT DROP AS TABLE public.published_outputs WITH NO DATA");
+    await db.query(`INSERT INTO study_corpora(id,base_corpus_id) VALUES ($1,$2),($2,NULL),($3,NULL)`,
+      [own.corpusId, other.corpusId, outside.corpusId]);
+    for (const c of [own, other, outside]) {
+      await db.query(`INSERT INTO published_outputs(id,study_corpus_id,status) VALUES ($1,$2,'published')`, [c.outputId,c.corpusId]);
+    }
+    // The publication lacks owner keys, but the migrated corpora still have exactly one subject.
+    await db.query("UPDATE study_corpora SET brand_id=$1", [first.brand_id]);
+    await db.query("UPDATE canonical_signals SET organization_id=$1, brand_id=$2", [first.organization_id,first.brand_id]);
+    const legacy = { ...output, brandId: null, baseCorpusId: outside.corpusId };
+    const historyIds = (await readSignalHistory(db, legacy, filter)).rows.map(r => r.observation_id);
+    assert.deepEqual(historyIds.sort(), [...own.ids, ...other.ids].sort());
+    const candidates = await readComposerCandidates(db, legacy, "", "");
+    assert.deepEqual(candidates.rows.map(r => r.observation_id).sort(), [own.ids[1],other.ids[1]].sort());
   } finally {
     await db.query("ROLLBACK");
     db.release();
