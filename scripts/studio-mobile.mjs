@@ -184,7 +184,7 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       const references=main.getByRole("table",{name:"Marcas de referencia"});
       assert.match(await references.innerText(),/Referencia Norte/);
       await capture("groups");
-      for(const [label,field] of [["Configurar búsquedas","objective"],["Proponer búsquedas","suggest"],["Usar búsquedas","apply"],["Decidir","evidence"]]){
+      for(const [label,field] of [["Configurar búsquedas","objective"],["Proponer búsquedas","suggest"],["Publicar","apply"],["Descartar","discard"],["Decidir","evidence"]]){
         await press(main.getByRole("button",{name:label,exact:true}));
         const sheet=page.getByRole("dialog").last();
         await sheet.waitFor();
@@ -192,6 +192,8 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
           assert.ok((await sheet.innerText()).includes(label));
           assert.doesNotMatch(await sheet.innerText(),/brief de adquisición|plan de adquisición|queries|activar el plan|no activa el plan/i);
         }
+        if(field==="apply")await sheet.locator('textarea[name="evidence"][required]').waitFor();
+        if(field==="discard")await sheet.getByRole("button",{name:"Descartar borrador",exact:true}).waitFor();
         if(field==="objective"||field==="evidence")await sheet.locator("textarea[name="+field+"]").fill("Prueba");
         await capture(field);
         await page.keyboard.press("Escape");
@@ -235,7 +237,7 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       await references.getByText("Aprobada",{exact:true}).waitFor();
       await page.goto(origin+entry+"?spaces&team&english");
       assert.match(await main.getByRole("table",{name:"Reference brands"}).innerText(),/Referencia Norte/);
-      for(const label of ["Set up searches","Suggest searches","Use searches"]){
+      for(const label of ["Set up searches","Suggest searches","Publish","Discard"]){
         await press(main.getByRole("button",{name:label,exact:true}));
         const sheet=page.getByRole("dialog").last();
         assert.ok((await sheet.innerText()).includes(label));
