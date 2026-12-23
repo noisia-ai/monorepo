@@ -7235,7 +7235,7 @@
       "back": "Volver al chat",
       "intro": "¿Qué decisión quieres tomar? Cuéntame lo que ya sabes y armaré el brief mientras conversamos.",
       "approve": "Aprobar brief",
-      "warning": "Los comentarios pueden multiplicar el volumen cientos o miles de veces. Sólo un insights manager o un administrador del equipo puede aprobar esta opción.",
+      "warning": "Por omisión se recopilan sólo publicaciones. Los comentarios pueden multiplicar el volumen cientos o miles de veces. Se aplica el límite por publicación a las de mayor actividad en las redes compatibles. Sólo un insights manager o un administrador del equipo puede aprobar esta opción.",
       "busy": "Actualizando el brief…",
       "reply": "Mensaje para Brief",
       "send": "Enviar",

@@ -84,6 +84,6 @@ export DATABASE_URL="postgresql://postgres@$dbhost/journey_ci" DATABASE_SSL=fals
 )
 # Concurrent provider setup needs committed synthetic fixtures. Isolate them from the browser journey.
 docker exec "$pg" createdb -U postgres -T journey_ci providers_ci
-(cd apps/studio && node --require ../../scripts/journey/offline.cjs --import tsx --test scripts/journey-providers.mjs)
+(cd apps/studio && node --require ../../scripts/journey/offline.cjs --import tsx --test --test-concurrency=1 scripts/journey-providers.mjs scripts/journey-brief.mjs)
 NOISIA_AGENT_TOOLS_ENABLED=true node --require ./scripts/journey/offline.cjs --import tsx scripts/journey/run.mjs "$scratch"
 JOURNEY

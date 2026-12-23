@@ -172,6 +172,13 @@ export function prepareRequest(i: ConnectorInput) {
     parent: state.parents[0],
     period: age <= 90 ? "last-3-months" : "all-time",
   });
+  // Only send limit on endpoints that support it. Other endpoints expose
+  // fixed pages, so the normalizer enforces the same allowance locally.
+  if (state.phase === "comments" && filters.comments && typeof args.limit === "number") {
+    const remaining = filters.comments.perPost - state.taken;
+    if (remaining <= 0) throw Error("comment_limit_reached");
+    args.limit = Math.min(args.limit, remaining);
+  }
   if (state.token !== undefined && target.pagination !== "single") args[target.pagination] = state.token;
   return {
     state,

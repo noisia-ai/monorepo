@@ -7235,7 +7235,7 @@
       "back": "Back to chat",
       "intro": "What decision are you trying to make? Tell me what you already know and I’ll draft the brief alongside our conversation.",
       "approve": "Approve brief",
-      "warning": "Comments can multiply volume hundreds or thousands of times. Only an insights manager or a team admin can approve this choice.",
+      "warning": "By default, only posts are collected. Comments can multiply volume hundreds or thousands of times. The per-post limit applies to the most active posts on supported networks. Only an insights manager or a team admin can approve this choice.",
       "busy": "Updating the brief…",
       "reply": "Message Brief",
       "send": "Send",

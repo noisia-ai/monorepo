@@ -1,3 +1,4 @@
+import {canManageSources} from "./source-authority";
 import {collection as sourceCollection} from "./source-discovery";
 import {briefAccess} from "./brief-access";
 import {briefCollection,collectionDefaults} from "./brief-collection";
@@ -319,12 +320,14 @@ export async function createBrandEngagementWithClientV1(client: Queryable, args:
   kind: unknown; title: unknown; template_key: unknown; template_version: unknown;
   answers?: unknown; field_sources?: unknown; provenance?: "human" | "agent"; note?: unknown;
 }) {
-  if(args.chat)await briefAccess(client,args);else await authorizeTeam(client, args);
+  const access=args.chat?await briefAccess(client,args):null;
+  if(!access)await authorizeTeam(client,args);
   if (typeof args.kind !== "string" || !(BRAND_ENGAGEMENT_KINDS_V1 as readonly string[]).includes(args.kind)) fail("engagement_kind_invalid", 422);
   const title = typeof args.title === "string" ? args.title.trim() : "";
   if (!title || title.length > BRAND_BRIEF_LIMITS_V1.title) fail("engagement_title_invalid", 422);
   const chosen = template(args);
   const content = normalizeBrandBriefContentV1({ answers: args.answers ?? {}, field_sources: args.field_sources });
+  if(access && !access.team && content.answers.comments?.[0]==="yes")fail("comments_require_manager",403);
   const id = (await client.query<{ id: string }>(
     `INSERT INTO brand_engagements (brand_id, kind, title, created_by_user_id)
      VALUES ($1::uuid,$2,$3,$4::uuid) RETURNING id::text`,
@@ -360,6 +363,9 @@ export async function saveBrandEngagementBriefV1(args: Scope & {
     if(access){
       const prior=(await client.query<{answers:BrandBriefAnswersV1;field_sources:BrandBriefFieldSourcesV1}>(`SELECT answers,field_sources FROM brand_engagement_brief_revisions
         WHERE engagement_id=$1 AND revision=$2`,[row.id,args.expected_revision])).rows[0]!;
+      if (!access.team && content.answers.comments?.[0]==="yes" &&
+          ["comments","top_posts","comments_per_post"].some(key=>canonical(content.answers[key])!==canonical(prior.answers[key])))
+        fail("comments_require_manager",403);
       const agent=args.provenance==="agent";
       if(agent && row.approved_revision===args.expected_revision)fail("engagement_revision_conflict");
       const visible=new Set(args.publicFields);
@@ -418,8 +424,17 @@ export async function approveBrandEngagementBriefV1(args: Scope & { engagement_i
       sourceCollection(revision.answers, revision.name, access?.actor.locale ?? "en-US");
       collection=briefCollection(revision.answers);
     } catch { fail("engagement_brief_invalid",422); }
+    if(collection.comments){
+      // Manual approval otherwise accepts all team editors. The extra
+      // collection authority must hold in both the form and chat paths.
+      const actor=access?.actor ?? (await client.query<{userType:string; primaryRole:string;
+        organizationId:string|null; organization:string}>(`SELECT u.user_type "userType",u.primary_role "primaryRole",
+          u.organization_id "organizationId",b.organization_id organization FROM users u JOIN brands b ON b.id=$2
+          WHERE u.id=$1 AND u.status='active' FOR SHARE OF u,b`,[args.actor_user_id,args.brand_id])).rows[0];
+      if(!actor || !canManageSources(actor) || (actor.organizationId && actor.organizationId!==actor.organization))
+        fail("comments_require_manager",403);
+    }
     if(access){
-      if(collection.comments && !access.team)fail("comments_require_manager",403);
       const conversation=await ensureBriefLink(client,engagement(row),args.actor_user_id,access.actor.locale);
       await client.query(`UPDATE onboarding_agent_sessions SET revision=revision+1,updated_at=now(),
         journal=jsonb_set(journal,'{approvedBrief}',$2::jsonb) WHERE conversation_id=$1`,

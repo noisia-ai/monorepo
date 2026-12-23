@@ -1,5 +1,5 @@
 import {sourceActor,sourceBudgetAllows,replacedSourceApproval,sentSourcePageBefore} from "./source-authority";
-import {latest,summarize,type SourceStep,type Plan as SourcePlan} from "./source-discovery";
+import {catalog,type Network,latest,summarize,type SourceStep,type Plan as SourcePlan} from "./source-discovery";
 import {briefCollection} from "./brief-collection";
 import { ingestionErrorCode, refreshIngestion } from "./continuous-ingestion";
 import {businessFeature} from "./noisia-features";
@@ -178,7 +178,8 @@ async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:bool
       try {settings=briefCollection(brief.answers).comments;} catch {throw new ConnectorUnavailable()}
       const filters={...a.filters};
       delete filters.comments;
-      if(typeof settings==="object")filters.comments={topPosts:settings.top_posts,perPost:settings.comments_per_post};
+      if(typeof settings==="object" && (a.provider!=="monid" || catalog[a.project as Network]?.comments))
+        filters.comments={topPosts:settings.top_posts,perPost:settings.comments_per_post};
       a.filters=filters;
     }
   }
@@ -588,9 +589,9 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
     if(!await businessFeature(db,"connectors",a.organization))return null;
     const adapter=adapters.get(a.format);
     const input=inputOf(a,r);
-    // Adapters that page comments rank recent parents by activity within
-    // this window. A network without a comments endpoint still reads posts.
-    if(r.daily_grant && adapter && input.filters.comments && !adapter.supports(input)){
+    // SentiOne capabilities depend on the adapter. Monid networks were
+    // resolved above, so a rejected Monid request must fail with its filters intact.
+    if(a.provider==="sentione" && r.daily_grant && adapter && input.filters.comments && !adapter.supports(input)){
       input.filters={...input.filters};
       delete input.filters.comments;
     }
