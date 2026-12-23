@@ -711,7 +711,8 @@ test("workspace routes use authZ and canonical stores without published payload,
   assert.match(service, /evaluateSignalMetricQualityV1/);
   assert.match(service, /FROM metric_interpretations interpretation/);
   assert.match(service, /FROM mentions m WHERE \$\{predicate\.sql\}/);
-  assert.match(service, /sourceTypeSelect = args\.isInternalUser/);
+  assert.match(service, /readWorkspaceFacets\(pool, readScope, args\.filter, args\.isInternalUser\)/);
+  assert.match(service, /sourceTypeSelect = isInternalUser/);
   for (const routeName of routeNames) {
     assert.match(openapi, new RegExp(`/api/data-os/signal/\\{workspaceId\\}/${routeName}:`));
   }
