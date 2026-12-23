@@ -24,7 +24,6 @@ La columna de ausencia describe el arranque con la función indicada activa. Las
 | Studio | `NOISIA_AGENT_ENVIRONMENT_ID` | Agente administrado | No arranca sin entorno |
 | Studio | `NOISIA_AGENT_<PERFIL>_VERSION` | Agente administrado, entero positivo | No arranca sin versión válida |
 | Studio | `NOISIA_AGENT_BUDGET_CENTS` | Agente administrado, entero de 1 a 10000, mínimo 4 con estudios o preguntas | No arranca sin tope válido |
-| Studio | `NOISIA_AGENT_MODEL` | Opcional | Usa la versión de Sonnet fijada en managed-transport. Un modelo incompatible bloquea el arranque con el agente activo |
 | Studio | `NOISIA_AGENT_BRIEF_ENABLED` | Opcional con el agente administrado | No hay sesión de brief compartido |
 | Studio | `NOISIA_AGENT_SOURCES_ENABLED` | Opcional con brief y conectores | Sin planificación asistida de fuentes |
 | Studio | `NOISIA_AGENT_INSIGHTS_ENABLED` | Opcional con herramientas | Preguntas desactivadas |
@@ -46,7 +45,7 @@ La columna de ausencia describe el arranque con la función indicada activa. Las
 
 ### Orden y paridad de esquema
 
-El [inventario de este corte](80_MIGRATIONS_2026-12.txt) enumera los 364 archivos de `217b44727` en el mismo orden que `db:smoke:migrations`, desde 0000 hasta 0402. Los saltos son intencionales. No incluir reservas de otros PR antes de integrarlos. Al cerrar el corte regenerar desde el commit exacto y cotejar con el registro de aplicación del auditor. En la promoción del mismo clúster sólo corresponden los pendientes. No volver a aplicar los ya ejecutados. Los archivos que terminan en `_concurrent.sql` se ejecutan por separado en autocommit y se comprueba la validez del índice antes de continuar.
+El [inventario de este corte](80_MIGRATIONS_2026-12.txt) enumera los 365 archivos de `ece00e09a` en el mismo orden que `db:smoke:migrations`, desde 0000 hasta 0405. Los saltos son intencionales. No incluir reservas de otros PR antes de integrarlos. Cada PR que añade una migración debe actualizar el inventario en el mismo commit, incluso si ocupa un hueco. Al cerrar el corte regenerar desde el commit exacto y cotejar con el registro de aplicación del auditor. En la promoción del mismo clúster sólo corresponden los pendientes. No volver a aplicar los ya ejecutados. Los archivos que terminan en `_concurrent.sql` se ejecutan por separado en autocommit y se comprueba la validez del índice antes de continuar.
 
 ```sh
 git ls-tree -r --name-only "$COMMIT" infrastructure/db/migrations/ | LC_ALL=C sed -nE 's|^infrastructure/db/migrations/([0-9]{4}_[^/]+\.sql)$|\1|p' | LC_ALL=C sort

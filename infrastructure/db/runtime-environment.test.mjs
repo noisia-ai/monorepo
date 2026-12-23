@@ -35,7 +35,8 @@ test("managed sessions require their identity, release, transport and valid auto
   }
   assert.throws(()=>validateRuntime("studio",{...all,NOISIA_AGENT_CLIENTE_ID:"fixture-ANALISTA"}),/duplicate/);
   assert.throws(()=>validateRuntime("studio",{...all,NOISIA_AGENT_BUDGET_CENTS:"3"}),/invalid NOISIA_AGENT_BUDGET_CENTS/);
-  for(const name of ["NOISIA_AGENT_MODEL","NOISIA_AGENT_ALTA_VERSION","NOISIA_AGENT_BUDGET_CENTS"])
+  validateRuntime("studio",{...ready,NOISIA_AGENT_MODEL:"unused",NOISIA_CONNECTORS_ENABLED:"true",NOISIA_CONNECTOR_TRAFFIC_ENABLED:"true"});
+  for(const name of ["NOISIA_AGENT_ALTA_VERSION","NOISIA_AGENT_BUDGET_CENTS"])
     assert.throws(()=>validateRuntime("studio",{...ready,[name]:"10001.7"}),new RegExp(name));
 });
 
@@ -148,4 +149,11 @@ test("worker preflight checks only active providers before starting consumers",a
   assert.equal(await checkConnectorStartup({...env,...synthetic(["SENTIONE_FREE_API_KEY"])},accounts("monid","sentione")),true);
   await assert.rejects(checkConnectorStartup(env,{query:async()=>{throw Error("fixture-private")}}),
     {message:"Cannot check active connector providers"});
+});
+
+test("connector traffic never requires queue configuration or provider keys in Studio",()=>{
+  const env={...studio,NOISIA_CONNECTORS_ENABLED:"true",NOISIA_CONNECTOR_TRAFFIC_ENABLED:"true"};
+  const names=validateRuntime("studio",env,["sentione","monid"]).flatMap(group=>group.names);
+  assert.deepEqual(names,Object.keys(studio));
+  assert.throws(()=>validateRuntime("worker",env,["monid"]),/NOISIA_CONNECTOR_QUEUE_NAMESPACE.*MONID_API_KEY/);
 });

@@ -70,8 +70,6 @@ export function validateRuntime(service, env, activeProviders=[]) {
       if (env[name]?.trim() && (!Number.isSafeInteger(n) || n<1 || (name.endsWith("CENTS") && (n<minimum || n>10000))))
         errors.push("managed-agent invalid "+name);
     }
-    if (env.NOISIA_AGENT_MODEL && env.NOISIA_AGENT_MODEL!=="claude-sonnet-5-5")
-      errors.push("managed-agent invalid NOISIA_AGENT_MODEL");
   }
   if (service==="studio" && env.KINDE_POST_LOGIN_ALLOWED_URL_REGEX?.trim()) {
     try { new RegExp(env.KINDE_POST_LOGIN_ALLOWED_URL_REGEX); }
