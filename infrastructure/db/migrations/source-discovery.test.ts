@@ -11,7 +11,9 @@ test("an unproductive network changes recipe once and keeps the original query",
   const c = channel(),
     dry = { fresh: 0, relevant: 0, texts: [] };
   assert.equal(decide(c, dry), "retry");
-  assert.deepEqual(c.versions.at(-1), { terms: ["Nube"], backup: true, reason: "low_yield" });
+  const {changedAt,...change}=c.versions.at(-1)!;
+  assert.ok(changedAt && Number.isFinite(Date.parse(changedAt)));
+  assert.deepEqual(change, { terms: ["Nube"], backup: true, reason: "low_yield", added: [] });
   assert.equal(decide(c, dry), "continue");
   assert.equal(c.versions.length, 2);
 });

@@ -13,7 +13,7 @@ exec env -i PATH="$PATH" HOME="$HOME" CI="${CI:-}" RUNNER_TEMP="${RUNNER_TEMP:-}
   bash -seu -o pipefail <<'JOURNEY'
 [[ $DOCKER_HOST == unix://* ]] || { echo "Local Docker socket required" >&2; exit 1; }
 (cd apps/studio && node --import tsx ../../scripts/journey/expired-session.mjs)
-(cd apps/studio && node --import tsx --test ../../scripts/journey/study-photos.test.mjs src/lib/study-agent/turn-exits.test.ts ../../scripts/journey/study-context.test.mjs)
+(cd apps/studio && node --import tsx --test scripts/journey-source-history.test.tsx ../../scripts/journey/study-photos.test.mjs src/lib/study-agent/turn-exits.test.ts ../../scripts/journey/study-context.test.mjs)
 # verify discovers the files, but these cases need the installed browser.
 (
   cd apps/studio

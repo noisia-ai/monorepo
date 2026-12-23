@@ -1,5 +1,6 @@
 {
   "SourceDiscovery": {
+    "added": "Se agregó {terms}",
     "invalidCollection": "Revisa las redes, el periodo y las palabras clave del brief y aprueba la corrección.",
     "slotNotice": "La fuente principal está pausada. Fuentes creó una entrada activa para Monid y mantuvo la pausa anterior.",
     "noAccount": "No hay una cuenta de Monid activa. Fuentes volverá a intentarlo automáticamente.",

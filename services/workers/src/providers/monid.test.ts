@@ -617,3 +617,27 @@ test("Monid retention deletes only output parts and manifest of the settled atte
  await storage.deleteMonidOutput!({workspace_id,execution_id,sha256,size_bytes:12});
  assert.deepEqual(sent,[[prefix+".part-000000",prefix+".parts.json"]]);
 });
+
+test("a mixed homonym is excluded even when it occurs more often with the brand", () => {
+  const rows = [
+    {text:"Nube #Alba #Mercurio"}, {text:"Nube #Alba #Mercurio"},
+    {text:"Nube #Mercurio"}, {text:"Planeta #Mercurio",relevance:"irrelevant"},
+    {text:"#Mercurio en astrología",relevance:"irrelevant"}
+  ];
+  const terms = vocabulary(rows,[],["Nube"]);
+  assert.deepEqual(terms.include.map(x=>x.term),["#alba"]);
+  assert.ok(terms.exclude.some(x=>x.term==="#mercurio"));
+});
+
+test("a late vocabulary trial cannot undo a human restoration or consume another retry", async () => {
+  const {revert,changeRecipe}=await import("@noisia/db/source-discovery");
+  const plan={...collection({networks:["tiktok"],keywords:"Nube"},"Nube","es"),windows:[{from,until}]};
+  const c=plan.channels[0]!;
+  changeRecipe(c,true,"manual");
+  assert.ok(candidate(c,"Alba","cooccurrence 4/0"));
+  const trial=stepFor(plan,c,plan.windows[0]!,"Alba","candidate");
+  revert(c,1,2);
+  assert.equal(decide(c,{fresh:8,relevant:8,texts:[]},"Alba",trial.reason,trial.version),"reject");
+  assert.deepEqual(latest(c).terms,["Nube"]);
+  assert.ok(!nextSteps(plan,[{id:"late",status:"failed",reason:"transport",step:trial}]).some(s=>s.term==="Alba"));
+});

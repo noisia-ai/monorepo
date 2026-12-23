@@ -78,6 +78,7 @@ async function propose(db: PoolClient, row: Context, bind = true, recovering = f
       issue: "invalidCollection",
     } as State;
   }
+  for (const channel of config.channels) channel.versions[0]!.changedAt = brief.approved_at.toISOString();
   const windows = sourceWindows(brief.approved_at, config.months);
   const state: State = { ...config, windows, targets: {}, suggestions: {} };
   if (bind) {
@@ -275,22 +276,45 @@ async function load(db: PoolClient, row: Context, readOnly = false) {
   ).rows[0];
 }
 
+// Chat and the automatic review call the same tool handlers. Review uses
+// the existing transaction so it cannot observe a different plan version.
+function fuentes__vocabulario(state: State, sample?: {
+  network: Network; evidence: {text:string; relevance:string|null; recent:boolean}[]; terms:string[];
+}) {
+  if (sample) {
+    const {network,evidence,terms}=sample;
+    state.suggestions[network] = vocabulary(
+      evidence.filter(v=>v.recent), evidence.filter(v=>!v.recent), terms,
+    );
+  }
+  return state.suggestions;
+}
+
+function fuentes__probar(state:State, red:Network, term:string, reason:string, dailyGrant?:string) {
+  const c=state.channels.find(item=>item.network===red);
+  if (!c || !state.targets[red] || !term) throw Error("missing_query");
+  return candidate(c,term,reason,dailyGrant);
+}
+
 async function learn(db: PoolClient, row: Context, state: State) {
-  // The same authorized connection may receive a new batch via the existing
-  // cadence. Consume it once without modifying that schedule or its switch.
-  const batches = await db.query<{ run: string; batch: string; network: Network }>(
-    `SELECT r.id run,b.id batch,coalesce(r.source_step->>'network',c.project_ref) network
+  // Accepted, unreviewed imports are the durable queue. Commit the pending
+  // probe and source_reviewed_at together, including after a worker restart.
+  const batches = await db.query<{ run: string; batch: string; network: Network; grant_id:string|null }>(
+    `SELECT r.id run,b.id batch,coalesce(r.source_step->>'network',c.project_ref) network,r.daily_grant grant_id
   FROM signal_connector_runs r JOIN import_batches b ON b.workspace_id=r.workspace_id AND b.connector_run_id=r.id
   JOIN signal_connector_connections c ON c.id=r.connection_id AND c.workspace_id=r.workspace_id
   JOIN signal_source_plans p ON p.revision_id=c.source_revision_id AND p.workspace_id=r.workspace_id
   WHERE r.workspace_id=$1 AND c.source_revision_id=$2 AND r.status='accepted' AND r.source_reviewed_at IS NULL
-   AND (r.source_revision_id=$2 OR (r.source_revision_id IS NULL AND r.mode='incremental' AND r.created_at>=p.created_at))
+   AND (r.source_revision_id=$2 OR (r.source_revision_id IS NULL AND r.mode='incremental' AND r.created_at>=p.created_at
+     AND r.automatic AND r.daily_grant=c.daily_grant AND r.daily_plan->>'revision'=$2::text
+     AND r.daily_grant=(SELECT id FROM signal_ingestion_changes i WHERE i.workspace_id=r.workspace_id ORDER BY id DESC LIMIT 1)
+     AND EXISTS(SELECT FROM signal_ingestion_changes i WHERE i.id=r.daily_grant AND i.enabled)))
   ORDER BY r.created_at LIMIT 10 FOR UPDATE OF r SKIP LOCKED`,
     [row.workspace, row.revision_id],
   );
   for (const b of batches.rows) {
     const c = state.channels.find((ch) => ch.network === b.network);
-    if (!c) {
+    if (!c || !state.targets[b.network]?.verified) {
       await db.query("UPDATE signal_connector_runs SET source_reviewed_at=now() WHERE workspace_id=$1 AND id=$2", [
         row.workspace,
         b.run,
@@ -310,14 +334,9 @@ async function learn(db: PoolClient, row: Context, state: State) {
         [row.workspace, b.batch],
       )
     ).rows;
-    const suggestions = vocabulary(
-      evidence.filter((v) => v.recent),
-      evidence.filter((v) => !v.recent),
-      c.versions[0]!.terms,
-    );
-    state.suggestions[c.network] = suggestions;
-    for (const item of suggestions.include) {
-      if (candidate(c, item.term, "cooccurrence " + item.hits + "/" + item.background)) break;
+    const suggestions=fuentes__vocabulario(state,{network:c.network,evidence,terms:latest(c).terms});
+    for (const item of suggestions[c.network]!.include) {
+      if (fuentes__probar(state,c.network,item.term,"cooccurrence " + item.hits + "/" + item.background,b.grant_id ?? undefined)) break;
     }
     await db.query(`UPDATE signal_connector_runs SET source_reviewed_at=now() WHERE id=$1 AND workspace_id=$2`, [
       b.run,
@@ -463,6 +482,10 @@ export async function advanceSourcePlans(
           state.targets = await currentTargets(db, row, state);
         }
         const runs = await history(db, row);
+        if (state.channels.some(c=>c.pending.some(item=>item.dailyGrant))) {
+          const grant=(await db.query("SELECT id,enabled FROM signal_ingestion_changes WHERE workspace_id=$1 ORDER BY id DESC LIMIT 1",[row.workspace])).rows[0];
+          for (const c of state.channels) c.pending=c.pending.filter(item=>!item.dailyGrant || (grant?.enabled && item.dailyGrant===grant.id));
+        }
         const sampling = runs.some(
           (r) => r.step.probe === "initial" && ["queued", "sending", "waiting"].includes(r.status) && !r.summary,
         );
@@ -477,7 +500,7 @@ export async function advanceSourcePlans(
           if (!c) continue;
           const trial = run.step.probe === "candidate";
           const stale = trial && !c.pending.some((p) => p.term === run.step.term);
-          const action = stale ? "reject" : decide(c, run.summary, trial ? run.step.term : undefined, run.step.reason);
+          const action = stale ? "reject" : decide(c, run.summary, trial ? run.step.term : undefined, run.step.reason,run.step.version);
           await releaseSourceProbe(db, s, row.revision_id, run.id, action !== "continue");
         }
         await learn(db, row, state);
@@ -503,7 +526,10 @@ function adjust(state: State, input: Adjustment) {
   if (!c || !state.targets[c.network] || c.versions.length !== input.version) throw Error("stale_version");
   if (input.restaurar !== undefined) revert(c, input.restaurar, input.version);
   else if (input.respaldo !== undefined) changeRecipe(c, input.respaldo, input.motivo);
-  else if (input.consulta) candidate(c, input.consulta, input.motivo);
+  else if (input.consulta) {
+    c.pending=c.pending.filter(item=>!item.reason.startsWith("cooccurrence "));
+    candidate(c, input.consulta, input.motivo);
+  }
   else throw Error("invalid_adjustment");
 }
 function projection(state: State) {
@@ -527,7 +553,7 @@ export async function sourceTool(
     const saved = await load(db, row);
     const state = saved?.state ?? (await propose(db, row, name === "fuentes__lanzar" || name === "fuentes__probar"));
     if (name === "fuentes__catalogo") return { catalog, plan: projection(state), windows: state.windows };
-    if (name === "fuentes__vocabulario") return state.suggestions;
+    if (name === "fuentes__vocabulario") return fuentes__vocabulario(state);
     if (name === "fuentes__ajustar") {
       if (!saved || !input || !("version" in input)) throw Error("missing_plan");
       adjust(state, input);
@@ -535,9 +561,7 @@ export async function sourceTool(
     } else if (name === "fuentes__probar" || name === "fuentes__lanzar") {
       if (!saved && !(await launch(db, row, state))) return { estado: "sin_conexion", plan: projection(state) };
       if (input) {
-        const c = state.channels.find((item) => item.network === input.red);
-        if (!c || !state.targets[c.network] || !input.consulta) throw Error("missing_query");
-        if (candidate(c, input.consulta, "sample")) await save(db, row, state);
+        if (fuentes__probar(state,input.red,input.consulta ?? "","sample")) await save(db,row,state);
       }
     } else if (!["fuentes__estado", "fuentes__proponer_plan"].includes(name)) throw Error("unknown_tool");
     const runs = await history(db, row);

@@ -62,17 +62,19 @@ export type Probe = {
   language?: string;
   country?: string;
 };
-type Version = { terms: string[]; backup: boolean; reason: string };
+// Timestamps and deltas are optional for plans stored before the change log.
+type Version = { terms: string[]; backup: boolean; reason: string; changedAt?: string; added?: string[] };
 export type Channel = {
   network: Network;
   versions: Version[];
   tested: string[];
-  pending: { term: string; reason: string }[];
+  pending: { term: string; reason: string; dailyGrant?: string }[];
 };
 type Comments = { topPosts: number; perPost: number };
 export type Period = { from: string; until: string };
 export type SourceStep = Period & {
   retry?: number;
+  dailyGrant?: string;
   network: Network;
   version: number;
   term: string;
@@ -135,11 +137,19 @@ export function stepFor(
     reason,
   };
 }
+function recordChange(c: Channel, terms: string[], backup: boolean, reason: string) {
+  const previous = latest(c);
+  const added = terms.filter(t => !previous.terms.includes(t));
+  c.versions.push({ terms, backup, reason, added, changedAt: new Date().toISOString() });
+}
 export function changeRecipe(c: Channel, backup: boolean, reason: string) {
   if (backup && !("fallback" in catalog[c.network])) throw Error("missing_fallback");
-  if (latest(c).backup !== backup) c.versions.push({ ...latest(c), backup, reason });
+  if (latest(c).backup !== backup) {
+    c.pending = [];
+    recordChange(c,latest(c).terms,backup,reason);
+  }
 }
-export function candidate(c: Channel, value: string, reason: string) {
+export function candidate(c: Channel, value: string, reason: string, dailyGrant?: string) {
   if (latest(c).terms.length + c.pending.length >= c.versions[0]!.terms.length + 20) return false;
   const term = queryFor(c.network, value);
   if (
@@ -148,17 +158,18 @@ export function candidate(c: Channel, value: string, reason: string) {
     )
   )
     return false;
-  c.pending.push({ term, reason });
+  c.pending.push({ term, reason, ...(dailyGrant ? {dailyGrant} : {}) });
   return true;
 }
-export function decide(c: Channel, p: Probe, term?: string, reason = "cooccurrence") {
+export function decide(c: Channel, p: Probe, term?: string, reason = "cooccurrence", expectedVersion?: number) {
   const current = latest(c);
+  if (expectedVersion !== undefined && c.versions.length !== expectedVersion) return "reject";
   if (term) {
     c.pending = c.pending.filter((item) => item.term !== term);
     c.tested.push(term);
     if (p.fresh < 5 || p.relevant * 2 <= p.fresh || current.terms.length >= c.versions[0]!.terms.length + 20)
       return "reject";
-    c.versions.push({ ...current, terms: [...current.terms, term], reason });
+    recordChange(c,[...current.terms, term],current.backup,reason);
   } else if (!(p.raw ?? p.fresh) && !current.backup && "fallback" in catalog[c.network]) {
     changeRecipe(c, true, "low_yield");
     return "retry";
@@ -168,7 +179,7 @@ export function decide(c: Channel, p: Probe, term?: string, reason = "cooccurren
 export function revert(c: Channel, version: number, expected: number) {
   const prior = c.versions[version - 1];
   if (!prior || expected !== c.versions.length || version >= expected) throw Error("stale_version");
-  c.versions.push({ ...prior, reason: "revert " + version });
+  recordChange(c,prior.terms,prior.backup,"revert " + version);
   c.pending = [];
 }
 type Evidence = { text: string; relevance?: string | null };
@@ -232,8 +243,8 @@ export function vocabulary(batch: Evidence[], background: Evidence[], terms: str
     }))
     .sort((a, b) => b.score - a.score || b.hits - a.hits);
   return {
-    include: ranked.filter((x) => x.hits >= 2 && x.hits > x.noise && (!background.length || x.score > 1)).slice(0, 5),
-    exclude: ranked.filter((x) => x.noise >= 2 && !x.hits).slice(0, 5),
+    include: ranked.filter((x) => x.hits >= 2 && x.noise === 0 && (!background.length || x.score > 1)).slice(0, 5),
+    exclude: ranked.filter((x) => x.noise >= 2).slice(0, 5),
   };
 }
 
@@ -246,6 +257,8 @@ export function nextSteps(plan: Plan, runs: Capture[]) {
     const prior = runs.filter((r) => r.step.network === c.network).at(-1);
     if (
       prior?.status !== "failed" ||
+      (prior.step.probe === "candidate" && (prior.step.version !== c.versions.length ||
+        !c.pending.some(item => item.term === prior.step.term))) ||
       (prior.step.retry ?? 0) >= 3 ||
       prior.reason === "authority" ||
       prior.reason === "closed" ||
@@ -265,7 +278,10 @@ export function nextSteps(plan: Plan, runs: Capture[]) {
   const free = plan.channels.filter((c) => !runs.some((r) => r.step.network === c.network && !finished(r)));
   const probes = free
     .filter((c) => c.pending.length)
-    .map((c) => stepFor(plan, c, plan.windows[0]!, c.pending[0]!.term, "candidate", c.pending[0]!.reason));
+    .map((c) => {
+      const item = c.pending[0]!;
+      return {...stepFor(plan, c, plan.windows[0]!, item.term, "candidate", item.reason), dailyGrant:item.dailyGrant};
+    });
   if (probes.length) return probes;
   for (const period of plan.windows) {
     const steps: SourceStep[] = [];

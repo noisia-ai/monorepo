@@ -11,7 +11,7 @@ Una marca puede empezar por SentiOne o Monid y seguir importando de ambos. El br
 - [ ] Cuando #864 esté integrado, rebasar sólo los dos commits propios de #866 sobre origin/develop. Ejecutar el recorrido en Chromium y WebKit en el commit definitivo, comprobar CI y quitar el borrador.
 - [x] Parte 1. Probar ambos órdenes en PostgreSQL y en el recorrido, comprobar que el plan vigente mantiene las conexiones, la ingesta diaria y la deduplicación.
 - [x] Parte 2. Verificar las ventanas de uno, tres, doce y veinticuatro meses, la autoridad de los comentarios y los parámetros del transporte. Ejercitar pausa y reanudación en doce meses.
-- [ ] Parte 3. Revisar el vocabulario con la herramienta de Fuentes y su prueba, excluir ruido y homónimos, aplicar dentro del tope y probar historial, reversión y prioridad de cambios humanos.
+- [x] Parte 3. Revisar el vocabulario con la herramienta de Fuentes y su prueba, excluir ruido y homónimos, aplicar dentro del tope y probar historial, reversión y prioridad de cambios humanos.
 - [ ] Validar db, Studio y workers, typecheck y lint, y comprobar todos los controles de GitHub Actions por PR. Registrar la evidencia en PROGRESO.md.
 
 ## Sorpresas y descubrimientos
@@ -41,3 +41,17 @@ El plan ya transformaba los campos del brief en ventanas y muestreo. La vía man
 La petición de YouTube pedía 100 aun cuando quedaban diez. El transporte ahora pide diez y después nueve si recibió una respuesta válida. Las rutas sin parámetro de cantidad siguen limitando al normalizar. La reserva diaria consultaba al adaptador y retiraba los comentarios ante cualquier negativa. Ahora omite comentarios sólo en redes sin esa capacidad. La prueba de un adaptador incompatible falló hasta quitar el segundo intento sin comentarios.
 
 En la base desechable del recorrido pasaron diez casos entre proveedores y brief. Se probaron cliente, analista, Insights Manager, doce ventanas de 30 días, límite bloqueante sin enviar, Continuar, la petición de la publicación más activa y dos respuestas, X, TikTok y un borrador posterior. Pasaron 34 casos del adaptador y 11 de chat y rutas.
+
+### Parte 3 · Ampliación y reversión
+
+Una captura aceptada con `source_reviewed_at` vacío ya indica trabajo pendiente. Se usa esa cola persistente, con bloqueo de fila y consumo en la misma transacción que registra la prueba. El reloj de Fuentes ejecuta los manejadores de vocabulario y prueba que usa el chat. Se mantiene el tope de términos y el límite de gasto del plan. Una tanda diaria necesita su autorización original activa. Se comprueba otra vez antes de reservar. La muestra se descarta si cambió la versión, incluso ante un reintento. El corpus de comparación se limita al espacio de trabajo.
+
+En rojo se generaba una prueba con el interruptor apagado, entraba un homónimo con evidencia contradictoria, una respuesta tardía alteraba una restauración y faltaba la fecha de cambio. En verde pasaron tres escenarios dirigidos de PostgreSQL, 36 casos de Monid y dos pruebas montadas del historial en español e inglés. Se conserva la lectura de versiones anteriores sin inventar fechas. Se editó el perfil de Fuentes para publicación exclusiva del auditor.
+
+### Segunda y tercera revisión · 23 de diciembre
+
+En PostgreSQL 17 se reprodujeron dos interbloqueos 40P01. El motor tenía la taxonomía y esperaba el espacio de trabajo. Ahora la preparación y el avance omiten la taxonomía si la categoría existe, y aplazan su creación si el motor está ocupado. Una consulta automática que ya cubre el manual deja de duplicarse. En Importaciones se bloquean las corridas abiertas y las cuentas implicadas antes del plan de adquisición. Se comprueba otra vez la versión vigente y si hay corridas nuevas antes de copiar. La prueba reserva una corrida diaria sintética mientras otra conexión prepara SentiOne. Pasaron los once escenarios de proveedores y brief.
+
+Una tanda que sólo contenía «Alba», un término incorporado en la segunda versión, no proponía «#nueva». Se usa la versión vigente para reconocer términos relacionados. Al restaurar el brief, «Alba» vuelve a quedar fuera. Pasaron los 32 casos de conectores. El servidor hace las revisiones automáticas y el perfil indica que el chat no debe repetirlas.
+
+La suite PostgreSQL de captura diaria detectó que filtrar por el catálogo de redes de Monid también retiraba los comentarios de SentiOne. Se reprodujeron doce fallos de subpruebas. El catálogo se aplica sólo a Monid. SentiOne conserva los filtros aprobados si su adaptador admite comentarios y puede continuar sólo con publicaciones si carece de esa capacidad. Pasaron las 33 pruebas de ingesta diaria y los once escenarios de brief y proveedores.

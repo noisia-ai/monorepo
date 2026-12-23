@@ -1,5 +1,6 @@
 {
   "SourceDiscovery": {
+    "added": "Added {terms}",
     "invalidCollection": "Review the networks, period and keywords in the brief and approve the correction.",
     "slotNotice": "The primary source is paused. Sources added an active entry for Monid and kept the previous one paused.",
     "noAccount": "There is no active Monid account. Sources will retry automatically.",
