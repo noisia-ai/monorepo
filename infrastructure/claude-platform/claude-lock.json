@@ -16,9 +16,9 @@
     "./agents/analista.md": {
       "kind": "agent",
       "id": "agent_01WabJWBR6v9xxMJ4FMQvamd",
-      "version": "3",
-      "hash": "d31080395503cb454e84a0651838aa32",
-      "stamp": "3"
+      "version": "4",
+      "hash": "438542dea1fe90a9b17888cf85b07961",
+      "stamp": "4"
     },
     "./agents/brief.md": {
       "kind": "agent",
@@ -30,9 +30,9 @@
     "./agents/cliente.md": {
       "kind": "agent",
       "id": "agent_01MzpwBghi6SujcbiB2BRpK3",
-      "version": "3",
-      "hash": "084f1b580e0b3da3b99790051aefb246",
-      "stamp": "3"
+      "version": "4",
+      "hash": "29bee4c0b7f6eb2aeb68da93bb1654ec",
+      "stamp": "4"
     },
     "./agents/estudio.md": {
       "kind": "agent",
@@ -44,9 +44,9 @@
     "./agents/fuentes.md": {
       "kind": "agent",
       "id": "agent_01UokG1L74TPBD253dBgcuQX",
-      "version": "3",
-      "hash": "6a52557b6e5c2660ec66e67255285c16",
-      "stamp": "3"
+      "version": "4",
+      "hash": "c77564b426d2283053df9780548e53a5",
+      "stamp": "4"
     },
     "./agents/redactor.md": {
       "kind": "agent",
