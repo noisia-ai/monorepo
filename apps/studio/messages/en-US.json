@@ -6087,6 +6087,8 @@
   },
   "StudyStance": {"label": "How people talk about the subject", "kind": {"consumption": "It is consumed: something people buy, use or choose", "position": "People take a position: a matter they support or oppose"}, "note": {"unset": "Nobody has set it: it is read as something people consume.", "agent": "The agent proposed it when it read the brief.", "human": "A person set it."}, "help": "Studies will use it to ask about pulls and brakes; what was already counted does not change. It is saved when chosen.", "error": "It could not be saved. Try again."},
   "StudyPages": {
+    "study": "Study",
+    "status": "Status",
     "previousVersions": "Previous versions ({count})",
     "ready": "Ready to write",
     "reviewPlan": "Your plan is ready for review",
@@ -8020,7 +8022,7 @@
       },
       "layout": {
         "name": "Layout",
-        "use": "UiSplit places context beside the task on desktop. On phones, both stacks the panels and asideFirst puts context first. UiFormGrid with cards fits card columns to the available width."
+        "use": "UiSelectField with segmented shows two or three options at once. UiSplit places context beside the task on desktop. On phones, both stacks the panels and asideFirst puts context first. UiFormGrid with cards fits card columns to the available width."
       },
       "icon": {
         "name": "Icon",

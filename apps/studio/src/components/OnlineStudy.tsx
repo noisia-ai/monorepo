@@ -9,7 +9,7 @@ import {useTranslations} from "next-intl";
 import {UiSelectField} from "./ui/primitives/inputs";
 import type {StudyCommand,StudyView,StudyFailure} from "@/lib/study-preview/publication";
 import {UiPage} from "./ui/primitives/surfaces";
-import {UiSheet,UiSection,UiStack,UiProperties,UiProperty} from "./ui/UiSheet";
+import {UiSheet,UiSection,UiStack,UiSplit,UiProperties,UiProperty} from "./ui/UiSheet";
 import {UiField,UiTextInput,UiLabeledInput,UiSwitch} from "./ui/UiField";
 import {UiChipRow} from "./ui/UiTag";
 import {UiNotice,UiStep} from "./ui/UiFeedback";
@@ -193,6 +193,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       {team && advice && <UiNotice tone="warning">{a(advice)}</UiNotice>}
       {team && finished && <UiNotice>{t("chat.ready")}</UiNotice>}
       {team && release && <UiNotice tone="warning">{t("chat.clientPause")} <UiButton onClick={()=>void release()}>{t("chat.resume")}</UiButton></UiNotice>}
+      <UiSplit shown="both" asideFirst aside=
       {ask && view && canOpenStudyChat(team,view) && <StudyConversation key={initialStudy ?? published ?? storyId} ask={raw=>ask(raw,selected)} team={team}
         onResult={async result=>{
           if(result.published && team){setView(await refreshPublication(act,selected));go(0);}
@@ -200,6 +201,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
           if(result.preview){setView(result.preview);go(0);}
           if(result.page){go(result.page-1);resetFrame(n=>n+1);}
         }}/>}
+      main={<UiStack>
       {team && view?.kind==="catalog" && <UiSheet><UiSection title={t("choose")}>
         <UiStack>{view.studies.length?view.studies.map(study=>base && chooseStory && study.published
           ? <UiLinkButton key={study.id} href={base+"/historias/"+chooseStory+"?published="+encodeURIComponent(study.id)}>{study.name}</UiLinkButton>
@@ -215,7 +217,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       {team && view?.kind==="offer" && <UiSheet><UiSection title={t("writing")}>
         <UiStack>
           {view.problem && <UiNotice tone="warning">{t("rejection."+view.problem)}</UiNotice>}
-          <UiSelectField label={t("editionLanguage")} value={view.language} disabled={busy}
+          <UiSelectField segmented label={t("editionLanguage")} value={view.language} disabled={busy}
             options={[{value:"es-MX",label:"Español (México)"},{value:"en-US",label:"English (US)"}]}
             onChange={language=>{if(language==="es-MX"||language==="en-US")void submit({op:"select",study:view.study,language});}}/>
           {view.paused?<UiNotice tone="warning">{t("paused")}</UiNotice>:null}
@@ -260,7 +262,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
           })}>{view.state==="new"?a("compose"):view.state==="approval"?a("approve"):restart?a("restart"):a("resume")}</UiButton>}
           {view.storyRevision && <StoryEntry study={view.study} revision={view.storyRevision} shared={false} automatic={!!initialStudy && !busy}/>}
           {view.page && view.revision && <><UiStudyPage page={view.page} preserveFragment/>
-            <UiButton disabled={busy} onClick={()=>void submit({op:"publish",study:view.study,revision:view.revision!})}>{a("publish")}</UiButton></>}
+            <UiButton variant="primary" disabled={busy} onClick={()=>void submit({op:"publish",study:view.study,revision:view.revision!})}>{a("publish")}</UiButton></>}
         </UiStack>
       </UiSection></UiSheet>}
       {view?.kind==="spec" && <UiSheet>
@@ -330,6 +332,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
           <UiChipRow><UiButton variant="danger" disabled={busy} onClick={()=>void submit({op:"withdraw",publicationStudy})}>{t("withdraw")}</UiButton></UiChipRow>
         </UiStack>
       </UiSection></UiSheet>}
+      </UiStack>} />
       {notice && <UiNotice tone={["copied","withdrawn","revoked"].includes(notice)?"success":"error"}>{t(notice)}</UiNotice>}
     </UiStack>
   </UiPage>;
