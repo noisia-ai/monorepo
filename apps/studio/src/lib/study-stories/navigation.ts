@@ -33,3 +33,42 @@ export function opensStories() {
   }
   return !window.matchMedia("(min-width: 768px)").matches;
 }
+
+// A server action can still be settling when a shared reader switches views.
+// Give the destination its own document so its navigation cannot be discarded
+// by an update to the previous tree. Keep the share token in the fragment.
+export function openShared(href: string, replace: boolean) {
+  const destination = new URL(href, location.href);
+  if (destination.origin !== location.origin) throw new Error("invalid_study_destination");
+  if (replace) location.replace(destination.href);
+  else location.assign(destination.href);
+}
+
+// Automatic redirects follow a server read. Let the current document finish
+// a paint before unloading it, and cancel the redirect if the link changes.
+export function redirectShared(href: string, onFailure?: () => void) {
+  const source = location.href;
+  let frame: number;
+  let pending = true;
+  const cancel = () => {
+    pending = false;
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+  };
+  function navigate() {
+    if (!pending) return;
+    cancel();
+    if (location.href !== source) return;
+    try {
+      openShared(href, true);
+    } catch {
+      onFailure?.();
+    }
+  }
+  // A background tab may receive no animation frames until it is selected.
+  const timer = setTimeout(navigate, 500);
+  frame = requestAnimationFrame(() => {
+    frame = requestAnimationFrame(navigate);
+  });
+  return cancel;
+}

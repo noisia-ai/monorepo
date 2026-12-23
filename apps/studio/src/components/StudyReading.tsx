@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import type { DraftTarget, readStories } from "../lib/study-agent/stories";
 import type { ResolvedPage, ResolvedQuote } from "../lib/study-spec/resolved";
-import { opensStories, pagePath, rememberMode, storyPath } from "../lib/study-stories/navigation";
+import { openShared, redirectShared, opensStories, pagePath, rememberMode, storyPath } from "../lib/study-stories/navigation";
 import { UiStoryPlayer } from "./ui/UiStoryPlayer";
 import { UiStudyPage } from "./ui/UiStudyPage";
 import { UiNotice } from "./ui/UiFeedback";
@@ -13,28 +13,6 @@ import { UiSkeleton } from "./ui/UiEmpty";
 import { UiButton, UiLinkButton } from "./ui/UiButton";
 import { UiChipRow } from "./ui/UiTag";
 import { UiStack } from "./ui/UiSheet";
-
-// A server action can still be settling when a shared reader switches views.
-// Give the destination its own document so its navigation cannot be discarded
-// by an update to the previous tree. Keep the share token in the fragment.
-function openShared(href: string, replace: boolean) {
-  const destination = new URL(href, location.href);
-  if (destination.origin !== location.origin) throw new Error("invalid_study_destination");
-  if (replace) location.replace(destination.href);
-  else location.assign(destination.href);
-}
-
-// Automatic redirects follow a server read. Let the current document finish
-// a paint before unloading it, and cancel the redirect if the link changes.
-function redirectShared(href: string) {
-  const source = location.href;
-  let frame = requestAnimationFrame(() => {
-    frame = requestAnimationFrame(() => {
-      if (location.href === source) openShared(href, true);
-    });
-  });
-  return () => cancelAnimationFrame(frame);
-}
 
 type Edition = Awaited<ReturnType<typeof readStories>>;
 type ReaderProps = {
@@ -109,7 +87,7 @@ export function StoryReading({ studyId, team, target, initial, open, detail }: R
     return (
       <UiStack>
         <UiNotice tone="warning">{t("error")}</UiNotice>
-        <UiChipRow><UiLinkButton href={view.fallback}>{stories("full")}</UiLinkButton></UiChipRow>
+        <UiChipRow><UiLinkButton href={view.fallback} reloadDocument={!team}>{stories("full")}</UiLinkButton></UiChipRow>
       </UiStack>
     );
   const { edition, path, n, hash } = view;
@@ -165,7 +143,7 @@ export function StoryRedirect({ latest }: { latest: (token: string) => Promise<s
           setFailed(true);
           return;
         }
-        cancel = redirectShared(href + hash);
+        cancel = redirectShared(href + hash, () => setFailed(true));
       });
     }
     read();
