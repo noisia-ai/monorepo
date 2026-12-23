@@ -8011,7 +8011,7 @@
       },
       "layout": {
         "name": "Acomodo",
-        "use": "UiSplit coloca el contexto al lado en escritorio. En móvil, both apila los paneles y asideFirst muestra primero el contexto. UiFormGrid con cards ajusta las columnas de tarjetas al ancho disponible."
+        "use": "UiSplit coloca el contexto al lado en escritorio. En móvil, both apila los paneles y asideFirst coloca primero el contexto. UiFormGrid con cards ajusta las columnas de tarjetas al ancho disponible."
       },
       "icon": {
         "name": "Ícono",
