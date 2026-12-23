@@ -1,7 +1,8 @@
 "use client";
 
 import {UiQuestionPicker,UiShareBar,UiSeriesKey} from "../ui/UiQuestion";
-import {UiSkeleton, UiStack, UiChart} from "../ui";
+import {UiButton, UiChipRow, UiSkeleton, UiStack, UiChart, UiSwitch} from "../ui";
+import {seriesColor} from "../ui/UiChart";
 import {Card,UiHelp} from "../ui/primitives/surfaces";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
@@ -10,12 +11,15 @@ import { listeningDistributionBaseV1, type ClientQuestionTables } from "@/lib/da
 import { signalKeyAsWordsV1 } from "./signal-display-text";
 
 type Metrics = (SignalListeningQuestionMetricsV1 | ClientQuestionTables) & { contract_version: "signal-listening-metrics-v1" };
+const isMissing = (key: string) => /(?:^|[_ -])(?:no[_ -]especificad[oa]|unspecified|not[_ -]specified)$/iu.test(key);
 const ratio = (part:number,total:number) => total ? part / total * 100 : 0;
 
 /** Signal: a generic view of any question with options. Distribution, cross with topics and monthly trend. */
 export function SignalListeningMetrics({ workspaceId, query = "", topicNames = {} }: { workspaceId: string; query?: string; topicNames?: Record<string, string> }) {
   const t = useTranslations("Listening.metrics"), locale = useLocale();
   const base = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/listening`;
+  const [all, showAll] = useState(false);
+  const [unspecified, includeUnspecified] = useState(false);
   const [questions, setQuestions] = useState<SignalListeningStateV1["configuration"]["questions"]>([]);
   const [selected, setSelected] = useState("");
   const [metrics, setMetrics] = useState<Metrics | null>(null);
@@ -26,6 +30,7 @@ export function SignalListeningMetrics({ workspaceId, query = "", topicNames = {
 
   useEffect(() => {
     const controller = new AbortController();
+    showAll(false); includeUnspecified(false);
     setQuestions([]); setSelected(""); setMetrics(null); answers.current = new Map();
     void fetch(base, { cache: "no-store", signal: controller.signal }).then(async response => {
       if (!response.ok) return;
@@ -56,12 +61,13 @@ export function SignalListeningMetrics({ workspaceId, query = "", topicNames = {
   // An option is stored under its key. A reader gets it as words, with what it means on hover.
   const meaning = useMemo(() => new Map(question?.options.map(option => [option.key, option.definition]) ?? []), [question]);
   const optionName = (key: string) => signalKeyAsWordsV1(key, locale);
+  const cross = options.filter(key => unspecified || !isMissing(key));
   const topics = useMemo(() => {
     const rows = new Map<string, Record<string, number>>();
-    for (const row of metrics?.by_topic ?? []) rows.set(row.topic_key, { ...rows.get(row.topic_key), [row.option]: row.roots });
+    for (const row of metrics?.by_topic ?? []) if (unspecified || !isMissing(row.option)) rows.set(row.topic_key, { ...rows.get(row.topic_key), [row.option]: row.roots });
     return [...rows].map(([topic_key, counts]) => ({ topic_key, counts, total: Object.values(counts).reduce((sum, value) => sum + value, 0) }))
-      .sort((a, b) => b.total - a.total).slice(0, 12);
-  }, [metrics]);
+      .filter(row => row.total > 0).sort((a, b) => b.total - a.total);
+  }, [metrics, unspecified]);
   const periods = useMemo(() => {
     const rows = new Map<string, Record<string, number>>();
     for (const row of metrics?.trend ?? []) rows.set(row.period, { ...rows.get(row.period), [row.option]: row.roots });
@@ -78,7 +84,7 @@ export function SignalListeningMetrics({ workspaceId, query = "", topicNames = {
   const names=options.map(optionName);
   return <UiStack as="section" label={t("title")} gap={4}>
     {section(t("title"))}
-    <UiQuestionPicker label={t("question")} questions={questions} selected={selected} onSelect={setSelected}/>
+    <UiQuestionPicker label={t("question")} questions={questions} selected={selected} onSelect={key=>{setSelected(key);showAll(false);includeUnspecified(false);}}/>
     {failed ? <p role="alert">{t("unavailable")}</p> :
       !metrics || metrics.question_key!==selected ? <Card><UiSkeleton label={t("question")} lines={6}/></Card> :
       answered === 0 ? <p>{t("empty")}</p> : <>
@@ -86,21 +92,25 @@ export function SignalListeningMetrics({ workspaceId, query = "", topicNames = {
       {section(t("distribution"))}
       <Card><UiStack gap={4}>
         {metrics.distribution.map(row=><UiShareBar key={row.option} name={optionName(row.option)}
-          definition={meaning.get(row.option)} count={row.roots} total={answered}/>)}
+          definition={meaning.get(row.option)} series={Math.max(0,options.indexOf(row.option))} count={row.roots} total={answered}/>)}
       </UiStack></Card>
-      {topics.length>0 && <>
+      {metrics.by_topic.length>0 && <>
         {section(t("byTopic"))}
-        <UiSeriesKey names={names}/>
-        {topics.map(row=>{
+        {options.some(isMissing) && <UiSwitch label={t("unspecified")} checked={unspecified} onChange={includeUnspecified}/>}
+        {topics.length ? <UiSeriesKey names={cross.map(optionName)} series={cross.map(key=>options.indexOf(key))}/> : <p>{t("empty")}</p>}
+        {(all ? topics : topics.slice(0,5)).map(row=>{
           const title=topicNames[row.topic_key] ?? signalKeyAsWordsV1(row.topic_key, locale);
-          const rows=options.map((option,i)=>({name:names[i]!,value:ratio(row.counts[option]??0,row.total)}));
+          const rows=cross.map(option=>({name:optionName(option),color:seriesColor(options.indexOf(option)),value:ratio(row.counts[option]??0,row.total)}));
           return <Card key={row.topic_key} title={title} help={help(t("byTopic"))}>
             <UiChart label={title} plot={{kind:"stacked",rows}}/>
             <span className="ui-secondary">{rows.map(r=>r.name+" "+percent(r.value)).join(" · ")}</span>
           </Card>;
         })}
+        {topics.length > 5 && <UiChipRow><UiButton expanded={all} onClick={()=>showAll(!all)}>
+          {all ? t("fewer") : t("allTopics",{count:topics.length})}
+        </UiButton></UiChipRow>}
       </>}
-      {periods.length>0 && <>
+      {periods.length>1 && <>
         {section(t("trend"))}
         <Card><UiStack>
           <UiSeriesKey names={names}/>

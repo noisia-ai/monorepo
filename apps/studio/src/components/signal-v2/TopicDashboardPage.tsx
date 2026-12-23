@@ -178,7 +178,7 @@ export function TopicDashboardPage({
     const address=selectionParams(s);
     address.set("grupo",g.key);
     address.set("topico",topic.key);
-    return {section:"knowledge-topics" as const,label:topic.name[lang],suffix:"?"+address};
+    return {section:"knowledge-topics" as const,label:topic.name[lang],mentions:topic.current.mentions,suffix:"?"+address};
   })));
   const group = groups.find((g) => g.key === shown.get("grupo"));
   const chosen =

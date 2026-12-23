@@ -6,7 +6,9 @@ import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { OnboardingConversation } from "@/components/onboarding/OnboardingConversation";
 import { OnboardingEntry } from "@/components/onboarding/OnboardingEntry";
-import { requireTeamUser } from "@/lib/auth/app-guards";
+import { ClientBrandConversation } from "@/components/onboarding/ClientBrandConversation";
+import { loadClientBrandCreationContextV1 } from "@/lib/auth/client-brand-self-service-server";
+import { requireAppUser, requireTeamUser } from "@/lib/auth/app-guards";
 import { listOrganizationsForPicker } from "@/lib/data/team";
 import { pool } from "@/lib/db";
 import { APP_NEW_BRAND_PATH } from "@/lib/navigation/app-navigation";
@@ -21,12 +23,21 @@ export default async function NewBrandPage({
 }: {
   searchParams: Promise<{ c?: string; }>;
 }) {
-  const session = await requireTeamUser(APP_NEW_BRAND_PATH);
+  const session = await requireAppUser(APP_NEW_BRAND_PATH);
   const query = await searchParams;
   if (!isConversationalOnboardingEnabled()) notFound();
 
-  const actor = { actor_user_id: session.appUser.id };
   const tBrandOs = await getTranslations("BrandOs");
+  if (session.appUser.userType === "client") {
+    const context = await loadClientBrandCreationContextV1(session.appUser);
+    if (!context || query.c !== undefined) notFound();
+    return <UiPage measure="conversation" title={tBrandOs("new.title")}
+      actions={<UiLinkButton href="/brands">{tBrandOs("new.back")}</UiLinkButton>}>
+      <ClientBrandConversation organization={context.organizationName}/>
+    </UiPage>;
+  }
+  await requireTeamUser(APP_NEW_BRAND_PATH);
+  const actor = { actor_user_id: session.appUser.id };
   // A conversation that is not this person's to open answers like one that does not exist, and the page says so.
   const opened = typeof query.c === "string" && UUID.test(query.c)
     ? await readWholeOnboardingConversation({ ...actor, conversation_id: query.c.toLowerCase() }, onboardingDeps(session.appUser))

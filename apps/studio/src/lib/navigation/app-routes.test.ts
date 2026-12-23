@@ -21,7 +21,7 @@ const GLOBAL_PAGES: Record<string, "requireAppUser" | "requireTeamUser"> = {
   "/brief-review/[engagementId]": "requireAppUser",
   "/clients": "requireTeamUser",
   "/clients/[org]": "requireTeamUser",
-  "/new/brand": "requireTeamUser",
+  "/new/brand": "requireAppUser",
   "/settings": "requireTeamUser",
   "/settings/noisia": "requireTeamUser",
   "/settings/noisia/studies": "requireTeamUser",

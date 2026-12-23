@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {reconcileStudyDispatch} from "../../infrastructure/db/signal-study.ts";
 import {availableStudies,readStudyDraft,reserveWriting,editStudyDraft,settleWriting,correctWriting} from "../../infrastructure/db/study-revisions.ts";
 import {clipStep,studyPublication} from "../../infrastructure/db/study-publication.ts";
+import {checkStudyReviewLink} from "./review-link.mjs";
 import {comparePresentation} from "./presentation.mjs";
 import {inspectStudy,inspectPayload} from "./privacy.mjs";
 
@@ -30,6 +31,7 @@ export async function blockedEdition(team,db,base,scope,study){
   assert.equal(await button("Write draft").count(),0);
   assert.equal(await button("Publish revision").count(),0);
   assert.equal((await db.query("SELECT FROM study_writing_jobs WHERE study_id=$1",[study.id])).rowCount,0);
+  await checkStudyReviewLink(team, db, scope, base, study.id);
 }
 
 export async function publish(team,db,scope,study){

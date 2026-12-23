@@ -6,7 +6,6 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider, useTranslations } from "next-intl";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import { ClientBrandWorkspaceList } from "../../components/brands/ClientBrandWorkspaceList";
 import { ClientBrandWorkspaceData } from "../../components/brands/ClientBrandWorkspaceData";
 import { TopicsManager } from "../../components/brands/TopicsManager";
 import { searchDate, searchState, AcquisitionPlanManager, AcquisitionBriefForm } from "../../components/admin/AcquisitionPlanManager";
@@ -52,18 +51,6 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.match(html, locale === "es-MX" ? /sin restricción de país/u : /without a country restriction/u);
     assert.doesNotMatch(html, /raw_failure|<form|<select|<button/u);
   });
-  test(`${locale}: brand inventory does not require published outputs or expose global administration`, () => {
-    const other = { ...entry, workspaceId: "abcdef03-0000-4000-8000-000000000003", name: "Second assigned brand", navigation: {
-      brandOsHref: "/signal/second-brand/manage/brand-os", topicsHref: "/signal/second-brand/manage/topics", dataHref: "/signal/second-brand/manage/data", signalHref: "/signal/second-brand" } };
-    const html = render(<ClientBrandWorkspaceList entries={[entry, other]} canCreateBrand />);
-    for (const target of [entry, other]) for (const href of [target.navigation.topicsHref, target.navigation.brandOsHref, target.navigation.signalHref]) assert.ok(html.includes(`href="${href}"`));
-    assert.ok(!html.includes("/manage/data"));
-    assert.doesNotMatch(html, /\/studio|client_admin|published_outputs|ANALYZE/u);
-    assert.ok(html.includes('href="/signal/brands/new"'));
-    const empty = render(<ClientBrandWorkspaceList entries={[]} />);
-    assert.ok(empty.includes(messages.ClientWorkspaceEntry.emptyTitle));
-    assert.doesNotMatch(empty, /href=|First assigned brand/u);
-  });
   test(`${locale}: Topics keeps draft authoring but hides processing for server-incapable client`, () => {
     const html = render(<TopicsManager brandId={entry.brandId} workspaceId={entry.workspaceId} actorId="00000000-0000-4000-8000-000000000001" initial={catalog}
       requestScope={entry.requestScope} navigation={entry.navigation} />);
@@ -85,8 +72,6 @@ for (const locale of ["es-MX", "en-US"]) {
   test(`${locale}: viewer data exposes unknown receipt honestly without import or model controls`, () => {
     const viewer = { ...entry, canManageBrandContext: false,
       capabilities: { ...entry.capabilities, can_import_mentions: false, can_edit_topics: false, can_select_signal: false } };
-    const inventory = render(<ClientBrandWorkspaceList entries={[viewer]} />);
-    assert.doesNotMatch(inventory, /\/signal\/brands\/new|\/manage\/brand-os/u);
     const html = render(<ClientBrandWorkspaceData entry={viewer} corpus={null} initialReadiness={null} />);
     assert.ok(html.includes(messages.ClientWorkspaceEntry.dataReadOnly));
     assert.doesNotMatch(html, /<form|type="file"|query-generation|data-incremental-editorial/u);
@@ -104,12 +89,22 @@ for (const locale of ["es-MX", "en-US"]) {
   });
 }
 
-// The server page must skip the inventory query, not merely hide its links.
-test("internal Signal home retains the report entrance without querying client workspace inventory", async () => {
+test("the old Signal entrance uses accessible brands and skips client queries for the team", async () => {
   const page = await readFile(new URL("../../app/signal/page.tsx", import.meta.url), "utf8");
-  assert.match(page, /const isInternalUser = session\.appUser\.userType === "noisia_internal"/u);
-  assert.match(page, /isInternalUser \? Promise\.resolve\(\[\]\) : listClientBrandWorkspaceEntriesV1\(session\.appUser\)/u);
-  assert.match(page, /!isInternalUser \? <ClientBrandWorkspaceList entries=\{entries\}[\s\S]{0,160}clientBrandCreationDecisionV1\(session\.appUser\)\.allowed/u);
+  const team = page.indexOf('if (appUser.userType === "noisia_internal") redirect("/brands")');
+  assert.ok(team > page.indexOf('await requirePortalUser("/signal")') && team >= 0);
+  assert.ok(page.indexOf("await clientBrandLinks(appUser)") > team);
+  assert.ok(page.includes('redirect(clientBrandDestination(brands) ?? "/brands")'));
+  assert.doesNotMatch(page, /listSignalOutputsForUser|ClientBrandWorkspaceList/);
+});
+
+test("both brand output IDs and authorized workspace IDs lead to Listening", async () => {
+  const source = await readFile(new URL("../../app/signal/[outputId]/page.tsx", import.meta.url), "utf8");
+  const guard = source.indexOf('await requirePortalUser(');
+  assert.ok(guard >= 0 && source.indexOf('await getSignalOutputForUser(session.appUser, outputId)') > guard);
+  assert.ok(source.indexOf('await resolveSignalWorkspaceForUser(session.appUser, { workspaceId: outputId })') > guard);
+  assert.ok(source.includes('redirectLegacyBrand(session.appUser, output.brandId, "knowledge")'));
+  assert.ok(source.includes('redirectLegacyBrand(session.appUser, workspace.subject.id, "knowledge")'));
 });
 
 test("client Data keeps legacy processing and acquisition controls outside the policy view", async () => {
@@ -149,4 +144,52 @@ test("search calendar dates survive both offsets while timestamps still use loca
     assert.equal(searchDate("2026-11-30","en-US",zone),"Nov 30, 2026");
   }
   assert.equal(searchDate("2025-12-01T00:00:00Z","en-US","America/Mexico_City"),"Nov 30, 2025");
+});
+
+test("client creation uses the current entry with a scoped admin context, even with a single brand", async () => {
+  const list = await readFile(new URL("../../app/(app)/brands/page.tsx", import.meta.url), "utf8");
+  const page = await readFile(new URL("../../app/(app)/new/brand/page.tsx", import.meta.url), "utf8");
+  assert.match(list, /loadClientBrandCreationContextV1\(session.appUser\)/);
+  assert.match(list, /if \(destination && !canCreateBrand\)/);
+  assert.match(list, /canCreateBrand && <UiLinkButton[^>]+href=\{APP_NEW_BRAND_PATH\}/);
+  assert.match(page, /loadClientBrandCreationContextV1\(session.appUser\)/);
+  assert.match(page, /if \(!context \|\| query.c !== undefined\) notFound\(\)/);
+  assert.ok(page.indexOf("<ClientBrandConversation") < page.indexOf("await readWholeOnboardingConversation"));
+  assert.doesNotMatch(list, /\/signal\/brands\/new/);
+});
+
+test("theme outputs and workspaces leave the retired viewer without opening a report", async () => {
+  const source = await readFile(new URL("../../app/signal/[outputId]/page.tsx", import.meta.url), "utf8");
+  assert.match(source, /redirect\("\/brands"\)/);
+  assert.doesNotMatch(source, /SignalV2WorkspacePage|SignalReportShell|output\.payload/);
+});
+
+test("brand progress uses the workspace clock for the most recent study and preserves calendar bounds", async () => {
+  const source = await readFile(new URL("../../components/brands/BrandOverview.tsx", import.meta.url), "utf8");
+  assert.match(source, /formatStudioDate\(data.latest/);
+  assert.match(source, /formatStudioRange\(data.period.start/);
+  assert.match(source, /timeZone: identity.timezone/);
+});
+
+test("the retired workspace inventory component has no active route or definition", async () => {
+  await assert.rejects(readFile(new URL("../../components/brands/ClientBrandWorkspaceList.tsx", import.meta.url), "utf8"), {code:"ENOENT"});
+});
+
+test("approved reviews open the current brand studies, including a draft without a public output", async () => {
+  const read = (file: string) => readFile(new URL("../../" + file, import.meta.url), "utf8");
+  const composer = await read("components/analysis/SignalComposer.tsx");
+  const review = await read("components/team-pages/StudyReview.tsx");
+  const route = await read("app/(app-brand)/brands/[slug]/studies/manage/review/[analysisId]/page.tsx");
+  assert.ok(!composer.includes('href={`/signal/'));
+  assert.ok(composer.includes("<UiLinkButton href={studiesHref}>"));
+  assert.ok(review.includes("studiesHref={studiesHref}"));
+  assert.ok(route.includes('studiesHref={appBrandPath(slug,"deliverables")}'));
+});
+
+test("a published analysis referenced by an older strategic report reaches Studies after brand authorization", async () => {
+  const source = await readFile(new URL("../../app/signal/[outputId]/page.tsx", import.meta.url), "utf8");
+  const auth = source.indexOf("await getSignalOutputForUser(session.appUser, outputId)");
+  const branch = source.indexOf("if (output.tbAnalysisId)");
+  assert.ok(auth > 0 && branch > auth && branch > source.indexOf("if (output.brandId)"));
+  assert.ok(source.slice(branch).includes('redirectLegacyBrand(session.appUser, output.brandId, "deliverables")'));
 });
