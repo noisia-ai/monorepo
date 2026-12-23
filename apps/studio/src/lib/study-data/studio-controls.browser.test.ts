@@ -37,16 +37,16 @@ for (const engine of [chromium,webkit]) {
         for(const rule of ["ownership","heading","appearance","border","buttonface","focus"])
           assert.ok(failures.some(f=>f.rule===rule),engine.name()+" "+width+" "+rule);
         assert.equal(failures.filter(f=>f.rule==="ownership").length,4);
-        // A pending system marker can defer ownership only. The relief of a
-        // native control and any adjacent unmarked action must still fail.
+        // A tooltip or help trigger needs its real component marker.
+        // A system marker never excuses native relief or a neighbouring action.
         await page.setContent(`<main>
-          <button type="button" data-help aria-label="Help" style="border:2px outset"><svg></svg></button>
+          <button type="button" data-help aria-label="Help"><svg></svg></button>
+          <button type="button" data-help data-ui-control="UiHelp" aria-label="Help" style="border:2px outset"><svg></svg></button>
           <button type="button" aria-haspopup="dialog">Unrelated</button>
         </main>`);
-        const pending=await page.evaluate(inspectStudioControls, {includeDeferred:true}) as {rule:string}[];
-        assert.equal(pending.filter(f=>f.rule==="deferred").length,1);
-        assert.equal(pending.filter(f=>f.rule==="ownership").length,1);
-        assert.ok(pending.some(f=>f.rule==="border"));
+        const triggers=await page.evaluate(inspectStudioControls) as {rule:string;component:string|null}[];
+        assert.equal(triggers.filter(f=>f.rule==="ownership").length,2);
+        assert.equal(triggers.filter(f=>f.rule==="border" && f.component==="UiHelp").length,1);
         const controls=renderToStaticMarkup(h("main",{className:"ui-scope"},
           h("h1",{className:"ui-title"},"Studio"),
           h(UiButton,{children:"Save"}), h(UiTextInput,{defaultValue:""}),
