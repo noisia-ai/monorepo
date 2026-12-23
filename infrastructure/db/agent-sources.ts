@@ -37,7 +37,7 @@ export async function approvedSourceContext(db:PoolClient,scope:Approval,mode: '
   if(!row || (mode==='prepare' && row.prepared===scope.revision)) return null;
   if(mode!=="panel")await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["workspace-manual-import-setup:"+row.workspace]);
   const caps=await loadSignalWorkspaceCapabilitiesStoreV1({queryable:db,workspace_id:row.workspace,
-    actor_user_id:scope.actor,lock_authority:mode!=="panel"});
+    actor_user_id:scope.actor,lock_authority:mode!=="panel",source:{workspace:row.workspace,revision:row.revision_id}});
   const management=(mode==="read" || mode==="panel") && scope.actor!==sourceActor;
   const authorized=management ? canManageSources({userType:"noisia_internal",primaryRole:row.role}) : caps.can_request_processing;
   if(!authorized || !caps.can_import_mentions || !caps.can_execute_topics) throw Error("source_access_denied");

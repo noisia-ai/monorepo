@@ -52,6 +52,7 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
     return (
       <UiSheet>
         <UiSection title={t("title")}>
+          {view.replaced ? <UiMessage>{t("replaced")}</UiMessage> : null}
           <UiMessage>{t(view.issue)}</UiMessage>
         </UiSection>
       </UiSheet>
@@ -100,9 +101,14 @@ export function SourceDiscovery({ workspace, timezone }: { workspace: string; ti
       >
         {view.slotNotice ? <UiMessage>{t("slotNotice")}</UiMessage> : null}
         {view.replaced ? <UiMessage>{t("replaced")}</UiMessage> : null}
-        {view.review.map(({ id, network }) => (
+        {view.review.map(({ id, network, retryable }) => (
           <UiStack key={id}>
             <UiMessage>{t("review", { network: names[network] })}</UiMessage>
+            {retryable ? (
+              <Button disabled={busy} onClick={() => void send({ action: "retry", id })}>
+                {t("retry")}
+              </Button>
+            ) : null}
             <Button disabled={busy} onClick={() => void send({ action: "close", id })}>
               {t("close")}
             </Button>

@@ -1,4 +1,4 @@
-import {sourceBudgetAllows} from "./source-authority";
+import {sourceActor,sourceBudgetAllows,replacedSourceApproval,sentSourcePageBefore} from "./source-authority";
 import {latest,summarize,type SourceStep,type Plan as SourcePlan} from "./source-discovery";
 import {briefCollection} from "./brief-collection";
 import { ingestionErrorCode, refreshIngestion } from "./continuous-ingestion";
@@ -12,7 +12,7 @@ import { connectorReceiptOutcome, connectorCycleLimits, connectorDigest, connect
 type Scope={workspace:string;actor:string};
 type Mode="incremental"|"backfill";
 type Authority={
-  brand:string;bound:boolean;source_revision_id:string|null;
+  superseded?:boolean;brand:string;bound:boolean;source_revision_id:string|null;
   organization:string; workspace:string; connection:string; account:string; query_id:string; plan:string; slot:string;
   provider:string; format:string; syntax:string; query:string; project:string; filters:Record<string,unknown>;
   fingerprint:string; enterprise:boolean; start:Date; end:Date; previous:Date|null; interrupted:Date|null; history:Date|null; revision:number;
@@ -42,16 +42,17 @@ async function transaction<T>(pool:Pick<Pool,"connect"|"query">, fn:(db:PoolClie
   finally {db.release();}
 }
 
-async function permitted(db:PoolClient,s:Scope,write:boolean) {
+async function permitted(db:PoolClient,s:Scope,write:boolean,revision?:string|null,finishing?:Run) {
   const cap=await loadSignalWorkspaceCapabilitiesStoreV1({queryable:db,workspace_id:s.workspace,
+    source:revision?{workspace:s.workspace,revision,finishingRun:finishing?.id}:undefined,
     actor_user_id:s.actor,lock_authority:write});
   requireFact(cap.can_import_mentions && cap.can_execute_topics);
   return cap.can_request_processing;
 }
 
-const targetSql=`
+const targets=(finishing=false)=>`
   FROM signal_workspaces w
-  JOIN signal_acquisition_plans p ON p.workspace_id=w.id AND p.status='current'
+  JOIN signal_acquisition_plans p ON p.workspace_id=w.id AND (p.status='current' ${finishing?"OR p.status='retired'":""})
   JOIN signal_acquisition_slots s ON s.plan_id=p.id AND s.workspace_id=w.id AND s.desired_state='active'
     AND NOT EXISTS (SELECT 1 FROM signal_acquisition_slots newer WHERE newer.plan_id=p.id
       AND newer.slot_key=s.slot_key AND newer.slot_version>s.slot_version)
@@ -63,11 +64,50 @@ const targetSql=`
     ORDER BY event_sequence DESC LIMIT 1
   ) review ON true`;
 
+const targetSql=targets();
+
+// Only settlement and reading the sealed object can finish a superseded run.
+// Take the account lock before looking up the replacement, so a concurrent
+// approval cannot leave us with a stale snapshot of the plan.
+async function finishingSuperseded(db:PoolClient,r:Run){
+  if(!r.source_revision_id || !r.source_step || r.actor_id!==sourceActor)return false;
+  await db.query(`SELECT a.id FROM signal_connector_accounts a JOIN signal_connector_connections c ON c.account_id=a.id
+    WHERE c.id=$1 AND c.workspace_id=$2 FOR UPDATE OF a`,[r.connection_id,r.workspace_id]);
+  // Human publication locks only the plan. Wait for it without filtering on
+  // status, then read the committed status in the next statement.
+  await db.query(`SELECT plan.id FROM signal_acquisition_query_versions q
+    JOIN signal_acquisition_plans plan ON plan.workspace_id=q.workspace_id AND plan.id=q.plan_id
+    WHERE q.workspace_id=$1 AND q.id=$2 FOR SHARE OF plan`,[r.workspace_id,r.query_id]);
+  return !!(await db.query(`SELECT FROM signal_source_plans p JOIN signal_connector_runs r
+      ON r.workspace_id=p.workspace_id AND r.source_revision_id=p.revision_id AND r.actor_id=p.actor_id
+    JOIN signal_acquisition_query_versions q ON q.workspace_id=r.workspace_id AND q.id=r.query_id
+    JOIN signal_acquisition_plans plan ON plan.workspace_id=q.workspace_id AND plan.id=q.plan_id
+    JOIN brand_engagement_brief_revisions v ON v.id=p.revision_id
+    JOIN signal_workspaces w ON w.id=r.workspace_id
+    JOIN brand_engagements e ON e.id=v.engagement_id AND e.brand_id=w.brand_id
+    WHERE p.workspace_id=$1 AND p.revision_id=$2 AND r.id=$3 AND r.actor_id=$4
+      AND r.status IN ('sending','importing') AND (
+        (plan.status='current' AND ${replacedSourceApproval}) OR
+        (plan.status='retired' AND ${sentSourcePageBefore("plan.retired_at")}))`,
+    [r.workspace_id,r.source_revision_id,r.id,r.actor_id])).rowCount;
+}
+
 // Account before plan, as in provisionMonid. The importer can overlap
 // retirement of the old plan and creation of its successor's connections.
-async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:boolean,automatic=false) {
-  const canRequest=await permitted(db,s,write);
+async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:boolean,automatic=false,revision?:string|null,finishing?:Run) {
+  const canRequest=await permitted(db,s,write,revision,finishing);
   requireFact(!write || canRequest || automatic);
+  // Approval owns the engagement before it locks the account. Take the same
+  // order for rolling captures, then check the revision against the locked connection.
+  const brief=automatic?(await db.query<{id:string;answers:Record<string,unknown>}>(`
+    SELECT rev.id,rev.answers FROM signal_connector_connections c
+    JOIN signal_acquisition_query_versions q ON q.id=c.query_id AND q.workspace_id=c.workspace_id
+    JOIN brand_engagement_brief_revisions rev ON rev.id=coalesce(c.source_revision_id,q.origin_reference_id)
+    JOIN brand_engagements e ON e.id=rev.engagement_id AND e.brand_id=c.brand_id
+      AND e.status='approved' AND e.approved_revision=rev.revision
+    WHERE c.workspace_id=$1 AND c.query_id=$2 AND c.daily_grant IS NOT NULL FOR SHARE OF e`,
+    [s.workspace,query])).rows[0]:undefined;
+  const superseded=finishing && await finishingSuperseded(db,finishing);
   const a=(await db.query<Authority>(`
     SELECT (SELECT rev.id FROM brand_engagement_brief_revisions rev JOIN brand_engagements e ON e.id=rev.engagement_id
       WHERE rev.id=c.source_revision_id AND e.brand_id=w.brand_id AND e.status='approved' AND e.approved_revision=rev.revision
@@ -90,7 +130,7 @@ async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:bool
       a.tariff_revision tariff,a.page_micro_usd price,a.tranche_micro_usd tranche,
       a.cycle_start cycle,a.cycle_end reset,a.request_limit,a.delivery_limit,a.byte_limit,a.window_limit,a.parallelism,
       q.definition_hash definition,q.timezone zone,q.cadence,coalesce(grant_row.actor_id,c.auto_actor) auto_actor,coalesce(c.daily_until,c.auto_until) auto_until,c.daily_grant,coalesce(c.source_revision_id,q.origin_reference_id) brief
-    `+targetSql+`
+    `+targets(superseded)+`
     JOIN signal_connector_connections c ON c.workspace_id=w.id AND c.organization_id=w.organization_id
       AND c.brand_id=w.brand_id AND c.query_id=q.id AND c.data_source_id=d.id AND c.active
     LEFT JOIN signal_ingestion_changes grant_row ON grant_row.id=c.daily_grant AND grant_row.workspace_id=w.id AND grant_row.enabled
@@ -100,7 +140,7 @@ async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:bool
     JOIN signal_quality_policies g ON g.id=b.quality_policy_id AND g.workspace_id=w.id
     JOIN signal_retention_policies t ON t.id=b.retention_policy_id AND t.workspace_id=w.id
     JOIN signal_licensing_policies l ON l.id=b.licensing_policy_id AND l.workspace_id=w.id
-    WHERE w.id=$1 AND q.id=$2 AND w.status='active' AND c.coverage_verified AND c.expires_at>now()
+    WHERE w.id=$1 AND q.id=$2 ${superseded?"AND c.id=$4 AND a.provider='monid'":""} AND w.status='active' AND c.coverage_verified AND c.expires_at>now()
       AND COALESCE(review.decision,'approved')='approved'
       AND q.default_period_start IS NOT NULL AND q.default_period_end IS NOT NULL
       AND p.brand_os_digest=(SELECT metadata->>'snapshot_hash' FROM brand_os_profiles
@@ -109,15 +149,12 @@ async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:bool
       AND b.status='active' AND g.status='active' AND t.status='active' AND l.status='active'
       AND greatest(b.effective_from,g.effective_from,t.effective_from,l.effective_from)<=now()
       AND least(c.expires_at,b.effective_to,t.retain_until,t.effective_to,l.effective_to,g.effective_to)>now()
-    `+(write?" FOR UPDATE OF a FOR SHARE OF c,p,s,q,d,b,g,t,l":""),[s.workspace,query,mode])).rows[0];
+    `+(write?" FOR UPDATE OF a FOR SHARE OF c,p,s,q,d,b,g,t,l":""),[s.workspace,query,mode,
+      ...(superseded?[finishing.connection_id]:[])])).rows[0];
   requireFact(a);
   if(automatic && a.daily_grant && a.bound) requireFact(a.source_revision_id);
   if(automatic && a.daily_grant && a.brief) {
-    const brief=(await db.query<{answers:Record<string,unknown>}>(`
-      SELECT rev.answers FROM brand_engagement_brief_revisions rev
-      JOIN brand_engagements e ON e.id=rev.engagement_id AND e.status='approved' AND e.approved_revision=rev.revision
-      JOIN signal_workspaces w ON w.id=$1 AND w.brand_id=e.brand_id
-      WHERE rev.id=$2 FOR SHARE OF e`,[s.workspace,a.brief])).rows[0];
+    if(a.bound || brief)requireFact(brief?.id===a.brief);
     if(brief){
       let settings;
       try {settings=briefCollection(brief.answers).comments;} catch {throw new ConnectorUnavailable()}
@@ -141,6 +178,10 @@ async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:bool
           JOIN organizations o ON o.id=w.organization_id WHERE w.id=g.workspace_id AND w.brand_id=g.brand_id
           AND w.organization_id=g.organization_id AND o.status='active')`,[a.daily_grant,s.workspace,s.actor])).rowCount);
   } else requireFact(!write || canRequest);
+  if(superseded){
+    a.source_revision_id=finishing.source_revision_id;
+    a.superseded=true;
+  }
   return a;
 }
 // JSONB may reorder keys. Seal an ordered projection of every execution parameter.
@@ -524,7 +565,7 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
     };
     const s={workspace:r.workspace_id,actor:r.actor_id};
     let a:Authority;
-    try {a=await authority(db,s,r.query_id,r.mode,true,r.automatic);}
+    try {a=await authority(db,s,r.query_id,r.mode,true,r.automatic,r.source_revision_id);}
     catch(e) {if(e instanceof ConnectorUnavailable) return stop("failed","authority");throw e;}
     if(!await businessFeature(db,"connectors",a.organization))return null;
     const adapter=adapters.get(a.format);
@@ -673,17 +714,17 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
       return stop(rate?"reconciliation_required":"failed",rate?"rate":"rejected");
     }
     let a:Authority;
-    try {a=await authority(db,scope,r.query_id,r.mode,true,r.automatic);}
+    try {a=await authority(db,scope,r.query_id,r.mode,true,r.automatic,r.source_revision_id,r);}
     catch(e) {if(e instanceof ConnectorUnavailable) return stop("failed","authority");throw e;}
     if(!stillAuthorized(r,a)) return stop("failed","authority");
-    if(page.retryAfterSeconds && page.cursor && page.outcome){
+    if(!a.superseded && page.retryAfterSeconds && page.cursor && page.outcome){
       // A rejected request has a receipt but contributes no import part.
       await db.query(`UPDATE signal_connector_runs SET cursor_private=$2,lease=NULL,lease_until=NULL WHERE id=$1`,
         [r.id,page.cursor]);
       return over?stop("paused_budget","over_reservation"):stop("waiting",page.outcome,page.retryAfterSeconds);
     }
     const cursorHash=(cursor:string|null)=>connectorDigest(r.daily_plan?[r.daily_term,cursor]:cursor);
-    let next=page.cursor;
+    let next=a.superseded?null:page.cursor;
     if(next && (next===r.cursor_private || (await db.query(
       "SELECT 1 FROM signal_connector_pages WHERE run_id=$1 AND cursor_hash=$2",[r.id,cursorHash(next)])).rowCount)) {
       if(adapter.provider!=="monid") return stop("reconciliation_required","cursor");
@@ -704,7 +745,7 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
     await db.query(`UPDATE signal_connector_runs SET page=page+1,daily_term=daily_term+$4,cursor_private=$2,lease=NULL,lease_until=NULL,reason=NULL,
       failures=0,generation=generation+1,due_at=now(),status=$3 WHERE id=$1`,[r.id,next,more?"queued":"importing",advance?1:0]);
     if(over && more) return stop("paused_budget","over_reservation");
-    if(r.source_step?.probe && (r.page===0 || (a.project==="maps" && r.page===1))){
+    if(!a.superseded && r.source_step?.probe && (r.page===0 || (a.project==="maps" && r.page===1))){
       // Places are parents, so take the first page of reviews as the sample.
       if(a.project==="maps" && !r.page && next)return;
       const summary=await probeSummary(db,r,page.rows);
@@ -748,9 +789,9 @@ async function finishCapture(db:PoolClient,r:Run,a:Authority,adapter:string) {
       q.provider_schema_version,'pending',0,now(),'provider_verified',$4,now(),$3,$11,now(),$12,'append_only',$13
     FROM signal_acquisition_query_versions q JOIN signal_acquisition_slots s ON s.id=q.slot_id
     JOIN signal_acquisition_plans p ON p.id=q.plan_id
-    WHERE q.id=$14 AND q.workspace_id=$15 AND q.status='current' AND p.status='current'`,
+    WHERE q.id=$14 AND q.workspace_id=$15 AND q.status='current' AND p.id=$16`,
     [batch,"sha256:"+r.business_key,reference,r.actor_id,"connector-pages/"+r.id,size,Math.ceil(size/partSize),partSize,
-      r.from_at,r.until_at,adapter,"sha256:"+connectorDigest([reference,a.definition,r.from_at,r.until_at]),r.id,r.query_id,r.workspace_id]);
+      r.from_at,r.until_at,adapter,"sha256:"+connectorDigest([reference,a.definition,r.from_at,r.until_at]),r.id,r.query_id,r.workspace_id,a.plan]);
   requireFact(result.rowCount===1);
   const operation=(await db.query(`INSERT INTO signal_governance_control_operations(
     workspace_id,actor_user_id,action,request_digest,idempotency_key,status)
@@ -779,7 +820,7 @@ export async function connectorObject(pool:Pick<Pool,"connect"|"query">,batch:st
         AND origin.connection_id=r.connection_id AND origin.query_id=r.query_id
       WHERE b.id=$1 AND b.workspace_id=$2 AND b.data_source_id=$3 AND r.status='importing'`,[batch,workspace,source])).rows[0];
     requireFact(r);
-    const a=await authority(db,{workspace,actor:r.actor_id},r.query_id,r.mode,true,r.automatic);
+    const a=await authority(db,{workspace,actor:r.actor_id},r.query_id,r.mode,true,r.automatic,r.source_revision_id,r);
     requireFact(stillAuthorized(r,a));
     return {id:r.page_run,parts:r.page,format:a.format};
   });
@@ -796,7 +837,7 @@ export async function connectorObject(pool:Pick<Pool,"connect"|"query">,batch:st
 }
 
 export async function queueSourceStep(db:PoolClient,s:Scope,revision:string,query:string,step:SourceStep) {
- const a=await authority(db,s,query,"backfill",true);
+ const a=await authority(db,s,query,"backfill",true,false,revision);
  requireFact(a.provider==="monid" && a.format==="monid-v1" && a.source_revision_id===revision
    && a.project===step.network
    && Date.parse(step.from)>=+a.start && Date.parse(step.until)<=Math.min(+a.end,Date.now())
@@ -833,7 +874,7 @@ export async function releaseSourceProbe(db:PoolClient,s:Scope,revision:string,i
  const r=(await db.query<Run>(`SELECT * FROM signal_connector_runs WHERE workspace_id=$1 AND source_revision_id=$2
   AND actor_id=$3 AND id=$4 AND reason='sample_review' AND status='waiting' FOR UPDATE`,[s.workspace,revision,s.actor,id])).rows[0];
  requireFact(r);
- const a=await authority(db,s,r.query_id,r.mode,true);
+ const a=await authority(db,s,r.query_id,r.mode,true,false,revision);
  requireFact(stillAuthorized(r,a));
  await db.query(`UPDATE signal_connector_runs SET status=$2,reason=$3,due_at=now(),generation=generation+1 WHERE id=$1`,
  [id,reject?"partial":r.cursor_private?"queued":"importing",reject?"sample_rejected":null]);

@@ -12,6 +12,7 @@
     "edited": "The team edited the published plan. Sources will keep those changes until the next brief approval.",
     "replaced": "The newly approved brief canceled the previous plan.",
     "review": "The {network} capture is under review. Closing keeps the reservation and prevents a repeat request.",
+    "retry": "Retry",
     "close": "Close",
     "unavailable": "An authorized connection is needed for this period.",
     "title": "Listening plan",

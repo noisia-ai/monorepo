@@ -12,6 +12,7 @@
     "edited": "El equipo publicó una edición del plan. Fuentes respetará esos cambios hasta la próxima aprobación del brief.",
     "replaced": "El nuevo brief aprobado canceló el plan anterior.",
     "review": "La captura de {network} está en revisión. Cerrar conserva la reserva y evita repetir la solicitud.",
+    "retry": "Reintentar",
     "close": "Cerrar",
     "unavailable": "Falta una conexión autorizada que cubra este periodo.",
     "title": "Plan de escucha",

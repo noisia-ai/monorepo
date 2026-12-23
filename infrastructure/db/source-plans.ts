@@ -137,11 +137,18 @@ async function save(db: PoolClient, row: Context, state: State) {
   );
 }
 
+// An uncertain purchase can only resume its original checkpoint. A confirmed
+// zero-cost rejection can start again under the normal reservation limits.
+const retryable = `NOT EXISTS (
+  SELECT FROM signal_connector_attempts a LEFT JOIN signal_connector_receipts rc ON rc.attempt_id=a.id
+  WHERE a.run_id=r.id AND a.page=r.page AND (rc.micro_usd>0 OR
+    (rc.attempt_id IS NULL AND (r.recovery_cursor IS NULL OR r.lease IS DISTINCT FROM a.id))))`;
+
 async function history(db: PoolClient, row: Context) {
   return (
-    await db.query<Capture>(
-      `SELECT id,status,reason,source_step step,
-   CASE WHEN source_expiry>now() THEN source_summary END summary FROM signal_connector_runs
+    await db.query<Capture & {retryable:boolean}>(
+      `SELECT id,status,reason,source_step step, (status='reconciliation_required' AND ${retryable}) retryable,
+   CASE WHEN source_expiry>now() THEN source_summary END summary FROM signal_connector_runs r
    WHERE workspace_id=$1 AND source_revision_id=$2 ORDER BY created_at,coalesce((source_step->>'retry')::integer,0),id`,
       [row.workspace, row.revision_id],
     )
@@ -186,10 +193,21 @@ async function closeRuns(
       [workspace, closed.rows.map((r) => r.id)],
     );
 }
-export async function resolveSourceRun(pool: Database, s: Scope, revision: string, id: string) {
+export async function resolveSourceRun(pool: Database, s: Scope, revision: string, id: string, action: "close" | "retry" = "close") {
   return tx(pool, async (db) => {
     const row = await checked(db, s);
     if (row.revision_id !== revision || !(await load(db, row))) throw new ConnectorUnavailable();
+    if (action === "retry") {
+      const resumed = await db.query(
+        `UPDATE signal_connector_runs r SET status='queued',reason=NULL,failures=0,
+           lease_until=NULL,generation=generation+1,due_at=now()
+         WHERE workspace_id=$1 AND source_revision_id=$2 AND id=$3
+           AND status='reconciliation_required' AND ${retryable}`,
+        [s.workspace, revision, id],
+      );
+      if (!resumed.rowCount) throw new ConnectorUnavailable();
+      return;
+    }
     await closeRuns(db, s.workspace, revision, "closed", id);
   });
 }
@@ -554,10 +572,13 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
     const resume_version = saved?.resume_version ?? 0;
     if (!saved) {
       const wait = await db.query(
-        `SELECT journal#>>'{sourceWait,reason}' reason FROM onboarding_agent_sessions
+        `SELECT journal#>>'{sourceWait,reason}' reason,
+          EXISTS (SELECT FROM signal_source_plans WHERE workspace_id=$3 AND state->>'cancelled'='superseded') replaced
+         FROM onboarding_agent_sessions
          WHERE conversation_id=$1 AND journal#>>'{sourceWait,revision}'=$2`,
-        [row.conversation, row.revision_id],
+        [row.conversation, row.revision_id, workspace],
       );
+      state.replaced = !!wait.rows[0]?.replaced;
       state.issue ??= wait.rows[0]?.reason ?? "pending";
     }
     const daily = (
@@ -598,7 +619,7 @@ export async function sourcePanel(pool: Database, workspace: string, actor: stri
         replaced: !!state.replaced,
         review: all
           .filter((r) => r.status === "reconciliation_required")
-          .map((r) => ({ id: r.id, network: r.step.network })),
+          .map((r) => ({ id: r.id, network: r.step.network, retryable: r.retryable })),
         continueGrant: paused ? resume_version : null,
         revision: row.revision_id,
         channels: projection(state),

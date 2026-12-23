@@ -11,7 +11,7 @@ import {createSignalSentioneCsvIngester} from "../sentione-csv-ingest";
 import type { ConnectorAdapter } from "../signal-connector-contract";
 const sha=(value:string)=>"sha256:"+createHash("sha256").update(value).digest("hex");
 
-for(const scenario of ["disabledQueue","noContext","badTerm","badTag","overlap","partialManual","legacyInvalid","invalidManual","retiredSlot","dailyHuman","human","draft","recovery","noAccount","manyAccounts","missingProfile","missingSnapshot","newPlan","sentione","monid","client","multiple","cadence","over","review","supersede","unverified","fallback","running","rejected","oversized"] as const) {
+for(const scenario of ["inFlight","disabledQueue","noContext","badTerm","badTag","overlap","partialManual","legacyInvalid","invalidManual","retiredSlot","dailyHuman","human","draft","recovery","noAccount","manyAccounts","missingProfile","missingSnapshot","newPlan","sentione","monid","client","multiple","cadence","over","review","supersede","unverified","clientWait","running","rejected","oversized"] as const) {
 const human=scenario==="retiredSlot" || scenario==="dailyHuman" || scenario==="human" || scenario==="draft" || scenario==="recovery";
 const provider=human || scenario==="sentione"?"sentione":"monid";
 const cases={
@@ -25,6 +25,7 @@ const cases={
   legacyInvalid:"rotate failed recovery attempts and display a repairable cause",
   retiredSlot:"keep the human slot retired and use an active slot for Monid",
   dailyHuman:"retain and renew an approved daily SentiOne grant across replacements",
+  inFlight:"finish paid pages of a superseded plan during send and import",
   human:"carry human SentiOne queries through two Monid approvals",
   draft:"wait for publication of the human draft",
   recovery:"retry an older approval once without asking the person again",
@@ -43,7 +44,7 @@ const cases={
   review:"the team can resolve uncertain captures without resending",
   supersede:"approval cancels a previous plan and its queued work",
   unverified:"verification after approval starts the first capture without another approval",
-  fallback:"a client approval with no Monid account uses the server-side fallback",
+  clientWait:"a client approval without Monid explains the wait to the team only",
   running:"a stuck Monid run stops after five recovery failures",
   rejected:"local rejection releases the reservation without charging",
   oversized:"a page may not deliver more rows than reserved"
@@ -69,7 +70,7 @@ test(scenario+": "+cases[scenario],{
         const fixture=await seed(client);
         const {workspace,organization,actor,brand}=fixture;
         const revision=randomUUID(),source=randomUUID(),quality=randomUUID(),retention=randomUUID(),license=randomUUID();
-        const fresh=["disabledQueue","noContext","badTerm","badTag"].includes(scenario) || scenario==="invalidManual" || scenario==="legacyInvalid" || scenario==="newPlan" || scenario==="noAccount" || scenario==="manyAccounts" || scenario==="missingProfile" || scenario==="missingSnapshot" || scenario==="multiple" || scenario==="cadence";
+        const fresh=["inFlight","disabledQueue","noContext","badTerm","badTag"].includes(scenario) || scenario==="invalidManual" || scenario==="legacyInvalid" || scenario==="newPlan" || scenario==="noAccount" || scenario==="manyAccounts" || scenario==="missingProfile" || scenario==="missingSnapshot" || scenario==="multiple" || scenario==="cadence";
         if(scenario==="multiple")await client.query("UPDATE brands SET industry='Retail',industry_sub='Grocery' WHERE id=$1",[brand]);
         if(!fresh){
         await client.query(`INSERT INTO data_sources(id,workspace_id,organization_id,brand_id,source_type,provider,
@@ -175,7 +176,7 @@ test(scenario+": "+cases[scenario],{
         if(monid) await client.query(`UPDATE signal_connector_connections SET filters='{"comments":{"topPosts":1,"perPost":1}}' WHERE query_id=$1`,[query]);
         await client.query("COMMIT");
         const scope={workspace,actor};
-        if(scenario==="overlap" || scenario==="partialManual" || human || fresh || scenario==="over" || scenario==="review" || scenario==="supersede" || scenario==="monid" || scenario==="client" || scenario==="unverified" || scenario==="fallback"){
+        if(scenario==="overlap" || scenario==="partialManual" || human || fresh || scenario==="over" || scenario==="review" || scenario==="supersede" || scenario==="monid" || scenario==="client" || scenario==="unverified" || scenario==="clientWait"){
           await client.query("BEGIN");
           const previous=[process.env.NOISIA_CONNECTORS_ENABLED,process.env.NOISIA_AGENT_SOURCES_ENABLED,process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED];
           process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED="true";
@@ -186,7 +187,7 @@ test(scenario+": "+cases[scenario],{
             const {monidConnector}=await import("../../../services/workers/src/providers/monid");
             const engagement=randomUUID(),conversation=randomUUID();
             const s={...scope,brand,organization,engagement,revision:1};
-            const owner=scenario==="client" || scenario==="multiple" || scenario==="fallback"?randomUUID():actor;
+            const owner=scenario==="client" || scenario==="multiple" || scenario==="clientWait"?randomUUID():actor;
             if(scenario==="unverified")await client.query("UPDATE signal_connector_connections SET coverage_verified=false WHERE query_id=$1",[query]);
             if(owner!==actor) {
               await client.query("INSERT INTO users(id,email,user_type,primary_role,organization_id,status) VALUES($1,$2,'client','client_admin',$3,'active')",[owner,owner+"@example.invalid",organization]);
@@ -202,7 +203,7 @@ test(scenario+": "+cases[scenario],{
             await client.query(`INSERT INTO brand_onboarding_conversations(id,opened_by_user_id,brand_id,engagement_id,locale,linked_at)
               VALUES($1,$2,$3,$4,'es-MX',now())`,[conversation,owner,brand,engagement]);
             await client.query("INSERT INTO onboarding_agent_sessions(conversation_id) VALUES($1)",[conversation]);
-            if(scenario==="fallback")await client.query("UPDATE signal_connector_accounts SET active=false WHERE id=$1",[account]);
+            if(scenario==="clientWait")await client.query("UPDATE signal_connector_accounts SET active=false WHERE id=$1",[account]);
             if(scenario==="noAccount")await client.query("UPDATE signal_connector_accounts SET active=false WHERE id=$1",[account]);
             if(human || scenario==="manyAccounts")await client.query(`INSERT INTO signal_connector_accounts(id,provider,account_key,credential_fingerprint,active,
               cycle_start,cycle_end,request_limit,delivery_limit,byte_limit,window_limit,parallelism,page_micro_usd,tranche_micro_usd,tariff_revision)
@@ -278,6 +279,72 @@ test(scenario+": "+cases[scenario],{
                 LEFT JOIN signal_connector_connections c ON c.query_id=q.id
                 WHERE q.workspace_id=$1 AND p.status='current' AND q.status='current' ORDER BY 1`,[workspace]);
               assert.deepEqual(rows,[{network:"tiktok",prior:null,active:true},{network:"x",prior:query,active:true}]);
+              return;
+            }
+            if(scenario==="inFlight"){
+              let when=0;
+              const adapter=monidConnector(account,{send:async()=>Response.json({runId:"synthetic",cost:{value:"0.00038"},
+                output:{data:[{id:"test",text:"Nube #Alba",language:"en",region:"PE",createdAt:when,url:"https://example.test/nube"}]}}),sleep:async()=>{}});
+              const held=await reserveConnector(pool,(await dueConnectors(pool))[0]!,new Map([[adapter.format,adapter]]));
+              assert.ok(held);
+              when=Date.parse(held.input.from)+1;
+              const page=await adapter.fetch(held.input);
+              for(const phase of ["pendingSend","pendingImport","serviceSend","serviceImport","humanSend","humanImport","humanLate"]){
+                const importing=phase.endsWith("Import");
+                await client.query("BEGIN");
+                if(importing){
+                  await settleConnector(pool,held,{page});
+                  await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
+                  await advanceSourcePlans(pool);
+                  assert.equal((await client.query("SELECT status FROM signal_connector_runs WHERE id=$1",[held.run.id])).rows[0].status,"importing");
+                }
+                if(phase.startsWith("human")){
+                  const next=(await client.query("SELECT id FROM signal_acquisition_plans WHERE workspace_id=$1 AND status='current'",[workspace])).rows[0].id;
+                  await client.query(`INSERT INTO signal_governance_control_operations(workspace_id,actor_user_id,action,request_digest,idempotency_key,status)
+                    VALUES($1,$2,'reconcile-acquisition-plan',$3,$3,'in_progress')`,[workspace,actor,sha("edit")]);
+                  const edit=randomUUID();
+                  await client.query(`INSERT INTO signal_acquisition_plans(id,workspace_id,plan_version,status,brand_os_profile_id,
+                    brand_os_profile_version,brand_os_digest,identity_catalog_digest,draft_digest,created_by_user_id,creation_idempotency_key,request_digest,supersedes_plan_id)
+                    VALUES($1,$2,2,'draft',$3,1,$4,$5,$5,$6,$5,$5,$7)`,[edit,workspace,profile,sha("profile"),sha("edit"),actor,next]);
+                  await client.query(`UPDATE signal_acquisition_plans SET status='retired',retired_at=CASE WHEN $3 THEN
+                    (SELECT sent_at-interval '1 microsecond' FROM signal_connector_attempts WHERE id=$4) ELSE clock_timestamp() END,
+                    effective_to=now(),retired_by_user_id=$2 WHERE id=$1`,[next,actor,phase==="humanLate",held.token]);
+                  await client.query(`UPDATE signal_acquisition_plans SET status='current',definition_hash=draft_digest,
+                    effective_from=now(),promoted_at=now(),promoted_by_user_id=$2 WHERE id=$1`,[edit,actor]);
+                } else {
+                await client.query(`INSERT INTO brand_engagement_brief_revisions(engagement_id,revision,template_key,template_version,
+                  answers,content_digest,provenance,created_by_user_id) VALUES($1,2,'synthetic',1,$2,$3,'human',$4)`,
+                  [engagement,{networks:["x"],keywords:"Sol",history_months:["m3"]},sha("changed"),owner]);
+                if(phase.startsWith("pending")){
+                  // Fail the actual preparation after cancellation. Forward only this
+                  // inner savepoint rollback, keeping the fixture's outer fence.
+                  const database={connect:async()=>({
+                    release:()=>{},
+                    query:(sql:string,args:unknown[])=>{
+                      if(sql==="ROLLBACK TO SAVEPOINT brief_sources")return connection.query(sql);
+                      if(sql.includes("INSERT INTO signal_source_plans"))throw new Error("synthetic setup failure");
+                      return client.query(sql,args);
+                    }
+                  })} as unknown as Pool;
+                  await approveBrandEngagementBriefV1({...approval,revision:2,database});
+                  assert.equal((await client.query("SELECT approved_revision FROM brand_engagements WHERE id=$1",[engagement])).rows[0].approved_revision,2);
+                  assert.equal((await client.query("SELECT revision_id FROM signal_source_plans WHERE workspace_id=$1 AND NOT state?'cancelled'",[workspace])).rows[0].revision_id,revision);
+                }else await approveBrandEngagementBriefV1({...approval,revision:2});
+                }
+                if(!importing)await settleConnector(pool,held,{page:{...page,cursor:"no-more-pages"}});
+                if(phase==="humanLate"){
+                  assert.deepEqual(
+                    (await client.query("SELECT status,reason FROM signal_connector_runs WHERE id=$1",[held.run.id])).rows,
+                    [{status:"failed",reason:"authority"}],
+                  );
+                  assert.equal((await client.query("SELECT FROM import_batches WHERE connector_run_id=$1",[held.run.id])).rowCount,0);
+                  await client.query("ROLLBACK");
+                  continue;
+                }
+                await complete(held.run.id,1,0);
+                assert.deepEqual((await client.query("SELECT status,page FROM signal_connector_runs WHERE source_revision_id=$1",[revision])).rows,[{status:"accepted",page:1}]);
+                await client.query("ROLLBACK");
+              }
               return;
             }
             if(scenario==="noAccount" || scenario==="manyAccounts" || scenario==="missingProfile" || scenario==="missingSnapshot" || scenario==="draft"){
@@ -370,13 +437,14 @@ test(scenario+": "+cases[scenario],{
               }
               return;
             }
-            if(scenario==="fallback"){
-              const {retryApprovedSourcesV1}=await import("../brand-engagements");
+            if(scenario==="clientWait"){
+              const {loadSignalWorkspaceCapabilitiesStoreV1}=await import("../signal-workspace-capabilities");
               const {sourceActor}=await import("../source-authority");
-              const prepared:string[]=[];
-              await retryApprovedSourcesV1({...approval,proposeSources:async()=>{throw Error("no client proposal")},
-                prepareSources:async(_db,current)=>{prepared.push(current.actor)}});
-              assert.deepEqual(prepared,[sourceActor],"without Monid the server hands the approved revision to ordinary preparation");
+              const caps=await loadSignalWorkspaceCapabilitiesStoreV1({queryable:client,workspace_id:workspace,actor_user_id:sourceActor});
+              assert.equal(caps.can_request_processing,false,"a past approval cannot grant general service access");
+              // The real Studio fallback runs in signal-mfp-agent-sources with its application aliases.
+              assert.equal((await sourcePanel(pool,workspace,actor))?.view.issue,"noAccount");
+              await assert.rejects(sourcePanel(pool,workspace,owner));
               assert.equal((await dueConnectors(pool)).length,0);
               return;
             }
@@ -500,9 +568,32 @@ test(scenario+": "+cases[scenario],{
             }
             if(scenario==="review"){
               const {resolveSourceRun}=await import("../source-plans");
+              await client.query("BEGIN");
+              const adapter=monidConnector(account,{send:async()=>{throw Error("unexpected request")},sleep:async()=>{}});
+              const registry=new Map([[adapter.format,adapter]]);
+              const held=await reserveConnector(pool,(await dueConnectors(pool))[0]!,registry);
+              assert.ok(held);
+              const retry=()=>resolveSourceRun(pool,s,revision,held.run.id,"retry");
+              await client.query("BEGIN");
+              await settleConnector(pool,held,{error:"uncertain"});
+              await assert.rejects(retry(),"do not repurchase a page with an unknown outcome");
+              await client.query("ROLLBACK");
+              const checkpoint={runId:"synthetic",microUsd:"380"};
+              await held.input.checkpoint!(checkpoint);
+              await client.query("UPDATE signal_connector_runs SET status='reconciliation_required',reason='recover' WHERE id=$1",[held.run.id]);
+              await assert.rejects(resolveSourceRun(pool,{...s,actor:randomUUID()},revision,held.run.id,"retry"));
+              await retry();
+              await assert.rejects(retry());
+              const again=await reserveConnector(pool,(await dueConnectors(pool))[0]!,registry);
+              assert.equal(again?.token,held.token);
+              assert.deepEqual(again?.input.recovery,checkpoint);
+              assert.equal(again?.input.from,held.input.from);
+              assert.equal(again?.input.until,held.input.until);
+              assert.equal((await client.query("SELECT FROM signal_connector_attempts WHERE run_id=$1",[held.run.id])).rowCount,1);
+              await client.query("ROLLBACK");
               const id=(await client.query("UPDATE signal_connector_runs SET status='reconciliation_required',reason='uncertain' WHERE source_revision_id=$1 RETURNING id",[revision])).rows[0].id;
               const view=(await sourcePanel(pool,workspace,actor))!.view;
-              assert.deepEqual(view.review,[{id,network:"tiktok"}]);
+              assert.deepEqual(view.review,[{id,network:"tiktok",retryable:true}]);
               await assert.rejects(resolveSourceRun(pool,{...s,actor:randomUUID()},revision,id));
               await resolveSourceRun(pool,s,revision,id);
               await client.query("UPDATE signal_source_plans SET next_check=now() WHERE revision_id=$1",[revision]);
@@ -515,6 +606,15 @@ test(scenario+": "+cases[scenario],{
               await client.query(`INSERT INTO brand_engagement_brief_revisions(engagement_id,revision,template_key,template_version,
                 answers,content_digest,provenance,created_by_user_id) VALUES($1,2,'synthetic',1,$2,$3,'human',$4)`,
                 [engagement,{networks:["tiktok"],keywords:"Nube",history_months:["m3"]},sha("again"),owner]);
+              await client.query("BEGIN");
+              await client.query("UPDATE signal_connector_accounts SET active=false WHERE id=$1",[account]);
+              await approveBrandEngagementBriefV1({...approval,revision:2});
+              assert.deepEqual((await client.query("SELECT status,reason FROM signal_connector_runs WHERE source_revision_id=$1",[revision])).rows,
+                [{status:"failed",reason:"superseded"}]);
+              const waiting=(await sourcePanel(pool,workspace,actor))!.view;
+              assert.equal(waiting.issue,"noAccount");
+              assert.equal(waiting.replaced,true);
+              await client.query("ROLLBACK");
               await approveBrandEngagementBriefV1({...approval,revision:2});
               const old=await client.query("SELECT status,reason FROM signal_connector_runs WHERE source_revision_id=$1",[revision]);
               assert.deepEqual(old.rows,[{status:"failed",reason:"superseded"}]);
@@ -631,6 +731,21 @@ test(scenario+": "+cases[scenario],{
               assert.deepEqual(deleted,[],"retain storage for an unsettled attempt");
               when=Date.parse(held.input.from)+1;
               await settleConnector(pool,held,{page:await adapter.fetch(held.input)});
+              await client.query("BEGIN");
+              const warn=console.warn,warnings:unknown[]=[];
+              try {
+                console.warn=(...args)=>{warnings.push(args)};
+                for(const minutes of [5,10,20,40,80,160,320,640,1280,1440,1440]){
+                  await client.query("UPDATE signal_monid_outputs SET next_check=now() WHERE attempt_id=$1",[held.token]);
+                  await deleteSettledOutputs(pool,{
+                    put:async()=>{throw Error("unexpected upload")},get:async()=>{throw Error("unexpected download")},
+                    deleteMonidOutput:async()=>{throw Error("unavailable")}
+                  });
+                  const delay:{rows:{seconds:number}[]}=await client.query("SELECT extract(epoch FROM next_check-now())::int seconds FROM signal_monid_outputs WHERE attempt_id=$1",[held.token]);
+                  assert.equal(delay.rows[0]!.seconds,minutes*60,"increase deletion backoff up to one day");
+                }
+                assert.equal(warnings.length,1,"one warning per object");
+              } finally { console.warn=warn;await client.query("ROLLBACK"); }
               await sweep();await sweep();
               assert.deepEqual(deleted,[held.token]);
               assert.equal((await dueConnectors(pool)).length,0);
