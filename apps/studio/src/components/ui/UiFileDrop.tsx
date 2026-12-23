@@ -3,7 +3,7 @@
 import { FileCsv, UploadSimple } from "@phosphor-icons/react";
 import { useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { UiField } from "./UiField";
+import { pickerFocus, UiField } from "./UiField";
 
 export function UiFileDrop({label, hint, idle, active, onFile, ...props}:{
   label:string; hint?:string; idle:string; active:string; onFile:(file:File|null)=>void;
@@ -16,7 +16,8 @@ export function UiFileDrop({label, hint, idle, active, onFile, ...props}:{
   const Icon = name && !dragging ? FileCsv : UploadSimple;
   return <UiField label={label} htmlFor={id} hint={hint} required={props.required}>
     <label htmlFor={id} data-dropzone="" className={cn(
-      "tw:flex tw:min-w-0 tw:items-center tw:justify-center tw:gap-2 tw:p-4 tw:text-ui-sm tw:rounded-control tw:border tw:border-dashed tw:focus-within:outline-2 tw:focus-within:outline-ring",
+      "tw:flex tw:min-w-0 tw:items-center tw:justify-center tw:gap-2 tw:p-4 tw:text-ui-sm tw:rounded-control tw:border tw:border-dashed",
+      pickerFocus,
       dragging ? "tw:bg-soft tw:border-primary tw:text-primary" : "tw:border-input tw:bg-background",
       props.disabled ? "tw:opacity-50" : "tw:cursor-pointer"
     )}

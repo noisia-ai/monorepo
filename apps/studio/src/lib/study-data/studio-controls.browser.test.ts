@@ -69,3 +69,13 @@ test("Studio actions keep the relationships, state and form target of the origin
     'aria-controls="map"', 'aria-expanded="true"', 'aria-pressed="true"', 'tabindex="-1"'])
     assert.ok(html.toLowerCase().includes(attr.toLowerCase()), attr);
 });
+
+test("calendar inputs keep the file control's focus ring on the outer frame", () => {
+  // WebKit can put focus on an internal segment without matching
+  // :focus-visible on the input. The frame must still reflect :focus-within.
+  for (const type of ["date", "month", "datetime-local"] as const) {
+    const html = renderToStaticMarkup(h(UiTextInput, { type, defaultValue: "" }));
+    assert.match(html, /^<span class="[^"]*tw:focus-within:outline-2 [^"]*tw:focus-within:outline-ring/);
+  }
+  assert.doesNotMatch(renderToStaticMarkup(h(UiTextInput, { type: "text", defaultValue: "" })), /focus-within/);
+});
