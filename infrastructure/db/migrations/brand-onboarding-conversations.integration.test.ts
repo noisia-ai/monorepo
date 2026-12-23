@@ -4,7 +4,7 @@ import type { Pool, PoolClient } from "pg";
 
 import { onboardingJournal, drainOnboardingDeletions } from "../onboarding-agent";
 import { pgClientOnDrizzleV1 } from "../brand-common";
-import { createBrandEngagementWithClientV1,reviewManagedBrief } from "../brand-engagements";
+import { createBrandEngagementWithClientV1,reviewManagedBrief, countClientBriefProposals } from "../brand-engagements";
 import {
   appendBrandOnboardingEventsV1, BrandOnboardingError, closeBrandOnboardingConversationV1, linkBrandOnboardingConversationWithClientV1,
   listOpenBrandOnboardingConversationsV1, openBrandOnboardingConversationV1, readBrandOnboardingConversationV1, saveBrandOnboardingFormDraftV1
@@ -315,6 +315,25 @@ test("a conversation is tied to its brand and engagement through a real Drizzle 
       }
       await assert.rejects(reviewManagedBrief(database,ids.actors.firstAdmin,engagement.id,
         async()=>({result:true,change:{field:"company",value:"No"}})));
+      // A page load is a read, even while the review writer owns the journal.
+      const count=(actor=opener,brand=ids.first.brand_id)=>countClientBriefProposals({
+        query:((sql:string,values:unknown[])=>{
+          assert.match(sql,/^\s*SELECT/i);
+          assert.doesNotMatch(sql,/\bFOR\s+(UPDATE|SHARE|NO KEY UPDATE|KEY SHARE)\b/i);
+          return scoped.query(sql,values);
+        }) as PoolClient["query"]
+      },actor,brand,engagement.id);
+      assert.equal(await count(),0);
+      await scoped.query(`UPDATE onboarding_agent_sessions SET journal=jsonb_set(journal,
+        '{sharedBrief}','{"reviews":{"proposals":{"a":{"link":"signed"},"b":{"origen":"persona"}}}}')
+        WHERE conversation_id=$1`,[opened.id]);
+      assert.equal(await count(),1);
+      assert.equal(await count(opener,ids.second.brand_id),0);
+      for(const actor of [ids.actors.suspended,ids.actors.firstAdmin,ids.actors.foreignAdmin]){
+        await assert.rejects(count(actor),{status:403});
+      }
+      await scoped.query(`UPDATE onboarding_agent_sessions SET journal=jsonb_set(journal,
+        '{sharedBrief}','{"tick":1}') WHERE conversation_id=$1`,[opened.id]);
       await journal.save("2",{tools:{}},null);
       assert.deepEqual((await journal.read()).data,{tools:{},sharedBrief:{tick:1}});
       throw undo;

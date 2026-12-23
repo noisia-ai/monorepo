@@ -729,14 +729,15 @@ processChecks({browser,origin,studio,css,output},{
     "@/lib/auth/app-guards":`export async function requireBrandSection(){if(location.search.includes("client"))throw Error("team only");return {brand:{slug:"demo",id:"brand",workspace:{id:"workspace",status:"active"}},session:{appUser:{id:"actor",userType:"noisia_internal"}}}}`,
     "@noisia/db/brief-chat":"export const briefChat=()=>({read:async()=>({messages:[]})})",
     "@/lib/engagements/brief-access":"export function clientDocument(){throw Error('Unexpected live team draft')}",
-    "@/lib/agent-tools/brief-session":"export const briefEnabled=()=>true, clientSuggestions=row=>row.pending",
+    "@/lib/agent-tools/brief-session":"export const briefEnabled=()=>true",
     "@/lib/db":"export const pool={}",
     "@noisia/query-engine":"export const SIGNAL_STUDY_AGENT_TEMPLATE_V1={}, studyBookEstimate=()=>({total:2250000})",
     "@noisia/db":`export class BrandEngagementError extends Error {}
       export const loadSignalWorkspaceCapabilitiesStoreV1=async()=>({can_request_processing:true});
-      export async function reviewManagedBrief(pool,actor,id,read){
-        if(actor!=="actor" || id!=="sample" || location.search.includes("client"))throw Error("Unexpected review");
-        return (await read({pending:1})).result;
+      export async function countClientBriefProposals(pool,actor,brand,id){
+        if(brand!=="brand" || actor!=="actor" || id!=="sample" || location.search.includes("client"))throw Error("Unexpected review");
+        if(location.search.includes("denied"))throw Object.assign(new BrandEngagementError(),{status:403});
+        return 1;
       }
       export const loadBrandEngagementV1=async()=>({
         engagement:{id:"sample",title:"Estudio de ejemplo",kind:"brand_study",revision:1,status:"draft",approved_revision:null},
@@ -858,6 +859,12 @@ processChecks({browser,origin,studio,css,output},{
     await page.waitForFunction(()=>window.sent?.field_sources.industry.by==="human");
     assert.equal(await page.evaluate(()=>window.sent.field_sources.company.by),"human");
     assert.deepEqual(await page.evaluate(()=>window.sent.field_sources.markets),{by:"agent",verified:false});
+    if(width===390){
+      await page.goto(page.url()+"&denied");
+      await main.getByText("Esta revisión no está disponible. Comprueba tu acceso.").waitFor();
+      assert.equal(await review.count(),0);
+      await manual();
+    }
   }
 });
 

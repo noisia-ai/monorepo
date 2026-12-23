@@ -25,7 +25,8 @@ const command=z.discriminatedUnion("action",[
 export type BriefCommand=z.infer<typeof command>;
 type Preview={ticket:string;field:string;value:Answer;reason:string};
 type Decision={field:string;value:Answer;reason?:string;status:"accepted"|"updated"|"rejected"|"pending"|"stale"};
-type State={previews?:Record<string,Preview>;decisions?:Record<string,Decision[]>;reviews?:ReviewState; imported?:boolean; epochs:Record<string,string>; requests:string[]};
+const journalLimit=1000;
+type State={previews?:Record<string,Preview>;decisions?:(Decision & {link:string})[];reviews?:ReviewState; imported?:boolean; epochs:Record<string,string>; requests:string[]};
 type Answer=string|string[];
 export type BriefPanel={
   revision:number; answers:Record<string,Answer>; fields:{key:string;kind:string;options?:readonly string[]}[];
@@ -35,11 +36,6 @@ export type BriefPanel={
     recipients:{email:string;editable:boolean}[]; links:{key:string;email:string;revision:number}[]; url?:string;
   }
 };
-
-export function clientSuggestions(row:ManagedBriefScope){
-  check(row.actor.userType==="noisia_internal","sin_acceso");
-  return Object.values((row.state as State|null)?.reviews?.proposals??{}).filter(p=>p.link).length;
-}
 
 /** Called only inside reviewManagedBrief. The person can send an edit or a decision.
  * Evidence and grants come from the locked journal and the current account. */
@@ -113,7 +109,7 @@ export async function briefSession(row:ManagedBriefScope,raw:unknown,prepared?:u
     const receipt=digest([actor.id,key,input.ticket]);
     if(!state.requests.includes(receipt)){
       const preview=state.previews?.[key];
-      check(preview && preview.ticket===input.ticket && state.requests.length<1000,"revision_cambio");
+      check(preview && preview.ticket===input.ticket && state.requests.length<journalLimit,"revision_cambio");
       const out=await run("brief.proponer_cambio",{brief,base:input.base,campo:preview.field,valor:preview.value,origen:"persona"},true);
       draft.reviews!.proposals[String(out.propuesta)]!.reason=preview.reason;
       state.requests.push(receipt);
@@ -124,7 +120,7 @@ export async function briefSession(row:ManagedBriefScope,raw:unknown,prepared?:u
     check(team || live,"sin_acceso");
     const key=digest([actor.id,input]);
     if(!state.requests.includes(key)){
-      check(state.requests.length<1000,"sin_acceso");
+      check(state.requests.length<journalLimit,"sin_acceso");
       await run("brief.proponer_cambio",{brief,base:input.base,campo:input.field,valor:input.value,origen:"persona"},true);
       state.requests.push(key);
       dirty=true;
@@ -142,9 +138,10 @@ export async function briefSession(row:ManagedBriefScope,raw:unknown,prepared?:u
     await run("brief.resolver_revision",{brief,base:input.base,propuesta:input.proposal,decision:input.decision,
       ...(input.value!==undefined?{valor:input.value}:{})},true);
     if(pending.link){
-      const history=(state.decisions??={})[pending.link]??=[];
-      history.push({field:pending.campo,value:pending.valor as Answer,reason:pending.reason,
+      const history=state.decisions??=[];
+      history.push({link:pending.link,field:pending.campo,value:pending.valor as Answer,reason:pending.reason,
         status:input.decision==="rechazar"?"rejected":input.decision==="editar"?"updated":"accepted"});
+      state.decisions=history.slice(-journalLimit);
     }
     if(input.decision!=="rechazar")change={field:pending.campo,value:draft.sheet["brief."+pending.campo]!.value as Answer};
     dirty=true;
@@ -162,7 +159,7 @@ export async function briefSession(row:ManagedBriefScope,raw:unknown,prepared?:u
     await run("brief.revocar",{brief,enlace:input.key});
     delete state.epochs[input.key];
     delete state.previews?.[input.key];
-    delete state.decisions?.[input.key];
+    if(state.decisions)state.decisions=state.decisions.filter(d=>d.link!==input.key);
     dirty=true;
   }
   const visible=await run("brief.leer",{encargo:brief});
@@ -175,7 +172,8 @@ export async function briefSession(row:ManagedBriefScope,raw:unknown,prepared?:u
     result.canEdit=live && !result.full;
     if(result.canEdit)result.preview=state.previews?.[selected.hash];
     result.changes=[...open.map((p):Decision=>({field:p.campo,value:p.valor as Answer,reason:p.reason,
-      status:p.base===row.revision?"pending":"stale"})),...(state.decisions?.[selected.hash]??[])];
+      status:p.base===row.revision?"pending":"stale"})),...(state.decisions??[]).filter(d=>d.link===selected.hash)
+        .map(({field,value,reason,status})=>({field,value,reason,status}))];
   }
   if(team)result.team={
     mayShare,

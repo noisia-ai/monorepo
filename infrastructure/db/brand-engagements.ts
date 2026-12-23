@@ -632,6 +632,25 @@ export type ManagedBriefScope = {
 };
 export type ManagedBriefUpdate<T> = { result:T; state?:unknown; change?:{field:string;value:string|string[]|null} };
 
+/** The notice reads a single snapshot, without locking or returning the journal. */
+export async function countClientBriefProposals(db:Queryable,actor:string,brand:string,engagement:string){
+  const row=(await db.query<{pending:number}>(`SELECT (
+      SELECT count(*)::int FROM jsonb_each((
+        SELECT j.journal#>'{sharedBrief,reviews,proposals}'
+        FROM brand_engagements e JOIN brands b ON b.id=e.brand_id AND b.status='active'
+        JOIN organizations o ON o.id=b.organization_id AND o.status='active'
+        JOIN signal_workspaces w ON w.brand_id=b.id AND w.organization_id=b.organization_id AND w.status='active'
+        JOIN brand_onboarding_conversations c ON c.brand_id=b.id AND c.engagement_id=e.id AND c.status<>'discarded'
+        LEFT JOIN onboarding_agent_sessions j ON j.conversation_id=c.id
+        WHERE e.id=$3 AND e.brand_id=$2 AND e.status<>'archived'
+        ORDER BY c.created_at,w.id LIMIT 1
+      )) p WHERE p.value->>'link' IS NOT NULL
+    ) pending FROM users u WHERE u.id=$1 AND u.status='active' AND u.user_type='noisia_internal'
+      AND u.primary_role IN (${NOISIA_TEAM_ROLES_SQL_V1})`,[actor,brand,engagement])).rows[0];
+  if(!row)fail("engagement_forbidden",403);
+  return row.pending;
+}
+
 /** The engagement lock is also taken by manual edits and approval. Store only the
  * review namespace in the private onboarding journal, never in the share URL. */
 export async function reviewManagedBrief<T>(database: Database, actorId:string, engagementId:string,

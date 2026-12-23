@@ -189,3 +189,21 @@ test("B10 five unresolved changes per link across direct and chat proposals, rel
   await confirm(ticket);
   assert.equal((await client(open)).changes?.filter(v=>v.status==="pending").length,5);
 });
+
+test("the decision log retains only the last thousand across all links",async()=>{
+  const {row,prepare,confirm,client,open,share,team}=await linkFixture();
+  await confirm((await prepare()).preview!.ticket);
+  const link=share.team!.links[0]!.key;
+  const state=row.state as {decisions:unknown[]};
+  state.decisions=Array.from({length:1000},(_,i)=>({
+    link:i===0?link:"other",field:"company",value:"Old "+i,status:"rejected"
+  }));
+  const proposal=(await team({action:"open"})).team!.proposals[0]!.key;
+  await team({action:"resolve",base:1,decision:"rechazar",proposal});
+  const history=(row.state as typeof state).decisions;
+  assert.equal(history.length,1000);
+  assert.equal((history[0] as {value:string}).value,"Old 1");
+  assert.equal((history.at(-1) as {value:string}).value,"A new name");
+  assert.deepEqual((await client(open)).changes?.map(d=>d.value),["A new name"]);
+  assert.doesNotMatch(JSON.stringify((await client(open)).changes),/link|Old/);
+});

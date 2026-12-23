@@ -19,3 +19,8 @@ La verificación de 0403 bloqueaba el arranque del recorrido al buscar un predic
 La galería fallaba al montar el brief sin la consulta del aviso. La prueba aislada ahora comprueba el enlace del equipo y su ausencia para el cliente en los tres tamaños. Los ocho controles de CI pasaron antes del rebase sobre 92b136342, que incluye #902 y #920. Repetir los ocho en el nuevo commit.
 
 Pasaron 94 pruebas de regresión y 5 de integración PostgreSQL. El recorrido local acotado a la propuesta, con PostgreSQL, Redis, el perfil simulado y el navegador real, pasó en Chromium y WebKit a 1440 y 390. Detectó que una pestaña abierta tardaba 30 segundos en mostrar la decisión. Ahora se comprueba cada 4 segundos mientras hay propuestas pendientes, sin solapar peticiones. Se valida también tras recargar. El recorrido completo se ejecuta en CI.
+
+## Revisión del auditor del 23 de diciembre
+Rebase sobre 4b87cb20d, con #914 y el verificador de #920. El aviso de la página consulta sólo el conteo de propuestas del cliente en una sentencia de lectura de la marca y el encargo. La confirmación y las decisiones mantienen los bloqueos del flujo de escritura. Un 403 se presenta como revisión no disponible. Se conservan las últimas mil decisiones del diario en conjunto y sólo se proyectan las del enlace vigente, sin su identificador.
+
+Pasaron cinco pruebas de PostgreSQL local, 95 pruebas de contratos y las seis vistas del brief, incluido el acceso denegado. El registro externo conserva los resultados y los enlaces a CI.
