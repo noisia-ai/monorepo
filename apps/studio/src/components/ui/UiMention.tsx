@@ -52,7 +52,7 @@ export function UiMention({platform,author,date,text,href,interactions,selection
     <UiStack>
       <div data-mention-row="" className="tw:flex tw:items-center tw:gap-2 tw:min-w-0 tw:text-ui-xs">
         {platform && <SignalSourceIcon platform={platform}/>}
-        <strong className="tw:truncate tw:grow">{author?.trim() || sourceName(href) || platform || ""}</strong>
+        <strong className="tw:truncate tw:grow" title={author?.trim() || sourceName(href) || platform || undefined}>{author?.trim() || sourceName(href) || platform || ""}</strong>
         <span className="ui-secondary">{date}</span>{actions}
       </div>
       {selection}

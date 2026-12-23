@@ -69,7 +69,7 @@ export function densityChecks({browser,appBundle,studio,output,origin,css,measur
           assert.ok(!await text.isVisible());
           await text.locator("xpath=ancestor::details[1]/summary").click();
           await text.waitFor();
-          assert.equal(await text.evaluate(e=>!!e.closest(".ui-reading-list > aside")),width>=2560);
+          assert.equal(await text.evaluate(e=>!!e.closest(".ui-reading-list > aside")),width>=1440);
         }
         if(path==="briefs"){
           const form=main.locator("form").filter({has:page.getByRole("button",{name:"Nuevo brief"})});
@@ -83,7 +83,7 @@ export function densityChecks({browser,appBundle,studio,output,origin,css,measur
           await page.keyboard.press("Escape");
           await selected.waitFor({state:"hidden"});
           assert.equal(await type.getAttribute("aria-expanded"),"false");
-          if(width>=2560){
+          if(width>=1440){
             const item=main.locator(".ui-list a").nth(1);
             await item.hover();
             const preview=main.locator(".ui-reading-list > aside");
@@ -92,19 +92,31 @@ export function densityChecks({browser,appBundle,studio,output,origin,css,measur
             await preview.getByText("Objetivos 1").waitFor();
           }
         }
-        if(width>=1920){
+        if(width>=1440){
           if(path==="listening"){
+            const lines = await main.locator(".ui-figures").first().evaluate(row =>
+              new Set([...row.children].map(item => item.getBoundingClientRect().top)).size);
+            assert.equal(lines, 1, "overview figures fit a single desktop row");
             const count=await main.locator(".ui-dashboard").first().evaluate(node=>{
               const columns=getComputedStyle(node).gridTemplateColumns.split(" ").length;
               const card=[...node.children].find(child=>!child.dataset.span);
               return columns / Number(getComputedStyle(card).gridColumnStart.split(" ").at(-1));
             });
-            assert.ok(width===1920 ? count===4 : count>=4 && count<=6, "dashboard columns "+count);
+            assert.ok(width<1920 ? count===3 : width===1920 ? count===4 : count>=4 && count<=6, "dashboard columns "+count);
           }
           if(path==="listening/mentions"){
             await main.getByText("Mostrar tabla",{exact:true}).click();
             await main.locator(".ui-cell-preview button").first().click();
-            await main.locator(".ui-reading-list > aside").waitFor();
+            const detail=main.locator(".ui-reading-list > aside");
+            await detail.waitFor();
+            const table=main.locator(".ui-compact-table");
+            assert.ok(await table.evaluate(el=>el.scrollWidth<=el.clientWidth+2), "preview fits beside mentions");
+            if(width===1920){
+              await page.setViewportSize({width:1440,height:900});
+              await detail.waitFor();
+              assert.ok(await table.evaluate(el=>el.scrollWidth<=el.clientWidth+2));
+              await page.setViewportSize({width,height:900});
+            }
             const texts=main.locator(".ui-reading-list .ui-table__row .ui-button:visible,.ui-reading-list .ui-quote p:visible");
             assert.ok(await texts.count());
             for(const record of await texts.all()){

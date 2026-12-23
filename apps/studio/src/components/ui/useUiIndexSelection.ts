@@ -18,7 +18,8 @@ export function useDesktopWidth() {
   return useSyncExternalStore(listenToDesktop, () => window.matchMedia?.(wideIndex).matches ?? false, () => null);
 }
 
-const detail = `(min-width: ${tokens.breakpoint.detail})`;
+// Keep the breakpoint in sync with the side-by-side layout of UiReadingList.
+const detail = "(min-width: 1440px)";
 function listenToWidth(refresh: () => void) {
   const match = window.matchMedia?.(detail);
   match?.addEventListener("change", refresh);

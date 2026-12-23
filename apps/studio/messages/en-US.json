@@ -7947,7 +7947,7 @@
       "index": {"name": "Index and details", "use": "Keep the list in place while reading a detail.", "empty": "Shopping experience", "loading": "Edit study", "label": "Studies", "detail": "One completed study", "other": "Study name"},
       "dataTable": {"links": "Linked rows", "name": "Data table", "use": "Sort by a column or use href to link a whole row. Long tables pin their header on desktop. On a phone each row keeps its labels.", "empty": "No mentions in this period.", "loading": "Loading themes…", "label": "Topic", "detail": "Mentions", "other": "Could not load mentions.", "retry": "Retry", "first": "Service", "second": "Delivery", "caption": "Mentions by theme"},
       "quote": {"name": "Evidence", "use": "Keep the text and its available source together.", "empty": "Source", "loading": "Sample mention about delivery time.", "label": "Web"},
-      "list": {"name": "Object list", "use": "Open a row to see its contents. Compare numbers in a table instead.", "empty": "Unavailable", "loading": "Selected", "label": "Read the study", "detail": "Study details", "other": "Previous studies"},
+      "list": {"name": "Object list", "use": "At 1440 px and above, preview places details beside the list. Focus or hover a row to preview it, then follow the link to open it.", "empty": "Unavailable", "loading": "Selected", "label": "Read the study", "detail": "Study details", "other": "Previous studies"},
       "contentStates": {"name": "Empty and loading", "use": "Say what is missing. Keep the reading space while loading.", "empty": "No results for these filters.", "loading": "Loading results", "label": "Clear filters"},
       "choice": {
         "name": "Choice from a list",
