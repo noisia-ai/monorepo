@@ -82,12 +82,12 @@ export function MfpFacetWorkspace({workspaceId,dataHref,signalHref,onAccessDenie
       <UiButton type="button" onClick={()=>void refresh()} disabled={status.loading||browser.loading}>{t("refresh")}</UiButton></div>
     <div className="admin-section__body">
       <ol className="client-processing-journey__steps mfp-journey">
-        <li><span className="client-processing-journey__number">1</span><UiLinkButton variant="quiet" href={dataHref}>{t("journey.import")}</UiLinkButton></li>
+        <li><span className="client-processing-journey__number">1</span><UiLinkButton row href={dataHref}>{t("journey.import")}</UiLinkButton></li>
         <ClientCorpusPreparationStep workspaceId={workspaceId} index={1} onAccessDenied={onAccessDenied}/>
         <li><span className="client-processing-journey__number">3</span><strong>{t("journey.facets")}</strong><span>{t("progress",{done,total:count})}</span></li>
-        <li><span className="client-processing-journey__number">4</span><UiLinkButton variant="quiet" href="#mfp-discovery">{t("journey.discover")}</UiLinkButton></li>
-        <li><span className="client-processing-journey__number">5</span><UiLinkButton variant="quiet" href="#defined-interests">{t("journey.membership")}</UiLinkButton></li>
-        <li><span className="client-processing-journey__number">6</span><UiLinkButton variant="quiet" href={signalHref}>{t("journey.signal")}</UiLinkButton></li>
+        <li><span className="client-processing-journey__number">4</span><UiLinkButton row href="#mfp-discovery">{t("journey.discover")}</UiLinkButton></li>
+        <li><span className="client-processing-journey__number">5</span><UiLinkButton row href="#defined-interests">{t("journey.membership")}</UiLinkButton></li>
+        <li><span className="client-processing-journey__number">6</span><UiLinkButton row href={signalHref}>{t("journey.signal")}</UiLinkButton></li>
       </ol>
     {status.loading||browser.loading?<p role="status" aria-live="polite">{t("loadingPopulation")}</p>:null}
       {status.error||browser.error?<p role="alert" className="team-msg team-msg--error">{t(`errors.${mfpErrorKey(status.error??browser.error??"")}`)}</p>:null}

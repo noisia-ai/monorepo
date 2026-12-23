@@ -206,9 +206,9 @@ export function ClientCorpusPreparationStep({ workspaceId, index, initial = null
   return <li data-processing-stage="prepare" data-processing-stage-state={stageState}>
     <span className="client-processing-journey__number" aria-hidden>{index + 1}</span>
     <div><strong>{t("title")}</strong><p>{t("body")}</p></div>
-    {(!error || data) && <AdminStatus state={stageState === "ready" ? "good" : stageState === "blocked" ? "warning" : "not_available"}>
-      {t(`states.${error === "load" && data ? "last_known" : state}`)}
-    </AdminStatus>}
+    <AdminStatus state={stageState === "ready" ? "good" : stageState === "blocked" ? "warning" : "not_available"}>
+      {t(`states.${error && !data ? "unavailable" : error === "load" ? "last_known" : state}`)}
+    </AdminStatus>
     <div className="client-processing-journey__stage-detail" aria-busy={reading || submitting}>
       {reading && !data ? <p role="status">{t("loading")}</p> : null}
       {error ? <p role="alert" className="workspace-form__error">{t(failure ? `failures.${failure}`

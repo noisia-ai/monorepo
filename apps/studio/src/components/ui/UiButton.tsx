@@ -36,12 +36,13 @@ export function UiButton({
 }
 
 /** The same piece when the action is going somewhere. Never prefetched: a protected page is opened when it is asked for. */
-export function UiLinkButton({ children, variant = "secondary", icon, iconAfter, block, href, external, reloadDocument }: Common & { href: string; external?: boolean; reloadDocument?: boolean }) {
-  if (external || reloadDocument) return <a className={buttonVariants({ variant, block })} href={href}
+export function UiLinkButton({ children, variant = "secondary", icon, iconAfter, block, href, external, reloadDocument, row }: Common & { row?: boolean; href: string; external?: boolean; reloadDocument?: boolean }) {
+  const linkClass = row ? item + " tw:justify-self-start" : buttonVariants({ variant, block });
+  if (external || reloadDocument) return <a className={linkClass} href={href}
     target={external ? "_blank" : undefined} rel={external ? "noopener noreferrer" : undefined}>
     {icon ? <UiIcon name={icon} /> : null}{children}{iconAfter ? <UiIcon name={iconAfter} /> : null}
   </a>;
-  return <Link className={buttonVariants({ variant, block })} href={href} prefetch={false}>
+  return <Link className={linkClass} href={href} prefetch={false}>
     {icon ? <UiIcon name={icon} /> : null}{children}{iconAfter ? <UiIcon name={iconAfter} /> : null}
   </Link>;
 }

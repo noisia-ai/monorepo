@@ -5481,6 +5481,7 @@
           "loading": "Checking", "awaiting_import": "No mentions", "pending": "Pending",
           "queued": "Queued", "running": "Preparing", "completed": "Prepared",
           "failed": "Interrupted", "outdated": "New data pending", "read_only": "Read only",
+          "unavailable": "Unavailable",
           "last_known": "Last received status"
         },
         "help": {
