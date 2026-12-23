@@ -17,10 +17,12 @@ test("published cuts keep dates, order and facets within the authorized corpus a
   const db = await database.connect();
   try {
     await db.query("BEGIN");
+    // CI puts public before pg_temp. Resolve the synthetic relations only in this transaction.
+    await db.query("SET LOCAL search_path = pg_temp, public, extensions");
     const { first, second, foreign, actors } = await createProcessingPolicyIdentitiesV1({ database, scoped: db });
     // Simulate the historical mention schema without current import triggers.
     await db.query(`CREATE TEMP TABLE mentions ON COMMIT DROP AS TABLE public.mentions WITH NO DATA;
-      ALTER TABLE mentions ADD PRIMARY KEY(id);
+      ALTER TABLE pg_temp.mentions ADD PRIMARY KEY(id);
       CREATE TEMP TABLE corpus_snapshot_mentions ON COMMIT DROP AS TABLE public.corpus_snapshot_mentions WITH NO DATA`);
     for (const table of ["mention_query_sources", "signal_observation_evidence", "signal_observations", "canonical_signals"]) {
       await db.query(`CREATE TEMP TABLE ${table} ON COMMIT DROP AS TABLE public.${table} WITH NO DATA`);
