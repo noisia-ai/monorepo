@@ -2,19 +2,6 @@
   "app/api/corpora/[id]/tb-analysis/[analysisId]/signal-output/route.ts": [
     "b807ede4f3f17db71aea"
   ],
-  "app/api/signal/[outputId]/composer/route.ts": [
-    "788cbb3507689fe53204",
-    "3f3389639554b54a18c1",
-    "ea8ed744b343f6b489ce",
-    "80824fd1a989fc0aca5a",
-    "d48ae22240ca99613da1",
-    "a5cdd9a877640b16e714",
-    "c297bfa2be5c46af6495",
-    "9da8af1fc690490b6d10"
-  ],
-  "app/api/signal/[outputId]/history/route.ts": [
-    "f79355d460c031b86786"
-  ],
   "lib/corpus/snapshots.ts": [
     "fd859a379c24a36c82f6",
     "7e632b8e096b4219ae73",

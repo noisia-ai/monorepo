@@ -1,3 +1,4 @@
+import { readComposerCandidates, saveComposerDraft, readComposerEditorial, readComposerEngines, readComposerCoverage } from "@noisia/db/studio-composer";
 import { z } from "zod";
 
 import { forbidden, unauthorized, validationError } from "@/lib/api/responses";
@@ -19,7 +20,6 @@ import {
   isComposerOpportunity,
   isComposerRisk,
   normalizeComposerRow,
-  reusableComposerEngineAnalysisSql,
   type ComposerRow
 } from "@/lib/live-intelligence/composer";
 import { normalizeStudyAnalysisPlan } from "@/lib/multimethod/analysis-plan";
@@ -54,115 +54,12 @@ export async function GET(request: Request, context: { params: Promise<{ outputI
     return Response.json({ error: "not_found", message: "Signal output not found." }, { status: 404 });
   }
 
-  const params: unknown[] = [];
-  const scopeClauses: string[] = [];
-  const observationClauses: string[] = ["1 = 1"];
-  const scopedCorpusIds = Array.from(new Set([output.studyCorpusId, output.baseCorpusId].flatMap((id) => id ? [id] : [])));
-  if (output.brandId) {
-    params.push(output.brandId);
-    scopeClauses.push(`cs.brand_id = $${params.length}`);
-  }
-  if (output.themeId) {
-    params.push(output.themeId);
-    scopeClauses.push(`cs.theme_id = $${params.length}`);
-  }
-  params.push(scopedCorpusIds);
-  scopeClauses.push(`COALESCE(lo.study_corpus_id, cs.study_corpus_id) = ANY($${params.length}::uuid[])`);
-
   const url = new URL(request.url);
   const dateFrom = url.searchParams.get("dateFrom") ?? "";
   const dateTo = url.searchParams.get("dateTo") ?? "";
-  if (dateFrom) {
-    params.push(dateFrom);
-    observationClauses.push(`COALESCE(so.window_end, so.window_start) >= $${params.length}::date`);
-  }
-  if (dateTo) {
-    params.push(dateTo);
-    observationClauses.push(`COALESCE(so.window_start, so.window_end) <= $${params.length}::date`);
-  }
-
   let result;
   try {
-    result = await pool.query<ComposerRow>(
-      `
-        WITH latest_observation AS (
-          SELECT DISTINCT ON (so.canonical_signal_id)
-            so.*
-          FROM signal_observations so
-          LEFT JOIN published_outputs po ON po.id = so.published_output_id
-          WHERE ${observationClauses.join(" AND ")}
-            AND (
-              so.engine_analysis_id IS NULL
-              OR EXISTS (
-              SELECT 1
-              FROM engine_analyses live_ea
-              WHERE live_ea.id = so.engine_analysis_id
-                AND ${reusableComposerEngineAnalysisSql("live_ea")}
-            )
-          )
-            AND (
-              so.published_output_id IS NULL
-              OR (po.status = 'published' AND po.archived_at IS NULL)
-            )
-          ORDER BY so.canonical_signal_id, so.window_end DESC NULLS LAST, so.created_at DESC
-        ),
-        evidence_counts AS (
-          SELECT signal_observation_id, COUNT(*)::int AS evidence_count
-          FROM signal_observation_evidence
-          GROUP BY signal_observation_id
-        )
-        SELECT
-          cs.id::text AS canonical_signal_id,
-          cs.methodology_slug,
-          cs.signal_type,
-          cs.semantic_key,
-          cs.canonical_title,
-          cs.status AS signal_status,
-          cs.dimensions,
-          lo.id::text AS observation_id,
-          lo.frequency,
-          lo.share_pct::text,
-          lo.intensity::text,
-          lo.sentiment::text,
-          lo.composite_score::text,
-          lo.confidence,
-          lo.delta_vs_previous::text,
-          COALESCE(ec.evidence_count, 0)::int AS evidence_count,
-          COALESCE(ex.evidence_examples, '[]'::jsonb) AS evidence_examples
-        FROM canonical_signals cs
-        LEFT JOIN latest_observation lo ON lo.canonical_signal_id = cs.id
-        LEFT JOIN evidence_counts ec ON ec.signal_observation_id = lo.id
-        LEFT JOIN LATERAL (
-          SELECT jsonb_agg(
-            jsonb_build_object(
-              'observation_id', e.signal_observation_id::text,
-              'mention_id', e.mention_id::text,
-              'source_id', e.source_id::text,
-              'quote', COALESCE(e.quote, m.text_snippet, m.text_clean),
-              'platform', COALESCE(m.resolved_platform, m.platform),
-              'published_at', m.published_at::text,
-              'evidence_role', e.evidence_role,
-              'is_protagonist', e.is_protagonist
-            )
-            ORDER BY e.is_protagonist DESC, e.position ASC, e.created_at ASC
-          ) AS evidence_examples
-          FROM (
-            SELECT *
-            FROM signal_observation_evidence
-            WHERE signal_observation_id = lo.id
-            ORDER BY is_protagonist DESC, position ASC, created_at ASC
-            LIMIT 3
-          ) e
-          LEFT JOIN mentions m ON m.id = e.mention_id
-        ) ex ON lo.id IS NOT NULL
-        WHERE (${scopeClauses.join(" OR ")})
-          AND cs.status <> 'archived'
-          AND lo.id IS NOT NULL
-        ORDER BY COALESCE(lo.composite_score, 0) DESC, COALESCE(lo.frequency, 0) DESC
-        LIMIT 160
-      `,
-      params
-    );
+    result = await readComposerCandidates(pool, output, dateFrom, dateTo);
   } catch (error) {
     if (!isUndefinedTableError(error)) throw error;
     return Response.json({
@@ -295,33 +192,7 @@ export async function POST(request: Request, context: { params: Promise<{ output
   };
   const notes = parsed.data.notes?.trim() || null;
 
-  const result = await pool.query<{ id: string; updated_at: string }>(
-    `
-      INSERT INTO signal_composer_edits (
-        output_id, study_corpus_id, status, selection, draft,
-        notes, created_by_user_id, updated_by_user_id
-      )
-      VALUES ($1, $2, 'draft', $3::jsonb, $4::jsonb, $5, $6, $6)
-      ON CONFLICT (output_id)
-      DO UPDATE SET
-        study_corpus_id = EXCLUDED.study_corpus_id,
-        status = 'draft',
-        selection = EXCLUDED.selection,
-        draft = EXCLUDED.draft,
-        notes = EXCLUDED.notes,
-        updated_by_user_id = EXCLUDED.updated_by_user_id,
-        updated_at = NOW()
-      RETURNING id::text, updated_at::text
-    `,
-    [
-      output.id,
-      output.studyCorpusId,
-      JSON.stringify(savedSelection),
-      JSON.stringify(draft),
-      notes,
-      session.appUser.id
-    ]
-  );
+  const result = await saveComposerDraft(pool, output, savedSelection, draft, notes, session.appUser.id);
 
   return Response.json(
     {
@@ -345,112 +216,9 @@ async function loadComposerCandidateState(args: {
   dateFrom?: string | null;
   dateTo?: string | null;
 }) {
-  const params: unknown[] = [];
-  const scopeClauses: string[] = [];
-  const observationClauses: string[] = ["1 = 1"];
-  const scopedCorpusIds = Array.from(new Set([args.output.studyCorpusId, args.output.baseCorpusId].flatMap((id) => id ? [id] : [])));
-  if (args.output.brandId) {
-    params.push(args.output.brandId);
-    scopeClauses.push(`cs.brand_id = $${params.length}`);
-  }
-  if (args.output.themeId) {
-    params.push(args.output.themeId);
-    scopeClauses.push(`cs.theme_id = $${params.length}`);
-  }
-  params.push(scopedCorpusIds);
-  scopeClauses.push(`COALESCE(lo.study_corpus_id, cs.study_corpus_id) = ANY($${params.length}::uuid[])`);
-
   const dateFrom = String(args.dateFrom ?? "").trim();
   const dateTo = String(args.dateTo ?? "").trim();
-  if (dateFrom) {
-    params.push(dateFrom);
-    observationClauses.push(`COALESCE(so.window_end, so.window_start) >= $${params.length}::date`);
-  }
-  if (dateTo) {
-    params.push(dateTo);
-    observationClauses.push(`COALESCE(so.window_start, so.window_end) <= $${params.length}::date`);
-  }
-
-  const result = await pool.query<ComposerRow>(
-    `
-      WITH latest_observation AS (
-        SELECT DISTINCT ON (so.canonical_signal_id)
-          so.*
-        FROM signal_observations so
-        LEFT JOIN published_outputs po ON po.id = so.published_output_id
-        WHERE ${observationClauses.join(" AND ")}
-          AND (
-            so.engine_analysis_id IS NULL
-            OR EXISTS (
-              SELECT 1
-            FROM engine_analyses live_ea
-            WHERE live_ea.id = so.engine_analysis_id
-              AND ${reusableComposerEngineAnalysisSql("live_ea")}
-            )
-          )
-          AND (
-            so.published_output_id IS NULL
-            OR (po.status = 'published' AND po.archived_at IS NULL)
-          )
-        ORDER BY so.canonical_signal_id, so.window_end DESC NULLS LAST, so.created_at DESC
-      ),
-      evidence_counts AS (
-        SELECT signal_observation_id, COUNT(*)::int AS evidence_count
-        FROM signal_observation_evidence
-        GROUP BY signal_observation_id
-      )
-      SELECT
-        cs.id::text AS canonical_signal_id,
-        cs.methodology_slug,
-        cs.signal_type,
-        cs.semantic_key,
-        cs.canonical_title,
-        cs.status AS signal_status,
-        cs.dimensions,
-        lo.id::text AS observation_id,
-        lo.frequency,
-        lo.share_pct::text,
-        lo.intensity::text,
-        lo.sentiment::text,
-        lo.composite_score::text,
-        lo.confidence,
-        lo.delta_vs_previous::text,
-        COALESCE(ec.evidence_count, 0)::int AS evidence_count,
-        COALESCE(ex.evidence_examples, '[]'::jsonb) AS evidence_examples
-      FROM canonical_signals cs
-      LEFT JOIN latest_observation lo ON lo.canonical_signal_id = cs.id
-      LEFT JOIN evidence_counts ec ON ec.signal_observation_id = lo.id
-      LEFT JOIN LATERAL (
-        SELECT jsonb_agg(
-          jsonb_build_object(
-            'observation_id', e.signal_observation_id::text,
-            'mention_id', e.mention_id::text,
-            'source_id', e.source_id::text,
-            'quote', COALESCE(e.quote, m.text_snippet, m.text_clean),
-            'platform', COALESCE(m.resolved_platform, m.platform),
-            'published_at', m.published_at::text,
-            'evidence_role', e.evidence_role,
-            'is_protagonist', e.is_protagonist
-          )
-          ORDER BY e.is_protagonist DESC, e.position ASC, e.created_at ASC
-        ) AS evidence_examples
-        FROM (
-          SELECT *
-          FROM signal_observation_evidence
-          WHERE signal_observation_id = lo.id
-          ORDER BY is_protagonist DESC, position ASC, created_at ASC
-          LIMIT 3
-        ) e
-        LEFT JOIN mentions m ON m.id = e.mention_id
-      ) ex ON lo.id IS NOT NULL
-      WHERE (${scopeClauses.join(" OR ")})
-        AND cs.status <> 'archived'
-        AND lo.id IS NOT NULL
-      ORDER BY COALESCE(lo.composite_score, 0) DESC, COALESCE(lo.frequency, 0) DESC
-      LIMIT 160
-    `,
-    params
-  );
+  const result = await readComposerCandidates(pool, args.output, dateFrom, dateTo);
 
   const rows = filterComposerSignals(result.rows.map(normalizeComposerRow), args.selection);
   const dedupedRows = dedupeComposerSignals(rows);
@@ -492,28 +260,7 @@ function parseCsvParam(value: string | null) {
 
 async function loadComposerEditorial(outputId: string) {
   try {
-    const result = await pool.query<{
-      id: string;
-      status: string;
-      selection: Record<string, unknown>;
-      draft: Record<string, unknown>;
-      notes: string | null;
-      updated_at: string;
-    }>(
-      `
-        SELECT
-          id::text,
-          status,
-          selection,
-          draft,
-          notes,
-          updated_at::text
-        FROM signal_composer_edits
-        WHERE output_id = $1
-        LIMIT 1
-      `,
-      [outputId]
-    );
+    const result = await readComposerEditorial(pool, outputId);
     return result.rows[0] ?? null;
   } catch (error) {
     if (isUndefinedTableError(error)) return null;
@@ -710,43 +457,7 @@ async function loadLatestEngineAnalyses(studyCorpusId: string, slugs: string[]) 
   }>();
   if (slugs.length === 0) return latest;
   try {
-    const result = await pool.query<{
-      id: string;
-      methodology_slug: string;
-      status: string;
-      current_step: string | null;
-      failure_reason: string | null;
-      retrieved_units: number | null;
-      coding_provider: string | null;
-      coding_fixture: boolean | null;
-      meta_json: unknown;
-    }>(
-      `
-        SELECT DISTINCT ON (methodology_slug)
-          id::text,
-          methodology_slug,
-          status,
-          current_step,
-          failure_reason,
-          CASE
-            WHEN COALESCE(meta_json->'retrieval'->>'retrieved_units', '') ~ '^[0-9]+$'
-            THEN (meta_json->'retrieval'->>'retrieved_units')::int
-            ELSE 0
-          END AS retrieved_units,
-          meta_json->'engine_coding'->>'provider' AS coding_provider,
-          CASE
-            WHEN meta_json->'engine_coding' ? 'fixture'
-            THEN (meta_json->'engine_coding'->>'fixture')::boolean
-            ELSE NULL
-          END AS coding_fixture,
-          meta_json
-        FROM engine_analyses
-        WHERE study_corpus_id = $1
-          AND methodology_slug = ANY($2::text[])
-        ORDER BY methodology_slug, created_at DESC
-      `,
-      [studyCorpusId, slugs]
-    );
+    const result = await readComposerEngines(pool, studyCorpusId, slugs);
     for (const row of result.rows) {
       latest.set(row.methodology_slug, {
         id: row.id,
@@ -773,83 +484,7 @@ async function loadComposerCoverageInput(
   baseCorpusId: string | null
 ) {
   try {
-    const [entities, batches, packs] = await Promise.all([
-      pool.query<{
-        id: string;
-        name: string | null;
-        entity_kind: string | null;
-        is_category_baseline: boolean | null;
-        included_count: number | null;
-      }>(
-        `
-          SELECT
-            ce.id::text,
-            ce.name,
-            ce.entity_kind,
-            ce.is_category_baseline,
-            COALESCE(SUM(CASE WHEN ib.status = 'completed' THEN ib.included_count ELSE 0 END), 0)::int AS included_count
-          FROM corpus_entities ce
-          LEFT JOIN import_batches ib ON ib.corpus_entity_id = ce.id
-          WHERE ce.study_corpus_id = $1
-            AND ce.status <> 'archived'
-          GROUP BY ce.id, ce.name, ce.entity_kind, ce.is_category_baseline
-        `,
-        [studyCorpusId]
-      ),
-      pool.query<{
-        query_pack_id: string | null;
-        corpus_entity_id: string | null;
-        entity_kind: string | null;
-        entity_label: string | null;
-        mention_type: string | null;
-        included_count: number | null;
-        status: string | null;
-      }>(
-        `
-          SELECT
-            query_pack_id::text,
-            corpus_entity_id::text,
-            entity_kind,
-            entity_label,
-            mention_type,
-            included_count,
-            status
-          FROM import_batches
-          WHERE study_corpus_id = $1
-        `,
-        [studyCorpusId]
-      ),
-      pool.query<{
-        id: string;
-        lens_slug: string | null;
-        signal_intent: string | null;
-        scope: string | null;
-        status: string | null;
-        mentions_returned: number | null;
-        linked_mention_count: number | null;
-        direct_mention_count: number | null;
-        shared_mention_count: number | null;
-      }>(
-        `
-          SELECT
-            qp.id::text,
-            qp.lens_slug,
-            qp.signal_intent,
-            qp.scope,
-            qp.status,
-            qp.mentions_returned,
-            COUNT(DISTINCT mqs.mention_id) FILTER (WHERE mn.inclusion_status = 'included')::int AS linked_mention_count,
-            COUNT(DISTINCT mqs.mention_id) FILTER (WHERE mqs.match_reason = 'csv_import_batch' AND mn.inclusion_status = 'included')::int AS direct_mention_count,
-            COUNT(DISTINCT mqs.mention_id) FILTER (WHERE COALESCE(mqs.match_reason, '') <> 'csv_import_batch' AND mn.inclusion_status = 'included')::int AS shared_mention_count
-          FROM query_packs qp
-          LEFT JOIN mention_query_sources mqs ON mqs.query_pack_id = qp.id
-          LEFT JOIN mentions mn ON mn.id = mqs.mention_id
-          WHERE qp.study_corpus_id = $1
-          GROUP BY qp.id, qp.lens_slug, qp.signal_intent, qp.scope, qp.status, qp.mentions_returned
-        `,
-        [studyCorpusId]
-      )
-    ]);
+    const [entities, batches, packs] = await readComposerCoverage(pool, studyCorpusId);
 
     return {
       brandId,
