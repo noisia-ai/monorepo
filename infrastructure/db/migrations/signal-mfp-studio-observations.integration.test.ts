@@ -14,6 +14,8 @@ test("observation writes keep evidence, order and retries scoped to the authoriz
   const db = await database.connect();
   try {
     await db.query("BEGIN");
+    // CI puts public before pg_temp. Resolve the synthetic relations only in this transaction.
+    await db.query("SET LOCAL search_path = pg_temp, public, extensions");
     const { first, second, foreign, actors } = await createProcessingPolicyIdentitiesV1({ database, scoped: db });
     await db.query(`CREATE TEMP TABLE mentions ON COMMIT DROP AS TABLE public.mentions WITH NO DATA;
       ALTER TABLE mentions ADD PRIMARY KEY(id);
