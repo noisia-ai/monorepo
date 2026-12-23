@@ -52,7 +52,9 @@ export async function POST(request: Request, context: { params: Promise<{ output
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Monthly analysis failed.";
-    return Response.json({ error: "monthly_analysis_failed", message }, { status: 500 });
+    if (error instanceof Error && "code" in error && error.code === "monthly_cut_not_found") {
+      return Response.json({ error: "not_found" }, { status: 404 });
+    }
+    return Response.json({ error: "monthly_analysis_failed" }, { status: 500 });
   }
 }

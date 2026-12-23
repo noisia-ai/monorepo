@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, QueryResultRow } from "pg";
 
 type Reader = Pick<Pool, "query">;
 
@@ -220,4 +220,39 @@ export function readDiscoveryOutliers(pool: Reader, workspaceId: string, packetI
       WHERE evidence_group.artifact_id=$1::uuid AND evidence_group.group_key='outlier-reservoir'
       ORDER BY link.position,link.id LIMIT 8
     `, [packetId, workspaceId]);
+}
+
+type ReviewReader = {
+  query<T extends QueryResultRow>(text: string, values?: unknown[]): Promise<{ rows: T[] }>;
+};
+
+export type ReviewRow = {
+  id: string;
+  review_revision: number;
+  state: "open" | "finalized" | "superseded";
+  outcome: "candidate_preferred" | "none_acceptable" | "rerun_requested" | null;
+};
+
+export async function readCurrentReview(queryable: ReviewReader, workspaceId: string, packetArtifactId: string) {
+  const result = await queryable.query<ReviewRow>(`
+    SELECT review.id::text,review.review_revision,
+      COALESCE(event.next_state,'open') AS state,event.outcome
+    FROM signal_topic_discovery_reviews review
+    LEFT JOIN LATERAL(
+      SELECT next_state,outcome FROM signal_topic_discovery_review_events
+      WHERE review_id=review.id AND workspace_id=review.workspace_id ORDER BY created_at DESC,id DESC LIMIT 1
+    ) event ON true
+    WHERE review.workspace_id=$1::uuid AND review.packet_artifact_id=$2::uuid
+      AND NOT EXISTS(SELECT 1 FROM signal_topic_discovery_reviews newer
+        WHERE newer.supersedes_review_id=review.id AND newer.workspace_id=review.workspace_id)
+    ORDER BY review.review_revision DESC LIMIT 1
+  `, [workspaceId, packetArtifactId]);
+  return result.rows[0] ?? null;
+}
+
+export async function readLatestDecision(queryable: ReviewReader, workspaceId: string, reviewId: string, proposalArtifactId: string) {
+  const result = await queryable.query<DecisionRow>(`${LATEST_DECISIONS_CTE}
+    SELECT * FROM latest WHERE workspace_id=$1::uuid AND review_id=$2::uuid AND proposal_artifact_id=$3::uuid`,
+    [workspaceId, reviewId, proposalArtifactId]);
+  return result.rows[0] ?? null;
 }

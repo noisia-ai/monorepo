@@ -68,15 +68,16 @@ test("published cuts keep dates, order and facets within the authorized corpus a
     const ready = await readSignalReadiness(db, own);
     assert.equal(ready.counts.rows[0]?.mentions, 2);
     assert.deepEqual(ready.refRows.rows, []);
-    const visible = (organizationId: string) => drizzle(db).select({ id: publishedOutputs.id }).from(publishedOutputs)
+    const visible = (organizationId: string, actor = actors.firstAdmin) => drizzle(db).select({ id: publishedOutputs.id }).from(publishedOutputs)
       .innerJoin(studyCorpora, eq(studyCorpora.id, publishedOutputs.studyCorpusId))
       .leftJoin(brands, eq(brands.id, publishedOutputs.brandId))
       .leftJoin(themes, eq(themes.id, publishedOutputs.themeId))
       .leftJoin(userBrandAccess, and(eq(userBrandAccess.brandId, publishedOutputs.brandId),
-        eq(userBrandAccess.userId, actors.firstAdmin), isNull(userBrandAccess.revokedAt)))
+        eq(userBrandAccess.userId, actor), isNull(userBrandAccess.revokedAt)))
       .where(visibleOutput(organizationId));
     assert.deepEqual(await visible(first.organization_id), [{ id: own.outputId }]);
     assert.deepEqual(await visible(foreign.organization_id), []);
+    assert.deepEqual(await visible(first.organization_id, actors.noGrant), []);
     for (const brand of [second, foreign]) {
       const other = await seed(brand.brand_id);
       // The same mention was linked by a different study. Its metadata must
@@ -113,6 +114,9 @@ test("published cuts keep dates, order and facets within the authorized corpus a
     assert.deepEqual(ownFacet[0].rows, [{ total: 1 }]);
     assert.deepEqual(ownFacet[6].rows, [{ id: allowed, title: "Allowed", count: 1 }]);
     assert.deepEqual(await visible(first.organization_id), [{ id: own.outputId }]);
+    await db.query("UPDATE user_brand_access SET revoked_at=now() WHERE user_id=$1 AND brand_id=$2",
+      [actors.firstAdmin, first.brand_id]);
+    assert.deepEqual(await visible(first.organization_id), []);
   } finally {
     await db.query("ROLLBACK");
     db.release();

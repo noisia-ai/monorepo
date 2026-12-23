@@ -1,5 +1,8 @@
 import {
   readDiscoveryRuns,
+  readCurrentReview,
+  readLatestDecision,
+  type ReviewRow,
   readDiscoveryProgress,
   readDiscoveryProposals,
   readDiscoveryDetail,
@@ -711,7 +714,7 @@ export async function loadSignalTopicDiscoveryProposalDetailV1(args: {
   const review = await loadCurrentReview(proposal.packet_artifact_id, args.workspace.id);
   const [evidenceResult, decision] = await Promise.all([
     readDiscoveryExamples(pool, args.workspace.id, proposal.artifact_id),
-    loadLatestDecision(review.id, proposal.artifact_id)
+    readLatestDecision(pool, args.workspace.id, review.id, proposal.artifact_id)
   ]);
   await assertEvidenceRightsCurrent(pool, args.workspace.id, evidenceResult.rows.map((row) => row.source_id));
   return {
@@ -761,7 +764,7 @@ export async function saveSignalTopicDiscoveryReviewDraftV1(args: {
     });
     if (operation.replay) return operation.replay;
     assertReviewOpen(review);
-    const prior = await loadLatestDecision(review.id, proposal.artifact_id, client);
+    const prior = await readLatestDecision(client, args.workspace.id, review.id, proposal.artifact_id);
     const decisionRevision = (prior?.decision_revision ?? 0) + 1;
     const metadata = safeRecord(proposal.metadata);
     const evidenceRefs = await loadProposalEvidenceRefs(client, proposal.artifact_id);
@@ -1058,13 +1061,6 @@ type Queryable = {
   query<T extends QueryResultRow = QueryResultRow>(text: string, values?: unknown[]): Promise<{ rows: T[]; rowCount: number | null }>;
 };
 
-type ReviewRow = {
-  id: string;
-  review_revision: number;
-  state: "open" | "finalized" | "superseded";
-  outcome: SignalTopicDiscoveryReviewOutcomeV1 | null;
-};
-
 type OutlierDecisionRow = {
   id: string;
   decision_revision: number;
@@ -1258,20 +1254,7 @@ async function loadRunOrThrow(workspaceId: string, runKey?: string | null, query
 }
 
 async function loadCurrentReview(packetArtifactId: string, workspaceId: string, queryable: Queryable = pool) {
-  const result = await queryable.query<ReviewRow>(`
-    SELECT review.id::text,review.review_revision,
-      COALESCE(event.next_state,'open') AS state,event.outcome
-    FROM signal_topic_discovery_reviews review
-    LEFT JOIN LATERAL(
-      SELECT next_state,outcome FROM signal_topic_discovery_review_events
-      WHERE review_id=review.id ORDER BY created_at DESC,id DESC LIMIT 1
-    ) event ON true
-    WHERE review.workspace_id=$1::uuid AND review.packet_artifact_id=$2::uuid
-      AND NOT EXISTS(SELECT 1 FROM signal_topic_discovery_reviews newer
-        WHERE newer.supersedes_review_id=review.id)
-    ORDER BY review.review_revision DESC LIMIT 1
-  `, [workspaceId, packetArtifactId]);
-  const review = result.rows[0];
+  const review = await readCurrentReview(queryable, workspaceId, packetArtifactId);
   if (!review) throw new SignalTopicDiscoveryReviewError("topic_discovery_review_state_missing", 409);
   return review;
 }
@@ -1300,13 +1283,6 @@ async function loadProposalForWrite(queryable: Queryable, workspaceId: string, p
   const row = result.rows[0];
   if (!row) throw new SignalTopicDiscoveryReviewError("topic_discovery_proposal_not_found", 404);
   return row;
-}
-
-async function loadLatestDecision(reviewId: string, proposalArtifactId: string, queryable: Queryable = pool) {
-  const result = await queryable.query<DecisionRow>(`${LATEST_DECISIONS_CTE}
-    SELECT * FROM latest WHERE review_id=$1::uuid AND proposal_artifact_id=$2::uuid`,
-  [reviewId, proposalArtifactId]);
-  return result.rows[0] ?? null;
 }
 
 async function loadAllLatestDecisions(reviewId: string, queryable: Queryable = pool) {
