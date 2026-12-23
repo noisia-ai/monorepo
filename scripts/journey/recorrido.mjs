@@ -37,12 +37,24 @@ export async function recorrido(db, browser, origin, dir, output, owner) {
     const base = "/brands/" + slug;
     log("1 alta");
     const admin = await open("admin");
-    // Prepare licensed evidence before the brief. Approval must add Monid
-    // to this human plan and leave the manual upload available.
-    await team.visit(base + "/sources/imports", "Imports", "01-manual");
-    await team.page.locator("#import-category").fill("Grocery");
-    await team.press(team.button("Continue to upload"));
-    await team.button("Import").first().waitFor();
+    async function prepareManual() {
+      await team.visit(base + "/sources/imports", "Imports", "01-manual");
+      const category = team.page.locator("#import-category");
+      await category.waitFor();
+      if (await category.isEditable()) await category.fill("Grocery");
+      await team.press(team.button("Continue to upload"));
+      await team.button("Import").first().waitFor();
+    }
+    if (owner === "team") await prepareManual();
+    // A human acquisition plan precedes the team's approval. Fuentes itself
+    // can only have a source plan after an approved revision exists.
+    const prior = await db.query(
+      `SELECT (SELECT count(*)::int FROM signal_acquisition_plans
+         WHERE workspace_id=$1 AND status='current' AND created_by_user_id=$2) AS human,
+       (SELECT count(*)::int FROM signal_source_plans WHERE workspace_id=$1) AS automatic`,
+      [scope.workspace, scope.actor],
+    );
+    assert.deepEqual(prior.rows, [{ human: owner === "team" ? 1 : 0, automatic: 0 }]);
     // Set only the approval clock in this disposable database. The server and
     // scheduler agree on today, so PostgreSQL can still reject future receipts.
     await db.query(`CREATE FUNCTION journey_yesterday() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -90,6 +102,21 @@ export async function recorrido(db, browser, origin, dir, output, owner) {
     log("3 aprobación");
     const { history, daily, evidence } = await import("./recorrido-monid.mjs");
     await history(db, scope, key, approval.state.windows, dir, log, run, team, base);
+    if (owner === "admin") {
+      // In the reverse order, configure uploads only once the approved
+      // Monid history is complete. The daily job below must use all four targets.
+      const targets = async () => (await db.query(
+        `SELECT c.project_ref FROM signal_acquisition_plans p
+         JOIN signal_acquisition_query_versions q ON q.plan_id=p.id AND q.workspace_id=p.workspace_id
+         JOIN signal_connector_connections c ON c.query_id=q.id AND c.workspace_id=p.workspace_id
+         WHERE p.workspace_id=$1 AND p.status='current' AND q.status='current'
+           AND q.provider_key='monid' AND c.active AND c.coverage_verified ORDER BY c.project_ref`,
+        [scope.workspace],
+      )).rows.map(row => row.project_ref);
+      assert.deepEqual(await targets(), [...networks].sort());
+      await prepareManual();
+      assert.deepEqual(await targets(), [...networks].sort());
+    }
     await evidence(db, team, scope, base, run, log);
     const phone = await open("reader", 390);
     const internal = await db.query(

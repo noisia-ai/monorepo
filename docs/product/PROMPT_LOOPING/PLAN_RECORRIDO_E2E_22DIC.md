@@ -56,7 +56,7 @@ La extensión conserva el catálogo existente. El descubrimiento de un tópico q
 
 La licencia de Monid permite métricas y prohíbe extractos. Historias exige evidencia verificable. La importación manual aporta doce originales sintéticos con permiso de cita y país MX. Son adicionales a las cuarenta menciones de Monid. Se refrescan los atributos y la vista de lectura con los procesos del worker.
 
-Al iniciar la configuración manual después del histórico se retiró el plan con cuatro conexiones y el segundo plan no tenía conexiones diarias. El recorrido prepara primero el plan humano de SentiOne, que es el orden que debe preservar la aprobación. El caso inverso queda documentado para revisar en Fuentes.
+Al iniciar la configuración manual después del histórico se retiró el plan con cuatro conexiones y el segundo plan no tenía conexiones diarias. #906 corrigió ambos órdenes. Antes de aprobar, el recorrido exige que el equipo ya tenga un plan humano vigente en signal_acquisition_plans y que el cliente parta sin él. En ambos casos signal_source_plans debe estar vacía para esa marca hasta la aprobación. En el caso del cliente el equipo prepara SentiOne después del histórico. Se comprueban las cuatro redes antes y después, y el programador debe usarlas en el ciclo diario.
 
 ### Registro de decisiones
 
@@ -71,3 +71,8 @@ Las evidencias de las ejecuciones nuevas se registran en PROGRESO.md bajo «Para
 ### Rebase final del 23 de diciembre
 
 Después de integrar #864 se conservaron dos commits. Al entrar #883, #906 y #721 se mantuvieron las pruebas de Historias, la base separada de proveedores y la verificación del esquema antes de iniciar Studio. La prueba de inventario sobre PostgreSQL 17 y ambos navegadores fallaron antes de iniciar el recorrido porque el marcador de 0403 esperaba el estado de cancelación de un borrador de la migración. El SQL integrado comprueba el recibo y que el envío preceda al retiro del plan. El verificador exige ambas condiciones además de la columna de fallos. Pasaron los ocho casos de inventario con PostgreSQL desechable y almacenamiento simulado, incluido el rechazo del corte parcial. No se modificó el SQL de la migración.
+
+
+### Revisión del 23 de diciembre
+
+Se incorporaron las pruebas de tableros y el verificador de 0403 de #920 al rebasar sobre develop. Al omitir la configuración del equipo, la aserción previa a la aprobación falló con cero planes humanos frente a uno esperado. La configuración del cliente ocurre después del histórico para que la retirada accidental de sus conexiones quede cubierta por el mismo recorrido.
