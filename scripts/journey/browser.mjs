@@ -553,6 +553,17 @@ export async function listening(actor, base, run, count, team) {
     .first()
     .waitFor();
 
+  // Check the first deferred request itself, before any manual filter edit.
+  const [firstRead] = await Promise.all([
+    page.waitForRequest(r => r.method() === "GET" && /^\/api\/data-os\/signal\/[^/]+\/mentions$/u.test(new URL(r.url()).pathname)),
+    visit(mentions + "?view=all_conversations", "Mentions", "06-default-period"),
+  ]);
+  const range = new URL(firstRead.url()).searchParams;
+  const start = range.get("start"), end = range.get("end");
+  assert.ok(start && end, "missing initial period");
+  assert.equal(Date.parse(end) - Date.parse(start), 29 * 86400000, "expected 30 inclusive days");
+  await main.getByText(count + (phone ? " collected" : " mentions"), { exact:true }).first().waitFor();
+
   const dialog = page.getByRole("dialog").last();
   const apply = () => press(dialog.getByRole("button", { name: "Apply", exact: true }));
   const field = (name) => press(dialog.getByRole("button", { name }).first());

@@ -361,7 +361,7 @@ test("the explicit native entry authorizes before returning a lightweight shell 
   assert.ok(start > source.indexOf('if (!workspace || workspace.status !== "active") notFound()'));
   const branch = source.slice(start, end);
   assert.match(branch, /activeModule === "monitoring".*activeModule === "mentions".*activeModule === "topics"/u);
-  assert.match(branch, /deferredInitialModule=\{app && activeModule === "topics" \? undefined : activeModule\}/u);
+  assert.match(branch, /deferredInitialModule=\{initial.mentionsUnavailable \|\| \(app && activeModule === "topics"\) \? undefined : activeModule\}/u);
   assert.doesNotMatch(branch, /loadNativeSignal(?:TopicsPage|Mentions)V1/u);
   assert.match(source.slice(end), /await loadNativeSignalMentionsV1/u);
   assert.match(source.slice(end), /await loadNativeSignalTopicsPageV1/u);

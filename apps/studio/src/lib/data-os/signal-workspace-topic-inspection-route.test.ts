@@ -229,6 +229,10 @@ test("the mounted workspace carries team help regardless of the initial module, 
       "@/lib/signal-v2/brand-monitoring": { buildEmptySignalBrandMonitoringV1: () => ({}) },
       "@/lib/signal-v2/workspace-navigation": { buildSignalStrategicStudyNavigation: () => [] },
       "@/components/signal-v2/SignalV2BrandMonitoring": { SignalV2BrandMonitoring: () => null },
+      "@/lib/navigation/listening-period": await import("../navigation/listening-period"),
+      "@/lib/data-os/signal-imported-serving": {allowImportedSignalFallbackV1:()=>false},
+      "@/lib/db": {pool:{}},
+      "@noisia/db": {listeningBounds:async()=>{throw Object.assign(Error(),{code:"workspace_topics_rebuilding",status:503});}},
       "@/lib/data-os/signal-consumer-signal-reader": monitoringReader
     };
     const exports: Record<string, unknown> = {};
@@ -260,6 +264,19 @@ test("the mounted workspace carries team help regardless of the initial module, 
         }
       }
     }
+    const navigation = nav.buildAppNavigation({role:primaryRole,brand:{slug:"demo", name:"Demo"}});
+    const openMentions = () => render({activeModule:"mentions",app:{brandSlug:"demo",navigation},workspaceId:"w",
+      searchParams:Promise.resolve({view:"all_conversations"})});
+    const view = await openMentions();
+    const child = view.props.children as {props:Record<string,unknown>};
+    assert.equal(child.props.calendar,null);
+    assert.equal(child.props.initialNativeMentionsUnavailable,true);
+    assert.equal(child.props.deferredInitialModule,undefined);
+    const bounds = {date_from:"2026-01-01",date_to:"2026-12-15"};
+    dependencies["@noisia/db"] = { listeningBounds:async()=>bounds };
+    const loaded = (await openMentions()).props.children as {props:Record<string,unknown>};
+    assert.deepEqual(loaded.props.calendar,bounds);
+    assert.equal(loaded.props.deferredInitialModule,"mentions");
   }
 });
 
