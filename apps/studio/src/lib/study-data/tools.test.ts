@@ -49,7 +49,7 @@ const text={name:"Tiempo",definition:"Tiempo de espera",notes:"privado"};
 function fixture() {
   const writes:unknown[][]=[];
   const queries:string[]=[];
-  const source={excerpt:"",pairs:[] as unknown[],countries:["MX"],market:undefined as string[]|undefined,country:"MX" as string|null,hasQuotes:true,duplicate:false,months:[{key:"2026-01",mentions:48}],mentions:48,trigger:28,industry:"Servicios",root:"original"};
+  const source={undated:false,excerpt:"",pairs:[] as unknown[],countries:["MX"],market:undefined as string[]|undefined,country:"MX" as string|null,hasQuotes:true,duplicate:false,months:[{key:"2026-01",mentions:48}],mentions:48,trigger:28,industry:"Servicios",root:"original"};
   const client={release(){},async query(sql:string,p:unknown[]=[]) {
     queries.push(sql);
     const rows=(...values:unknown[])=>({rowCount:values.length,rows:values});
@@ -57,11 +57,11 @@ function fixture() {
       actor_status:p[1]==="blocked"?"suspended":"active",user_type:actor.userType,primary_role:actor.primaryRole});
     if (sql.includes("JOIN users u ON u.id")) return p[0]==="workspace" && p[1]==="brand" && p[2]==="org"?rows({}):rows();
     if (sql.includes("st.cut->>")) return p[3]==="study"?rows({name:"Marca sintética",today:"2026-03-31",countries:source.countries,market:source.market,map:"map",
-      start:"2026-01-01",end:"2026-03-31",timezone:"UTC"}):rows();
+      start:source.undated?null:"2026-01-01",end:source.undated?null:"2026-03-31",timezone:"UTC"}):rows();
     if (sql.includes("s.projection,s.interests")) return rows({interests:[]});
     if (sql.includes("q.snapshot->>'text' AS text") && source.excerpt)
       return rows({text:source.excerpt,source:source.excerpt,writer:null,network:"Web",date:"2026-01-10"});
-    if (sql.includes("bool_and")) return rows({ok:true});
+    if (sql.includes("bool_and")) return rows({ok:true,first:"2025-03-01",last:"2026-02-28"});
     if (sql.includes("output FROM signal_studies")) return rows({output:{
       contract_version:"signal-study-output-v1",cut:{corpus_mentions:150,answered:120},spent_micro_usd:55,
       motives:[{motive_key:"private_key",wording:{original_language:"es",original:text,en:text,es:text},
@@ -87,7 +87,7 @@ function fixture() {
     if (sql.includes("b.industry")) return rows({industry:source.industry,competitors:["Competidor ficticio"]});
     if (sql.includes("jsonb_each(b.answers)")) return rows({answers:{industry:"Servicios"},questions:["¿Qué importa?"]});
     if (sql.includes("q.label='voice'")) return rows({id:"1"});
-    if (sql.includes("WITH collected AS")) return rows({key:"Foro",mentions:source.mentions,anterior:15});
+    if (sql.includes("WITH collected AS")) return rows({key:"Foro",mentions:source.undated?(p[3]==="2025-03-01" && p[4]==="2026-02-28"?1200:53):source.mentions,anterior:15});
     if (sql.includes("INTO study_refs")) {writes.push(p);return rows({});}
     if (sql.includes("FROM study_refs")) return rows(...writes.map(v=>({ref_id:v[4],kind:v[5],tool:v[6],
       tool_version:v[7],params:JSON.parse(String(v[8])),snapshot:v[9],internal:v[10]})));
@@ -235,14 +235,13 @@ test("quotes bind their verified original and keep private attribution in the te
   assert.match(JSON.stringify(references(rows,"team")),/Persona privada/);
   assert.doesNotMatch(JSON.stringify(references(rows,"client")),/Persona privada/);
 });
-test("the engine's monthly series keeps both empty and omitted months in order",async()=>{
+test("monthly series retains a collected zero and stops at the last collected month",async()=>{
   const {ctx,source}=fixture();
   source.months.push({key:"2026-02",mentions:0});
   const result=await run("estudio.motivo_por_mes",study,ctx);
   assert.deepEqual(result.rows.map(({mes,mentions,up,down,tension,saldo})=>[mes,mentions,up,down,tension,saldo]),[
     [{k:"2026-01",l:"2026-01"},48,28,20,0,8],
     [{k:"2026-02",l:"2026-02"},0,0,0,0,0],
-    [{k:"2026-03",l:"2026-03"},0,0,0,0,0],
   ]);
   source.months[1]!.mentions=1;
   await assert.rejects(run("estudio.motivo_por_mes",study,ctx),{code:"filtro_no_disponible"});
@@ -468,4 +467,28 @@ test("oversized snapshots give the agent a safe action",async()=>{
     return true;
   });
   assert.equal(writes.length,0);
+});
+
+test("undated study uses all twelve local months for the total, cover and reading footnote",async t=>{
+  for(const key of ["NOISIA_AGENT_ENABLED","NOISIA_AGENT_STUDIES_ENABLED"]){
+    const old=process.env[key];process.env[key]="true";
+    t.after(()=>{if(old===undefined)delete process.env[key];else process.env[key]=old;});
+  }
+  const {ctx,source}=fixture();
+  source.undated=true;
+  const total=await run("corpus.total",{agrupar_por:"nada"},ctx);
+  assert.equal(total.rows[0]!.mentions,1200);
+  const expected={from:"2025-03-01",to:"2026-02-28"};
+  assert.deepEqual(total.base.period,expected);
+  const {runtime}=await import("../study-agent/compose");
+  const {resolveDocument}=await import("./resolve");
+  const doc=structuredClone(syntheticDocument);
+  doc.edition=(await runtime(ctx)).edition;
+  assert.deepEqual(doc.edition.period,expected);
+  doc.page.slides=doc.page.slides.slice(0,2);
+  Object.assign(doc.page.slides[1]!.blocks[0]!,{data:{total:total.ref+".mentions"}});
+  delete doc.stories;delete doc.story_list;doc.findings.claims=[];
+  const {page}=resolveDocument(doc,{[total.ref]:total},{role:"team",locale:"es-MX",theme:syntheticResolvedPage.theme});
+  assert.match(page.slides[0]!.editionLabel!,/marzo.*2025.*febrero.*2026/);
+  assert.match(page.slides[1]!.footnote,/marzo.*2025.*febrero.*2026/);
 });

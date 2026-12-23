@@ -151,3 +151,12 @@ test("a total without a safe breakdown exposes no network labels, including to s
   assert.ok(body.includes(base.value.text));
   assert.ok(!body.includes("data-story-networks") && !base.networks.some(name => body.includes(name)));
 });
+
+test("the opening title sits on an opaque surface, clear of the photograph",()=>{
+  const cover=syntheticResolvedStories.stories[0]!.scenes[0]!;
+  const html=storyDocument(cover,"es-MX",undefined,{cover:"data:image/jpeg;base64,YQ=="});
+  const body=html.split("<body>")[1]!;
+  assert.match(body,/data-story-cover-title/);
+  assert.match(body,/background(?:-color)?:var\(--ui-color-canvas\)/);
+  assert.doesNotMatch(body,/linear-gradient/);
+});

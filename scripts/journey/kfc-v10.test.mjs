@@ -43,18 +43,25 @@ async function evaluate() {
       return head = structuredClone({ ...v, id: v.key, revision: head.revision + 1 });
     } },
   };
-  const review = async () => {
+  const reviewed=[];
+  let previous;
+  const review = async (changed) => {
+    reviewed.push(changed);
     const { page } = inspect(head.document, sources);
-    return reviewBatches(page, head.revision, {
+    const issues=await reviewBatches(page, head.revision, {
       async reserve(ticket) { return { ticket }; },
       async settle() {},
     }, 1000000, async ({ body }) => {
       if (++batches === 1) throw Object.assign(Error("outage"), { status: 503, request_id: "req_fixture" });
       const { slides } = JSON.parse(body);
-      const issues = passes < 2 && slides[0].id === "s01" ?
-        [{ severidad: "alto", lamina: "s01", regla: "apertura", detalle: "Falta una pregunta", arreglo: "Reformula el título" }] : [];
+      if(previous)assert.deepEqual(slides.map(s=>s.id),["s01","s03"]);
+      const issues = passes === 0 && slides[0].id === "s01" ?
+        [{ severidad: "alto", lamina: "s01", regla: "apertura", detalle: "Falta una pregunta", arreglo: "Reformula el título" },
+        { severidad:"medio",lamina:"s03",regla:"claridad",detalle:"Precisa la medida",arreglo:"Nombra la medida" }] : [];
       return { input: 10, output: 10, text: JSON.stringify({ issues }) };
-    }, async (_, ids) => ({ images: ids.map(() => "sealed"), data: { ids, findings: [] } }));
+    }, async (_, ids) => ({ images: ids.map(() => "sealed"), data: { ids, findings: [] } }),{previous,sleep:async ms=>assert.equal(ms,5000)});
+    previous={page,issues};
+    return issues;
   };
   // A recorded API exchange with journal replay and real writer contracts.
   // All inputs, revisions, usage and review replies are synthetic.
@@ -75,8 +82,13 @@ async function evaluate() {
       } else if (name === "revision") {
         assert.equal(issues[0].severidad, "alto");
         const slide = structuredClone(head.document.page.slides[0]);
-        slide.title = ++passes === 1 ? "Qué lleva a elegir" : "¿Qué lleva a elegir?";
+        assert.equal(issues[1].severidad,"medio");
+        passes++;
+        slide.title = "¿Qué lleva a elegir?";
         yield replace(slide, "fix");
+        const other=structuredClone(head.document.page.slides.find(s=>s.id==="s03"));
+        other.title="Menciones por motivo";
+        yield replace(other,"fix-detail");
       } else if (name === "cierre") {
         yield replace(head.document.page.slides.at(-1), "closing");
       } else if (name === "lista") {
@@ -100,7 +112,7 @@ async function evaluate() {
       yield {kind:"idle",id:"end",reason:"end_turn",pending:[]};
     }
     const result = await runStage(u, [], {
-      read, review, openingRefs: async () => sources.refs,
+      read, review:name==="listo"?async()=>[]:review, openingRefs: async () => sources.refs,
       async repairOpening(d, base_revision) {
         const response = await compose(env,"pagina.guardar",{base_revision,cambios:openingPatch(d,"q_000000000001")},"base");
         assert.ok(!response.error,JSON.stringify(response.data));
@@ -136,7 +148,10 @@ async function evaluate() {
     history.push({...u,...result,revision:head.revision});
   }
   assert.equal(history.at(-1).name,"listo");
-  assert.equal(passes,2);
+  assert.equal(passes,1);
+  assert.deepEqual(reviewed,[undefined,["s01","s03"]]);
+  assert.deepEqual(previous.issues,[]);
+  assert.deepEqual(history.find(row=>row.name==="revision").pending,[]);
   assert.ok(head.document.stories);
   const pending=currentPending(history.at(-1),head,history);
   assert.match(JSON.stringify(pending),/cifra.*240/);

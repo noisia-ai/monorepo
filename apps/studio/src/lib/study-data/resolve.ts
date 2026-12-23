@@ -1,3 +1,5 @@
+import { answerChart, honestComparison } from "./chart-reading";
+import { signalKeyAsWordsV1 } from "../../components/signal-v2/signal-display-text";
 import { mobileChart } from "../study-stories/mobile-chart";
 import {sceneForSlide} from "../study-spec/image-plan";
 import {sanitizeFree} from "../study-page/free";
@@ -159,10 +161,15 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
   const derivedRefs:Record<string,Dataset>={};
   const charts=new Map<string,ResolvedChart>();
   let bases=new Set<string>();
+  const windows=new Set<string>();
+  const dates=new Intl.DateTimeFormat(locale,{dateStyle:"long",timeZone:"UTC"});
   function source(ref:string,notes=bases) {
     const data=datasetSchema.parse(datasetFor(ref,refs));
     const base=baseText(data.base,locale)+(data.flags?.includes("base_chica") ?
       locale==="es-MX"?" · Base chica":" · Small base":"");
+    const {from,to}=data.base.period;
+    if(notes===bases && (from!==document.edition.period.from || to!==document.edition.period.to))
+      windows.add(dates.formatRange(new Date(from),new Date(to)).replace(/\s+/gu," "));
     notes.add(base);
     return {data,base};
   }
@@ -214,6 +221,20 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     const time=data.columns.find(c=>(c.type==="month" || c.type==="date") &&
       (!spec || c.name===(spec.encoding.time ?? spec.encoding.label) ||
         spec.type==="heatmap" && (c.name===spec.encoding.x || c.name===spec.encoding.y)));
+    // A previous-period row can be aligned beyond the last current
+    // observation. Keep the historical value available to explicit queries.
+    const monthly=time?.type==="month" && data.base.label==="conversacion_recolectada" &&
+      data.columns.some(c=>c.name==="anterior") && (!spec || spec.encoding.value==="mentions");
+    if(monthly) {
+      const end=rows.reduce((last,row)=>{
+        const date=row[time.name];
+        return date && typeof date==="object" && typeof row.mentions==="number" && row.mentions>0 && date.k>last ? date.k:last;
+      },"");
+      rows=rows.filter(row=>{
+        const date=row[time.name];
+        return date && typeof date==="object" && date.k<=end;
+      });
+    }
     if (!time && spec && (order==="asc" || order==="desc")) {
       const {value,y,x,size}=spec.encoding;
       const key=[value,y,x,size].find(k=>data.columns.some(c=>c.name===k && c.role==="measure"));
@@ -257,8 +278,14 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
       const fila=data.rows.indexOf(row);
       if (options.drill && fila>=0) drill[i]=vence+"."+sign({ref,fila,rol:role,vence});
       const safe=suppress(row,data.columns);
+      if(monthly && safe.anterior===0)safe.anterior=null;
       return Object.fromEntries(data.columns.map(col=>{
         const value=safe[col.name]!;
+        if(value && typeof value==="object" && value.l.includes("_")){
+          const l=value.l==="audio_video" ? locale==="es-MX"?"Audio y video":"Audio and video" :
+            signalKeyAsWordsV1(value.l,locale);
+          return [col.name,{...value,l}];
+        }
         return [col.name,typeof value==="number"?{value,text:formatRef(value,col.format,locale)}:value];
       }));
     });
@@ -326,6 +353,7 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
         else out.tables[k]=table(v);
       }
     }
+    answerChart(b,out,table,locale);
     if (out.component==="cover" && out.text.brand) {
       const mark=refs["brand:"+out.text.brand.trim().toLowerCase()];
       if (typeof mark==="string" && safeAsset(mark,true)) out.assets.logo ??= mark;
@@ -364,10 +392,20 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
     const field=(v:string,resolve:(v:string)=>string)=>{
       try { return resolve(v); } catch (error) { report(error,s.id); return v; }
     };
-    const title=field(s.title,text);
+    windows.clear();
+    let title=field(s.title,text);
     const blocks:ResolvedBlock[]=[];
     for (const b of s.blocks) {
-      try { blocks.push(block(b,s.id)); }
+      try {
+        const result=block(b,s.id);
+        const reading=honestComparison(result,locale);
+        if(reading) {
+          title=reading.title;
+          bases.add(reading.note);
+        }
+        if(result.chart)charts.set(s.id+"/"+b.id,result.chart);
+        blocks.push(result);
+      }
       catch (error) { report(error,s.id,b.id,"html" in b); }
     }
     if (!bases.size && (s.claims?.length || blocks.some(b=>Object.keys(b.quotes).length ||
@@ -418,6 +456,8 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
       }
     }
     const extra=s.footnote?.extra && field(s.footnote.extra,text);
+    const other=[...windows].filter(w=>!title.includes(w)).join(" · ");
+    if(other)title=title+" · "+other;
     const image=s.image && asset(s.image,s.id);
     const scene=image && sceneForSlide(document.plan,s);
     // Coverage matches the full scene hash, including its measured boxes, to the baked JPEG.

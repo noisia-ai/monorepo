@@ -153,6 +153,12 @@ function fieldOf(obj:unknown, text:string):string|undefined {
   }
 }
 
+// A draft note can differ typographically from the server-formatted base.
+// Recognize only calendar expressions here. Other copy keeps the numeric gate.
+function withoutDates(note:string) {
+  return note.replace(/(?<![\p{L}\p{N}])(?:0?[1-9]|[12]\d|3[01]) de (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)(?: de \d{4})?(?![\p{L}\p{N}])/giu," ")
+    .replace(/\b(?:January|February|March|April|May|June|July|August|September|October|November|December) (?:0?[1-9]|[12]\d|3[01])(?:,? \d{4})?\b/giu," ");
+}
 function extraNumber(text: string, literals: string[]) {
   try { return text.includes("{{ref:") || strayDigits(text, literals).length > 0; }
   catch { return true; }
@@ -211,7 +217,7 @@ export const storyGates = ({ document, resolved, stories, datasets }: Input): Fi
     const slide = item.scenes[0]!.from_slide;
     const where = (j:number) => es ? `Historia ${i+1}, escena ${j+1}. ` : `Story ${i+1}, scene ${j+1}. `;
     if (item.kind !== expected ||
-      (expected === "apertura" && !/^cover,hook,base(,answers)?$/.test(types.join(","))) ||
+      (expected === "apertura" && !/^cover,hook,base(,answers)?(,quote)?$/.test(types.join(","))) ||
       (expected === "climax" && !types.includes("empty")) ||
       (expected === "cierre" && types.slice(-2).join(",") !== "bet,closing") ||
       types.some(type => ((type === "cover" || type === "answers") && i !== 0) ||
@@ -223,7 +229,7 @@ export const storyGates = ({ document, resolved, stories, datasets }: Input): Fi
         (["cover","answers"].includes(t) && i!==0) || (["bet","closing"].includes(t) && expected!=="cierre") ||
         (t==="empty" && expected!=="climax"));
       const j = Math.max(0,wrong);
-      const order=expected==="apertura"?"cover → hook → base (→ answers)":expected==="cierre"?"bet → closing":
+      const order=expected==="apertura"?"cover → hook → base (→ answers) (→ quote)":expected==="cierre"?"bet → closing":
         expected==="climax"?"empty":"hook → stat/chart → quote → takeaway";
       const message=where(j)+(es ? `Se esperaba ${kind(expected)} con ${order}. Llegó ${kind(item.kind)} con ` :
         `Expected ${kind(expected)} with ${order}. Received ${kind(item.kind)} with `)+types.join(" → ")+".";
@@ -308,12 +314,13 @@ export const storyGates = ({ document, resolved, stories, datasets }: Input): Fi
         if ((item.type === "post" || item.type === "quote") && sources.quotes.some(q => q.date === item.meta)) return [];
         return [...copy, note];
       };
-      const extra = [...unbound(original), ...unbound(s)].find(text => text && extraNumber(text, document.plan.literals));
+      const extra = [original,s].flatMap(item=>unbound(item).filter(text=>text &&
+        extraNumber("note" in item && text===item.note ? withoutDates(text) : text,document.plan.literals)))[0];
       if (extra || (s.type !== "split" && s.type !== "answers" && shown.length > 1)) {
         const field = extra ? fieldOf(original,extra) ?? fieldOf(s,extra) ?? "text" : "value";
         const resolvedText = field.split(".").reduce<unknown>((v,k)=>v && typeof v==="object" ? (v as Record<string,unknown>)[k] : undefined,s);
         const n=String(resolvedText ?? extra ?? "").match(/[+-]?\d+(?:[.,]\d+)*%?/)?.[0] ?? "ref";
-        issue("una_cifra_por_pantalla", es ? `Quita la cifra ${n} de ${field}. Usa sólo los campos de valor y la base exacta de la lámina.` :
+        issue("una_cifra_por_pantalla", field==="note" ? (es ? "Deja en el pie sólo la base y las fechas de la lámina. Coloca la cantidad en el campo de valor." : "Keep only the slide base and dates in the footnote. Put the number in the value field.") : es ? `Quita la cifra ${n} de ${field}. Usa sólo los campos de valor y la base exacta de la lámina.` :
           `Remove the number ${n} from ${field}. Use only the value slots and the exact slide base.`);
       }
       for (const text of unbound(original)) {

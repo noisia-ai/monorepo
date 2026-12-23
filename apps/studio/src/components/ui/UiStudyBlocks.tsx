@@ -123,6 +123,25 @@ export function UiStudyBlocks(props: BlockProps) {
       })}
     </div>;
   }
+  if (id==="answers" && block.chart?.type==="bar") {
+    const chart=block.chart;
+    const counts=chart.table.rows.map(r=>r.mentions && "value" in r.mentions ? r.mentions : null);
+    const peak=Math.max(1,...counts.map(v=>v?.value ?? 0));
+    return <div style={{display:"grid",height:"100%",alignContent:"center",gap:items.length>4?small:narrow?gap:64}}>
+      <strong style={{fontSize:body,color:palette.muted}}>{chart.title}</strong>
+      {items.map(({suffix,title,body:copy},i)=><div key={suffix} style={{display:"grid",alignItems:"center",gap:narrow?small:deck.panel,
+        gridTemplateColumns:narrow?"1fr":"minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1.5fr)"}}>
+        <strong style={{fontSize:read?20:deck.gutter}}>{title}</strong>
+        <div style={{display:"grid",alignItems:"center",gap:small,gridTemplateColumns:"1fr 4em"}}>
+          <div aria-hidden style={{borderRadius:deck.radius,background:"var(--ui-color-teal-soft)"}}>
+            <div style={{height:read?20:items.length>4?deck.gutter:deck.section,borderRadius:deck.radius,background:palette.up,width:((counts[i]?.value ?? 0)/peak*100)+"%"}}/>
+          </div>
+          <strong style={{fontSize:read?20:deck.section,textAlign:"right"}}>{counts[i]?.text}</strong>
+        </div>
+        <span style={{fontSize:read?16:deck.copy}}>{copy}</span>
+      </div>)}
+    </div>;
+  }
   if (id==="layers_frame" || id==="method" || id==="recommendations" || id==="answers") {
     const answers=id==="answers", layers=id==="layers_frame", campaign=id==="recommendations";
     const campaignArt=campaign && !theme.image.no_photos && safeAsset(block.assets.image_1,sealed);

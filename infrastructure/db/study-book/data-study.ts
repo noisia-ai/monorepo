@@ -9,7 +9,7 @@ import { SIGNAL_MENTION_PROVIDER_COUNTRY_SQL_V1,signalMentionCountrySqlV1,signal
   signalMentionPageCountrySqlV1 } from "../signal-mention-country";
 import { signalStudyRulesOfV1,readSignalStudyBrandMarketV1,type SignalStudyMarketLocalV1,type SignalStudyV1 } from "../signal-study";
 import { projectStudyOutput } from "./forbidden";
-import { deny, requireMap, scoped, unsupported, type Database, type StudyScope } from "./data-scope";
+import { deny, requireMap, scoped, unsupported, type Context, type Database, type StudyScope } from "./data-scope";
 
 export type Counts = { up: number; down: number; tension: number };
 export type Motive = ReturnType<typeof projectStudyOutput>["motives"][number];
@@ -124,20 +124,33 @@ export async function answerCut(db: PoolClient,s: StudyScope,bind: (v: unknown)=
   return { joins,where,direction,brand,probability: withMotive ? "membership.probability" : "score.confidence" };
 }
 
-export async function readStudy(database: Database,s: StudyScope,monthly=false) {
-  return scoped(database,s,async (db,ctx)=>{
-    if (!s.study) deny();
-    const map = await requireMap(db,s,ctx);
-    const counts = (await db.query<{ok: boolean; first: string; last: string}>(`SELECT
+// The same authorized map and civil timezone back both the edition and fixed readers.
+async function mapPeriod(db:PoolClient,s:StudyScope,ctx:Context,map:string) {
+    const counts = (await db.query<{ok: boolean; first: string|null; last: string|null}>(`SELECT
       bool_and(coalesce(r.metrics AND r.llm,false)) ok,
       min((r.published_at AT TIME ZONE $3)::date)::text first,max((r.published_at AT TIME ZONE $3)::date)::text last
       FROM signal_mass_labeling_items i LEFT JOIN signal_studio_roots r USING(workspace_id,root_id)
       WHERE i.workspace_id=$1 AND i.map_id=$2`,[s.workspace,map,ctx.timezone])).rows[0];
     if (!counts?.ok) deny();
+    const from=ctx.start ?? counts.first,to=ctx.end ?? counts.last;
+    if(!from || !to || from>to) unsupported("periodo");
+    return {period:{from,to},first:counts.first,last:counts.last};
+}
+
+export async function studyPeriod(db:PoolClient,s:StudyScope,ctx:Context){
+  if(!s.study)deny();
+  if(ctx.start && ctx.end)return {from:ctx.start,to:ctx.end};
+  return (await mapPeriod(db,s,ctx,await requireMap(db,s,ctx))).period;
+}
+
+export async function readStudy(database: Database,s: StudyScope,monthly=false) {
+  return scoped(database,s,async (db,ctx)=>{
+    if (!s.study) deny();
+    const map = await requireMap(db,s,ctx);
+    const {period,first,last}=await mapPeriod(db,s,ctx,map);
     const result = await db.query(`SELECT subject,output FROM signal_studies WHERE workspace_id=$1 AND id=$2 AND base_map_id=$3`,
       [s.workspace,s.study,map]);
     const output = projectStudyOutput(result.rows[0]?.output,result.rows[0]?.subject);
-    const period={from:ctx.start ?? counts.first,to:ctx.end ?? counts.last};
     const series = new Map<string,(Counts & {month:string; mentions:number})[]>();
     if (monthly) {
       const params: unknown[] = [s.workspace,map];
@@ -153,9 +166,12 @@ export async function readStudy(database: Database,s: StudyScope,monthly=false) 
       // The worker keeps at most 36 months by volume. Reconstruct all months from
       // the same answers, checking every stored month and the full direction totals.
       const calendar=new Set<string>();
-      const cursor=new Date(period.from);
+      // Only a collected interval can establish a zero. Keep explicit months
+      // from the worker and all reconstructed observations below.
+      const cursor=new Date(first && first>period.from?first:period.from);
       cursor.setUTCDate(1);
-      while (cursor.getTime()<=Date.parse(period.to)) {
+      const through=last && last<period.to?last:period.to;
+      while (first && last && cursor.getTime()<=Date.parse(through)) {
         if (calendar.size>=200) throw Error("demasiadas_filas");
         calendar.add(cursor.toISOString().slice(0,7));
         cursor.setUTCMonth(cursor.getUTCMonth()+1);

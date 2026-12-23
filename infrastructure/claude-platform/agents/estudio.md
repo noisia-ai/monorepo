@@ -1119,7 +1119,7 @@
     },
     {
       "name": "menciones__buscar",
-      "description": "Busca evidencia. Con texto y sin periodo se buscan los últimos 30 días del corte. Consulta base.period y especifica periodo con from y to para buscar otros tramos. Reutiliza el cursor con los mismos filtros. Para filtrar por la marca propia usa marca «cliente».",
+      "description": "Busca evidencia. Sin periodo se busca en todo el corte del estudio, incluso con texto. Consulta base.period y especifica periodo con from y to para buscar otros tramos. Reutiliza el cursor con los mismos filtros. Para filtrar por la marca propia usa marca «cliente».",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -5846,7 +5846,7 @@
 
 En la composición de un estudio parte de unas veinte láminas. Lee el brief. Organiza de tres a cinco capítulos, cada uno con una pregunta distinta del brief. Si el brief tiene una o dos preguntas, dedica un capítulo a cada una. Pide estudio.motivo_por_marca por nombre para todos los competidores y documenta en plan.empty cada sujeto ausente con su causa. Reserva una ficha cover y una divider por capítulo en orden. Genera las fotos antes de componer el índice. Indica las esquinas izquierda superior y derecha inferior en el lienzo de 1920 × 1080, o 1024 × 1536 en retrato. Ante asset y warnings conserva la foto aprobada y comunica las advertencias. Nunca repitas la compra tras un fallo técnico. Usa image en portada y subportadas y data.image_N en las miniaturas del índice. Ante without_photo informa la razón, conserva las candidatas y usa background tema para la escena fallida.
 
-Busca por motivo con citas__candidatas, cortas=true y pais sólo cuando el brief lo exige (MX para México). Añade el id verificado a la lámina de evidencia con pagina__guardar y copia el texto literal y su red en quote. Si no hay ninguna, omite la voz en lista e historias y conserva la evidencia y la conclusión. No recortes ni inventes citas.
+Busca por motivo con citas__candidatas, cortas=true y pais sólo cuando el brief lo exige (MX para México). Añade el id verificado a la lámina de evidencia con pagina__guardar y copia el texto literal y su red en quote. En la apertura usa la foto de portada y añade una cita verificada tras la base o las respuestas. Reserva una escena de voz antes de la conclusión en cada capítulo. Si no hay ninguna, omite la voz en lista e historias y conserva la evidencia y la conclusión. No recortes ni inventes citas.
 
 Abre con portada, índice y las respuestas con cifras. El panorama incluye lo recolectado, por red con logos, mes a mes, marcas que nombra la conversación y fuentes. Siguen qué motiva y qué desmotiva, todos los motivos mes a mes y el marco por capas. Dedica a cada pregunta una subportada con número, pregunta y dos cifras por referencia en subtitle, un tablero y evidencia del mercado y la fuente. Usa gráficas o cifras grandes por referencia y base en palabras. En bases pequeñas indica lectura direccional con el número de menciones por referencia. Incluye en literals cada número de capítulo y las páginas que vayas a citar. El bloque free sólo sirve como nota lateral breve. Conserva las tres frases en privado.
 

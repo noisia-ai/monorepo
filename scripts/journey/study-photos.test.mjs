@@ -223,7 +223,7 @@ test("the versioned agent and the runtime describe the same photo tools", () => 
     const agent = versioned.find((t) => t.name === name),
       runtime = current.find((t) => t.name === name);
     assert.equal(agent.description, runtime.description);
-    if (name === "menciones__buscar") assert.match(runtime.description, /30 días.*periodo/);
+    if (name === "menciones__buscar") assert.match(runtime.description, /todo el corte del estudio.*periodo/);
     assert.deepEqual(agent.input_schema.properties.image_style, runtime.input_schema.properties.image_style);
   }
 });

@@ -160,3 +160,21 @@ test("long topic labels fit horizontal bars and the tooltip retains the full phr
       assert.equal(tip.formatter({data}).split("\t")[0],names[i]);
   }
 });
+
+test("zero tension does not erase publishable directions",()=>{
+  const chart=structuredClone(example("diverging"));
+  chart.table.columns.push({name:"tension",role:"measure",type:"integer",unit:"mentions",label:"Tensión"});
+  for(const r of chart.table.rows)r.tension={value:0,text:"0"};
+  assert.equal(points(chart,"es-MX").length,chart.table.rows.length);
+  assert.equal(validateResolvedChart(chart,"page"),"ok");
+});
+test("layer colours are consistent across motives with the same label",()=>{
+  const chart=structuredClone(example("bar"));
+  chart.table.columns.push({name:"capa",role:"dimension",type:"string",label:"Capa"});
+  chart.encoding.color="capa";
+  chart.table.rows.forEach((r,i)=>{r.capa=i%2?{k:"b",l:"Social"}:{k:"a",l:"Personal"}});
+  const option=chartOptions(chart,{...layout,surface:"page",width:1200}) as {series:{data:{itemStyle:{color:string}}[]}[]};
+  const colors=option.series[0]!.data.map(p=>p.itemStyle.color);
+  assert.equal(colors[0],colors[2]);
+  assert.notEqual(colors[0],colors[1]);
+});

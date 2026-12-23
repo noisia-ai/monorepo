@@ -1139,3 +1139,32 @@ test("A2 · stream failure preserves the request id, cost and the acknowledged w
   assert.match(JSON.stringify(logs),/503.*req_stream/);
   assert.doesNotMatch(JSON.stringify(logs),/private/);
 });
+
+test("one automatic correction saves both findings and rechecks only saved slides", async () => {
+  const {env,get,slide}=editing();
+  const ids=["s01","s02"];
+  const issues=ids.map(lamina=>({lamina,severidad:"medio" as const,regla:"texto",detalle:"Ajusta el título",arreglo:"Precisa el sujeto"}));
+  const reviews:(string[]|undefined)[]=[], checks:(string[]|undefined)[]=[];
+  const notes:string[][]=[];
+  const result=await stages.runStage(unit("revision"),[],{
+    read:env.store.read,
+    usage:async()=>({actual:200,bytes:200}),
+    async review(changed){ reviews.push(changed); return reviews.length===1?issues:[]; },
+    async validate(_,__,changed){checks.push(changed);return checks.length===1?["Lámina 1 · Revisa el título."]:[]},
+    async turn(list,local){
+      notes.push(local ?? []);
+      for(const issue of list ?? []){
+        const input=slide(issue.lamina==="s01"?"La confianza impulsa la elección":"El precio frena la compra",ids.indexOf(issue.lamina));
+        const saved=await compose(env,"pagina.guardar",input,issue.lamina);
+        assert.ok(!saved.error);
+      }
+      return {paused:false};
+    },
+  });
+  assert.equal(get().revision,3);
+  assert.deepEqual(notes,[["Lámina 1 · Revisa el título."]]);
+  assert.deepEqual(reviews,[undefined,ids]);
+  assert.deepEqual(checks,reviews);
+  assert.equal(result?.status,"done");
+  assert.deepEqual(result.pending,[]);
+});

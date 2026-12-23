@@ -87,19 +87,20 @@ test("B4 · retry only the unanswered batch, preserving its hold",async()=>{
   assert.deepEqual(costs,[null,90,90]);
   assert.deepEqual(issues,[high]);
 });
-test("B4 · two correction passes at most, with review of the saved revision",async()=>{
+test("B4 · unresolved high findings become notes after one correction",async()=>{
   const rows=previous("revision");
   let calls=0;
-  for(let attempt=1;attempt<=2;attempt++){
-    const u=unit("revision",attempt);
+  {
+    const u=unit("revision");
     const result=await units.runStage(u,[],{...io,review:async()=>[high],turn:async issues=>{
       calls++; assert.deepEqual(issues,[high]); return {paused:false};
     }});
     assert.equal(result?.status,"done");
     rows.push({...u,actual:"10000",status:"done",pending:result.pending});
-    assert.equal(units.nextStage(rows,doc)?.name,attempt===1?"revision":"lista");
+    assert.ok(result.pending.includes("revision_alta"));
+    assert.equal(units.nextStage(rows,doc)?.name,"lista");
   }
-  assert.equal(calls,2);
+  assert.equal(calls,1);
 });
 
 for (const name of ["plan","hallazgos","revision","historias","listo"]) test("V2 · provider recovery for "+name,()=>{
@@ -154,4 +155,28 @@ test("V3 · unresolved opening needs the actual total, not just a mentions point
   const head={revision:3,document:doc};
   assert.deepEqual(currentPending(undefined,head,history,{}),["unidad_incompleta"]);
   assert.deepEqual(currentPending(undefined,head,history,example.refs),[]);
+});
+
+test("before review a missing chapter voice is sourced from the scoped motive and never from another market",async()=>{
+  const {voiceChanges}=await import("./voices");
+  const draft=fixture();
+  draft.page.slides=draft.page.slides.filter(s=>!s.blocks.some(b=>b.component==="quote_bubble"));
+  const calls:string[]=[];
+  const changes=await voiceChanges(draft,{},{"slide:s04":"persona"},async motivo=>{
+    calls.push(motivo);
+    const q=example.refs.c_000000000001;
+    return [{...q,motive:motivo,country:"AR"},{...q,id:"c_000000000003",motive:motivo,country:"MX"}];
+  });
+  assert.deepEqual(calls,["m01"]);
+  assert.equal(changes.length,1);
+  assert.equal(changes[0]?.lamina,"s03");
+  assert.match(JSON.stringify(changes),/c_000000000003/);
+  assert.doesNotMatch(JSON.stringify(changes),/c_000000000001/);
+});
+test("tool failures never echo a client message into Studio logs",async t=>{
+  const {toolFailure}=await import("./compose");
+  const logs:unknown[]=[];
+  t.mock.method(console,"error",(...args:unknown[])=>logs.push(args));
+  toolFailure(Error("private customer body"));
+  assert.doesNotMatch(JSON.stringify(logs),/private customer/);
 });

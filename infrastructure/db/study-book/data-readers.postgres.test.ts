@@ -361,13 +361,14 @@ test("migrated study references and readers on a classified synthetic brand",{
       await ledger.settle(receipt,1);
       await assert.rejects(ledger.reserve(call),/scene_busy/);
     });
-    await t.test("text search defaults to the last 30 study days and preserves explicit dates and samples",async()=>{
+    await t.test("text search defaults to the full study period and preserves explicit dates and samples",async()=>{
       const input={texto:"synthetic",orden:"fecha",limite:3};
       const recent=await evaluate("menciones.buscar",input,ctx);
-      assert.deepEqual(recent.packet.base.period,{from:"2026-11-01",to:"2026-11-30"});
-      assert.deepEqual(recent.entries[0].params.input.periodo,recent.packet.base.period);
       const periodo={from:"2026-09-01",to:"2026-11-30"};
-      assert.deepEqual((await evaluate("menciones.buscar",{...input,periodo},ctx)).packet.base.period,periodo);
+      assert.deepEqual(recent.packet.base.period,periodo);
+      assert.deepEqual(recent.entries[0].params.input.periodo,recent.packet.base.period);
+      const lastMonth={...periodo,from:"2026-11-01"};
+      assert.deepEqual((await evaluate("menciones.buscar",{...input,periodo:lastMonth},ctx)).packet.base.period,lastMonth);
       assert.deepEqual((await evaluate("menciones.muestra",{estrato:"pais",n:3},ctx)).packet.base.period,periodo);
     });
     await t.test("C7 short literal voices come from scoped originals beyond the preselected verbatims",async()=>{

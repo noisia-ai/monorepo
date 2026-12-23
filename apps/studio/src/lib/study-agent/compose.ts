@@ -26,12 +26,14 @@ import { rowLimitMessage, runStudyDataTool, snapshotAction, StudyFilterError } f
 import { assetForStudy, studyMarks, loadStudyTheme, studyRules, styleTools } from "../study-style";
 import { library, composerEnabled } from "./catalog";
 import { inspect, blocked, type Sources, problem } from "./gates";
+import { renderFailure, withRenderRetry } from "./provider";
 import { renderPage, renderStories, visualChecks } from "./render";
 import type { Result } from "../agent-tools/managed-turn";
 
 export type Draft = Omit<StudyDocument, "findings"> & Partial<Pick<StudyDocument, "findings">>;
 export type Store = ReturnType<typeof revisionStore>;
-type Edit = { chatBase?: number; acceptedSuggestion?: number; origin?: "persona" | "turno"; rejections?: number; storyRejections?: number };
+import { fillStoryVoices } from "./voices";
+type Edit = { automaticStories?:boolean; chatBase?: number; acceptedSuggestion?: number; origin?: "persona" | "turno"; rejections?: number; storyRejections?: number };
 export type Runtime = Edit & {
   chatTool?: "exploracion.agregar";
   store: Store;
@@ -96,7 +98,7 @@ export async function runtime(ctx: StudyDataContext): Promise<Runtime> {
   const edition = {
     language: locale,
     markets: info.countries.filter((c) => /^[A-Z]{2}$/.test(c)),
-    period: { from: info.start ?? period.from, to: info.end ?? period.to },
+    period,
     verbs: locale === "es-MX" ? { up: "Motiva", down: "Desmotiva" } : { up: "Motivates", down: "Discourages" },
   };
   return { store, edition, sources: (d, role) => sources(ctx, d, role) };
@@ -306,7 +308,7 @@ export function toolFailure(error: unknown): Result {
   }
   if (validationCodes.has(code)) return { error: true, data: { estado: "validacion", codigo: code } };
   // The agent only sees a retryable failure. The operator needs the cause in the logs.
-  console.error("study_tool_failure", String(code || (error instanceof Error ? error.name : typeof error)).slice(0, 120));
+  console.error("study_tool_failure", renderFailure(error));
   return { error: true, data: { estado: "infraestructura", codigo: "infraestructura", reintentar: true } };
 }
 function edited(name: string, input: unknown) {
@@ -363,10 +365,10 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
       if (!page) return reject(findings);
       if (name === "pagina.renderizar") {
         const a = tools[name].parse(input);
-        return await renderPage(page, a.laminas, a.modo);
+        return await withRenderRetry("slides",()=>renderPage(page, a.laminas, a.modo));
       }
       if (name === "historias.renderizar" && stories && !d.stale?.length)
-        return await renderStories(page, stories, tools[name].parse(input).historias);
+        return await withRenderRetry("stories",()=>renderStories(page, stories, tools["historias.renderizar"].parse(input).historias));
       requireState(name === "compuertas.correr", "historias_pendientes");
       const a = tools[name].parse(input);
       if (["todas", "forma", "historias"].includes(a.grupo))
@@ -518,6 +520,8 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
               error: true,
               data: { estado: "validacion", codigo: "historias_no_coinciden", ...mismatch },
             };
+          if(env.automaticStories && origin==="turno" && authorship.story_list!=="persona" &&
+             approvalMode(previous.rules,"historias")==="automatico")fillStoryVoices(d,previous.refs);
           delete d.stale;
         }
       }

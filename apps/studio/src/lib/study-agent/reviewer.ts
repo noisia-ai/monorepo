@@ -1,4 +1,4 @@
-import { providerEvent } from "./provider";
+import { delay, providerEvent, withRenderRetry } from "./provider";
 import { z } from "zod/v4";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { reviews, type Claim, type ReviewFailure } from "@noisia/db/study-book/composition-reviews";
@@ -14,20 +14,20 @@ import { scope, sources } from "./compose";
 import { renderPage } from "./render";
 
 const text = z.string().trim().min(1).max(500);
-const issues = z
-  .array(
-    z.object({
-      lamina: z.string().regex(/^s\d{2,3}$/),
-      severidad: z.enum(["alto", "medio", "bajo"]),
-      regla: text,
-      detalle: text,
-      arreglo: text,
-    }),
-  )
-  .max(20);
+const slideId = z.string().regex(/^s\d{2,3}$/);
+const issue = z.object({
+  lamina: slideId,
+  severidad: z.enum(["alto", "medio", "bajo"]),
+  regla: text,
+  detalle: text,
+  arreglo: text,
+});
+const issues = z.array(issue).max(20);
+// Only our own receipts can mark a group of slides as still awaiting review.
+const findings = z.array(issue.extend({ pendingSlides: z.array(slideId).min(1).max(4).optional() })).max(80);
 const responseSchema = z.object({ issues });
 const format = zodOutputFormat(responseSchema);
-export type Issue = z.infer<typeof issues>[number];
+export type Issue = z.infer<typeof findings>[number];
 export const checklist = [
   "¿Responde las preguntas, explicita vacíos y contrasta motivos en ambas direcciones?",
   "Comprueba portada, índice, respuestas antes del detalle, panorama, marco y capítulos con prueba y voz.",
@@ -83,17 +83,19 @@ function unavailable(ids: string[]): Issue {
   return {
     ...warning,
     lamina: ids[0]!,
+    pendingSlides: ids,
     detalle: "Revisión independiente pendiente para " + ids.join(", ") + ".",
     arreglo: "Revisa manualmente las láminas indicadas.",
   };
 }
 
-function validate(value: unknown, ids: string[]): Issue[] | ReviewFailure {
+function validate(value: unknown, ids: string[], cached = false): Issue[] | ReviewFailure {
   // Accept legacy arrays too. Zod strips any surplus fields before storage.
-  const parsed = responseSchema.safeParse(Array.isArray(value) ? { issues: value } : value);
+  const parsed = (cached ? z.object({issues:findings}) : responseSchema).safeParse(Array.isArray(value) ? { issues: value } : value);
   if (!parsed.success) return { failure: "review_schema" };
-  const found = parsed.data.issues;
-  if (found.some((issue) => !ids.includes(issue.lamina))) return { failure: "review_ids" };
+  const found: Issue[] = parsed.data.issues;
+  if (found.some(f => !ids.includes(f.lamina) || f.pendingSlides?.some(id => !ids.includes(id))))
+    return { failure: "review_ids" };
   try {
     assertClientSafe(found);
   } catch {
@@ -137,6 +139,10 @@ export async function advisory(run: () => Promise<Issue[]>): Promise<Issue[]> {
   }
 }
 export const blocking = (list: Issue[]) => list.some((f) => f.severidad === "alto");
+export type ReviewState = {
+  previous?: {page:ResolvedPage;issues:Issue[]};
+  sleep?: typeof delay;
+};
 export async function reviewBatches(
   page: ResolvedPage,
   revision: number,
@@ -144,15 +150,27 @@ export async function reviewBatches(
   cap: number,
   transport: Send = send,
   paint: typeof renderPage = renderPage,
+  {previous,sleep=delay}:ReviewState = {},
 ) {
   assertClientSafe(page);
   const all: Issue[] = [];
-  // The content signature survives story-only changes. A changed page needs fresh independent review.
-  const signature = digest([system, format.schema, checklist, page]);
+  // Keep each ledger batch complete, even when only one slide needs another look.
+  const context = (p:ResolvedPage)=>digest([p.theme,p.language,p.slides.length]);
+  const sameContext = previous && context(previous.page)===context(page);
   const framing = Buffer.byteLength(system + JSON.stringify(format.schema)) + 1024;
   for (let i = 0; i < page.slides.length; i += 4) {
-    const slides = page.slides.slice(i, i + 4),
-      ids = slides.map((s) => s.id);
+    const batch = page.slides.slice(i, i + 4);
+    const batchIds = batch.map(s=>s.id);
+    const slides = batch.filter((s,j)=>!sameContext || digest(s)!==digest(previous.page.slides[i+j] ?? null));
+    const ids = slides.map(s=>s.id);
+    const unchanged = batchIds.filter(id => !ids.includes(id));
+    const carry = previous?.issues.flatMap(f => {
+      if (!f.pendingSlides) return unchanged.includes(f.lamina) ? [f] : [];
+      const pending = f.pendingSlides.filter(id => unchanged.includes(id));
+      return pending.length ? [unavailable(pending)] : [];
+    }) ?? [];
+    if (!ids.length) { all.push(...carry); continue; }
+    const signature = digest([system,format.schema,checklist,context(page),batch]);
     const body = JSON.stringify({ checklist, slides }, (key, v) =>
       ["assets", "image", "background", "url", "drill"].includes(key) ? undefined : v,
     );
@@ -162,16 +180,19 @@ export async function reviewBatches(
     if (!Number.isSafeInteger(cap) || cap < 1) return [warning];
     for (;;) {
       const cached = await store.reserve(claim).catch((e) => {
-        if (e instanceof Error && e.message === "review_unknown") return;
+        if (e instanceof Error && e.message === "review_unknown") {
+          console.warn("study_review_failure",{cause:"unknown_receipt"});
+          return;
+        }
         throw e;
       });
       if (!cached) {
-        all.push(unavailable(ids));
+        all.push(...carry,unavailable(ids));
         break;
       }
       if ("findings" in cached) {
-        const found = validate(cached.findings, ids);
-        if (!Array.isArray(found)) all.push(unavailable(ids));
+        const found = validate(cached.findings, batchIds, true);
+        if (!Array.isArray(found)) all.push(...carry,unavailable(ids));
         else if (!cached.dismissed_by) all.push(...found);
         break;
       }
@@ -182,8 +203,11 @@ export async function reviewBatches(
       let actual: number | null = 0;
       let result: Issue[] | ReviewFailure;
       try {
-        const { images } = await paint(page, ids, "print");
-        if (images.length !== ids.length) throw Error("missing_frames");
+        const { images } = await withRenderRetry("review",async()=>{
+          const frames=await paint(page, ids, "print");
+          if (frames.images.length !== ids.length) throw Error("missing_frames");
+          return frames;
+        },sleep);
         actual = null;
         const reply = await transport({ body, images });
         const cost = reply.input * 3 + reply.output * 15;
@@ -191,6 +215,9 @@ export async function reviewBatches(
           throw Error("review_usage");
         actual = cost;
         result = actual > reserved ? { failure: "review_transport" } : decode(reply, ids);
+        if(Array.isArray(result)) result=[...carry,...result];
+        else console.warn("study_review_failure",{cause:result.failure,
+          truncated:reply.stopReason==="max_tokens",count:ids.length});
       } catch (e) {
         if (actual === null) providerEvent("revisor", e);
         // A request the API refused outright was never processed: it costs nothing and the batch may retry.
@@ -203,31 +230,32 @@ export async function reviewBatches(
         await store.settle(cached.ticket, actual, result);
       } catch (e) {
         if (!(e instanceof Error) || e.message !== "review_changed") throw e;
-        all.push(unavailable(ids));
+        all.push(...carry,unavailable(ids));
         break;
       }
       if (!Array.isArray(result) && result.failure === "review_transport" && !claim.retryAfter &&
           (actual === null || refusedTemporarily)) {
+        await sleep(5000);
         claim.retryAfter = cached.ticket.signature;
         continue;
       }
       if (Array.isArray(result)) all.push(...result);
-      else all.push(unavailable(ids));
+      else all.push(...carry,unavailable(ids));
       break;
     }
   }
   return all;
 }
-export async function review(ctx: StudyDataContext, page: ResolvedPage, revision: number) {
+export async function review(ctx: StudyDataContext, page: ResolvedPage, revision: number, state?:ReviewState) {
   if (!reviewerOn()) return disabled();
   return reviewBatches(
     page,
     revision,
     reviews(ctx.database, scope(ctx)),
-    Number(process.env.NOISIA_STUDY_REVIEWER_CAP_MICRO_USD),
+    Number(process.env.NOISIA_STUDY_REVIEWER_CAP_MICRO_USD),undefined,undefined,state,
   );
 }
-export async function reviewCurrent(ctx: StudyDataContext) {
+export async function reviewCurrent(ctx: StudyDataContext,state:ReviewState={}) {
   if (!reviewerOn()) return disabled();
   const head = await revisionStore(ctx.database, scope(ctx)).read();
   if (!head) throw Error("revision_cambio");
@@ -238,9 +266,12 @@ export async function reviewCurrent(ctx: StudyDataContext) {
     page = resolveDocument(d, refs, { role: "client", theme, photos, locale: d.edition.language }).page;
     assertClientSafe(page);
   } catch {
+    console.warn("study_review_failure",{cause:"projection"});
     // An incomplete draft cannot go to the reviewer. Publication independently
     // checks the final client projection before it can be shared.
     return [warning];
   }
-  return review(ctx, page, head.revision);
+  const issues = await review(ctx,page,head.revision,state);
+  state.previous={page,issues};
+  return issues;
 }

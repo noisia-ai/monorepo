@@ -66,7 +66,7 @@ test("two publications in one brand retain separate grants, revisions, stories a
     const second = await publish(b, 0);
     assert.deepEqual(await visible(), [a,b]);
     assert.equal(await studyPublication(pool, team, { op: "withdraw" }), null);
-    assert.equal((await studyPublication(pool, team, { op: "read" }))?.kind, "empty");
+    assert.deepEqual(await studyPublication(pool, team, { op: "read" }), {kind:"empty",ambiguous:true});
     assert.equal(await studyPublication(pool, reader, { op: "read", storyId: story(b), token: first.token }), null);
     for (const actor of [{...reader,brand:randomUUID()},{...reader,organization:randomUUID()}]) {
       for (const issued of [first,second]) {

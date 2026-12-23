@@ -1,3 +1,4 @@
+import { delay, withRenderRetry } from "./provider";
 import { resolve } from "node:path";
 import type { ResolvedPage, ResolvedStories } from "../study-spec/resolved";
 import type { Finding } from "../study-spec/gates";
@@ -8,7 +9,11 @@ const root = resolve(process.cwd(), "package.json");
 const runtime = process.getBuiltinModule("node:module").createRequire(root);
 function load<T>(file: string): T {
   const loader = runtime("tsx/cjs/api") as typeof import("tsx/cjs/api");
-  return loader.require("./src/lib/" + file, root) as T;
+  // Use a single Node module cache for page and story components. Separate
+  // tsx namespaces can split next-intl's provider from the hooks it serves.
+  const unregister = loader.register();
+  try { return runtime("./src/lib/" + file) as T; }
+  finally { unregister(); }
 }
 export function posters(page: ResolvedPage, stories: ResolvedStories) {
   const { chartPoster } = load<typeof import("../study-page/poster")>("study-page/poster.ts");
@@ -51,6 +56,10 @@ async function imagesFor(buffers: Buffer[]) {
   }
   return out;
 }
+export function pageMarkup(page:ResolvedPage,slides:string[],mode:"print"|"read") {
+  const { renderStudyDocument } = load<typeof import("../study-page/document")>("study-page/document.ts");
+  return renderStudyDocument(page, { mode, slides });
+}
 export async function renderPage(
   page: ResolvedPage,
   slides: string[],
@@ -58,9 +67,8 @@ export async function renderPage(
 ): Promise<Paint> {
   if (!slides.length || slides.length > 4 || new Set(slides).size !== slides.length)
     throw Error("laminas_invalidas");
-  const { renderStudyDocument } = load<typeof import("../study-page/document")>("study-page/document.ts");
   const { renderSlides } = load<typeof import("../study-page/chromium")>("study-page/chromium.ts");
-  const frames = await renderSlides(renderStudyDocument(page, { mode, slides }), {
+  const frames = await renderSlides(pageMarkup(page, slides, mode), {
     slides,
     viewport: mode === "print" ? undefined : { width: 390, height: 844 },
   });
@@ -109,9 +117,8 @@ export async function renderStories(page: ResolvedPage, stories: ResolvedStories
 // pictures needs screenshots, contact sheets or a working image encoder.
 const measure = {
   async slides(page: ResolvedPage, ids: string[]) {
-    const { renderStudyDocument } = load<typeof import("../study-page/document")>("study-page/document.ts");
     const { renderSlides } = load<typeof import("../study-page/chromium")>("study-page/chromium.ts");
-    const frames = await renderSlides(renderStudyDocument(page, { mode: "print", slides: ids }), {
+    const frames = await renderSlides(pageMarkup(page, ids, "print"), {
       slides: ids,
       capture: false,
     });
@@ -132,18 +139,19 @@ export async function visualChecks(
   stories?: ResolvedStories,
   selected?: string[],
   check = measure,
+  sleep = delay,
 ) {
   const out: Finding[] = [];
   const ids = selected ?? page.slides.map((slide) => slide.id);
-  for (let n = 0; n < ids.length; n += 4) out.push(...(await check.slides(page, ids.slice(n, n + 4))));
+  for (let n = 0; n < ids.length; n += 4) out.push(...(await withRenderRetry("slides",()=>check.slides(page, ids.slice(n, n + 4)),sleep)));
   if (stories)
     for (let n = 0; n < stories.stories.length; n += 2)
       out.push(
-        ...(await check.scenes(
+        ...(await withRenderRetry("stories",()=>check.scenes(
           page,
           stories,
           stories.stories.slice(n, n + 2).map((s) => s.id),
-        )),
+        ),sleep)),
       );
   return out;
 }

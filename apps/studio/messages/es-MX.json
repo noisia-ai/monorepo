@@ -564,7 +564,6 @@
     "sugerencia": "El asistente dejó sugerencias para tus cambios. Pídelas en la conversación.",
     "revision_alta": "Revisa los hallazgos prioritarios pendientes.",
     "revision_no_disponible": "Revisión independiente no disponible. Revisa el estudio manualmente.",
-    "publication_exists": "Retira primero la publicación vigente.",
     "title": "Composición del estudio",
     "late": "El estudio puede tardar más de tres horas.",
     "running": "Paso actual · unos {minutes} min",

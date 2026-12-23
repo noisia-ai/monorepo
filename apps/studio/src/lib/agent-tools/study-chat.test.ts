@@ -15,7 +15,7 @@ import type { ToolMemory } from "./managed-catalog";
 const source = readFileSync(new URL("./study-chat.ts", import.meta.url), "utf8");
 const loadHandler = compileFunction(transformSync(source, { loader: "ts", format: "cjs" }).code, ["module", "require"]);
 
-async function turn(switchStudy: boolean) {
+async function turn(switchStudy: boolean, ambiguous=false) {
   const selected = randomUUID();
   const memory: ToolMemory = { study: { study: selected, head: "r1", shown: 1 } };
   const bases: number[] = [],
@@ -65,6 +65,7 @@ async function turn(switchStudy: boolean) {
     "./brand-memory": { teamStore: async () => null },
     "./workspace-file": { sessionTransport: () => ({}) },
     "./conversation-prose": { teamProse: () => undefined },
+    "@noisia/db/study-publication": {studyPublication:async()=>({kind:"empty",ambiguous:true})},
     "@noisia/db/study-agent": { studyJournal: () => journal },
     "@noisia/db/study-book/composition-units": {
       ledger: () => ({ legacy: async () => false, state: async () => [{ status: "done", name: "listo" }] }),
@@ -107,8 +108,14 @@ async function turn(switchStudy: boolean) {
     actor,
     "es-MX",
     { key: randomUUID(), text: "Corrige la revisión 1" },
-    selected,
+    ambiguous?undefined:selected,
   );
+  if(ambiguous){
+    assert.deepEqual(bound,[]);
+    assert.equal(authorized,0);
+    assert.ok(reply && "text" in reply && /elige un estudio/i.test(reply.text));
+    return {observed,bases,revision:undefined};
+  }
   assert.deepEqual(bound, Array(switchStudy ? 1 : 2).fill(selected));
   assert.equal(authorized, bases.length);
   return { observed, bases, revision: reply && "revision" in reply ? reply.revision : undefined };
@@ -128,4 +135,12 @@ test("studyChat refuses a study switch before opening another composition contex
     observed: [first, [{ error: true, data: { codigo: "no_disponible" } }, "r2", 2]],
     revision: 2,
   });
+});
+
+test("several publications require an explicit study before opening the editing session",async()=>{
+  assert.deepEqual((await turn(false,true)).observed,[]);
+});
+test("another live study is no longer a publication error in the service or translations",()=>{
+  for(const file of ["./study-service.ts","../../../messages/en-US.json","../../../messages/es-MX.json"])
+    assert.doesNotMatch(readFileSync(new URL(file,import.meta.url),"utf8").match(/publication_exists/g)?.join("")??"",/publication_exists/);
 });

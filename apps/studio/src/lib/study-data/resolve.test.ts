@@ -189,3 +189,71 @@ test("a topic limit keeps visible categories instead of an empty non-additive Ot
   assert.ok(table.rows.every(row=>row.mentions && !("k" in row.mentions)));
   assert.ok(!table.flags?.includes("agrupado_otros"));
 });
+
+test("a deliberately different data window is visible in that slide title",()=>{
+  const refs=structuredClone(syntheticRefs);
+  Object.assign(refs.q_000000000001.base,{period:{from:"2026-02-05",to:"2026-02-20"}});
+  const {page}=resolve(refs);
+  assert.match(page.slides[1]!.title,/5.*20.*febrero.*2026/);
+  assert.equal(page.slides[2]!.title,syntheticResolvedPage.slides[2]!.title);
+});
+
+test("partial direction stays private and cannot support a comparison headline",()=>{
+  const d=structuredClone(syntheticDocument), refs=structuredClone(syntheticRefs);
+  d.page.slides[3]!.title="Los frenos suman más que los impulsos";
+  Object.assign(refs.q_000000000002.rows[4]!,{up:129,down:1,saldo:128});
+  const slide=resolve(refs,d).page.slides[3]!,chart=slide.blocks[0]!.chart!;
+  assert.equal(chart.table.rows[4]!.saldo,null);
+  assert.equal(chart.table.rows[4]!.up,null);
+  assert.equal(chart.encoding.value,"mentions");
+  assert.equal(chart.type,"bar");
+  assert.doesNotMatch(slide.title,/frenos|suman más/);
+  assert.match(slide.footnote,/dirección/i);
+});
+test("a single brand with usable observations becomes a labelled motive bar",()=>{
+  const refs=structuredClone(syntheticRefs);
+  for(const row of refs.q_000000000004.rows.slice(2))row.mentions=0;
+  const s=resolve(refs).page.slides[6]!,chart=s.blocks[0]!.chart!;
+  assert.equal(chart.type,"bar");
+  assert.equal(chart.encoding.label,"motivo");
+  assert.equal(chart.table.rows.length,2);
+  assert.match(s.title,/Marca Sintética/);
+  assert.match(s.footnote,/comparar marcas/);
+});
+test("answers use four source labels and comparable counts, not guessed headings",()=>{
+  const d=structuredClone(syntheticDocument);
+  const b={id:"b1",area:"main",component:"answers",data:{} as Record<string,string>,text:{} as Record<string,string>} as const;
+  for(let i=1;i<=4;i++){
+    b.data["figure_"+i]="q_000000000002.mentions[motivo=m0"+i+"]";
+    b.text["label_"+i]="Competencia";
+    b.text["body_"+i]="La experiencia influye.";
+  }
+  d.page.slides[2]!.blocks=[b];
+  d.stories=undefined;
+  const block=resolve(syntheticRefs,d).page.slides[2]!.blocks[0]!;
+  assert.equal(block.text.label_2,"Precio");
+  assert.equal(block.chart?.type,"bar");
+  assert.equal(block.chart.table.rows.length,4);
+  assert.match(block.chart.title,/menciones del motivo/i);
+});
+test("network labels use the edition language without changing selectors",()=>{
+  const refs=structuredClone(syntheticRefs);
+  refs.q_000000000005.rows[0]!.red={k:"audio_video",l:"audio_video"};
+  for(const locale of ["es-MX","en-US"] as const){
+    const {page}=resolveDocument({...syntheticDocument,stories:undefined},refs,{...options,locale});
+    const row=page.slides[8]!.blocks[0]!.chart!.table.rows[0]!;
+    assert.deepEqual(row.red,{k:"audio_video",l:locale==="es-MX"?"Audio y video":"Audio and video"});
+  }
+});
+
+test("a monthly comparison ends with the last observed current count, not a previous-only zero",()=>{
+  const refs=structuredClone(syntheticRefs),months=refs.q_000000000003;
+  months.columns.push({name:"anterior",type:"integer",role:"measure",format:"entero",unit:"mentions"});
+  for(const r of months.rows)r.anterior=0;
+  months.rows.push({mes:{k:"2026-04",l:"abril"},mentions:0,anterior:89});
+  months.total_rows++;
+  const line=resolve(refs,{...syntheticDocument,stories:undefined}).page.slides[5]!.blocks[0]!.chart!;
+  assert.equal(line.table.rows.length,3);
+  assert.deepEqual(line.table.rows[0]!.mentions,{value:350,text:"350"});
+  assert.equal(line.table.rows[0]!.anterior,null);
+});
