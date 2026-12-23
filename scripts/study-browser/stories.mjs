@@ -53,12 +53,17 @@ async function compile() {
       import {NextIntlClientProvider} from "next-intl";
       import {AppRouterContext} from "next/dist/shared/lib/app-router-context.shared-runtime";
       import Page from "./src/app/(app)/ui/study-stories/[[...n]]/page";
+      import { StoryExample } from "./src/components/ui/UiStoryPlayer";
       import es from "./messages/es-MX.json";
       import en from "./messages/en-US.json";
       const locale=document.documentElement.lang;
       const params=Promise.resolve({n:location.pathname.split("/").slice(3)});
       const root=document.querySelector("main");
-      Page({params}).then(page=>createRoot(root).render(
+      const content = window.savedStories ? Promise.resolve(
+        <StoryExample groups={{}} resolved={window.savedStories} role="client" shared studyHref="/ui/study"
+          storiesHref="/ui/study-stories" initialStory={1} />
+      ) : Page({params});
+      content.then(page=>createRoot(root).render(
         <AppRouterContext.Provider value={{push:href=>location.assign(href)}}>
           <NextIntlClientProvider locale={locale} timeZone="UTC" messages={locale==="es-MX"?es:en}>{page}</NextIntlClientProvider>
         </AppRouterContext.Provider>
@@ -75,7 +80,7 @@ async function compile() {
 }
 
 let assets;
-export async function gallery(t, browser, width = 390, reduced = false, start = "1") {
+export async function gallery(t, browser, width = 390, reduced = false, start = "1", saved) {
   const { css, js } = await (assets ??= compile());
   const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 },
     hasTouch: width === 390, reducedMotion: reduced ? "reduce" : "no-preference", serviceWorkers: "block" });
@@ -93,6 +98,7 @@ export async function gallery(t, browser, width = 390, reduced = false, start = 
     if (!url.pathname.startsWith(path)) return route.abort();
     return route.fulfill({ contentType: "text/html", body: `<!doctype html><html lang="es-MX"><head><style>${css}</style></head><body><main></main><script src="/story.js"></script></body></html>` });
   });
+  if (saved) await page.addInitScript(data => { window.savedStories = data; }, saved);
   await page.goto(origin + path + "/" + start);
   if (start.includes("?client")) return page;
   await page.waitForSelector('.ui-story-player[data-reduced="' + reduced + '"]');

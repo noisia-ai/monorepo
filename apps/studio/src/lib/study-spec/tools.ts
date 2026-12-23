@@ -70,7 +70,7 @@ export const dataTools = {
   "menciones.buscar": tool(2, { ...search, orden: z.enum(["fecha", "engagement", "probabilidad"]), cursor: z.string().optional(), limite: limit(50) },
     packet.extend({ items: z.array(mentionSchema).max(50), cursor: z.string().optional() }), "mentions"),
   "menciones.muestra": tool(4, { estrato: stratum, n: limit(60) }, packet.extend({ items: z.array(mentionSchema).max(60) }), "sample"),
-  "citas.candidatas": tool(2, { ...study, motivo: localKey, direccion: direction.optional(), n: limit(12) },
+  "citas.candidatas": tool(2, { ...study, motivo: localKey, direccion: direction.optional(), cortas: z.boolean().optional(), n: limit(12) },
     packet.extend({ items: z.array(quoteSchema).max(12), vacio_por_filtro: z.literal(true).optional() }), "quotes"),
   "citas.captura": tool(6, { cita: quoteIdSchema, estudio: study.estudio.optional() }, assetIdSchema, "capture"),
   "engagement.resumen": data(6, signalGroup, "engagement"),

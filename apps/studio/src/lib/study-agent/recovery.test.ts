@@ -407,7 +407,7 @@ for (const failure of [
       assert.equal(t.sends(), 0);
       return;
     }
-    assert.equal(result?.status, failure === "unidad_incompleta" ? "paused" : "done");
+    assert.equal(result?.status, "done");
     assert.ok(result?.pending.some((p) => p.includes(failure)));
     assert.equal(result?.actual, 30000);
     assert.equal(t.journal().active, undefined);
@@ -553,20 +553,20 @@ for (const code of [
   "previous_turn_pending",
   "budget_invalid",
 ]) {
-  test("P3.2.3: pause with a reason and no new grant · " + code, async () => {
+  test("P3.2.3: preserve delivery and budget guards without granting more · " + code, async () => {
     let attempts = 0;
     const io = stageIO(async () => {
       attempts++;
       throw Error(code);
     });
     const result = await stages.runStage(unit("apertura"), [], io);
-    assert.equal(result?.status, "paused");
     const immediate:Record<string,string>={
       budget_invalid:"presupuesto_invalido", delivery_unknown:"entrega_incierta",
       unknown_tool:"herramienta_incompatible",profile_changed:"perfil_incompatible", previous_turn_pending:"turno_pendiente",
     };
+    assert.equal(result?.status, immediate[code] ? "paused" : "done");
     assert.equal(attempts, immediate[code] ? 1 : 3);
-    assert.deepEqual(io.waits, immediate[code] ? [] : [250, 1000]);
+    assert.deepEqual(io.waits, immediate[code] ? [] : [5000, 30000]);
     assert.ok(
       result?.pending.includes(immediate[code] ?? "proveedor_no_disponible"),
     );
@@ -583,13 +583,13 @@ test("P3.2.3: transient failure resumes the same remote turn within the original
   };
   const result = await stages.runStage(unit("apertura"), [], io);
   assert.equal(result?.status, "done");
-  assert.deepEqual(io.waits, [250]);
+  assert.deepEqual(io.waits, [5000]);
   assert.equal(t.sends(), 1);
   assert.equal(t.raises.length, 0);
   assert.equal(stages.readUsage(t.journal(), "one").actual, 30000);
 });
 for (const name of ["plan", "hallazgos"]) {
-  test("P3.2.4: no cascade without " + name + ", Continue retries a degraded done prerequisite", async () => {
+  test("P3.2.4: automatic recovery of " + name + " also covers legacy degraded rows", async () => {
     const draft = fixture();
     const partial = name === "plan" ? undefined : { ...draft, findings: undefined };
     const rows = [
@@ -605,7 +605,7 @@ for (const name of ["plan", "hallazgos"]) {
         read: async () => ({ revision: 1, document: partial }),
       };
       const outcome = await stages.runStage(unit(name), [], io);
-      assert.equal(outcome?.status, "paused");
+      assert.equal(outcome?.status, "done");
       assert.ok(outcome?.pending.includes("falta_" + name));
     }
     assert.equal(stages.nextStage(rows, partial)?.name, name);
@@ -953,13 +953,13 @@ test("813.2 Continue checks the unfinished previous turn before allowing the nex
   assert.equal(t.sends(), 2);
 });
 
-test("813.3 delivered without the expected document stays paused and never replays tools", async () => {
+test("813.3 delivered without the expected document remains incomplete and never replays tools", async () => {
   const { remote, stage, t } = await lostChapter();
   remote.received = true;
   const doc = fixture();
   doc.page.slides = [];
   const missing = await stage(doc);
-  assert.equal(missing?.status, "paused");
+  assert.equal(missing?.status, "done");
   assert.ok(missing.pending.includes("unidad_incompleta"));
   assert.equal(remote.sends, 1);
   assert.equal(t.calls(), 0);
@@ -1100,7 +1100,7 @@ test("each stage reserves exactly its permitted write, never a read or publicati
 test("the story stage can redo its own list and adjust slides, and a closed tool says what is open", () => {
   assert.ok(stages.permits("historias.lista", "historias"));
   assert.ok(stages.permits("pagina.guardar", "historias"));
-  assert.ok(!stages.permits("pagina.guardar", "lista"));
+  assert.ok(stages.permits("pagina.guardar", "lista"));
   assert.ok(!stages.permits("historias.lista", "revision"));
   assert.ok(!stages.permits("historias.guardar", "lista"));
   assert.match(stages.closedToolMessage("historias"), /historias\.guardar o historias\.lista o pagina\.guardar/);
@@ -1117,4 +1117,25 @@ test("a final save cannot bypass an infrastructure stop", async () => {
   };
   await assert.rejects(managedTurn(t.args), /infraestructura/);
   assert.equal(t.answers.at(-1)?.error, true);
+});
+
+test("A2 · stream failure preserves the request id, cost and the acknowledged write",async t=>{
+  const state=transport([first,tool("pagina__guardar"),idle]);
+  const events=state.args.api.events;
+  let connections=0;
+  state.args.api.events=async function*(...args) {
+    if (++connections>1) { yield* events(...args); return; }
+    yield first;
+    yield tool("pagina__guardar");
+    throw Object.assign(Error("private"),{request_id:"req_stream",status:503});
+  };
+  const logs:unknown[]=[];
+  t.mock.method(console,"warn",(...args:unknown[])=>logs.push(args));
+  const result=await stages.runStage(unit("apertura"),[],stageIO(async()=>({paused:(await managedTurn(state.args)).estado==="pausa"})));
+  assert.equal(result?.status,"done");
+  assert.equal(state.calls(),1);
+  assert.equal(state.sends(),1);
+  assert.equal(stages.readUsage(state.journal(),"one").actual,30000);
+  assert.match(JSON.stringify(logs),/503.*req_stream/);
+  assert.doesNotMatch(JSON.stringify(logs),/private/);
 });

@@ -281,7 +281,7 @@ export async function studyChat(
             review:authority.review,read:revisions.read,units:ledger(pool,bound).state,
             authorize:()=>storage.authorizeMutation(),
           }):undefined;
-          const result=await runTool(ctx,herramienta,event.input,digest([turn,event.id]),{...edit,rejections:authority.rejections});
+          const result=await runTool(ctx,herramienta,event.input,digest([turn,event.id]),{...edit,rejections:authority.rejections,storyRejections:authority.storyRejections});
           if(!result.error && (editing || herramienta==="pagina.leer")){
             const head=await revisions.read();
             if(head && result.data && typeof result.data==="object" && "revision" in result.data && result.data.revision===head.revision){

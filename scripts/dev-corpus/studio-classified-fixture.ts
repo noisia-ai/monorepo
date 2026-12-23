@@ -9,7 +9,7 @@ import { massLabelingStudyInterestDigestV1 } from "../../infrastructure/db/signa
 import { compileSignalListeningConfigurationV1, entityContextDigestV1 } from "../../packages/query-engine/src/index";
 type PoolClient = Parameters<typeof seed>[0];
 
-export async function populate(client: PoolClient, scale: number, cold = false) {
+export async function populate(client: PoolClient, scale: number, cold = false, shortVoices = false) {
   assert.equal(process.env.GITHUB_ACTIONS, "true");
   assert.equal(process.env.NOISIA_MFP_PG_CI, "true");
   assert.equal((await client.query("SELECT current_database() db")).rows[0].db,"noisia_mfp_ci");
@@ -90,6 +90,11 @@ export async function populate(client: PoolClient, scale: number, cold = false) 
   await q(`INSERT INTO signal_population_memberships(population_id,workspace_id,mention_id,membership_reason)
     SELECT population_id,w,root,'synthetic' FROM roots JOIN cuts USING(slot)
     JOIN signal_workspace_population_pointers p ON p.workspace_id=w AND purpose='operational' ON CONFLICT DO NOTHING`);
+  if (shortVoices) await q(`WITH voices AS (
+    SELECT root,'synthetic content '||n AS body FROM roots WHERE slot=1 AND n IN (1,2,7)
+  ) UPDATE mentions m SET text_clean=body,text_length=length(body),
+    text_clean_sha256='sha256:'||encode(sha256(convert_to(body,'UTF8')),'hex')
+    FROM voices WHERE m.id=root`);
   await q(`CREATE TEMP TABLE corpus AS SELECT n,root,w,slot,mp,prep,run,listen,actor,digest,
     'sha256:'||encode(sha256(convert_to(text_clean,'UTF8')),'hex') asset,text_clean,gen_random_uuid() call
     FROM roots JOIN cuts USING(slot) JOIN mentions ON id=root`);

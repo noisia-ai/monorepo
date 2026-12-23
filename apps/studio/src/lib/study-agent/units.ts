@@ -1,3 +1,5 @@
+import { providerEvent } from "./provider";
+import type { Patch } from "../study-spec/tools";
 import { rotateContext, studyHandoff } from "./session-context";
 import { advisory, reviewerOn, reviewCurrent, type Issue } from "./reviewer";
 import { runStudyDataTool } from "../study-data/run";
@@ -12,8 +14,8 @@ import { sessionSpec, interruptRunning, managedClient, managedSettings, managedT
 import { sandboxPermission } from "../agent-tools/sandbox";
 import { getRefs } from "@noisia/db/study-book/data-refs";
 import { references } from "../study-data/refresh";
-import { datasetFor, small, type References } from "../study-data/gates-numbers";
-import { markers, parsePointer, resolvePointer } from "../study-spec/ref";
+import { small, type References } from "../study-data/gates-numbers";
+import { hasOpeningTotal } from "./opening";
 import { datasetSchema } from "../study-spec/dataset";
 import { approvalMode, type ApprovalStep, type Rule } from "../study-spec/theme";
 import { studyRules } from "../study-style";
@@ -26,6 +28,7 @@ import { visualChecks } from "./render";
 import { studyDocumentSchema, type StudyDocument } from "../study-spec/layers";
 import type { Pool } from "pg";
 
+const voice = "Busca por motivo con citas.candidatas, cortas=true y pais sólo cuando el brief lo exige (MX para México). Añade el id verificado a la lámina de evidencia con pagina.guardar y copia el texto literal y su red en quote. Si no hay ninguna, omite la voz en lista e historias y conserva la evidencia y la conclusión. No recortes ni inventes citas.";
 const openingBase = 'Usa corpus.total con agrupar_por "nada" y sin filtros. Muestra el total de menciones de la conversación recolectada en la lámina de lectura (glossary, body_1 con {{ref:q_000000000001.mentions}}, sustituyendo la referencia por la real) o de base (conversation_total con ese puntero).';
 
 type Stage = { name: string; eta: number; prompt: string; approval?: ApprovalStep };
@@ -59,14 +62,14 @@ export function sequence(d?: Draft): Stage[] {
     {
       name: "lista",
       eta: 180,
-      prompt: "Propón una idea por historia desde la página revisada. Cada historia necesita una foto de su lámina o una gráfica animada. El clímax nace de un hallazgo y su cifra, nunca del método ni de lo que no se puede afirmar. Reserva una escena bet por recomendación antes del cierre.",
+      prompt: voice + " Propón una idea por historia desde la página revisada. Cada historia necesita una foto de su lámina o una gráfica animada. El clímax nace de un hallazgo y su cifra, nunca del método ni de lo que no se puede afirmar. Reserva una escena bet por recomendación antes del cierre.",
       approval: "historias",
     },
     {
       name: "historias",
       eta: 480,
       prompt:
-        "Guarda las historias aprobadas y mira todas las escenas. Abre con una pregunta en cover. En base copia los nombres de las redes del desglose red y mentions que figura en la página y tiene la misma base que el total. Si no hay desglose o hay redes con menos de cinco menciones, usa networks=[] y muestra solo el total. Para post elige la lámina con la captura. Vincula empty a la cifra del hallazgo aprobado. En cada bet usa su recomendación en orden, cifra y precedent, o bien open_field=true si hay terreno libre. Corrige bloqueos. Cada cifra de una escena debe verse en su lámina: en un dato, una gráfica o escrita en el texto con su marcador {{ref:…}}. Si la escena de base no encuentra el total en ninguna lámina, escríbelo con su marcador en el texto de la lámina de lectura. Puedes ajustar la lista y las láminas sin pedir permiso.",
+        voice + " Guarda las historias aprobadas y mira todas las escenas. Abre con una pregunta en cover. En base copia los nombres de las redes del desglose red y mentions que figura en la página y tiene la misma base que el total. Si no hay desglose o hay redes con menos de cinco menciones, usa networks=[] y muestra solo el total. Para post elige la lámina con la captura. Vincula empty a la cifra del hallazgo aprobado. En cada bet usa su recomendación en orden, cifra y precedent, o bien open_field=true si hay terreno libre. Corrige bloqueos. Cada cifra de una escena debe verse en su lámina: en un dato, una gráfica o escrita en el texto con su marcador {{ref:…}}. Si la escena de base no encuentra el total en ninguna lámina, escríbelo con su marcador en el texto de la lámina de lectura. Puedes ajustar la lista y las láminas sin pedir permiso.",
     },
     {
       name: "listo",
@@ -75,12 +78,24 @@ export function sequence(d?: Draft): Stage[] {
     },
   ];
 }
-export function nextStage(rows: Pick<Unit, "name" | "status">[], d?: Draft) {
-  // Old degraded "done" rows are not proof that the prerequisite exists.
-  const steps = sequence(d);
-  if (!d?.plan.chapters.length) return steps[0];
-  if (!d.findings && rows.some((r) => r.name === "plan" && r.status === "done")) return steps[1];
-  return steps.find((st) => !rows.some((r) => r.name === st.name && r.status === "done"));
+type Progress = Pick<Unit, "name" | "status" | "pending">;
+export function nextStage(rows: Progress[], d?: Draft) {
+  // Count settled attempts, never polls or budget pauses. Unlike Continue, a
+  // new "next" claim cannot extend the study allowance.
+  return sequence(d).find(({ name }) => {
+    const attempts = rows.filter(r => r.name === name && r.status === "done");
+    const last = attempts.at(-1);
+    if (!last) return true;
+    // Nothing downstream is meaningful without both prerequisites. The
+    // ledger reserves each attempt from the same allowance, including outages.
+    if (name === "plan" || name === "hallazgos") return !complete({name,revision:0},0,d);
+    const offline = (attempt: Progress) => attempt.pending?.includes("proveedor_no_disponible");
+    if (attempts.length >= 3) return false;
+    if (offline(last)) return true;
+    const incomplete = last.pending?.includes("unidad_incompleta");
+    const correction = name === "revision" && last.pending?.includes("revision_alta");
+    return incomplete || (correction && attempts.filter(row => !offline(row)).length < 2);
+  });
 }
 export function prompts(rules: Rule[]) {
   return rules.filter((r) => r.status === "aprobada" && r.check.kind === "prompt").map((r) => r.text);
@@ -103,7 +118,7 @@ export function unitWrite(unit: string) {
 // the list asked for can turn out impossible (a verbatim quote longer than a story admits,
 // a figure the slide only implies), and nobody approves lists or slides by hand. The final
 // stage still runs every page gate afterwards.
-const stageExtras: Record<string, string[]> = { historias: ["historias.lista", "pagina.guardar"] };
+const stageExtras: Record<string, string[]> = { lista: ["pagina.guardar"], historias: ["historias.lista", "pagina.guardar"] };
 export function permits(name: string, unit: string) {
   if (name.startsWith("exploracion.") || name === "reglas.proponer" || name === "correccion.anotar") return false;
   return (
@@ -120,37 +135,42 @@ export function closedToolMessage(unit: string) {
     ? "Esta herramienta no se usa en esta etapa. Para guardar usa " + open + "."
     : "Esta herramienta no se usa en esta etapa.";
 }
-function hasOpeningTotal(d: Draft, refs: References) {
-  function total(pointer: string) {
-    try {
-      const { ref, column, selector } = parsePointer(pointer);
-      if (column !== "mentions" || Object.keys(selector).length) return false;
-      const data = datasetFor(ref, refs);
-      const n = resolvePointer(pointer, data);
-      return data.base.label === "conversacion_recolectada" && !data.base.filters &&
-        data.base.period.from === d.edition.period.from && data.base.period.to === d.edition.period.to &&
-        data.total_rows === 1 && !data.columns.some(c => c.role === "dimension") &&
-        typeof n === "number" && n >= 0 && !small(n);
-    } catch {
-      return false;
+export async function openingReferences(ctx: StudyDataContext, doc: Draft) {
+  const ids = [...new Set(JSON.stringify(doc.page).match(/q_[0-9a-f]{12}/g) ?? [])];
+  const rows = await getRefs(ctx.database, scope(ctx), ids);
+  return references(rows.filter(row => {
+    const input = row.params.input as Record<string, unknown> | undefined;
+    return row.tool === "corpus.total" && input?.agrupar_por === "nada" &&
+      Object.keys(input).every(k => k === "agrupar_por" || k === "periodo");
+  }), "client");
+}
+
+export function openingPatch(d: Draft, ref: string, authored: Record<string,string> = {}): Patch[] {
+  const es = d.edition.language === "es-MX";
+  const pointer = ref + ".mentions";
+  const slides = d.page.slides;
+  for (const slide of slides) {
+    if (slide.chapter || authored["slide:" + slide.id] === "persona") continue;
+    for (const block of slide.blocks) {
+      if (block.component === "conversation_total") return [{
+        op: "reemplazar", lamina: slide.id, bloque: block.id,
+        valor: { ...block, data: { total: pointer } },
+      }];
+      if (block.component !== "glossary") continue;
+      const keys = Object.keys({ ...block.text, ...block.data });
+      const slot = 1 + Math.max(0, ...keys.map(k => Number(k.match(/_(\d+)$/)?.[1] ?? 0)));
+      if (slot > 6) continue;
+      const text = { ...block.text, ["label_" + slot]: es ? "Conversación recolectada" : "Collected conversation",
+        ["body_" + slot]: "{{ref:" + pointer + "}}" + (es ? " menciones" : " mentions") };
+      return [{ op: "reemplazar", lamina: slide.id, bloque: block.id, valor: { ...block, text } }];
     }
   }
-  return d.page.slides.some(slide => !slide.chapter && slide.blocks.some(block => {
-    if ("chart" in block) {
-      const { type, data, encoding } = block.chart;
-      return type === "kpi" && "ref" in data && encoding.value === "mentions" && total(data.ref + ".mentions");
-    }
-    if (block.component !== "conversation_total" && block.component !== "glossary") return false;
-    if (block.component === "conversation_total") {
-      const value = block.data.total ?? Object.values(block.data)[0];
-      return typeof value === "string" && total(value);
-    }
-    if (Object.entries(block.data).some(([key, value]) =>
-      /_\d+$/.test(key) && typeof value === "string" && total(value))) return true;
-    return Object.entries(block.text ?? {}).some(([key, text]) =>
-      /_\d+$/.test(key) && !Object.hasOwn(block.data, key) &&
-      markers(text).some(m => (!m.format || m.format === "entero") && total(m.pointer)));
-  }));
+  const lamina = Array.from({length: slides.length+1}, (_, i) => "s" + String(i+1).padStart(2,"0"))
+    .find(id => !slides.some(s => s.id === id))!;
+  const first = slides.findIndex(s => s.chapter);
+  return [{ op:"agregar", lamina, posicion: first < 0 ? slides.length : first,
+    valor: { id:lamina, layout:"full", title_kind:"datos", title:es?"Conversación recolectada":"Collected conversation",
+      blocks:[{id:"b1",area:"main",component:"conversation_total",data:{total:pointer}}] } }];
 }
 
 export function complete(u: Pick<Unit, "name" | "revision">, revision: number, d?: Draft, refs: References = {}) {
@@ -292,7 +312,7 @@ export async function unitTurn(
       try {
         const key = digest([u.key, call.id]);
         return await runTool({ ...ctx, turn: key }, name, call.input, "unit:" + key, {
-          rejections: authority.rejections,
+          rejections: authority.rejections, storyRejections: authority.storyRejections,
         });
       } catch (error) {
         return toolFailure(error);
@@ -400,7 +420,9 @@ export function planUnit(
 ) {
   const step = nextStage(rows, document);
   if (!step) return;
-  const rotate = !!document && rotateContext(rows, step.name);
+  const retry = rows.filter(r => r.name === step.name && r.status === "done").at(-1);
+  const rotate = rows.at(-1)?.pending?.includes("proveedor_no_disponible") ||
+    (!!document && rotateContext(rows, step.name));
   const fresh = rotate || options.restart;
   const last = rows.at(-1);
   // A new group may have run out of allowance before opening its session.
@@ -414,6 +436,7 @@ export function planUnit(
     instruction: JSON.stringify({
       unit: step.name,
       task: step.prompt,
+      ...(retry ? { pendientes: retry.pending ?? [], retomar: "Lee lo guardado. Resuelve los pendientes sin repetir acciones completadas." } : {}),
       language: options.language,
       read: "pagina.leer",
       estudio: "actual",
@@ -491,15 +514,17 @@ function providerFailure(error: unknown) {
     ["ETIMEDOUT", "ECONNRESET", "EAI_AGAIN"].includes(code ?? "")
   );
 }
-async function retryTurn(io: StageIO, issues?: Issue[]) {
+async function retryTurn(io: StageIO, stage: string, issues?: Issue[]) {
   // All attempts share the same unit, journal, tool keys and cumulative ceiling.
   // Unacknowledged sends require explicit recovery, never a transient retry.
   for (let attempt = 0; ; attempt++) {
     try {
       return await io.turn(issues);
     } catch (error) {
-      if (!providerFailure(error) || attempt >= 2) throw error;
-      const wait = attempt === 0 ? 250 : 1000;
+      if (!providerFailure(error)) throw error;
+      providerEvent(stage, error);
+      if (attempt >= 2) throw error;
+      const wait = attempt === 0 ? 5000 : 30000;
       if (io.sleep) await io.sleep(wait);
       else await new Promise((resolve) => setTimeout(resolve, wait));
     }
@@ -510,6 +535,7 @@ type StageIO = {
   sleep?(ms: number): Promise<void>;
   read(): Promise<{ revision: number; document: unknown } | undefined>;
   openingRefs?(doc: Draft): Promise<References>;
+  repairOpening?(doc: Draft, revision: number): Promise<void>;
   review(): Promise<Issue[]>;
   validate(doc: StudyDocument, final: boolean): Promise<string[]>;
   turn(issues?: Issue[]): Promise<{ paused: boolean }>;
@@ -521,7 +547,7 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
     pause: string | undefined;
   try {
     const independent = u.name === "revision" && !u.reconcileOnly ? await advisory(io.review) : undefined;
-    const result = await retryTurn(io, independent).catch((error) => {
+    const result = await retryTurn(io, u.name, independent).catch((error) => {
       if (unitFailure(error) !== "degraded") throw error;
       pending.push(error.message);
       return { paused: false };
@@ -530,13 +556,23 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
       status = "paused";
       pause = digest(u.key);
     } else {
-      const current = await io.read(),
-        d = current?.document as Draft | undefined;
+      let current = await io.read();
+      let d = current?.document as Draft | undefined;
       // A completed transport (including a recovered delivery) only proves
       // the turn ended. Check this stage against the persisted revision.
-      const refs = u.name === "apertura" && d ? await io.openingRefs?.(d) : undefined;
+      let refs = u.name === "apertura" && d ? await io.openingRefs?.(d) : undefined;
+      if (u.name === "apertura" && d?.findings && current && io.repairOpening && !hasOpeningTotal(d, refs ?? {})) {
+        try {
+          await io.repairOpening(d, current.revision);
+        } catch (error) {
+          if (unitFailure(error) === "wait" || (error instanceof Error && error.message === "acceso_denegado")) throw error;
+          pending.push("infraestructura");
+        }
+        current = await io.read();
+        d = current?.document as Draft | undefined;
+        refs = d ? await io.openingRefs?.(d) : undefined;
+      }
       if (!complete(u, current?.revision ?? 0, d, refs)) {
-        status = "paused";
         pending.push("unidad_incompleta");
         if (u.name === "apertura") pending.push(u.language === "es-MX"
           ? "Muestra el total de la conversación recolectada con su referencia en la lámina de lectura o de base. Pídelo con corpus.total, agrupar_por \"nada\", el periodo de la edición y sin otros filtros."
@@ -553,6 +589,7 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
             pending.push("visual");
           }
           const results = await advisory(io.review);
+          if (u.name === "revision" && results.some(f => f.severidad === "alto")) pending.unshift("revision_alta");
           // High findings are loaded separately with their current dismissal state.
           for (const f of results)
             if (f.severidad !== "alto") {
@@ -572,12 +609,11 @@ export async function runStage(u: Unit, rules: Rule[], io: StageIO) {
     if (error instanceof Error && error.message === "review_cap" && Number.isSafeInteger(tranche) && tranche > 0) {
       status = "paused";
       pause = "review:" + tranche;
-    } else if (
-      providerFailure(error) ||
-      (error instanceof Error && pauseReasons.has(error.message))
-    ) {
+    } else if (providerFailure(error)) {
+      pending.push("proveedor_no_disponible");
+    } else if (error instanceof Error && pauseReasons.has(error.message)) {
       status = "paused";
-      pending.push((error instanceof Error && pauseReasons.get(error.message)) || "proveedor_no_disponible");
+      pending.push(pauseReasons.get(error.message)!);
     } else if (kind === "degraded" && error instanceof Error) pending.push(error.message);
     else status = "failed";
   }
@@ -601,21 +637,33 @@ export async function drive(
     const timer = setInterval(() => void book.heartbeat(u).catch(() => {}), 30000);
     try {
       let journal: unknown;
+      // The heartbeat above continues through both backoff windows. Throttle
+      // repeated prerequisite failures even if a turn used no tools.
+      if ((u.name === "plan" || u.name === "hallazgos") && u.attempt > 3) {
+        await new Promise(resolve => setTimeout(resolve, 30000));
+        await book.heartbeat(u);
+      }
       const outcome = await runStage(u, rules, {
         profile: {
           version: managedSettings("estudio").version,
           mode: process.env.NOISIA_STUDY_SANDBOX_DATA === "mount" ? "mount" : "tools",
         },
         read: () => store.read(),
-        async openingRefs(doc) {
-          const ids = [...new Set(JSON.stringify(doc.page).match(/q_[0-9a-f]{12}/g) ?? [])];
-          const rows = await getRefs(ctx.database, scope(ctx), ids);
-          return references(rows.filter(row => {
-            const input = row.params.input as Record<string, unknown> | undefined;
-            return row.tool === "corpus.total" && input?.agrupar_por === "nada" &&
-              Object.keys(input).every(k => k === "agrupar_por" || k === "periodo");
-          }), "client");
+        async repairOpening(doc, revision) {
+          await book.heartbeat(u);
+          const key = digest([u.key, "opening", revision]);
+          const data = await runStudyDataTool("corpus.total", {
+            agrupar_por: "nada", periodo: doc.edition.period,
+          }, { ...ctx, turn: key });
+          const count = data.rows[0]?.mentions;
+          if (typeof count !== "number" || small(count)) return;
+          const head = await store.read();
+          if (head?.revision !== revision) return;
+          await runTool({ ...ctx, turn:key }, "pagina.guardar", {
+            base_revision: revision, cambios: openingPatch(doc, data.ref, head.authorship),
+          }, "unit:" + key);
         },
+        openingRefs: doc => openingReferences(ctx,doc),
         review: async () => {
           const head = await store.read();
           if (!studyDocumentSchema.safeParse(head?.document).success) return [];
@@ -638,7 +686,7 @@ export async function drive(
         outcome.bytes,
         recoveredUsage(journal),
       );
-      if (outcome.status !== "done" || u.name === "listo") return;
+      if (outcome.status !== "done") return;
     } finally {
       clearInterval(timer);
     }

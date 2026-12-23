@@ -31,7 +31,7 @@ import type { Result } from "../agent-tools/managed-turn";
 
 export type Draft = Omit<StudyDocument, "findings"> & Partial<Pick<StudyDocument, "findings">>;
 export type Store = ReturnType<typeof revisionStore>;
-type Edit = { chatBase?: number; acceptedSuggestion?: number; origin?: "persona" | "turno"; rejections?: number };
+type Edit = { chatBase?: number; acceptedSuggestion?: number; origin?: "persona" | "turno"; rejections?: number; storyRejections?: number };
 export type Runtime = Edit & {
   chatTool?: "exploracion.agregar";
   store: Store;
@@ -164,7 +164,10 @@ export function patch(d: Draft, changes: Patch[]) {
   }
   d.page = pageSchema.parse(d.page);
 }
-const reject = (findings: Finding[]): Result => ({ error: true, data: { estado: "rechazada", findings } });
+const reject = (findings: Finding[], editorial = false): Result => ({
+  error: true, data: { estado: "rechazada", findings, ...(editorial ? { editorial: true } : {}) },
+});
+const softStories = new Set(["orden","capitulo_completo","una_cifra_por_pantalla","limites_moviles"]);
 // Name each proof the plan cannot use, so the agent can drop it and record the gap.
 function planIssues(chapters: Draft["plan"]["chapters"]) {
   const ids = new Set<string>();
@@ -326,17 +329,6 @@ function checkDraft(d: Draft, s: Sources) {
   if (doc.page.slides.length) studyDocumentSchema.innerType().parse(doc);
   return inspect(doc, s).findings.filter((f) => f.severidad === "bloquea");
 }
-function introduced(old: Finding[], next: Finding[]) {
-  const counts = new Map<string, number>();
-  const id = (f: Finding) => JSON.stringify([f.id, f.lamina, f.bloque, f.detalle]);
-  for (const f of old) counts.set(id(f), (counts.get(id(f)) ?? 0) + 1);
-  return next.filter((f) => {
-    const k = id(f),
-      n = counts.get(k) ?? 0;
-    if (n) counts.set(k, n - 1);
-    return !n;
-  });
-}
 export async function compose(env: Runtime, name: string, input: unknown, key: string): Promise<Result> {
   try {
     if (!Object.hasOwn(tools, name)) throw Error("herramienta");
@@ -390,8 +382,8 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
     const suggestions = (current?.suggestions ?? []).filter(
       (_, index) => origin !== "persona" || index !== env.acceptedSuggestion,
     );
-    let old: Finding[] = [];
     let d: Draft;
+    let baseline: (() => Finding[]) | undefined;
     if (name === "plan.proponer") {
       const prior = current?.document as Draft | undefined;
       // The plan can be replaced while its stage is open and nothing depends on it yet.
@@ -455,7 +447,14 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
         return saved(r);
       }
       const previous = await env.sources(d);
-      old = checkDraft(d, previous);
+      // Compare with a distinct revision only if the candidate actually has blockers.
+      // An earlier broken story is never a reason to accept another broken story.
+      const before = current.document as Draft;
+      if (name === "historias.guardar" || name === "historias.lista") {
+        baseline = () => checkDraft({ ...before, stories: undefined }, previous);
+      } else if (name === "hallazgos.guardar") {
+        baseline = () => checkDraft(before, previous);
+      }
       requireState(
         d.plan.status === "aprobado" || previous.approvals?.plan || manual,
         "plan_sin_aprobar",
@@ -497,7 +496,9 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
             if (!fits) return {
               error: true,
               data: { estado: "validacion", codigo: "cita_no_cabe", historia: item.id, escena: index + 1, lamina: slide.id,
-                arreglo: `No hay una cita literal de hasta ${storyQuoteLimit} caracteres. Elige otra lámina u otro tipo de escena sin recortar la cita.` },
+                arreglo: d.edition.language==="es-MX"
+                  ? `Escena ${index+1}. No hay una cita literal de hasta ${storyQuoteLimit} caracteres. Busca con citas.candidatas y cortas=true, añade la cita con pagina.guardar o elige otra lámina u otro tipo de escena. Si no hay voz, omítela sin recortar la cita.`
+                  : `Scene ${index+1}. No literal quote fits the ${storyQuoteLimit} character limit. Use citas.candidatas with cortas=true and add it with pagina.guardar. If none exists, omit the voice without shortening a quote.` },
             };
           }
           d.story_list = { items, status: "propuesta" };
@@ -535,8 +536,20 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
     if (auto("plan")) d.plan.status = "aprobado";
     if (d.story_list && auto("historias")) d.story_list.status = "aprobada";
     const remaining = checkDraft(d, s);
-    const added = introduced(old, remaining);
-    if (!manual && added.length && (env.rejections ?? 0) < 2) return reject(added);
+    const existing = remaining.length && !manual ? baseline?.() : undefined;
+    const introduced = existing ? remaining.filter(f =>
+      !existing.some(old => old.id === f.id && old.lamina === f.lamina)) : remaining;
+    if (name === "historias.guardar" && !manual) {
+      const storyIssues = introduced.filter(f => f.grupo !== "texto" || f.bloque === "historias");
+      const hard = storyIssues.some(f => f.grupo !== "historias" || !softStories.has(f.id));
+      if (hard || (storyIssues.length && !env.storyRejections)) return reject(storyIssues,!hard);
+    } else if (!manual && (env.rejections ?? 0) < 2) {
+      // Editing one slide should not require fixing unrelated slides first.
+      const added = introduced.filter(f => name !== "pagina.guardar" ||
+        targets.includes("slide:" + f.lamina) || f.id === "frase_repetida" ||
+        !d.page.slides.some(slide => slide.id === f.lamina));
+      if (added.length) return reject(added);
+    }
     if (origin === "persona") for (const k of targets) authorship[k] = "persona";
     return saved(
       await env.store.save({

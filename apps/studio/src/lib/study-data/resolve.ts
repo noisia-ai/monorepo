@@ -1,3 +1,4 @@
+import { mobileChart } from "../study-stories/mobile-chart";
 import {sceneForSlide} from "../study-spec/image-plan";
 import {sanitizeFree} from "../study-page/free";
 import type {Finding} from "../study-spec/gates";
@@ -476,7 +477,7 @@ export function resolveDocument(document:StudyDocument,refs:References,options:O
         const spec=attempt(()=>{
           const result="block" in scene.spec?charts.get(scene.spec.block):chart(scene.spec);
           if (!result) throw Error("ref_resuelve");
-          return result;
+          return mobileChart(result,locale);
         },undefined,i,j,path+".spec");
         const focus=attempt(()=>text(scene.focus),scene.focus,i,j,path+".focus");
         return {...scene,spec,focus,note:spec?.table.base ?? scene.note};

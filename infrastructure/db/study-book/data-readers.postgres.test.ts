@@ -27,7 +27,7 @@ test("migrated study references and readers on a classified synthetic brand",{
   const {populate}=await import(new URL("studio-classified-fixture.ts",dev).href);
   const pool:Pool=await openDatabase(),client=await pool.connect();
   try {
-    const f=await populate(client,0.002);
+    const f=await populate(client,0.002,false,true);
     const s={brand:f.brand,organization:f.organization,actor:f.actor,workspace:f.workspace,study:randomUUID(),team:true};
     const words={name:"Esperar",definition:"Tiempo de espera"};
     const subject={kind:"own_brand" as const,name:"Own",own_brand:"Own",category:"Synthetic",competitors:["East","West"],alternatives:[]};
@@ -140,15 +140,18 @@ test("migrated study references and readers on a classified synthetic brand",{
     await client.query(`INSERT INTO mention_query_sources(mention_id,study_corpus_id,import_batch_id)
       SELECT root,$2,m.source_file_id FROM labeled l JOIN mentions m ON m.id=l.root
       CROSS JOIN LATERAL generate_series(1,3-l.n) copies WHERE l.w=$1 AND l.n<=2`,[s.workspace,reviewCorpus]);
-    await seedTopicRefresh(pool);
-    const exclude=(await client.query("SELECT id FROM signal_workspaces WHERE id<>$1",[s.workspace])).rows
-      .map(r=>({workspace_id:r.id,step:"queue" as const,cooling:true}));
-    for (let n=0;n<6;n++) {
-      const task=await nextTopicRefresh(pool,exclude);
-      if (!task) break;
-      assert.equal(task.workspace_id,s.workspace);
-      await refreshQueuedTopicFacts(pool,s.workspace,undefined,task.step);
+    async function refreshMap(){
+      await seedTopicRefresh(pool);
+      const exclude=(await client.query("SELECT id FROM signal_workspaces WHERE id<>$1",[s.workspace])).rows
+        .map(r=>({workspace_id:r.id,step:"queue" as const,cooling:true}));
+      for (let n=0;n<6;n++) {
+        const task=await nextTopicRefresh(pool,exclude);
+        if (!task) break;
+        assert.equal(task.workspace_id,s.workspace);
+        await refreshQueuedTopicFacts(pool,s.workspace,undefined,task.step);
+      }
     }
+    await refreshMap();
     const before=async()=> (await client.query(`SELECT
       (SELECT count(*) FROM signal_studies) studies,(SELECT count(*) FROM signal_listening_answers) answers,
       (SELECT count(*) FROM signal_listening_questions) questions,(SELECT count(*) FROM signal_listening_runs) runs,
@@ -184,6 +187,7 @@ test("migrated study references and readers on a classified synthetic brand",{
     await client.query(`UPDATE signal_studio_roots SET attribute_country='CA'
         WHERE workspace_id=$1 AND root_id IN (SELECT root FROM labeled WHERE w=$1 AND n=1)`,[s.workspace]);
     const versionedStudy=await variant(output);
+    const singleMarket=await variant(output);
     const baseline=await before();
     // Exercise the same schema, scope, projections and versioned packet as a tool call.
     const studio=new URL("../../../apps/studio/src/lib/",import.meta.url);
@@ -365,6 +369,42 @@ test("migrated study references and readers on a classified synthetic brand",{
       const periodo={from:"2026-09-01",to:"2026-11-30"};
       assert.deepEqual((await evaluate("menciones.buscar",{...input,periodo},ctx)).packet.base.period,periodo);
       assert.deepEqual((await evaluate("menciones.muestra",{estrato:"pais",n:3},ctx)).packet.base.period,periodo);
+    });
+    await t.test("C7 short literal voices come from scoped originals beyond the preselected verbatims",async()=>{
+      const input={estudio,motivo:"m01",n:12,cortas:true};
+      const {packet,entries}=await evaluate("citas.candidatas",input,ctx);
+      assert.ok(packet.items.length>0);
+      assert.equal(entries.length,packet.items.length+1);
+      for(const row of packet.items){
+        assert.ok(row.verified && row.text.length<=260);
+        assert.ok(row.date>="2026-09-01" && row.date<="2026-11-30");
+        const internal=entries.find((e:Entry)=>e.ref_id===row.id)!.internal as Record<string,{root:string}>;
+        const original=(await client.query("SELECT m.text_clean,l.n FROM mentions m JOIN labeled l ON l.root=m.id WHERE m.workspace_id=$1 AND m.id=$2",[s.workspace,internal[row.id]!.root])).rows[0];
+        assert.equal(original.text_clean,row.text);
+        assert.ok(original.n<=12 && original.n!==7);
+      }
+      const mexican=await evaluate("citas.candidatas",{...input,pais:"MX"},ctx);
+      assert.ok(mexican.packet.items.length && mexican.packet.items.every((q:{country:string})=>q.country==="MX"));
+      assert.deepEqual((await evaluate("citas.candidatas",{...input,pais:"AR"},ctx)).packet.items,[]);
+      await assert.rejects(evaluate("citas.candidatas",{...input,periodo:{from:"2026-08-01",to:"2026-11-30"}},ctx));
+      await assert.rejects(evaluate("citas.candidatas",input,{...ctx,scope:{...ctx.scope,brandId:randomUUID()}}));
+    });
+    await t.test("V2 single study market includes untagged short originals with a redundant country",async()=>{
+      const id=singleMarket;
+      await client.query("UPDATE signal_studies SET cut=cut||$2::jsonb WHERE id=$1",[id,JSON.stringify({market:{countries:["MX"],mode:"label"}})]);
+      const original=await client.query("SELECT country,country_source FROM signal_mass_labeling_root_attributes WHERE root_id IN (SELECT root FROM labeled WHERE w=$1 AND n=1)",[s.workspace]);
+      const input={estudio,motivo:"m01",n:12,cortas:true};
+      const context={...ctx,scope:{...ctx.scope,studyId:id}};
+      const setCountry=(code:string|null,source:string|null)=>client.query("UPDATE signal_mass_labeling_root_attributes SET country=$2,country_source=$3 WHERE root_id IN (SELECT root FROM labeled WHERE w=$1 AND n=1)",[s.workspace,code,source]);
+      try{
+        await setCountry(null,null);
+        await refreshMap();
+        const all=await evaluate("citas.candidatas",input,context);
+        const mx=await evaluate("citas.candidatas",{...input,pais:"MX"},context);
+        assert.ok(all.packet.items.some((q:{country?:string})=>!q.country));
+        assert.deepEqual(mx.packet.items.map((q:{text:string})=>q.text),all.packet.items.map((q:{text:string})=>q.text));
+        assert.equal(mx.packet.base.filters?.country,undefined);
+      }finally{await setCountry(original.rows[0].country,original.rows[0].country_source);await refreshMap();}
     });
     await t.test("citas.candidatas flags a filtered-out verified original, never an unverified quote",async()=>{
       const input={estudio,motivo:"m01",n:5};

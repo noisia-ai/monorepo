@@ -5,7 +5,7 @@ import {reviews} from "@noisia/db/study-book/composition-reviews";
 import {chatChanges,revisionStore} from "@noisia/db/study-book/composition-revisions";
 import {studyPublication} from "@noisia/db/study-publication";
 import {composerEnabled} from "@/lib/study-agent/catalog";
-import {context,schedule,shouldCompose,dispatchUnit,previewRecovery,unitState,studyProgress} from "@/lib/study-agent/units";
+import {context,openingReferences,schedule,shouldCompose,dispatchUnit,previewRecovery,unitState,studyProgress} from "@/lib/study-agent/units";
 import {photoOptions,choosePhoto} from "@/lib/study-agent/photo-choice";
 import {sources,editorialChoice,runtime,suggestionCards,type Draft} from "@/lib/study-agent/compose";
 import {boundedNotes,currentPending} from "@/lib/study-agent/notices";
@@ -161,12 +161,15 @@ export default async function Page({params,searchParams}:{params:Promise<{slug:s
           const done=last?.name==="listo" && last.status==="done";
           const doc=studyDocumentSchema.safeParse(head?.document);
           const state=unitState(last);
-          const pending=done || state==="approval"?currentPending(last,head):state==="paused"?
+          const draft=head?.document as Draft|undefined;
+          const opening=(done || state==="approval") && draft?.page?.slides.length &&
+            history.some(u=>u.name==="apertura" && u.pending?.includes("unidad_incompleta"))
+              ? await openingReferences(ctx,draft) : undefined;
+          const pending=done || state==="approval"?currentPending(last,head,history,opening):state==="paused"?
             last?.status==="paused" ? (last.pending?.length?boundedNotes(last.pending):["limitReached"]):["pausa"]:[];
           if(doc.success && doc.data.page.slides.some(slide=>slide.background==="tema"&&!slide.image&&
             slide.blocks.some(b=>b.component==="cover"||b.component==="chapter_divider")))pending.push("themeFallback");
           if(notice)pending.unshift(notice);
-          const draft=head?.document as Draft|undefined;
           const editable=done || state==="approval";
           const photos=doc.success && last && last.status!=="running"?await photoOptions(ctx,doc.data):[];
           const agent={photos,preview,pending,restartInMs:last?.restartInMs,...(head?await chatChanges(pool,bound):{}),suggestions:editable?suggestionCards(head):[],
