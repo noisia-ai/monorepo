@@ -237,7 +237,9 @@ test("committed client Brand OS mutations reconcile source authority without adm
     readFile(new URL("../../app/api/data-os/signal/[workspaceId]/semantic-context/reconcile/route.ts", import.meta.url), "utf8")
   ]);
   assert.match(source, /args\.actor\.userType === "client"[\s\S]{0,220}reconcileClientBrandContextAfterCommittedMutationV1/u);
-  assert.match(source, /FROM signal_semantic_context_generations[\s\S]{0,180}ORDER BY generation_version DESC/u);
+  const reader = await readFile(new URL("../../../../../infrastructure/db/studio-brand-context.ts", import.meta.url), "utf8");
+  assert.match(source, /readContextHead\(pool, args\)/u);
+  assert.match(reader, /FROM signal_semantic_context_generations[\s\S]{0,180}ORDER BY generation_version DESC/u);
   assert.match(source, /reconcileSignalBrandContextSourceV1\(\{[\s\S]{0,360}expected_generation_id:\s*head\.rows\[0\]\?\.generation_id \?\? null/u);
   assert.match(source, /reconciliation\.state === "awaiting_settlement"/u);
   const clientBranch = source.slice(source.indexOf("async function reconcileClientBrandContextAfterCommittedMutationV1"));

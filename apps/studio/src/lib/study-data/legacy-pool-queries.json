@@ -4,11 +4,6 @@
     "554e90686f87b1c8ca38",
     "a4975f2d3dbda1c797a9"
   ],
-  "lib/data-os/signal-brand-context-preparation.ts": [
-    "cff417cd1713a2a7dfa5",
-    "cff417cd1713a2a7dfa5",
-    "9557396d7694505cf83d"
-  ],
   "lib/data-os/signal-defined-interest-decision-v2.ts": [
     "447b7857132f95a0d039"
   ],
@@ -18,9 +13,6 @@
   "lib/data-os/signal-defined-interest-selection.ts": [
     "043051b8cd746346a9e5",
     "53a47ca73d3519fba63b"
-  ],
-  "lib/data-os/signal-governance-control-plane.ts": [
-    "77be197d006332259877"
   ],
   "lib/data-os/signal-semantic-resolution.ts": [
     "aab845807a2ecba006ab",
@@ -42,13 +34,6 @@
     "13503692b0fd381990ae",
     "eb42d38d5e8a4d0115da",
     "6a347282aec6d2fc6044"
-  ],
-  "lib/engagements/brand-os-proposal-deps.ts": [
-    "442ca6a34413b26996fc",
-    "bb5a224a0db51f5c6666",
-    "9c525a2d6b9138e87297",
-    "3021e74ab66a2382f77a",
-    "ee75ddc5a4c27f79442b"
   ],
   "lib/runtime/health.ts": [
     "23bf15a045a94de4bf84"

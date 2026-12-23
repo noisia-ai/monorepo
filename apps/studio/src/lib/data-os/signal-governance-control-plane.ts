@@ -1,3 +1,4 @@
+import { readMutationWorkspaces } from "@noisia/db/studio-brand-context";
 import { assertWorkspaceImportAuthorityV1 } from "./workspace-import-authority";
 import { createHash } from "node:crypto";
 import {
@@ -685,10 +686,7 @@ export async function reconcileSignalBrandOsForBrandMutationV1(args: {
 }) {
   if (args.actor.userType !== "noisia_internal") throw new Error("Brand OS reconciliation requires an internal actor.");
   const { pool } = await import("@/lib/db");
-  const lookup = await pool.query<{ workspace_id: string }>(`
-    SELECT id::text AS workspace_id FROM signal_workspaces
-    WHERE brand_id=$1::uuid AND status='active'
-  `, [args.brandId]);
+  const lookup = await readMutationWorkspaces(pool, args);
   if (lookup.rowCount !== 1) throw new Error("Brand workspace is unavailable or ambiguous.");
   const workspace = await resolveSignalWorkspaceForUser(args.actor, {
     workspaceId: lookup.rows[0]!.workspace_id

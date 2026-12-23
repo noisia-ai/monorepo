@@ -1,3 +1,4 @@
+import { readProposalHint, readProposalName, readProposalWorkspace, readProposalQuestions, readProposalTopics } from "@noisia/db/studio-brand-context";
 import {
   BRAND_INTAKE_AGENT_MAX_CAP_MICRO_USD_V1, brandIntakeAgentCapMicroUsdV1, completeBrandIntakeAgentRunV1, failBrandIntakeAgentRunV1,
   getMassLabelingStudyPolicyV1, getSignalListeningStateV1, loadBrandEngagementV1, loadBrandIntakeAgentRunV1, reserveBrandIntakeAgentRunV1,
@@ -30,23 +31,11 @@ export async function brandOsProposalDeps(): Promise<BrandOsProposalDeps> {
     callTool: (request) => callAnthropicTool(request),
     listeningEnabled: () => isSignalListeningEnabled(),
     loadEngagement: (scope) => loadBrandEngagementV1({ database: pool, ...scope }),
-    brandCategoryHint: async (brand_id) => (await pool.query<{ hint: string | null }>(
-      "SELECT COALESCE(NULLIF(btrim(split_part(industry_sub, ',', 1)), ''), NULLIF(btrim(industry), '')) AS hint FROM brands WHERE id=$1::uuid",
-      [brand_id])).rows[0]?.hint ?? null,
-    brandName: async (brand_id) => (await pool.query<{ name: string }>(
-      "SELECT COALESCE(display_name, name) AS name FROM brands WHERE id=$1::uuid", [brand_id])).rows[0]?.name ?? null,
-    workspaceId: async (brand_id) => (await pool.query<{ id: string }>(
-      `SELECT workspace.id::text FROM signal_workspaces workspace JOIN brands brand
-         ON brand.id = workspace.brand_id AND brand.organization_id = workspace.organization_id
-       WHERE workspace.brand_id=$1::uuid AND workspace.status='active' ORDER BY workspace.created_at DESC LIMIT 1`, [brand_id])).rows[0]?.id ?? null,
-    listeningQuestionKeys: async (workspace_id) => (await pool.query<{ key: string }>(
-      `SELECT question->>'key' AS key FROM (
-         SELECT configuration FROM signal_listening_configurations WHERE workspace_id=$1::uuid ORDER BY revision DESC LIMIT 1
-       ) latest CROSS JOIN LATERAL jsonb_array_elements(COALESCE(latest.configuration->'questions', '[]'::jsonb)) question`,
-      [workspace_id])).rows.map((row) => row.key).filter((key): key is string => typeof key === "string"),
-    catalogTopicKeys: async (workspace_id, candidates) => (await pool.query<{ topic_key: string }>(
-      "SELECT DISTINCT topic_key FROM signal_mass_labeling_topics WHERE workspace_id=$1::uuid AND topic_key = ANY($2::text[])",
-      [workspace_id, candidates])).rows.map((row) => row.topic_key),
+    brandCategoryHint: async (brand_id) => (await readProposalHint(pool, brand_id)).rows[0]?.hint ?? null,
+    brandName: async (brand_id) => (await readProposalName(pool, brand_id)).rows[0]?.name ?? null,
+    workspaceId: async (brand_id) => (await readProposalWorkspace(pool, brand_id)).rows[0]?.id ?? null,
+    listeningQuestionKeys: async (workspace_id) => (await readProposalQuestions(pool, workspace_id)).rows.map((row) => row.key).filter((key): key is string => typeof key === "string"),
+    catalogTopicKeys: async (workspace_id, candidates) => (await readProposalTopics(pool, workspace_id, candidates)).rows.map((row) => row.topic_key),
     reserveRun: (args) => reserveBrandIntakeAgentRunV1({ database: pool, kind: "brief_to_brand_os", ...args }),
     completeRun: (args) => completeBrandIntakeAgentRunV1({ database: pool, ...args }),
     failRun: (args) => failBrandIntakeAgentRunV1({ database: pool, ...args }),
