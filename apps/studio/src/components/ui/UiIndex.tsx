@@ -30,7 +30,7 @@ export function UiIndex({ header, filters, children, panel, busy }: {
     // Only transfer focus when a keyboard action just hid the list. Deep links and taps leave it alone.
     if (showing && fromKeyboard.current) {
       fromKeyboard.current = false;
-      root.current?.querySelector<HTMLElement>(".ui-panel--detail > header > h3")?.focus({ preventScroll: true });
+      root.current?.querySelector<HTMLElement>(".ui-panel--detail > header h3")?.focus({ preventScroll: true });
     }
     if (!showing && (opener.current || saved.current.length)) {
       const positions = saved.current;
@@ -66,7 +66,7 @@ function Detail({ title, children, actions, onBack, parentTitle }: Panel & { onB
   return <section className="ui-panel ui-panel--detail" aria-labelledby={id}>
     <header>{parentTitle?<UiTrail parents={[{title:parentTitle,open:onBack}]} current={title}/>:
       <UiButton variant="quiet" icon="arrow-right" onClick={onBack}>{t("back")}</UiButton>}
-      <h3 className="ui-card-title" tabIndex={-1} ref={heading} id={id}>{title}</h3></header>
+      <div><h3 className="ui-card-title" tabIndex={-1} ref={heading} id={id}>{title}</h3></div></header>
     <UiScrollArea className="ui-panel__body">{children}</UiScrollArea>
     {actions ? <footer>{actions}</footer> : null}
   </section>;
@@ -107,7 +107,7 @@ function Overlay({ title, children, actions, onClose, dirty = false }: {
       if (choosing) return;
       if (discard) setDiscard(false); else close();
     }}>
-    <header><h3 className="ui-card-title" id={id}>{title}</h3><UiIconButton icon="close" label={t("close")} onClick={close} /></header>
+    <header><div><h3 className="ui-card-title" id={id}>{title}</h3></div><UiIconButton icon="close" label={t("close")} onClick={close} /></header>
     <UiScrollArea className="ui-panel__body">{children}</UiScrollArea>
     {discard ? <footer role="alert">
       {t("unsaved")}
