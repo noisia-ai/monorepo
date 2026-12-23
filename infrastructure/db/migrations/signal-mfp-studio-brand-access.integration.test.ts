@@ -16,6 +16,8 @@ test("Studio brand and workspace lookups preserve order and filter actors before
   const db = await database.connect();
   try {
     await db.query("BEGIN");
+    // CI puts public before pg_temp. Resolve the synthetic relations only in this transaction.
+    await db.query("SET LOCAL search_path = pg_temp, public, extensions");
     const { first, second, foreign, actors } = await createProcessingPolicyIdentitiesV1({ database, scoped: db });
     const id = actors.firstAdmin;
     const user = { id, organizationId: first.organization_id, userType: "client" };
