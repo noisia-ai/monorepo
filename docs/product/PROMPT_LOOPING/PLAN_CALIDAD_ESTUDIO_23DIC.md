@@ -7,7 +7,7 @@ Base 8f496fb6b de develop. Rama codex/calidad-estudio-v11. El objetivo es usar e
 
 - Puntos 1 y 8 verificados. La prueba anual pasó de 53 a 1 200 menciones. PostgreSQL local pasó los 53 casos de lectores y la selección con dos publicaciones.
 
-- Puntos 2 y 3 verificados con 158 pruebas y la galería sintética en Chromium. El turno de revisión recibe comprobaciones y hallazgos antes de escribir. Tras las escrituras vuelve a medir las láminas cambiadas y conserva los hallazgos de las demás. La publicación conserva su revisión completa.
+- Puntos 2 y 3 verificados con 158 pruebas y la galería sintética en Chromium. El turno de revisión recibe comprobaciones y hallazgos antes de escribir. Tras las escrituras vuelve a medir las láminas cambiadas y conserva los hallazgos de las demás. La publicación conserva su revisión completa. Una regresión adicional demostró que una corrección podía borrar el aviso de un lote incompleto. El recibo ahora conserva qué láminas siguen pendientes al revisar sólo una parte del lote.
 
 - Puntos 4 y 5 cubiertos con siete regresiones, 224 pruebas verdes y los 53 casos de PostgreSQL. Hay capturas sintéticas de referencia de tres láminas y dos historias.
 

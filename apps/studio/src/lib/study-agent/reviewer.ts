@@ -14,21 +14,20 @@ import { scope, sources } from "./compose";
 import { renderPage } from "./render";
 
 const text = z.string().trim().min(1).max(500);
-const findings = z
-  .array(
-    z.object({
-      lamina: z.string().regex(/^s\d{2,3}$/),
-      severidad: z.enum(["alto", "medio", "bajo"]),
-      regla: text,
-      detalle: text,
-      arreglo: text,
-    }),
-  )
-  .max(80);
-const issues = findings.max(20);
+const slideId = z.string().regex(/^s\d{2,3}$/);
+const issue = z.object({
+  lamina: slideId,
+  severidad: z.enum(["alto", "medio", "bajo"]),
+  regla: text,
+  detalle: text,
+  arreglo: text,
+});
+const issues = z.array(issue).max(20);
+// Only our own receipts can mark a group of slides as still awaiting review.
+const findings = z.array(issue.extend({ pendingSlides: z.array(slideId).min(1).max(4).optional() })).max(80);
 const responseSchema = z.object({ issues });
 const format = zodOutputFormat(responseSchema);
-export type Issue = z.infer<typeof issues>[number];
+export type Issue = z.infer<typeof findings>[number];
 export const checklist = [
   "¿Responde las preguntas, explicita vacíos y contrasta motivos en ambas direcciones?",
   "Comprueba portada, índice, respuestas antes del detalle, panorama, marco y capítulos con prueba y voz.",
@@ -84,6 +83,7 @@ function unavailable(ids: string[]): Issue {
   return {
     ...warning,
     lamina: ids[0]!,
+    pendingSlides: ids,
     detalle: "Revisión independiente pendiente para " + ids.join(", ") + ".",
     arreglo: "Revisa manualmente las láminas indicadas.",
   };
@@ -93,8 +93,9 @@ function validate(value: unknown, ids: string[], cached = false): Issue[] | Revi
   // Accept legacy arrays too. Zod strips any surplus fields before storage.
   const parsed = (cached ? z.object({issues:findings}) : responseSchema).safeParse(Array.isArray(value) ? { issues: value } : value);
   if (!parsed.success) return { failure: "review_schema" };
-  const found = parsed.data.issues;
-  if (found.some((issue) => !ids.includes(issue.lamina))) return { failure: "review_ids" };
+  const found: Issue[] = parsed.data.issues;
+  if (found.some(f => !ids.includes(f.lamina) || f.pendingSlides?.some(id => !ids.includes(id))))
+    return { failure: "review_ids" };
   try {
     assertClientSafe(found);
   } catch {
@@ -162,7 +163,12 @@ export async function reviewBatches(
     const batchIds = batch.map(s=>s.id);
     const slides = batch.filter((s,j)=>!sameContext || digest(s)!==digest(previous.page.slides[i+j] ?? null));
     const ids = slides.map(s=>s.id);
-    const carry = previous?.issues.filter(f=>batchIds.includes(f.lamina) && !ids.includes(f.lamina)) ?? [];
+    const unchanged = batchIds.filter(id => !ids.includes(id));
+    const carry = previous?.issues.flatMap(f => {
+      if (!f.pendingSlides) return unchanged.includes(f.lamina) ? [f] : [];
+      const pending = f.pendingSlides.filter(id => unchanged.includes(id));
+      return pending.length ? [unavailable(pending)] : [];
+    }) ?? [];
     if (!ids.length) { all.push(...carry); continue; }
     const signature = digest([system,format.schema,checklist,context(page),batch]);
     const body = JSON.stringify({ checklist, slides }, (key, v) =>

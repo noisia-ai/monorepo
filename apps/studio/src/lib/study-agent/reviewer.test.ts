@@ -183,3 +183,23 @@ test("a raster timeout and a rate limit back off without exposing request data",
   assert.match(JSON.stringify(logs),/429/);
   assert.doesNotMatch(JSON.stringify(logs),/sensitive|s01/);
 });
+
+test("a successful correction cannot clear the pending review of unchanged slides", async () => {
+  for (const edited of [0, 1]) {
+    const { store, receipts } = ledger();
+    const before = page(4);
+    const issues = await reviewBatches(before, 1, store, 1_000_000, async () => reply("bad"), paint);
+    const after = structuredClone(before);
+    after.slides[edited]!.title = "Nueva lectura";
+    const result = await reviewBatches(after, 2, store, 1_000_000, async ({ body }) => {
+      assert.deepEqual(JSON.parse(body).slides.map((s: { id: string }) => s.id), [after.slides[edited]!.id]);
+      return reply("[]");
+    }, paint, { previous: { page: before, issues } });
+    const pending = before.slides.filter((_, i) => i !== edited).map(s => s.id);
+    assert.equal(result.length, 1);
+    assert.equal(result[0]?.regla, "revision_no_disponible");
+    assert.equal(result[0]?.lamina, pending[0]);
+    assert.equal(result[0]?.detalle, "Revisión independiente pendiente para " + pending.join(", ") + ".");
+    assert.deepEqual(receipts[1]?.findings, result);
+  }
+});
