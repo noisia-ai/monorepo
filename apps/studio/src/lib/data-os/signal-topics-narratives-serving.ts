@@ -1,4 +1,4 @@
-import { type ProfileRow, loadActiveProfiles, loadActiveTerm, loadGovernedEdges, loadMaterializationLineage, readLineageSources, readTermSentiment, readTermSignals } from "@noisia/db/studio-insights";
+import { type ProfileRow, loadActiveProfiles, loadActiveTerm, loadGovernedEdges, loadMaterializationLineage, readLineageSources, readTermSentiment, readTermSignals } from "@noisia/db/studio-topics-narratives";
 import { createHash } from "node:crypto";
 
 import {

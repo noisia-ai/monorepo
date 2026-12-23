@@ -825,7 +825,7 @@ test("TN serving routes reconcile canonical materializations, approved evidence 
   const [service, worker, home] = await Promise.all([
     Promise.all([
       readFile(resolve(process.cwd(), "src/lib/data-os/signal-topics-narratives-serving.ts"), "utf8"),
-      readFile(resolve(process.cwd(), "../../infrastructure/db/studio-insights.ts"), "utf8")
+      readFile(resolve(process.cwd(), "../../infrastructure/db/studio-topics-narratives.ts"), "utf8")
     ]).then(parts => parts.join("\n")),
     readFile(
       resolve(process.cwd(), "../../services/workers/src/workers/signal-taxonomy-enrichment.ts"),

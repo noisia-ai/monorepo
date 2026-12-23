@@ -5,6 +5,7 @@ import type { Pool } from "pg";
 import { createProcessingPolicyIdentitiesV1 } from "./signal-processing-policy.fixture";
 import { normalizeSignalFilterV1, signalFiltersHashV1, SIGNAL_MONTHLY_INSIGHT_METRIC_GROUP_KEY } from "@noisia/query-engine";
 import * as reads from "../studio-insights";
+import * as terms from "../studio-topics-narratives";
 
 test("monitoring, approved tags, lineage and editorial context bind a workspace before aggregation", {
   skip: process.env.NOISIA_MFP_PG_CI !== "true"
@@ -56,15 +57,15 @@ test("monitoring, approved tags, lineage and editorial context bind a workspace 
       return { ids, profile, term };
     };
     const own = await seed(first), other = await seed(second), outside = await seed(foreign);
-    assert.deepEqual((await reads.loadActiveProfiles(db, workspace.id)).map(r => r.profile_id), [own.profile]);
-    assert.equal((await reads.loadActiveTerm(db, workspace.id, "topic", "test"))?.term_id, own.term);
-    const edges = await reads.loadGovernedEdges(db, workspace.id, [own.profile, other.profile, outside.profile]);
+    assert.deepEqual((await terms.loadActiveProfiles(db, workspace.id)).map(r => r.profile_id), [own.profile]);
+    assert.equal((await terms.loadActiveTerm(db, workspace.id, "topic", "test"))?.term_id, own.term);
+    const edges = await terms.loadGovernedEdges(db, workspace.id, [own.profile, other.profile, outside.profile]);
     assert.deepEqual(edges.map(e => e.source_id), [own.profile]);
-    assert.deepEqual((await reads.loadMaterializationLineage(db, workspace, scope, hash, "topic.volume"))
+    assert.deepEqual((await terms.loadMaterializationLineage(db, workspace, scope, hash, "topic.volume"))
       .map(r => r.materialization_key), [own.profile]);
-    assert.equal((await reads.readTermSentiment(db, scope, filter)).rows[0]?.positive_mentions, 2);
-    assert.equal((await reads.readTermSignals(db, scope, filter)).rows[0]?.positive_mentions, 2);
-    assert.equal((await reads.readLineageSources(db, scope, filter)).rows[0]?.mention_count, 2);
+    assert.equal((await terms.readTermSentiment(db, scope, filter)).rows[0]?.positive_mentions, 2);
+    assert.equal((await terms.readTermSignals(db, scope, filter)).rows[0]?.positive_mentions, 2);
+    assert.equal((await terms.readLineageSources(db, scope, filter)).rows[0]?.mention_count, 2);
     assert.equal((await reads.readMonthlyCoverage(db, workspace.id, { id: corpus })).rows[0]?.mentions, 2);
     assert.deepEqual((await reads.readConversationWindow(db, scope, filter)).rows.map(r => r.mentions), [1, 1]);
     assert.deepEqual((await reads.readConversationDrivers(db, scope, filter, scope)).rows.map(r => r.id), [...own.ids].sort());
