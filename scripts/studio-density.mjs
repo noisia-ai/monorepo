@@ -132,6 +132,12 @@ export function densityChecks({browser,appBundle,studio,output,origin,css,measur
             });
             assert.ok(width<1920 ? count===3 : width===1920 ? count===4 : count>=4 && count<=6, "dashboard columns "+count);
           }
+          if(path==="studies" && role==="team"){
+            const question = await main.locator("#ask-noisia").boundingBox();
+            const list = await main.locator(".ui-list").first().boundingBox();
+            assert.ok(question && list && question.width <= 500 && question.x >= list.x + list.width,
+              "the question sits beside the study list at a readable width");
+          }
           if(path==="listening/mentions"){
             await main.getByText("Mostrar tabla",{exact:true}).click();
             await main.locator(".ui-cell-preview button").first().click();

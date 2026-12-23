@@ -520,6 +520,7 @@ function Screen() {
   return React.createElement(SignalV2BrandMonitoring, {
     key: workspaceId + entry,
     activeModule: entry,
+    askBrand: studies && team && location.search.includes("density") ? async () => ({state:"unavailable" as const}) : undefined,
     activeStudy: null,
     brandName: "Synthetic QA",
     brandRoute: "demo",

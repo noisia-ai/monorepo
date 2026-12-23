@@ -74,8 +74,9 @@ export function UiPendingTable({ labels, label, matrix }: {
 }
 
 /** Keep long text readable and its preview in sight while scrolling a wide list. */
-export function UiReadingList({children, preview}: {children: ReactNode; preview?: ReactNode}) {
-  return <div className="ui-reading-list">
+export function UiReadingList({children, preview, stack}: {children: ReactNode; preview?: ReactNode; stack?:boolean}) {
+  if (stack && !preview) return <>{children}</>;
+  return <div className="ui-reading-list" data-stack={stack}>
     <div>{children}</div>
     {preview && <aside>{preview}</aside>}
   </div>;

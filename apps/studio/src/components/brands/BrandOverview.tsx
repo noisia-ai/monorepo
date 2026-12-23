@@ -1,3 +1,4 @@
+import { BrandActivity } from "./BrandActivity";
 import { formatStudioDate, formatStudioRange } from "@/lib/studio-date";
 import { getLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
@@ -54,7 +55,7 @@ export async function BrandOverview({id,slug,name,organizationName,workspace}:Ap
         action={action(briefLink,t(brief?"viewBrief":"briefs"),next==="write" || next==="review")}/>
       <UiStepCard title={t("sources")} status={<UiTag>{t("files",{n:data?.files??0})}</UiTag>}
         metric={t("slots",{n:data?.slots??0})}
-        description={t("sourcesBody")} action={action(href("sources"),t("viewSearches"),next==="search" || next==="upload")}/>
+        description={data?.slots ? t("sourceStatus",{received:data.received,waiting:data.waiting}) : t("sourcesBody")} action={action(href("sources"),t("viewSearches"),next==="search" || next==="upload")}/>
       <UiStepCard title={t("listening")} status={<UiTag>{period}</UiTag>}
         metric={t("received",{n:data?.collected??0})} description={t("listeningBody")}
         action={action(href("knowledge"),t("listen"),next==="listen")}/>
@@ -62,5 +63,7 @@ export async function BrandOverview({id,slug,name,organizationName,workspace}:Ap
         metric={t("published",{n:data?.published??0})} description={t("studyBody")}
         action={action(href("deliverables"),t("viewStudies"),next==="read")}/>
     </UiMetrics>
+    {data && workspace && <BrandActivity key={JSON.stringify([workspace.id,data.period,data.published])}
+      workspace={workspace.id} slug={slug} period={data.period} timeZone={data.timeZone} published={data.published>0}/>}
   </UiStack>;
 }

@@ -69,3 +69,7 @@ UiSplit sigue el mismo orden de lectura en ambos tamaños. La lista de clientes 
 ### Resultado y retrospectiva
 
 Las pruebas reprodujeron los tres defectos de orden, desplazamiento y acción. En ambos motores, al desplazar 380 px los 40 clientes mantienen la cabecera y el enlace de fila completo. Las capturas y los informes de revisión se conservan en la carpeta de evidencia local de escritorio, subdirectorio v2.
+
+### Actividad de marca y Estudios
+
+Inicio conserva el control de acceso del equipo y consulta en paralelo las rutas de lectura actuales de la marca. La lista de cambios compara cantidades absolutas entre periodos, omite temas sin referencia y enlaza al tópico en ese corte. Las fuentes muestran cuántas búsquedas recibieron datos y cuántas siguen pendientes. En Estudios, UiReadingList coloca la pregunta al lado de la lista y conserva el formulario debajo en móvil. La prueba de ancho falló con el cuadro extendido y pasó tras el cambio.
