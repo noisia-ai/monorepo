@@ -366,6 +366,33 @@ async function main() {
       }
       await applyMigration(client, join(migrationsDir, file));
       console.log(`applied ${file}`);
+      // Check the live catalog before later migrations run. In the combined
+      // checkout, 0404 replaces two triggers already present at 0402.
+      if (process.env.NOISIA_MFP_PG_CI === "true" && process.env.GITHUB_ACTIONS === "true" &&
+          new URL(databaseUrl).hostname === "127.0.0.1" && databaseName === "noisia_mfp_ci" &&
+          (file === "0402_source_service.sql" || file === "0403_source_settlement.sql" ||
+            file === "0404_signal_family_pages.sql" || file === "0405_daily_pause_privileges.sql")) {
+        const {verifyMigrationCut} = await import(new URL("../../../scripts/release/backup.mjs", import.meta.url).href);
+        await verifyMigrationCut(client, file.slice(0, 4));
+        if (file === "0405_daily_pause_privileges.sql") {
+          // Only the disposable migration database. Each grant is rolled back.
+          const { rejects } = await import("node:assert/strict");
+          for (const fn of ["signal_close_daily_pause", "signal_close_superseded_daily_pause"]) {
+            for (const role of ["PUBLIC", "anon", "authenticated"]) {
+              await client.query("BEGIN");
+              try {
+                await client.query(`GRANT EXECUTE ON FUNCTION public.${fn}() TO ${role}`);
+                await rejects(verifyMigrationCut(client, "0405"), /Release marker mismatch at 0405/);
+              } finally {
+                await client.query("ROLLBACK");
+              }
+            }
+          }
+          await verifyMigrationCut(client, "0405");
+          console.log("Verified six denied daily pause grants and restored the private cut");
+        }
+        console.log(`verified backup cut ${file.slice(0, 4)} with checkout through ${migrationFiles.at(-1)}`);
+      }
     }
 
     const schema = await verifySchema(client);
