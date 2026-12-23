@@ -81,9 +81,6 @@
   "lib/data-os/signal-governance-control-plane.ts": [
     "77be197d006332259877"
   ],
-  "lib/data-os/signal-governed-view-resolver.ts": [
-    "a6526e810ba3f5de6a80"
-  ],
   "lib/data-os/signal-operational-module-shadow.ts": [
     "21b610d47362ab7aa7a9",
     "d912eca409beb86793ec",
@@ -137,28 +134,6 @@
     "a65761472da693d17865",
     "3bfbfc01fab83445013d",
     "878d4a4cf7f99349c5bf"
-  ],
-  "lib/data-os/signal-workspace-population.ts": [
-    "c8752dc660ae6001f5d1",
-    "245364d4c8760478605c",
-    "1a9240f8cd830e40843d",
-    "f5dcb8fd2f4e07f7c311"
-  ],
-  "lib/data-os/signal-workspace-serving.ts": [
-    "97e72ce6d4910301fbc5",
-    "063a18d756ae432281a8",
-    "d87aea237f6c9ba11867",
-    "4a0f00bcb966bf564b64",
-    "6aa1c22586676dea944d",
-    "4d6a83f709d07dc0d277",
-    "26765a26bc0f05eea73e",
-    "18ee4083451178de10d6",
-    "6c1645b091c6d5410e52",
-    "bc0009ac421fc66abdbd",
-    "30cbe0428e29e02b9314",
-    "7549151132ce2107fd70",
-    "bdd0f6b84e25aff46694",
-    "4d3f7967922633fcc57e"
   ],
   "lib/data-os/workspace-async-import.ts": [
     "f78a5b01984cf120d8c0",

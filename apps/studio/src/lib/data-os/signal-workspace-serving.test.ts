@@ -695,7 +695,7 @@ test("workspace routes use authZ and canonical stores without published payload,
     ...routeNames.map((name) => readFile(resolve(routeRoot, name, "route.ts"), "utf8"))
   ]);
   const [service, openapi, pulseMetrics, fixtureSource] = await Promise.all([
-    readFile(resolve(process.cwd(), "src/lib/data-os/signal-workspace-serving.ts"), "utf8"),
+    Promise.all([readFile(resolve(process.cwd(), "src/lib/data-os/signal-workspace-serving.ts"), "utf8"), readFile(resolve(process.cwd(), "../../infrastructure/db/studio-workspace-serving.ts"), "utf8")]).then(parts => parts.join("\n")),
     readFile(resolve(process.cwd(), "../../docs/api/openapi.yaml"), "utf8"),
     readFile(resolve(process.cwd(), "src/app/api/data-os/pulse/[outputId]/metrics/route.ts"), "utf8"),
     readFile(resolve(process.cwd(), "src/lib/data-os/signal-workspace-fixtures.ts"), "utf8")
@@ -743,7 +743,7 @@ test("module shadow uses a durable post-response outbox and stale population cac
     readFile(resolve(routeRoot, "topics-narratives/route.ts"), "utf8"),
     readFile(resolve(process.cwd(), "src/lib/data-os/signal-operational-module-shadow.ts"), "utf8"),
     readFile(resolve(process.cwd(), "src/lib/data-os/signal-module-shadow-authority.ts"), "utf8"),
-    readFile(resolve(process.cwd(), "src/lib/data-os/signal-workspace-serving.ts"), "utf8"),
+    Promise.all([readFile(resolve(process.cwd(), "src/lib/data-os/signal-workspace-serving.ts"), "utf8"), readFile(resolve(process.cwd(), "../../infrastructure/db/studio-workspace-serving.ts"), "utf8")]).then(parts => parts.join("\n")),
     readFile(
       resolve(
         process.cwd(),
@@ -795,10 +795,10 @@ test("TN taxonomy store keeps governed context and lineage", async () => {
 });
 
 test("TN facets use exact active workspace profiles and keep narrative canonical", async () => {
-  const source = await readFile(
+  const source = await Promise.all([readFile(
     resolve(process.cwd(), "src/lib/data-os/signal-workspace-serving.ts"),
     "utf8"
-  );
+  ), readFile(resolve(process.cwd(), "../../infrastructure/db/studio-workspace-serving.ts"), "utf8")]).then(parts => parts.join("\n"));
   assert.match(source, /JOIN signal_taxonomy_profiles profile/);
   assert.match(source, /profile\.workspace_id = \$\{workspaceParameter\}/);
   assert.match(source, /profile\.status = 'active'/);
