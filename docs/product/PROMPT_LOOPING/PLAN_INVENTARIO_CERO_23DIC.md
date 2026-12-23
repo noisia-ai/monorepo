@@ -11,6 +11,7 @@ Desde develop, corregir #880, #885 y #886, los accesos al mapa y la galería. De
 - #885 unifica la paleta de Tópicos, resumen mensual, narrativas y barreras. #886 ya exige que cada entrada se use y que el total y los recuentos por archivo no crezcan.
 - #889 recupera el mapa con permiso de edición y los enlaces a Estudios. #890 documenta la galería y retira ocho reglas.
 - Alta, llamada, selector de perfil y vistas guardadas pasan de 239 a 192. Comprobar los montajes sintéticos en ambos motores y tamaños. Siguiente grupo, procesamiento y evaluación de tópicos.
+- Procesamiento y revisión editorial retiran otras 84 excepciones, de 192 a 108. Las capturas de cinco montajes en los dos navegadores detectaron enlaces de 20 px y un estado de consulta tras el error. Se corrigieron y pasaron los diez casos de móvil. Siguiente grupo, Menciones, filtros y navegación de Escucha.
 - Probar en navegador cada grupo de pantallas a 390 y 1440 en Chromium y WebKit. Guardar capturas y recuentos por pantalla para el auditor en PROGRESO.md.
 
 ## Sorpresas y descubrimientos

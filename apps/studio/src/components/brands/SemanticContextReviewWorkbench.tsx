@@ -1,4 +1,5 @@
 "use client";
+import { UiHiddenField } from "@/components/ui/UiField";
 import { UiSection, UiStack, UiProperty, UiProperties, UiDisclosure } from "../ui/UiSheet";
 import { UiChipRow, UiTag } from "../ui/UiTag";
 import { UiLabeledInput } from "../ui/UiField";
@@ -1317,7 +1318,7 @@ export function ElementReviewDetail({
         title={t("reviewWorkbench.approve.title")}
       >
         <p>{t("reviewWorkbench.approve.body")}</p>
-        <input name="confirmation" type="hidden" value="approve_selected_semantic_context_element" />
+        <UiHiddenField name="confirmation" value="approve_selected_semantic_context_element" />
         <ReasonFields autoFocusRationale t={t} />
       </MutationForm>
     );

@@ -1,4 +1,6 @@
 "use client";
+import { Toggle, UiSelectField } from "@/components/ui/primitives/inputs";
+import { UiButton, UiLinkButton } from "@/components/ui/UiButton";
 import {useEffect,useState} from "react";
 import {useTranslations} from "next-intl";
 import {useMfpResource,useMfpMutation} from "./useMfpResource";
@@ -29,7 +31,7 @@ export function MfpMembershipControls({workspaceId,concept,dirty,canEdit,mention
   const filter=(next:string)=>{setVerdict(next);setCursor(null);setSelection([]);};
   return <section className="mfp-membership" aria-busy={resource.loading||mutation.busy}>
     <header className="admin-section__head"><div><h3 className="ui-card-title">{t("membership.title")}</h3><p>{t("membership.body")}</p></div>
-      <button type="button" className="admin-button" disabled={resource.loading} onClick={()=>void resource.read()}>{t("refresh")}</button></header>
+      <UiButton type="button" disabled={resource.loading} onClick={()=>void resource.read()}>{t("refresh")}</UiButton></header>
     <p className="mfp-notice">{t("experimental")}</p>
     {resource.loading?<p role="status" aria-live="polite">{t("loadingPopulation")}</p>:null}
     {resource.error?<p className="team-msg team-msg--error" role="alert">{t(`errors.${mfpErrorKey(resource.error)}`)}</p>:null}
@@ -38,44 +40,44 @@ export function MfpMembershipControls({workspaceId,concept,dirty,canEdit,mention
         <div><dt>{t("membership.withoutConcept")}</dt><dd>{resource.data.population.without_concept}</dd></div></dl>
       <MfpRunReceipt run={resource.data.latest}/>
       <div className="admin-form-actions">
-        <button className="admin-button" type="button" disabled={disabled||preview.busy||preview.pending||!concept.label.trim()||!concept.definition.trim()}
-          onClick={()=>void startPreview()}>{t("preview")}</button>
-        <button className="admin-button admin-button--primary" type="button" disabled={disabled||dirty||!current||active}
-          onClick={()=>void submit({})}>{t("membership.start")}</button>
-        {resource.data.latest?.waiting_full_confirmation?<button className="admin-button" disabled={mutation.busy||mutation.pending||!resource.data.can_request_processing} type="button"
-          onClick={()=>void submit({confirm_run_id:resource.data!.latest!.id,entity_context_digest:resource.data!.entity_context_digest})}>{t("confirmFull")}</button>:null}
+        <UiButton type="button" disabled={disabled||preview.busy||preview.pending||!concept.label.trim()||!concept.definition.trim()}
+          onClick={()=>void startPreview()}>{t("preview")}</UiButton>
+        <UiButton variant="primary" type="button" disabled={disabled||dirty||!current||active}
+          onClick={()=>void submit({})}>{t("membership.start")}</UiButton>
+        {resource.data.latest?.waiting_full_confirmation?<UiButton disabled={mutation.busy||mutation.pending||!resource.data.can_request_processing} type="button"
+          onClick={()=>void submit({confirm_run_id:resource.data!.latest!.id,entity_context_digest:resource.data!.entity_context_digest})}>{t("confirmFull")}</UiButton>:null}
       </div>
-      {resource.data.latest?.stored_replay_available?<><button type="button" className="admin-button"
+      {resource.data.latest?.stored_replay_available?<><UiButton type="button"
         disabled={!resource.data.can_request_processing||active||mutation.busy||mutation.pending||Boolean(resource.error)}
-        onClick={()=>void submit({action:"replay_stored",run_id:resource.data!.latest!.id})}>{t("membership.replayStored")}</button>
+        onClick={()=>void submit({action:"replay_stored",run_id:resource.data!.latest!.id})}>{t("membership.replayStored")}</UiButton>
         <p className="admin-drawer-form__hint">{t("membership.replayStoredHelp")}</p></>:null}
       <p className="admin-drawer-form__hint">{t("estimateNotice")}</p>
       {dirty?<p role="status">{t("saveBeforeFull")}</p>:null}
-      {current?<div className="mfp-signal-selection"><label><input type="checkbox" checked={current.selected}
+      {current?<div className="mfp-signal-selection"><Toggle checked={current.selected}
         disabled={!resource.data.can_edit_topics||!canEdit||dirty||mutation.busy||mutation.pending}
-        onChange={event=>void submit({selection:{concept_key:concept.concept_key,selected:event.target.checked,expected_selection_revision:current.selection_revision},idempotency_key:crypto.randomUUID()},"PATCH")}/>{t("selectSignal")}</label>
-        <a href={signalHref}>{t("openSignal")}</a></div>:null}
+        onChange={checked=>void submit({selection:{concept_key:concept.concept_key,selected:checked,expected_selection_revision:current.selection_revision},idempotency_key:crypto.randomUUID()},"PATCH")} label={t("selectSignal")} />
+        <UiLinkButton variant="quiet" href={signalHref}>{t("openSignal")}</UiLinkButton></div>:null}
       <h4 className="ui-card-title">{t("exceptions.title")}</h4><p>{t("exceptions.body")}</p>
-      <div className="mfp-filters"><label>{t("filter")}<select value={verdict} onChange={event=>filter(event.target.value)}>
-        {["belongs","not_belongs",...(resource.data.route==="hybrid_h1"?["review_required"]:[]),"insufficient","refused","error","pending"].map(v=><option key={v} value={v}>{t(`verdicts.${v}`)}</option>)}</select></label>
-        <button type="button" className="admin-button" onClick={()=>filter(resource.data?.route==="hybrid_h1"?"review_required":"insufficient")}>{t(resource.data.route==="hybrid_h1"?"exceptions.reviewHybrid":"exceptions.review")}</button>
+      <div className="mfp-filters"><UiSelectField label={t("filter")} value={verdict} onChange={nextValue=>filter(nextValue)}
+          options={["belongs","not_belongs",...(resource.data.route==="hybrid_h1"?["review_required"]:[]),"insufficient","refused","error","pending"].map(value=>({value,label:t(`verdicts.${value}`)}))} />
+        <UiButton type="button" onClick={()=>filter(resource.data?.route==="hybrid_h1"?"review_required":"insufficient")}>{t(resource.data.route==="hybrid_h1"?"exceptions.reviewHybrid":"exceptions.review")}</UiButton>
         <span>{t("count",{count:resource.data.counts.find(c=>c.verdict===verdict)?.count??0})}</span></div>
-      {resource.data.items.length?<label className="mfp-select-all"><input type="checkbox" checked={selection.length===resource.data.items.length}
-        disabled={!resource.data.can_edit_topics||mutation.busy} onChange={event=>setSelection(event.target.checked?resource.data!.items.map(i=>i.root_id):[])}/>{t("selectPage")}</label>:null}
+      {resource.data.items.length?<Toggle checked={selection.length===resource.data.items.length}
+        disabled={!resource.data.can_edit_topics||mutation.busy} onChange={checked=>setSelection(checked?resource.data!.items.map(i=>i.root_id):[])} label={t("selectPage")} />:null}
       {selection.length?<div className="admin-form-actions"><span>{t("correctSelected",{count:selection.length})}</span>
-        {(["belongs","not_belongs"] as const).map(decision=><button className="admin-button" type="button" key={decision}
-          disabled={mutation.busy||mutation.pending||!resource.data?.can_edit_topics} onClick={()=>void submit(mfpHumanMembershipCorrection(selection,concept.concept_key,decision),"PATCH")}>{t(decision==="belongs"?"exceptions.accept":"exceptions.reject")}</button>)}</div>:null}
+        {(["belongs","not_belongs"] as const).map(decision=><UiButton type="button" key={decision}
+          disabled={mutation.busy||mutation.pending||!resource.data?.can_edit_topics} onClick={()=>void submit(mfpHumanMembershipCorrection(selection,concept.concept_key,decision),"PATCH")}>{t(decision==="belongs"?"exceptions.accept":"exceptions.reject")}</UiButton>)}</div>:null}
       <div>{resource.data.items.map(item=><div key={`${item.root_id}:${item.concept_key}`}>
-        <label className="mfp-select-all"><input type="checkbox" checked={selection.includes(item.root_id)} disabled={!resource.data?.can_edit_topics||mutation.busy}
-          onChange={event=>setSelection(old=>event.target.checked?[...old,item.root_id]:old.filter(id=>id!==item.root_id))}/>{t("selectMention")}</label>
+        <Toggle checked={selection.includes(item.root_id)} disabled={!resource.data?.can_edit_topics||mutation.busy}
+          onChange={checked=>setSelection(old=>checked?[...old,item.root_id]:old.filter(id=>id!==item.root_id))} label={t("selectMention")} />
         <MfpEvidence item={item} mentionHref={`${mentionHref}#mention-${item.root_id}`}/></div>)}</div>
       {!resource.data.items.length?<p>{t("empty")}</p>:null}
-      <div className="admin-form-actions">{cursor?<button className="admin-button" type="button" onClick={()=>{setCursor(null);setSelection([]);}}>{t("firstPage")}</button>:null}
-        {resource.data.next_cursor?<button className="admin-button" type="button" disabled={resource.loading} onClick={()=>{setCursor(resource.data!.next_cursor);setSelection([]);}}>{t("nextPage")}</button>:null}</div>
+      <div className="admin-form-actions">{cursor?<UiButton type="button" onClick={()=>{setCursor(null);setSelection([]);}}>{t("firstPage")}</UiButton>:null}
+        {resource.data.next_cursor?<UiButton type="button" disabled={resource.loading} onClick={()=>{setCursor(resource.data!.next_cursor);setSelection([]);}}>{t("nextPage")}</UiButton>:null}</div>
     </>:null}
     {mutation.error||preview.error?<p className="team-msg team-msg--error" role="alert">{t(`errors.${mfpErrorKey(mutation.error??preview.error??"")}`)}</p>:null}
-    {mutation.pending?<button className="admin-button" type="button" disabled={mutation.busy} onClick={async()=>{if(await mutation.send())await resource.read();}}>{t("retrySame")}</button>:null}
-    {preview.pending?<button className="admin-button" type="button" disabled={preview.busy} onClick={()=>void preview.send(undefined,"POST",finishPreview)}>{t("retrySame")}</button>:null}
+    {mutation.pending?<UiButton type="button" disabled={mutation.busy} onClick={async()=>{if(await mutation.send())await resource.read();}}>{t("retrySame")}</UiButton>:null}
+    {preview.pending?<UiButton type="button" disabled={preview.busy} onClick={()=>void preview.send(undefined,"POST",finishPreview)}>{t("retrySame")}</UiButton>:null}
     {previewRun?<><p>{t("previewNotice")}</p>{previewDefinition!==JSON.stringify(previewConcept)?<p role="status">{t("previewChanged")}</p>:null}
       <MfpPreviewResults key={previewRun} endpoint={`${base}/preview?run_id=${encodeURIComponent(previewRun)}`} mentionHref={mentionHref} onAccessDenied={onAccessDenied}/></>:null}
   </section>;
@@ -90,5 +92,5 @@ function MfpPreviewResults({endpoint,mentionHref,onAccessDenied}:{endpoint:strin
   return <section className="mfp-preview"><h4 className="ui-card-title">{t("previewResults",{count:preview.data?.sample_size??30})}</h4><MfpRunReceipt run={preview.data?.run??null}/>
     {preview.error?<p role="alert">{t(`errors.${mfpErrorKey(preview.error)}`)}</p>:null}
     {preview.data?.items.map(item=><MfpEvidence key={`${item.root_id}:${item.concept_key}`} item={item} mentionHref={`${mentionHref}#mention-${item.root_id}`}/>)}
-    <button className="admin-button" type="button" disabled={preview.loading} onClick={()=>void preview.read()}>{t("refresh")}</button></section>;
+    <UiButton type="button" disabled={preview.loading} onClick={()=>void preview.read()}>{t("refresh")}</UiButton></section>;
 }

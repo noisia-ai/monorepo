@@ -1,4 +1,5 @@
 "use client";
+import { UiButton } from "@/components/ui/UiButton";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { validEditorialScreen, workspaceTopicEditorialIntentV1, submitWorkspaceTopicEditorialIntentV1,
@@ -84,11 +85,11 @@ export function WorkspaceTopicEditorialCard({ value, workspaceId, numericExecuti
       <p className="admin-drawer-form__hint">{t("preserves")}</p>
       {value.status === "failed" && !value.can_retry && retryReady ? <p>{t("retryBlocked")}</p> : null}
       <div className="admin-form-actions">
-        {pending ? <button type="button" className="admin-button admin-button--primary" disabled={busy || !onReplay} onClick={onReplay}>{t("replay")}</button>
-          : value.can_quote && !stale ? <button type="button" className="admin-button admin-button--primary" disabled={busy || !onStart || !!value.quote && !quoteReady} onClick={onStart}>{t(value.quote?"start":value.status==="start_failed"?"retry":"estimate")}</button>
-          : value.can_complete && !stale ? <button type="button" className="admin-button admin-button--primary" disabled={busy || !onComplete} onClick={onComplete}>{t("complete")}</button>
-          : value.can_retry && retryReady && !stale ? <button type="button" className="admin-button admin-button--primary" disabled={busy || !onRetry} onClick={onRetry}>{t(preparationFailed ? "retryPreparation" : "retry")}</button> : null}
-        <button type="button" className="admin-button" disabled={busy || !onRefresh} onClick={onRefresh}>{t("refresh")}</button>
+        {pending ? <UiButton variant="primary" type="button" disabled={busy || !onReplay} onClick={onReplay}>{t("replay")}</UiButton>
+          : value.can_quote && !stale ? <UiButton variant="primary" type="button" disabled={busy || !onStart || !!value.quote && !quoteReady} onClick={onStart}>{t(value.quote?"start":value.status==="start_failed"?"retry":"estimate")}</UiButton>
+          : value.can_complete && !stale ? <UiButton variant="primary" type="button" disabled={busy || !onComplete} onClick={onComplete}>{t("complete")}</UiButton>
+          : value.can_retry && retryReady && !stale ? <UiButton variant="primary" type="button" disabled={busy || !onRetry} onClick={onRetry}>{t(preparationFailed ? "retryPreparation" : "retry")}</UiButton> : null}
+        <UiButton type="button" disabled={busy || !onRefresh} onClick={onRefresh}>{t("refresh")}</UiButton>
       </div>
     </div>
   </section>;
@@ -251,7 +252,7 @@ export function WorkspaceTopicEditorialControls({ workspaceId, actorId, numericE
       if (current.current === scope) setBusy(false); }
   };
   if (!value || value.workspace_id !== workspaceId || value.numeric_execution_id !== numericExecutionId)
-    return loadError ? <p role="alert" className="team-msg team-msg--error">{t("loadError")} <button type="button" className="admin-button" onClick={() => void read()}>{t("refresh")}</button></p> : <p role="status">{t("loading")}</p>;
+    return loadError ? <p role="alert" className="team-msg team-msg--error">{t("loadError")} <UiButton type="button" onClick={() => void read()}>{t("refresh")}</UiButton></p> : <p role="status">{t("loading")}</p>;
   return <>
     {reading ? <p role="status" aria-live="polite">{t("loading")}</p> : null}
     <WorkspaceTopicEditorialCard value={value} workspaceId={workspaceId} numericExecutionId={numericExecutionId} mentionsHref={mentionsHref}
@@ -265,13 +266,13 @@ export function WorkspaceTopicEditorialControls({ workspaceId, actorId, numericE
       <div className="admin-section__body admin-drawer-form">
         {renewal?.status === "ready_to_authorize" && renewal.limit_reference && renewal.quote_expires_at ? <>
           <p role="status">{t("renewal.available")}</p>
-          <button type="button" className="admin-button admin-button--primary" disabled={renewalBusy || disabled
-            || Date.parse(renewal.quote_expires_at) <= now} onClick={() => void submitRenewal()}>{t("renewal.authorize")}</button>
+          <UiButton variant="primary" type="button" disabled={renewalBusy || disabled
+            || Date.parse(renewal.quote_expires_at) <= now} onClick={() => void submitRenewal()}>{t("renewal.authorize")}</UiButton>
         </> : <p role="status">{t(`renewal.states.${renewal?.status === "admission_not_expired" ? "active" :
           renewal?.status === "budget_unavailable" ? "budget" : renewal?.status === "renewal_already_used_today" ? "already" :
           renewal?.status === "policy_required" || renewal?.status === "policy_action_required" ? "policy" : "unavailable"}`)}</p>}
         {renewalError ? <p role="alert" className="team-msg team-msg--error">{t("renewal.error")}</p> : null}
-        <button type="button" className="admin-button" disabled={renewalBusy || disabled} onClick={() => void readRenewal()}>{t("refresh")}</button>
+        <UiButton type="button" disabled={renewalBusy || disabled} onClick={() => void readRenewal()}>{t("refresh")}</UiButton>
       </div>
     </section> : null}
     {loadError ? <p className="team-msg team-msg--error" role="alert">{t("loadError")}</p> : null}

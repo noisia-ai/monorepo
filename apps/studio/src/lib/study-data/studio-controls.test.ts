@@ -11,61 +11,6 @@ import { scanStudio, studioFindings, type Finding } from "./studio-controls";
 // 2026-12-23. Only pre-existing native controls. Each migration removes
 // its exact entries here and its count in ui-system.frozen.json together.
 const exceptions: Record<string, readonly string[]> = {
-  "components/brands/ClientCorpusPreparationStep.tsx": [
-    "8cfba91bb16c834f", "dc47fdceaa7a4f67",
-  ],
-  "components/brands/ClientProcessingJourney.tsx": [
-    "1a73c1967b171ce5",
-  ],
-  "components/brands/MfpDiscoveryAdoption.tsx": [
-    "2d109ddc7f4e951d", "63f29cd30450e66c", "99dfbed2ee35909c", "7119c26aac1a1ee6",
-  ],
-  "components/brands/MfpFacetWorkspace.tsx": [
-    "25b45c1ecce61481", "f9d534f46c6303c1", "cec6d6293cc1f41e", "95fa925fdc845bc2",
-    "fdc8d77dc4c2e332", "d8829b81443924b4", "538e471f9e2af767", "2b7d93e8436c76e3",
-    "5f2dacec75e154a7", "c47f81a87ee2f806", "6ed6c3f98adfa764", "48289b8251bbdc9e",
-    "46dfadacca11f252", "acffcaab0329cbc4", "6895b8b6158bd27e", "4c152e8320433bd1",
-    "978d1bc418190226", "00595c79371ca660", "6cf7dafe4ff3c3ab", "a7857cff85bb3d6b",
-    "e8f45ec851f6d4db", "327691976b2b8b70", "0e7d0be828f43064",
-  ],
-  "components/brands/MfpMembershipControls.tsx": [
-    "040ebbe20a7267d7", "6d9fa69c175d1c06", "b167978817ca6321", "77b54c77236c4178",
-    "4f18a2f578439d31", "8960046433896ba2", "80237bdebc889574", "e664b6c9b7b4bfa3",
-    "a4ad09999bb08cfb", "8d193b8e53afa9bf", "5e53b47a70c8216b", "963a353fd0281dfe",
-    "5b2a65bd015c4a7a", "2e8306564ea26aef", "4ab8e88c545a5174", "4688dc20a72f860f",
-  ],
-  "components/brands/SemanticContextReviewWorkbench.tsx": [
-    "dcd8bbaf68cb689a",
-  ],
-  "components/brands/TopicCandidateEvidence.tsx": [
-    "110a62b3c7223084", "80ef61c5de9bcbb5", "110a62b3c7223084",
-  ],
-  "components/brands/WorkspaceIncrementalEditorialControls.tsx": [
-    "d7e9d8fd8c945d87", "7e64217e586137f0", "a0df329b3ee398e9", "1c1eb43fe0dd1f9e",
-    "f19d9add7229393a", "f7a8358f8fe5dcc0",
-  ],
-  "components/brands/WorkspaceInterpretationAdmissionControls.tsx": [
-    "8ecbedc691b45b1b", "370e70f683d699d7",
-  ],
-  "components/brands/WorkspaceTopicAtomicCensus.tsx": [
-    "e0680fc5ff04076b", "aa589f3c6e4b318b", "1cd2aabecfd3484c", "a84dd08423e9fd5d",
-    "4b4755fa1445b276",
-  ],
-  "components/brands/WorkspaceTopicAtomicMembers.tsx": [
-    "e0680fc5ff04076b", "3d1c0e6abfc8bcb9", "20820ac97e40eb00",
-  ],
-  "components/brands/WorkspaceTopicEditorialCard.tsx": [
-    "487406e09ba1ded4", "5eda4513a7a60f17", "536d829184075a9f", "8d8dee8b02b1339e",
-    "1cc125dc81182710", "5ca3947bab4ffe0b", "3ece03cbbed0b6b5", "3e1cb0359252f104",
-  ],
-  "components/brands/WorkspaceTopicEditorialOutcomes.tsx": [
-    "13fe8f80a522f78d", "32a9dc539b61d95b", "374ba9db2d9ba63f", "016e1e1d32518387",
-    "2435506c58309574",
-  ],
-  "components/brands/WorkspaceTopicLegacyEditorialOutcomes.tsx": [
-    "13fe8f80a522f78d", "32a9dc539b61d95b", "374ba9db2d9ba63f", "016e1e1d32518387",
-    "2435506c58309574",
-  ],
   "components/mentions/MentionResourcePrimitives.tsx": [
     "8a47b2f3cfce2673", "e7f2348cb9c0e6e5", "0b5c129c4bc33e32", "d475d5bceadb6386",
     "480e45b12a8f5a64", "5aa7ba2d7ff799e5", "e7f2348cb9c0e6e5", "23d63addb7ff35e4",
@@ -138,7 +83,7 @@ const exceptions: Record<string, readonly string[]> = {
   ],
 };
 
-const ceiling = 192;
+const ceiling = 108;
 function enforceCeiling(total: number, previous: number) {
   assert.ok(total <= previous, `The control inventory grew from ${previous} to ${total}`);
 }

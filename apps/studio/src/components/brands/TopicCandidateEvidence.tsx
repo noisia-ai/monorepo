@@ -1,5 +1,6 @@
 "use client";
 
+import { UiButton } from "@/components/ui/UiButton";
 import React,{ useEffect,useRef,useState } from "react";
 import { appendSignalTopicEvaluationV2CandidateEvidencePage,requestSignalTopicEvaluationV2CandidateEvidence,
   type SignalTopicEvaluationV2CandidateEvidencePage } from "@/lib/data-os/signal-topic-evaluation-v2-management";
@@ -11,8 +12,8 @@ export function TopicCandidateEvidenceView({collection,page,loading,error,t,onLo
   loading:boolean;error:boolean;t:Translate;onLoad:(cursor?:string|null)=>void}){
   return<section className="topic-evaluation-manager__evidence" aria-label={t(`citations.${collection}.title`)}>
     <h3 className="ui-card-title">{t(`citations.${collection}.title`)}</h3><p>{t(`citations.${collection}.body`)}</p>
-    {!page?<button className="admin-button" disabled={loading} onClick={()=>onLoad()} type="button">
-      {t("citations.load")}</button>:null}
+    {!page?<UiButton disabled={loading} onClick={()=>onLoad()} type="button">
+      {t("citations.load")}</UiButton>:null}
     {loading?<p aria-live="polite" aria-busy="true" role="status">{t("citations.loading")}</p>:null}
     {error?<p className="workspace-form__error" role="alert">{t("citations.error")}</p>:null}
     {page?.status==="none"?<p>{t("citations.none")}</p>:null}
@@ -27,11 +28,11 @@ export function TopicCandidateEvidenceView({collection,page,loading,error,t,onLo
             scope:item.scope??t("citations.unspecified"),stratum:t(`citations.strata.${item.stratum}`)})}</p></>
           :<p>{t(`citations.reasons.${item.reason}`)}</p>}
       </li>)}</ol>:<p>{t("citations.empty")}</p>}
-      {page.next_cursor?<button className="admin-button" disabled={loading}
-        onClick={()=>onLoad(page.next_cursor)} type="button">{t("citations.more")}</button>:null}
+      {page.next_cursor?<UiButton disabled={loading}
+        onClick={()=>onLoad(page.next_cursor)} type="button">{t("citations.more")}</UiButton>:null}
     </>:null}
-    {page?<button className="admin-button" disabled={loading} onClick={()=>onLoad()} type="button">
-      {t("citations.refresh")}</button>:null}
+    {page?<UiButton disabled={loading} onClick={()=>onLoad()} type="button">
+      {t("citations.refresh")}</UiButton>:null}
   </section>;
 }
 

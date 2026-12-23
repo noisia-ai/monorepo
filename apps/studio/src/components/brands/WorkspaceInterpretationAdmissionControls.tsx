@@ -1,6 +1,7 @@
 "use client";
 
 import { UiSection } from "@/components/ui/UiSheet";
+import { UiButton } from "@/components/ui/UiButton";
 import { useLocale, useTranslations } from "next-intl";
 import { formatWorkspaceAdmissionExpiry } from "@/lib/data-os/signal-workspace-interpretation-admission-ui";
 import type { AnalysisScreen as WorkspaceAnalysisStatus, ScreenAdmission as WorkspaceInterpretationAdmissionRequest } from "@/lib/data-os/workspace-analysis-screen";
@@ -38,14 +39,14 @@ export function WorkspaceInterpretationAdmissionControls({ status, canAuthorize,
       <p className="admin-drawer-form__hint">{t("limits")}{" "}{t("partial")}</p>
       {!admission.provider_available ? <p role="status">{t("providerDisabled")}</p> : null}
       {!body && admission.provider_available ? <p className="workspace-form__error" role="alert">{t("invalidCap")}</p> : null}
-      <div className="admin-form-actions"><button type="button" className="admin-button admin-button--primary" disabled={!enabled || submitting}
-        onClick={() => { if (body && enabled) void onSubmit(body); }}>{t("authorize")}</button></div>
+      <div className="admin-form-actions"><UiButton variant="primary" type="button" disabled={!enabled || submitting}
+        onClick={() => { if (body && enabled) void onSubmit(body); }}>{t("authorize")}</UiButton></div>
     </> : showAuthorization && admission.requires_authorization && !pendingRequest ? <p className="admin-drawer-form__hint" role="status">{t(blocked)}</p> : null}
     {admission.can_revoke && admission.current?.action === "authorize_interpretation" ? <>
       <p className="admin-drawer-form__hint">{t("stopEffect")}</p>
-      <button type="button" className="admin-button" disabled={!canRevoke || submitting} onClick={() => { if (admission.current && canRevoke) void onSubmit({
+      <UiButton type="button" disabled={!canRevoke || submitting} onClick={() => { if (admission.current && canRevoke) void onSubmit({
         action: "revoke_interpretation", run_id: admission.execution_id, expected_admission_operation_id: admission.current.operation_id
-      }); }}>{t("revoke")}</button>
+      }); }}>{t("revoke")}</UiButton>
     </> : null}
   </div></UiSection>;
 }

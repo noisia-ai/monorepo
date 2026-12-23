@@ -1,5 +1,6 @@
 "use client";
 
+import { UiButton } from "@/components/ui/UiButton";
 import { WorkspaceCorpusEmbeddingsControls } from "@/components/admin/WorkspaceCorpusEmbeddingsControls";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -206,7 +207,7 @@ export function ClientCorpusPreparationStep({ workspaceId, index, initial = null
     <span className="client-processing-journey__number" aria-hidden>{index + 1}</span>
     <div><strong>{t("title")}</strong><p>{t("body")}</p></div>
     <AdminStatus state={stageState === "ready" ? "good" : stageState === "blocked" ? "warning" : "not_available"}>
-      {t(`states.${error === "load" && data ? "last_known" : state}`)}
+      {t(`states.${error && !data ? "unavailable" : error === "load" ? "last_known" : state}`)}
     </AdminStatus>
     <div className="client-processing-journey__stage-detail" aria-busy={reading || submitting}>
       {reading && !data ? <p role="status">{t("loading")}</p> : null}
@@ -224,13 +225,13 @@ export function ClientCorpusPreparationStep({ workspaceId, index, initial = null
         {action ? <p>{t("free")}</p> : null}
       </> : null}
       <div className="admin-form-actions">
-        {action ? <button className="admin-button admin-button--primary" disabled={submitting} onClick={() => void prepare()} type="button">
+        {action ? <UiButton variant="primary" disabled={submitting} onClick={() => void prepare()} type="button">
           {t(submitting ? "actions.requesting" : error === "request" && requestKey.current
             ? "actions.confirm" : `actions.${action}`)}
-        </button> : null}
-        <button className="admin-button admin-button--compact" disabled={reading || submitting} onClick={() => void read()} type="button">
+        </UiButton> : null}
+        <UiButton disabled={reading || submitting} onClick={() => void read()} type="button">
           <ArrowClockwise aria-hidden size={15}/>{t("actions.refresh")}
-        </button>
+        </UiButton>
       </div>
       {enableCorpusEmbeddings && data?.is_current && data.latest_completed ? <WorkspaceCorpusEmbeddingsControls
         workspaceId={workspaceId} preparationRunId={data.latest_completed.id} /> : null}

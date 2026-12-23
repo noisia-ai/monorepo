@@ -5493,6 +5493,7 @@
           "loading": "Checking", "awaiting_import": "No mentions", "pending": "Pending",
           "queued": "Queued", "running": "Preparing", "completed": "Prepared",
           "failed": "Interrupted", "outdated": "New data pending", "read_only": "Read only",
+          "unavailable": "Unavailable",
           "last_known": "Last received status"
         },
         "help": {
@@ -5597,13 +5598,13 @@
     "showAllMentions": "Show all mentions",
     "fullEstimate": "Full recalculation estimate",
     "journey": {
-      "title": "Workspace processing",
-      "body": "From imported mentions to concepts with evidence.",
+      "title": "Prepare mentions",
+      "body": "Review mention facets and choose which concepts to show in Listening.",
       "import": "Import",
       "facets": "Facets",
       "discover": "Discover",
       "membership": "Membership",
-      "signal": "Signal"
+      "signal": "Listening"
     },
     "facets": {
       "title": "Mention facets",
@@ -5733,7 +5734,7 @@
     "dimension": "Dimension",
     "filter": "Filter",
     "all": "All",
-    "selectPage": "Select this page",
+    "selectPage": "Select all mentions on this page",
     "selectMention": "Select mention",
     "mention": "Mention",
     "correct": "Correct facets",
@@ -5756,11 +5757,11 @@
     "withheld": "Text is unavailable under the current source permissions.",
     "preview": "Test definition · 30 conversations",
     "previewEstimate": "Preview estimate · 30 conversations",
-    "saveBeforeFull": "Save the definition before calculating full membership or selecting it in Signal.",
-    "selectSignal": "Show this concept in Signal",
-    "openSignal": "Open Signal",
+    "saveBeforeFull": "Save the definition before calculating full membership or selecting it in Listening.",
+    "selectSignal": "Show this concept in Listening",
+    "openSignal": "Open Listening",
     "count": "{count} results",
-    "previewNotice": "This preview does not publish memberships or change Signal.",
+    "previewNotice": "This preview does not publish memberships or change Listening.",
     "previewChanged": "The definition changed since this preview. Test the new version before assessing its results.",
     "previewResults": "Definition preview · {count} conversations",
     "scope": "Scope",

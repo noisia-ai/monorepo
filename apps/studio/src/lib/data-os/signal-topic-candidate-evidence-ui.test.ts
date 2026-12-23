@@ -2,13 +2,15 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { createElement } from "react";
+import React, { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TopicCandidateEvidenceView } from "../../components/brands/TopicCandidateEvidence";
 import { parseSignalTopicEvaluationV2CandidateEvidenceQuery } from "./signal-topic-evaluation-api";
 import { appendSignalTopicEvaluationV2CandidateEvidencePage,
   parseSignalTopicEvaluationV2CandidateEvidencePage,requestSignalTopicEvaluationV2CandidateEvidence,
   type SignalTopicEvaluationV2CandidateEvidencePage } from "./signal-topic-evaluation-v2-management";
+
+Object.assign(globalThis, { React });
 
 const digest=`sha256:${"6".repeat(64)}`;
 const page:SignalTopicEvaluationV2CandidateEvidencePage={

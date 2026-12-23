@@ -18,7 +18,7 @@ export default async function ProcessingPage({ params }: { params: Promise<{ slu
   const { slug } = await params;
   const { session, brand } = await requireBrandSection(slug, "sources-mentions");
   const workspace = await getAdminBrandRegistryHeader(session.appUser, brand.id);
-  const t = await getTranslations("AdminWorkspace.data");
+  const t = await getTranslations("App.nav.brand");
   if (!workspace?.workspaceId) notFound();
   // What follows text and vectors: the analysis, the classification and the listening. It is mounted only for a
   // person the server says may ask for processing, on a brand whose product is the map. Decided here, on the server.
@@ -33,7 +33,7 @@ export default async function ProcessingPage({ params }: { params: Promise<{ slu
       </UiSheet>
   </>;
   return (
-    <UiPage title={t("mentions.title")}>
+    <UiPage title={t("sources-mentions")}>
       {showProcessing && topics ? (
         <BrandProcessingSteps brandId={brand.id} workspaceId={workspace.workspaceId}
           overview details={details}
