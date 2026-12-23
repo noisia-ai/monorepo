@@ -17,14 +17,13 @@ test("operator detail, interest progress and semantic control keep the same auth
     // CI puts public before pg_temp. Resolve the synthetic relations only in this transaction.
     await db.query("SET LOCAL search_path = pg_temp, public, extensions");
     const { first, second, foreign, actors } = await createProcessingPolicyIdentitiesV1({ database, scoped: db });
-    for (const table of ["mentions", "signal_topic_consolidation_snapshots", "signal_classification_generations",
+    for (const table of ["mentions", "signal_topic_consolidation_snapshots",
       "signal_topic_catalog_executions", "taxonomy_terms", "signal_semantic_resolution_runs",
       "signal_semantic_resolution_child_batches", "record_feature_values"]) {
       await db.query(`CREATE TEMP TABLE ${table} ON COMMIT DROP AS TABLE public.${table} WITH NO DATA`);
     }
     const w = first.workspace_id, root = randomUUID(), alias = randomUUID(), run = randomUUID();
     const digest = "sha256:" + "a".repeat(64);
-    await db.query("ALTER TABLE signal_classification_generations ADD PRIMARY KEY(id)");
     await db.query("ALTER TABLE taxonomy_terms ADD PRIMARY KEY(id)");
     await db.query("INSERT INTO mentions(id,canonical_mention_id,workspace_id,inclusion_status) VALUES ($1,$1,$3,'included'),($2,$1,$3,'included')",
       [root,alias,w]);
@@ -34,14 +33,18 @@ test("operator detail, interest progress and semantic control keep the same auth
     const topic = { taxonomy_term_id: root, definition: { definition_digest: digest, definition_revision: 1 } };
     await db.query(`INSERT INTO taxonomy_terms(id,term_key,status,metadata) VALUES ($1,'demo','active',$2::jsonb)`,
       [root,JSON.stringify({ topic: topic.definition })]);
-    await db.query(`INSERT INTO signal_classification_generations(id,workspace_id,input_snapshot,input_contract,status,finalized_digest)
-      VALUES ($1,$2,$3,'workspace-topic-classification-v1','ready',$4)`,
-    [run,w,JSON.stringify({ interest_term_key: "demo", topics: [topic] }),digest]);
     await db.query("INSERT INTO signal_topic_catalog_executions(generation_id,workspace_id,status) VALUES ($1,$2,'completed')", [run,w]);
-    // The historical status function pins search_path to public. Seed its single owner using
-    // the isolated CI fixture convention of signal-interest-decision-prepared-day-rollover.pg.test.sql.
-    // Restore triggers before invoking any reader. No real admission, batch or provider call.
+    // The assignment function takes the migrated composite type and the status function
+    // pins search_path to public. Seed these two historical rows only on disposable CI.
     await db.query("SET LOCAL session_replication_role = replica");
+    await db.query(`INSERT INTO public.signal_classification_generations(
+        id,workspace_id,taxonomy_profile_id,generation_key,generation_version,status,
+        input_population_digest,identity_catalog_digest,denominator,operation_id,created_by_user_id,
+        definition_digest,finalized_digest,finalized_at,input_contract,preparation_run_id,embedding_run_id,
+        input_revision,input_snapshot,input_digest)
+      VALUES ($1,$2,gen_random_uuid(),'synthetic-interest',1,'ready',$4,$4,1,gen_random_uuid(),$5,
+        $4,$4,now(),'workspace-topic-classification-v1',gen_random_uuid(),gen_random_uuid(),1,$3::jsonb,$4)`,
+    [run,w,JSON.stringify({ interest_term_key: "demo", topics: [topic] }),digest,actors.internal]);
     await db.query(`INSERT INTO public.signal_interest_decision_owners_v1(workspace_id,organization_id,actor_user_id,
       generation_id,source_execution_id,taxonomy_term_id,term_key,definition_digest,source_input_digest,
       source_input_revision,source_context_digest,processing_admission_id,hard_cap_micro_usd,expected_roots)
