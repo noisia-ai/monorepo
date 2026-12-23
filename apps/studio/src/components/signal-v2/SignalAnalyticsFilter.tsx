@@ -11,8 +11,7 @@ import {
 } from "@phosphor-icons/react";
 import type { DateValue } from "react-aria-components";
 import { addMonths, parseISO } from "date-fns";
-import { civil, UiPeriodCalendar, UiPeriodPresets } from "../ui/UiPeriod";
-import { UiChipRow } from "../ui/UiTag";
+import { civil, UiPeriodActions, UiPeriodCalendar, UiPeriodPresets } from "../ui/UiPeriod";
 import {
   CalendarDate,
   parseDate,
@@ -420,19 +419,19 @@ export function SignalAnalyticsFilter({
                 onChange={updateDraftRange}
                 value={draftRange}
               />
-              <UiChipRow>
-                <UiButton onClick={() => setPeriodOpen(false)} type="button">
-                  {t("actions.cancel")}
-                </UiButton>
-                <UiButton variant="primary"
-                  disabled={loading || draftRange.start > draftRange.end}
-                  onClick={applyPeriod}
-                  type="button"
-                >
-                  {loading ? t("actions.loading") : t("actions.apply")}
-                </UiButton>
-              </UiChipRow>
             </div>
+            <UiPeriodActions inset>
+              <UiButton onClick={() => setPeriodOpen(false)} type="button">
+                {t("actions.cancel")}
+              </UiButton>
+              <UiButton variant="primary"
+                disabled={loading || draftRange.start > draftRange.end}
+                onClick={applyPeriod}
+                type="button"
+              >
+                {loading ? t("actions.loading") : t("actions.apply")}
+              </UiButton>
+            </UiPeriodActions>
           </div>
         ) : null}
       </div>
@@ -518,19 +517,19 @@ export function SignalAnalyticsFilter({
                     : t("filters.comparison.equalDays", { count: primaryDuration })}
                 </p>
               ) : null}
-              <UiChipRow>
-                <UiButton onClick={() => setCustomComparisonOpen(false)} type="button">
-                  {t("actions.cancel")}
-                </UiButton>
-                <UiButton variant="primary"
-                  disabled={loading || !customDurationMatches || customOverlaps}
-                  onClick={() => void applyComparison("custom", draftComparisonRange)}
-                  type="button"
-                >
-                  {loading ? t("actions.loading") : t("actions.apply")}
-                </UiButton>
-              </UiChipRow>
             </div>
+            <UiPeriodActions inset>
+              <UiButton onClick={() => setCustomComparisonOpen(false)} type="button">
+                {t("actions.cancel")}
+              </UiButton>
+              <UiButton variant="primary"
+                disabled={loading || !customDurationMatches || customOverlaps}
+                onClick={() => void applyComparison("custom", draftComparisonRange)}
+                type="button"
+              >
+                {loading ? t("actions.loading") : t("actions.apply")}
+              </UiButton>
+            </UiPeriodActions>
           </div>
         ) : null}
       </div> : null}

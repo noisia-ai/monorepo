@@ -126,6 +126,14 @@ export function UiPeriodCalendar({
   </UiPeriodChange>;
 }
 
+/** Keep both date actions in view while the calendar and presets scroll. */
+export function UiPeriodActions({children, inset=false}: {children:React.ReactNode; inset?:boolean}) {
+  return <div className={cn(
+    "tw:sticky tw:bottom-0 tw:z-10 tw:col-span-full tw:flex tw:items-center tw:justify-end tw:gap-2 tw:flex-wrap tw:bg-background",
+    inset && "tw:px-4 tw:py-2 tw:border-t tw:border-solid tw:border-border"
+  )}>{children}</div>;
+}
+
 export function UiPeriodPresets({ children, phone, calendar = true }: {
   children: React.ReactNode; phone?: boolean; calendar?: boolean;
 }) {
@@ -211,7 +219,7 @@ export function UiPeriodEditor({
               setRange(r ?? { from: undefined });
             }} />
           <Divider />
-          <div className="tw:flex tw:items-center tw:gap-2 tw:flex-wrap">
+          <UiPeriodActions>
             <span className="tw:text-ui-xs tw:text-muted-foreground tw:mr-auto">{timezone}</span>
             <Button onClick={onCancel} variant="quiet">
               {t("cancel")}
@@ -226,7 +234,7 @@ export function UiPeriodEditor({
             >
               {t("apply")}
             </Button>
-          </div>
+          </UiPeriodActions>
         </div>
       )}
     </div>

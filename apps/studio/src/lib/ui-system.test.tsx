@@ -679,3 +679,21 @@ test("the shared title no longer needs either legacy title line", () => {
     assert.equal(/workspace-header__title-line|signal-v2-title-line/.test(readFileSync(path.join(SRC,"app",file),"utf8")),false);
   }
 });
+
+test("the calendar starts on Monday in es-MX and Sunday in en-US", async () => {
+  const {UiPeriodCalendar} = await import("../components/ui/UiPeriod");
+  for (const [locale, day] of [["es-MX","lunes"],["en-US","Sunday"]] as const) {
+    const date = new Date(2026,10,1);
+    const markup = previewMarkup(<NextIntlClientProvider locale={locale} timeZone="UTC" messages={{}}>
+      <UiPeriodCalendar phone range={{from:date}} month={date} setMonth={()=>{}} onSelect={()=>{}}/>
+    </NextIntlClientProvider>);
+    assert.equal(markup.match(/<th\b[^>]*aria-label="([^"]+)"/)?.[1],day);
+  }
+});
+
+test("period actions stay at the bottom of a scrolling picker", async () => {
+  const {UiPeriodActions} = await import("../components/ui/UiPeriod");
+  const html = previewMarkup(<UiPeriodActions inset>Apply</UiPeriodActions>);
+  assert.match(html, /tw:sticky/);
+  assert.match(html, /tw:bottom-0/);
+});

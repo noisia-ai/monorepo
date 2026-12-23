@@ -7844,7 +7844,7 @@
       "contentStates": {"name": "Vacío y carga", "use": "Di qué falta. Conserva el espacio de lectura mientras carga.", "empty": "No hay resultados con estos filtros.", "loading": "Cargando resultados", "label": "Quitar filtros"},
       "choice": {
         "name": "Elegir de una lista",
-        "use": "Un valor o varios de una lista. Lo elegido es una ficha; lo que se escribe sólo busca. Una lista abierta a la vez; en celular va bajo su campo en vez de tapar la pantalla."
+        "use": "Un valor o varios de una lista. Lo elegido es una ficha; lo que se escribe sólo busca. Una lista abierta a la vez; en celular va bajo su campo en vez de tapar la pantalla. UiPeriodActions mantiene visibles Cancelar y Aplicar al recorrer las fechas."
       },
       "chip": {
         "name": "Ficha",
