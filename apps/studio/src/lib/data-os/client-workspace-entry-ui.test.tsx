@@ -202,3 +202,20 @@ test("home ranks comparable topics by absolute movement without inventing a base
   const rows = [row("steady",500,500),row("new",900,null),row("up",20,9),row("down",3,19)];
   assert.deepEqual(movingTopics(rows).map(item=>[item.key,item.change]), [["down",-16],["up",11]]);
 });
+
+test("home requests the current map for both recent mentions and the selected mention", async () => {
+  const { brandMentionParams } = await import("../../components/brands/BrandActivity");
+  const period = {start:"2026-11-21",end:"2026-12-20"};
+  const list = brandMentionParams(period);
+  assert.equal(list.get("limit"),"4");
+  assert.equal(list.get("direction"),"desc");
+  const detail = brandMentionParams(period,"sample");
+  assert.equal(detail.get("mention"),"sample");
+  assert.equal(detail.has("limit"),false);
+  for (const params of [list,detail]) {
+    assert.equal(params.get("conversation_segment"),"all");
+    assert.equal(params.get("view"),"all_conversations");
+    assert.equal(params.get("start"),period.start);
+    assert.equal(params.get("end"),period.end);
+  }
+});

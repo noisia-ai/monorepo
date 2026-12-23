@@ -496,6 +496,14 @@ export async function listening(actor, base, run, count, team) {
     const context = main.locator("header").filter({ has: page.locator("h1") }).locator(".ui-secondary");
     assert.equal((await context.innerText()).split(" · ")[0], "Demo " + run);
     await main.getByText(count + " collected mentions", { exact: true }).waitFor();
+    const recent = main.locator('ul[aria-label="Latest mentions"] a[href]');
+    await recent.nth(3).waitFor();
+    assert.equal(await recent.count(), 4);
+    for (const href of await recent.evaluateAll(links => links.map(link => link.href))) {
+      const search = new URL(href).searchParams;
+      assert.equal(search.get("conversation_segment"), "all");
+      assert.ok(search.get("mention"));
+    }
     await press(main.getByText("Open Overview", { exact: true }));
   } else {
     await page.bringToFront();

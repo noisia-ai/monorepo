@@ -37,6 +37,18 @@ function useSummary<T>(url:string|null) {
   return url ? value : null;
 }
 
+// Select the current listening map in both requests, including brands without
+// a separate generation of mentions. Opening a row must keep the same scope.
+export function brandMentionParams(period: {start:string;end:string}, mention?: string) {
+  const params = new URLSearchParams({view:"all_conversations",conversation_segment:"all",...period});
+  if (mention) params.set("mention",mention);
+  else {
+    params.set("limit","4");
+    params.set("direction","desc");
+  }
+  return params;
+}
+
 type Recent = {id:string;name:string;status:string;completed_at:string|null};
 export function BrandActivity({ workspace, slug, period, timeZone, published }: {
   workspace:string; slug:string; period:{start:string;end:string}|null; timeZone:string; published:boolean;
@@ -46,9 +58,7 @@ export function BrandActivity({ workspace, slug, period, timeZone, published }: 
   const base = "/api/data-os/signal/"+encodeURIComponent(workspace);
   const range = period && new URLSearchParams({desde:period.start,hasta:period.end});
   const topics = useSummary<TopicDashboard>(period && range ? base+"/listening/map?"+dashboardParams(readSelection(range,period.end)) : null);
-  const mentions = useSummary<SignalMentionsViewData>(period ? base+"/mentions?"+new URLSearchParams({
-    view:"all_conversations",date_from:period.start,date_to:period.end,limit:"4",direction:"desc",
-  }) : null);
+  const mentions = useSummary<SignalMentionsViewData>(period ? base+"/mentions?"+brandMentionParams(period) : null);
   const studies = useSummary<{studies:Recent[]}>(published ? base+"/studies" : null);
   const date = (value:string|null) => value ? formatStudioDate(value,{locale,timeZone}) : undefined;
   const changes = movingTopics(topics?.groups?.filter(group=>!excluded(group)).flatMap(g=>g.topics) ?? []);
@@ -59,7 +69,7 @@ export function BrandActivity({ workspace, slug, period, timeZone, published }: 
     {title:t("recentMentions"), pending:mentions===undefined, items:mentions?.records?.filter(row=>row.text_snippet).slice(0,4).map(row=>({
       id:row.subject_id,title:signalDisplayTextV1(row.text_snippet),
       description:[row.platform,row.author,date(row.occurred_at)].filter(Boolean).join(" · "),
-      href:appBrandPath(slug,"knowledge-mentions")+"?"+new URLSearchParams({view:"all_conversations",mention:row.subject_id,...period}),
+      href:period ? appBrandPath(slug,"knowledge-mentions")+"?"+brandMentionParams(period,row.subject_id) : undefined,
     }))},
     {title:t("movingTopics"), pending:topics===undefined, description:t("movementBasis"),
       items:changes.map(row=>({id:row.key,title:row.name[lang],trailing:number.format(row.change),
