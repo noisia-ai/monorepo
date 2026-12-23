@@ -258,15 +258,16 @@ export async function drainSignalOperationalModuleShadowOutboxV1(
   const pending = await pendingShadow(pool, workspaceId, preferredRequestId);
   const results = [];
   for (const request of pending.rows) {
-    results.push(await processSignalOperationalModuleShadowRequestV1(request.id));
+    results.push(await processSignalOperationalModuleShadowRequestV1(workspaceId, request.id));
   }
   return results;
 }
 
 export async function processSignalOperationalModuleShadowRequestV1(
+  workspaceId: string,
   requestId: string
 ) {
-  const claimed = await claimShadow(pool, requestId);
+  const claimed = await claimShadow(pool, workspaceId, requestId);
   const row = claimed.rows[0];
   if (!row) return { state: "reconciliation_only" as const };
 
@@ -278,7 +279,7 @@ export async function processSignalOperationalModuleShadowRequestV1(
       requesterAuthority = parseSignalModuleShadowRequesterAuthorityV1(row.request);
     } catch {
       await markShadowRequest(
-        row.id,
+        row,
         "superseded",
         "signal_shadow_durable_authority_invalid"
       );
@@ -297,7 +298,7 @@ export async function processSignalOperationalModuleShadowRequestV1(
     );
     if (!requester) {
       await markShadowRequest(
-        row.id,
+        row,
         "superseded",
         "signal_shadow_requester_not_authorized"
       );
@@ -309,7 +310,7 @@ export async function processSignalOperationalModuleShadowRequestV1(
     );
     if (!workspace) {
       await markShadowRequest(
-        row.id,
+        row,
         "superseded",
         "signal_shadow_workspace_access_revoked"
       );
@@ -333,7 +334,7 @@ export async function processSignalOperationalModuleShadowRequestV1(
         throw new Error("signal_shadow_governed_resolution_dependency_failure");
       }
       await markShadowRequest(
-        row.id,
+        row,
         "superseded",
         servingScope.governed.reason
       );
@@ -347,7 +348,7 @@ export async function processSignalOperationalModuleShadowRequestV1(
     } catch (error) {
       if (!(error instanceof SignalBackendContractError)) throw error;
       await markShadowRequest(
-        row.id,
+        row,
         "superseded",
         typeof error.details.reason === "string"
           ? error.details.reason
@@ -358,7 +359,7 @@ export async function processSignalOperationalModuleShadowRequestV1(
     if (!sameSignalModuleShadowAuthorityV1(storedAuthority, currentAuthority)
       || servingScope.readScope.legacyCorpus?.id !== row.legacy_study_corpus_id) {
       await markShadowRequest(
-        row.id,
+        row,
         "superseded",
         "signal_shadow_authority_superseded"
       );
@@ -429,7 +430,7 @@ export async function processSignalOperationalModuleShadowRequestV1(
         comparisonRange
       });
     }
-    await markShadowRequest(row.id, "completed");
+    await markShadowRequest(row, "completed");
     return { state: "completed" as const };
   } catch (error) {
     const terminal = row.attempt >= 3;
@@ -438,7 +439,7 @@ export async function processSignalOperationalModuleShadowRequestV1(
       : "processing_or_dependency_failure";
     const errorName = shadowErrorName(error);
     try {
-      await failShadow(pool, row.id, terminal, failureKind, errorName);
+      await failShadow(pool, row, terminal, failureKind, errorName);
     } catch (statusPersistenceError) {
       console.error("Signal operational shadow failure state could not be persisted.", {
         module: row.module,
@@ -460,11 +461,11 @@ export async function processSignalOperationalModuleShadowRequestV1(
 }
 
 async function markShadowRequest(
-  requestId: string,
+  lease: { id: string; workspace_id: string; attempt: number },
   status: "completed" | "superseded",
   reason: string | null = null
 ) {
-  await finishShadow(pool, requestId, status, reason);
+  await finishShadow(pool, lease, status, reason);
 }
 
 export async function recordSignalBrandMonitoringShadowV1(

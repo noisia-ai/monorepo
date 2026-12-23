@@ -37,6 +37,9 @@ export function queueShadow(pool: Reader, target: Target, filters: unknown, requ
           ELSE signal_operational_shadow_requests.available_at
         END,
         updated_at = now()
+      WHERE signal_operational_shadow_requests.workspace_id = EXCLUDED.workspace_id
+        AND signal_operational_shadow_requests.population_id = EXCLUDED.population_id
+        AND signal_operational_shadow_requests.module = EXCLUDED.module
       RETURNING id::text, status
     `, [
       target.workspaceId,
@@ -82,7 +85,7 @@ export function pendingShadow(pool: Reader, workspaceId: string, preferredReques
   `, [workspaceId, preferredRequestId ?? null]);
 }
 
-export function claimShadow(pool: Reader, requestId: string) {
+export function claimShadow(pool: Reader, workspaceId: string, requestId: string) {
   return pool.query<{
     id: string;
     workspace_id: string;
@@ -98,7 +101,7 @@ export function claimShadow(pool: Reader, requestId: string) {
     UPDATE signal_operational_shadow_requests shadow_request
     SET status = 'processing', attempt = attempt + 1,
         locked_at = now(), error_summary = '{}'::jsonb, updated_at = now()
-    WHERE shadow_request.id = $1::uuid
+    WHERE shadow_request.id = $1::uuid AND shadow_request.workspace_id = $2::uuid
       AND shadow_request.status IN ('pending', 'failed')
       AND shadow_request.attempt < 3
       AND shadow_request.available_at <= now()
@@ -106,10 +109,14 @@ export function claimShadow(pool: Reader, requestId: string) {
       legacy_study_corpus_id::text, module, filters, request,
       population_version, population_definition_hash,
       attempt
-  `, [requestId]);
+  `, [requestId, workspaceId]);
 }
 
-export function failShadow(pool: Reader, requestId: string, terminal: boolean, failureKind: string, errorName: string) {
+// A previous attempt can finish after its lease was recovered. Never let it
+// close or reschedule the new attempt, even for the same workspace.
+type Lease = { workspace_id: string; id: string; attempt: number };
+
+export function failShadow(pool: Reader, lease: Lease, terminal: boolean, failureKind: string, errorName: string) {
   return pool.query(`
         UPDATE signal_operational_shadow_requests
         SET status = $2,
@@ -119,16 +126,16 @@ export function failShadow(pool: Reader, requestId: string, terminal: boolean, f
               'error_name', $4::text
             ),
             locked_at = NULL, updated_at = now()
-        WHERE id = $1::uuid AND status = 'processing'
+        WHERE id = $1::uuid AND status = 'processing' AND workspace_id = $5 AND attempt = $6
       `, [
-        requestId,
+        lease.id,
         terminal ? "dead_letter" : "failed",
         failureKind,
-        errorName
+        errorName, lease.workspace_id, lease.attempt
       ]);
 }
 
-export function finishShadow(pool: Reader, requestId: string, status: "completed" | "superseded", reason: string | null) {
+export function finishShadow(pool: Reader, lease: Lease, status: "completed" | "superseded", reason: string | null) {
   return pool.query(`
     UPDATE signal_operational_shadow_requests
     SET status = $2, completed_at = now(), locked_at = NULL,
@@ -140,8 +147,8 @@ export function finishShadow(pool: Reader, requestId: string, status: "completed
           )
         END,
         updated_at = now()
-    WHERE id = $1::uuid AND status = 'processing'
-  `, [requestId, status, reason]);
+    WHERE id = $1::uuid AND status = 'processing' AND workspace_id = $4 AND attempt = $5
+  `, [lease.id, status, reason, lease.workspace_id, lease.attempt]);
 }
 
 export function recordShadow(pool: Reader, target: Target, input: {
