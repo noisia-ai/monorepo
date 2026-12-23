@@ -37,15 +37,6 @@
   "lib/data-os/signal-governance-control-plane.ts": [
     "77be197d006332259877"
   ],
-  "lib/data-os/signal-operational-module-shadow.ts": [
-    "21b610d47362ab7aa7a9",
-    "d912eca409beb86793ec",
-    "910378221e37b9212999",
-    "25bb12e73a3ed79cef75",
-    "b367604e16b0a032bf12",
-    "555ec0d43613e71ef8c1",
-    "b75c40346762320f55c0"
-  ],
   "lib/data-os/signal-semantic-resolution.ts": [
     "aab845807a2ecba006ab",
     "1c612295ca92882a329b",
