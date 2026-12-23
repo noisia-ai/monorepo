@@ -150,3 +150,36 @@ for (const code of ["review_cap", "acceso_denegado", "revision_cambio"]) {
     await assert.rejects(reviewBatches(page(8), 1, store, 1_000_000, async () => reply("bad"), paint), { message: code });
   });
 }
+
+test("a correction sends only changed slides and carries forward unresolved findings in the receipt",async()=>{
+  const {store,receipts}=ledger();
+  const before=page(8),after=structuredClone(before);
+  after.slides[1]!.title="Nueva lectura";
+  const sent:string[][]=[];
+  const previous={page:before,issues:[{...issue("s01"),severidad:"alto" as const},{...issue("s02"),severidad:"medio" as const}]};
+  const result=await reviewBatches(after,2,store,1000000,async({body})=>{
+    sent.push(JSON.parse(body).slides.map((s:{id:string})=>s.id));
+    return reply("[]");
+  },paint,{previous});
+  assert.deepEqual(sent,[["s02"]]);
+  assert.deepEqual(result,[issue("s01")]);
+  assert.deepEqual(receipts[0]?.findings,result);
+});
+test("a raster timeout and a rate limit back off without exposing request data",async t=>{
+  const {store,receipts}=ledger(), logs:unknown[]=[], waits:number[]=[];
+  t.mock.method(console,"warn",(...args:unknown[])=>logs.push(args));
+  let frames=0, calls=0;
+  const result=await reviewBatches(page(1),1,store,1000000,async()=>{
+    if(!calls++) throw Object.assign(Error("sensitive"),{status:429});
+    return reply("[]");
+  },async (...args)=>{
+    if(!frames++)throw Error("study_render_timeout");
+    return paint(...args);
+  },{sleep:async ms=>{waits.push(ms)}});
+  assert.deepEqual(result,[]);
+  assert.deepEqual(receipts.map(r=>r.actual),[0,180]);
+  assert.deepEqual(waits,[1000,5000]);
+  assert.match(JSON.stringify(logs),/study_render_timeout/);
+  assert.match(JSON.stringify(logs),/429/);
+  assert.doesNotMatch(JSON.stringify(logs),/sensitive|s01/);
+});

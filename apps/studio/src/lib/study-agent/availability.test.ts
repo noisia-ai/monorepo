@@ -292,3 +292,25 @@ test("P5: a remote idle only closes the exact previous message after end_turn",a
   assert.equal(await api.ended!("remote",undefined,digest("original")),true);
   assert.equal(await api.ended!("remote",undefined,digest("other")),false);
 });
+
+test("visual checks retry a stalled renderer once with a safe diagnostic",async t=>{
+  const {visualChecks}=await import("./render");
+  const logs:unknown[]=[],waits:number[]=[];
+  t.mock.method(console,"warn",(...args:unknown[])=>logs.push(args));
+  let tries=0;
+  await visualChecks(page,undefined,["s01"],{
+    async slides(){if(!tries++)throw Object.assign(Error("sensitive"),{name:"TimeoutError"});return []},
+    async scenes(){return []},
+  },async ms=>{waits.push(ms)});
+  assert.equal(tries,2);
+  assert.deepEqual(waits,[1000]);
+  assert.match(JSON.stringify(logs),/study_render_timeout/);
+  assert.doesNotMatch(JSON.stringify(logs),/sensitive/);
+});
+
+test("sealed page and story charts share a single translation context in Studio",async()=>{
+  await import("../study-stories/render");
+  const {pageMarkup}=await import("./render");
+  for(const mode of ["print","read"] as const)
+    assert.match(pageMarkup(page,["s03"],mode),/La facilidad abre la conversación/);
+});

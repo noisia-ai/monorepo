@@ -26,6 +26,7 @@ import { rowLimitMessage, runStudyDataTool, snapshotAction, StudyFilterError } f
 import { assetForStudy, studyMarks, loadStudyTheme, studyRules, styleTools } from "../study-style";
 import { library, composerEnabled } from "./catalog";
 import { inspect, blocked, type Sources, problem } from "./gates";
+import { withRenderRetry } from "./provider";
 import { renderPage, renderStories, visualChecks } from "./render";
 import type { Result } from "../agent-tools/managed-turn";
 
@@ -363,10 +364,10 @@ export async function compose(env: Runtime, name: string, input: unknown, key: s
       if (!page) return reject(findings);
       if (name === "pagina.renderizar") {
         const a = tools[name].parse(input);
-        return await renderPage(page, a.laminas, a.modo);
+        return await withRenderRetry("slides",()=>renderPage(page, a.laminas, a.modo));
       }
       if (name === "historias.renderizar" && stories && !d.stale?.length)
-        return await renderStories(page, stories, tools[name].parse(input).historias);
+        return await withRenderRetry("stories",()=>renderStories(page, stories, tools["historias.renderizar"].parse(input).historias));
       requireState(name === "compuertas.correr", "historias_pendientes");
       const a = tools[name].parse(input);
       if (["todas", "forma", "historias"].includes(a.grupo))

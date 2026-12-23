@@ -87,19 +87,20 @@ test("B4 · retry only the unanswered batch, preserving its hold",async()=>{
   assert.deepEqual(costs,[null,90,90]);
   assert.deepEqual(issues,[high]);
 });
-test("B4 · two correction passes at most, with review of the saved revision",async()=>{
+test("B4 · unresolved high findings become notes after one correction",async()=>{
   const rows=previous("revision");
   let calls=0;
-  for(let attempt=1;attempt<=2;attempt++){
-    const u=unit("revision",attempt);
+  {
+    const u=unit("revision");
     const result=await units.runStage(u,[],{...io,review:async()=>[high],turn:async issues=>{
       calls++; assert.deepEqual(issues,[high]); return {paused:false};
     }});
     assert.equal(result?.status,"done");
     rows.push({...u,actual:"10000",status:"done",pending:result.pending});
-    assert.equal(units.nextStage(rows,doc)?.name,attempt===1?"revision":"lista");
+    assert.ok(result.pending.includes("revision_alta"));
+    assert.equal(units.nextStage(rows,doc)?.name,"lista");
   }
-  assert.equal(calls,2);
+  assert.equal(calls,1);
 });
 
 for (const name of ["plan","hallazgos","revision","historias","listo"]) test("V2 · provider recovery for "+name,()=>{
