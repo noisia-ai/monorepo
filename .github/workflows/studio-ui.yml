@@ -39,7 +39,18 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium webkit
-      - run: node --test scripts/studio-ui-browser.mjs scripts/study-browser/*.mjs
+      # The frame budget is per animation frame. A simultaneous gallery
+      # compile or another browser taking a screenshot can stall the CPU.
+      - name: Measure story frames without competing browser suites
+        run: node --test scripts/study-browser/stories-perf.mjs
+      - name: Exercise the rest of the gallery
+        if: success() || failure()
+        run: |
+          suites=(scripts/studio-ui-browser.mjs)
+          for file in scripts/study-browser/*.mjs; do
+            if [[ "$file" != scripts/study-browser/stories-perf.mjs ]]; then suites+=("$file"); fi
+          done
+          node --test "${suites[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

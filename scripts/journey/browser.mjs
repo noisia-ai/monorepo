@@ -320,7 +320,13 @@ export async function brief(team, base, run) {
       assert.equal(response.status(),200,"brief reply "+n);
       assert.equal((await response.json()).data.messages.length,n*2);
       await main.getByText(reply,{exact:true}).waitFor();
-      await until(()=>field.isEnabled(),"expected a refreshed draft and enabled composer");
+      // A pending server transition can recover via a fresh GET. An enabled
+      // server-rendered textarea alone does not mean React can accept input.
+      await page.waitForFunction(() => {
+        const field = document.getElementById("brief-reply");
+        return field && !field.disabled && Object.keys(field).some(key => key.startsWith("__reactProps"));
+      });
+      await main.getByText(reply,{exact:true}).waitFor();
     } catch (error) {
       console.log("Brief turn", n, "detail HTTP statuses after reply", refreshes);
       throw error;
@@ -328,9 +334,19 @@ export async function brief(team, base, run) {
       page.off("response", trackRefresh);
     }
     if(page.viewportSize().width===390) {
-      const send=await button("Send").boundingBox();
-      const chat=await main.getByRole("tab",{name:"Chat",exact:true}).boundingBox();
-      assert.ok(send && chat && send.y>=0 && send.y+send.height<=chat.y,"Send must clear the mobile tabs");
+      // Sample both controls in the same layout, after fonts and the scroll
+      // that follows React's commit. Keep the actual no-overlap assertion.
+      const tabs = main.getByRole("tab",{name:"Chat",exact:true});
+      await tabs.waitFor();
+      const geometry = await button("Send").evaluate(async (send, chat) => {
+        await document.fonts.ready;
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        if (!send.isConnected || !chat.isConnected) return null;
+        const a = send.getBoundingClientRect(), b = chat.getBoundingClientRect();
+        return {top:a.top,bottom:a.bottom,height:a.height,tabs:b.top};
+      }, await tabs.elementHandle());
+      assert.ok(geometry && geometry.height>0 && geometry.top>=0 && geometry.bottom<=geometry.tabs,
+        "Send must clear the mobile tabs "+JSON.stringify(geometry));
     }
     await team.snap("02-turn-"+n);
   }
