@@ -94,32 +94,25 @@ export function SignalMentionAttributeFilters({ workspaceId, country, focus, dis
   const shown = signalAttributeFilterShownV1({ reading: disabled, picked, country, focus });
   const choose = (choice: { country?: string; focus?: string }) => { setPicked(choice); onChange(choice); };
   const countries = signalMentionCountryGroupsV1(options?.countries ?? [], shown.country, Array.isArray(options?.brand_countries) ? options.brand_countries : []);
-  const option = (value: string) => <option key={value} value={value}>{value === "none" ? t("noCountry") : countryName(value, locale)}</option>;
   // Until the options arrive the controls show only what was already chosen; with nothing chosen and nothing kept, nothing.
   if (!options && !country && (focus === "default" || focus === "all")) return adaptive?countryOnly?<span aria-hidden/>:<><span aria-hidden/><span aria-hidden/></>:null;
-  if(adaptive){
-    const rows=(items:string[],group?:string)=>items.map(value=>({value,group,name:value==="none"?t("noCountry"):countryName(value,locale)}));
-    return <>
-     <ChoiceFilter label={t("countryLabel")} value={shown.country} disabled={disabled} change={country=>choose({country})}
-       options={[{value:"",name:t("allCountries")},...rows(countries.brand,t("brandMarkets")),...rows(countries.rest,countries.brand.length?t("otherCountries"):undefined)]}/>
-     {!countryOnly&&<UiFilterWithHelp><ChoiceFilter label={t("focusLabel")} value={shown.focus} disabled={disabled} change={focus=>choose({focus})}
-       options={SIGNAL_FOCUS_CHOICES_V1.map(value=>({value,name:t(`focus.${value}`)}))}/>
-     {shown.applying&&<span className="tw:sr-only" role="status">{t("applying")}</span>}
-     {options&&<UiHelp content={{title:t("focusLabel"),body:t(signalFocusNoteKeyV1(options,shown.focus))}}/>}
-    </UiFilterWithHelp>}</>
-  }
+  const rows = (items: string[], group?: string) => items.map(value => ({
+    value, group, name: value === "none" ? t("noCountry") : countryName(value, locale)
+  }));
+  const filters = <>
+    <ChoiceFilter label={t("countryLabel")} value={shown.country} disabled={disabled} change={country => choose({ country })}
+      options={[{value:"", name:t("allCountries")}, ...rows(countries.brand, t("brandMarkets")),
+        ...rows(countries.rest, countries.brand.length ? t("otherCountries") : undefined)]} />
+    {!countryOnly && <UiFilterWithHelp>
+      <ChoiceFilter label={t("focusLabel")} value={shown.focus} disabled={disabled} change={focus => choose({ focus })}
+        options={SIGNAL_FOCUS_CHOICES_V1.map(value => ({value, name:t(`focus.${value}`)}))} />
+      {adaptive && shown.applying && <span className="tw:sr-only" role="status">{t("applying")}</span>}
+      {adaptive && options && <UiHelp content={{title:t("focusLabel"),body:t(signalFocusNoteKeyV1(options, shown.focus))}}/>}
+    </UiFilterWithHelp>}
+  </>;
+  if (adaptive) return filters;
   return <div className="signal-v2-attribute-filters">
-    <label className="signal-v2-filter"><span>{t("countryLabel")}</span>
-      <select aria-label={t("countryLabel")} value={shown.country} disabled={disabled} onChange={event => choose({ country: event.target.value })}>
-        <option value="">{t("allCountries")}</option>
-        {/* The brand's own markets come first, under their name: the map places mentions in more than a hundred countries. */}
-        {countries.brand.length ? <><optgroup label={t("brandMarkets")}>{countries.brand.map(option)}</optgroup>
-          <optgroup label={t("otherCountries")}>{countries.rest.map(option)}</optgroup></> : countries.rest.map(option)}
-      </select></label>
-    <label className="signal-v2-filter"><span>{t("focusLabel")}</span>
-      <select aria-label={t("focusLabel")} value={shown.focus} disabled={disabled} onChange={event => choose({ focus: event.target.value })}>
-        {SIGNAL_FOCUS_CHOICES_V1.map(value => <option key={value} value={value}>{t(`focus.${value}`)}</option>)}
-      </select></label>
+    {filters}
     {shown.applying ? <small role="status">{t("applying")}</small> : null}
     {options ? <small role="note">{t(signalFocusNoteKeyV1(options, shown.focus))}</small> : null}
   </div>;

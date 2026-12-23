@@ -21,7 +21,7 @@ export const popup = cn(
   "tw:shadow-float tw:max-w-[calc(100vw-1.5rem)] tw:border tw:border-solid tw:border-border tw:outline-none",
 );
 export const item =
-  "tw:appearance-none tw:text-inherit tw:cursor-pointer tw:rounded-control tw:min-h-touch tw:gap-2 tw:flex tw:items-center tw:px-3 tw:py-1 tw:text-left tw:border-0 tw:bg-transparent tw:hover:bg-secondary tw:data-highlighted:bg-secondary tw:data-highlighted:outline-none tw:focus-visible:outline-ring tw:active:scale-[.98] tw:active:brightness-95 tw:disabled:opacity-50";
+  "tw:appearance-none tw:text-inherit tw:cursor-pointer tw:rounded-control tw:min-h-touch tw:min-w-touch tw:gap-2 tw:flex tw:items-center tw:px-3 tw:py-1 tw:text-left tw:border-0 tw:bg-transparent tw:hover:bg-secondary tw:data-highlighted:bg-secondary tw:data-highlighted:outline-none tw:focus-visible:outline-ring tw:active:scale-[.98] tw:active:brightness-95 tw:disabled:opacity-50";
 export const pill = cn(
   item,
   "tw:max-w-full tw:rounded-full tw:bg-selected tw:font-normal tw:whitespace-nowrap tw:hover:bg-border tw:data-popup-open:bg-primary tw:data-popup-open:text-primary-foreground",

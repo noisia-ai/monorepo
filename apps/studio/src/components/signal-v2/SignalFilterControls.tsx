@@ -1,5 +1,7 @@
 "use client";
 
+import { UiButton } from "@/components/ui/UiButton";
+import { UiTextInput } from "@/components/ui/UiField";
 import {
   ArrowRight,
   CaretRight,
@@ -306,14 +308,14 @@ export function SignalFilterControls({
           <>
             <div>
               <strong>{t("filterControls.summary", { count: activeFilterCount })}</strong>
-              <button disabled={activeFilterCount === 0 || loading} onClick={reset} type="button">
+              <UiButton disabled={activeFilterCount === 0 || loading} onClick={reset} type="button">
                 {t("filterControls.clearAll")}
-              </button>
+              </UiButton>
             </div>
-            <button disabled={loading} onClick={apply} type="button">
+            <UiButton disabled={loading} onClick={apply} type="button">
               {loading ? t("actions.loading") : t("filterControls.apply")}
               <ArrowRight size={13} />
-            </button>
+            </UiButton>
           </>
         )}
         icon={<SlidersHorizontal size={16} weight="bold" />}
@@ -332,20 +334,20 @@ export function SignalFilterControls({
               </header>
               <label className="signal-v2-control-search">
                 <MagnifyingGlass size={15} />
-                <input
+                <UiTextInput
                   maxLength={160}
-                  onChange={(event) => setSearchQuery(event.target.value)}
+                  onChange={setSearchQuery}
                   placeholder={t("filterControls.searchPlaceholder")}
                   value={searchQuery}
                 />
                 {searchQuery ? (
-                  <button
+                  <UiButton variant="quiet"
                     aria-label={t("filterControls.clearSearch")}
                     onClick={() => setSearchQuery("")}
                     type="button"
                   >
                     <X size={13} />
-                  </button>
+                  </UiButton>
                 ) : null}
               </label>
         </section> : null}
@@ -353,7 +355,7 @@ export function SignalFilterControls({
         <section className="signal-v2-control-group">
               <header>
                 <span>{t("filterControls.filters")}</span>
-                <button
+                <UiButton variant="quiet"
                   aria-label={t("filterControls.addFilter")}
                   disabled={availableGroups.length === 0}
                   onClick={() => {
@@ -363,7 +365,7 @@ export function SignalFilterControls({
                   type="button"
                 >
                   <Plus size={15} />
-                </button>
+                </UiButton>
               </header>
               {facetsLoading ? (
                 <div aria-label={t("filterControls.loading")} className="signal-v2-control-loading">
@@ -383,10 +385,9 @@ export function SignalFilterControls({
                     data-filter-dimension={group.dimension}
                     key={group.dimension}
                   >
-                    <button
+                    <UiButton row
                       aria-expanded={pickerOpen}
                       aria-haspopup="dialog"
-                      className="signal-v2-control-filter-row"
                       onClick={() => {
                         setActiveDimension((current) => (
                           current === group.dimension ? null : group.dimension
@@ -415,7 +416,7 @@ export function SignalFilterControls({
                             ))
                           : <small className="is-any">{t("filterControls.any")}</small>}
                       </span>
-                    </button>
+                    </UiButton>
                   </div>
                 );
               })}
@@ -438,8 +439,8 @@ export function SignalFilterControls({
             >
               <label className="signal-v2-filter-picker__search">
                 <MagnifyingGlass size={15} />
-                <input
-                  onChange={(event) => setFacetSearch(event.target.value)}
+                <UiTextInput
+                  onChange={setFacetSearch}
                   placeholder={t("filterControls.findValue")}
                   value={facetSearch}
                 />
@@ -448,7 +449,7 @@ export function SignalFilterControls({
                 {activeOptions.map((option) => {
                   const selected = activeValues.includes(option.key);
                   return (
-                    <button
+                    <UiButton
                       aria-pressed={selected}
                       key={option.key}
                       onClick={() => toggleValue(activeDimension, option.key)}
@@ -457,7 +458,7 @@ export function SignalFilterControls({
                       <strong>{formatValue(activeDimension, option.key)}</strong>
                       {option.count == null ? <small /> : <small>{formatCount(option.count)}</small>}
                       <span>{selected ? <Check size={14} weight="bold" /> : null}</span>
-                    </button>
+                    </UiButton>
                   );
                 })}
               </div>

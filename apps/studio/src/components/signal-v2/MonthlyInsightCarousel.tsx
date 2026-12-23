@@ -1,5 +1,6 @@
 "use client";
 
+import { UiButton } from "@/components/ui/UiButton";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import { chartSeries } from "../ui/UiChart";
 import {
@@ -175,10 +176,9 @@ export function MonthlyInsightCarousel({
           const copy = insightCopy(item, t, locale);
           const selected = index === activeIndex;
           return (
-            <button
+            <UiButton row
               aria-controls={`monthly-insight-panel-${item.id}`}
               aria-selected={selected}
-              className={`signal-v2-monthly-insights__item${selected ? " is-active" : ""}`}
               id={`monthly-insight-tab-${item.id}`}
               key={item.id}
               onClick={() => select(index)}
@@ -199,7 +199,7 @@ export function MonthlyInsightCarousel({
                   style={{ "--signal-insight-duration": `${AUTO_ADVANCE_MS}ms` } as CSSProperties}
                 />
               ) : null}
-            </button>
+            </UiButton>
           );
         })}
       </div>
@@ -234,7 +234,7 @@ export function MonthlyInsightCarousel({
               </>
             ) : null}
           </div>
-          <button
+          <UiButton
             aria-expanded={reasonOpen}
             onClick={() => {
               stopAutoAdvance();
@@ -245,7 +245,7 @@ export function MonthlyInsightCarousel({
           >
             {labels?.why ?? t("why")}
             <ArrowRight size={13} />
-          </button>
+          </UiButton>
           {reasonOpen ? (
             <div
               aria-label={labels?.whyItMatters ?? t("whyItMatters")}
@@ -265,10 +265,10 @@ export function MonthlyInsightCarousel({
                   </ul>
                 </>
               ) : null}
-              <button onClick={() => onOpenEvidence(active)} type="button">
+              <UiButton onClick={() => onOpenEvidence(active)} type="button">
                 {labels?.openEvidence ?? t("openEvidence")}
                 <ArrowRight size={13} />
-              </button>
+              </UiButton>
             </div>
           ) : null}
         </div>

@@ -182,6 +182,15 @@ async function click(element: Element | null | undefined) {
   await act(async () => { element.dispatchEvent(new browser.MouseEvent("click", { bubbles: true, cancelable: true }) as unknown as Event); });
 }
 
+test("team member roles received by Studio have a label in both languages", () => {
+  for (const locale of ["en-US", "es-MX"]) {
+    const messages = JSON.parse(readFileSync(path.resolve(SRC, `../messages/${locale}.json`), "utf8"));
+    for (const role of ["insights_manager", "source_service"]) {
+      assert.ok(messages.Team.roles[role]?.trim(), locale + " Team.roles." + role);
+    }
+  }
+});
+
 test("every piece of the system is on its page", () => {
   const page = readFileSync(path.join(UI, "UiGallery.tsx"), "utf8");
   const pieces = Object.keys(system).filter(name => /^Ui[A-Z]/u.test(name));
@@ -669,4 +678,22 @@ test("the shared title no longer needs either legacy title line", () => {
   for (const file of ["workspace-shell.css", "signal-v2/signal-v2.css"]) {
     assert.equal(/workspace-header__title-line|signal-v2-title-line/.test(readFileSync(path.join(SRC,"app",file),"utf8")),false);
   }
+});
+
+test("the calendar starts on Monday in es-MX and Sunday in en-US", async () => {
+  const {UiPeriodCalendar} = await import("../components/ui/UiPeriod");
+  for (const [locale, day] of [["es-MX","lunes"],["en-US","Sunday"]] as const) {
+    const date = new Date(2026,10,1);
+    const markup = previewMarkup(<NextIntlClientProvider locale={locale} timeZone="UTC" messages={{}}>
+      <UiPeriodCalendar phone range={{from:date}} month={date} setMonth={()=>{}} onSelect={()=>{}}/>
+    </NextIntlClientProvider>);
+    assert.equal(markup.match(/<th\b[^>]*aria-label="([^"]+)"/)?.[1],day);
+  }
+});
+
+test("period actions stay at the bottom of a scrolling picker", async () => {
+  const {UiPeriodActions} = await import("../components/ui/UiPeriod");
+  const html = previewMarkup(<UiPeriodActions inset>Apply</UiPeriodActions>);
+  assert.match(html, /tw:sticky/);
+  assert.match(html, /tw:bottom-0/);
 });

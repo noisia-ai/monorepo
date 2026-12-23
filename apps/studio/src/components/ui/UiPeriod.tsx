@@ -74,6 +74,77 @@ export function formatPeriod(range: Period, locale: string) {
   return format(a,sameYear?(spanish?"d MMM":"MMM d"):full,options)+" – "+format(b,full,options);
 }
 
+/** Shared calendar for the period editor and the date fields in advanced filters. */
+export function UiPeriodCalendar({
+  range, phone, month, setMonth, today, earliest, latest, label, previous, next, onSelect
+}: {
+  range: DateRange; phone?: boolean; month: Date; setMonth: (month: Date) => void;
+  today?: string; earliest?: string; latest?: string; label?: string; previous?: string; next?: string;
+  onSelect: (range: DateRange | undefined) => void;
+}) {
+  const locale = useLocale();
+  return <UiPeriodChange period={civil(month)}>
+    <DayPicker data-ui-control="UiPeriod"
+      mode="range"
+      aria-label={label}
+      labels={previous && next ? {labelPrevious: () => previous, labelNext: () => next} : undefined}
+      resetOnSelect
+      selected={range}
+      locale={locale.startsWith("es") ? es : enUS}
+      disabled={[...(earliest ? [{before: parseISO(earliest)}] : []), ...(latest ? [{after: parseISO(latest)}] : [])]}
+      today={today ? parseISO(today) : undefined}
+      numberOfMonths={phone ? 1 : 2}
+      month={month}
+      onMonthChange={setMonth}
+      onSelect={onSelect}
+      components={{
+        Chevron: ({ orientation }) =>
+          orientation === "left" ? <CaretLeft size={16} /> : <CaretRight size={16} />,
+      }}
+      classNames={{
+        root: "tw:relative",
+        months: "tw:flex tw:gap-4",
+        month: "tw:flex-1 tw:min-w-0",
+        month_caption:
+          "tw:flex tw:h-touch tw:items-center tw:justify-center tw:font-bold tw:text-ui-xs",
+        nav: "tw:absolute tw:inset-x-0 tw:flex tw:justify-between tw:pointer-events-none",
+        button_next: cn(item, "tw:pointer-events-auto tw:min-w-touch tw:justify-center tw:bg-card tw:p-2"),
+        button_previous: cn(item, "tw:pointer-events-auto tw:min-w-touch tw:justify-center tw:bg-card tw:p-2"),
+        month_grid: "tw:w-full tw:border-collapse tw:table-fixed tw:text-center tw:text-ui-xs",
+        weekday: "tw:text-muted-foreground tw:font-normal tw:h-8",
+        day: "tw:p-0 tw:text-center",
+        hidden: "tw:invisible",
+        day_button: cn(item, "tw:justify-center tw:px-0 tw:w-full tw:rounded-none tw:font-normal"),
+        range_start:
+          "tw:bg-primary tw:text-primary-foreground tw:rounded-l-control tw:overflow-hidden",
+        range_end: "tw:bg-primary tw:text-primary-foreground tw:rounded-r-control tw:overflow-hidden",
+        range_middle: "tw:bg-accent tw:text-accent-foreground",
+        disabled: "tw:opacity-40",
+        today: "tw:underline",
+      }}
+    />
+  </UiPeriodChange>;
+}
+
+/** Keep both date actions in view while the calendar and presets scroll. */
+export function UiPeriodActions({children, inset=false}: {children:React.ReactNode; inset?:boolean}) {
+  return <div className={cn(
+    "tw:sticky tw:bottom-0 tw:z-10 tw:col-span-full tw:flex tw:items-center tw:justify-end tw:gap-2 tw:flex-wrap tw:bg-background",
+    inset && "tw:px-4 tw:py-2 tw:border-t tw:border-solid tw:border-border"
+  )}>{children}</div>;
+}
+
+export function UiPeriodPresets({ children, phone, calendar = true }: {
+  children: React.ReactNode; phone?: boolean; calendar?: boolean;
+}) {
+  return <div className={cn(
+    "tw:flex tw:gap-0.5 tw:p-2 tw:flex-col tw:min-w-0",
+    calendar && "tw:bg-soft",
+    phone === undefined ? "tw:max-md:grid tw:max-md:grid-cols-2" :
+      phone ? "tw:grid tw:grid-cols-2 tw:rounded-control" : "tw:min-w-40",
+  )}>{children}</div>;
+}
+
 type Editor = {
   value: Period;
   earliest: string;
@@ -107,13 +178,7 @@ export function UiPeriodEditor({
   const calendar = !compare || choice === "custom";
   return (
     <div className={cn("tw:flex tw:min-w-0", calendar && !phone && "tw:w-[45rem]", phone && "tw:flex-col")}>
-      <div
-        className={cn(
-          "tw:flex tw:gap-0.5 tw:p-2 tw:flex-col tw:min-w-40",
-          calendar && "tw:bg-soft",
-          phone && "tw:grid tw:grid-cols-2 tw:rounded-control",
-        )}
-      >
+      <UiPeriodPresets phone={!!phone} calendar={calendar}>
         {options.map((key) => (
           <button data-ui-control="UiPeriod"
             type="button"
@@ -135,7 +200,7 @@ export function UiPeriodEditor({
             {choice === key && <Check size={14} />}
           </button>
         ))}
-      </div>
+      </UiPeriodPresets>
       {calendar && (
         <div className="tw:min-w-0 tw:flex-1 tw:p-3">
           <div className="tw:flex tw:items-center tw:gap-2 tw:mb-2">
@@ -148,50 +213,13 @@ export function UiPeriodEditor({
               </span>
             ))}
           </div>
-          <UiPeriodChange period={civil(month)}>
-            <DayPicker data-ui-control="UiPeriod"
-              mode="range"
-              resetOnSelect
-              selected={range}
-              locale={locale.startsWith("es") ? es : enUS}
-              disabled={{ after: parseISO(today) }}
-              today={parseISO(today)}
-              numberOfMonths={phone ? 1 : 2}
-              month={month}
-              onMonthChange={setMonth}
-              onSelect={(r) => {
-                setChoice("custom");
-                setRange(r ?? { from: undefined });
-              }}
-              components={{
-                Chevron: ({ orientation }) =>
-                  orientation === "left" ? <CaretLeft size={16} /> : <CaretRight size={16} />,
-              }}
-              classNames={{
-                root: "tw:relative",
-                months: "tw:flex tw:gap-4",
-                month: "tw:flex-1 tw:min-w-0",
-                month_caption:
-                  "tw:flex tw:h-touch tw:items-center tw:justify-center tw:font-bold tw:text-ui-xs",
-                nav: "tw:absolute tw:inset-x-0 tw:flex tw:justify-between tw:pointer-events-none",
-                button_next: cn(item, "tw:pointer-events-auto tw:bg-card tw:p-2"),
-                button_previous: cn(item, "tw:pointer-events-auto tw:bg-card tw:p-2"),
-                month_grid: "tw:w-full tw:border-collapse tw:table-fixed tw:text-center tw:text-ui-xs",
-                weekday: "tw:text-muted-foreground tw:font-normal tw:h-8",
-                day: "tw:p-0 tw:text-center",
-                hidden: "tw:invisible",
-                day_button: cn(item, "tw:justify-center tw:px-0 tw:w-full tw:rounded-none tw:font-normal"),
-                range_start:
-                  "tw:bg-primary tw:text-primary-foreground tw:rounded-l-control tw:overflow-hidden",
-                range_end: "tw:bg-primary tw:text-primary-foreground tw:rounded-r-control tw:overflow-hidden",
-                range_middle: "tw:bg-accent tw:text-accent-foreground",
-                disabled: "tw:opacity-40",
-                today: "tw:underline",
-              }}
-            />
-          </UiPeriodChange>
+          <UiPeriodCalendar range={range} today={today} latest={today} phone={phone}
+            month={month} setMonth={setMonth} onSelect={r => {
+              setChoice("custom");
+              setRange(r ?? { from: undefined });
+            }} />
           <Divider />
-          <div className="tw:flex tw:items-center tw:gap-2 tw:flex-wrap">
+          <UiPeriodActions>
             <span className="tw:text-ui-xs tw:text-muted-foreground tw:mr-auto">{timezone}</span>
             <Button onClick={onCancel} variant="quiet">
               {t("cancel")}
@@ -206,7 +234,7 @@ export function UiPeriodEditor({
             >
               {t("apply")}
             </Button>
-          </div>
+          </UiPeriodActions>
         </div>
       )}
     </div>

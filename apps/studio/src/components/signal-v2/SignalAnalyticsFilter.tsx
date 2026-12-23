@@ -1,26 +1,17 @@
 "use client";
 
+import { UiButton } from "@/components/ui/UiButton";
+import { UiLabeledInput } from "@/components/ui/UiField";
 import {
   CalendarBlank,
   CaretDown,
-  CaretLeft,
-  CaretRight,
   Check,
   ClockCounterClockwise,
   SpinnerGap
 } from "@phosphor-icons/react";
-import {
-  CalendarCell,
-  CalendarGrid,
-  CalendarGridBody,
-  CalendarGridHeader,
-  CalendarHeaderCell,
-  CalendarHeading,
-  RangeCalendar,
-  Button as AriaButton,
-  type DateValue,
-  type RangeValue
-} from "react-aria-components";
+import type { DateValue } from "react-aria-components";
+import { addMonths, parseISO } from "date-fns";
+import { civil, UiPeriodActions, UiPeriodCalendar, UiPeriodPresets } from "../ui/UiPeriod";
 import {
   CalendarDate,
   parseDate,
@@ -251,11 +242,10 @@ export function SignalAnalyticsFilter({
   return (
     <>
       <div className="signal-v2-filter-anchor" ref={periodAnchorRef}>
-        <button
+        <UiButton
           aria-busy={periodPending}
           aria-controls="signal-v2-period-dialog"
           aria-expanded={periodOpen}
-          className={`signal-v2-filter${periodOpen ? " signal-v2-filter--active" : ""}${periodPending ? " signal-v2-filter--pending" : ""}`}
           disabled={loading}
           onClick={() => {
             updateDraftRange(filter.date_range);
@@ -270,7 +260,7 @@ export function SignalAnalyticsFilter({
           {periodPending
             ? <SpinnerGap aria-hidden className="signal-v2-filter__spinner" size={13} />
             : <CaretDown size={13} />}
-        </button>
+        </UiButton>
 
         {periodOpen ? (
           <div
@@ -279,7 +269,7 @@ export function SignalAnalyticsFilter({
             id="signal-v2-period-dialog"
             role="dialog"
           >
-            <div className="signal-v2-period-popover__presets">
+            <UiPeriodPresets>
               {!boundedToCoverage ? (
                 <>
                   <PresetButton
@@ -304,7 +294,7 @@ export function SignalAnalyticsFilter({
               {presetGroup === "last" ? (
                 <div className="signal-v2-preset-submenu">
                   {[7, 30, 90].map((days) => (
-                    <button
+                    <UiButton
                       key={days}
                       onClick={() => setPreset({
                         start: periodAnchor.subtract({ days: days - 1 }).toString(),
@@ -313,7 +303,7 @@ export function SignalAnalyticsFilter({
                       type="button"
                     >
                       {t("filters.lastDays", { count: days })}
-                    </button>
+                    </UiButton>
                   ))}
                 </div>
               ) : null}
@@ -325,7 +315,7 @@ export function SignalAnalyticsFilter({
               />
               {presetGroup === "toDate" ? (
                 <div className="signal-v2-preset-submenu">
-                  <button
+                  <UiButton
                     onClick={() => setPreset({
                       start: startOfWeek(periodAnchor, locale).toString(),
                       end: periodAnchor.toString()
@@ -333,8 +323,8 @@ export function SignalAnalyticsFilter({
                     type="button"
                   >
                     {t("filters.weekToDate")}
-                  </button>
-                  <button
+                  </UiButton>
+                  <UiButton
                     onClick={() => setPreset({
                       start: startOfMonth(periodAnchor).toString(),
                       end: periodAnchor.toString()
@@ -342,8 +332,8 @@ export function SignalAnalyticsFilter({
                     type="button"
                   >
                     {t("filters.monthToDate")}
-                  </button>
-                  <button
+                  </UiButton>
+                  <UiButton
                     onClick={() => setPreset({
                       start: quarterStart(periodAnchor).toString(),
                       end: periodAnchor.toString()
@@ -351,8 +341,8 @@ export function SignalAnalyticsFilter({
                     type="button"
                   >
                     {t("filters.quarterToDate")}
-                  </button>
-                  <button
+                  </UiButton>
+                  <UiButton
                     onClick={() => setPreset({
                       start: startOfYear(periodAnchor).toString(),
                       end: periodAnchor.toString()
@@ -360,7 +350,7 @@ export function SignalAnalyticsFilter({
                     type="button"
                   >
                     {t("filters.yearToDate")}
-                  </button>
+                  </UiButton>
                 </div>
               ) : null}
               <span className="signal-v2-preset-divider" />
@@ -402,13 +392,13 @@ export function SignalAnalyticsFilter({
                     const start = quarterStart(periodAnchor).subtract({ months: offset * 3 });
                     const end = offset === 0 ? periodAnchor : quarterEnd(start);
                     return (
-                      <button
+                      <UiButton
                         key={offset}
                         onClick={() => setPreset({ start: start.toString(), end: end.toString() })}
                         type="button"
                       >
                         {`Q${Math.floor((start.month - 1) / 3) + 1} ${start.year}`}
-                      </button>
+                      </UiButton>
                     );
                   })}
                 </div>
@@ -419,7 +409,7 @@ export function SignalAnalyticsFilter({
                 label={t("filters.customRange")}
                 onClick={() => setPresetGroup(null)}
               />
-            </div>
+            </UiPeriodPresets>
 
             <div className="signal-v2-period-popover__body">
               <AnalyticsRangeCalendar
@@ -429,29 +419,28 @@ export function SignalAnalyticsFilter({
                 onChange={updateDraftRange}
                 value={draftRange}
               />
-              <div className="signal-v2-popover-actions">
-                <button onClick={() => setPeriodOpen(false)} type="button">
-                  {t("actions.cancel")}
-                </button>
-                <button
-                  disabled={loading || draftRange.start > draftRange.end}
-                  onClick={applyPeriod}
-                  type="button"
-                >
-                  {loading ? t("actions.loading") : t("actions.apply")}
-                </button>
-              </div>
             </div>
+            <UiPeriodActions inset>
+              <UiButton onClick={() => setPeriodOpen(false)} type="button">
+                {t("actions.cancel")}
+              </UiButton>
+              <UiButton variant="primary"
+                disabled={loading || draftRange.start > draftRange.end}
+                onClick={applyPeriod}
+                type="button"
+              >
+                {loading ? t("actions.loading") : t("actions.apply")}
+              </UiButton>
+            </UiPeriodActions>
           </div>
         ) : null}
       </div>
 
       {showComparison ? <div className="signal-v2-filter-anchor" ref={comparisonAnchorRef}>
-        <button
+        <UiButton
           aria-busy={comparisonPending}
           aria-controls="signal-v2-comparison-menu"
           aria-expanded={compareOpen || customComparisonOpen}
-          className={`signal-v2-filter${compareOpen || customComparisonOpen ? " signal-v2-filter--active" : ""}${comparisonPending ? " signal-v2-filter--pending" : ""}`}
           disabled={loading}
           onClick={() => {
             setCompareOpen((open) => !open);
@@ -465,7 +454,7 @@ export function SignalAnalyticsFilter({
           {comparisonPending
             ? <SpinnerGap aria-hidden className="signal-v2-filter__spinner" size={13} />
             : <CaretDown size={13} />}
-        </button>
+        </UiButton>
 
         {compareOpen ? (
           <div
@@ -528,19 +517,19 @@ export function SignalAnalyticsFilter({
                     : t("filters.comparison.equalDays", { count: primaryDuration })}
                 </p>
               ) : null}
-              <div className="signal-v2-popover-actions">
-                <button onClick={() => setCustomComparisonOpen(false)} type="button">
-                  {t("actions.cancel")}
-                </button>
-                <button
-                  disabled={loading || !customDurationMatches || customOverlaps}
-                  onClick={() => void applyComparison("custom", draftComparisonRange)}
-                  type="button"
-                >
-                  {loading ? t("actions.loading") : t("actions.apply")}
-                </button>
-              </div>
             </div>
+            <UiPeriodActions inset>
+              <UiButton onClick={() => setCustomComparisonOpen(false)} type="button">
+                {t("actions.cancel")}
+              </UiButton>
+              <UiButton variant="primary"
+                disabled={loading || !customDurationMatches || customOverlaps}
+                onClick={() => void applyComparison("custom", draftComparisonRange)}
+                type="button"
+              >
+                {loading ? t("actions.loading") : t("actions.apply")}
+              </UiButton>
+            </UiPeriodActions>
           </div>
         ) : null}
       </div> : null}
@@ -563,14 +552,19 @@ function AnalyticsRangeCalendar({
 }) {
   const t = useTranslations("SignalV2");
   const locale = useLocale();
-  const range = useMemo<RangeValue<DateValue>>(() => ({
-    start: parseDate(value.start),
-    end: parseDate(value.end)
-  }), [value.end, value.start]);
-  const updateRange = (next: RangeValue<DateValue> | null) => {
-    if (!next) return;
-    onChange({ start: next.start.toString(), end: next.end.toString() });
-  };
+  const [phone, setPhone] = useState(() => typeof window !== "undefined" && window.matchMedia("(max-width: 979px)").matches);
+  const [month, setMonth] = useState(() => addMonths(parseISO(value.end), phone ? 0 : -1));
+  const [anchor, setAnchor] = useState<Date>();
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 979px)");
+    const change = () => setPhone(media.matches);
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
+  }, []);
+  useEffect(() => {
+    setAnchor(undefined);
+    setMonth(addMonths(parseISO(value.end), phone ? 0 : -1));
+  }, [phone, value.start, value.end]);
   const updateStart = (next: DateValue | null) => {
     if (!next) return;
     const start = next.toString();
@@ -583,17 +577,7 @@ function AnalyticsRangeCalendar({
   };
 
   return (
-    <RangeCalendar
-      aria-label={label}
-      defaultFocusedValue={parseDate(value.end).subtract({ months: 1 })}
-      firstDayOfWeek="sun"
-      maxValue={maxValue}
-      minValue={minValue}
-      onChange={updateRange}
-      pageBehavior="single"
-      value={range}
-      visibleDuration={{ months: 2 }}
-    >
+    <>
       <div className="signal-v2-date-fields signal-v2-date-fields--aria">
         <HumanDateInput
           edge="start"
@@ -616,62 +600,14 @@ function AnalyticsRangeCalendar({
         />
       </div>
 
-      <div className="signal-v2-calendar-months">
-        <div className="signal-v2-calendar-month">
-          <div className="signal-v2-calendar-heading">
-            <AriaButton aria-label={t("filters.previousMonth")} slot="previous">
-              <CaretLeft size={18} />
-            </AriaButton>
-            <CalendarHeading format={{ month: "long", year: "numeric" }} offset={{ months: 0 }} />
-            <span aria-hidden className="signal-v2-calendar-heading__spacer" />
-          </div>
-          <CalendarGrid offset={{ months: 0 }}>
-            <CalendarGridHeader>
-              {(day) => <CalendarHeaderCell>{day}</CalendarHeaderCell>}
-            </CalendarGridHeader>
-            <CalendarGridBody>
-              {(date) => <VisualRangeCalendarCell date={date} range={range} />}
-            </CalendarGridBody>
-          </CalendarGrid>
-        </div>
-        <div className="signal-v2-calendar-month">
-          <div className="signal-v2-calendar-heading">
-            <span aria-hidden className="signal-v2-calendar-heading__spacer" />
-            <CalendarHeading format={{ month: "long", year: "numeric" }} offset={{ months: 1 }} />
-            <AriaButton aria-label={t("filters.nextMonth")} slot="next">
-              <CaretRight size={18} />
-            </AriaButton>
-          </div>
-          <CalendarGrid offset={{ months: 1 }}>
-            <CalendarGridHeader>
-              {(day) => <CalendarHeaderCell>{day}</CalendarHeaderCell>}
-            </CalendarGridHeader>
-            <CalendarGridBody>
-              {(date) => <VisualRangeCalendarCell date={date} range={range} />}
-            </CalendarGridBody>
-          </CalendarGrid>
-        </div>
-      </div>
-    </RangeCalendar>
-  );
-}
-
-function VisualRangeCalendarCell({
-  date,
-  range
-}: {
-  date: CalendarDate;
-  range: RangeValue<DateValue>;
-}) {
-  const bridgesSelectedRange = date.compare(range.start) >= 0 && date.compare(range.end) <= 0;
-
-  return (
-    <CalendarCell
-      className={`react-aria-CalendarCell${
-        bridgesSelectedRange ? " signal-v2-calendar-cell--range-bridge" : ""
-      }`}
-      date={date}
-    />
+      <UiPeriodCalendar label={label} previous={t("filters.previousMonth")} next={t("filters.nextMonth")}
+        earliest={minValue?.toString()} latest={maxValue?.toString()} month={month} setMonth={setMonth} phone={phone}
+        range={anchor ? { from: anchor } : { from: parseISO(value.start), to: parseISO(value.end) }}
+        onSelect={range => {
+          setAnchor(range?.to ? undefined : range?.from);
+          if (range?.from && range.to) onChange({ start: civil(range.from), end: civil(range.to) });
+        }} />
+    </>
   );
 }
 
@@ -724,36 +660,28 @@ function HumanDateInput({
   };
 
   return (
-    <label className="signal-v2-human-date-field">
-      <span>{label}</span>
-      <div className="signal-v2-date-input">
-        <input
-          aria-label={label}
-          autoComplete="off"
-          className="signal-v2-date-input__field"
-          data-signal-date-edge={edge}
-          inputMode="numeric"
-          onBlur={commit}
-          onChange={(event) => updateDraft(event.currentTarget.value)}
-          onFocus={(event) => {
-            const input = event.currentTarget;
-            setDraft(formatEditableDate(value, locale));
-            setEditing(true);
-            window.requestAnimationFrame(() => input.select());
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") event.currentTarget.blur();
-            if (event.key === "Escape") {
-              setDraft(formatEditableDate(value, locale));
-              event.currentTarget.blur();
-            }
-          }}
-          spellCheck={false}
-          value={editing ? draft : formatHumanDate(value, locale)}
-        />
-        <CalendarBlank aria-hidden size={18} />
-      </div>
-    </label>
+    <UiLabeledInput label={label} suffix={<CalendarBlank aria-hidden size={18} />}
+      autoComplete="off"
+      data-signal-date-edge={edge}
+      inputMode="numeric"
+      onBlur={commit}
+      onChange={updateDraft}
+      onFocus={(event) => {
+        const input = event.currentTarget;
+        setDraft(formatEditableDate(value, locale));
+        setEditing(true);
+        window.requestAnimationFrame(() => input.select());
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.currentTarget.blur();
+        if (event.key === "Escape") {
+          setDraft(formatEditableDate(value, locale));
+          event.currentTarget.blur();
+        }
+      }}
+      spellCheck={false}
+      value={editing ? draft : formatHumanDate(value, locale)}
+    />
   );
 }
 
@@ -769,14 +697,13 @@ function PresetButton({
   onClick: () => void;
 }) {
   return (
-    <button
+    <UiButton row aria-pressed={active}
       aria-expanded={expanded}
-      className={active ? "signal-v2-preset--active" : undefined}
       onClick={onClick}
       type="button"
     >
       {label}
-    </button>
+    </UiButton>
   );
 }
 
@@ -790,16 +717,15 @@ function ComparisonRow({
   onClick: () => void;
 }) {
   return (
-    <button
+    <UiButton row
       aria-checked={active}
-      className={active ? "signal-v2-comparison-row--active" : undefined}
       onClick={onClick}
       role="menuitemradio"
       type="button"
     >
       <span>{label}</span>
       {active ? <Check aria-hidden size={16} weight="bold" /> : null}
-    </button>
+    </UiButton>
   );
 }
 

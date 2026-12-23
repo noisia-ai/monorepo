@@ -15,6 +15,7 @@
 /* ── Button ───────────────────────────────────────────────────────────────── */
 .ui-input__control::file-selector-button,
 .ui-button {
+  min-width: var(--ui-touch);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -373,6 +374,8 @@
 
 /* A tag with evidence behind it opens with a tap; a finger has no hover. */
 .ui-tag--opens {
+  min-width: var(--ui-touch);
+  min-height: var(--ui-touch);
   cursor: pointer;
   text-decoration: underline dotted;
   text-underline-offset: 2px;
@@ -812,8 +815,8 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: calc(var(--ui-touch) - var(--ui-space-3));
-  height: calc(var(--ui-touch) - var(--ui-space-3));
+  width: var(--ui-touch);
+  height: var(--ui-touch);
   padding: 0;
   border: 0;
   border-radius: var(--ui-radius-pill);
@@ -1129,6 +1132,8 @@
   font-size: var(--ui-text-xs);
   color: var(--ui-color-muted);
 }
+
+.ui-quote__source[href] { min-height: var(--ui-touch); }
 
 .ui-quote__source:focus-visible {
   outline: thin solid var(--ui-color-teal);

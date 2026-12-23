@@ -1,6 +1,8 @@
 "use client";
 
+import { Button } from "@/components/ui/primitives/button";
 import { UiChipRow, UiTag } from "@/components/ui/UiTag";
+import { UiButton } from "@/components/ui/UiButton";
 import { UiPageTitle } from "@/components/ui/UiPageTitle";
 import Image from "next/image";
 import Link from "next/link";
@@ -87,11 +89,11 @@ export function WorkspaceSearchTrigger({
   onClick?: () => void;
 }) {
   return (
-    <button className="workspace-shell__search-trigger" onClick={onClick} type="button">
+    <UiButton onClick={onClick} type="button">
       <MagnifyingGlass aria-hidden size={16} />
       <span>{children}</span>
       <kbd>⌘ K</kbd>
-    </button>
+    </UiButton>
   );
 }
 
@@ -190,30 +192,28 @@ export function WorkspaceConfirmDialog({
             <h2 className="ui-section-title">{title}</h2>
             <p>{message}</p>
           </div>
-          <button
+          <UiButton variant="quiet"
             aria-label={cancelLabel}
-            className="workspace-dialog__close"
             disabled={busy}
             onClick={onClose}
             type="button"
           >
             <X aria-hidden size={17} />
-          </button>
+          </UiButton>
         </header>
         {children ? <div className="workspace-dialog__body">{children}</div> : null}
         <footer className="workspace-dialog__actions">
-          <button className="admin-button" disabled={busy} onClick={onClose} type="button">
+          <UiButton disabled={busy} onClick={onClose} type="button">
             {cancelLabel}
-          </button>
-          <button
-            className={classes("admin-button", tone === "danger" ? "admin-button--danger" : "admin-button--primary")}
+          </UiButton>
+          <UiButton variant={tone === "danger" ? "danger" : "primary"}
             disabled={busy || confirmDisabled}
             onClick={onConfirm}
             type="button"
           >
             {busy ? <SpinnerGap aria-hidden className="workspace-shell__nav-pending" size={14} /> : null}
             {confirmLabel}
-          </button>
+          </UiButton>
         </footer>
       </section>
     </div>,
@@ -274,7 +274,7 @@ export function WorkspaceOverlay({
   ...props
 }: ComponentPropsWithoutRef<"button">) {
   return (
-    <button
+    <Button backdrop
       className={classes("workspace-shell__overlay", className)}
       type="button"
       {...props}
@@ -484,7 +484,7 @@ export function WorkspaceDrawer({
 
   return (
     <div className={classes("workspace-drawer-layer", layerClassName)}>
-      <button
+      <Button backdrop
         aria-hidden="true"
         className={classes("workspace-drawer__scrim", scrimClassName)}
         onClick={onClose}
@@ -503,9 +503,9 @@ export function WorkspaceDrawer({
             {eyebrow ? <small>{eyebrow}</small> : null}
             <h2 className="ui-section-title">{title}</h2>
           </div>
-          <button aria-label={closeLabel} onClick={onClose} ref={closeButtonRef} type="button">
+          <UiButton variant="quiet" aria-label={closeLabel} onClick={onClose} ref={closeButtonRef} type="button">
             <X aria-hidden size={17} />
-          </button>
+          </UiButton>
         </header>
         <div className={classes("workspace-drawer__body", bodyClassName)}>{children}</div>
         {footer ? <footer className="workspace-drawer__footer">{footer}</footer> : null}
@@ -627,7 +627,7 @@ export function WorkspaceControlsPanel({
 
   const content = (
     <>
-      <button
+      <Button backdrop
         aria-label={closeLabel}
         className={classes("workspace-controls-scrim", scrimClassName)}
         onClick={onClose}
@@ -642,16 +642,16 @@ export function WorkspaceControlsPanel({
             {icon}
             <strong>{title}</strong>
           </div>
-          <button aria-label={closeLabel} onClick={onClose} ref={closeButtonRef} type="button">
+          <UiButton variant="quiet" aria-label={closeLabel} onClick={onClose} ref={closeButtonRef} type="button">
             <X aria-hidden size={16} />
-          </button>
+          </UiButton>
         </header>
         <div className="workspace-controls__editor">
           <div className="workspace-controls__tabs" role="tablist">
-            <button aria-selected="true" role="tab" type="button">
+            <UiButton variant="secondary" aria-selected="true" role="tab" type="button">
               {tabIcon}
               {label}
-            </button>
+            </UiButton>
             <span>{count || null}</span>
           </div>
           <div className={classes("workspace-controls__body", bodyClassName)}>{children}</div>
