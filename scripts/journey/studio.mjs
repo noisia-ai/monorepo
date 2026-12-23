@@ -43,6 +43,8 @@ function command(dir, port, args, stories = false) {
     NOISIA_DATA_OS_SERVING_ENABLED: "true",
     NOISIA_SIGNAL_WORKSPACE_API_ENABLED: "true",
     NOISIA_SIGNAL_LISTENING_ENABLED: "true",
+    ...(process.env.JOURNEY_MODE!=="journey" && stories ? { NOISIA_STUDY_REVIEWER_CAP_MICRO_USD:"5000000" } : {}),
+    NOISIA_CONNECTOR_TRAFFIC_ENABLED: String(["chromium","webkit"].includes(process.env.JOURNEY_MODE)),
     NOISIA_CONNECTORS_ENABLED: "true",
     NOISIA_AGENT_BUDGET_CENTS: "25",
     ...Object.fromEntries(["alta","brief","fuentes","analista","estudio","cliente","redactor"].flatMap(name=>[
@@ -83,7 +85,7 @@ export async function build(dir) {
         // Keep production layouts, actions, readers and UI. Limit compilation to the route families exercised.
         const path = relative(join(studio, "src/app"), source);
         if (path.endsWith("/page.tsx"))
-          return /^(?:\(app\)\/(?:new\/brand|brief-review|brands|settings\/noisia\/(?:usage\/)?page\.tsx$)|\(app-(?:brand|workspace)\)\/brands\/\[slug\]\/(?:page|boards|briefs|sources|studies|listening|settings\/topics))/.test(
+          return /^(?:\(app\)\/(?:new\/brand|brief-review|brands|settings\/noisia\/(?:usage\/)?page\.tsx$)|\(app-(?:brand|workspace)\)\/brands\/\[slug\]\/(?:page|boards|briefs|sources|studies|listening|settings\/(?:topics|operations)))/.test(
             path,
           );
         if(path==="messages/[locale]/route.ts")return true;

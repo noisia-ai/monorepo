@@ -1,4 +1,4 @@
-export function startSourcePlanTimer(advance: () => Promise<void>) {
+export function startSourcePlanTimer(advance: () => Promise<void>, intervalMs = 30_000) {
   let running: Promise<void> | undefined;
   const tick = () => {
     if (running) return;
@@ -8,7 +8,7 @@ export function startSourcePlanTimer(advance: () => Promise<void>) {
         running = undefined;
       });
   };
-  const timer = setInterval(tick, 30_000);
+  const timer = setInterval(tick, intervalMs);
   tick();
   return {
     async close() {

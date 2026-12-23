@@ -14,6 +14,19 @@ export default class Agent {
   // A separate stateless peer cannot see the session's plan, files or tool arguments.
   messages={create: async body=>{
     assert.equal(body.messages.length,1);
+    if (body.output_config?.format?.schema?.properties?.issues) {
+      assert.equal(body.model, "claude-sonnet-4-6");
+      const [prompt, ...images] = body.messages[0].content;
+      const { slides } = JSON.parse(prompt.text);
+      assert.equal(images.length, slides.length);
+      assert.ok(images.every(image => image.type === "image" && image.source.media_type === "image/png"));
+      const issues = slides.filter(slide => slide.id === "s01").map(slide => ({
+        lamina: slide.id, severidad: "alto", regla: "base",
+        detalle: "Falta aclarar la base", arreglo: "Comprueba el total en la lámina de base",
+      }));
+      return { stop_reason: "end_turn", usage: { input_tokens: 150, output_tokens: 10 },
+        content: [{ type: "text", text: JSON.stringify({ issues }) }] };
+    }
     assert.equal(body.model,"claude-sonnet-5-5");
     assert.ok(!body.tools && !body.tool_choice && !body.thinking);
     const data=JSON.parse(body.messages[0].content);
@@ -182,7 +195,7 @@ export default class Agent {
                 [["brief__contexto",{}],["brief__leer",{encargo:"Brief",modo:"detallado"}],
                  ["web__investigar",{marca:data.brand}],["web__guardar_fuente",{resultado:"fuente-1",campo:"keywords",base}],
                  write({decision:"Improve delivery",keywords:data.brand+"\nGrocery"})],
-                [write({markets:"Mexico",history_months:["m3"],networks:["facebook","instagram"],comments:["no"]})],
+                [write({markets:"Mexico",history_months:["m3"],networks:process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED==="true"?["tiktok","x","instagram","facebook"]:["facebook","instagram"],comments:["no"]})],
                 [write({business_question:"How does delivery affect loyalty?"})]
               ][log.turn-1];
             }else{

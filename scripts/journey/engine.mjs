@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { startSignalAutomaticProcessingDrainerV1 } from "../../services/workers/src/workers/signal-automatic-processing-job.ts";
+import { startMassLabelingExtensionDrainerV2 } from "../../services/workers/src/workers/signal-mass-labeling-extension-job.ts";
+import { processSignalListeningRunV1 } from "../../services/workers/src/workers/signal-listening-job.ts";
+import { claimSignalListeningRunV1 } from "../../infrastructure/db/signal-listening.ts";
 import { provisionSignalBrandContextPolicyV1 } from "../../infrastructure/db/signal-brand-context-policy-provisioning.ts";
 import { provisionMassLabelingProductEditorialPolicyV2 } from "../../infrastructure/db/signal-mass-labeling-editorial-policy.ts";
 import { requestSignalWorkspaceCorpusPreparationStoreV1 } from "../../infrastructure/db/signal-workspace-corpus-preparation-management.ts";
@@ -85,7 +89,7 @@ async function prepare(database, scope) {
 // Existing migrated fixture supplies deterministic guided BERTopic assignments
 // and per-group responses. It reads the real prepared chunks and commits engine
 // checkpoints. Never seed a second brand, a ready-made map or page responses.
-async function project(database, scope, embedding_run_id, directory) {
+async function project(database, scope, embedding_run_id, directory, discovery) {
   const access = { database, workspace_id: scope.workspace, actor_user_id: scope.actor };
   const { configuration } = await provisionMassLabelingProductEditorialPolicyV2(access);
   const scoped = await database.connect();
@@ -96,8 +100,9 @@ async function project(database, scope, embedding_run_id, directory) {
         budget: {
           cap_micro_usd: 10000000,
           daily_cap_micro_usd: 30000000,
-          timezone: (await database.query("SELECT timezone FROM signal_workspaces WHERE id=$1", [scope.workspace]))
-            .rows[0].timezone,
+          timezone: (
+            await database.query("SELECT timezone FROM signal_workspaces WHERE id=$1", [scope.workspace])
+          ).rows[0].timezone,
         },
         preserve_catalog: true,
         split_guided_groups: true,
@@ -105,7 +110,7 @@ async function project(database, scope, embedding_run_id, directory) {
         interpretation_configuration: configuration,
         engine_config: { profile_version: "workspace-bertopic-mass-labeling-v1", fixture: true },
         onCheckpoint: async (f) => {
-          if (f.proposals.length === 2) await consolidate(f, directory);
+          if (f.proposals.length === 2) await consolidate(f, directory, discovery);
         },
       },
     );
@@ -132,7 +137,7 @@ function files(bodies) {
   };
 }
 
-async function consolidate(f, directory) {
+async function consolidate(f, directory, discovery) {
   const digests = {};
   const proposals = await Promise.all(
     f.proposals.map(async ({ artifact_id, body }) => {
@@ -157,16 +162,34 @@ async function consolidate(f, directory) {
       const en = { name: "Customer experience", definition: "Experiences with delivery and service." };
       const es = { name: "Experiencia del cliente", definition: "Experiencias de entrega y servicio." };
       const output = {
-        topics: [
-          {
-            topic_key: "experience",
-            ...en,
-            group_ids: batch.source_groups.map((g) => g.group_id),
-            localization: { original_language: "en", original: en, en, es },
-          },
-        ],
+        topics: discovery
+          ? batch.source_groups.map(({ group_id }, i) => {
+              const topic_key = ["delivery", "service"][i];
+              const en = { name: topic_key, definition: "Customer feedback about " + topic_key + "." };
+              const es = {
+                name: i ? "Servicio" : "Entrega",
+                definition: i ? "Experiencias de atención en tienda." : "Experiencias de entrega del pedido.",
+              };
+              return {
+                topic_key,
+                ...en,
+                group_ids: [group_id],
+                localization: { original_language: "en", original: en, en, es },
+              };
+            })
+          : [
+              {
+                topic_key: "experience",
+                ...en,
+                group_ids: batch.source_groups.map((g) => g.group_id),
+                localization: { original_language: "en", original: en, en, es },
+              },
+            ],
         excluded_groups: [],
-        category_lexicon: { category: batch.category_context.category, terms: ["delivery", "service"] },
+        category_lexicon: {
+          category: batch.category_context.category,
+          terms: discovery ? ["delivery", "service", "price"] : ["delivery", "service"],
+        },
       };
       const bytes = Buffer.from(
         JSON.stringify({
@@ -179,7 +202,13 @@ async function consolidate(f, directory) {
           usage: { input_tokens: 100, output_tokens: 50 },
         }),
       );
-      const receipt = { bytes, sha256: sha(bytes), http_status: 200, provider_request_id: null, complete: true };
+      const receipt = {
+        bytes,
+        sha256: sha(bytes),
+        http_status: 200,
+        provider_request_id: null,
+        complete: true,
+      };
       await persist_receipt(receipt);
       return receipt;
     },
@@ -191,7 +220,38 @@ async function makeMap(database, projection) {
   return result.map_id;
 }
 
-async function label(database, scope, map_id) {
+const provider = {
+  async evaluate({ model, questions, state }) {
+    const answers = {};
+    for (const [key, q] of Object.entries(questions)) {
+      if (q.type === "noul") {
+        const name = q.criteria.true?.name === "Basket price" ? "price" : q.criteria.true?.name;
+        const match =
+          !["delivery", "service", "price"].includes(name) || String(state).includes(" " + name + " ");
+        answers[key] = { type: "noul", noul: key === "promotion" || !match ? 0.1 : 0.95 };
+      } else {
+        const choice = key === "voice" ? "individual" : "none",
+          options = Object.keys(q.criteria);
+        assert.ok(options.includes(choice));
+        answers[key] = {
+          type: "choice",
+          choice,
+          confidence: 0.9,
+          probabilities: Object.fromEntries(
+            options.map((o) => [o, o === choice ? 0.9 : 0.1 / (options.length - 1)]),
+          ),
+        };
+      }
+    }
+    return {
+      body: JSON.stringify({ model, usage: { input_tokens: 120, output_tokens: 20 }, answers }),
+      http_status: 200,
+      latency_ms: 1,
+    };
+  },
+};
+
+async function label(database, scope, map_id, requested) {
   const args = {
     database,
     workspace_id: scope.workspace,
@@ -199,12 +259,14 @@ async function label(database, scope, map_id) {
     map_id,
     cap_micro_usd: 1000000,
   };
-  await enableMassLabelingProductV2(args);
-  const { run_id } = await requestMassLabelingProductV2({
-    ...args,
-    idempotency_key: randomUUID(),
-    provider_available: true,
-  });
+  if (!requested) await enableMassLabelingProductV2(args);
+  const { run_id } =
+    requested ??
+    (await requestMassLabelingProductV2({
+      ...args,
+      idempotency_key: randomUUID(),
+      provider_available: true,
+    }));
   const raw = new Map();
   const store = createMassLabelingStoreV1({
     database,
@@ -217,32 +279,6 @@ async function label(database, scope, map_id) {
       return raw.get(r.storage_key);
     },
   });
-  const provider = {
-    async evaluate({ model, questions }) {
-      const answers = {};
-      for (const [key, q] of Object.entries(questions)) {
-        if (q.type === "noul") answers[key] = { type: "noul", noul: key === "promotion" ? 0.1 : 0.95 };
-        else {
-          const choice = key === "voice" ? "individual" : "none",
-            options = Object.keys(q.criteria);
-          assert.ok(options.includes(choice));
-          answers[key] = {
-            type: "choice",
-            choice,
-            confidence: 0.9,
-            probabilities: Object.fromEntries(
-              options.map((o) => [o, o === choice ? 0.9 : 0.1 / (options.length - 1)]),
-            ),
-          };
-        }
-      }
-      return {
-        body: JSON.stringify({ model, usage: { input_tokens: 120, output_tokens: 20 }, answers }),
-        http_status: 200,
-        latency_ms: 1,
-      };
-    },
-  };
   const result = await processMassLabelingJevV1({ run_id, store, provider });
   assert.equal(result.status, "completed");
   const smoke = await measureMassLabelingSmokeV1({ ...args, run_id });
@@ -254,28 +290,123 @@ async function label(database, scope, map_id) {
   return raw.size;
 }
 
-async function listen(database, scope, map_id, count) {
+// This sample is much smaller than a live corpus. The second batch is
+// entirely about prices, absent from the two topics of the first map.
+async function discover({ payload }, expected) {
+  const { orphan_groups, posts } = JSON.parse(payload);
+  if (posts)
+    return {
+      model: "offline",
+      usage: { input_tokens: 110, output_tokens: 30 },
+      output: {
+        verdicts: posts.map(({ id, topic, text }) => ({
+          id,
+          fit: text.includes(" " + (topic === "basket_price" ? "price" : topic) + " ") ? "yes" : "no",
+        })),
+      },
+    };
+  assert.equal(
+    orphan_groups.reduce((n, g) => n + g.posts, 0),
+    expected,
+  );
+  const en = { name: "Basket price", definition: "Opinions about prices paid for groceries." };
+  const es = { name: "Precio", definition: "Opiniones sobre los precios de los alimentos." };
+  return {
+    model: "offline",
+    usage: { input_tokens: 100, output_tokens: 50 },
+    output: {
+      themes: [{ key: "shopping", name_original: "Shopping", name_en: "Shopping", name_es: "Compra" }],
+      kept: ["delivery", "service"].map((key) => ({ key, domain: "category", theme_key: "shopping" })),
+      changed: [
+        {
+          key: "basket_price",
+          action: "new",
+          domain: "category",
+          theme_key: "shopping",
+          original_language: "en",
+          original: en,
+          en,
+          es,
+          source_topic_keys: [],
+          orphan_group_keys: orphan_groups.map((g) => g.key),
+        },
+      ],
+      orphan_groups: orphan_groups.map(({ key }) => ({ key, disposition: "new", topic_key: "basket_price" })),
+    },
+  };
+}
+
+async function answerRound(database, cycle_id) {
+  const { rounds } = await getSignalListeningCycleV1(database, cycle_id);
+  const run = await claimSignalListeningRunV1(database, rounds.at(-1).run_id);
+  assert.ok(run);
+  const receipt = await processSignalListeningRunV1({
+    database,
+    run,
+    page_size: 50,
+    max_in_flight: 4,
+    client: {
+      async evaluate(request, options) {
+        await options?.beforeSend?.();
+        const raw = await provider.evaluate(request);
+
+        return {
+          ok: true,
+          response: JSON.parse(raw.body),
+          raw_body: raw.body,
+          latency_ms: 1,
+          attempts: 1,
+          throttled: 0,
+        };
+      },
+    },
+    async store_raw({ workspace_id, run_id, page_no, sha256 }) {
+      return `workspace-engine/${workspace_id}/${run_id}/page-${page_no}.${sha256.slice(7)}.parts.json`;
+    },
+  });
+  assert.equal(receipt.status, "completed");
+}
+
+async function listen(database, scope, map_id, count, fresh = count, grow = false) {
   const access = { database, workspace_id: scope.workspace, actor_user_id: scope.actor };
   // Reuse the settled per-root probabilities in one deterministic discovery round.
   const copied = await importSignalListeningLegacyAnswersV1({ ...access, map_id });
   assert.equal(copied.roots, count);
-  assert.ok(copied.answers >= count);
+  const {
+    rows: [expected],
+  } = await database.query(
+    `SELECT count(*)::int answers,count(distinct result.root_id)::int roots
+     FROM signal_mass_labeling_results result JOIN signal_labeling_calls call ON call.id=result.call_id AND call.workspace_id=result.workspace_id
+     JOIN signal_mass_labeling_runs mass ON mass.map_id=result.map_id AND mass.run_id=result.run_id
+     CROSS JOIN LATERAL jsonb_object_keys(call.request->'questions') key
+     WHERE result.workspace_id=$1 AND result.map_id=$2 AND key<>'trigger_barrier'`,
+    [scope.workspace, map_id],
+  );
+  assert.deepEqual({ answers: copied.answers, roots: fresh }, expected);
   const { cycle_id } = await requestSignalListeningCycleV1({
     ...access,
     idempotency_key: randomUUID(),
-    policy: { ...policy, stop: { ...policy.stop, max_rounds: 1 } },
+    policy: {
+      ...policy,
+      stop: { ...policy.stop, max_rounds: grow ? 2 : 1 },
+      ...(grow
+        ? { orphan: { ...policy.orphan, min_roots_to_regroup: 2, min_group: 1 }, definition_check: undefined }
+        : {}),
+    },
   });
   const cycle = await claimSignalListeningCycleV1(database, cycle_id);
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 15; i++) {
     const next = await stepSignalListeningCycleV1({
       database,
       cycle,
-      reviewer: async () => assert.fail("unexpected review"),
+      reviewer: grow ? (input) => discover(input, fresh) : async () => assert.fail("unexpected review"),
     });
     if (next === "done") break;
-    assert.equal(next, "continue");
+    if (next === "waiting") await answerRound(database, cycle_id);
+    else assert.equal(next, "continue");
   }
   const state = await getSignalListeningCycleV1(database, cycle_id);
+  assert.equal(state.rounds.length, grow ? 2 : 1);
   assert.equal(state.cycle.status, "completed");
 }
 
@@ -298,12 +429,70 @@ export async function serve(database, scope, count) {
   assert.deepEqual(cut, { roots: count, assigned: count, studio: count });
 }
 
-export async function classify(db, scope, count, directory) {
+async function assignments(db, scope, topics) {
+  const { rows } = await db.query(
+    `SELECT m.text_clean, t.topic_keys FROM signal_topic_facts t
+     JOIN mentions m ON m.workspace_id=t.workspace_id AND m.id=t.root_id WHERE t.workspace_id=$1`,
+    [scope.workspace],
+  );
+  assert.deepEqual(new Set(rows.flatMap((r) => r.topic_keys)), new Set(topics));
+  for (const row of rows)
+    assert.deepEqual(
+      row.topic_keys,
+      topics.filter((t) => row.text_clean.includes(" " + (t === "basket_price" ? "price" : t) + " ")),
+      row.text_clean,
+    );
+}
+
+export async function classify(db, scope, count, directory, discovery = false) {
   const embedding = await prepare(db, scope);
-  const projection = await project(db, scope, embedding, directory);
+  const projection = await project(db, scope, embedding, directory, discovery);
   assert.equal(projection.roots.length, count);
   const map = await makeMap(db, projection);
   assert.equal(await label(db, scope, map), count);
   await listen(db, scope, map, count);
   await serve(db, scope, count);
+  if (discovery) await assignments(db, scope, ["delivery", "service"]);
+}
+
+export async function extend(database, scope, before, count, { grow = false } = {}) {
+  const parent = await database.query(
+    "SELECT id FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND root_count=$2",
+    [scope.workspace, before],
+  );
+  assert.equal(parent.rowCount, 1);
+  await prepare(database, scope);
+  process.env.TYPESAFE_API_KEY = "offline";
+  // Let the production pollers finish their first turn. There is no fallback
+  // classification request here if either half of the hand-off goes missing.
+  await startSignalAutomaticProcessingDrainerV1({ database }).close();
+  const { rows: queued } = await database.query(
+    `SELECT q.id FROM signal_automatic_processing_steps s JOIN signal_mass_labeling_extension_requests q
+     ON q.id=s.reference_id AND q.workspace_id=s.workspace_id WHERE s.workspace_id=$1 AND s.step='extension'
+     AND s.outcome='requested' AND q.status='queued'`,
+    [scope.workspace],
+  );
+  assert.equal(queued.length, 1, "automatic extension");
+  await startMassLabelingExtensionDrainerV2({ database }).close();
+  const { rows } = await database.query(
+    `SELECT q.status,q.classification,q.error_code,q.map_id,m.extends_map_id,m.root_count,m.extension,r.run_id
+     FROM signal_mass_labeling_extension_requests q LEFT JOIN signal_mass_labeling_maps m ON m.id=q.map_id AND m.workspace_id=q.workspace_id
+     LEFT JOIN signal_mass_labeling_runs r ON r.map_id=m.id AND r.workspace_id=m.workspace_id
+     WHERE q.workspace_id=$1 AND q.id=$2`,
+    [scope.workspace, queued[0].id],
+  );
+  assert.equal(rows.length, 1);
+  const [next] = rows;
+  assert.equal(next.status, "completed", next.error_code ?? "extension job");
+  assert.equal(next.classification, "requested");
+  assert.ok(next.run_id);
+  assert.equal(next.extends_map_id, parent.rows[0].id);
+  assert.equal(next.root_count, count);
+  assert.equal(next.extension.copied, before);
+  assert.equal(next.extension.new, count - before);
+  assert.equal(next.extension.classification.carried, before);
+  assert.equal(await label(database, scope, next.map_id, next), count - before);
+  await listen(database, scope, next.map_id, count, count - before, grow);
+  await serve(database, scope, count);
+  await assignments(database, scope, ["delivery", "service", "basket_price"]);
 }

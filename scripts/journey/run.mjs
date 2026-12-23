@@ -43,25 +43,38 @@ try {
   await once(listener, "listening");
   const { port } = listener.address();
   await new Promise((done) => listener.close(done));
-  app = await start(dir, port);
+  const full = ["chromium", "webkit"].includes(process.env.JOURNEY_MODE);
+  app = await start(dir, port, full);
   stop = await imports();
-  const { journey } = await import("./journey.mjs");
-  // The real outbox and refresh queues are shared within this disposable server.
-  // Each pair gets a newly onboarded brand and all three actors, in sequence.
-  for (const engine of [chromium, webkit]) {
-    for (const width of [1440, 390]) {
-      const browser = await engine.launch({ proxy });
-      try {
-        const sample = await journey(db, browser, "http://127.0.0.1:" + port, width, dir, output);
-        if (engine === chromium && width === 1440) {
-          await checkAcceptance(db);
-          // Use the same build with the composer enabled, without changing the
-          // legacy authoring flow for any of the four browser/device pairs.
-          const { checkStories } = await import("./stories.mjs");
-          await checkStories(db, sample, dir, output, proxy);
+  if (full) {
+    const { recorrido } = await import("./recorrido.mjs");
+    const engine = process.env.JOURNEY_MODE === "chromium" ? chromium : webkit;
+    const browser = await engine.launch({ proxy });
+    try {
+      for (const owner of ["team", "admin"])
+        await recorrido(db, browser, "http://127.0.0.1:" + port, dir, output, owner);
+    } finally {
+      await browser.close();
+    }
+  } else {
+    const { journey } = await import("./journey.mjs");
+    // The real outbox and refresh queues are shared within this disposable server.
+    // Each pair gets a newly onboarded brand and all three actors, in sequence.
+    for (const engine of [chromium, webkit]) {
+      for (const width of [1440, 390]) {
+        const browser = await engine.launch({ proxy });
+        try {
+          const sample = await journey(db, browser, "http://127.0.0.1:" + port, width, dir, output);
+          if (engine === chromium && width === 1440) {
+            await checkAcceptance(db);
+            // Use the same build with the composer enabled, without changing the
+            // legacy authoring flow for any of the four browser/device pairs.
+            const { checkStories } = await import("./stories.mjs");
+            await checkStories(db, sample, dir, output, proxy);
+          }
+        } finally {
+          await browser.close();
         }
-      } finally {
-        await browser.close();
       }
     }
   }
