@@ -504,6 +504,16 @@ export async function listening(actor, base, run, count, team) {
       assert.equal(search.get("conversation_segment"), "all");
       assert.ok(search.get("mention"));
     }
+    const changed = main.locator('ul[aria-label="Topics with the biggest changes"] a[href]');
+    await changed.first().waitFor();
+    const period = new URL(await recent.first().evaluate(link=>link.href)).searchParams;
+    for (const href of await changed.evaluateAll(links=>links.map(link=>link.href))) {
+      const target = new URL(href);
+      assert.equal(target.pathname, topics);
+      assert.ok(target.searchParams.get("topico"));
+      assert.equal(target.searchParams.get("desde"),period.get("start"));
+      assert.equal(target.searchParams.get("hasta"),period.get("end"));
+    }
     await press(main.getByText("Open Overview", { exact: true }));
   } else {
     await page.bringToFront();
@@ -677,6 +687,14 @@ export async function online(team, clients, base, run, db, scope, study) {
   for(const client of clients)client.denied.push(...edition.denied);
   await main.getByText(cover, { exact: true }).waitFor();
   await ready(path, title, "07-published");
+  await visit(base, "Home", "07-home");
+  const published = main.locator('ul[aria-label="Recent studies"] a[href]');
+  await published.first().waitFor();
+  const targets = await published.evaluateAll(links=>links.map(link=>link.href));
+  assert.ok(targets.some(href=>{
+    const target = new URL(href);
+    return target.pathname===base+"/studies" && target.searchParams.get("study")===study.id;
+  }),"the published study is linked from Home");
   const checkStatus=async(label,name)=>{
     await visit(base+"/studies","Studies",name);
     const row=main.locator('a[href$="/studies/'+study.id+'"]');

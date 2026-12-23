@@ -45,6 +45,11 @@ export function densityChecks({browser,appBundle,studio,output,origin,css,measur
         return route.fulfill({contentType:"text/html",body:`<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><body class="ui-studio"><div id="root"></div><script src="/density.js"></script></body></html>`});
       });
       if(role==="team" && width===widths[0]){
+        await page.goto(origin+"/brands/demo?team&brandActivity");
+        await page.locator('a[href="/brands/demo/studies?study=one"]').waitFor();
+        assert.equal(await page.getByText("Tópicos con mayor cambio").count(),0,"empty summaries stay hidden");
+        assert.equal(await page.getByRole("alert").count(),1,"failed summaries stay visible alongside available studies");
+        await page.getByText("Últimas menciones").waitFor();
         await page.goto(origin+"/brands/demo/listening?team&wideTable");
         const compact=page.locator(".ui-compact-table");
         await compact.waitFor();

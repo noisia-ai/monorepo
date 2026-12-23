@@ -764,6 +764,7 @@
     }
   },
   "BrandProgress": {
+    "summaryError": "No se pudo cargar esta sección.",
     "recentMentions": "Últimas menciones",
     "movingTopics": "Tópicos con mayor cambio",
     "movementBasis": "Diferencia en menciones frente al periodo anterior",

@@ -250,6 +250,12 @@ window.view = "ok";
 const late=location.search.includes("late");
 const downloadRequest=window.fetch.bind(window);
 window.fetch = async (url, opts) => {
+  if(location.search.includes("brandActivity")){
+    if(url.includes("/mentions?"))return new Response(null,{status:503});
+    if(url.includes("/listening/map?"))return Response.json({groups:[]});
+    if(url.endsWith("/studies"))return Response.json({studies:[{id:"one",name:"Compra",status:"completed",completed_at:"2026-12-02T19:00:00Z"}]});
+    throw new Error("Unexpected activity request");
+  }
   if(url.includes("/conversation-exports"))return downloadRequest(url,opts);
   if (location.pathname.endsWith("/sources/searches") && team) {
     window.calls.push(url);
@@ -470,6 +476,7 @@ const usage=location.pathname.endsWith("/settings/noisia/usage");
 const account=location.pathname.endsWith("/settings/noisia") || usage;
 const settings={organizations:[{id:"a",name:"Demo Uno"},{id:"b",name:"Demo Dos"}],settings:[],
   available:{search:true,onboarding:false,studies:true,questions:true,connectors:true}};
+import { BrandActivity } from "../apps/studio/src/components/brands/BrandActivity";
 import { UiTable } from "../apps/studio/src/components/ui/UiTable";
 function WideTable() {
   const columns = Array.from({length:7}, (_,i) => ({label:"Column "+i}));
@@ -480,7 +487,8 @@ function WideTable() {
 }
 const page = () => (
   <PathnameContext.Provider value={location.pathname}>
-    {location.search.includes("wideTable") ? <WideTable/> : showSpaces ? (
+    {location.search.includes("brandActivity") ? <BrandActivity workspace="demo" slug="demo" published timeZone="UTC"
+      period={{start:"2026-12-01",end:"2026-12-03"}}/> : location.search.includes("wideTable") ? <WideTable/> : showSpaces ? (
       <AppShell navigation={nav} user={{email:"demo@example.invalid",fullName:"Synthetic operator"}}>
         <UiPage title="Búsquedas">{nav.brand.items.some(item=>item.key==="sources")?<AcquisitionPlanManager surface="searches" workspaceId="w" timezone="UTC"
       searchLinks={{imports:"/brands/demo/sources/imports",briefs:"/brands/demo/briefs",connectors:true}}/>:<p>{nav.brand.items.map(i=>i.key).join(" ")}</p>}</UiPage>

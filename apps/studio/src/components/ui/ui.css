@@ -1913,7 +1913,7 @@
 
 .ui-reading-list, .ui-reading-list > * { min-width: 0; }
 .ui-reading-list > aside { display: none; }
-@media (width < 1440px) {
+/* @detail */ @media (width < 1440px) {
   .ui-reading-list[data-stack=true] > aside { display: block; margin-top: var(--ui-space-4); max-width: var(--ui-layout-form); }
 }
 .ui-reading-list .ui-table__row .ui-button,

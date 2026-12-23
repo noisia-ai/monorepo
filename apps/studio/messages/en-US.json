@@ -764,6 +764,7 @@
     }
   },
   "BrandProgress": {
+    "summaryError": "Could not load this section.",
     "recentMentions": "Latest mentions",
     "movingTopics": "Topics with the biggest changes",
     "movementBasis": "Change in mentions from the previous period",
