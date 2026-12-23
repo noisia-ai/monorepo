@@ -1,4 +1,5 @@
 import { processingControls } from "@/lib/data-os/processing-controls";
+import { createHash } from "node:crypto";
 import { AgentContinuation } from "@/components/AgentContinuation";
 import { featureEnabled } from "@/lib/business-features";
 import { requireBrandSection } from "@/lib/auth/app-guards";
@@ -29,6 +30,7 @@ export default async function BrandImportsPage({ params }: { params: Promise<{ s
         ? <ConnectorStatus brandName={identity.brandName} key={identity.workspaceId} workspace={identity.workspaceId}/> : null}
       {identity.workspaceId ? (
         <SelfServiceImportManager
+          requestScope={createHash("sha256").update(`${session.appUser.id}:${identity.workspaceId}`).digest("hex")}
           surface="imports"
           brandName={identity.brandName}
           processingHref={processing ? appBrandPath(slug,"sources-mentions") : undefined}
