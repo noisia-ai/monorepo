@@ -116,7 +116,7 @@ export function buildCorpusExplorerSql(args: {
         ib.entity_label AS entity_label_from_batch,
         ib.source_file_name
       FROM mentions m
-      LEFT JOIN import_batches ib ON ib.id = m.source_file_id
+      LEFT JOIN import_batches ib ON ib.id = m.source_file_id AND ib.study_corpus_id = m.study_corpus_id
     )
   `;
   const whereSql = clauses.join(" AND ");
@@ -133,6 +133,25 @@ export function buildCorpusExplorerSql(args: {
     offsetParam: values.length
   };
 }
+
+// Apply the same cut to the list, count and every facet. An evidence link can
+// point back to a reused mention without granting access to its other studies.
+const scopedRelations = `
+          LEFT JOIN (tb_mention_codings mc
+            JOIN tb_analyses analysis ON analysis.id = mc.tb_analysis_id
+              AND analysis.study_corpus_id = ANY($1::uuid[]))
+            ON mc.mention_id = m.id
+          LEFT JOIN tb_findings f ON f.id = mc.finding_id AND f.tb_analysis_id = mc.tb_analysis_id
+          LEFT JOIN mention_query_sources mqs ON mqs.mention_id = m.id
+            AND mqs.study_corpus_id = ANY($1::uuid[])
+          LEFT JOIN (signal_observation_evidence soe
+            JOIN signal_observations so ON so.id = soe.signal_observation_id
+              AND so.study_corpus_id = ANY($1::uuid[])
+            JOIN study_corpora subject ON subject.id = so.study_corpus_id
+            JOIN canonical_signals cs ON cs.id = so.canonical_signal_id
+              AND cs.brand_id IS NOT DISTINCT FROM subject.brand_id
+              AND cs.theme_id IS NOT DISTINCT FROM subject.theme_id)
+            ON soe.mention_id = m.id`;
 
 export async function readLiveExplorer(pool: Database, output: {
   id: string; studyCorpusId: string; baseCorpusId: string | null;
@@ -168,12 +187,7 @@ export async function readLiveExplorer(pool: Database, output: {
           ${corpusSql.baseSql}
           SELECT COUNT(DISTINCT m.id)::int AS total
           FROM scoped_mentions m
-          LEFT JOIN tb_mention_codings mc ON mc.mention_id = m.id
-          LEFT JOIN tb_findings f ON f.id = mc.finding_id
-          LEFT JOIN mention_query_sources mqs ON mqs.mention_id = m.id
-          LEFT JOIN signal_observation_evidence soe ON soe.mention_id = m.id
-          LEFT JOIN signal_observations so ON so.id = soe.signal_observation_id
-          LEFT JOIN canonical_signals cs ON cs.id = so.canonical_signal_id
+          ${scopedRelations}
           WHERE ${corpusSql.whereSql}
         `,
         corpusSql.countValues
@@ -205,13 +219,8 @@ export async function readLiveExplorer(pool: Database, output: {
             ${canonicalSignalIdSelect} AS canonical_signal_id,
             ${canonicalSignalTitleSelect} AS canonical_signal_title
           FROM scoped_mentions m
-          LEFT JOIN tb_mention_codings mc ON mc.mention_id = m.id
-          LEFT JOIN tb_findings f ON f.id = mc.finding_id
+          ${scopedRelations}
           LEFT JOIN tb_finding_citations fc ON fc.finding_id = f.id AND fc.mention_id = m.id
-          LEFT JOIN mention_query_sources mqs ON mqs.mention_id = m.id
-          LEFT JOIN signal_observation_evidence soe ON soe.mention_id = m.id
-          LEFT JOIN signal_observations so ON so.id = soe.signal_observation_id
-          LEFT JOIN canonical_signals cs ON cs.id = so.canonical_signal_id
           WHERE ${corpusSql.whereSql}
           GROUP BY
             m.id, m.study_corpus_id, m.text_clean, m.text_snippet, m.resolved_platform,
@@ -227,12 +236,7 @@ export async function readLiveExplorer(pool: Database, output: {
           ${corpusSql.baseSql}
           SELECT COALESCE(NULLIF(m.resolved_platform, ''), 'unknown') AS platform, COUNT(*)::int AS count
           FROM scoped_mentions m
-          LEFT JOIN tb_mention_codings mc ON mc.mention_id = m.id
-          LEFT JOIN tb_findings f ON f.id = mc.finding_id
-          LEFT JOIN mention_query_sources mqs ON mqs.mention_id = m.id
-          LEFT JOIN signal_observation_evidence soe ON soe.mention_id = m.id
-          LEFT JOIN signal_observations so ON so.id = soe.signal_observation_id
-          LEFT JOIN canonical_signals cs ON cs.id = so.canonical_signal_id
+          ${scopedRelations}
           WHERE ${corpusSql.whereSql}
           GROUP BY 1
           ORDER BY count DESC
@@ -248,12 +252,7 @@ export async function readLiveExplorer(pool: Database, output: {
             max(f.nombre_comercial) AS finding_name,
             COUNT(DISTINCT m.id)::int AS count
           FROM scoped_mentions m
-          LEFT JOIN tb_mention_codings mc ON mc.mention_id = m.id
-          LEFT JOIN tb_findings f ON f.id = mc.finding_id
-          LEFT JOIN mention_query_sources mqs ON mqs.mention_id = m.id
-          LEFT JOIN signal_observation_evidence soe ON soe.mention_id = m.id
-          LEFT JOIN signal_observations so ON so.id = soe.signal_observation_id
-          LEFT JOIN canonical_signals cs ON cs.id = so.canonical_signal_id
+          ${scopedRelations}
           WHERE ${corpusSql.whereSql}
             AND f.finding_id IS NOT NULL
           GROUP BY f.finding_id
@@ -270,12 +269,7 @@ export async function readLiveExplorer(pool: Database, output: {
             COALESCE(NULLIF(mqs.signal_intent, ''), 'unmapped') AS signal_intent,
             COUNT(DISTINCT m.id)::int AS count
           FROM scoped_mentions m
-          LEFT JOIN tb_mention_codings mc ON mc.mention_id = m.id
-          LEFT JOIN tb_findings f ON f.id = mc.finding_id
-          LEFT JOIN mention_query_sources mqs ON mqs.mention_id = m.id
-          LEFT JOIN signal_observation_evidence soe ON soe.mention_id = m.id
-          LEFT JOIN signal_observations so ON so.id = soe.signal_observation_id
-          LEFT JOIN canonical_signals cs ON cs.id = so.canonical_signal_id
+          ${scopedRelations}
           WHERE ${corpusSql.whereSql}
           GROUP BY 1, 2
           ORDER BY count DESC
@@ -287,17 +281,11 @@ export async function readLiveExplorer(pool: Database, output: {
         `
           ${corpusSql.baseSql}
           SELECT
-            COALESCE(mqs.entity_id, mqs.corpus_entity_id::text, m.batch_entity_label, ib.entity_label, 'unknown') AS entity_id,
-            COALESCE(m.batch_entity_label, ib.entity_label, mqs.entity_id, 'unknown') AS entity_label,
+            COALESCE(mqs.entity_id, mqs.corpus_entity_id::text, m.batch_entity_label, m.entity_label_from_batch, 'unknown') AS entity_id,
+            COALESCE(m.batch_entity_label, m.entity_label_from_batch, mqs.entity_id, 'unknown') AS entity_label,
             COUNT(DISTINCT m.id)::int AS count
           FROM scoped_mentions m
-          LEFT JOIN import_batches ib ON ib.id = m.source_file_id
-          LEFT JOIN tb_mention_codings mc ON mc.mention_id = m.id
-          LEFT JOIN tb_findings f ON f.id = mc.finding_id
-          LEFT JOIN mention_query_sources mqs ON mqs.mention_id = m.id
-          LEFT JOIN signal_observation_evidence soe ON soe.mention_id = m.id
-          LEFT JOIN signal_observations so ON so.id = soe.signal_observation_id
-          LEFT JOIN canonical_signals cs ON cs.id = so.canonical_signal_id
+          ${scopedRelations}
           WHERE ${corpusSql.whereSql}
           GROUP BY 1, 2
           ORDER BY count DESC
@@ -313,12 +301,7 @@ export async function readLiveExplorer(pool: Database, output: {
             cs.canonical_title AS title,
             COUNT(DISTINCT soe.mention_id)::int AS count
           FROM scoped_mentions m
-          LEFT JOIN tb_mention_codings mc ON mc.mention_id = m.id
-          LEFT JOIN tb_findings f ON f.id = mc.finding_id
-          LEFT JOIN mention_query_sources mqs ON mqs.mention_id = m.id
-          LEFT JOIN signal_observation_evidence soe ON soe.mention_id = m.id
-          LEFT JOIN signal_observations so ON so.id = soe.signal_observation_id
-          LEFT JOIN canonical_signals cs ON cs.id = so.canonical_signal_id
+          ${scopedRelations}
           WHERE ${corpusSql.whereSql}
             AND cs.id IS NOT NULL
             ${canonicalSignalFacetClause}

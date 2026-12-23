@@ -848,7 +848,7 @@ function buildSqlParts(args: PublishedCorpusExplorerArgs): SqlParts {
     conditions.push(`EXISTS (
       SELECT 1
       FROM tb_mention_codings mc_filter
-      JOIN tb_findings f_filter ON f_filter.id = mc_filter.finding_id
+      JOIN tb_findings f_filter ON f_filter.id = mc_filter.finding_id AND f_filter.tb_analysis_id = mc_filter.tb_analysis_id
       WHERE mc_filter.tb_analysis_id = $2::uuid
         AND mc_filter.mention_id = pm.id
         AND ${findingConditions.join("\n        AND ")}
@@ -993,7 +993,7 @@ export async function readPublishedExplorer(pool: Database, args: PublishedCorpu
         LEFT JOIN tb_mention_codings mc_summary
           ON mc_summary.mention_id = pm.id
           AND mc_summary.tb_analysis_id = $2::uuid
-        LEFT JOIN tb_findings f_summary ON f_summary.id = mc_summary.finding_id
+        LEFT JOIN tb_findings f_summary ON f_summary.id = mc_summary.finding_id AND f_summary.tb_analysis_id = mc_summary.tb_analysis_id
         WHERE ${sql.where}
       `,
       sql.values
@@ -1052,7 +1052,7 @@ export async function readPublishedExplorer(pool: Database, args: PublishedCorpu
                 AND fc.is_protagonist = true
             ) AS is_protagonist
           FROM tb_mention_codings mc
-          JOIN tb_findings f ON f.id = mc.finding_id
+          JOIN tb_findings f ON f.id = mc.finding_id AND f.tb_analysis_id = mc.tb_analysis_id
           WHERE mc.tb_analysis_id = $2::uuid
             AND mc.mention_id = fm.id
           ORDER BY
@@ -1081,7 +1081,7 @@ export async function readPublishedExplorer(pool: Database, args: PublishedCorpu
             ) ORDER BY mc.intensity_score DESC NULLS LAST, f.finding_id
           ) AS items
           FROM tb_mention_codings mc
-          JOIN tb_findings f ON f.id = mc.finding_id
+          JOIN tb_findings f ON f.id = mc.finding_id AND f.tb_analysis_id = mc.tb_analysis_id
           WHERE mc.tb_analysis_id = $2::uuid
             AND mc.mention_id = fm.id
         ) all_findings ON true
@@ -1160,7 +1160,7 @@ export async function readPublishedExplorer(pool: Database, args: PublishedCorpu
         SELECT f.finding_id, max(f.nombre_comercial) AS finding_name, COUNT(DISTINCT pm.id)::int AS count
         FROM published_mentions pm
         JOIN tb_mention_codings mc ON mc.mention_id = pm.id AND mc.tb_analysis_id = $2::uuid
-        JOIN tb_findings f ON f.id = mc.finding_id
+        JOIN tb_findings f ON f.id = mc.finding_id AND f.tb_analysis_id = mc.tb_analysis_id
         WHERE ${sql.where}
         GROUP BY f.finding_id
         ORDER BY count DESC, f.finding_id
@@ -1179,7 +1179,7 @@ export async function readPublishedExplorer(pool: Database, args: PublishedCorpu
         JOIN tb_mention_codings mc
           ON mc.mention_id = pm.id
           AND mc.tb_analysis_id = $2::uuid
-        JOIN tb_findings f ON f.id = mc.finding_id
+        JOIN tb_findings f ON f.id = mc.finding_id AND f.tb_analysis_id = mc.tb_analysis_id
         WHERE ${sql.where}
         GROUP BY 1, 2
         ORDER BY count DESC, lens_slug, signal_intent

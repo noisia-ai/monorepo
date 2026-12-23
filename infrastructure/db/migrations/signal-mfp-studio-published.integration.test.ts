@@ -22,6 +22,9 @@ test("published cuts keep dates, order and facets within the authorized corpus a
     await db.query(`CREATE TEMP TABLE mentions ON COMMIT DROP AS TABLE public.mentions WITH NO DATA;
       ALTER TABLE mentions ADD PRIMARY KEY(id);
       CREATE TEMP TABLE corpus_snapshot_mentions ON COMMIT DROP AS TABLE public.corpus_snapshot_mentions WITH NO DATA`);
+    for (const table of ["mention_query_sources", "signal_observation_evidence", "signal_observations", "canonical_signals"]) {
+      await db.query(`CREATE TEMP TABLE ${table} ON COMMIT DROP AS TABLE public.${table} WITH NO DATA`);
+    }
     const method = randomUUID();
     await db.query(`INSERT INTO methodologies(id,slug,name,version,status,manifest_yaml)
       VALUES ($1,$2,'Synthetic','1.0.0','active','{}')`, [method, "synthetic-" + method]);
@@ -74,11 +77,39 @@ test("published cuts keep dates, order and facets within the authorized corpus a
     assert.deepEqual(await visible(foreign.organization_id), []);
     for (const brand of [second, foreign]) {
       const other = await seed(brand.brand_id);
+      // The same mention was linked by a different study. Its metadata must
+      // neither appear in the list nor change the facets or filtered totals.
+      const signal = randomUUID(), observation = randomUUID();
+      await db.query(`INSERT INTO mention_query_sources(mention_id, study_corpus_id, lens_slug)
+        VALUES ($1,$2,'private')`, [own.ids[0], other.corpusId]);
+      await db.query(`INSERT INTO canonical_signals(id,brand_id,canonical_title) VALUES ($1,$2,'Private')`,
+        [signal, brand.brand_id]);
+      await db.query(`INSERT INTO signal_observations(id,canonical_signal_id,study_corpus_id) VALUES ($1,$2,$3)`,
+        [observation,signal,other.corpusId]);
+      await db.query(`INSERT INTO signal_observation_evidence(signal_observation_id,mention_id,evidence_role)
+        VALUES ($1,$2,'protagonist')`, [observation,own.ids[0]]);
+      const scoped = await readLiveExplorer(db, output, filters, {});
+      assert.deepEqual(scoped[1].rows, rows.rows);
+      assert.deepEqual(scoped[6].rows, []);
+      for (const selector of [{ lens: "private" }, { evidenceRole: "protagonist" as const }, { signal }]) {
+        const [filtered] = await readLiveExplorer(db, output, { ...filters, ...selector }, {});
+        assert.deepEqual(filtered.rows, [{ total: 0 }]);
+      }
       await assert.rejects(readPublishedOverview(db, { ...own, corpusId: other.corpusId }), /signal_cut_unavailable/);
       await assert.rejects(readSignalReadiness(db, { ...own, outputId: other.outputId }), /signal_cut_unavailable/);
       await assert.rejects(readPublishedExplorer(db, { ...own, filters, snapshotId: other.snapshotId }), /signal_cut_unavailable/);
       await assert.rejects(readLiveExplorer(db, { ...output, baseCorpusId: other.corpusId }, filters, {}), /signal_cut_unavailable/);
     }
+    const allowed = randomUUID(), ownObservation = randomUUID();
+    await db.query(`INSERT INTO canonical_signals(id,brand_id,canonical_title) VALUES ($1,$2,'Allowed')`,
+      [allowed,first.brand_id]);
+    await db.query(`INSERT INTO signal_observations(id,canonical_signal_id,study_corpus_id) VALUES ($1,$2,$3)`,
+      [ownObservation,allowed,own.corpusId]);
+    await db.query(`INSERT INTO signal_observation_evidence(signal_observation_id,mention_id,evidence_role)
+      VALUES ($1,$2,'protagonist')`, [ownObservation,own.ids[0]]);
+    const ownFacet = await readLiveExplorer(db, output, { ...filters, signal: allowed }, {});
+    assert.deepEqual(ownFacet[0].rows, [{ total: 1 }]);
+    assert.deepEqual(ownFacet[6].rows, [{ id: allowed, title: "Allowed", count: 1 }]);
     assert.deepEqual(await visible(first.organization_id), [{ id: own.outputId }]);
   } finally {
     await db.query("ROLLBACK");
