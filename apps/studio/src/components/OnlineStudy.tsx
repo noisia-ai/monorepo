@@ -193,7 +193,7 @@ export function OnlineStudy({team,act,ask,release,ready,initialStudy,catalog,det
       {team && advice && <UiNotice tone="warning">{a(advice)}</UiNotice>}
       {team && finished && <UiNotice>{t("chat.ready")}</UiNotice>}
       {team && release && <UiNotice tone="warning">{t("chat.clientPause")} <UiButton onClick={()=>void release()}>{t("chat.resume")}</UiButton></UiNotice>}
-      {ask && view && canOpenStudyChat(team,view) && <StudyConversation key={selected} ask={raw=>ask(raw,selected)} team={team}
+      {ask && view && canOpenStudyChat(team,view) && <StudyConversation key={initialStudy ?? published ?? storyId} ask={raw=>ask(raw,selected)} team={team}
         onResult={async result=>{
           if(result.published && team){setView(await refreshPublication(act,selected));go(0);}
           if(!result.published && view.kind==="agent")setView(await act({op:"select",study:view.study}));

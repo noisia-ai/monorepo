@@ -107,3 +107,10 @@ test("team chat waits for the choice between published studies", async () => {
   assert.equal(canOpenStudyChat(false,{kind:"catalog",studies:[]}),false);
   assert.equal(canOpenStudyChat(false,{kind:"reader"}),true);
 });
+
+test("a catalog of unpublished work can still start a team conversation", async () => {
+  const {canOpenStudyChat} = await import("./publication-refresh");
+  assert.equal(canOpenStudyChat(true,{kind:"catalog",studies:[{published:false}]}),true);
+  assert.equal(canOpenStudyChat(true,{kind:"catalog",studies:[{published:false},{published:false}]}),true);
+  assert.equal(canOpenStudyChat(true,{kind:"catalog",studies:[{published:false},{published:true}]}),false);
+});

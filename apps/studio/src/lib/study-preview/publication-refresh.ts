@@ -13,6 +13,6 @@ export async function refreshPublication<T>(
 
 export function canOpenStudyChat(team:boolean, view:{kind:string;studies?:readonly {published:boolean}[]}) {
   if (!team) return view.kind === "reader" || view.kind === "spec";
-  // Keep the empty catalog available to start a first study.
-  return view.kind !== "catalog" || !view.studies?.length;
+  // Unpublished drafts must not prevent the team from starting another study.
+  return view.kind !== "catalog" || !view.studies?.some(study => study.published);
 }
