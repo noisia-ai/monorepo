@@ -1,3 +1,4 @@
+import * as studies from "@noisia/db/studio-studies";
 import type { PoolClient } from "pg";
 
 import { pool } from "@/lib/db";
@@ -10,237 +11,20 @@ import {
 
 export { planAnalysisArtifactReview } from "@/lib/data-os/analysis-artifact-review";
 
-export type AnalysisArtifactNode = {
-  id: string;
-  artifact_key: string;
-  artifact_type: string;
-  source_entity_type: string | null;
-  source_entity_id: string | null;
-  title: string | null;
-  summary: string | null;
-  content: unknown;
-  confidence: string | null;
-  review_status: string;
-  revision: number;
-  position: number;
-  metadata: unknown;
-};
+export type {
+  AnalysisArtifactNode,
+  AnalysisArtifactEvidenceGroup,
+  AnalysisArtifactEvidenceLink,
+  AnalysisArtifactRelation,
+  AnalysisArtifactGraph
+} from "@noisia/db/studio-studies";
 
-export type AnalysisArtifactEvidenceGroup = {
-  id: string;
-  artifact_id: string;
-  group_key: string;
-  role: string;
-  label: string | null;
-  summary: string | null;
-  position: number;
-  metadata: unknown;
-};
-
-export type AnalysisArtifactEvidenceLink = {
-  id: string;
-  evidence_group_id: string;
-  source_type: string;
-  source_id: string;
-  relation_type: string;
-  evidence_role: string;
-  quote: string | null;
-  locator: unknown;
-  confidence: string | null;
-  weight: string | null;
-  position: number;
-  metadata: unknown;
-};
-
-export type AnalysisArtifactRelation = {
-  id: string;
-  source_artifact_id: string;
-  target_artifact_id: string;
-  relation_type: string;
-  position: number;
-  metadata: unknown;
-};
-
-export type AnalysisArtifactGraph = {
-  contract_version: "analysis-artifacts-v1";
-  analysis_id: string;
-  corpus_id: string;
-  output_id: string | null;
-  artifacts: AnalysisArtifactNode[];
-  evidence_groups: AnalysisArtifactEvidenceGroup[];
-  evidence_links: AnalysisArtifactEvidenceLink[];
-  relations: AnalysisArtifactRelation[];
-};
-
-export async function loadAnalysisArtifactReviewHistory(args: {
-  corpusId: string;
-  artifactId: string;
-}) {
-  const result = await pool.query<{
-    id: string;
-    artifact_id: string;
-    reviewer_user_id: string | null;
-    action: string;
-    previous_status: string | null;
-    next_status: string;
-    patch: unknown;
-    notes: string | null;
-    created_at: string;
-  }>(
-    `SELECT
-       event.id::text,
-       event.artifact_id::text,
-       event.reviewer_user_id::text,
-       event.action,
-       event.previous_status,
-       event.next_status,
-       event.patch,
-       event.notes,
-       event.created_at::text
-     FROM analysis_artifact_review_events event
-     JOIN analysis_artifacts artifact ON artifact.id = event.artifact_id
-     WHERE artifact.study_corpus_id = $1::uuid
-       AND (
-         artifact.id = $2::uuid
-         OR artifact.supersedes_artifact_id = $2::uuid
-         OR EXISTS (
-           SELECT 1
-           FROM analysis_artifacts requested
-           WHERE requested.id = $2::uuid
-             AND requested.study_corpus_id = artifact.study_corpus_id
-             AND requested.artifact_key = artifact.artifact_key
-             AND requested.tb_analysis_id IS NOT DISTINCT FROM artifact.tb_analysis_id
-             AND requested.engine_analysis_id IS NOT DISTINCT FROM artifact.engine_analysis_id
-         )
-       )
-     ORDER BY event.created_at, event.id`,
-    [args.corpusId, args.artifactId]
-  );
-  return result.rows;
+export function loadAnalysisArtifactReviewHistory(args: Parameters<typeof studies.loadAnalysisArtifactReviewHistory>[1]) {
+  return studies.loadAnalysisArtifactReviewHistory(pool, args);
 }
 
-/**
- * Internal loader only. Callers must authorize corpus/output access before use.
- * Passing outputId freezes the read to the exact artifact rows linked at publish.
- */
-export async function loadTbAnalysisArtifactGraph(args: {
-  corpusId: string;
-  analysisId: string;
-  outputId?: string | null;
-}): Promise<AnalysisArtifactGraph> {
-  const outputId = args.outputId ?? null;
-  const artifactScopeSql = outputId
-    ? `AND EXISTS (
-         SELECT 1
-         FROM published_output_artifacts output_artifact
-         WHERE output_artifact.published_output_id = $3::uuid
-           AND output_artifact.artifact_id = artifact.id
-           AND output_artifact.artifact_revision = artifact.revision
-       )`
-    : "";
-  const params = outputId
-    ? [args.corpusId, args.analysisId, outputId]
-    : [args.corpusId, args.analysisId];
-
-  const artifactResult = await pool.query<AnalysisArtifactNode>(
-    `SELECT
-       artifact.id::text,
-       artifact.artifact_key,
-       artifact.artifact_type,
-       artifact.source_entity_type,
-       artifact.source_entity_id::text,
-       artifact.title,
-       artifact.summary,
-       artifact.content,
-       artifact.confidence,
-       artifact.review_status,
-       artifact.revision,
-       artifact.position,
-       artifact.metadata
-     FROM analysis_artifacts artifact
-     WHERE artifact.study_corpus_id = $1::uuid
-       AND artifact.tb_analysis_id = $2::uuid
-       ${artifactScopeSql}
-     ORDER BY artifact.artifact_type, artifact.position, artifact.artifact_key`,
-    params
-  );
-  const artifactIds = artifactResult.rows.map((artifact) => artifact.id);
-  if (artifactIds.length === 0) {
-    return {
-      contract_version: "analysis-artifacts-v1",
-      analysis_id: args.analysisId,
-      corpus_id: args.corpusId,
-      output_id: outputId,
-      artifacts: [],
-      evidence_groups: [],
-      evidence_links: [],
-      relations: []
-    };
-  }
-
-  const [groupResult, linkResult, relationResult] = await Promise.all([
-    pool.query<AnalysisArtifactEvidenceGroup>(
-      `SELECT
-         evidence_group.id::text,
-         evidence_group.artifact_id::text,
-         evidence_group.group_key,
-         evidence_group.role,
-         evidence_group.label,
-         evidence_group.summary,
-         evidence_group.position,
-         evidence_group.metadata
-       FROM analysis_evidence_groups evidence_group
-       WHERE evidence_group.artifact_id = ANY($1::uuid[])
-       ORDER BY evidence_group.artifact_id, evidence_group.position, evidence_group.group_key`,
-      [artifactIds]
-    ),
-    pool.query<AnalysisArtifactEvidenceLink>(
-      `SELECT
-         evidence_link.id::text,
-         evidence_link.evidence_group_id::text,
-         evidence_link.source_type,
-         evidence_link.source_id::text,
-         evidence_link.relation_type,
-         evidence_link.evidence_role,
-         evidence_link.quote,
-         evidence_link.locator,
-         evidence_link.confidence,
-         evidence_link.weight::text,
-         evidence_link.position,
-         evidence_link.metadata
-       FROM analysis_evidence_links evidence_link
-       JOIN analysis_evidence_groups evidence_group
-         ON evidence_group.id = evidence_link.evidence_group_id
-       WHERE evidence_group.artifact_id = ANY($1::uuid[])
-       ORDER BY evidence_group.artifact_id, evidence_link.position, evidence_link.id`,
-      [artifactIds]
-    ),
-    pool.query<AnalysisArtifactRelation>(
-      `SELECT
-         relation.id::text,
-         relation.source_artifact_id::text,
-         relation.target_artifact_id::text,
-         relation.relation_type,
-         relation.position,
-         relation.metadata
-       FROM analysis_artifact_relations relation
-       WHERE relation.source_artifact_id = ANY($1::uuid[])
-         AND relation.target_artifact_id = ANY($1::uuid[])
-       ORDER BY relation.source_artifact_id, relation.position, relation.target_artifact_id`,
-      [artifactIds]
-    )
-  ]);
-
-  return {
-    contract_version: "analysis-artifacts-v1",
-    analysis_id: args.analysisId,
-    corpus_id: args.corpusId,
-    output_id: outputId,
-    artifacts: artifactResult.rows,
-    evidence_groups: groupResult.rows,
-    evidence_links: linkResult.rows,
-    relations: relationResult.rows
-  };
+export function loadTbAnalysisArtifactGraph(args: Parameters<typeof studies.loadTbAnalysisArtifactGraph>[1]) {
+  return studies.loadTbAnalysisArtifactGraph(pool, args);
 }
 
 export async function approveTbAnalysisWithArtifacts(args: {

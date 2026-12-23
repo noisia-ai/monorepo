@@ -1,3 +1,4 @@
+import { readLatestCompositeAnalyses } from "@noisia/db/studio-studies";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 
@@ -521,34 +522,7 @@ async function loadLatestCompositeEngineAnalyses(
   methodologySlugs: string[]
 ): Promise<CompositeEngineLensAnalysis[]> {
   if (methodologySlugs.length === 0) return [];
-  const result = await pool.query<{
-    methodology_slug: string;
-    engine_analysis_id: string;
-    status: string | null;
-    current_step: string | null;
-    meta_json: unknown;
-    used_fixture_coding: boolean;
-  }>(
-    `
-      SELECT DISTINCT ON (ea.methodology_slug)
-        ea.methodology_slug,
-        ea.id::text AS engine_analysis_id,
-        ea.status,
-        ea.current_step,
-        ea.meta_json,
-        EXISTS (
-          SELECT 1
-          FROM engine_cost_events ece
-          WHERE ece.engine_analysis_id = ea.id
-            AND ece.provider = 'fixture'
-        ) AS used_fixture_coding
-      FROM engine_analyses ea
-      WHERE ea.study_corpus_id = $1
-        AND ea.methodology_slug = ANY($2::text[])
-      ORDER BY ea.methodology_slug, ea.created_at DESC
-    `,
-    [corpusId, methodologySlugs]
-  );
+  const result = await readLatestCompositeAnalyses(pool, corpusId, methodologySlugs);
 
   return result.rows.map((row) => ({
     methodologySlug: row.methodology_slug,
