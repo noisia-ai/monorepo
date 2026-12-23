@@ -107,7 +107,7 @@ test("a PDF is refused, and nothing is kept, where no reader is given", async ()
   const upload = wiring.slice(wiring.indexOf("export function transcriptUploadDeps"), wiring.indexOf("export async function transcriptIntakeDeps"));
   assert.match(upload, /readPdf: \(bytes\) => readTranscriptPdf\(bytes\),/u);
   const config = await import(pathToFileURL(path.resolve(import.meta.dirname, "../../../next.config.mjs")).href);
-  assert.ok(config.default.serverExternalPackages.includes("unpdf"));
+  assert.ok(config.default("phase-production-build").serverExternalPackages.includes("unpdf"));
   // The reader is one exact version, not a range.
   const manifest = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../../package.json"), "utf8"));
   assert.equal(manifest.dependencies.unpdf, "1.7.0");

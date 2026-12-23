@@ -1,3 +1,4 @@
+import { validateRuntime } from "../../infrastructure/db/runtime-environment.mjs";
 import { createRequire } from "node:module";
 import { resolve, join, relative } from "node:path";
 import { access, readFile, readdir, cp, mkdir, writeFile, symlink } from "node:fs/promises";
@@ -60,6 +61,8 @@ function command(dir, port, args, stories = false) {
     KINDE_POST_LOGOUT_REDIRECT_URL: origin,
     KINDE_POST_LOGIN_ALLOWED_URL_REGEX: "^http://127[.]0[.]0[.]1:" + port + "/",
   };
+  // Fail before the isolated build if a required synthetic setting is missing.
+  validateRuntime("studio", env);
   return spawn(
     process.execPath,
     ["--max-old-space-size=6144", "--require", join(here, "offline.cjs"), next, ...args],
