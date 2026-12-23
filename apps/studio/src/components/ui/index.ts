@@ -27,7 +27,7 @@ export { UiAddChip, UiChipRow, UiTag, type UiTone } from "./UiTag";
 export { UiEmpty, UiSkeleton } from "./UiEmpty";
 export { UiList } from "./UiList";
 export { UiQuote } from "./UiQuote";
-export { UiTable, UiReadingList } from "./UiTable";
+export { UiTable, UiTableText, UiReadingList } from "./UiTable";
 export { useUiIndexSelection } from "./useUiIndexSelection";
 export { UiReview, UiProgress } from "./UiReview";
 export { UiIndex, UiPanel } from "./UiIndex";

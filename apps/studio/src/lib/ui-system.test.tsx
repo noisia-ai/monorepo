@@ -762,3 +762,13 @@ test("a segmented field exposes every translated choice and preserves the stored
   assert.equal(doc.querySelector('[role=radiogroup]')?.getAttribute("aria-label"), "Edition language");
   assert.equal(doc.querySelector('[role=combobox]'), null);
 });
+
+test("the gallery preserves complete metadata on compact table cells", async () => {
+  const { UiTableText } = await import("../components/ui");
+  const value = "A long author name that will not fit in a metadata column";
+  const doc = new Window().document;
+  doc.body.innerHTML = previewMarkup(<UiTableText value={value} />);
+  assert.equal(doc.querySelector("[title]")?.getAttribute("title"), value);
+  assert.equal(doc.body.textContent, value);
+  assert.match(readFileSync(path.join(UI, "UiGallery.tsx"), "utf8"), /<UiTableText /);
+});
