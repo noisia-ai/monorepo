@@ -134,17 +134,13 @@ test("the line under the filters says what the chosen relevance leaves out, and 
   assert.match(source, /t\(signalFocusNoteKeyV1\(options, shown\.focus\)\)/u);
 });
 
-test("a list inside a filter pill takes the pill's look instead of the browser's own box", async () => {
-  const css = await readFile(new URL("../../app/signal-v2/signal-v2.css", import.meta.url), "utf8");
-  const rule = /\.signal-v2-filter select \{([^}]*)\}/u.exec(css)?.[1] ?? "";
-  // The pill draws the border and the background; the list shows its text in the pill's type and colour.
-  for (const declared of ["border: 0", "background: transparent", "color: inherit", "font: inherit"]) assert.ok(rule.includes(declared), declared);
-  // A reader who moves with the keyboard still sees where they are.
-  assert.match(css, /\.signal-v2-filter select:focus-visible \{ outline: 2px solid #005bd3; outline-offset: 1px; \}/u);
+test("country, relevance and conversation segment use the shared accessible controls", async () => {
   // Country and relevance share the adaptive control at either breakpoint.
   const filters = await readFile(new URL("../../components/signal-v2/SignalMentionAttributeFilters.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(filters, /<select\b/u);
   for (const key of ["countryLabel", "focusLabel"]) assert.ok(filters.includes(`<ChoiceFilter label={t("${key}")}`));
   const topics = await readFile(new URL("../../components/signal-v2/SignalV2WorkspaceTopics.tsx", import.meta.url), "utf8");
-  assert.match(topics, /<label className="signal-v2-filter">[\s\S]{0,200}<select/u);
+  assert.doesNotMatch(topics, /<select\b/u);
+  assert.match(topics, /<UiSelectField\s+label=\{t\("conversationSegment.label"\)\} disabled=\{loading\}/u);
+  assert.match(topics, /onConversationSegment\(value as ConversationSegment\)/u);
 });

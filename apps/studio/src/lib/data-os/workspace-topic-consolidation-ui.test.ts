@@ -54,7 +54,7 @@ for (const locale of ["es-MX", "en-US"] as const) {
       onSaveEdit: () => undefined, editing: { conceptKey: catalog[0]!.concept_key,
         label: "Nombre corregido", definition: "Definición corregida" }
     });
-    assert.ok(html.includes(locale === "es-MX" ? "Topics consolidados en Signal" : "Consolidated Topics in Signal"));
+    assert.ok(html.includes(locale === "es-MX" ? "Tópicos consolidados en Signal" : "Consolidated Topics in Signal"));
     assert.match(html, /value="Nombre corregido"/u);
     assert.match(html, /Definición corregida/u);
     assert.ok(html.includes(locale === "es-MX" ? "Guardar nueva revisión" : "Save new revision"));
@@ -65,7 +65,7 @@ for (const locale of ["es-MX", "en-US"] as const) {
   test(`${locale}: the full census is clear without presenting 1,652 rows, cost or invented dispositions`, async () => {
     const html = await render(locale);
     assert.ok(html.includes("1,652") || html.includes("1652"));
-    assert.ok(html.includes(locale === "es-MX" ? "Convertir grupos en Topics útiles" : "Turn groups into useful Topics"));
+    assert.ok(html.includes(locale === "es-MX" ? "Convertir grupos en tópicos útiles" : "Turn groups into useful Topics"));
     assert.ok(html.includes(locale === "es-MX" ? "No tendrás que aprobar grupo por grupo" : "not need to approve groups one by one"));
     assert.ok(html.includes(locale === "es-MX"
       ? "Revisa los grupos antes de iniciar la interpretación."
@@ -89,7 +89,7 @@ for (const locale of ["es-MX", "en-US"] as const) {
     const running = await render(locale, { ...value, status: "running", group_count: 826, can_request: false,
       execution: { execution_id: "00000000-0000-4000-8000-000000000003", status: "running", retry_available: false, error_code: null } }, undefined);
     assert.equal((policy.match(/<button\b/g) ?? []).length, 0);
-    assert.ok(policy.includes(locale === "es-MX" ? "Activa la consolidación de Topics" : "Enable Topics consolidation"));
+    assert.ok(policy.includes(locale === "es-MX" ? "Activa la consolidación de tópicos" : "Enable Topics consolidation"));
     assert.equal((running.match(/<button\b/g) ?? []).length, 0);
     assert.match(running, /progress[^>]*value="50"/u);
   });
@@ -160,9 +160,9 @@ for (const locale of ["es-MX", "en-US"] as const) {
     assert.equal((html.match(/<input\b[^>]*\schecked=""/g) ?? []).length, 25);
     assert.equal((html.match(/ui-button--primary/g) ?? []).length, 1);
     assert.ok(html.includes(locale === "es-MX" ? "Publicar 24 en Signal" : "Publish 24 to Signal"));
-    assert.match(html, /<dt[^>]*>Topics<\/dt><dd[^>]*>12<\/dd>/u);
+    assert.match(html, new RegExp(`<dt[^>]*>${locale === "es-MX" ? "Tópicos" : "Topics"}</dt><dd[^>]*>12</dd>`));
     assert.match(html, new RegExp(`<dt[^>]*>${locale === "es-MX" ? "Narrativas" : "Narratives"}</dt><dd[^>]*>12</dd>`));
-    assert.match(html, /1\. (?:Topic|Narrativa|Narrative)/u);
+    assert.match(html, locale === "es-MX" ? /1\. (?:Tópico|Narrativa)/u : /1\. (?:Topic|Narrative)/u);
     assert.match(html, /Definition 1/u);
     assert.match(html, /Definition 24/u);
     assert.doesNotMatch(html, /textarea|taxonomy_terms|Aprobar|Approve/u);
@@ -238,4 +238,14 @@ test("published concept selection uses the existing exact binding and definition
     assert.deepEqual(JSON.parse(String(init?.body)), body);
     return Response.json(receipt);
   }), receipt);
+});
+
+test("the Spanish editorial review uses the same vocabulary as the Topics destination", async () => {
+  const messages = JSON.parse(await readFile("messages/es-MX.json", "utf8")).AdminWorkspace;
+  assert.equal(messages.corpusSummary.openTopics, "Ver Tópicos");
+  assert.equal(messages.topics.consolidation.editorial.title, "Revisión editorial de tópicos");
+  assert.equal(messages.topics.consolidation.editorial.outcomes.noise, "Ruido");
+  assert.doesNotMatch(JSON.stringify([
+    messages.topics, messages.brandOs.fullEvidenceTopicCandidates, messages.brandOs.fullEvidenceTopicEvaluation,
+  ]), /\b(Topics?|Noise|Clusters?)\b/u);
 });

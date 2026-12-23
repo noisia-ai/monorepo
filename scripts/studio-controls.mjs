@@ -1,6 +1,6 @@
 // Runs inside the page. Diagnostics contain structural information only, never
 // field values, chart labels, client prose or account identifiers.
-export function inspectStudioControls({ includeDeferred = false } = {}) {
+export function inspectStudioControls() {
   const findings = [];
   const probe = document.createElement("div");
   probe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;inset:0 auto auto 0";
@@ -21,25 +21,6 @@ export function inspectStudioControls({ includeDeferred = false } = {}) {
       }
       return true;
     };
-    // 2026-12-22 · Only ownership is deferred. Appearance, focus, titles
-    // and every other control on these pages are still checked.
-    function deferredOwner(el) {
-      if (el.localName !== "button" || el.type !== "button") return;
-      const shape = Array.from(el.children, child => child.localName).join("/");
-      // #555, #876, #879 · The three pressed-state actions in the
-      // sentiment chart legend still live in SignalV2BrandMonitoring.
-      if (el.hasAttribute("aria-pressed") && el.parentElement.hasAttribute("aria-label")
-          && /^(i\/span\/strong)(\/small)?$/.test(shape)
-          && el.parentElement.querySelectorAll(":scope > button[aria-pressed]").length === 3)
-        return "Sentiment legend #555 #876 #879";
-      // #555, #876, #879 own the one retry action in the unavailable
-      // mentions header in SignalV2BrandMonitoring.tsx.
-      if (/^\/brands\/[^/]+\/listening\/mentions\/?$/.test(location.pathname)
-          && el.closest("[data-workspace-header][data-signal-module-header]")
-          && !shape && !el.hasAttribute("aria-label") && !el.id
-          && el.parentElement.querySelectorAll("button").length === 1)
-        return "SignalV2BrandMonitoring #555 #876 #879";
-    }
     for (const main of document.querySelectorAll("main")) {
       // Shared headings can also be supplied by the app shell. Resolve the
       // actual type ramp at this viewport, including mobile media queries.
@@ -68,11 +49,7 @@ export function inspectStudioControls({ includeDeferred = false } = {}) {
           if (!titles.has(signature(css))) report("heading");
           continue;
         }
-        if (!el.closest("[data-ui-control]")) {
-          const deferred = deferredOwner(el);
-          if (!deferred) report("ownership");
-          else if (includeDeferred) findings.push({rule:"deferred", tag, component:deferred});
-        }
+        if (!el.closest("[data-ui-control]")) report("ownership");
         if (tag === "select" && css.appearance !== "none") report("appearance");
         if (css.backgroundColor === face) report("buttonface");
         if (["Top","Left","Right","Bottom"].some(side => /^(inset|outset)$/.test(css["border"+side+"Style"])))

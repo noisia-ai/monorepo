@@ -32,8 +32,7 @@ import {
   Sparkle,
   SpinnerGap,
   Target,
-  Warning,
-  X
+  Warning
 } from "@phosphor-icons/react";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -63,7 +62,8 @@ import {
 } from "@/components/signal-v2/SignalAnalyticsFilter";
 import {UiPage, UiRefresh, UiCardHeader, Card, translatedHelp, type MetricHelpContent} from "../ui/primitives/surfaces";
 import { monitoringCalendar } from "../../lib/signal-v2/monitoring-calendar";
-import { UiButton } from "../ui/UiButton";
+import { UiTextInput } from "../ui/UiField";
+import { UiButton, UiIconButton } from "../ui/UiButton";
 import { UiSection, UiSheet } from "../ui/UiSheet";
 import { RouteLoadingStatus } from "../workspace/RouteLoadingStatus";
 import { UiTable } from "../ui/UiTable";
@@ -1446,7 +1446,7 @@ export function SignalV2BrandMonitoring({
             (currentModule === "study" && appShell.navigation.audience === "team")) ?
             <ListeningPreviewSwitch workspaceId={data.workspace.id} active={!!appShell.clientPreview} /> : null} language={<AccountLanguage/>} email={userEmail} home={appShell.navigation.global[0]?.href ?? canonicalHome} person={userName} navigation={appShell.navigation} /> : (
       <WorkspaceTopbar className="signal-v2-topbar">
-        <button
+        <Button variant="quiet"
           aria-controls="signal-v2-sidebar"
           aria-expanded={sidebarOpen}
           aria-label={t("nav.open")}
@@ -1455,7 +1455,7 @@ export function SignalV2BrandMonitoring({
           type="button"
         >
           <List size={19} weight="bold" />
-        </button>
+        </Button>
         <WorkspaceProductBrand href={canonicalHome} product="Signal" />
         <WorkspaceSearchTrigger onClick={() => setSearchOpen(true)}>
           {t("search.placeholder")}
@@ -1475,10 +1475,9 @@ export function SignalV2BrandMonitoring({
         ) : (<>
       <WorkspaceGlobalSidebar className="signal-v2-sidebar" aria-label={t("nav.label")} id="signal-v2-sidebar">
         <div className="signal-v2-workspace-picker" ref={workspaceMenuRef}>
-          <button
+          <UiButton row
             aria-expanded={workspaceMenuOpen}
             aria-haspopup="menu"
-            className="signal-v2-sidebar__workspace"
             onClick={() => setWorkspaceMenuOpen((open) => !open)}
             type="button"
           >
@@ -1488,7 +1487,7 @@ export function SignalV2BrandMonitoring({
               <small>{t("nav.workspace")}</small>
             </div>
             <CaretDown className={workspaceMenuOpen ? "signal-v2-caret--open" : ""} size={14} />
-          </button>
+          </UiButton>
           {workspaceMenuOpen ? (
             <div className="signal-v2-workspace-menu" role="menu">
               <small>{t("workspaceSwitcher.title")}</small>
@@ -1659,11 +1658,11 @@ export function SignalV2BrandMonitoring({
         ) : currentModule === "mentions" && nativeMentionsUnavailable ? (
           <section className="signal-v2-mentions-page">
             <SignalV2ModuleHeader title={t("mentions.title")} subtitle={t("mentions.native.subtitle")} status={t("mentions.native.unavailable")}
-              icon={<ListMagnifyingGlass size={20} />} controls={<button className="signal-v2-filter" type="button" disabled={Boolean(pendingModule)}
+              icon={<ListMagnifyingGlass size={20} />} controls={<UiButton type="button" disabled={Boolean(pendingModule)}
                 onClick={() => { const params = new URLSearchParams(window.location.search);
                   for (const key of ["mention", "cursor", "scope_digest", "offset"]) params.delete(key);
                   void navigateToModule("mentions", "none", params);
-                }}>{t("workspaceTopics.refresh")}</button>} />
+                }}>{t("workspaceTopics.refresh")}</UiButton>} />
             <div className="signal-v2-error" role="alert">{t("mentions.native.unavailableBody")}</div>
           </section>
         ) : currentModule === "mentions" && mentionsData ? (
@@ -1794,14 +1793,14 @@ export function SignalV2BrandMonitoring({
           <div className="signal-v2-error" role="alert">
             <Warning size={18} />
             <span>{error}</span>
-            <button onClick={() => setError(null)} type="button"><X size={15} /></button>
+            <UiIconButton icon="close" label={t("search.close")} onClick={() => setError(null)} />
           </div>
         ) : null}
         {insightRunError ? (
           <div className="signal-v2-error" role="alert">
             <Warning size={18} />
             <span>{insightRunError}</span>
-            <button onClick={() => setInsightRunError(null)} type="button"><X size={15} /></button>
+            <UiIconButton icon="close" label={t("search.close")} onClick={() => setInsightRunError(null)} />
           </div>
         ) : null}
         {nativeInsightsWorkspaceId ? <NativeMonitoringInsightControls insights={nativeInsights} mode="feedback" /> : null}
@@ -2175,11 +2174,11 @@ export function SignalV2BrandMonitoring({
 
       {searchOpen ? (
         <div className="signal-v2-command-layer" role="presentation">
-          <button aria-label={t("search.close")} className="signal-v2-command-scrim" onClick={() => setSearchOpen(false)} type="button" />
+          <Button backdrop aria-label={t("search.close")} className="signal-v2-command-scrim" onClick={() => setSearchOpen(false)} type="button" />
           <div aria-label={t("search.label")} aria-modal="true" className="signal-v2-command" role="dialog">
             <div className="signal-v2-command__input">
               <MagnifyingGlass size={19} />
-              <input placeholder={t("search.placeholder")} ref={searchRef} />
+              <UiTextInput type="search" aria-label={t("search.label")} placeholder={t("search.placeholder")} ref={searchRef} />
               <kbd>Esc</kbd>
             </div>
             <div className="signal-v2-command__scope">
@@ -2845,9 +2844,9 @@ function SentimentDonut({
       </div>
       <div aria-label={t("cards.sentiment.legend")} className="signal-v2-sentiment__legend">
         {items.map((item) => (
-          <button
+          <UiButton row
             aria-pressed={selectedKey === item.key}
-            className={activeKey === item.key ? "signal-v2-sentiment__legend-row--active" : undefined}
+            data-highlighted={activeKey === item.key || undefined}
             key={item.key}
             onBlur={() => setHoveredKey(null)}
             onClick={() => setSelectedKey((current) => current === item.key ? null : item.key)}
@@ -2862,7 +2861,7 @@ function SentimentDonut({
             {hasComparison && item.delta!==null && <small className={sentimentDeltaClass(item.delta)}>
               {formatSentimentDelta(item.delta)}
             </small>}
-          </button>
+          </UiButton>
         ))}
       </div>
     </div>

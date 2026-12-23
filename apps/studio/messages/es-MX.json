@@ -1531,23 +1531,23 @@
       "traceability": "Consulta las menciones originales que sustentan esta pertenencia. Cada registro conserva su fecha, plataforma y enlace de origen cuando está disponible.",
       "unavailableDimensionsTitle": "Lectura editorial pendiente",
       "unavailableDimensionsBody": "Este resultado no incluye sentimiento, relaciones entre Tópicos ni narrativas verificadas. La pertenencia calculada no demuestra esas dimensiones.",
-      "noiseAbstention": "Hay {count, number} menciones sin grupo estable. Esa abstención numérica no equivale a una decisión editorial de Noise.",
+      "noiseAbstention": "Hay {count, number} menciones sin grupo estable. Esa abstención numérica no equivale a una decisión editorial de ruido.",
       "sections": {
         "interests": "Intereses definidos",
         "label": "Explorar clasificación",
         "topics": "Tópicos",
         "narratives": "Narrativas",
-        "noise": "Noise",
+        "noise": "Ruido",
         "unresolved": "Sin resolver",
         "unavailable": "No disponible"
       },
       "metricHelp": {
         "denominator": "Menciones únicas disponibles para el periodo y tus permisos. No es un conteo de conversaciones o comentarios.",
         "assigned": "Menciones únicas con pertenencia a al menos un Tópico seleccionado. Una mención puede estar en varios Tópicos.",
-        "abstained": "Menciones que la clasificación dejó sin grupo estable. No implica irrelevancia ni una disposición editorial de Noise.",
+        "abstained": "Menciones que la clasificación dejó sin grupo estable. No implica irrelevancia ni una disposición editorial de ruido.",
         "pending": "Menciones con parte de su clasificación pendiente. Pueden coincidir con menciones ya presentes en un Tópico; no son una categoría excluyente.",
         "assignedEditorial": "Menciones únicas que pertenecen al menos a un Tópico o narrativa seleccionado.",
-        "noise": "Menciones únicas cuyos grupos consolidados se clasificaron editorialmente como Noise y no pertenecen a un concepto publicado.",
+        "noise": "Menciones únicas cuyos grupos consolidados se clasificaron editorialmente como ruido y no pertenecen a un concepto publicado.",
         "unresolved": "Menciones únicas cuyos grupos consolidados siguen sin resolver y no pertenecen a un concepto publicado."
       },
       "metricCaption": {
@@ -1556,14 +1556,14 @@
         "abstained": "Abstención numérica",
         "pending": "Puede superponerse con Tópicos",
         "assignedEditorial": "Al menos un concepto seleccionado",
-        "noise": "Noise editorial",
+        "noise": "Ruido editorial",
         "unresolved": "Sin concepto publicado"
       },
       "dispositions": {
         "narratives": { "title": "Narrativas aún no disponibles", "body": "Todavía no hay una lectura editorial publicada de afirmaciones o marcos recurrentes. Los nombres de los Tópicos no se presentan como narrativas." },
-        "noise": { "title": "Noise aún no evaluado", "body": "Este resultado no contiene decisiones editoriales de Noise. No se han descartado menciones desde esta vista." },
-        "noiseAvailable": { "title": "Menciones clasificadas como Noise", "body": "Estas menciones sólo pertenecen a grupos descartados por no ser relevantes para la marca. Conservan su trazabilidad en el corpus." },
-        "unresolved": { "title": "Menciones con clasificación pendiente", "body": "Este conteo describe el resultado consultado. No equivale a Noise y no oculta las menciones originales." },
+        "noise": { "title": "Ruido aún no evaluado", "body": "Este resultado no contiene decisiones editoriales de ruido. No se han descartado menciones desde esta vista." },
+        "noiseAvailable": { "title": "Menciones clasificadas como ruido", "body": "Estas menciones sólo pertenecen a grupos descartados por no ser relevantes para la marca. Conservan su trazabilidad en el corpus." },
+        "unresolved": { "title": "Menciones con clasificación pendiente", "body": "Este conteo describe el resultado consultado. No equivale a Ruido y no oculta las menciones originales." },
         "unresolvedAvailable": { "title": "Menciones que siguen sin resolver", "body": "Estas menciones todavía no pertenecen a un Tópico o narrativa publicado. Permanecen disponibles para revisión posterior." }
       },
       "openMention": "Abrir mención",
@@ -1584,7 +1584,7 @@
       "current": "Actualizado", "stale": "Resultado anterior", "manage": "Gestionar Tópicos", "refresh": "Actualizar", "utc": "Fechas en UTC", "workspaceTimezone": "Zona horaria de la marca: {timezone}",
       "computed": "Pertenencia calculada", "quality": "Los grupos se calcularon sobre las menciones. Su precisión semántica todavía no está calibrada.", "definedSource": "Intereses definidos",
       "newData": "Datos nuevos sin procesar", "newDataBody": "Hay datos nuevos sin procesar. Lo que ves es el último mapa válido y sigue siendo cierto para sus menciones; se actualiza cuando los datos nuevos se sumen al mapa.", "staleBody": "Se conserva el último resultado completo. La evidencia requiere una generación vigente y permisos actuales.",
-      "denominator": "Menciones del periodo", "assigned": "En Tópicos seleccionados", "assignedEditorial": "En conceptos seleccionados", "abstained": "Sin grupo estable", "noise": "Noise", "pending": "Sin resolver", "unresolved": "Sin resolver",
+      "denominator": "Menciones del periodo", "assigned": "En Tópicos seleccionados", "assignedEditorial": "En conceptos seleccionados", "abstained": "Sin grupo estable", "noise": "Ruido", "pending": "Sin resolver", "unresolved": "Sin resolver",
       "denominatorHelp": "Cada mención se cuenta una vez en el total y puede pertenecer a varios Tópicos. Los porcentajes por Tópico pueden sumar más de 100%.",
       "denominatorHelpEditorial": "Cada mención se cuenta una vez en el total y puede pertenecer a varios Tópicos o narrativas seleccionados. Los porcentajes por concepto pueden sumar más de 100%.",
       "withheld": "{count} menciones no están disponibles para esta consulta.", "empty": "No hay Tópicos seleccionados", "emptyBody": "Elige los Tópicos que quieres ver en Signal desde el catálogo editable de la marca.",
@@ -1642,7 +1642,7 @@
       "label": "Navegación de Signal",
       "open": "Abrir navegación",
       "close": "Cerrar navegación",
-      "workspace": "Workspace de Signal",
+      "workspace": "Espacio de Signal",
       "monitoring": "Monitoreo de marca",
       "mentions": "Menciones",
       "topics": "Tópicos y narrativas",
@@ -1657,8 +1657,8 @@
     },
     "workspaceSwitcher": {
       "title": "Tus workspaces de Signal",
-      "brand": "Workspace de marca",
-      "theme": "Workspace temático"
+      "brand": "Espacio de marca",
+      "theme": "Espacio temático"
     },
     "strategicStudy": {
       "status": "Estudio estratégico",
@@ -1703,8 +1703,8 @@
         "polarityLabel": "Filtrar hallazgos por tipo",
         "polarity": {
           "all": "Todos los hallazgos",
-          "trigger": "Sólo triggers",
-          "barrier": "Sólo barriers",
+          "trigger": "Sólo impulsores",
+          "barrier": "Sólo barreras",
           "mixed": "Sólo mixtos"
         },
         "empty": {
@@ -1713,15 +1713,15 @@
         }
       },
       "views": {
-        "label": "Vistas de Triggers y Barriers",
+        "label": "Vistas de impulsores y barreras",
         "decisionField": "Campo de decisión",
         "evidence": "Evidencia"
       },
       "summary": {
         "label": "Resumen del corte publicado",
         "findings": "Hallazgos",
-        "triggers": "Triggers",
-        "barriers": "Barriers",
+        "triggers": "Impulsores",
+        "barriers": "Barreras",
         "directAction": "Acción directa"
       },
       "decision": {
@@ -1738,7 +1738,7 @@
       "tooltipFrequencyShort": "{frequency, plural, one {# mención sostiene este hallazgo} other {# menciones sostienen este hallazgo}}",
       "tooltipEvidence": "Vínculos curados de evidencia: {count, number}",
         "tooltipShare": "Participación de códigos: {share, number}% de {total, number} códigos de hallazgo",
-        "tooltipScore": "Score compuesto: {score, number}"
+        "tooltipScore": "Puntuación compuesta: {score, number}"
       },
       "layers": {
         "personal": "Personal",
@@ -1752,8 +1752,8 @@
         "estructural": { "label": "Respetar", "hint": "Categoría o cultura" }
       },
       "polarity": {
-        "trigger": "Trigger",
-        "barrier": "Barrier",
+        "trigger": "Impulsor",
+        "barrier": "Barrera",
         "mixed": "Mixto"
       },
       "confidence": {
@@ -1810,7 +1810,7 @@
       "body": "Conteos de los {count, number} hallazgos activos en {period}. El hallazgo seleccionado sólo resalta su capa.",
       "selected": "Capa seleccionada",
         "findingCount": "{count, plural, one {# hallazgo} other {# hallazgos}}",
-        "chartLabel": "Conteos divergentes de hallazgos trigger y barrier por capa",
+        "chartLabel": "Conteos divergentes de hallazgos que impulsan y frenan por capa",
         "denominator": "Denominador: {count, number} hallazgos. Los hallazgos mixtos aparecen en la tabla."
       },
       "table": {
@@ -1888,12 +1888,12 @@
         "reading": "Cuenta hallazgos, no menciones. Un mismo hallazgo puede estar sostenido por muchas conversaciones."
       },
       "triggers": {
-        "title": "Triggers",
+        "title": "Impulsores",
         "body": "Hallazgos que ayudan a una persona a avanzar hacia una decisión o una acción.",
         "reading": "Úsalo para ubicar qué conviene facilitar, reforzar o hacer más visible."
       },
       "barriers": {
-        "title": "Barriers",
+        "title": "Barreras",
         "body": "Hallazgos que frenan, complican o generan duda durante una decisión.",
         "reading": "Úsalo para ubicar fricciones que la marca puede resolver o reducir."
       },
@@ -1957,11 +1957,11 @@
         "ranking": {
           "title": "Hallazgos prioritarios",
           "body": "Los hallazgos se ordenan por prioridad. En caso de empate va primero el que tiene más menciones.",
-          "reading": "El score combina las dimensiones de decisión revisadas del estudio. Seleccionar una fila actualiza el mismo brief, lectura y evidencia."
+          "reading": "La puntuación combina las dimensiones de decisión revisadas del estudio. Seleccionar una fila actualiza el resumen, lectura y evidencia."
         },
       "layerMix": {
         "title": "Composición del periodo por capa de decisión",
-        "body": "Cuenta hallazgos activos —no menciones— por polaridad trigger, barrier o mixta en cada columna de la matriz.",
+        "body": "Cuenta los hallazgos activos de cada tipo en cada columna de la matriz.",
         "reading": "Cambia con el conjunto activo filtrado por fecha. Seleccionar un hallazgo resalta su capa, pero no filtra los totales de las demás."
         },
         "findingIndex": {
@@ -1977,7 +1977,7 @@
         "priority": {
           "title": "Prioridad",
           "body": "La prioridad combina el impacto en la decisión, la posibilidad de actuar y la solidez de la evidencia.",
-          "reading": "Ordena la lista de hallazgos. El volumen de menciones se muestra por separado y sólo desempata scores iguales."
+          "reading": "Ordena la lista de hallazgos. El volumen de menciones se muestra por separado y sólo desempata puntuaciones iguales."
         },
         "findingEvidence": {
           "title": "Vínculos de evidencia",
@@ -2424,8 +2424,8 @@
         "compactSignal": "Señal",
         "observedSignals": "Señales observadas",
         "polarity": {
-          "trigger": "Trigger",
-          "barrier": "Barrier",
+          "trigger": "Impulsor",
+          "barrier": "Barrera",
           "mixed": "Mixta",
           "irrelevant": "No relevante para T&B"
         },
@@ -3265,7 +3265,7 @@
       "signalHint": "Signal muestra los tópicos que elijas y sus menciones asociadas. Un análisis completo no los selecciona automáticamente.",
       "openSignal": "Abrir Resumen",
       "openData": "Ver datos",
-      "openTopics": "Ver Topics",
+      "openTopics": "Ver Tópicos",
       "states": {
         "received": "Datos recibidos",
         "partial": "Recepción parcial",
@@ -3286,10 +3286,10 @@
         "missing_embeddings": "Termina la preparación para analizar en Datos.",
         "missing_context": "Prepara el contexto guardado de la ficha de la marca desde Tópicos y preguntas.",
         "ready": "Los datos están preparados. Puedes iniciar el análisis desde Tópicos y preguntas.",
-        "running": "El análisis está en curso. Consulta su avance en Topics.",
+        "running": "El análisis está en curso. Consulta su avance en Tópicos.",
         "changed": "Hay datos o contexto nuevos. Revisa la preparación del siguiente análisis.",
         "authorization_expired": "El acceso venció. Guardamos el avance.",
-        "interrupted": "El análisis se interrumpió. Revisa el motivo y las opciones para continuar en Topics.",
+        "interrupted": "El análisis se interrumpió. Revisa el motivo y las opciones para continuar en Tópicos.",
         "interpretation_pending": "El agrupamiento terminó; falta completar la interpretación y guardar los tópicos.",
         "complete": "El análisis terminó. Revisa los tópicos y elige cuáles mostrar en Signal.",
         "no_groups": "El análisis terminó sin grupos estables nuevos. Los intereses existentes se conservan."
@@ -3354,28 +3354,28 @@
       "topicEvaluation": {
         "historical": { "title": "Evaluación histórica · intento anterior", "body": "Esta evaluación es anterior. Los resultados importados aparecen abajo por separado. Este registro es de solo lectura.", "checking": "Verificando el origen del resultado actual. Los controles de lanzamiento siguen ocultos; si falla la carga, actualiza el panel de candidatos de abajo." },
         "eyebrow": "Evaluación controlada", "title": "Candidatos de tópicos", "subtitle": "Compara una sola evaluación contextual con las 115 propuestas históricas. El resultado queda como candidatos editables; nunca adopta, publica ni sirve tópicos automáticamente.",
-        "loading": "Cargando la revisión previa sellado…",
-        "actions": { "refresh": "Actualizar", "open": "Revisar vuelo", "openSuccessor": "Revisar intento sucesor", "close": "Cerrar", "start": "Iniciar una evaluación", "startSuccessor": "Autorizar intento sucesor", "starting": "Iniciando…", "more": "Cargar más", "save": "Guardar cambio", "reject": "Rechazar", "restore": "Restaurar", "undo": "Deshacer" },
-        "summary": { "proposals": "Propuestas históricas", "proposalsHint": "Base BERTopic congelada", "model": "Modelo", "unconfigured": "Configuración incompleta", "estimate": "Reserva estimada", "hardCap": "Tope absoluto", "oneCall": "Una sola llamada", "noRetry": "Sin retry ni fallback", "candidates": "Candidatos visibles", "candidateHint": "Últimas revisiones", "pending": "Pendientes", "noAdoption": "Nunca se adoptan automáticamente" },
-        "boundary": { "title": "Sólo candidatos editables", "body": "Éxito significa al menos {minimum} candidatos coherentes y ligados a evidencia. La evaluación no adopta Topics, no publica y no activa serving.", "blockedTitle": "El vuelo no está listo", "blockedBody": "La configuración, credencial o autoridad sellada no está completa. No se puede iniciar ninguna llamada.", "authorityUnavailableBody": "No se puede sellar la autoridad actual para un nuevo vuelo, así que una nueva evaluación queda bloqueada. Los candidatos completados siguen disponibles para inspección y revisión." },
+        "loading": "Cargando la revisión previa…",
+        "actions": { "refresh": "Actualizar", "open": "Revisar evaluación", "openSuccessor": "Revisar intento sucesor", "close": "Cerrar", "start": "Iniciar una evaluación", "startSuccessor": "Autorizar intento sucesor", "starting": "Iniciando…", "more": "Cargar más", "save": "Guardar cambio", "reject": "Rechazar", "restore": "Restaurar", "undo": "Deshacer" },
+        "summary": { "proposals": "Propuestas históricas", "proposalsHint": "Base BERTopic congelada", "model": "Modelo", "unconfigured": "Configuración incompleta", "estimate": "Reserva estimada", "hardCap": "Tope absoluto", "oneCall": "Una sola llamada", "noRetry": "Sin reintentos ni alternativas automáticas", "candidates": "Candidatos visibles", "candidateHint": "Últimas revisiones", "pending": "Pendientes", "noAdoption": "Nunca se adoptan automáticamente" },
+        "boundary": { "title": "Sólo candidatos editables", "body": "Éxito significa al menos {minimum} candidatos coherentes y ligados a evidencia. La evaluación no adopta tópicos, no publica y no cambia los datos visibles.", "blockedTitle": "El vuelo no está listo", "blockedBody": "La configuración, credencial o autoridad sellada no está completa. No se puede iniciar ninguna llamada.", "authorityUnavailableBody": "No se puede sellar la autoridad actual para un nuevo vuelo, así que una nueva evaluación queda bloqueada. Los candidatos completados siguen disponibles para inspección y revisión." },
         "states": { "ready": "Listo para confirmar", "blocked": "Bloqueado" },
-        "drawer": { "title": "Confirmar una evaluación", "body": "Revisa el vuelo sellado. Este control emite como máximo una solicitud y nunca ofrece retry o fallback.", "successorTitle": "Confirmar intento sucesor", "successorBody": "La solicitud anterior terminó con resultado desconocido después del envío. Este control crea una única solicitud sucesora, separada y trazable; nunca reescribe la anterior.", "calls": "Llamadas máximas", "output": "Resultado", "pendingCandidates": "Candidatos pendientes y editables", "boundary": "Compara el contexto actual con los resultados anteriores. Tus tópicos y etiquetas se mantienen.", "successorBoundary": "Este único intento sucesor conserva el historial de la solicitud ambigua. No adopta Topics, no publica y no activa serving.", "acknowledgement": "Prepara la evaluación.", "successorAcknowledgement": "Prepara un intento separado." },
-        "run": { "title": "Solicitud aceptada", "queued": "En cola", "states": { "queued": "En cola", "in_flight": "En ejecución", "response_persisted": "Validando resultado", "completed": "Completada", "failed": "Falló", "outcome_unknown": "Resultado desconocido" }, "progressBody": "Una solicitud durable está en curso. No hay retry automático.", "completedBody": "Revisión terminada.", "failedBody": "La corrida terminó sin candidatos editables. No se inició retry.", "definitelyNotSentBody": "La solicitud no se envió. No hubo otro intento.", "knownResponseInvalidBody": "La respuesta y el uso del proveedor se conservaron, pero la salida no pasó el contrato cerrado. No se escribieron candidatos ni ocurrió ningún retry.", "outcomeUnknownBody": "El resultado del proveedor es desconocido y la solicitud pudo haber sido recibida. No ocurrió ningún retry automático; revisa la corrida durable antes de cualquier acción autorizada por separado." },
+        "drawer": { "title": "Confirmar una evaluación", "body": "Verifica los datos de la evaluación. Se enviará como máximo una solicitud, sin reintentos ni alternativas automáticas.", "successorTitle": "Confirmar intento sucesor", "successorBody": "La solicitud anterior terminó con resultado desconocido después del envío. Este control crea una única solicitud sucesora, separada y trazable; nunca reescribe la anterior.", "calls": "Llamadas máximas", "output": "Resultado", "pendingCandidates": "Candidatos pendientes y editables", "boundary": "Compara el contexto actual con los resultados anteriores. Tus tópicos y etiquetas se mantienen.", "successorBoundary": "Este único intento sucesor conserva el historial de la solicitud ambigua. No adopta tópicos, no publica y no cambia los datos visibles.", "acknowledgement": "Prepara la evaluación.", "successorAcknowledgement": "Prepara un intento separado." },
+        "run": { "title": "Solicitud aceptada", "queued": "En cola", "states": { "queued": "En cola", "in_flight": "En ejecución", "response_persisted": "Validando resultado", "completed": "Completada", "failed": "Falló", "outcome_unknown": "Resultado desconocido" }, "progressBody": "Una solicitud durable está en curso. No hay reintento automático.", "completedBody": "Revisión terminada.", "failedBody": "La corrida terminó sin candidatos editables. No se inició otro intento.", "definitelyNotSentBody": "La solicitud no se envió. No hubo otro intento.", "knownResponseInvalidBody": "La respuesta y el uso del proveedor se conservaron, pero la salida no pasó el contrato cerrado. No se escribieron candidatos ni ocurrió ningún reintento.", "outcomeUnknownBody": "El resultado del proveedor es desconocido y la solicitud pudo haber sido recibida. No ocurrió ningún reintento automático. Revisa la ejecución guardada antes de cualquier acción autorizada por separado." },
         "results": { "title": "Candidatos de evaluación", "body": "Resultado sanitizado y ligado a evidencia. Cada resultado actual permanece sólo en revisión.", "noRunTitle": "Aún no hay resultado de evaluación", "noRunBody": "El revisión previa sellado es read-only hasta que se inicie una corrida confirmada por separado.", "emptyTitle": "Sin candidatos", "emptyBody": "Esta corrida terminal no produjo candidatos visibles.", "rubricMet": "Umbral práctico cumplido", "rubricMissed": "Debajo del umbral práctico" },
-        "candidate": { "eyebrow": "Candidato pendiente", "drawerTitle": "Revisar candidato de Topic", "boundary": "Los cambios agregan una revisión reversible del candidato. Nunca adoptan, publican ni sirven un Topic.", "title": "Título", "description": "Descripción", "inclusion": "Incluye — un elemento por línea", "exclusion": "Excluye — un elemento por línea", "evidence": "{count, plural, one {# vínculo de evidencia} other {# vínculos de evidencia}}", "evidenceTitle": "Resumen de evidencia", "evidenceProjection": "{count} vínculos · {supports} sustentan · {limits} limitan · {contradicts} contradicen", "sources": "{count, plural, one {# propuesta fuente} other {# propuestas fuente}}", "states": { "pending": "Pendiente", "rejected": "Rechazado" } },
+        "candidate": { "eyebrow": "Candidato pendiente", "drawerTitle": "Revisar candidato de tópico", "boundary": "Los cambios agregan una revisión reversible del candidato. Nunca adoptan, publican ni sirven un tópico.", "title": "Título", "description": "Descripción", "inclusion": "Incluye — un elemento por línea", "exclusion": "Excluye — un elemento por línea", "evidence": "{count, plural, one {# vínculo de evidencia} other {# vínculos de evidencia}}", "evidenceTitle": "Resumen de evidencia", "evidenceProjection": "{count} vínculos · {supports} sustentan · {limits} limitan · {contradicts} contradicen", "sources": "{count, plural, one {# propuesta fuente} other {# propuestas fuente}}", "states": { "pending": "Pendiente", "rejected": "Rechazado" } },
         "attempt": { "title": "La solicitud ya fue emitida en esta sesión", "body": "No se enviará otra solicitud desde este control. Revisa el estado durable por el flujo técnico autorizado." },
-        "errors": { "title": "No se pudo cargar Topic Evaluation", "load": "No se pudieron cargar la revisión previa y los resultados de Topic Evaluation.", "start": "No se pudo iniciar la evaluación. No se enviará otra solicitud desde esta sesión.", "review": "No se pudo guardar la revisión del candidato." }
+        "errors": { "title": "No se pudo cargar la evaluación de tópicos", "load": "No se pudieron cargar la revisión previa y los resultados de la evaluación de tópicos.", "start": "No se pudo iniciar la evaluación. No se enviará otra solicitud desde esta sesión.", "review": "No se pudo guardar la revisión del candidato." }
       },
       "fullEvidenceTopicEvaluation": {
-        "title": "Evidencia completa para Topics",
+        "title": "Evidencia completa para tópicos",
         "subtitle": "Estado de solo lectura del corpus BERTopic congelado que podrá alimentar una evaluación posterior.",
         "loading": "Cargando la evidencia sellada…",
         "actions": { "refresh": "Actualizar" },
         "summary": {
           "historical": "Propuestas históricas",
           "historicalHint": "115 propuestas BERTopic conservadas",
-          "clusters": "Clusters sellados",
-          "clustersHint": "115 propuestas y reservorio de outliers",
+          "clusters": "Grupos cerrados",
+          "clustersHint": "115 propuestas y menciones sin agrupar",
           "memberships": "Menciones vinculadas",
           "membershipsHint": "Corpus completo con vínculo canónico",
           "topView": "Vista Top",
@@ -3383,14 +3383,14 @@
         },
         "boundary": {
           "title": "Proveedor desactivado; evidencia lista",
-          "body": "Esto no crea candidatos ni Topics. No llama a Claude, no publica y no activa serving. La futura evaluación podrá leer evidencia acotada y saneada desde este snapshot."
+          "body": "Esto no crea candidatos ni tópicos. No llama a Claude, no publica y no cambia los datos visibles. La futura evaluación podrá leer evidencia acotada y saneada desde este snapshot."
         },
         "states": { "disabled": "Ejecución desactivada" },
         "navigation": {
           "title": "Capacidades disponibles para la siguiente evaluación",
           "body": "El servidor conserva el corpus completo y sólo expone recorridos acotados, autorizados y de solo lectura.",
-          "catalog": "Catálogo y perfil de cada cluster; comparación entre clusters.",
-          "mentions": "Muestras representativas y búsqueda paginada dentro de un cluster, con filtros cerrados.",
+          "catalog": "Consulta el catálogo, abre el perfil de cada grupo y compáralo con otros.",
+          "mentions": "Muestras representativas y búsqueda paginada dentro de un grupo, con filtros cerrados.",
           "context": "Contexto vigente de la ficha de la marca, ligado a la autoridad sellada."
         },
         "digests": { "snapshot": "Snapshot {digest}", "authority": "Autoridad {digest}" },
@@ -3631,7 +3631,7 @@
           }
         },
         "citations": {
-          "candidate": { "title": "Citas del candidato original", "body": "Referencias exactas citadas en la evaluación original, no una nueva muestra del cluster." },
+          "candidate": { "title": "Citas del candidato original", "body": "Consulta las menciones que se citaron en la evaluación original." },
           "refinement": { "title": "Citas de la sugerencia", "body": "Referencias exactas guardadas con este refinamiento. Pueden ser distintas de las citas del candidato original." },
           "explanation": "Por qué la evaluación original propuso este candidato",
           "load": "Ver menciones citadas", "loading": "Cargando menciones citadas…", "refresh": "Actualizar citas", "more": "Cargar más citas",
@@ -3659,16 +3659,16 @@
           "dismissed": "Propuesta oculta en este panel. El candidato y la propuesta guardada no cambiaron.",
           "copied": "Propuesta copiada al formulario. Puedes ajustarla antes de Guardar; después podrás deshacer el cambio."
         },
-        "title": "Candidatos de Topic con evidencia completa",
+        "title": "Candidatos de tópico con evidencia completa",
         "subtitle": "Copias de revisión editables sobre output y evidencia de modelo inmutables.",
         "loading": "Cargando revisión de candidatos…",
-        "boundary": "Editar, rechazar, restaurar y deshacer sólo agregan revisiones editoriales. Nunca adoptan, publican ni sirven un Topic.",
+        "boundary": "Editar, rechazar, restaurar y deshacer sólo agregan revisiones editoriales. Nunca adoptan, publican ni sirven un tópico.",
         "actions": { "refresh": "Actualizar", "more": "Cargar más", "close": "Cerrar", "save": "Guardar", "reject": "Rechazar", "restore": "Restaurar", "undo": "Deshacer" },
         "summary": { "total": "Candidatos", "totalHint": "Pool editable completo", "pending": "Pendientes", "pendingHint": "Disponibles para revisión", "rejected": "Rechazados", "rejectedHint": "Estado editorial reversible" },
         "states": { "pending": "Pendiente", "rejected": "Rechazado" },
         "evidence": "{count, plural, one {# referencia de evidencia} other {# referencias de evidencia}}",
         "empty": { "title": "Aún no hay candidatos V2", "body": "El control plane está listo, pero no se ha creado un resultado con evidencia completa." },
-        "drawer": { "title": "Revisar candidato con evidencia completa", "eyebrow": "Revisión sólo de candidato", "boundary": "El payload original del modelo, evidencia, ranking y lineage permanecen inmutables.", "evidenceTitle": "Provenance inmutable", "evidenceBody": "{count} referencias de evidencia en {clusters} clusters fuente.", "originalDigest": "Digest original del modelo: {digest}" },
+        "drawer": { "title": "Revisar candidato con evidencia completa", "eyebrow": "Revisión sólo de candidato", "boundary": "Se conservan la respuesta original del modelo, la evidencia, el orden y la procedencia.", "evidenceTitle": "Provenance inmutable", "evidenceBody": "{count} referencias de evidencia en {clusters} grupos de origen.", "originalDigest": "Digest original del modelo: {digest}" },
         "fields": { "title": "Nombre", "description": "Descripción", "inclusion": "Incluye — un elemento por línea", "exclusion": "Excluye — un elemento por línea" },
         "errors": { "title": "La revisión de candidatos no está disponible", "load": "No se pudo cargar la revisión de candidatos.", "command": "No se pudo guardar el cambio del candidato." }
       }
@@ -3825,7 +3825,7 @@
         "estimateAdvisory": "Listo para procesar.",
         "estimateUnknown": "La preparación sigue en curso.",
         "noGroups": "No se encontraron grupos estables",
-        "noGroupsBody": "Esta ejecución no generó Topics nuevos. Tus Topics existentes se conservan.",
+        "noGroupsBody": "Esta ejecución no generó tópicos nuevos. Tus tópicos existentes se conservan.",
         "fitCompletePending": "El agrupamiento computacional terminó. Falta completar la interpretación y guardar el catálogo; todavía no es un resultado completo para Signal.",
         "interpretationProgress": "Interpretación: {done} de {total} grupos.",
         "catalogTopics": "{count, plural, one {# tópico en el catálogo} other {# tópicos en el catálogo}}.",
@@ -3886,7 +3886,7 @@
           "optionalCap": "Pausa automática",
           "noDeadline": "sin vencimiento operativo",
           "title": "Interpretar temas nuevos",
-          "body": "Prepara la evidencia de los grupos nuevos antes de confirmar la interpretación. Los Topics existentes y tu selección en Signal se conservan.",
+          "body": "Prepara la evidencia de los grupos nuevos antes de confirmar la interpretación. Los tópicos existentes y tu selección en Signal se conservan.",
           "prepare": "Preparar evidencia",
           "retryPreparation": "Reintentar preparación de evidencia",
           "prepareFree": "Este paso prepara evidencia guardada. No autoriza ni envía llamadas a Claude.",
@@ -3938,7 +3938,7 @@
           "retry": "Reanudar interpretación",
           "recover": "Recuperar resultados guardados",
           "pendingRetry": "Comprobando la solicitud de recuperación de esta interpretación. No se iniciará otra mientras se confirma.",
-          "catalogSaved": "Catálogo guardado: {count, plural, one {# Topic disponible} other {# Topics disponibles}}, incluidos los existentes. La cobertura de Signal se confirma por separado.",
+          "catalogSaved": "Catálogo guardado: {count, plural, one {# tópico disponible} other {# tópicos disponibles}}, incluidos los existentes. La cobertura de Signal se confirma por separado.",
           "details": "Detalles de la interpretación",
           "renewBody": "Continúa con {model} para {count, plural, one {# grupo pendiente} other {# grupos pendientes}}. Se conservan los resultados.",
           "renewCap": "Continuar",
@@ -4050,9 +4050,9 @@
         "memberships": "{count, plural, one {# mención asociada} other {# menciones asociadas}}", "openSignal": "Ver en Signal",
         "show": "Mostrar en Signal", "remove": "Quitar de Signal", "saving": "Consultando…", "resend": "Confirmar la misma solicitud",
         "recover": "Verificar solicitud", "refresh": "Actualizar estado", "basis": "Esta selección muestra la pertenencia calculada al grupo; no valida su precisión semántica.",
-        "selected": "Seleccionado para Signal.", "stale": "Sus asociaciones están pendientes de actualización.", "prepare": "Las asociaciones de este Topic todavía no están vigentes. Consulta el avance del análisis y actualiza este estado.", "noMemberships": "Todavía no hay menciones asociadas a este Topic.",
+        "selected": "Seleccionado para Signal.", "stale": "Sus asociaciones están pendientes de actualización.", "prepare": "Las asociaciones de este tópico todavía no están vigentes. Consulta el avance del análisis y actualiza este estado.", "noMemberships": "Todavía no hay menciones asociadas a este tópico.",
         "saveFirst": "Guarda los cambios antes de cambiar su selección.", "pending": "La solicitud está pendiente de confirmar. Se conserva la misma solicitud para evitar duplicados.",
-        "forbidden": "No tienes acceso a esta acción o el Topic ya no está disponible.", "conflict": "El Topic o la selección cambió. Actualiza el estado antes de continuar.",
+        "forbidden": "No tienes acceso a esta acción o el tópico ya no está disponible.", "conflict": "El tópico o la selección cambió. Actualiza el estado antes de continuar.",
         "load": "No pudimos verificar el estado. Actualiza para volver a intentarlo.", "save": "No pudimos confirmar el cambio. Verifica la solicitud antes de continuar.",
         "processing": "Preparando las menciones asociadas. Esta acción se actualizará al terminar.",
         "previousVersion": "Signal conserva la versión calculada anterior mientras estos cambios están pendientes."
@@ -4103,7 +4103,7 @@
       "consolidation": {
         "census": {
           "title": "Grupos originales del análisis",
-          "body": "Consulta el censo completo por páginas. Estos grupos conservan su evidencia; aún no son Topics consolidados.",
+          "body": "Consulta el censo completo por páginas. Estos grupos conservan su evidencia; aún no son tópicos consolidados.",
           "show": "Explorar grupos",
           "hide": "Ocultar grupos",
           "count": "{matching} de {total} grupos",
@@ -4134,20 +4134,20 @@
           "next": "Siguiente",
           "page": "Página {page} de {pages}"
         },
-        "title": "Convertir grupos en Topics útiles",
+        "title": "Convertir grupos en tópicos útiles",
         "body": "El análisis encontró {count, number} grupos de conversación. Prepararemos una propuesta más corta y legible, conservando la evidencia y el grupo de origen.",
         "groups": "Grupos encontrados",
         "numeric": "Preparación numérica",
         "prepared": "{done, number} de {total, number}",
         "numericProgress": "Preparando {done, number} de {total, number} grupos",
         "unavailable": "No disponible",
-        "automation": "No tendrás que aprobar grupo por grupo. Claude propondrá Topics, Narrativas y Noise sobre el censo completo; después podrás editar el catálogo resultante.",
+        "automation": "No tendrás que aprobar grupo por grupo. Claude propondrá tópicos, narrativas y ruido sobre el censo completo; después podrás editar el catálogo resultante.",
         "numericFree": "Revisa los grupos antes de iniciar la interpretación.",
         "preparationGroups": "{count, plural, =0 {Todos los grupos tienen un dossier numérico preparado.} one {Falta preparar # grupo.} other {Falta preparar # grupos.}}",
         "reviewGroups": "La revisión editorial abarcará los {count, number} grupos preparados.",
-        "prepare": "Preparar revisión de Topics",
+        "prepare": "Preparar revisión de tópicos",
         "retry": "Reintentar preparación",
-        "loadError": "No se pudo comprobar la preparación de Topics. Actualiza la página para volver a intentarlo.",
+        "loadError": "No se pudo comprobar la preparación de tópicos. Actualiza la página para volver a intentarlo.",
         "requestError": "No se pudo confirmar la preparación. Consultamos el estado antes de permitir otra solicitud.",
         "states": {
           "access_required": "Acceso requerido",
@@ -4168,7 +4168,7 @@
           "source_required": "Primero completa el análisis que genera los grupos de conversación.",
           "source_stale": "El corpus cambió. Actualiza el análisis antes de preparar una nueva propuesta.",
           "policy_required": "Este workspace aún no tiene una política de consolidación.",
-          "policy_action_required": "Activa la consolidación de Topics en la política del workspace. El corpus y los grupos existentes se conservan.",
+          "policy_action_required": "Activa la consolidación de tópicos en la política del espacio de trabajo. El corpus y los grupos existentes se conservan.",
           "policy_expired": "La política de consolidación venció. Hace falta renovarla antes de preparar otra propuesta.",
           "budget_unavailable": "No hay margen dentro del máximo permitido. No se iniciará ninguna preparación.",
           "ready_to_prepare": "La preparación puede comenzar sin llamadas a Claude.",
@@ -4184,8 +4184,8 @@
           "estimateHint": "Incluye la selección inicial y las tres etapas de la revisión general.",
           "confirmEstimate": "Iniciar la revisión editorial",
           "loading": "Cargando estado o estimación editorial. Esta consulta puede tardar hasta un minuto.",
-          "title": "Revisión editorial de Topics",
-          "body": "La revisión completa propone Topics, Narrativas y Noise a partir de los grupos y su evidencia.",
+          "title": "Revisión editorial de tópicos",
+          "body": "La revisión completa propone tópicos, narrativas y ruido a partir de los grupos y su evidencia.",
           "maximum": "Tope autorizado",
           "confirmed": "Avance",
           "reserved": "Reservado",
@@ -4195,9 +4195,9 @@
           "reusedPreparationResults": "{count, number} decisiones compatibles reutilizadas de tareas anteriores.",
           "savedPreparationManifests": "Esta ejecución conserva {count, number} manifiestos de lote guardados.",
           "preparationRetryBehavior": "Reintentar continúa esta misma ejecución con una nueva clave de solicitud; si la respuesta no se confirma, recuperaremos el recibo con esa misma clave. No crea otra admisión ni hace una llamada al proveedor desde este botón. La preparación es local; el Worker independiente sólo puede enviar manifiestos durables bajo la autorización existente.",
-          "outcomes": { "topics": "Topics", "narratives": "Narrativas", "noise": "Noise", "insufficient": "Evidencia insuficiente", "errors": "Errores técnicos", "pending": "Pendientes", "recovering": "En recuperación", "recoveryHint": "Errores transitorios de gramática esperan reanudación automática en esta misma ejecución. No cuentan como Noise ni como resultado resuelto.", "errorPreserved": "Los errores técnicos permanecen separados de Noise. Se conserva el recibo y no se publica una clasificación falsa.", "errorCodes": "Códigos: {codes}", "preparing": "El Worker prepara los lotes y reutiliza resultados compatibles. Todavía no ha enviado solicitudes a Claude.", "resume": "El Worker continúa desde los manifiestos y resultados guardados; puedes actualizar esta pantalla sin reiniciar el análisis." },
-          "outcomeBrowser": { "sectionLabel": "Resultados editoriales guardados", "title": "Resultados guardados por grupo", "intro": "Consulta los estados persistidos de esta ejecución. Los grupos pendientes aún no tienen una decisión editorial.", "show": "Ver resultados guardados", "hide": "Ocultar resultados", "loading": "Cargando resultados guardados…", "error": "No se pudieron cargar estos resultados. Actualiza para volver a intentarlo.", "empty": "Esta ejecución todavía no tiene resultados guardados.", "range": "{first, number}–{last, number} de {total, number} grupos", "groupsLabel": "Grupos de esta página", "selectedGroup": "Detalle del grupo seleccionado", "groupKey": "Grupo original: {key}", "statusLabel": "Resultado y fase", "evidence": "Evidencia", "openMention": "Abrir mención original", "evidenceUnavailable": "El texto de esta evidencia no está disponible.", "noEvidence": "Este grupo no tiene fragmentos de evidencia disponibles.", "errorCode": "Error técnico: {code}", "transport": "Estado de transporte: {state}", "confidence": "Confianza registrada: {value}", "previous": "Anterior", "next": "Siguiente", "refresh": "Actualizar resultados", "revision": { "validated": "Revisión guardada y validada", "pending": "Revisión guardada; validación pendiente" }, "phases": { "consolidated": "consolidado", "screening": "evaluación inicial", "pending": "pendiente" }, "statuses": { "topic": "Topic", "narrative": "Narrativa", "noise": "Noise", "insufficient": "Evidencia insuficiente", "technical": "Error técnico", "pending": "Pendiente, sin decisión" }, "evidenceKinds": { "cited": "Cita usada en la decisión guardada", "representative": "Ejemplo representativo del grupo; no es una cita de la decisión" } },
-          "legacyOutcomeBrowser": { "sectionLabel": "Cribado editorial anterior", "title": "Decisiones guardadas del cribado anterior", "intro": "Consulta decisiones por grupo que ya quedaron guardadas. Es un cribado parcial; no es el catálogo consolidado ni publica cambios en Signal.", "show": "Ver cribado anterior", "hide": "Ocultar cribado", "loading": "Cargando cribado guardado…", "error": "No se pudieron cargar las decisiones anteriores. Actualiza para volver a intentarlo.", "empty": "Esta página no contiene decisiones guardadas del cribado.", "noExecution": "No hay un cribado anterior con decisiones guardadas para este análisis.", "partial": "Hay {decisions, number} decisiones por grupo guardadas de {total, number}; {batches, number} de {expected, number} lotes quedaron registrados. Lo demás permanece sin resolver.", "executionStatus": "Estado registrado de la ejecución anterior: {status}.", "range": "Grupos {first, number}–{last, number} de {total, number}", "groupsLabel": "Grupos de esta página", "selectedGroup": "Detalle del grupo seleccionado", "groupKey": "Grupo original: {key}", "statusLabel": "Resultado guardado", "screening": "cribado parcial; requiere consolidación", "pending": "sin decisión persistida", "evidence": "Evidencia citada", "citedEvidence": "Cita de la decisión guardada", "openMention": "Abrir mención original", "evidenceUnavailable": "El texto de esta cita no está disponible.", "noEvidence": "No hay citas verificables guardadas para este grupo.", "confidence": "Confianza registrada: {value}", "previous": "Anterior", "next": "Siguiente", "refresh": "Actualizar", "statuses": { "topic": "Topic propuesto", "narrative": "Narrativa propuesta", "noise": "Noise propuesto", "insufficient": "Evidencia insuficiente", "pending": "Pendiente, sin decisión" } },
+          "outcomes": { "topics": "Tópicos", "narratives": "Narrativas", "noise": "Ruido", "insufficient": "Evidencia insuficiente", "errors": "Errores técnicos", "pending": "Pendientes", "recovering": "En recuperación", "recoveryHint": "Errores transitorios de gramática esperan reanudación automática en esta misma ejecución. No cuentan como ruido ni como resultado resuelto.", "errorPreserved": "Los errores técnicos permanecen separados del ruido. Se conserva el recibo y no se publica una clasificación falsa.", "errorCodes": "Códigos: {codes}", "preparing": "El Worker prepara los lotes y reutiliza resultados compatibles. Todavía no ha enviado solicitudes a Claude.", "resume": "El Worker continúa desde los manifiestos y resultados guardados; puedes actualizar esta pantalla sin reiniciar el análisis." },
+          "outcomeBrowser": { "sectionLabel": "Resultados editoriales guardados", "title": "Resultados guardados por grupo", "intro": "Consulta los estados persistidos de esta ejecución. Los grupos pendientes aún no tienen una decisión editorial.", "show": "Ver resultados guardados", "hide": "Ocultar resultados", "loading": "Cargando resultados guardados…", "error": "No se pudieron cargar estos resultados. Actualiza para volver a intentarlo.", "empty": "Esta ejecución todavía no tiene resultados guardados.", "range": "{first, number}–{last, number} de {total, number} grupos", "groupsLabel": "Grupos de esta página", "selectedGroup": "Detalle del grupo seleccionado", "groupKey": "Grupo original: {key}", "statusLabel": "Resultado y fase", "evidence": "Evidencia", "openMention": "Abrir mención original", "evidenceUnavailable": "El texto de esta evidencia no está disponible.", "noEvidence": "Este grupo no tiene fragmentos de evidencia disponibles.", "errorCode": "Error técnico: {code}", "transport": "Estado de transporte: {state}", "confidence": "Confianza registrada: {value}", "previous": "Anterior", "next": "Siguiente", "refresh": "Actualizar resultados", "revision": { "validated": "Revisión guardada y validada", "pending": "Revisión guardada; validación pendiente" }, "phases": { "consolidated": "consolidado", "screening": "evaluación inicial", "pending": "pendiente" }, "statuses": { "topic": "Tópico", "narrative": "Narrativa", "noise": "Ruido", "insufficient": "Evidencia insuficiente", "technical": "Error técnico", "pending": "Pendiente, sin decisión" }, "evidenceKinds": { "cited": "Cita usada en la decisión guardada", "representative": "Ejemplo representativo del grupo; no es una cita de la decisión" } },
+          "legacyOutcomeBrowser": { "sectionLabel": "Cribado editorial anterior", "title": "Decisiones guardadas del cribado anterior", "intro": "Consulta decisiones por grupo que ya quedaron guardadas. Es un cribado parcial; no es el catálogo consolidado ni publica cambios en Signal.", "show": "Ver cribado anterior", "hide": "Ocultar cribado", "loading": "Cargando cribado guardado…", "error": "No se pudieron cargar las decisiones anteriores. Actualiza para volver a intentarlo.", "empty": "Esta página no contiene decisiones guardadas del cribado.", "noExecution": "No hay un cribado anterior con decisiones guardadas para este análisis.", "partial": "Hay {decisions, number} decisiones por grupo guardadas de {total, number}; {batches, number} de {expected, number} lotes quedaron registrados. Lo demás permanece sin resolver.", "executionStatus": "Estado registrado de la ejecución anterior: {status}.", "range": "Grupos {first, number}–{last, number} de {total, number}", "groupsLabel": "Grupos de esta página", "selectedGroup": "Detalle del grupo seleccionado", "groupKey": "Grupo original: {key}", "statusLabel": "Resultado guardado", "screening": "cribado parcial; requiere consolidación", "pending": "sin decisión persistida", "evidence": "Evidencia citada", "citedEvidence": "Cita de la decisión guardada", "openMention": "Abrir mención original", "evidenceUnavailable": "El texto de esta cita no está disponible.", "noEvidence": "No hay citas verificables guardadas para este grupo.", "confidence": "Confianza registrada: {value}", "previous": "Anterior", "next": "Siguiente", "refresh": "Actualizar", "statuses": { "topic": "Tópico propuesto", "narrative": "Narrativa propuesta", "noise": "Ruido propuesto", "insufficient": "Evidencia insuficiente", "pending": "Pendiente, sin decisión" } },
           "quote": "Revisa el alcance antes de empezar.",
           "expires": "Disponible hasta {time}.",
           "confirmation": "Continuar con la selección actual.",
@@ -4239,7 +4239,7 @@
             "source_required": "Completa primero la preparación de los grupos.",
             "source_stale": "El contexto cambió. Actualiza la preparación antes de autorizar la revisión.",
             "policy_required": "Necesitas acceso para iniciar la revisión.",
-            "policy_action_required": "La política debe permitir la revisión editorial de Topics.",
+            "policy_action_required": "La política debe permitir la revisión editorial de tópicos.",
             "budget_unavailable": "El saldo disponible no permite autorizar este tope.",
             "quote_expired": "La preparación venció. Actualiza para continuar.",
             "ready_to_authorize": "Puedes iniciar la revisión con los ajustes actuales.",
@@ -4253,7 +4253,7 @@
         },
         "previousCatalogNotice": "Signal usa una revisión consolidada; una propuesta más reciente puede seguir pendiente de publicación. La lista siguiente conserva intereses definidos y resultados parciales anteriores para consulta, no el catálogo consolidado vigente.",
         "previousCatalogTitle": "Intereses y resultados anteriores",
-        "previousCatalogBody": "Los Topics parciales previos se conservan aquí; revisa arriba cuál versión consolidada está publicada.",
+        "previousCatalogBody": "Los tópicos parciales previos se conservan aquí; revisa arriba cuál versión consolidada está publicada.",
         "definedCatalogTitle": "Tus intereses definidos",
         "definedCatalogBody": "Edita los intereses que quieres encontrar en las conversaciones. Los resultados parciales anteriores se conservan por separado.",
         "definedCatalogJump": "Ir a tus intereses definidos",
@@ -4261,7 +4261,7 @@
         "activation": {
           "title": "Publicar propuesta en Signal",
           "body": "Revisa la propuesta completa de Claude y elige qué conceptos formarán el siguiente Signal.",
-          "activeTitle": "Topics consolidados en Signal",
+          "activeTitle": "Tópicos consolidados en Signal",
           "activeDescription": "Estos conceptos reúnen los grupos originales. Puedes ajustar su selección o crear una nueva revisión de nombre y definición.",
           "edit": "Editar",
           "name": "Nombre",
@@ -4276,7 +4276,7 @@
           "readOnly": "Puedes revisar esta propuesta, pero tu acceso actual no permite publicarla.",
           "version": "Revisión {revision, number}",
           "currentVersion": "Signal conserva la revisión {revision, number} hasta que publiques esta propuesta.",
-          "topics": "Topics",
+          "topics": "Tópicos",
           "narratives": "Narrativas",
           "selected": "Seleccionados",
           "selectAll": "Seleccionar toda la propuesta",
@@ -4292,7 +4292,7 @@
           "requestError": "No se pudo confirmar la solicitud. Comprueba la misma solicitud antes de intentar otra.",
           "replay": "Comprobar solicitud",
           "refresh": "Actualizar estado",
-          "kinds": { "topic": "Topic", "narrative": "Narrativa" },
+          "kinds": { "topic": "Tópico", "narrative": "Narrativa" },
           "states": {
             "loading": "Cargando",
             "waiting": "Esperando propuesta",
@@ -4498,7 +4498,7 @@
         },
         "awaiting_topics": {
           "title": "Define tu primer interés",
-          "body": "Crea un Topic con el nombre y la conversación que quieres encontrar. Los ejemplos son opcionales."
+          "body": "Crea un tópico con el nombre y la conversación que quieres encontrar. Los ejemplos son opcionales."
         },
         "needs_preparation": {
           "title": "Las menciones necesitan preparación",
@@ -4506,7 +4506,7 @@
         }
       },
       "permissions": {
-        "readOnly": "Puedes consultar estos Topics. Tu acceso no permite modificar sus definiciones."
+        "readOnly": "Puedes consultar estos tópicos. Tu acceso no permite modificar sus definiciones."
       },
       "unsaved": {
         "notice": "Cambios sin guardar",
@@ -4650,7 +4650,7 @@
           "semanticPending": "Con atribución pendiente"
         }
       },
-      "selfService": {"title":"Importar conversaciones","body":"Carga exportaciones CSV de SentiOne para marca, competencia y categoría. Primero identifica su origen y los permisos de uso.","loading":"Comprobando preparación para importar…","source":"Nombre de la fuente","sourceDefault":"Exportaciones de SentiOne","sourceHelp":"Identifica quién proporciona estos archivos. La misma fuente puede recibir nuevas cargas.","category":"Categoría a monitorizar","categoryHelp":"Usamos el contexto de la marca como sugerencia. Ajusta la categoría si necesitas mayor precisión.","retention":{"title":"Límite de conservación · Opcional","date":"Conservar hasta","help":"Si tu permiso vence, indica su último día de vigencia. Deja vacío si no tiene fecha de vencimiento."},"saving":"Preparando…","prepare":"Continuar a la carga","cancel":"Cancelar","retry":"Reintentar","ready":"Lista para cargar archivos","readyBody":"Elige abajo si cada archivo contiene conversación de marca, competencia o categoría. El ámbito de captura no determina por sí solo de quién habla cada mención.","addSource":"Agregar otra fuente","next":{"title":"Después de importar","body":"Consulta el resumen de Datos recibidos arriba. En Topics puedes editar tus intereses guardados.","action":"Ir a Topics"},"errors":{"load":"No pudimos comprobar la preparación de esta marca. Reintenta para consultar su estado.","save":"No se pudo completar la preparación. Revisa los datos e inténtalo de nuevo.","blocked":"Todavía no se pueden recibir archivos: el plan de búsquedas no está listo. Falta:","forbidden":"Tu acceso no permite preparar esta fuente.","rights":"Revisa los permisos de uso de esta fuente.","category":"Revisa la categoría de la marca antes de continuar."},"format":"Formato admitido: exportación original de SentiOne con sus 47 columnas, separadas por coma, punto y coma o tabulación. Conserva los encabezados del archivo.","storageBlocked":{"title":"La fuente está guardada; la carga aún no está disponible","body":"El almacenamiento de archivos no está disponible en este entorno. Puedes conservar tus intereses y volver a comprobar la carga más tarde."},"contextChanged":{"title":"Los ámbitos de la marca necesitan actualizarse","body":"Tus fuentes, permisos y archivos se conservan. Actualiza los ámbitos para incorporar los cambios de la ficha de la marca antes de cargar en ellos.","action":"Actualizar ámbitos"}},
+      "selfService": {"title":"Importar conversaciones","body":"Carga exportaciones CSV de SentiOne para marca, competencia y categoría. Primero identifica su origen y los permisos de uso.","loading":"Comprobando preparación para importar…","source":"Nombre de la fuente","sourceDefault":"Exportaciones de SentiOne","sourceHelp":"Identifica quién proporciona estos archivos. La misma fuente puede recibir nuevas cargas.","category":"Categoría a monitorizar","categoryHelp":"Usamos el contexto de la marca como sugerencia. Ajusta la categoría si necesitas mayor precisión.","retention":{"title":"Límite de conservación · Opcional","date":"Conservar hasta","help":"Si tu permiso vence, indica su último día de vigencia. Deja vacío si no tiene fecha de vencimiento."},"saving":"Preparando…","prepare":"Continuar a la carga","cancel":"Cancelar","retry":"Reintentar","ready":"Lista para cargar archivos","readyBody":"Elige abajo si cada archivo contiene conversación de marca, competencia o categoría. El ámbito de captura no determina por sí solo de quién habla cada mención.","addSource":"Agregar otra fuente","next":{"title":"Después de importar","body":"Consulta el resumen de Datos recibidos arriba. En Tópicos puedes editar tus intereses guardados.","action":"Ir a Tópicos"},"errors":{"load":"No pudimos comprobar la preparación de esta marca. Reintenta para consultar su estado.","save":"No se pudo completar la preparación. Revisa los datos e inténtalo de nuevo.","blocked":"Todavía no se pueden recibir archivos: el plan de búsquedas no está listo. Falta:","forbidden":"Tu acceso no permite preparar esta fuente.","rights":"Revisa los permisos de uso de esta fuente.","category":"Revisa la categoría de la marca antes de continuar."},"format":"Formato admitido: exportación original de SentiOne con sus 47 columnas, separadas por coma, punto y coma o tabulación. Conserva los encabezados del archivo.","storageBlocked":{"title":"La fuente está guardada; la carga aún no está disponible","body":"El almacenamiento de archivos no está disponible en este entorno. Puedes conservar tus intereses y volver a comprobar la carga más tarde."},"contextChanged":{"title":"Los ámbitos de la marca necesitan actualizarse","body":"Tus fuentes, permisos y archivos se conservan. Actualiza los ámbitos para incorporar los cambios de la ficha de la marca antes de cargar en ellos.","action":"Actualizar ámbitos"}},
       "eyebrow": "Datos y fuentes", "title": "Datos del workspace", "subtitle": "Registra fuentes e importa menciones directamente al workspace de marca.",
       "actions": { "addSource": "Agregar fuente", "create": "Crear fuente", "history": "Historial", "import": "Importar CSV", "openMentions": "Abrir menciones", "openReview": "Abrir revisión semántica" },
       "summary": { "sources": "Fuentes activas", "sourcesHint": "Fuentes propiedad del workspace", "mentions": "Menciones de marca clasificadas", "mentionsHint": "Después de preparar y clasificar los archivos", "coverage": "Cobertura de marca", "freshness": "Recepción de datos", "freshnessHint": "Últimos datos aceptados del workspace" },
@@ -4658,8 +4658,8 @@
       "columns": { "source": "Fuente", "scope": "Scope", "status": "Estado", "freshness": "Frescura", "lastImport": "Último import", "results": "Resultados", "actions": "Acciones" },
       "resultSummary": "{included} incluidas · {duplicates} duplicadas",
       "create": { "title": "Agregar fuente", "body": "La fuente se registra en el workspace antes de que cualquier estudio la consuma.", "name": "Nombre", "provider": "Proveedor", "sourceType": "Tipo de fuente", "connection": "Conexión", "listeningCsv": "CSV de listening", "manualUpload": "Carga manual", "scope": "Alcance", "primaryBrand": "Marca primaria", "scopeHelp": "Los scopes adicionales siguen cerrados hasta que exista una política de exploración server-owned." },
-      "import": { "title": "Importar en {source}", "body": "El upload es durable y el procesamiento continúa en segundo plano. Sólo un import completado puede alimentar serving o Semantic Review.", "file": "Archivo CSV", "fileHelp": "Los exports grandes de SentiOne se suben directamente en partes durables de 48 MB con retry seguro por parte.", "records": "Registros", "included": "Incluidos", "excluded": "Excluidos", "duplicates": "Duplicados", "uploading": "Subiendo…", "retry": "Reintentar de forma segura", "retryFromStorage": "Reintentar sin volver a subir", "cancelUpload": "Cancelar y reintentar", "recordsProcessed": "{count} registros procesados", "progress": "{percent}% · {count} registros procesados", "finalValidationFailed": "Archivo leído; falló la validación final", "status": { "uploading": "Subiendo", "queued": "En cola", "processing": "Procesando", "completed": "Completado", "failed": "Falló" } },
-      "history": { "title": "Historial de {source}", "loading": "Cargando imports…", "empty": "No hay imports para esta fuente.", "file": "Archivo", "unnamed": "Import sin nombre", "counts": "{records} registros · {included} incluidos · {excluded} excluidos · {duplicates} duplicados" },
+      "import": { "title": "Importar en {source}", "body": "El archivo queda guardado y el procesamiento continúa en segundo plano. Los datos estarán disponibles para su consulta y revisión semántica cuando termine la importación.", "file": "Archivo CSV", "fileHelp": "Los archivos grandes de SentiOne se suben en partes de 48 MB. Si una parte falla, se puede volver a subir por separado.", "records": "Registros", "included": "Incluidos", "excluded": "Excluidos", "duplicates": "Duplicados", "uploading": "Subiendo…", "retry": "Reintentar de forma segura", "retryFromStorage": "Reintentar sin volver a subir", "cancelUpload": "Cancelar y reintentar", "recordsProcessed": "{count} registros procesados", "progress": "{percent}% · {count} registros procesados", "finalValidationFailed": "Archivo leído; falló la validación final", "status": { "uploading": "Subiendo", "queued": "En cola", "processing": "Procesando", "completed": "Completado", "failed": "Falló" } },
+      "history": { "title": "Historial de {source}", "loading": "Cargando imports…", "empty": "No hay imports para esta fuente.", "file": "Archivo", "unnamed": "Importación sin nombre", "counts": "{records} registros · {included} incluidos · {excluded} excluidos · {duplicates} duplicados" },
       "errors": { "create": "No se pudo crear la fuente.", "fileRequired": "Elige un archivo CSV no vacío.", "import": "No se pudo procesar el import.", "history": "No se pudo cargar el historial de imports." },
       "acquisition": {
         "contentRevisions": {"label": "Actualizar contenido de IDs existentes", "help": "Confirma que este archivo contiene revisiones de la misma fuente. Conservaremos el contenido anterior y actualizaremos sólo las menciones afectadas. No actives esta opción para un archivo histórico.", "conflict": "No se aplicaron las revisiones. Verifica que los IDs pertenezcan a esta fuente y no tengan contenido contradictorio. Si la fuente cambió mientras se importaba, vuelve a subir el archivo como una nueva revisión."},
@@ -4689,7 +4689,7 @@
         "actions": {"refresh":"Actualizar","retry":"Reintentar","sync":"Actualizar desde la ficha de la marca","newDraft":"Crear borrador del plan","prepare":"Preparar plan","prepareBrief":"Configurar búsquedas","updateBrief":"Editar búsquedas","promote":"Usar búsquedas","generate":"Proponer búsquedas","regenerate":"Volver a proponer búsquedas","review":"Revisar","showText":"Ver consulta","hideText":"Ocultar consulta","manualQuery":"Crear manualmente","advancedEdit":"Editar versión","addConnector":"Agregar conector","createConnector":"Crear conector","configure":"Configurar query","newQueryVersion":"Nueva versión","import":"Importar","history":"Historial","decide":"Decidir","saveDecision":"Guardar decisión","saveQuery":"Guardar query","saving":"Guardando…","confirmPromote":"Usar búsquedas","promoting":"Guardando búsquedas…","importCsv":"Importar CSV","uploading":"Procesando…","retryStorage":"Reintentar sin subir","cancelUpload":"Cancelar carga","confirmUpload":"Confirmar carga","refreshStatus":"Consultar estado"},
         "fields": { "connectorName": "Nombre del conector", "connectorPlaceholder": "Ej. SentiOne · proyecto de marca", "provider": "Proveedor", "providerHelp": "Elige una de las fuentes disponibles.", "connection": "Conexión", "connectionHelp": "Carga manual durable.", "connector": "Conector", "connectorHelp": "Puedes usar esta fuente para varias búsquedas.", "queryText": "Texto de la búsqueda", "queryTextHelp": "Solo el equipo ve este texto. Cada cambio crea una versión.", "includeTerms": "Términos incluidos", "excludeTerms": "Términos excluidos", "aliases": "Aliases", "termsHelp": "Separa términos por coma o por línea.", "cadence": "Cadencia", "periodStart": "Periodo por defecto desde", "periodEnd": "Periodo por defecto hasta", "captureStart": "Cobertura del archivo desde", "captureEnd": "Cobertura del archivo hasta", "fileTimezone": "Zona horaria del archivo", "fileTimezoneHelp": "Usamos esta zona para las fechas y horas del CSV que no indican su desfase horario (Z o +/−hh:mm). Comienza con la zona de la marca; cámbiala si el archivo usa otra. Ejemplo: America/Mexico_City.", "timezone": "Zona horaria", "evidence": "Motivo", "evidenceHelp": "Guardaremos quién cambió las búsquedas, cuándo y por qué.", "referenceDecision": "Decisión", "file": "Archivo CSV", "fileHelp": "Usa el export original del query seleccionado; el upload continúa en segundo plano." },
         "drawers": { "brief": { "title": "Configurar búsquedas", "body": "Elige qué buscar, en qué mercados y en qué idiomas. Usaremos estos datos para proponer búsquedas." }, "connector": { "title": "Agregar conector", "body": "Elige cómo traer las conversaciones. Puedes usar esta fuente para la marca, su categoría y sus competidores." }, "query": { "title": "Configurar {slot}", "body": "Guarda una versión privada para revisión. La búsqueda actual seguirá en uso hasta que se apruebe la nueva." }, "generate": { "title": "Proponer búsquedas", "body": "Usaremos la ficha de la marca y tus fuentes para proponer búsquedas. Podrás revisarlas antes de traer menciones." }, "review": { "title": "Revisar {slot}" }, "promote": { "title": "Usar búsquedas", "body": "La versión {version} reemplazará las búsquedas actuales en {slots} espacios." }, "reference": { "title": "Decidir {reference}", "body": "Incluye o excluye esta referencia de forma explícita. El cambio prepara un nuevo draft; no modifica imports anteriores." }, "import": { "title": "Importar en {slot}", "body": "El archivo quedará sellado contra query v{version}, periodo, zona horaria y plan activo.", "bodyV2": "Elige la búsqueda que usaste. Si no la tienes, cuenta por qué para que el equipo sepa de dónde salió el archivo." }, "history": { "title": "Historial de {slot}" } },
-        "history": {"empty":"No se han cargado archivos para estas conversaciones.","unnamed":"Import sin nombre","counts":"{records} registros · {included} incluidos · {excluded} excluidos · {duplicates} duplicados","progress":"{count} registros procesados","summaryError":"No pudimos actualizar el estado de las cargas. Usa Actualizar para volver a consultarlo.","uploadSummary":"{files, plural, one {# archivo importado} other {# archivos importados}} · {rows, plural, one {# registro leído} other {# registros leídos}}","notClassification":"Estos conteos corresponden a los archivos recibidos. La clasificación por marca y Topic se calcula después y puede mostrar otro total.","slotSummary":"{completed, plural, one {# archivo importado} other {# archivos importados}} · {failed, plural, one {# intento con error} other {# intentos con error}} · {processing} en curso · {already, plural, one {# intento duplicado} other {# intentos duplicados}} · {records} registros","noFiles":"Sin archivos cargados","allSources":"Archivos de todas las fuentes para estas conversaciones. El estado se actualiza mientras se procesan.","more":"Cargar más archivos","alreadyImported":"Ya estaba cargado","retryExplanation":"El procesamiento se detuvo. Reintentar usa el archivo ya almacenado; no necesitas volver a subirlo.","failureExplanation":"Este intento no se completó. Revisa el archivo y los avisos antes de volver a cargarlo."},
+        "history": {"empty":"No se han cargado archivos para estas conversaciones.","unnamed":"Importación sin nombre","counts":"{records} registros · {included} incluidos · {excluded} excluidos · {duplicates} duplicados","progress":"{count} registros procesados","summaryError":"No pudimos actualizar el estado de las cargas. Usa Actualizar para volver a consultarlo.","uploadSummary":"{files, plural, one {# archivo importado} other {# archivos importados}} · {rows, plural, one {# registro leído} other {# registros leídos}}","notClassification":"Estos conteos corresponden a los archivos recibidos. La clasificación por marca y tópico se calcula después y puede mostrar otro total.","slotSummary":"{completed, plural, one {# archivo importado} other {# archivos importados}} · {failed, plural, one {# intento con error} other {# intentos con error}} · {processing} en curso · {already, plural, one {# intento duplicado} other {# intentos duplicados}} · {records} registros","noFiles":"Sin archivos cargados","allSources":"Archivos de todas las fuentes para estas conversaciones. El estado se actualiza mientras se procesan.","more":"Cargar más archivos","alreadyImported":"Ya estaba cargado","retryExplanation":"El procesamiento se detuvo. Reintentar usa el archivo ya almacenado; no necesitas volver a subirlo.","failureExplanation":"Este intento no se completó. Revisa el archivo y los avisos antes de volver a cargarlo."},
         "generation": { "hardCap": "Límite máximo", "hardCapHelp": "Máximo autorizado para esta generación. El revisión previa es gratuito.", "calculate": "Revisar y preparar", "calculating": "Calculando…", "emptyTitle": "Revisa las fuentes antes de generar sugerencias", "emptyBody": "Revisa las fuentes seleccionadas y el alcance.", "ready": "Listo para generar", "blocked": "Bloqueado", "freePreflight": "Sin llamadas ni escrituras", "slots": "Búsquedas propuestas", "calls": "Llamadas máximas", "estimate": "Preparación", "model": "Modelo", "pricing": "Versión de configuración", "provider": "Proveedor", "available": "Disponible", "notAvailable": "No disponible", "blockersTitle": "Resuelve antes de generar", "confirmation": "Continuar con la selección actual.", "confirm": "Continuar", "generating": "Generando…", "slotStates": { "not_generated": "Sin generar", "generated": "Generada", "generated_with_fallback": "Con fallback" }, "blockers": { "hard_cap_insufficient": "La solicitud supera el límite actual. Reduce el alcance e inténtalo de nuevo.", "connector_unavailable": "El conector seleccionado no está disponible.", "primary_slot_required": "Falta el ámbito de marca primaria.", "category_slot_required": "Agrega la categoría que falta.", "competitor_slot_drift": "Los competidores cambiaron; actualiza el plan.", "retired_competitor_slot_present": "El draft conserva un competidor retirado.", "acquisition_brief_required": "Configura las búsquedas para continuar.", "acquisition_brief_drift": "Ficha de la marca cambió después de preparar el brief.", "acquisition_provider_contract_unavailable": "El contrato SentiOne requerido no está disponible.", "knowledge_context_drift": "Knowledge cambió; actualiza el plan.", "provider_unavailable": "Claude no está configurado en el servidor.", "unknown": "La generación requiere otra decisión del operador." } },
         "review": { "states": { "pending": "Pendiente de revisión", "approved": "Aprobada", "rejected": "Rechazada" }, "version": "Versión {version}", "manual": "Escrita por el equipo", "fallbackTitle": "Requiere atención", "fallbackBody": "La sugerencia original no pasó todas las comprobaciones. Revisa esta búsqueda más sencilla antes de usarla.", "proposal": "Búsqueda propuesta", "generatedAt": "Generada {date}", "operatorVersion": "Creada por el equipo", "comparePrevious": "Comparar con la versión activa", "none": "Sin términos declarados", "decision": "Decisión", "decisionHelp": "Aprueba la búsqueda para usarla o recházala para pedir una versión nueva.", "evidenceHelp": "Explica tu decisión al equipo.", "actions": { "approve": "Aprobar búsqueda", "reject": "Rechazar búsqueda", "save": "Guardar decisión" } },
         "importFailures": {"source_timezone_required": "Falta la zona horaria del archivo. Indícala y vuelve a cargarlo.", "source_timezone_invalid": "La zona horaria del archivo no es válida. Corrígela y vuelve a cargarlo.", "source_timestamp_required": "Falta la fecha de publicación. Completa Created en el archivo y vuelve a cargarlo.", "source_timestamp_invalid": "Hay una fecha no válida. Corrige Created o Added en el archivo y vuelve a cargarlo.", "source_timestamp_ambiguous": "Una hora del archivo se repite por el cambio de horario. Exporta las fechas con desfase explícito (por ejemplo, -06:00) y vuelve a cargarlo.", "source_timestamp_nonexistent": "Una hora del archivo no existe en esa zona por el cambio de horario. Exporta las fechas con desfase explícito (por ejemplo, -06:00) y vuelve a cargarlo."},
@@ -4793,14 +4793,14 @@
         "topicsDescription": "Crea tópicos, incorpora descubrimientos y corrige qué menciones llegan a Signal.",
         "mentionsDescription": "Consulta el registro canónico completo, filtra y abre el detalle enriquecido.",
         "reviewDescription": "Revisa o corrige las clasificaciones que determinan la población operativa.",
-        "discoveryReviewDescription": "Evalúa propuestas ciegas de discovery sin aprobar contratos, propagación ni serving.",
+        "discoveryReviewDescription": "Evalúa las propuestas de descubrimiento a ciegas sin aprobar contratos, propagación ni publicación de datos.",
         "governedViewsDescription": "Reconcilia views aplicables, consulta bloqueos y promueve o retira bindings por módulo de forma explícita.",
         "open": "Abrir"
       },
       "discoveryReview": {
         "eyebrow": "Herramienta interna", "title": "Revisión de descubrimiento", "subtitle": "Evalúa propuestas ciegas antes de decidir si el discovery merece un benchmark posterior.",
-        "summary": { "proposals": "Propuestas", "proposalsHint": "{reviewed} revisadas", "denominator": "Denominator modelado", "denominatorHint": "Conversaciones físicas del run", "coverage": "Cobertura asignada", "coverageHint": "{assigned, number} conversaciones en clusters", "outliers": "Outliers", "outliersHint": "{count, number} conversaciones no asignadas" },
-        "notice": { "title": "Diagnóstico, nunca adopción", "body": "Esta revisión sólo determina si las propuestas son humanamente útiles. No autoriza 10C.3B, Topic Contracts, assignments, Signal ni 10D.", "badge": "Holdout sellado" },
+        "summary": { "proposals": "Propuestas", "proposalsHint": "{reviewed} revisadas", "denominator": "Total analizado", "denominatorHint": "Conversaciones de esta ejecución", "coverage": "Cobertura asignada", "coverageHint": "{assigned, number} conversaciones en grupos", "outliers": "Sin agrupar", "outliersHint": "{count, number} conversaciones no asignadas" },
+        "notice": { "title": "Evaluación de utilidad", "body": "Esta revisión sólo determina si las propuestas son útiles. No autoriza las etapas 10C.3B y 10D, los contratos de tópicos, las asignaciones ni la publicación en Signal.", "badge": "Muestra de control cerrada" },
         "list": { "title": "Propuestas ciegas", "subtitle": "{reviewed, number} de {total, number} revisadas · {percent}%" },
         "progress": { "label": "Progreso de revisión: {percent}%" },
         "actions": { "retry": "Reintentar", "reviewOutliers": "Revisar outliers", "finish": "Finalizar review", "loadMore": "Cargar más", "loading": "Cargando…", "close": "Cerrar", "cancel": "Cancelar", "previous": "Anterior", "next": "Siguiente", "saveDraft": "Guardar borrador", "saving": "Guardando…", "scoreSheet": "Score sheet", "decisionSheet": "Decision sheet" },
@@ -4809,11 +4809,11 @@
         "empty": { "title": "No hay propuestas con estos filtros", "body": "Limpia la búsqueda o cambia los filtros del packet." },
         "errors": { "title": "No se pudo cargar la revisión", "request": "La revisión de descubrimiento no está disponible temporalmente." },
         "unsaved": { "confirm": "Hay cambios sin guardar. ¿Quieres descartarlos?" },
-        "values": { "pending": "Pendiente", "reviewed": "Revisada", "primary_brand": "Marca primaria", "category": "Categoría", "competitor": "Competidor", "topic_contract_candidate": "Candidata a Topic Contract", "candidate": "Candidata", "merge": "Merge", "split": "Split", "none_acceptable": "Ninguna aceptable", "none": "Ninguna", "small": "Pequeña", "medium": "Mediana", "large": "Grande", "low": "Baja", "high": "Alta", "not_available": "No disponible" },
+        "values": { "pending": "Pendiente", "reviewed": "Revisada", "primary_brand": "Marca primaria", "category": "Categoría", "competitor": "Competidor", "topic_contract_candidate": "Candidata a contrato de tópico", "candidate": "Candidata", "merge": "Merge", "split": "Split", "none_acceptable": "Ninguna aceptable", "none": "Ninguna", "small": "Pequeña", "medium": "Mediana", "large": "Grande", "low": "Baja", "high": "Alta", "not_available": "No disponible" },
         "detail": { "aria": "Detalle de propuesta de discovery", "proposal": "Propuesta", "size": "Conversaciones", "coverage": "Coverage", "role": "Autoridad", "pendingProposal": "Propuesta pending", "terms": "Términos y frases locales", "evidence": "Evidencia representativa", "distributions": "Distribuciones", "limitations": "Limitaciones", "technical": "Detalles técnicos", "lineage": "Lineage", "holdout": "Holdout", "sealed": "Sellado" },
         "roles": { "medoid": "Representante central", "diversity": "Representante diverso", "boundary": "Ejemplo de frontera", "counterexample": "Contraejemplo vecino", "outlier_diagnostic_sample": "Muestra de outlier" },
         "distribution": { "scope": "Scope", "language": "Idioma", "source": "Plataforma", "time": "Periodo", "subregion": "Subregión" },
-        "rubric": { "title": "Rubric humana", "body": "No hay valores por defecto. Guardar un borrador no concede autoridad.", "internal_coherence": "Coherencia interna", "neighbor_distinction": "Distinción contra vecinos", "human_nameability": "Facilidad para nombrarlo", "strategic_utility": "Utilidad estratégica", "merge_needed": "Requiere merge", "split_needed": "Requiere split", "convert_to_topic_contract_candidate": "Candidato a Topic Contract", "none_acceptable": "Ninguna propuesta es aceptable", "notes": "Notas", "shortcut": "Atajo: ⌘/Ctrl + S. Flechas izquierda/derecha navegan entre propuestas." },
+        "rubric": { "title": "Criterios de revisión", "body": "No hay valores por defecto. Guardar un borrador no concede autoridad.", "internal_coherence": "Coherencia interna", "neighbor_distinction": "Distinción contra vecinos", "human_nameability": "Facilidad para nombrarlo", "strategic_utility": "Utilidad estratégica", "merge_needed": "Requiere merge", "split_needed": "Requiere split", "convert_to_topic_contract_candidate": "Candidato a contrato de tópico", "none_acceptable": "Ninguna propuesta es aceptable", "notes": "Notas", "shortcut": "Atajo: ⌘/Ctrl + S. Flechas izquierda/derecha navegan entre propuestas." },
         "outliers": { "eyebrow": "Reservorio separado", "title": "Diagnóstico de outliers", "samples": "Muestra ciega", "decision": "Qué debe estudiar 10C.3B", "study_boundary_thresholds": "Thresholds de frontera", "study_missing_topic_families": "Familias temáticas faltantes", "study_later_recovery": "Recuperación posterior" },
         "finish": { "title": "Finalizar revisión humana", "body": "La finalización sella todas las decisiones y la decisión sobre outliers. No adopta un modelo.", "outcome": "Outcome del review", "confirm": "Sellar review", "warning": "candidate_preferred sólo indica utilidad potencial para generar proposals." },
         "outcomes": { "candidate_preferred": "Candidato preferido para proposals", "none_acceptable": "Ninguna propuesta aceptable", "rerun_requested": "Solicitar otro run" }

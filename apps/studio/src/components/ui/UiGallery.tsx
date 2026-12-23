@@ -164,7 +164,7 @@ export function UiGallery() {
       <UiSection title={t("demo.context")}><UiChipRow><UiAddChip label={t("demo.competitors")} onOpen={() => undefined} /><UiAddChip label={t("demo.aliases")} onOpen={() => undefined} /></UiChipRow></UiSection>
     </UiSheet>)}
     {piece("tabs", <UiTabs label={t("demo.panels")} value={panel} onChange={setPanel}
-      items={[{ id: "conversation", label: t("demo.conversation"), panelId: "ui-doc-panel" }, { id: "sheet", label: t("demo.sheet"), panelId: "ui-doc-panel", count: 6 }]} />)}
+      items={[{ id: "conversation", tabId: "ui-doc-conversation", label: t("demo.conversation"), panelId: "ui-doc-panel" }, { id: "sheet", label: t("demo.sheet"), panelId: "ui-doc-panel", count: 6 }]} />)}
     {piece("message", <div className="ui-doc__stack" id="ui-doc-panel"><UiMessage author="agent">{t("demo.agentSays")}</UiMessage><UiMessage author="person">{t("demo.personSays")}</UiMessage>
       <UiAnswers items={[{ label: t("demo.brand"), value: "Synthetic Fryers" }, { label: t("demo.markets"), value: ["Mexico", "Colombia"] }, { label: t("demo.industry"), value: "Retail" }]} /></div>)}
     {piece("step", <div className="ui-doc__stack">

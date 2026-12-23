@@ -124,7 +124,7 @@ export function SignalMetricHelp({
 
   return (
     <>
-      <UiButton variant="quiet"
+      <UiButton row={variant === "title"} variant="quiet"
         aria-label={variant === "icon" ? label : undefined}
         aria-describedby={open ? tooltipId : undefined}
         aria-expanded={open}

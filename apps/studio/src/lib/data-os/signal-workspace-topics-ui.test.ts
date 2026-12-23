@@ -83,8 +83,8 @@ test("consolidated Signal separates Topics and narratives and exposes real edito
       label: "Alexa+ changes daily routines", definition: "People describe Alexa+ as changing recurring household routines.", mention_count: 4, share_of_corpus: 0.4 }]
   };
   const html = await render("en-US", consolidated);
-  assert.match(html, /Topics<span>2<\/span>/); assert.match(html, /Narratives<span>1<\/span>/);
-  assert.match(html, /Noise<span>3<\/span>/); assert.match(html, /Unresolved<span>2<\/span>/);
+  assert.match(html, /Topics<span class="ui-tabs__count">2<\/span>/); assert.match(html, /Narratives<span class="ui-tabs__count">1<\/span>/);
+  assert.match(html, /Noise<span class="ui-tabs__count">3<\/span>/); assert.match(html, /Unresolved<span class="ui-tabs__count">2<\/span>/);
   assert.doesNotMatch(html, /Narratives and insights are not yet available/);
   assert.deepEqual(workspaceTermsForSectionV1(consolidated, "topics").map(term => term.term_key), ["topic0", "topic1"]);
   assert.deepEqual(workspaceTermsForSectionV1(consolidated, "narratives").map(term => term.term_key), ["narrative0"]);
@@ -184,8 +184,8 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.equal((html.match(/role="tab"/g) ?? []).length, 4);
     assert.equal((html.match(/role="tabpanel"/g) ?? []).length, 1);
     assert.equal((html.match(/aria-selected="true"/g) ?? []).length, 1);
-    assert.ok(html.includes(locale === "es-MX" ? "Noise<span>No disponible</span>" : "Noise<span>Unavailable</span>"));
-    assert.ok(html.includes(locale === "es-MX" ? "Narrativas<span>No disponible</span>" : "Narratives<span>Unavailable</span>"));
+    assert.ok(html.includes(locale === "es-MX" ? 'Ruido<span class="ui-tabs__count">No disponible</span>' : 'Noise<span class="ui-tabs__count">Unavailable</span>'));
+    assert.ok(html.includes(locale === "es-MX" ? 'Narrativas<span class="ui-tabs__count">No disponible</span>' : 'Narratives<span class="ui-tabs__count">Unavailable</span>'));
     assert.match(html, /signal-v2-tn__ranking-metrics--native/);
     assert.match(html, /signal-v2-tn__definition/);
     assert.ok(html.includes(locale === "es-MX" ? "Presencia de este concepto" : "This concept over time"));
@@ -328,7 +328,7 @@ for(const locale of ["es-MX","en-US"])test(`${locale}: without-concept tab and K
   membership_population:{relevant:468,unrelated:481,spam:30,unknown:107,without_concept:423}});
  const messages=JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`,import.meta.url),"utf8"));
  const label=messages.SignalV2.workspaceTopics.mfp.without_concept;
- assert.ok(html.includes(`${label}<span>423</span>`));
+ assert.ok(html.includes(`${label}<span class="ui-tabs__count">423</span>`));
  assert.ok((html.match(/>423</gu)??[]).length>=2,"tab and KPI both show423");
  assert.doesNotMatch(html,/>134</u);
 });
@@ -395,7 +395,7 @@ for (const locale of ["en-US", "es-MX"]) test(`${locale}: translated topics pres
   assert.match(html, locale === "en-US" ? /People describe gatherings/ : /Personas describen reuniones/);
   assert.match(html, /lang="pt">Encontros com amigos/);
   assert.match(html, /lang="pt">Pessoas descrevem encontros/);
-  assert.match(html, locale === "en-US" ? /Defined interests<span>1<\/span>/ : /Intereses definidos<span>1<\/span>/);
+  assert.match(html, locale === "en-US" ? /Defined interests<span class="ui-tabs__count">1<\/span>/ : /Intereses definidos<span class="ui-tabs__count">1<\/span>/);
   assert.equal(workspaceTermsForSectionV1(localizedPilot, "topics").length, 1);
   assert.equal(workspaceTermsForSectionV1(localizedPilot, "interests")[0]!.term_key, "defined-interest");
   assert.match(html, locale === "en-US" ? /Consumer motivators and barriers/ : /Motivadores y barreras de consumidores/);
@@ -425,15 +425,20 @@ test("localized charts retain topic keys and memberships while presenting the se
 
 test("segment controls name each segment without a count of its own and requests preserve the selected segment", async () => {
   const messages = JSON.parse(await readFile(new URL("../../../messages/en-US.json", import.meta.url), "utf8"));
-  const html = renderToStaticMarkup(createElement(NextIntlClientProvider,
-    { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
-    createElement(SignalV2WorkspaceTopics, { brandName: "QA", data: localizedPilot, loading: false,
-      onConversationSegment: async () => true, onOpenMentions() {}, onApplyFilter: async () => true,
-      manageTopicsHref: null, workspaceTimezone: "UTC" })));
-  assert.match(html, /value="conversation" selected="">Conversation<\/option>/);
-  assert.match(html, /Advertising<\/option>/);
-  assert.match(html, /Hashtag-only posts<\/option>/);
-  assert.doesNotMatch(html, /Conversation \(\d|Advertising \(\d|Hashtag-only posts \(\d/);
+  // The shared picker mounts its menu on demand. Render each selection
+  // and check its accessible name and exact text on the closed trigger.
+  for (const [segment, label] of [
+    ["conversation", "Conversation"], ["advertising", "Advertising"], ["hashtags", "Hashtag-only posts"]
+  ] as const) {
+    const data = { ...localizedPilot, filters: { ...localizedPilot.filters, conversation_segment: segment } };
+    const html = renderToStaticMarkup(createElement(NextIntlClientProvider,
+      { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
+      createElement(SignalV2WorkspaceTopics, { brandName: "QA", data, loading: false,
+        onConversationSegment: async () => true, onOpenMentions() {}, onApplyFilter: async () => true,
+        manageTopicsHref: null, workspaceTimezone: "UTC" })));
+    const control = html.match(/<button[^>]*role="combobox"[^>]*aria-label="Content"[^>]*><span>([^<]*)<\/span>/u);
+    assert.equal(control?.[1], label);
+  }
   const source = await readFile(new URL("../../components/signal-v2/SignalV2WorkspaceTopics.tsx", import.meta.url), "utf8");
   assert.match(source, /params.set\("conversation_segment", data.filters.conversation_segment\)/);
   const page = await readFile(new URL("../../components/signal-v2/SignalV2WorkspacePage.tsx", import.meta.url), "utf8");
@@ -587,7 +592,7 @@ async function initialInspectionFixture(payload: SignalWorkspaceTopicsOverviewV1
       }];
     }
   };
-  const presentation = new Set(["../ui/UiProcess","../ui/primitives/surfaces","../ui/UiButton","../ui/UiTag","../ui/UiSheet","../ui/UiMetric","../ui/UiFeedback","../ui/UiFilterBar","next/link", "@phosphor-icons/react", "./SignalV2ModuleHeader", "./SignalAnalyticsFilter",
+  const presentation = new Set(["../ui/UiTabs", "../ui/primitives/inputs", "../ui/UiProcess","../ui/primitives/surfaces","../ui/UiButton","../ui/UiTag","../ui/UiSheet","../ui/UiMetric","../ui/UiFeedback","../ui/UiFilterBar","next/link", "@phosphor-icons/react", "./SignalV2ModuleHeader", "./SignalAnalyticsFilter",
     "./SignalDataScopeFilter", "./SignalEChart", "./SignalSourceIcon", "./SignalEvidenceDrawer", "./SignalConsumerEvidence",
     "./SignalTopicsPrimitives", "./SignalTopicChartOptions", "./SignalListeningMap", "./SignalFinishedStudies", "./SignalMentionAttributeFilters"]);
   const dependencies: Record<string, unknown> = {
@@ -832,7 +837,7 @@ for (const [name, payload] of [["a map with memberships", countedMap], ["topics 
       assert.ok(client.includes("4,321"), "the mentions of a topic");
       // No tab for what was left out or is pending; the narratives are still offered, with how many there are, because
       // the answer says in words that an editor consolidated them.
-      assert.match(client, /-narratives"[^>]*>[^<]*<span>1<\/span>/u);
+      assert.match(client, /-narratives"[^>]*>[^<]*<span class="ui-tabs__count">1<\/span>/u);
       assert.match(client, /-topics"/u);
     }
     // The same screen, were the totals to reach it for a client: it still does not draw them.

@@ -582,7 +582,7 @@ for (const locale of ["es-MX", "en-US"] as const) test(`${locale}: Batch progres
   assert.match(html, locale === "es-MX" ? /Evidencia insuficiente/u : /Insufficient evidence/u);
   assert.match(html, locale === "es-MX" ? /Errores técnicos/u : /Technical errors/u);
   assert.match(html, locale === "es-MX" ? /En recuperación/u : /Recovering/u);
-  assert.match(html, locale === "es-MX" ? /No cuentan como Noise/u : /neither Noise nor resolved outcomes/u);
+  assert.match(html, locale === "es-MX" ? /No cuentan como ruido/u : /neither Noise nor resolved outcomes/u);
   assert.match(html, locale === "es-MX" ? /manifiestos y resultados guardados/u : /saved manifests and results/u);
   assert.match(html, locale === "es-MX" ? /Ver cribado anterior/u : /View previous screening/u,
     "current V2 batch progress must not hide the read-only V1 history browser");
