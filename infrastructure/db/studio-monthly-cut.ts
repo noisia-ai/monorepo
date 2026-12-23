@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { withObservationTransaction } from "./studio-observation-transaction";
 
 type Reader = Pick<Pool, "query">;
 
@@ -176,10 +177,14 @@ export function classifyMonthlyCutMentions(
     .sort((a, b) => b.mentionIds.length - a.mentionIds.length || a.key.localeCompare(b.key));
 }
 
-export async function runMonthlyCutBackfill(pool: Reader, args: RunMonthlyCutBackfillArgs): Promise<MonthlyCutBackfillResult> {
+export function runMonthlyCutBackfill(pool: Pool, args: RunMonthlyCutBackfillArgs) {
+  return withObservationTransaction(pool, db => writeMonthlyCut(db, args));
+}
+
+async function writeMonthlyCut(pool: Reader, args: RunMonthlyCutBackfillArgs): Promise<MonthlyCutBackfillResult> {
   const ctx = await loadMonthlyCutContext(pool, args.outputId, args.corpusId);
   if (!ctx) {
-    throw new Error("Signal output not found.");
+    throw Object.assign(new Error("Signal output not found."), { code: "monthly_cut_not_found" });
   }
 
   const scopedCorpusIds = Array.from(new Set([ctx.study_corpus_id, ctx.base_corpus_id].filter(Boolean) as string[]));
@@ -188,7 +193,7 @@ export async function runMonthlyCutBackfill(pool: Reader, args: RunMonthlyCutBac
     : scopedCorpusIds;
 
   if (targetCorpusIds.some((id) => !scopedCorpusIds.includes(id))) {
-    throw new Error("Target corpus is outside this Signal output scope.");
+    throw Object.assign(new Error("Target corpus is outside this Signal output scope."), { code: "monthly_cut_not_found" });
   }
 
   const mentions = await loadMonthlyCutMentions(pool, {

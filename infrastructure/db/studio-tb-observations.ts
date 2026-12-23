@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { withObservationTransaction } from "./studio-observation-transaction";
 
 type Reader = Pick<Pool, "query">;
 
@@ -52,7 +53,11 @@ type EvidenceRow = {
   position: number;
 };
 
-export async function persistTbSignalObservations(pool: Reader, args: PersistTbSignalObservationsArgs) {
+export function persistTbSignalObservations(pool: Pool, args: PersistTbSignalObservationsArgs) {
+  return withObservationTransaction(pool, db => writeTbObservations(db, args));
+}
+
+async function writeTbObservations(pool: Reader, args: PersistTbSignalObservationsArgs) {
   const ctx = await loadAnalysisContext(pool, args);
   if (!ctx) {
     return { status: "skipped", reason: "analysis_not_found", signals: 0, observations: 0, evidence: 0, mappings: [] };

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type { Pool } from "pg";
 import { createProcessingPolicyIdentitiesV1 } from "./signal-processing-policy.fixture";
+import { beginLegacyFixtureV1 } from "./signal-mfp-legacy-workspace.synthetic.fixture";
 import { runMonthlyCutBackfill } from "../studio-monthly-cut";
 import { persistTbSignalObservations } from "../studio-tb-observations";
 
@@ -13,7 +14,8 @@ test("observation writes keep evidence, order and retries scoped to the authoriz
   const database: Pool = await openDatabase();
   const db = await database.connect();
   try {
-    await db.query("BEGIN");
+    const { transaction, stack } = await beginLegacyFixtureV1(db);
+    const pool = transaction.database;
     // CI puts public before pg_temp. Resolve the synthetic relations only in this transaction.
     await db.query("SET LOCAL search_path = pg_temp, public, extensions");
     const { first, second, foreign, actors } = await createProcessingPolicyIdentitiesV1({ database, scoped: db });
@@ -64,17 +66,25 @@ test("observation writes keep evidence, order and retries scoped to the authoriz
     const monthly = { outputId: own.outputId, corpusId: own.corpusId, dateFrom: "2026-09-01", dateTo: "2026-09-30" };
     const tb = { tbAnalysisId: own.analysisId, corpusId: own.corpusId, publishedOutputId: own.outputId };
     for (const cut of [other, outside]) {
-      await assert.rejects(runMonthlyCutBackfill(db, { ...monthly, outputId: cut.outputId }), /not found/);
-      await assert.rejects(runMonthlyCutBackfill(db, { ...monthly, targetCorpusId: cut.corpusId }), /outside/);
-      assert.equal((await persistTbSignalObservations(db, { ...tb, publishedOutputId: cut.outputId })).status, "skipped");
-      assert.equal((await persistTbSignalObservations(db, { ...tb, corpusId: cut.corpusId })).status, "skipped");
+      await assert.rejects(runMonthlyCutBackfill(pool, { ...monthly, outputId: cut.outputId }), /not found/);
+      await assert.rejects(runMonthlyCutBackfill(pool, { ...monthly, targetCorpusId: cut.corpusId }), /outside/);
+      assert.equal((await persistTbSignalObservations(pool, { ...tb, publishedOutputId: cut.outputId })).status, "skipped");
+      assert.equal((await persistTbSignalObservations(pool, { ...tb, corpusId: cut.corpusId })).status, "skipped");
     }
     assert.equal((await db.query("SELECT id FROM canonical_signals")).rowCount, 0);
+    // Force the last write to fail after the canonical signal and observation already exist.
+    await db.query("ALTER TABLE signal_observation_evidence ADD CONSTRAINT synthetic_failure CHECK (false)");
+    await assert.rejects(runMonthlyCutBackfill(pool, monthly), /synthetic_failure/);
+    await assert.rejects(persistTbSignalObservations(pool, tb), /synthetic_failure/);
+    assert.equal(stack.length, 0);
+    assert.equal((await db.query("SELECT id FROM canonical_signals")).rowCount, 0);
+    assert.equal((await db.query("SELECT id FROM signal_observations")).rowCount, 0);
+    await db.query("ALTER TABLE signal_observation_evidence DROP CONSTRAINT synthetic_failure");
     for (let attempt = 0; attempt < 2; attempt++) {
-      const cut = await runMonthlyCutBackfill(db, monthly);
+      const cut = await runMonthlyCutBackfill(pool, monthly);
       assert.equal(cut.totalMentions, 2);
       assert.deepEqual(cut.groups.map(g => g.mentionIds), [[own.ids[1], own.ids[0]]]);
-      const result = await persistTbSignalObservations(db, tb);
+      const result = await persistTbSignalObservations(pool, tb);
       assert.equal(result.evidence, 2);
       const rows = await db.query(`SELECT e.mention_id FROM signal_observation_evidence e
         JOIN signal_observations so ON so.id = e.signal_observation_id WHERE so.tb_analysis_id = $1 ORDER BY e.position`,
