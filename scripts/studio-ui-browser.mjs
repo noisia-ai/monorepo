@@ -729,11 +729,15 @@ processChecks({browser,origin,studio,css,output},{
     "@/lib/auth/app-guards":`export async function requireBrandSection(){if(location.search.includes("client"))throw Error("team only");return {brand:{slug:"demo",id:"brand",workspace:{id:"workspace",status:"active"}},session:{appUser:{id:"actor",userType:"noisia_internal"}}}}`,
     "@noisia/db/brief-chat":"export const briefChat=()=>({read:async()=>({messages:[]})})",
     "@/lib/engagements/brief-access":"export function clientDocument(){throw Error('Unexpected live team draft')}",
-    "@/lib/agent-tools/brief-session":"export const briefEnabled=()=>true",
+    "@/lib/agent-tools/brief-session":"export const briefEnabled=()=>true, clientSuggestions=row=>row.pending",
     "@/lib/db":"export const pool={}",
     "@noisia/query-engine":"export const SIGNAL_STUDY_AGENT_TEMPLATE_V1={}, studyBookEstimate=()=>({total:2250000})",
     "@noisia/db":`export class BrandEngagementError extends Error {}
       export const loadSignalWorkspaceCapabilitiesStoreV1=async()=>({can_request_processing:true});
+      export async function reviewManagedBrief(pool,actor,id,read){
+        if(actor!=="actor" || id!=="sample" || location.search.includes("client"))throw Error("Unexpected review");
+        return (await read({pending:1})).result;
+      }
       export const loadBrandEngagementV1=async()=>({
         engagement:{id:"sample",title:"Estudio de ejemplo",kind:"brand_study",revision:1,status:"draft",approved_revision:null},
         revisions:[{revision:1,created_at:"2026-12-10",provenance:"agent",answers:{company:"Ejemplo",industry:"Ejemplo sector",markets:"Mercado local"},
@@ -762,7 +766,15 @@ processChecks({browser,origin,studio,css,output},{
       await press(main.getByRole("button",{name:"Editar a mano"}));
       await main.locator(".ui-review-side").waitFor();
     }
-    if(role==="team")await manual();
+    const review=main.getByRole("link",{name:"Revisar propuestas",exact:true});
+    if(role==="team"){
+      assert.match(await main.innerText(),/Hay una propuesta del cliente por revisar/);
+      assert.equal(await review.getAttribute("href"),"/brief-review/sample");
+      await manual();
+    }else{
+      assert.equal(await review.count(),0);
+      assert.doesNotMatch(await main.innerText(),/propuesta del cliente por revisar/);
+    }
     assert.equal(await main.locator("input:not(#study-message), textarea:not(#study-message), select").count(),0);
     assert.equal(await main.locator("#study-message").count(),role==="client"?1:0);
     assert.doesNotMatch(await main.innerText(),/PRIVATE|Engagements\.|Briefs\./);
