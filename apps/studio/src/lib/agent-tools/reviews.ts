@@ -9,7 +9,7 @@ const answer = z.union([z.string().max(4000), z.array(name).max(50), z.null()]);
 const origin = z.enum(["persona", "agente", "material", "llamada", "web"]);
 const mode = z.enum(["leer", "editar"]);
 type Proposal = { campo: string; valor: z.infer<typeof answer>; origen: z.infer<typeof origin>; base: number;
-  author: string; link?: string };
+  author: string; link?: string; reason?:string };
 type Snapshot = { revision: number; sheet: BrandOnboardingSheetV1 };
 const shareLifetimeMs = 30 * 86400000;
 type Share = Snapshot & { sharedBy?: string; expiresAt: number; hash: string; recipient: string; access: z.infer<typeof mode> };
@@ -86,7 +86,7 @@ function fields(draft: Draft) {
   check(template, "sin_acceso");
   return template.sections.filter(section => !section.internal).flatMap(section => section.fields.map(f => "brief." + f.key));
 }
-function validated(draft: Draft, key: string, value: unknown) {
+export function validated(draft: Draft, key: string, value: unknown) {
   const result = onboardingSheetChanges({ ["brief." + key]: value },
     { source: "person", engagementKind: draft.template, allowed: fields(draft) });
   check("changes" in result && result.changes.length === 1);
@@ -110,13 +110,18 @@ export function shareIntent(actor: Actor, draft: Draft, brand: string, recipient
   return reviewIntent(actor, draft, brand, "brief.compartir_revision", { ...input, recipient, content: digest(selected), tick: draft.reviews?.tick ?? 0 });
 }
 
+export const openProposalLimit=5;
 export const reviews = {
   "brief.proponer_cambio": tool("Proponer un cambio", "edit", "sheet", {
     brief: name, base: revision, campo: name, valor: answer, origen: origin
   }, { propuesta: name, campo: name, origen: origin }, { base: revision }, (ctx, i) => {
     const s = state(ctx, i.brief);
     const view = readableBrief(ctx);
-    check(view.revision === i.base, "revision_cambio");
+    check(view.revision === i.base && ctx.draft.revision===i.base, "revision_cambio");
+    if(ctx.client){
+      const hash=digest(ctx.grant.review!.link);
+      check(Object.values(s.proposals).filter(item=>item.link===hash).length<openProposalLimit,"sin_acceso");
+    }
     validated(ctx.draft, i.campo, i.valor);
     if (i.origen === "web" || i.origen === "llamada") check(!ctx.client && ctx.grant.review?.source === i.origen,"sin_acceso");
     if (i.origen === "persona") human(ctx, "brief.proponer_cambio", i);

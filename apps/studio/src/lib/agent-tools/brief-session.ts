@@ -4,13 +4,18 @@ import type {ManagedBriefScope, ManagedBriefUpdate} from "@noisia/db";
 import {briefTemplateFor} from "@/lib/engagements/brief";
 import {check,digest,name,revision,type Grant,type Draft} from "./contract";
 import {toolConversation,toolsEnabled} from "./index";
-import {reviewIntent,shareIntent,type ReviewState} from "./reviews";
+import {publishedCopy} from "./client-reading";
+import {reviewIntent,shareIntent,validated,openProposalLimit,type ReviewState} from "./reviews";
 import {suggestion} from "./managed-catalog";
 
 export const briefEnabled=()=>toolsEnabled() && process.env.NOISIA_AGENT_ENABLED==="true" && process.env.NOISIA_AGENT_BRIEF_ENABLED==="true";
 const link=z.string().regex(/^#brief=[\w-]{43}$/u);
 const value=z.union([z.string().trim().min(1).max(4000),z.array(name).min(1).max(24)]);
+export const proposalInput=z.object({campo:name,valor:value,motivo:z.string().trim().min(2).max(500)}).strict();
+const ticket=z.string().regex(/^[a-f0-9]{64}$/);
+const preparation=z.object({proposal:proposalInput,question:z.string().max(1500),turn:ticket,base:revision}).strict();
 const command=z.discriminatedUnion("action",[
+  z.object({action:z.literal("confirm"),base:revision,ticket,link}).strict(),
   z.object({action:z.literal("open"),link:link.optional()}).strict(),
   z.object({action:z.literal("propose"),base:revision,field:name,value,link:link.optional()}).strict(),
   z.object({action:z.literal("resolve"),base:revision,proposal:name,decision:z.enum(["aceptar","editar","rechazar"]),value:value.optional()}).strict(),
@@ -18,20 +23,27 @@ const command=z.discriminatedUnion("action",[
   z.object({action:z.literal("revoke"),key:name}).strict()
 ]);
 export type BriefCommand=z.infer<typeof command>;
-type State={reviews?:ReviewState; imported?:boolean; epochs:Record<string,string>; requests:string[]};
+type Preview={ticket:string;field:string;value:Answer;reason:string};
+type Decision={field:string;value:Answer;reason?:string;status:"accepted"|"updated"|"rejected"|"pending"|"stale"};
+type State={previews?:Record<string,Preview>;decisions?:Record<string,Decision[]>;reviews?:ReviewState; imported?:boolean; epochs:Record<string,string>; requests:string[]};
 type Answer=string|string[];
 export type BriefPanel={
   revision:number; answers:Record<string,Answer>; fields:{key:string;kind:string;options?:readonly string[]}[];
-  canEdit:boolean; team?:{
+  canEdit:boolean;preview?:Preview;changes?:Decision[];full?:boolean; team?:{
     mayShare:boolean;
-    proposals:{key:string;field:string;value:Answer;origin:string;stale:boolean}[];
+    proposals:{key:string;field:string;value:Answer;origin:string;stale:boolean;reason?:string}[];
     recipients:{email:string;editable:boolean}[]; links:{key:string;email:string;revision:number}[]; url?:string;
   }
 };
 
+export function clientSuggestions(row:ManagedBriefScope){
+  check(row.actor.userType==="noisia_internal","sin_acceso");
+  return Object.values((row.state as State|null)?.reviews?.proposals??{}).filter(p=>p.link).length;
+}
+
 /** Called only inside reviewManagedBrief. The person can send an edit or a decision.
  * Evidence and grants come from the locked journal and the current account. */
-export async function briefSession(row:ManagedBriefScope,raw:unknown):Promise<ManagedBriefUpdate<BriefPanel>>{
+export async function briefSession(row:ManagedBriefScope,raw:unknown,prepared?:unknown):Promise<ManagedBriefUpdate<BriefPanel>>{
   check(briefEnabled(),"sin_acceso");
   const input=command.parse(raw);
   const {actor,brand,organization,engagement,people}=row;
@@ -78,8 +90,38 @@ export async function briefSession(row:ManagedBriefScope,raw:unknown):Promise<Ma
     dirty=true;
   }
   let change:ManagedBriefUpdate<BriefPanel>["change"],url:string|undefined;
-  if(input.action==="propose"){
-    check(team || (me?.editable && selected?.access==="editar" && selected.expiresAt>Date.now()),"sin_acceso");
+  // Only the managed turn can stage a suggestion. The public command parser
+  // accepts a confirmation receipt, never a payload supplied with the click.
+  const live=!!selected && grant.edit && selected.revision===row.revision && selected.expiresAt>Date.now();
+  const pending=()=>Object.values(draft.reviews?.proposals??{}).filter(p=>p.author===actor.id && p.link===selected?.hash);
+  if(prepared!==undefined){
+    check(!team && input.action==="open" && live && selected && pending().length<openProposalLimit,"sin_acceso");
+    const {proposal,turn,question,base}=preparation.parse(prepared);
+    const {campo,valor,motivo}=proposal;
+    check(base===row.revision && question.includes(motivo) && publishedCopy(motivo),"revision_cambio");
+    const change=validated(draft,campo,valor)[0]!;
+    check(JSON.stringify(change.value)===JSON.stringify(valor) && [valor].flat().every(publishedCopy));
+    check(JSON.stringify(selected.sheet["brief."+campo]?.value)!==JSON.stringify(valor));
+    const receipt=digest([actor.id,engagement,selected.hash,base,turn,proposal]);
+    if(!state.requests.includes(digest([actor.id,selected.hash,receipt]))){
+      (state.previews??={})[selected.hash]={ticket:receipt,field:campo,value:valor,reason:motivo};
+      dirty=true;
+    }
+  }else if(input.action==="confirm"){
+    check(!team && live && selected && input.base===row.revision,"sin_acceso");
+    const key=selected.hash;
+    const receipt=digest([actor.id,key,input.ticket]);
+    if(!state.requests.includes(receipt)){
+      const preview=state.previews?.[key];
+      check(preview && preview.ticket===input.ticket && state.requests.length<1000,"revision_cambio");
+      const out=await run("brief.proponer_cambio",{brief,base:input.base,campo:preview.field,valor:preview.value,origen:"persona"},true);
+      draft.reviews!.proposals[String(out.propuesta)]!.reason=preview.reason;
+      state.requests.push(receipt);
+      delete state.previews![key];
+      dirty=true;
+    }
+  }else if(input.action==="propose"){
+    check(team || live,"sin_acceso");
     const key=digest([actor.id,input]);
     if(!state.requests.includes(key)){
       check(state.requests.length<1000,"sin_acceso");
@@ -92,12 +134,18 @@ export async function briefSession(row:ManagedBriefScope,raw:unknown):Promise<Ma
     const pending=draft.reviews?.proposals[input.proposal];
     check(pending,"revision_cambio");
     if(pending.link && input.decision!=="rechazar"){
+      check(pending.base===row.revision,"revision_cambio");
       const shared=draft.reviews?.links.find(l=>l.hash===pending.link && l.recipient===pending.author);
       check(shared && shared.expiresAt>Date.now() && people.some(p=>p.id===pending.author && p.editable &&
         state.epochs[shared.hash]===p.epoch),"sin_acceso");
     }
     await run("brief.resolver_revision",{brief,base:input.base,propuesta:input.proposal,decision:input.decision,
       ...(input.value!==undefined?{valor:input.value}:{})},true);
+    if(pending.link){
+      const history=(state.decisions??={})[pending.link]??=[];
+      history.push({field:pending.campo,value:pending.valor as Answer,reason:pending.reason,
+        status:input.decision==="rechazar"?"rejected":input.decision==="editar"?"updated":"accepted"});
+    }
     if(input.decision!=="rechazar")change={field:pending.campo,value:draft.sheet["brief."+pending.campo]!.value as Answer};
     dirty=true;
   }else if(input.action==="share"){
@@ -113,16 +161,26 @@ export async function briefSession(row:ManagedBriefScope,raw:unknown):Promise<Ma
     grant.review!.revokeHash=input.key;
     await run("brief.revocar",{brief,enlace:input.key});
     delete state.epochs[input.key];
+    delete state.previews?.[input.key];
+    delete state.decisions?.[input.key];
     dirty=true;
   }
   const visible=await run("brief.leer",{encargo:brief});
   state.reviews=draft.reviews;
   const result:BriefPanel={revision:Number(visible.revision),answers:Object.fromEntries(Object.entries(visible.respuestas as Record<string,Answer>)
     .filter(([key])=>!team || draft.sheet["brief."+key]?.source==="person")),fields,canEdit:grant.edit};
+  if(!team && selected){
+    const open=pending();
+    result.full=open.length>=openProposalLimit;
+    result.canEdit=live && !result.full;
+    if(result.canEdit)result.preview=state.previews?.[selected.hash];
+    result.changes=[...open.map((p):Decision=>({field:p.campo,value:p.valor as Answer,reason:p.reason,
+      status:p.base===row.revision?"pending":"stale"})),...(state.decisions?.[selected.hash]??[])];
+  }
   if(team)result.team={
     mayShare,
     proposals:Object.entries(draft.reviews?.proposals??{}).map(([key,p])=>({
-      key,field:p.campo,value:p.valor as Answer,origin:p.origen,stale:p.base!==draft.revision})),
+      key,field:p.campo,value:p.valor as Answer,reason:p.reason,origin:p.origen,stale:p.base!==draft.revision})),
     recipients:mayShare?people.map(({email,editable})=>({email,editable})):[],
     links:mayShare?(draft.reviews?.links??[]).map(l=>({key:l.hash,revision:l.revision,email:people.find(p=>p.id===l.recipient)?.email??"—"})):[],
     ...(url?{url}:{})
@@ -136,6 +194,6 @@ export async function clientBrief(row:ManagedBriefScope,link:string,translate:(k
   const {result}=await briefSession(row,{action:"open",link});
   check(!result.team,"sin_acceso");
   const answers=Object.fromEntries(Object.entries(result.answers).map(([key,v])=>[key,briefValue(result,key,v,translate)]));
-  return {revision:result.revision,answers,
+  return {revision:result.revision,answers,editable:result.canEdit,fields:result.fields,
     scope:{actor:row.actor.id,organization:row.organization,brand:row.brand,workspace:row.workspace.id,team:false}};
 }

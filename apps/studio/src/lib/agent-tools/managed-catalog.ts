@@ -118,6 +118,7 @@ export function studyTools(actor:Actor,legacyEdition=false):CustomTool[]{
 }
 
 export type ToolMemory = {
+  briefDraft?:{turn:string;proposal:z.infer<typeof import("./brief-session").proposalInput>};
   briefField?:{turn:string;field:string};
   fileResult?:{turn:string;data:import("./sandbox").Aggregate};
   readPlan?:{turn:string;plan:import("./insights/plan").Plan};

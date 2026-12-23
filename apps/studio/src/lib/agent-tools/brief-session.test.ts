@@ -100,3 +100,92 @@ test("the client reader sees only the frozen fields and stops when the grant is 
   row.state=revoke.state!;
   await assert.rejects(clientBrief(client(),link,String));
 });
+
+async function linkFixture(edit=true){
+  const row=example();
+  row.pending=[];
+  async function apply(actor:ManagedBriefScope["actor"],command:unknown,preview?:unknown){
+    const v=await briefSession({...row,actor},command,preview);
+    if(v.state)row.state=v.state;
+    if(v.change){
+      assert.equal(actor.userType,"noisia_internal");
+      row.revision++;
+      row.answers[v.change.field]=v.change.value!;
+    }
+    return v.result;
+  }
+  const team=(cmd:unknown)=>apply(row.actor,cmd);
+  const share=await team({action:"share",email:row.people[0]!.email,base:1,edit});
+  const link=share.team!.url!;
+  const actor={...row.actor,id:"reader",userType:"client",primaryRole:"client_admin",organizationId:"org"};
+  const client=(cmd:unknown,preview?:unknown)=>apply(actor,cmd,preview);
+  const open={action:"open",link};
+  const draft={campo:"company",valor:"A new name",motivo:"our name changed"};
+  const prepare=(proposal:unknown=draft)=>client(open,{proposal,base:1,question:"Change it because our name changed",turn:"a".repeat(64)});
+  const confirm=(ticket:string)=>client({action:"confirm",ticket,link,base:1});
+  return {row,team,client,open,prepare,draft,confirm,link,share};
+}
+test("B8 B9 a proposal is only a preview until confirmed and only the team can approve",async()=>{
+  const {row,team,client,open,prepare,confirm}=await linkFixture();
+  const preview=(await prepare()).preview!;
+  assert.equal(preview.field,"company");
+  assert.equal(preview.reason,"our name changed");
+  assert.equal(preview.value,"A new name");
+  assert.equal((await team({action:"open"})).team!.proposals.length,0);
+  await assert.rejects(client({...open,action:"confirm",base:1,ticket:preview.ticket,value:"Forged"}));
+  await assert.rejects(confirm("b".repeat(64)));
+  assert.equal((await confirm(preview.ticket)).changes?.[0]?.status,"pending");
+  await confirm(preview.ticket);
+  assert.equal(row.answers.company,"Example");
+  const pending=(await team({action:"open"})).team!.proposals;
+  assert.equal(pending.length,1);
+  assert.equal(pending[0]!.reason,"our name changed");
+  await team({action:"resolve",base:1,proposal:pending[0]!.key,decision:"aceptar"});
+  assert.equal(row.answers.company,"A new name");
+  const refreshed=await client(open);
+  assert.equal(refreshed.changes?.[0]?.status,"accepted");
+  assert.equal(refreshed.answers.company,"Example");
+  assert.equal(refreshed.canEdit,false);
+  assert.doesNotMatch(JSON.stringify(refreshed),/Cambio 1|PRIVATE|@example|#brief|reader|staff/);
+});
+test("B9 rejections stay visible to the exact recipient and link only",async()=>{
+  const {row,team,client,open,prepare,confirm}=await linkFixture();
+  await confirm((await prepare()).preview!.ticket);
+  await team({action:"resolve",base:1,decision:"rechazar",proposal:(await team({action:"open"})).team!.proposals[0]!.key});
+  assert.equal(row.answers.company,"Example");
+  assert.equal((await client(open)).changes?.[0]?.status,"rejected");
+  const second=await team({action:"share",email:row.people[0]!.email,base:1,edit:true});
+  assert.equal((await client({...open,link:second.team!.url})).changes?.length??0,0);
+});
+test("B10 rejects invented motives, hidden fields, changed revisions, expiry, revocation and read-only links",async()=>{
+  const {row,draft,prepare,confirm,team,share}=await linkFixture();
+  await assert.rejects(prepare({...draft,campo:"methodology"}));
+  await assert.rejects(prepare({...draft,motivo:"fabricated"}));
+  await assert.rejects(prepare({...draft,valor:"run_id 12"}));
+  await assert.rejects(prepare({...draft,base:2}));
+  await assert.rejects((await linkFixture(false)).prepare());
+  const ticket=(await prepare()).preview!.ticket;
+  row.revision++;
+  await assert.rejects(confirm(ticket));
+  await assert.rejects(prepare());
+  row.revision--;
+  const state=row.state as {reviews:{links:{expiresAt:number}[]}};
+  const expiry=state.reviews.links[0]!.expiresAt;
+  state.reviews.links[0]!.expiresAt=1;
+  await assert.rejects(confirm(ticket));
+  await assert.rejects(prepare());
+  state.reviews.links[0]!.expiresAt=expiry;
+  await team({action:"revoke",key:share.team!.links[0]!.key});
+  await assert.rejects(confirm(ticket));
+  await assert.rejects(prepare());
+});
+test("B10 five unresolved changes per link across direct and chat proposals, released on rejection",async()=>{
+  const {open,client,prepare,confirm,team,link}=await linkFixture();
+  const {ticket}=(await prepare()).preview!;
+  for(let i=0;i<5;i++)await client({action:"propose",base:1,field:"company",value:"Proposal "+i,link});
+  await assert.rejects(confirm(ticket));
+  await assert.rejects(client({action:"propose",base:1,field:"company",value:"Another",link}));
+  await team({action:"resolve",base:1,decision:"rechazar",proposal:(await team({action:"open"})).team!.proposals[0]!.key});
+  await confirm(ticket);
+  assert.equal((await client(open)).changes?.filter(v=>v.status==="pending").length,5);
+});

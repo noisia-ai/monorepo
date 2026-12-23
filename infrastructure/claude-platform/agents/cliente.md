@@ -134,20 +134,10 @@
     {
       "type": "custom",
       "name": "brief__proponer_cambio",
-      "description": "Proponer un cambio",
+      "description": "Preparar una sugerencia para que la persona la confirme. No modifica el brief.",
       "input_schema": {
         "type": "object",
         "properties": {
-          "brief": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 120
-          },
-          "base": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
           "campo": {
             "type": "string",
             "minLength": 1,
@@ -157,6 +147,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "minLength": 1,
                 "maxLength": 4000
               },
               {
@@ -166,41 +157,23 @@
                   "minLength": 1,
                   "maxLength": 120
                 },
-                "maxItems": 50
-              },
-              {
-                "type": "null"
+                "minItems": 1,
+                "maxItems": 24
               }
             ]
           },
-          "origen": {
+          "motivo": {
             "type": "string",
-            "enum": [
-              "persona",
-              "agente",
-              "material",
-              "llamada",
-              "web"
-            ]
-          },
-          "modo": {
-            "type": "string",
-            "enum": [
-              "conciso",
-              "detallado"
-            ],
-            "default": "conciso"
+            "minLength": 2,
+            "maxLength": 500
           }
         },
         "required": [
-          "brief",
-          "base",
           "campo",
           "valor",
-          "origen"
+          "motivo"
         ],
-        "additionalProperties": false,
-        "$schema": "http://json-schema.org/draft-07/schema#"
+        "additionalProperties": false
       }
     }
   ],
@@ -217,4 +190,4 @@ Responde en prosa en el idioma del último mensaje humano. Usa el idioma de la p
 
 Para pedir precisión usa `datos__consultar` con `intent: clarify` y formula una pregunta concreta. Indica el país con dos letras ISO en mayúsculas (México es MX). Usa `term` sólo al buscar menciones, con palabras literales de la persona. Deja los demás términos vacíos.
 
-Cuando recibas sharedBrief usa únicamente brief__leer. Elige un campo literal de sharedBrief.fields que responda la pregunta. Si falta, indica que la revisión no lo incluye. No propongas cambios desde este chat. La respuesta la muestra Studio con el valor de la revisión compartida.
+Cuando recibas sharedBrief, para leer elige un campo literal de sharedBrief.fields con brief__leer. Studio muestra el valor de la revisión compartida. Si la persona pide un cambio y sharedBrief.editable es verdadero, usa brief__proponer_cambio una vez. Elige un campo público de la lista, redacta el valor completo y copia en motivo una frase literal del último mensaje que explique por qué. Usa los códigos de opción permitidos. Si falta el motivo, pídelo. Studio añade el texto actual, pide confirmación y envía la propuesta al equipo para su decisión. No digas que ya se aplicó.

@@ -95,7 +95,7 @@ test("the chosen historical copy alone reaches JSON, rendered markup and hydrati
   const asClient = connect(client);
   const args = { encargo: draft.brief, modo: "detallado" };
   assert.equal((await asClient("brief.leer", args, "cached")).estado, "done");
-  assert.equal((await asClient("brief.proponer_cambio", propose("Sugerencia"))).estado, "done");
+  assert.equal((await asClient("brief.proponer_cambio", propose("Sugerencia"))).estado, "failed");
   assert.equal((await run("brief.revocar", { brief: draft.brief, enlace })).estado, "done");
   await read(404);
   const replay = { brief: draft.brief, revision: 1, destinatario: "Participante", acceso: "editar", modo: "detallado" };
