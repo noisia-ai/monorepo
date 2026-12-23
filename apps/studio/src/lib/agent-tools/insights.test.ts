@@ -345,7 +345,7 @@ test("a client cannot request more history than the brand, even by changing peri
   assert.equal(f.calls(),0);
   assert.equal((await ask(request("Total?"),deps)).state,"ready");
   scope.bounds.date_from="2026-12-03";
-  assert.equal((await ask({...request("Total this week"),start:"2026-12-03"},deps)).state,"unavailable");
+  assert.equal((await ask({...request("Total this week"),start:"2026-12-03"},deps)).answer?.period,"2026-12-03 – 2026-12-04");
 });
 
 async function rejectedChart(locale:string){
@@ -366,4 +366,36 @@ test("a rejected chart recommends the localized chart name",async()=>{
 });
 test("a rejected chart keeps its verified figures available",async()=>{
   assert.match(await rejectedChart("en-US"),/Instagram · 37/);
+});
+
+for(const [question,period] of [
+  ["Total this week","2026-11-28 – 2026-12-02"],
+  ["Total este mes","2026-12-01 – 2026-12-02"],
+  ["Total de ayer","2026-12-03 – 2026-12-03"]
+]) test("V2 · relative periods without mentions today · "+question,async()=>{
+  process.env.NOISIA_AGENT_TOOLS_ENABLED=process.env.NOISIA_AGENT_INSIGHTS_ENABLED="true";
+  const f=fixture();
+  f.scope.bounds!.date_to="2026-12-02";
+  const value=await ask({...request(question!),end:"2026-12-02"},f.deps);
+  assert.equal(value.state,"ready");
+  assert.equal(value.answer?.period,period);
+  if(question!.includes("ayer")){
+    assert.equal(value.answer?.total,0);
+    assert.deepEqual(f.seen,[]);
+  } else {
+    assert.equal(value.answer?.total,10);
+    assert.ok(f.seen.length);
+    assert.doesNotMatch(f.seen.join(" "),/2026-12-0[34]/);
+  }
+});
+test("V2 · client comparison does not read outside the brand period",async()=>{
+  const f=fixture();
+  f.scope.bounds={date_from:"2026-11-26",date_to:"2026-12-02"};
+  const response=await ask({...request("Compare total over two weeks"),start:"2026-11-26",end:"2026-12-02"},f.deps);
+  assert.equal(response.answer?.total,10);
+  assert.ok(f.seen.every(q=>!q.includes("2026-11-21")&&!q.includes("2026-12-04")));
+});
+test("V2 · all Spanish chart suggestions use an article",async()=>{
+  const messages=(await import("../../../messages/es-MX.json")).default;
+  for(const label of Object.values(messages.BrandQuestions.chartTypes))assert.match(label,/^un(?:a)? /u);
 });

@@ -3,7 +3,7 @@ import { appSessionAudience,canOpenAppBrandSection,isAppBrandSlug } from "@/lib/
 import { check,digest,type Actor } from "../contract";
 import { choose,type Billing,type Ledger,type Transport,type Planning } from "./planner";
 import { readCut,type Sources } from "./read";
-import { interval,request,type Plan } from "./plan";
+import { request,type Plan } from "./plan";
 import { answer,enabled,type Answer,type ReadName } from "./tools";
 
 export type Scope={actor:Actor;organization:string;brand:string;workspace:string;slug:string;
@@ -66,11 +66,10 @@ export async function ask(raw:unknown,deps:Dependencies):Promise<Result>{
         return {thread,actorId:actor.id,organizationId:organization,epoch:1,edit:false,shared:true,
           directory:[],materials:[],insight:{workspace,brand,async run(name){
             check(name===expected);
-            const {range,compare}=interval(p,r,current.today);
             withinBrand(current,r.start,r.end);
-            withinBrand(current,range.from,range.to);
-            if(!team && p.period==="weekComparison")withinBrand(current,compare.from,compare.to);
-            return readCut(current.source,r,p,current.today,team?undefined:current.bounds?.date_from??undefined);
+            return readCut(current.source,r,p,current.today,team ? undefined : {
+              from:current.bounds!.date_from!, to:current.bounds!.date_to!,
+            });
           }}};
       }
     });

@@ -32,3 +32,10 @@ Para repetir en local sin proveedor, ejecutar desde apps/studio `node --import t
 - Decisiones. Mantener los lectores de pantalla. Aceptar una cifra por día hasta los dos extremos del intervalo permitido. Usar el registro de referencias de study-data, que verifica el contenido ante conflictos. Acotar al calendario real del cliente tanto antes de planificar como al leer, incluyendo comparaciones.
 - Resultado. 50 pruebas de PostgreSQL y 28 de Analista y plataforma en verde. La serie de 730 días llega completa. Las 19 sugerencias usan mensajes y las filas permanecen fuera de la gráfica.
 - Seguimiento de CI. El catálogo compartido reserva «embudo» y «funnel» para el equipo. La sugerencia describe la conversión por etapas en los dos idiomas. Desde apps/studio, `node --test --import tsx src/i18n/reader-messages.test.ts src/lib/agent-tools/insights.test.ts` pasó de dos rechazos a 34 pruebas en verde sin cambiar la protección del lector.
+
+## Revisión del 23 de diciembre
+
+- Progreso. La suite de preguntas reprodujo la falta de datos de hoy y ayer, la comparación y el inicio del periodo dentro de la semana. La prueba con PostgreSQL usa la misma función resolve que la acción. Sólo se aporta la identidad sintética.
+- Descubrimientos. La fuente anterior de prueba imponía UTC y ocultaba una diferencia de una mención en el borde del día. Resumen y Tópicos toman la zona del workspace.
+- Decisiones. Intersectar los periodos relativos y cada comparación con el calendario vigente. Un día posterior a la última mención devuelve cero con su fecha real, sin trasladar otra cifra. Los extremos explícitos se verifican antes de planificar y de leer. Las 19 sugerencias en español usan artículo.
+- Resultado. Repetir en Studio con node --test --import tsx src/lib/agent-tools/insights.test.ts src/i18n/reader-messages.test.ts y en la base desechable con el caso data-readers.postgres.test.ts. Incluye las dos pantallas y el tópico seleccionado.
