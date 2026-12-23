@@ -11,7 +11,7 @@ import {createSignalSentioneCsvIngester} from "../sentione-csv-ingest";
 import type { ConnectorAdapter } from "../signal-connector-contract";
 const sha=(value:string)=>"sha256:"+createHash("sha256").update(value).digest("hex");
 
-for(const scenario of ["disabledQueue","noContext","badTerm","badTag","partialManual","legacyInvalid","invalidManual","retiredSlot","dailyHuman","human","draft","recovery","noAccount","manyAccounts","missingProfile","missingSnapshot","newPlan","sentione","monid","client","multiple","cadence","over","review","supersede","unverified","fallback","running","rejected","oversized"] as const) {
+for(const scenario of ["disabledQueue","noContext","badTerm","badTag","overlap","partialManual","legacyInvalid","invalidManual","retiredSlot","dailyHuman","human","draft","recovery","noAccount","manyAccounts","missingProfile","missingSnapshot","newPlan","sentione","monid","client","multiple","cadence","over","review","supersede","unverified","fallback","running","rejected","oversized"] as const) {
 const human=scenario==="retiredSlot" || scenario==="dailyHuman" || scenario==="human" || scenario==="draft" || scenario==="recovery";
 const provider=human || scenario==="sentione"?"sentione":"monid";
 const cases={
@@ -19,6 +19,7 @@ const cases={
   noContext:"rotate an approval even if recovery returns false",
   badTerm:"refuse a control character before approving a chat brief",
   badTag:"refuse empty Instagram hashtags on manual approval with default networks",
+  overlap:"remove a generated query after a manual Monid query covers its whole network",
   partialManual:"keep the operator's X query and generate only TikTok",
   invalidManual:"reject invalid collection before manual approval",
   legacyInvalid:"rotate failed recovery attempts and display a repairable cause",
@@ -67,7 +68,7 @@ test(scenario+": "+cases[scenario],{
         await client.query("BEGIN");
         const fixture=await seed(client);
         const {workspace,organization,actor,brand}=fixture;
-        const source=randomUUID(),quality=randomUUID(),retention=randomUUID(),license=randomUUID();
+        const revision=randomUUID(),source=randomUUID(),quality=randomUUID(),retention=randomUUID(),license=randomUUID();
         const fresh=["disabledQueue","noContext","badTerm","badTag"].includes(scenario) || scenario==="invalidManual" || scenario==="legacyInvalid" || scenario==="newPlan" || scenario==="noAccount" || scenario==="manyAccounts" || scenario==="missingProfile" || scenario==="missingSnapshot" || scenario==="multiple" || scenario==="cadence";
         if(scenario==="multiple")await client.query("UPDATE brands SET industry='Retail',industry_sub='Grocery' WHERE id=$1",[brand]);
         if(!fresh){
@@ -133,6 +134,18 @@ test(scenario+": "+cases[scenario],{
           CASE WHEN $9='monid' THEN jsonb_build_object('network',$13::text) ELSE '{}'::jsonb END,$7,$7,'daily',current_date-(CASE WHEN $9='monid' THEN 120 ELSE 30 END),current_date,'UTC',$12,now(),'operator',$8,$7,$7)`,
           [query,workspace,plan,slot,"query-sha256-"+sha("q").slice(7),source,sha("query"),actor,provider,
             monid?"keyword-v1":"lql-v2",monid?"monid-v1":"sentione-listen-v2",scenario==="dailyHuman"?"draft":"current",scenario==="partialManual"?"x":"tiktok"]);
+        if(scenario==="overlap"){
+          await client.query(`INSERT INTO signal_governance_control_operations(workspace_id,actor_user_id,action,request_digest,idempotency_key,status)
+            VALUES($1,$2,'create-acquisition-query',$3,$3,'in_progress')`,[workspace,actor,sha("old")]);
+          await client.query(`INSERT INTO signal_acquisition_query_versions(workspace_id,plan_id,slot_id,query_key,query_version,
+            data_source_id,provider_key,provider_syntax_version,provider_schema_version,query_text_private,structured_terms,query_hash,
+            definition_hash,cadence,default_period_start,default_period_end,timezone,status,effective_from,origin_kind,origin_reference_id,
+            created_by_user_id,creation_idempotency_key,request_digest)
+            SELECT workspace_id,plan_id,slot_id,$2,1,data_source_id,provider_key,provider_syntax_version,provider_schema_version,
+            'Nube',structured_terms,$3,$3,cadence,default_period_start,default_period_end,timezone,status,effective_from,
+            origin_kind,$4,created_by_user_id,$3,$3 FROM signal_acquisition_query_versions WHERE id=$1`,
+            [query,"query-sha256-"+sha("old").slice(7),sha("old"),revision]);
+        }
   if (scenario==="dailyHuman") {
     const op = randomUUID();
     await client.query(
@@ -162,7 +175,7 @@ test(scenario+": "+cases[scenario],{
         if(monid) await client.query(`UPDATE signal_connector_connections SET filters='{"comments":{"topPosts":1,"perPost":1}}' WHERE query_id=$1`,[query]);
         await client.query("COMMIT");
         const scope={workspace,actor};
-        if(scenario==="partialManual" || human || fresh || scenario==="over" || scenario==="review" || scenario==="supersede" || scenario==="monid" || scenario==="client" || scenario==="unverified" || scenario==="fallback"){
+        if(scenario==="overlap" || scenario==="partialManual" || human || fresh || scenario==="over" || scenario==="review" || scenario==="supersede" || scenario==="monid" || scenario==="client" || scenario==="unverified" || scenario==="fallback"){
           await client.query("BEGIN");
           const previous=[process.env.NOISIA_CONNECTORS_ENABLED,process.env.NOISIA_AGENT_SOURCES_ENABLED,process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED];
           process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED="true";
@@ -171,7 +184,7 @@ test(scenario+": "+cases[scenario],{
             const {advanceSourcePlans,continueSourcePlan,sourcePanel,sourceTool}=await import("../source-plans");
             const {approveBrandEngagementBriefV1}=await import("../brand-engagements");
             const {monidConnector}=await import("../../../services/workers/src/providers/monid");
-            const engagement=randomUUID(),revision=randomUUID(),conversation=randomUUID();
+            const engagement=randomUUID(),conversation=randomUUID();
             const s={...scope,brand,organization,engagement,revision:1};
             const owner=scenario==="client" || scenario==="multiple" || scenario==="fallback"?randomUUID():actor;
             if(scenario==="unverified")await client.query("UPDATE signal_connector_connections SET coverage_verified=false WHERE query_id=$1",[query]);
@@ -252,6 +265,13 @@ test(scenario+": "+cases[scenario],{
             }
             assert.equal((await approveBrandEngagementBriefV1(approval)).newlyApproved,true);
             assert.equal((await approveBrandEngagementBriefV1(approval)).newlyApproved,false);
+            if(scenario==="overlap"){
+              const {rows}=await client.query(`SELECT q.origin_reference_id origin,c.active FROM signal_acquisition_query_versions q
+                JOIN signal_acquisition_plans p ON p.id=q.plan_id LEFT JOIN signal_connector_connections c ON c.query_id=q.id
+                WHERE q.workspace_id=$1 AND p.status='current' AND q.status='current'`,[workspace]);
+              assert.deepEqual(rows,[{origin:null,active:true}]);
+              return;
+            }
             if(scenario==="partialManual"){
               const {rows}=await client.query(`SELECT q.structured_terms->>'network' network,q.carried_from_query_version_id prior,c.active
                 FROM signal_acquisition_query_versions q JOIN signal_acquisition_plans p ON p.id=q.plan_id
