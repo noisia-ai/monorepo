@@ -59,10 +59,20 @@ test("legacy and governed reads keep canonical ids, membership, metrics and bind
     assert.ok(computed.rows.length > 0);
     assert.equal((await store.readCanonicalMention(db, workspace, ids[0]!)).rows[0]?.canonical_mention_id, ids[0]);
     assert.equal((await store.readScopedMention(db, scope, ids[0]!)).rows[0]?.canonical_mention_id, ids[0]);
+    // Provisioning creates one operational population per workspace, even
+    // before anybody imports mentions or publishes a governed binding.
+    const ownBridge = await bindings.loadOperationalBrandBridge(workspace.id);
+    assert.equal(ownBridge?.workspace_id, workspace.id);
+    assert.equal(await bindings.loadOperationalBrandBridge(randomUUID()), null);
     for (const other of [second, foreign]) {
       const wrong = { ...workspace, id: other.workspace_id };
       assert.equal(await bindings.loadCurrentBinding({ ...lookup, workspaceId: wrong.id }), null);
-      assert.equal(await bindings.loadOperationalBrandBridge(wrong.id), null);
+      const bridge = await bindings.loadOperationalBrandBridge(wrong.id);
+      const pointer = await db.query(`SELECT population_id FROM signal_workspace_population_pointers
+        WHERE workspace_id = $1 AND purpose = 'operational'`, [wrong.id]);
+      assert.equal(bridge?.workspace_id, wrong.id);
+      assert.equal(bridge?.population_id, pointer.rows[0].population_id);
+      assert.notEqual(bridge?.population_id, ownBridge?.population_id);
       assert.deepEqual((await readGovernedMentionPage(db, { ...page, workspace: wrong })).ids, []);
       assert.equal((await readPopulationComparison(db, wrong, population, null))[1].rows[0]?.included, 0);
       assert.deepEqual((await store.readCanonicalMention(db, wrong, ids[0]!)).rows, []);
