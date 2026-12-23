@@ -14,6 +14,8 @@ test("operator detail, interest progress and semantic control keep the same auth
   const db = await database.connect();
   try {
     await db.query("BEGIN");
+    // CI puts public before pg_temp. Resolve the synthetic relations only in this transaction.
+    await db.query("SET LOCAL search_path = pg_temp, public, extensions");
     const { first, second, foreign, actors } = await createProcessingPolicyIdentitiesV1({ database, scoped: db });
     for (const table of ["mentions", "signal_topic_consolidation_snapshots", "signal_classification_generations",
       "signal_topic_catalog_executions", "taxonomy_terms", "signal_semantic_resolution_runs",
