@@ -57,7 +57,17 @@ export function tokensCss(tokens) {
   ].join("\n");
 }
 
+// CSS custom properties cannot be used in media conditions. Keep the generated
+// width next to its rule so standalone CSS consumers see the same breakpoint.
+export function detailMedia(css, tokens) {
+  return css.replace(/(\/\* @detail \*\/ @media \((?:(?:min-width:|width <)\s*)?)\d+px/g,
+    (_, prefix) => prefix + tokens.breakpoint.detail);
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
-  writeFileSync(target, tokensCss(JSON.parse(readFileSync(new URL("tokens.json", here), "utf8"))));
+  const tokens = JSON.parse(readFileSync(new URL("tokens.json", here), "utf8"));
+  const ui = new URL("ui.css", target);
+  writeFileSync(target, tokensCss(tokens));
+  writeFileSync(ui, detailMedia(readFileSync(ui, "utf8"), tokens));
   console.log(`wrote ${target.pathname}`);
 }
