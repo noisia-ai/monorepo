@@ -319,8 +319,10 @@ test(scenario+": "+cases[scenario],{
                 }
                 if(!importing)await settleConnector(pool,held,{page:{...page,cursor:"no-more-pages"}});
                 if(phase==="humanLate"){
-                  const denied=await client.query("SELECT status,reason FROM signal_connector_runs WHERE id=$1",[held.run.id]);
-                  assert.deepEqual(denied.rows,[{status:"failed",reason:"authority"}]);
+                  assert.deepEqual(
+                    (await client.query("SELECT status,reason FROM signal_connector_runs WHERE id=$1",[held.run.id])).rows,
+                    [{status:"failed",reason:"authority"}],
+                  );
                   assert.equal((await client.query("SELECT FROM import_batches WHERE connector_run_id=$1",[held.run.id])).rowCount,0);
                   await client.query("ROLLBACK");
                   continue;
