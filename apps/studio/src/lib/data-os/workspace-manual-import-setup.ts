@@ -165,7 +165,14 @@ export async function prepareWorkspaceManualImportV1(args: Context & {
         AND l.approval_evidence_hash=$4 AND r.approval_evidence_hash=$4`,
       [args.workspace.id,item.source_key,args.input.provider,evidence(item.source_key)]);
     if (same.rows.length) {
-      const result = {...existing,source_key:item.source_key};
+      const current = await args.queryable.query(`SELECT FROM signal_acquisition_plans
+        WHERE workspace_id=$1 AND status='current' AND plan_version=$2 FOR SHARE`,
+        [args.workspace.id, before.current_plan!.version]);
+      if (!current.rows.length) throw new WorkspaceManualImportSetupError("acquisition_setup_blocked");
+      const result = {...await loadWorkspaceManualImportSetupV1(args),source_key:item.source_key};
+      if (!result.configured || !result.sources.some(s => s.source_key === item.source_key)) {
+        throw new WorkspaceManualImportSetupError("acquisition_setup_blocked");
+      }
       await completeSignalProductOperationV1({ queryable: args.queryable, workspaceId: args.workspace.id, key: operation.key, result });
       return result;
     }
@@ -228,13 +235,7 @@ export async function prepareWorkspaceManualImportV1(args: Context & {
     if (previous) {
       // Never publish somebody's draft or replace a query while work is still in flight.
       if (began) throw new WorkspaceManualImportSetupError("acquisition_setup_blocked",409,plan.current_plan!.blockers);
-      await args.queryable.query("SELECT FROM signal_source_plans WHERE workspace_id=$1 AND NOT state?'cancelled' FOR UPDATE",[args.workspace.id]);
-      await args.queryable.query("SELECT FROM signal_acquisition_plans WHERE workspace_id=$1 AND status='current' FOR UPDATE",[args.workspace.id]);
-      const open = await args.queryable.query(`SELECT FROM signal_connector_runs r
-        JOIN signal_acquisition_query_versions q ON q.id=r.query_id AND q.workspace_id=r.workspace_id
-        JOIN signal_acquisition_plans p ON p.id=q.plan_id AND p.status='current'
-        WHERE r.workspace_id=$1 AND r.status NOT IN ('empty','accepted','partial','failed') LIMIT 1`,[args.workspace.id]);
-      if(open.rows.length) throw new WorkspaceManualImportSetupError("acquisition_setup_blocked");
+      await lockImportConnections(args, previous);
     }
     if (!plan.draft_plan || !plan.readiness.ready_to_promote) {
       plan = await reconcileSignalAcquisitionPlanDraftV1({ ...args, idempotencyKey: stepKey("plan"),
@@ -257,6 +258,35 @@ export async function prepareWorkspaceManualImportV1(args: Context & {
   if (!result.configured) throw new WorkspaceManualImportSetupError("acquisition_setup_blocked");
   await completeSignalProductOperationV1({ queryable: args.queryable, workspaceId: args.workspace.id, key: operation.key, result });
   return result;
+}
+
+// Reserve locks a run, then the account, then the acquisition plan. A page
+// already in flight must keep its target. Never wait for a run behind its account.
+async function lockImportConnections({queryable, workspace}: Context, version: number) {
+  const params = [workspace.id, version];
+  await queryable.query(`SELECT FROM signal_source_plans WHERE workspace_id=$1 AND NOT state?'cancelled'
+    ORDER BY revision_id FOR NO KEY UPDATE`, [workspace.id]);
+  const open = `SELECT FROM signal_connector_runs r
+    JOIN signal_acquisition_query_versions q ON q.id=r.query_id AND q.workspace_id=r.workspace_id
+    JOIN signal_acquisition_plans p ON p.id=q.plan_id AND p.workspace_id=q.workspace_id
+    WHERE r.workspace_id=$1 AND p.plan_version=$2 AND p.status='current'
+      AND r.status NOT IN ('empty','accepted','partial','failed') ORDER BY r.id LIMIT 1`;
+  if ((await queryable.query(open+" FOR SHARE OF r", params)).rows.length) {
+    throw new WorkspaceManualImportSetupError("acquisition_setup_blocked");
+  }
+  await queryable.query(`SELECT FROM signal_connector_accounts a WHERE EXISTS (
+      SELECT FROM signal_connector_connections c
+      JOIN signal_acquisition_query_versions q ON q.id=c.query_id AND q.workspace_id=c.workspace_id
+      JOIN signal_acquisition_plans p ON p.id=q.plan_id AND p.workspace_id=q.workspace_id
+      WHERE c.workspace_id=$1 AND p.plan_version=$2 AND p.status='current' AND q.status='current'
+        AND c.active AND c.account_id=a.id
+    ) ORDER BY a.id FOR KEY SHARE OF a`, params);
+  const current = await queryable.query(`SELECT FROM signal_acquisition_plans
+    WHERE workspace_id=$1 AND plan_version=$2 AND status='current' FOR UPDATE`, params);
+  // A scheduler may have committed a new run before we acquired its account.
+  if (!current.rows.length || (await queryable.query(open, params)).rows.length) {
+    throw new WorkspaceManualImportSetupError("acquisition_setup_blocked");
+  }
 }
 
 // Older automatic plans were sealed before the category existed. Only an

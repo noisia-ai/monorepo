@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import test from "node:test";
 import pg from "pg";
 import { seed } from "../../../infrastructure/db/migrations/signal-import-finalization.synthetic.fixture.ts";
 import { withBrandContextSyntheticRollbackV1 } from "../../../infrastructure/db/migrations/signal-brand-context.rollback.fixture.ts";
 import { approveBrandEngagementBriefV1 } from "../../../infrastructure/db/brand-engagements.ts";
-import { scheduleConnectors } from "../../../infrastructure/db/signal-connectors.ts";
+import { monidConnector } from "../../../services/workers/src/providers/monid.ts";
+import {
+  scheduleConnectors,
+  dueConnectors,
+  reserveConnector,
+} from "../../../infrastructure/db/signal-connectors.ts";
 import { setIngestion, refreshIngestion } from "../../../infrastructure/db/continuous-ingestion.ts";
 import {
   prepareWorkspaceManualImportV1,
@@ -17,18 +22,32 @@ import { WORKSPACE_MANUAL_IMPORT_SETUP_VERSION } from "../src/lib/data-os/worksp
 const url = new URL(process.env.DATABASE_URL);
 assert.equal(url.hostname, "127.0.0.1");
 assert.equal(url.pathname, "/journey_ci");
-for (const flag of ["NOISIA_AGENT_SOURCES_ENABLED", "NOISIA_CONNECTORS_ENABLED", "NOISIA_CONNECTOR_TRAFFIC_ENABLED"])
+for (const flag of [
+  "NOISIA_AGENT_SOURCES_ENABLED",
+  "NOISIA_CONNECTORS_ENABLED",
+  "NOISIA_CONNECTOR_TRAFFIC_ENABLED",
+])
   process.env[flag] = "true";
-for (const first of ["Monid", "SentiOne", "Monid before category"])
+for (const first of ["Monid", "SentiOne", "Monid before category", "Daily reservation"])
   test(first + " first keeps the approved network connections and daily grants", async () => {
-    const pool = new pg.Pool({ connectionString: url.href, options: "-c search_path=public,extensions" });
+    const concurrent = first === "Daily reservation";
+    const pool = new pg.Pool({
+      connectionString: concurrent ? new URL("/providers_ci", url).href : url.href,
+      options: "-c search_path=public,extensions",
+    });
     const client = await pool.connect();
     const account = randomUUID();
     try {
-      await withBrandContextSyntheticRollbackV1({
+      const fixture = concurrent
+        ? ({ run }) => run({ scoped: client, database: pool })
+        : withBrandContextSyntheticRollbackV1;
+      await fixture({
         client,
         verify: async (db) => {
-          assert.equal((await db.query("SELECT FROM signal_connector_accounts WHERE id=$1", [account])).rowCount, 0);
+          assert.equal(
+            (await db.query("SELECT FROM signal_connector_accounts WHERE id=$1", [account])).rowCount,
+            0,
+          );
         },
         run: async ({ scoped: db, database }) => {
           const scope = await seed(db);
@@ -45,7 +64,7 @@ for (const first of ["Monid", "SentiOne", "Monid before category"])
             actor: { id: actor, userType: "noisia_internal", organizationId: organization },
             access: "manual-import",
           };
-          if (first !== "Monid before category")
+          if (!concurrent && first !== "Monid before category")
             await db.query("UPDATE brands SET industry='Retail' WHERE id=$1", [brand]);
           await db.query(
             `INSERT INTO brand_os_profiles(organization_id,brand_id,name,status,version,metadata)
@@ -55,8 +74,8 @@ for (const first of ["Monid", "SentiOne", "Monid before category"])
           await db.query(
             `INSERT INTO signal_connector_accounts(id,provider,account_key,credential_fingerprint,active,
         cycle_start,cycle_end,request_limit,delivery_limit,byte_limit,window_limit,parallelism,page_micro_usd,tranche_micro_usd,tariff_revision)
-        VALUES($1,'monid',$2,repeat('0',64),true,now()-interval '1 day',now()+interval '30 days',100,10000,1000000000,100,2,1000,100000,1)`,
-            [account, randomUUID()],
+        VALUES($1,'monid',$2,$3,true,now()-interval '1 day',now()+interval '30 days',100,10000,1000000000,100,2,1000,100000,1)`,
+            [account, randomUUID(), createHash("sha256").update(account).digest("hex")],
           );
           const engagement = randomUUID();
           await db.query(
@@ -70,9 +89,10 @@ for (const first of ["Monid", "SentiOne", "Monid before category"])
         answers,content_digest,provenance,created_by_user_id) VALUES($1,1,'synthetic',1,$2,'sha256:'||repeat('1',64),'human',$3)`,
             [engagement, { networks, keywords: "Nube" }, actor],
           );
-          const manual = () =>
+          const manual = (queryable = db) =>
             prepareWorkspaceManualImportV1({
               ...context,
+              queryable,
               idempotencyKey: randomUUID(),
               input: {
                 contract_version: WORKSPACE_MANUAL_IMPORT_SETUP_VERSION,
@@ -117,6 +137,20 @@ for (const first of ["Monid", "SentiOne", "Monid before category"])
               expectedBrandOsRevision: null,
             });
           }
+          if (concurrent) {
+            await db.query("BEGIN");
+            try {
+              await assert.rejects(manual(), { code: "acquisition_setup_blocked" });
+              await assert.rejects(
+                pool.query("SELECT FROM signal_connector_runs WHERE workspace_id=$1 FOR UPDATE NOWAIT", [
+                  workspace,
+                ]),
+                { code: "55P03" },
+              );
+            } finally {
+              await db.query("ROLLBACK");
+            }
+          }
           const end = new Date(Date.now() - 12 * 3600000);
           await db.query(
             "UPDATE signal_connector_runs SET status='empty',until_at=$2 WHERE workspace_id=$1 AND status='queued'",
@@ -127,7 +161,73 @@ for (const first of ["Monid", "SentiOne", "Monid before category"])
         state->'windows'->0 || jsonb_build_object('until',$2::text))) WHERE workspace_id=$1`,
             [workspace, end.toISOString()],
           );
+          if (concurrent) {
+            const reservation = await pool.connect();
+            let setup;
+            await db.query("BEGIN");
+            try {
+              await withBrandContextSyntheticRollbackV1({
+                client: reservation,
+                verify: async () => {},
+                run: async ({ scoped, database: scheduler }) => {
+                  await scoped.query("SELECT FROM signal_connector_accounts WHERE id=$1 FOR UPDATE", [account]);
+                  setup = manual().catch((error) => error);
+                  const deadline = Date.now() + 5000;
+                  while (
+                    !(
+                      await scoped.query("SELECT 1 WHERE pg_backend_pid()=ANY(pg_blocking_pids($1))", [
+                        client.processID,
+                      ])
+                    ).rowCount
+                  ) {
+                    assert.ok(Date.now() < deadline, "setup must wait for reservation");
+                    await new Promise((resolve) => setTimeout(resolve, 10));
+                  }
+                  await scoped.query(
+                    "SELECT FROM signal_acquisition_plans WHERE workspace_id=$1 AND status='current' FOR SHARE",
+                    [workspace],
+                  );
+                  await scheduleConnectors(scheduler);
+                  const adapter = monidConnector(account, {
+                    send: async () => assert.fail("unexpected request"),
+                    sleep: async () => {},
+                  });
+                  const [job] = await dueConnectors(scheduler);
+                  assert.ok(job);
+                  assert.ok(await reserveConnector(scheduler, job, new Map([[adapter.format, adapter]])));
+                },
+              });
+              const result = await setup;
+              if (result instanceof Error) throw result;
+              assert.ok(result.configured);
+            } finally {
+              reservation.release();
+              await db.query("ROLLBACK");
+            }
+            return;
+          }
           await manual();
+          if (first === "SentiOne") {
+            await db.query("BEGIN");
+            try {
+              const stale = {
+                query: async (sql, values) => {
+                  const result = await db.query(sql, values);
+                  if (sql.includes("l.approval_evidence_hash=")) {
+                    await db.query(
+                      `UPDATE signal_acquisition_plans SET status='retired',retired_at=now(),
+                    effective_to=clock_timestamp(),retired_by_user_id=$2 WHERE workspace_id=$1 AND status='current'`,
+                      [workspace, actor],
+                    );
+                  }
+                  return result;
+                },
+              };
+              await assert.rejects(manual(stale), { code: "acquisition_setup_blocked" });
+            } finally {
+              await db.query("ROLLBACK");
+            }
+          }
           await refreshIngestion(database);
           if (first === "Monid before category") {
             const current = await connections();
