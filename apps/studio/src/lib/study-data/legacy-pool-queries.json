@@ -89,26 +89,6 @@
     "3021e74ab66a2382f77a",
     "ee75ddc5a4c27f79442b"
   ],
-  "lib/live-intelligence/monthly-cut.ts": [
-    "b126a31679fc6f2237c5",
-    "f1e66fc3ccd9c24d2f69",
-    "c7f5f91172603cdda3c0",
-    "b13782f54205b821bb2c",
-    "988d139fea7a113c8e2a",
-    "7e3d7cbce430b1115ab5",
-    "cbd4e6614a964d2a4531",
-    "b722f4b01ef143549a95"
-  ],
-  "lib/live-intelligence/tb-observations.ts": [
-    "33aa6907845acaf75d51",
-    "e4cef3e8d87eb8e8b537",
-    "cda4cda585d4ba2ab77f",
-    "b14032cd1461095a1211",
-    "d0e66647785001256a63",
-    "988d139fea7a113c8e2a",
-    "67f580b16fded8df2ec6",
-    "afd5f8e8f1d4352ecac1"
-  ],
   "lib/rag/semantic.ts": [
     "66cc41b9cf0f4900ab6c",
     "8170c3237e796cb9375b"
