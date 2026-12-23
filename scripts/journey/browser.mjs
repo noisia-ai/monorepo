@@ -275,7 +275,7 @@ export async function onboarding(team, run, db) {
   return slug;
 }
 
-export async function brief(team, base, run) {
+export async function brief(team, base, run, fourNetworks = false) {
   const { page, press, button, main, visit, ready } = team;
   await visit(base + "/briefs", "Briefs", "02-list");
   await page.waitForLoadState("load");
@@ -371,12 +371,12 @@ export async function brief(team, base, run) {
   await turn("We need to improve delivery.","Which markets should I include?",1);
   await team.visit(path,data.title,"02-resume");
   await main.getByText("Which markets should I include?",{exact:true}).waitFor();
-  await turn("Mexico, Facebook and Instagram. Three months, posts only.","What question should the study answer?",2);
+  await turn(fourNetworks ? "Mexico, TikTok, X, Instagram and Facebook. Three months, posts only." : "Mexico, Facebook and Instagram. Three months, posts only.","What question should the study answer?",2);
   await turn("How does it affect loyalty?","Your draft is ready to review.",3);
   if(page.viewportSize().width===390)await press(main.getByRole("tab",{name:"Document"}));
   await main.getByText("How does delivery affect loyalty?",{exact:true}).waitFor();
   await main.getByText("Initial keywords",{exact:true}).first().waitFor();
-  await main.getByText("Facebook, Instagram",{exact:true}).first().waitFor();
+  await main.getByText(fourNetworks ? "Facebook, Instagram, TikTok, X" : "Facebook, Instagram",{exact:true}).first().waitFor();
   await team.snap("02-document");
   await button("Approve brief").evaluate(el=>el.scrollIntoView({block:"center",behavior:"instant"}));
   await team.snap("02-collection");
@@ -393,21 +393,23 @@ export async function brief(team, base, run) {
     await main.getByText(new RegExp("Revision " + revision)).first().waitFor();
     assert.equal(await button("Save").count(), 0);
   }
-  await edit("Noisia fills this in", "Final research question", "How do delivery times affect repeat orders?", 5);
-  await edit("The question", "The business question, in one sentence", "What brings people back and what makes them leave?", 6);
-  await edit("General information", "Company", "Group " + run, 7);
+  const revision = team.role === "team" ? 7 : 6;
+  if (team.role === "team") await edit("Noisia fills this in", "Final research question", "How do delivery times affect repeat orders?", 5);
+  await edit("The question", "The business question, in one sentence", "What brings people back and what makes them leave?", revision-1);
+  await edit("General information", "Company", "Group " + run, revision);
   await team.snap("02-manual");
   const [approval]=await Promise.all([
     page.waitForResponse(r=>r.request().method()==="POST" && new URL(r.url()).pathname.endsWith("/"+data.id+"/approve")),
     press(button("Approve brief"))
   ]);
   assert.equal((await approval.json()).data.newlyApproved,true);
-  const retry=await team.context.request.post(approval.url(),{data:{revision:7}});
+  const retry=await team.context.request.post(approval.url(),{data:{revision}});
   assert.equal((await retry.json()).data.newlyApproved,false);
   await main
     .getByText(/Approved/)
     .first()
     .waitFor();
+  if (fourNetworks) return { engagement: data.id };
   await press(button("More actions"));
   await press(page.getByText("Share", { exact: true }));
   const panel = page.getByRole("dialog");

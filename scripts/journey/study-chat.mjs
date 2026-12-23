@@ -148,48 +148,7 @@ export async function studyJourney(db, team, clients, scope, run, base) {
   const reports = mounted.filter(row => row.remote_id.startsWith("none-board-"));
   assert.deepEqual(reports.map(row => row.feature), ["questions"]);
   assert.ok(mounted.every(row => row === reports[0] || row.remote_id.startsWith(store[0].remote_id + "-")));
-  await say(
-    team,
-    "Build a study for Parcel delivery using the Journey brief",
-    /Motive book ready/,
-    "book",
-  );
-  const studies = async () =>
-    (
-      await db.query(
-        "SELECT id FROM signal_studies WHERE workspace_id=$1 AND subject->>'name'='Parcel delivery'",
-        [scope.workspace],
-      )
-    ).rows;
-  assert.equal((await studies()).length, 0);
-  await say(team, "dale, arráncalo", /Study queued/, "start");
-  const rows = await studies();
-  assert.equal(rows.length, 1);
-  const id = rows[0].id;
-  for (const client of clients) client.denied.push(id);
-  // A lost worker loses its lease, not the study. The next worker continues it.
-  const lease = await claimSignalStudyV1(db, id);
-  assert.ok(lease);
-  assert.equal(await claimSignalStudyV1(db, id), null);
-  await db.query("UPDATE signal_studies SET lease_until=now()-interval '1 minute' WHERE id=$1", [id]);
-  const paused = await drain(db, id, "paused");
-  assert.equal(paused.spent_micro_usd, 0);
-  assert.equal(paused.cut.language, "es-MX");
-  await say(team, "Study status", /Paused/, "paused");
-  assert.deepEqual(await studies(), [{ id }]);
-  await say(team, "Continue", /Study resumed/, "resume");
-  await drain(db, id, "plan_ready");
-  await say(team, "Study status", /Ready to measure/, "amount");
-  await say(team, "Please measure that plan now", /Study resumed/, "measure");
-  const estimate=Number((await db.query(`SELECT journal#>>'{tools,study,charge,amount}' estimate
-    FROM study_agent_sessions WHERE workspace_id=$1 AND journal#>>'{tools,study,study}'=$2
-    AND journal#>>'{tools,study,charge,action}'='medir'`,[scope.workspace,id])).rows[0].estimate);
-  const measured = await drain(db, id, "published");
-  assert.ok((await db.query(`SELECT 1 FROM noisia_usage_events
-    WHERE session_digest=sha256(convert_to('signal_studies:'||$1::text,'UTF8'))
-    AND estimated_cents*10000=$2::numeric`,[id,estimate])).rowCount,"measured step uses its own estimate");
-  assert.equal(measured.status, "completed");
-  await serve(db, scope, 40);
+  const { id, studies } = await measureStudy(db,team,clients,scope);
   await say(team, "Reuse Parcel delivery with the Journey brief", /Reuse the current study/, "reuse");
   assert.equal((await studies()).length, 1);
   const jobs = async () =>
@@ -360,4 +319,50 @@ export async function studyJourney(db, team, clients, scope, run, base) {
   assert.deepEqual(await studyPublication(db, { ...scope, team: true }, { op: "withdraw" }), {
     kind: "done",
   });
+}
+
+export async function measureStudy(db,team,clients,scope,count=40) {
+  await say(
+    team,
+    "Build a study for Parcel delivery using the Journey brief",
+    /Motive book ready/,
+    "book",
+  );
+  const studies = async () =>
+    (
+      await db.query(
+        "SELECT id FROM signal_studies WHERE workspace_id=$1 AND subject->>'name'='Parcel delivery'",
+        [scope.workspace],
+      )
+    ).rows;
+  assert.equal((await studies()).length, 0);
+  await say(team, "dale, arráncalo", /Study queued/, "start");
+  const rows = await studies();
+  assert.equal(rows.length, 1);
+  const id = rows[0].id;
+  for (const client of clients) client.denied.push(id);
+  // A lost worker loses its lease, not the study. The next worker continues it.
+  const lease = await claimSignalStudyV1(db, id);
+  assert.ok(lease);
+  assert.equal(await claimSignalStudyV1(db, id), null);
+  await db.query("UPDATE signal_studies SET lease_until=now()-interval '1 minute' WHERE id=$1", [id]);
+  const paused = await drain(db, id, "paused");
+  assert.equal(paused.spent_micro_usd, 0);
+  assert.equal(paused.cut.language, "es-MX");
+  await say(team, "Study status", /Paused/, "paused");
+  assert.deepEqual(await studies(), [{ id }]);
+  await say(team, "Continue", /Study resumed/, "resume");
+  await drain(db, id, "plan_ready");
+  await say(team, "Study status", /Ready to measure/, "amount");
+  await say(team, "Please measure that plan now", /Study resumed/, "measure");
+  const estimate=Number((await db.query(`SELECT journal#>>'{tools,study,charge,amount}' estimate
+    FROM study_agent_sessions WHERE workspace_id=$1 AND journal#>>'{tools,study,study}'=$2
+    AND journal#>>'{tools,study,charge,action}'='medir'`,[scope.workspace,id])).rows[0].estimate);
+  const measured = await drain(db, id, "published");
+  assert.ok((await db.query(`SELECT 1 FROM noisia_usage_events
+    WHERE session_digest=sha256(convert_to('signal_studies:'||$1::text,'UTF8'))
+    AND estimated_cents*10000=$2::numeric`,[id,estimate])).rowCount,"measured step uses its own estimate");
+  assert.equal(measured.status, "completed");
+  await serve(db, scope, count);
+  return {id,studies};
 }

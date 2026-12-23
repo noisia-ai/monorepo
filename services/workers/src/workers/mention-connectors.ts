@@ -22,19 +22,25 @@ async function capture(job:ConnectorJob,registry:ConnectorRegistry) {
   await settleConnector(pool,held,result);
 }
 
-export function startMentionConnectors() {
+export function startMentionConnectors(options: {
+  monid?: ReturnType<typeof monidConnector>;
+  dispatchMs?: number;
+  sourceMs?: number;
+  scheduleMs?: number;
+} = {}) {
   if(process.env.NOISIA_CONNECTORS_ENABLED!=="true" || process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED!=="true") return;
   connectorTestLimit(process.env);
   const namespace=process.env.NOISIA_CONNECTOR_QUEUE_NAMESPACE;
   const adapters=[];
   if(process.env.SENTIONE_FREE_API_KEY) adapters.push(listenConnector(process.env.SENTIONE_FREE_API_KEY));
-  if(process.env.MONID_API_KEY) adapters.push(monidConnector(process.env.MONID_API_KEY));
+  if(options.monid) adapters.push(options.monid);
+  else if(process.env.MONID_API_KEY) adapters.push(monidConnector(process.env.MONID_API_KEY));
   if(!namespace || !adapters.length) throw new Error("connector_configuration_missing");
   const registry:ConnectorRegistry=new Map(adapters.map(adapter=>[adapter.format,adapter]));
   const lanes=new Map<string,{queue:Queue;worker:Worker}>();
   const sources=registry.has("monid-v1")?startSourcePlanTimer(async()=>{
     try {await advanceSourcePlans(pool);} finally {await deleteSettledOutputs(pool);}
-  }):undefined;
+  },options.sourceMs):undefined;
   let busy=false, closed=false, nextSchedule=0;
   async function tick() {
     if(busy || closed) return;
@@ -57,13 +63,13 @@ export function startMentionConnectors() {
         });
       }
       if(Date.now()>=nextSchedule) {
-        nextSchedule=Date.now()+60_000;
+        nextSchedule=Date.now()+(options.scheduleMs??60_000);
         await scheduleConnectors(pool);
       }
     } catch {console.warn("[connectors] dispatch unavailable");}
     finally {busy=false;}
   }
-  const timer=setInterval(()=>void tick(),3000);
+  const timer=setInterval(()=>void tick(),options.dispatchMs??3000);
   void tick();
   return {async close() {
     closed=true;clearInterval(timer);await sources?.close();
