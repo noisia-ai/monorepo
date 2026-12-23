@@ -98,14 +98,32 @@ test("Analyst boards on the migrated schema",{
       assert.equal(writes.filter(x=>x.status==="fulfilled").length,1);
       assert.equal((await boards(db,s,read)).board!.version,current.version+1);
     });
+    await t.test("owner lookups are indexed",async()=>{
+      assert.ok((await c.query(`SELECT FROM pg_indexes WHERE schemaname='public' AND tablename='analyst_boards'
+        AND indexdef LIKE '%(owner_id)%'`)).rowCount);
+    });
+    await t.test("a position cannot be reused until its card is removed",async()=>{
+      const duplicate=()=>c.query(`INSERT INTO analyst_cards(board_id,position,title,definition)
+        SELECT id,0,'Duplicate',$2 FROM analyst_boards WHERE public_key=$1`,[key,definition]);
+      await assert.rejects(duplicate(),{code:"23505"});
+    });
+    await t.test("the server caps UTF-8 definitions before inserting even the first card",async()=>{
+      const huge={...definition,filters:{term:"ñ".repeat(17000)}};
+      await assert.rejects(boards(db,s,{...add,definition:huge}),/board_unavailable/);
+      await assert.rejects(boards(db,s,{...create,card:{title:"Bad",definition:huge}}),/board_unavailable/);
+      await assert.rejects(c.query(`INSERT INTO analyst_cards(board_id,position,title,definition)
+        SELECT id,30,'Bad',$2 FROM analyst_boards WHERE public_key=$1`,[key,huge]),{code:"23514"});
+    });
     await t.test("soft deletion removes a card then its board from every reader",async()=>{
       const current=(await boards(db,s,read)).board!;
       const next=(await boards(db,s,{op:"remove",key,index:0,version:current.version})).board!;
       assert.equal(next.cards.length,2);
-      await boards(db,s,{op:"delete",key,version:next.version});
+      const appended=(await boards(db,s,add)).board!;
+      assert.equal(appended.cards.length,3);
+      await boards(db,s,{op:"delete",key,version:appended.version});
       await assert.rejects(boards(db,s,read));
       await assert.rejects(boards(db,viewer,read));
-      assert.equal((await c.query("select count(*)::int n from analyst_cards c join analyst_boards b on b.id=c.board_id where b.public_key=$1 and b.deleted_at is not null and c.deleted_at is not null",[key])).rows[0].n,3);
+      assert.equal((await c.query("select count(*)::int n from analyst_cards c join analyst_boards b on b.id=c.board_id where b.public_key=$1 and b.deleted_at is not null and c.deleted_at is not null",[key])).rows[0].n,4);
     });
   }finally{c.release();await db.end();}
 });

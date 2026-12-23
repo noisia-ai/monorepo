@@ -319,6 +319,8 @@ export default class Agent {
               if(log.board || request.board){
                 assert.equal(log.profile,"analista");
                 assert.ok(log.board);
+                // 25 simulated cents less the reserved review tranche.
+                assert.deepEqual(log.budget,{type:"limit",max_list_cost:{currency:"USD",amount:"18"}});
                 assert.deepEqual(request.board.map(c=>c.title),["Delivery","Service","Conversation"]);
                 assert.ok(request.board.every(c=>c.total>0 && c.period));
                 assert.doesNotMatch(JSON.stringify(request.board),/secret|definition|examples|coverage|[0-9a-f]{32}/iu);

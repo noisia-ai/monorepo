@@ -193,6 +193,14 @@ export async function journey(db, browser, origin, width, dir, output) {
     assert.equal(skills.filter(v=>v.feature==="questions" && v.user_type==="noisia_internal").length,2);
     for(const skill of skills)assert.ok(skill.remote_id.startsWith(skill.user_type==="client"?"none-":skill.store+"-"));
     await boardsJourney(team,adminClient,base);
+    const reports=await db.query(`SELECT u.profile,u.feature,u.estimated_cents::int estimate,
+      u.actual_cents::int actual,u.paused FROM study_agent_sessions j
+      JOIN noisia_usage_events u ON u.session_digest=sha256(convert_to('study_agent_sessions:'||j.remote_id,'UTF8'))
+        AND u.actor_id=j.actor_id AND u.organization_id=j.organization_id AND u.workspace_id=j.workspace_id
+        AND u.brand_id=j.brand_id
+      WHERE j.workspace_id=$1 AND j.actor_id=$2 AND j.remote_id LIKE 'none-board-%'`,[scope.workspace,scope.actor]);
+    assert.deepEqual(reports.rows,[{profile:"analista",feature:"preguntas",estimate:18,actual:1,paused:false}],
+      "exactly one board reading receipt within the automatic cap");
     log("6 boards");
     const study = await guided(db, team, base, engagement, run);
     for (const client of clients) client.denied.push(study.id, ...Object.values(study.state.runs));

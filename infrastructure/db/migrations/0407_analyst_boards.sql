@@ -13,20 +13,23 @@ CREATE TABLE public.analyst_boards (
   updated_at timestamptz NOT NULL DEFAULT now(),
   deleted_at timestamptz
 );
+CREATE INDEX analyst_boards_owner ON public.analyst_boards(owner_id);
 CREATE INDEX analyst_boards_scope ON public.analyst_boards(workspace_id,brand_id,organization_id,updated_at DESC)
   WHERE deleted_at IS NULL;
 
 CREATE TABLE public.analyst_cards (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   board_id uuid NOT NULL REFERENCES public.analyst_boards(id),
-  position integer NOT NULL CHECK (position >= 0),
+  position integer CHECK (position >= 0),
   wide boolean NOT NULL DEFAULT false,
   title text NOT NULL CHECK (length(btrim(title)) BETWEEN 1 AND 100),
-  definition jsonb NOT NULL CHECK (jsonb_typeof(definition)='object' AND definition ?& ARRAY['plan','filters']
+  definition jsonb NOT NULL CHECK (octet_length(definition::text) <= 32768 AND jsonb_typeof(definition)='object' AND definition ?& ARRAY['plan','filters']
     AND definition - 'plan' - 'filters' = '{}'::jsonb),
-  deleted_at timestamptz
+  deleted_at timestamptz,
+  CHECK ((deleted_at IS NULL) = (position IS NOT NULL)),
+  -- A swap is a single UPDATE. Check uniqueness after the statement.
+  CONSTRAINT analyst_cards_order UNIQUE (board_id, position) DEFERRABLE INITIALLY IMMEDIATE
 );
-CREATE INDEX analyst_cards_order ON public.analyst_cards(board_id,position) WHERE deleted_at IS NULL;
 ALTER TABLE public.analyst_boards ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.analyst_cards ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.analyst_boards FROM PUBLIC;

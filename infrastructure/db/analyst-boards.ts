@@ -62,13 +62,14 @@ export async function boards(pool:Pool,s:Scope,cmd:BoardCommand):Promise<BoardSe
       WHERE board_id=$1 AND deleted_at IS NULL ORDER BY position`,[id])).rows;
     const card=cmd.op==="add"?cmd:cmd.op==="create"?cmd.card:undefined;
     if(card){
+      requireBoard(Buffer.byteLength(JSON.stringify(card.definition),"utf8")<=32768);
       await db.query(`INSERT INTO analyst_cards(board_id,position,title,definition)
         SELECT $1,count(*)::int,$2,$3 FROM analyst_cards WHERE board_id=$1 AND deleted_at IS NULL`,[id,card.title,card.definition]);
     }else if(cmd.op==="edit"){
       visibility(cmd.visibility);
       await db.query("UPDATE analyst_boards SET title=$2,visibility=$3,period_days=$4 WHERE id=$1",[id,cmd.title,cmd.visibility,cmd.period]);
     }else if(cmd.op==="delete"){
-      await db.query("UPDATE analyst_cards SET deleted_at=now() WHERE board_id=$1 AND deleted_at IS NULL",[id]);
+      await db.query("UPDATE analyst_cards SET position=NULL,deleted_at=now() WHERE board_id=$1 AND deleted_at IS NULL",[id]);
       await db.query("UPDATE analyst_boards SET deleted_at=now() WHERE id=$1",[id]);
     }else if("index" in cmd){
       const args=[id,cmd.index];
@@ -77,7 +78,7 @@ export async function boards(pool:Pool,s:Scope,cmd:BoardCommand):Promise<BoardSe
         requireBoard((await db.query(`UPDATE analyst_cards SET position=CASE WHEN position=$2 THEN $3 ELSE $2 END
           WHERE board_id=$1 AND position IN ($2,$3) AND deleted_at IS NULL`,[...args,cmd.index+cmd.delta])).rowCount===2);
       }else if(cmd.op==="remove"){
-        requireBoard((await db.query("UPDATE analyst_cards SET deleted_at=now() WHERE board_id=$1 AND position=$2 AND deleted_at IS NULL",args)).rowCount);
+        requireBoard((await db.query("UPDATE analyst_cards SET position=NULL,deleted_at=now() WHERE board_id=$1 AND position=$2 AND deleted_at IS NULL",args)).rowCount);
         await db.query("UPDATE analyst_cards SET position=position-1 WHERE board_id=$1 AND position>$2 AND deleted_at IS NULL",args);
       }else if(cmd.op==="rename"){
         requireBoard((await db.query("UPDATE analyst_cards SET title=$3 WHERE board_id=$1 AND position=$2 AND deleted_at IS NULL",[...args,cmd.title])).rowCount);

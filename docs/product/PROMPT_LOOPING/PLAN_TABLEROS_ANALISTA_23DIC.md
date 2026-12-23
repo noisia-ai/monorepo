@@ -20,3 +20,8 @@ Repetir con bash scripts/journey/run.sh en CI. La entrega externa en PROGRESO.md
 En WebKit a 1440 el primer movimiento desmontaba la cuadrícula completa y disparaba un error de ResizeObserver. Se mantuvo la cuadrícula al cambiar de versión y se renovaron sólo los editores. Los recorridos locales acotados al tablero pasaron en ambos tamaños con Chromium y luego WebKit. El cliente recibe dos cifras y una gráfica recalculadas. No se ignoran errores de consola ni de página.
 
 En CI el menú móvil ya comprueba la ruta de Tableros con una o varias marcas. El recorrido distingue una única sesión de reporte sin memoria y exige la memoria de la marca para todas las demás sesiones del equipo. Las ramas se rebasaron sobre 92b136342, con #902 y #920 integrados.
+
+## Revisión del auditor del 23 de diciembre
+Rebase sobre 4b87cb20d con #914. Se conserva hasSettlementGuard y la rama no modifica el verificador. La migración 0407 indexa al propietario y reserva cada posición una sola vez. Al borrar una tarjeta se libera su posición y se mantiene el historial. Una definición admite hasta 32 KiB tanto en la entrada del servidor como en la representación jsonb de PostgreSQL.
+
+Las 11 pruebas de PostgreSQL pasaron en una base nueva con 369 migraciones. El recorrido local confirmó el límite automático de la sesión y el recibo de Consumo, ligados a la persona, marca, organización y workspace del reporte. Con el simulador, de 25 centavos se reservan 7 para revisión y el límite del turno es 18. Hay un único recibo del Analista por 1 centavo simulado. No se agregó una cuota por persona.
