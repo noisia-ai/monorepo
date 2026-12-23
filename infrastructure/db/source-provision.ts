@@ -317,6 +317,13 @@ export async function lockSourceAccounts(db: PoolClient, workspace: string, reco
 export async function ensureSourceCategory(db:PoolClient,workspace:string,brand:string,organization:string){
   // Category identities are shared by the brand. Adding one after a native
   // analysis changes the parent's context digest and blocks incremental work.
+  // Use the same transaction lock as native engine admission. Lock every
+  // workspace sharing this brand's category in a stable order, then reread.
+  await db.query(
+    `SELECT pg_advisory_xact_lock(hashtextextended('signal-taxonomy:'||id::text||':topic',0))
+      FROM signal_workspaces WHERE brand_id=$1 AND organization_id=$2 ORDER BY id`,
+    [brand, organization],
+  );
   const native = await db.query(
     `SELECT 1 FROM signal_workspaces w JOIN signal_topic_catalog_executions e ON e.workspace_id=w.id
      WHERE w.brand_id=$1 AND w.organization_id=$2 AND e.input_contract='workspace-topic-engine-v1' LIMIT 1`,

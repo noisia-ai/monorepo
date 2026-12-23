@@ -6,7 +6,7 @@ import type { PoolClient } from "pg";
 import { createMassLabelingProductDatabaseFixtureV1 } from "./signal-mass-labeling-product-database.synthetic.fixture";
 import { seed, scalar } from "./signal-import-finalization.synthetic.fixture";
 import { collection, sourceWindows } from "../source-discovery";
-import { provisionMonid } from "../source-provision";
+import { ensureSourceCategory, provisionMonid } from "../source-provision";
 import { bindSources } from "../source-authority";
 
 async function waitForLock(db: PoolClient, pid: number) {
@@ -60,6 +60,18 @@ test(
         [engagement, actor],
       );
       const pid = await scalar<number>(right, "SELECT pg_backend_pid()", []);
+      // The native engine can be inserting its first execution. Category
+      // resolution must wait until that execution is visible.
+      await left.query("BEGIN");
+      await left.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`signal-taxonomy:${workspace}:topic`]);
+      await right.query("BEGIN");
+      try {
+        await right.query("SET LOCAL lock_timeout='400ms'");
+        await assert.rejects(ensureSourceCategory(right, workspace, brand, organization), {code:"55P03"});
+      } finally {
+        await right.query("ROLLBACK");
+        await left.query("ROLLBACK");
+      }
       const windows = sourceWindows(new Date(), 1);
       const lock = "SELECT FROM signal_connector_accounts WHERE id=$1 FOR UPDATE";
       async function setup(client: PoolClient, network: string) {
