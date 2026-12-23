@@ -46,3 +46,9 @@ Para repetir en apps/studio, ejecutar `node --import tsx --test src/lib/agent-to
 - Descubrimientos. Una cantidad al principio de una frase se interpretaba como una celda de diagnóstico. Los saltos de línea del original también tenían el efecto de una separación de celdas.
 - Decisiones. Las expresiones ambiguas requieren un calificador interno o una celda completa. Conservar la validación del documento compartido. Comprobar cada fragmento antes de unir la respuesta y revisar el resultado de nuevo al devolverlo. Si todo el cuerpo está restringido, no responder con el título aislado.
 - Resultado. En Studio, ejecutar `node --test --import tsx src/lib/agent-tools/{client-reading,studies}.test.ts`. Los 65 casos incluyen precios, cobertura de telefonía, publicaciones multilínea, importes internos, diagnósticos y fragmentos de las dos clases de edición. No se modificó el perfil.
+
+## Revisión de #902
+
+- Progreso. Catorce casos adicionales reprodujeron el escape de topes con moneda al final, muestras de conversación y totales de procesamiento.
+- Descubrimientos y decisiones. Los límites automáticos tienen calificador explícito. Se reconoce la moneda en ambas posiciones de una celda. Para distinguir una muestra de conversación de otras muestras, se verifican las unidades y los verbos de procesamiento de la revisión.
+- Resultado. En Studio, `node --test --import tsx src/lib/agent-tools/{client-reading,studies}.test.ts` pasa de 14 fallos a 79 aciertos. La proyección de conversación y la lectura de campo del brief usan el mismo filtro.

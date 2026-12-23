@@ -23,8 +23,11 @@ const quantified = new RegExp(String.raw`\b${metric}\b[ \t]*(?:[:=][ \t]*${amoun
 // by a middle dot counts as a field when it has no explicit assignment.
 const numbered = new RegExp(String.raw`(?:^|·)[ \t]*(?:${metric}[ \t]+(?:(?:de|of)[ \t]+)?${amount}|${amount}[ \t]+${metric})[ \t]*(?=$|·)`,"iu");
 const limit = String.raw`(?:topes?|ceilings?|caps?|kappa|embudo|funnel)`;
-const qualified = new RegExp(String.raw`\b(?:(?:internal|noisia)[ \t]+${limit}|${limit}[ \t]+(?:intern[oa]s?|(?:de )?noisia|de la corrida))\b`,"iu");
-const limitCell = new RegExp(String.raw`(?:^|·)[ \t]*${limit}[ \t]*[:=]?[ \t]*(?:(?:de|of)[ \t]+)?(?:[$€£]|usd|mxn)?[ \t]*${amount}[ \t]*%?[ \t]*(?=$|·)`,"iu");
+const qualified = new RegExp(String.raw`\b(?:(?:internal|noisia)[ \t]+${limit}|${limit}[ \t]+(?:intern[oa]s?|autom[aá]tic[oa]s?|(?:de )?noisia|de la corrida))\b`,"iu");
+const currency = String.raw`(?:[$€£]|usd|mxn|eur|gbp)`;
+const limitCell = new RegExp(String.raw`(?:^|·)[ \t]*${limit}[ \t]*[:=]?[ \t]*(?:(?:de|of)[ \t]+)?${currency}?[ \t]*${amount}[ \t]*(?:%|${currency})?[ \t]*(?=$|·)`,"iu");
+const sampleCount = /\b(?:muestra\s+de\s+\d+(?:[.,]\d+)*\s+(?:menciones|publicaciones|comentarios)|sample\s+of\s+\d+(?:[.,]\d+)*\s+(?:mentions|posts))\b/iu;
+const processedCount = /\bse\s+(?:analizaron|procesaron|clasificaron)\s+\d+(?:[.,]\d+)*\s+de\s+\d+\b/iu;
 const usage = /\b(?:(?:consumo|uso|gasto|cost[oe]?) de noisia|noisia (?:cost|budget|usage|spent|spend|gasto|consumo))\b\s*[:=]?\s*(?:de |of )?(?:[$€£]|usd|mxn)?\s*\d|\b(?:usd|micro usd)\s*\d+(?:[.,]\d+)?\s*(?:de |of )?(?:consumo|usage|spent|gasto)\b/iu;
 const field = /(?:^|·)[ \t]*(?:(?:discovery|checks|passes|estimate|estimaci[oó]n|estimad[oa]s?|estimaciones|presupuesto)[ \t]*[:=]?[ \t]*\d[\d.,]*|cost usd|ids?|opus)[ \t]*(?=$|·)/iu;
 
@@ -32,7 +35,7 @@ export function publishedCopy(text:string) {
   if(!text.trim() || secret.test(text))return false;
   const normalized=text.normalize("NFKC").replace(/([a-z])([A-Z])/g,"$1 $2").replace(/[_-]|\.(?!\d)/g," ");
   try { assertClientSafe(text); } catch { return false; }
-  return ![secret,diagnostic,quantified,numbered,qualified,limitCell,usage,field].some(pattern=>pattern.test(normalized));
+  return ![secret,diagnostic,quantified,numbered,qualified,limitCell,sampleCount,processedCount,usage,field].some(pattern=>pattern.test(normalized));
 }
 
 export function briefReading(answers:Record<string,string>,turn:string,

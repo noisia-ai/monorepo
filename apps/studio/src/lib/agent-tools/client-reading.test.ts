@@ -149,3 +149,15 @@ for (const text of ["Coverage: 42%", "cobertura de 80% · marca", "cost_micro_us
     const {publishedCopy}=await import("./client-reading");
     assert.equal(publishedCopy(text),false,text);
   });
+
+for(const text of [
+  "tope automático de USD 15", "tope 15 USD", "tope de 15 USD", "tope 10 MXN",
+  "tope automatico de 15", "ingesta automática · tope de 15.25 USD · diario",
+  "muestra de 300 menciones", "Usamos una muestra de 300 publicaciones.", "muestra de 300 comentarios",
+  "Se analizaron 300 de 5000", "Se procesaron 300 de 5000", "Se clasificaron 300 de 5000",
+  "sample of 300 mentions", "A sample of 300 posts."
+])test("902 · no operational limits, sample counts or processed totals · "+text,async()=>{
+  const {clientReading,briefReading}=await import("./client-reading");
+  assert.equal(clientReading({text,steps:[]}),null);
+  assert.equal(briefReading({decision:text},"turn",{turn:"turn",field:"decision"},"missing"),null);
+});
