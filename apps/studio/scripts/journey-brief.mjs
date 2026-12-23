@@ -120,6 +120,7 @@ for (const scenario of [
             "../../../infrastructure/db/signal-connectors.ts"
           );
           const { monidConnector } = await import("../../../services/workers/src/providers/monid.ts");
+          // CI only. This USD 0.004 limit forces pause and Continue on the mock transport. It is not a product cap.
           assert.ok(await setSourceLimit(db, actor, organization, organization, 4000));
           await db.query("UPDATE users SET primary_role='insights_manager' WHERE id=$1", [actor]);
           await approveBrandEngagementBriefV1({ ...approval, actor_user_id: actor });
